@@ -636,8 +636,12 @@ fn signed_custom_callsign_roundtrips_journal_and_rejects_non_owner() {
         };
         s.handle_service_record_control_request(req)
     };
-    let ok = send(&mut s, "c1", "owner", &o_pk, &o_sk, "Vanguard", 8);
-    assert_eq!(ok.data.unwrap()["visible_custom_callsign"], "Vanguard");
+    assert_eq!(
+        send(&mut s, "c1", "owner", &o_pk, &o_sk, "Vanguard", 8)
+            .data
+            .unwrap()["visible_custom_callsign"],
+        "Vanguard"
+    );
     s.world =
         oasis7_runtime_host::world::from_snapshot(s.world.snapshot(), s.world.journal().clone())
             .unwrap();
@@ -681,54 +685,48 @@ fn live_metal_hazard_and_low_battery_light_up_all_four_service_badges() {
         .set(ResourceKind::Electricity, 5)
         .unwrap();
     let mut reg = SpatialBeaconRegistryV1::default();
-    reg.site_environments.insert(
-        "s".into(),
-        SiteFragmentEnvironmentBindingV1 {
-            site_id: "s".into(),
-            location_id: "l".into(),
-            fragment_id: None,
-            material: FragmentMaterialKind::Metal,
-            chunk_coord: ChunkCoord { x: 0, y: 0, z: 0 },
-            is_micro_depot: false,
-            manifest_version: 1,
-        },
-    );
+    let env = SiteFragmentEnvironmentBindingV1 {
+        site_id: "s".into(),
+        location_id: "l".into(),
+        fragment_id: None,
+        material: FragmentMaterialKind::Metal,
+        chunk_coord: ChunkCoord { x: 0, y: 0, z: 0 },
+        is_micro_depot: false,
+        manifest_version: 1,
+    };
+    reg.site_environments.insert("s".into(), env);
     snap.state.store_spatial_beacon_registry(&reg);
     let (id, time) = (snap.last_event_id + 1, s.world.state().time);
     let (wl, al) = (
         oasis7_world_state::MaterialLedgerId::World,
         oasis7_world_state::MaterialLedgerId::agent("a"),
     );
-    for (off, ev) in [
-        RecipeCompleted {
-            committed_recipe_origin: None,
-            job_id: 91,
-            requester_agent_id: "a".into(),
-            factory_id: "f".into(),
-            recipe_id: "r".into(),
-            accepted_batches: 1,
-            produce: vec![oasis7_world_state::MaterialStack::new("iron_ingot", 1)],
-            byproducts: vec![],
-            output_ledger: wl.clone(),
-            bottleneck_tags: vec![],
-            logistics_route_ids: vec![],
-            logistics_path_ids: vec![],
-        },
-        MaterialTransferred {
-            transfer_id: None,
-            requester_agent_id: "a".into(),
-            from_ledger: wl,
-            to_ledger: al,
-            kind: "iron_ingot".into(),
-            amount: 1,
-            distance_km: 0,
-            priority: MaterialTransitPriority::Standard,
-            route_id: None,
-        },
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let ev1 = RecipeCompleted {
+        committed_recipe_origin: None,
+        job_id: 91,
+        requester_agent_id: "a".into(),
+        factory_id: "f".into(),
+        recipe_id: "r".into(),
+        accepted_batches: 1,
+        produce: vec![oasis7_world_state::MaterialStack::new("iron_ingot", 1)],
+        byproducts: vec![],
+        output_ledger: wl.clone(),
+        bottleneck_tags: vec![],
+        logistics_route_ids: vec![],
+        logistics_path_ids: vec![],
+    };
+    let ev2 = MaterialTransferred {
+        transfer_id: None,
+        requester_agent_id: "a".into(),
+        from_ledger: wl,
+        to_ledger: al,
+        kind: "iron_ingot".into(),
+        amount: 1,
+        distance_km: 0,
+        priority: MaterialTransitPriority::Standard,
+        route_id: None,
+    };
+    for (off, ev) in [ev1, ev2].into_iter().enumerate() {
         jr.events.push(crate::runtime::WorldEvent {
             id: id + off as u64,
             time,
@@ -744,10 +742,14 @@ fn live_metal_hazard_and_low_battery_light_up_all_four_service_badges() {
     })["snapshot"]["player_gameplay"]
         .clone();
     let st = &pg["agent_service_record"]["badge_state"];
-    assert!(st["first_ingot_founder_tick"].is_u64());
-    assert!(st["high_radiation_completions"].as_u64().unwrap() >= 1);
-    assert!(st["low_battery_clutch_returns"].as_u64().unwrap() >= 1);
-    assert!(st["zero_loss_courier_streak"].as_u64().unwrap() >= 1);
+    assert!(
+        st["first_ingot_founder_tick"].is_u64()
+            && st["high_radiation_completions"].as_u64().unwrap() >= 1
+    );
+    assert!(
+        st["low_battery_clutch_returns"].as_u64().unwrap() >= 1
+            && st["zero_loss_courier_streak"].as_u64().unwrap() >= 1
+    );
     assert_eq!(
         pg["agent_service_record"]["badges"]
             .as_array()

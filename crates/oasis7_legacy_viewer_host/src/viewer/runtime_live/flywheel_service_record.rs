@@ -1,5 +1,5 @@
-//! Host projection and signed write handler for fact-derived agent service record badges
-//! and `(agent_id, owner_generation)` `owner_private` custom callsign isolation.
+//! Host projection helper for fact-derived agent service record badges and
+//! `(agent_id, owner_generation)` `owner_private` custom callsign isolation.
 
 use super::ViewerRuntimeLiveServer;
 use super::agency_control::{AGENCY_CONTROL_REQUEST_TYPE, AgencyControlResponse};
@@ -10,7 +10,7 @@ use oasis7_runtime::DomainEvent;
 use oasis7_world_state::WorldState;
 use oasis7_world_state::agent_service_record::{
     AgentServiceBadgeStateV1, DEFAULT_CLUTCH_ELECTRICITY_THRESHOLD, ServiceBadgeReplayContextV1,
-    derive_service_badges_from_domain_events,
+    callsign_storage_key, derive_service_badges_from_domain_events,
 };
 use serde_json::{Value, json};
 
@@ -32,16 +32,15 @@ fn merge_badge_state(p: &mut AgentServiceBadgeStateV1, d: &AgentServiceBadgeStat
 }
 
 fn has_live_radiation_hazard(state: &WorldState) -> bool {
-    let Ok(reg) = state.spatial_beacon_registry() else {
-        return false;
-    };
-    reg.spatial_crises_v2
-        .values()
-        .any(|c| c.status == SpatialCrisisStatusV2::Active)
-        || reg
-            .site_environments
+    state.spatial_beacon_registry().is_ok_and(|reg| {
+        reg.spatial_crises_v2
             .values()
-            .any(|e| e.material == FragmentMaterialKind::Metal)
+            .any(|c| c.status == SpatialCrisisStatusV2::Active)
+            || reg
+                .site_environments
+                .values()
+                .any(|e| e.material == FragmentMaterialKind::Metal)
+    })
 }
 
 fn resolve_clutch_threshold(policies: &[StandingPolicyV1]) -> i64 {
@@ -98,9 +97,10 @@ impl ViewerRuntimeLiveServer {
         let Some(Ok(proof)) = v.get("auth").map(|p| serde_json::from_value(p.clone())) else {
             return err("auth_proof_required", "owner auth proof required");
         };
-        let auth = verify_agency_control_auth_proof(id, pid, pk, aid, wid, epoch, cmd, &proof);
-        let Ok(ver) = auth else {
-            return err("auth_proof_invalid", &auth.unwrap_err());
+        let ver = match verify_agency_control_auth_proof(id, pid, pk, aid, wid, epoch, cmd, &proof)
+        {
+            Ok(v) => v,
+            Err(m) => return err("auth_proof_invalid", &m),
         };
         if let Err(m) = self
             .session_policy
@@ -129,12 +129,11 @@ impl ViewerRuntimeLiveServer {
         {
             return err("auth_nonce_replay", &m);
         }
-        let sanitized = match self
+        let Ok(sanitized) = self
             .world
             .apply_owner_custom_callsign(aid, &ver.player_id, callsign)
-        {
-            Ok(val) => val,
-            Err(e) => return err("invalid_request", &format!("{e:?}")),
+        else {
+            return err("invalid_request", "callsign rejected");
         };
         if let Err(m) = self
             .llm_sidecar
@@ -158,12 +157,12 @@ pub(super) fn build_agent_service_record_view(
     retained_domain_events: &[(u64, DomainEvent)],
     owner_electricity: u64,
     standing_policies: &[StandingPolicyV1],
-) -> Option<Value> {
+) -> Option<serde_json::Value> {
     let aid = agent_id?.trim();
     if aid.is_empty() {
         return None;
     }
-    let canonical_label = format!("Hauler {aid}");
+    let canonical_label = format!("Agent {aid}");
     let mut view = runtime_state.project_agent_service_record_for_audience(
         aid,
         &canonical_label,
@@ -175,30 +174,33 @@ pub(super) fn build_agent_service_record_view(
     } else if view.visible_custom_callsign.is_none()
         && runtime_state.resolve_live_agent_ownership(aid).is_none()
         && let Some(pid) = player_id
-        && runtime_state.starter_oc_claims.get(aid).is_some_and(|c| c.player_id == pid)
+        && runtime_state
+            .starter_oc_claims
+            .get(aid)
+            .is_some_and(|c| c.player_id == pid)
         && let Ok(reg) = runtime_state.agent_service_record_registry()
-        && let Some(rec) = reg.callsigns_by_generation.get(&callsign_storage_key(aid, 0))
+        && let Some(rec) = reg
+            .callsigns_by_generation
+            .get(&callsign_storage_key(aid, 0))
         && rec.owner_id == pid
         && rec.owner_generation == 0
     {
         view.visible_custom_callsign = Some(rec.custom_callsign.clone());
     }
     if !retained_domain_events.is_empty() {
-        let active_radiation_hazard = has_live_radiation_hazard(runtime_state);
-        let agent_electricity_after = i64::try_from(owner_electricity).ok();
-        let clutch_electricity_threshold = resolve_clutch_threshold(standing_policies);
+        let ctx = ServiceBadgeReplayContextV1 {
+            tick: 0,
+            active_radiation_hazard: has_live_radiation_hazard(runtime_state),
+            agent_electricity_after: i64::try_from(owner_electricity).ok(),
+            clutch_electricity_threshold: resolve_clutch_threshold(standing_policies),
+            transfer_transit_loss_qty: 0,
+        };
         let paired: Vec<(DomainEvent, ServiceBadgeReplayContextV1)> = retained_domain_events
             .iter()
             .map(|(seq, ev)| {
                 (
                     ev.clone(),
-                    ServiceBadgeReplayContextV1 {
-                        tick: *seq,
-                        active_radiation_hazard,
-                        agent_electricity_after,
-                        clutch_electricity_threshold,
-                        transfer_transit_loss_qty: 0,
-                    },
+                    ServiceBadgeReplayContextV1 { tick: *seq, ..ctx },
                 )
             })
             .collect();
