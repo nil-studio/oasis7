@@ -572,7 +572,7 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_direct_estate_deposit_tests.rs"]
 mod tests;
 

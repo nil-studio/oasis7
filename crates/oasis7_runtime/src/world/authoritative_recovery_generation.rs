@@ -414,7 +414,7 @@ impl World {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     use std::path::PathBuf;

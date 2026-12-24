@@ -465,6 +465,6 @@ pub(in crate::world) fn collect_paid_module_invocations<'a, C: FnMut() -> bool>(
         Err(error) => Err(ModulePreparationFailure::Fatal(error)),
     }
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_module_selection_tests.rs"]
 mod tests;

@@ -552,6 +552,6 @@ fn fields_from_proposal(proposal: &Proposal) -> ProposalFields<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "governance_proposal_transition_tests.rs"]
 mod tests;

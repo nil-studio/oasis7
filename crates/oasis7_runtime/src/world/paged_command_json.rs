@@ -955,14 +955,14 @@ pub(super) fn audience_at_depth<C: FnMut() -> bool>(
     convert(v, ctx, depth).map(|(value, fee)| PaidCommandJson { value, fee })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_command_json_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_action_envelope_json_tests.rs"]
 mod action_envelope_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_world_event_json_tests.rs"]
 mod event_json_tests;

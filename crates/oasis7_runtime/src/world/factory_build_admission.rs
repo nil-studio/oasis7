@@ -847,6 +847,6 @@ pub(super) fn prepare_paid_build_preview<C: FnMut() -> bool>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "factory_build_admission_tests.rs"]
 mod tests;

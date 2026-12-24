@@ -20,7 +20,7 @@ use crate::{
     WorldError, WorldEvent, WorldEventBody, WorldEventId,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "staged_governance_tests.rs"]
 mod tests;
 

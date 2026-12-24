@@ -374,6 +374,6 @@ impl<C: FnMut() -> bool> crate::world::data_permission_admission::DataPermission
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_data_permission_tests.rs"]
 mod tests;

@@ -93,6 +93,6 @@ pub(in crate::world) fn decide<'a, R: DataPermissionRead>(
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "data_permission_admission_tests.rs"]
 mod tests;

@@ -311,6 +311,7 @@ where
     C: FnMut() -> bool,
 {
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn prepare_gameplay_open_proposal(
         &self,
         front: &FrontData,
@@ -362,6 +363,7 @@ where
     /// Carry one accepted native proposal and its opening electorate across
     /// admission. A later vote sees the exact owned candidate row.
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn contribute_gameplay_open_proposal(
         &mut self,
         front: &FrontData,
@@ -758,7 +760,7 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::super::build_factory::tests::with_frame;
     use super::{CausedBy, ControlPageContext, GovernanceProposalStatus, MemoryClass};

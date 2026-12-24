@@ -248,7 +248,7 @@ fn visit_latest<T, C: FnMut() -> bool>(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_threat_heatmap_tests.rs"]
 mod tests;
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
@@ -288,6 +288,7 @@ where
     }
 }
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 impl PaidThreatHeatmap {
     pub(super) fn rows(&self) -> &BTreeMap<String, i64> {
         &self.rows

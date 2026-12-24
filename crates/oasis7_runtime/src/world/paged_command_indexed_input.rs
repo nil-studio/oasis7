@@ -829,6 +829,7 @@ impl<
 > PaidInputFrame<'w, 'b, 'io, 'tx, 'ctx, R, W, C>
 {
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn new(
         world: &'w World,
         control: &'b IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
@@ -877,6 +878,7 @@ impl<
         (&self.checked, &mut self.work)
     }
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn checked(
         &self,
     ) -> &crate::world::capability_authorization_command::CommandPreflight<'w> {
@@ -1065,7 +1067,7 @@ fn subject_admission<C: FnMut() -> bool>(
     Ok(ctx.memory_budget().reserve(phase, MemoryClass::Ordinary)?)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_command_indexed_input_tests.rs"]
 mod tests;
 
@@ -1099,6 +1101,6 @@ fn read_unattached_context<C: FnMut() -> bool>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_command_subject_tests.rs"]
 mod subject_tests;

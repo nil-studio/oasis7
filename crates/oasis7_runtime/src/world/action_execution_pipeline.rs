@@ -421,6 +421,6 @@ impl World {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "action_execution_pipeline_tests.rs"]
 mod tests;

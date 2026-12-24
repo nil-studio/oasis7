@@ -320,7 +320,7 @@ pub(in crate::world) fn construct_vm_failure<C: FnMut() -> bool>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     use crate::world::paged_actions::tests::{quota, work};

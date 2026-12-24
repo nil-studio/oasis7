@@ -33,6 +33,7 @@ pub(super) mod roster;
 #[path = "paged_tick_claim_root.rs"]
 pub(super) mod root;
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
 pub(super) use roster::tests::with_owned_frame;
 #[path = "paged_tick_claim_tombstones.rs"]
 mod terminal;
@@ -544,6 +545,7 @@ where
     }
 
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn contribute_claim_release(
         &mut self,
         front: &FrontData,
@@ -644,6 +646,6 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_claim_tests.rs"]
 mod tests;

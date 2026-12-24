@@ -175,6 +175,6 @@ pub(in crate::world) fn prepare_policy_hook_input<C: FnMut() -> bool>(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_policy_input_tests.rs"]
 mod tests;

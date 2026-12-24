@@ -531,6 +531,6 @@ fn claim_event_keys(event: &DomainEvent) -> (&str, &str) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_claim_due_tests.rs"]
 mod tests;

@@ -604,7 +604,7 @@ pub(in crate::world) mod parallel_adapter;
 #[path = "paid_rule_plan_parallel_host.rs"]
 pub(in crate::world) mod parallel_plan_host;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     use crate::world::paged_actions::tests::{quota, work};
@@ -759,6 +759,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paid_rule_later_budget_tests.rs"]
 mod later_tests;

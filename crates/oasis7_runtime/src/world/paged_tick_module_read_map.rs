@@ -230,6 +230,6 @@ impl<'a, B: 'a, O: 'a, V: ?Sized + 'a> ModuleReadIter<'a, B, O, V> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_module_read_map_tests.rs"]
 mod tests;

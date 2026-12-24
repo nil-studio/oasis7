@@ -216,6 +216,6 @@ impl RuntimeMembershipApplicationView {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "governance_membership_tests.rs"]
 mod tests;
