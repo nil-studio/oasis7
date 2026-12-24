@@ -31,15 +31,14 @@ fn real_provisional_original_writer_preserves_original_bytes_pool_and_cold_readb
         assert!(std::mem::size_of::<ObjectReadWriteSession<'_, '_, '_, '_>>() < 4096);
         {
             let writer = OriginalObjectStreamReader::original_writer(&mut session).unwrap();
-            assert!(
-                writer
-                    .write_original(
-                        &mut original.as_slice(),
-                        original.len() as u64,
-                        id,
-                        &foreign
-                    )
-                    .is_err()
+            assert_rw_session_err(
+                &writer.write_original(
+                    &mut original.as_slice(),
+                    original.len() as u64,
+                    id,
+                    &foreign,
+                ),
+                "writer .write_original( &mut original.as_slice(), original.len() as u...",
             );
             assert_eq!(
                 writer
@@ -57,10 +56,9 @@ fn real_provisional_original_writer_preserves_original_bytes_pool_and_cold_readb
         );
         assert_eq!(received.as_slice(), original.as_slice());
         cancelled.store(true, Ordering::Release);
-        assert!(
-            session
-                .stream_original(&id, original.len() as u64, &memory, &mut Vec::new())
-                .is_err()
+        assert_rw_session_err(
+            &session.stream_original(&id, original.len() as u64, &memory, &mut Vec::new()),
+            "session .stream_original(&id, original.len() as u64, &memory, &mut Ve...",
         );
         cancelled.store(false, Ordering::Release);
     }
@@ -87,5 +85,24 @@ fn real_provisional_original_writer_preserves_original_bytes_pool_and_cold_readb
         .read_object_owned(&id, original.len(), &mut recovery)
         .unwrap();
     assert_eq!(read.as_slice(), original);
-    assert!(store.provisional_read_write_session(&mut recovery).is_err());
+    assert_rw_session_err(
+        &store.provisional_read_write_session(&mut recovery),
+        "store.provisional_read_write_session(&mut recovery)",
+    );
+}
+
+fn assert_rw_session_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

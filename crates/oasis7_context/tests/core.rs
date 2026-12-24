@@ -129,8 +129,11 @@ fn frontmatter_strict_and_revision_raw() {
     );
     assert_ne!(format::revision(&bytes), format::revision(crlf.as_bytes()));
     let duplicate = raw.replace("\"title\":", "\"title\": \"duplicate\", \"title\":");
-    assert!(format::parse(duplicate.as_bytes()).is_err());
-    assert!(format::strict_json::<serde_json::Value>(br#"{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":{"i":{"j":{"k":{"l":{"m":{"n":{"o":{"p":{"q":1}}}}}}}}}}}}}}}}}"#).is_err());
+    assert_context_core_err(
+        &format::parse(duplicate.as_bytes()),
+        "format::parse(duplicate.as_bytes())",
+    );
+    assert_context_core_err(&format::strict_json::<serde_json::Value>(br#"{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":{"i":{"j":{"k":{"l":{"m":{"n":{"o":{"p":{"q":1}}}}}}}}}}}}}}}}}"#), "format::strict_json::<serde_json::Value>(br#\"{\"a\":{\"b\":{\"c\":{\"d\":{\"e\"...");
 }
 #[cfg(unix)]
 #[test]
@@ -142,7 +145,7 @@ fn filesystem_rejects_symlinks_hardlinks_and_fifo() {
     let out = t.path().join("outside");
     std::fs::write(&out, entry("a")).unwrap();
     symlink(&out, s.root.join("entries/a.md")).unwrap();
-    assert!(s.get("a").is_err());
+    assert_context_core_err(&s.get("a"), "s.get(\"a\")");
     std::fs::remove_file(s.root.join("entries/a.md")).unwrap();
     std::fs::hard_link(&out, s.root.join("entries/a.md")).unwrap();
     assert_eq!(s.get("a").unwrap_err().code, "UNSAFE_PATH");
@@ -160,7 +163,7 @@ fn held_directory_survives_path_replacement() {
     let other = Store::init(&root, "test", "Other").unwrap();
     s.put("a", &entry("a"), WriteCondition::Absent, "test")
         .unwrap();
-    assert!(other.get("a").is_err());
+    assert_context_core_err(&other.get("a"), "other.get(\"a\")");
     assert!(t.path().join("original/entries/a.md").exists());
 }
 #[test]
@@ -334,4 +337,20 @@ fn concurrent_distinct_entries_cannot_exceed_store_count_capacity() {
         "{results:?}"
     );
     assert_eq!(store.read_all().unwrap().len(), MAX_ENTRIES);
+}
+
+fn assert_context_core_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

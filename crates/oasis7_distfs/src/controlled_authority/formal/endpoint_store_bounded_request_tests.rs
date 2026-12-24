@@ -220,9 +220,11 @@ fn indefinite_257th_artifact_and_reference_follow_original_post_next_element_lim
         if stage != "Frozen" {
             return;
         }
+        let base_value = frozen_value(state);
+        let base_object = object_value();
         for refs in [false, true] {
-            let mut value = frozen_value(state);
-            let mut object = object_value();
+            let mut value = base_value.clone();
+            let mut object = base_object.clone();
             if refs {
                 let V::Map(fields) = &mut object else {
                     panic!()
@@ -406,8 +408,9 @@ fn actual_short_wire_oversized_hints_and_duplicate_role_replacement_keep_origina
         if stage != "Frozen" {
             return;
         }
+        let base_value = frozen_value(state);
         for field in ["objects", "bytes"] {
-            let mut value = frozen_value(state);
+            let mut value = base_value.clone();
             material(&mut value).insert(
                 V::Text("objects".into()),
                 V::Array(if field == "bytes" {

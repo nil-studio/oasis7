@@ -191,10 +191,9 @@ fn bounded_root_set_digest_invalid_metadata_and_panic_release_scratch() {
             1 => invalid.state[2].leaf_count = 1,
             _ => invalid.state[3].node_root = "g".repeat(64),
         }
-        assert!(
-            invalid
-                .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| Ok(()),)
-                .is_err()
+        assert_root_set_bounded_err(
+            &invalid.digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| Ok(())),
+            "invalid .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mu...",
         );
         assert_eq!(memory.used(), 0);
     }
@@ -206,7 +205,7 @@ fn bounded_root_set_digest_invalid_metadata_and_panic_release_scratch() {
             Ok(())
         })
     }));
-    assert!(result.is_err());
+    assert_root_set_bounded_err(&result, "result");
     assert_eq!(calls.get(), 193);
     assert_eq!(memory.used(), 0);
 }
@@ -375,15 +374,31 @@ fn bounded_root_decode_n_minus_one_and_cancel_all_calls_preserve_typed_cause_ref
         assert_eq!(memory.used(), 0);
     }
     for invalid in [&wire[..wire.len() - 1], b"wrong-root".as_slice()] {
-        assert!(
-            RootSetV1::from_canonical_bytes_bounded_with_work(
+        assert_root_set_bounded_err(
+            &RootSetV1::from_canonical_bytes_bounded_with_work(
                 invalid,
                 &memory,
                 MemoryClass::Ordinary,
-                &mut |_, _| Ok(())
-            )
-            .is_err()
+                &mut |_, _| Ok(()),
+            ),
+            "RootSetV1::from_canonical_bytes_bounded_with_work( invalid, &memory, ...",
         );
         assert_eq!(memory.used(), 0);
+    }
+}
+
+fn assert_root_set_bounded_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

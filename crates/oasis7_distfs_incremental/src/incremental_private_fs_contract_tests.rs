@@ -28,7 +28,7 @@ fn current_permissions_nofollow_and_multi_link_semantics_are_preserved() {
         files::open_regular(&alias),
         Err(PageStoreError::Corrupt("physical path type"))
     ));
-    assert!(files::sync(&alias).is_err());
+    assert_private_fs_contract_err(&files::sync(&alias), "files::sync(&alias)");
     fs::hard_link(&path, root.join("pack-alias")).unwrap();
     files::open_regular(&path).unwrap(); // Physical packs legitimately have many aliases.
     fs::set_permissions(&path, fs::Permissions::from_mode(0o622)).unwrap();
@@ -62,7 +62,7 @@ fn empty_lease_validation_keeps_the_original_handle_and_single_link_rules() {
     held.try_lock_shared().unwrap();
     files::validate_lease(&root, &held).unwrap();
     let contender = files::open_regular(&path).unwrap();
-    assert!(contender.try_lock().is_err());
+    assert_private_fs_contract_err(&contender.try_lock(), "contender.try_lock()");
     let extra = root.join("extra");
     fs::hard_link(&path, &extra).unwrap();
     assert!(matches!(
@@ -119,4 +119,20 @@ fn existence_keeps_unreadable_owner_names_and_original_error_classes() {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"original");
     assert!(!files::exists(&root.join("absent/child")).unwrap());
+}
+
+fn assert_private_fs_contract_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

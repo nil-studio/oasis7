@@ -24,7 +24,10 @@ fn business_contract_still_requires_one_fixed_metadata_despite_generic_archive_d
         &Empty,
     )
     .unwrap();
-    assert!(verify_business_metadata_contract(&none, &Empty).is_err());
+    assert_business_metadata_err(
+        &verify_business_metadata_contract(&none, &Empty),
+        "verify_business_metadata_contract(&none, &Empty)",
+    );
     let many = BusinessIndexDeltaV1::build(
         empty.clone(),
         vec![
@@ -34,7 +37,10 @@ fn business_contract_still_requires_one_fixed_metadata_despite_generic_archive_d
         &Empty,
     )
     .unwrap();
-    assert!(verify_business_metadata_contract(&many, &Empty).is_err());
+    assert_business_metadata_err(
+        &verify_business_metadata_contract(&many, &Empty),
+        "verify_business_metadata_contract(&many, &Empty)",
+    );
     let one = BusinessIndexDeltaV1::build(
         empty,
         vec![leaf(
@@ -45,4 +51,20 @@ fn business_contract_still_requires_one_fixed_metadata_despite_generic_archive_d
     )
     .unwrap();
     assert!(verify_business_metadata_contract(&one, &Empty).is_ok());
+}
+
+fn assert_business_metadata_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

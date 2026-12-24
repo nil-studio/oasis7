@@ -50,10 +50,13 @@ fn empty_or_unselected_missing_leaf_cannot_pass_complete_closure() {
         store.nodes.remove(&missing);
         // Narrow authorized ranges do not need the removed descendant.
         range(&root, 0, u64::from(size != 0), &store, &mut vec![], &memory).unwrap();
-        assert!(
-            context(&store, &memory, &mut io())
-                .verify_closure(&root.digest().unwrap(), size as u64, || false)
-                .is_err()
+        assert_value_closure_err(
+            &context(&store, &memory, &mut io()).verify_closure(
+                &root.digest().unwrap(),
+                size as u64,
+                || false,
+            ),
+            "context(&store, &memory, &mut io()) .verify_closure(&root.digest().un...",
         );
     }
 }
@@ -121,8 +124,8 @@ fn caught_source_unwind_spends_node_allowance_and_releases_workspace() {
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
     let mut quota = io();
     let before = memory.used();
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    assert_value_closure_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             ValueReadContext {
                 source: &Panics,
                 memory: &memory,
@@ -130,10 +133,26 @@ fn caught_source_unwind_spends_node_allowance_and_releases_workspace() {
                 io: &mut quota,
             }
             .verify_closure(&[0; 32], 0, || false)
-        }))
-        .is_err()
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { ValueReadC...",
     );
     assert_eq!(quota.nodes_remaining, u64::MAX - 1);
     assert!(quota.read_bytes_remaining < u64::MAX);
     assert_eq!(memory.used(), before);
+}
+
+fn assert_value_closure_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

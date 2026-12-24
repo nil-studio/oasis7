@@ -366,12 +366,12 @@ fn exercise_packed_pages_reopen_with_shared_inodes(compressions: &[PageCompressi
 
 #[test]
 fn malformed_pack_headers_rows_payload_and_missing_members_never_return_a_page() {
+    let mut pages = pages(3);
+    pages.sort_by_key(|p| p.0);
     for corruption in 0..9 {
         let fixture = Fixture::new();
         let memory = MemoryBudget::new(16 << 20, 0).unwrap();
         let _input = memory.reserve(64 << 10, MemoryClass::Ordinary).unwrap();
-        let mut pages = pages(3);
-        pages.sort_by_key(|p| p.0);
         let store =
             IncrementalPageStore::create(&fixture.store(), memory, PageCompression::Raw).unwrap();
         persist(&store, &pages);
