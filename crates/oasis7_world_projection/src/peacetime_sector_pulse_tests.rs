@@ -7,13 +7,11 @@ use oasis7_agent_api::world_action::MaterialLedgerId;
 
 use super::*;
 
-fn beacon(
+fn iron_beacon(
     id: &str,
     site_id: &str,
-    location_id: &str,
     maker_owner_id: &str,
     side: EscrowBeaconSide,
-    material_kind: &str,
     remaining_qty: i64,
     expires_at_tick: u64,
     status: EscrowBeaconStatus,
@@ -21,12 +19,12 @@ fn beacon(
     EscrowBeaconSlot {
         beacon_id: id.to_string(),
         site_id: site_id.to_string(),
-        location_id: location_id.to_string(),
+        location_id: format!("loc-{site_id}"),
         is_micro_depot: true,
         maker_owner_id: maker_owner_id.to_string(),
         maker_material_ledger: MaterialLedgerId::site(site_id),
         side,
-        material_kind: material_kind.to_string(),
+        material_kind: "iron_ore".to_string(),
         initial_qty: remaining_qty,
         remaining_qty,
         settlement_currency: EscrowSettlementCurrency::Electricity,
@@ -58,48 +56,40 @@ fn assert_no_forbidden_keys_or_secrets(json: &serde_json::Value, secret_values: 
 #[test]
 fn sector_supply_index_aggregates_unexpired_beacons_and_redacts_secrets() {
     let beacons = vec![
-        beacon(
+        iron_beacon(
             "b1",
             "site-1",
-            "loc-1",
             "secret-maker-alpha",
             EscrowBeaconSide::BuyMaterial,
-            "iron_ore",
             30,
             200,
             EscrowBeaconStatus::Active,
         ),
-        beacon(
+        iron_beacon(
             "b2",
             "site-2",
-            "loc-2",
             "secret-maker-beta",
             EscrowBeaconSide::SellMaterial,
-            "iron_ore",
             15,
             200,
             EscrowBeaconStatus::Active,
         ),
         // Expired at current_tick == 100 -> must be excluded.
-        beacon(
+        iron_beacon(
             "b3",
             "site-1",
-            "loc-1",
             "secret-maker-gamma",
             EscrowBeaconSide::BuyMaterial,
-            "iron_ore",
             500,
             100,
             EscrowBeaconStatus::Active,
         ),
         // Cancelled -> must be excluded.
-        beacon(
+        iron_beacon(
             "b4",
             "site-1",
-            "loc-1",
             "secret-maker-delta",
             EscrowBeaconSide::SellMaterial,
-            "iron_ore",
             700,
             300,
             EscrowBeaconStatus::Cancelled,
