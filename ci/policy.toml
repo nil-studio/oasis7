@@ -25,7 +25,7 @@ default_runner = "ubuntu-24.04"
 candidate_cache_mode = "read-only"
 full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
-rust_template_sha256 = "562bb7cd31924f3c1503cb7edb0ed17dad56290070a12ff325baef4985147f70"
+rust_template_sha256 = "2393da5527ce10d567f5fb1f8f5949dc448cc281ca2c3fb58bec786a9c2f3960"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
 rust_full_template_sha256 = "e4632f2ab4e9bda8e0da79183a88b31c80c5ab0cbb3849b5b8c47a06ade22ce4"
 
@@ -106,6 +106,3 @@ enable_rust_planner = true
 enable_evidence_compile_dedup = true
 enable_tier2_dual_pool = true
 enable_rust_selection_output = true
-
-[package_overrides.oasis7_protected_bft_legacy]
-retired = true
