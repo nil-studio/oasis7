@@ -88,10 +88,9 @@ fn effect_snapshot_checks_family_root_pool_slot_and_preserves_original() {
         let mut io = pages::io();
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100, || false).unwrap();
         let before = memory.used();
-        assert!(
-            snapshot
-                .read_effect_original(selected, slot, max, &mut ctx)
-                .is_err()
+        assert_action_reader_effects_err(
+            &snapshot.read_effect_original(selected, slot, max, &mut ctx),
+            "snapshot .read_effect_original(selected, slot, max, &mut ctx)",
         );
         assert!(ctx.is_poisoned());
         assert_eq!(memory.used(), before);
@@ -99,10 +98,9 @@ fn effect_snapshot_checks_family_root_pool_slot_and_preserves_original() {
     let other = MemoryBudget::new(32 << 20, 0).unwrap();
     let mut io = pages::io();
     let mut ctx = ControlPageContext::new(&other, &mut io, work(), 100, || false).unwrap();
-    assert!(
-        snapshot
-            .read_effect_original(&page, 0, 4096, &mut ctx)
-            .is_err()
+    assert_action_reader_effects_err(
+        &snapshot.read_effect_original(&page, 0, 4096, &mut ctx),
+        "snapshot .read_effect_original(&page, 0, 4096, &mut ctx)",
     );
     assert_eq!(other.used(), 1024);
     drop(ctx);
@@ -171,7 +169,7 @@ fn effect_and_link_partial_errors_and_unwind_drop_children_before_refunding() {
                     decode_effect_owned(bytes, ctx, bound).map(drop)
                 }
             });
-            assert!(failed.is_err());
+            assert_action_reader_effects_err(&failed, "failed");
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), baseline);
         }
@@ -187,8 +185,24 @@ fn effect_and_link_partial_errors_and_unwind_drop_children_before_refunding() {
                 panic!("after paid effect");
             }
         }));
-        assert!(result.is_err());
+        assert_action_reader_effects_err(&result, "result");
         assert_eq!(memory.used(), baseline);
     }
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_action_reader_effects_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

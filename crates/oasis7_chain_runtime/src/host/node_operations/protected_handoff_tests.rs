@@ -147,18 +147,21 @@ fn formal_signed_successor_cut_requires_post_cut_execution_by_active_authority()
     let (_, _, anchor, _) = fixtures::actual_world_initial_fixture();
     let authority = anchor.authority();
     let initial = anchor.head();
-    assert!(readback::validate_successor_published_commit(initial, authority, 0).is_err());
+    assert_protected_handoff_err(
+        &readback::validate_successor_published_commit(initial, authority, 0),
+        "readback::validate_successor_published_commit(initial, authority, 0)",
+    );
 
     let execution = normal_execution_commit(authority, initial);
     readback::validate_successor_published_commit(&execution, authority, initial.record().position)
         .unwrap();
-    assert!(
-        readback::validate_successor_published_commit(
+    assert_protected_handoff_err(
+        &readback::validate_successor_published_commit(
             &execution,
             authority,
             execution.record().position,
-        )
-        .is_err()
+        ),
+        "readback::validate_successor_published_commit( &execution, authority,...",
     );
 }
 
@@ -282,7 +285,10 @@ fn persisted_plan_binds_exact_authorized_request_and_predecessor() {
     {
         target_signer_public_key.replace_range(..2, "ff");
     }
-    assert!(validate_persisted_plan(&changed, &plan).is_err());
+    assert_protected_handoff_err(
+        &validate_persisted_plan(&changed, &plan),
+        "validate_persisted_plan(&changed, &plan)",
+    );
 
     let mut changed = request.clone();
     if let Some(OperationAuthorizationV1::ProtectedSignerTransfer {
@@ -293,7 +299,10 @@ fn persisted_plan_binds_exact_authorized_request_and_predecessor() {
     {
         instance.incarnation.push_str("-replacement");
     }
-    assert!(validate_persisted_plan(&changed, &plan).is_err());
+    assert_protected_handoff_err(
+        &validate_persisted_plan(&changed, &plan),
+        "validate_persisted_plan(&changed, &plan)",
+    );
 }
 
 #[test]
@@ -303,5 +312,24 @@ fn persisted_plan_rejects_nested_writer_directories() {
     let mut plan = plan(&request, &predecessor);
     plan.successor_writer_directory = plan.predecessor_writer_directory.join("successor");
 
-    assert!(validate_persisted_plan(&request, &plan).is_err());
+    assert_protected_handoff_err(
+        &validate_persisted_plan(&request, &plan),
+        "validate_persisted_plan(&request, &plan)",
+    );
+}
+
+fn assert_protected_handoff_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

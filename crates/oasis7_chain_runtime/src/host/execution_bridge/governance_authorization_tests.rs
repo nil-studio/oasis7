@@ -312,7 +312,7 @@ fn governance_authorization_rejects_resigned_wrong_context_and_forged_action() {
         begin(&mut world);
         world.submit_governance_action(command, proof);
         let journal = world.journal().clone();
-        assert!(execute(&mut world).is_err(), "case {case}");
+        assert_governance_authorization_err(&execute(&mut world), format!("case {case}"));
         assert!(world.governance_validator_admissions().is_empty());
         assert!(world.state().governance_authorization_nonces.is_empty());
         assert_eq!(to_cbor(world.journal()).unwrap(), to_cbor(journal).unwrap());
@@ -328,7 +328,7 @@ fn governance_authorization_duplicate_nonce_rolls_back_whole_batch() {
     world.submit_governance_action(first.clone(), signed(&world, &first, 1));
     world.submit_governance_action(second.clone(), signed(&world, &second, 1));
     let journal = to_cbor(world.journal()).unwrap();
-    assert!(execute(&mut world).is_err());
+    assert_governance_authorization_err(&execute(&mut world), "execute(&mut world)");
     assert!(world.governance_validator_admissions().is_empty());
     assert!(world.state().governance_authorization_nonces.is_empty());
     assert_eq!(to_cbor(world.journal()).unwrap(), journal);
@@ -342,7 +342,7 @@ fn governance_authorization_enforces_committed_threshold() {
     let mut insufficient = world.clone();
     begin(&mut insufficient);
     insufficient.submit_governance_action(command.clone(), proof.clone());
-    assert!(execute(&mut insufficient).is_err());
+    assert_governance_authorization_err(&execute(&mut insufficient), "execute(&mut insufficient)");
     assert!(insufficient.governance_validator_admissions().is_empty());
     let second = SigningKey::from_bytes(&[73; 32]);
     let signature = second.sign(&proof.signing_bytes(&command).unwrap());
@@ -463,7 +463,7 @@ fn governance_authorization_current_policy_cannot_authorize_itself() {
         world.submit_governance_action(command, proof);
         let result = world.step_with_modules_for_committed_context(&mut NoModules, &context);
         if attacker {
-            assert!(result.is_err());
+            assert_governance_authorization_err(&result, "result");
             assert!(world.governance_validator_admissions().is_empty());
             assert!(world.state().governance_authorization_nonces.is_empty());
         } else {
@@ -483,7 +483,7 @@ fn governance_authorization_raw_action_missing_proof_is_rejected() {
     begin(&mut world);
     world.submit_action(action("unsigned"));
     let before = to_cbor(world.journal()).unwrap();
-    assert!(execute(&mut world).is_err());
+    assert_governance_authorization_err(&execute(&mut world), "execute(&mut world)");
     assert!(world.governance_validator_admissions().is_empty());
     assert!(world.state().governance_authorization_nonces.is_empty());
     assert_eq!(to_cbor(world.journal()).unwrap(), before);
@@ -855,4 +855,20 @@ pub(crate) fn history_successor_with_actions(
             branch: FormalCompletionBranchV1::Normal,
         };
     (after, anchor, candidate, proof)
+}
+
+fn assert_governance_authorization_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
