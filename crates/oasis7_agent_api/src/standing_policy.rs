@@ -523,6 +523,118 @@ pub enum StandingPolicyLifecycleEventV1 {
     },
 }
 
+pub const FLEET_PRIORITY_TIER_CRITICAL_POWER_RELIEF: u8 = 0;
+pub const FLEET_PRIORITY_TIER_CORE_PRODUCTION: u8 = 1;
+pub const FLEET_PRIORITY_TIER_EXTRACTION_HAUL_CLEANUP: u8 = 2;
+
+pub const fn default_fleet_priority_tier() -> u8 {
+    FLEET_PRIORITY_TIER_CORE_PRODUCTION
+}
+
+pub const fn validate_fleet_priority_tier(tier: u8) -> bool {
+    tier <= FLEET_PRIORITY_TIER_EXTRACTION_HAUL_CLEANUP
+}
+
+/// Optional deterministic downstream relay edge attached to a fleet standing policy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StandingPolicyRelayEdgeV1 {
+    pub destination_site_id: String,
+    pub material_kind: String,
+    pub min_batch: u64,
+    pub max_transit_loss_bps: u32,
+}
+
+impl StandingPolicyRelayEdgeV1 {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !is_valid_standing_policy_identifier(&self.destination_site_id) {
+            return Err("invalid relay destination_site_id");
+        }
+        if !is_valid_standing_policy_identifier(&self.material_kind) {
+            return Err("invalid relay material_kind");
+        }
+        if self.min_batch == 0 {
+            return Err("relay min_batch must be >= 1");
+        }
+        if self.max_transit_loss_bps > 10_000 {
+            return Err("relay max_transit_loss_bps must be <= 10_000");
+        }
+        Ok(())
+    }
+}
+
+/// Additive fleet extension keeping `StandingPolicyV1` wire/struct literals unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StandingPolicyFleetExtensionV1 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_edge: Option<StandingPolicyRelayEdgeV1>,
+    #[serde(default = "default_fleet_priority_tier")]
+    pub fleet_priority_tier: u8,
+}
+
+impl Default for StandingPolicyFleetExtensionV1 {
+    fn default() -> Self {
+        Self {
+            relay_edge: None,
+            fleet_priority_tier: default_fleet_priority_tier(),
+        }
+    }
+}
+
+impl StandingPolicyFleetExtensionV1 {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !validate_fleet_priority_tier(self.fleet_priority_tier) {
+            return Err("fleet_priority_tier must be 0, 1, or 2");
+        }
+        if let Some(edge) = &self.relay_edge {
+            edge.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Slot-derived fleet role label (`SensorPack > LogisticsDrone > ModuleRack > Command`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DerivedFleetRoleV1 {
+    Scout,
+    Hauler,
+    Operator,
+    Command,
+}
+
+impl DerivedFleetRoleV1 {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Scout => "scout",
+            Self::Hauler => "hauler",
+            Self::Operator => "operator",
+            Self::Command => "command",
+        }
+    }
+}
+
+/// Lightweight badge metadata for an active capability slot mounted on a fleet agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetSlotHealthBadgeV1 {
+    pub kind: crate::world_action::capability_backpressure::CapabilityItemKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_service_units: Option<u32>,
+}
+
+/// Projected fleet role derived strictly from authoritative mounted capability slots.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetRoleProjectionV1 {
+    pub agent_id: String,
+    pub role: DerivedFleetRoleV1,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_capability_kind:
+        Option<crate::world_action::capability_backpressure::CapabilityItemKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_service_units: Option<u32>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
