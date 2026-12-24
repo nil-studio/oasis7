@@ -2337,6 +2337,57 @@
       {
         "fact": [
           "internal-no-default",
+          "oasis7_chain_host_services",
+          "crates/oasis7_chain_host_services/Cargo.toml",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_node"
+        ],
+        "state": "pending",
+        "reason": "Preserve default-features = false on oasis7_node when extracting L3 oasis7_chain_host_services (#10830).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10830,
+        "exit_condition": "Consume in #10830 when crates/oasis7_chain_host_services is created."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_host_services",
+          "crates/oasis7_chain_host_services/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Preserve default-features = false on oasis7_runtime when extracting L3 oasis7_chain_host_services (#10830).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10830,
+        "exit_condition": "Consume in #10830 when crates/oasis7_chain_host_services is created."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_chain_host_services",
+          "crates/oasis7_chain_host_services/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_world_service"
+        ],
+        "state": "pending",
+        "reason": "Preserve default-features = false on oasis7_world_service when extracting L3 oasis7_chain_host_services (#10830).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10830,
+        "exit_condition": "Consume in #10830 when crates/oasis7_chain_host_services is created."
+      },
+      {
+        "fact": [
+          "internal-no-default",
           "oasis7_chain_node_ops",
           "crates/oasis7_chain_node_ops/Cargo.toml",
           "oasis7_node",
