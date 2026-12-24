@@ -1,7 +1,6 @@
-use ed25519_dalek::{Signer, SigningKey};
 use oasis7_bft_protocol::v2::{BftCommitCertificateV2, BftProposalV2, BftVoteV2};
 use oasis7_consensus_tendermint::tendermint_v2::BftProposalIntentV2;
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 
 use super::binding::{BftSignerBindingV2, BftSignerErrorV2, invalid};
 use super::install::{
@@ -87,40 +86,6 @@ pub(crate) struct SignedBftSignerRequestV2 {
     pub body: BftSignerRequestBodyV2,
     pub requester_public_key: String,
     pub requester_signature_hex: String,
-}
-
-impl SignedBftSignerRequestV2 {
-    pub(crate) fn sign(
-        binding: &BftSignerBindingV2,
-        authentication_key: &SigningKey,
-        lease: Option<BftSignerLeaseCredentialV2>,
-        command: BftSignerCommandV2,
-        challenge: String,
-    ) -> Result<Self, BftSignerErrorV2> {
-        if hex::encode(authentication_key.verifying_key().to_bytes())
-            != binding.requester_auth_public_key
-        {
-            return Err(invalid("BFT V2 requester key differs from pinned binding"));
-        }
-        validate_nonce(&challenge, "request challenge")?;
-        let body = BftSignerRequestBodyV2 {
-            schema_version: 2,
-            binding_digest: binding.digest()?,
-            challenge,
-            lease,
-            command,
-        };
-        let preimage = super::crypto::framed_cbor(
-            BFT_SIGNER_REQUEST_DOMAIN_V2,
-            &body,
-            super::crypto::BFT_SIGNER_MAX_SIGNING_BYTES_V2,
-        )?;
-        Ok(Self {
-            body,
-            requester_public_key: binding.requester_auth_public_key.clone(),
-            requester_signature_hex: hex::encode(authentication_key.sign(&preimage).to_bytes()),
-        })
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,28 +188,6 @@ pub(crate) fn request_digest(
     super::crypto::digest_hex(BFT_SIGNER_REQUEST_DIGEST_DOMAIN_V2, &request.body)
 }
 
-pub(crate) fn validate_reply(
-    binding: &BftSignerBindingV2,
-    trust: &super::binding::BftSignerTrustV2,
-    request: &SignedBftSignerRequestV2,
-    reply: &SignedBftSignerReplyV2,
-) -> Result<(), BftSignerErrorV2> {
-    let digest = request_digest(request)?;
-    if reply.body.schema_version != 2
-        || reply.body.binding_digest != binding.digest()?
-        || reply.body.request_digest != digest
-        || reply.body.challenge != request.body.challenge
-    {
-        return Err(invalid("BFT V2 provider reply does not bind the request"));
-    }
-    super::crypto::verify_signature(
-        BFT_SIGNER_REPLY_DOMAIN_V2,
-        &reply.body,
-        &reply.provider_signature_hex,
-        &trust.provider_public_key,
-    )
-}
-
 pub(crate) fn encode_frame<T: Serialize>(value: &T) -> Result<Vec<u8>, BftSignerErrorV2> {
     let body = super::crypto::encode_bounded(value, BFT_SIGNER_MAX_WIRE_FRAME_BYTES_V2)?;
     let len = u32::try_from(body.len()).map_err(|_| invalid("BFT V2 TCP frame length overflow"))?;
@@ -252,29 +195,6 @@ pub(crate) fn encode_frame<T: Serialize>(value: &T) -> Result<Vec<u8>, BftSigner
     frame.extend_from_slice(&len.to_be_bytes());
     frame.extend_from_slice(&body);
     Ok(frame)
-}
-
-pub(crate) fn read_frame<T: DeserializeOwned + Serialize>(
-    stream: &mut impl std::io::Read,
-) -> Result<T, BftSignerErrorV2> {
-    let mut header = [0u8; 4];
-    stream
-        .read_exact(&mut header)
-        .map_err(|error| invalid(format!("BFT V2 TCP frame header: {error}")))?;
-    let len = usize::try_from(u32::from_be_bytes(header))
-        .map_err(|_| invalid("BFT V2 TCP frame length conversion"))?;
-    if len == 0 || len > BFT_SIGNER_MAX_WIRE_FRAME_BYTES_V2 {
-        return Err(invalid("BFT V2 TCP frame length is outside its bound"));
-    }
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(len)
-        .map_err(|_| invalid("BFT V2 TCP frame allocation failed"))?;
-    bytes.resize(len, 0);
-    stream
-        .read_exact(&mut bytes)
-        .map_err(|error| invalid(format!("BFT V2 TCP frame body: {error}")))?;
-    super::crypto::decode_bounded(&bytes, BFT_SIGNER_MAX_WIRE_FRAME_BYTES_V2)
 }
 
 fn validate_nonce(value: &str, label: &str) -> Result<(), BftSignerErrorV2> {

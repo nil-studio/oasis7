@@ -6663,7 +6663,6 @@ dependencies = [
  "oasis7_bft_protocol",
  "oasis7_cas",
  "oasis7_consensus_tendermint",
- "polling",
  "serde",
  "serde_cbor_2",
 ]
