@@ -665,24 +665,39 @@ fn task_factory_selection_denial_is_signed_read_only_and_bound_to_exact_request(
     let mut changed = proof.clone();
     changed.request.factory_id = "other-choice".into();
     changed = sign_read_request(path, changed.request, &f.delegate).unwrap();
-    assert!(verify_private_reply(path, &changed, &response, &f.signer.public_key_hex).is_err());
+    assert_task_quote_drift_err(
+        &verify_private_reply(path, &changed, &response, &f.signer.public_key_hex),
+        "verify_private_reply(path, &changed, &response, &f.signer.public_key_...",
+    );
     let mut tampered = response.clone();
     let TaskFactoryQuoteResponseV1::Denied(denial) = &mut tampered.payload else {
         unreachable!()
     };
     denial.no_action_submitted = false;
-    assert!(tampered.payload.validate_against(&proof).is_err());
-    assert!(verify_private_reply(path, &proof, &tampered, &f.signer.public_key_hex).is_err());
+    assert_task_quote_drift_err(
+        &tampered.payload.validate_against(&proof),
+        "tampered.payload.validate_against(&proof)",
+    );
+    assert_task_quote_drift_err(
+        &verify_private_reply(path, &proof, &tampered, &f.signer.public_key_hex),
+        "verify_private_reply(path, &proof, &tampered, &f.signer.public_key_hex)",
+    );
     let mut wrong_context = response.clone();
     let TaskFactoryQuoteResponseV1::Denied(denial) = &mut wrong_context.payload else {
         unreachable!()
     };
     denial.context.fence.agent_id = "other-agent".into();
-    assert!(wrong_context.payload.validate_against(&proof).is_err());
+    assert_task_quote_drift_err(
+        &wrong_context.payload.validate_against(&proof),
+        "wrong_context.payload.validate_against(&proof)",
+    );
     let foreign = sign_read_request("key", (), &hex::encode([24; 32]))
         .unwrap()
         .subject_public_key;
-    assert!(verify_private_reply(path, &proof, &response, &foreign).is_err());
+    assert_task_quote_drift_err(
+        &verify_private_reply(path, &proof, &response, &foreign),
+        "verify_private_reply(path, &proof, &response, &foreign)",
+    );
     assert_eq!(
         before,
         f.driver
@@ -1046,3 +1061,19 @@ fn task_quote_rejects_drifted_lineage_regressed_tick_hash_mismatch_and_expiry() 
 
 #[path = "world_service_task_progression_quote.rs"]
 mod progression_quote;
+
+fn assert_task_quote_drift_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

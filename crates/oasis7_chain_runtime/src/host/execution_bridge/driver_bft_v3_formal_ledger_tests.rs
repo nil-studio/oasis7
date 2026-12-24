@@ -259,19 +259,23 @@ fn publication_recovery() {
     }
 }
 fn missing_origin() {
-    for populated in [false, true] {
-        missing_origin_case(populated);
-    }
-}
-fn missing_origin_case(populated: bool) {
     let h = qualified_handoff_v3();
     let input = fixture(&h);
+    for populated in [false, true] {
+        missing_origin_case(&h, &input, populated);
+    }
+}
+fn missing_origin_case(
+    h: &QualifiedH<BftProfileTargetV2>,
+    input: &PrivateHeaderPrefixV3,
+    populated: bool,
+) {
     let root = Scratch::new();
     let store = cas(root.path());
-    let (height, id) = target(&input);
-    let ledger = open(&h, root.path(), &store, true).unwrap();
+    let (height, id) = target(input);
+    let ledger = open(h, root.path(), &store, true).unwrap();
     if populated {
-        ledger.install_prefix(&input, height, &id).unwrap();
+        ledger.install_prefix(input, height, &id).unwrap();
     } else {
         drop(ledger);
     }
@@ -280,12 +284,12 @@ fn missing_origin_case(populated: bool) {
     assert_eq!(shards.len(), 1);
     store.remove_pin_scope_shard(scope, &shards[0]).unwrap();
     assert!(
-        open(&h, root.path(), &store, false)
+        open(h, root.path(), &store, false)
             .expect_err_msg("missing origin pin shard must fail reopen")
             .contains("ledger_origin")
     );
     assert!(
-        open(&h, root.path(), &store, true)
+        open(h, root.path(), &store, true)
             .expect_err_msg("install must not heal lost original retention")
             .contains("ledger_origin"),
         "install must not heal lost original retention"

@@ -73,7 +73,7 @@ fn process_worker() {
     };
     let result = ensure(Path::new(&path), false);
     if std::env::var_os("OASIS7_IDENTITY_TEST_FAIL_AT").is_some() {
-        assert!(result.is_err());
+        assert_keypair_transaction_err(&result, "result");
     } else {
         result.unwrap();
     }
@@ -151,7 +151,7 @@ fn partial_candidate_and_changed_target_are_preserved_and_blocked() {
             fs::write(fixture.candidate(), "torn nonempty candidate").unwrap();
         }
         let candidate = fs::read(fixture.candidate()).unwrap();
-        assert!(ensure(&fixture.0, false).is_err());
+        assert_keypair_transaction_err(&ensure(&fixture.0, false), "ensure(&fixture.0, false)");
         assert_eq!(fs::read(fixture.candidate()).unwrap(), candidate);
         assert!(!fixture.intent().complete);
     }
@@ -219,7 +219,7 @@ fn legacy_lock_and_untrusted_candidates_are_not_adopted() {
     let child = fixture.stopped("prepared");
     kill(child);
     fs::write(fixture.candidate(), "corrupted").unwrap();
-    assert!(ensure(&fixture.0, false).is_err());
+    assert_keypair_transaction_err(&ensure(&fixture.0, false), "ensure(&fixture.0, false)");
     assert!(!fixture.0.exists());
 }
 
@@ -242,7 +242,7 @@ fn existing_identity_is_adopted_without_rotation_and_loss_is_blocked() {
     fs::write(&fixture.0, toml::to_string(&table).unwrap()).unwrap();
     assert_eq!(ensure(&fixture.0, false).unwrap(), original);
     fs::remove_file(&fixture.0).unwrap();
-    assert!(ensure(&fixture.0, false).is_err());
+    assert_keypair_transaction_err(&ensure(&fixture.0, false), "ensure(&fixture.0, false)");
     assert!(!fixture.0.exists());
 }
 
@@ -296,7 +296,10 @@ fn pending_publication_cannot_be_relocated_by_migration() {
         kill(fixture.stopped(stage));
         let destination = fixture.0.parent().unwrap().join("relocated.toml");
         let original_intent = fs::read(sidecar(&fixture.0, ".identity-v2.json")).unwrap();
-        assert!(relocated_metadata(&fixture.0, &destination).is_err());
+        assert_keypair_transaction_err(
+            &relocated_metadata(&fixture.0, &destination),
+            "relocated_metadata(&fixture.0, &destination)",
+        );
         assert!(!destination.exists());
         assert_eq!(
             fs::read(sidecar(&fixture.0, ".identity-v2.json")).unwrap(),
@@ -309,5 +312,21 @@ fn pending_publication_cannot_be_relocated_by_migration() {
                 .is_some()
         );
         assert!(!destination.exists());
+    }
+}
+
+fn assert_keypair_transaction_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

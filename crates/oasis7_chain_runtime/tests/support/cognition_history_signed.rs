@@ -302,9 +302,9 @@ fn signed_modes(modes: impl IntoIterator<Item = u8>) {
                         ValueTreeError::Invalid(_)
                     ))
                 ));
-                assert!(
-                    promote_cognition_history_view_v1(&selected, &s.commit, &memory, || false)
-                        .is_err()
+                assert_cognition_history_signed_err(
+                    &promote_cognition_history_view_v1(&selected, &s.commit, &memory, || false),
+                    "promote_cognition_history_view_v1(&selected, &s.commit, &memory, || f...",
                 );
                 let selected =
                     promote_cognition_history_view_v1(&selected, &accepted, &memory, || false)
@@ -382,7 +382,10 @@ fn signed_modes(modes: impl IntoIterator<Item = u8>) {
             let _ordinary = memory
                 .reserve(ordinary_limit - memory.used(), MemoryClass::Ordinary)
                 .unwrap();
-            assert!(memory.reserve(1, MemoryClass::Ordinary).is_err());
+            assert_cognition_history_signed_err(
+                &memory.reserve(1, MemoryClass::Ordinary),
+                "memory.reserve(1, MemoryClass::Ordinary)",
+            );
             let before = io.physical.reads_remaining;
             io.class = MemoryClass::Ordinary;
             assert!(matches!(
@@ -446,14 +449,20 @@ fn signed_modes(modes: impl IntoIterator<Item = u8>) {
                     .unwrap();
                 cursor.read_exact(&mut prefix).unwrap();
                 cancelled.store(true, Ordering::Release);
-                assert!(cursor.read(&mut prefix).is_err());
+                assert_cognition_history_signed_err(
+                    &cursor.read(&mut prefix),
+                    "cursor.read(&mut prefix)",
+                );
                 assert!(matches!(
                     cursor.take_error(),
                     Some(PageStoreError::Cancelled)
                 ));
                 cancelled.store(false, Ordering::Release);
-                assert!(cursor.read(&mut prefix).is_err());
-                assert!(cursor.finish().is_err());
+                assert_cognition_history_signed_err(
+                    &cursor.read(&mut prefix),
+                    "cursor.read(&mut prefix)",
+                );
+                assert_cognition_history_signed_err(&cursor.finish(), "cursor.finish()");
             }
             // A real root-bound absence audit, not SourceRef::Disabled or an
             // invalid enabled CurrentStateQualification with empty columns.
@@ -869,6 +878,22 @@ fn signed_modes(modes: impl IntoIterator<Item = u8>) {
             let with_proofs = memory.used();
             drop(ready);
             assert!(memory.used() < with_proofs);
+        }
+    }
+}
+
+fn assert_cognition_history_signed_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

@@ -190,12 +190,13 @@ fn reclaim_rolls_forward_each_unique_bucket_and_native_install_matches() {
 
 #[test]
 fn release_consumes_actual_grant_only_when_bond_has_no_source() {
+    let base_state = fixture();
     for status in [
         RestrictedStarterClaimGrantStatus::Issued,
         RestrictedStarterClaimGrantStatus::Expired,
         RestrictedStarterClaimGrantStatus::Revoked,
     ] {
-        let mut state = fixture();
+        let mut state = base_state.clone();
         let grant = RestrictedStarterClaimGrantState {
             source_treasury_bucket_id: SLASH.into(),
             status,

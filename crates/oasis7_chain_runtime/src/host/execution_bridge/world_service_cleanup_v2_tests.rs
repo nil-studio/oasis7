@@ -392,7 +392,10 @@ fn cleanup_v2_catalog_rejects_ignored_additional_cbor_fields() {
     let altered = serde_cbor::to_vec(&value).unwrap();
     let ignored: ConsensusActionPayloadEnvelope = serde_cbor::from_slice(&altered).unwrap();
     assert_eq!(ignored, positive); // Actual old typed Serde would ignore the extra field.
-    assert!(decode_consensus_action_payload_envelope(&altered).is_err());
+    assert_world_service_cleanup_v2_err(
+        &decode_consensus_action_payload_envelope(&altered),
+        "decode_consensus_action_payload_envelope(&altered)",
+    );
 }
 
 // This hook qualifies only catalog admission in this component test. It cannot
@@ -544,10 +547,9 @@ fn cleanup_v2_public_encoder_crosses_node_and_execution_boundaries() {
     );
 
     let unsupported = oasis7_node::NodeRuntime::new(config);
-    assert!(
-        unsupported
-            .submit_consensus_action_payload(1, bytes.clone())
-            .is_err()
+    assert_world_service_cleanup_v2_err(
+        &unsupported.submit_consensus_action_payload(1, bytes.clone()),
+        "unsupported .submit_consensus_action_payload(1, bytes.clone())",
     );
     assert_eq!(
         unsupported
@@ -561,9 +563,9 @@ fn cleanup_v2_public_encoder_crosses_node_and_execution_boundaries() {
     let mut bad_owner = decoded;
     let oasis7_world_service::consensus_action_payload::ConsensusActionPayloadBody::WorldCleanupV2 { request } = &mut bad_owner.body else { unreachable!() };
     request.original.request.cleanup_until_ms.0 += 1;
-    assert!(
-        node.submit_consensus_action_payload(2, serde_cbor::to_vec(&bad_owner).unwrap())
-            .is_err()
+    assert_world_service_cleanup_v2_err(
+        &node.submit_consensus_action_payload(2, serde_cbor::to_vec(&bad_owner).unwrap()),
+        "node.submit_consensus_action_payload(2, serde_cbor::to_vec(&bad_owner...",
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(
@@ -585,15 +587,15 @@ fn cleanup_v2_public_encoder_crosses_node_and_execution_boundaries() {
         serde_cbor::Value::Null,
     );
     let noncanonical = serde_cbor::to_vec(&noncanonical).unwrap();
-    assert!(
-        node.submit_consensus_action_payload(3, noncanonical.clone())
-            .is_err()
+    assert_world_service_cleanup_v2_err(
+        &node.submit_consensus_action_payload(3, noncanonical.clone()),
+        "node.submit_consensus_action_payload(3, noncanonical.clone())",
     );
-    assert!(
-        oasis7_world_service::consensus_action_payload::decode_consensus_action_payload_envelope(
-            &noncanonical
-        )
-        .is_err()
+    assert_world_service_cleanup_v2_err(
+        &oasis7_world_service::consensus_action_payload::decode_consensus_action_payload_envelope(
+            &noncanonical,
+        ),
+        "oasis7_world_service::consensus_action_payload::decode_consensus_acti...",
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
@@ -644,3 +646,19 @@ fn cleanup_v2_alignment_preserves_legacy_public_and_null_auth_envelopes() {
 
 #[path = "world_service_cleanup_v2_scheduler_tests.rs"]
 mod scheduler_tests;
+
+fn assert_world_service_cleanup_v2_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

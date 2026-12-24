@@ -383,7 +383,7 @@ fn saved_candidate_reconciles_lost_decision_without_reexecuting_world() {
         )
     };
     let mut writer = open().unwrap();
-    assert!(open().is_err(), "directory ownership must be exclusive");
+    assert_formal_writer_err(&open(), "directory ownership must be exclusive");
     writer.prepare(&original).unwrap();
     #[cfg(unix)]
     {
@@ -422,7 +422,7 @@ fn saved_candidate_reconciles_lost_decision_without_reexecuting_world() {
     );
     assert_eq!(writer.anchor().head().head(), anchor.head().head());
     assert_eq!(std::fs::read_dir(root.join("attempts")).unwrap().count(), 1);
-    assert!(writer.resume_original().is_err());
+    assert_formal_writer_err(&writer.resume_original(), "writer.resume_original()");
     drop(writer);
     let mut writer = open().unwrap();
     let proof = writer.resume_original().unwrap();
@@ -472,10 +472,16 @@ fn saved_candidate_reconciles_lost_decision_without_reexecuting_world() {
     changed.proof.replica_complete.signature_hex = "00".repeat(64);
     durable_transaction::write_private_file_durable(&published_path, &to_cbor(&changed).unwrap())
         .unwrap();
-    assert!(writer.acknowledge(&record_id).is_err());
+    assert_formal_writer_err(
+        &writer.acknowledge(&record_id),
+        "writer.acknowledge(&record_id)",
+    );
     assert!(root.join("pending.cbor").is_file());
     std::fs::remove_file(&published_path).unwrap();
-    assert!(writer.acknowledge(&record_id).is_err());
+    assert_formal_writer_err(
+        &writer.acknowledge(&record_id),
+        "writer.acknowledge(&record_id)",
+    );
     assert!(root.join("pending.cbor").is_file());
     durable_transaction::write_private_file_durable(&published_path, &bytes).unwrap();
     writer.acknowledge(&record_id).unwrap();
@@ -578,10 +584,9 @@ fn initial_node_bootstrap_is_bound_by_external_activation_closure() {
             changed,
         )
         .unwrap();
-    assert!(
-        altered
-            .authorize(&certificate, &trust, &fixtures::key(4))
-            .is_err()
+    assert_formal_writer_err(
+        &altered.authorize(&certificate, &trust, &fixtures::key(4)),
+        "altered .authorize(&certificate, &trust, &fixtures::key(4))",
     );
     drop(writer);
     std::fs::remove_dir_all(root).unwrap();
@@ -713,4 +718,20 @@ fn check_receipt_scratch(
         writer.pending_continuation().unwrap().as_ref(),
         Some(original)
     );
+}
+
+fn assert_formal_writer_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
