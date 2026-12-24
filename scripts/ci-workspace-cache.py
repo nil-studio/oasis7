@@ -391,9 +391,17 @@ def restore_cache(args, report):
     if not cache.is_dir() or set(path.name for path in cache.iterdir()) != {ARCHIVE_NAME}:
         raise ValueError('workspace cache archive is missing or contains extra files')
     with tempfile.TemporaryDirectory(prefix='workspace-restore-', dir=cache.parent) as directory:
-        restored_rep = archive.unpack_and_restore(cache / ARCHIVE_NAME, Path(directory), ROOT, maximum, consume_source=True)
-        report.update(restored_rep)
         drop_fn = getattr(units, 'drop_vfs_page_cache', None)
+        used_fused = False
+        try:
+            report.update(archive.unpack_and_restore(cache / ARCHIVE_NAME, Path(directory), ROOT, maximum, consume_source=True))
+            used_fused = True
+        except ValueError as err:
+            msg = str(err)
+            if ('unpack-restore' in msg and ('unknown argument' in msg or 'unknown cache-archive subcommand' in msg)):
+                report.update(archive.unpack_archive(cache / ARCHIVE_NAME, Path(directory), maximum))
+            else:
+                raise
         if callable(drop_fn):
             report['archive_page_cache_drop'] = drop_fn([cache / ARCHIVE_NAME], min_bytes=0)
         if args.scope == 'ordinary' and (Path(directory) / 'manifest.json').is_file():
@@ -405,8 +413,11 @@ def restore_cache(args, report):
                 current = identity('ordinary')['components']
                 report['changed_components'] = sorted(f'{t}.{f}' for t, fs in current.items()
                                                       for f, d in fs.items() if previous.get(t, {}).get(f) != d)
-        if (not report.get('restored') and report.get('reason') == 'Cargo configuration paths changed'
-                and args.scope == 'ordinary'):
+        if not used_fused:
+            report.update(units.cache_restore(ROOT, Path(directory), maximum, consume_source=True,
+                                              unrelated_members=unrelated_ordinary_members if args.scope == 'ordinary' else None))
+        elif (not report.get('restored') and report.get('reason') == 'Cargo configuration paths changed'
+              and args.scope == 'ordinary'):
             report.update(units.cache_restore(ROOT, Path(directory), maximum, consume_source=True,
                                               unrelated_members=unrelated_ordinary_members))
         if callable(drop_fn) and report.get('restored'):
