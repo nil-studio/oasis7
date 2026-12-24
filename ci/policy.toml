@@ -106,3 +106,6 @@ enable_rust_planner = true
 enable_evidence_compile_dedup = true
 enable_tier2_dual_pool = true
 enable_rust_selection_output = true
+
+[package_overrides.oasis7_protected_bft_legacy]
+retired = true
