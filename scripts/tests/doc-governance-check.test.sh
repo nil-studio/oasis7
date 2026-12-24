@@ -59,7 +59,7 @@ def check():
     name = Path(sys.argv[0]).stem
     args = sys.argv[1:]
     full = "--full-corpus" in args
-    assert ("--warn-only" in args) == full
+    assert "--warn-only" not in args
     if full:
         assert not set(args) & {"--base", "--head", "--worktree"}
     else:
@@ -382,7 +382,7 @@ assert [call["name"] for call in calls] == names + names, calls
 for call in calls[:3]:
     assert call["args"] == ["--repo-root", root, "--base", head, "--head", head, "--worktree"], call
 for call in calls[3:]:
-    assert call["args"] == ["--warn-only", "--repo-root", root, "--full-corpus"], call
+    assert call["args"] == ["--repo-root", root, "--full-corpus"], call
 PY
 
 # Both scoped failures and full-corpus input/execution errors remain hard failures.
@@ -448,7 +448,7 @@ if (
 fi
 grep -Fq 'trace-validation-missing' "$TMPDIR/full-corpus-system-design.out"
 grep -Fq 'system-design-traceability: full-corpus inventoried 2 professional designs; topic-contracts=1 module-overviews=1 module-contracts=0;' "$TMPDIR/full-corpus-system-design.out"
-grep -Fq '::warning::system-design-traceability: trace-validation-missing' "$TMPDIR/full-corpus-system-design.out"
+grep -Fq 'system-design-traceability: trace-validation-missing: doc/testing/changed.design.md' "$TMPDIR/full-corpus-system-design.out"
 grep -Fq 'module-overview: doc/testing/design.md: inventoried' "$TMPDIR/full-corpus-system-design.out"
 grep -Fqx -- '--base' "$TMPDIR/system-design.args"
 grep -Fqx -- "$fixture_base" "$TMPDIR/system-design.args"

@@ -586,6 +586,28 @@ class DocCargoTestCommandsTests(unittest.TestCase):
             )
             self.assertEqual(rc_invalid, 2)
 
+    def test_full_corpus_strict_scans_all_active_docs_and_skips_archives(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+            (root / "crates/demo/src").mkdir(parents=True)
+            (root / "crates/demo/Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+            (root / "crates/demo/src/lib.rs").write_text("fn live_case() {}\n", encoding="utf-8")
+            (root / "doc/active").mkdir(parents=True)
+            (root / "doc/archive").mkdir(parents=True)
+            (root / "doc/active/guide.md").write_text("- `cargo test -p demo live_case`\n", encoding="utf-8")
+            (root / "doc/archive/old.md").write_text("- `cargo test -p demo archived_gone`\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "clean"], cwd=root, check=True)
+            self.assertEqual(doc_cargo.main(["--repo-root", str(root), "--full-corpus", "--strict"]), 0)
+
+            (root / "doc/active/guide.md").write_text("- `cargo test -p demo missing_symbol`\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "stale"], cwd=root, check=True)
+            self.assertEqual(doc_cargo.main(["--repo-root", str(root), "--full-corpus", "--strict"]), 1)
+
 
 class RustHygieneGitHubIssueTests(unittest.TestCase):
     def test_fetch_github_issue_status_handles_open_closed_pr_404_and_transient_retry(self) -> None:

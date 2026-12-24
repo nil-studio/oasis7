@@ -25,8 +25,9 @@ Checks:
   - Writing conventions, prose terminology and local-path examples are advisory.
   - Selected markdown files over 1000 lines receive an advisory only.
   - Unrelated implementation changes skip documentation content checks.
-  --full-corpus additionally reports historical product and professional design
-  findings as warnings; invalid version inputs and execution errors still fail.
+  --full-corpus additionally enforces full-corpus factual, non-product PRD
+  status-card, cargo-test filter, and three-tier traceability strict checks
+  (writing/format conventions remain warnings).
 USAGE
 }
 
@@ -311,15 +312,30 @@ if [[ -f scripts/check-doc-cargo-test-commands.py && -n "${OASIS7_PRODUCT_DOC_BA
   fi
 fi
 
-# Run historical reports separately, after both scoped strict gates. Their
-# warning policy must never replace or reset a changed-range failure.
+# Run full-corpus strict checks separately, after both scoped strict gates.
+# Factual/relation/cargo-test/three-tier failures block; writing/format conventions warn.
 if ((full_corpus == 1)); then
   for checker in product-doc-content-check doc-core-content-check system-design-traceability-check; do
-    if ! "$PYTHON_BIN" "scripts/${checker}.py" --warn-only \
+    if ! "$PYTHON_BIN" "scripts/${checker}.py" \
       --repo-root "$repo_root" --full-corpus; then
       fail "${checker} full-corpus check failed"
     fi
   done
+  if [[ -f scripts/check-doc-cargo-test-commands.py ]]; then
+    if ! "$PYTHON_BIN" scripts/check-doc-cargo-test-commands.py \
+      --repo-root "$repo_root" \
+      --full-corpus \
+      --strict; then
+      fail "doc cargo test command full-corpus check failed"
+    fi
+  fi
+  if [[ -f scripts/check-governance-hygiene-three-tier-report.py && -f Cargo.toml ]]; then
+    if ! "$PYTHON_BIN" scripts/check-governance-hygiene-three-tier-report.py \
+      --repo-root "$repo_root" \
+      --strict; then
+      fail "three-tier governance strict check failed"
+    fi
+  fi
 fi
 
 if ((failures > 0)); then

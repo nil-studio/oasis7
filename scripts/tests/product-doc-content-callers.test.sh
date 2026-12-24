@@ -74,9 +74,6 @@ for mode in required: required:pr-fast required:main-fast required:periodic-full
     OASIS7_PRODUCT_DOC_BASE="$base_oid" OASIS7_PRODUCT_DOC_HEAD="$head_oid" \
     run_product_doc_governance_check
   expected='./scripts/doc-governance-check.sh --full-corpus'
-  if [[ "$test_tier" == required && "$test_profile" != periodic-full && "$test_profile" != candidate-full ]]; then
-    expected='./scripts/doc-governance-check.sh'
-  fi
   grep -Fqx "$expected" "$tmp_dir/governance-calls.out"
   [[ "$(wc -l <"$tmp_dir/governance-calls.out" | tr -d ' ')" == 1 ]]
   [[ "$(cat "$tmp_dir/governance-range.out")" == "$base_oid
@@ -90,7 +87,7 @@ done
 (unset OASIS7_PRODUCT_DOC_BASE OASIS7_PRODUCT_DOC_HEAD; \
   tier=required OASIS7_CI_PROFILE=pr-fast GITHUB_EVENT_PATH="$tmp_dir/pull_request.json" \
     GITHUB_EVENT_NAME=pull_request GITHUB_SHA="$head_oid" run_product_doc_governance_check)
-grep -Fqx './scripts/doc-governance-check.sh' "$tmp_dir/governance-calls.out"
+grep -Fqx './scripts/doc-governance-check.sh --full-corpus' "$tmp_dir/governance-calls.out"
 [[ "$(cat "$tmp_dir/governance-range.out")" == "$base_oid
 $head_oid" ]]
 
@@ -152,6 +149,8 @@ fi
 grep -Fq "CI requires explicit base/head OIDs" "$tmp_dir/no-event.out"
 
 grep -Fq 'run_system_design_traceability_check()' ./scripts/doc-governance-check.sh
+grep -Fq 'scripts/check-doc-cargo-test-commands.py' ./scripts/doc-governance-check.sh
+grep -Fq 'scripts/check-governance-hygiene-three-tier-report.py' ./scripts/doc-governance-check.sh
 
 full_workflow=.github/workflows/rust.yml
 [ -f .github/workflows/rust-full.yml ] && full_workflow=.github/workflows/rust-full.yml

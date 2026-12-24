@@ -1617,7 +1617,7 @@ def collect_full_corpus(root: Path) -> list[tuple[str, str]]:
     return sorted(documents)
 
 
-def check_full_corpus(root: Path) -> int:
+def check_full_corpus(root: Path, *, warn_only: bool = False) -> int:
     head = run_git(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
     documents = collect_full_corpus(root)
     read_target = lru_cache(maxsize=None)(lambda target: full_corpus_read(root, target))
@@ -1638,11 +1638,14 @@ def check_full_corpus(root: Path) -> int:
             root, root / relative, text,
             read_target, follow_symlinks=False,
         ))
+    mode_note = "historical findings are warnings" if warn_only else "factual relation errors fail; format findings warn"
     print(f"system-design-traceability: full-corpus inventoried {len(documents)} professional designs; "
           f"topic-contracts={len(documents) - roots} module-overviews={roots - root_contracts} "
           f"module-contracts={root_contracts}; "
-          "all lifecycles included; product/fiction/normative overlays excluded; historical findings are warnings")
-    return report_findings(errors, True) if errors else 0
+          f"all lifecycles included; product/fiction/normative overlays excluded; {mode_note}")
+    if not errors:
+        return 0
+    return report_findings(errors, True) if warn_only else report_classified_findings(errors, ADVISORY_CODES)
 
 
 def main() -> int:
@@ -1659,7 +1662,7 @@ def main() -> int:
         if args.base is not None or args.head is not None or args.worktree:
             parser.error("--full-corpus cannot be combined with base/head/worktree")
         try:
-            return check_full_corpus(root)
+            return check_full_corpus(root, warn_only=args.warn_only)
         except (OSError, ValueError, RuntimeError) as exc:
             print(f"system-design-traceability: error: {exc}", file=sys.stderr)
             return 2
