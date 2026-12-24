@@ -4,7 +4,7 @@ use crate::incremental_expected_bytes::Compare;
 use crate::{
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
     incremental_sparse_table::{
-        SparseOverlayMutationPlanV1, mutate_overlay_entry_v1, read_overlay_entry_v1,
+        SparseKeyV1, SparseOverlayMutationPlanV1, mutate_overlay_entry_v1, read_overlay_entry_v1,
     },
 };
 use oasis7_formal_protocol::incremental_execution::{ExecutionFence, PreparedGuard};
@@ -23,25 +23,30 @@ pub fn read_world_text_map_overlay_v1<
     max_payload_bytes: u64,
     output: &mut impl Write,
 ) -> Result<Option<u64>, WorldFieldOverlayErrorV1> {
-    read_overlay_entry_v1(field, key, context, |root, key, bytes, records| {
-        read_text_value(
-            root,
-            key,
-            records.values,
-            MemberReadProfileV1 {
-                codec: MemberPayloadCodecV1::Text,
-                semantic_bytes: bytes,
-                limits: MemberRecordLimitsV1 {
-                    semantic_bytes: records.semantic_bytes,
-                    payload_bytes: max_payload_bytes,
-                    record_bytes: records.record_bytes,
+    read_overlay_entry_v1(
+        field,
+        SparseKeyV1::valid(key),
+        context,
+        |root, key, bytes, records| {
+            read_text_value(
+                root,
+                key,
+                records.values,
+                MemberReadProfileV1 {
+                    codec: MemberPayloadCodecV1::Text,
+                    semantic_bytes: bytes,
+                    limits: MemberRecordLimitsV1 {
+                        semantic_bytes: records.semantic_bytes,
+                        payload_bytes: max_payload_bytes,
+                        record_bytes: records.record_bytes,
+                    },
                 },
-            },
-            output,
-            "world text map UTF-8",
-            records.cancelled,
-        )
-    })
+                output,
+                "world text map UTF-8",
+                records.cancelled,
+            )
+        },
+    )
 }
 #[derive(Debug, Clone, Copy)]
 pub struct WorldTextMapChangeV1<'a> {
@@ -76,7 +81,7 @@ pub fn change_world_text_map_overlay_v1<
     } = change;
     mutate_overlay_entry_v1(
         field,
-        key,
+        SparseKeyV1::valid(key),
         context,
         write,
         guard,

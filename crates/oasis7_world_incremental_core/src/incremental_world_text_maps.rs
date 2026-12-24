@@ -3,7 +3,7 @@ use crate::{
     incremental_field_member::*,
     incremental_field_read::WorldFieldReadContextV1,
     incremental_sparse_table::{
-        SparseTableGenesisCountersV1, SparseTableLabelsV1, SparseTableSchemaV1,
+        SparseKeyV1, SparseTableGenesisCountersV1, SparseTableLabelsV1, SparseTableSchemaV1,
         emit_genesis_entry_v1, emit_genesis_metadata_v1, read_authenticated_entry_v1,
     },
     incremental_utf8_output::read_text_value,
@@ -116,25 +116,30 @@ pub fn read_world_text_map_v1<
     max_payload_bytes: u64,
     output: &mut impl Write,
 ) -> Result<Option<u64>, ValueTreeError> {
-    read_authenticated_entry_v1(field, key, context, |root, key, bytes, context| {
-        read_text_value(
-            root,
-            key,
-            &mut context.values,
-            MemberReadProfileV1 {
-                codec: MemberPayloadCodecV1::Text,
-                semantic_bytes: bytes,
-                limits: MemberRecordLimitsV1 {
-                    semantic_bytes: context.semantic_bytes,
-                    payload_bytes: max_payload_bytes,
-                    record_bytes: context.record_bytes,
+    read_authenticated_entry_v1(
+        field,
+        SparseKeyV1::valid(key),
+        context,
+        |root, key, bytes, context| {
+            read_text_value(
+                root,
+                key,
+                &mut context.values,
+                MemberReadProfileV1 {
+                    codec: MemberPayloadCodecV1::Text,
+                    semantic_bytes: bytes,
+                    limits: MemberRecordLimitsV1 {
+                        semantic_bytes: context.semantic_bytes,
+                        payload_bytes: max_payload_bytes,
+                        record_bytes: context.record_bytes,
+                    },
                 },
-            },
-            output,
-            "world text map UTF-8",
-            &mut context.cancelled,
-        )
-    })
+                output,
+                "world text map UTF-8",
+                &mut context.cancelled,
+            )
+        },
+    )
 }
 #[path = "incremental_world_text_maps_overlay.rs"]
 mod overlay;

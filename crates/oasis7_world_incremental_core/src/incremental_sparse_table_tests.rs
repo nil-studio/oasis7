@@ -1,11 +1,10 @@
 use super::*;
 use crate::{
     incremental_field_member::{MemberRecordLimitsV1, SemanticKeyBudget},
-    incremental_test_pages::{Pages, Writer},
+    incremental_test_pages::{Pages, Writer, io as test_io},
     incremental_world_id_sets::WorldIdSetFieldV1,
     incremental_world_text_maps::WorldTextMapFieldV1,
 };
-use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_proto::memory_budget::MemoryBudget;
 
 #[derive(Debug, Clone, Copy)]
@@ -34,10 +33,10 @@ impl SparseTableSchemaV1 for UnregisteredSchema {
 
 #[test]
 fn sparse_table_descriptor_rejects_unregistered_and_matches_registered_schemas() {
-    assert_eq!(
-        UnregisteredSchema.descriptor().unwrap_err(),
-        ValueTreeError::Invalid("unregistered sparse table")
-    );
+    assert!(matches!(
+        UnregisteredSchema.descriptor(),
+        Err(ValueTreeError::Invalid("unregistered sparse table"))
+    ));
     for field in WorldTextMapFieldV1::ALL {
         let desc = field.descriptor().expect("registered text map field");
         assert_eq!(desc.name, field.name());
@@ -52,7 +51,7 @@ fn sparse_table_descriptor_rejects_unregistered_and_matches_registered_schemas()
 
 #[test]
 fn sparse_table_genesis_matches_direct_metadata_and_member_bytes() {
-    let memory = MemoryBudget::new(8 << 20);
+    let memory = MemoryBudget::new(8 << 20, 64 << 10).expect("memory budget");
     let pages_generic = Pages::with_limit(&memory, 128);
     let pages_direct = Pages::with_limit(&memory, 128);
     let schema = WorldTextMapFieldV1::ModuleArtifactOwners;
@@ -61,8 +60,10 @@ fn sparse_table_genesis_matches_direct_metadata_and_member_bytes() {
     let mut generic_writes: Vec<(StateNamespaceV1, Vec<u8>, Option<[u8; 32]>)> = Vec::new();
     {
         let mut writer = Writer(&pages_generic);
-        let mut io = ValueIoBudget::new(1 << 20);
-        let mut key_work = SemanticKeyBudget::new(1 << 20);
+        let mut io = test_io();
+        let mut key_work = SemanticKeyBudget {
+            bytes_remaining: 1 << 20,
+        };
         let mut ctx = MemberRecordWriteContext {
             sink: &mut writer,
             memory: &memory,
@@ -78,7 +79,11 @@ fn sparse_table_genesis_matches_direct_metadata_and_member_bytes() {
         let mut records = 10u64;
         let mut count = 0u64;
         let mut sink = |write: ReservedValue<ExecutionWriteV1>| {
-            generic_writes.push((write.namespace, write.key.clone(), write.value));
+            generic_writes.push((
+                write.namespace,
+                write.mutation.key.clone(),
+                write.mutation.after,
+            ));
             Ok(())
         };
         let desc = emit_genesis_metadata_v1(schema, &mut ctx, &mut records, &mut sink)
@@ -104,8 +109,10 @@ fn sparse_table_genesis_matches_direct_metadata_and_member_bytes() {
     let mut direct_writes: Vec<(StateNamespaceV1, Vec<u8>, Option<[u8; 32]>)> = Vec::new();
     {
         let mut writer = Writer(&pages_direct);
-        let mut io = ValueIoBudget::new(1 << 20);
-        let mut key_work = SemanticKeyBudget::new(1 << 20);
+        let mut io = test_io();
+        let mut key_work = SemanticKeyBudget {
+            bytes_remaining: 1 << 20,
+        };
         let mut ctx = MemberRecordWriteContext {
             sink: &mut writer,
             memory: &memory,
@@ -135,7 +142,11 @@ fn sparse_table_genesis_matches_direct_metadata_and_member_bytes() {
         )
         .expect("direct metadata");
         let mut sink = |write: ReservedValue<ExecutionWriteV1>| {
-            direct_writes.push((write.namespace, write.key.clone(), write.value));
+            direct_writes.push((
+                write.namespace,
+                write.mutation.key.clone(),
+                write.mutation.after,
+            ));
             Ok(())
         };
         crate::incremental_field_write::emit(
@@ -168,12 +179,14 @@ fn sparse_table_genesis_matches_direct_metadata_and_member_bytes() {
 
 #[test]
 fn sparse_table_genesis_enforces_record_budget_and_cancellation() {
-    let memory = MemoryBudget::new(4 << 20);
+    let memory = MemoryBudget::new(4 << 20, 64 << 10).expect("memory budget");
     let pages = Pages::with_limit(&memory, 64);
     let schema = WorldIdSetFieldV1::RetiredFactories;
     let mut writer = Writer(&pages);
-    let mut io = ValueIoBudget::new(1 << 20);
-    let mut key_work = SemanticKeyBudget::new(1 << 20);
+    let mut io = test_io();
+    let mut key_work = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
 
     // Exhausted record budget must fail before emitting metadata.
     let mut ctx = MemberRecordWriteContext {

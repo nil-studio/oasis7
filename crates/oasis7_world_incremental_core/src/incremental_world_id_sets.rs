@@ -3,7 +3,7 @@ use crate::{
     incremental_field_member::*,
     incremental_field_read::WorldFieldReadContextV1,
     incremental_sparse_table::{
-        SparseTableGenesisCountersV1, SparseTableLabelsV1, SparseTableSchemaV1,
+        SparseKeyV1, SparseTableGenesisCountersV1, SparseTableLabelsV1, SparseTableSchemaV1,
         emit_genesis_entry_v1, emit_genesis_metadata_v1, read_authenticated_entry_v1,
     },
 };
@@ -145,8 +145,7 @@ pub fn world_id_set_contains_v1<
     key: WorldIdSetKeyRefV1<'_>,
     context: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
 ) -> Result<bool, ValueTreeError> {
-    context.check()?;
-    field.check_key(key)?;
+    let validation = field.check_key(key);
     let decode = |root: &[u8; 32],
                   encoded: &WorldFieldKeyV1,
                   bytes: u64,
@@ -157,8 +156,18 @@ pub fn world_id_set_contains_v1<
         Ok(())
     };
     let found = match key {
-        WorldIdSetKeyRefV1::Text(k) => read_authenticated_entry_v1(field, k, context, decode)?,
-        WorldIdSetKeyRefV1::Action(k) => read_authenticated_entry_v1(field, &k, context, decode)?,
+        WorldIdSetKeyRefV1::Text(k) => read_authenticated_entry_v1(
+            field,
+            SparseKeyV1::checked(k, validation),
+            context,
+            decode,
+        )?,
+        WorldIdSetKeyRefV1::Action(k) => read_authenticated_entry_v1(
+            field,
+            SparseKeyV1::checked(&k, validation),
+            context,
+            decode,
+        )?,
     };
     Ok(found.is_some())
 }

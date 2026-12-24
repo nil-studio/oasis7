@@ -164,6 +164,26 @@ pub fn emit_genesis_entry_v1<
     Ok(())
 }
 
+/// Entry key paired with an optional schema-specific validation result that is
+/// checked strictly after context/overlay admission and before descriptor lookup.
+pub struct SparseKeyV1<'a, K: SemanticKeyV1 + ?Sized> {
+    pub key: &'a K,
+    pub validation: Result<(), ValueTreeError>,
+}
+
+impl<'a, K: SemanticKeyV1 + ?Sized> SparseKeyV1<'a, K> {
+    pub fn valid(key: &'a K) -> Self {
+        Self {
+            key,
+            validation: Ok(()),
+        }
+    }
+
+    pub fn checked(key: &'a K, validation: Result<(), ValueTreeError>) -> Self {
+        Self { key, validation }
+    }
+}
+
 /// Perform a metadata-authenticated point read against a fixed state root.
 pub fn read_authenticated_entry_v1<
     S: SparseTableSchemaV1,
@@ -175,7 +195,7 @@ pub fn read_authenticated_entry_v1<
     T,
 >(
     schema: S,
-    key: &K,
+    key: SparseKeyV1<'_, K>,
     context: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
     decode: impl FnOnce(
         &[u8; 32],
@@ -185,6 +205,7 @@ pub fn read_authenticated_entry_v1<
     ) -> Result<T, ValueTreeError>,
 ) -> Result<Option<T>, ValueTreeError> {
     context.check()?;
+    key.validation?;
     let descriptor = schema.descriptor()?;
     let metadata = WorldFieldKeyV1::new(descriptor, WorldFieldRecordKindV1::Metadata, None)
         .map_err(ValueTreeError::Invalid)?;
@@ -193,7 +214,7 @@ pub fn read_authenticated_entry_v1<
         .ok_or(ValueTreeError::Invalid(schema.labels().missing_metadata))?;
     context.records().presence(&root, &metadata, 0)?;
     let (encoded_key, semantic_bytes) =
-        context.key(descriptor, WorldFieldRecordKindV1::Entry, key)?;
+        context.key(descriptor, WorldFieldRecordKindV1::Entry, key.key)?;
     let Some(root) = context.lookup(&encoded_key)? else {
         return Ok(None);
     };
@@ -211,7 +232,7 @@ pub fn read_overlay_entry_v1<
     T,
 >(
     schema: S,
-    key: &K,
+    key: SparseKeyV1<'_, K>,
     context: &mut WorldFieldOverlayContextV1<'_, '_, '_, M, R, E, C>,
     decode: impl FnOnce(
         &[u8; 32],
@@ -222,11 +243,12 @@ pub fn read_overlay_entry_v1<
 ) -> Result<Option<T>, WorldFieldOverlayErrorV1> {
     let labels = schema.labels();
     read_ordinary_overlay(context, labels.overlay_pool, |tx, records, err| {
+        key.validation?;
         let descriptor = schema.descriptor()?;
         let (encoded_key, semantic_bytes, root) = lookup_metadata_backed_entry(
             descriptor,
             labels.missing_metadata,
-            key,
+            key.key,
             tx,
             records,
             err,
@@ -253,7 +275,7 @@ pub fn mutate_overlay_entry_v1<
     CW: FnMut() -> bool,
 >(
     schema: S,
-    key: &K,
+    key: SparseKeyV1<'_, K>,
     context: &mut WorldFieldOverlayContextV1<'_, '_, '_, M, R, E, C>,
     write: &mut MemberRecordWriteContext<'_, W, CW>,
     guard: &PreparedGuard,
@@ -277,6 +299,7 @@ pub fn mutate_overlay_entry_v1<
             live,
             labels.overlay_pool,
         )?;
+        key.validation?;
         let descriptor = schema.descriptor()?;
         let (encoded_key, decision) = {
             let mut cancel = || (cancelled)() || (write.cancelled)();
@@ -291,7 +314,7 @@ pub fn mutate_overlay_entry_v1<
             let (encoded_key, semantic_bytes, root) = lookup_metadata_backed_entry(
                 descriptor,
                 labels.missing_metadata,
-                key,
+                key.key,
                 transaction,
                 &mut records,
                 error,
@@ -309,7 +332,7 @@ pub fn mutate_overlay_entry_v1<
                 finish_single_overlay_write(
                     transaction,
                     schema.namespace(),
-                    key,
+                    key.key,
                     entry,
                     (&encoded_key, labels.writer_key),
                     cancelled,
