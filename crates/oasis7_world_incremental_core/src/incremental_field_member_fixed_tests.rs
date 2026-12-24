@@ -97,7 +97,7 @@ fn fixed_u64x7_is_entry_only_fixed_length_and_cancellable() {
     );
     let mut bytes = raw(&pages, &memory, &record.value_root);
     let codec_at = FIELD_MEMBER_DOMAIN.len() + 2;
-    bytes[codec_at] = 12;
+    bytes[codec_at] = 15;
     record.value_root = store(&mut pages, &memory, &bytes);
     assert!(matches!(
         read(

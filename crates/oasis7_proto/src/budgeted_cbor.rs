@@ -18,9 +18,10 @@ impl From<u64> for DecimalU128 {
     }
 }
 
-impl From<DecimalU128> for u128 {
-    fn from(value: DecimalU128) -> Self {
-        value.0
+impl DecimalU128 {
+    // dark: #10865
+    pub const fn get(self) -> u128 {
+        self.0
     }
 }
 
