@@ -3,6 +3,7 @@ pub mod distributed_checkpoint_lineage;
 pub mod distributed_consensus;
 pub mod distributed_dht;
 pub mod distributed_finality;
+mod distributed_finality_transition;
 pub mod distributed_net;
 pub mod distributed_pos;
 pub mod distributed_proof_verifier;

@@ -453,11 +453,7 @@ pub(in super::super) fn has_idempotency_conflict(
 }
 
 fn canonical_cognition_digest(value: &str) -> bool {
-    let Some(hex) = value.strip_prefix("blake3:") else {
-        return false;
-    };
-    hex.len() == 64
-        && hex
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    value
+        .strip_prefix("blake3:")
+        .is_some_and(oasis7_domain_types::chain_resource_hash::is_canonical_lower_sha256_hex)
 }

@@ -4,7 +4,6 @@ use super::super::world_model::{
 };
 use super::WorldKernel;
 use super::types::WorldEventKind;
-use sha2::{Digest, Sha256};
 
 impl WorldKernel {
     pub(super) fn replay_module_lifecycle_event(
@@ -635,8 +634,4 @@ impl WorldKernel {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hex::encode(hasher.finalize())
-}
+use oasis7_domain_types::chain_resource_hash::sha256_hex;

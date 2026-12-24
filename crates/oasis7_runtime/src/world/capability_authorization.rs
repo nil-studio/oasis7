@@ -450,7 +450,7 @@ pub(in crate::world) fn validate_authority_record_with_validation<
 }
 
 fn is_canonical_grant_id(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    oasis7_domain_types::chain_resource_hash::is_sha256_hex(value)
 }
 
 pub(super) fn validate_agent_identity(

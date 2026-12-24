@@ -6,21 +6,18 @@
 //! modules live under the dedicated `"rule_plan"` builtin module set with real
 //! Ed25519 `modsig:ed25519:v1:` release signatures and DistFS CAS hydration.
 //!
-//! To preserve the `cargo-dev-architecture.json` ring boundary (`oasis7_runtime`
-//! must not depend on `oasis7_distfs` in non-test `[dependencies]`), Runtime
-//! executes local SHA-256 [`oasis7_cas::LocalCasStore`], non-symlink atomic
-//! `module_hash_index.txt`, and Ed25519 release signature verification directly
-//! over `oasis7_cas` and `ed25519_dalek`, matching `oasis7_wasm_materializer::builtin_rule_release`
-//! byte-for-byte.
+//! Runtime delegates Ed25519 release signature verification, non-symlink atomic
+//! `module_hash_index.txt` persistence, and SHA-256 DistFS CAS hydration directly to
+//! [`oasis7_wasm_materializer::builtin_rule_release`].
 
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
-use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore};
+use oasis7_wasm_materializer::builtin_rule_release::{
+    DistfsRuleReleaseReport, VersionedBuiltinRuleRelease, hydrate_versioned_rule_release_to_distfs,
+    load_verified_builtin_wasm_from_distfs_cas, verify_rule_release_ed25519_signature,
+    verify_versioned_rule_release_in_distfs,
+};
 
 use super::{
     BuiltinReleaseManifestEntry, GovernanceFinalityCertificate, Manifest, ModuleAbiContract,
@@ -37,8 +34,6 @@ pub const RULE_FACTORY_WEAR_V0_1_0_VERSION: &str = "0.1.0";
 pub const RULE_FACTORY_WEAR_RELEASE_SIGNER_NODE_ID: &str = "builtin.rule_plan.release.signer.v1";
 pub const RULE_FACTORY_WEAR_RELEASE_SIGNER_PUBLIC_KEY_HEX: &str =
     "2cba27882e45293ce6a2aa9a69ea7334d80f9bb37ad53961c65636ed23085d13";
-
-const BUILTIN_MODULE_HASH_INDEX_FILENAME: &str = "module_hash_index.txt";
 
 const RULE_FACTORY_WEAR_V0_1_0_HASH_MANIFEST: &str =
     include_str!("world/artifacts/rule_factory_wear_v0_1_0.sha256");
@@ -65,19 +60,16 @@ pub struct RuleBuiltinDistfsReport {
     pub preserved_index_entries: usize,
 }
 
-fn is_canonical_lower_hex32(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn is_valid_token(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 256
-        && !value
-            .chars()
-            .any(|ch| ch.is_whitespace() || ch.is_control())
+impl From<DistfsRuleReleaseReport> for RuleBuiltinDistfsReport {
+    fn from(report: DistfsRuleReleaseReport) -> Self {
+        Self {
+            module_id: report.module_id,
+            version: report.version,
+            sha256: report.sha256,
+            byte_len: report.byte_len,
+            preserved_index_entries: report.preserved_index_entries,
+        }
+    }
 }
 
 fn invalid_module_change(reason: impl Into<String>) -> WorldError {
@@ -86,221 +78,48 @@ fn invalid_module_change(reason: impl Into<String>) -> WorldError {
     }
 }
 
-fn decode_lower_hex_exact<const N: usize>(value: &str, field: &str) -> Result<[u8; N], WorldError> {
-    if value.len() != N * 2
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
-        return Err(invalid_module_change(format!(
-            "invalid canonical lowercase hex for {field}"
-        )));
+fn map_rule_release_error(err: impl Into<WorldError>) -> WorldError {
+    match err.into() {
+        WorldError::DistributedValidationFailed { reason } => invalid_module_change(reason),
+        WorldError::SignatureKeyInvalid => invalid_module_change("invalid release verifying key"),
+        other => other,
     }
-    let mut out = [0_u8; N];
-    hex::decode_to_slice(value, &mut out)
-        .map_err(|error| invalid_module_change(format!("failed to decode {field}: {error}")))?;
-    Ok(out)
 }
 
-fn verify_ed25519_release_identity(
-    module_id: &str,
-    wasm_hash: &str,
-    identity: &ModuleArtifactIdentity,
-    signer_public_key_hex: &str,
-) -> Result<(), WorldError> {
-    if !is_valid_token(module_id) || !is_canonical_lower_hex32(wasm_hash) {
-        return Err(invalid_module_change(
-            "invalid rule_plan release digest or module_id",
-        ));
-    }
+fn build_factory_wear_release_descriptor<'a>(
+    expected_sha256: &'a str,
+    wasm_bytes: &'a [u8],
+    identity: &'a ModuleArtifactIdentity,
+) -> Result<VersionedBuiltinRuleRelease<'a>, WorldError> {
     if identity.signature_scheme != ModuleArtifactIdentity::SIGNATURE_SCHEME_ED25519 {
         return Err(invalid_module_change(format!(
-            "expected ed25519 signature_scheme for {module_id}, got {}",
+            "expected ed25519 signature_scheme for {RULE_FACTORY_WEAR_V1_MODULE_ID}, got {}",
             identity.signature_scheme
         )));
     }
-    if !is_canonical_lower_hex32(&identity.source_hash)
-        || !is_canonical_lower_hex32(&identity.build_manifest_hash)
-    {
-        return Err(invalid_module_change(format!(
-            "non-canonical source_hash or build_manifest_hash for {module_id}"
-        )));
-    }
-    let sig_hex = identity
-        .artifact_signature
-        .strip_prefix(ModuleArtifactIdentity::SIGNATURE_PREFIX_ED25519_V1)
-        .ok_or_else(|| {
-            invalid_module_change(format!("missing modsig:ed25519:v1: prefix for {module_id}"))
-        })?;
-    let pub_bytes = decode_lower_hex_exact::<32>(signer_public_key_hex, "signer_public_key")?;
-    let sig_bytes = decode_lower_hex_exact::<64>(sig_hex, "artifact_signature")?;
-    let verifying_key = VerifyingKey::from_bytes(&pub_bytes)
-        .map_err(|err| invalid_module_change(format!("invalid release verifying key: {err}")))?;
-    let signature = Signature::from_bytes(&sig_bytes);
-    let payload = ModuleArtifactIdentity::signing_payload_v1(
-        wasm_hash,
-        &identity.source_hash,
-        &identity.build_manifest_hash,
-        &identity.signer_node_id,
-    );
-    verifying_key
-        .verify(payload.as_slice(), &signature)
-        .map_err(|err| {
-            invalid_module_change(format!(
-                "rule_plan release signature verification failed for {module_id}: {err}"
-            ))
-        })
-}
-
-fn ensure_non_symlink_distfs_root(distfs_root: &Path) -> Result<(), WorldError> {
-    match fs::symlink_metadata(distfs_root) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                return Err(invalid_module_change(
-                    "distfs_root must be a regular non-symlink directory",
-                ));
-            }
-            Ok(())
-        }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(WorldError::Io(err.to_string())),
-    }
-}
-
-fn read_distfs_hash_index_strict(
-    distfs_root: &Path,
-) -> Result<BTreeMap<String, String>, WorldError> {
-    ensure_non_symlink_distfs_root(distfs_root)?;
-    let index_path = distfs_root.join(BUILTIN_MODULE_HASH_INDEX_FILENAME);
-    match fs::symlink_metadata(&index_path) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-                return Err(invalid_module_change(format!(
-                    "{BUILTIN_MODULE_HASH_INDEX_FILENAME} must be a regular non-symlink file"
-                )));
-            }
-        }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(err) => return Err(WorldError::Io(err.to_string())),
-    }
-    let content = fs::read_to_string(&index_path).map_err(|e| WorldError::Io(e.to_string()))?;
-    let mut index = BTreeMap::new();
-    for (line_no, line) in content.lines().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let mut parts = trimmed.split_whitespace();
-        let (Some(module_id), Some(hash), None) = (parts.next(), parts.next(), parts.next()) else {
-            return Err(invalid_module_change(format!(
-                "malformed {BUILTIN_MODULE_HASH_INDEX_FILENAME} line {}",
-                line_no + 1
-            )));
-        };
-        if !is_valid_token(module_id) || !is_canonical_lower_hex32(hash) {
-            return Err(invalid_module_change(format!(
-                "invalid entry in {BUILTIN_MODULE_HASH_INDEX_FILENAME} line {}",
-                line_no + 1
-            )));
-        }
-        if let Some(existing) = index.insert(module_id.to_string(), hash.to_string())
-            && existing != hash
-        {
-            return Err(invalid_module_change(format!(
-                "conflicting duplicate module_id={module_id} in {BUILTIN_MODULE_HASH_INDEX_FILENAME}"
-            )));
-        }
-    }
-    Ok(index)
-}
-
-fn write_distfs_hash_index_atomic(
-    distfs_root: &Path,
-    index: &BTreeMap<String, String>,
-) -> Result<(), WorldError> {
-    ensure_non_symlink_distfs_root(distfs_root)?;
-    fs::create_dir_all(distfs_root).map_err(|e| WorldError::Io(e.to_string()))?;
-    ensure_non_symlink_distfs_root(distfs_root)?;
-    let index_path = distfs_root.join(BUILTIN_MODULE_HASH_INDEX_FILENAME);
-    match fs::symlink_metadata(&index_path) {
-        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
-            return Err(invalid_module_change(format!(
-                "refusing to replace non-regular {BUILTIN_MODULE_HASH_INDEX_FILENAME} target"
-            )));
-        }
-        Ok(_) => {}
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-        Err(err) => return Err(WorldError::Io(err.to_string())),
-    }
-
-    let mut content = String::new();
-    for (module_id, hash) in index {
-        content.push_str(module_id);
-        content.push(' ');
-        content.push_str(hash);
-        content.push('\n');
-    }
-
-    static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(0);
-    let seq = NEXT_TMP_ID.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = distfs_root.join(format!(
-        ".{BUILTIN_MODULE_HASH_INDEX_FILENAME}.rt_tmp.{}.{seq}",
-        std::process::id()
-    ));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let write_res = (|| -> io::Result<()> {
-        let mut tmp_file = opts.open(&tmp_path)?;
-        tmp_file.write_all(content.as_bytes())?;
-        tmp_file.sync_all()?;
-        drop(tmp_file);
-        fs::rename(&tmp_path, &index_path)?;
-        Ok(())
-    })();
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(WorldError::Io(err.to_string()));
-    }
-    Ok(())
+    Ok(VersionedBuiltinRuleRelease {
+        module_id: RULE_FACTORY_WEAR_V1_MODULE_ID,
+        version: RULE_FACTORY_WEAR_V0_1_0_VERSION,
+        expected_sha256,
+        wasm_bytes,
+        source_hash: &identity.source_hash,
+        build_manifest_hash: &identity.build_manifest_hash,
+        signer_node_id: &identity.signer_node_id,
+        signer_public_key_hex: RULE_FACTORY_WEAR_RELEASE_SIGNER_PUBLIC_KEY_HEX,
+        artifact_signature: &identity.artifact_signature,
+    })
 }
 
 /// Loads and verifies a `"rule_plan"` builtin WASM artifact strictly from local
-/// DistFS (`module_hash_index.txt` + SHA-256 [`LocalCasStore`]) without invoking
+/// DistFS (`module_hash_index.txt` + SHA-256 `LocalCasStore`) without invoking
 /// external fetchers or runtime source-compiler subprocesses.
 pub(crate) fn load_verified_rule_plan_wasm_from_distfs_cas(
     distfs_root: &Path,
     module_id: &str,
     expected_hashes: &[&str],
 ) -> Result<Vec<u8>, WorldError> {
-    if !is_valid_token(module_id) {
-        return Err(invalid_module_change("invalid rule_plan module_id"));
-    }
-    if expected_hashes.is_empty()
-        || expected_hashes
-            .iter()
-            .any(|hash| !is_canonical_lower_hex32(hash))
-    {
-        return Err(invalid_module_change("invalid expected SHA-256 hash list"));
-    }
-    let index = read_distfs_hash_index_strict(distfs_root)?;
-    let Some(indexed_hash) = index.get(module_id) else {
-        return Err(invalid_module_change(format!(
-            "missing module_id={module_id} in {BUILTIN_MODULE_HASH_INDEX_FILENAME}"
-        )));
-    };
-    if !expected_hashes.contains(&indexed_hash.as_str()) {
-        return Err(WorldError::BlobHashMismatch {
-            expected: expected_hashes.join(","),
-            actual: indexed_hash.clone(),
-        });
-    }
-    let cas = LocalCasStore::new_with_hash_algorithm(distfs_root, HashAlgorithm::Sha256);
-    Ok(cas.get_verified(indexed_hash)?)
+    load_verified_builtin_wasm_from_distfs_cas(distfs_root, module_id, expected_hashes)
+        .map_err(map_rule_release_error)
 }
 
 pub fn rule_factory_wear_v0_1_0_module_ids() -> Vec<&'static str> {
@@ -355,12 +174,12 @@ pub(crate) fn rule_builtin_wasm_module_artifact_bytes(
         });
     }
     let identity = rule_builtin_module_artifact_identity(module_id, &actual_sha256)?;
-    verify_ed25519_release_identity(
-        module_id,
+    let release = build_factory_wear_release_descriptor(
         &actual_sha256,
+        RULE_FACTORY_WEAR_V0_1_0_ARTIFACT_BYTES,
         &identity,
-        RULE_FACTORY_WEAR_RELEASE_SIGNER_PUBLIC_KEY_HEX,
     )?;
+    verify_rule_release_ed25519_signature(&release).map_err(map_rule_release_error)?;
     Ok(RULE_FACTORY_WEAR_V0_1_0_ARTIFACT_BYTES.to_vec())
 }
 
@@ -384,41 +203,12 @@ pub fn hydrate_rule_factory_wear_v0_1_0_to_distfs(
 ) -> Result<RuleBuiltinDistfsReport, WorldError> {
     let expected_sha256 = rule_factory_wear_v0_1_0_expected_sha256()?;
     let bytes = rule_builtin_wasm_module_artifact_bytes(RULE_FACTORY_WEAR_V1_MODULE_ID)?;
-    let mut index = read_distfs_hash_index_strict(distfs_root)?;
-    if let Some(existing) = index.get(RULE_FACTORY_WEAR_V1_MODULE_ID)
-        && existing != expected_sha256
-    {
-        return Err(invalid_module_change(format!(
-            "refusing to overwrite existing DistFS hash index entry for module_id={RULE_FACTORY_WEAR_V1_MODULE_ID}"
-        )));
-    }
-    let preserved_index_entries = index
-        .keys()
-        .filter(|k| k.as_str() != RULE_FACTORY_WEAR_V1_MODULE_ID)
-        .count();
-
-    let cas = LocalCasStore::new_with_hash_algorithm(distfs_root, HashAlgorithm::Sha256);
-    cas.put(expected_sha256, &bytes)?;
-    let verified = cas.get_verified(expected_sha256)?;
-    if verified != bytes {
-        return Err(WorldError::BlobHashMismatch {
-            expected: expected_sha256.to_string(),
-            actual: sha256_hex(&verified),
-        });
-    }
-    index.insert(
-        RULE_FACTORY_WEAR_V1_MODULE_ID.to_string(),
-        expected_sha256.to_string(),
-    );
-    write_distfs_hash_index_atomic(distfs_root, &index)?;
-
-    Ok(RuleBuiltinDistfsReport {
-        module_id: RULE_FACTORY_WEAR_V1_MODULE_ID.to_string(),
-        version: RULE_FACTORY_WEAR_V0_1_0_VERSION.to_string(),
-        sha256: expected_sha256.to_string(),
-        byte_len: verified.len(),
-        preserved_index_entries,
-    })
+    let identity =
+        rule_builtin_module_artifact_identity(RULE_FACTORY_WEAR_V1_MODULE_ID, expected_sha256)?;
+    let release = build_factory_wear_release_descriptor(expected_sha256, &bytes, &identity)?;
+    hydrate_versioned_rule_release_to_distfs(distfs_root, &release)
+        .map(RuleBuiltinDistfsReport::from)
+        .map_err(map_rule_release_error)
 }
 
 /// Verifies that `distfs_root` contains an intact, Ed25519-signed
@@ -427,31 +217,13 @@ pub fn verify_rule_factory_wear_v0_1_0_in_distfs(
     distfs_root: &Path,
 ) -> Result<RuleBuiltinDistfsReport, WorldError> {
     let expected_sha256 = rule_factory_wear_v0_1_0_expected_sha256()?;
-    let expected_bytes = rule_builtin_wasm_module_artifact_bytes(RULE_FACTORY_WEAR_V1_MODULE_ID)?;
-    let index = read_distfs_hash_index_strict(distfs_root)?;
-    let verified = load_verified_rule_plan_wasm_from_distfs_cas(
-        distfs_root,
-        RULE_FACTORY_WEAR_V1_MODULE_ID,
-        &[expected_sha256],
-    )?;
-    if verified != expected_bytes {
-        return Err(WorldError::BlobHashMismatch {
-            expected: expected_sha256.to_string(),
-            actual: sha256_hex(&verified),
-        });
-    }
-    let preserved_index_entries = index
-        .keys()
-        .filter(|k| k.as_str() != RULE_FACTORY_WEAR_V1_MODULE_ID)
-        .count();
-
-    Ok(RuleBuiltinDistfsReport {
-        module_id: RULE_FACTORY_WEAR_V1_MODULE_ID.to_string(),
-        version: RULE_FACTORY_WEAR_V0_1_0_VERSION.to_string(),
-        sha256: expected_sha256.to_string(),
-        byte_len: verified.len(),
-        preserved_index_entries,
-    })
+    let bytes = rule_builtin_wasm_module_artifact_bytes(RULE_FACTORY_WEAR_V1_MODULE_ID)?;
+    let identity =
+        rule_builtin_module_artifact_identity(RULE_FACTORY_WEAR_V1_MODULE_ID, expected_sha256)?;
+    let release = build_factory_wear_release_descriptor(expected_sha256, &bytes, &identity)?;
+    verify_versioned_rule_release_in_distfs(distfs_root, &release)
+        .map(RuleBuiltinDistfsReport::from)
+        .map_err(map_rule_release_error)
 }
 
 /// Builds the canonical [`ModuleManifest`] for `module.rule_plan.factory_wear_v1`
@@ -623,10 +395,7 @@ pub fn register_rule_factory_wear_v0_1_0_inactive(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_wasm_materializer::builtin_rule_release::{
-        VersionedBuiltinRuleRelease, hydrate_versioned_rule_release_to_distfs,
-        verify_versioned_rule_release_in_distfs,
-    };
+    use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn unique_temp_distfs(label: &str) -> std::path::PathBuf {

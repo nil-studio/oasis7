@@ -18,9 +18,22 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Returns `true` when `value` is a 64-character ASCII hexadecimal digest (case-insensitive).
+pub fn is_sha256_hex(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Returns `true` when `value` is a canonical 64-character lowercase hexadecimal digest (`0-9a-f`).
+pub fn is_canonical_lower_sha256_hex(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{hash_json, sha256_hex};
+    use super::{hash_json, is_canonical_lower_sha256_hex, is_sha256_hex, sha256_hex};
     use std::collections::BTreeMap;
 
     #[test]
@@ -37,5 +50,17 @@ mod tests {
         let encoded = serde_json::to_vec(&values).unwrap();
         assert_eq!(encoded, br#"{"alpha":3,"beta":-7}"#);
         assert_eq!(hash_json(&values).unwrap(), sha256_hex(&encoded));
+    }
+
+    #[test]
+    fn hex_validators_preserve_case_contracts() {
+        let lower = sha256_hex(b"abc");
+        let upper = lower.to_ascii_uppercase();
+        assert!(is_sha256_hex(&lower));
+        assert!(is_sha256_hex(&upper));
+        assert!(is_canonical_lower_sha256_hex(&lower));
+        assert!(!is_canonical_lower_sha256_hex(&upper));
+        assert!(!is_sha256_hex("abcd"));
+        assert!(!is_canonical_lower_sha256_hex(&"g".repeat(64)));
     }
 }

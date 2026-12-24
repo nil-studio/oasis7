@@ -6,15 +6,13 @@
 //! entry without overwriting or dropping any pre-existing index entries.
 
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore};
 use oasis7_proto::world_error::WorldError;
-use sha2::{Digest, Sha256};
 
 pub const BUILTIN_MODULE_HASH_INDEX_FILENAME: &str = "module_hash_index.txt";
 pub const RULE_RELEASE_SIGNATURE_PREFIX_ED25519_V1: &str = "modsig:ed25519:v1:";
@@ -44,9 +42,7 @@ pub struct DistfsRuleReleaseReport {
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hex::encode(hasher.finalize())
+    crate::sha256_hex(bytes)
 }
 
 pub fn is_canonical_lower_hex32(value: &str) -> bool {
@@ -257,34 +253,7 @@ fn write_distfs_module_hash_index(
         content.push('\n');
     }
 
-    static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(0);
-    let seq = NEXT_TMP_ID.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = distfs_root.join(format!(
-        ".{}.tmp.{}.{}",
-        BUILTIN_MODULE_HASH_INDEX_FILENAME,
-        std::process::id(),
-        seq
-    ));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let write_res = (|| -> io::Result<()> {
-        let mut tmp_file = opts.open(&tmp_path)?;
-        tmp_file.write_all(content.as_bytes())?;
-        tmp_file.sync_all()?;
-        drop(tmp_file);
-        fs::rename(&tmp_path, &index_path)?;
-        Ok(())
-    })();
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(WorldError::from(err));
-    }
-    Ok(())
+    oasis7_cas::write_bytes_atomic(&index_path, content.as_bytes())
 }
 
 /// Loads and verifies a builtin WASM artifact strictly from local DistFS

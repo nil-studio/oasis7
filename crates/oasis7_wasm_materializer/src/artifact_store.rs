@@ -225,6 +225,6 @@ fn write_module_hash_index(
         content.push_str(hash);
         content.push('\n');
     }
-    fs::write(index_path, content)?;
+    oasis7_cas::write_bytes_atomic(&index_path, content.as_bytes())?;
     Ok(())
 }

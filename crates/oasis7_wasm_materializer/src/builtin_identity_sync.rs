@@ -1,6 +1,5 @@
 use oasis7_wasm_build::DEFAULT_WASM_TARGET;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
@@ -255,18 +254,8 @@ fn parse_hash_value(token: &str) -> &str {
     token.split_once('=').map(|(_, hash)| hash).unwrap_or(token)
 }
 
-fn is_lowercase_sha256_hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .chars()
-            .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hex::encode(hasher.finalize())
-}
+use crate::builtin_rule_release::is_canonical_lower_hex32 as is_lowercase_sha256_hex;
+use crate::sha256_hex;
 
 fn parse_canonical_platforms(raw_csv: &str) -> Vec<String> {
     let mut seen = BTreeSet::new();

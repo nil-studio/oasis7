@@ -262,16 +262,19 @@ fn spacing_allows(
     existing: &[(GeoPos, i64)],
     min_spacing_cm: f64,
 ) -> bool {
+    if !min_spacing_cm.is_finite() {
+        return false;
+    }
     if min_spacing_cm <= 0.0 {
         return true;
     }
-    let radius_cm = radius_cm as f64;
+    let radius_cm = radius_cm.max(0) as f64;
     for (other_pos, other_radius_cm) in existing {
-        let dx = pos.x_cm - other_pos.x_cm;
-        let dy = pos.y_cm - other_pos.y_cm;
-        let dz = pos.z_cm - other_pos.z_cm;
-        let min_dist = radius_cm + (*other_radius_cm as f64) + min_spacing_cm;
-        if ((dx * dx + dy * dy + dz * dz) as f64) < (min_dist * min_dist) {
+        let dx = (pos.x_cm as f64) - (other_pos.x_cm as f64);
+        let dy = (pos.y_cm as f64) - (other_pos.y_cm as f64);
+        let dz = (pos.z_cm as f64) - (other_pos.z_cm as f64);
+        let min_dist = radius_cm + ((*other_radius_cm).max(0) as f64) + min_spacing_cm;
+        if (dx * dx + dy * dy + dz * dz) < (min_dist * min_dist) {
             return false;
         }
     }
@@ -352,5 +355,24 @@ mod finite_poisson_tests {
         assert_eq!(sample_poisson(&mut rng, f64::NEG_INFINITY), 0);
         assert_eq!(sample_poisson(&mut rng, 0.0), 0);
         assert_eq!(sample_poisson(&mut rng, -1.0), 0);
+    }
+
+    #[test]
+    fn spacing_allows_handles_large_coordinate_deltas_and_rejects_non_finite_spacing() {
+        let origin = GeoPos {
+            x_cm: -4_000_000_000,
+            y_cm: 0,
+            z_cm: 0,
+        };
+        let far = GeoPos {
+            x_cm: 4_000_000_000,
+            y_cm: 0,
+            z_cm: 0,
+        };
+        let existing = vec![(origin, 1_000)];
+        assert!(spacing_allows(&far, 1_000, &existing, 500.0));
+        assert!(!spacing_allows(&far, 1_000, &existing, 9_000_000_000.0));
+        assert!(!spacing_allows(&far, 1_000, &existing, f64::NAN));
+        assert!(!spacing_allows(&far, 1_000, &existing, f64::INFINITY));
     }
 }

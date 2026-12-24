@@ -208,7 +208,7 @@ impl RootedReader {
             .map_err(|error| ObserverLoadError::IntegrityFailure(error.to_string()))
     }
     fn blob(&self, hash: &str) -> Result<Vec<u8>, ObserverLoadError> {
-        if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if !oasis7_domain_types::chain_resource_hash::is_sha256_hex(hash) {
             return Err(ObserverLoadError::SecurityViolation(
                 "invalid CAS hash".into(),
             ));
@@ -554,7 +554,7 @@ impl World {
         }
         for module in snapshot.module_registry.records.values() {
             let hash = &module.manifest.wasm_hash;
-            if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            if !oasis7_domain_types::chain_resource_hash::is_sha256_hex(hash) {
                 return Err(ObserverLoadError::SecurityViolation(
                     "invalid module hash".into(),
                 ));

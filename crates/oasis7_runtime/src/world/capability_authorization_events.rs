@@ -726,9 +726,7 @@ fn validate_grant_body(grant: &CapabilityGrantV2, time: WorldTime) -> Result<(),
     Ok(())
 }
 
-fn is_sha256_hex(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
+use oasis7_domain_types::chain_resource_hash::is_sha256_hex;
 
 pub(super) fn authorization_receipt_hash(
     receipt: &CapabilityAuthorizationAuditReceipt,
