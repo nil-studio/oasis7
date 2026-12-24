@@ -222,10 +222,9 @@ fn alternate_valid_round_proof_for_same_signed_header_is_not_equivocation() {
         machine.proposal_for_round(1).unwrap().header,
         conflicting.header
     );
-    assert!(
-        machine
-            .receive_proposal(conflicting.clone(), true, 103)
-            .is_err()
+    assert_tendermint_v2_machine_err(
+        &machine.receive_proposal(conflicting.clone(), true, 103),
+        "machine .receive_proposal(conflicting.clone(), true, 103)",
     );
     let evidence = machine.proposal_equivocation_evidence().next().unwrap();
     assert_eq!(evidence.0, &same_header_other_proof.header);
@@ -254,10 +253,9 @@ fn conflicting_signed_header_is_retained_when_its_block_fails_schedule_validatio
     invalid_block.parent_commit_ref = "ff".repeat(32);
     let conflicting = plain_proposal(&scope, &set, &schedule, &keys, 0, invalid_block);
     assert_ne!(accepted.header, conflicting.header);
-    assert!(
-        machine
-            .receive_proposal(conflicting.clone(), true, 102)
-            .is_err()
+    assert_tendermint_v2_machine_err(
+        &machine.receive_proposal(conflicting.clone(), true, 102),
+        "machine .receive_proposal(conflicting.clone(), true, 102)",
     );
 
     assert_eq!(machine.proposal_for_round(0), Some(&accepted));
@@ -395,7 +393,10 @@ fn valid_round_proposal_signed_for_another_policy_cannot_enter_the_machine() {
     );
 
     let mut machine = BftConsensusMachineV2::new(schedule, "v1", 100, TIMEOUTS).unwrap();
-    assert!(machine.receive_proposal(conflicting, true, 101).is_err());
+    assert_tendermint_v2_machine_err(
+        &machine.receive_proposal(conflicting, true, 101),
+        "machine.receive_proposal(conflicting, true, 101)",
+    );
     assert!(machine.proposal_for_round(1).is_none());
     assert!(machine.valid().is_none());
     assert!(machine.locked().is_none());
@@ -989,4 +990,20 @@ fn fixture_vote(
         key,
     )
     .unwrap()
+}
+
+fn assert_tendermint_v2_machine_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -161,16 +161,32 @@ fn held_store_rejects_history_and_restore_from_replaced_same_identity_checkout()
         "desktop:test",
     );
     let history = application::history(&store, "machine-test", 10);
-    assert!(
-        restore.is_err(),
-        "historical replacement must not modify original pinned store"
+    assert_context_git_err(
+        &restore,
+        "historical replacement must not modify original pinned store",
     );
-    assert!(
-        history.is_err(),
-        "replacement history must not escape original binding"
+    assert_context_git_err(
+        &history,
+        "replacement history must not escape original binding",
     );
     assert_eq!(
         store.get("machine-test").unwrap().raw_bytes,
         before.raw_bytes
     );
+}
+
+fn assert_context_git_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
