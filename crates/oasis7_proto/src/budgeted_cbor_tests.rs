@@ -741,7 +741,7 @@ fn budgeted_cbor_decodes_canonical_u128_and_rejects_noncanonical_tag2() {
     // and Tag-2 bignum decoding works via preflight + direct frame inspection while rejecting
     // malformed Tag-2 encodings.
     fn read_u64_via_u128(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<u64> {
-        u64::try_from(frame.u128_scalar(span, 0)).map_err(|_| DecodeError::Invalid)
+        u64::try_from(frame.u128_scalar(span, 0)?).map_err(|_| DecodeError::Invalid)
     }
     let u64_wire = serde_cbor::to_vec(&u64::MAX).unwrap();
     let mut lim = work(4096, 256);
