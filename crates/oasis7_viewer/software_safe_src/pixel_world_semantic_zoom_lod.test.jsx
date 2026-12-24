@@ -241,7 +241,7 @@ describe("Round 26 semantic zoom LOD, cursor/stage-center anchored zoom, orphan 
     expect(tierBadge.getAttribute("data-zoom-tier")).toBe("macro");
     const radarMacro = view.getByTestId("tactical-radar-svg");
     expect(within(radarMacro).getByTestId("radar-camera-viewport")).toBeTruthy();
-    expect(radarMacro.textContent).toContain("63%");
+    expect(radarMacro.textContent).toContain("52%");
 
     fireEvent.click(view.getByTestId("pixel-world-zoom-preset-closeup"));
     expect(tierBadge.textContent).toBe("Close-Up");

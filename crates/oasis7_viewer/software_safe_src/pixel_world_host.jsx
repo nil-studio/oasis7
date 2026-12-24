@@ -156,7 +156,7 @@ export function PixelWorldCanvasRenderer(props) {
     if ((event.key === "+" || event.key === "=") && props.onZoomIn) {
       event.preventDefault();
       props.onZoomIn();
-    } else if ((event.key === "-" || event.key === "_") && props.onZoomOut && zoomPercent() > 60) {
+    } else if ((event.key === "-" || event.key === "_") && props.onZoomOut && zoomPercent() > 50) {
       event.preventDefault();
       props.onZoomOut();
     } else if (event.key === "0" && props.onResetCamera) {
@@ -314,14 +314,7 @@ export function PixelWorldCanvasRenderer(props) {
         )}
       </Show>
       <Show when={props.rendererStatus?.() === "ready" && !props.maximized?.()}>
-        <PixelWorldTacticalRadar
-          locale={props.locale}
-          renderState={props.renderState}
-          selection={props.selection}
-          cameraState={props.cameraState}
-          onPanToRatio={props.onPanToRatio}
-          onSelect={props.onSelect}
-        />
+        <PixelWorldTacticalRadar locale={props.locale} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} onPanToRatio={props.onPanToRatio} onSetZoom={props.onSetZoom} onSelect={props.onSelect} />
       </Show>
       <Show when={props.rendererStatus?.() === "ready" && props.onZoomIn && props.onZoomOut && props.onResetCamera}>
         <div
@@ -338,7 +331,7 @@ export function PixelWorldCanvasRenderer(props) {
             aria-keyshortcuts="- _"
             title={tr(props.locale(), "缩小世界画面 (−)", "Zoom out (−)")}
             aria-label={tr(props.locale(), "缩小世界画面", "Zoom out world view")}
-            disabled={zoomPercent() <= 60}
+            disabled={zoomPercent() <= 50}
             onClick={props.onZoomOut}
           >
             −

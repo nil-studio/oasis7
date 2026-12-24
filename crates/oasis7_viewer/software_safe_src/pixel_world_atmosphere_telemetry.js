@@ -116,7 +116,7 @@ export function drawPlanetaryAtmosphereAndContours(
 
   const bounds = renderState?.world_bounds;
   if (!bounds) return;
-  const zoom = clamp(Number(cameraState?.zoom) || 1, 0.6, 3.5);
+  const zoom = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
 
   if (typeof context.save === "function") context.save();
 
@@ -286,7 +286,7 @@ export function drawDualRailCorridorGuide(
   context,
   fromPt,
   toPt,
-  { blocked = false, degraded = false, associated = false, animationMs = 0 } = {},
+  { blocked = false, degraded = false, associated = false, animationMs = 0, spriteScale = 1 } = {},
 ) {
   if (!fromPt || !toPt || typeof context.moveTo !== "function") return;
   const dx = toPt.x - fromPt.x;
@@ -297,12 +297,13 @@ export function drawDualRailCorridorGuide(
   const uy = dy / span;
   const nx = -uy;
   const ny = ux;
-  const trim = 18;
+  const rs = clamp(Number(spriteScale) || 1, 0.72, 1.6);
+  const trim = Math.min(span * 0.34, 19 * rs);
   const sx = fromPt.x + ux * trim;
   const sy = fromPt.y + uy * trim;
   const ex = toPt.x - ux * trim;
   const ey = toPt.y - uy * trim;
-  const railOffset = associated || degraded ? 4.2 : 3.5;
+  const railOffset = (associated || degraded ? 4.2 : 3.5) * clamp(rs, 0.74, 1.45);
 
   // Parallel outer logistics conduit rails
   context.strokeStyle = blocked
