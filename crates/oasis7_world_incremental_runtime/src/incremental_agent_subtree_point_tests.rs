@@ -1,4 +1,3 @@
-#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::*;
 use crate::{
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
@@ -275,7 +274,6 @@ fn ordinary_scalars_preserve_same_transaction_optional_members_and_original_grou
     assert_eq!(accepted.agent_count(), 2);
     assert_eq!(accepted.mailbox_reference_count(), 0);
 }
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn public_getter_n_then_noop_n_plus_one_cancellation_poison_successful_prefix() {
     for write_channel in [false, true] {
@@ -419,7 +417,6 @@ fn public_getter_n_then_noop_n_plus_one_cancellation_poison_successful_prefix() 
     }
 }
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn receiver_requires_option_flag_and_complete_original_group_delta() {
     for removed in [0usize, 1, 7] {
@@ -534,7 +531,6 @@ mod mailbox_tests;
 #[path = "incremental_agent_subtree_source_tests.rs"]
 mod source_tests;
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn recovery_structure_cannot_mint_ordinary_balance_access() {
     let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();

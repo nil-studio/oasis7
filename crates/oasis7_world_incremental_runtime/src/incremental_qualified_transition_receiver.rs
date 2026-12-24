@@ -1,5 +1,5 @@
 //! Shared transition-receiver macros for structural-twin incremental record families.
-pub(crate) use crate::{
+pub use crate::{
     incremental_field_overlay::WorldFieldOverlayErrorV1,
     incremental_field_read::WorldFieldReadContextV1,
     incremental_inventory_value_read::InventoryValueReader,
@@ -8,16 +8,18 @@ pub(crate) use crate::{
     incremental_semantic_key::SemanticKeyBudget,
     incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1},
 };
-pub(crate) use oasis7_formal_protocol::{
+pub use oasis7_formal_protocol::{
     incremental_execution::{
         ExecutionParent, PreparedTransition, TransitionRecordV1, TransitionVerifier,
     },
     incremental_state::{MerkleNodeReader, StateEntryV1, StateRootV1, StateScanBudget},
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
-pub(crate) use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-pub(crate) use std::cell::RefCell;
+pub use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+pub use std::cell::RefCell;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_value_read_transition_receiver_v1 {
     (
         context_ty: $ContextTy:ident,
@@ -216,8 +218,11 @@ macro_rules! define_value_read_transition_receiver_v1 {
         }
     };
 }
-pub(crate) use define_value_read_transition_receiver_v1;
+#[doc(hidden)]
+pub use crate::define_value_read_transition_receiver_v1;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_world_field_transition_receiver_v1 {
     (
         accept_fn: $accept_fn:ident,
@@ -439,4 +444,5 @@ macro_rules! define_world_field_transition_receiver_v1 {
         }
     };
 }
-pub(crate) use define_world_field_transition_receiver_v1;
+#[doc(hidden)]
+pub use crate::define_world_field_transition_receiver_v1;

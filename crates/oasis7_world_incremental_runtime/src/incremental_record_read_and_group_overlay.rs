@@ -19,6 +19,8 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::MemoryClass;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_world_field_record_read_v1 {
     (
         domain: $domain:literal,
@@ -188,9 +190,10 @@ macro_rules! define_world_field_record_read_v1 {
         }
     };
 }
-pub(crate) use define_world_field_record_read_v1;
+#[doc(hidden)]
+pub use crate::define_world_field_record_read_v1;
 
-pub(crate) trait GroupEntryOverlaySpecV1: Copy {
+pub trait GroupEntryOverlaySpecV1: Copy {
     type Value: Copy + PartialEq;
     const MISSING_METADATA: &'static str;
     const ORPHAN_KEY: &'static str;
@@ -279,7 +282,7 @@ fn write_overlay_root_v1<M: MerkleNodeReader>(
     Ok(())
 }
 
-pub(crate) fn read_group_entry_overlay_v1<S, M, R, E, C>(
+pub fn read_group_entry_overlay_v1<S, M, R, E, C>(
     spec: S,
     group_id: &str,
     member_id: &str,
@@ -312,7 +315,7 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn change_group_entry_overlay_v1<S, M, R, E, C, W, CW>(
+pub fn change_group_entry_overlay_v1<S, M, R, E, C, W, CW>(
     spec: S,
     group_id: &str,
     member_id: &str,

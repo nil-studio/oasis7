@@ -1,7 +1,5 @@
-#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::*;
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn explicit_optional_replacement_supports_same_transaction_remove_create_and_scalar_followup() {
     let memory = MemoryBudget::new(96 << 20, 8 << 20).unwrap();
@@ -151,7 +149,6 @@ fn explicit_optional_replacement_supports_same_transaction_remove_create_and_sca
     accepted.validate_binding(&sealed.record.after).unwrap();
 }
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn receiver_checks_row_peer_presence_count_and_monotonic_allocation() {
     for member_count in [0usize, 3, 4] {
@@ -256,7 +253,6 @@ fn receiver_checks_row_peer_presence_count_and_monotonic_allocation() {
     }
 }
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn normal_rows_preserve_burned_ordinals_duplicate_ids_and_cargo_holes() {
     let memory = MemoryBudget::new(96 << 20, 8 << 20).unwrap();

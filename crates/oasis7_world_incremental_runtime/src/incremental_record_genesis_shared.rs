@@ -20,7 +20,7 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 
-pub(crate) fn write_record_metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
+pub fn write_record_metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
     descriptor: FieldDescriptor,
     ctx: &mut MemberRecordWriteContext<'_, W, C>,
 ) -> Result<PresenceRecordV1, MemberRecordError> {
@@ -40,7 +40,7 @@ pub(crate) fn write_record_metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
     )
 }
 
-pub(crate) fn emit_metadata_and_format_marker<
+pub fn emit_metadata_and_format_marker<
     W: ValueNodeWriter,
     C: FnMut() -> bool,
     S: FnMut(ReservedValue<ExecutionWriteV1>) -> Result<(), ValueTreeError>,
@@ -66,11 +66,7 @@ pub(crate) fn emit_metadata_and_format_marker<
     Ok(())
 }
 
-pub(crate) fn write_record_root<
-    K: SemanticKeyV1 + ?Sized,
-    W: ValueNodeWriter,
-    C: FnMut() -> bool,
->(
+pub fn write_record_root<K: SemanticKeyV1 + ?Sized, W: ValueNodeWriter, C: FnMut() -> bool>(
     descriptor: FieldDescriptor,
     schema: [u8; 32],
     key: &K,
@@ -101,7 +97,7 @@ pub(crate) fn write_record_root<
     )
 }
 
-pub(crate) fn append_metadata_row<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool>(
+pub fn append_metadata_row<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool>(
     descriptor: FieldDescriptor,
     namespace: StateNamespaceV1,
     policy: RecordTreeWritePolicyV1,
@@ -125,6 +121,8 @@ pub(crate) fn append_metadata_row<W: StatePageWriter + ValueNodeReader, C: FnMut
 /// Shared body loop for record-family genesis builders.
 /// `poll_cancel_before_spend` is parameterized so evaluation order and
 /// cancellation checkpoints match each family identically.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! build_record_genesis_body_v1 {
     (
         descriptor: $descriptor:expr,
@@ -150,7 +148,7 @@ macro_rules! build_record_genesis_body_v1 {
         } else {
             None
         };
-        let mut root = crate::incremental_record_genesis_shared::append_metadata_row(
+        let mut root = $crate::incremental_record_genesis_shared::append_metadata_row(
             $descriptor,
             $namespace,
             $policy,
@@ -193,4 +191,5 @@ macro_rules! build_record_genesis_body_v1 {
         Ok::<StateRootV1, MemberRecordError>(root)
     }};
 }
-pub(crate) use build_record_genesis_body_v1;
+#[doc(hidden)]
+pub use crate::build_record_genesis_body_v1;

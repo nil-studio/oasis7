@@ -15,7 +15,7 @@ use oasis7_formal_protocol::{
 };
 use std::{cell::RefCell, io::Write};
 
-pub(crate) fn inner_roots_v1<const N: usize, R: ValueNodeReader, C: FnMut() -> bool>(
+pub fn inner_roots_v1<const N: usize, R: ValueNodeReader, C: FnMut() -> bool>(
     root: &StateRootV1,
     keys: &[Option<(WorldFieldKeyV1, u64)>; N],
     records: &mut InventoryValueReader<'_, '_, R, C>,
@@ -46,7 +46,7 @@ pub(crate) fn inner_roots_v1<const N: usize, R: ValueNodeReader, C: FnMut() -> b
     Ok(out)
 }
 
-pub(crate) fn outer_root_v1<R: ValueNodeReader, C: FnMut() -> bool>(
+pub fn outer_root_v1<R: ValueNodeReader, C: FnMut() -> bool>(
     schema: &[u8; 32],
     namespace: StateNamespaceV1,
     key: &(WorldFieldKeyV1, u64),
@@ -72,7 +72,7 @@ pub(crate) fn outer_root_v1<R: ValueNodeReader, C: FnMut() -> bool>(
         .clone())
 }
 
-pub(crate) fn read_relative_value_v1<R: ValueNodeReader, C: FnMut() -> bool>(
+pub fn read_relative_value_v1<R: ValueNodeReader, C: FnMut() -> bool>(
     profile: (MemberPayloadCodecV1, bool, u64),
     root: &[u8; 32],
     key: &(WorldFieldKeyV1, u64),
@@ -96,6 +96,8 @@ pub(crate) fn read_relative_value_v1<R: ValueNodeReader, C: FnMut() -> bool>(
     )
 }
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_relative_record_read {
     (
         prefix: $prefix:literal,
@@ -114,10 +116,10 @@ macro_rules! define_relative_record_read {
         pub enum $ReadEnum {
             RecordAbsent,
             MemberAbsent,
-            Value(crate::incremental_record_value_read::RecordValueV1),
+            Value($crate::incremental_record_value_read::RecordValueV1),
         }
-        const VALUE_LABELS: crate::incremental_record_value_read::RecordReadLabelsV1 =
-            crate::incremental_record_value_read::RecordReadLabelsV1 {
+        const VALUE_LABELS: $crate::incremental_record_value_read::RecordReadLabelsV1 =
+            $crate::incremental_record_value_read::RecordReadLabelsV1 {
                 utf8: concat!($prefix, " UTF-8"),
                 ledger_utf8: concat!($prefix, " ledger UTF-8"),
                 ledger_frame: concat!($prefix, " ledger frame"),
@@ -139,7 +141,7 @@ macro_rules! define_relative_record_read {
             keys: &[Option<(WorldFieldKeyV1, u64)>; $N],
             records: &mut InventoryValueReader<'_, '_, R, C>,
         ) -> Result<[Option<[u8; 32]>; $N], ValueTreeError> {
-            crate::incremental_relative_record_read::inner_roots_v1(root, keys, records, genesis::LABELS)
+            $crate::incremental_relative_record_read::inner_roots_v1(root, keys, records, genesis::LABELS)
         }
         pub(super) fn value<R: ValueNodeReader, C: FnMut() -> bool>(
             cell: $Cell,
@@ -148,9 +150,9 @@ macro_rules! define_relative_record_read {
             records: &mut InventoryValueReader<'_, '_, R, C>,
             max_payload_bytes: u64,
             output: &mut impl Write,
-        ) -> Result<crate::incremental_record_value_read::RecordValueV1, ValueTreeError> {
+        ) -> Result<$crate::incremental_record_value_read::RecordValueV1, ValueTreeError> {
             let (codec, nullable) = cell.profile();
-            crate::incremental_relative_record_read::read_relative_value_v1(
+            $crate::incremental_relative_record_read::read_relative_value_v1(
                 (codec, nullable, cell.integer_max()),
                 root,
                 key,
@@ -166,7 +168,7 @@ macro_rules! define_relative_record_read {
             root: &[u8; 32],
             records: &mut InventoryValueReader<'_, '_, R, C>,
         ) -> Result<StateRootV1, ValueTreeError> {
-            crate::incremental_relative_record_read::outer_root_v1(
+            $crate::incremental_relative_record_read::outer_root_v1(
                 &record.kind.schema(),
                 record.namespace(),
                 key,
@@ -229,7 +231,7 @@ macro_rules! define_relative_record_read {
                     8,
                     &mut io::sink(),
                 )? {
-                    crate::incremental_record_value_read::RecordValueV1::Unsigned(n) => Some(n),
+                    $crate::incremental_record_value_read::RecordValueV1::Unsigned(n) => Some(n),
                     _ => return Err(invalid()),
                 }
             } else {
@@ -279,14 +281,14 @@ macro_rules! define_relative_record_read {
                         1,
                         &mut io::sink(),
                     )? {
-                        crate::incremental_record_value_read::RecordValueV1::Bool(b) => b,
+                        $crate::incremental_record_value_read::RecordValueV1::Bool(b) => b,
                         _ => return Err(invalid()),
                     };
                     if !present
-                        && result != crate::incremental_record_value_read::RecordValueV1::Unit
+                        && result != $crate::incremental_record_value_read::RecordValueV1::Unit
                         || present
                             && $req_fn(cell)
-                            && result == crate::incremental_record_value_read::RecordValueV1::Unit
+                            && result == $crate::incremental_record_value_read::RecordValueV1::Unit
                     {
                         return Err(invalid());
                     }
@@ -359,4 +361,5 @@ macro_rules! define_relative_record_read {
         }
     };
 }
-pub(crate) use define_relative_record_read;
+#[doc(hidden)]
+pub use crate::define_relative_record_read;

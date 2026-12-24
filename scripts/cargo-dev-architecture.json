@@ -3270,6 +3270,9 @@
         },
         {
           "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -3395,6 +3398,9 @@
         },
         {
           "name": "oasis7_observability"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -3505,6 +3511,9 @@
         },
         {
           "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -3654,6 +3663,9 @@
         },
         {
           "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -3805,6 +3817,9 @@
         },
         {
           "name": "oasis7_observability"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -4437,6 +4452,9 @@
         },
         {
           "name": "web-sys"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -4578,6 +4596,9 @@
         },
         {
           "name": "libp2p"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -4863,6 +4884,9 @@
         },
         {
           "name": "oasis7_protected_bft_legacy"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -5148,6 +5172,9 @@
         },
         {
           "name": "oasis7_protected_bft_legacy"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -5451,6 +5478,9 @@
         },
         {
           "name": "oasis7_protected_bft_legacy"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -5867,6 +5897,9 @@
         },
         {
           "name": "oasis7_client_api"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -6124,6 +6157,9 @@
         },
         {
           "name": "oasis7_protected_bft_legacy"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -6452,6 +6488,9 @@
         },
         {
           "name": "oasis7"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -6567,6 +6606,9 @@
         },
         {
           "name": "oasis7"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -6716,6 +6758,9 @@
         },
         {
           "name": "oasis7_world_incremental_core"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -7322,6 +7367,9 @@
         },
         {
           "name": "oasis7_wasm_materializer"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "kinds": [
@@ -7503,6 +7551,9 @@
         },
         {
           "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "allows": [
@@ -8142,6 +8193,9 @@
         },
         {
           "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "allows": [
@@ -8212,6 +8266,9 @@
       "forbidden": [
         {
           "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         },
         {
           "name": "oasis7_distfs"
@@ -8474,6 +8531,9 @@
         },
         {
           "name": "oasis7"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
         }
       ],
       "allows": [
@@ -8777,6 +8837,169 @@
         "default",
         "lightweight",
         "default_test"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "world-incremental-runtime",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#compile-topology-governance",
+      "roots": [
+        {
+          "name": "oasis7_world_incremental_runtime",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "wasm32",
+          "target": "wasm32-unknown-unknown",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_formal_fixture_source"
+        },
+        {
+          "name": "oasis7_formal_fixture_support"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
+          "name": "oasis7_runtime_paged_plan"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_formal"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_legacy_viewer_host"
+        },
+        {
+          "name": "oasis7_wasm_executor"
+        },
+        {
+          "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "oasis7"
+        }
+      ],
+      "allows": [
+        "L1 oasis7_world_incremental_runtime stays bottom-closed between oasis7_world_incremental_core and oasis7_world_incremental, completely free of DistFS, formal fixtures, L2 runtime/node, and L3 hosts (#10905)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "wasm32",
+        "unit-tests"
       ],
       "test_kinds": [
         "normal",
