@@ -594,6 +594,6 @@ fn file_stamp_from_metadata(path: &Path, metadata: &Metadata) -> Result<FileStam
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "storage_metrics_tests.rs"]
 mod tests;

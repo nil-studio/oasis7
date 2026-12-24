@@ -233,6 +233,7 @@ fn import_network_tier_governance_bootstrap(
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn apply_world_governance_registry_overrides(
     config: NodeConfig,
     execution_world_dir: &Path,
@@ -856,10 +857,10 @@ fn node_main_token_controller_signer_policy_from_registry(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "governance_registry_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "governance_signer_completeness_tests.rs"]
 mod signer_completeness_tests;

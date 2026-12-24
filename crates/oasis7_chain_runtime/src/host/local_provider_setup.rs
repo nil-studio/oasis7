@@ -352,7 +352,7 @@ pub(super) fn load_module_artifact_bound(
 #[path = "local_provider_artifact_file_tests.rs"]
 mod artifact_file_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     use crate::cli::CliOptions;

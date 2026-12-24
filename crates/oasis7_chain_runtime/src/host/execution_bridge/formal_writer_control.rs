@@ -24,7 +24,7 @@ mod input;
 #[path = "formal_control_session.rs"]
 pub(in super::super) mod session;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "formal_writer_control_tests.rs"]
 mod tests;
 

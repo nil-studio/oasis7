@@ -338,6 +338,6 @@ fn write_main_token_submit_json_response(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "main_token_submit_api_tests.rs"]
 mod tests;

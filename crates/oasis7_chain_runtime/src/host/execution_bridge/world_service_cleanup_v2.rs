@@ -156,6 +156,6 @@ pub(super) fn apply_cleanup(
     Ok(Default::default())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "world_service_cleanup_v2_tests.rs"]
 mod tests;

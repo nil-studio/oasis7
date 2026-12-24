@@ -358,7 +358,7 @@ fn validate_latest_world_head_proof(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod checkpoint_status_tests {
     use std::fs;
     use std::path::Path;
