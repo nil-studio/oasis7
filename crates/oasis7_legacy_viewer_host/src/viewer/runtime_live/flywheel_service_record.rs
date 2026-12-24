@@ -172,6 +172,16 @@ pub(super) fn build_agent_service_record_view(
     );
     if !own {
         view.visible_custom_callsign = None;
+    } else if view.visible_custom_callsign.is_none()
+        && runtime_state.resolve_live_agent_ownership(aid).is_none()
+        && let Some(pid) = player_id
+        && runtime_state.starter_oc_claims.get(aid).is_some_and(|c| c.player_id == pid)
+        && let Ok(reg) = runtime_state.agent_service_record_registry()
+        && let Some(rec) = reg.callsigns_by_generation.get(&callsign_storage_key(aid, 0))
+        && rec.owner_id == pid
+        && rec.owner_generation == 0
+    {
+        view.visible_custom_callsign = Some(rec.custom_callsign.clone());
     }
     if !retained_domain_events.is_empty() {
         let active_radiation_hazard = has_live_radiation_hazard(runtime_state);

@@ -56,7 +56,8 @@ impl World {
             .map_err(sr_err)
     }
 
-    /// Set or clear an agent's `owner_private` custom callsign via `ModuleStateUpdated`.
+    /// Set or clear an agent's `owner_private` custom callsign via `ModuleStateUpdated`,
+    /// supporting both `agent_claims` and Starter OC (`starter_oc_claims`) live owners.
     pub fn apply_owner_custom_callsign(
         &mut self,
         agent_id: &str,
@@ -64,9 +65,39 @@ impl World {
         raw_callsign: &str,
     ) -> Result<Option<String>, WorldError> {
         let mut s = self.state.clone();
-        let out = s
-            .set_agent_custom_callsign(agent_id, caller_owner_id, raw_callsign)
-            .map_err(sr_err)?;
+        let out = if s.resolve_live_agent_ownership(agent_id).is_some() {
+            s.set_agent_custom_callsign(agent_id, caller_owner_id, raw_callsign)
+                .map_err(sr_err)?
+        } else if s
+            .starter_oc_claims
+            .get(agent_id)
+            .is_some_and(|c| c.player_id == caller_owner_id)
+        {
+            let sanitized = sanitize_custom_callsign(raw_callsign).map_err(sr_err)?;
+            let mut reg = s.agent_service_record_registry().map_err(sr_err)?;
+            let key = callsign_storage_key(agent_id, 0);
+            match &sanitized {
+                Some(cs) => {
+                    reg.callsigns_by_generation.insert(
+                        key,
+                        PrivateCallsignRecordV1 {
+                            agent_id: agent_id.into(),
+                            owner_id: caller_owner_id.into(),
+                            owner_generation: 0,
+                            custom_callsign: cs.clone(),
+                            updated_at_tick: s.time,
+                        },
+                    );
+                }
+                None => {
+                    reg.callsigns_by_generation.remove(&key);
+                }
+            }
+            s.store_agent_service_record_registry(&reg);
+            sanitized
+        } else {
+            return Err(sr_err("caller is not live claim or starter owner"));
+        };
         let tr = format!("service-record-callsign-{agent_id}-{}", self.state.time);
         self.commit_service_record(&s, tr)?;
         Ok(out)
