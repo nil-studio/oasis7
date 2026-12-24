@@ -1087,7 +1087,6 @@
     "oasis7_consensus",
     "oasis7_consensus_membership",
     "oasis7_consensus_tendermint",
-    "oasis7_protected_bft_legacy",
     "oasis7_node",
     "oasis7_node_network",
     "oasis7_node_replication",
@@ -1164,7 +1163,6 @@
         "crates/oasis7_protected_bft/src/**",
         "crates/oasis7_protected_bft/tests/**",
         "crates/oasis7_protected_bft/examples/**",
-        "crates/oasis7_protected_bft_legacy/src/**",
         "crates/oasis7_cas/src/**",
         "crates/oasis7_cas/tests/**",
         "crates/oasis7_formal_bft/src/**",
@@ -2970,9 +2968,6 @@
     "oasis7_protected_bft": {
       "ordinary_package": false
     },
-    "oasis7_protected_bft_legacy": {
-      "ordinary_package": true
-    },
     "oasis7_proto": {
       "ordinary_package": false,
       "support_profile": {
@@ -3323,10 +3318,6 @@
     ],
     "oasis7_protected_bft": [
       "distfs",
-      "formal_process"
-    ],
-    "oasis7_protected_bft_legacy": [
-      "oasis7_required",
       "formal_process"
     ],
     "oasis7_node": [
