@@ -189,7 +189,7 @@ fn formal_full_sync_alternate_service_signature_must_match_its_own_pin() {
     )
     .unwrap();
 
-    assert!(session.sync_latest().is_err());
+    assert_full_sync_failover_err(&session.sync_latest(), "session.sync_latest()");
     assert_eq!(session.active_provider_index, 0);
     assert!(!session.status().ready);
     assert!(!session.status().state_root_verified);
@@ -255,8 +255,14 @@ fn formal_full_sync_compatibility_probe_replays_local_history_when_all_endpoints
 
     let unavailable_primary = "http://127.0.0.1:0".to_owned();
     let unavailable_alternate = "http://127.0.0.2:0".to_owned();
-    assert!(TcpStream::connect("127.0.0.1:0").is_err());
-    assert!(TcpStream::connect("127.0.0.2:0").is_err());
+    assert_full_sync_failover_err(
+        &TcpStream::connect("127.0.0.1:0"),
+        "TcpStream::connect(\"127.0.0.1:0\")",
+    );
+    assert_full_sync_failover_err(
+        &TcpStream::connect("127.0.0.2:0"),
+        "TcpStream::connect(\"127.0.0.2:0\")",
+    );
     let offline_config = config(
         unavailable_primary,
         service_key.clone(),
@@ -409,7 +415,7 @@ fn formal_full_sync_alternates_are_bounded_and_legacy_config_bytes_stay_unchange
             endpoint: seed_endpoint,
             trusted_service_public_key: hex::encode(test_key(94).verifying_key().to_bytes()),
         });
-    assert!(duplicate.validate().is_err());
+    assert_full_sync_failover_err(&duplicate.validate(), "duplicate.validate()");
 
     let mut too_many = base;
     too_many.alternate_endpoints = (0..MAX_SYNC_PROVIDERS)
@@ -420,7 +426,7 @@ fn formal_full_sync_alternates_are_bounded_and_legacy_config_bytes_stay_unchange
             ),
         })
         .collect();
-    assert!(too_many.validate().is_err());
+    assert_full_sync_failover_err(&too_many.validate(), "too_many.validate()");
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -700,4 +706,20 @@ fn formal_full_sync_shared_budget_accumulates_prior_charges_without_publishing()
 
     server.stop().unwrap();
     runtime.lock().unwrap().stop().unwrap();
+}
+
+fn assert_full_sync_failover_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

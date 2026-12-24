@@ -272,10 +272,12 @@ fn governance_authorization_qualified_parent_executes_and_persists_proof() {
 #[test]
 fn governance_authorization_rejects_resigned_wrong_context_and_forged_action() {
     let base_world = qualified_world();
+    let base_command = action("invalid");
+    let base_proof = signed(&base_world, &base_command, 1);
     for case in 0..7 {
         let mut world = base_world.clone();
-        let mut command = action("invalid");
-        let mut proof = signed(&world, &command, 1);
+        let mut command = base_command.clone();
+        let mut proof = base_proof.clone();
         match case {
             0 => {
                 proof.world_id = "other-world".into();
@@ -425,11 +427,13 @@ fn governance_authorization_all_four_actions_share_frozen_parent() {
 #[test]
 fn governance_authorization_current_policy_cannot_authorize_itself() {
     let base_world = qualified_world();
+    let base_command = action("policy");
+    let base_proof = signed(&base_world, &base_command, 1);
+    let context = context(&base_world);
     for attacker in [false, true] {
         let mut world = base_world.clone();
-        let command = action("policy");
-        let mut proof = signed(&world, &command, 1);
-        let context = context(&world);
+        let command = base_command.clone();
+        let mut proof = base_proof.clone();
         world.begin_formal_execution_tick(&context).unwrap();
         let new_signer = SigningKey::from_bytes(&[74; 32]);
         let mut registry = world

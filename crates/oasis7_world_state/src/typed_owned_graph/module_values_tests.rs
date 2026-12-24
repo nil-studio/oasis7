@@ -43,7 +43,7 @@ fn instance_clone_exact_budget_and_source_drop_preserve_owner() {
         source.instance_id.reserve(2048);
         let result = ctx.clone_tick_module_instance_graph(&source, n);
         if available < n {
-            assert!(result.is_err());
+            assert_module_values_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), 1024);
         } else {
@@ -72,7 +72,10 @@ fn instance_parts_and_target_variants_move_only_to_empty_same_pool_slot() {
         .unwrap();
     let mut slot = None;
     let mut wrong = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
-    assert!(owned.prepare_into_slot(&mut slot, &mut wrong).is_err());
+    assert_module_values_err(
+        &owned.prepare_into_slot(&mut slot, &mut wrong),
+        "owned.prepare_into_slot(&mut slot, &mut wrong)",
+    );
     assert!(slot.is_none());
     for source in [
         ModuleInstallTarget::SelfAgent,
@@ -175,7 +178,7 @@ fn admission_freeze_exact_clone_budget_and_complete_parts_transfer() {
         source.reason.reserve(1024);
         let result = ctx.clone_tick_module_admission_freeze_graph(&source, n);
         if available < n {
-            assert!(result.is_err());
+            assert_module_values_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), 1024);
         } else {
@@ -206,11 +209,17 @@ fn admission_freeze_exact_clone_budget_and_complete_parts_transfer() {
         .clone_tick_module_admission_freeze_graph(&source, n)
         .unwrap();
     let mut empty = None;
-    assert!(other.prepare_into_slot(&mut empty, &mut wrong).is_err());
+    assert_module_values_err(
+        &other.prepare_into_slot(&mut empty, &mut wrong),
+        "other.prepare_into_slot(&mut empty, &mut wrong)",
+    );
     assert!(empty.is_none());
     let mut occupied = Some(freeze());
     let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
-    assert!(owner.prepare_into_slot(&mut occupied, &mut fee).is_err());
+    assert_module_values_err(
+        &owner.prepare_into_slot(&mut occupied, &mut fee),
+        "owner.prepare_into_slot(&mut occupied, &mut fee)",
+    );
     assert_eq!(occupied, Some(freeze()));
     assert_eq!(fee.bytes(), 0);
     let owner = ctx
@@ -227,4 +236,20 @@ fn admission_freeze_exact_clone_budget_and_complete_parts_transfer() {
     drop(slot);
     drop(fee);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_module_values_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

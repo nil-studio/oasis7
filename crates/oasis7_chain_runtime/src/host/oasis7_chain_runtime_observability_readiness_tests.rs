@@ -522,17 +522,18 @@ fn public_testnet_sequencer_publication_grace_requires_complete_one_block_parent
             Expected::CriticalNotReady,
         );
     }
+    let base_sequencer_snapshot = publication_test_snapshot(NodeRole::Sequencer, 1_000);
     check_case(
         &mut failures,
         "mainnet tier",
-        &publication_test_snapshot(NodeRole::Sequencer, 1_000),
+        &base_sequencer_snapshot,
         Some(&mainnet),
         Expected::CriticalNotReady,
     );
     check_case(
         &mut failures,
         "unspecified tier",
-        &publication_test_snapshot(NodeRole::Sequencer, 1_000),
+        &base_sequencer_snapshot,
         None,
         Expected::CriticalNotReady,
     );
@@ -563,7 +564,7 @@ fn public_testnet_sequencer_publication_grace_requires_complete_one_block_parent
         }),
     ];
     for (label, mutate) in boundary_mutations {
-        let mut snapshot = publication_test_snapshot(NodeRole::Sequencer, 1_000);
+        let mut snapshot = base_sequencer_snapshot.clone();
         mutate(&mut snapshot);
         check_case(
             &mut failures,
@@ -573,7 +574,7 @@ fn public_testnet_sequencer_publication_grace_requires_complete_one_block_parent
             Expected::CriticalNotReady,
         );
     }
-    let mut cross_height = publication_test_snapshot(NodeRole::Sequencer, 1_000);
+    let mut cross_height = base_sequencer_snapshot.clone();
     cross_height
         .consensus
         .peer_heads
@@ -595,7 +596,7 @@ fn public_testnet_sequencer_publication_grace_requires_complete_one_block_parent
         Some(&public_testnet),
         Expected::CriticalNotReady,
     );
-    let mut stale = publication_test_snapshot(NodeRole::Sequencer, 1_000);
+    let mut stale = base_sequencer_snapshot.clone();
     stale.consensus.peer_heads[0].observed_at_ms = PUBLICATION_TEST_OBSERVED_AT_MS - 30_001;
     check_case(
         &mut failures,
@@ -608,11 +609,11 @@ fn public_testnet_sequencer_publication_grace_requires_complete_one_block_parent
     check_case(
         &mut failures,
         "missing count quorum",
-        &publication_test_snapshot(NodeRole::Sequencer, 1_000),
+        &base_sequencer_snapshot,
         Some(&count_quorum_manifest),
         Expected::CriticalNotReady,
     );
-    let mut conflicting = publication_test_snapshot(NodeRole::Sequencer, 1_000);
+    let mut conflicting = base_sequencer_snapshot.clone();
     let mut conflicting_head = conflicting.consensus.peer_heads[0].clone();
     conflicting_head.node_id = "validator-c".to_string();
     conflicting_head.validator_id = Some("validator-c".to_string());
@@ -626,7 +627,7 @@ fn public_testnet_sequencer_publication_grace_requires_complete_one_block_parent
         Some(&public_testnet),
         Expected::CriticalNotReady,
     );
-    let mut stake_quorum_missing = publication_test_snapshot(NodeRole::Sequencer, 1_000);
+    let mut stake_quorum_missing = base_sequencer_snapshot.clone();
     stake_quorum_missing.consensus.required_stake = 68;
     check_case(
         &mut failures,

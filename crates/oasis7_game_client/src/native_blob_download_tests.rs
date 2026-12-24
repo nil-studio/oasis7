@@ -240,9 +240,9 @@ fn carrier_failures_precede_every_provisional_callback() {
         "redirect",
         "conflicting-length",
     ] {
-        assert!(
-            exchange(mode, DATA, |_| panic!("unverified bytes: {mode}")).is_err(),
-            "{mode}"
+        assert_native_blob_download_err(
+            &exchange(mode, DATA, |_| panic!("unverified bytes: {mode}")),
+            mode,
         );
     }
 }
@@ -257,15 +257,18 @@ fn late_framing_hash_length_timeout_and_sink_failures_never_complete() {
         "empty",
         "stall",
     ] {
-        assert!(exchange(mode, DATA, |_| Ok(())).is_err(), "{mode}");
+        assert_native_blob_download_err(&exchange(mode, DATA, |_| Ok(())), mode);
     }
-    assert!(exchange("ok", DATA, |_| Err(io::ErrorKind::BrokenPipe.into())).is_err());
-    assert!(
-        exchange_with_timeout("length", DATA, Some(Duration::from_millis(100)), |_| {
+    assert_native_blob_download_err(
+        &exchange("ok", DATA, |_| Err(io::ErrorKind::BrokenPipe.into())),
+        "exchange(\"ok\", DATA, |_| Err(io::ErrorKind::BrokenPipe.into()))",
+    );
+    assert_native_blob_download_err(
+        &exchange_with_timeout("length", DATA, Some(Duration::from_millis(100)), |_| {
             thread::sleep(Duration::from_millis(180));
             Ok(())
-        })
-        .is_err()
+        }),
+        "exchange_with_timeout(\"length\", DATA, Some(Duration::from_millis(100)...",
     );
 }
 #[test]
@@ -295,18 +298,34 @@ fn invalid_local_inputs_do_not_contact_the_endpoint() {
             8 => f.certificate[0] ^= 1,
             _ => f.session = SigningKey::from_bytes(&[9; 32]),
         }
-        assert!(
-            download_blob(
+        assert_native_blob_download_err(
+            &download_blob(
                 &f.config,
                 f.request,
                 &f.certificate,
                 &f.session,
-                |_| panic!()
-            )
-            .is_err()
+                |_| panic!(),
+            ),
+            "download_blob( &f.config, f.request, &f.certificate, &f.session, |_| ...",
         );
         assert!(matches!(listener.accept(), Err(e) if e.kind() == io::ErrorKind::WouldBlock));
     }
 }
 #[path = "native_blob_download_tls_tests.rs"]
 mod tls;
+
+fn assert_native_blob_download_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}
