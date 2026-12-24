@@ -38,13 +38,13 @@ use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_geometry::space_distance_cm;
 use std::collections::BTreeSet;
 
-pub(super) const GOVERNANCE_MIN_VOTING_WINDOW_TICKS: u64 = 1;
-pub(super) const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
-pub(super) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
-pub(super) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
-pub(super) const WAR_MAX_INTENSITY: u32 = 10;
-pub(super) const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
-pub(super) const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
+pub(crate) const GOVERNANCE_MIN_VOTING_WINDOW_TICKS: u64 = 1;
+pub(crate) const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
+pub(crate) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
+pub(crate) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
+pub(crate) const WAR_MAX_INTENSITY: u32 = 10;
+pub(crate) const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
+pub(crate) const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
 const WAR_DECLARE_BASE_ELECTRICITY_COST: i64 = 12;
 const WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY: i64 = 4;
 const WAR_DECLARE_BASE_DATA_COST: i64 = 8;
@@ -52,7 +52,7 @@ const WAR_DECLARE_DATA_COST_PER_INTENSITY: i64 = 3;
 
 const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
 
-pub(super) fn canonical_alliance_id(id: &str) -> &str {
+pub(crate) fn canonical_alliance_id(id: &str) -> &str {
     id.trim()
 }
 
@@ -74,7 +74,7 @@ pub(crate) mod action_to_event_economy;
 mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
 mod action_to_event_policy_contract;
-pub(in crate::world) use oasis7_runtime_kernel::world::action_to_event_policy_contract_rejection;
+pub(crate) use oasis7_runtime_kernel::world::action_to_event_policy_contract_rejection;
 pub(super) mod collect_data_command;
 mod core_policy_root;
 mod main_token;
@@ -102,7 +102,7 @@ impl World {
     // Internal helpers
     // ---------------------------------------------------------------------
 
-    pub(super) fn agent_alliance_id(&self, agent_id: &str) -> Option<&str> {
+    pub(crate) fn agent_alliance_id(&self, agent_id: &str) -> Option<&str> {
         self.state
             .alliances
             .iter()
@@ -110,7 +110,7 @@ impl World {
             .map(|(alliance_id, _)| alliance_id.as_str())
     }
 
-    pub(super) fn alliance_has_active_war(&self, alliance_id: &str) -> bool {
+    pub(crate) fn alliance_has_active_war(&self, alliance_id: &str) -> bool {
         self.state.wars.values().any(|war| {
             war.active
                 && (war.aggressor_alliance_id == alliance_id
@@ -118,7 +118,7 @@ impl World {
         })
     }
 
-    pub(super) fn war_mobilization_costs(intensity: u32) -> (i64, i64) {
+    pub(crate) fn war_mobilization_costs(intensity: u32) -> (i64, i64) {
         let intensity = i64::from(intensity.max(1));
         let electricity = WAR_DECLARE_BASE_ELECTRICITY_COST
             .saturating_add(intensity.saturating_mul(WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY));

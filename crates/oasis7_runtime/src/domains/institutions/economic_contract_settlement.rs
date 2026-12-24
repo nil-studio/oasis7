@@ -6,13 +6,13 @@ use crate::{EconomicContractFulfillmentKind, EconomicContractStatus, WorldTime};
 use oasis7_agent_api::world_action::ResourceKind;
 use std::fmt;
 
-pub(super) trait SettlementRead<'a>: ContractRead<'a> {
+pub(crate) trait SettlementRead<'a>: ContractRead<'a> {
     fn treasury(&mut self, kind: ResourceKind) -> Result<i64, Self::Error>;
     fn reputation(&mut self, id: &str) -> Result<i64, Self::Error>;
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct SettlementWrites<'a> {
+pub(crate) struct SettlementWrites<'a> {
     pub kind: ResourceKind,
     pub creator: PartyWrites<'a>,
     pub counterparty: PartyWrites<'a>,
@@ -21,7 +21,7 @@ pub(super) struct SettlementWrites<'a> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct PartyWrites<'a> {
+pub(crate) struct PartyWrites<'a> {
     pub id: &'a str,
     pub balance: Option<i64>,
     pub reputation: Option<i64>,
@@ -29,14 +29,14 @@ pub(super) struct PartyWrites<'a> {
 }
 
 #[derive(Debug)]
-pub(super) enum SettlementError<'a, E> {
+pub(crate) enum SettlementError<'a, E> {
     Source(E),
     MissingAgent(&'a str),
     Invalid(SettlementFailure<'a>),
 }
 
 #[derive(Debug)]
-pub(super) enum SettlementFailure<'a> {
+pub(crate) enum SettlementFailure<'a> {
     Contract(&'a str),
     Status(EconomicContractStatus),
     Service,
@@ -140,7 +140,7 @@ fn reward_window<'a, R: SettlementRead<'a>>(
 
 /// The numeric half of the existing replay sequence. Installation must be
 /// coupled to the contract row, material normalization and organization evidence.
-pub(super) fn prepare_settlement<'a, R: SettlementRead<'a>>(
+pub(crate) fn prepare_settlement<'a, R: SettlementRead<'a>>(
     request: SettleContract<'a>,
     now: WorldTime,
     read: &mut R,

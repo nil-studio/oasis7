@@ -80,6 +80,10 @@ impl World {
         self.pending_actions.len()
     }
 
+    pub(crate) fn pending_actions(&self) -> &std::collections::VecDeque<ActionEnvelope> {
+        &self.pending_actions
+    }
+
     pub fn pending_effects_len(&self) -> usize {
         self.pending_effects.len()
     }

@@ -79,14 +79,8 @@ mod cognition_orchestration;
 mod cognition_persistence;
 mod cognition_persistence_validation;
 mod data_permission_admission;
-mod economic_contract_admission;
-mod economic_contract_settlement;
-mod gameplay_alliance_admission;
 pub(crate) use oasis7_runtime_kernel::world::gameplay_crisis_admission;
-mod gameplay_meta_admission;
 pub(crate) use oasis7_runtime_kernel::world::gameplay_policy_admission;
-mod gameplay_proposal_admission;
-mod gameplay_vote_admission;
 pub(crate) mod paid_diagnostic;
 #[path = "paid_cognition_json_image.rs"]
 mod paid_json_image;
@@ -180,14 +174,17 @@ mod power_publication_transaction_regressions;
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "prepared_base_head_transaction_regressions.rs"]
 mod prepared_base_head_transaction_regressions;
-mod war_declaration_admission;
-mod war_declaration_quote;
+pub use crate::domains::institutions::WarDeclarationQuote;
+pub(crate) use crate::domains::institutions::{
+    economic_contract_admission, economic_contract_settlement, gameplay_alliance_admission,
+    gameplay_meta_admission, gameplay_proposal_admission, gameplay_vote_admission,
+    war_declaration_admission,
+};
 pub(crate) use crate::domains::module_lifecycle::{
     module_artifact_retirement, module_release_publication,
 };
 pub use crate::domains::monetary::{MarketQuoteDecisionPreview, MarketQuoteSupplyDelta};
 pub(crate) use oasis7_runtime_kernel::world::war_settlement;
-pub use war_declaration_quote::WarDeclarationQuote;
 mod defaults;
 mod local_test_provider_bootstrap;
 mod module_actions;
@@ -199,8 +196,6 @@ mod module_runtime_publication;
 mod module_tick_runtime;
 mod observer_identity;
 mod operability_release_gate;
-mod organization_activity_lifecycle;
-mod organization_continuity_lifecycle;
 mod persistence;
 pub(crate) mod prepared_base_head;
 mod provider_backed_bootstrap;

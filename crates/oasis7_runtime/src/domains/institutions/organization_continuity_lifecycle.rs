@@ -1,11 +1,11 @@
 //! Organization continuity consumes only activity and availability evidence
 //! closed for the current committed tick.
-use super::World;
+use crate::World;
 use crate::{DomainEvent, WorldError, WorldEvent, WorldEventBody};
 use oasis7_agent_api::world_action::WorldRuleCommandV1;
 
 impl World {
-    pub(super) fn process_organization_continuity_lifecycle(
+    pub(crate) fn process_organization_continuity_lifecycle(
         &mut self,
     ) -> Result<Vec<WorldEvent>, WorldError> {
         let now = self.state.time;

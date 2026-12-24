@@ -1,5 +1,6 @@
 //! Shared original CastGovernanceVote action admission.
-use super::{World, paged_actions::PagedActionError, paid_diagnostic};
+use crate::World;
+use crate::world::{paged_actions::PagedActionError, paid_diagnostic};
 use crate::{
     ActionId, DomainEvent, GovernanceProposalState, GovernanceProposalStatus, RejectReason,
     WorldState, WorldTime,
@@ -15,7 +16,7 @@ use std::{convert::Infallible, fmt};
 const GOVERNANCE_MAX_VOTE_WEIGHT: u32 = 100;
 
 #[derive(Clone, Copy)]
-pub(super) struct VoteRequest<'a> {
+pub(crate) struct VoteRequest<'a> {
     pub action_id: ActionId,
     pub voter: &'a str,
     pub proposal_key: &'a str,
@@ -23,7 +24,7 @@ pub(super) struct VoteRequest<'a> {
     pub weight: u32,
 }
 
-pub(super) trait VoteAdmissionRead<'a> {
+pub(crate) trait VoteAdmissionRead<'a> {
     type Error;
 
     fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
@@ -151,7 +152,7 @@ impl<'a> VoteAdmissionRead<'a> for Hot<'a> {
     }
 }
 
-pub(super) fn vote_admission_hot(world: &World, request: VoteRequest<'_>) -> DomainEvent {
+pub(crate) fn vote_admission_hot(world: &World, request: VoteRequest<'_>) -> DomainEvent {
     let chosen = admit(request, world.state.time, &mut Hot(&world.state))
         .unwrap_or_else(|never| match never {});
     match chosen {
@@ -175,7 +176,7 @@ pub(super) fn vote_admission_hot(world: &World, request: VoteRequest<'_>) -> Dom
     }
 }
 
-pub(super) trait PaidVoteAdmissionRows<'a> {
+pub(crate) trait PaidVoteAdmissionRows<'a> {
     fn has_voter<C: FnMut() -> bool>(
         &self,
         id: &str,
@@ -212,7 +213,7 @@ impl<'a, R: PaidVoteAdmissionRows<'a>, C: FnMut() -> bool> VoteAdmissionRead<'a>
     }
 }
 
-pub(super) fn prepare_vote_admission<'a, C: FnMut() -> bool>(
+pub(crate) fn prepare_vote_admission<'a, C: FnMut() -> bool>(
     rows: &impl PaidVoteAdmissionRows<'a>,
     request: VoteRequest<'a>,
     now: WorldTime,

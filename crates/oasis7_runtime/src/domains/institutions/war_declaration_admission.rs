@@ -1,23 +1,21 @@
 //! Native DeclareWar validation, shared by Hot and the paid ordinary Tick.
-use super::{
-    World,
-    event_processing::{WAR_MAX_INTENSITY, WAR_MIN_ALLIANCE_MEMBERS},
-};
+use crate::World;
+use crate::world::event_processing::{WAR_MAX_INTENSITY, WAR_MIN_ALLIANCE_MEMBERS};
 use crate::{Action, ActionId, DomainEvent, RejectReason, WorldEventBody};
 use oasis7_agent_api::world_action::ResourceKind;
 use std::{convert::Infallible, fmt};
 
-pub(super) struct Request<'a> {
-    pub(super) initiator: &'a str,
+pub(crate) struct Request<'a> {
+    pub(crate) initiator: &'a str,
     id: &'a str,
-    pub(super) aggressor: &'a str,
-    pub(super) defender: &'a str,
+    pub(crate) aggressor: &'a str,
+    pub(crate) defender: &'a str,
     objective: &'a str,
     intensity: u32,
 }
 
 impl<'a> Request<'a> {
-    pub(super) fn from_action(action: &'a Action) -> Option<Self> {
+    pub(crate) fn from_action(action: &'a Action) -> Option<Self> {
         let Action::DeclareWar {
             initiator_agent_id,
             war_id,
@@ -40,17 +38,17 @@ impl<'a> Request<'a> {
     }
 }
 
-pub(super) struct Declaration<'a> {
-    pub(super) id: &'a str,
-    pub(super) aggressor: &'a str,
-    pub(super) defender: &'a str,
-    pub(super) objective: &'a str,
-    pub(super) intensity: u32,
-    pub(super) electricity: i64,
-    pub(super) data: i64,
+pub(crate) struct Declaration<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) aggressor: &'a str,
+    pub(crate) defender: &'a str,
+    pub(crate) objective: &'a str,
+    pub(crate) intensity: u32,
+    pub(crate) electricity: i64,
+    pub(crate) data: i64,
 }
 
-pub(super) enum Denial<'a> {
+pub(crate) enum Denial<'a> {
     MissingActor,
     Reason(&'static str),
     Duplicate(&'a str),
@@ -69,7 +67,7 @@ pub(super) enum Denial<'a> {
 }
 
 impl Denial<'_> {
-    pub(super) fn display(&self, initiator: &str, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+    pub(crate) fn display(&self, initiator: &str, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingActor => out.write_str(initiator),
             Self::Reason(reason) => out.write_str(reason),
@@ -91,7 +89,7 @@ impl Denial<'_> {
     }
 }
 
-pub(super) struct DenialNote<'a, 'b>(pub(super) &'a Denial<'b>, pub(super) &'b str);
+pub(crate) struct DenialNote<'a, 'b>(pub(crate) &'a Denial<'b>, pub(crate) &'b str);
 
 impl fmt::Display for DenialNote<'_, '_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -99,7 +97,7 @@ impl fmt::Display for DenialNote<'_, '_> {
     }
 }
 
-pub(super) trait Read<'a> {
+pub(crate) trait Read<'a> {
     type Error;
     fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
     fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
@@ -109,7 +107,7 @@ pub(super) trait Read<'a> {
     fn stock(&mut self, actor: &str, kind: ResourceKind) -> Result<i64, Self::Error>;
 }
 
-pub(super) fn evaluate<'a, R: Read<'a>>(
+pub(crate) fn evaluate<'a, R: Read<'a>>(
     request: &Request<'a>,
     read: &mut R,
 ) -> Result<Result<Declaration<'a>, Denial<'a>>, R::Error> {
@@ -264,7 +262,7 @@ impl<'a> Read<'a> for Hot<'a> {
     }
 }
 
-pub(super) fn hot_declaration(
+pub(crate) fn hot_declaration(
     world: &World,
     action_id: ActionId,
     action: &Action,

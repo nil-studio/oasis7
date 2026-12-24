@@ -1,9 +1,10 @@
 //! Original ordered gameplay proposal checks over borrowed world and action data.
-use super::event_processing::{
+use crate::World;
+use crate::world::event_processing::{
     GOVERNANCE_MAX_PASS_THRESHOLD_BPS, GOVERNANCE_MAX_VOTING_WINDOW_TICKS,
     GOVERNANCE_MIN_PASS_THRESHOLD_BPS, GOVERNANCE_MIN_VOTING_WINDOW_TICKS,
 };
-use super::{World, paged_actions::PagedActionError, paid_diagnostic};
+use crate::world::{paged_actions::PagedActionError, paid_diagnostic};
 use crate::{Action, ActionId, DomainEvent, RejectReason, WorldTime};
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
 use oasis7_world_state::control_page_cbor::{
@@ -11,20 +12,20 @@ use oasis7_world_state::control_page_cbor::{
 };
 use std::{collections::BTreeSet, convert::Infallible, fmt};
 
-pub(super) struct ProposalRequest<'a> {
-    pub(super) action_id: ActionId,
-    pub(super) proposer: &'a str,
-    pub(super) key: &'a str,
-    pub(super) title: &'a str,
-    pub(super) description: &'a str,
-    pub(super) options: &'a [String],
-    pub(super) window: u64,
-    pub(super) quorum: u64,
-    pub(super) threshold: u16,
+pub(crate) struct ProposalRequest<'a> {
+    pub(crate) action_id: ActionId,
+    pub(crate) proposer: &'a str,
+    pub(crate) key: &'a str,
+    pub(crate) title: &'a str,
+    pub(crate) description: &'a str,
+    pub(crate) options: &'a [String],
+    pub(crate) window: u64,
+    pub(crate) quorum: u64,
+    pub(crate) threshold: u16,
 }
 
 impl<'a> ProposalRequest<'a> {
-    pub(super) fn from_action(action_id: ActionId, action: &'a Action) -> Option<Self> {
+    pub(crate) fn from_action(action_id: ActionId, action: &'a Action) -> Option<Self> {
         let Action::OpenGovernanceProposal {
             proposer_agent_id,
             proposal_key,
@@ -52,7 +53,7 @@ impl<'a> ProposalRequest<'a> {
     }
 }
 
-pub(super) trait ProposalAdmissionRead {
+pub(crate) trait ProposalAdmissionRead {
     type Error;
     fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
     fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
@@ -185,7 +186,7 @@ impl ProposalAdmissionRead for &World {
     }
 }
 
-pub(super) fn admit_hot(world: &World, input: ProposalRequest<'_>) -> DomainEvent {
+pub(crate) fn admit_hot(world: &World, input: ProposalRequest<'_>) -> DomainEvent {
     let action_id = input.action_id;
     let mut source = world;
     match plan(input, world.state.time, &mut source) {
@@ -269,7 +270,7 @@ where
 }
 
 // dark: #8600 passes the real admitted Actor and proposal owners into this action.
-pub(super) fn prepare_paid<'ctx, C: FnMut() -> bool>(
+pub(crate) fn prepare_paid<'ctx, C: FnMut() -> bool>(
     input: ProposalRequest<'_>,
     now: WorldTime,
     maximum: usize,

@@ -562,7 +562,7 @@ impl World {
         self.prepare_next_due_war_event_at(now)
     }
 
-    pub(super) fn alliance_reputation_total(&self, alliance_id: &str) -> i64 {
+    pub(crate) fn alliance_reputation_total(&self, alliance_id: &str) -> i64 {
         self.state
             .alliances
             .get(alliance_id)
