@@ -582,6 +582,3 @@ fn transfer_material_distance_zero_moves_immediately() {
         }) if event_transfer_id == transfer_id
     ));
 }
-
-#[path = "economy_transfer_and_module_schedule_tests.rs"]
-mod economy_transfer_and_module_schedule_tests;

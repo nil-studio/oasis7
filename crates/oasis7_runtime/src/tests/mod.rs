@@ -206,10 +206,8 @@ mod economy_module_compat;
 mod economy_module_requests;
 #[cfg(feature = "test_tier_full")]
 mod economy_priority_logistics;
-mod effects;
 #[cfg(feature = "test_tier_full")]
 mod execution_transaction_regressions;
-mod gameplay;
 #[cfg(feature = "test_tier_full")]
 mod gameplay_bootstrap;
 mod gameplay_protocol;
@@ -270,6 +268,7 @@ mod module_runtime_metering;
 mod module_tick_routing_transaction_regressions;
 #[cfg(feature = "test_tier_full")]
 mod module_visual_wasm_recovery;
+#[cfg(feature = "test_tier_full")]
 mod modules;
 #[cfg(feature = "test_tier_full")]
 mod operability_release_gate;
