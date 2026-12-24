@@ -60,11 +60,13 @@ def _parse_tokens(
     tuple[MarkdownLink, ...],
     str,
     tuple[tuple[str, str, str], ...],
+    frozenset[str],
 ]:
     blocks: list[MarkdownBlock] = []
     nodes: list[MarkdownHtml] = []
     links: list[MarkdownLink] = []
     references: list[str] = []
+    headings: set[str] = set()
     source_lines = text.splitlines()
     env: dict[str, object] = {}
     if seed_references:
@@ -72,7 +74,26 @@ def _parse_tokens(
             key: {"href": href, "title": title}
             for key, href, title in seed_references
         }
-    for token in _MARKDOWN.parse(text, env):
+    tokens = _MARKDOWN.parse(text, env)
+    for index, token in enumerate(tokens):
+        if token.type == "heading_open" and index + 1 < len(tokens):
+            inline = tokens[index + 1]
+            visible = "".join(
+                child.content
+                for child in (inline.children or ())
+                if child.type in {"text", "code_inline", "image"}
+            )
+            slug = "".join(
+                char
+                for char in visible.strip().casefold()
+                if char.isalnum() or char in "_-" or char.isspace()
+            )
+            slug = re.sub(r"\s", "-", slug)
+            candidate, suffix = slug, 0
+            while candidate in headings:
+                suffix += 1
+                candidate = f"{slug}-{suffix}"
+            headings.add(candidate)
         if token.type in {"fence", "code_block"} and token.map:
             start, end = token.map
             blocks.append(MarkdownBlock(token.type, start + 1, end))
@@ -139,10 +160,17 @@ def _parse_tokens(
                 if isinstance(val, dict)
             )
         )
-    return tuple(blocks), tuple(nodes), tuple(links), "\n".join(references), extracted_refs
+    return (
+        tuple(blocks),
+        tuple(nodes),
+        tuple(links),
+        "\n".join(references),
+        extracted_refs,
+        frozenset(headings),
+    )
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=4096)
 def _parse_markdown(
     text: str,
 ) -> tuple[
@@ -151,6 +179,7 @@ def _parse_markdown(
     tuple[MarkdownLink, ...],
     str,
     tuple[tuple[str, str, str], ...],
+    frozenset[str],
 ]:
     """Parse an exact content snapshot once and retain only immutable records.
 
@@ -161,7 +190,7 @@ def _parse_markdown(
     return _parse_tokens(text)
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=4096)
 def _parse_markdown_links_with_refs(
     text: str,
     seed_references: tuple[tuple[str, str, str], ...],
@@ -184,19 +213,19 @@ def markdown_reference_env(context_text: str) -> dict[str, object]:
     }
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=4096)
 def parse_markdown_blocks(text: str) -> tuple[MarkdownBlock, ...]:
     """Return actual CommonMark fenced/indented code spans, including nesting."""
     return _parse_markdown(text)[0]
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=4096)
 def parse_markdown_html(text: str) -> tuple[MarkdownHtml, ...]:
     """Return CommonMark HTML nodes, excluding code spans and code blocks."""
     return _parse_markdown(text)[1]
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=4096)
 def parse_markdown_links(text: str, reference_context: str = "") -> tuple[MarkdownLink, ...]:
     """Return clickable links and first source lines, excluding images/code.
 
@@ -217,9 +246,10 @@ def parse_markdown_reference_text(text: str) -> str:
     return _parse_markdown(text)[3]
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=4096)
 def markdown_anchor_ids(text: str) -> frozenset[str]:
     """Return rendered heading and explicit HTML anchors, excluding code examples."""
+    parsed = _parse_markdown(text)
     anchors: set[str] = set()
 
     class AnchorParser(HTMLParser):
@@ -229,22 +259,6 @@ def markdown_anchor_ids(text: str) -> frozenset[str]:
                     anchors.add(value.casefold())
 
     parser = AnchorParser()
-    for node in parse_markdown_html(text):
+    for node in parsed[1]:
         parser.feed(node.content)
-    headings: set[str] = set()
-    tokens = _MARKDOWN.parse(text)
-    for index, token in enumerate(tokens):
-        if token.type != "heading_open":
-            continue
-        inline = tokens[index + 1]
-        visible = "".join(child.content for child in (inline.children or ())
-                          if child.type in {"text", "code_inline", "image"})
-        slug = "".join(char for char in visible.strip().casefold()
-                       if char.isalnum() or char in "_-" or char.isspace())
-        slug = re.sub(r"\s", "-", slug)
-        candidate, suffix = slug, 0
-        while candidate in headings:
-            suffix += 1
-            candidate = f"{slug}-{suffix}"
-        headings.add(candidate)
-    return frozenset(anchors | headings)
+    return frozenset(anchors | parsed[5])
