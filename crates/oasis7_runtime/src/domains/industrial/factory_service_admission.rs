@@ -1,5 +1,6 @@
 //! Shared native admission for the ordinary Factory service actions.
-use super::{World, paged_actions::PagedActionError};
+use super::World;
+use crate::world::paged_actions::PagedActionError;
 use crate::{
     Action, ActionId, DomainEvent, FactoryProductionStatus, MaterialLedgerId, RejectReason,
 };
@@ -18,14 +19,14 @@ const REPAIR: i64 = 25_000;
 const RECOVER: i128 = 700_000;
 
 #[derive(Clone, Copy)]
-pub(super) enum Service<'a> {
+pub(crate) enum Service<'a> {
     Maintain(i64),
     Recycle,
     Pause(&'a str),
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Request<'a> {
+pub(crate) struct Request<'a> {
     pub id: ActionId,
     pub actor: &'a str,
     pub factory: &'a str,
@@ -33,7 +34,7 @@ pub(super) struct Request<'a> {
 }
 
 impl<'a> Request<'a> {
-    pub(super) fn from_action(id: ActionId, action: &'a Action) -> Option<Self> {
+    pub(crate) fn from_action(id: ActionId, action: &'a Action) -> Option<Self> {
         let (actor, factory, service) = match action {
             Action::MaintainFactory {
                 operator_agent_id,
@@ -60,13 +61,13 @@ impl<'a> Request<'a> {
     }
 }
 
-pub(super) struct ServiceFactory<'a> {
+pub(crate) struct ServiceFactory<'a> {
     pub row: &'a FactoryState,
     pub durability: i64,
     pub status: FactoryProductionStatus,
 }
 
-pub(super) trait ServiceRead<'a> {
+pub(crate) trait ServiceRead<'a> {
     type Fee;
     fn charge(&mut self, visits: u64, bytes: usize) -> Result<()>;
     fn reserve(&mut self, bytes: usize) -> Result<Self::Fee>;
@@ -77,7 +78,7 @@ pub(super) trait ServiceRead<'a> {
     fn material(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64>;
 }
 
-pub(super) enum Denied<'a> {
+pub(crate) enum Denied<'a> {
     Amount(i64),
     Actor(&'a str),
     Factory(&'a str),
@@ -93,7 +94,7 @@ pub(super) enum Denied<'a> {
     },
 }
 
-pub(super) enum Rule<'a> {
+pub(crate) enum Rule<'a> {
     Owner(&'static str, &'static str, &'a str, &'a str),
     Full(&'a str),
     Ineffectual(&'a str),
@@ -116,7 +117,7 @@ impl fmt::Display for Rule<'_> {
     }
 }
 
-pub(super) enum Accepted<'a, F> {
+pub(crate) enum Accepted<'a, F> {
     Maintain {
         ledger: &'a MaterialLedgerId,
         parts: i64,
@@ -142,7 +143,7 @@ fn recovered_amount(amount: i64, durability: i64) -> i64 {
         / i128::from(FULL)) as i64
 }
 
-pub(super) fn decide<'a, R: ServiceRead<'a>>(
+pub(crate) fn decide<'a, R: ServiceRead<'a>>(
     request: Request<'a>,
     read: &mut R,
 ) -> Result<std::result::Result<Accepted<'a, R::Fee>, Denied<'a>>> {
@@ -314,7 +315,7 @@ impl<'a> ServiceRead<'a> for Hot<'a> {
     }
 }
 
-pub(super) fn service_hot(
+pub(crate) fn service_hot(
     world: &World,
     request: Request<'_>,
 ) -> std::result::Result<DomainEvent, crate::WorldError> {
@@ -387,7 +388,7 @@ pub(super) fn service_hot(
     Ok(event)
 }
 
-pub(super) fn service_paid<'a, C: FnMut() -> bool>(
+pub(crate) fn service_paid<'a, C: FnMut() -> bool>(
     request: Request<'a>,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,

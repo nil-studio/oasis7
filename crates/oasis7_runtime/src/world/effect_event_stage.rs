@@ -43,6 +43,13 @@ impl std::fmt::Display for StageError {
         }
     }
 }
+
+pub(crate) fn paid_world_error(
+    error: WorldError,
+    fee: MemoryReservation,
+) -> super::paged_actions::PagedActionError {
+    StageError::PaidWorld { error, _fee: fee }.into()
+}
 impl From<MemoryLimitExceeded> for StageError {
     fn from(e: MemoryLimitExceeded) -> Self {
         Self::Memory(e)

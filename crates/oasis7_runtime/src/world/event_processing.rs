@@ -70,7 +70,7 @@ fn canonical_alliance_id_preserves_key_and_empty_semantics() {
 mod action_to_event_core;
 pub(in crate::world) use action_to_event_core::evaluate_restricted;
 pub(super) use action_to_event_core::{RegistrationPlan, registration_plan};
-pub(super) mod action_to_event_economy;
+pub(crate) mod action_to_event_economy;
 mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
 mod action_to_event_policy_contract;
@@ -92,9 +92,9 @@ pub(super) use replay::{
 
 /// A preview changes only the named agent's resource reads, never the World.
 #[derive(Clone, Copy)]
-pub(super) struct RecipeResourceRead<'a> {
-    pub(super) agent_id: &'a str,
-    pub(super) resources: &'a oasis7_domain_types::world_resource::ResourceStock,
+pub(crate) struct RecipeResourceRead<'a> {
+    pub(crate) agent_id: &'a str,
+    pub(crate) resources: &'a oasis7_domain_types::world_resource::ResourceStock,
 }
 
 impl World {

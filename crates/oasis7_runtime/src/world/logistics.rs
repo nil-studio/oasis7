@@ -65,7 +65,7 @@ pub(super) fn logistics_route_matches(
         && priority.is_none_or(|priority| priority == route.priority)
 }
 
-pub(super) fn logistics_path_id(route_ids: &[String]) -> Option<String> {
+pub(crate) fn logistics_path_id(route_ids: &[String]) -> Option<String> {
     if route_ids.is_empty() {
         return None;
     }
@@ -195,7 +195,7 @@ pub(super) fn material_transit_priority_for_profile(
     }
 }
 
-pub(super) fn material_transit_loss_bps_for_kind(world: &World, kind: &str) -> i64 {
+pub(crate) fn material_transit_loss_bps_for_kind(world: &World, kind: &str) -> i64 {
     material_transit_loss_bps_for_state(&world.state, kind)
 }
 pub(crate) use oasis7_world_state::world::pure_helpers::material_transit_loss_bps_for_state;

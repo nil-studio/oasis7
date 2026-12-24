@@ -36,13 +36,17 @@ pub use industrial::{
     BatchPreset, BuiltinFactoryStartPreview, BuiltinRecipeDownstreamAffordability,
     BuiltinRecipePresetOptionQuote, BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation,
     FactoryDurabilityTier, NativeBuiltinFactoryQuote, NativeBuiltinRecipeLiquidityQuote,
-    NativeBuiltinRecipeQuote, build_world_paced_builtin_recipe_plan,
-    build_world_preset_builtin_recipe_plan, evaluate_world_downstream_affordability,
-    evaluate_world_factory_durability_for_recipe, resolve_world_liquidity_preset_pacing_params,
-    resolve_world_recipe_pacing_params,
+    NativeBuiltinRecipeQuote, ProductValidationQuote, ResolvedAgentOwnerV1,
+    build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
+    evaluate_world_downstream_affordability, evaluate_world_factory_durability_for_recipe,
+    resolve_world_liquidity_preset_pacing_params, resolve_world_recipe_pacing_params,
+};
+pub(crate) use industrial::{
+    factory_build_admission, factory_service_admission, industrial_control,
+    industrial_factory_decision, industrial_product_decision, industrial_recipe_decision,
+    recipe_schedule_admission,
 };
 mod native_resource_basis;
-mod ordinary_starter;
 pub use native_resource_basis::*;
 pub(crate) mod capability_authorization;
 mod capability_authorization_admin;
@@ -81,20 +85,15 @@ mod cognition_persistence_validation;
 mod data_permission_admission;
 mod economic_contract_admission;
 mod economic_contract_settlement;
-mod economy;
+pub(crate) mod economy;
 mod economy_product_validation;
-mod factory_build_admission;
-mod factory_service_admission;
 mod gameplay_alliance_admission;
-mod industrial_factory_decision;
-mod industrial_product_decision;
-mod industrial_recipe_decision;
 pub(crate) use oasis7_runtime_kernel::world::gameplay_crisis_admission;
 mod gameplay_meta_admission;
 pub(crate) use oasis7_runtime_kernel::world::gameplay_policy_admission;
 mod gameplay_proposal_admission;
 mod gameplay_vote_admission;
-mod paid_diagnostic;
+pub(crate) mod paid_diagnostic;
 #[path = "paid_cognition_json_image.rs"]
 mod paid_json_image;
 // dark: #8600
@@ -109,7 +108,7 @@ mod paid_rule_worker;
 #[allow(dead_code)]
 mod paid_rule_budget_scope;
 // The sole paged Effects owner consumes this private stage.
-mod effect_event_stage;
+pub(crate) mod effect_event_stage;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod effect_publication_transaction_regressions;
 mod effects;
@@ -227,9 +226,6 @@ pub use persistence::{
 pub use persistence::{ObserverLoadControl, ObserverLoadError, ObserverReadLimits};
 mod policy;
 pub(crate) use oasis7_runtime_kernel::world::product_stack_admission;
-mod product_validation_quote;
-mod recipe_schedule_admission;
-pub use product_validation_quote::ProductValidationQuote;
 mod release_manifest;
 mod resources;
 mod restricted_claim_grants;
@@ -1084,15 +1080,12 @@ pub use provider_causal_commit::{ProviderCognitionCommitError, ProviderDecisionE
 
 mod world_rule_lifecycle;
 
-mod industrial_control;
-pub use industrial_control::ResolvedAgentOwnerV1;
-
 pub mod safe_alternative;
 
 mod participant;
 
 #[cfg(test)]
-mod participant_tests;
+pub(crate) mod participant_tests;
 
 mod participant_policy;
 

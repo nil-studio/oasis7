@@ -75,7 +75,7 @@ pub(crate) fn ensure_profile_field_whitelist<T: serde::Serialize>(
     Ok(())
 }
 
-pub(in crate::world) fn merge_recipe_consume_with_maintenance_sink(
+pub(crate) fn merge_recipe_consume_with_maintenance_sink(
     world: &World,
     consume: &[MaterialStack],
     produce: &[MaterialStack],
@@ -143,9 +143,7 @@ pub(super) fn compute_local_scarcity_delay_ticks(
     if deficit_ratio_bps >= 7_000 { 2 } else { 1 }
 }
 
-pub(in crate::world) fn governance_tax_bps_for_material_quotes(
-    policy: &crate::GameplayPolicyState,
-) -> u16 {
+pub(crate) fn governance_tax_bps_for_material_quotes(policy: &crate::GameplayPolicyState) -> u16 {
     policy
         .electricity_tax_bps
         .saturating_add(policy.data_tax_bps)
@@ -191,7 +189,7 @@ pub(crate) fn build_material_market_quotes(
     quotes
 }
 
-pub(in crate::world) fn material_market_quote(
+pub(crate) fn material_market_quote(
     kind: String,
     requested_amount: i64,
     local_available_amount: i64,
@@ -227,7 +225,7 @@ pub(in crate::world) fn material_market_quote(
 
 pub(crate) use oasis7_world_state::world::pure_helpers::recipe_stage_gate_allowed;
 
-pub(in crate::world) fn industry_stage_label(stage: crate::IndustryStage) -> &'static str {
+pub(crate) fn industry_stage_label(stage: crate::IndustryStage) -> &'static str {
     match stage {
         crate::IndustryStage::Bootstrap => "bootstrap",
         crate::IndustryStage::ScaleOut => "scale_out",
@@ -235,7 +233,7 @@ pub(in crate::world) fn industry_stage_label(stage: crate::IndustryStage) -> &'s
     }
 }
 
-pub(in crate::world) fn resolve_recipe_bottleneck_tags(
+pub(crate) fn resolve_recipe_bottleneck_tags(
     recipe_profile: Option<&crate::RecipeProfileV1>,
     consume: &[MaterialStack],
 ) -> Vec<String> {

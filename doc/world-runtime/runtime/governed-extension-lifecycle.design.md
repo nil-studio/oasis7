@@ -78,7 +78,7 @@ PPE 的精确工件 freeze 已能阻止该工件的新准入；模块 active、�
 | [产品 attempt/恢复](../../../crates/oasis7_runtime/src/world/economy_product_validation.rs)、[历史 prepared](../../../crates/oasis7_world_state/src/state/industry_history_transition.rs) | 已确认 validation receipt 可恢复；旧 attempt 无 decision 不重新调用；实际记录尚非完整 artifact/grant/许可 stamp | 原 attempt、真实计量、版本、结果和后继 current gate 同一身份；未知不能选最新模块再试 |
 | [maintenance 合并](../../../crates/oasis7_world_state/src/state/apply_domain_event_industry_helpers.rs)、[排程][r2]、[工业 start][r8] | 输出量乘 ProductProfile maintenance_sink，并核 stage/其他工业条件；factory Profile 与 spec 的 ID/tier/slots/tags 匹配 | 内容 revision 与新产出权限进入原计划和 sink；不能只保护 standalone validate |
 | [factory 维护/回收][r7]、[其他制造负载][r17] | 已建资产有 durability、parts 消耗、回收 receipt/retired identity；制造中 Agent order 也占 factory workload | 完整 stock 不只 pending_recipe_jobs；维护/普通资产处置与持续扩展新效果分开，不能因缺扩展 grant 删除原资产 |
-| [只读产品 quote](../../../crates/oasis7_runtime/src/world/product_validation_quote.rs)、[Profile reader](../../../crates/oasis7_runtime/src/world/resources.rs) | 可读取/预览原 Profile | 标注来源、当前可执行与 historical/unknown；不把 bootstrap fallback 或 quote 当新准入 |
+| [只读产品 quote](../../../crates/oasis7_runtime/src/domains/industrial/product_validation_quote.rs)、[Profile reader](../../../crates/oasis7_runtime/src/world/resources.rs) | 可读取/预览原 Profile | 标注来源、当前可执行与 historical/unknown；不把 bootstrap fallback 或 quote 当新准入 |
 
 ## 4. 边界与结构
 
