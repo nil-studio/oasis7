@@ -96,7 +96,7 @@
 <a id="discovery-refinement-scope"></a>
 ### 本轮细化的范围与状态
 
-下表细化复用原六项要求及其 Trace ID；视觉质量另以新增 007 声明，不将视觉吸引力混入可访问性。原功能点下的状态卡（含 `003`、`005` 原静态范围已验证与 `001`、`002`、`004`、`006` 已实现待验证）保留原静态范围与固定实现依据；**不覆盖下表新细化或 007**。本轮设计已经定义，代码覆盖待核实，验收未执行；不得用旧实现、旧截图或既有生成稿宣告细化已实现。
+下表细化复用原六项要求及其 Trace ID；视觉质量另以新增 007 声明，不将视觉吸引力混入可访问性。原功能点下的状态卡（含 `003`、`005`、`006` 原静态范围已验证与 `001`、`002`、`004` 已实现待验证）保留原静态范围与固定实现依据；**不覆盖下表新细化或 007**。本轮设计已经定义，代码覆盖待核实，验收未执行；不得用旧实现、旧截图或既有生成稿宣告细化已实现。
 
 | 既有要求 | 新细化的产品结果 | 产品体验承接 | 系统设计承接 |
 | --- | --- | --- | --- |
@@ -149,7 +149,7 @@ Trace ID: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04
 - 系统设计依据：[DES-SITE-PUBLISHING](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-publishing)（含静态来源、排序、RSS 与撤回）。
 - 实现状态：已验证
 - 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)、[`scripts/site-discovery-check.py`](../../../scripts/site-discovery-check.py)、[`scripts/tests/site-discovery-browser.test.cjs`](../../../scripts/tests/site-discovery-browser.test.cjs)。
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（静态内容与派生校验脚本在主干复跑零回归）；环境：本地站点校验套件（`site-discovery-check.py`、`site-discovery-check.test.py`、`site-link-check.sh`）、实施 [PR #4697](https://github.com/nil-studio/oasis7/pull/4697) 外部 Google Chrome 三视口 27 组页面与行为回归及 GitHub Actions `pages.yml` 部署绿灯（run `38922109715`）；验收范围：`DES-SITE-PUBLISHING` / `AC-SITE-DISCOVERY-003` 原静态范围（免注册双语观测记录与开发日志静态路由、真实空列表零假填充、排序/日期/RSS 一致性及同 URL/GUID 撤回安全纠正闭环，不含 `§4` 细化表新扩展）。
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@9cf200468401e1564b37a049d73dc7136e5069cd`（静态内容、派生校验脚本与 58 组浏览器回归在主干复跑零回归，Hosted CI `site_quality` run `51489357669`）；环境：本地站点校验套件（`site-discovery-check.py`、`site-discovery-check.test.py`、`site-link-check.sh`）、实施 [PR #4697](https://github.com/nil-studio/oasis7/pull/4697) 外部 Google Chrome 三视口 27 组页面与行为回归及 GitHub Actions `pages.yml` 部署绿灯（run `38922109715`）；验收范围：`DES-SITE-PUBLISHING` / `AC-SITE-DISCOVERY-003` 原静态范围（免注册双语观测记录与开发日志静态路由、真实空列表零假填充、排序/日期/RSS 一致性及同 URL/GUID 撤回安全纠正闭环，不含 `§4` 细化表新扩展）。
 - 剩余范围：无（本卡原静态范围已闭环；首期提供真实空列表与首篇双语站点开发说明，按非目标边界不承诺固定更新频率或留存，`§4` 新细化按节首声明另行核实）。
 
 <a id="req-site-discovery-004"></a>
@@ -176,7 +176,7 @@ Trace ID: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae
 - 系统设计依据：[DES-SITE-STORY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-story)（复用阅读器恢复合同）。
 - 实现状态：已验证
 - 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)、[`scripts/site-discovery-check.py`](../../../scripts/site-discovery-check.py)、[`scripts/tests/site-discovery-browser.test.cjs`](../../../scripts/tests/site-discovery-browser.test.cjs)。
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（站点导读与阅读器恢复入口在主干复跑零回归）；环境：本地站点校验套件（`site-discovery-check.py`、`site-link-check.sh`）、实施 [PR #4697](https://github.com/nil-studio/oasis7/pull/4697) 外部 Google Chrome 三视口小说页及 17 项行为回归（含空/错误重试、迟到请求缓存隔离与显式语言映射）及 GitHub Actions `pages.yml` 部署绿灯（run `38922109715`）；验收范围：`DES-SITE-STORY` / `AC-SITE-DISCOVERY-005` 原静态范围（CN/EN 首页小说导读世界观创作定位、英文入口明确中文正文且不伪造翻译路由、阅读器失败保留原文/重试与迟到响应隔离闭环，不含 `§4` 细化表新扩展）。
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@9cf200468401e1564b37a049d73dc7136e5069cd`（站点导读、浅色纸面恢复区对比度与阅读器恢复回归在主干复跑零回归，Hosted CI `site_quality` run `51489357669`）；环境：本地站点校验套件（`site-discovery-check.py`、`site-link-check.sh`）、实施 [PR #4697](https://github.com/nil-studio/oasis7/pull/4697) 外部 Google Chrome 三视口小说页及 17 项行为回归（含空/错误重试、迟到请求缓存隔离与显式语言映射）及 GitHub Actions `pages.yml` 部署绿灯（run `38922109715`）；验收范围：`DES-SITE-STORY` / `AC-SITE-DISCOVERY-005` 原静态范围（CN/EN 首页小说导读世界观创作定位、英文入口明确中文正文且不伪造翻译路由、阅读器失败保留原文/重试与迟到响应隔离闭环，不含 `§4` 细化表新扩展）。
 - 剩余范围：无（本卡原静态范围已闭环；按非目标边界中文阅读器不提供英文小说正文翻译、不将具身叙事扩展为玩法承诺，`§4` 新细化按节首声明另行核实）。
 
 <a id="req-site-discovery-006"></a>
@@ -188,9 +188,10 @@ Trace ID: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb
 - 要求：CN/EN 必须保留同等主路径、素材类型及公开边界；键盘、窄屏、减少动效和脚本失效时仍能读正文并抵达有效下一步。失效语言目标、媒体或网络请求只影响所属内容，不吞掉页面或显示虚假成功。设计稿不能替代这些入口的浏览器证据。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-ACCESSIBILITY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-accessibility)（含响应式、语言与降级验证）。
-- 实现状态：已实现待验证
-- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)。
-- 剩余范围：完整无障碍与性能测量；既有桌面/窄屏/键盘/无脚本与故障场景的实际结果只覆盖已记录范围。
+- 实现状态：已验证
+- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)、[`scripts/site-homepage-claim-check.sh`](../../../scripts/site-homepage-claim-check.sh)、[`scripts/tests/site-discovery-browser.test.cjs`](../../../scripts/tests/site-discovery-browser.test.cjs)、[PR #10808](https://github.com/nil-studio/oasis7/pull/10808)。
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@9cf200468401e1564b37a049d73dc7136e5069cd`（全部 11 条受影响公开路由静态门禁与真实浏览器 58 组回归在主干复跑零回归）；环境：本地站点校验套件（`site-link-check.sh`、`site-homepage-claim-check.sh`、`site-manual-sync-check.sh`、`site-download-check.sh`、`site-checks-contract.test.sh`）、Chromium 156（`site-discovery-browser.test.cjs` 覆盖 CN/EN `/`、`observations/`、`devlog/` 列表与两篇双语详情、`story/` 全 11 条公开路由 `360/390/768/1024/1440` 五视口 `200%` 页面级缩放零横向溢出、WCAG `4.5:1` / `3:1` 对比度含阅读器空/错误恢复态、`44px` 交互触控高度、`Tab -> .skip-link -> main#top` 与 `SITE-NAV-OBS-01` 键盘锚点聚焦、无 JS/减少动效/媒体与接口失败隔离，以及 S6 首屏必要图片传输量桌面 `321.3KB` / 窄屏 `177.9KB` `<= 500KB`、请求数 `9`～`20`、`LCP 136`～`236ms`、`CLS 0`～`0.0964 <= 0.1` 实测断言）、历史 [PR #4697](https://github.com/nil-studio/oasis7/pull/4697) / [PR #4811](https://github.com/nil-studio/oasis7/pull/4811) 外部 Chrome 截图基线及 Hosted CI `site_quality` 绿灯（run `51489357669`）；验收范围：`DES-SITE-ACCESSIBILITY` / `AC-SITE-DISCOVERY-006` 原静态范围（CN/EN 全受影响公开路由同等主路径与边界、五视口与 `200%` 浏览器缩放、键盘/无 JS/减少动效/媒体与接口故障隔离、对比度与首屏资源/加载偏移实测闭环，不含 `§4` 细化表新扩展或线上真实访问 P75 统计）。
+- 剩余范围：无（本卡原静态范围已闭环；按非目标与设计边界实验室 S6 浏览器测量不冒称线上真实访问 P75 Web Vitals，`§4` 新细化与 `007` 按节首声明另行核实）。
 
 <a id="req-site-discovery-007"></a>
 ### REQ-SITE-DISCOVERY-007：有辨识度且可自主探索的视觉世界
