@@ -15,7 +15,7 @@ const checkAbort = (signal) => { if (signal?.aborted) fail("cancelled"); };
 function safeError(error, signal) {
   if (signal?.aborted) fail("cancelled");
   if (error instanceof BrowserDeviceModelError) throw error;
-  fail(error?.name === "QuotaExceededError" ? "device_context_limit" : "device_model_failed");
+  fail(error?.name === "QuotaExceededError" ? "device_context_limit" : error?.name === "NotSupportedError" ? "device_model_unsupported" : "device_model_failed");
 }
 // Availability does not instantiate or download the model.
 export async function browserDeviceModelAvailability({ languageModel = globalThis.LanguageModel, signal } = {}) {

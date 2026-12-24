@@ -297,3 +297,42 @@ it("keeps formal map registration explicit with model access off and never reque
   expect(session.nativeGrant).not.toHaveBeenCalled();
   expect(session.start).not.toHaveBeenCalled();
 });
+
+it("switches formal providers explicitly, stops old driver, retains account and does not start or prepare", async () => {
+  const sessions = [];
+  const createSession = vi.fn(options => {
+    const session = { options, snapshot: () => ({ phase: "unprepared", ready: false }), subscribe: () => () => {},
+      stop: vi.fn(), dispose: vi.fn(), prepare: vi.fn(), start: vi.fn(), modelSession: options.modelSource === "manual" ? null : {
+        subscribe: () => () => {}, snapshot: () => ({ checked: false, source: options.modelSource }) } };
+    sessions.push(session); return session;
+  });
+  const clear = vi.fn(async () => {}), onLogout = vi.fn();
+  const view = render(() => <BrowserByokSurface config={{ servicePublicKey: "key", byokEnabled: true }} accountId="account"
+    agentId="agent" ownerSigner={{ publicKey: "owner", sign: vi.fn() }} locale="en" protocolLoader={async () => ({})}
+    createOwnerEntry={() => ({ inspect: async () => ({ state: "formal_executor_setup", formalInspection: true, agentId: "agent", taskId: "task" }) })}
+    createSession={createSession} createModelStore={() => ({ clear })} onModelLogoutReady={onLogout} />);
+  const source = await view.findByRole("combobox", { name: "AI connection" });
+  expect(source.value).toBe("manual");
+  expect(sessions[0].options.modelSource).toBe("manual");
+  expect(view.queryByLabelText("Inference API key")).toBeNull();
+  fireEvent.change(source, { target: { value: "device" } });
+  await waitFor(() => expect(sessions).toHaveLength(2));
+  expect(sessions[0].stop).toHaveBeenCalledOnce();
+  expect(sessions[0].dispose).toHaveBeenCalledOnce();
+  expect(sessions[1].options).toMatchObject({ modelSource: "device", accountId: "account", agentId: "agent", formalOnly: true });
+  expect(view.getByRole("button", { name: "Check device capability" })).toBeTruthy();
+  expect(view.queryByLabelText("Inference API key")).toBeNull();
+  fireEvent.change(view.getByRole("combobox", { name: "AI connection" }), { target: { value: "byok" } });
+  await waitFor(() => expect(sessions).toHaveLength(3));
+  expect(sessions[1].stop).toHaveBeenCalledOnce();
+  fireEvent.change(view.getByRole("combobox", { name: "AI connection" }), { target: { value: "manual" } });
+  await waitFor(() => expect(sessions).toHaveLength(4));
+  expect(sessions[2].stop).toHaveBeenCalledOnce();
+  for (const session of sessions) {
+    expect(session.prepare).not.toHaveBeenCalled();
+    expect(session.start).not.toHaveBeenCalled();
+  }
+  // The retained paid credential is cleared on explicit logout even now in manual mode.
+  await onLogout.mock.calls.at(-1)[0]();
+  expect(clear).toHaveBeenCalledOnce();
+});

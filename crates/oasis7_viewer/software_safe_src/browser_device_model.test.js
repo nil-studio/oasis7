@@ -89,3 +89,14 @@ test("already aborted call never probes or creates", async () => {
   await assert.rejects(openBrowserDeviceModel({ languageModel: api, confirmed: true, signal: controller.signal }), { code: "cancelled" });
   assert.equal(seen.available, 0); assert.equal(seen.created, 0);
 });
+
+test("unsupported native model or language yields a bounded diagnostic and closes the session", async () => {
+  let destroyed = 0;
+  const api = { availability: async () => "available", create: async () => ({
+    destroy() { destroyed++; },
+    promptStreaming() { throw new DOMException("private browser detail", "NotSupportedError"); },
+  }) };
+  const model = await openBrowserDeviceModel({ languageModel: api, confirmed: true });
+  await assert.rejects(model.generate("fixture"), { code: "device_model_unsupported", message: "device_model_unsupported" });
+  assert.equal(destroyed, 1);
+});

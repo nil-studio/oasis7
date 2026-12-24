@@ -1,6 +1,8 @@
 import { browserGameDiagnostic } from "./browser_game_diagnostics.js";
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { BrowserModelConnectionPanel } from "./browser_model_connection_panel.jsx";
+import { BrowserDeviceModelPanel } from "./browser_device_model_panel.jsx";
+import { createBrowserModelStore } from "./browser_model_store.js";
 import { createBrowserGameSession } from "./browser_game_session.js";
 import { createBrowserOwnerEntry, goalContentBytes } from "./browser_owner_entry.js";
 import { loadBrowserGameProtocol } from "./browser_game_protocol.js";
@@ -15,9 +17,21 @@ export function BrowserByokSurface(props) {
   const [entry, setEntry] = createSignal(null), [entryState, setEntryState] = createSignal(null);
   const [entryBusy, setEntryBusy] = createSignal(false), [goal, setGoal] = createSignal("");
   const [entryConsent, setEntryConsent] = createSignal(false), [projectionPending, setProjectionPending] = createSignal(false);
-  let contextKey, entryKey, entryIdentityKey, entryController, previousAccount, unsubscribe, alive = true, entryGeneration = 0;
+  const [sourceChoice, setSourceChoice] = createSignal(null);
+  let contextKey, entryKey, entryIdentityKey, entryController, previousAccount, previousModelLogout, unsubscribe, alive = true, entryGeneration = 0;
   const config = () => read(props.config);
   const byokEnabled = () => config()?.byokEnabled === true;
+  const modelSource = () => {
+    const choice = sourceChoice();
+    return choice && (choice !== "byok" || byokEnabled()) ? choice
+      : props.firstSession || entryState()?.formalInspection || !byokEnabled() ? "manual" : "byok";
+  };
+  const chooseSource = (source) => {
+    if (!["manual", "device", "byok"].includes(source) || (source === "byok" && !byokEnabled()) || source === modelSource()) return;
+    // Stop before changing context. A new driver starts unprepared; only explicit lookup inspects retained originals.
+    driver()?.stop();
+    setConfirm(false); setRunConsent(false); setSourceChoice(source);
+  };
   const goalBytes = () => new TextEncoder().encode(goal().trim()).byteLength;
   const entryLabel = () => ({
     formal_executor_setup: tr("目标已发布，可核对并登记本机执行身份", "Goal published. Review and register this browser executor"),
@@ -81,7 +95,7 @@ export function BrowserByokSurface(props) {
   function openEntry({ accountId, owner, trusted }, resetGoal = false) {
     entryKey = `${entryIdentityKey}:${++entryGeneration}`;
     entryController?.abort(); entry()?.dispose?.(); setEntry(null); setEntryState(null);
-    setEntryConsent(false); if (resetGoal) setGoal(props.firstSession ? tr("了解材料、电力和授权，建成第一座冶炼厂，完成一批铁锭生产，再由我决定下一步。", "Understand materials, electricity and authority; build my first smelter, complete one iron-ingot batch, then let me choose the next step.") : ""); setProjectionPending(false); setError("");
+    setSourceChoice(null); setEntryConsent(false); if (resetGoal) setGoal(props.firstSession ? tr("了解材料、电力和授权，建成第一座冶炼厂，完成一批铁锭生产，再由我决定下一步。", "Understand materials, electricity and authority; build my first smelter, complete one iron-ingot batch, then let me choose the next step.") : ""); setProjectionPending(false); setError("");
     if (!accountId || !owner || !trusted) { setEntryBusy(false); return; }
     const captured = entryKey, controller = new AbortController(); entryController = controller; setEntryBusy(true);
     void (async () => {
@@ -116,24 +130,31 @@ export function BrowserByokSurface(props) {
     const canonicalAgent = entryState()?.state === "ready" || entryState()?.formalInspection ? entryState().agentId : null;
     // A Viewer target change invalidates the prior executor confirmation even
     // while the signed canonical participant remains this account's target.
-    const key = `${entryState()?.state}:${entryKey}:${canonicalAgent || ""}:${selectedAgent || ""}`;
+    const source = modelSource();
+    const key = `${entryState()?.state}:${entryKey}:${canonicalAgent || ""}:${selectedAgent || ""}:${source}`;
     if (key === contextKey) return;
     contextKey = key; unsubscribe?.(); setConfirm(false); setRunConsent(false);
     const old = driver();
-    if (old) {
-      if (previousAccount !== accountId) { const loggedOutContext = key; void old.logout().catch(() => { if (alive && contextKey === loggedOutContext) showFailure({ code: "storage_write_failed" }, "game_session"); }); }
-      old.dispose();
+    if (old) old.dispose();
+    if (previousAccount !== accountId) {
+      const logout = previousModelLogout; previousModelLogout = null;
+      if (logout) void Promise.resolve().then(logout).catch(() => { if (alive && contextKey === key) showFailure({ code: "storage_write_failed" }, "game_session"); });
     }
     previousAccount = accountId; setDriver(null); setState(null);
     if (!accountId || !canonicalAgent || !owner || !trusted) return;
     try {
       const captured = contextKey, capturedEntry = entryKey;
       const signer = installedSigner(owner, capturedEntry);
-      const session = (props.createSession || createBrowserGameSession)({ config: trusted, formalOnly: entryState()?.formalInspection === true, accountId, agentId: canonicalAgent, ownerSigner: signer, isCurrent: () => alive && captured === contextKey && capturedEntry === entryKey });
+      const session = (props.createSession || createBrowserGameSession)({ config: trusted, formalOnly: entryState()?.formalInspection === true, modelSource: source, accountId, agentId: canonicalAgent, ownerSigner: signer, isCurrent: () => alive && captured === contextKey && capturedEntry === entryKey });
       // The first-session screen disposes this driver before it can know
       // whether re-verification is a logout, an account change or a refresh.
-      const model = session.modelSession;
-      if (model) props.onModelLogoutReady?.(() => model.logout());
+      if (byokEnabled()) {
+        // Logging out forgets the retained BYOK key even when manual/device is selected.
+        previousModelLogout = source === "byok" && session.modelSession?.logout
+          ? () => session.modelSession.logout()
+          : () => (props.createModelStore || createBrowserModelStore)({ accountId }).clear();
+        props.onModelLogoutReady?.(previousModelLogout);
+      }
       setDriver(session); unsubscribe = session.subscribe(refresh); refresh();
     } catch { showFailure({ code: "game_configuration_invalid" }, "game_session"); }
   });
@@ -164,7 +185,11 @@ export function BrowserByokSurface(props) {
     catch (failure) { if (alive && captured === entryKey) showFailure(failure, "entry_prepare"); }
     finally { if (alive && captured === entryKey) setEntryBusy(false); }
   };
-  const modelReady = () => { state(); return driver()?.modelSession?.snapshot().checked === true; };
+  const modelReady = () => {
+    state(); const model = driver()?.modelSession?.snapshot();
+    return model?.checked === true && (modelSource() === "device"
+      ? model.source === "device" && model.phase === "ready" && !model.stopped : model.hasKey === true);
+  };
   const act = async (action, operation = "game_session") => {
     const captured = contextKey, current = driver(); setError(""); setRunConsent(false);
     let failure;
@@ -218,7 +243,15 @@ export function BrowserByokSurface(props) {
         {ready => <BrowserFirstDelegation tr={tr} accountId={read(props.accountId)} config={config()}
           ownerKey={read(props.ownerSigner).publicKey} entry={entry()} approved={ready} />}
       </Show>
-      <Show when={driver()}>
+      <Show keyed when={driver()}>
+        <label>{tr("AI 接入方式", "AI connection")}
+          <select value={modelSource()} onChange={event => chooseSource(event.currentTarget.value)}>
+            <option value="manual">{tr("手动（无需 AI）", "Manual (no AI)")}</option>
+            <option value="device">{tr("设备本地 AI", "On-device AI")}</option>
+            <Show when={byokEnabled()}><option value="byok">{tr("自带模型 Key (BYOK)", "Bring your own key (BYOK)")}</option></Show>
+          </select>
+        </label>
+        <p>{tr("切换先停止旧执行，本机保留原任务与请求。请只读核对原件并重新确认；不会自动重发或改用其他模型。", "Switching stops the previous executor. The task and originals are retained. Inspect originals and confirm again; no resubmission or automatic model fallback.")}</p>
         <p>{tr("实际执行入口：当前浏览器。模型 Key 不授予游戏权限；下面的执行身份登记仅复用上方已确认的玩家/Agent/Task，不创建新的 Agent。", "Execution location: this browser. A model key grants no game authority. Executor registration below reuses the confirmed player, Agent and Task above; it creates no Agent.")}</p>
         <Show when={state()?.fence}>{(fence) => <p role="status">{`world=${fence().world_id} · owner=${fence().owner_binding} · Agent=${fence().agent_id} · Task=${fence().task_id} · goal=${fence().active_goal_reference?.goal_ref || "—"} · executor=${fence().executor_binding?.executor_public_key || "—"}`}<br />{state()?.goal}</p>}</Show>
         <button type="button" disabled={["running", "preparing"].includes(state()?.phase)} onClick={() => { setConfirm(false); void act((session) => session.prepare({ inspectOnly: true }), "executor_inspect"); }}>{tr("只读核对当前任务", "Inspect current task")}</button>
@@ -230,18 +263,21 @@ export function BrowserByokSurface(props) {
           <p role="status">{tr("已核对本机执行身份。当前可查看正式起步方案，生产操作尚未开放。", "Browser executor verified. Starter details are available. Production is still disabled.")}</p>
         </Show>
         <Show when={props.firstSession}><BrowserFirstSessionPane formalOnly={entryState()?.formalInspection} locale={props.locale} driver={driver} state={state} /></Show>
-        <Show when={byokEnabled()}>
+        <Show when={modelSource() === "byok" && byokEnabled()}>
           <BrowserModelConnectionPanel locale={props.locale} accountId={props.accountId} executionReady={() => state()?.ready === true} session={() => driver()?.modelSession} onStop={() => driver()?.stop()} />
         </Show>
-        <Show when={byokEnabled() && !props.firstSession}>
-        <label><input type="checkbox" checked={runConsent()} onChange={(event) => setRunConsent(event.currentTarget.checked)} disabled={!state()?.ready || state()?.phase === "running"} />{tr("确认上述实际 Agent、任务和目标；开始后供应商账户计费。检查与执行共享本站账号最多 8 次调用、131072 token；每次执行输出最多 512 token，本轮 120 秒。", "Confirm the actual Agent, Task and goal above. Starting charges your provider account. Checks and execution share an account limit of 8 calls and 131072 reserved tokens. Each execution call allows 512 output tokens; this run lasts 120 seconds.")}</label>
+        <Show when={modelSource() === "device"}>
+          <BrowserDeviceModelPanel locale={props.locale} executionReady={() => state()?.ready === true} session={() => driver()?.modelSession} onStop={() => driver()?.stop()} />
+        </Show>
+        <Show when={modelSource() !== "manual" && !props.firstSession && !entryState()?.formalInspection}>
+        <label><input type="checkbox" checked={runConsent()} onChange={(event) => setRunConsent(event.currentTarget.checked)} disabled={!state()?.ready || state()?.phase === "running"} />{modelSource() === "device" ? tr("确认上述实际 Agent、任务和目标；仅使用已安装模型的设备资源。每轮最多 8 次、131072 UTF-8 字节预留、120 秒。", "Confirm the actual Agent, Task and goal. Use only installed on-device model resources: at most 8 calls, 131072 reserved UTF-8 bytes and 120 seconds per run.") : tr("确认上述实际 Agent、任务和目标；开始后供应商账户计费。检查与执行共享本站账号最多 8 次调用、131072 token；每次执行输出最多 512 token，本轮 120 秒。", "Confirm the actual Agent, Task and goal above. Starting charges your provider account. Checks and execution share an account limit of 8 calls and 131072 reserved tokens. Each execution call allows 512 output tokens; this run lasts 120 seconds.")}</label>
         <div class="model-connection-panel__actions">
-          <button type="button" disabled={!runConsent() || !state()?.ready || !modelReady() || state()?.phase === "running"} onClick={() => void act((session) => session.start(), "executor_start")}>{tr("确认开始 Agent", "Confirm Agent start")}</button>
+          <button type="button" disabled={!runConsent() || !state()?.ready || !modelReady() || state()?.phase === "running"} onClick={() => void act((session) => session.start({ modelConfirmed: true }), "executor_start")}>{tr("确认开始 Agent", "Confirm Agent start")}</button>
         </div></Show>
         <div class="model-connection-panel__actions">
           <button type="button" onClick={() => driver()?.stop()}>{tr("停止新决策", "Stop new decisions")}</button>
           <button type="button" disabled={state()?.phase === "running"} onClick={() => void act((session) => session.recover(), "executor_recover")}>{tr("只读核对原件", "Look up original operations")}</button>
-          <Show when={byokEnabled()}><button type="button" onClick={() => void act((session) => session.forget(), "executor_forget")}>{tr("忘记本机 Key", "Forget local key")}</button></Show>
+          <Show when={modelSource() === "byok" && byokEnabled()}><button type="button" onClick={() => void act((session) => session.forget(), "executor_forget")}>{tr("忘记本机 Key", "Forget local key")}</button></Show>
         </div>
         <p role="status">{tr("运行状态", "Execution state")}: {state()?.phase || "—"}</p>
       </Show>
