@@ -65,16 +65,18 @@ fn game_starter_independent_actual_gift_once_owner_checks_and_replay() {
     );
     assert_eq!(world.main_token_supply(), &supply);
     assert_eq!(world.journal().events.len(), count);
-    assert!(
-        world
-            .apply_game_starter_claim(
-                &claim(&receipt, &hex::encode([73; 32]), "wrong-owner"),
-                "main",
-                0
-            )
-            .is_err()
+    assert_game_starter_err(
+        &world.apply_game_starter_claim(
+            &claim(&receipt, &hex::encode([73; 32]), "wrong-owner"),
+            "main",
+            0,
+        ),
+        "world .apply_game_starter_claim( &claim(&receipt, &hex::encode([73; 3...",
     );
-    assert!(world.apply_game_starter_claim(&first, "stale", 0).is_err());
+    assert_game_starter_err(
+        &world.apply_game_starter_claim(&first, "stale", 0),
+        "world.apply_game_starter_claim(&first, \"stale\", 0)",
+    );
     let replayed = crate::World::from_snapshot(checkpoint, world.journal().clone()).unwrap();
     assert_eq!(
         replayed.state().starter_oc_claims,
@@ -104,15 +106,30 @@ fn game_starter_eligibility_and_submission_preserve_existing_positive_balance_bl
         "blocked"
     );
     let before = world.snapshot();
-    assert!(
-        world
-            .apply_game_starter_claim(
-                &claim(&receipt, &hex::encode([72; 32]), "starter"),
-                "main",
-                0
-            )
-            .is_err()
+    assert_game_starter_err(
+        &world.apply_game_starter_claim(
+            &claim(&receipt, &hex::encode([72; 32]), "starter"),
+            "main",
+            0,
+        ),
+        "world .apply_game_starter_claim( &claim(&receipt, &hex::encode([72; 3...",
     );
     assert_eq!(world.snapshot(), before);
     assert!(world.state().starter_oc_claims.is_empty());
+}
+
+fn assert_game_starter_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

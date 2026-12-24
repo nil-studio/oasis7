@@ -121,22 +121,21 @@ fn schedule_genesis_has_fixed_values_exact_instances_and_provisional_entry_limit
         assert_eq!(decoded(id, &values, &memory), before[instance]);
     }
     let mut emitted = 0;
-    assert!(
-        world
-            .write_iws_module_schedule_genesis(
-                &mut BodyMutationContext {
-                    sink: &mut values,
-                    memory: &memory,
-                    io: &mut io(),
-                    cancelled: || false
-                },
-                &mut 1,
-                |_, _| {
-                    emitted += 1;
-                    Ok(())
-                }
-            )
-            .is_err()
+    assert_incremental_scheduler_err(
+        &world.write_iws_module_schedule_genesis(
+            &mut BodyMutationContext {
+                sink: &mut values,
+                memory: &memory,
+                io: &mut io(),
+                cancelled: || false,
+            },
+            &mut 1,
+            |_, _| {
+                emitted += 1;
+                Ok(())
+            },
+        ),
+        "world .write_iws_module_schedule_genesis( &mut BodyMutationContext { ...",
     );
     assert_eq!(emitted, 1);
     assert_eq!(world.module_tick_schedule, before);
@@ -405,9 +404,9 @@ fn scheduler_failures_poison_preceding_work_and_leave_cached_schedules_unchanged
                 Ok((failure == 6).then_some(D::WakeAfterTicks { ticks: 1 }))
             },
         );
-        assert!(result.is_err(), "failure {failure}");
+        assert_incremental_scheduler_err(&result, format!("failure {failure}"));
         let guard = txn.guard();
-        assert!(txn.seal(&guard, &live, 0).is_err());
+        assert_incremental_scheduler_err(&txn.seal(&guard, &live, 0), "txn.seal(&guard, &live, 0)");
         assert_eq!(world.module_tick_schedule, before);
     }
 }
@@ -417,3 +416,19 @@ mod due_order;
 
 #[path = "incremental_scheduler_consistency_tests.rs"]
 mod consistency;
+
+fn assert_incremental_scheduler_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

@@ -47,16 +47,15 @@ fn typed_governed_rollback_v2_retries_exactly_and_rejects_nonce_reuse() {
         let payload = invalid.intent.canonical_signing_payload().unwrap();
         invalid.signatures[0].signature_hex = hex::encode(on_call_key.sign(&payload).to_bytes());
         invalid.signatures[1].signature_hex = hex::encode(governance_key.sign(&payload).to_bytes());
-        assert!(
-            world
-                .apply_governed_rollback_v2(
-                    snapshot.clone(),
-                    journal.clone(),
-                    retained_target.clone(),
-                    &invalid,
-                    ROLLBACK_NOW_MS
-                )
-                .is_err()
+        assert_persistence_signed_boundaries_err(
+            &world.apply_governed_rollback_v2(
+                snapshot.clone(),
+                journal.clone(),
+                retained_target.clone(),
+                &invalid,
+                ROLLBACK_NOW_MS,
+            ),
+            "world .apply_governed_rollback_v2( snapshot.clone(), journal.clone(),...",
         );
         assert_eq!(serde_json::to_vec(&world).unwrap(), unchanged);
     }
@@ -77,16 +76,15 @@ fn typed_governed_rollback_v2_retries_exactly_and_rejects_nonce_reuse() {
         hex::encode(on_call_key.sign(&payload).to_bytes());
     unrelated_approval.signatures[1].signature_hex =
         hex::encode(governance_key.sign(&payload).to_bytes());
-    assert!(
-        world
-            .apply_governed_rollback_v2(
-                snapshot.clone(),
-                journal.clone(),
-                unrelated_target,
-                &unrelated_approval,
-                ROLLBACK_NOW_MS
-            )
-            .is_err()
+    assert_persistence_signed_boundaries_err(
+        &world.apply_governed_rollback_v2(
+            snapshot.clone(),
+            journal.clone(),
+            unrelated_target,
+            &unrelated_approval,
+            ROLLBACK_NOW_MS,
+        ),
+        "world .apply_governed_rollback_v2( snapshot.clone(), journal.clone(),...",
     );
     assert_eq!(serde_json::to_vec(&world).unwrap(), unchanged);
     world
@@ -182,18 +180,32 @@ fn typed_governed_rollback_v2_enforces_signed_suffix_event_and_byte_limits() {
         let payload = typed.intent.canonical_signing_payload().unwrap();
         typed.signatures[0].signature_hex = hex::encode(on_call_key.sign(&payload).to_bytes());
         typed.signatures[1].signature_hex = hex::encode(governance_key.sign(&payload).to_bytes());
-        assert!(
-            world
-                .apply_governed_rollback_v2(
-                    snapshot.clone(),
-                    journal.clone(),
-                    retained_target.clone(),
-                    &typed,
-                    ROLLBACK_NOW_MS
-                )
-                .is_err(),
-            "signed limit events={events} bytes={bytes} was bypassed"
+        assert_persistence_signed_boundaries_err(
+            &world.apply_governed_rollback_v2(
+                snapshot.clone(),
+                journal.clone(),
+                retained_target.clone(),
+                &typed,
+                ROLLBACK_NOW_MS,
+            ),
+            format!("signed limit events={events} bytes={bytes} was bypassed"),
         );
         assert_eq!(serde_json::to_vec(&world).unwrap(), before);
+    }
+}
+
+fn assert_persistence_signed_boundaries_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

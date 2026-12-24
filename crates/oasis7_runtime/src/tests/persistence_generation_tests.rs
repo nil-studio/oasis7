@@ -7,10 +7,8 @@ fn load_from_dir_uses_tick_archive_bound_to_selected_sidecar_generation() {
         older_world.step().expect("older step");
     }
 
-    let mut newer_world = World::new();
-    for _ in 0..141 {
-        newer_world.step().expect("newer step");
-    }
+    let mut newer_world = older_world.clone();
+    newer_world.step().expect("newer step");
 
     let dir = temp_dir("persist-generation-bound-tick-archive");
     older_world
@@ -251,10 +249,8 @@ fn verify_tick_consensus_archive_uses_selected_indexed_generation() {
     for _ in 0..140 {
         older_world.step().expect("older step");
     }
-    let mut newer_world = World::new();
-    for _ in 0..141 {
-        newer_world.step().expect("newer step");
-    }
+    let mut newer_world = older_world.clone();
+    newer_world.step().expect("newer step");
 
     let dir = temp_dir("persist-verify-indexed-tick-archive");
     older_world
