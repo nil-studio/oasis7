@@ -1,5 +1,71 @@
 //! Budgeted definite-CBOR construction primitives for reviewed owner roots.
 //! The frame is not an allocator sandbox for arbitrary Rust callbacks.
+/// Lossless canonical decimal `u128` wire wrapper compatible with definite CBOR
+/// re-serialization verification (`decode_budgeted_cbor_root`) and JS `JSON.parse`.
+// dark: #10865
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DecimalU128(pub u128);
+
+impl From<u128> for DecimalU128 {
+    fn from(value: u128) -> Self {
+        Self(value)
+    }
+}
+
+impl From<u64> for DecimalU128 {
+    fn from(value: u64) -> Self {
+        Self(u128::from(value))
+    }
+}
+
+impl From<DecimalU128> for u128 {
+    fn from(value: DecimalU128) -> Self {
+        value.0
+    }
+}
+
+impl std::fmt::Display for DecimalU128 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl serde::Serialize for DecimalU128 {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut digits = [0_u8; 39];
+        let mut start = digits.len();
+        let mut value = self.0;
+        loop {
+            start -= 1;
+            digits[start] = b'0' + (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                break;
+            }
+        }
+        let s = std::str::from_utf8(&digits[start..]).expect("ASCII decimal digits");
+        serializer.serialize_str(s)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for DecimalU128 {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = DecimalU128;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a canonical decimal u128 string")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                parse_canonical_decimal_u128(v)
+                    .map(DecimalU128)
+                    .map_err(E::custom)
+            }
+        }
+        deserializer.deserialize_str(Visitor)
+    }
+}
+
 // dark: #10865
 pub fn parse_canonical_decimal_u128(text: &str) -> Result<u128, &'static str> {
     let bytes = text.as_bytes();
