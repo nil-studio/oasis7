@@ -157,7 +157,7 @@ fn staged_governance_proposal_lifecycle_links_v2_sidecar_digest_and_fences_failu
         env_approved.governance_sidecar_root
     );
     assert!(matches!(
-        world.proposals.get(&proposal_id).map(|p| &p.status),
+        world.proposals().get(&proposal_id).map(|p| &p.status),
         Some(ProposalStatus::Rejected { .. })
     ));
 
@@ -257,10 +257,11 @@ fn staged_identity_penalty_and_emergency_brake_sidecars_update_v2_sidecar_root()
 
 #[test]
 fn staged_organization_continuity_write_links_v2_commitment_envelope() {
-    let mut world = World::new();
-    world.chain_resource_manifest.world_id = "world-1".into();
-    world.chain_resource_manifest.chain_id = "chain-1".into();
-    world.chain_resource_manifest.genesis_ref = Some("genesis-1".into());
+    let mut snapshot = World::new().snapshot();
+    snapshot.chain_resource_manifest.world_id = "world-1".into();
+    snapshot.chain_resource_manifest.chain_id = "chain-1".into();
+    snapshot.chain_resource_manifest.genesis_ref = Some("genesis-1".into());
+    let mut world = World::from_snapshot(snapshot, crate::Journal::new()).expect("restore world");
     for (agent_id, player_id) in [
         ("owner", "player-owner"),
         ("primary", "player-primary"),
