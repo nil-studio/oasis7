@@ -102,7 +102,7 @@ impl World {
     // Internal helpers
     // ---------------------------------------------------------------------
 
-    pub(super) fn agent_alliance_id(&self, agent_id: &str) -> Option<&str> {
+    pub(crate) fn agent_alliance_id(&self, agent_id: &str) -> Option<&str> {
         self.state
             .alliances
             .iter()
@@ -110,7 +110,7 @@ impl World {
             .map(|(alliance_id, _)| alliance_id.as_str())
     }
 
-    pub(super) fn alliance_has_active_war(&self, alliance_id: &str) -> bool {
+    pub(crate) fn alliance_has_active_war(&self, alliance_id: &str) -> bool {
         self.state.wars.values().any(|war| {
             war.active
                 && (war.aggressor_alliance_id == alliance_id
@@ -118,7 +118,7 @@ impl World {
         })
     }
 
-    pub(super) fn war_mobilization_costs(intensity: u32) -> (i64, i64) {
+    pub(crate) fn war_mobilization_costs(intensity: u32) -> (i64, i64) {
         let intensity = i64::from(intensity.max(1));
         let electricity = WAR_DECLARE_BASE_ELECTRICITY_COST
             .saturating_add(intensity.saturating_mul(WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY));

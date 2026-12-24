@@ -153,7 +153,7 @@ impl World {
         // order. A related queued declaration can change admission before this quote is
         // submitted, so expose it as a conservative blocker without reserving anything.
         let pending_conflicts = self
-            .pending_actions
+            .pending_actions()
             .iter()
             .filter_map(|envelope| match &envelope.action {
                 Action::DeclareWar {
