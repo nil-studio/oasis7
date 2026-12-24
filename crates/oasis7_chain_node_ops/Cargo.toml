@@ -7,12 +7,8 @@ license = "MIT"
 [dependencies]
 url = "2"
 oasis7_world_state = { path = "../oasis7_world_state" }
-oasis7_world_projection = { path = "../oasis7_world_projection" }
-oasis7_formal_bft = { path = "../oasis7_formal_bft" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_hosted_access = { path = "../oasis7_hosted_access" }
-oasis7_consensus = { path = "../oasis7_consensus" }
-oasis7_simulator = { path = "../oasis7_simulator" }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
 oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
@@ -33,16 +29,13 @@ oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = f
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
-oasis7_node_replication = { version = "0.1.0", path = "../oasis7_node_replication" }
 oasis7_net_core = { version = "0.1.0", path = "../oasis7_net_core" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_executable_image = { path = "../oasis7_executable_image" }
 oasis7_game_client = { path = "../oasis7_game_client" }
-oasis7_cas = { path = "../oasis7_cas" }
 oasis7_distfs = { version = "0.1.0", path = "../oasis7_distfs" }
 oasis7_protected_bft = { version = "0.1.0", path = "../oasis7_protected_bft" }
 oasis7_observability = { path = "../oasis7_observability" }
-oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }
 zeroize = "1"
 libc = "0.2"
 ctrlc = { version = "3.4", features = ["termination"] }

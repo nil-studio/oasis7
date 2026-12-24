@@ -20,7 +20,6 @@ oasis7_net = { version = "0.1.0", path = "../oasis7_net", default-features = fal
 oasis7_consensus = { version = "0.1.0", path = "../oasis7_consensus" }
 oasis7_cas = { version = "0.1.0", path = "../oasis7_cas" }
 oasis7_distfs_feedback = { version = "0.1.0", path = "../oasis7_distfs_feedback" }
-oasis7_formal_protocol = { version = "0.1.0", path = "../oasis7_formal_protocol" }
 oasis7_protected_bft = { version = "0.1.0", path = "../oasis7_protected_bft" }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
