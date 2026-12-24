@@ -149,9 +149,11 @@ export function BrowserByokSurface(props) {
       const session = (props.createSession || createBrowserGameSession)({ config: trusted, formalOnly: entryState()?.formalInspection === true, modelSource: source, accountId, agentId: canonicalAgent, ownerSigner: signer, isCurrent: () => alive && captured === contextKey && capturedEntry === entryKey });
       // The first-session screen disposes this driver before it can know
       // whether re-verification is a logout, an account change or a refresh.
-      if (byokEnabled()) {
-        // Logging out forgets the retained BYOK key even when manual/device is selected.
-        previousModelLogout = source === "byok" && session.modelSession?.logout
+      const existingLogout = source !== "device" && session.modelSession?.logout;
+      if (byokEnabled() || existingLogout) {
+        // Preserve the previous model-session logout hook, even if this driver has no active paid route.
+        // When manual/device is selected, forget any retained BYOK key via its account store.
+        previousModelLogout = existingLogout
           ? () => session.modelSession.logout()
           : () => (props.createModelStore || createBrowserModelStore)({ accountId }).clear();
         props.onModelLogoutReady?.(previousModelLogout);
