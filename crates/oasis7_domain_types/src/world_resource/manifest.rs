@@ -1,10 +1,10 @@
 //! Resource manifest contracts and canonical encoding.
 use super::FragmentElementKind;
 use super::ResourceKind;
+pub(crate) use crate::chain_resource_hash::hash_json;
 use crate::ledger::MaterialLedgerId;
 use crate::world_geometry::ChunkCoord;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 type WorldTime = u64;
 type WorldEventId = u64;
@@ -12,17 +12,6 @@ type ActionId = u64;
 pub const CHAIN_RESOURCE_MANIFEST_SCHEMA_V1: &str = "oasis7.world_resource_manifest.v1";
 pub const CHAIN_RESOURCE_DELTA_SCHEMA_V1: &str = "oasis7.world_resource_delta.v1";
 pub const CHUNK_GENERATION_SCHEMA_V1: &str = "oasis7.chunk_generation.v1";
-
-pub(crate) fn hash_json<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
-    let bytes = serde_json::to_vec(value)?;
-    Ok(sha256_hex(&bytes))
-}
-
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hex::encode(hasher.finalize())
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainResourceManifest {

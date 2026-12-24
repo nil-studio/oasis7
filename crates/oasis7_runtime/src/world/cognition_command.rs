@@ -430,9 +430,7 @@ fn valid_blake3_digest(value: &str) -> bool {
     value.strip_prefix("blake3:").is_some_and(valid_hex_digest)
 }
 
-fn valid_hex_digest(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
+use oasis7_domain_types::chain_resource_hash::is_sha256_hex as valid_hex_digest;
 
 fn rejected_outcome(reason: &str) -> JsonValue {
     command_outcome("rejected", None, 0, 0, 0, 0, 0, 0)

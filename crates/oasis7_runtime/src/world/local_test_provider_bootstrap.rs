@@ -996,9 +996,7 @@ fn local_signer_public_key(node_id: &str) -> String {
         .unwrap_or_default()
 }
 
-fn is_sha256_hex(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
+use oasis7_domain_types::chain_resource_hash::is_sha256_hex;
 
 fn local_test_error(reason: impl Into<String>) -> WorldError {
     WorldError::CapabilityAuthorizationDenied {

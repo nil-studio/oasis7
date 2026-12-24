@@ -2,7 +2,6 @@ use super::super::ModuleInstallTarget;
 use super::super::world_model::{InstalledModuleState, ModuleArtifactState};
 use super::WorldKernel;
 use super::types::{RejectReason, WorldEventKind};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 impl WorldKernel {
@@ -339,8 +338,4 @@ impl WorldKernel {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hex::encode(hasher.finalize())
-}
+use oasis7_domain_types::chain_resource_hash::sha256_hex;
