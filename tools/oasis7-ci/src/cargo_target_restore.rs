@@ -18,6 +18,7 @@ use crate::cache_archive::cargo_target_cache::{
     set_mtime_ns, snapshot_inputs, validate_cache_location, validate_cache_path, walk_tree,
 };
 use crate::cargo_target_fs::batch_sha256_regular_files;
+use crate::sha256::sha256_hex;
 use crate::json_lite::{JsonValue, parse_json_strict};
 
 fn parse_recorded_files(
@@ -509,6 +510,20 @@ pub fn run_target_restore(args: &[String]) -> Result<(), String> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedFileMeta {
+    pub dev: u64,
+    pub ino: u64,
+    pub bytes: u64,
+    pub mode: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct VerifiedUnpack {
+    pub manifest_sha256: String,
+    pub verified_files: BTreeMap<String, VerifiedFileMeta>,
+}
+
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn restore_with_input_toucher<F>(
@@ -519,6 +534,34 @@ pub fn restore_with_input_toucher<F>(
     cargo_roots: &[String],
     unrelated_members: &BTreeSet<String>,
     report: &mut BTreeMap<String, JsonValue>,
+    touch_input: F,
+) -> Result<(), String>
+where
+    F: FnMut(&Path, i64) -> Result<(), String>,
+{
+    restore_with_verified_unpack(
+        root_in,
+        cache_in,
+        max_bytes,
+        consume_source,
+        cargo_roots,
+        unrelated_members,
+        report,
+        None,
+        touch_input,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn restore_with_verified_unpack<F>(
+    root_in: &Path,
+    cache_in: &Path,
+    max_bytes: u64,
+    consume_source: bool,
+    cargo_roots: &[String],
+    unrelated_members: &BTreeSet<String>,
+    report: &mut BTreeMap<String, JsonValue>,
+    verified: Option<&VerifiedUnpack>,
     mut touch_input: F,
 ) -> Result<(), String>
 where
@@ -538,6 +581,11 @@ where
     let manifest_path = validate_cache_path(&cache, "manifest.json")?;
     let manifest_raw =
         fs::read_to_string(&manifest_path).map_err(|e| format!("cannot read cache manifest: {e}"))?;
+    if let Some(v) = verified
+        && sha256_hex(manifest_raw.as_bytes()) != v.manifest_sha256
+    {
+        return Err("verified unpack manifest digest mismatch".to_string());
+    }
     let manifest_val = parse_json_strict(&manifest_raw)?;
     let manifest = manifest_val
         .as_object()
@@ -663,11 +711,30 @@ where
         }
     }
 
-    let hash_paths: Vec<PathBuf> = to_hash.iter().map(|(_, p, _)| p.clone()).collect();
-    let hashed = batch_sha256_regular_files(&hash_paths)?;
-    for ((name, _, expected_sha), (actual_sha, _)) in to_hash.iter().zip(hashed.iter()) {
-        if actual_sha != *expected_sha {
-            return Err(format!("cache payload checksum, size or mode mismatch: {name}"));
+    if let Some(v) = verified {
+        if v.verified_files.len() != files.len() {
+            return Err("verified unpack file count mismatch".to_string());
+        }
+        for (name, _, _) in &to_hash {
+            let meta = &files[*name];
+            let (dev, ino) = inodes_src[*name];
+            let expected = VerifiedFileMeta {
+                dev,
+                ino,
+                bytes: meta.bytes,
+                mode: meta.mode,
+            };
+            if v.verified_files.get(*name) != Some(&expected) {
+                return Err(format!("verified unpack file identity mismatch: {name}"));
+            }
+        }
+    } else {
+        let hash_paths: Vec<PathBuf> = to_hash.iter().map(|(_, p, _)| p.clone()).collect();
+        let hashed = batch_sha256_regular_files(&hash_paths)?;
+        for ((name, _, expected_sha), (actual_sha, _)) in to_hash.iter().zip(hashed.iter()) {
+            if actual_sha != *expected_sha {
+                return Err(format!("cache payload checksum, size or mode mismatch: {name}"));
+            }
         }
     }
 
@@ -1164,5 +1231,134 @@ fn rewrite_dep_token(
         Ok(tok.to_string())
     } else {
         Err("empty dep-info path".to_string())
+    }
+}
+
+
+#[cfg(test)]
+mod verified_unpack_tests {
+    use super::*;
+    use crate::cargo_target_fs::next_staging_nonce;
+    use std::os::unix::fs::MetadataExt as _;
+
+    fn setup_minimal_cache() -> (PathBuf, PathBuf, VerifiedUnpack) {
+        let base = std::env::temp_dir().join(format!(
+            "oasis7-verified-unpack-test-{}-{}",
+            std::process::id(),
+            next_staging_nonce()
+        ));
+        let root = base.join("repo");
+        let cache = base.join("cache");
+        let cache_file_dir = cache.join("target/debug/.fingerprint/demo-0123456789abcdef");
+        fs::create_dir_all(&cache_file_dir).unwrap();
+        fs::create_dir_all(root.join("src")).unwrap();
+
+        let src_file = root.join("src/lib.rs");
+        fs::write(&src_file, "pub fn ok() {}\n").unwrap();
+        let out_file = cache_file_dir.join("lib-demo");
+        let payload = b"demo-rlib-bytes";
+        fs::write(&out_file, payload).unwrap();
+
+        let src_meta = fs::symlink_metadata(&src_file).unwrap();
+        let out_meta = fs::symlink_metadata(&out_file).unwrap();
+        let dir_meta = fs::symlink_metadata(&cache_file_dir).unwrap();
+        let root_c = root.canonicalize().unwrap();
+        let target_c = root_c.join("target");
+
+        let manifest = format!(
+            "{{\"schema_version\":{schema},\"checkout\":\"{checkout}\",\"target\":\"{target}\",\
+\"files\":{{\"debug/.fingerprint/demo-0123456789abcdef/lib-demo\":{{\"bytes\":{ob},\"mode\":{om},\"mtime_ns\":{ot},\"sha256\":\"{os}\"}}}},\
+\"directories\":{{\"debug/.fingerprint/demo-0123456789abcdef\":{{\"mode\":{dm},\"mtime_ns\":{dt}}}}},\
+\"inputs\":{{\"src/lib.rs\":{{\"bytes\":{sb},\"mode\":{sm},\"mtime_ns\":{st},\"sha256\":\"{ss}\"}}}}}}",
+            schema = CACHE_SCHEMA,
+            checkout = path_to_posix(&root_c),
+            target = path_to_posix(&target_c),
+            ob = out_meta.len(),
+            om = out_meta.permissions().mode() & 0o777,
+            ot = out_meta.mtime() * 1_000_000_000 + out_meta.mtime_nsec(),
+            os = sha256_hex(payload),
+            dm = dir_meta.permissions().mode() & 0o777,
+            dt = dir_meta.mtime() * 1_000_000_000 + dir_meta.mtime_nsec(),
+            sb = src_meta.len(),
+            sm = src_meta.permissions().mode() & 0o777,
+            st = src_meta.mtime() * 1_000_000_000 + src_meta.mtime_nsec(),
+            ss = sha256_hex(b"pub fn ok() {}\n"),
+        );
+        fs::write(cache.join("manifest.json"), &manifest).unwrap();
+
+        let mut verified_files = BTreeMap::new();
+        verified_files.insert(
+            "debug/.fingerprint/demo-0123456789abcdef/lib-demo".to_string(),
+            VerifiedFileMeta {
+                dev: out_meta.dev(),
+                ino: out_meta.ino(),
+                bytes: out_meta.len(),
+                mode: out_meta.permissions().mode() & 0o777,
+            },
+        );
+        let token = VerifiedUnpack {
+            manifest_sha256: sha256_hex(manifest.as_bytes()),
+            verified_files,
+        };
+        (root, cache, token)
+    }
+
+    #[test]
+    fn verified_unpack_succeeds_on_exact_match_and_fails_closed_on_tamper() {
+        let (root, cache, token) = setup_minimal_cache();
+
+        let mut bad_manifest = token.clone();
+        bad_manifest.manifest_sha256 = "0".repeat(64);
+        let mut rep = BTreeMap::new();
+        let err = restore_with_verified_unpack(
+            &root,
+            &cache,
+            1024 * 1024,
+            false,
+            &[],
+            &BTreeSet::new(),
+            &mut rep,
+            Some(&bad_manifest),
+            set_mtime_ns,
+        )
+        .unwrap_err();
+        assert_eq!(err, "verified unpack manifest digest mismatch");
+
+        let mut bad_inode = token.clone();
+        bad_inode
+            .verified_files
+            .get_mut("debug/.fingerprint/demo-0123456789abcdef/lib-demo")
+            .unwrap()
+            .ino ^= 1;
+        let err = restore_with_verified_unpack(
+            &root,
+            &cache,
+            1024 * 1024,
+            false,
+            &[],
+            &BTreeSet::new(),
+            &mut rep,
+            Some(&bad_inode),
+            set_mtime_ns,
+        )
+        .unwrap_err();
+        assert!(err.starts_with("verified unpack file identity mismatch:"), "{err}");
+
+        restore_with_verified_unpack(
+            &root,
+            &cache,
+            1024 * 1024,
+            true,
+            &[],
+            &BTreeSet::new(),
+            &mut rep,
+            Some(&token),
+            set_mtime_ns,
+        )
+        .unwrap();
+        let restored = fs::read(root.join("target/debug/.fingerprint/demo-0123456789abcdef/lib-demo")).unwrap();
+        assert_eq!(restored, b"demo-rlib-bytes");
+
+        let _ = fs::remove_dir_all(root.parent().unwrap());
     }
 }
