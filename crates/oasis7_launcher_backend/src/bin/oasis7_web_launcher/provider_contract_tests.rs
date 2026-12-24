@@ -76,14 +76,14 @@ fn web_launcher_rejects_retired_provider_alias_values_before_launch() {
         ] {
             let mut payload = serde_json::json!({
                 "viewer_static_dir": ".",
-                "agent_decision_source": "builtin_llm"
+                "agent_decision_source": "provider_backed"
             });
             payload[field] = alias.into();
             let error = serde_json::from_value::<LauncherConfig>(payload).unwrap_err();
             assert!(error.to_string().contains(alias), "{field}: {error}");
             let mut config = LauncherConfig {
                 viewer_static_dir: ".".into(),
-                agent_decision_source: "builtin_llm".into(),
+                agent_decision_source: "provider_backed".into(),
                 ..LauncherConfig::default()
             };
             let selection = match field {
@@ -205,23 +205,25 @@ fn web_launcher_rejects_invalid_provider_backed_subfields() {
 
 #[test]
 fn web_launcher_rejects_invalid_agent_decision_source_without_fallback() {
-    let config = LauncherConfig {
-        viewer_static_dir: ".".to_string(),
-        agent_decision_source: "unsupported_decision_source".to_string(),
-        ..LauncherConfig::default()
-    };
+    for invalid_source in ["builtin_llm", "unsupported_decision_source"] {
+        let config = LauncherConfig {
+            viewer_static_dir: ".".to_string(),
+            agent_decision_source: invalid_source.to_string(),
+            ..LauncherConfig::default()
+        };
 
-    let issues = validate_game_config(&config);
-    assert!(
-        issues
-            .iter()
-            .any(|issue| issue == "agent decision source must be builtin_llm or provider_backed"),
-        "invalid decision source should be rejected before launch: {issues:?}"
-    );
-    assert!(
-        build_launcher_args(&config).is_err(),
-        "invalid decision source should not silently fall back to builtin_llm"
-    );
+        let issues = validate_game_config(&config);
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue == "agent decision source must be provider_backed"),
+            "invalid decision source `{invalid_source}` should be rejected before launch: {issues:?}"
+        );
+        assert!(
+            build_launcher_args(&config).is_err(),
+            "invalid decision source `{invalid_source}` should not silently fall back"
+        );
+    }
 }
 
 #[test]

@@ -115,7 +115,7 @@ Options:
   --skip-llm-provider-preflight
                            Skip the active LLM/provider probe before launcher startup
   --agent-decision-source <s>
-                           provider_backed (default) or builtin_llm
+                           provider_backed (default; builtin_llm retired under #10571)
   --agent-provider-lane <lane>
                            local (default), local-mock (smoke/CI only), test, or prod
   --agent-provider-url <u> Provider bridge URL override for provider_backed mode
@@ -366,10 +366,6 @@ if [[ "$ENABLE_LLM" != "1" ]]; then
 fi
 
 resolve_agent_provider_lane_defaults() {
-  if [[ "$AGENT_DECISION_SOURCE" == "builtin_llm" ]]; then
-    return 0
-  fi
-
   case "$AGENT_PROVIDER_LANE" in
     local)
       AGENT_PROVIDER_TRANSPORT="${AGENT_PROVIDER_TRANSPORT:-loopback_http}"
@@ -404,10 +400,10 @@ resolve_agent_provider_lane_defaults() {
 }
 
 case "$AGENT_DECISION_SOURCE" in
-  builtin_llm|provider_backed)
+  provider_backed)
     ;;
   *)
-    echo "error: --agent-decision-source must be builtin_llm or provider_backed, got $AGENT_DECISION_SOURCE" >&2
+    echo "error: --agent-decision-source must be provider_backed, got $AGENT_DECISION_SOURCE" >&2
     exit 1
     ;;
 esac
@@ -685,26 +681,10 @@ print(json.dumps(payload, ensure_ascii=False))
 PY
 }
 
-run_builtin_llm_preflight() {
-  local probe_bin="${1:-}"
-  if [[ -n "$probe_bin" ]]; then
-    "$probe_bin" >"$LLM_PROVIDER_PROBE_JSON" 2>"$LLM_PROVIDER_PROBE_LOG"
-  else
-    (
-      cd "$BUNDLE_DIR"
-      "$ROOT_DIR/scripts/check-active-llm-provider.sh"
-    ) >"$LLM_PROVIDER_PROBE_JSON" 2>"$LLM_PROVIDER_PROBE_LOG"
-  fi
-}
-
 run_active_llm_preflight() {
-  local probe_bin="${1:-}"
   case "$AGENT_DECISION_SOURCE" in
     provider_backed)
       run_provider_bridge_preflight
-      ;;
-    builtin_llm)
-      run_builtin_llm_preflight "$probe_bin"
       ;;
     *)
       echo "unsupported agent decision source for preflight: $AGENT_DECISION_SOURCE" >"$LLM_PROVIDER_PROBE_LOG"
@@ -860,20 +840,16 @@ else
 fi
 WORLD_ARGS+=(
   --agent-decision-source "$AGENT_DECISION_SOURCE"
+  --agent-provider-backend "$AGENT_PROVIDER_BACKEND"
+  --agent-provider-contract "$AGENT_PROVIDER_CONTRACT"
+  --agent-provider-transport "$AGENT_PROVIDER_TRANSPORT"
+  --agent-provider-url "$AGENT_PROVIDER_URL"
+  --agent-provider-connect-timeout-ms "$AGENT_PROVIDER_CONNECT_TIMEOUT_MS"
+  --agent-provider-profile "$AGENT_PROVIDER_PROFILE"
+  --agent-execution-lane "$AGENT_EXECUTION_LANE"
 )
-if [[ "$AGENT_DECISION_SOURCE" != "builtin_llm" ]]; then
-  WORLD_ARGS+=(
-    --agent-provider-backend "$AGENT_PROVIDER_BACKEND"
-    --agent-provider-contract "$AGENT_PROVIDER_CONTRACT"
-    --agent-provider-transport "$AGENT_PROVIDER_TRANSPORT"
-    --agent-provider-url "$AGENT_PROVIDER_URL"
-    --agent-provider-connect-timeout-ms "$AGENT_PROVIDER_CONNECT_TIMEOUT_MS"
-    --agent-provider-profile "$AGENT_PROVIDER_PROFILE"
-    --agent-execution-lane "$AGENT_EXECUTION_LANE"
-  )
-  if [[ -n "$AGENT_PROVIDER_AUTH_TOKEN" ]]; then
-    WORLD_ARGS+=(--agent-provider-auth-token "$AGENT_PROVIDER_AUTH_TOKEN")
-  fi
+if [[ -n "$AGENT_PROVIDER_AUTH_TOKEN" ]]; then
+  WORLD_ARGS+=(--agent-provider-auth-token "$AGENT_PROVIDER_AUTH_TOKEN")
 fi
 
 if [[ -n "$BUNDLE_DIR" ]]; then
@@ -882,7 +858,7 @@ if [[ -n "$BUNDLE_DIR" ]]; then
   if [[ "$SKIP_LLM_PROVIDER_PREFLIGHT" != "1" ]]; then
     if ! run_active_llm_preflight; then
       echo "error: active provider preflight failed before launcher startup" >&2
-      echo "hint: provider_backed mode expects a reachable provider bridge; builtin_llm mode expects direct LLM env/config" >&2
+      echo "hint: provider_backed mode expects a reachable provider bridge (--agent-provider-url)" >&2
       tail_probe_logs_on_error "$LLM_PROVIDER_PROBE_JSON" "$LLM_PROVIDER_PROBE_LOG"
       exit 1
     fi
@@ -918,9 +894,9 @@ else
   [[ -x "$SOURCE_MODE_LAUNCHER_BIN" ]] || { echo "error: built launcher binary missing: $SOURCE_MODE_LAUNCHER_BIN" >&2; exit 1; }
   [[ -x "$SOURCE_SERVICE_BIN" ]] || { echo "error: built service binary missing: $SOURCE_SERVICE_BIN" >&2; exit 1; }
   if [[ "$SKIP_LLM_PROVIDER_PREFLIGHT" != "1" ]]; then
-    if ! run_active_llm_preflight "$SOURCE_MODE_PROBE_BIN"; then
+    if ! run_active_llm_preflight; then
       echo "error: active provider preflight failed before launcher startup" >&2
-      echo "hint: provider_backed mode expects a reachable provider bridge; builtin_llm mode expects direct LLM env/config" >&2
+      echo "hint: provider_backed mode expects a reachable provider bridge (--agent-provider-url)" >&2
       tail_probe_logs_on_error "$LLM_PROVIDER_PROBE_JSON" "$LLM_PROVIDER_PROBE_LOG"
       exit 1
     fi

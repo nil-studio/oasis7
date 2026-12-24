@@ -1328,7 +1328,7 @@ if [[ -z "$GAME_URL" ]]; then
   launch_args=(
     --viewer-static-dir "$ROOT_DIR/crates/oasis7_viewer/.viewer-test-dist"
     --with-llm
-    --agent-decision-source builtin_llm
+    --agent-decision-source provider_backed
     --deployment-mode "$DEPLOYMENT_MODE"
     --chain-disable
     --json-ready

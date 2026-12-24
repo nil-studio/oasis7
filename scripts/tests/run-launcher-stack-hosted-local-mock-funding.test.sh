@@ -120,7 +120,7 @@ ordinary_build_args=(
   --deployment-mode trusted_local_only
   --allow-trusted-local-playtest
   --chain-disable
-  --agent-decision-source builtin_llm
+  --agent-decision-source provider_backed
 )
 capture_build ordinary "$BASH" "${ordinary_build_args[@]}"
 if [[ "$OSTYPE" == darwin* && "$BASH" != /bin/bash ]]; then

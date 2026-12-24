@@ -28,14 +28,13 @@ pub use chain_transfer_wire::{
     TransferLifecycleStatus,
 };
 pub use config::{
-    AGENT_DECISION_SOURCE_BUILTIN_LLM, AGENT_DECISION_SOURCE_PROVIDER_BACKED,
-    AGENT_EXECUTION_LANE_HEADLESS_AGENT, AGENT_EXECUTION_LANE_PLAYER_PARITY,
-    AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE, AGENT_PROVIDER_CONTRACT_WORLDSIM_V1,
-    AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP, AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS,
-    DEFAULT_AGENT_PROVIDER_CONNECT_TIMEOUT_MS, DEFAULT_AGENT_PROVIDER_PROFILE,
-    DEFAULT_AGENT_PROVIDER_URL, ProviderConfig, canonical_decision_source,
-    canonical_execution_lane, canonical_provider_backend, canonical_provider_contract,
-    canonical_provider_transport,
+    AGENT_DECISION_SOURCE_PROVIDER_BACKED, AGENT_EXECUTION_LANE_HEADLESS_AGENT,
+    AGENT_EXECUTION_LANE_PLAYER_PARITY, AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE,
+    AGENT_PROVIDER_CONTRACT_WORLDSIM_V1, AGENT_PROVIDER_TRANSPORT_LOOPBACK_HTTP,
+    AGENT_PROVIDER_TRANSPORT_REMOTE_HTTPS, DEFAULT_AGENT_PROVIDER_CONNECT_TIMEOUT_MS,
+    DEFAULT_AGENT_PROVIDER_PROFILE, DEFAULT_AGENT_PROVIDER_URL, ProviderConfig,
+    canonical_decision_source, canonical_execution_lane, canonical_provider_backend,
+    canonical_provider_contract, canonical_provider_transport,
 };
 pub use formal_projection::ProjectionRangeMetadata;
 pub use provider::{

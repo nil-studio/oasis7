@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use super::{
-    BUILTIN_LLM_DECISION_SOURCE, CliOptions, DEFAULT_INTERACTIVE_LLM_TIMEOUT_MS, DEFAULT_SCENARIO,
-    LLM_TIMEOUT_MS_ENV, build_gateway_command, parse_options,
+    CliOptions, DEFAULT_SCENARIO, LLM_TIMEOUT_MS_ENV, PROVIDER_BACKED_DECISION_SOURCE,
+    VIEWER_AGENT_DECISION_SOURCE_ENV, build_gateway_command, parse_options,
 };
 
 #[test]
@@ -62,16 +62,11 @@ fn build_gateway_command_derives_trusted_registration_issuer_key() {
 }
 
 #[test]
-#[expect(
-    clippy::field_reassign_with_default,
-    reason = "Test fixture construction intentionally starts from canonical defaults before overriding scenario-specific fields."
-)]
-fn build_gateway_command_wires_llm_timeout_default_into_spawn_path() {
+fn build_gateway_command_wires_provider_backed_env_into_spawn_path() {
     if !crate::hosted_test_env::with_issuer(None) {
         return;
     }
-    let mut options = CliOptions::default();
-    options.agent_decision_source = BUILTIN_LLM_DECISION_SOURCE.to_string();
+    let options = CliOptions::default();
     let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
@@ -84,10 +79,16 @@ fn build_gateway_command_wires_llm_timeout_default_into_spawn_path() {
     assert!(!args.iter().any(|arg| arg == DEFAULT_SCENARIO));
     let timeout_env = command
         .get_envs()
-        .find(|(key, _)| key.to_string_lossy() == LLM_TIMEOUT_MS_ENV)
+        .find(|(key, _)| key.to_string_lossy() == LLM_TIMEOUT_MS_ENV);
+    assert_eq!(timeout_env, None);
+    let decision_env = command
+        .get_envs()
+        .find(|(key, _)| key.to_string_lossy() == VIEWER_AGENT_DECISION_SOURCE_ENV)
         .map(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()));
-    assert_eq!(timeout_env, Some(Some("30000".to_string())));
-    assert_eq!(DEFAULT_INTERACTIVE_LLM_TIMEOUT_MS, 30_000);
+    assert_eq!(
+        decision_env,
+        Some(Some(PROVIDER_BACKED_DECISION_SOURCE.to_string()))
+    );
 }
 
 #[test]

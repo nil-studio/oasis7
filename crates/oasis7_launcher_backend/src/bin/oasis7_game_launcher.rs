@@ -74,7 +74,6 @@ const DEFAULT_VIEWER_HOST: &str = "127.0.0.1";
 const DEFAULT_VIEWER_PORT: u16 = 4173;
 const DEFAULT_VIEWER_STATIC_DIR: &str = "web";
 const GAME_STATIC_DIR_ENV: &str = "OASIS7_GAME_STATIC_DIR";
-const BUILTIN_LLM_DECISION_SOURCE: &str = "builtin_llm";
 const PROVIDER_BACKED_DECISION_SOURCE: &str = "provider_backed";
 const LOCAL_BRIDGE_PROVIDER_BACKEND: &str = "provider_local_bridge";
 const LOCAL_MOCK_PROVIDER_BACKEND: &str = "provider_local_mock";
@@ -781,8 +780,8 @@ fn host_for_url(host: &str) -> String {
 
 fn validate_agent_decision_source(raw: &str) -> Result<(), String> {
     match raw.trim() {
-        BUILTIN_LLM_DECISION_SOURCE | PROVIDER_BACKED_DECISION_SOURCE => Ok(()),
-        _ => Err("--agent-decision-source must be builtin_llm or provider_backed".to_string()),
+        PROVIDER_BACKED_DECISION_SOURCE => Ok(()),
+        _ => Err("--agent-decision-source must be provider_backed".to_string()),
     }
 }
 

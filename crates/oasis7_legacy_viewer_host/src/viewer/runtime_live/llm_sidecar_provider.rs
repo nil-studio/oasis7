@@ -152,12 +152,12 @@ pub(in crate::viewer::runtime_live) fn provider_settings_from_env()
     }
     let decision_source = std::env::var(VIEWER_AGENT_DECISION_SOURCE_ENV).unwrap_or_default();
     let decision_source = decision_source.trim();
-    if decision_source.is_empty() || decision_source == BUILTIN_LLM_DECISION_SOURCE {
+    if decision_source.is_empty() {
         return Ok(None);
     }
     if decision_source != PROVIDER_BACKED_DECISION_SOURCE {
         return Err(format!(
-            "unsupported agent decision source `{decision_source}`; expected builtin_llm or provider_backed"
+            "unsupported agent decision source `{decision_source}`; expected provider_backed"
         ));
     }
 

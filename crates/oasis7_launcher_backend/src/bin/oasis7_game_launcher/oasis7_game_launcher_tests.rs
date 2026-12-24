@@ -6,9 +6,8 @@ use std::process::Command;
 use std::thread;
 
 use super::{
-    BUILTIN_LLM_DECISION_SOURCE, CliOptions, DEFAULT_AGENT_PROVIDER_CONNECT_TIMEOUT_MS,
-    DEFAULT_AGENT_PROVIDER_PROFILE, DEFAULT_AGENT_PROVIDER_URL, DEFAULT_DEPLOYMENT_MODE,
-    DEFAULT_INTERACTIVE_LLM_TIMEOUT_MS, DEFAULT_LIVE_BIND, DEFAULT_SCENARIO,
+    CliOptions, DEFAULT_AGENT_PROVIDER_CONNECT_TIMEOUT_MS, DEFAULT_AGENT_PROVIDER_PROFILE,
+    DEFAULT_AGENT_PROVIDER_URL, DEFAULT_DEPLOYMENT_MODE, DEFAULT_LIVE_BIND, DEFAULT_SCENARIO,
     DEFAULT_VIEWER_STATIC_DIR, DeploymentMode, GAME_STATIC_DIR_ENV, LLM_TIMEOUT_MS_ENV,
     LOCAL_BRIDGE_PROVIDER_BACKEND, LOCAL_MOCK_PROVIDER_BACKEND, LOOPBACK_HTTP_PROVIDER_TRANSPORT,
     PROVIDER_BACKED_DECISION_SOURCE, VIEWER_AGENT_DECISION_SOURCE_ENV,
@@ -263,71 +262,13 @@ fn parse_options_rejects_retired_provider_alias_values() {
             let error = parse_options([flag, alias].into_iter()).unwrap_err();
             assert!(error.contains(flag) && error.contains(alias), "{error}");
         }
-        let error = parse_options(
-            [
-                "--agent-decision-source",
-                "builtin_llm",
-                "--agent-provider-transport",
-                alias,
-            ]
-            .into_iter(),
-        )
-        .unwrap_err();
-        assert!(error.contains(alias), "{error}");
     }
-}
-
-#[test]
-#[expect(
-    clippy::field_reassign_with_default,
-    reason = "Test fixture construction intentionally starts from canonical defaults before overriding scenario-specific fields."
-)]
-fn builtin_viewer_live_env_applies_default_llm_timeout_when_parent_is_unset() {
-    let mut options = CliOptions::default();
-    options.agent_decision_source = BUILTIN_LLM_DECISION_SOURCE.to_string();
-    let mut command = Command::new("echo");
-
-    apply_viewer_live_env_overrides(&mut command, &options, false, false);
-
-    assert_eq!(
-        command_env_value(&command, LLM_TIMEOUT_MS_ENV),
-        Some(Some("30000".to_string()))
+    let retired_error = parse_options(["--agent-decision-source", "builtin_llm"].into_iter())
+        .expect_err("retired builtin_llm decision source must be rejected");
+    assert!(
+        retired_error.contains("--agent-decision-source must be provider_backed"),
+        "{retired_error}"
     );
-    assert_eq!(DEFAULT_INTERACTIVE_LLM_TIMEOUT_MS, 30_000);
-    assert_eq!(
-        command_env_value(&command, VIEWER_AGENT_DECISION_SOURCE_ENV),
-        Some(None)
-    );
-}
-
-#[test]
-#[expect(
-    clippy::field_reassign_with_default,
-    reason = "Test fixture construction intentionally starts from canonical defaults before overriding scenario-specific fields."
-)]
-fn builtin_viewer_live_env_preserves_explicit_parent_llm_timeout() {
-    let mut options = CliOptions::default();
-    options.agent_decision_source = BUILTIN_LLM_DECISION_SOURCE.to_string();
-    let mut command = Command::new("echo");
-
-    apply_viewer_live_env_overrides(&mut command, &options, true, false);
-
-    assert_eq!(command_env_value(&command, LLM_TIMEOUT_MS_ENV), None);
-}
-
-#[test]
-#[expect(
-    clippy::field_reassign_with_default,
-    reason = "Test fixture construction intentionally starts from canonical defaults before overriding scenario-specific fields."
-)]
-fn builtin_viewer_live_env_skips_default_llm_timeout_when_repo_config_exists() {
-    let mut options = CliOptions::default();
-    options.agent_decision_source = BUILTIN_LLM_DECISION_SOURCE.to_string();
-    let mut command = Command::new("echo");
-
-    apply_viewer_live_env_overrides(&mut command, &options, false, true);
-
-    assert_eq!(command_env_value(&command, LLM_TIMEOUT_MS_ENV), None);
 }
 
 #[test]

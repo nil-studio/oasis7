@@ -69,7 +69,6 @@ const PUBLIC_TESTNET_NETWORK_TIER_MANIFEST: &str =
 const MAINNET_NETWORK_TIER_MANIFEST: &str =
     "doc/testing/templates/network-tier-mainnet.example.json";
 const DEFAULT_CHAIN_NODE_TICK_MS: u64 = 200;
-const AGENT_DECISION_SOURCE_BUILTIN_LLM: &str = "builtin_llm";
 const AGENT_DECISION_SOURCE_PROVIDER_BACKED: &str = "provider_backed";
 const AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE: &str = "provider_local_bridge";
 const AGENT_PROVIDER_CONTRACT_WORLDSIM_V1: &str = "worldsim_provider_v1";

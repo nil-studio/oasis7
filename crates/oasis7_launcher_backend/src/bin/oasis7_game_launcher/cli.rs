@@ -358,7 +358,7 @@ Options:\n\
   --provider-lineage-store <path>\n\
                                explicit durable provider lineage checkpoint for formal/synthetic restart recovery\n\
   --agent-decision-source <src>\n\
-                               agent decision source: builtin_llm|provider_backed\n\
+                               agent decision source: provider_backed\n\
   --agent-provider-backend <id>\n\
                                provider backend: provider_local_bridge (default when provider_backed)\n\
   --agent-provider-contract <id>\n\
