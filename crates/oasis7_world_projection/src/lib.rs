@@ -59,6 +59,7 @@ impl<S: std::fmt::Debug> std::fmt::Debug for WorldServiceProjection<S> {
 }
 
 pub mod cliffhanger_and_relief_echo;
+pub mod peacetime_sector_pulse;
 pub mod codec;
 pub mod dilemma_inbox;
 pub mod formal_read;
