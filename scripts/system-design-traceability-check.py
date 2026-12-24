@@ -60,7 +60,7 @@ CANONICAL_GITHUB_EVIDENCE_RE = re.compile(
     r"^https://github\.com/(?:nil-studio|eng-cc)/oasis7/issues/(?P<issue>[1-9][0-9]*)#issuecomment-(?P<comment>[1-9][0-9]*)$"
 )
 ADVISORY_CODES = frozenset({
-    "trace-mapping-format", "trace-validation-format", "trace-demand-row-invalid",
+    "trace-demand-row-invalid",
     "trace-validation-row-invalid", "trace-na-format", "trace-product-na-incomplete",
 })
 
