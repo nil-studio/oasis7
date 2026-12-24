@@ -68,11 +68,9 @@ fn exercise(decision: Decision) {
                 };
                 // This holds the actual listener upgrade before a Swarm policy can admit it.
                 if !matches!(decision, Decision::Immediate) {
-                    assert!(
-                        tokio::time::timeout(Duration::from_millis(500), &mut dial)
-                            .await
-                            .is_err(),
-                        "QUIC completed its TLS handshake before inbound admission"
+                    assert_quic_inbound_admission_err(
+                        &tokio::time::timeout(Duration::from_millis(500), &mut dial).await,
+                        "QUIC completed its TLS handshake before inbound admission",
                     );
                 }
                 match decision {
@@ -102,7 +100,10 @@ fn exercise(decision: Decision) {
                             matches!(upgrade.await, Err(quic::Error::HandshakeTimedOut)),
                             "admission waiting must not restart the handshake deadline"
                         );
-                        assert!(dial.await.unwrap().is_err());
+                        assert_quic_inbound_admission_err(
+                            &dial.await.unwrap(),
+                            "dial.await.unwrap()",
+                        );
                     }
                 }
                 drop((client, server));
@@ -294,7 +295,7 @@ fn quic_inbound_permit_is_checked_before_upgrade_and_held_until_close() {
                         _ => {}
                     }
                 };
-                assert!(denied.await.unwrap().is_err());
+                assert_quic_inbound_admission_err(&denied.await.unwrap(), "denied.await.unwrap()");
                 assert_eq!(dropped.load(Ordering::SeqCst), 0);
 
                 may_enter.store(true, Ordering::SeqCst);
@@ -325,4 +326,20 @@ fn quic_inbound_permit_is_checked_before_upgrade_and_held_until_close() {
             .await
             .expect("inbound permit probe timed out");
         });
+}
+
+fn assert_quic_inbound_admission_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

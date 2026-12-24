@@ -290,8 +290,9 @@ fn mixed_archives_share_count_bytes_ids_and_revision_capacity() {
         schema_version: 1,
         records: Vec::new(),
     };
+    let base_admitted = admitted_body(&binding);
     for i in 0..32 {
-        let mut b = admitted_body(&binding);
+        let mut b = base_admitted.clone();
         b.rotation_id = format!("admitted-{i}");
         let p = oasis7_agent_api::world_action::FinalityKeyRotationProofV1 {
             schema_version: 1,

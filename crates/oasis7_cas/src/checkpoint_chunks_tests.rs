@@ -113,20 +113,18 @@ fn wrong_length_digest_funding_or_chunk_limit_never_publishes_a_pin() {
         ),
     ] {
         let mut file = scratch.export(input);
-        assert!(
-            store
-                .stage_checkpoint_file("archive", "42", &mut file, expected, &budget)
-                .is_err()
+        assert_checkpoint_chunks_err(
+            &store.stage_checkpoint_file("archive", "42", &mut file, expected, &budget),
+            "store .stage_checkpoint_file(\"archive\", \"42\", &mut file, expected, &b...",
         );
         assert_eq!(budget.used(), 0);
         assert!(store.list_effective_pins().unwrap().is_empty());
     }
     let mut file = scratch.export(&bytes);
     let small = MemoryBudget::new(CHECKPOINT_CHUNK_BYTES - 1, 0).unwrap();
-    assert!(
-        store
-            .stage_checkpoint_file("archive", "42", &mut file, descriptor(&bytes), &small)
-            .is_err()
+    assert_checkpoint_chunks_err(
+        &store.stage_checkpoint_file("archive", "42", &mut file, descriptor(&bytes), &small),
+        "store .stage_checkpoint_file(\"archive\", \"42\", &mut file, descriptor(&...",
     );
     assert_eq!(small.used(), 0);
     assert!(store.list_effective_pins().unwrap().is_empty());
@@ -149,16 +147,15 @@ fn conflicting_retry_cannot_replace_the_original_shard() {
             &budget,
         )
         .unwrap();
-    assert!(
-        store
-            .stage_checkpoint_file(
-                "archive",
-                "42",
-                &mut scratch.export(second),
-                descriptor(second),
-                &budget
-            )
-            .is_err()
+    assert_checkpoint_chunks_err(
+        &store.stage_checkpoint_file(
+            "archive",
+            "42",
+            &mut scratch.export(second),
+            descriptor(second),
+            &budget,
+        ),
+        "store .stage_checkpoint_file( \"archive\", \"42\", &mut scratch.export(se...",
     );
     assert_eq!(budget.used(), 0);
     assert!(store.prune_orphan_blobs().unwrap() > 0);
@@ -194,12 +191,27 @@ fn oversized_descriptor_text_is_rejected_before_creating_storage() {
             world_id,
             ..descriptor(bytes)
         };
-        assert!(
-            store
-                .stage_checkpoint_file(scope, shard, &mut file, export, &budget)
-                .is_err()
+        assert_checkpoint_chunks_err(
+            &store.stage_checkpoint_file(scope, shard, &mut file, export, &budget),
+            "store .stage_checkpoint_file(scope, shard, &mut file, export, &budget)",
         );
         assert_eq!(budget.used(), 0);
         assert!(!store.root().exists());
+    }
+}
+
+fn assert_checkpoint_chunks_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
