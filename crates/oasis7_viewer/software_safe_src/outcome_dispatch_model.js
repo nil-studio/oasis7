@@ -147,3 +147,19 @@ export function resolveSubsurfaceDiscoverySummary(playerGameplay, locale = "en")
     items,
   };
 }
+
+export function buildSubsurfaceSurveyCommand(siteId, targetFactoryId) {
+  return {
+    operation: "survey_subsurface_pocket",
+    site_id: String(siteId || "").trim(),
+    target_factory_id: String(targetFactoryId || "").trim(),
+  };
+}
+
+export async function dispatchSubsurfaceSurvey(core, agentId, siteId, targetFactoryId, options = { awaitAck: true }) {
+  const cmd = buildSubsurfaceSurveyCommand(siteId, targetFactoryId);
+  if (core && typeof core.sendAgencyControl === "function") {
+    return core.sendAgencyControl(String(agentId || "").trim(), cmd, options?.requestId || null, options);
+  }
+  return cmd;
+}
