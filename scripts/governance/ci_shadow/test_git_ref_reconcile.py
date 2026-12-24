@@ -69,5 +69,62 @@ class GitRefReconcileTests(unittest.TestCase):
             resolved = _resolve_oasis7_ci_binary(repo, cache_root=repo / "cache", prebuilt_bin_dir=None)
             self.assertTrue(resolved.is_file())
 
+
+    def test_retired_package_permit_in_policy_toml_allows_candidate_deletion(self) -> None:
+        from ci_shadow import run_git_ref_reconcile
+
+        prebuilt = Path("/working_dir/c_ae6e052d57ad46c5/tmp/oasis7-ci-pr1f/release/oasis7-ci")
+        bin_arg = prebuilt if prebuilt.is_file() else None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            cand = Path(tmp) / "cand"
+            (repo / "crates" / "alpha").mkdir(parents=True)
+            (repo / "crates" / "beta").mkdir(parents=True)
+            (repo / "ci").mkdir()
+            (repo / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/alpha", "crates/beta"]\n', encoding="utf-8"
+            )
+            for pkg in ("alpha", "beta"):
+                (repo / "crates" / pkg / "Cargo.toml").write_text(
+                    f'[package]\nname = "{pkg}"\nversion = "0.1.0"\nedition = "2021"\n'
+                    '[package.metadata.ci]\nring = "L0"\nrequired_lanes = ["unit-tests"]\n',
+                    encoding="utf-8",
+                )
+            (repo / "ci/policy.toml").write_text(
+                "[feature_flags]\nactive_reconcile = true\n", encoding="utf-8"
+            )
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "ci@example.com"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "CI"], cwd=repo, check=True)
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "unretired baseline"], cwd=repo, check=True)
+
+            shutil.copytree(repo, cand)
+            shutil.rmtree(cand / "crates" / "beta")
+            (cand / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/alpha"]\n', encoding="utf-8")
+
+            denied = run_git_ref_reconcile(
+                repo, policy_ref="HEAD", candidate_root=cand, mode="enforce", binary_path=bin_arg
+            )
+            self.assertFalse(denied["passed"])
+            self.assertTrue(denied["blocking"])
+
+            (repo / "ci/policy.toml").write_text(
+                "[feature_flags]\nactive_reconcile = true\n\n"
+                "[package_overrides.beta]\nretired = true\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "ci/policy.toml"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "retire beta permit"], cwd=repo, check=True)
+
+            extracted = extract_trusted_baseline_graph_from_git_ref(repo, "HEAD")
+            self.assertEqual(extracted["retired_packages"], ["beta"])
+            allowed = run_git_ref_reconcile(
+                repo, policy_ref="HEAD", candidate_root=cand, mode="enforce", binary_path=bin_arg
+            )
+            self.assertTrue(allowed["passed"], allowed)
+            self.assertFalse(allowed["blocking"])
+
 if __name__ == "__main__":
     unittest.main()

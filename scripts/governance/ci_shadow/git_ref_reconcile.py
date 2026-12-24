@@ -117,6 +117,46 @@ def _ensure_repo_rel_file(repo_root: Path, rel_path: str, label: str) -> Path:
     return resolved
 
 
+_PKG_NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+
+
+def _is_valid_package_name(name: str) -> bool:
+    if not isinstance(name, str) or not (1 <= len(name) <= 128):
+        return False
+    if not (name[0].isalnum() or name[0] == "_") or not name[0].isascii():
+        return False
+    return all(ch in _PKG_NAME_CHARS for ch in name)
+
+
+def _extract_retired_packages_from_policy_toml(raw_toml: str, source_label: str) -> list[str]:
+    try:
+        doc = tomllib.loads(raw_toml)
+    except tomllib.TOMLDecodeError as exc:
+        raise ShadowParityError(f"invalid TOML in {source_label}: {exc}") from exc
+    po_tbl = doc.get("package_overrides")
+    if po_tbl is None:
+        return []
+    if not isinstance(po_tbl, Mapping):
+        raise ShadowParityError(f"[package_overrides] must be a table in {source_label}")
+    retired: list[str] = []
+    for pkg_name in sorted(po_tbl.keys()):
+        if not _is_valid_package_name(pkg_name):
+            raise ShadowParityError(f"invalid package name {pkg_name!r} in {source_label} [package_overrides]")
+        spec = po_tbl[pkg_name]
+        if not isinstance(spec, Mapping):
+            raise ShadowParityError(f"[package_overrides.{pkg_name}] must be a table in {source_label}")
+        raw_retired = spec.get("retired")
+        if raw_retired is None:
+            continue
+        if type(raw_retired) is not bool:
+            raise ShadowParityError(
+                f"[package_overrides.{pkg_name}].retired must be a boolean in {source_label}"
+            )
+        if raw_retired:
+            retired.append(pkg_name)
+    return retired
+
+
 def _toml_quote(text: str) -> str:
     escaped = (
         text.replace("\\", "\\\\")
@@ -294,11 +334,18 @@ def build_live_shadow_workspace_capabilities(
     if not lanes:
         raise ShadowParityError("default_required_lanes must not be empty")
 
+    retired_pkgs: list[str] = []
+    if (root / "ci").exists() and (root / "ci" / "policy.toml").exists():
+        policy_path = _ensure_repo_rel_file(root, "ci/policy.toml", "ci/policy.toml")
+        retired_pkgs = _extract_retired_packages_from_policy_toml(
+            policy_path.read_text(encoding="utf-8"), str(policy_path)
+        )
+
     legacy_lines = ["schema_version = 1"]
     baseline_lines = [
         "schema_version = 1",
         'policy_sha = "shadow-live-workspace-baseline"',
-        "retired_packages = []",
+        f"retired_packages = {_toml_str_list(retired_pkgs)}",
     ]
     ring_distribution = {label: 0 for label in _RING_LABELS}
 
@@ -355,6 +402,7 @@ def build_live_shadow_workspace_capabilities(
         "member_count": len(ws_pkg_names),
         "migrated_member_count": len(migrated_specs),
         "package_rings": {pkg: _RING_LABELS[idx] for pkg, idx in sorted(rings_by_pkg.items())},
+        "retired_packages": retired_pkgs,
         "ring_distribution": ring_distribution,
     }
 
@@ -484,10 +532,21 @@ def extract_trusted_baseline_graph_from_git_ref(
     if not lanes:
         raise ShadowParityError("default_required_lanes must not be empty")
 
+    retired_pkgs: list[str] = []
+    pol_ls = _run_git(root, "ls-tree", "-z", resolved_sha, "--", "ci/policy.toml")
+    if pol_ls.returncode != 0:
+        err = pol_ls.stderr.decode("utf-8", errors="replace").strip()
+        raise ShadowParityError(f"git ls-tree failed for {resolved_sha}:ci/policy.toml: {err}")
+    if any(entry for entry in pol_ls.stdout.split(b"\x00") if entry):
+        pol_text = _read_git_regular_blob_text(root, resolved_sha, "ci/policy.toml")
+        retired_pkgs = _extract_retired_packages_from_policy_toml(
+            pol_text, f"{resolved_sha}:ci/policy.toml"
+        )
+
     baseline_lines = [
         "schema_version = 1",
         f"policy_sha = {_toml_quote(resolved_sha)}",
-        "retired_packages = []",
+        f"retired_packages = {_toml_str_list(retired_pkgs)}",
     ]
     for pkg_name in sorted(ws_pkg_names):
         ring_label = _RING_LABELS[rings_by_pkg[pkg_name]]
@@ -525,6 +584,7 @@ def extract_trusted_baseline_graph_from_git_ref(
         "member_count": len(ws_pkg_names),
         "migrated_member_count": len(migrated_specs),
         "policy_sha": resolved_sha,
+        "retired_packages": retired_pkgs,
     }
 
 
