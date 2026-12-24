@@ -1,4 +1,5 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
+import { PixelWorldRadarVitalStrip } from "./pixel_world_objective_vitals.jsx";
 import * as core from "./legacy_core.js";
 import {
   pixelWorldReadableAgentLabel,
@@ -417,9 +418,11 @@ export function PixelWorldRadarSvg(props) {
       onClick={handleBackdropClick}
       onMouseLeave={() => props.onHoverNode?.(null)}
     >
-      <rect x="1" y="1" width="198" height="104" rx="6" fill="rgba(7, 15, 20, 0.88)" stroke="rgba(110, 231, 183, 0.24)" stroke-width="1" />
-      <line x1="100" y1="6" x2="100" y2="100" stroke="rgba(99, 179, 255, 0.12)" stroke-dasharray="2 3" />
-      <line x1="8" y1="53" x2="192" y2="53" stroke="rgba(99, 179, 255, 0.12)" stroke-dasharray="2 3" />
+      <rect x="1" y="1" width="198" height="104" rx="6" fill="rgba(5, 13, 20, 0.92)" stroke="rgba(110, 231, 183, 0.3)" stroke-width="1" />
+      <circle cx="100" cy="53" r="21" fill="none" stroke="rgba(94, 234, 212, 0.11)" stroke-width="0.8" stroke-dasharray="2 2.5" />
+      <circle cx="100" cy="53" r="40" fill="none" stroke="rgba(56, 189, 248, 0.1)" stroke-width="0.8" stroke-dasharray="3 3" />
+      <line x1="100" y1="6" x2="100" y2="100" stroke="rgba(99, 179, 255, 0.14)" stroke-dasharray="2 3" />
+      <line x1="8" y1="53" x2="192" y2="53" stroke="rgba(99, 179, 255, 0.14)" stroke-dasharray="2 3" />
       <For each={fragments().slice(0, 24)}>
         {(patch) => {
           const pt = radarCoord(patch.pos, bounds());
@@ -715,6 +718,7 @@ export function PixelWorldTacticalRadar(props) {
               </div>
             )}
           </Show>
+          <PixelWorldRadarVitalStrip locale={props.locale} renderState={props.renderState} />
           <div class="pixel-world-tactical-radar__meta">
             <span>{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
             <span>{tr(props.locale(), `${rs().agents?.length || 0} 行动体`, `${rs().agents?.length || 0} agents`)}</span>

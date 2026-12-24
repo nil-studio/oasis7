@@ -1165,3 +1165,30 @@ body {
 }
 .subsurface-survey-receipt { font-size: 11.5px; font-weight: 600; color: #6ee7b7; padding-top: 2px; }
 .subsurface-survey-error { font-size: 11.5px; font-weight: 600; color: #fdba74; padding-top: 2px; }
+.pixel-world-command-cell, .pixel-world-action-receipt, .pixel-world-tactical-radar, .pixel-world-canvas__selection, .pixel-world-canvas__legend {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 12px 28px rgba(2, 6, 14, 0.56);
+  backdrop-filter: blur(12px);
+}
+.pixel-world-command-cell--next {
+  background: linear-gradient(155deg, rgba(48, 25, 14, 0.9), rgba(14, 18, 22, 0.92));
+  border-color: rgba(251, 146, 60, 0.42);
+}
+.pixel-world-shell-region--supporting {
+  background: linear-gradient(160deg, rgba(11, 22, 30, 0.9), rgba(8, 15, 22, 0.93));
+  border-color: rgba(125, 211, 252, 0.28);
+}
+.pixel-world-canvas__selection {
+  background: linear-gradient(180deg, rgba(11, 24, 34, 0.93), rgba(7, 16, 24, 0.95));
+  border-color: rgba(110, 231, 183, 0.36);
+}
+.pixel-world-objective-meter { display: flex; align-items: center; gap: 8px; margin: 2px 0 1px; }
+.pixel-world-objective-meter__segments { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; flex: 1 1 auto; }
+.pixel-world-objective-meter__seg { height: 5px; border-radius: 2px; background: rgba(148, 163, 184, 0.18); border: 1px solid rgba(148, 163, 184, 0.16); }
+.pixel-world-objective-meter__seg--lit { background: linear-gradient(90deg, #10b981, #34d399); border-color: rgba(110, 231, 183, 0.72); box-shadow: 0 0 7px rgba(52, 211, 153, 0.42); }
+.pixel-world-objective-meter__pct { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: #a7f3d0; padding: 1px 7px; border-radius: 999px; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(52, 211, 153, 0.38); white-space: nowrap; }
+.pixel-world-radar-vitals { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(148, 163, 184, 0.14); }
+.pixel-world-radar-vital-pill { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 1.5px 6px; border-radius: 5px; border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(15, 23, 34, 0.78); color: #cbd5e1; }
+.pixel-world-radar-vital-pill--good { color: #a7f3d0; border-color: rgba(52, 211, 153, 0.4); background: rgba(6, 78, 59, 0.28); }
+.pixel-world-radar-vital-pill--warn { color: #fed7aa; border-color: rgba(251, 146, 60, 0.44); background: rgba(124, 45, 18, 0.3); }
+.pixel-world-radar-vital-pill--bad { color: #fecaca; border-color: rgba(248, 113, 113, 0.5); background: rgba(127, 29, 29, 0.34); }
+.pixel-world-radar-vital-pill--accent { color: #bae6fd; border-color: rgba(56, 189, 248, 0.4); background: rgba(12, 74, 110, 0.28); }

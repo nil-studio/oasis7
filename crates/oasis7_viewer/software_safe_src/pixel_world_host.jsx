@@ -27,6 +27,7 @@ import { PixelWorldHostDiagnostics, describePixelWorldStageFallback } from "./pi
 import { PixelWorldFocusMinimapCard, PixelWorldFocusRail, PixelWorldTacticalRadar, formatPixelWorldEntitySpatialTag, formatPixelWorldHoverLabel } from "./pixel_world_radar_minimap.jsx";
 import { createPixelWorldHostRuntimeController } from "./pixel_world_host_runtime.js";
 import { settledLandmarkSummaryFromStage } from "./pixel_world_settled_landmark_stamps.js";
+import { PixelWorldObjectiveProgressMeter } from "./pixel_world_objective_vitals.jsx";
 export { pixelWorldSelectedBlockerVisualFixture };
 function tr(locale, zh, en) { return core.isLocaleZh(locale) ? zh : en; }
 function pixelWorldAgentIdentity(agent, fallbackId = "", isLocaleZh = false) {
@@ -585,7 +586,7 @@ function PixelWorldCommercialHud(props) {
         <div class="pixel-world-command-cell pixel-world-shell-region pixel-world-shell-region--supporting" data-shell-region="supporting-context">
           <div class="pixel-world-shell-context-group pixel-world-shell-context-group--objective">
             <div class="pixel-world-command-cell__label">{tr(props.locale(), "目标", "Objective")}</div>
-            <div class="pixel-world-command-cell__value">{surface().objective.title}</div><div class="pixel-world-command-cell__detail">{surface().objective.detail}</div>
+            <div class="pixel-world-command-cell__value">{surface().objective.title}</div><PixelWorldObjectiveProgressMeter locale={props.locale} objective={() => surface().objective} /><div class="pixel-world-command-cell__detail">{surface().objective.detail}</div>
           </div>
           <div class="pixel-world-shell-context-group pixel-world-shell-context-group--leverage">
             <div class="pixel-world-command-cell__label">{tr(props.locale(), "玩家杠杆", "Player Leverage")}</div>
