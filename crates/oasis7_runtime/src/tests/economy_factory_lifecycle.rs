@@ -2,7 +2,7 @@ use super::pos;
 use crate::{
     Action, AgentLocationAuthorityV1, DomainEvent, FactoryConstructionPowerMode,
     FactoryConstructionPowerProfileV1, FactoryProfileV1, FactorySiteAuthorityV1, LocationAnchorV1,
-    MaterialLedgerId, RejectReason, World, WorldError, WorldEventBody,
+    MaterialLedgerId, RejectReason, World, WorldEventBody,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::{FactoryModuleSpec, MaterialStack, RecipeExecutionPlan};
@@ -212,15 +212,6 @@ fn build_factory_duplicate_material_stacks_reject_aggregate_cost_atomically() {
         )
     }));
 }
-
-#[path = "economy_factory_lifecycle/depreciation_and_maintenance.rs"]
-mod depreciation_and_maintenance;
-
-#[path = "economy_factory_lifecycle/site_material_authority.rs"]
-mod site_material_authority;
-
-#[path = "economy_factory_lifecycle/receipts.rs"]
-mod receipts;
 
 #[test]
 fn build_factory_rejects_unknown_site_or_construction_power_shortage_without_sinks() {
@@ -642,6 +633,3 @@ fn schedule_recipe_uses_factory_builder_electricity_and_debits_owner() {
         "world electricity must not be used as an implicit payer"
     );
 }
-
-#[path = "economy_factory_lifecycle_recycle_tests.rs"]
-mod recycle_tests;

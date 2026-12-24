@@ -769,7 +769,7 @@ impl ModuleSandbox for PurePolicyHookSandbox {
     }
 }
 
-pub(in crate::tests) fn activate_module_manifest(world: &mut World, manifest: ModuleManifest) {
+pub(super) fn activate_module_manifest(world: &mut World, manifest: ModuleManifest) {
     let changes = ModuleChangeSet {
         register: vec![manifest.clone()],
         activate: vec![ModuleActivation {

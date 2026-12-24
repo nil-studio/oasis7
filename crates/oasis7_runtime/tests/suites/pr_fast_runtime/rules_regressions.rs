@@ -1,4 +1,133 @@
-use super::*;
+use super::super::*;
+use super::{pos, signed_test_artifact_identity};
+use crate::agent_state::BodyKernelView;
+use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_wasm_abi::{
+    ModuleCallErrorCode, ModuleCallFailure, ModuleCallRequest, ModuleEmit, ModuleOutput,
+    ModuleSandbox,
+};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone)]
+struct MapSandbox {
+    outputs: BTreeMap<String, ModuleOutput>,
+}
+
+impl MapSandbox {
+    fn new(outputs: BTreeMap<String, ModuleOutput>) -> Self {
+        Self { outputs }
+    }
+}
+
+impl ModuleSandbox for MapSandbox {
+    fn call(&mut self, request: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
+        self.outputs
+            .get(&request.module_id)
+            .cloned()
+            .ok_or_else(|| ModuleCallFailure {
+                module_id: request.module_id.clone(),
+                trace_id: request.trace_id.clone(),
+                code: ModuleCallErrorCode::SandboxUnavailable,
+                detail: "module output missing".to_string(),
+            })
+    }
+}
+
+fn install_rule_modules(world: &mut World, action_kind: &str, module_ids: &[&str]) {
+    let mut manifests = Vec::new();
+    for module_id in module_ids {
+        let wasm_bytes = format!("rule-{module_id}").into_bytes();
+        let wasm_hash = util::sha256_hex(&wasm_bytes);
+        world
+            .register_module_artifact(wasm_hash.clone(), &wasm_bytes)
+            .unwrap();
+
+        manifests.push(ModuleManifest {
+            module_id: (*module_id).to_string(),
+            name: format!("Rule-{module_id}"),
+            version: "0.1.0".to_string(),
+            kind: ModuleKind::Pure,
+            role: ModuleRole::Rule,
+            wasm_hash: wasm_hash.clone(),
+            interface_version: "wasm-1".to_string(),
+            abi_contract: ModuleAbiContract::default(),
+            exports: vec!["call".to_string()],
+            subscriptions: vec![ModuleSubscription {
+                event_kinds: Vec::new(),
+                action_kinds: vec![action_kind.to_string()],
+                stage: Some(ModuleSubscriptionStage::PreAction),
+                filters: None,
+            }],
+            required_caps: Vec::new(),
+            artifact_identity: Some(signed_test_artifact_identity(wasm_hash.as_str())),
+            limits: ModuleLimits {
+                max_mem_bytes: 1024,
+                max_gas: 10_000,
+                max_call_rate: 10,
+                max_output_bytes: 2048,
+                max_effects: 0,
+                max_emits: 1,
+            },
+        });
+    }
+
+    let changes = ModuleChangeSet {
+        register: manifests.clone(),
+        activate: manifests
+            .iter()
+            .map(|manifest| ModuleActivation {
+                module_id: manifest.module_id.clone(),
+                version: manifest.version.clone(),
+            })
+            .collect(),
+        ..ModuleChangeSet::default()
+    };
+
+    let mut content = serde_json::Map::new();
+    content.insert(
+        "module_changes".to_string(),
+        serde_json::to_value(&changes).unwrap(),
+    );
+    let manifest = Manifest {
+        version: 2,
+        content: serde_json::Value::Object(content),
+    };
+
+    let proposal_id = world.propose_manifest_update(manifest, "alice").unwrap();
+    world.shadow_proposal(proposal_id).unwrap();
+    world
+        .approve_proposal(proposal_id, "bob", ProposalDecision::Approve)
+        .unwrap();
+    world.apply_proposal(proposal_id).unwrap();
+}
+
+fn rule_decision_with_notes(
+    action_id: u64,
+    verdict: RuleVerdict,
+    override_action: Option<Action>,
+    notes: &[&str],
+) -> RuleDecision {
+    RuleDecision {
+        action_id,
+        verdict,
+        override_action,
+        cost: ResourceDelta::default(),
+        notes: notes.iter().map(|note| note.to_string()).collect(),
+    }
+}
+
+fn rule_decision_output(decision: RuleDecision) -> ModuleOutput {
+    ModuleOutput {
+        new_state: None,
+        effects: Vec::new(),
+        emits: vec![ModuleEmit {
+            kind: "rule.decision".to_string(),
+            payload: serde_json::to_value(decision).unwrap(),
+        }],
+        tick_lifecycle: None,
+        output_bytes: 256,
+    }
+}
 
 #[test]
 fn transfer_requires_rule_module() {
