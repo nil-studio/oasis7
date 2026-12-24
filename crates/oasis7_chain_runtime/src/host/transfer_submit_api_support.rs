@@ -111,11 +111,7 @@ pub(super) fn is_allowed_account_id_byte(byte: u8) -> bool {
 }
 
 pub(super) fn next_transfer_action_id() -> Result<u64, String> {
-    let action_id = NEXT_TRANSFER_ACTION_ID.fetch_add(1, Ordering::Relaxed);
-    if action_id == 0 {
-        return Err("transfer action id allocator exhausted".to_string());
-    }
-    Ok(action_id)
+    super::super::runtime_submission::next_submit_action_id(&NEXT_TRANSFER_ACTION_ID, "transfer")
 }
 
 pub(super) fn build_transfer_submit_action_payload(
@@ -183,10 +179,13 @@ pub(super) fn write_transfer_submit_error(
     error: &str,
 ) -> Result<(), String> {
     let payload = ChainTransferSubmitResponse::error(error_code, error);
-    let body = serde_json::to_vec_pretty(&payload)
-        .map_err(|err| format!("failed to encode transfer submit error payload: {err}"))?;
-    super::super::write_json_response(stream, status_code, body.as_slice(), false)
-        .map_err(|err| format!("failed to write transfer submit error response: {err}"))
+    super::super::runtime_submission::write_submit_json_response(
+        stream,
+        status_code,
+        &payload,
+        "transfer submit error response",
+        false,
+    )
 }
 
 pub(super) fn lock_transfer_tracker() -> std::sync::MutexGuard<'static, TransferTracker> {

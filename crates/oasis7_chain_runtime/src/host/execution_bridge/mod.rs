@@ -606,9 +606,7 @@ pub(crate) struct ExecutionSimulatorMirrorRecord {
     pub state_root: String,
 }
 
-fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    super::write_bytes_atomic(path, bytes)
-}
+pub(super) use crate::runtime_file_io::write_bytes_atomic;
 
 pub(super) fn snapshot_to_cbor(value: &oasis7_runtime::Snapshot) -> Result<Vec<u8>, String> {
     oasis7_world_state::codec::snapshot_cbor(value)

@@ -1,5 +1,5 @@
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use oasis7_node::NodeRuntime;
@@ -300,11 +300,10 @@ fn normalize_proof_cid(raw: &str) -> Result<String, String> {
 }
 
 fn next_module_release_attestation_action_id() -> Result<u64, String> {
-    let action_id = NEXT_MODULE_RELEASE_ATTESTATION_ACTION_ID.fetch_add(1, Ordering::Relaxed);
-    if action_id == 0 {
-        return Err("module release attestation action id allocator exhausted".to_string());
-    }
-    Ok(action_id)
+    super::runtime_submission::next_submit_action_id(
+        &NEXT_MODULE_RELEASE_ATTESTATION_ACTION_ID,
+        "module release attestation",
+    )
 }
 
 fn write_module_release_attestation_submit_error(
@@ -314,9 +313,7 @@ fn write_module_release_attestation_submit_error(
     error: &str,
 ) -> Result<(), String> {
     let payload = ChainModuleReleaseAttestationSubmitResponse::error(error_code, error);
-    write_module_release_attestation_submit_json_response(stream, status_code, &payload).map_err(
-        |err| format!("failed to write module release attestation submit error response: {err}"),
-    )
+    write_module_release_attestation_submit_json_response(stream, status_code, &payload)
 }
 
 fn write_module_release_attestation_submit_json_response(
@@ -324,11 +321,13 @@ fn write_module_release_attestation_submit_json_response(
     status_code: u16,
     payload: &ChainModuleReleaseAttestationSubmitResponse,
 ) -> Result<(), String> {
-    let body = serde_json::to_vec_pretty(payload).map_err(|err| {
-        format!("failed to encode module release attestation submit payload: {err}")
-    })?;
-    super::write_json_response(stream, status_code, body.as_slice(), false)
-        .map_err(|err| format!("failed to write json response: {err}"))
+    super::runtime_submission::write_submit_json_response(
+        stream,
+        status_code,
+        payload,
+        "module release attestation submit response",
+        false,
+    )
 }
 
 #[cfg(test)]

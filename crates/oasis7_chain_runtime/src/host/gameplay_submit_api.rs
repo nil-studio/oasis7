@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::net::TcpStream;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use oasis7_client_api::viewer_auth::{
@@ -348,11 +348,7 @@ fn build_gameplay_submit_action_payload(
 }
 
 fn next_gameplay_action_id() -> Result<u64, String> {
-    let action_id = NEXT_GAMEPLAY_ACTION_ID.fetch_add(1, Ordering::Relaxed);
-    if action_id == 0 {
-        return Err("gameplay action id allocator exhausted".to_string());
-    }
-    Ok(action_id)
+    super::runtime_submission::next_submit_action_id(&NEXT_GAMEPLAY_ACTION_ID, "gameplay")
 }
 
 fn write_gameplay_submit_error(
@@ -370,10 +366,13 @@ fn write_gameplay_submit_json_response(
     status_code: u16,
     payload: &ChainGameplaySubmitResponse,
 ) -> Result<(), String> {
-    let body = serde_json::to_vec_pretty(payload)
-        .map_err(|err| format!("failed to encode gameplay submit payload: {err}"))?;
-    super::write_json_response(stream, status_code, body.as_slice(), false)
-        .map_err(|err| format!("failed to write gameplay submit json response: {err}"))
+    super::runtime_submission::write_submit_json_response(
+        stream,
+        status_code,
+        payload,
+        "gameplay submit json response",
+        false,
+    )
 }
 
 fn record_legacy_gameplay_nonce(
@@ -406,7 +405,7 @@ fn record_legacy_gameplay_nonce(
 
 #[cfg(test)]
 pub(super) fn reset_gameplay_submit_state_for_tests() {
-    NEXT_GAMEPLAY_ACTION_ID.store(1, Ordering::Relaxed);
+    NEXT_GAMEPLAY_ACTION_ID.store(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn original_digest(bytes: &[u8]) -> Result<String, String> {

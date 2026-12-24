@@ -1,5 +1,5 @@
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use oasis7_client_api::auth_field_support::normalize_required_field;
@@ -311,11 +311,7 @@ fn build_main_token_submit_action_payload(
 }
 
 fn next_main_token_action_id() -> Result<u64, String> {
-    let action_id = NEXT_MAIN_TOKEN_ACTION_ID.fetch_add(1, Ordering::Relaxed);
-    if action_id == 0 {
-        return Err("main token action id allocator exhausted".to_string());
-    }
-    Ok(action_id)
+    super::runtime_submission::next_submit_action_id(&NEXT_MAIN_TOKEN_ACTION_ID, "main token")
 }
 
 fn write_main_token_submit_error(
@@ -333,10 +329,13 @@ fn write_main_token_submit_json_response(
     status_code: u16,
     payload: &ChainMainTokenSubmitResponse,
 ) -> Result<(), String> {
-    let body = serde_json::to_vec_pretty(payload)
-        .map_err(|err| format!("failed to encode main token submit response: {err}"))?;
-    super::write_json_response(stream, status_code, body.as_slice(), false)
-        .map_err(|err| format!("failed to write main token submit response: {err}"))
+    super::runtime_submission::write_submit_json_response(
+        stream,
+        status_code,
+        payload,
+        "main token submit response",
+        false,
+    )
 }
 
 #[cfg(test)]
