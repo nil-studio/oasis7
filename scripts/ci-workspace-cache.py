@@ -74,6 +74,23 @@ class _NativeCacheArchive:
         return cls._invoke('unpack', '--archive', str(archive_path), '--destination', str(destination), '--max-bytes', str(int(max_bytes)))
 
     @classmethod
+    def unpack_and_restore(cls, archive_path: Path, destination: Path, root: Path, max_bytes: int = 10 * 1024 ** 3,
+                           *, consume_source: bool = False, unrelated_members=()) -> dict:
+        cmd = [str(policy._oasis7_ci_bin()), 'cache-archive', 'unpack-restore',
+               '--archive', str(archive_path), '--destination', str(destination),
+               '--root', str(root), '--max-bytes', str(int(max_bytes)),
+               *(['--consume-source'] if consume_source else []),
+               *(tok for m in unrelated_members for tok in ('--unrelated-member', m))]
+        proc = policy._SUBPROCESS_RUN(cmd, capture_output=True, text=True)
+        text = (proc.stdout or '').strip()
+        if text.startswith('{'):
+            return json.loads(text)
+        if proc.returncode != 0:
+            msg = (proc.stderr or proc.stdout or 'cache-archive unpack-restore failed').strip().removeprefix('ci-cache-archive: ')
+            raise ValueError(msg)
+        raise ValueError('cache-archive unpack-restore produced invalid output')
+
+    @classmethod
     def upload_bound(cls, archive_path: Path, root: Path | None = None) -> dict:
         return cls._invoke('upload-bound', '--archive', str(archive_path), '--root', str(root if root is not None else ROOT))
 
@@ -374,7 +391,8 @@ def restore_cache(args, report):
     if not cache.is_dir() or set(path.name for path in cache.iterdir()) != {ARCHIVE_NAME}:
         raise ValueError('workspace cache archive is missing or contains extra files')
     with tempfile.TemporaryDirectory(prefix='workspace-restore-', dir=cache.parent) as directory:
-        report.update(archive.unpack_archive(cache / ARCHIVE_NAME, Path(directory), maximum))
+        restored_rep = archive.unpack_and_restore(cache / ARCHIVE_NAME, Path(directory), ROOT, maximum, consume_source=True)
+        report.update(restored_rep)
         drop_fn = getattr(units, 'drop_vfs_page_cache', None)
         if callable(drop_fn):
             report['archive_page_cache_drop'] = drop_fn([cache / ARCHIVE_NAME], min_bytes=0)
@@ -387,8 +405,10 @@ def restore_cache(args, report):
                 current = identity('ordinary')['components']
                 report['changed_components'] = sorted(f'{t}.{f}' for t, fs in current.items()
                                                       for f, d in fs.items() if previous.get(t, {}).get(f) != d)
-        report.update(units.cache_restore(ROOT, Path(directory), maximum, consume_source=True,
-                                          unrelated_members=unrelated_ordinary_members if args.scope == 'ordinary' else None))
+        if (not report.get('restored') and report.get('reason') == 'Cargo configuration paths changed'
+                and args.scope == 'ordinary'):
+            report.update(units.cache_restore(ROOT, Path(directory), maximum, consume_source=True,
+                                              unrelated_members=unrelated_ordinary_members))
         if callable(drop_fn) and report.get('restored'):
             report['page_cache_drop'] = drop_fn([(ROOT / 'target').resolve()])
 
