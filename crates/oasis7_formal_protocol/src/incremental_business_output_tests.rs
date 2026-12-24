@@ -55,8 +55,9 @@ fn business_locator_keeps_exact_framing_and_its_output_reservation() {
 #[test]
 fn business_locator_rejects_unbounded_or_aliased_originals() {
     let memory = MemoryBudget::new(4096, 0).unwrap();
+    let base_locator = locator();
     for mode in 0..5 {
-        let mut value = locator();
+        let mut value = base_locator;
         match mode {
             0 => value.descriptor.byte_len = 0,
             1 => value.delta.byte_len = 0,

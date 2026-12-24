@@ -112,10 +112,9 @@ fn quic_muxer_shares_directional_and_total_byte_budget_across_streams() {
                     .await
                     .unwrap();
                 assert_eq!(second.write(&[]).await.unwrap(), 0);
-                assert!(
-                    tokio::time::timeout(Duration::from_millis(20), second.write(b"x"))
-                        .await
-                        .is_err()
+                assert_wire_bytes_err(
+                    &tokio::time::timeout(Duration::from_millis(20), second.write(b"x")).await,
+                    "tokio::time::timeout(Duration::from_millis(20), second.write(b\"x\")) ....",
                 );
 
                 receiver.write_all(b"hello").await.unwrap();
@@ -130,10 +129,9 @@ fn quic_muxer_shares_directional_and_total_byte_budget_across_streams() {
                 );
                 assert_eq!(&first, b"he\0\0\0");
                 assert_eq!(second, [0; 3]);
-                assert!(
-                    tokio::time::timeout(Duration::from_millis(20), stream.read(&mut first))
-                        .await
-                        .is_err()
+                assert_wire_bytes_err(
+                    &tokio::time::timeout(Duration::from_millis(20), stream.read(&mut first)).await,
+                    "tokio::time::timeout(Duration::from_millis(20), stream.read(&mut firs...",
                 );
                 assert_eq!(
                     snapshot_wire_byte_counters(&counters),
@@ -189,10 +187,10 @@ fn real_quic_window_waits_sixty_seconds_and_does_not_revive_cancelled_payload() 
                 remote.read_exact(&mut received).await.unwrap();
                 assert_eq!(&received, b"orig");
 
-                assert!(
-                    tokio::time::timeout(Duration::from_millis(30), stream.write(b"cancelled"))
-                        .await
-                        .is_err()
+                assert_wire_bytes_err(
+                    &tokio::time::timeout(Duration::from_millis(30), stream.write(b"cancelled"))
+                        .await,
+                    "tokio::time::timeout(Duration::from_millis(30), stream.write(b\"cancel...",
                 );
                 let cancelled = window.snapshot().unwrap();
                 assert_eq!(cancelled.actual_bytes.outbound, 4);
@@ -368,4 +366,20 @@ fn real_tcp_yamux_write_zero_refunds_only_the_failed_poll() {
             .await
             .expect("real Yamux write-zero fixture timed out");
         });
+}
+
+fn assert_wire_bytes_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -177,7 +177,7 @@ fn failed_final_write_and_unwind_release_the_completed_owner_without_poisoning_s
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 complete.finish(|| panic!("intentional final write panic"))
             }));
-            assert!(result.is_err());
+            assert_verified_transport_phase_err(&result, "result");
         } else {
             assert_eq!(
                 complete
@@ -254,10 +254,10 @@ fn decoder_sink_error_and_unwind_cleanup_precede_the_actual_phase_and_lease_drop
             lease.stream_to_completion_with_sink(&asset, &mut sink)
         }));
         if mode == 0 || mode == 2 {
-            assert!(result.unwrap().is_err());
+            assert_verified_transport_phase_err(&result.unwrap(), "result.unwrap()");
             assert!(sink.failed);
         } else {
-            assert!(result.is_err());
+            assert_verified_transport_phase_err(&result, "result");
             assert!(!sink.failed);
         }
         assert_eq!(sink.aborts, 1, "mode {mode}");
@@ -280,5 +280,21 @@ fn decoder_sink_error_and_unwind_cleanup_precede_the_actual_phase_and_lease_drop
             )
             .unwrap();
         lease.stream_verified_asset(&asset, |_| Ok(())).unwrap();
+    }
+}
+
+fn assert_verified_transport_phase_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

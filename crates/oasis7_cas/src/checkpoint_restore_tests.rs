@@ -314,11 +314,15 @@ fn checkpoint_restore_refuses_wrong_owner_missing_pin_and_smaller_allowances() {
         ),
         ("missing", fixture.descriptor()),
     ] {
-        assert!(
-            fixture
-                .store
-                .restore_checkpoint_file("archive", shard, descriptor, &mut output, &fixture.memory)
-                .is_err()
+        assert_checkpoint_restore_err(
+            &fixture.store.restore_checkpoint_file(
+                "archive",
+                shard,
+                descriptor,
+                &mut output,
+                &fixture.memory,
+            ),
+            "fixture .store .restore_checkpoint_file(\"archive\", shard, descriptor,...",
         );
         assert_eq!(output.metadata().unwrap().len(), 0);
         assert_eq!(fixture.memory.used(), 0);
@@ -335,34 +339,30 @@ fn checkpoint_restore_discards_a_verified_prefix_when_later_bytes_are_corrupt() 
         .unwrap();
     fs::write(&suffix, b"damaged checkpoint").unwrap();
     let mut output = fixture.output("replay");
-    assert!(
-        fixture
-            .store
-            .restore_checkpoint_file(
-                "archive",
-                "4",
-                fixture.descriptor(),
-                &mut output,
-                &fixture.memory,
-            )
-            .is_err()
+    assert_checkpoint_restore_err(
+        &fixture.store.restore_checkpoint_file(
+            "archive",
+            "4",
+            fixture.descriptor(),
+            &mut output,
+            &fixture.memory,
+        ),
+        "fixture .store .restore_checkpoint_file( \"archive\", \"4\", fixture.desc...",
     );
     assert_eq!(output.metadata().unwrap().len(), 0);
     assert_eq!(fixture.memory.used(), 0);
     assert_eq!(fs::read(suffix).unwrap(), b"damaged checkpoint");
 
     output.write_all(b"preserve existing file").unwrap();
-    assert!(
-        fixture
-            .store
-            .restore_checkpoint_file(
-                "archive",
-                "4",
-                fixture.descriptor(),
-                &mut output,
-                &fixture.memory,
-            )
-            .is_err()
+    assert_checkpoint_restore_err(
+        &fixture.store.restore_checkpoint_file(
+            "archive",
+            "4",
+            fixture.descriptor(),
+            &mut output,
+            &fixture.memory,
+        ),
+        "fixture .store .restore_checkpoint_file( \"archive\", \"4\", fixture.desc...",
     );
     output.rewind().unwrap();
     let mut bytes = Vec::new();
@@ -409,4 +409,20 @@ fn checkpoint_restore_precharges_the_legacy_decoder_before_writing_output() {
     ));
     assert_eq!(output.metadata().unwrap().len(), 0);
     assert_eq!(single_pass.used(), 0);
+}
+
+fn assert_checkpoint_restore_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

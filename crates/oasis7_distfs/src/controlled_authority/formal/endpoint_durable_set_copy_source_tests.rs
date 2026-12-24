@@ -134,8 +134,8 @@ fn healthy_copy_source_reuses_authenticated_inline_business_nodes() {
         b"corrupt independently stored business pack",
     )
     .unwrap();
-    assert!(
-        super::super::store::durable_set::copy_authenticated_closure(
+    assert_durable_set_copy_source_err(
+        &super::super::store::durable_set::copy_authenticated_closure(
             &target,
             &native,
             &public(5),
@@ -143,8 +143,8 @@ fn healthy_copy_source_reuses_authenticated_inline_business_nodes() {
             2,
             64 * 1024 * 1024,
             false,
-        )
-        .is_err()
+        ),
+        "super::super::store::durable_set::copy_authenticated_closure( &target...",
     );
 }
 
@@ -182,14 +182,14 @@ fn healthy_copy_source_rechecks_new_manifest_and_stale_source_on_each_walk() {
         &public(5),
     )
     .unwrap();
-    assert!(copy(&changed).is_err());
+    assert_durable_set_copy_source_err(&copy(&changed), "copy(&changed)");
     let before = source.reads(&index);
     fs::write(
         fixture.pdir.join("formal-objects-v1").join(&index),
         b"corrupt source after prior successful walk",
     )
     .unwrap();
-    assert!(copy(&native).is_err());
+    assert_durable_set_copy_source_err(&copy(&native), "copy(&native)");
     assert_eq!(source.reads(&index), before + 1);
 }
 
@@ -340,4 +340,20 @@ fn healthy_copy_concurrent_walk_preserves_paused_run_and_exact_inventory() {
         std::panic::resume_unwind(error);
     }
     assert_eq!(first.unwrap(), copied);
+}
+
+fn assert_durable_set_copy_source_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

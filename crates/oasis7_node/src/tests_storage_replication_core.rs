@@ -664,28 +664,36 @@ fn latest_persisted_height_does_not_read_unrelated_historical_payloads() {
     };
     let _ = fs::remove_dir_all(&dir);
 
-    assert!(
-        historical_decode.is_err(),
-        "history fixture must be invalid"
-    );
+    assert_storage_replication_core_err(&historical_decode, "history fixture must be invalid");
     assert_eq!(
         latest_with_corrupt_history.expect("latest height must not decode unrelated payloads"),
         2
     );
-    assert!(
-        corrupt_head.is_err(),
-        "the selected head must still be validated"
-    );
+    assert_storage_replication_core_err(&corrupt_head, "the selected head must still be validated");
     if let Some(latest) = latest_with_unreadable_history {
         assert_eq!(
             latest.expect("latest height must not read unrelated historical payloads"),
             2
         );
-        assert!(
-            inaccessible_head
-                .expect("head permissions were tested")
-                .is_err(),
-            "the selected head must still be readable"
+        assert_storage_replication_core_err(
+            &inaccessible_head.expect("head permissions were tested"),
+            "the selected head must still be readable",
         );
+    }
+}
+
+fn assert_storage_replication_core_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

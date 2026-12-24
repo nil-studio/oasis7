@@ -245,10 +245,19 @@ fn cached_discovery_list_is_bounded_and_deduplicated() {
         decode(&to_canonical_cbor(&vec![peer.to_string(); 128]).unwrap()).unwrap(),
         vec![peer]
     );
-    assert!(decode(&to_canonical_cbor(&vec![peer.to_string(); 129]).unwrap()).is_err());
-    assert!(decode(&vec![0; 16 * 1024 + 1]).is_err());
+    assert_discovery_work_budget_err(
+        &decode(&to_canonical_cbor(&vec![peer.to_string(); 129]).unwrap()),
+        "decode(&to_canonical_cbor(&vec![peer.to_string(); 129]).unwrap())",
+    );
+    assert_discovery_work_budget_err(
+        &decode(&vec![0; 16 * 1024 + 1]),
+        "decode(&vec![0; 16 * 1024 + 1])",
+    );
     // Declared enormous CBOR array must be refused before allocating for its hint.
-    assert!(decode(&[0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]).is_err());
+    assert_discovery_work_budget_err(
+        &decode(&[0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]),
+        "decode(&[0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])",
+    );
 }
 
 #[test]
@@ -526,5 +535,21 @@ fn byte_headroom_refuses_actual_dht_rr_and_rendezvous_entries_before_work_admiss
             (snapshot.window_starts, snapshot.inflight, snapshot.admitted),
             (4, 4, 4)
         );
+    }
+}
+
+fn assert_discovery_work_budget_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

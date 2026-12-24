@@ -122,7 +122,10 @@ fn actual_transition_value_reference_requires_all_data_including_empty_leaf() {
             io: &mut io,
         };
         let mut quota = allowance();
-        assert!(verify_written_values(&checked, &mut context, &mut quota, || false).is_err());
+        assert_written_values_err(
+            &verify_written_values(&checked, &mut context, &mut quota, || false),
+            "verify_written_values(&checked, &mut context, &mut quota, || false)",
+        );
         assert_eq!(
             (quota.values_remaining, quota.logical_bytes_remaining),
             (6, 0)
@@ -198,7 +201,10 @@ fn genesis_cannot_claim_delta_closure_and_bounds_class_cancel_precede_reads() {
         }
         let checked = if mode == 0 { &genesis } else { &delta };
         let before = values.reads.get();
-        assert!(verify_written_values(checked, &mut context, &mut quota, || mode == 4).is_err());
+        assert_written_values_err(
+            &verify_written_values(checked, &mut context, &mut quota, || mode == 4),
+            "verify_written_values(checked, &mut context, &mut quota, || mode == 4)",
+        );
         assert_eq!(values.reads.get() - before, usize::from(mode == 3));
     }
 }
@@ -278,15 +284,31 @@ fn full_state_checks_all_six_namespaces_and_each_repeated_value() {
         read_bytes_remaining: 1 << 24,
         leaves_remaining: 7,
     };
-    assert!(
-        verify_state_values(
+    assert_written_values_err(
+        &verify_state_values(
             &core,
             &pages,
             &mut context,
             &mut state,
             &mut allowance(),
-            || false
-        )
-        .is_err()
+            || false,
+        ),
+        "verify_state_values( &core, &pages, &mut context, &mut state, &mut al...",
     );
+}
+
+fn assert_written_values_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
