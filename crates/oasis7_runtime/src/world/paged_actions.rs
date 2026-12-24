@@ -4,7 +4,7 @@ use super::World;
 mod replay;
 pub use replay::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay};
 #[path = "paged_command.rs"]
-pub(in crate::world) mod commands;
+pub(crate) mod commands;
 #[cfg(all(test, feature = "test_tier_full"))]
 pub(in crate::world) use commands::authorization::mixed::PagedMixedLegacyRequest;
 pub use commands::authorization::mixed::{

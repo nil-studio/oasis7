@@ -479,7 +479,7 @@ pub struct World {
     pub(crate) capability_authorization_receipts:
         BTreeMap<String, CapabilityAuthorizationAuditReceipt>,
     #[serde(default)]
-    capability_invocation_contexts: BTreeMap<String, CapabilityInvocationContext>,
+    pub(crate) capability_invocation_contexts: BTreeMap<String, CapabilityInvocationContext>,
     #[serde(default)]
     pub(crate) capability_authorization_root: String,
     #[serde(default)]

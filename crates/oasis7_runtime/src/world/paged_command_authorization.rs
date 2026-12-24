@@ -25,7 +25,7 @@ mod payload;
 #[path = "paged_command_prepare.rs"]
 mod prepare;
 #[path = "paged_command_read_view.rs"]
-pub(in crate::world) mod read_view;
+pub(crate) mod read_view;
 #[path = "paged_command_recorded.rs"]
 mod recorded;
 // dark: #8600
