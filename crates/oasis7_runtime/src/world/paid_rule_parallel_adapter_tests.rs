@@ -33,6 +33,7 @@ pub(super) struct SpawnedWorkerTrace {
     pids: Vec<u32>,
     tempdirs: Vec<std::path::PathBuf>,
     cancel_on_two_live_workers: bool,
+    cancelled_after_pending_poll: bool,
 }
 
 impl SpawnedWorkerTrace {
@@ -55,7 +56,7 @@ impl PaidParallelRuleRunner<'_> {
         &self.spawned_trace.tempdirs
     }
 
-    pub(super) fn cancel_at_parallel_wait_if_armed(&mut self, stop: &AtomicBool) {
+    pub(super) fn cancel_after_pending_poll_if_armed(&mut self, stop: &AtomicBool) {
         if !self.spawned_trace.cancel_on_two_live_workers
             || self.in_flight.len() != 2
             || self.in_flight.iter().any(|entry| {
@@ -71,13 +72,14 @@ impl PaidParallelRuleRunner<'_> {
             return;
         }
 
-        // Both real children have been admitted and neither has been settled.
-        // Deliver the external cancellation before the production polling path,
-        // without racing host scheduling or waiting for an unbounded rendezvous.
+        // The real polling pass has returned None with both children still in
+        // flight. Deliver external cancellation before the next poll, without
+        // racing host startup or waiting for an unbounded rendezvous.
         let pids = &self.spawned_trace.pids;
         assert_eq!(pids.len(), 2);
         assert_ne!(pids[0], pids[1]);
         self.spawned_trace.cancel_on_two_live_workers = false;
+        self.spawned_trace.cancelled_after_pending_poll = true;
         thread::scope(|scope| {
             scope
                 .spawn(|| stop.store(true, Ordering::Release))
@@ -291,6 +293,12 @@ fn run_parallel_failure_case(
                 fx.compiled
                     .stage_parallel_plan(&BINDING, &mut host, term_budget, &mut Running)
             });
+            if matches!(trigger, FailureTrigger::CancelTwoLiveWorkers) {
+                assert!(
+                    runner.spawned_trace.cancelled_after_pending_poll,
+                    "both workers must complete a real pending poll before cancellation"
+                );
+            }
             captured_pids = runner.spawned_pids().to_vec();
             captured_tempdirs = runner.spawned_tempdirs().to_vec();
             res
@@ -597,6 +605,11 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 stop.load(Ordering::Acquire),
                 "cancellation must be delivered"
             );
+            assert_eq!(err.kind, PaidRuleFailureKind::Logical(PortError::Cancelled));
+            assert!(matches!(
+                err.budget,
+                PaidRuleBudgetError::Logical(PortError::Cancelled)
+            ));
             assert_eq!(pids.len(), 2);
             assert_eq!(tempdirs.len(), 2);
             assert_ne!(tempdirs[0], tempdirs[1]);
