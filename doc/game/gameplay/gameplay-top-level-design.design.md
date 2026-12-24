@@ -74,6 +74,9 @@
 | [REQ-WR-MW-002][r10]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 五类碎片材质耦合选址磨损与产率，危机绑定 `chunk`/边空间锚点与确定性提前预警窗口，保留独立止损路线并支持站点/`micro_depot` 托管式异步挂单信标。 | [空间预警危机与异步信标][r17] | gameplay 定义空间风险收益与挂单规则，Simulator/Runtime 拥有生成、危机投影与托管结算，Viewer 渲染舞台提示。 | 代码已合入 `main`（#9840），待同候选 L4/L5 组合试玩；不强迫全天在线值守，不把信标挂单等同双边长期合同或强制入会。 |
 | [REQ-WR-PE-001][r1]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 在人机下行指令有损压缩且上行仅回传离散结果性信息约束下，通过出征复诵、三元组转折/功劳战报、回访捷报拆封优先与结果态定格地貌印记建立主帅归因与留白脑补闭环。 | [有损信道心理学娱乐飞轮][r61] | gameplay 定义心理节奏与结果语义，Runtime/Projection 拥有确定性派生，Viewer/API 同源展示，QA 分层取证。 | 代码与双入口切流已合入（`#10656`、`#10657`、`#10666`、`#10667`、`#10703`），待 L4/L5 真人体验验收；不依赖连续过程动画或 LLM 自由编造战报，不覆盖 `PriorOutcomeUnknown` 原请求对账优先级。 |
 | [REQ-WR-MW-002][r10]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 世界种子确定性派生小行星深层隐藏富集矿袋/残骸槽位（报价阶段防剧透掩码），经 `SensorPack` 勘探或确定性周期阈值一次性揭晓，并在信标/微仓成交回执派生保护隐私的具名救援致谢回响。 | [有损信道心理学娱乐飞轮][r61] | gameplay 定义开奖期待与异步互惠语义，M4/Runtime 拥有防剧透准入与单次 CAS 结算，Viewer/API 投影。 | 代码与双入口切流已合入（`#10658`、`#10705`、`#10723`、`#10725`），待 L4/L5 真人体验验收；禁止报价预演泄漏隐藏品位，重放零双领，代码回归不代签 L5 真人留存。 |
+| [REQ-WR-MW-001][r64]；Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 规则版本门控下激活四碎块原料互补配方、探针/辐射电厂有界维护磨损与周期轮换星区特许契约消耗槽，将成品交割衔接至 `agent_acquisition` 上下文声望，消除第 35 分钟后单站库存通胀断崖。 | [中长期二阶飞轮][r63] | gameplay 定义材料比较优势与消耗节奏，M4/Runtime 拥有守恒结算与契约轮换，Viewer/API 同源展示。 | 目标设计（当前实现状态：未实现）；旧规则版本零行为漂移，不引入自由浮动撮合或越级代签 [REQ-WR-PE-002][r8] 真人中期留存。 |
+| [REQ-WR-AOS-003][r65]；Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 2–3 台机体扩张阶段通过硬件槽位权威派生职能、单向阈值接力转运、共享电力三级优先级与跨名下机体 `<= 2` 卡困境聚合 + 折叠摘要，将多线人工微操转化为准则化舰队协同。 | [中长期二阶飞轮][r63] | gameplay 定义分工准则与优先级语义，Runtime/Projection 拥有授权重验与困境仲裁，Viewer 渲染职能角标。 | 目标设计（当前实现状态：未实现）；不引入跨 Agent 自由共享写权限或突破 2 张展开困境卡上限。 |
+| [REQ-WR-ES-001][r66]；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1; O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1; O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07 | 和平期贯通托管信标玩家发单与 Agent 工具履约、规则门控空间风暴自动导演与风暴后浅层富矿/紧急救援正向收益，以及零身份泄露星区供需与微仓护航里程碑。 | [中长期二阶飞轮][r63] | gameplay 定义风险收益博弈与和平互助，M4/Runtime/Host 拥有种子导演与工具绑定，QA 按同一比较单位分层取证。 | 目标设计（当前实现状态：未实现）；严守 `War=Defer` 与反骚扰隐私裁剪，工程单测不代签真人双会话乐趣。 |
 
 ## 3. 关键接口 / 入口
 - gameplay 规则/模块入口
@@ -683,6 +686,15 @@ Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3; O7-REQ-5d55db85-0a00-43
 2. **确定性地质认知迷雾与正向奖赏预测误差（$\delta > 0$）开奖电报**：确定性内核不等于事前全知剧透。小行星碎片由世界种子确定性派生初始未公开的深层富集矿袋或古旧模块残骸槽位；未揭晓前所有只读报价与快照仅暴露基准保底产率与“存在深层未知地质层”布尔标记（物理隔离隐藏档位，杜绝零成本重复 quote 探测刷矿）。当挂载有效 `SensorPack` 完成深层勘探或站点累计采矿达到确定性里程碑阈值时，在结算事务内一次性原子揭晓并发放守恒额外产出回执，制造合法可回放的开奖惊喜峰值。
 3. **峰终曲线反转、结果态定格地貌印记与异步救援社会回响**：按峰终定律重构 15 分钟离散收发报节奏——回访首屏在不掩盖 `PriorOutcomeUnknown` 原请求对账安全置顶的前提下，优先拆封离线已落袋产出、方针功劳与信标致谢捷报，再呈现至多 2 张两难请示卡；像素舞台无需 60 帧连续过程渲染，直接按最新已结算状态渲染**前后态定格地貌跃迁**（亮灯熔炉、已回填 `BackfillSlagSubgrade` 金属路基格、临界磨损电火花静态徽标）并清零前台残留裸英文机器标识；离场时自动提取一项完成度 `70%–90%` 的真实在途/窗口里程碑作为“下一封待开奖电报预告”；`EscrowBeaconSlot` 与 `micro_depot` 被其他主体消费结算后，向设施主派生包含当时空间危机语境与累计救援次数的具名致谢电报（不泄露对手方私有余额或后续路线），在和平期激活低摩擦利他声望闭环。
 
+<a id="midgame-material-fleet-and-peacetime-storm-flywheel"></a>
+### 7.11 中长期异质材料三角、多机体阈值接力与和平期风暴红利二阶飞轮（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1; O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3; O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1; O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；承接 [REQ-WR-MW-001][r64]、[REQ-WR-MW-002][r10]、[REQ-WR-AOS-003][r65]、[REQ-WR-ES-001][r66] 与 [REQ-WR-PE-001][r1]～[003][r7]。本节针对 §7.9–§7.10 落地后第 35 分钟至 14 天尺度暴露的“中期成品无处消耗、多机体扩编使微操翻倍、信标与空间风暴缺最后一公里闭环”三项断层，定义 Phase 3 二阶可玩性目标合同（当前实现状态：未实现）；具体技术契约分别由 [M4 材料三角与风暴红利](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-midgame-material-triangle-wear-and-storm-upside)、[Runtime 周期特许契约消耗槽](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-regional-charter-sink-slice)、[Runtime 舰队接力与困境聚合](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-017)、[Runtime 和平期信标工具与星区里程碑](../../world-runtime/runtime/mature-world-regional-contribution.design.md#peacetime-beacon-tools-and-sector-milestones) 及 [Viewer 舰队角标与载荷预算](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-phase3-fleet-relay-beacon-and-budget) 承接：
+
+1. **四碎块材料比较优势闭环与三层循环消耗槽**：在显式规则版本门控下，将 `SensorPack` 从永久无损收敛为有界深勘寿命并为初级辐射电厂引入微幅基础折旧，开放硅矿进阶采掘、`hardware_part` 组装维护产线、`Ice` 碎块 `water_ice_fuel` 低温冷却剂（对冲 `Metal` 碎块 `3×` 高折旧或增效热电批次）与 `Carbon` 碎块 `resin_precursor` 聚合物合成路径；同时由世界种子周期轮换生成区域特许采购契约（`SC-31` 极简匹配交割切片），吸收中高级组件并积累解锁第 2、第 3 台机体槽位所需的 `agent_acquisition` 上下文声望，把“开分矿→造配件→交契约→扩舰队”咬合成自驱大循环。
+2. **多智能体槽位权威职能、单向阈值接力与舰队困境仲裁**：机体职能（侦察/重运/驻厂）直接由实际挂载的活跃硬件槽位权威派生并展示剩余耗材角标；`StandingPolicyV1` 支持可选单向阈值接力边缘（本站产出达标且路损受控时在本人既有授权额度内自动排入跨站 `TransferMaterial`）与共享电力三级优先级（`0..=2`），配合跨名下全体机体的 `<= 2` 卡 `DilemmaInboxView` 全局置顶 + 折叠摘要与跨机接力归因电报，消除后台机体静默滑向 10 周期强制回收的盲区，将 3 机体人工操作密度压回战略指挥量级。
+3. **和平期托管信标双向回路、动态空间风暴逆行红利与匿名星区呼吸感**：在宿主与 LLM 工具层完整打通 `PostSiteBeacon` / `FulfillSiteBeacon` 与 `MicroDepot` 运维闭环；在规则版本门控下由世界种子驱动周期性 `CrisisInstanceV2` 空间风暴导演，并在风暴消退窗口注入浅层富矿露头与风暴期紧急履约纯事实勋章/声望正反馈，使 `Conservative` 停机避险与 `Opportunistic` 备件逆行各有真实回报；在 `World Feed` 投射零身份泄露的星区紧缺物资指数与走廊微仓累计护航里程碑铭牌。
+
 ## 8. 未决问题、风险与仍未覆盖范围
 
 - 原 §2 四层和 §5 演进步骤继续适用。§7.8 已按原已采纳主题分配 PE001 的玩家因果→持续价值→下一选择、失败恢复与连续性设计消费，并在 §11.1 连接各原方法；§7.1–§7.6 的局部首产物/分支不再被当作这一组合的全部范围。各实际 candidate 的完整接线、可观测性、长期连续积累、发布/长稳运行和玩家证据仍须分别取证，不因设计接收而标为已完成。
@@ -690,7 +702,7 @@ Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3; O7-REQ-5d55db85-0a00-43
 - 危机参与方向按[自愿合作与独立止损][r12]统一：合作可以更有利，不以加入组织作为唯一继续入口。Trace refs: O7-REQ-3f259d96-508e-462d-a8c9-e1851e85e1ed。gameplay 负责选择与代价解释，Runtime/组织与结算 authority 负责真实可执行恢复、资产和既有义务，Viewer/API 展示同义结果，QA 对照独立/协作与退出负例；未实现路径保持缺口，不能凭本条宣称已可用。恢复方案不得免除已发生的成本、债务、对方权利、归属/托管或未知提交；死亡和组织连续性不因更换目标自动逆转。
 - 配对 PRD §9 的既有指标目标与危机频次保留数值，适用与证据边界以该节为准；不重平衡、不宣称达到。生产窗口 W、资源奖励/难度、mode、权限/schema、战争重启均不在此次决定范围。
 - §7.9 的四项可玩性飞轮演进条款按 P0–P2 分阶段推进：前三条（#9835 `3801f568`、#9836 `bfca99aa`、#9837 `ecfcf94e`、#9839 `68fc13ec`）已完成 M4/Runtime/Viewer/pure API 代码合入与 CI 回归，第四条空间预警、碎片折旧耦合与托管信标（#9840，含 #10275/#10302）亦已落库结项，整体玩家体验仍待同候选 L4/L5 验收；后续须按 P0/P1/P2 独立代码切片落位至 M4、Runtime、WASM 与 Viewer/API，并分别取得同候选回归与真人体验反证，不得凭本设计建档宣称当前版本已开放对应机制。
-- §7.10 的人机有损信道与心理学娱乐飞轮代码已按 P0（`#10656`、`#10666`、`#10667`、`#10703`、`#10657`）→ P1（`#10658`、`#10723`、`#10704`、`#10724`）→ P2（`#10705`、`#10725`）全量合入 `main`；严禁由 LLM 自由文本润色伪造未发生的边界转折或反事实功劳，且所有代码与双入口投影回归均严格服从 [REQ-WR-PE-002][r8] 分层边界，不越级代签 L4/L5 真人归因沉浸或继续意愿。
+- §7.10 的人机有损信道与心理学娱乐飞轮代码已按 P0（`#10656`、`#10666`、`#10667`、`#10703`、`#10657`）→ P1（`#10658`、`#10723`、`#10704`、`#10724`）→ P2（`#10705`、`#10725`）及 Wave P2.5（`#10785`–`#10787`）全量合入 `main`；§7.11 的 Phase 3 中长期二阶飞轮当前属于 `未实现` 目标设计，须在规则版本门控下按 Wave P3-A/B/C 分波次落地，且任何自动化守恒/投影回归均服从 [REQ-WR-PE-002][r8] 与 [REQ-WR-PE-003][r7] 同一比较单位约束，不得越级代签中长期真人留存。
 - runtime readiness、文档检查、fixture/单元回归或历史 pass/Go 不代签当前玩法、正式入口、live/provider、真人留存、release、rollback 或 longrun。原 §4 的核心体验与反馈清晰度约束不变；长期设计与验证债不能随本次结构诊断消失。
 
 ## 11. 验证计划与证据边界
@@ -753,6 +765,9 @@ Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3; O7-REQ-5d55db85-0a00-43
 | [REQ-WR-MW-002][r10]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [空间预警危机与异步信标][r17] | 核对五材质折旧/产率差异、`chunk`/边锚定危机的提前预警与离线独立止损可行性，以及站点异步挂单信标的托管锁定、单次成交 receipt 与撤单释放。 | 待实现后执行：[测试手册分层模型][r5] 覆盖独立经营者 vs 协作参与者的预警响应、离线结算与异步挂单竞态回归。 | 实施切片 PR 的空间危机投影、独立止损与灾后保供记录、信标托管对账输出。 | 代码切片已合入（#9840），待同候选 L4/L5 试玩；不代签完整双边合同市场或强对抗战争平衡。 |
 | [REQ-WR-PE-001][r1]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [有损信道心理学娱乐飞轮][r61] | 核对发令前复诵不产生写副作用、三元组战报转折/功劳标签均精确回链权威提交事件、回访捷报拆封不掩盖 `PriorOutcomeUnknown`，以及定格地貌印记零裸机器码泄漏。 | 确定性投影与双入口回归已随 `#10656`、`#10657`、`#10666`、`#10667`、`#10703` 合入；后续继续执行 [首局真人分项观察][r13] 与 S6 舞台盲测。 | 实施切片 PR 的复诵/战报 DTO 对账、舞台前后态定格截图及 L4A/L5 读报归因访谈记录。 | 代码与双入口切流已实现，待 L4/L5 真人体验验收；结构与投影回归不代签 L5 真人情绪峰值或自发回访。 |
 | [REQ-WR-MW-002][r10]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [有损信道心理学娱乐飞轮][r61] | 核对深层隐藏矿袋在只读 quote 下零信息泄漏、揭晓事务幂等单次发放且 replay 一致，以及信标/微仓救援致谢回响不泄露对手方私有账本与路线。 | quote/`/v1/game` 防剧透掩码、重放幂等与跨主体隐私裁剪回归已随 `#10658`、`#10705`、`#10723`、`#10725` 合入；后续按 [测试手册分层模型][r5] 执行双会话真人回访观察。 | 实施切片 PR 的 quote 掩码断言、深层揭晓 receipt、救援回响裁剪快照与试玩记录。 | 代码与双入口切流已实现，待 L4/L5 真人体验验收；确定性惊喜机制不代签长期数值平衡或市场留存。 |
+| [REQ-WR-MW-001][r64]；Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [中长期二阶飞轮][r63] | 核对新规则版本下四碎块配方守恒、探针有限勘探寿命递减退役、特许契约显式匹配扣减与 `agent_acquisition` 声望入账，且旧规则版本回放零漂移。 | 待实现后执行：[MRC-M09](../../testing/manual/mature-world-regional-contribution.manual.md#mrc-m09) 联合 M4/Runtime 守恒与回放回归。 | Wave P3-A 实施 PR 的配方/磨损账本快照、特许契约交割回执与上下文声望记录。 | 目标设计未实现；工程守恒回归不代签 [REQ-WR-PE-002][r8] 30 分钟后真人继续意愿。 |
+| [REQ-WR-AOS-003][r65]；Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [中长期二阶飞轮][r63] | 核对槽位权威角色派生、单向阈值接力不越过本人授权额度、共享电力低优策略先行礼让，以及舰队级 `DilemmaInboxView` `<= 2` 卡置顶与折叠摘要无后台盲区。 | 待实现后执行：[MFG-V08](../../testing/manual/agent-industrial-manufacturing-system-acceptance.manual.md#mfg-v08) 联合多机体接力与困境排序确定性回归。 | Wave P3-B 实施 PR 的多机体接力回执、电力仲裁轨迹、折叠困境摘要与 Standalone/Chain-Link 对账。 | 目标设计未实现；不代签自由组织外交或真人多机体指挥乐趣。 |
+| [REQ-WR-ES-001][r66]；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1; O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1; O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07 | [中长期二阶飞轮][r63] | 核对玩家发单与 Agent 工具履约实机可达、种子空间风暴周期生成与灾后富矿/紧急履约单次结算，以及星区公共动态流零对手方私有身份外泄。 | 待实现后执行：[ES-VERIFY-004](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-004) 联合宿主工具端到端回归与双会话试玩审读。 | Wave P3-C 实施 PR 的信标工具交割回执、风暴重放哈希、隐私脱敏断言与同比较单位试玩记录。 | 目标设计未实现；任何自动化回归不越级关闭 L4B/L5 双会话体验卡。 |
 
 [r1]: ../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001
 [r2]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-branch-001
@@ -816,3 +831,7 @@ Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3; O7-REQ-5d55db85-0a00-43
 [r60]: #rollback-window
 [r61]: #lossy-channel-entertainment-flywheel
 [r62]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001
+[r63]: #midgame-material-fleet-and-peacetime-storm-flywheel
+[r64]: ../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001
+[r65]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-003
+[r66]: ../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001
