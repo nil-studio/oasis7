@@ -2,6 +2,9 @@
 use super::config::{Config, bounded};
 use serde::Serialize;
 
+mod directory_view;
+pub(super) use directory_view::DirectoryLocale;
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub(super) struct DirectoryEntry {
     account_ref: String,
@@ -38,6 +41,11 @@ pub(super) struct AliasProposal {
 }
 
 impl DirectorySnapshot {
+    /// Render only non-secret metadata; the caller owns access control.
+    pub(super) fn render_readonly_html(&self, locale: DirectoryLocale) -> String {
+        directory_view::render(self, locale)
+    }
+
     /// Project an already validated configuration without copying internal
     /// credential references, grants, or caller metadata.
     pub(super) fn from_config(config: &Config) -> Self {

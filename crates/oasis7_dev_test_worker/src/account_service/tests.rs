@@ -1,5 +1,6 @@
 use super::{
     config::Config,
+    metadata::DirectorySnapshot,
     state::{Request, State},
 };
 use serde_json::{Value, json};
@@ -29,6 +30,31 @@ fn call(
         |_| true,
     )
 }
+fn public_directory(c: &Config) -> Value {
+    serde_json::to_value(DirectorySnapshot::from_config(c)).unwrap()
+}
+
+fn assert_public_directory_account(directory: &Value, account: &Value) {
+    let entry = directory["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["account_ref"] == account["account_ref"])
+        .expect("consumer account present in directory");
+    assert_eq!(
+        entry,
+        &json!({
+            "account_ref": account["account_ref"],
+            "account_id": account["account_id"],
+            "alias": account["alias"],
+            "provider": account["provider"],
+            "environment": account["environment"],
+            "credential_version": account["credential_version"],
+            "disabled": false
+        })
+    );
+}
+
 #[test]
 fn independent_accounts_sessions_and_metadata_survive_restart_and_updates() {
     let mut s = State::default();
@@ -50,20 +76,31 @@ fn independent_accounts_sessions_and_metadata_survive_restart_and_updates() {
         2,
     )
     .unwrap();
+    let original_directory = public_directory(&c);
+    assert_eq!(
+        original_directory["policy_generation"],
+        a["policy_generation"]
+    );
+    assert_eq!(
+        original_directory["policy_generation"],
+        b["policy_generation"]
+    );
+    assert_eq!(original_directory["accounts"].as_array().unwrap().len(), 2);
+    assert_public_directory_account(&original_directory, &a["result"]["account"]);
+    assert_public_directory_account(&original_directory, &b["result"]["account"]);
     let ar = a["result"]["session_ref"].as_str().unwrap();
     let br = b["result"]["session_ref"].as_str().unwrap();
     s = State::load(&s.encode().unwrap()).unwrap();
-    assert_eq!(
-        call(
-            &mut s,
-            &c,
-            "caller",
-            json!({"method":"describe","session_ref":br}),
-            3
-        )
-        .unwrap()["result"]["account_ref"],
-        "B"
-    );
+    let recovered_b = call(
+        &mut s,
+        &c,
+        "caller",
+        json!({"method":"describe","session_ref":br}),
+        3,
+    )
+    .unwrap();
+    assert_eq!(recovered_b["result"]["account_ref"], "B");
+    assert_public_directory_account(&original_directory, &recovered_b["result"]);
     assert_eq!(
         call(
             &mut s,
@@ -78,6 +115,17 @@ fn independent_accounts_sessions_and_metadata_survive_restart_and_updates() {
     p["generation"] = json!(2);
     p["accounts"]["A"]["alias"] = json!("Renamed");
     let c = configured(&p, &mut s);
+    let updated_directory = public_directory(&c);
+    let mut expected_directory = original_directory.clone();
+    assert_eq!(expected_directory["accounts"][0]["account_ref"], "A");
+    expected_directory["policy_generation"] = json!(2);
+    expected_directory["accounts"][0]["alias"] = json!("Renamed");
+    assert_eq!(updated_directory, expected_directory);
+    let persisted = s.encode().unwrap();
+    s = State::load(&persisted).unwrap();
+    let c = configured(&p, &mut s);
+    assert_eq!(s.encode().unwrap(), persisted);
+    assert_eq!(public_directory(&c), updated_directory);
     let result = call(
         &mut s,
         &c,
@@ -88,6 +136,11 @@ fn independent_accounts_sessions_and_metadata_survive_restart_and_updates() {
     .unwrap();
     assert_eq!(result["result"]["alias"], "Renamed");
     assert_eq!(result["policy_generation"], 2);
+    assert_eq!(
+        updated_directory["policy_generation"],
+        result["policy_generation"]
+    );
+    assert_public_directory_account(&updated_directory, &result["result"]);
     assert_eq!(result["usage"]["used"], 4);
     assert!(!result.to_string().contains("ACCOUNT_SERVICE_A"));
     assert_eq!(
@@ -112,6 +165,17 @@ fn independent_accounts_sessions_and_metadata_survive_restart_and_updates() {
         .unwrap_err(),
         "session_unavailable"
     );
+    let updated_b = call(
+        &mut s,
+        &c,
+        "caller",
+        json!({"method":"describe","session_ref":br}),
+        8,
+    )
+    .unwrap();
+    assert_eq!(updated_b["result"]["alias"], "Bob");
+    assert_eq!(updated_b["policy_generation"], 2);
+    assert_public_directory_account(&updated_directory, &updated_b["result"]);
 }
 #[test]
 fn rotation_revocation_policy_rollback_and_budget_never_reopen_old_sessions() {
