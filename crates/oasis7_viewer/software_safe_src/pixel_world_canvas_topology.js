@@ -244,20 +244,22 @@ export function drawTacticalCoordinateAxes(
   });
   if (!model) return;
 
-  // Calibrated world-kilometer major survey grid lines
-  context.strokeStyle = "rgba(110, 231, 183, 0.085)";
-  context.lineWidth = 1;
-  for (const tick of model.xTicks) {
-    context.beginPath();
-    context.moveTo(tick.px + 0.5, 0);
-    context.lineTo(tick.px + 0.5, height);
-    context.stroke();
-  }
-  for (const tick of model.yTicks) {
-    context.beginPath();
-    context.moveTo(0, tick.px + 0.5);
-    context.lineTo(width, tick.px + 0.5);
-    context.stroke();
+  // Calibrated world-kilometer major survey grid lines (standalone fallback when cartographic grid pass did not run)
+  if (!placedPillRects) {
+    context.strokeStyle = "rgba(110, 231, 183, 0.085)";
+    context.lineWidth = 1;
+    for (const tick of model.xTicks) {
+      context.beginPath();
+      context.moveTo(tick.px + 0.5, 0);
+      context.lineTo(tick.px + 0.5, height);
+      context.stroke();
+    }
+    for (const tick of model.yTicks) {
+      context.beginPath();
+      context.moveTo(0, tick.px + 0.5);
+      context.lineTo(width, tick.px + 0.5);
+      context.stroke();
+    }
   }
 
   if (typeof context.fillText !== "function") return;
@@ -295,6 +297,9 @@ export function drawTacticalCoordinateAxes(
     const bw = Math.ceil(tw + 10);
     const bx = Math.round(tick.px - bw / 2);
     const by = topRailY + 6;
+    if (Array.isArray(placedPillRects) && placedPillRects.some((r) => bx - 4 < r.right && bx + bw + 4 > r.left && by - 4 < r.bottom && by + 19 > r.top)) {
+      continue;
+    }
     context.fillStyle = "rgba(7, 15, 22, 0.78)";
     context.fillRect(bx, by, bw, 15);
     context.strokeStyle = "rgba(110, 231, 183, 0.24)";
@@ -304,6 +309,9 @@ export function drawTacticalCoordinateAxes(
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.fillText(tick.label, tick.px, by + 8);
+    if (Array.isArray(placedPillRects)) {
+      placedPillRects.push({ isSpriteBody: true, left: bx - 3, top: by - 3, right: bx + bw + 3, bottom: by + 18 });
+    }
   }
 
   // Left Y-axis calibrated survey rail
@@ -378,6 +386,9 @@ export function drawTacticalCoordinateAxes(
       context.textAlign = "center";
       context.textBaseline = "middle";
       context.fillText(xLabel, trackerX, by + 8.5);
+      if (Array.isArray(placedPillRects)) {
+        placedPillRects.push({ isSpriteBody: true, left: bx - 4, top: by - 3, right: bx + bw + 4, bottom: by + 19 });
+      }
     }
 
     if (showTrackerY) {
@@ -395,6 +406,9 @@ export function drawTacticalCoordinateAxes(
       context.textAlign = "left";
       context.textBaseline = "middle";
       context.fillText(yLabel, bx + 6, by + 8.5);
+      if (Array.isArray(placedPillRects)) {
+        placedPillRects.push({ isSpriteBody: true, left: bx - 3, top: by - 3, right: bx + bw + 4, bottom: by + 19 });
+      }
     }
   }
 }
@@ -653,13 +667,16 @@ export function drawHotspotMicroCallout(
   cameraState,
   isZh,
   drawPillLabelFn,
+  isHovered = false,
 ) {
   if (typeof drawPillLabelFn !== "function") return;
+  const zoomProfile = resolveSemanticZoomProfile(cameraState);
+  if (zoomProfile.isMacro && !isHovered) return;
   const rawLabel = String(hs?.label || "").trim();
   if (!rawLabel || (renderState?.visual_hotspots?.length || 0) > 6) return;
   const isBlocker = hs.kind === "blocker";
   const prefix = isBlocker ? "! " : "◆ ";
-  const maxChars = isZh ? 9 : 22;
+  const maxChars = zoomProfile.isCloseUp ? (isZh ? 18 : 34) : (isZh ? 9 : 22);
   let clipped = rawLabel;
   if (rawLabel.length > maxChars) {
     let cut = rawLabel.slice(0, maxChars).trimEnd();
@@ -683,7 +700,6 @@ export function drawHotspotMicroCallout(
   const fullText = `${prefix}${clipped}`;
   const estHalfW = Math.ceil(fullText.length * (isZh ? 5.9 : 4.2) + 12);
   const rightSafe = resolveCanvasRightSafeLimit(width);
-  const zoomProfile = resolveSemanticZoomProfile(cameraState);
   if (!isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe)) return;
   if (!isBlocker && !zoomProfile.showGoalHotspotCallout) return;
   const rawX = pt.x + (placeAbove ? 14 : 0);
@@ -779,12 +795,15 @@ export function drawTacticalScaleRuler(
   const textW = typeof context.measureText === "function"
     ? context.measureText(model.label).width
     : model.label.length * 8;
-  const boxW = Math.ceil(padX * 2 + textW + 10 + model.barPx);
+  const zoomVal = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
+  const magText = `${zoomVal.toFixed(2).replace(/\.00$/, ".0")}×`;
+  const magW = Math.ceil(magText.length * 6.4 + 10);
+  const boxW = Math.ceil(padX * 2 + textW + 10 + model.barPx + 8 + magW);
   const boxH = 24;
 
-  context.fillStyle = "rgba(7, 15, 22, 0.86)";
+  context.fillStyle = "rgba(7, 15, 22, 0.88)";
   context.fillRect(left, top, boxW, boxH);
-  context.strokeStyle = "rgba(110, 231, 183, 0.34)";
+  context.strokeStyle = "rgba(110, 231, 183, 0.36)";
   context.lineWidth = 1;
   context.strokeRect(left + 0.5, top + 0.5, boxW - 1, boxH - 1);
 
@@ -793,23 +812,39 @@ export function drawTacticalScaleRuler(
   context.textBaseline = "middle";
   context.fillText(model.label, left + padX, top + boxH / 2 + 0.5);
 
+  // 4-segment alternating dark/emerald CAD Vernier scale bar
   const barStart = Math.round(left + padX + textW + 10);
   const barEnd = barStart + model.barPx;
-  const barMid = Math.round((barStart + barEnd) / 2);
-  const barY = Math.round(top + boxH / 2) + 0.5;
-
+  const barY = Math.round(top + boxH / 2);
+  const segCount = 4;
+  const segW = model.barPx / segCount;
+  for (let i = 0; i < segCount; i += 1) {
+    const sx = Math.round(barStart + i * segW);
+    const sw = Math.max(2, Math.round(barStart + (i + 1) * segW) - sx);
+    context.fillStyle = i % 2 === 0 ? "#34d399" : "rgba(15, 23, 42, 0.92)";
+    context.fillRect(sx, barY - 2, sw, 4);
+  }
   context.strokeStyle = "#6ee7b7";
-  context.lineWidth = 1.6;
+  context.lineWidth = 1.2;
+  if (typeof context.strokeRect === "function") {
+    context.strokeRect(barStart + 0.5, barY - 2.5, model.barPx - 1, 5);
+  }
   context.beginPath();
-  context.moveTo(barStart, barY);
-  context.lineTo(barEnd, barY);
-  context.moveTo(barStart + 0.5, barY - 4);
-  context.lineTo(barStart + 0.5, barY + 4);
-  context.moveTo(barMid + 0.5, barY - 2.5);
-  context.lineTo(barMid + 0.5, barY + 2.5);
-  context.moveTo(barEnd - 0.5, barY - 4);
-  context.lineTo(barEnd - 0.5, barY + 4);
+  for (let i = 0; i <= segCount; i += 2) {
+    const tx = Math.round(barStart + i * segW) + 0.5;
+    context.moveTo(tx, barY - 4.5);
+    context.lineTo(tx, barY + 4.5);
+  }
   context.stroke();
+
+  // Zoom magnification readout badge
+  const magLeft = barEnd + 7;
+  context.fillStyle = "rgba(14, 30, 42, 0.92)";
+  context.fillRect(magLeft, top + 4, magW - 4, boxH - 8);
+  context.font = "700 10px 'JetBrains Mono', monospace";
+  context.fillStyle = "#7dd3fc";
+  context.textAlign = "center";
+  context.fillText(magText, magLeft + (magW - 4) / 2, top + boxH / 2 + 0.5);
 
   const survey = resolveSurveyTarget(renderState, width, height, cameraState, pointerPoint, hoverSelection);
   if (survey && width >= 640 && height >= 420) {
@@ -859,7 +894,7 @@ export function drawIndustrialFacilityModule(
   const safeLabelX = clamp(pt.x, estHalfW + 8, Math.max(estHalfW + 8, rightSafe - estHalfW - 4));
   const facRole = classifyFacilityVisualRole(mod);
   if (zoomProfile.isMacro && drawMacroStrategicFacilityNode(context, mod, pt, isSelected, isHovered)) {
-    if (showLabel && typeof drawPillLabelFn === "function") {
+    if ((isSelected || isHovered || zoomProfile.showSecondaryFacilityPills) && showLabel && typeof drawPillLabelFn === "function") {
       const isPower = facRole === "power_array";
       const isRelay = facRole === "beacon_relay";
       drawPillLabelFn(context, readableLabel, safeLabelX, Math.round(pt.y + 11), {
