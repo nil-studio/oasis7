@@ -53,6 +53,8 @@
 | [REQ-SC31-004][r4]；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | 满足后无新sink；盈余及五类旧工作保持可读处置 | [demand-preview](#demand-preview) | 同 [D4](#sc31-d) | 同 [D4](#sc31-d) |
 | [REQ-SC31-007][r7]；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | 重复、乱序、恢复、处置和补偿各single effect | [demand-matching](#demand-matching) | 同 [D7](#sc31-d) | 同 [D7](#sc31-d) |
 | [REQ-SC31-008][r8]；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [demand-budget](#demand-budget) | 同 [D8](#sc31-d) | 同 [D8](#sc31-d) |
+| [REQ-SC31-003][r3]；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0; O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f; O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | 规则门控下按世界种子周期轮换星区特许采购契约目标：排产入库不自动扣减需求，仅在显式匹配交割边界单次扣减 `remaining_qty` 并保护超量批次盈余留存原仓 | [特许契约消耗槽极简切片](#demand-regional-charter-sink-slice) | Runtime 周期契约账本与宿主动作投影；Viewer/API 同源读取 | 目标设计（当前实现状态：未实现）；仅覆盖 Phase 3 周期组件消耗槽切片，不替代全量多级子目标工作图 |
+| [REQ-WR-MW-004][r18]；Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026 | 特许契约在有效窗口内完成匹配交割后单次记入可审计消费销毁账本并派生有界 `agent_acquisition` 上下文声望增量，逾期或重放零重复计分 | [特许契约消耗槽极简切片](#demand-regional-charter-sink-slice) | Runtime 契约匹配结算与上下文声望记录器 | 目标设计（当前实现状态：未实现）；单一契约交割不自动兑换治理投票权或跨区物流特权 |
 
 REQ-SC31-009 / AC-SC31-010..011 继续由[跨区发现/交付及 escrow 设计](cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-001)拥有；本设计只消费其经合同声明的 matching 结果，不再次决定商业最终性。
 
@@ -201,6 +203,15 @@ stop/defer 写原计划的单次选择/准入状态，保留 R、P/F、损耗、
 错误至少区分 unknown_authority、not_authorized、unsupported_profile_mode、stale_goal、stale_plan、goal_closed、insufficient_uncommitted_demand、missing_receipt、non_matching、capacity_unavailable、idempotency_conflict、budget_exceeded 和 commit_unknown。每个错误携带有权可读的原 identity、已知效果/仍占用和真实下一步；不泄露其他供应者私密 payload 或排队位置。
 
 <a id="demand-recovery"></a>
+<a id="demand-regional-charter-sink-slice"></a>
+### 6.1 规则门控星区周期特许契约消耗槽极简切片（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f; O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0; O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3; O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；承接 [REQ-SC31-001][r1]、[REQ-SC31-003][r3]、[REQ-SC31-004][r4] 与 [REQ-WR-MW-004][r18]，接收 gameplay [`§7.11`](../../game/gameplay/gameplay-top-level-design.design.md#midgame-material-fleet-and-peacetime-storm-flywheel)。为在完整通用需求图落地前率先解决第 35 分钟后的中期成品堆积问题，定义与 §4–§6 主合同完全前向兼容的有界切片 `RegionalCharterDemandSlotV1`：
+
+1. **种子确定性轮换与同一快照比较**：在启用 Phase 3 特许契约规则版本下，每个星区按 `(world_seed, region_id, charter_epoch, rule_manifest_version)` 确定性维护 `1` 张活跃公开特许采购目标 `{ charter_id, demanded_material, target_qty, matched_qty, remaining_qty, expires_at_tick, reputation_credit_units }`（轮换覆盖 `alloy_plate`、`gear`、`control_chip`、`motor_mk1`、`sensor_pack`）。只读预览在同一快照切点同时返回 `target_qty / remaining_qty`、提交方共址可用库存与过期截止 Tick，绝不因预览产生锁定或扣料。
+2. **生产与匹配交割严格分层及盈余保护**：任何 `RecipeCompleted` 仅增加玩家站点库存，**绝不自动减少** `remaining_qty`（[REQ-SC31-003][r3]）。仅当受权主体在有效期内显式提交 `FulfillRegionalCharter` 时，Runtime 单事务核验 `current_tick < expires_at_tick`、`deliver_qty > 0` 且共址可用库存充足，按 `accepted_qty = min(deliver_qty, remaining_qty)` 扣减现货并写入可审计特许消耗账本；若玩家当前库存或上一生产批次大于 `remaining_qty`，超出部分 100% 原地保留在玩家仓库，满足后（`remaining_qty == 0`）后续重试或后台策略立即零扣费停止，绝不生成额外隐式消耗槽（[REQ-SC31-004][r4]）。
+3. **单次有界认可与防刷单衔接**：每次合法匹配交割按确定性比例单次写入 `agent_acquisition` 域上下文声望证据（同一 `(charter_id, owner_id)` 封顶单次周期额度，重放幂等零双计，[REQ-WR-MW-004][r18]），并将宿主 `gameplay_snapshot_lane` 从缺省 `"unverified"` / `throughput_only` 推进至已核实区域契约贡献态。
+
 ## 7. 状态、事务与持久化恢复
 
 goal 的业务生命周期为 active、deferred、matched、cancelled、expired；reduced 是带新 T 的受权变更，不是额外完成态；unknown/not_tracked 是读/authority 判定，不能伪造业务终态。plan 独立经历 accepted、各原工作 bucket、matched/partial/unmatched、stopped/closed；goal matched 不代表全部物理义务都消失。
@@ -283,6 +294,8 @@ World Service 提供同源的 scoped goal/quote/result 读取和原 intent 提�
 | [REQ-SC31-004][r4]；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [demand-preview](#demand-preview) | 满足后无新sink；盈余及五类旧工作保持可读处置 | [DG-M04][r15]（表首 M4） | 同 [E4](#sc31-v) | 同 [D4](#sc31-d) |
 | [REQ-SC31-007][r7]；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | [demand-matching](#demand-matching) | 重复、乱序、恢复、处置和补偿各single effect | [DG-M07][r12]（表首 M7） | 同 [E7](#sc31-v) | 同 [D7](#sc31-d) |
 | [REQ-SC31-008][r8]；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | [demand-budget](#demand-budget) | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [DG-M08][r11]（表首 M8） | 同 [E8](#sc31-v) | 同 [D8](#sc31-d) |
+| [REQ-SC31-003][r3]；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0; O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f; O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [特许契约消耗槽极简切片](#demand-regional-charter-sink-slice) | 生产完成不扣减 `remaining_qty`；显式交割按 `min(deliver_qty, remaining_qty)` 单次结算，满足后零新增 sink 且盈余原仓保留 | 待实现后执行：[DG-M03][r14] 与 [DG-M04][r15] 对应运行时特许契约单测与快照重放回归 | Wave P3-A 实施 PR 的生产/交割分离账本、盈余保留快照与满足后拒绝记录 | 目标设计未实现；极简周期契约切片不代签全量 `SC-31` 多级补产工作图 |
+| [REQ-WR-MW-004][r18]；Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026 | [特许契约消耗槽极简切片](#demand-regional-charter-sink-slice) | 有效期内交割单次产出有界 `agent_acquisition` 声望证据，过期拒绝、重复提交与日志重放零重复计分 | 待实现后执行：[RO08][r19] 联合 Runtime 契约到期/并发/重放幂等回归 | Wave P3-A 实施 PR 的声望入账事件、周期封顶断言与重放哈希 | 目标设计未实现；不代签其他情境声望消费者或真人长线留存 |
 
 ## 12. 设计取舍、风险与后续触发
 
@@ -309,3 +322,5 @@ World Service 提供同源的 scoped goal/quote/result 读取和原 intent 提�
 [r15]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m04
 [r16]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m05
 [r17]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m06
+[r18]: ../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004
+[r19]: ../../testing/manual/recognition-opportunity-acceptance.manual.md#recognition-opportunity-08

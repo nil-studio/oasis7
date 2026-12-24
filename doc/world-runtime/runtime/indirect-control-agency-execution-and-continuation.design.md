@@ -91,6 +91,9 @@
 | [`REQ-WR-IA-003`][r8] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | 针对人机有损指挥与纯结果回传，在共享投影层提供零写副作用的 `PreFlightIntentEchoV1` 三行复诵，并从权威提交事件确定性派生含唯一边界转折与反事实方针功劳差值的 `OutcomeDispatchV1` | [DES-WR-IA-015][r75] | `oasis7_world_projection` / `prompt_control_enhanced` / Viewer 与 pure API | 代码与双入口切流已合入（`#10656`、`#10666`、`#10667`、`#10703`），待 L4/L5 真人体验验收；严禁由 LLM 自由生成不可回放的伪因果转折或虚构功劳差值 |
 | [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | 回访投影在严守 `PriorOutcomeUnknown` 最高安全置顶前提下前置 `HarvestUnpackHeaderV1` 捷报摘要，并派生 `70%..=95%` 待开奖 `NextDispatchCliffhangerView` | [DES-WR-IA-016][r76] | `oasis7_world_projection` / Viewer 与 pure API | 代码与双入口切流已合入（`#10667`、`#10703`、`#10705`、`#10725`），待 L4/L5 真人体验验收；不得掩盖未知请求对账或按离线时长伪造进度 |
 | [`REQ-AGENT-AUTH-002`][r7] Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | 从权威已结算事件只读聚合 `AgentServiceRecordView` 纯事实战功勋章，支持受权 owner 自定义呼号落款并在切主后严格剥离前任私有呼号 | [DES-WR-IA-016][r76] | Runtime 事件历史 / `oasis7_world_projection` / Viewer 与 pure API | 代码与双入口切流已合入（`#10704`、`#10724`），待 L4/L5 真人体验验收；零隐藏属性光环，严格遵守切主受众隐私边界 |
+| [`REQ-WR-AOS-003`][r78] Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928; O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad | 额外机体认领优先核验 `agent_acquisition` 上下文声望与工业交付；`StandingPolicyRelayEdgeV1` 单向阈值转运严格重验执行机体自身 `CapabilityGrantV2` 累计余量，配合 `fleet_priority_tier` 防止共享电力踩踏 | [DES-WR-IA-017][r77] | Runtime 认领准入、`oasis7_world_state_control` 与 `oasis7_world_projection` | 目标设计（当前实现状态：未实现）；不引入跨 Agent 共享写授权，不免除每周期维护费或闲置回收规则 |
+| [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | 构建跨 owner 名下全体机体的舰队级 `DilemmaInboxView`（严守 `PriorOutcomeUnknown` 第 1 槽位与 `<= 2` 张展开卡上限，输出 `suppressed_fleet_dilemma_digest` 消除后台闲置盲区），并在 Standalone 与 `chain_link_enabled()` 模式保持投影同义 | [DES-WR-IA-017][r77] | `oasis7_world_projection` / `oasis7_world_service` / Viewer 与 pure API | 目标设计（当前实现状态：未实现）；折叠摘要不替代高后果单卡显式确认 |
+| [`REQ-WR-IA-003`][r8] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | 从活跃 `MountedCapabilitySlot` 权威派生机体职能并在 `OutcomeDispatchV1` 注入只读跨机接力归因链 `RelayChainCreditV1` 及真实净电量/实际路损差值 | [DES-WR-IA-017][r77] | Runtime 结算回执 / `oasis7_world_projection` / Viewer | 目标设计（当前实现状态：未实现）；严禁由 LLM 合成未提交的跨机协作叙事 |
 
 角色边界：`producer_system_designer` 维护跨域取舍与产品授权/责任语义；`gameplay_designer` 维护 guarantee、资产经济和失败签名；`runtime_engineer` 维护 canonical 状态、校验、提交、receipt、回放和恢复；`agent_engineer` 维护解释、计划与记忆处理；`viewer_engineer` 维护玩家表面投影；`qa_engineer` 维护实际候选的验证与阻断判断。组织代表权和 Agent 授权的具体凭据/规则由其专业 owner 决定，不从 WASM module grant 推导。
 
@@ -460,6 +463,21 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 3. **离场待开奖悬念锚点（`NextDispatchCliffhangerView`）**：
    - 从玩家当前活跃意图、在途排产/运输 job、稳定产线候选窗口 `W` 及深层勘探累计批次中，按确定性比率选出至多 `1` 项满足 `7000 <= progress_bps <= 9500` 的真实在途里程碑输出 `{ milestone_kind, completed_units, target_units, trigger_event_kind }`；无满足区间项时输出 `None`，禁止合成虚假百分比或墙钟时间承诺。
 
+<a id="des-wr-ia-017"></a>
+### 6.8 DES-WR-IA-017：多机体槽位职能派生、单向阈值接力、共享电力分级与舰队困境聚合合同（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928; O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185; O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376；承接 [`REQ-WR-AOS-003`][r78]、[`AC-WR-AOS-004`][r45]、[`REQ-AGENT-AUTH-001`][r4] 与 [`REQ-WR-IA-001`][r5]～[`003`][r8]，接收 gameplay [`§7.11`](../../game/gameplay/gameplay-top-level-design.design.md#midgame-material-fleet-and-peacetime-storm-flywheel)。
+
+1. **认领上下文声望准入与硬件槽位权威角色派生**：
+   - 额外机体认领（第 2、第 3 槽位）在保留工业制造交付校验（[`AC-WR-AOS-004`][r45]）基础上，优先消费 `agent_acquisition` 情境声望记录而非仅读未分类全局平铺分数；当情境证据尚未覆盖或未达阈值（`10 / 25`）时，返回明确区分 `missing_contextual_evidence` 与 `below_tier_threshold` 的可读拒绝原因。
+   - 共享投影层提供纯函数 `derive_fleet_role_from_slots(agent_id, mounted_slots)`：按活跃挂载硬件确定性派生职能枚举（`SensorPack -> Scout`、`LogisticsDrone -> Hauler`、驻厂关联 `ModuleRack -> Operator`，无活跃专用件回退 `Command`），同步输出槽位 `remaining_service_units` 供双端一致呈现。
+2. **单向阈值接力边缘（`StandingPolicyRelayEdgeV1`）与共享电力三级优先级**：
+   - 在 `StandingPolicyV1` 增补向后兼容可选字段 `relay_on_output_threshold: Option<StandingPolicyRelayEdgeV1>`（默认 `None`，含 `{ destination_site_id, material_kind, min_batch, max_transit_loss_bps }`）与 `fleet_priority_tier: u8`（默认 `1`，取值 `0=核心电力与应急救援`、`1=主线冶炼与契约制造`、`2=原矿采掘、短驳与副产清理`）。
+   - **授权隔离与防踩踏不变量**：触发阈值接力排入 `TransferMaterial` 时，必须在提交边界严格校验**当前策略所属 `policy.agent_id` 本身**绑定的有效 `CapabilityGrantV2` 转移作用域与剩余额度（绝不允许借接力边跨越 `agent_id` 共享或挪用其他机体 grant）；当同一 owner 的共享 `owner Electricity` 余额逼近多条活跃策略护栏时，`evaluate_standing_policy_submission` 按 `fleet_priority_tier` 自低向高依次礼让停机（`tier 2` 先行转入有界等待/升级，保留电力供 `tier 0/1` 完成关键批次）。
+3. **舰队级 `DilemmaInboxView` 聚合、跨机接力归因与 Standalone/Chain-Link 对等**：
+   - 新增 owner 作用域投影 `build_fleet_dilemma_inbox_view(caller_owner_id, owned_agent_ids, ...)`：保留 `MAX_DILEMMA_INBOX_CARDS = 2` 认知上限，按 `(priority_class, idle_reclaim_urgency, blocking_cut_seq, card_id)` 跨名下全体机体全局排序（确保任一机体的 `PriorOutcomeUnknown` 始终占据首卡，且临近 `idle_warning_epochs = 7` 的后台停摆机体自动浮出）；对第 `3..N` 张折叠项确定性输出单行摘要 `suppressed_fleet_dilemma_digest`（含机体标识与阻塞类别计数）。
+   - `OutcomeDispatchV1` 补齐来自真实结算回执的 `electricity_net_delta` 与 `transit_loss_units_actual`（消除宿主硬编码 `0`），并从同一因果链已提交的 `SubsurfacePocketRevealed / RecipeCompleted / MaterialTransferred` 血缘引用只读派生可选 `relay_chain_summary: Option<RelayChainCreditV1>`；`oasis7_world_service` 与活跃宿主在 `chain_link_enabled()` 模式下必须消费同一权威快照与事件窗口产出同构飞轮投影，不再静默回退为空默认结构体。
+
 ## 7. 状态、事务与持久化
 - 状态身份：玩法分类保留对应 authoritative disposition、canonical intent/effect identity 与 producer/version；`accepted_intent_id`、feedback action ID、effect intent ID 和 domain receipt ID 之间需要显式、验证过的引用映射，禁止按字段名猜测等价。
 - 提交点：世界效果只在 runtime 与领域 authority 的正式提交点成立；同一提交边界内关联 effect、适用累计额度 usage delta、权威 disposition 和已有领域 settlement receipt。UI ack、Agent plan、grant lookup 与 queue admission 不是提交点。
@@ -557,6 +575,9 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 | [`REQ-WR-IA-003`][r8] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [DES-WR-IA-015][r75] | `PreFlightIntentEchoV1` 零写副作用且过期 revision 明确标 stale；`OutcomeDispatchV1` 转折枚举与反事实功劳差值 100% 由同快照权威事件确定性派生 | 投影与双入口回归见 [`preflight_intent_echo_tests.rs`](../../../crates/oasis7_world_projection/src/preflight_intent_echo_tests.rs)（`#10656`）、[`preflight_intent_echo_card.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/preflight_intent_echo_card.test.jsx)（`#10666`）、[`outcome_dispatch_tests.rs`](../../../crates/oasis7_world_projection/src/outcome_dispatch_tests.rs)（`#10667`）与 [`outcome_dispatch_surface.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/outcome_dispatch_surface.test.jsx)（`#10703`） | 实施切片 PR 的复诵/三元组战报 DTO 对账快照与回放一致性断言 | 代码与双入口切流已实现（`#10656`、`#10666`、`#10667`、`#10703`），待 L4/L5 体验验收；确定性投影不代签真人归因理解通过 |
 | [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-WR-IA-016][r76] | `HarvestUnpackHeaderV1` 在常规护栏停机时前置拆封、在 `PriorOutcomeUnknown` 时严格退居次级；`NextDispatchCliffhangerView` 仅投影 `70%..=95%` 真实进度 | 回归见 [`outcome_dispatch_tests.rs`](../../../crates/oasis7_world_projection/src/outcome_dispatch_tests.rs)（`#10667`）、[`cliffhanger_and_relief_echo_tests.rs`](../../../crates/oasis7_world_projection/src/cliffhanger_and_relief_echo_tests.rs)（`#10705`）与 [`cliffhanger_relief_surface.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/cliffhanger_relief_surface.test.jsx)（`#10725`），覆盖未知请求置顶豁免、窗口裁剪缺口与悬念阈值边界（`69%` / `70%` / `95%` / `100%`） | 实施切片 PR 的回访首读排序与悬念边界快照 | 代码与双入口切流已实现（`#10667`、`#10703`、`#10705`、`#10725`），待 L4/L5 体验验收；不代签真人自发回访率 |
 | [`REQ-AGENT-AUTH-002`][r7] Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [DES-WR-IA-016][r76] | `AgentServiceRecordView` 战功勋章重放一致且零规则数值副作用，控制权转让后保留公开勋章并强制清除旧 `owner_generation` 私有呼号 | 回归见 [`agent_service_record/tests.rs`](../../../crates/oasis7_world_state/src/agent_service_record/tests.rs)（`#10704`）、[`world_view_source/tests/flywheel.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_view_source/tests/flywheel.rs) 及 [`agent_service_record_badges.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/agent_service_record_badges.test.jsx)（`#10724`），覆盖同事件重放、`/v1/game` 非主控方脱敏与切主呼号剥离 | 实施切片 PR 的服役勋章聚合与切主呼号剥离断言记录 | 代码与双入口切流已实现（`#10704`、`#10724`），待 L4/L5 体验验收；不扩大跨 owner 私有历史可见性 |
+| [`REQ-WR-AOS-003`][r78] Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928; O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad | [DES-WR-IA-017][r77] | 第 2/3 槽位认领校验工业交付与 `agent_acquisition` 情境声望；阈值接力边严格消费本机 `CapabilityGrantV2` 且共享电力按 `tier 2 -> 0` 有序礼让 | 待实现后扩展 [`agent_claims.rs`][r18] 与 [`standing_policy_tests.rs`][r64]，覆盖跨机无授权拒绝、路损超限停机与多机并发扣电优先级回归 | Wave P3-B 实施 PR 的认领拒绝诊断、接力授权账本与电力分级快照 | 目标设计未实现；不证明组织共享金库或跨 owner 委托 |
+| [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [DES-WR-IA-017][r77] | 3 台机体并发异常时 `PriorOutcomeUnknown` 跨机全局置顶，第 3+ 项稳定落入 `suppressed_fleet_dilemma_digest`，且 Standalone 与 `chain_link_enabled()` 投影一致 | 待实现后扩展 [`dilemma_inbox_tests.rs`][r31] 与 [`standing_policy_dilemma_surface.test.jsx`][r50]，核对后台机体临近闲置预警上浮与双模式快照同构 | Wave P3-B 实施 PR 的多机困境排序向量、折叠摘要与双模式 DTO 对照 | 目标设计未实现；不代签真人多机体切换心流验收 |
+| [`REQ-WR-IA-003`][r8] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [DES-WR-IA-017][r77] | 机体职能与挂载硬件实时一致，`OutcomeDispatchV1` 准确回填非零电量/路损实绩并从已提交血缘派生只读 `RelayChainCreditV1` | 待实现后扩展 [`outcome_dispatch_tests.rs`](../../../crates/oasis7_world_projection/src/outcome_dispatch_tests.rs)，覆盖勘探→转运→冶炼血缘连接与断裂回退 | Wave P3-B 实施 PR 的接力归因电报快照与重放幂等断言 | 目标设计未实现；血缘摘要正确不代签真人指挥官沉浸感 |
 
 #### 11.1.1 已有实现的直接回归落点
 
@@ -583,6 +604,7 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 | ADR-GAME-IA-004 | gameplay 分类映射 runtime disposition | 在本文新增 runtime enum | 尊重 runtime authority；现有 disposition 无法表达义务时另开实现 task |
 | ADR-GAME-IA-005 | `StandingPolicyV1` 硬护栏沉入 Runtime 提交门禁并与 `CapabilityGrantV2` 原子联检 | 由前端定时器或 sidecar prompt 软约束自行停机 | 杜绝模型幻觉或客户端断连绕过保留电力/额度底线；grant 模型升级时同步复核 |
 | ADR-GAME-IA-006 | `OutcomeDispatchV1` 转折锚点与反事实方针功劳由 `oasis7_world_projection` 从权威提交事实纯函数派生 | 由 LLM sidecar 事后自由润色生成叙事战报 | 保证 Viewer 与 pure API 跨入口真值同源、100% 回放确定性且零幻觉抢功/甩锅；新增领域事件时按枚举扩展 |
+| ADR-GAME-IA-007 | 多机体协同采用单向阈值接力边（重验各机独立 `CapabilityGrantV2`）与 owner 级 `<= 2` 卡困境聚合 + 折叠摘要 | 引入跨机体共享写权限超级策略或无限平铺全部机体困境卡 | 在维持既有单机体授权安全边界与 `<= 2` 卡认知预算前提下消除跨站手动搬运与后台闲置罚没盲区；未来引入正式编队协议时复核 |
 
 长期风险与未决问题：
 
@@ -667,3 +689,5 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 [r74]: #des-wr-ia-014
 [r75]: #des-wr-ia-015
 [r76]: #des-wr-ia-016
+[r77]: #des-wr-ia-017
+[r78]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-003
