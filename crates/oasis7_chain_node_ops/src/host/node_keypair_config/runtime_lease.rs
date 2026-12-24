@@ -113,11 +113,8 @@ pub fn acquire_runtime_identity_lease(
         }
         let derived =
             super::super::derive_node_libp2p_identity_keypair_config(&binding.node_id, &key)?;
-        let peer = oasis7_node_network::derive_libp2p_identity_keypair(&derived.private_key_hex)
-            .map_err(|error| format!("runtime peer derivation failed: {error:?}"))?
-            .public()
-            .to_peer_id()
-            .to_string();
+        let peer = oasis7_net_core::derive_ed25519_libp2p_peer_id(&derived.private_key_hex)
+            .map_err(|error| format!("runtime peer derivation failed: {error}"))?;
         if peer != binding.peer_id {
             return Err("runtime peer identity mismatch; restore original binding".into());
         }

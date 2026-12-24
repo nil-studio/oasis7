@@ -1,107 +1,20 @@
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use libp2p::kad;
 use libp2p::relay;
 use libp2p::rendezvous;
 use libp2p::request_response;
 use libp2p::swarm::SwarmEvent;
-use serde::{Deserialize, Serialize};
 
 use super::swarm_behaviour::BehaviourEvent;
 use super::wire_bytes::{
     Libp2pWireByteSnapshot, SharedLibp2pWireByteCounters, snapshot_wire_byte_counters,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct TrafficDirectionMetricsSnapshot {
-    pub messages: u64,
-    pub payload_bytes: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct TrafficLaneMetricsSnapshot {
-    pub inbound: TrafficDirectionMetricsSnapshot,
-    pub outbound: TrafficDirectionMetricsSnapshot,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct WireByteDirectionMetricsSnapshot {
-    pub bytes: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct WireByteLaneMetricsSnapshot {
-    pub inbound: WireByteDirectionMetricsSnapshot,
-    pub outbound: WireByteDirectionMetricsSnapshot,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Libp2pControlPlaneMetricsSnapshot {
-    pub units: String,
-    pub total_events: u64,
-    pub by_kind: BTreeMap<String, u64>,
-    pub wire_scope: String,
-    pub excludes_transport_overhead: bool,
-    pub wire_bytes: WireByteLaneMetricsSnapshot,
-}
-
-impl Default for Libp2pControlPlaneMetricsSnapshot {
-    fn default() -> Self {
-        Self {
-            units: "events".to_string(),
-            total_events: 0,
-            by_kind: BTreeMap::new(),
-            wire_scope: "substream_wire_bytes_minus_application_payload".to_string(),
-            excludes_transport_overhead: true,
-            wire_bytes: WireByteLaneMetricsSnapshot::default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Libp2pTrafficMetricsSnapshot {
-    #[serde(default)]
-    pub resource_budget: super::resource_budget::ResourceBudgetSnapshot,
-    #[serde(default)]
-    pub discovery_work: super::discovery_budget::DiscoveryWorkMetricsSnapshot,
-    pub observed_since_unix_ms: i64,
-    pub scope: String,
-    pub excludes_transport_overhead: bool,
-    pub excludes_kademlia_control_plane: bool,
-    pub excludes_gossipsub_mesh_fanout: bool,
-    pub totals: TrafficLaneMetricsSnapshot,
-    pub wire_totals: WireByteLaneMetricsSnapshot,
-    pub gossip: TrafficLaneMetricsSnapshot,
-    pub request: TrafficLaneMetricsSnapshot,
-    pub response: TrafficLaneMetricsSnapshot,
-    pub control_plane: Libp2pControlPlaneMetricsSnapshot,
-    pub by_topic: BTreeMap<String, TrafficLaneMetricsSnapshot>,
-    pub by_protocol: BTreeMap<String, TrafficLaneMetricsSnapshot>,
-}
-
-impl Default for Libp2pTrafficMetricsSnapshot {
-    fn default() -> Self {
-        Self {
-            discovery_work: Default::default(),
-            resource_budget: Default::default(),
-            observed_since_unix_ms: now_unix_ms(),
-            scope: "application_payload_with_substream_wire_bytes".to_string(),
-            excludes_transport_overhead: true,
-            excludes_kademlia_control_plane: true,
-            excludes_gossipsub_mesh_fanout: true,
-            totals: TrafficLaneMetricsSnapshot::default(),
-            wire_totals: WireByteLaneMetricsSnapshot::default(),
-            gossip: TrafficLaneMetricsSnapshot::default(),
-            request: TrafficLaneMetricsSnapshot::default(),
-            response: TrafficLaneMetricsSnapshot::default(),
-            control_plane: Libp2pControlPlaneMetricsSnapshot::default(),
-            by_topic: BTreeMap::new(),
-            by_protocol: BTreeMap::new(),
-        }
-    }
-}
+pub(super) use oasis7_net_core::diagnostics::Libp2pTrafficMetricsSnapshot;
+use oasis7_net_core::diagnostics::{
+    TrafficLaneMetricsSnapshot, WireByteDirectionMetricsSnapshot, WireByteLaneMetricsSnapshot,
+};
 
 pub(crate) type SharedLibp2pTrafficMetrics = Arc<Mutex<Libp2pTrafficMetricsSnapshot>>;
 
@@ -352,14 +265,6 @@ fn bump_lane(
     };
     counters.messages = counters.messages.saturating_add(1);
     counters.payload_bytes = counters.payload_bytes.saturating_add(payload_bytes);
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
-        .unwrap_or(0)
 }
 
 fn wire_lane_from_snapshot(snapshot: Libp2pWireByteSnapshot) -> WireByteLaneMetricsSnapshot {

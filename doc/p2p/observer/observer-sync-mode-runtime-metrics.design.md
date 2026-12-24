@@ -18,7 +18,7 @@
 - 源码审读基线：`edf61e801e4888087c2e65a402011088bd1c50b2`（2026-10-15）。当前状态是 fixed-tree / facade 静态事实，不是 Cargo、S9A 或运行验收。
 - 问题与目标：保留旧模式合同的完整义务，同时让维护者能区分 dormant 接口与仍在使用的基础 flow；只有对应实现重新接线且取得实际证据后才更新能力说明。
 - 完整 tracked tree 中，`crates/oasis7_net/src/` 下旧 `execution_storage.rs`、`head_follow.rs`、`head_validation.rs`、`observer.rs`、`observer_metrics.rs`、`observer_replay.rs` 与 `bootstrap.rs` 均不存在；此结论不是由稀疏目录缺文件推得。
-- 当前 [lib.rs](../../../crates/oasis7_net/src/lib.rs) 仍经 `observer_flow` 导出 `HeadFollowReport`、`HeadSyncReport`、`HeadSyncResult`、`compose_head_sync_report` 与 `follow_head_sync`，经 `observer_replay_flow` 导出 `load_manifest_and_segments`。[head_sync.rs](../../../crates/oasis7_net/src/head_sync.rs) 的基础报告/循环与 [replay_flow.rs](../../../crates/oasis7_net/src/replay_flow.rs) 的加载流程仍在模块图中；它们不提供本文旧模式/metrics 接口，也不能据此声称所有 Observer 或恢复功能已删除。
+- 当前 [lib.rs](../../../crates/oasis7_net/src/lib.rs) 仍经 `observer_flow` 导出 `HeadFollowReport`、`HeadSyncReport`、`HeadSyncResult`、`compose_head_sync_report` 与 `follow_head_sync`，经 `observer_replay_flow` 导出 `load_manifest_and_segments`。[head_sync.rs](../../../crates/oasis7_net_core/src/head_sync.rs) 的基础报告/循环与 [replay_flow.rs](../../../crates/oasis7_net_core/src/replay_flow.rs) 的加载流程仍在模块图中；它们不提供本文旧模式/metrics 接口，也不能据此声称所有 Observer 或恢复功能已删除。
 - [Cargo.toml](../../../crates/oasis7_net/Cargo.toml) 的 `runtime_bridge = []` 是兼容 feature；feature 名称或基础 flow 可编译不能证明旧模式重接、fallback 或 metrics 测试已执行。
 - 产品适用性：N/A；理由：本次承接的是 dormant 旧接口的专业维护合同和静态能力边界，本身不新增玩家承诺；范围：本文旧模式/metrics 接口的保存与重新激活映射。真实世界恢复、共识连续性和玩家可用性继续由现行 P2P/runtime 与产品 authority 承担，本 N/A 不否认或免除它们。
 - 剩余风险：旧报告名称与 active flow 同名部分可能造成误读；未来接线须重新核对兼容、调用方持有状态及错误传播，不能把本轮文档检查当运行完成。

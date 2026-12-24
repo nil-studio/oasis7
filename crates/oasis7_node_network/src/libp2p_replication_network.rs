@@ -924,3 +924,9 @@ mod protocol_budget_tests;
 
 #[cfg(test)]
 mod tests;
+
+impl oasis7_net_core::TrafficMetricsSource for Libp2pReplicationNetwork {
+    fn traffic_metrics_snapshot(&self) -> oasis7_net_core::Libp2pTrafficMetricsSnapshot {
+        Libp2pReplicationNetwork::traffic_metrics_snapshot(self)
+    }
+}

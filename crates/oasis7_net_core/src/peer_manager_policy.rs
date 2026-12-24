@@ -36,7 +36,7 @@ impl Default for PeerManagerPolicy {
 }
 
 impl PeerManagerPolicy {
-    pub(super) fn applies_share_limits(&self, active_peer_count: usize) -> bool {
+    pub fn applies_share_limits(&self, active_peer_count: usize) -> bool {
         active_peer_count >= self.min_active_peers_for_share_limits
     }
 }

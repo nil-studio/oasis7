@@ -13,6 +13,7 @@ libp2p = ["dep:futures", "dep:futures-timer", "dep:libp2p", "dep:pin-project", "
 
 [dependencies]
 blake3 = "1"
+oasis7_net_core = { version = "0.1.0", path = "../oasis7_net_core" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 oasis7_wasm_abi = { version = "0.1.0", path = "../oasis7_wasm_abi" }
 serde = { version = "1", features = ["derive"] }

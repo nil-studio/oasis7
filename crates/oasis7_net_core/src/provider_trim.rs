@@ -2,7 +2,7 @@ use super::distributed_dht::ProviderRecord;
 
 const BOUNDED_RECENCY_TRIM_MAX: usize = 64;
 
-pub(crate) fn trim_providers_by_recency(
+pub fn trim_providers_by_recency(
     providers: Vec<ProviderRecord>,
     max_providers: usize,
 ) -> Vec<ProviderRecord> {

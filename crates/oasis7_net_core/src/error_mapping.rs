@@ -10,7 +10,8 @@ pub enum Libp2pAvailabilityClass {
     Other,
 }
 
-pub(super) fn error_response_from_world_error(err: &WorldError) -> ErrorResponse {
+#[doc(hidden)]
+pub fn error_response_from_world_error(err: &WorldError) -> ErrorResponse {
     match err.diagnostic_source() {
         WorldError::NetworkRequestFailed {
             code,

@@ -33,9 +33,8 @@ oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = f
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
-oasis7_node_network = { version = "0.1.0", path = "../oasis7_node_network" }
 oasis7_node_replication = { version = "0.1.0", path = "../oasis7_node_replication" }
-oasis7_net = { version = "0.1.0", path = "../oasis7_net" }
+oasis7_net_core = { version = "0.1.0", path = "../oasis7_net_core" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_executable_image = { path = "../oasis7_executable_image" }
 oasis7_game_client = { path = "../oasis7_game_client" }
@@ -68,6 +67,8 @@ unicode-normalization = "0.1"
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+oasis7_net = { version = "0.1.0", path = "../oasis7_net" }
+oasis7_node_network = { version = "0.1.0", path = "../oasis7_node_network" }
 oasis7_wasm_materializer = { path = "../oasis7_wasm_materializer" }
 tungstenite = "0.30.0"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "tracing-log"] }

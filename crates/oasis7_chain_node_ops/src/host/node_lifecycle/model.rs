@@ -568,11 +568,7 @@ pub fn initialize(
     };
     let derived =
         super::super::derive_node_libp2p_identity_keypair_config(&intent.node_id, &keypair)?;
-    let peer_id = oasis7_node_network::derive_libp2p_identity_keypair(&derived.private_key_hex)
-        .map_err(|e| format!("{e:?}"))?
-        .public()
-        .to_peer_id()
-        .to_string();
+    let peer_id = oasis7_net_core::derive_ed25519_libp2p_peer_id(&derived.private_key_hex)?;
     let identity = IdentityBinding {
         api_version: chain.local_api_version().into(),
         chain,
@@ -701,11 +697,7 @@ impl NodeConfig {
             &self.identity.node_id,
             &keypair,
         )?;
-        let peer = oasis7_node_network::derive_libp2p_identity_keypair(&derived.private_key_hex)
-            .map_err(|e| format!("{e:?}"))?
-            .public()
-            .to_peer_id()
-            .to_string();
+        let peer = oasis7_net_core::derive_ed25519_libp2p_peer_id(&derived.private_key_hex)?;
         if keypair.public_key_hex != self.identity.root_public_key || peer != self.identity.peer_id
         {
             return Err("existing local key/peer identity changed".into());

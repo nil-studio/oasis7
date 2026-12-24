@@ -4,9 +4,8 @@ use std::net::Ipv4Addr;
 
 use libp2p::PeerId;
 use libp2p::multiaddr::Protocol;
-use oasis7_proto::distributed_dht::PeerDiscoverySource;
 #[cfg(test)]
-use oasis7_proto::distributed_dht::SignedPeerRecord;
+use oasis7_proto::distributed_dht::{PeerDiscoverySource, SignedPeerRecord};
 
 use super::peer_discovery_observations::DiscoveryObservations;
 use super::peer_manager_active_set::ActivePeerSetStats;
@@ -14,86 +13,10 @@ use super::transport_paths::{TransportPath, TransportPathKind};
 
 pub use crate::peer_manager_policy::PeerManagerPolicy;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PeerManagerHealthStatus {
-    Active,
-    Candidate,
-    Suspect,
-    Blocked,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PeerManagerHealthIssue {
-    MissingPeerRecord,
-    DiscoveryIndependenceUnverified,
-    SingleSourceDiscovery {
-        observed_sources: usize,
-        required_sources: usize,
-    },
-    InsufficientActiveDiscoverySources {
-        observed_sources: usize,
-        required_sources: usize,
-    },
-    Ipv4SubnetConcentration {
-        subnet: String,
-        peers_in_bucket: usize,
-        active_peer_count: usize,
-        limit_per_mille: u16,
-    },
-    Ipv4SubnetActivePeerLimit {
-        subnet: String,
-        peers_in_bucket: usize,
-        active_peer_count: usize,
-        max_active_peers: usize,
-    },
-    RelayDomainConcentration {
-        relay_domain: String,
-        peers_in_bucket: usize,
-        active_peer_count: usize,
-        limit_per_mille: u16,
-    },
-    OperatorConcentration {
-        source_operator: String,
-        peers_in_bucket: usize,
-        active_peer_count: usize,
-        limit_per_mille: u16,
-    },
-    AsnConcentration {
-        source_asn: String,
-        peers_in_bucket: usize,
-        active_peer_count: usize,
-        limit_per_mille: u16,
-    },
-    RelayBudgetExceeded {
-        relayed_active_peers: usize,
-        active_peer_count: usize,
-        limit_per_mille: u16,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PeerManagerPeerHealth {
-    pub peer_id: String,
-    pub status: PeerManagerHealthStatus,
-    pub issues: Vec<PeerManagerHealthIssue>,
-    pub discovery_sources: Vec<PeerDiscoverySource>,
-    pub active_path_kind: Option<String>,
-    pub source_operator: Option<String>,
-    pub source_asn: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PeerManagerBlockArtifact {
-    pub peer_id: String,
-    pub status: PeerManagerHealthStatus,
-    pub issues: Vec<PeerManagerHealthIssue>,
-    pub active_path_kind: Option<String>,
-    pub source_operator: Option<String>,
-    pub source_asn: Option<String>,
-    pub first_blocked_at_ms: i64,
-    pub last_blocked_at_ms: i64,
-    pub last_cleared_at_ms: Option<i64>,
-}
+pub use oasis7_net_core::diagnostics::{
+    PeerManagerBlockArtifact, PeerManagerHealthIssue, PeerManagerHealthStatus,
+    PeerManagerPeerHealth,
+};
 
 pub(super) fn recompute_peer_manager_healths(
     discovered_peer_records: &PeerRecordCache,

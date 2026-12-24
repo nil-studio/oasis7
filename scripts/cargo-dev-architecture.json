@@ -4466,6 +4466,9 @@
           "name": "oasis7_net"
         },
         {
+          "name": "oasis7_net_core"
+        },
+        {
           "name": "oasis7_wasm_executor"
         },
         {
@@ -4638,6 +4641,9 @@
         },
         {
           "name": "oasis7_net"
+        },
+        {
+          "name": "oasis7_net_core"
         },
         {
           "name": "oasis7_node"
@@ -4914,6 +4920,9 @@
         },
         {
           "name": "oasis7_net"
+        },
+        {
+          "name": "oasis7_net_core"
         },
         {
           "name": "oasis7_node"
@@ -5208,6 +5217,9 @@
         },
         {
           "name": "oasis7_net"
+        },
+        {
+          "name": "oasis7_net_core"
         },
         {
           "name": "oasis7_node"
@@ -6988,6 +7000,11 @@
           "name": "oasis7_world_incremental_core",
           "source": null,
           "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_net_core",
+          "source": null,
+          "version": "0.1.0"
         }
       ],
       "forbidden": [
@@ -8104,6 +8121,217 @@
         "normal",
         "build",
         "dev"
+      ]
+    },
+    {
+      "key": "net-core-libp2p-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_net_core",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "wasm32",
+          "target": "wasm32-unknown-unknown",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_net"
+        },
+        {
+          "name": "libp2p"
+        },
+        {
+          "name": "tokio"
+        },
+        {
+          "name": "futures"
+        },
+        {
+          "name": "prost"
+        },
+        {
+          "name": "reqwest"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_node_replication"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_control"
+        },
+        {
+          "name": "oasis7_world_state_records"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_incremental_core"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_formal_fixture_source"
+        },
+        {
+          "name": "oasis7_formal_fixture_support"
+        },
+        {
+          "name": "oasis7"
+        }
+      ],
+      "allows": [
+        "L0 oasis7_net_core owns transport-agnostic distributed networking traits, in-memory DHT/network/index stores, provider selection/distribution/caching, replica maintenance, availability classification, Ed25519 PeerId derivation, and diagnostic snapshots with zero libp2p, tokio, futures, prost, or L1-L4 edges (#10746)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "wasm32",
+        "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "chain-node-ops-libp2p-production-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_chain_node_ops",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "libp2p"
+        }
+      ],
+      "allows": [
+        "oasis7_chain_node_ops normal/build closure uses L0 oasis7_net_core for traffic metrics snapshots and Ed25519 PeerId derivation and stays 100% free of the libp2p transport stack in production (#10746)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight"
       ]
     }
   ],

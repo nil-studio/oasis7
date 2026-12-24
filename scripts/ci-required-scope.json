@@ -94,7 +94,8 @@
     "runtime-lib",
     "world-incremental-lib",
     "world-incremental-core-lib",
-    "world-state-lib"
+    "world-state-lib",
+    "net-core-lib"
   ],
   "ordinary_partition_version": 1,
   "ordinary_artifact_partition_version": 2,
@@ -682,6 +683,17 @@
         "incremental_cognition_fields::tests::borrowed_registry_preserves_extremes_and_side_owner_values",
         "incremental_cognition_history_lifecycle::tests::original_terminal_and_error_branches_keep_their_order"
       ]
+    },
+    "net-core-lib": {
+      "package": "oasis7_net_core",
+      "target_kind": "lib",
+      "target_name": "oasis7_net_core",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "tests::in_memory_publish_delivers_to_subscribers",
+        "tests::in_memory_dht_stores_providers"
+      ]
     }
   },
   "ordinary_fast_rules": [
@@ -986,6 +998,18 @@
         "runtime-incremental"
       ],
       "reason": "physical_incremental_commit_reopen_and_parent_material"
+    },
+    {
+      "match": [
+        "crates/oasis7_net_core/src/**"
+      ],
+      "exclude": [
+        "crates/oasis7_net_core/src/bin/**"
+      ],
+      "targets": [
+        "net-core-lib"
+      ],
+      "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_net_core"
     }
   ],
   "oasis7_required_packages": [
@@ -1038,6 +1062,7 @@
     "oasis7_node",
     "oasis7_node_network",
     "oasis7_node_replication",
+    "oasis7_net_core",
     "oasis7_custody_core"
   ],
   "oasis7_required_wasm_packages": [
@@ -2888,6 +2913,9 @@
         "group": "net"
       }
     },
+    "oasis7_net_core": {
+      "ordinary_package": true
+    },
     "oasis7_node": {
       "ordinary_package": true
     },
@@ -3270,6 +3298,9 @@
     "oasis7_net": [
       "net",
       "formal_process"
+    ],
+    "oasis7_net_core": [
+      "oasis7_required"
     ],
     "oasis7_viewer": [
       "viewer_js_required"

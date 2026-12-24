@@ -1,0 +1,29 @@
+[package]
+name = "oasis7_net_core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Transport-agnostic distributed networking traits, in-memory DHT/index/network stores, provider selection, replica maintenance, error mapping, and diagnostic snapshot contracts"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+blake3 = "1"
+bs58 = "0.5"
+ed25519-dalek = "3"
+hex = "0.4"
+oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
+oasis7_wasm_abi = { version = "0.1.0", path = "../oasis7_wasm_abi" }
+serde = { version = "1", features = ["derive"] }
+serde_cbor = { package = "serde_cbor_2", version = "0.13", features = ["unsealed_read_write"] }
+serde_json = "1"
+tracing = "0.1"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["p2p-transport-core"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+split_from = "oasis7_net"
+required_lanes = ["net", "oasis7-required", "clippy-strict", "unit-tests"]

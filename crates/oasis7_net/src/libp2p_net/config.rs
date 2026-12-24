@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use oasis7_proto::{distributed_dht::PeerRecord, p2p_resource_budget::P2pResourceBudget};
-use serde::{Deserialize, Serialize};
 
 use super::PeerManagerPolicy;
 
@@ -116,35 +115,6 @@ impl Default for Libp2pNetworkConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PeerRecordPublicationTransition {
-    Withdraw,
-    Resume,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PeerRecordReceiverMode {
-    /// Preserve legacy V1 and V2 acceptance without a persistent floor.
-    Legacy,
-    /// Accept V1 until a peer's first V2 record is durably recorded.
-    DurableCompatible,
-    /// Accept only signed V2 peer records.
-    V2Only,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PeerRecordReceiverConfig {
-    pub mode: PeerRecordReceiverMode,
-    /// Stable directory used by explicit initialization and open-existing startup.
-    pub directory: Option<PathBuf>,
-}
-
-impl Default for PeerRecordReceiverConfig {
-    fn default() -> Self {
-        Self {
-            mode: PeerRecordReceiverMode::Legacy,
-            directory: None,
-        }
-    }
-}
+pub use oasis7_net_core::diagnostics::{
+    PeerRecordPublicationTransition, PeerRecordReceiverConfig, PeerRecordReceiverMode,
+};

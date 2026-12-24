@@ -10,7 +10,6 @@ use libp2p::{
     swarm::{DialError, ListenError},
 };
 use oasis7_proto::p2p_resource_budget::{P2pResourceBudget, P2pResourceBudgetLimits};
-use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use super::{
@@ -23,74 +22,10 @@ use super::{
 };
 use crate::error::WorldError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ResourceBudgetRejection {
-    ConnectionTotal,
-    PendingTotal,
-    PendingInbound,
-    PendingOutbound,
-    PerPeer,
-    HandshakeDeadline,
-    BytesIn,
-    BytesOut,
-    BytesTotal,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConnectionBudgetSnapshot {
-    pub total: u32,
-    pub established: u32,
-    pub pending: u32,
-    pub pending_inbound_unknown: u32,
-    pub pending_outbound: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ResourceByteCounts {
-    pub inbound: u64,
-    pub outbound: u64,
-    pub total: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ResourceByteBudgetSnapshot {
-    pub actual_bytes: ResourceByteCounts,
-    pub uncertain_charge_bytes: ResourceByteCounts,
-    pub charged_bytes: ResourceByteCounts,
-    pub reserved_bytes: ResourceByteCounts,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ResourceBudgetSnapshot {
-    pub profile: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub limits: Option<P2pResourceBudgetLimits>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instance_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub connections: Option<ConnectionBudgetSnapshot>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bytes: Option<ResourceByteBudgetSnapshot>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_rejection: Option<ResourceBudgetRejection>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_attempt_delay_ms: Option<u64>,
-}
-
-impl Default for ResourceBudgetSnapshot {
-    fn default() -> Self {
-        Self {
-            profile: "legacy".into(),
-            limits: None,
-            instance_id: None,
-            connections: None,
-            bytes: None,
-            last_rejection: None,
-            next_attempt_delay_ms: None,
-        }
-    }
-}
+pub use oasis7_net_core::diagnostics::{
+    ConnectionBudgetSnapshot, ResourceBudgetRejection, ResourceBudgetSnapshot,
+    ResourceByteBudgetSnapshot, ResourceByteCounts,
+};
 
 #[derive(Debug, Default)]
 pub(super) struct BudgetDiagnostics(Mutex<Option<(ResourceBudgetRejection, Option<Instant>)>>);

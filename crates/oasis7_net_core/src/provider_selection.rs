@@ -95,11 +95,7 @@ impl ProviderSelectionPolicy {
             .collect::<Vec<_>>()
     }
 
-    pub(crate) fn rank_provider_refs<'a, I>(
-        &self,
-        providers: I,
-        now_ms: i64,
-    ) -> Vec<&'a ProviderRecord>
+    pub fn rank_provider_refs<'a, I>(&self, providers: I, now_ms: i64) -> Vec<&'a ProviderRecord>
     where
         I: IntoIterator<Item = &'a ProviderRecord>,
     {

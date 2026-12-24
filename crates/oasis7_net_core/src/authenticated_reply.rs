@@ -1,10 +1,12 @@
 //! Reply restrictions only narrow an existing authenticated request's release.
-use super::*;
+use crate::error::WorldError;
 use oasis7_proto::distributed_net::NetworkRequestContext;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 #[derive(Clone)]
-pub(super) struct ReplyGuard {
+#[doc(hidden)]
+pub struct ReplyGuard {
     owner: Arc<AtomicBool>,
     state: Arc<Mutex<State>>,
     resources: ReplyResources,
@@ -13,7 +15,8 @@ pub(super) struct ReplyGuard {
 /// codec retains this owner through response encoding, writes and half-close;
 /// an aborted stream cannot release a still-running handler's resources early.
 #[derive(Clone, Default)]
-pub(super) struct ReplyResources(Arc<Mutex<Option<Box<dyn Send + Sync>>>>);
+#[doc(hidden)]
+pub struct ReplyResources(Arc<Mutex<Option<Box<dyn Send + Sync>>>>);
 impl std::fmt::Debug for ReplyResources {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ReplyResources").finish_non_exhaustive()
@@ -111,7 +114,11 @@ impl ReplyGuard {
     }
 }
 fn fail() -> WorldError {
-    super::authenticated_requests::rejected("authenticated reply restriction rejected")
+    WorldError::NetworkRequestFailed {
+        code: oasis7_proto::distributed::DistributedErrorCode::ErrBadRequest,
+        message: "authenticated reply restriction rejected".into(),
+        retryable: false,
+    }
 }
 #[cfg(test)]
 mod tests {
