@@ -270,7 +270,7 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::super::build_factory::tests::with_frame;
     use super::ResourceKind;

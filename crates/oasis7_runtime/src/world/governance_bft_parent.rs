@@ -11,7 +11,7 @@ use oasis7_consensus_tendermint::tendermint_v2::{
 use oasis7_formal_bft::BftHeaderHeightScheduleV3;
 use oasis7_formal_protocol::controlled_authority::formal::FormalHeadRefV1;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "governance_bft_parent_tests.rs"]
 mod tests;
 

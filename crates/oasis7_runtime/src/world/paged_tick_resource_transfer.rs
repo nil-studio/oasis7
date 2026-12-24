@@ -486,6 +486,6 @@ pub(super) fn power_input<'a, C: FnMut() -> bool>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_resource_transfer_tests.rs"]
 mod tests;

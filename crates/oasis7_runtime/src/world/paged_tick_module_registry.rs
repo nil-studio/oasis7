@@ -1,5 +1,5 @@
 //! Apply cause-free native registry events to the private ordinary Tick.
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_module_registry_tests.rs"]
 mod tests;
 use super::{

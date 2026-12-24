@@ -41,6 +41,7 @@ where
 
 impl TrustedCommandStage<'_> {
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     fn with_prepared_ordinary_raw_request_for_test<R, W, C, T>(
         &mut self,
         control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -148,6 +149,6 @@ impl TrustedCommandStage<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "capability_authorization_module_raw_tests.rs"]
 mod tests;

@@ -129,7 +129,7 @@ pub(crate) fn execute_staged_tick(
     prepared.install_confirmed(world, confirmation)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     use crate::Action;

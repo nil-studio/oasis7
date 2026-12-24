@@ -1,6 +1,6 @@
 //! Actual private module-instance publication, before the Tick's final seal.
 //! This consumes qualified post-Rule DATA, never grants action admission/Ready.
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_module_instance_publication_tests.rs"]
 mod tests;
 use super::materials::{MaterialRows, PreparedMaterialNormalization};

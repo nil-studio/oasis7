@@ -3,7 +3,7 @@
 use super::*;
 use oasis7_world_state::control_page_cbor::OwnedWorldEvent;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "effect_event_replay_tests.rs"]
 mod tests;
 

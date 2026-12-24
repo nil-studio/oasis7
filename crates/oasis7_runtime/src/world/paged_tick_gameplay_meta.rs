@@ -171,6 +171,7 @@ where
     C: FnMut() -> bool,
 {
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn contribute_meta_progress(
         &mut self,
         front: &FrontData,
@@ -381,7 +382,7 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::super::build_factory::tests::with_frame;
     use super::super::rule_frame::TickRulePrefix;

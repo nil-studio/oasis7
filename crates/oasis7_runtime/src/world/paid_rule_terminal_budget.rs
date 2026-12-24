@@ -204,6 +204,6 @@ impl<'id, B: PaidControlBacking> LogicalBudgetPort for TerminalBudget<'id, '_, '
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paid_rule_terminal_budget_tests.rs"]
 mod tests;

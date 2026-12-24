@@ -1,5 +1,5 @@
 //! One paid proposal reducer candidate. Group admission stays with its caller.
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_proposal_prepare_tests.rs"]
 mod tests;
 

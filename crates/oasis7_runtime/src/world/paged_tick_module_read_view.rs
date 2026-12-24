@@ -534,6 +534,7 @@ impl<'a> ModuleRows<'a> {
         projection::ModuleProjection::prepare(self.view(), maximum, ctx)
     }
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn cache_invalidated_for_test(&self, key: &str) -> bool {
         self.cache_invalidations
             .get(key)
@@ -907,6 +908,6 @@ impl<C: FnMut() -> bool> ReadBudget for ControlPageContext<'_, C> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_module_read_view_tests.rs"]
 mod tests;

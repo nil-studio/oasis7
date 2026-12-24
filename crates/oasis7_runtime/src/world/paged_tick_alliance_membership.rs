@@ -351,7 +351,7 @@ fn check_remaining_members<C: FnMut() -> bool>(
     .into())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::super::super::build_factory::tests::with_frame;
     use super::*;

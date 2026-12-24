@@ -283,6 +283,6 @@ where
     PagedActionError::World(fallback)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "capability_authorization_module_rule_input_tests.rs"]
 mod tests;

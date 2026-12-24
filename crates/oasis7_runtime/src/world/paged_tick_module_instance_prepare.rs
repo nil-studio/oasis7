@@ -496,6 +496,6 @@ fn resource_balance_error<C: FnMut() -> bool>(
     Ok(StageError::PaidWorld { error, _fee: fee }.into())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_module_instance_prepare_tests.rs"]
 mod tests;

@@ -288,10 +288,10 @@ fn pack_vm_failure<C: FnMut() -> bool>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "capability_authorization_event_failure_tests.rs"]
 mod failure_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "capability_authorization_event_route_tests.rs"]
 mod tests;

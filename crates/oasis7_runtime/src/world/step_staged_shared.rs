@@ -3,6 +3,8 @@
 //! Production `World::step*` entrypoints route through `step_staged_driver`; this module
 //! retains the standalone shared control-state delta harness for unit and equivalence tests.
 
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
+
 use super::step_staged_clock::{NextTickClock, TickClockDelta};
 use super::transition::{
     BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedRootTransaction,
@@ -393,7 +395,7 @@ impl<'a> StagedTickSharedAssembler<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     use crate::world::transition::DurableCommitConfirmation;

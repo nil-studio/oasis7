@@ -438,6 +438,6 @@ impl World {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "control_prepare_tests.rs"]
 mod tests;

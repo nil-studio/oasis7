@@ -318,7 +318,7 @@ fn reject<C: FnMut() -> bool>(
     )?)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::super::build_factory::tests::with_frame;
     use super::super::rule_frame::TickRulePrefix;
