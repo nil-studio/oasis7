@@ -650,6 +650,14 @@ class WorkflowSelectTrustedPlanTests(unittest.TestCase):
             self.assertEqual(sel_prod["ordinary_production_binary"]["binary"], vbin)
             self.assertEqual(sel_prod["ordinary_default_production_binary"]["binary"], vbin)
             self.assertEqual(sel_prod["ordinary_execution_contract"]["version"], 3)
+            self.assertEqual(
+                set(sel_prod["ordinary_execution_contract"]["packages"].keys()),
+                set(sel_prod["oasis7_required_packages"]),
+            )
+            self.assertEqual(
+                set(sel_test["ordinary_execution_contract"]["packages"].keys()),
+                set(sel_test["oasis7_required_packages"]),
+            )
 
 
 if __name__ == "__main__":

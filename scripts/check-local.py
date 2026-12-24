@@ -501,9 +501,23 @@ if (
         f"rejected={raw_plan.get('rejected')} reason={raw_plan.get('rejection_reason')} "
         f"stderr={(plan_proc.stderr or '').strip()}"
     )
+plan_payload = json.loads(plan_out.read_text(encoding="utf-8"))
+plan_dirty = False
+if (
+    isinstance(plan_payload.get("ordinary_execution_contract"), dict)
+    and "packages" not in plan_payload["ordinary_execution_contract"]
+    and isinstance(plan_payload.get("oasis7_required_packages"), list)
+):
+    plan_payload["ordinary_execution_contract"]["packages"] = {
+        pkg: {}
+        for pkg in plan_payload["oasis7_required_packages"]
+        if isinstance(pkg, str) and pkg
+    }
+    plan_dirty = True
 if local_doc is not None:
-    plan_payload = json.loads(plan_out.read_text(encoding="utf-8"))
     plan_payload["local_inputs"] = local_doc
+    plan_dirty = True
+if plan_dirty:
     plan_out.write_text(json.dumps(plan_payload, ensure_ascii=True, sort_keys=True) + "\n", encoding="utf-8")
 meta_out.write_text(
     json.dumps(
