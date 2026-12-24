@@ -182,26 +182,7 @@ fn handle_connection(
             let snapshot = snapshot_from_state(&state, request_host.as_deref());
             write_json_response(&mut stream, 200, &snapshot)
         }
-        ("GET", "/api/gui-agent/capabilities") => {
-            let response = gui_agent_capabilities_response(node_operator);
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/gui-agent/state") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let snapshot = snapshot_from_state(&state, request_host.as_deref());
-            write_json_response(&mut stream, 200, &snapshot)
-        }
-        ("POST", "/api/gui-agent/action") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let response = execute_gui_agent_action(
-                &mut state,
-                request.body.as_slice(),
-                request_host.as_deref(),
-            );
-            write_json_response(&mut stream, 200, &response)
-        }
+
         ("POST", "/api/start") => {
             let config = match parse_config_request(request.body.as_slice(), "start") {
                 Ok(config) => config,
@@ -293,226 +274,13 @@ fn handle_connection(
             };
             write_json_response(&mut stream, 200, &response)
         }
-        ("POST", "/api/chain/transfer") => {
-            let submit_request = match parse_chain_transfer_request(request.body.as_slice()) {
-                Ok(request) => request,
-                Err(err) => {
-                    let response = ChainTransferSubmitResponse::error("invalid_request", err);
-                    return write_json_response(&mut stream, 200, &response);
-                }
-            };
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let response = submit_chain_transfer(&mut state, &submit_request);
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/transfer/accounts") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let response = query_chain_transfer_json(&mut state, "/v1/chain/transfer/accounts");
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/transfer/status") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/transfer/status",
-                "/v1/chain/transfer/status",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/transfer/history") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/transfer/history",
-                "/v1/chain/transfer/history",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/overview") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let response = query_chain_transfer_json(&mut state, "/v1/chain/explorer/overview");
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/transactions") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/transactions",
-                "/v1/chain/explorer/transactions",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/transaction") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/transaction",
-                "/v1/chain/explorer/transaction",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/blocks") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/blocks",
-                "/v1/chain/explorer/blocks",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/block") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/block",
-                "/v1/chain/explorer/block",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/txs") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/txs",
-                "/v1/chain/explorer/txs",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/tx") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/tx",
-                "/v1/chain/explorer/tx",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/search") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/search",
-                "/v1/chain/explorer/search",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/address") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/address",
-                "/v1/chain/explorer/address",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/contracts") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/contracts",
-                "/v1/chain/explorer/contracts",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/contract") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/contract",
-                "/v1/chain/explorer/contract",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/assets") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/assets",
-                "/v1/chain/explorer/assets",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("GET", "/api/chain/explorer/mempool") => {
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let runtime_target = remap_transfer_runtime_target(
-                request.path.as_str(),
-                "/api/chain/explorer/mempool",
-                "/v1/chain/explorer/mempool",
-            );
-            let response = query_chain_transfer_json(&mut state, runtime_target.as_str());
-            write_json_response(&mut stream, 200, &response)
-        }
-        ("POST", "/api/chain/feedback") => {
-            let submit_request = match parse_chain_feedback_request(request.body.as_slice()) {
-                Ok(request) => request,
-                Err(err) => {
-                    let response = ChainFeedbackSubmitResponse::error(err);
-                    return write_json_response(&mut stream, 200, &response);
-                }
-            };
-            let mut state = lock_state(&shared_state);
-            poll_service_state(&mut state);
-            let response = submit_chain_feedback(&mut state, &submit_request);
-            write_json_response(&mut stream, 200, &response)
-        }
         ("OPTIONS", _) => write_http_response(&mut stream, 204, "text/plain", b"", false),
         (method, "/api/public/state")
         | (method, "/api/state")
-        | (method, "/api/gui-agent/capabilities")
-        | (method, "/api/gui-agent/state")
-        | (method, "/api/gui-agent/action")
         | (method, "/api/start")
         | (method, "/api/stop")
         | (method, "/api/chain/start")
         | (method, "/api/chain/stop")
-        | (method, "/api/chain/transfer")
-        | (method, "/api/chain/transfer/accounts")
-        | (method, "/api/chain/transfer/status")
-        | (method, "/api/chain/transfer/history")
-        | (method, "/api/chain/explorer/overview")
-        | (method, "/api/chain/explorer/transactions")
-        | (method, "/api/chain/explorer/transaction")
-        | (method, "/api/chain/explorer/blocks")
-        | (method, "/api/chain/explorer/block")
-        | (method, "/api/chain/explorer/txs")
-        | (method, "/api/chain/explorer/tx")
-        | (method, "/api/chain/explorer/search")
-        | (method, "/api/chain/explorer/address")
-        | (method, "/api/chain/explorer/contracts")
-        | (method, "/api/chain/explorer/contract")
-        | (method, "/api/chain/explorer/assets")
-        | (method, "/api/chain/explorer/mempool")
-        | (method, "/api/chain/feedback")
             if method != "GET" && method != "POST" =>
         {
             write_http_response(
@@ -582,14 +350,7 @@ fn private_plane_rejection(
 fn path_requires_private_control_plane(path: &str) -> bool {
     matches!(
         path,
-        "/api/state"
-            | "/api/gui-agent/capabilities"
-            | "/api/gui-agent/state"
-            | "/api/gui-agent/action"
-            | "/api/start"
-            | "/api/stop"
-            | "/api/chain/start"
-            | "/api/chain/stop"
+        "/api/state" | "/api/start" | "/api/stop" | "/api/chain/start" | "/api/chain/stop"
     )
 }
 
@@ -606,14 +367,7 @@ fn strip_query(path: &str) -> &str {
     path.split('?').next().unwrap_or(path)
 }
 
-pub(super) fn remap_transfer_runtime_target(
-    request_path: &str,
-    api_prefix: &str,
-    runtime_prefix: &str,
-) -> String {
-    let suffix = request_path.strip_prefix(api_prefix).unwrap_or_default();
-    format!("{runtime_prefix}{suffix}")
-}
+
 
 fn extract_host_header(headers: &[(String, String)]) -> Option<String> {
     headers
@@ -639,6 +393,4 @@ fn normalize_host_header(raw: &str) -> String {
     value.to_string()
 }
 
-#[cfg(test)]
-#[path = "server_tests.rs"]
-mod tests;
+

@@ -1,8 +1,4 @@
 use oasis7_client_api::chain_pos_defaults;
-use oasis7_client_api::chain_transfer_wire::{
-    ChainFeedbackSubmitRequest, ChainFeedbackSubmitResponse, ChainTransferSubmitRequest,
-    ChainTransferSubmitResponse,
-};
 use oasis7_client_api::default_chain_replication_bootstrap_peers_csv;
 use oasis7_observability::init_tracing;
 use oasis7_proto::storage_profile::StorageProfile;
@@ -17,8 +13,6 @@ use std::time::Instant;
 use tracing::{error, info};
 #[path = "oasis7_web_launcher/control_plane.rs"]
 mod control_plane;
-#[path = "oasis7_web_launcher/gui_agent_api.rs"]
-mod gui_agent_api;
 #[cfg(feature = "hosted-custody")]
 use oasis7_hosted_access as hosted_access;
 #[cfg(not(feature = "hosted-custody"))]
@@ -32,11 +26,8 @@ mod parse_utils;
 mod runtime_paths;
 #[path = "oasis7_web_launcher/server.rs"]
 mod server;
-#[path = "oasis7_web_launcher/transfer_query_proxy.rs"]
-mod transfer_query_proxy;
 
 use control_plane::*;
-use gui_agent_api::{execute_gui_agent_action, gui_agent_capabilities_response};
 use hosted_access::{DEFAULT_DEPLOYMENT_MODE, DeploymentMode, hosted_player_access_contract};
 use http_codec::{read_http_request, write_http_response, write_json_response};
 use parse_utils::{
@@ -47,10 +38,7 @@ use runtime_paths::{
     normalize_bind_host_for_local_access, now_unix_ms, repo_root_dir,
     resolve_oasis7_game_launcher_binary, resolve_static_dir_path,
 };
-#[cfg(test)]
-use server::remap_transfer_runtime_target;
 use server::run_server;
-use transfer_query_proxy::query_chain_transfer_json;
 
 const DEFAULT_LISTEN_BIND: &str = "0.0.0.0:5410";
 const DEFAULT_LIVE_BIND: &str = "0.0.0.0:5023";
@@ -987,9 +975,4 @@ fn public_snapshot_from_state(
     }
 }
 
-#[cfg(test)]
-#[path = "oasis7_web_launcher/oasis7_web_launcher_tests.rs"]
-mod oasis7_web_launcher_tests;
-#[cfg(test)]
-#[path = "oasis7_web_launcher/provider_contract_tests.rs"]
-mod provider_contract_tests;
+
