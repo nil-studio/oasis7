@@ -9,6 +9,7 @@ tmp_root=$(mktemp -d)
 trap 'rm -rf "$tmp_root"' EXIT
 
 grep -Fq 'case "--out-dir": options.outDir = next(); break;' "$probe_source"
+grep -Fq 'case "--max-ready-ms": options.thresholds.maxReadyMs = Number(next()); break;' "$probe_source"
 grep -Fq 'summary.artifacts = { summaryJson: summaryJsonPath, summaryMarkdown: summaryMdPath, screenshot: screenshotPath };' "$probe_source"
 grep -Fq "path: output/ci/viewer-performance/**" "$workflow"
 grep -Fq "if-no-files-found: error" "$workflow"
@@ -26,24 +27,57 @@ while [[ $# -gt 0 ]]; do
     *) shift ;;
   esac
 done
+
+write_artifacts() {
+  mkdir -p "$out_dir/web-dist"
+  : >"$out_dir/viewer-performance.png"
+  : >"$out_dir/summary.md"
+}
+
+blocking_pass_gates='{"id":"frame_samples","status":"pass"},{"id":"interaction_samples","status":"pass"},{"id":"dom_content_loaded_ms","status":"pass"},{"id":"load_event_ms","status":"pass"},{"id":"ready_ms","status":"pass"},{"id":"pixel_world_runtime_status","status":"pass"},{"id":"pixel_world_runtime_source","status":"pass"},{"id":"rendered_canvas_count","status":"pass"},{"id":"fallback_shell_count","status":"pass"}'
+
 case "${PROBE_MODE:?}" in
   threshold_miss)
-    mkdir -p "$out_dir/web-dist"
-    : >"$out_dir/viewer-performance.png"
-    : >"$out_dir/summary.md"
+    write_artifacts
     cat >"$out_dir/summary.json" <<JSON
-{"status":"fail","scenario":{"name":"dense"},"metrics":{"fpsAvg":1},"gates":[{"id":"fps_avg","status":"fail"}],"browser":{"userAgent":"fixture"},"viewport":{"width":1,"height":1},"artifacts":{"summaryJson":"$out_dir/summary.json","summaryMarkdown":"$out_dir/summary.md","screenshot":"$out_dir/viewer-performance.png"}}
+{"status":"fail","scenario":{"name":"dense"},"metrics":{"fpsAvg":38.5,"readyMs":810.45},"gates":[$blocking_pass_gates,{"id":"fps_avg","status":"fail"},{"id":"frame_p95_ms","status":"fail"},{"id":"frame_p99_ms","status":"fail"},{"id":"long_task_count","status":"fail"},{"id":"long_task_total_ms","status":"fail"},{"id":"interaction_p95_ms","status":"fail"}],"browser":{"userAgent":"fixture"},"viewport":{"width":1,"height":1},"artifacts":{"summaryJson":"$out_dir/summary.json","summaryMarkdown":"$out_dir/summary.md","screenshot":"$out_dir/viewer-performance.png"}}
 JSON
     exit 1
     ;;
   pass)
-    mkdir -p "$out_dir/web-dist"
-    : >"$out_dir/viewer-performance.png"
-    : >"$out_dir/summary.md"
+    write_artifacts
     cat >"$out_dir/summary.json" <<JSON
-{"status":"pass","scenario":{"name":"dense"},"metrics":{"fpsAvg":60},"gates":[{"id":"fps_avg","status":"pass"}],"browser":{"userAgent":"fixture"},"viewport":{"width":1,"height":1},"artifacts":{"summaryJson":"$out_dir/summary.json","summaryMarkdown":"$out_dir/summary.md","screenshot":"$out_dir/viewer-performance.png"}}
+{"status":"pass","scenario":{"name":"dense"},"metrics":{"fpsAvg":60,"readyMs":420.1},"gates":[$blocking_pass_gates,{"id":"fps_avg","status":"pass"}],"browser":{"userAgent":"fixture"},"viewport":{"width":1,"height":1},"artifacts":{"summaryJson":"$out_dir/summary.json","summaryMarkdown":"$out_dir/summary.md","screenshot":"$out_dir/viewer-performance.png"}}
 JSON
     exit 0
+    ;;
+  blocking_ready_fail)
+    write_artifacts
+    cat >"$out_dir/summary.json" <<JSON
+{"status":"fail","scenario":{"name":"dense"},"metrics":{"fpsAvg":38.5,"readyMs":6200},"gates":[{"id":"frame_samples","status":"pass"},{"id":"interaction_samples","status":"pass"},{"id":"dom_content_loaded_ms","status":"pass"},{"id":"load_event_ms","status":"pass"},{"id":"ready_ms","status":"fail"},{"id":"pixel_world_runtime_status","status":"pass"},{"id":"pixel_world_runtime_source","status":"pass"},{"id":"rendered_canvas_count","status":"pass"},{"id":"fallback_shell_count","status":"pass"},{"id":"fps_avg","status":"fail"}],"browser":{"userAgent":"fixture"},"viewport":{"width":1,"height":1},"artifacts":{"summaryJson":"$out_dir/summary.json","summaryMarkdown":"$out_dir/summary.md","screenshot":"$out_dir/viewer-performance.png"}}
+JSON
+    exit 1
+    ;;
+  blocking_ready_skip)
+    write_artifacts
+    cat >"$out_dir/summary.json" <<JSON
+{"status":"pass","scenario":{"name":"dense"},"metrics":{"fpsAvg":60,"readyMs":null},"gates":[{"id":"frame_samples","status":"pass"},{"id":"interaction_samples","status":"pass"},{"id":"dom_content_loaded_ms","status":"pass"},{"id":"load_event_ms","status":"pass"},{"id":"ready_ms","status":"skip"},{"id":"pixel_world_runtime_status","status":"pass"},{"id":"pixel_world_runtime_source","status":"pass"},{"id":"rendered_canvas_count","status":"pass"},{"id":"fallback_shell_count","status":"pass"},{"id":"fps_avg","status":"pass"}],"browser":{"userAgent":"fixture"},"viewport":{"width":1,"height":1},"artifacts":{"summaryJson":"$out_dir/summary.json","summaryMarkdown":"$out_dir/summary.md","screenshot":"$out_dir/viewer-performance.png"}}
+JSON
+    exit 0
+    ;;
+  blocking_runtime_fail)
+    write_artifacts
+    cat >"$out_dir/summary.json" <<JSON
+{"status":"fail","scenario":{"name":"dense"},"metrics":{"fpsAvg":38.5,"readyMs":510},"gates":[{"id":"frame_samples","status":"pass"},{"id":"interaction_samples","status":"pass"},{"id":"dom_content_loaded_ms","status":"pass"},{"id":"load_event_ms","status":"pass"},{"id":"ready_ms","status":"pass"},{"id":"pixel_world_runtime_status","status":"fail"},{"id":"pixel_world_runtime_source","status":"fail"},{"id":"rendered_canvas_count","status":"fail"},{"id":"fallback_shell_count","status":"fail"},{"id":"fps_avg","status":"fail"}],"browser":{"userAgent":"fixture"},"viewport":{"width":1,"height":1},"artifacts":{"summaryJson":"$out_dir/summary.json","summaryMarkdown":"$out_dir/summary.md","screenshot":"$out_dir/viewer-performance.png"}}
+JSON
+    exit 1
+    ;;
+  blocking_gate_missing)
+    write_artifacts
+    cat >"$out_dir/summary.json" <<JSON
+{"status":"fail","scenario":{"name":"dense"},"metrics":{"fpsAvg":38.5},"gates":[{"id":"fps_avg","status":"fail"}],"browser":{"userAgent":"fixture"},"viewport":{"width":1,"height":1},"artifacts":{"summaryJson":"$out_dir/summary.json","summaryMarkdown":"$out_dir/summary.md","screenshot":"$out_dir/viewer-performance.png"}}
+JSON
+    exit 1
     ;;
   missing_summary) exit 1 ;;
   invalid_summary)
@@ -70,7 +104,7 @@ run_probe() {
 }
 
 if ! run_probe threshold_miss; then
-  echo "threshold miss must be a nonblocking report" >&2
+  echo "SwiftShader timing threshold miss must remain report-only when all 9 blocking gates pass" >&2
   exit 1
 fi
 grep -Fq 'viewer performance threshold miss (report-only)' "$tmp_root/threshold_miss.log"
@@ -80,6 +114,21 @@ if run_probe pass; then :; else
   echo "valid passing collection must pass" >&2
   exit 1
 fi
+
+for pair in \
+  "blocking_ready_fail:ready_ms=fail" \
+  "blocking_ready_skip:ready_ms=skip" \
+  "blocking_runtime_fail:pixel_world_runtime_status=fail" \
+  "blocking_gate_missing:ready_ms=missing"; do
+  mode="${pair%%:*}"
+  expected_token="${pair#*:}"
+  if run_probe "$mode"; then
+    echo "$mode must block viewer-performance-report-only" >&2
+    exit 1
+  fi
+  grep -Fq 'viewer performance blocking gate failure' "$tmp_root/$mode.log"
+  grep -Fq "$expected_token" "$tmp_root/$mode.log"
+done
 
 for mode in missing_summary invalid_summary; do
   if run_probe "$mode"; then

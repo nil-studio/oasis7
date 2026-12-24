@@ -22,11 +22,31 @@ if [[ ! -s "$summary_json" ]]; then
   exit 1
 fi
 
-summary_status=""
-if ! summary_status=$(python3 - "$summary_json" "$artifact_dir" <<'PY'
+summary_eval=""
+if ! summary_eval=$(python3 - "$summary_json" "$artifact_dir" <<'PY'
 import json
 import pathlib
 import sys
+
+REPORT_ONLY_TIMING_GATES = {
+    "fps_avg",
+    "frame_p95_ms",
+    "frame_p99_ms",
+    "long_task_count",
+    "long_task_total_ms",
+    "interaction_p95_ms",
+}
+BLOCKING_GATES = {
+    "frame_samples",
+    "interaction_samples",
+    "dom_content_loaded_ms",
+    "load_event_ms",
+    "ready_ms",
+    "pixel_world_runtime_status",
+    "pixel_world_runtime_source",
+    "rendered_canvas_count",
+    "fallback_shell_count",
+}
 
 summary_path = pathlib.Path(sys.argv[1])
 artifact_dir = pathlib.Path(sys.argv[2])
@@ -41,8 +61,33 @@ if status not in {"pass", "fail"}:
 for field in ("scenario", "metrics", "gates", "browser", "viewport", "artifacts"):
     if field not in summary:
         raise SystemExit(f"missing summary field: {field}")
-if not isinstance(summary["gates"], list) or not summary["gates"]:
+gates = summary["gates"]
+if not isinstance(gates, list) or not gates:
     raise SystemExit("missing measured gate samples")
+
+seen_gate_ids = set()
+blocking_issues = []
+report_only_misses = []
+for gate in gates:
+    if not isinstance(gate, dict):
+        raise SystemExit("invalid gate entry")
+    gate_id = gate.get("id")
+    gate_status = gate.get("status")
+    if not isinstance(gate_id, str) or not gate_id or gate_status not in {"pass", "fail", "skip"}:
+        raise SystemExit(f"invalid gate record: {gate!r}")
+    seen_gate_ids.add(gate_id)
+    if gate_id in BLOCKING_GATES:
+        if gate_status != "pass":
+            blocking_issues.append(f"{gate_id}={gate_status}")
+    elif gate_id in REPORT_ONLY_TIMING_GATES:
+        if gate_status == "fail":
+            report_only_misses.append(gate_id)
+    elif gate_status == "fail":
+        blocking_issues.append(f"{gate_id}={gate_status}")
+
+for missing_gate in sorted(BLOCKING_GATES - seen_gate_ids):
+    blocking_issues.append(f"{missing_gate}=missing")
+
 artifacts = summary["artifacts"]
 if not isinstance(artifacts, dict):
     raise SystemExit("invalid artifacts field")
@@ -52,17 +97,33 @@ for name in ("summaryJson", "summaryMarkdown", "screenshot"):
         raise SystemExit(f"missing {name} artifact")
 if not (artifact_dir / "web-dist").is_dir():
     raise SystemExit("missing web-dist reproduction artifact")
-print(status)
+
+if blocking_issues:
+    print("blocking:" + ",".join(blocking_issues))
+elif status == "fail":
+    if not report_only_misses:
+        raise SystemExit("failing summary without failed gates")
+    print("report_only:" + ",".join(report_only_misses))
+else:
+    print("pass")
 PY
 ); then
   echo "viewer performance collection failure: invalid summary artifact_dir=$artifact_dir probe_exit=$probe_status" >&2
   exit 1
 fi
 
-if [[ "$summary_status" == "fail" ]]; then
-  echo "viewer performance threshold miss (report-only): artifact_dir=$artifact_dir probe_exit=$probe_status"
-  exit 0
-fi
+case "$summary_eval" in
+  blocking:*)
+    blocking_gates="${summary_eval#blocking:}"
+    echo "viewer performance blocking gate failure: gates=$blocking_gates artifact_dir=$artifact_dir probe_exit=$probe_status" >&2
+    exit 1
+    ;;
+  report_only:*)
+    report_only_gates="${summary_eval#report_only:}"
+    echo "viewer performance threshold miss (report-only): gates=$report_only_gates artifact_dir=$artifact_dir probe_exit=$probe_status"
+    exit 0
+    ;;
+esac
 
 if [[ "$probe_status" -ne 0 ]]; then
   echo "viewer performance collection failure: passing summary with probe failure artifact_dir=$artifact_dir probe_exit=$probe_status" >&2
