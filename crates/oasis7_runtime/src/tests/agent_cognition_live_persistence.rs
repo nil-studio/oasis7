@@ -315,7 +315,10 @@ fn world_rejects_caller_lineage_projection_for_sparse_legacy_marker() {
         "blake3:request-live-1",
         "feedback-live-1",
     );
-    assert!(restored.project_runtime_receipt_lineage(lineage).is_err());
+    assert_cognition_live_persistence_err(
+        &restored.project_runtime_receipt_lineage(lineage),
+        "restored.project_runtime_receipt_lineage(lineage)",
+    );
 
     let mut forged = RuntimeReceiptLineageV1::from_commit_record(
         &marker,
@@ -327,9 +330,25 @@ fn world_rejects_caller_lineage_projection_for_sparse_legacy_marker() {
         "feedback-live-1",
     );
     forged.receipt_digest = "blake3:forged-receipt".to_string();
-    assert!(
-        restored.project_runtime_receipt_lineage(forged).is_err(),
-        "caller-only receipt mutations must fail closed"
+    assert_cognition_live_persistence_err(
+        &restored.project_runtime_receipt_lineage(forged),
+        "caller-only receipt mutations must fail closed",
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+fn assert_cognition_live_persistence_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -207,6 +207,10 @@ fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
 }
 #[test]
 fn complete_empty_rule_route_matches_hot_for_move_and_other_action_without_worker() {
+    let mut base_world = World::new();
+    base_world.module_registry = Default::default();
+    base_world.state.module_instances.clear();
+    base_world.state.installed_module_targets.clear();
     for action in [
         action(9),
         Action::RegisterAgent {
@@ -214,10 +218,7 @@ fn complete_empty_rule_route_matches_hot_for_move_and_other_action_without_worke
             pos: GeoPos::new(0, 0, 0),
         },
     ] {
-        let mut world = World::new();
-        world.module_registry = Default::default();
-        world.state.module_instances.clear();
-        world.state.installed_module_targets.clear();
+        let mut world = base_world.clone();
         let envelope = ActionEnvelope {
             governance_authorization: None,
             committed_recipe_origin: None,

@@ -254,7 +254,7 @@ fn inconsistent_parent_material_is_rejected_before_running_runtime() {
             || panic!("invalid parent cannot reach live authority read"),
             |_, _| -> Result<(), BodyMutationError> { panic!("invalid parent cannot run runtime") },
         );
-        assert!(result.is_err());
+        assert_incremental_commit_err(&result, "result");
         drop(genesis);
         assert_eq!(memory.used(), value_charge(&values));
     }
@@ -309,7 +309,7 @@ fn parent_catalog_requires_its_certified_prefix_not_only_a_readable_latest_entry
             panic!("incomplete certified prefix must precede runtime apply")
         },
     );
-    assert!(result.is_err());
+    assert_incremental_commit_err(&result, "result");
 }
 
 #[test]
@@ -366,5 +366,21 @@ fn driver_rejects_foreign_or_partial_source_admission_before_node_or_runtime_rea
         assert_eq!(reads.get(), 0);
         drop(genesis);
         assert_eq!(memory.used(), value_charge(&values));
+    }
+}
+
+fn assert_incremental_commit_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

@@ -307,10 +307,9 @@ fn exercise_material_genesis_root_only_qualification(compressions: &[PageCompres
                     state.remaining_io(),
                     values.remaining_io()
                 );
-                assert!(
-                    qualification
-                        .validate_binding(key.kind(), &[0; 32], &child)
-                        .is_err()
+                assert_incremental_material_records_err(
+                    &qualification.validate_binding(key.kind(), &[0; 32], &child),
+                    "qualification .validate_binding(key.kind(), &[0; 32], &child)",
                 );
                 for (cell, want, text) in expected(key) {
                     let mut output = Vec::with_capacity(128);
@@ -431,7 +430,10 @@ fn exercise_material_family_cold_roots_qualify(compressions: &[PageCompression])
             .unwrap();
             assert_eq!(proof.record_counts(), [1, 2]);
             proof.validate_binding(&roots.digest().unwrap()).unwrap();
-            assert!(proof.validate_binding(&[0; 32]).is_err());
+            assert_incremental_material_records_err(
+                &proof.validate_binding(&[0; 32]),
+                "proof.validate_binding(&[0; 32])",
+            );
         }
     }
 }
@@ -450,3 +452,19 @@ mod overlay_reads;
 
 #[path = "../support/incremental_material_current_profile.rs"]
 mod current_profile;
+
+fn assert_incremental_material_records_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

@@ -115,7 +115,10 @@ fn due_queue_fails_before_dispatch_on_alias_or_insufficient_capacity() {
             source,
             || false,
             |frame, _| {
-                assert!(frame.due_recipes(if alias { MAX } else { 1 }).is_err());
+                assert_paged_tick_recipe_due_err(
+                    &frame.due_recipes(if alias { MAX } else { 1 }),
+                    "frame.due_recipes(if alias { MAX } else { 1 })",
+                );
                 assert!(frame.commands.stage.is_none());
             },
         );
@@ -311,7 +314,10 @@ fn output_history_matches_hot_after_each_checkpoint_and_duplicate() {
                     stack: MaterialStack::new("metal", 2),
                 },
             };
-            assert!(frame.prepare_output_history(&conflict, MAX).is_err());
+            assert_paged_tick_recipe_due_err(
+                &frame.prepare_output_history(&conflict, MAX),
+                "frame.prepare_output_history(&conflict, MAX)",
+            );
             assert_eq!(frame.products.history.attempts[&20].0.len(), 2);
         },
     );
@@ -466,5 +472,21 @@ fn retained_output_recovery_reuses_journal_positions_and_only_appends_missing_de
                 );
             },
         );
+    }
+}
+
+fn assert_paged_tick_recipe_due_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

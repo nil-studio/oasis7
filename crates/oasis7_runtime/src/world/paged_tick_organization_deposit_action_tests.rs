@@ -342,10 +342,9 @@ fn short_or_cancelled_deposit_plan_releases_all_owned_graphs() {
         delta_bytes: exact - 1,
         ..LIMITS
     };
-    assert!(
-        read(&world)
-            .prepare_action(&action, world.state.time, limits, &mut ctx)
-            .is_err()
+    assert_org_deposit_action_err(
+        &read(&world).prepare_action(&action, world.state.time, limits, &mut ctx),
+        "read(&world) .prepare_action(&action, world.state.time, limits, &mut ...",
     );
     assert_eq!(memory.used(), baseline);
     drop(ctx);
@@ -357,10 +356,9 @@ fn short_or_cancelled_deposit_plan_releases_all_owned_graphs() {
         ControlPageContext::new(&memory, &mut io, work(), 1 << 20, || cancel.get()).unwrap();
     let baseline = memory.used();
     cancel.set(true);
-    assert!(
-        read(&world)
-            .prepare_action(&action, world.state.time, LIMITS, &mut ctx)
-            .is_err()
+    assert_org_deposit_action_err(
+        &read(&world).prepare_action(&action, world.state.time, LIMITS, &mut ctx),
+        "read(&world) .prepare_action(&action, world.state.time, LIMITS, &mut ...",
     );
     assert_eq!(memory.used(), baseline);
     drop(ctx);
@@ -374,4 +372,20 @@ fn short_or_cancelled_deposit_plan_releases_all_owned_graphs() {
             .organization_estate
             .is_empty()
     );
+}
+
+fn assert_org_deposit_action_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

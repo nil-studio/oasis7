@@ -76,17 +76,17 @@ fn expected(
 }
 #[test]
 fn event_input_preserves_event_clock_id_era_trace_and_latest_reducer_state() {
+    let mut base_world = World::new();
+    base_world.state.time = 88;
+    base_world
+        .state
+        .module_states
+        .insert("instance-界".into(), vec![1, 2, 3]);
     for kind in [ModuleKind::Pure, ModuleKind::Reducer] {
         for era in [None, Some(0), Some(u64::MAX)] {
             let memory = MemoryBudget::new(128 << 20, 0).unwrap();
             let p = pages(&memory);
-            let mut world = World::new();
-            world.state.time = 88;
-            world
-                .state
-                .module_states
-                .insert("instance-界".into(), vec![1, 2, 3]);
-            let owner = bootstrap(world, &p);
+            let owner = bootstrap(base_world.clone(), &p);
             let mut q = quota();
             let mut ctx =
                 ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();

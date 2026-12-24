@@ -325,7 +325,10 @@ fn assert_fee_rejection(fee_amount: i64, source_stock: Option<i64>) {
     assert_eq!(stage.indexed_resource_patch_bytes, 0);
     backend.with_io(|tx, _, _, ctx| {
         assert!(ctx.is_poisoned());
-        assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+        assert_module_action_fee_err(
+            &tx.contribute(|_| Ok::<_, PagedActionError>(())),
+            "tx.contribute(|_| Ok::<_, PagedActionError>(()))",
+        );
     });
     let retained = memory.used();
     drop(error);
@@ -401,7 +404,10 @@ fn late_native_precheck_failure_drops_prepared_fee_and_keeps_event_prefix() {
     assert_eq!(stage.indexed_resource_patch_bytes, 0);
     backend.with_io(|tx, _, _, ctx| {
         assert!(ctx.is_poisoned());
-        assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+        assert_module_action_fee_err(
+            &tx.contribute(|_| Ok::<_, PagedActionError>(())),
+            "tx.contribute(|_| Ok::<_, PagedActionError>(()))",
+        );
     });
     assert!(
         used_during_precheck.get() > used_before_candidate,
@@ -414,4 +420,20 @@ fn late_native_precheck_failure_drops_prepared_fee_and_keeps_event_prefix() {
     );
     drop(error);
     finish!(memory, pages, owner, ctx, tx, sink, backend, stage);
+}
+
+fn assert_module_action_fee_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

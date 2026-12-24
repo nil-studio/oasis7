@@ -475,7 +475,10 @@ fn governed_proposal_with_stale_event_metadata_keeps_journal_prefix_private() {
         .unwrap()
         .unwrap();
     let id = frame.publish_governed_proposal(first).unwrap();
-    assert!(frame.publish_governed_proposal(stale).is_err());
+    assert_paged_tick_governance_err(
+        &frame.publish_governed_proposal(stale),
+        "frame.publish_governed_proposal(stale)",
+    );
     let stage = frame.commands.stage.as_ref().unwrap();
     let journal = stage.indexed_lifecycle_fields_for_test().2;
     assert_eq!(journal.len(), 1);
@@ -487,7 +490,10 @@ fn governed_proposal_with_stale_event_metadata_keeps_journal_prefix_private() {
     assert!(owner_world(&owner).proposals().is_empty());
     control.with_io(|tx, _, _, ctx| {
         assert!(ctx.is_poisoned());
-        assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+        assert_paged_tick_governance_err(
+            &tx.contribute(|_| Ok::<_, PagedActionError>(())),
+            "tx.contribute(|_| Ok::<_, PagedActionError>(()))",
+        );
     });
     drop(frame);
     drop(control);
@@ -497,4 +503,20 @@ fn governed_proposal_with_stale_event_metadata_keeps_journal_prefix_private() {
     drop(sink);
     drop(p);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_paged_tick_governance_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

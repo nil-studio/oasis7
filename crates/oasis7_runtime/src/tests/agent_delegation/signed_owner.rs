@@ -519,17 +519,20 @@ fn delegation_readonly_replay_reauthenticates_and_preserves_action_order_and_sou
 
 #[test]
 fn delegation_signed_runtime_profile_accepts_formal_build_and_rejects_unknown_actions() {
+    let base_world = fixture();
+    let base_command = install();
+    let base_registry = registry();
     for (kind, allowed) in [
         ("WorldRule", true),
         ("BuildFactory", true),
         ("MintResource", false),
     ] {
-        let mut world = fixture();
-        let mut command = install();
+        let mut world = base_world.clone();
+        let mut command = base_command.clone();
         if let AgencyControlOperation::InstallDelegation { action_kinds, .. } = &mut command {
             *action_kinds = vec![kind.into()];
         }
-        let result = world.apply_signed_delegation_control(&request(command, 1), &registry());
+        let result = world.apply_signed_delegation_control(&request(command, 1), &base_registry);
         if allowed {
             assert_eq!(result.unwrap().authorization.grant.action_kinds, vec![kind]);
         } else {

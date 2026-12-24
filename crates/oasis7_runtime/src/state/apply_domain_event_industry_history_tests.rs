@@ -446,7 +446,10 @@ fn committed_recipe_origin_completion_rejects_tampering_and_replays_without_cred
         origin.action_payload_hash = "d".repeat(64);
     }
     let before = serde_json::to_vec(&state).unwrap();
-    assert!(state.apply_domain_event(&tampered, 0).is_err());
+    assert_industry_history_event_err(
+        &state.apply_domain_event(&tampered, 0),
+        "state.apply_domain_event(&tampered, 0)",
+    );
     assert_eq!(serde_json::to_vec(&state).unwrap(), before);
     state.apply_domain_event(&event, 0).expect("settle origin");
     assert_eq!(
@@ -458,6 +461,25 @@ fn committed_recipe_origin_completion_rejects_tampering_and_replays_without_cred
         .apply_domain_event(&event, 0)
         .expect("same origin replay");
     assert_eq!(serde_json::to_vec(&state).unwrap(), settled);
-    assert!(state.apply_domain_event(&tampered, 0).is_err());
+    assert_industry_history_event_err(
+        &state.apply_domain_event(&tampered, 0),
+        "state.apply_domain_event(&tampered, 0)",
+    );
     assert_eq!(serde_json::to_vec(&state).unwrap(), settled);
+}
+
+fn assert_industry_history_event_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
