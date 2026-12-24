@@ -27,8 +27,8 @@ use self::provider_config::*;
 use self::support::{
     chain_execution_world_dir, encoded_query_pair, host_for_url,
     resolve_chain_runtime_bin_from_config, resolve_chain_world_id,
-    resolve_launcher_bin_from_config, resolve_runtime_host,
-    resolve_viewer_static_dir_for_launcher, spawn_child_process, stop_child_process,
+    resolve_launcher_bin_from_config, resolve_runtime_host, resolve_viewer_static_dir_for_launcher,
+    spawn_child_process, stop_child_process,
 };
 
 pub(super) fn parse_config_request(body: &[u8], action: &str) -> Result<LauncherConfig, String> {
@@ -54,8 +54,6 @@ fn local_chain_runtime_blocked_error(config: &LauncherConfig) -> String {
         ),
     }
 }
-
-
 
 fn clear_chain_session_evidence(state: &mut ServiceState) {
     state.chain_identity = None;
@@ -630,8 +628,6 @@ pub(super) fn build_game_url(config: &LauncherConfig, request_host: Option<&str>
     )
 }
 
-
-
 pub(super) fn validate_game_config_with_launcher_bin(
     config: &LauncherConfig,
     launcher_bin: &str,
@@ -973,8 +969,6 @@ fn effective_chain_runtime_role(config: &LauncherConfig) -> Result<String, Strin
     }
     Ok(role)
 }
-
-
 
 pub(super) fn finalize_chain_start_outcome(
     state: &ServiceState,

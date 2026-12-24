@@ -179,7 +179,7 @@ Web Launcher 的节点启动使用显式 `--chain-world-id` 或 JSON `chain_worl
 | [REQ-ENTRY-LAUNCH-001][r1] | [声明查询映射设计][r26] | query 只承接已声明查询不可用/chain_disabled 的准确错误和当前状态，不以 operator 查询可达宣称世界可用；专业来源：[声明查询映射][r9] | [oasis7_web_launcher_tests.rs][r2] 与 [测试手册][r3]；按表首 M-QUERY 矩阵核对查询不可用呈现 | 同 [EV][r14] | 同 [UNP][r14] |
 
 [r1]: ../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001
-[r2]: https://github.com/nil-studio/oasis7/blob/520aeb677d11d4b3c762033a35a8d7ba64145aa9/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/oasis7_web_launcher_tests.rs
+[r2]: ../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/oasis7_game_launcher_tests.rs
 [r3]: ../../../testing-manual.md
 [r4]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-l1
 [r5]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-l3
@@ -190,7 +190,7 @@ Web Launcher 的节点启动使用显式 `--chain-world-id` 或 JSON `chain_worl
 [r10]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-l2
 [r11]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-l4
 [r12]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-l7
-[r13]: https://github.com/nil-studio/oasis7/blob/520aeb677d11d4b3c762033a35a8d7ba64145aa9/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs
+[r13]: ../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/oasis7_game_launcher_tests.rs
 [r14]: #l-v
 [r15]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-static-api
 [r16]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-capability

@@ -974,5 +974,3 @@ fn public_snapshot_from_state(
         updated_at_unix_ms: state.updated_at_unix_ms,
     }
 }
-
-

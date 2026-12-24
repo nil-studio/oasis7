@@ -64,7 +64,6 @@
 - Integration Points:
   - `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs`
   - `crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher.rs`
-  - `crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/gui_agent_api.rs`
   - 历史已删除：`crates/oasis7_client_launcher/src/main.rs`（#7419 移除）
   - PRs, actual CI runs, review records (Issues as needed), and git history for retired launcher full-usability closure audit samples
   - `doc/testing/manual/web-ui-agent-browser-closure-manual.prd.md`

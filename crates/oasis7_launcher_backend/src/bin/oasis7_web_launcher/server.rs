@@ -367,8 +367,6 @@ fn strip_query(path: &str) -> &str {
     path.split('?').next().unwrap_or(path)
 }
 
-
-
 fn extract_host_header(headers: &[(String, String)]) -> Option<String> {
     headers
         .iter()
@@ -392,5 +390,3 @@ fn normalize_host_header(raw: &str) -> String {
     }
     value.to_string()
 }
-
-
