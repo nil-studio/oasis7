@@ -179,3 +179,103 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
         assert_eq!(state.main_token_transfer_nonces["alice"], 2);
     });
 }
+
+#[test]
+fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_paged_fifo() {
+    let mut source = World::new();
+    source.set_main_token_config(MainTokenConfig {
+        initial_supply: 500_000_000,
+        ..Default::default()
+    });
+    for agent_id in ["starter", "claimer", "target"] {
+        source.submit_action(Action::RegisterAgent {
+            agent_id: agent_id.into(),
+            pos: GeoPos::new(0, 0, 0),
+        });
+    }
+    source.step().unwrap();
+
+    for action in [
+        Action::InitializeMainTokenGenesis {
+            allocations: vec![
+                MainTokenGenesisAllocationPlan {
+                    bucket_id: "team".into(),
+                    recipient: "protocol:team".into(),
+                    ratio_bps: 5_000,
+                    cliff_epochs: 90,
+                    linear_unlock_epochs: 365,
+                    start_epoch: 0,
+                },
+                MainTokenGenesisAllocationPlan {
+                    bucket_id: "eco".into(),
+                    recipient: "treasury:ecosystem_pool".into(),
+                    ratio_bps: 4_000,
+                    cliff_epochs: 0,
+                    linear_unlock_epochs: 0,
+                    start_epoch: 0,
+                },
+                MainTokenGenesisAllocationPlan {
+                    bucket_id: "liveops".into(),
+                    recipient: "treasury:restricted_starter_claim_liveops_pool".into(),
+                    ratio_bps: 1_000,
+                    cliff_epochs: 0,
+                    linear_unlock_epochs: 0,
+                    start_epoch: 0,
+                },
+            ],
+        },
+        Action::ClaimMainTokenVesting {
+            bucket_id: "eco".into(),
+            beneficiary: "treasury:ecosystem_pool".into(),
+            nonce: 1,
+        },
+        Action::ClaimStarterOc {
+            agent_id: "starter".into(),
+            player_id: "player-1".into(),
+            public_key: Some("pk-1".into()),
+        },
+    ] {
+        source.submit_action(action);
+    }
+    let last = source.submit_action(Action::ClaimAgent {
+        claimer_agent_id: "claimer".into(),
+        target_agent_id: "target".into(),
+    });
+    compare(source, last, |prefix, events| {
+        let state = &prefix.state;
+        assert_eq!(
+            state.main_token_balances["starter"].liquid_balance,
+            100_000_000
+        );
+        assert_eq!(
+            state.main_token_balances["protocol:team"].vested_balance,
+            250_000_000
+        );
+        assert!(
+            !state
+                .main_token_balances
+                .contains_key("treasury:ecosystem_pool")
+        );
+        assert_eq!(
+            state.main_token_treasury_balances[crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL],
+            100_000_075
+        );
+        assert_eq!(
+            state.main_token_treasury_balances
+                [crate::MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL],
+            50_000_000 - 325
+        );
+        assert_eq!(state.main_token_supply.total_burned, 50);
+        assert_eq!(state.main_token_supply.circulating_supply, 100_000_000);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(
+                    e.body,
+                    WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                ))
+                .count(),
+            1
+        );
+    });
+}
