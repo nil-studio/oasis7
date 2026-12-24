@@ -38,9 +38,9 @@ pub(super) use original_pending::{operation_root, owner_root, paths, prepare_ope
 
 #[path = "formal_live_runtime_owner_worker.rs"]
 mod worker;
+use worker::run_owner_with_fixed_trust;
 #[cfg(test)]
-use worker::validate_control;
-use worker::{configure_control_stream, run_owner_with_fixed_trust};
+use worker::{configure_control_stream, validate_control};
 const OWNER_API: &str = "oasis7.formal-runtime-owner/v1";
 const MAX_CONTROL_BYTES: usize = 16 * 1024;
 const OWNER_SOCKET_UNAVAILABLE: &str =

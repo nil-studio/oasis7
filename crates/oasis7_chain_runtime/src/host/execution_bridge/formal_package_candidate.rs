@@ -72,7 +72,7 @@ pub(in super::super) fn candidate_with_business_reader(
         .transpose()?;
     if let Some(outputs) = retained_outputs {
         if outputs.participant.is_some()
-            != super::driver_replicated_input::has_participant_batch(&continuation.context)?
+            != super::super::driver_replicated_input::has_participant_batch(&continuation.context)?
         {
             return Err("missing or unexpected participant execution evidence".into());
         }
@@ -82,18 +82,22 @@ pub(in super::super) fn candidate_with_business_reader(
         )?;
     } else {
         #[cfg(unix)]
-        super::formal_writer::check_live_output(&before_world, after_world, after_world.journal())?;
+        super::super::formal_writer::check_live_output(
+            &before_world,
+            after_world,
+            after_world.journal(),
+        )?;
     }
-    let before_bytes = super::snapshot_to_cbor(&before_world.snapshot())?;
-    let before_journal_bytes = super::journal_to_cbor(before_world.journal())?;
-    let after_bytes = super::snapshot_to_cbor(&after_world.snapshot())?;
-    let after_journal_bytes = super::journal_to_cbor(after_world.journal())?;
+    let before_bytes = super::super::snapshot_to_cbor(&before_world.snapshot())?;
+    let before_journal_bytes = super::super::journal_to_cbor(before_world.journal())?;
+    let after_bytes = super::super::snapshot_to_cbor(&after_world.snapshot())?;
+    let after_journal_bytes = super::super::journal_to_cbor(after_world.journal())?;
     let previous_block = continuation
         .predecessor_execution_block_hash
         .as_deref()
         .ok_or("formal original business execution predecessor missing")?;
     let world = &authority.definition().world;
-    let transition = super::controlled_live_package::ActualTransition {
+    let transition = super::super::controlled_live_package::ActualTransition {
         continuation: &continuation,
         predecessor_execution_block_hash: previous_block,
         before_snapshot_bytes: &before_bytes,
@@ -131,7 +135,7 @@ pub(in super::super) fn candidate_with_business_reader(
         {
             return Err("formal event root differs from actual pre-prune journal suffix".into());
         }
-        super::controlled_live_package::validate_formal_transition(
+        super::super::controlled_live_package::validate_formal_transition(
             &world.world_id,
             &world.chain_id,
             &world.genesis_digest,
@@ -141,7 +145,7 @@ pub(in super::super) fn candidate_with_business_reader(
             after_world,
         )?
     } else {
-        super::controlled_live_package::validate_transition(
+        super::super::controlled_live_package::validate_transition(
             &world.world_id,
             &world.chain_id,
             &world.genesis_digest,
@@ -198,7 +202,7 @@ pub(in super::super) fn assemble_record(
         .collect::<BTreeMap<_, _>>();
     let mut roots = original.roots.clone();
     let state_root = blake3_hex(&after_bytes);
-    let snapshot = super::formal_snapshot::append(
+    let snapshot = super::super::formal_snapshot::append(
         &mut objects,
         original,
         &before_world.snapshot(),

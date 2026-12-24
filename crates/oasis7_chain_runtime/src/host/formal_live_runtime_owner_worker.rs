@@ -12,7 +12,7 @@ pub(super) fn run_owner_with_fixed_trust(
     let operation_root = prepare_operation_root(&root, operation_id)?;
     let state_path = operation_root.join("owner.json");
     let owner_lock =
-        super::super::node_lifecycle::local_io::private_file(&root.join("owner.lock"))?;
+        super::super::super::node_lifecycle::local_io::private_file(&root.join("owner.lock"))?;
     owner_lock
         .try_lock()
         .map_err(|_| "formal runtime writer already has a process owner")?;
@@ -35,7 +35,7 @@ pub(super) fn run_owner_with_fixed_trust(
     }
     let validated = FormalLiveConfigV1::load(config_path)?;
     if let Some(expected) = expected_read_trust_digest {
-        if super::super::node_lifecycle::local_io::digest(&validated.trust)? != expected {
+        if super::super::super::node_lifecycle::local_io::digest(&validated.trust)? != expected {
             return Err("formal external read trust changed before owner start".into());
         }
         let fixed_trust_path = operation_root.join(fixed_trust::FILE);
@@ -67,13 +67,13 @@ pub(super) fn run_owner_with_fixed_trust(
         return Err("UNSUPPORTED_ROLE_OR_PROFILE: formal runtime owner requires profile 2".into());
     }
     let initial_authority =
-        super::super::formal_live_history::verified_startup_authority(&validated)?;
+        super::super::super::formal_live_history::verified_startup_authority(&validated)?;
     let node_id = validated.config.node_id.clone();
-    let incarnation = super::super::node_lifecycle::local_io::random_id()?;
+    let incarnation = super::super::super::node_lifecycle::local_io::random_id()?;
     let original_pending_directory = operation_root.join("original-pending");
-    super::super::node_lifecycle::local_io::private_dir(&original_pending_directory)?;
+    super::super::super::node_lifecycle::local_io::private_dir(&original_pending_directory)?;
     let original_owner =
-        super::super::formal_live_original_pending_producer::OriginalPendingOwnerV1 {
+        super::super::super::formal_live_original_pending_producer::OriginalPendingOwnerV1 {
             authority_id: initial_authority
                 .authority_id()
                 .map_err(|error| error.to_string())?,
@@ -84,7 +84,7 @@ pub(super) fn run_owner_with_fixed_trust(
         };
     let original_owner_authority_id = original_owner.authority_id.clone();
     let original_pending = std::sync::Arc::new(std::sync::Mutex::new(
-        super::super::formal_live_original_pending_producer::OriginalPendingProducerV1::open(
+        super::super::super::formal_live_original_pending_producer::OriginalPendingProducerV1::open(
             &original_pending_directory,
             original_owner,
         )?,
@@ -152,7 +152,7 @@ pub(super) fn run_owner_with_fixed_trust(
         history_digest,
     )?;
     let current_path = root.join("current.json");
-    super::super::node_lifecycle::local_io::write(
+    super::super::super::node_lifecycle::local_io::write(
         &current_path,
         &CurrentOwner {
             api_version: OWNER_API.into(),
@@ -163,8 +163,8 @@ pub(super) fn run_owner_with_fixed_trust(
     let socket_root = socket_path
         .parent()
         .ok_or("formal runtime socket directory missing")?;
-    super::super::node_lifecycle::local_io::private_dir(socket_root)?;
-    super::super::node_lifecycle::local_io::reject_symlinks(&socket_path)?;
+    super::super::super::node_lifecycle::local_io::private_dir(socket_root)?;
+    super::super::super::node_lifecycle::local_io::reject_symlinks(&socket_path)?;
     if socket_path.exists() {
         return Err("formal runtime owner refuses to replace an existing control socket".into());
     }
