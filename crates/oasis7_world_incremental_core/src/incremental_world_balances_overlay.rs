@@ -133,10 +133,12 @@ pub fn change_world_balance_overlay_v1<
             if expected == after {
                 return Ok(SparseOverlayMutationPlanV1::NoOp);
             }
-            let payload = after.map(|after| MemberPayloadRefV1::IdentityU64Triple {
-                identity: after.identity(),
-                amounts: after.amounts(),
-            });
+            let payload = after
+                .as_ref()
+                .map(|after| MemberPayloadRefV1::IdentityU64Triple {
+                    identity: after.identity(),
+                    amounts: after.amounts(),
+                });
             Ok(SparseOverlayMutationPlanV1::Write(payload))
         },
     )
