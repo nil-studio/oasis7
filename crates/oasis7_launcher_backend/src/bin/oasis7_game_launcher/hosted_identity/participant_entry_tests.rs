@@ -162,14 +162,14 @@ fn policy_original_preserves_caller_nonce_and_independently_verifiable_world_sig
     .unwrap();
     let mut changed = request;
     changed.request.observation_nonce = hex::encode([18; 32]);
-    assert!(
-        verify_service_response(
+    assert_participant_entry_err(
+        &verify_service_response(
             PARTICIPANT_POLICY_PATH,
             &request_digest(PARTICIPANT_POLICY_PATH, &changed).unwrap(),
             &response,
-            pin
-        )
-        .is_err()
+            pin,
+        ),
+        "verify_service_response( PARTICIPANT_POLICY_PATH, &request_digest(PAR...",
     );
     for payload in [
         json!({"observation_nonce":"aa"}),
@@ -248,7 +248,10 @@ fn current_account_grant_is_separate_from_owner_signature_and_original_binding_s
 fn wrong_subject_or_namespace_and_disabled_entry_fail_before_any_upstream_call() {
     let mut f = IdentityService::model_executor_test_fixture();
     let r = owner(8, "op");
-    assert!(authorize(&mut f.service, &f.token, &r).is_err());
+    assert_participant_entry_err(
+        &authorize(&mut f.service, &f.token, &r),
+        "authorize(&mut f.service, &f.token, &r)",
+    );
     f.service.participant_entry = Some(entry("http://127.0.0.1:9".into()));
     for field in ["account_id", "world_id", "namespace"] {
         let mut bad = r.clone();
@@ -273,7 +276,10 @@ fn incomplete_policy_wrong_issuer_or_world_never_issue_admission() {
                 json!("wrong")
             };
         });
-        assert!(authorize(&mut f.service, &f.token, &owner(8, "op")).is_err());
+        assert_participant_entry_err(
+            &authorize(&mut f.service, &f.token, &owner(8, "op")),
+            "authorize(&mut f.service, &f.token, &owner(8, \"op\"))",
+        );
         server.join().unwrap();
     }
 }
@@ -349,7 +355,10 @@ fn upstream_configuration_rejects_public_hosts_paths_weak_keys_and_credentials()
                 genesis_digest: "genesis".into(),
             },
         };
-        assert!(ParticipantEntry::new(trust, Zeroizing::new(hex::encode([91; 32]))).is_err());
+        assert_participant_entry_err(
+            &ParticipantEntry::new(trust, Zeroizing::new(hex::encode([91; 32]))),
+            "ParticipantEntry::new(trust, Zeroizing::new(hex::encode([91; 32])))",
+        );
     }
 }
 
@@ -414,4 +423,20 @@ fn open_registration_machine_entry_parity_advertises_all_phases_and_honors_kill_
     let closed = f.service.entry_discovery("local", now_ms()).unwrap();
     server2.join().unwrap();
     assert_eq!(closed["phase_capabilities"]["machine_registration"], false);
+}
+
+fn assert_participant_entry_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

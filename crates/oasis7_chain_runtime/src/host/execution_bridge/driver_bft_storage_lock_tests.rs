@@ -24,13 +24,13 @@ fn failed_carrier_validation_releases_claim_with_inherited_fd() {
         verify_lock_carrier(&lock, path)
     }
     let result = validate(lock, &path);
-    assert!(result.is_err());
+    assert_bft_storage_lock_err(&result, "result");
     assert!(inherited.is_waiting());
     let reopened = lock_carrier(&path);
     let reopened_ok = reopened.is_ok();
     drop(inherited);
     assert!(reopened_ok);
-    assert!(lock_carrier(&path).is_err());
+    assert_bft_storage_lock_err(&lock_carrier(&path), "lock_carrier(&path)");
     drop(reopened);
     drop(lock_carrier(&path).unwrap());
     fs::remove_file(&path).unwrap();
@@ -41,10 +41,16 @@ fn foreign_owner_claim_refuses_carrier_access() {
     let mut lock = BftLock::test_placeholder();
     // No process has this PID. Exercise rejection without allocating after fork.
     lock.owner_pid = -1;
-    assert!(lock.ensure_owner().is_err());
-    assert!(lock.file_metadata().is_err());
-    assert!(lock_carrier_identity(&lock).is_err());
-    assert!(verify_lock_carrier(&lock, Path::new("unused-carrier")).is_err());
+    assert_bft_storage_lock_err(&lock.ensure_owner(), "lock.ensure_owner()");
+    assert_bft_storage_lock_err(&lock.file_metadata(), "lock.file_metadata()");
+    assert_bft_storage_lock_err(
+        &lock_carrier_identity(&lock),
+        "lock_carrier_identity(&lock)",
+    );
+    assert_bft_storage_lock_err(
+        &verify_lock_carrier(&lock, Path::new("unused-carrier")),
+        "verify_lock_carrier(&lock, Path::new(\"unused-carrier\"))",
+    );
 }
 
 #[test]
@@ -67,8 +73,24 @@ fn forked_child_cannot_release_parent_claim() {
     let mut status = 0;
     assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
     assert_eq!(status, 0);
-    assert!(lock_carrier(&path).is_err());
+    assert_bft_storage_lock_err(&lock_carrier(&path), "lock_carrier(&path)");
     drop(lock);
     drop(lock_carrier(&path).unwrap());
     fs::remove_file(&path).unwrap();
+}
+
+fn assert_bft_storage_lock_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

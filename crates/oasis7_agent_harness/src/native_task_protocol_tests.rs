@@ -181,6 +181,7 @@ fn supplier_call_ids_receive_complete_ordered_results_not_world_operation_ids() 
 }
 #[test]
 fn supplier_call_id_mismatch_duplicate_and_reordering_fail_before_first_tool() {
+    let base_config = config();
     for defect in [
         "argument",
         "name",
@@ -202,7 +203,7 @@ fn supplier_call_id_mismatch_duplicate_and_reordering_fail_before_first_tool() {
             "empty" => p.pending[0].call_id.clear(),
             _ => unreachable!(),
         }
-        let report = NativeTaskRunner::new(host.clone(), Box::new(p), config())
+        let report = NativeTaskRunner::new(host.clone(), Box::new(p), base_config.clone())
             .unwrap()
             .run()
             .unwrap();

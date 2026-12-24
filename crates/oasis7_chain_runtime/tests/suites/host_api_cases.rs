@@ -153,6 +153,7 @@ mod shipping_budget_process {
         // Both shipping command modes must refuse invalid declarations before
         // creating the identity file, world directory or any network listener.
         // This exercises the real built executable, not just the Rust CLI parser.
+        let base_limits = limits();
         let mut invalid = Vec::new();
         for field in [
             "connections_total",
@@ -165,7 +166,7 @@ mod shipping_budget_process {
             "bytes_out_per_window",
             "bytes_total_per_window",
         ] {
-            let mut candidate = limits();
+            let mut candidate = base_limits.clone();
             candidate[field] = json!(0);
             invalid.push((format!("zero-{field}"), candidate));
         }
@@ -175,20 +176,20 @@ mod shipping_budget_process {
             ("outbound-above-pending", "pending_outbound", 4),
             ("per-peer-above-total", "connections_per_peer", 5),
         ] {
-            let mut candidate = limits();
+            let mut candidate = base_limits.clone();
             candidate[field] = json!(value);
             invalid.push((label.into(), candidate));
         }
-        let mut unknown = limits();
+        let mut unknown = base_limits.clone();
         unknown["unregistered_budget_override"] = json!(1);
         invalid.push(("unknown-field".into(), unknown));
-        let mut missing = limits();
+        let mut missing = base_limits.clone();
         missing
             .as_object_mut()
             .unwrap()
             .remove("pending_inbound_unknown");
         invalid.push(("missing-field".into(), missing));
-        let mut future = limits();
+        let mut future = base_limits;
         future["profile"] = json!("unsupported-future-profile");
         invalid.push(("future-profile".into(), future));
 

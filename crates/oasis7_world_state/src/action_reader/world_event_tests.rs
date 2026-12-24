@@ -115,7 +115,10 @@ fn world_event_reader_failure_and_append_rejection_release_the_complete_graph() 
             ControlPageContext::new(&memory, &mut io, limits, 10_000, || mode == 2).unwrap();
         if mode < 3 {
             let bound = if mode == 0 { 0 } else { 1 << 20 };
-            assert!(ctx.decode_world_event_original(&bytes, bound).is_err());
+            assert_action_reader_world_event_err(
+                &ctx.decode_world_event_original(&bytes, bound),
+                "ctx.decode_world_event_original(&bytes, bound)",
+            );
             assert!(ctx.is_poisoned());
         } else {
             let event = ctx.decode_world_event_original(&bytes, 1 << 20).unwrap();
@@ -130,7 +133,10 @@ fn world_event_reader_failure_and_append_rejection_release_the_complete_graph() 
             } else {
                 Vec::new()
             };
-            assert!(event.append_into(&mut target, &mut row).is_err());
+            assert_action_reader_world_event_err(
+                &event.append_into(&mut target, &mut row),
+                "event.append_into(&mut target, &mut row)",
+            );
             assert!(target.is_empty());
         }
         drop(ctx);
@@ -143,7 +149,7 @@ fn world_event_reader_failure_and_append_rejection_release_the_complete_graph() 
         let _event = ctx.decode_world_event_original(&bytes, 1 << 20).unwrap();
         panic!("after an owned WorldEvent");
     }));
-    assert!(result.is_err());
+    assert_action_reader_world_event_err(&result, "result");
     assert_eq!(memory.used(), 0);
 }
 
@@ -305,7 +311,7 @@ fn world_event_depth_scope_cancellation_and_panic_release_the_owned_graph() {
         }));
         assert!(hit.get(), "cancellation observes an actual owned graph");
         if panic {
-            assert!(result.is_err());
+            assert_action_reader_world_event_err(&result, "result");
         } else {
             let error = match result {
                 Ok(Err(error)) => error,
@@ -330,5 +336,21 @@ fn world_event_depth_scope_cancellation_and_panic_release_the_owned_graph() {
         assert_eq!(memory.used(), baseline);
         drop(ctx);
         assert_eq!(memory.used(), 0);
+    }
+}
+
+fn assert_action_reader_world_event_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

@@ -46,7 +46,7 @@ fn world_manifest_clone_and_parts_exact_budget_keep_complete_source_graph() {
                 ctx.clone_tick_world_manifest_graph(&source, n)
             };
             if available < n {
-                assert!(result.is_err());
+                assert_world_manifest_err(&result, "result");
                 assert!(ctx.is_poisoned());
                 assert_eq!(memory.used(), 1024);
             } else {
@@ -75,7 +75,10 @@ fn world_manifest_transfer_requires_empty_same_pool_slot_and_keeps_fee() {
     let owned = ctx
         .clone_tick_world_manifest_graph(&source, 1 << 19)
         .unwrap();
-    assert!(owned.prepare_into_slot(&mut slot, &mut wrong).is_err());
+    assert_world_manifest_err(
+        &owned.prepare_into_slot(&mut slot, &mut wrong),
+        "owned.prepare_into_slot(&mut slot, &mut wrong)",
+    );
     assert!(slot.is_none());
     assert_eq!(memory.used(), 1024);
     let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
@@ -83,7 +86,10 @@ fn world_manifest_transfer_requires_empty_same_pool_slot_and_keeps_fee() {
     let owned = ctx
         .clone_tick_world_manifest_graph(&source, 1 << 19)
         .unwrap();
-    assert!(owned.prepare_into_slot(&mut slot, &mut fee).is_err());
+    assert_world_manifest_err(
+        &owned.prepare_into_slot(&mut slot, &mut fee),
+        "owned.prepare_into_slot(&mut slot, &mut fee)",
+    );
     assert_eq!(slot.as_ref(), Some(&source));
     assert_eq!(memory.used(), 1024);
     drop(slot.take());
@@ -132,13 +138,29 @@ fn world_manifest_drop_source_visits_real_capacity_without_minting_fee() {
     let mut exhausted = work();
     exhausted.visits_remaining = 0;
     let mut ctx = ControlPageContext::new(&memory, &mut q, exhausted, 100000, || false).unwrap();
-    assert!(
-        ctx.visit_tick_world_manifest_drop_source(&source, 0)
-            .is_err()
+    assert_world_manifest_err(
+        &ctx.visit_tick_world_manifest_drop_source(&source, 0),
+        "ctx.visit_tick_world_manifest_drop_source(&source, 0)",
     );
     assert!(ctx.is_poisoned());
     assert_eq!(source, manifest());
     assert_eq!(memory.used(), 1024);
     drop(ctx);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_world_manifest_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

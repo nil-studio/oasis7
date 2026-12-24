@@ -150,8 +150,8 @@ fn formal_effect_store_rejects_identity_payload_rewrite_and_poison_fails_closed(
         conflicting_intent,
     )
     .unwrap();
-    assert!(store.observe(&conflicting).is_err());
-    assert!(store.read(&first.identity).is_err());
+    assert_effect_delivery_store_err(&store.observe(&conflicting), "store.observe(&conflicting)");
+    assert_effect_delivery_store_err(&store.read(&first.identity), "store.read(&first.identity)");
 }
 
 #[test]
@@ -205,14 +205,33 @@ fn formal_effect_store_rejects_mutated_fields_even_when_source_marker_is_reused(
     store.observe(&first).unwrap();
     let mut altered = first.clone();
     altered.target_id = "attacker.target".into();
-    assert!(store.observe(&altered).is_err());
+    assert_effect_delivery_store_err(&store.observe(&altered), "store.observe(&altered)");
 }
 
 #[test]
 fn formal_effect_store_exclusive_lock_rejects_second_dispatcher() {
     let root = PrivateTestRoot::new();
     let first = FormalEffectDeliveryStore::open(&root.store_path()).unwrap();
-    assert!(FormalEffectDeliveryStore::open(&root.store_path()).is_err());
+    assert_effect_delivery_store_err(
+        &FormalEffectDeliveryStore::open(&root.store_path()),
+        "FormalEffectDeliveryStore::open(&root.store_path())",
+    );
     drop(first);
     assert!(FormalEffectDeliveryStore::open(&root.store_path()).is_ok());
+}
+
+fn assert_effect_delivery_store_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

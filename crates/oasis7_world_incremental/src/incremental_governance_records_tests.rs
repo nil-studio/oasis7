@@ -143,7 +143,10 @@ fn closed_relative_tuple_parser_preserves_original_member_keys_and_rejects_other
         key_read::parse(&key, GovernanceRecordKindV1::Proposal).unwrap(),
         GovernanceCellV1::Snapshot(" raw\0界 ", GovernanceSnapshotColumnV1::AgentId)
     );
-    assert!(key_read::parse(&key, GovernanceRecordKindV1::Vote).is_err());
+    assert_incremental_governance_records_err(
+        &key_read::parse(&key, GovernanceRecordKindV1::Vote),
+        "key_read::parse(&key, GovernanceRecordKindV1::Vote)",
+    );
     let options = pair(&record, &text("options"));
     let mut index = vec![2];
     index.extend_from_slice(&u64::MAX.to_be_bytes());
@@ -155,21 +158,40 @@ fn closed_relative_tuple_parser_preserves_original_member_keys_and_rejects_other
         .unwrap(),
         GovernanceCellV1::Option(u64::MAX)
     );
-    assert!(
-        key_read::parse(
+    assert_incremental_governance_records_err(
+        &key_read::parse(
             &semantic(pair(&options, &text("0"))),
-            GovernanceRecordKindV1::Proposal
-        )
-        .is_err()
+            GovernanceRecordKindV1::Proposal,
+        ),
+        "key_read::parse( &semantic(pair(&options, &text(\"0\"))), GovernanceRec...",
     );
-    assert!(
-        key_read::parse(
+    assert_incremental_governance_records_err(
+        &key_read::parse(
             &semantic(pair(&pair(&snapshot, &text("k")), &text("unknown"))),
-            GovernanceRecordKindV1::Proposal
-        )
-        .is_err()
+            GovernanceRecordKindV1::Proposal,
+        ),
+        "key_read::parse( &semantic(pair(&pair(&snapshot, &text(\"k\")), &text(\"...",
     );
     let mut trailing = key;
     trailing.push(0);
-    assert!(key_read::parse(&trailing, GovernanceRecordKindV1::Proposal).is_err());
+    assert_incremental_governance_records_err(
+        &key_read::parse(&trailing, GovernanceRecordKindV1::Proposal),
+        "key_read::parse(&trailing, GovernanceRecordKindV1::Proposal)",
+    );
+}
+
+fn assert_incremental_governance_records_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

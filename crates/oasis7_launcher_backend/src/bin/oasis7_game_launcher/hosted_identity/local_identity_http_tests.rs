@@ -486,16 +486,17 @@ fn ordinary_resume_bad_proofs_and_unrelated_ceremonies_never_grant_retry() {
     let old = sign(&key, server.post(OPTIONS, &h, &options(&key, "enroll")));
     let login = sign(&key, server.post(OPTIONS, &h, &options(&key, "resume")));
     assert_eq!(server.post(COMPLETE, &h, &login).status, 401);
-    let mut invalid = recover(&key, &old);
+    let base_recover = recover(&key, &old);
+    let mut invalid = base_recover.clone();
     invalid["intent"] = json!("enroll");
     assert_eq!(server.post(OPTIONS, &h, &invalid).status, 400);
     for invalid_id in [Value::Null, json!("a".repeat(42)), json!("!".repeat(43))] {
-        let mut malformed = recover(&key, &old);
+        let mut malformed = base_recover.clone();
         malformed["enrollment_operation_id"] = invalid_id;
         assert_eq!(server.post(OPTIONS, &h, &malformed).status, 400);
     }
     for (signer, req) in [
-        (&foreign, recover(&key, &old)),
+        (&foreign, base_recover),
         (&foreign, recover(&foreign, &old)),
         (&key, recover(&key, &login)),
     ] {
