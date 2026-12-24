@@ -550,6 +550,8 @@ impl<'id, 's, 'b, B: PaidControlBacking>
         #[cfg(any(test, feature = "test-support"))]
         let _block = host::span(|t| &mut t.block_ns);
         let stop_ref = budget.stop_flag();
+        #[cfg(test)]
+        self.cancel_at_parallel_wait_if_armed(stop_ref);
         loop {
             let mut ready = None;
             let poll_res = budget.with_call(|scope| {
