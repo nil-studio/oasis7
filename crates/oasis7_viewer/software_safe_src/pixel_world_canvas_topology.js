@@ -265,7 +265,7 @@ export function drawTacticalCoordinateAxes(
   const showTrackerX = trackerX !== null
     && trackerX >= 224
     && trackerX <= rightSafeLimit
-    && !(focusActive && renderState?.selection?.id && trackerX >= width * 0.33 && trackerX <= width * 0.72);
+    && !(focusActive && renderState?.selection?.id && trackerX >= width * 0.19 && trackerX <= width * 0.74);
   const showTrackerY = trackerY !== null && trackerY >= (focusActive ? 172 : 132) && trackerY <= (focusActive ? height - 136 : height - 346);
 
   // Top X-axis calibrated survey rail
