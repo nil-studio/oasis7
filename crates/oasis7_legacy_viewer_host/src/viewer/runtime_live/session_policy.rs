@@ -54,6 +54,7 @@ impl RuntimeSessionPolicy {
     }
 
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn register_session(
         &mut self,
         player_id: &str,
@@ -416,7 +417,7 @@ pub(super) fn location_id_for_pos(pos: GeoPos) -> String {
     format!("runtime:{}:{}:{}", pos.x_cm, pos.y_cm, pos.z_cm)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod hosted_authorization_tests {
     use super::*;
     use crate::viewer::auth::test_hosted_authorization_context;

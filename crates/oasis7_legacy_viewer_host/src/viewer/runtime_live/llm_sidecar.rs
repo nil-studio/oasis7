@@ -574,16 +574,19 @@ impl RuntimeLlmSidecar {
         Ok(())
     }
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(in crate::viewer::runtime_live) fn pending_actions_empty(&self) -> bool {
         self.pending_actions.is_empty()
     }
 
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(in crate::viewer::runtime_live) fn provider_contexts_empty(&self) -> bool {
         self.provider_contexts.is_empty()
     }
 
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(in crate::viewer::runtime_live) fn provider_has_terminal_status(
         &self,
         status: &str,
@@ -594,6 +597,7 @@ impl RuntimeLlmSidecar {
     }
 
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(in crate::viewer::runtime_live) fn provider_memory_store(&self) -> &MemoryWriteStore {
         &self.provider_memory_store
     }
@@ -1140,7 +1144,7 @@ impl RuntimeLlmSidecar {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_sidecar_budget_tests.rs"]
 mod budget_tests;
 #[cfg(test)]
@@ -1153,11 +1157,11 @@ pub(in crate::viewer::runtime_live) mod service_feedback_ack;
 #[path = "llm_sidecar_service_orphan_recovery.rs"]
 pub(in crate::viewer::runtime_live) mod service_orphan_recovery;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "agent_service_identity_tests.rs"]
 mod hosted_identity_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod canonical_sidecar_contract_tests {
     use super::*;
 

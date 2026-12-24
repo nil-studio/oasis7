@@ -9,7 +9,7 @@ use super::*;
 use crate::runtime::{RuntimeFeedbackProjectionV1, RuntimeFeedbackRequestV1};
 use oasis7_simulator::AgentDecision;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "provider_action_service_tests.rs"]
 mod canonical_service_fencing_tests;
 

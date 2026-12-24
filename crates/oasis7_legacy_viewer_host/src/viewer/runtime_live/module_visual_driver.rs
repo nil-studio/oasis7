@@ -6,6 +6,8 @@
 //! without exposing an environment gate, file-backed command channel, or
 //! synthetic module installation hook in release builds.
 
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
+
 use crate::runtime::{World as RuntimeWorld, WorldEventBody as RuntimeWorldEventBody};
 use oasis7_agent_api::world_entity::{ModuleVisualAnchor, ModuleVisualEntity};
 use oasis7_simulator::WorldModel;
@@ -312,7 +314,7 @@ fn ack_path_for(command_path: &Path) -> PathBuf {
     PathBuf::from(ack_path)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     use crate::runtime::WorldEventBody;

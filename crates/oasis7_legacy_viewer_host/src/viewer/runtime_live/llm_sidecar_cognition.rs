@@ -955,10 +955,10 @@ use oasis7_world_service::provider_context::{
     ProviderCapabilityContext, provider_capability_context,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_sidecar_cognition_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_sidecar_host_goal_tests.rs"]
 mod host_goal_tests;

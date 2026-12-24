@@ -97,7 +97,7 @@ impl<'a> RuntimePowerFacts<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "power_quote_facts_tests.rs"]
 mod facts_tests;
 

@@ -129,7 +129,7 @@ impl Write for ResponseOutbox {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     fn outbox(frame_bytes: usize, turn_bytes: usize, frames: usize) -> ResponseOutbox {

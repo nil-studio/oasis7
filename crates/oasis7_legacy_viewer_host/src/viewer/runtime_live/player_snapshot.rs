@@ -325,6 +325,6 @@ fn backpressure_card(state: &WorldState, operator: &str) -> Option<Value> {
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "player_snapshot_tests.rs"]
 mod tests;

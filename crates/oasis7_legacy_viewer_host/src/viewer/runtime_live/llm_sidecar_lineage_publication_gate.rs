@@ -151,6 +151,6 @@ impl crate::viewer::ViewerRuntimeLiveServer {
         }
     }
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_sidecar_lineage_publication_tests.rs"]
 mod tests;

@@ -7,6 +7,7 @@ use super::support::{
 };
 use crate::geometry::{GeoPos, space_distance_cm};
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
 use crate::runtime::RejectReason as RuntimeRejectReason;
 use crate::runtime::{
     AgentActivityStatus, DomainEvent as RuntimeDomainEvent, WorldEvent as RuntimeWorldEvent,
@@ -18,6 +19,7 @@ use oasis7_agent_api::{
 };
 use oasis7_client_api::{provider_phase1_required_actions, provider_phase1_required_capabilities};
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
 use oasis7_simulator::RejectReason as SimulatorRejectReason;
 use oasis7_simulator::{
     Agent, AgentActivityProjectionV1, AgentExecutionDebugContext, Factory, Location, ResourceOwner,
@@ -35,10 +37,10 @@ pub(super) use mapping_events::{
     runtime_fallback_event_kind, runtime_reject_reason_to_simulator, runtime_structured_event,
     seed_location_id_for_agent_or_pos, seed_location_id_for_pos,
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "mapping_module_visual_tests.rs"]
 mod module_visual_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "mapping_seed_tests.rs"]
 mod seed_tests;
 
@@ -713,6 +715,6 @@ pub(super) fn map_runtime_domain_event(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "mapping_tests.rs"]
 mod tests;

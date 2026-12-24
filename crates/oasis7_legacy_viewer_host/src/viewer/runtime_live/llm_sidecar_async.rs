@@ -1076,6 +1076,6 @@ pub(super) fn runtime_provider_failure(
         .map_err(|error| format!("CognitionTurnFailed failed: {error:?}"))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_sidecar_async_feedback_recovery_tests.rs"]
 mod feedback_recovery_admission_tests;

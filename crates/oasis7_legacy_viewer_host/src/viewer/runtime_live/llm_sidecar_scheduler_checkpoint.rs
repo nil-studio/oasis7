@@ -160,6 +160,6 @@ impl RuntimeLlmSidecar {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_sidecar_scheduler_checkpoint_tests.rs"]
 mod tests;
