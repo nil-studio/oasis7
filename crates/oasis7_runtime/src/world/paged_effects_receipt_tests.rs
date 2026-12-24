@@ -240,17 +240,16 @@ fn receipt_rejections_leave_world_and_ledger_uninstalled() {
             let prepared = result.unwrap();
             let guard = tx.guard();
             let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
-            assert!(
-                prepared
-                    .qualify(
-                        sealed.binding(),
-                        &sealed.transition().record.after,
-                        &mut ctx
-                    )
-                    .is_err()
+            assert_paged_effects_receipt_err(
+                &prepared.qualify(
+                    sealed.binding(),
+                    &sealed.transition().record.after,
+                    &mut ctx,
+                ),
+                "prepared .qualify( sealed.binding(), &sealed.transition().record.afte...",
             );
         } else {
-            assert!(result.is_err());
+            assert_paged_effects_receipt_err(&result, "result");
         }
         assert_eq!(cold.state().world.snapshot(), before);
         assert_eq!(&**cold.state().roots, &**roots);
@@ -344,7 +343,7 @@ fn partial_receipt_batch_resource_and_unknown_durability_never_install() {
             1 << 20,
         );
         if mode < 2 {
-            assert!(prepared.is_err());
+            assert_paged_effects_receipt_err(&prepared, "prepared");
             drop(prepared);
             assert!(ctx.is_poisoned());
             drop(tx);
@@ -403,4 +402,20 @@ fn ordinary_profile_some_birth_without_qualified_world_stays_rejected() {
         }))
     ));
     assert_eq!(cold.state().world.snapshot(), before);
+}
+
+fn assert_paged_effects_receipt_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

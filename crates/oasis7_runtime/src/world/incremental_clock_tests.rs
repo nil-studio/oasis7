@@ -41,8 +41,9 @@ fn literal(time: u64, metadata: bool) -> (Vec<u8>, Vec<u8>) {
 fn clock_genesis_matches_registered_unit_u64_literal_profile() {
     let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
     let _source = memory.reserve(8192, MemoryClass::Ordinary).unwrap();
+    let base_world = World::new();
     for time in [0, 11, u64::MAX] {
-        let mut world = World::new();
+        let mut world = base_world.clone();
         world.state.time = time;
         let mut fields = Vec::new();
         world

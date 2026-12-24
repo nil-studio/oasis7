@@ -33,8 +33,8 @@ fn final_budget_cleanup_rolls_back_five_ledgers_then_completes() {
     let (mut r, p, old, terminal, authority) = final_fixture();
     let before = r.rejected_wait_test_ledger_digests();
     let staged = std::cell::RefCell::new(None);
-    assert!(
-        r.with_completed_final_budget_cleanup_observed(
+    assert_terminal_budget_err(
+        &r.with_completed_final_budget_cleanup_observed(
             "agent-1",
             &p,
             &old,
@@ -44,9 +44,9 @@ fn final_budget_cleanup_rolls_back_five_ledgers_then_completes() {
             |hashes| {
                 *staged.borrow_mut() = Some(hashes);
                 Err("genuine persistence failure".into())
-            }
-        )
-        .is_err()
+            },
+        ),
+        "r.with_completed_final_budget_cleanup_observed( \"agent-1\", &p, &old, ...",
     );
     assert_ne!(staged.into_inner().unwrap(), before);
     assert_eq!(r.rejected_wait_test_ledger_digests(), before);
@@ -70,8 +70,8 @@ fn final_budget_changed_local_identity_or_budget_never_persists() {
         }
         let before = r.rejected_wait_test_ledger_digests();
         let persisted = std::cell::Cell::new(false);
-        assert!(
-            r.with_completed_final_budget_cleanup(
+        assert_terminal_budget_err(
+            &r.with_completed_final_budget_cleanup(
                 "agent-1",
                 &p,
                 &old,
@@ -81,10 +81,9 @@ fn final_budget_changed_local_identity_or_budget_never_persists() {
                 || {
                     persisted.set(true);
                     Ok(())
-                }
-            )
-            .is_err(),
-            "{field}"
+                },
+            ),
+            field,
         );
         assert!(!persisted.get());
         assert_eq!(r.rejected_wait_test_ledger_digests(), before);
@@ -107,8 +106,8 @@ fn final_budget_changed_proposal_or_completed_delta_never_persists() {
         terminal.refresh_status_digest();
         let before = r.rejected_wait_test_ledger_digests();
         let persisted = std::cell::Cell::new(false);
-        assert!(
-            r.with_completed_final_budget_cleanup(
+        assert_terminal_budget_err(
+            &r.with_completed_final_budget_cleanup(
                 "agent-1",
                 &p,
                 &old,
@@ -118,12 +117,27 @@ fn final_budget_changed_proposal_or_completed_delta_never_persists() {
                 || {
                     persisted.set(true);
                     Ok(())
-                }
-            )
-            .is_err(),
-            "{field}"
+                },
+            ),
+            field,
         );
         assert!(!persisted.get());
         assert_eq!(r.rejected_wait_test_ledger_digests(), before);
+    }
+}
+
+fn assert_terminal_budget_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

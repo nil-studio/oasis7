@@ -132,10 +132,16 @@ fn closed_allocator_bytes_preserve_event_and_reject_cross_family_values() {
             assert_eq!(&bytes[..length], expected);
         }
         assert_eq!(allocator.decode(&bytes[..length]).unwrap(), value);
-        assert!(allocator.decode(&bytes[..length - 1]).is_err());
+        assert_incremental_allocators_err(
+            &allocator.decode(&bytes[..length - 1]),
+            "allocator.decode(&bytes[..length - 1])",
+        );
         for other in RuntimeAllocatorV1::ALL {
             if other != allocator {
-                assert!(other.decode(&bytes[..length]).is_err());
+                assert_incremental_allocators_err(
+                    &other.decode(&bytes[..length]),
+                    "other.decode(&bytes[..length])",
+                );
             }
         }
     }
@@ -277,7 +283,7 @@ fn allocator_errors_poison_prior_typed_allocation() {
                 cancelled: || mode == 3,
             },
         );
-        assert!(result.is_err(), "failure mode {mode}");
+        assert_incremental_allocators_err(&result, format!("failure mode {mode}"));
         let guard = txn.guard();
         assert!(matches!(
             txn.seal(&guard, &parent.fence().unwrap(), 0),
@@ -378,5 +384,21 @@ fn final_allocator_cancellation_poison_keeps_no_successful_prefix() {
             txn.seal(&guard, &parent.fence().unwrap(), 0),
             Err(ExecutionError::Aborted)
         ));
+    }
+}
+
+fn assert_incremental_allocators_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

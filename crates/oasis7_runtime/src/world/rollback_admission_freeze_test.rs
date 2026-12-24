@@ -124,13 +124,12 @@ fn rollback_admission_freeze_blocks_removed_install_and_upgrade() {
 #[test]
 fn rollback_admission_freeze_blocks_generic_activation_and_preserves_good_target() {
     let (mut world, removed) = rolled_back();
-    assert!(
-        world
-            .validate_module_changes(&crate::ModuleChangeSet {
-                register: vec![removed.clone()],
-                ..Default::default()
-            })
-            .is_err()
+    assert_rollback_admission_freeze_err(
+        &world.validate_module_changes(&crate::ModuleChangeSet {
+            register: vec![removed.clone()],
+            ..Default::default()
+        }),
+        "world .validate_module_changes(&crate::ModuleChangeSet { register: ve...",
     );
     let error = world
         .validate_module_changes(&crate::ModuleChangeSet {
@@ -144,7 +143,10 @@ fn rollback_admission_freeze_blocks_generic_activation_and_preserves_good_target
     assert!(format!("{error:?}").contains("admission frozen"));
     let good = manifest(&mut world, "1.0.0");
     assert!(world.ensure_module_admission_allowed(&good).is_ok());
-    assert!(world.ensure_module_admission_allowed(&removed).is_err());
+    assert_rollback_admission_freeze_err(
+        &world.ensure_module_admission_allowed(&removed),
+        "world.ensure_module_admission_allowed(&removed)",
+    );
     let error = world
         .validate_module_changes(&crate::ModuleChangeSet {
             upgrade: vec![crate::ModuleUpgrade {
@@ -198,7 +200,10 @@ fn rollback_admission_freeze_supports_legacy_snapshot_missing_instance_hash() {
         },
     )
     .unwrap();
-    assert!(restored.ensure_module_admission_allowed(&removed).is_err());
+    assert_rollback_admission_freeze_err(
+        &restored.ensure_module_admission_allowed(&removed),
+        "restored.ensure_module_admission_allowed(&removed)",
+    );
     let replayed = World::from_snapshot(before, restored.journal().clone()).unwrap();
     assert_eq!(replayed.state, restored.state);
     assert_eq!(
@@ -233,4 +238,20 @@ fn rollback_admission_freeze_rejects_frozen_rollback_target_without_partial_effe
         &world.journal().events.last().unwrap().body,
         WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
     ));
+}
+
+fn assert_rollback_admission_freeze_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

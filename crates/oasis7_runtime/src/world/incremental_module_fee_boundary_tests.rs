@@ -58,10 +58,11 @@ fn assert_body<M: MerkleNodeReader, E: FnMut() -> Option<ValueTreeError>, C: FnM
 }
 #[test]
 fn typed_same_kind_zero_and_rejected_event_keep_original_world_results() {
+    let base_world = world();
     for mode in 0..4 {
         let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
         let _fixture = memory.reserve(16 << 20, MemoryClass::Ordinary).unwrap();
-        let mut original = world();
+        let mut original = base_world.clone();
         if mode == 1 {
             original.state.resources.clear();
             original
@@ -465,6 +466,7 @@ fn zero_compute_fee_preserves_present_zero_and_absent_treasury() {
     assert_body(&mut ctx, 12);
 }
 fn exercise_unmodified_body_kind(sizes: &[usize]) {
+    let base_world = world();
     let mut expected = None;
     for &length in sizes {
         let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
@@ -473,7 +475,7 @@ fn exercise_unmodified_body_kind(sizes: &[usize]) {
         let input = input_memory
             .reserve(length + 4096, MemoryClass::Ordinary)
             .unwrap();
-        let mut original = world();
+        let mut original = base_world.clone();
         original
             .state
             .agents

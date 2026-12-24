@@ -220,14 +220,14 @@ fn actual_actor_branch_preserves_original_accepted_and_latest_cross_family_resul
 
 #[test]
 fn foreign_or_wrong_identity_final_action_poison_before_any_accepted_or_result() {
+    let mut base_world = World::new();
+    base_world
+        .pending_actions
+        .push_back(original(7, accepted_original()));
     for wrong_id in [false, true] {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
-        let mut world = World::new();
-        world
-            .pending_actions
-            .push_back(original(7, accepted_original()));
-        let owner = owner(world, &p);
+        let owner = owner(base_world.clone(), &p);
         let mut io = quota();
         let cancel: Box<dyn FnMut() -> bool> = Box::new(no_stop);
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
@@ -733,8 +733,9 @@ fn selected_observation_budget_and_cancellation_preserve_owner_and_original_fifo
     use oasis7_world_state::control_page_cbor::ControlPageError;
     use std::cell::Cell;
 
+    let base_source = observation_world();
     for cancel in [false, true] {
-        let mut source = observation_world();
+        let mut source = base_source.clone();
         let action = observation_action("actor", 11);
         let action_id = source.submit_action(action.clone());
         let treasury = source.state.resources.clone();

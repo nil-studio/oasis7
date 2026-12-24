@@ -681,10 +681,9 @@ fn run_family_qualification(compression: PageCompression) {
     proof
         .validate_binding(&digest, MemoryClass::Ordinary)
         .unwrap();
-    assert!(
-        proof
-            .validate_binding(&digest, MemoryClass::Recovery)
-            .is_err()
+    assert_artifact_resources_qual_err(
+        &proof.validate_binding(&digest, MemoryClass::Recovery),
+        "proof .validate_binding(&digest, MemoryClass::Recovery)",
     );
     let other_memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
     assert!(!proof.uses_budget(&other_memory));
@@ -695,10 +694,9 @@ fn run_family_qualification(compression: PageCompression) {
         .find(|root| root.namespace == StateNamespaceV1::Authorization)
         .unwrap()
         .clone_from(&StateRootV1::empty(StateNamespaceV1::Authorization).unwrap());
-    assert!(
-        proof
-            .validate_binding(&other_roots.digest().unwrap(), MemoryClass::Ordinary)
-            .is_err()
+    assert_artifact_resources_qual_err(
+        &proof.validate_binding(&other_roots.digest().unwrap(), MemoryClass::Ordinary),
+        "proof .validate_binding(&other_roots.digest().unwrap(), MemoryClass::...",
     );
 }
 
@@ -749,10 +747,9 @@ fn run_absent_optional_qualification(compression: PageCompression) {
     qualified
         .validate_binding(&identity, MemoryClass::Ordinary)
         .unwrap();
-    assert!(
-        qualified
-            .validate_binding(&identity, MemoryClass::Recovery)
-            .is_err()
+    assert_artifact_resources_qual_err(
+        &qualified.validate_binding(&identity, MemoryClass::Recovery),
+        "qualified .validate_binding(&identity, MemoryClass::Recovery)",
     );
 }
 
@@ -768,3 +765,19 @@ mod readmission_tests;
 #[cfg(feature = "test_tier_full")]
 #[path = "incremental_runtime_artifact_resources_pages.rs"]
 mod pages;
+
+fn assert_artifact_resources_qual_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

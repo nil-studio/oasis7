@@ -922,7 +922,10 @@ fn mixed_frame_late_nonce_and_budget_failures_keep_live_world_and_error_fees() {
             assert_eq!((cold1.calls, cold2.calls, never.calls), (1, 1, 0));
             assert!(ctx.is_poisoned());
             let guard = tx.guard();
-            assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+            assert_paged_mixed_frame_err(
+                &tx.seal_with_binding(&guard, &fence, tick),
+                "tx.seal_with_binding(&guard, &fence, tick)",
+            );
             drop(guard);
             assert_eq!(std::ptr::from_ref(&*cold.state().world), address);
             assert_eq!(cold.state().world.snapshot(), snapshot_before);
@@ -1065,7 +1068,7 @@ fn mixed_frame_late_cancel_memory_and_panic_never_install_prior_command_prefixes
             }));
             assert_eq!((cold1.calls, cold2.calls, third.inner.calls), (1, 1, 1));
             if mode == 2 {
-                assert!(result.is_err());
+                assert_paged_mixed_frame_err(&result, "result");
             } else {
                 let error = match result.unwrap() {
                     Err(error) => error,
@@ -1084,7 +1087,10 @@ fn mixed_frame_late_cancel_memory_and_panic_never_install_prior_command_prefixes
             }
             assert!(ctx.is_poisoned());
             let guard = tx.guard();
-            assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+            assert_paged_mixed_frame_err(
+                &tx.seal_with_binding(&guard, &fence, tick),
+                "tx.seal_with_binding(&guard, &fence, tick)",
+            );
             drop(guard);
             assert_eq!(cold.state().world.snapshot(), snapshot_before);
             assert_eq!(cold.roots(), &roots_before);
@@ -1100,3 +1106,19 @@ fn mixed_frame_late_cancel_memory_and_panic_never_install_prior_command_prefixes
 
 #[path = "paged_mixed_frame_qualification_tests.rs"]
 mod qualification;
+
+fn assert_paged_mixed_frame_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}
