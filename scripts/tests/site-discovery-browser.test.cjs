@@ -142,18 +142,21 @@ const origin=process.env.OASIS7_SITE_QA_URL || 'http://127.0.0.1:48760';
   await c.close();record(locale+' failed concept media and runtime reduced-motion retain readable controls and FAQ');
  }
  const files=['oasis7-windows-x64.exe','oasis7-macos-x64.dmg','oasis7-linux-x64.deb','oasis7-checksums.txt'];
- for(const locale of ['zh-CN','en-US']) for(const scenario of ['full','no-platform','no-checksum','invalid','timeout']){
+ const pinnedTag='2026-06-03_v2';
+ for(const locale of ['zh-CN','en-US']) for(const scenario of ['full','no-platform','no-checksum','invalid','timeout','unexpected-tag']){
   const c=await context({locale});let requestUrl;await c.route('https://api.github.com/**',async r=>{
    requestUrl=r.request().url();
    if(scenario==='timeout')return r.abort();
+   const responseTag=scenario==='unexpected-tag'?'qa-candidate':pinnedTag;
    const names=files.filter(n=>!(scenario==='no-platform'&&n===files[0])&&!(scenario==='no-checksum'&&n===files[3]));
-   await r.fulfill({json:{tag_name:'qa-candidate',published_at:scenario==='invalid'?'bad':'2026-10-14T00:00:00Z',assets:names.map(name=>({name,browser_download_url:`https://github.com/nil-studio/oasis7/releases/download/qa-candidate/${name}`}))}});
+   await r.fulfill({json:{tag_name:responseTag,published_at:scenario==='invalid'?'bad':'2026-06-03T00:00:00Z',assets:names.map(name=>({name,browser_download_url:`https://github.com/nil-studio/oasis7/releases/download/${responseTag}/${name}`}))}});
   });const p=await c.newPage();await p.goto(origin+(locale==='zh-CN'?'/':'/en/'));await p.locator('[data-preview-details] > summary').click();await p.locator('[data-download-platform-button="windows"]').click();
   await p.waitForTimeout(150);
-  assert.equal(requestUrl,'https://api.github.com/repos/nil-studio/oasis7/releases/latest');
+  assert.equal(requestUrl,'https://api.github.com/repos/nil-studio/oasis7/releases/tags/'+pinnedTag);
   const tag=await p.locator('[data-release-tag]').innerText();const href=await p.locator('[data-download-primary-link]').getAttribute('href');
-  if(scenario==='invalid'||scenario==='timeout'){assert.equal(tag,'2026-06-03_v2');assert.equal(href,'https://github.com/nil-studio/oasis7/releases/download/2026-06-03_v2/'+files[0]);}
-  else {assert.equal(tag,'qa-candidate');if(scenario==='full')assert.equal(href,'https://github.com/nil-studio/oasis7/releases/download/qa-candidate/'+files[0]);else assert.equal(href,null);}
+  assert.equal(tag,pinnedTag);
+  if(scenario==='no-platform'||scenario==='no-checksum'){assert.equal(href,null);assert.equal(await p.locator('[data-download-primary-link]').getAttribute('aria-disabled'),'true');}
+  else {assert.equal(href,'https://github.com/nil-studio/oasis7/releases/download/'+pinnedTag+'/'+files[0]);}
   await c.close();record(locale+' release '+scenario+' coherent metadata/assets or safe fallback');
  }
  for (const userAgent of ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile', 'Mozilla/5.0 (Windows NT 10.0; ARM64)', 'Mozilla/5.0 (X11; Linux aarch64)']) {
@@ -220,6 +223,160 @@ const origin=process.env.OASIS7_SITE_QA_URL || 'http://127.0.0.1:48760';
   await p.locator('[data-story-src$="chapter-01.md"]').first().click();await p.waitForFunction(()=>document.querySelector('[data-story-reader]').getAttribute('data-reader-state')==='ready');
   assert.ok((await p.locator('[data-story-content]').innerText()).includes('Fresh after retry'));await c.close();record('same chapter retry ignores late cache writer');
  }
+ // Full public route matrix: 200% browser page zoom, WCAG contrast, 44px targets, skip-link/keyboard focus & S6 resource/LCP/CLS budgets.
+ const affectedRoutes=['/','/en/','/observations/','/en/observations/','/devlog/','/en/devlog/','/devlog/first-iron-batch/','/en/devlog/first-iron-batch/','/devlog/discovery-first/','/en/devlog/discovery-first/','/story/'];
+ fs.mkdirSync(out,{recursive:true});
+ for(const route of affectedRoutes){
+  const locale=route.startsWith('/en/')?'en-US':'zh-CN';
+  const c=await context({locale});await c.route('https://api.github.com/**',r=>r.abort());const p=await c.newPage();
+  for(const width of [360,390,768,1024,1440]){
+   const height=width===360?800:width===390?844:900;
+   await p.setViewportSize({width,height});await p.goto(origin+route);
+   if(route==='/story/')await p.waitForFunction(()=>document.querySelector('[data-story-reader]')?.dataset.readerState==='ready');
+   const zoomState=await p.evaluate(()=>{
+    document.documentElement.style.zoom='2';
+    const clientW=document.documentElement.clientWidth;
+    const scrollW=document.documentElement.scrollWidth;
+    const h1=document.querySelector('main h1')?.getBoundingClientRect();
+    const primaryLink=document.querySelector('main a[href], main summary, main button')?.getBoundingClientRect();
+    document.documentElement.style.zoom='';
+    return {clientW,scrollW,h1Ok:Boolean(h1&&h1.width>0&&h1.height>0),ctaOk:Boolean(primaryLink&&primaryLink.width>0&&primaryLink.height>0)};
+   });
+   assert.ok(zoomState.scrollW<=zoomState.clientW+1,JSON.stringify({route,width,zoomState}));
+   assert.equal(zoomState.h1Ok,true,route+' h1 at 200% zoom');
+   assert.equal(zoomState.ctaOk,true,route+' primary action at 200% zoom');
+  }
+  await c.close();record(route+' 200 percent browser page zoom across 5 viewports without overflow');
+ }
+ const evaluateRouteContrastAndTargets=async(page)=>page.evaluate(()=>{
+  const parseRgba=(str)=>{const m=str.match(/rgba?\(([^)]+)\)/);if(!m)return [0,0,0,0];const v=m[1].split(/[,\s/]+/).filter(Boolean).map(Number);return [v[0]||0,v[1]||0,v[2]||0,v[3]===undefined?1:v[3]];};
+  const blend=(fg,bg)=>{const a=fg[3]+bg[3]*(1-fg[3]);if(a===0)return [0,0,0,0];return [(fg[0]*fg[3]+bg[0]*bg[3]*(1-fg[3]))/a,(fg[1]*fg[3]+bg[1]*bg[3]*(1-fg[3]))/a,(fg[2]*fg[3]+bg[2]*bg[3]*(1-fg[3]))/a,a];};
+  const effectiveBg=(el)=>{
+   const layers=[];let cur=el;let paperFallback=false;
+   while(cur&&cur.nodeType===1){
+    if(cur.matches&&cur.matches('.reader-panel, .reader-nav'))paperFallback=true;
+    const bg=parseRgba(getComputedStyle(cur).backgroundColor);
+    if(bg[3]>0)layers.push(bg);
+    if(bg[3]>=1)break;
+    cur=cur.parentElement;
+   }
+   let acc=paperFallback?[238,232,216,1]:[7,13,18,1];
+   for(let i=layers.length-1;i>=0;i--)acc=blend(layers[i],acc);
+   return acc;
+  };
+  const lum=([r,g,b])=>{const f=(c)=>{const s=c/255;return s<=0.03928?s/12.92:Math.pow((s+0.055)/1.055,2.4);};return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b);};
+  const contrast=(c1,c2)=>{const l1=lum(c1),l2=lum(c2);return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);};
+  const violations=[];
+  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  let node;
+  while((node=walker.nextNode())){
+   if(!node.nodeValue.trim())continue;
+   const el=node.parentElement;
+   if(!el||el.closest('[hidden], details:not([open]) > :not(summary), .skip-link:not(:focus)'))continue;
+   const cs=getComputedStyle(el);
+   if(cs.display==='none'||cs.visibility==='hidden'||parseFloat(cs.opacity)===0)continue;
+   const rect=el.getBoundingClientRect();if(rect.width===0||rect.height===0)continue;
+   const bg=effectiveBg(el);const fg=blend(parseRgba(cs.color),bg);
+   const r=contrast(fg,bg);const fs=parseFloat(cs.fontSize);
+   const bold=parseInt(cs.fontWeight,10)>=700||cs.fontWeight==='bold';
+   const minR=(fs>=24||(fs>=18.66&&bold))?3.0:4.5;
+   if(r<minR)violations.push({tag:el.tagName.toLowerCase(),cls:el.className,text:node.nodeValue.trim().slice(0,28),ratio:Number(r.toFixed(2)),minR});
+  }
+  const undersized=Array.from(document.querySelectorAll('button, .button, [data-menu-toggle], .lang-icon-button, summary')).filter(el=>{
+   if(el.closest('[hidden], details:not([open]) > :not(summary)'))return false;
+   const cs=getComputedStyle(el);const r=el.getBoundingClientRect();
+   return cs.display!=='none'&&cs.visibility!=='hidden'&&r.width>0&&r.height>0&&r.height<43.5;
+  }).map(el=>({tag:el.tagName.toLowerCase(),cls:el.className,h:Number(el.getBoundingClientRect().height.toFixed(1))}));
+  return {violations,undersized};
+ });
+ const s6Metrics=[];
+ for(const vp of [{width:1440,height:900},{width:390,height:844}]){
+  for(const route of affectedRoutes){
+   const locale=route.startsWith('/en/')?'en-US':'zh-CN';
+   const c=await context({locale,viewport:vp,reducedMotion:'no-preference'});
+   await c.route('https://api.github.com/**',r=>r.abort());
+   await c.route('https://fonts.googleapis.com/**',r=>r.abort());
+   await c.route('https://fonts.gstatic.com/**',r=>r.abort());
+   await c.addInitScript(()=>{
+    window.__s6Perf={lcpMs:0,cls:0};
+    new PerformanceObserver(list=>{for(const e of list.getEntries())window.__s6Perf.lcpMs=e.startTime;}).observe({type:'largest-contentful-paint',buffered:true});
+    new PerformanceObserver(list=>{for(const e of list.getEntries())if(!e.hadRecentInput)window.__s6Perf.cls+=e.value;}).observe({type:'layout-shift',buffered:true});
+   });
+   const p=await c.newPage();const responses=[];const externalWrites=[];
+   p.on('request',req=>{const u=req.url();if(!u.startsWith(origin)&&!u.startsWith('https://api.github.com/')&&!u.startsWith('https://fonts.'))externalWrites.push(u);});
+   p.on('response',async res=>{
+    try{
+     const u=res.url();if(!u.startsWith(origin))return;
+     const body=await res.body();
+     responses.push({path:new URL(u).pathname,type:res.request().resourceType(),bytes:body.length,status:res.status()});
+    }catch{}
+   });
+   await p.goto(origin+route,{waitUntil:'networkidle'});
+   if(route==='/story/')await p.waitForFunction(()=>document.querySelector('[data-story-reader]')?.dataset.readerState==='ready');
+   await p.waitForTimeout(120);
+   const a11y=await evaluateRouteContrastAndTargets(p);
+   assert.deepEqual(a11y.violations,[],JSON.stringify({route,vp,violations:a11y.violations.slice(0,5)}));
+   assert.deepEqual(a11y.undersized,[],JSON.stringify({route,vp,undersized:a11y.undersized}));
+   assert.deepEqual(externalWrites,[],route+' unexpected external requests');
+   const media=await p.evaluate((vh)=>{
+    const firstScreenSrcs=[];const badImgs=[];
+    for(const img of document.querySelectorAll('img')){
+     const r=img.getBoundingClientRect();const inFirst=r.width>0&&r.height>0&&r.top<vh;
+     if(inFirst&&img.currentSrc)firstScreenSrcs.push(new URL(img.currentSrc).pathname);
+     if(!img.getAttribute('width')||!img.getAttribute('height')||!img.hasAttribute('alt')||(!inFirst&&img.getAttribute('loading')!=='lazy')){
+      badImgs.push({src:img.getAttribute('src'),inFirst,loading:img.getAttribute('loading')});
+     }
+    }
+    return {firstScreenSrcs:[...new Set(firstScreenSrcs)],badImgs,videos:document.querySelectorAll('video, iframe').length,perf:window.__s6Perf};
+   },vp.height);
+   assert.deepEqual(media.badImgs,[],JSON.stringify({route,vp,badImgs:media.badImgs}));
+   assert.equal(media.videos,0,route+' unsolicited video/iframe');
+   const totalBytes=responses.reduce((s,r)=>s+r.bytes,0);
+   const firstScreenImageBytes=responses.filter(r=>media.firstScreenSrcs.includes(r.path)).reduce((s,r)=>s+r.bytes,0);
+   assert.ok(firstScreenImageBytes<=500*1024,JSON.stringify({route,vp,firstScreenImageBytes}));
+   assert.ok(media.perf.cls<=0.1,JSON.stringify({route,vp,cls:media.perf.cls}));
+   assert.ok(media.perf.lcpMs<=2500,JSON.stringify({route,vp,lcpMs:media.perf.lcpMs}));
+   // Skip-link keyboard reachability & visible focus outline across routes.
+   await p.keyboard.press('Tab');
+   const skipFocus=await p.evaluate(()=>{
+    const el=document.activeElement;if(!el)return null;
+    const cs=getComputedStyle(el);
+    return {isSkip:el.classList.contains('skip-link'),outlineStyle:cs.outlineStyle,outlineWidth:parseFloat(cs.outlineWidth)};
+   });
+   assert.equal(skipFocus?.isSkip,true,route+' first Tab targets skip-link');
+   assert.notEqual(skipFocus?.outlineStyle,'none',route+' skip-link focus outline');
+   assert.ok((skipFocus?.outlineWidth||0)>=2,route+' skip-link focus width');
+   await p.keyboard.press('Enter');
+   assert.equal(await p.evaluate(()=>document.activeElement?.id),'top',route+' skip-link moves focus to main#top');
+   s6Metrics.push({route,viewport:`${vp.width}x${vp.height}`,requests:responses.length,totalBytes,firstScreenImageBytes,lcpMs:Math.round(media.perf.lcpMs),cls:Number(media.perf.cls.toFixed(4))});
+   await c.close();
+  }
+ }
+ record('all 11 public routes WCAG contrast, 44px targets, skip-link focus and <=500KB S6 metrics');
+ // Story reader empty and error states retain WCAG >= 4.5:1 contrast on light paper.
+ for(const mode of ['empty','error']){
+  const c=await context({viewport:{width:390,height:844}});
+  await c.route('**/volume-01-chapter-01.md',r=>mode==='error'?r.fulfill({status:404,body:'missing'}):r.fulfill({body:'   '}));
+  const p=await c.newPage();await p.goto(origin+'/story/');
+  await p.waitForFunction((expected)=>document.querySelector('[data-story-reader]')?.getAttribute('data-reader-state')===expected,mode);
+  const a11y=await evaluateRouteContrastAndTargets(p);
+  assert.deepEqual(a11y.violations,[],JSON.stringify({mode,violations:a11y.violations}));
+  assert.deepEqual(a11y.undersized,[],JSON.stringify({mode,undersized:a11y.undersized}));
+  await c.close();record('story reader '+mode+' recovery state preserves WCAG contrast and 44px controls');
+ }
+ // SITE-NAV-OBS-01: keyboard activation focuses section heading before platform buttons and avoids redundant hashchange scroll jumps.
+ for(const locale of ['zh-CN','en-US']){
+  const c=await context({locale,viewport:{width:1440,height:900}});await c.route('https://api.github.com/**',r=>r.abort());
+  const p=await c.newPage();await p.goto(origin+(locale==='zh-CN'?'/':'/en/'));
+  await p.locator('.preview-paths a[href="#package-download"]').focus();
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(()=>document.querySelector('[data-preview-details]')?.open&&document.activeElement?.hasAttribute('data-download-primary-title'));
+  await p.evaluate(()=>{window.__scrollCalls=0;const orig=Element.prototype.scrollIntoView;Element.prototype.scrollIntoView=function(...args){window.__scrollCalls++;return orig.apply(this,args);};window.dispatchEvent(new HashChangeEvent('hashchange'));});
+  await p.waitForTimeout(80);
+  assert.equal(await p.evaluate(()=>window.__scrollCalls),0);
+  await c.close();record(locale+' keyboard package deep link focuses heading and suppresses redundant in-view hashchange scroll');
+ }
+ fs.writeFileSync(path.join(out,'s6-accessibility-perf-metrics.json'),JSON.stringify(s6Metrics,null,2));
  fs.writeFileSync(path.join(out,'behavior-results.json'),JSON.stringify(results,null,2));
  }finally{await browser.close();}
 })();
