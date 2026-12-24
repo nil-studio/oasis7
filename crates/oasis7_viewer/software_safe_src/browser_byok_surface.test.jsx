@@ -336,3 +336,23 @@ it("switches formal providers explicitly, stops old driver, retains account and 
   await onLogout.mock.calls.at(-1)[0]();
   expect(clear).toHaveBeenCalledOnce();
 });
+
+it("reports a resolved paused device model run with bounded actionable guidance", async () => {
+  let listener, snapshot = { phase: "ready", ready: true };
+  const session = { snapshot: () => snapshot, subscribe: cb => { listener = cb; return () => {}; }, stop: vi.fn(), dispose: vi.fn(),
+    modelSession: { subscribe: () => () => {}, snapshot: () => ({ source: "device", checked: true, phase: "ready", stopped: false }) },
+    start: vi.fn(async () => { snapshot = { phase: "paused", ready: false, code: "device_model_unsupported" }; listener(); return snapshot; }) };
+  const view = render(() => <BrowserByokSurface {...ownerProps} config={{ servicePublicKey: "key" }} accountId="account"
+    agentId="agent" ownerSigner={{ publicKey: "owner", sign: vi.fn() }} locale="en" createSession={() => session} />);
+  fireEvent.change(await view.findByRole("combobox", { name: "AI connection" }), { target: { value: "device" } });
+  const checkbox = await view.findByRole("checkbox", { name: /Confirm the actual Agent, Task and goal. Use only installed/ });
+  fireEvent.click(checkbox);
+  const start = view.getByRole("button", { name: "Confirm Agent start" });
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  const alert = await view.findByRole("alert");
+  expect(alert).toHaveTextContent("Review model support, language and device resources");
+  expect(alert).toHaveTextContent("code=device_model_unsupported");
+  expect(session.start).toHaveBeenCalledOnce();
+  expect(view.queryByLabelText("Inference API key")).toBeNull();
+});
