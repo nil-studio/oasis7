@@ -128,7 +128,7 @@ impl<'a> Cursor<'a, '_> {
     }
 }
 
-pub(super) fn read_id(
+pub fn read_id(
     bytes: &[u8],
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,

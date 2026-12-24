@@ -1,72 +1,33 @@
 //! Original agent-event fact, allocator and mailbox contribution in one overlay.
 //! Acceptance, consensus and cache installation remain outer driver operations.
 use super::body::PreparedBodyAttributesUpdate;
+#[cfg(test)]
+use super::incremental_body::BodyMutationContext;
 use super::{
     World,
-    incremental_body::{BodyMutationContext, BodyMutationError, write_field_bytes},
+    incremental_body::{BodyMutationError, write_field_bytes},
 };
 use crate::{DomainEvent, WorldEvent, WorldEventBody};
+#[cfg(test)]
+use oasis7_formal_protocol::incremental_value::ValueReadContext;
 use oasis7_formal_protocol::{
     incremental_execution::{
         ExecutionError, ExecutionFactKindV1, ExecutionFactRefV1, ExecutionTransaction,
     },
     incremental_state::{MerkleNodeReader, StateNamespaceV1 as Ns},
-    incremental_value::{ValueNodeReader, ValueNodeWriter, ValueReadContext},
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::MemoryClass;
+pub use oasis7_runtime_paged_plan::world::incremental_body_event::{
+    AgentEventContext, AgentEventOriginalSinkV1, AgentEventOriginalStreamV1, AgentEventOriginalV1,
+};
+pub(super) use oasis7_runtime_paged_plan::world::incremental_body_event::{original, read_fixed};
+#[cfg(test)]
 use oasis7_wasm_abi::CanonicalCborWorkV1;
-#[path = "incremental_agent_event_original.rs"]
-pub(super) mod original;
 use oasis7_world_incremental::incremental_agent_body::{
     AGENT_BODY_VALUE_BYTES, AgentBodyKeyV1, AgentBodyValueV1,
 };
 use oasis7_world_incremental::incremental_event_fields::*;
-pub use original::{AgentEventOriginalSinkV1, AgentEventOriginalStreamV1, AgentEventOriginalV1};
-
-pub struct AgentEventContext<'a, V, W, C, F> {
-    pub values: &'a V,
-    pub mutation: BodyMutationContext<'a, W, C>,
-    /// Consume the one-shot borrowed producer and finish its sink. Callback Ok
-    /// alone cannot append a fact; original persistence does not grant acceptance.
-    pub persist_original: F,
-    pub max_event_bytes: usize,
-    /// Both measurement and actual output consume this same continuous work.
-    pub original_work: CanonicalCborWorkV1,
-}
-
-pub(super) fn read_fixed<const N: usize, V: ValueNodeReader, R: MerkleNodeReader, W, C>(
-    txn: &mut ExecutionTransaction<'_, R>,
-    namespace: Ns,
-    key: &[u8],
-    values: &V,
-    context: &mut BodyMutationContext<'_, W, C>,
-) -> Result<[u8; N], BodyMutationError>
-where
-    C: FnMut() -> bool,
-{
-    let id = txn
-        .read(namespace, key)?
-        .ok_or(BodyMutationError::Invalid("missing event control leaf"))?;
-    let mut reader = ValueReadContext {
-        source: values,
-        memory: context.memory,
-        class: MemoryClass::Ordinary,
-        io: context.io,
-    };
-    let root = reader.load_root(&id)?;
-    if root.0.logical_len != N as u64 {
-        return Err(BodyMutationError::Invalid("event control value length"));
-    }
-    let mut bytes = [0; N];
-    reader.read_range(
-        &root,
-        0,
-        N as u64,
-        &mut std::io::Cursor::new(bytes.as_mut_slice()),
-        &mut context.cancelled,
-    )?;
-    Ok(bytes)
-}
 
 impl World {
     /// Stage body-attribute or move state changes and the exact original fact.

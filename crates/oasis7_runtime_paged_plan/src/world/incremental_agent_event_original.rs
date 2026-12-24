@@ -152,7 +152,7 @@ fn with_canonical_context<T>(
     result.map_err(error)
 }
 
-pub(in crate::world) fn compare_original<T: Serialize + ?Sized>(
+pub fn compare_original<T: Serialize + ?Sized>(
     value: &T,
     bytes: &[u8],
     memory: &MemoryBudget,
@@ -240,18 +240,18 @@ impl<T: Serialize + ?Sized> AgentEventOriginalStreamV1 for Stream<'_, T> {
         Ok(())
     }
 }
-pub(in crate::world) struct Measured<'a, T: Serialize + ?Sized> {
+pub struct Measured<'a, T: Serialize + ?Sized> {
     event: &'a T,
     id: [u8; 32],
     length: u64,
     _scratch: MemoryReservation,
 }
 impl<T: Serialize + ?Sized> Measured<'_, T> {
-    pub(in crate::world) fn id(&self) -> [u8; 32] {
+    pub fn id(&self) -> [u8; 32] {
         self.id
     }
 }
-pub(in crate::world) fn measure<'a, C: FnMut() -> bool>(
+pub fn measure<'a, C: FnMut() -> bool>(
     event: &'a WorldEvent,
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,
@@ -263,7 +263,7 @@ pub(in crate::world) fn measure<'a, C: FnMut() -> bool>(
 
 /// Measure a borrowed original of any concrete canonical Serialize type.
 /// ActionEnvelope callers retain the source unchanged until the second pass.
-pub(in crate::world) fn measure_serializable<'a, T: Serialize + ?Sized, C: FnMut() -> bool>(
+pub fn measure_serializable<'a, T: Serialize + ?Sized, C: FnMut() -> bool>(
     event: &'a T,
     memory: &MemoryBudget,
     work: &mut CanonicalCborWorkV1,
@@ -281,7 +281,7 @@ pub(in crate::world) fn measure_serializable<'a, T: Serialize + ?Sized, C: FnMut
         _scratch: scratch,
     })
 }
-pub(in crate::world) struct Producer<'a, C, T: Serialize + ?Sized> {
+pub struct Producer<'a, C, T: Serialize + ?Sized> {
     measured: Measured<'a, T>,
     memory: &'a MemoryBudget,
     work: &'a mut CanonicalCborWorkV1,
@@ -290,7 +290,7 @@ pub(in crate::world) struct Producer<'a, C, T: Serialize + ?Sized> {
     complete: bool,
 }
 impl<'a, C: FnMut() -> bool, T: Serialize + ?Sized> Producer<'a, C, T> {
-    pub(in crate::world) fn new(
+    pub fn new(
         measured: Measured<'a, T>,
         memory: &'a MemoryBudget,
         work: &'a mut CanonicalCborWorkV1,
@@ -305,7 +305,7 @@ impl<'a, C: FnMut() -> bool, T: Serialize + ?Sized> Producer<'a, C, T> {
             complete: false,
         }
     }
-    pub(in crate::world) fn check_complete(&mut self) -> Result<(), BodyMutationError> {
+    pub fn check_complete(&mut self) -> Result<(), BodyMutationError> {
         if !self.complete {
             return Err(BodyMutationError::Invalid(
                 "agent original persistence incomplete",

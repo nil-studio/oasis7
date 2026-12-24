@@ -2,7 +2,7 @@
 use super::*;
 
 #[derive(Clone, Copy)]
-pub(super) enum Domain {
+pub enum Domain {
     Ordinary,
     Charge,
     ModuleInstance(u64),
@@ -58,7 +58,7 @@ pub(super) enum Domain {
 }
 
 impl Domain {
-    pub(super) fn has_cause(self, event: &WorldEvent) -> bool {
+    pub fn has_cause(self, event: &WorldEvent) -> bool {
         match self {
             Self::MetaProgress(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
             Self::ProductValidation(action_id) => {
@@ -118,7 +118,7 @@ impl Domain {
         }
     }
 
-    pub(super) fn accepts(self, body: &WorldEventBody) -> bool {
+    pub fn accepts(self, body: &WorldEventBody) -> bool {
         match self {
             Self::Ordinary => matches!(
                 body,
@@ -471,7 +471,7 @@ impl Domain {
     }
 }
 
-pub(super) fn organization_close_predecessor(body: &WorldEventBody) -> Option<u64> {
+pub fn organization_close_predecessor(body: &WorldEventBody) -> Option<u64> {
     use oasis7_agent_api::world_action::{OrganizationContinuityCommandV1, WorldRuleCommandV1};
     let WorldEventBody::Domain(crate::DomainEvent::WorldRuleCommitted {
         action_id: 0,

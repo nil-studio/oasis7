@@ -286,7 +286,7 @@ impl<R: MerkleNodeReader, V: ValueNodeReader, S: CounterScratchStore>
             }))
     }
 }
-pub(super) fn validate_scalar<V: ValueNodeReader, C: FnMut() -> bool>(
+pub fn validate_scalar<V: ValueNodeReader, C: FnMut() -> bool>(
     input: (&[u8; 32], Field),
     values: &V,
     memory: &MemoryBudget,
@@ -323,7 +323,7 @@ pub(super) fn validate_scalar<V: ValueNodeReader, C: FnMut() -> bool>(
     }
     Ok(result)
 }
-pub(super) fn load<V: ValueNodeReader, C: FnMut() -> bool>(
+pub fn load<V: ValueNodeReader, C: FnMut() -> bool>(
     id: &[u8; 32],
     values: &V,
     memory: &MemoryBudget,
@@ -353,7 +353,7 @@ pub(super) fn load<V: ValueNodeReader, C: FnMut() -> bool>(
     })?;
     Ok(charge.retain(bytes))
 }
-pub(super) fn scan_error(error: StateScanError<BodyMutationError>) -> BodyMutationError {
+pub fn scan_error(error: StateScanError<BodyMutationError>) -> BodyMutationError {
     match error {
         StateScanError::Visitor(error) => error,
         StateScanError::Memory(error) => ValueTreeError::Memory(error).into(),
@@ -366,7 +366,7 @@ pub(super) fn scan_error(error: StateScanError<BodyMutationError>) -> BodyMutati
     }
 }
 // Extra row-completeness proofs share the finite scratch/read allowance.
-pub(super) fn point<R: MerkleNodeReader, C: FnMut() -> bool>(
+pub fn point<R: MerkleNodeReader, C: FnMut() -> bool>(
     root: &StateRootV1,
     key: &[u8],
     source: &R,

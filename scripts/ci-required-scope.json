@@ -95,7 +95,8 @@
     "world-incremental-lib",
     "world-incremental-core-lib",
     "world-state-lib",
-    "net-core-lib"
+    "net-core-lib",
+    "runtime-paged-plan-lib"
   ],
   "ordinary_partition_version": 1,
   "ordinary_artifact_partition_version": 2,
@@ -694,6 +695,17 @@
         "tests::in_memory_publish_delivers_to_subscribers",
         "tests::in_memory_dht_stores_providers"
       ]
+    },
+    "runtime-paged-plan-lib": {
+      "package": "oasis7_runtime_paged_plan",
+      "target_kind": "lib",
+      "target_name": "oasis7_runtime_paged_plan",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "world::paged_tick_rule_plan_bench_host::tests::evidence_is_lazy_and_matches_the_captured_tick",
+        "world::rule_plan_activation_history::tests::historical_cut_is_inclusive_and_rejects_broken_or_late_transitions"
+      ]
     }
   },
   "ordinary_fast_rules": [
@@ -790,7 +802,7 @@
         "crates/oasis7_runtime/src/world/incremental_agent_genesis.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler_due.rs",
-        "crates/oasis7_runtime/src/world/incremental_scheduler_index.rs",
+        "crates/oasis7_runtime_paged_plan/src/world/incremental_scheduler_index.rs",
         "crates/oasis7_runtime/src/world/incremental_commit_tests.rs",
         "crates/oasis7_runtime/src/world/incremental_allocators_tests.rs",
         "crates/oasis7_runtime/src/world/incremental_clock_tests.rs",
@@ -879,11 +891,13 @@
     {
       "match": [
         "crates/oasis7_runtime/src/**",
-        "crates/oasis7_runtime_kernel/src/**"
+        "crates/oasis7_runtime_kernel/src/**",
+        "crates/oasis7_runtime_paged_plan/src/**"
       ],
       "exclude": [
         "crates/oasis7_runtime/src/bin/**",
-        "crates/oasis7_runtime_kernel/src/bin/**"
+        "crates/oasis7_runtime_kernel/src/bin/**",
+        "crates/oasis7_runtime_paged_plan/src/bin/**"
       ],
       "targets": [
         "runtime-lib"
@@ -991,7 +1005,8 @@
         "crates/oasis7_runtime/src/world/incremental_*.rs",
         "crates/oasis7_runtime_kernel/src/world/incremental_*.rs",
         "crates/oasis7_world_incremental/src/incremental_*.rs",
-        "crates/oasis7_world_incremental_core/src/incremental_*.rs"
+        "crates/oasis7_world_incremental_core/src/incremental_*.rs",
+        "crates/oasis7_runtime_paged_plan/src/world/incremental_*.rs"
       ],
       "exclude": [],
       "targets": [
@@ -1010,12 +1025,25 @@
         "net-core-lib"
       ],
       "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_net_core"
+    },
+    {
+      "match": [
+        "crates/oasis7_runtime_paged_plan/src/**"
+      ],
+      "exclude": [
+        "crates/oasis7_runtime_paged_plan/src/bin/**"
+      ],
+      "targets": [
+        "runtime-paged-plan-lib"
+      ],
+      "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_runtime_paged_plan"
     }
   ],
   "oasis7_required_packages": [
     "oasis7_simulator",
     "oasis7_runtime",
     "oasis7_runtime_kernel",
+    "oasis7_runtime_paged_plan",
     "oasis7_runtime_host",
     "oasis7_runtime_world_host",
     "oasis7_world_state",
@@ -2985,6 +3013,9 @@
     "oasis7_runtime_kernel": {
       "ordinary_package": true
     },
+    "oasis7_runtime_paged_plan": {
+      "ordinary_package": true
+    },
     "oasis7_runtime_host": {
       "ordinary_package": true
     },
@@ -3241,6 +3272,9 @@
       "oasis7_required"
     ],
     "oasis7_runtime_kernel": [
+      "oasis7_required"
+    ],
+    "oasis7_runtime_paged_plan": [
       "oasis7_required"
     ],
     "oasis7_runtime_host": [

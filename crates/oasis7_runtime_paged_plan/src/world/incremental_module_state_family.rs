@@ -37,7 +37,7 @@ impl ModuleStateFamilyQualificationV1 {
 fn invalid() -> BodyMutationError {
     BodyMutationError::Invalid("module state family binding")
 }
-pub(super) fn check<R: MerkleNodeReader>(
+pub fn check<R: MerkleNodeReader>(
     proof: &ReservedValue<ModuleStateFamilyQualificationV1>,
     txn: &ExecutionTransaction<'_, R>,
     memory: &MemoryBudget,

@@ -10,8 +10,7 @@
 
 pub(super) use oasis7_runtime_kernel::world::paged_tick_rule_plan_bench_guests as guests;
 
-#[path = "paged_tick_rule_plan_bench_host.rs"]
-pub(in crate::world) mod host;
+pub(in crate::world) use oasis7_runtime_paged_plan::world::paged_tick_rule_plan_bench_host as host;
 
 #[path = "paged_tick_rule_plan_bench_support.rs"]
 mod support;

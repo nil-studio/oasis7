@@ -2,15 +2,15 @@
 pub use oasis7_local_wal::stage_s1::*;
 
 // dark: #8601
-pub mod archived_checkpoint_namespace;
+pub use oasis7_runtime_paged_plan::stage_s1::archived_checkpoint_namespace;
 // dark: #8601
-pub mod archived_originals;
-pub mod host_contract;
+pub use oasis7_runtime_paged_plan::stage_s1::archived_originals;
+pub use oasis7_runtime_paged_plan::stage_s1::host_contract;
 // dark: #8600
 pub mod intent_wire;
 // dark: #8601
-pub mod prepared_original;
-pub mod seam;
+pub use oasis7_runtime_paged_plan::stage_s1::prepared_original;
+pub use oasis7_runtime_paged_plan::stage_s1::seam;
 
 // dark: #8600
 pub mod paid_gameplay {

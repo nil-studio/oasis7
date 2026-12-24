@@ -61,6 +61,7 @@ required-features = ["test_tier_full"]
 [dependencies]
 oasis7_world_state = { path = "../oasis7_world_state" }
 oasis7_runtime_kernel = { path = "../oasis7_runtime_kernel" }
+oasis7_runtime_paged_plan = { path = "../oasis7_runtime_paged_plan" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 serde = { version = "1", features = ["derive"] }
 

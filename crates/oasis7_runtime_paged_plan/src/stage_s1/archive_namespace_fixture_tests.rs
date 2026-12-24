@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn retain_namespace<C: FnMut() -> bool>(
+pub fn retain_namespace<C: FnMut() -> bool>(
     store: &LocalCasStore,
     directory: &Path,
     roots: &RootSetV1,
@@ -19,7 +19,7 @@ pub(super) fn retain_namespace<C: FnMut() -> bool>(
     )
 }
 
-pub(super) fn retain_namespace_in_shard<C: FnMut() -> bool>(
+pub fn retain_namespace_in_shard<C: FnMut() -> bool>(
     store: &LocalCasStore,
     directory: &Path,
     shard: &str,

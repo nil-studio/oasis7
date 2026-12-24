@@ -4,7 +4,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 type Error = serde_json::Error;
-pub(super) fn decode(value: &Value) -> Result<oasis7_agent_api::world_action::GeoPos, Error> {
+pub fn decode(value: &Value) -> Result<oasis7_agent_api::world_action::GeoPos, Error> {
     oasis7_agent_api::world_action::GeoPos::deserialize(Position(value))
 }
 struct Position<'a>(&'a Value);

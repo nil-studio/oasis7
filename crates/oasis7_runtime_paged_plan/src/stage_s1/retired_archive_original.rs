@@ -122,7 +122,7 @@ pub fn verify_retired_archive_original<C: FnMut() -> bool>(
     Ok(())
 }
 
-pub(super) fn read_extent<C: FnMut() -> bool>(
+pub fn read_extent<C: FnMut() -> bool>(
     source: &mut dyn Read,
     mut remaining: u64,
     ctx: &mut ControlPageContext<'_, C>,
