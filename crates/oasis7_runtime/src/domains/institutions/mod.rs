@@ -8,6 +8,8 @@ mod governance_candidate_projection;
 mod governance_membership;
 mod governance_projection;
 mod governance_quote;
+pub(crate) mod staged_governance;
+pub(crate) mod staged_publication;
 
 pub use governance_candidate_projection::WorldGovernanceCandidateRegistryProjectionV2;
 pub use governance_membership::{

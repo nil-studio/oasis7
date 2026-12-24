@@ -1,7 +1,7 @@
 use super::{
     InstitutionsGovernanceDelta, StagedGovernanceApproval, StagedInstitutionsGovernanceTransition,
 };
-use crate::world::transition::{
+use crate::transaction::{
     BorrowedWorldView, DurableCommitConfirmation, PreparedStagedCommit, StagedTransition,
     TransitionContext, TransitionReject,
 };

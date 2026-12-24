@@ -3,9 +3,9 @@ use std::sync::Arc;
 use super::{
     ModuleArtifactRegistrationDelta, ModuleArtifactRetirementDelta, StagedModuleMarketplaceOrder,
 };
-use crate::world::transition::{
-    BorrowedWorldView, DurableCommitConfirmation, StagedRootTransaction, StagedTransition,
-    TransitionContext, TransitionReject,
+use crate::transaction::{
+    BorrowedWorldView, DurableCommitConfirmation, RootInstallContext, StagedRootTransaction,
+    StagedTransition, SubsystemDelta, TransitionContext, TransitionReject,
 };
 use crate::{Action, ActionEnvelope, DomainEvent, World, WorldError};
 use oasis7_agent_api::world_action::ResourceKind;
@@ -16,8 +16,8 @@ enum LifecycleTestDelta {
     Retire(ModuleArtifactRetirementDelta),
 }
 
-impl crate::world::transition::SubsystemDelta for LifecycleTestDelta {
-    fn apply_infallible(self, ctx: &mut crate::world::transition::RootInstallContext<'_>) {
+impl SubsystemDelta for LifecycleTestDelta {
+    fn apply_infallible(self, ctx: &mut RootInstallContext<'_>) {
         match self {
             Self::Register(delta) => delta.apply_infallible(ctx),
             Self::Retire(delta) => delta.apply_infallible(ctx),

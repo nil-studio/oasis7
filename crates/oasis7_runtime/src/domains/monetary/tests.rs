@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
+use super::staged_publication::StagedMonetaryPublication;
 use super::{
     CognitionEconomyOutput, MonetaryDomainDelta, StagedBootstrapCatalogDefaults,
     StagedCognitionEconomyOp, StagedRuleFeeSettlement, plan_resource_delta,
 };
-use crate::world::event_processing::publication::staged_monetary::StagedMonetaryPublication;
-use crate::world::transition::{
+use crate::transaction::{
     BorrowedWorldView, DurableCommitConfirmation, StagedRootTransaction, StagedTransition,
     TransitionContext, TransitionReject,
 };
