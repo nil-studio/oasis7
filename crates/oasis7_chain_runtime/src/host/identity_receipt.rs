@@ -31,10 +31,6 @@ pub(super) fn dispatch<'a>(mut args: impl Iterator<Item = &'a str>) -> Option<Re
         CommandKind::ValidatorMembership => Some(super::membership_cli::run(args)),
         CommandKind::NodeLifecycle => Some(super::node_lifecycle::run(args)),
         CommandKind::Operation => Some(super::node_operations::run(args)),
-        CommandKind::LegacyMigration => Some(super::node_lifecycle::legacy_migration::run(args)),
-        CommandKind::LegacyRuntime => {
-            Some(super::node_lifecycle::legacy_migration::run_legacy(args))
-        }
         CommandKind::DurableSetControl => Some(super::formal_durable_set_cli::run(args)),
         CommandKind::BftHeader => {
             #[cfg(unix)]

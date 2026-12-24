@@ -67,12 +67,11 @@ class Coverage(unittest.TestCase):
         cases = [(e['binary'], e['name']) for entries in suites.values() for e in entries if 'binary' in e]
         self.assertEqual(len(cases), len(set(cases)))
         self.assertEqual(sum(e.get('ignored', False) for entries in suites.values() for e in entries), 29)
-        self.assertEqual(sum('script' in e for entries in suites.values() for e in entries), 2)
+        self.assertEqual(sum('script' in e for entries in suites.values() for e in entries), 1)
 
     def test_formal_shell_cases_use_migrated_test_paths(self):
         scripts = self.config['shell_tests']['lifecycle-cli']
-        self.assertEqual(set(scripts), {'local-node-lifecycle.test.sh',
-                                       'legacy-observer-migration.test.sh'})
+        self.assertEqual(set(scripts), {'local-node-lifecycle.test.sh'})
         entries = [dict(script=script, suite='lifecycle-cli') for script in scripts]
         manifest = dict(scope='formal', formal_execution_version=1, binaries={})
         with tempfile.TemporaryDirectory() as temporary, \

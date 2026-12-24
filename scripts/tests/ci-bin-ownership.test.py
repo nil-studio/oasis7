@@ -614,7 +614,6 @@ class Ownership(unittest.TestCase):
             'execution_bridge/driver_startup_recovery.rs',
             'execution_bridge/tests/simulator_driver.rs',
             'execution_bridge/tests/driver.rs',
-            'node_lifecycle/legacy_migration/verify.rs',
             'status_payload_world_resource.rs',
             'execution_bridge/tests/qa_conformance/viewer_process.rs',
         )

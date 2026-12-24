@@ -1131,8 +1131,7 @@
         "crates/oasis7_chain_runtime/src/host/node_lifecycle*",
         "crates/oasis7_chain_node_ops/src/host/node_lifecycle*",
         "crates/oasis7_chain_runtime/src/host/world_initialization*",
-        "scripts/tests/local-node-lifecycle.test.sh",
-        "scripts/tests/legacy-observer-migration.test.sh"
+        "scripts/tests/local-node-lifecycle.test.sh"
       ],
       "suites": [
         "lifecycle-cli"
@@ -3905,8 +3904,6 @@
       "match": [
         "scripts/formal-live-local-tests.sh",
         "scripts/tests/local-node-lifecycle.test.sh",
-        "scripts/tests/legacy-observer-migration.test.sh",
-        "scripts/tests/legacy-observer-migration*.test.sh",
         "scripts/tests/local-node-lifecycle*.test.sh"
       ],
       "groups": [

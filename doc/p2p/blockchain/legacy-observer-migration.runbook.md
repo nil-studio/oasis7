@@ -1,13 +1,13 @@
 # Legacy Observer Migration Runbook
 
 - 对应项目文档: GitHub Issue / GitHub Project
-- 实现入口: `crates/oasis7_chain_runtime/src/host/node_lifecycle/legacy_migration.rs`
+- 状态: 已于 [#10570](https://github.com/nil-studio/oasis7/issues/10570) 退役归档（`legacy-migrate` / `legacy-run` CLI 子命令、历史迁移模块与配套脚本测试已移除；现行节点生命周期统一使用 [Persistent World Node Lifecycle](persistent-world-node-lifecycle.runbook.md) 中的 `oasis7_chain_runtime node` 命令族）
 - 方案: [Persistent World Node Lifecycle](persistent-world-node-lifecycle.runbook.md)
 
 
-## Source availability and deployed-binary gate
+## Retirement Notice (#10570)
 
-The implementation from [code PR #4683](https://github.com/nil-studio/oasis7/pull/4683) is merged and available in main. Source availability does not establish deployed-binary compatibility or a successful migration. Before running the commands below, verify that the deployed binary includes that implementation and that its `--help` plus the relevant subcommand `--help` confirm `legacy-migrate` / `legacy-run` and the required options. Retain the source, backup, verification and stopped-observer restrictions below; a documentation or code merge alone does not prove an actual migration.
+The one-off stopped compatibility observer migration commands (`oasis7_chain_runtime legacy-migrate` and `oasis7_chain_runtime legacy-run`) introduced in [code PR #4683](https://github.com/nil-studio/oasis7/pull/4683) have been retired from `main` under [#10570](https://github.com/nil-studio/oasis7/issues/10570). The remainder of this runbook is preserved solely as a historical audit record of the retired schema. Source availability does not establish deployed-binary compatibility or a successful migration. Before running the commands below, verify that the deployed binary includes that implementation and that its `--help` plus the relevant subcommand `--help` confirm `legacy-migrate` / `legacy-run` and the required options. Retain the source, backup, verification and stopped-observer restrictions below; a documentation or code merge alone does not prove an actual migration.
 
 ## Source contract and supported boundary
 
@@ -46,6 +46,6 @@ Publication means a verified stopped copy is available. It does not automaticall
 
 The focused Rust tests export an existing-source fixture using the real execution bridge, verify the original committed head and distinct signer identities, retain a typed pending action and idempotently queued feedback outbox, and exercise fixed-stage interruption/resume, drift rejection, live writer exclusion and missing-material refusal. The fixture creates test data only; production commands cannot generate that world.
 
-`scripts/tests/legacy-observer-migration.test.sh` takes OASIS7_CHAIN_RUNTIME_BIN and OASIS7_NODE_LIFECYCLE_TEST_BIN, invokes no Cargo, runs the normal migration executable, kills its exact owned migration child after durable progress, resumes the fixed stage, and compares every original/copied file plus head/identity/business closure. It retains failure evidence. These tests do not represent a real remote deployment, validator transfer or a formal consensus proof.
+The retired legacy observer migration shell harness (removed under #10570) took OASIS7_CHAIN_RUNTIME_BIN and OASIS7_NODE_LIFECYCLE_TEST_BIN, invokes no Cargo, runs the normal migration executable, kills its exact owned migration child after durable progress, resumes the fixed stage, and compares every original/copied file plus head/identity/business closure. It retains failure evidence. These tests do not represent a real remote deployment, validator transfer or a formal consensus proof.
 
 Each restart requires the destination directory to remain private and owned by the current user. It revalidates complete snapshot/journal and simulator mirror recovery material, then checks the original migration-height record digest, execution hash and state root. A higher head with different history at the original cut cannot replace that preserved origin.

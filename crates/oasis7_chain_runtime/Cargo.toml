@@ -16,14 +16,6 @@ name = "codec_cost"
 name = "viewer_live_integration"
 required-features = ["viewer_live_integration", "test_tier_full"]
 
-[[bin]]
-name = "oasis7_viewer_server"
-path = "src/bin/oasis7_viewer_server.rs"
-
-[[bin]]
-name = "oasis7_viewer_demo"
-path = "src/bin/oasis7_viewer_demo.rs"
-
 [dependencies]
 url = { version = "2", optional = true }
 oasis7_world_state = { path = "../oasis7_world_state" }

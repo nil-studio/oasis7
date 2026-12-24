@@ -763,41 +763,6 @@ struct NetworkTierArtifactRef {
     total_bytes: Option<u64>,
 }
 
-/// Inspect declared attachment integrity for preserving backups. This does not
-/// establish chain authority or change the runtime bundle's interpretation.
-pub(crate) fn inspect_network_tier_bundle_attachments(
-    bundle_path: &Path,
-) -> Result<Vec<(String, PathBuf)>, String> {
-    let bundle: NetworkTierReleaseCandidateBundle =
-        serde_json::from_slice(&fs::read(bundle_path).map_err(|error| error.to_string())?)
-            .map_err(|error| format!("invalid release bundle: {error}"))?;
-    let mut attachments = Vec::new();
-    for (label, artifact, kind) in [
-        (
-            "generated_world_sidecar",
-            bundle.generated_world_sidecar.as_ref(),
-            "directory",
-        ),
-        (
-            "world_generation_provenance",
-            bundle.world_generation_provenance.as_ref(),
-            "file",
-        ),
-    ] {
-        if let Some(artifact) = artifact {
-            let path = Path::new(&artifact.resolved_path);
-            if !path.is_absolute() {
-                return Err(format!(
-                    "release bundle {label}.resolved_path must be absolute"
-                ));
-            }
-            validate_network_tier_bundle_artifact(bundle_path, label, artifact, kind)?;
-            attachments.push((label.to_owned(), path.to_path_buf()));
-        }
-    }
-    Ok(attachments)
-}
-
 fn validate_current_runtime_hash_against_network_tier_bundle(
     manifest_path: &Path,
     loaded: &LoadedNetworkTierManifest,

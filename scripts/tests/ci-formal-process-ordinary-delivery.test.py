@@ -1538,9 +1538,9 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     'sha256': '1' * 64, 'libraries': [], 'tests': [], 'ignored_tests': [],
                     'cwd': 'crates/oasis7_chain_runtime',
                 },
-                'required-executable-oasis7_chain_runtime-bin-oasis7_viewer_demo': {
-                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_viewer_demo', 'target_kind': ['bin'],
-                    'variant': 'required', 'ordinary': False, 'test': False, 'path': 'bin/viewer-demo',
+                'required-executable-oasis7_chain_runtime-bin-oasis7_unused_companion': {
+                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_unused_companion', 'target_kind': ['bin'],
+                    'variant': 'required', 'ordinary': False, 'test': False, 'path': 'bin/unused-companion',
                     'sha256': 'f' * 64, 'libraries': [], 'tests': [], 'ignored_tests': [],
                     'cwd': 'crates/oasis7_chain_runtime',
                 },
@@ -1561,7 +1561,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     [],
                 )
                 self.assertTrue(
-                    binaries['required-executable-oasis7_chain_runtime-bin-oasis7_viewer_demo'].get('unused_companion_executable'),
+                    binaries['required-executable-oasis7_chain_runtime-bin-oasis7_unused_companion'].get('unused_companion_executable'),
                 )
                 self.assertFalse(
                     binaries['required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime'].get('unused_companion_executable', False),
@@ -1571,7 +1571,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     'execution_plan': plan, 'libraries': {}, 'binaries': binaries,
                 }
                 closure = artifacts.dependency_closure(manifest, {}, 'ordinary')
-                self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_viewer_demo', closure)
+                self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_unused_companion', closure)
                 self.assertIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', closure)
                 manifest['included_binaries'] = sorted(closure)
                 layout, _ = artifacts.ordinary_delivery_layout(manifest, plan)

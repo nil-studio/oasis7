@@ -659,8 +659,6 @@ mod simulator_mirror;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-pub(crate) use self::driver::ExecutionResourceIdentity;
 #[allow(unused_imports)]
 pub(crate) use self::driver::NodeRuntimeExecutionDriver;
 #[cfg(not(test))]
@@ -689,12 +687,10 @@ pub(crate) use self::driver_observability::{
     snapshot_execution_bridge_commit_timing, snapshot_execution_bridge_module_tick_routing_metrics,
 };
 pub(crate) use self::driver_persistence::load_execution_world_with_context;
-pub(crate) use self::execution_hash::legacy_migration_execution_hash;
 #[cfg(test)]
 pub(crate) use self::local_bootstrap::derive_local_execution_bootstrap;
 #[cfg(not(test))]
 pub(super) use self::provider_bootstrap::publish_provider_backed_bootstrap_from_paths;
-pub(crate) use self::simulator_mirror::simulator_world_dir_from_execution_world_dir;
 
 pub(crate) use self::local_bootstrap::derive_service_execution_bootstrap;
 #[cfg(not(test))]

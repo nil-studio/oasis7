@@ -13,10 +13,10 @@
 ## 2. User Experience & Functionality
 
 ### In Scope
-- The native `oasis7_viewer_demo` and `oasis7_viewer_server` binaries in `crates/oasis7_chain_runtime` generate and replay offline archives with default features or `--no-default-features`.
-- Deterministic demo script that produces at least one event.
-- Output directory containing `snapshot.json` and `journal.json` for `oasis7_viewer_server`.
-- Simple CLI flags: scenario selection and output directory.
+- The native `viewer_demo` and `viewer_server` library modules in `crates/oasis7_chain_runtime` generate and replay offline archives with default features or `--no-default-features` (standalone `oasis7_viewer_demo` and `oasis7_viewer_server` CLI binaries retired under #10570).
+- Deterministic demo action planner that produces at least one event.
+- Output directory containing `snapshot.json` and `journal.json` for `viewer_server::ViewerServer`.
+- Deterministic scenario selection and output directory parameters.
 
 ### Out of Scope
 - Live simulation server or streaming kernel loop.
@@ -28,8 +28,8 @@
 
 ## 4. Technical Specifications
 
-### CLI (draft)
-- `oasis7_viewer_demo [scenario] [--out <dir>]`
+### Library Entry (historical CLI retired under #10570)
+- `oasis7_chain_runtime::viewer_demo::generate_viewer_demo(out_dir, scenario)`
 - Defaults:
   - `scenario = twin_region_bootstrap`
   - `out = .data/world_viewer_data`
@@ -48,7 +48,7 @@
 - The goal is to guarantee at least one event in the journal.
 
 ## 5. Risks & Roadmap
-- **M1**: Implement demo data generator + CLI (`oasis7_viewer_demo`).
+- **M1**: Implement demo data generator (`oasis7_chain_runtime::viewer_demo`; standalone CLI retired under #10570).
 - **M2**: Add tests for demo action planning and persistence.
 - **M3**: Document the end-to-end run steps.
 
