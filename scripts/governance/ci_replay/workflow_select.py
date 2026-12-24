@@ -319,6 +319,27 @@ def _resolve_viewer_prod_specs(
     return pspec, dspec, mdir
 
 
+def _is_viewer_production_owner_change(
+    path: str,
+    owner_mdir: str,
+    viewer_bin: str | None = None,
+) -> bool:
+    if path in (f"{owner_mdir}/Cargo.toml", f"{owner_mdir}/build.rs"):
+        return True
+    src_prefix = f"{owner_mdir}/src/"
+    if not (path.startswith(src_prefix) and path.endswith(".rs")):
+        return False
+    rel = path[len(owner_mdir) :]
+    if "/tests/" in rel or rel.endswith(("_tests.rs", "/tests.rs", "_regressions.rs")):
+        return False
+    bin_prefix = f"{src_prefix}bin/"
+    if path.startswith(bin_prefix) and viewer_bin:
+        return path == f"{bin_prefix}{viewer_bin}.rs" or path.startswith(
+            f"{bin_prefix}{viewer_bin}/"
+        )
+    return True
+
+
 def _rewrite_selection_and_plan_output(
     rust_sel: dict[str, Any],
     rust_sel_path: Path,
@@ -997,13 +1018,10 @@ def run_trusted_rust_plan(
                     fail_closed(
                         "CI scope planning failed: source/tested default production build tuples differ"
                     )
+        viewer_bin = (seen_pspec or seen_dspec or {}).get("binary")
         if owner_mdir and any(
-            p == f"{owner_mdir}/Cargo.toml"
-            or (
-                p.startswith(f"{owner_mdir}/")
-                and p.endswith(".rs")
-                and not p.startswith(f"{owner_mdir}/tests/")
-                and not p.endswith(("_tests.rs", "/tests.rs"))
+            _is_viewer_production_owner_change(
+                p, owner_mdir, viewer_bin if isinstance(viewer_bin, str) else None
             )
             for p in changed_paths
         ):
