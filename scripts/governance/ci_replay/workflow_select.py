@@ -1060,6 +1060,18 @@ def run_trusted_rust_plan(
                 res["normalized"]["deferred_host_docker_wasm_fixtures"] = list(req_fx)
             _rewrite_selection_and_plan_output(rust_sel, rust_sel_path, rust_out_path)
 
+    if (
+        isinstance(rust_sel.get("ordinary_execution_contract"), dict)
+        and "packages" not in rust_sel["ordinary_execution_contract"]
+        and isinstance(rust_sel.get("oasis7_required_packages"), list)
+    ):
+        rust_sel["ordinary_execution_contract"]["packages"] = {
+            pkg: {}
+            for pkg in rust_sel["oasis7_required_packages"]
+            if isinstance(pkg, str) and pkg
+        }
+        _rewrite_selection_and_plan_output(rust_sel, rust_sel_path, rust_out_path)
+
     rust_contract_ver = (rust_sel.get("ordinary_execution_contract") or {}).get("version")
     expected_rust_ver = (
         3
