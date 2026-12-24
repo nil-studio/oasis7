@@ -56,7 +56,7 @@ PPE 的精确工件 freeze 已能阻止该工件的新准入；模块 active、�
 
 | 对象 | 当前状态 | 目标状态 | 差距/假设 | 直接来源 |
 | --- | --- | --- | --- | --- |
-| 精确工件 freeze | key 为 module ID/version/WASM hash；register/install/upgrade/activate/rollback TO 检查同一 marker，历史 marker 持久化 | 新 grant 与这个硬门合取，不能解除 marker | freeze 不自动停止现存 recipe job，也没有工厂范围/期限 | [freeze guard](../../../crates/oasis7_runtime/src/world/module_admission_freeze.rs)、[marker](../../../crates/oasis7_world_state/src/state/module_admission_freeze.rs)、[ModuleChangeSet][r3] |
+| 精确工件 freeze | key 为 module ID/version/WASM hash；register/install/upgrade/activate/rollback TO 检查同一 marker，历史 marker 持久化 | 新 grant 与这个硬门合取，不能解除 marker | freeze 不自动停止现存 recipe job，也没有工厂范围/期限 | [freeze guard](../../../crates/oasis7_runtime/src/domains/module_lifecycle/module_admission_freeze.rs)、[marker](../../../crates/oasis7_world_state/src/state/module_admission_freeze.rs)、[ModuleChangeSet][r3] |
 | PPE Apply | 复核 current artifact owner、当前 required roles、Shadow commitment、append-only profiles；install 与 release tail 有 prepared publication | 绑定扩展行为和当前治理决定后同一发布 | required roles 不是此专题的治理来源 | [Apply][r10]、[publication][r11] |
 | Recipe Profile | recipe ID、substitution rules、bottleneck tags、stage gate、preferred factory tags | 另有不可变行为来源 binding，明确 active 与授权不同 | 当前 Profile 不包含配比程序、grant 或六态 authority | [ABI][r4] |
 | module-backed schedule | 当前 active manifest 执行后转普通 ScheduleRecipe；resolved action 无 module/version/hash 授权出处 | 传递验证过的 producer/plan/admission stamp，实际 sink 再验 | 不能只在外层 API 新加一次检查 | [经济模块解析][r1]、[普通排程][r2] |
@@ -509,7 +509,7 @@ PPE `rollback_stop_new_admission` 继续是精确 artifact 的新准入硬门，
 [r8]: ../../../crates/oasis7_world_state/src/world_rules/industrial_work_start.rs
 [r9]: industrial-creation-simulation-and-admission.design.md#creation-admission
 [r10]: ../../../crates/oasis7_runtime/src/world/module_actions/release_support.rs
-[r11]: ../../../crates/oasis7_runtime/src/world/module_release_publication.rs
+[r11]: ../../../crates/oasis7_runtime/src/domains/module_lifecycle/module_release_publication.rs
 [r12]: ../../../crates/oasis7_world_state/src/state/industry_state.rs
 [r13]: industrial-work-graph-and-recipe-lifecycle.design.md#recipe-lifecycle
 [r14]: industrial-license-and-royalty-settlement.design.md#license-lifecycle

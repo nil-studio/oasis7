@@ -24,6 +24,13 @@ use crate::{
 #[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
 use crate::{ModuleChangeSet, ModuleRegistry, ProposalId};
 
+mod module_admission_freeze;
+pub(crate) mod module_artifact_retirement;
+#[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
+mod module_change_batch_publication;
+mod module_marketplace_publication;
+pub(crate) mod module_release_publication;
+
 /// Typed delta for module artifact deployment registration (`module_artifacts` + `module_artifact_bytes`).
 #[derive(Debug, Clone)]
 pub struct ModuleArtifactRegistrationDelta {

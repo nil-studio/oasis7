@@ -1,15 +1,15 @@
 //! List/bid and their immediate matching sale share one publication boundary,
 //! executed through `domains::module_lifecycle::StagedModuleMarketplaceOrder`
 //! and the 3-stage `StagedTransition` root contract.
-use super::super::{CausedBy, DomainEvent, WorldError, WorldEvent};
-use super::World;
-use crate::domains::module_lifecycle::StagedModuleMarketplaceOrder;
+use super::StagedModuleMarketplaceOrder;
+use crate::World;
 use crate::state::module_marketplace_transition::PreparedModuleMarketplace;
-use crate::world::prepared_base_head::WorldPreparedBaseHead;
-use crate::world::transition::{
+use crate::transaction::{
     BorrowedWorldView, DurableCommitConfirmation, PreparedStagedCommit, RootInstallContext,
     SubsystemDelta,
 };
+use crate::world::prepared_base_head::WorldPreparedBaseHead;
+use crate::{CausedBy, DomainEvent, WorldError, WorldEvent};
 
 struct StagedMarketplaceDelta {
     state: PreparedModuleMarketplace,
@@ -32,7 +32,7 @@ impl SubsystemDelta for StagedMarketplaceDelta {
 }
 
 impl World {
-    pub(super) fn append_module_marketplace_order(
+    pub(crate) fn append_module_marketplace_order(
         &mut self,
         order: DomainEvent,
         caused_by: Option<CausedBy>,
