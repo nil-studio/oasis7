@@ -1,4 +1,5 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
 import {
   drawCrystallineOreFragment,
   drawHotspotMicroCallout,
@@ -439,7 +440,7 @@ function drawModulesAndStamps(context, renderState, width, height, cameraState, 
     const isHovered = hoverSelection?.kind === "module_visual" && hoverSelection?.id === mod.id;
     const label = pixelWorldReadableModuleLabel(mod, mod.id, isZh);
     drawIndustrialFacilityModule(
-      context, mod, pt, idx, isSelected, isHovered, isZh, animationMs, label, drawPillLabel, drawCornerBrackets,
+      context, mod, pt, idx, isSelected, isHovered, isZh, animationMs, label, drawPillLabel, drawCornerBrackets, width,
     );
   }
 
@@ -537,6 +538,9 @@ function drawBridgeFrame(
 
   context.globalAlpha = alphaFor("location");
   drawMicroDepotHalos(context, renderState, width, height, cameraState, animationMs, isZh);
+
+  context.globalAlpha = alphaFor("blocker");
+  drawCrisisHazardZones(context, renderState, width, height, cameraState, animationMs);
 
   context.globalAlpha = spotlightFilter ? 0.32 : 1;
   drawMineralAndFacilityTethers(context, renderState, width, height, cameraState, hoverSelection, animationMs, drawPillLabel);

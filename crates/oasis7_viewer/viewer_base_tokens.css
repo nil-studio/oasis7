@@ -1052,3 +1052,143 @@ input[type="email"], input[type="number"], input[type="search"], input[type="tex
 .target-location-depot-meter__fill--warn {
   background: linear-gradient(90deg, #ef4444, #fb923c);
 }
+/* Round 19: Tactical Pre-Flight Intent Echo Risk Posture Selector & Standing Policy Pipeline Styling */
+.preflight-intent-echo-card {
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  border-left: 3px solid #34d399;
+  background: linear-gradient(180deg, rgba(10, 32, 28, 0.88), rgba(7, 17, 22, 0.94));
+}
+.preflight-intent-echo-card[data-preflight-posture="halt_on_risk"] {
+  border-color: rgba(56, 189, 248, 0.44);
+  border-left-color: #38bdf8;
+  background: linear-gradient(180deg, rgba(10, 28, 42, 0.9), rgba(7, 16, 24, 0.95));
+}
+.preflight-intent-echo-card[data-preflight-posture="sprint_to_cap"] {
+  border-color: rgba(245, 158, 11, 0.48);
+  border-left-color: #f59e0b;
+  background: linear-gradient(180deg, rgba(38, 24, 10, 0.9), rgba(14, 14, 18, 0.95));
+}
+.preflight-intent-echo-card [data-preflight-draft-badge] {
+  border-color: rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 34, 0.88);
+  color: #cbd5e1;
+  font-size: 10.5px;
+}
+.preflight-intent-echo-card [data-preflight-posture-pills] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(6, 13, 20, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.preflight-intent-echo-card [data-preflight-posture-pill] {
+  justify-content: center;
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.preflight-intent-echo-card [data-preflight-posture-pill]:hover {
+  color: #e2e8f0;
+  background: rgba(30, 41, 59, 0.65);
+}
+.preflight-intent-echo-card [data-preflight-posture-pill][aria-pressed="true"] {
+  border-color: rgba(52, 211, 153, 0.72);
+  background: rgba(16, 62, 48, 0.92);
+  color: #ecfdf5;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+}
+.preflight-intent-echo-card [data-preflight-posture-pill="halt_on_risk"][aria-pressed="true"] {
+  border-color: rgba(56, 189, 248, 0.78);
+  background: rgba(12, 48, 72, 0.92);
+  color: #e0f2fe;
+}
+.preflight-intent-echo-card [data-preflight-posture-pill="sprint_to_cap"][aria-pressed="true"] {
+  border-color: rgba(251, 191, 36, 0.8);
+  background: rgba(66, 36, 10, 0.92);
+  color: #fef3c7;
+}
+.preflight-intent-echo-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: #cbd5e1;
+}
+.preflight-intent-echo-card [data-preflight-primary-goal] {
+  font-weight: 600;
+  color: #f1f5f9;
+}
+.preflight-intent-echo-card [data-preflight-guardrail-ceiling] {
+  font-family: "JetBrains Mono", "Noto Sans SC", system-ui, sans-serif;
+  font-size: 11.5px;
+  color: #a7f3d0;
+}
+.standing-policy-dilemma-surface {
+  gap: 7px;
+  padding: 9px 11px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  background: linear-gradient(180deg, rgba(22, 24, 30, 0.86), rgba(9, 15, 20, 0.94));
+}
+.dilemma-paused-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 146, 60, 0.42);
+  background: rgba(40, 20, 10, 0.78);
+}
+.dilemma-paused-bar__info, .dilemma-paused-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dilemma-paused-bar__actions button {
+  min-height: 26px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+}
+.dilemma-pipeline-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.dilemma-stage-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 26px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(12, 22, 30, 0.86);
+  color: #cbd5e1;
+  font-size: 11px;
+  cursor: pointer;
+}
+.dilemma-stage-pill--blocked {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(46, 14, 18, 0.84);
+  color: #fecaca;
+}
+.dilemma-stage-pill--active {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
