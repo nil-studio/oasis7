@@ -178,9 +178,15 @@ impl ReplicationRuntime {
         std::fs::create_dir_all(&receipt_dir).map_err(|err| NodeError::Replication {
             reason: format!("create checkpoint verification receipt directory: {err}"),
         })?;
+        static CHECKPOINT_RECEIPT_TMP_SEQ: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(0);
         let final_path = receipt_dir.join(format!("{}.json", descriptor.height));
-        let temp_path =
-            receipt_dir.join(format!("{}.{}.tmp", descriptor.height, std::process::id()));
+        let seq = CHECKPOINT_RECEIPT_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temp_path = receipt_dir.join(format!(
+            "{}.{}.{seq}.tmp",
+            descriptor.height,
+            std::process::id()
+        ));
         let bytes = serde_json::to_vec(&value).map_err(|err| NodeError::Replication {
             reason: format!("serialize checkpoint verification receipt: {err}"),
         })?;
@@ -199,9 +205,22 @@ impl ReplicationRuntime {
             });
         }
         match std::fs::hard_link(&temp_path, &final_path) {
-            Ok(()) => std::fs::remove_file(&temp_path).map_err(|err| NodeError::Replication {
-                reason: format!("finalize checkpoint verification receipt: {err}"),
-            }),
+            Ok(()) => {
+                std::fs::remove_file(&temp_path).map_err(|err| NodeError::Replication {
+                    reason: format!("finalize checkpoint verification receipt: {err}"),
+                })?;
+                #[cfg(unix)]
+                {
+                    std::fs::File::open(&receipt_dir)
+                        .and_then(|dir| dir.sync_all())
+                        .map_err(|err| NodeError::Replication {
+                            reason: format!(
+                                "sync checkpoint verification receipt directory: {err}"
+                            ),
+                        })?;
+                }
+                Ok(())
+            }
             Err(err) => {
                 let _ = std::fs::remove_file(&temp_path);
                 Err(NodeError::Replication {

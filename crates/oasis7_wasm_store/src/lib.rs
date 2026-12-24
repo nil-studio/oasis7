@@ -2,10 +2,13 @@ use oasis7_wasm_abi::{ModuleManifest, ModuleRecord, ModuleRegistry};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static MODULE_STORE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub const M1_MOVE_RULE_MODULE_ID: &str = "m1.rule.move";
 pub const M1_VISIBILITY_RULE_MODULE_ID: &str = "m1.rule.visibility";
@@ -223,16 +226,38 @@ fn validate_artifact_key(value: &str) -> Result<(), ModuleStoreError> {
 }
 
 fn write_json_atomic<T: Serialize>(value: &T, path: &Path) -> Result<(), ModuleStoreError> {
-    let tmp = unique_tmp_path(path);
-    write_json_to_path(value, &tmp)?;
-    fs::rename(tmp, path)?;
-    Ok(())
+    let data = serde_json::to_vec_pretty(value)?;
+    write_bytes_atomic(path, &data)
 }
 
 fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), ModuleStoreError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
     let tmp = unique_tmp_path(path);
-    fs::write(&tmp, bytes)?;
-    fs::rename(tmp, path)?;
+    let write_result = (|| -> io::Result<()> {
+        let mut file = OpenOptions::new().create_new(true).write(true).open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    if let Err(err) = write_result {
+        let _ = fs::remove_file(&tmp);
+        return Err(err.into());
+    }
+    if let Err(err) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err.into());
+    }
+    #[cfg(unix)]
+    {
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::File::open(parent)?.sync_all()?;
+    }
     Ok(())
 }
 
@@ -241,17 +266,15 @@ fn unique_tmp_path(path: &Path) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
+    let seq = MODULE_STORE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let file_name = path
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("module-store");
-    path.with_file_name(format!("{file_name}.{}.{}.tmp", std::process::id(), nonce))
-}
-
-fn write_json_to_path<T: Serialize>(value: &T, path: &Path) -> Result<(), ModuleStoreError> {
-    let data = serde_json::to_vec_pretty(value)?;
-    fs::write(path, data)?;
-    Ok(())
+    path.with_file_name(format!(
+        ".{file_name}.{}.{nonce}.{seq}.tmp",
+        std::process::id()
+    ))
 }
 
 fn read_json_from_path<T: DeserializeOwned>(path: &Path) -> Result<T, ModuleStoreError> {
@@ -383,6 +406,26 @@ mod tests {
                 found: 99
             })
         ));
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unique_tmp_path_and_atomic_write_are_collision_free_and_clean() {
+        let dir = temp_dir("oasis7-wasm-store-atomic");
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let target = dir.join("artifact.wasm");
+        assert_ne!(unique_tmp_path(&target), unique_tmp_path(&target));
+
+        write_bytes_atomic(&target, b"wasm-payload-v1").expect("first atomic write");
+        write_bytes_atomic(&target, b"wasm-payload-v2").expect("second atomic write");
+        assert_eq!(fs::read(&target).expect("read target"), b"wasm-payload-v2");
+        let leftover_tmp: Vec<_> = fs::read_dir(&dir)
+            .expect("list dir")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftover_tmp.is_empty());
 
         let _ = fs::remove_dir_all(dir);
     }

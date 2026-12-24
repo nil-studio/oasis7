@@ -42,50 +42,18 @@ pub mod error {
 pub mod util {
     use serde::Serialize;
     use serde::de::DeserializeOwned;
-    use std::fs::{self, OpenOptions};
-    use std::io::Write;
+    use std::fs;
     use std::path::Path;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::error::WorldError;
 
-    static ATOMIC_WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
-
     pub(crate) fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), WorldError> {
-        let parent = match path.parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => {
-                fs::create_dir_all(parent)?;
-                parent
-            }
-            _ => Path::new("."),
-        };
-        let file_name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("state.json");
-        let pid = std::process::id();
-        let seq = ATOMIC_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp_path = parent.join(format!(".{file_name}.tmp.{pid}.{seq}"));
-
-        let write_result = (|| -> Result<(), WorldError> {
-            let mut file = OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .open(&tmp_path)?;
-            file.write_all(bytes)?;
-            file.flush()?;
-            file.sync_all()?;
-            Ok(())
-        })();
-        if let Err(err) = write_result {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(err);
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
         }
-        if let Err(err) = fs::rename(&tmp_path, path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(err.into());
-        }
-        Ok(())
+        oasis7_cas::write_bytes_atomic(path, bytes)
     }
 
     pub fn write_json_to_path<T: Serialize>(value: &T, path: &Path) -> Result<(), WorldError> {

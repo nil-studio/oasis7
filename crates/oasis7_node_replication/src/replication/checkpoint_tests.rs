@@ -95,6 +95,14 @@ fn checkpoint_verification_receipt_is_full_closure_bound_and_atomic() {
         "ordinary sync must not emit a reusable probe receipt"
     );
 
+    let stale_pid_tmp = dir.join(format!(
+        "checkpoint-verification/42.{}.tmp",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(stale_pid_tmp.parent().expect("receipt dir"))
+        .expect("create receipt dir");
+    std::fs::write(&stale_pid_tmp, b"stale-crash-artifact").expect("seed stale pid tmp");
+
     runtime
         .persist_checkpoint_verification_receipt(
             "world-receipt",
@@ -103,7 +111,12 @@ fn checkpoint_verification_receipt_is_full_closure_bound_and_atomic() {
             Some(&bundle),
             &verified_fetch_observations,
         )
-        .expect("publish verified receipt");
+        .expect("publish verified receipt despite stale pid tmp");
+    assert_eq!(
+        std::fs::read(&stale_pid_tmp).expect("stale pid tmp untouched"),
+        b"stale-crash-artifact"
+    );
+    std::fs::remove_file(&stale_pid_tmp).expect("remove seeded stale pid tmp");
     let receipt: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&receipt_path).expect("receipt bytes"))
             .expect("receipt json");
