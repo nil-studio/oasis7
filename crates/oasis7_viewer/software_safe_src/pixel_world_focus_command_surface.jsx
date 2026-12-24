@@ -2,6 +2,9 @@ import { createSignal, For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
 import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
+import { PreFlightIntentEchoCard } from "./preflight_intent_echo_card.jsx";
+import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.jsx";
+import { CanonicalAgentGoal } from "./canonical_agent_goal.jsx";
 import { AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
 import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
 import { NextDispatchCliffhangerBar } from "./cliffhanger_relief_surface.jsx";
@@ -113,6 +116,8 @@ export function PixelWorldFocusCommandSurface(props) {
   const locale = () => props.locale();
   const [draftRevision, setDraftRevision] = createSignal(0);
   const [selectionRevision, setSelectionRevision] = createSignal(0);
+  const [focusPosture, setFocusPosture] = createSignal("balanced");
+  const [focusGuardrails, setFocusGuardrails] = createSignal(null);
   const visibleAgents = () => {
     selectionRevision();
     const rawAgents = core.entityCollections?.().agents
@@ -383,7 +388,26 @@ export function PixelWorldFocusCommandSurface(props) {
           </div>
           <div class="panel__body stack">
             <div class="field">
+              <PreFlightIntentEchoCard
+                core={core}
+                locale={locale()}
+                draftText={chatDraftMessage()}
+                posture={focusPosture()}
+                onPostureChange={(next) => {
+                  setFocusPosture(next.posture);
+                  setFocusGuardrails(next.guardrails || null);
+                  core.state.chatDraft.riskPosture = next.posture;
+                  core.state.chatDraft.candidateGuardrails = next.guardrails || null;
+                }}
+              />
+              <StandingPolicyDilemmaSurface
+                core={core}
+                agentId={agentId()}
+                locale={locale()}
+                candidateGuardrails={focusGuardrails()}
+              />
               <SafeAlternativePanel core={core} locale={locale()} />
+              <CanonicalAgentGoal state={core.state} agentId={agentId()} locale={locale()} />
               <Show when={chatControlsEnabled()}>
                 <div class="chat-quick-prompts" data-testid="focus-chat-quick-prompts" role="group" aria-label={tr(locale(), "快捷指令模板", "Quick command templates")}>
                   <For each={quickChatPrompts()}>

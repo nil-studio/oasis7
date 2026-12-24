@@ -1,5 +1,10 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { resolveCanvasRightSafeLimit } from "./pixel_world_tactical_units.js";
+import {
+  classifyFacilityVisualRole,
+  drawBeaconRelayFacility,
+  drawPowerArrayFacility,
+} from "./pixel_world_facility_hazards.js";
 
 const TOPOLOGY_COMPOUND_PALETTE = {
   silicate_matrix: [126, 144, 99],
@@ -478,13 +483,24 @@ export function drawMineralAndFacilityTethers(
     const spanPx = Math.hypot(modPt.x - hubPt.x, modPt.y - hubPt.y);
     if (spanPx < 16) continue;
 
-    const highlighted = (activeRef?.kind === "module_visual" && activeRef.id === mod.id)
-      || focusedHubId === hub.id;
+    const directModuleActive = activeRef?.kind === "module_visual" && activeRef.id === mod.id;
+    const highlighted = directModuleActive || focusedHubId === hub.id;
+    const facRole = classifyFacilityVisualRole(mod);
+    const glowColor = facRole === "beacon_relay"
+      ? (highlighted ? "rgba(52, 211, 153, 0.25)" : "rgba(16, 185, 129, 0.15)")
+      : facRole === "power_array"
+        ? (highlighted ? "rgba(56, 189, 248, 0.26)" : "rgba(14, 165, 233, 0.16)")
+        : (highlighted ? "rgba(245, 158, 11, 0.26)" : "rgba(217, 119, 6, 0.16)");
+    const dashColor = facRole === "beacon_relay"
+      ? (highlighted ? "rgba(110, 231, 183, 0.86)" : "rgba(52, 211, 153, 0.62)")
+      : facRole === "power_array"
+        ? (highlighted ? "rgba(125, 211, 252, 0.88)" : "rgba(56, 189, 248, 0.64)")
+        : (highlighted ? "rgba(253, 224, 71, 0.86)" : "rgba(245, 158, 11, 0.64)");
 
     context.beginPath();
     context.moveTo(hubPt.x, hubPt.y);
     context.lineTo(modPt.x, modPt.y);
-    context.strokeStyle = highlighted ? "rgba(245, 158, 11, 0.26)" : "rgba(217, 119, 6, 0.16)";
+    context.strokeStyle = glowColor;
     context.lineWidth = highlighted ? 4.6 : 3.2;
     context.stroke();
 
@@ -493,7 +509,7 @@ export function drawMineralAndFacilityTethers(
     context.beginPath();
     context.moveTo(hubPt.x, hubPt.y);
     context.lineTo(modPt.x, modPt.y);
-    context.strokeStyle = highlighted ? "rgba(253, 224, 71, 0.86)" : "rgba(245, 158, 11, 0.64)";
+    context.strokeStyle = dashColor;
     context.lineWidth = highlighted ? 1.7 : 1.25;
     context.stroke();
     if (typeof context.restore === "function") context.restore();
@@ -501,26 +517,22 @@ export function drawMineralAndFacilityTethers(
     const phase = highlighted ? (((animationMs / 2200) + 0.35 + idx * 0.25) % 1) : 0.5;
     const jx = hubPt.x + (modPt.x - hubPt.x) * phase;
     const jy = hubPt.y + (modPt.y - hubPt.y) * phase;
-    context.fillStyle = highlighted ? "#fef08a" : "#fbbf24";
+    context.fillStyle = facRole === "beacon_relay" ? "#6ee7b7" : facRole === "power_array" ? "#7dd3fc" : (highlighted ? "#fef08a" : "#fbbf24");
     context.fillRect(jx - 2.5, jy - 2.5, 5, 5);
 
-    if (highlighted && spanPx >= 48 && typeof drawPillLabelFn === "function") {
+    const rightSafe = resolveCanvasRightSafeLimit(width);
+    if (directModuleActive && spanPx >= 48 && typeof drawPillLabelFn === "function") {
       const distText = formatDistanceCm(hub.pos, modPos);
-      if (distText) {
-        let mx = (hubPt.x + modPt.x) / 2 - 14;
-        let my = (hubPt.y + modPt.y) / 2 - 16;
-        const nearAgent = (renderState.agents || []).some((ag) => {
-          const apt = toCanvasPoint(ag?.pos, bounds, width, height, cameraState);
-          return apt && Math.hypot(apt.x - mx, apt.y - (my + 9)) < 36;
-        });
-        if (nearAgent) {
-          mx = (hubPt.x + modPt.x) / 2 + 12;
-          my = (hubPt.y + modPt.y) / 2 + 6;
-        }
+      let mx = (hubPt.x + modPt.x) / 2;
+      const my = (hubPt.y + modPt.y) / 2 - 14;
+      if (Math.abs(mx - hubPt.x) < 82 && my >= hubPt.y - 2 && my <= hubPt.y + 44) {
+        mx = modPt.x <= hubPt.x ? hubPt.x - 84 : hubPt.x + 84;
+      }
+      if (distText && mx >= 36 && mx <= rightSafe + 10) {
         drawPillLabelFn(context, `⚡ ${distText}`, mx, my, {
-          borderColor: "rgba(251, 191, 36, 0.85)",
-          textColor: "#fef08a",
-          bgColor: "rgba(38, 24, 8, 0.92)",
+          borderColor: facRole === "power_array" ? "rgba(56, 189, 248, 0.85)" : facRole === "beacon_relay" ? "rgba(52, 211, 153, 0.85)" : "rgba(251, 191, 36, 0.85)",
+          textColor: facRole === "power_array" ? "#e0f2fe" : facRole === "beacon_relay" ? "#d1fae5" : "#fef08a",
+          bgColor: "rgba(10, 22, 32, 0.92)",
         });
       }
     }
@@ -807,7 +819,25 @@ export function drawIndustrialFacilityModule(
   readableLabel,
   drawPillLabelFn,
   drawCornerBracketsFn,
+  width = 1440,
 ) {
+  const rightSafe = resolveCanvasRightSafeLimit(width);
+  const showLabel = pt.x <= rightSafe + 14;
+  const estHalfW = Math.ceil(String(readableLabel || "").length * (isZh ? 6.1 : 4.2) + 12);
+  const safeLabelX = clamp(pt.x, estHalfW + 8, Math.max(estHalfW + 8, rightSafe - estHalfW - 4));
+  const facRole = classifyFacilityVisualRole(mod);
+  if (facRole === "beacon_relay") {
+    drawBeaconRelayFacility(
+      context, pt, idx, isSelected, isHovered, animationMs, safeLabelX, showLabel, readableLabel, drawPillLabelFn, drawCornerBracketsFn,
+    );
+    return;
+  }
+  if (facRole === "power_array") {
+    drawPowerArrayFacility(
+      context, pt, idx, isSelected, isHovered, animationMs, safeLabelX, showLabel, readableLabel, drawPillLabelFn, drawCornerBracketsFn,
+    );
+    return;
+  }
   const isSmelter = mod.active_smelter_hearth === true
     || mod.kind === "factory"
     || String(mod.factory_kind || "").toLowerCase().includes("smelter");
@@ -875,8 +905,8 @@ export function drawIndustrialFacilityModule(
   if ((isSelected || isHovered) && typeof drawCornerBracketsFn === "function") {
     drawCornerBracketsFn(context, pt.x, pt.y, 18, 4.5, isSelected ? "#fde68a" : "#7dd3fc", 2);
   }
-  if (typeof drawPillLabelFn === "function") {
-    drawPillLabelFn(context, readableLabel, pt.x, pt.y + padH / 2 + 4, {
+  if (showLabel && typeof drawPillLabelFn === "function") {
+    drawPillLabelFn(context, readableLabel, safeLabelX, pt.y + padH / 2 + 4, {
       borderColor: isSelected ? "rgba(251, 191, 36, 0.88)" : "rgba(245, 158, 11, 0.56)",
       textColor: isSelected ? "#fffbeb" : "#fef3c7",
       bgColor: isSelected ? "rgba(42, 26, 8, 0.94)" : "rgba(15, 18, 22, 0.9)",

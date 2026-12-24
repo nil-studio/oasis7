@@ -7,6 +7,8 @@ import {
   pixelWorldSelectedEntityLabel,
 } from "./pixel_world_identity.js";
 import { pixelWorldHotspotKindLabel } from "./pixel_world_hotspot.jsx";
+import { classifyFacilityVisualRole, describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
+import { isDepotDegraded } from "./pixel_world_tactical_units.js";
 
 function tr(locale, zh, en) {
   return core.isLocaleZh(locale) ? zh : en;
@@ -185,9 +187,10 @@ export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
     const mod = (visualState.moduleVisualEntities || []).find((m) => m.id === hoverRef.id);
     name = pixelWorldReadableModuleLabel(mod, hoverRef.id, isZh);
     kindBadge = tr(locale, "设施", "Facility");
-    if (mod?.active_smelter_hearth || mod?.kind === "factory") {
-      statusChip = tr(locale, "🔥 热态冶炼", "🔥 Active Hearth");
-      statusTone = "warn";
+    if (mod) {
+      const roleChip = describeFacilityRoleChip(mod, isZh);
+      statusChip = roleChip.chip;
+      statusTone = roleChip.tone;
     }
     const modPos = mod?.pos || mod?.anchor?.data?.pos;
     const hub = (mod?.location_id && (visualState.locations || []).find((l) => l.id === mod.location_id))
@@ -246,9 +249,13 @@ export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
     name = `${fromLabel} → ${toLabel}`;
     kindBadge = tr(locale, "补给走廊", "Corridor");
     const statusRaw = String(link.status || "active").toLowerCase();
+    const fromDepot = describeDepotChip(findLocationDepot(visualState, fromLoc), locale);
+    const toDepot = describeDepotChip(findLocationDepot(visualState, toLoc), locale);
+    const endpointDegraded = Boolean(fromDepot?.degraded || toDepot?.degraded);
+    const isDegraded = statusRaw === "degraded" || (statusRaw !== "blocked" && endpointDegraded);
     const statusCopy = statusRaw === "blocked"
       ? tr(locale, "✕ 航线阻塞", "! Blocked")
-      : statusRaw === "degraded"
+      : isDegraded
         ? tr(locale, "⚠ 降级限流", "! Degraded")
         : tr(locale, "● 正常输运", "Active");
     const dist = formatRouteHoverDistance(link.from, link.to);
@@ -308,7 +315,17 @@ export function PixelWorldRadarSvg(props) {
   const fragments = () => rs().fragment_terrain || rs().fragmentTerrain || [];
   const modules = () => rs().module_visual_entities || rs().moduleVisualEntities || [];
   const hotspots = () => rs().visual_hotspots || rs().visualHotspots || [];
+  const depots = () => rs().micro_depot_facilities || rs().microDepotFacilities || [];
   const selection = () => props.selection?.() || rs().selection;
+  const depotForLoc = (loc) => {
+    if (!loc) return null;
+    return depots().find((d) => {
+      const did = d?.location_id || d?.locationId;
+      if (did && did === loc.id) return true;
+      if (!d?.pos || !loc?.pos) return false;
+      return Math.hypot(Number(d.pos.x_cm) - Number(loc.pos.x_cm), Number(d.pos.y_cm) - Number(loc.pos.y_cm)) < 50_000;
+    }) || null;
+  };
   const viewportBox = () => computeRadarCameraViewport(props.cameraState?.());
 
   const panToWorldPos = (pos) => {
@@ -358,13 +375,16 @@ export function PixelWorldRadarSvg(props) {
           const from = radarCoord(link.from, bounds());
           const to = radarCoord(link.to, bounds());
           const status = String(link.status || "").toLowerCase();
+          const srcLoc = locations().find((l) => l.id === link.source_location_id);
+          const dstLoc = locations().find((l) => l.id === (link.target_location_id || link.location_id));
+          const endpointDeg = isDepotDegraded(depotForLoc(srcLoc)) || isDepotDegraded(depotForLoc(dstLoc));
           const stroke = status === "blocked"
-            ? "rgba(248, 113, 113, 0.85)"
-            : status === "degraded"
-              ? "rgba(251, 146, 60, 0.85)"
+            ? "rgba(248, 113, 113, 0.88)"
+            : (status === "degraded" || endpointDeg)
+              ? "rgba(251, 146, 60, 0.9)"
               : "rgba(110, 231, 183, 0.72)";
           return from && to ? (
-            <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={stroke} stroke-width="1.5" stroke-dasharray="3 2" />
+            <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={stroke} stroke-width={endpointDeg || status === "degraded" ? "1.8" : "1.5"} stroke-dasharray="3 2" />
           ) : null;
         }}
       </For>
@@ -373,21 +393,30 @@ export function PixelWorldRadarSvg(props) {
           const pos = mod.pos || mod.anchor?.data?.pos;
           const pt = radarCoord(pos, bounds());
           const isSel = () => selection()?.kind === "module_visual" && selection()?.id === mod.id;
+          const facRole = classifyFacilityVisualRole(mod);
+          const fill = () => (isSel() ? "#fde68a" : facRole === "beacon_relay" ? "#34d399" : facRole === "power_array" ? "#38bdf8" : "#d97706");
+          const hoverMeta = () => describeFacilityRoleChip(mod, isZh());
           return pt ? (
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`module_visual:${mod.id}`}
+              data-radar-facility-role={facRole}
               onMouseOver={() => props.onHoverNode?.({
-                badge: tr(props.locale(), "设施", "Facility"),
+                badge: hoverMeta().chip,
                 label: pixelWorldReadableModuleLabel(mod, mod.id, isZh()),
-                tone: "warn",
+                tone: hoverMeta().tone,
               })}
               onClick={(e) => {
                 e.stopPropagation();
                 props.onSelect?.({ kind: "module_visual", id: mod.id });
               }}
+              onDblClick={(e) => {
+                e.stopPropagation();
+                props.onSelect?.({ kind: "module_visual", id: mod.id });
+                panToWorldPos(pos);
+              }}
             >
-              <rect x={pt.x - 3.5} y={pt.y - 3} width="7" height="6" rx="1" fill={isSel() ? "#fde68a" : "#d97706"} stroke="#fef3c7" stroke-width="0.9" />
+              <rect x={pt.x - 3.5} y={pt.y - 3} width="7" height="6" rx="1" fill={fill()} stroke="#fef3c7" stroke-width="0.9" />
               <Show when={isSel()}>
                 <circle cx={pt.x} cy={pt.y} r="7.5" fill="none" stroke="#fbbf24" stroke-width="1.3" />
               </Show>
@@ -399,21 +428,32 @@ export function PixelWorldRadarSvg(props) {
         {(loc) => {
           const pt = radarCoord(loc.pos, bounds());
           const isSel = () => selection()?.kind === "location" && selection()?.id === loc.id;
+          const depotMeta = () => describeDepotChip(depotForLoc(loc), props.locale());
+          const isDeg = () => Boolean(depotMeta()?.degraded);
           return pt ? (
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`location:${loc.id}`}
+              data-radar-degraded={isDeg() ? "true" : undefined}
               onMouseOver={() => props.onHoverNode?.({
-                badge: tr(props.locale(), "地点", "Hub"),
+                badge: depotMeta()?.chip || tr(props.locale(), "地点", "Hub"),
                 label: pixelWorldReadableLocationLabel(loc, loc.id, isZh()),
-                tone: "good",
+                tone: isDeg() ? "warn" : "good",
               })}
               onClick={(e) => {
                 e.stopPropagation();
                 props.onSelect?.({ kind: "location", id: loc.id });
               }}
+              onDblClick={(e) => {
+                e.stopPropagation();
+                props.onSelect?.({ kind: "location", id: loc.id });
+                panToWorldPos(loc.pos);
+              }}
             >
-              <rect x={pt.x - 4} y={pt.y - 4} width="8" height="8" fill={isSel() ? "#fbbf24" : "#34d399"} stroke="#071318" stroke-width="1" />
+              <Show when={isDeg()}>
+                <circle cx={pt.x} cy={pt.y} r="7" fill="rgba(251, 146, 60, 0.18)" stroke="rgba(251, 146, 60, 0.65)" stroke-width="0.9" />
+              </Show>
+              <rect x={pt.x - 4} y={pt.y - 4} width="8" height="8" fill={isSel() ? "#fbbf24" : (isDeg() ? "#fb923c" : "#34d399")} stroke="#071318" stroke-width="1" />
               <Show when={isSel()}>
                 <circle cx={pt.x} cy={pt.y} r="8" fill="none" stroke="#fde68a" stroke-width="1.3" />
               </Show>
@@ -439,6 +479,9 @@ export function PixelWorldRadarSvg(props) {
                 panToWorldPos(hs.pos);
               }}
             >
+              <Show when={isBlocker}>
+                <circle cx={pt.x} cy={pt.y} r="10.5" fill="rgba(239, 68, 68, 0.15)" stroke="rgba(248, 113, 113, 0.36)" stroke-width="0.8" stroke-dasharray="2 2" />
+              </Show>
               <circle cx={pt.x} cy={pt.y} r="6.2" fill="rgba(0,0,0,0.01)" stroke={isBlocker ? "rgba(248, 113, 113, 0.58)" : "rgba(251, 191, 36, 0.52)"} stroke-width="0.95" />
               <polygon
                 points={`${pt.x},${pt.y - 3.8} ${pt.x + 3.8},${pt.y} ${pt.x},${pt.y + 3.8} ${pt.x - 3.8},${pt.y}`}
