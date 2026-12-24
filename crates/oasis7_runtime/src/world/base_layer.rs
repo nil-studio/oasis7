@@ -544,7 +544,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn active_module_manifest(
+    pub(crate) fn active_module_manifest(
         &self,
         module_id: &str,
     ) -> Result<&ModuleManifest, WorldError> {

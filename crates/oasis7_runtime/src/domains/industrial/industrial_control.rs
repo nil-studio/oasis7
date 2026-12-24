@@ -1,4 +1,4 @@
-use super::*;
+use super::World;
 
 /// Meter used by the shared Runtime identity resolver. The Hot implementation
 /// is infallible; paged consumers pay each map lookup/comparison and may fund
@@ -52,8 +52,8 @@ impl World {
         crate::util::hash_json(&self.world_rule_binding_preimage()?).ok()
     }
 
-    pub(super) fn world_rule_binding_preimage(&self) -> Option<(&str, &str, &str, &str)> {
-        let manifest = &self.chain_resource_manifest;
+    pub(crate) fn world_rule_binding_preimage(&self) -> Option<(&str, &str, &str, &str)> {
+        let manifest = self.chain_resource_manifest();
         let genesis = manifest
             .genesis_ref
             .as_deref()
@@ -123,10 +123,11 @@ impl World {
         let agent = receipt.agent_id.as_str();
         let policy = rev.participants.policy.as_ref()?;
         let identity = self.current_agent_identity_with_revocation_state(rev, agent)?;
+        let manifest = self.chain_resource_manifest();
         if !self.state.agents.contains_key(agent)
             || self.state.is_manufactured_agent(agent)
-            || receipt.world_id != self.chain_resource_manifest.world_id
-            || self.chain_resource_manifest.genesis_ref.as_ref() != Some(&receipt.genesis_digest)
+            || receipt.world_id != manifest.world_id
+            || manifest.genesis_ref.as_ref() != Some(&receipt.genesis_digest)
             || !receipt
                 .identity_namespace
                 .same_authority(&policy.identity_namespace)

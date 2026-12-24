@@ -2,7 +2,7 @@ use super::*;
 use crate::service_admission::participant::*;
 use crate::service_admission::{SignedReadRequest, sign_read_request};
 use oasis7_agent_api::game::*;
-pub(super) fn fixture() -> World {
+pub(crate) fn fixture() -> World {
     let world = World::new_with_state(crate::WorldState::default());
     let snapshot = world.snapshot_with_chain_resource_context(
         crate::ChainResourceDerivationContext {
@@ -23,7 +23,7 @@ pub(super) fn fixture() -> World {
         .unwrap();
     world
 }
-pub(super) fn policy() -> ParticipantEntryPolicyV1 {
+pub(crate) fn policy() -> ParticipantEntryPolicyV1 {
     ParticipantEntryPolicyV1 {
         api_rev: 1,
         world_id: "world".into(),
@@ -46,7 +46,7 @@ fn namespace() -> GameIdentityNamespaceV1 {
         instance_epoch: DecimalU64(1),
     }
 }
-pub(super) fn request(
+pub(crate) fn request(
     account: &str,
     op: &str,
 ) -> (

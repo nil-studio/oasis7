@@ -8,11 +8,20 @@ use crate::{ActionEnvelope, World, WorldError};
 
 mod agent_service_record;
 mod factory_authority;
+pub(crate) mod factory_build_admission;
 mod factory_quote;
+pub(crate) mod factory_service_admission;
 mod industrial_completion;
+pub(crate) mod industrial_control;
+pub(crate) mod industrial_factory_decision;
+pub(crate) mod industrial_product_decision;
+pub(crate) mod industrial_recipe_decision;
 mod logistics_sla_metrics;
+mod ordinary_starter;
 mod participant_production_publication;
+mod product_validation_quote;
 mod recipe_quote;
+pub(crate) mod recipe_schedule_admission;
 pub(crate) mod staged_publication;
 pub(crate) mod staged_writes;
 mod subsurface_mask;
@@ -27,7 +36,9 @@ pub use agent_service_record::{
 };
 pub use factory_quote::{BuiltinFactoryStartPreview, NativeBuiltinFactoryQuote};
 pub(crate) use industrial_completion::IndustrialCompletionGuard;
+pub use industrial_control::ResolvedAgentOwnerV1;
 pub use logistics_sla_metrics::LogisticsSlaMetrics;
+pub use product_validation_quote::ProductValidationQuote;
 pub use recipe_quote::{
     BatchPreset, BuiltinRecipeDownstreamAffordability, BuiltinRecipePresetOptionQuote,
     BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation, FactoryDurabilityTier,

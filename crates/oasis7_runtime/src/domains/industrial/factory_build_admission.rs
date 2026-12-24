@@ -1,5 +1,5 @@
 //! The original BuildFactory admission order over Hot or paid latest rows.
-use super::{paged_actions::PagedActionError, paid_diagnostic};
+use crate::world::{effect_event_stage, paged_actions::PagedActionError, paid_diagnostic};
 use crate::{ActionId, DomainEvent, RejectReason, WorldError, WorldState, WorldTime};
 use oasis7_agent_api::FactoryModuleSpec;
 use oasis7_agent_api::{
@@ -16,14 +16,14 @@ use std::{
 };
 
 #[derive(Clone, Copy)]
-pub(super) struct BuildRequest<'a> {
+pub(crate) struct BuildRequest<'a> {
     pub action_id: ActionId,
     pub builder: &'a str,
     pub site: &'a str,
     pub spec: &'a FactoryModuleSpec,
 }
 
-pub(super) trait PaidBuildAdmissionRead<C: FnMut() -> bool> {
+pub(crate) trait PaidBuildAdmissionRead<C: FnMut() -> bool> {
     fn builder_exists(
         &self,
         builder: &str,
@@ -197,7 +197,7 @@ fn format_note<R: AdmissionRead>(
     })
 }
 
-pub(super) fn paid_factory_note<C: FnMut() -> bool>(
+pub(crate) fn paid_factory_note<C: FnMut() -> bool>(
     reason: impl fmt::Display,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
@@ -211,7 +211,7 @@ pub(super) fn paid_factory_note<C: FnMut() -> bool>(
     )
 }
 
-pub(super) fn paid_build_replay_error<C: FnMut() -> bool>(
+pub(crate) fn paid_build_replay_error<C: FnMut() -> bool>(
     failure: impl fmt::Display,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
@@ -223,11 +223,10 @@ pub(super) fn paid_build_replay_error<C: FnMut() -> bool>(
         DIAGNOSTIC_ALLOCATION,
         ctx,
     )?;
-    Ok(super::effect_event_stage::StageError::PaidWorld {
-        error: WorldError::ResourceBalanceInvalid { reason },
-        _fee: fee,
-    }
-    .into())
+    Ok(effect_event_stage::paid_world_error(
+        WorldError::ResourceBalanceInvalid { reason },
+        fee,
+    ))
 }
 
 fn normalized_tags(tags: &[String]) -> BTreeSet<String> {
@@ -645,7 +644,7 @@ impl AdmissionRead for HotAdmission<'_> {
     }
 }
 
-pub(super) fn build_admission_hot(
+pub(crate) fn build_admission_hot(
     world: &super::World,
     request: BuildRequest<'_>,
     validate_materials: bool,
@@ -773,7 +772,7 @@ impl<C: FnMut() -> bool, R: PaidBuildAdmissionRead<C>> AdmissionRead
     }
 }
 
-pub(super) fn prepare_paid_build_admission<C: FnMut() -> bool>(
+pub(crate) fn prepare_paid_build_admission<C: FnMut() -> bool>(
     state: &WorldState,
     now: WorldTime,
     request: BuildRequest<'_>,
@@ -788,7 +787,7 @@ pub(super) fn prepare_paid_build_admission<C: FnMut() -> bool>(
     clippy::too_many_arguments,
     reason = "Preserve the paid build reader while selecting the Hot admission phase."
 )]
-pub(super) fn prepare_paid_build_preview<C: FnMut() -> bool>(
+pub(crate) fn prepare_paid_build_preview<C: FnMut() -> bool>(
     state: &WorldState,
     now: WorldTime,
     request: BuildRequest<'_>,

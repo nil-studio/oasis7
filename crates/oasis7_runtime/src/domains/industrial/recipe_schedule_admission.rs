@@ -1,6 +1,6 @@
 //! Borrowed ordinary recipe admission over either the Hot or latest private rows.
-use super::{
-    World,
+use super::World;
+use crate::world::{
     event_processing::{
         RecipeResourceRead,
         action_to_event_economy::{
@@ -34,20 +34,20 @@ use oasis7_world_state::state::{
 };
 
 #[path = "recipe_schedule_logistics.rs"]
-pub(super) mod logistics;
+pub(crate) mod logistics;
 
 #[derive(Clone, Copy)]
-pub(super) struct RecipeRequest<'a> {
-    pub(super) actor: &'a str,
-    pub(super) factory: &'a str,
-    pub(super) recipe: &'a str,
-    pub(super) plan: &'a RecipeExecutionPlan,
-    pub(super) route_ids: &'a [String],
-    pub(super) path_ids: &'a [String],
+pub(crate) struct RecipeRequest<'a> {
+    pub(crate) actor: &'a str,
+    pub(crate) factory: &'a str,
+    pub(crate) recipe: &'a str,
+    pub(crate) plan: &'a RecipeExecutionPlan,
+    pub(crate) route_ids: &'a [String],
+    pub(crate) path_ids: &'a [String],
 }
 
 impl<'a> RecipeRequest<'a> {
-    pub(super) fn from_action(action: &'a Action) -> Option<Self> {
+    pub(crate) fn from_action(action: &'a Action) -> Option<Self> {
         let Action::ScheduleRecipe {
             requester_agent_id,
             factory_id,
@@ -71,17 +71,17 @@ impl<'a> RecipeRequest<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct RecipeFactory<'a> {
-    pub(super) site_id: &'a str,
-    pub(super) builder: &'a str,
-    pub(super) slots: u16,
-    pub(super) durability_ppm: i64,
-    pub(super) tags: &'a [String],
-    pub(super) input: &'a MaterialLedgerId,
-    pub(super) output: &'a MaterialLedgerId,
+pub(crate) struct RecipeFactory<'a> {
+    pub(crate) site_id: &'a str,
+    pub(crate) builder: &'a str,
+    pub(crate) slots: u16,
+    pub(crate) durability_ppm: i64,
+    pub(crate) tags: &'a [String],
+    pub(crate) input: &'a MaterialLedgerId,
+    pub(crate) output: &'a MaterialLedgerId,
 }
 
-pub(super) trait RecipeRead<'a>: RecipePathSource<'a> {
+pub(crate) trait RecipeRead<'a>: RecipePathSource<'a> {
     fn charge(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error> {
         self.charge_work(visits, bytes)
     }
@@ -118,7 +118,7 @@ pub(super) trait RecipeRead<'a>: RecipePathSource<'a> {
     ) -> Result<Result<(), Box<OutputContainerFull>>, Self::Error>;
 }
 
-pub(super) enum GateRejection<'a> {
+pub(crate) enum GateRejection<'a> {
     MissingActor,
     MissingFactory,
     DifferentBuilder(&'a str),
@@ -173,7 +173,7 @@ impl<'reason> GateRejection<'reason> {
         }
     }
 
-    pub(super) fn note<'request>(
+    pub(crate) fn note<'request>(
         &self,
         request: RecipeRequest<'request>,
     ) -> GateNote<'_, 'reason, 'request> {
@@ -181,7 +181,7 @@ impl<'reason> GateRejection<'reason> {
     }
 }
 
-pub(super) struct GateNote<'borrow, 'reason, 'request>(
+pub(crate) struct GateNote<'borrow, 'reason, 'request>(
     &'borrow GateRejection<'reason>,
     RecipeRequest<'request>,
 );
@@ -246,10 +246,10 @@ impl std::fmt::Display for GateNote<'_, '_, '_> {
     }
 }
 
-pub(super) struct RecipeGate<'a> {
-    pub(super) factory: RecipeFactory<'a>,
-    pub(super) profile: Option<&'a RecipeProfileV1>,
-    pub(super) factory_profile: Option<&'a FactoryProfileV1>,
+pub(crate) struct RecipeGate<'a> {
+    pub(crate) factory: RecipeFactory<'a>,
+    pub(crate) profile: Option<&'a RecipeProfileV1>,
+    pub(crate) factory_profile: Option<&'a FactoryProfileV1>,
 }
 
 fn preferred_tags_match<'a, R: RecipeRead<'a>>(
@@ -276,7 +276,7 @@ fn preferred_tags_match<'a, R: RecipeRead<'a>>(
     Ok(false)
 }
 
-pub(super) fn gate<'a, R: RecipeRead<'a>>(
+pub(crate) fn gate<'a, R: RecipeRead<'a>>(
     request: RecipeRequest<'a>,
     read: &mut R,
 ) -> Result<Result<RecipeGate<'a>, GateRejection<'a>>, R::Error> {
@@ -430,12 +430,12 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
 /// Computes the frozen `(power_required, duration_ticks)` for an admitted recipe start,
 /// shared identically between Hot and incremental Paged-Tick execution.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(in crate::world) struct RecipeScheduleOrigin {
-    pub(in crate::world) is_emergency_power: bool,
-    pub(in crate::world) from_module_resolution: bool,
+pub(crate) struct RecipeScheduleOrigin {
+    pub(crate) is_emergency_power: bool,
+    pub(crate) from_module_resolution: bool,
 }
 
-pub(super) fn effective_execution_terms(
+pub(crate) fn effective_execution_terms(
     request: RecipeRequest<'_>,
     gate: &RecipeGate<'_>,
     origin: RecipeScheduleOrigin,
@@ -490,7 +490,7 @@ pub(super) fn effective_execution_terms(
     (power_required, duration_ticks)
 }
 
-pub(super) fn ledger_bytes(ledger: &MaterialLedgerId) -> u64 {
+pub(crate) fn ledger_bytes(ledger: &MaterialLedgerId) -> u64 {
     match ledger {
         MaterialLedgerId::World => 0,
         MaterialLedgerId::Agent(id)
@@ -499,7 +499,7 @@ pub(super) fn ledger_bytes(ledger: &MaterialLedgerId) -> u64 {
     }
 }
 
-pub(super) enum ResourceRejection<'a> {
+pub(crate) enum ResourceRejection<'a> {
     InvalidConsume(&'a MaterialStack),
     ShortMaterial {
         kind: &'a str,
@@ -549,7 +549,7 @@ impl ResourceRejection<'_> {
     }
 }
 
-pub(super) fn resources<'plan, 'state: 'plan, R: RecipeRead<'state>>(
+pub(crate) fn resources<'plan, 'state: 'plan, R: RecipeRead<'state>>(
     factory: RecipeFactory<'state>,
     ordered_unique_consume: &'plan [MaterialStack],
     power: i64,
@@ -588,12 +588,12 @@ pub(super) fn resources<'plan, 'state: 'plan, R: RecipeRead<'state>>(
     Ok(Ok(()))
 }
 
-pub(super) struct MarketQuotes<R> {
-    pub(super) rows: Vec<MaterialMarketQuote>,
+pub(crate) struct MarketQuotes<R> {
+    pub(crate) rows: Vec<MaterialMarketQuote>,
     _fee: R,
 }
 
-pub(super) fn market_quotes<'a, R: RecipeRead<'a>>(
+pub(crate) fn market_quotes<'a, R: RecipeRead<'a>>(
     factory: RecipeFactory<'a>,
     ordered_unique_consume: &[MaterialStack],
     read: &mut R,
@@ -751,7 +751,7 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
     }
 }
 
-pub(super) fn schedule_hot(
+pub(crate) fn schedule_hot(
     world: &World,
     action_id: ActionId,
     action: &Action,

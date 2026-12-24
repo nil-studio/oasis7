@@ -298,7 +298,7 @@ mod action_to_event_economy_factory;
 #[path = "action_to_event_economy_profiles.rs"]
 mod action_to_event_economy_profiles;
 #[path = "action_to_event_economy_support.rs"]
-pub(in crate::world) mod action_to_event_economy_support;
+pub(crate) mod action_to_event_economy_support;
 
 pub(crate) use action_to_event_economy_support::build_material_market_quotes;
 

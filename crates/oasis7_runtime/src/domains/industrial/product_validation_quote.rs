@@ -1,8 +1,8 @@
 use oasis7_agent_api::MaterialStack;
 
-use super::super::IndustryStage;
 use super::World;
-use super::bootstrap_economy::m4_default_product_profiles;
+use crate::IndustryStage;
+use crate::world::bootstrap_economy::m4_default_product_profiles;
 
 const PRODUCT_VALIDATION_QUOTE_MISSING: &str = "product_validation_quote_missing";
 

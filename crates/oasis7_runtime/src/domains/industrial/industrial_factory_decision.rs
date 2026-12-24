@@ -4,21 +4,21 @@
 //! retain their own module invocation, staging/trial isolation, final build
 //! admission, and delayed publication boundaries while sharing this single
 //! decode + rejection + spec-override rule.
-use super::economy::{FACTORY_BUILD_DECISION_EMIT_KIND, decode_emit};
 use crate::RejectReason;
+use crate::world::economy::{FACTORY_BUILD_DECISION_EMIT_KIND, decode_emit};
 use oasis7_agent_api::{FactoryBuildDecision, FactoryModuleSpec};
 use oasis7_wasm_abi::ModuleOutput;
 
 /// Outcome of interpreting a decoded `FactoryBuildDecision` against a base spec.
 #[derive(Debug, Clone, PartialEq)]
-pub(in crate::world) enum FactoryBuildModuleOutcome {
+pub(crate) enum FactoryBuildModuleOutcome {
     Rejected(RejectReason),
     CandidateSpec(FactoryModuleSpec),
 }
 
 /// Validate that the factory module output carries no side-effect intents and
 /// decode its single `FactoryBuildDecision` emit.
-pub(in crate::world) fn decode_factory_build_decision(
+pub(crate) fn decode_factory_build_decision(
     output: &ModuleOutput,
 ) -> Result<FactoryBuildDecision, String> {
     if !output.effects.is_empty() {
@@ -34,7 +34,7 @@ pub(in crate::world) fn decode_factory_build_decision(
 /// - When `decision.accepted`, clones `base_spec` and overrides `build_cost`
 ///   only if `decision.consume` is non-empty and `build_time_ticks` only if
 ///   `decision.duration_ticks > 0`.
-pub(in crate::world) fn interpret_factory_build_decision(
+pub(crate) fn interpret_factory_build_decision(
     base_spec: &FactoryModuleSpec,
     decision: FactoryBuildDecision,
 ) -> FactoryBuildModuleOutcome {
@@ -60,7 +60,7 @@ pub(in crate::world) fn interpret_factory_build_decision(
 }
 
 /// Decode and interpret a `ModuleOutput` for `Action::BuildFactoryWithModule`.
-pub(in crate::world) fn resolve_factory_build_output(
+pub(crate) fn resolve_factory_build_output(
     base_spec: &FactoryModuleSpec,
     output: &ModuleOutput,
 ) -> Result<FactoryBuildModuleOutcome, String> {

@@ -5,14 +5,14 @@
 //! retain their own preflight validation, module invocation, immediate vs due
 //! delivery lifecycle, and commit boundaries while sharing this single decode
 //! and decision-to-resolution projection.
-use super::economy::{EconomyActionResolution, PRODUCT_VALIDATION_EMIT_KIND, decode_emit};
+use crate::world::economy::{EconomyActionResolution, PRODUCT_VALIDATION_EMIT_KIND, decode_emit};
 use crate::{Action, RejectReason};
 use oasis7_agent_api::{MaterialStack, ProductValidationDecision};
 use oasis7_wasm_abi::ModuleOutput;
 
 /// Validate that the product module output carries no side-effect intents and
 /// decode its single `ProductValidationDecision` emit.
-pub(in crate::world) fn decode_product_validation_decision(
+pub(crate) fn decode_product_validation_decision(
     output: &ModuleOutput,
 ) -> Result<ProductValidationDecision, String> {
     if !output.effects.is_empty() {
@@ -29,7 +29,7 @@ pub(in crate::world) fn decode_product_validation_decision(
 ///   note in order prefixed with `"product module denied: "`.
 /// - When `decision.accepted`, resolves into `Action::ValidateProduct` preserving
 ///   original `requester_agent_id`, `module_id`, `stack`, and `decision`.
-pub(in crate::world) fn interpret_product_validation_decision(
+pub(crate) fn interpret_product_validation_decision(
     requester_agent_id: &str,
     module_id: &str,
     stack: &MaterialStack,
@@ -56,7 +56,7 @@ pub(in crate::world) fn interpret_product_validation_decision(
 }
 
 /// Decode and interpret a `ModuleOutput` for `Action::ValidateProductWithModule`.
-pub(in crate::world) fn resolve_product_validation_output(
+pub(crate) fn resolve_product_validation_output(
     requester_agent_id: &str,
     module_id: &str,
     stack: &MaterialStack,

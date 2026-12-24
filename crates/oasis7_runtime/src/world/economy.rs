@@ -24,9 +24,9 @@ use super::World;
 use oasis7_agent_api::world_action::ResourceKind;
 pub(in crate::world) use oasis7_runtime_kernel::world::factory_depreciation;
 
-pub(super) const FACTORY_BUILD_DECISION_EMIT_KIND: &str = "economy.factory_build_decision";
-pub(super) const RECIPE_EXECUTION_PLAN_EMIT_KIND: &str = "economy.recipe_execution_plan";
-pub(super) const PRODUCT_VALIDATION_EMIT_KIND: &str = "economy.product_validation";
+pub(crate) const FACTORY_BUILD_DECISION_EMIT_KIND: &str = "economy.factory_build_decision";
+pub(crate) const RECIPE_EXECUTION_PLAN_EMIT_KIND: &str = "economy.recipe_execution_plan";
+pub(crate) const PRODUCT_VALIDATION_EMIT_KIND: &str = "economy.product_validation";
 const SURVIVAL_KEYWORDS: &[&str] = &[
     "survival",
     "lifeline",
@@ -78,12 +78,12 @@ pub(super) struct ProductValidationModuleCallRequest {
     clippy::large_enum_variant,
     reason = "Action resolution variants preserve the existing runtime error/API shape; boxing would change callers."
 )]
-pub(super) enum EconomyActionResolution {
+pub(crate) enum EconomyActionResolution {
     Resolved(Action),
     Rejected(RejectReason),
 }
 
-pub(super) fn decode_emit<T: DeserializeOwned>(
+pub(crate) fn decode_emit<T: DeserializeOwned>(
     output: &ModuleOutput,
     expected_emit_kind: &str,
 ) -> Result<T, String> {
@@ -825,7 +825,7 @@ impl World {
             .map(str::to_owned)
     }
 
-    pub(super) fn resolve_product_module_for_stack_ref(&self, product_kind: &str) -> Option<&str> {
+    pub(crate) fn resolve_product_module_for_stack_ref(&self, product_kind: &str) -> Option<&str> {
         if let Some(module_id) = Self::builtin_product_module_for_kind(product_kind)
             && self.module_registry.active.contains_key(module_id)
         {
