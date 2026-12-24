@@ -619,7 +619,28 @@ class CasePartitionArtifactDelivery(_ArtifactDeliveryFixture, unittest.TestCase)
             libraries=[],
             original_executable=str(self.root / 'target/debug/required-full-fast-0-runtime-tests'),
         )
-        for logical in ('runtime-tests', 'required-full-fast-0-runtime-tests'):
+        package = 'oasis7_world_incremental_runtime'
+        target = dict(name=package, kind=['lib'])
+        baseline = artifacts.artifact_logical_name('required', package, target, True)
+        supplement = artifacts.artifact_logical_name('required-full-fast-1', package, target, True)
+        self.plan['oasis7_required_packages'].append(package)
+        self.plan['ordinary_full_fast_targets'].append(dict(
+            package=package, target_kind='lib', target_name=package,
+            default_features=False, features=[], cases=['long_full_case'],
+        ))
+        self.assertGreater(len(('required-full-fast-1-' + baseline).encode('utf-8')), 100)
+        self.assertLessEqual(len(supplement.encode('utf-8')), 100)
+        for logical, variant, case, default in (
+            (baseline, 'required', 'long_baseline_case', True),
+            (supplement, 'required-full-fast-1', 'long_full_case', False),
+        ):
+            self.manifest['binaries'][logical] = dict(
+                package=package, target=package, target_kind=['lib'], variant=variant,
+                default_features=default, requested_features=[], features=[], ordinary=True, test=True,
+                tests=[case], ignored_tests=[], path='bin/' + logical, cwd='.', libraries=[],
+                original_executable=str(self.root / 'target/debug' / logical),
+            )
+        for logical in ('runtime-tests', 'required-full-fast-0-runtime-tests', baseline, supplement):
             entry = self.manifest['binaries'][logical]
             text = ('#!' + sys.executable + '\nimport sys\n'
                     'names = ' + repr(entry['tests']) + '\n'
@@ -652,6 +673,20 @@ class CasePartitionArtifactDelivery(_ArtifactDeliveryFixture, unittest.TestCase)
                 owners_with_supp[0],
             )
             self.assertTrue((unpacked / 'bin/required-full-fast-0-runtime-tests').is_file())
+            self.assertNotIn(supplement, layout['common'])
+            owners = [owner for owner in artifacts.native_ordinary_partitions(self.plan)
+                      if supplement in layout[owner]]
+            self.assertEqual(len(owners), 1)
+            long_dest, receipt = self.unpack(owners[0])
+            self.assertIn(supplement, receipt['included_binaries'])
+            self.assertEqual(artifacts.digest(long_dest / ('bin/' + supplement)),
+                             self.manifest['binaries'][supplement]['sha256'])
+            delivered = json.loads((long_dest / 'manifest.json').read_text())
+            entry = delivered['binaries'][supplement]
+            self.assertEqual((entry['package'], entry['target'], entry['target_kind'], entry['variant'], entry['tests']),
+                             (package, package, ['lib'], 'required-full-fast-1', ['long_full_case']))
+            cases = entry_coverage(delivered, artifacts.ordinary_artifact_entries(delivered, self.plan, owners[0]))
+            self.assertEqual(cases.count((supplement, 'long_full_case')), 1)
 
 
 class RestoreCargoExecutablesTests(unittest.TestCase):

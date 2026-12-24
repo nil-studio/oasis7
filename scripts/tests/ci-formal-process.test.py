@@ -606,6 +606,43 @@ class FastTargetInventory(unittest.TestCase):
                                              dict(name='oasis7_runtime', kind=['lib']), True)
         self.assertNotEqual(lib, full)
 
+    def test_long_supplement_artifact_logical_names_fit_ustar(self):
+        classify = artifacts.artifact_logical_name
+        package = 'oasis7_world_incremental_runtime'
+        target = dict(name=package, kind=['lib'])
+        names = set()
+        for prefix in ('required-full-fast-', 'required-risk-'):
+            for index in (0, 17, 123):
+                variant = prefix + str(index)
+                original = variant + '-' + classify('required', package, target, True)
+                name = classify(variant, package, target, True)
+                with self.subTest(variant=variant):
+                    self.assertEqual(name, classify(variant, package, target, True))
+                    self.assertLessEqual(len(name.encode('utf-8')), 100)
+                    self.assertTrue(name.startswith(variant + '-'))
+                    if len(original.encode('utf-8')) <= 100:
+                        self.assertEqual(name, original)
+                    else:
+                        self.assertEqual(name, variant + '-long-' + hashlib.sha256(original.encode('utf-8')).hexdigest())
+                    self.assertNotIn(name, names)
+                    names.add(name)
+        variant = 'required-full-fast-17'
+        short_target = dict(name='x', kind=['test'])
+        short_name = classify(variant, package, short_target, True)
+        self.assertEqual(short_name, variant + '-' + classify('required', package, short_target, True))
+        # Construct exact boundary names independently of the long-name mapper.
+        prefix = variant + '-required-test-' + package + '-test-'
+        n100 = 'a' * (100 - len(prefix))
+        n101 = n100 + 'b'
+        self.assertEqual(classify(variant, package, dict(name=n100, kind=['test']), True), prefix + n100)
+        compact = classify(variant, package, dict(name=n101, kind=['test']), True)
+        self.assertLessEqual(len(compact.encode('utf-8')), 100)
+        self.assertNotEqual(compact, prefix + n101)
+        self.assertNotEqual(compact, classify(variant, package, dict(name=n100 + 'c', kind=['test']), True))
+        with tarfile.open(fileobj=io.BytesIO(), mode='w', format=tarfile.USTAR_FORMAT) as archive:
+            for name in (prefix + n100, compact, *sorted(names)):
+                archive.addfile(tarfile.TarInfo('bin/' + name))
+
     def test_full_variants_preserve_originals_and_append_exact_fast_commands(self):
         selected = self.selection(full=True)
         selected.update(fast_test_inventory_version='invalid', ordinary_fast_targets='invalid')
