@@ -88,17 +88,18 @@ GitHub PR baseline CI 检查实际测试的合并快照时，先校验 checkout 
 2. 普通文档改动运行 `./scripts/doc-governance-check.sh`、`./scripts/readme-link-check.sh` 与 `git diff --check`，核对受影响文档及删除、重命名两端的反向引用。改变规则、范围选择或解析器时运行全部适用回归，并检查完整适用文档集合；`doc-inventory-report.sh` 与历史内容报告在需要体量或存量分析时使用。
 3. 路径、锚点、ID、已声明关系或正向完成证据错误应修复；输入身份、读取、依赖及执行错误必须解决。结构和写法提示由作者结合实际内容判断，不为清空提示补不存在的依据。
 
-### 4.0 全量历史内容与专业设计扫描
+### 4.0 全仓严格门禁与专业设计扫描
 
-需要查看存量缺口时，在真实仓库工作树运行：
+CI `baseline` 与本地全仓核验在真实仓库工作树运行：
 
 ```bash
-# 保留当前变更严格检查，再独立报告历史内容缺口：
+# 执行变更范围检查后，继续串联全仓严格事实、测试过滤词与三层追溯门禁：
 OASIS7_PRODUCT_DOC_BASE=<base-ref> \
 OASIS7_PRODUCT_DOC_HEAD=<head-ref> \
 ./scripts/doc-governance-check.sh --full-corpus
 
-# 仅查看专业设计追踪或产品/专业核心结构的全量历史报告：
+# 单独运行子检查器全仓严格检查（如需仅观察历史告警可显式附加 --warn-only）：
+python3 scripts/product-doc-content-check.py --repo-root <worktree-path> --full-corpus
 python3 scripts/system-design-traceability-check.py --repo-root <worktree-path> --full-corpus
 python3 scripts/doc-core-content-check.py --repo-root <worktree-path> --full-corpus
 ```
@@ -107,7 +108,7 @@ python3 scripts/doc-core-content-check.py --repo-root <worktree-path> --full-cor
 
 模块根 `doc/<module>/design.md` 同样纳入扫描，并报告模块总览与实际声明的追踪关系。模块总览按架构、组件职责、主链路、数据/状态流和专题导航审读；标题、编号和表格形状只作提示。专题或模块根均可用一份明确的需求—设计—验证映射，旧承接表与验证表继续兼容。更名、合并或删除表格时仍核对实际已声明关系及反向引用，不能用改写标题隐藏断链。
 
-这两个单独的 `--full-corpus` 入口默认将历史内容缺口报告为可定位警告，且与 `--base`、`--head`、`--worktree` 互斥。聚合入口中的 base/head 环境变量只交给前置严格变更检查，历史调用不带范围参数；全量报告不能覆盖或吞掉增量失败。输入不合法、Git 范围/仓库身份错误、依赖缺失、实际读取失败及不安全路径等仍是硬失败，不可用 `|| true` 吞掉。报告为零只说明已扫描范围内未发现适用机械问题，不代表设计完备、实现完成或验收通过；只读 Trace ID 查询工具也不代替这些内容检查。
+上述 `--full-corpus` 入口现默认执行全仓严格阻断（`#10856`）：事实、关系、非产品 PRD 状态卡、文档 `cargo test` 过滤词 `--strict` 与三层治理追溯 `--strict` 违规均失败阻断，仅标题/章节/表头等写作版式约定保持非阻断提示（单独调用子检查器时仅显式传 `--warn-only` 才降级为警告），且 `--full-corpus` 与 `--base`、`--head`、`--worktree` 互斥。聚合入口中的 base/head 环境变量只交给前置变更范围检查，全量严格检查不带范围参数且不能吞掉增量失败。输入不合法、Git 范围/仓库身份错误、依赖缺失、实际读取失败及不安全路径等仍是硬失败，不可用 `|| true` 吞掉。报告为零只说明已扫描范围内未发现适用机械问题，不代表设计完备、实现完成或验收通过；只读 Trace ID 查询工具也不代替这些内容检查。
 
 #### 4.0.1 产品功能与专业设计关系的作者核对
 

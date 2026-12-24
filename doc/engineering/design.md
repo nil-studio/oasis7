@@ -86,7 +86,7 @@ Trace refs: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586、O7-REQ-f1388c2b-6f64-4
 
 SC-24D 由可选的 `scripts/pr-review-threads.py` 承接线程查询与显式 resolve。工具返回实际线程和本次操作结果；合入判断仍按 workflow 核对当前 PR 和 source HEAD，不为每轮线程操作另建固定状态报告。
 
-`scripts/doc-governance-check.sh` 核对真实目录入口、有效路径/锚点、ID、已声明关系与正向完成依据；输入和执行错误仍失败。标题、章节、列数和普遍状态卡只作写作提示。目录主责与例外在原 README 说明，不再维护 registry、完整路径 allowlist 或 corpus 分片。修改检查规则时运行适用完整回归并核对全量适用文档；普通变更只查受影响正文及反向引用，历史报告按需。
+`scripts/doc-governance-check.sh` 核对真实目录入口、有效路径/锚点、ID、已声明关系与正向完成依据；输入和执行错误均失败。标题、章节、列数和普遍状态卡只作写作提示。目录主责与例外在原 README 说明，不再维护 registry、完整路径 allowlist 或 corpus 分片。CI `baseline` 常驻运行 `doc-governance-check.sh --full-corpus`（`#10856`），在增量受影响正文与反向引用检查之后串联全仓事实、非产品 PRD 状态卡、文档 `cargo test` 过滤词 `--strict` 与三层追溯 `--strict` 硬阻断；修改检查规则时额外运行完整脚本单测回归。
 
 ### 3.3 文档结构治理链路
 - 权威规则：`doc/engineering/doc-governance/doc-structure-standard.prd.md`
