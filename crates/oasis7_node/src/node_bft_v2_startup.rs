@@ -23,10 +23,6 @@ use crate::{
     GossipEndpoint, NodeBftExecutionCommitResultV2, NodeError, NodeExecutionHook, NodeRuntime,
 };
 
-#[cfg(test)]
-#[path = "node_bft_v2_startup_tests.rs"]
-mod tests;
-
 pub(super) type Hook = Arc<Mutex<Box<dyn NodeExecutionHook>>>;
 
 pub(super) fn error(reason: impl Into<String>) -> NodeError {

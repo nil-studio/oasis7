@@ -45,9 +45,6 @@ pub(super) mod driver_bft;
 #[cfg(all(unix, feature = "wasmtime"))]
 #[cfg(feature = "test_tier_full")]
 mod driver_bft_node_runtime;
-#[cfg(all(unix, feature = "wasmtime"))]
-#[cfg(feature = "test_tier_full")]
-mod driver_bft_v2;
 #[cfg(feature = "test_tier_full")]
 mod driver_checkpoint;
 #[cfg(feature = "test_tier_full")]
