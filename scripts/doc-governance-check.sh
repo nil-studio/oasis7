@@ -72,25 +72,6 @@ resolve_doc_range() {
   fi
 }
 
-run_product_doc_content_check() {
-  "$PYTHON_BIN" scripts/product-doc-governance-check.py --enforce-changed \
-    --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree || return $?
-  "$PYTHON_BIN" scripts/product-doc-content-check.py \
-    --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree || return $?
-  "$PYTHON_BIN" scripts/doc-core-content-check.py \
-    --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree || return $?
-}
-
-run_system_design_traceability_check() {
-  "$PYTHON_BIN" scripts/system-design-traceability-check.py \
-    --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree
-}
-
-run_requirement_trace_deterministic_check() {
-  "$PYTHON_BIN" scripts/requirement-trace.py \
-    --root "$repo_root" check --head "$head_oid" --worktree
-}
-
 regex_match_with_line_numbers() {
   local regex="$1"
   shift
@@ -289,53 +270,134 @@ if [[ ${#all_doc_files[@]} -gt 0 ]]; then
   fi
 fi
 
-if ! run_product_doc_content_check; then
-  fail "product document content contract failed"
-fi
+run_parallel_python_phase() {
+  local phase_rc=0
+  "$PYTHON_BIN" - "$PYTHON_BIN" "$@" <<'PY_PARALLEL' || phase_rc=$?
+from concurrent.futures import ThreadPoolExecutor
+import os
+import subprocess
+import sys
 
-if ! run_system_design_traceability_check; then
-  fail "system-design traceability contract failed"
-fi
+python_bin = sys.argv[1]
+raw_args = sys.argv[2:]
+tasks: list[tuple[str, list[str]]] = []
+idx = 0
+while idx < len(raw_args):
+    if raw_args[idx] != "--task":
+        raise SystemExit(f"doc-governance-check: internal parallel runner error: unexpected token {raw_args[idx]!r}")
+    idx += 1
+    if idx >= len(raw_args):
+        raise SystemExit("doc-governance-check: internal parallel runner error: missing failure label")
+    label = raw_args[idx]
+    idx += 1
+    cmd: list[str] = []
+    while idx < len(raw_args) and raw_args[idx] != "--end-task":
+        cmd.append(raw_args[idx])
+        idx += 1
+    if idx >= len(raw_args) or raw_args[idx] != "--end-task":
+        raise SystemExit("doc-governance-check: internal parallel runner error: missing --end-task")
+    idx += 1
+    if not cmd:
+        raise SystemExit("doc-governance-check: internal parallel runner error: empty command")
+    tasks.append((label, [python_bin, *cmd]))
 
-if ! run_requirement_trace_deterministic_check; then
-  fail "requirement trace deterministic check failed"
-fi
+if not tasks:
+    raise SystemExit(0)
 
-if [[ -f scripts/check-doc-cargo-test-commands.py && -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
-  if ! "$PYTHON_BIN" scripts/check-doc-cargo-test-commands.py \
-    --repo-root "$repo_root" \
-    --base "$OASIS7_PRODUCT_DOC_BASE" \
-    --head "$OASIS7_PRODUCT_DOC_HEAD" \
-    --diff-added-only \
-    --strict; then
-    fail "doc cargo test command check failed on newly added lines"
+env_jobs = os.environ.get("OASIS7_DOC_GOVERNANCE_JOBS", "").strip()
+if env_jobs:
+    try:
+        max_workers = max(1, int(env_jobs))
+    except ValueError:
+        max_workers = max(1, min(os.cpu_count() or 1, 4))
+else:
+    max_workers = max(1, min(os.cpu_count() or 1, 4))
+max_workers = min(max_workers, len(tasks))
+
+def run_one(item: tuple[str, list[str]]) -> tuple[str, int, bytes, bytes]:
+    label, cmd = item
+    proc = subprocess.run(cmd, capture_output=True)
+    return label, proc.returncode, proc.stdout, proc.stderr
+
+with ThreadPoolExecutor(max_workers=max_workers) as pool:
+    results = list(pool.map(run_one, tasks))
+
+failed_labels: list[str] = []
+seen_failed: set[str] = set()
+for label, rc, out, err in results:
+    if out:
+        sys.stdout.buffer.write(out)
+        sys.stdout.buffer.flush()
+    if err:
+        sys.stderr.buffer.write(err)
+        sys.stderr.buffer.flush()
+    if rc != 0 and label not in seen_failed:
+        seen_failed.add(label)
+        failed_labels.append(label)
+
+for label in failed_labels:
+    print(f"doc-governance-check: FAIL: {label}")
+
+raise SystemExit(min(len(failed_labels), 125))
+PY_PARALLEL
+  if ((phase_rc > 0)); then
+    failures=$((failures + phase_rc))
   fi
-fi
+}
 
-# Run full-corpus strict checks separately, after both scoped strict gates.
+# Phase 1: run independent strict scoped checks in parallel (strictly before full-corpus pass).
+scoped_tasks=(
+  --task "product document content contract failed"
+    scripts/product-doc-governance-check.py --enforce-changed --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree
+  --end-task
+  --task "product document content contract failed"
+    scripts/product-doc-content-check.py --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree
+  --end-task
+  --task "product document content contract failed"
+    scripts/doc-core-content-check.py --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree
+  --end-task
+  --task "system-design traceability contract failed"
+    scripts/system-design-traceability-check.py --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree
+  --end-task
+  --task "requirement trace deterministic check failed"
+    scripts/requirement-trace.py --root "$repo_root" check --head "$head_oid" --worktree
+  --end-task
+)
+if [[ -f scripts/check-doc-cargo-test-commands.py && -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
+  scoped_tasks+=(
+    --task "doc cargo test command check failed on newly added lines"
+      scripts/check-doc-cargo-test-commands.py --repo-root "$repo_root" --base "$OASIS7_PRODUCT_DOC_BASE" --head "$OASIS7_PRODUCT_DOC_HEAD" --diff-added-only --strict
+    --end-task
+  )
+fi
+run_parallel_python_phase "${scoped_tasks[@]}"
+
+# Phase 2: run full-corpus strict checks separately in parallel, after all scoped strict gates.
 # Factual/relation/cargo-test/three-tier failures block; writing/format conventions warn.
 if ((full_corpus == 1)); then
+  full_tasks=()
   for checker in product-doc-content-check doc-core-content-check system-design-traceability-check; do
-    if ! "$PYTHON_BIN" "scripts/${checker}.py" \
-      --repo-root "$repo_root" --full-corpus; then
-      fail "${checker} full-corpus check failed"
-    fi
+    full_tasks+=(
+      --task "${checker} full-corpus check failed"
+        "scripts/${checker}.py" --repo-root "$repo_root" --full-corpus
+      --end-task
+    )
   done
   if [[ -f scripts/check-doc-cargo-test-commands.py ]]; then
-    if ! "$PYTHON_BIN" scripts/check-doc-cargo-test-commands.py \
-      --repo-root "$repo_root" \
-      --full-corpus \
-      --strict; then
-      fail "doc cargo test command full-corpus check failed"
-    fi
+    full_tasks+=(
+      --task "doc cargo test command full-corpus check failed"
+        scripts/check-doc-cargo-test-commands.py --repo-root "$repo_root" --full-corpus --strict
+      --end-task
+    )
   fi
   if [[ -f scripts/check-governance-hygiene-three-tier-report.py && -f Cargo.toml ]]; then
-    if ! "$PYTHON_BIN" scripts/check-governance-hygiene-three-tier-report.py \
-      --repo-root "$repo_root" \
-      --strict; then
-      fail "three-tier governance strict check failed"
-    fi
+    full_tasks+=(
+      --task "three-tier governance strict check failed"
+        scripts/check-governance-hygiene-three-tier-report.py --repo-root "$repo_root" --strict
+      --end-task
+    )
   fi
+  run_parallel_python_phase "${full_tasks[@]}"
 fi
 
 if ((failures > 0)); then

@@ -14,6 +14,8 @@ import re
 import sys
 from doc_content_warnings import report_findings, report_classified_findings, finding_code
 from markdown_it import MarkdownIt
+
+_MARKDOWN = MarkdownIt('commonmark')
 from product_doc_markdown import markdown_reference_env
 
 
@@ -141,7 +143,7 @@ def check_core(path, text, previous_text=None):
         complete = all(match and match[1].strip() not in {'无', '-', 'N/A', '待补'} for match in values.values())
         mapping = values['映射'][1] if values['映射'] else ''
         mappings = []
-        for token in MarkdownIt('commonmark').parse(mapping, markdown_reference_env(system.without_html_comments(text))):
+        for token in _MARKDOWN.parse(mapping, markdown_reference_env(system.without_html_comments(text))):
             target, label = None, ''
             for child in token.children or []:
                 if child.type == 'link_open':
@@ -176,7 +178,7 @@ def _design_relations_reader(root, read_target):
     Every row still passes the original relation validation before it can match
     a feature; invalid rows are never promoted to usable evidence.
     """
-    @lru_cache(maxsize=128)
+    @lru_cache(maxsize=2048)
     def read(target):
         table, _, _ = system.traceability_tables(read_target(target))
         relations = []

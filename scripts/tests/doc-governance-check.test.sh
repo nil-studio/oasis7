@@ -378,7 +378,9 @@ calls = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()
 root = sys.argv[2]
 head = subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
 names = ["product-doc-content-check", "doc-core-content-check", "system-design-traceability-check"]
-assert [call["name"] for call in calls] == names + names, calls
+assert len(calls) == 6, calls
+assert sorted(call["name"] for call in calls[:3]) == sorted(names), calls
+assert sorted(call["name"] for call in calls[3:]) == sorted(names), calls
 for call in calls[:3]:
     assert call["args"] == ["--repo-root", root, "--base", head, "--head", head, "--worktree"], call
 for call in calls[3:]:

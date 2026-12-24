@@ -148,7 +148,7 @@ if (unset OASIS7_PRODUCT_DOC_BASE OASIS7_PRODUCT_DOC_HEAD; CI=true GITHUB_ACTION
 fi
 grep -Fq "CI requires explicit base/head OIDs" "$tmp_dir/no-event.out"
 
-grep -Fq 'run_system_design_traceability_check()' ./scripts/doc-governance-check.sh
+grep -Fq 'scripts/system-design-traceability-check.py' ./scripts/doc-governance-check.sh
 grep -Fq 'scripts/check-doc-cargo-test-commands.py' ./scripts/doc-governance-check.sh
 grep -Fq 'scripts/check-governance-hygiene-three-tier-report.py' ./scripts/doc-governance-check.sh
 

@@ -34,6 +34,8 @@ except RuntimeError as exc:
     print(f"system-design-traceability: error: {exc}", file=sys.stderr)
     raise SystemExit(2) from exc
 
+_MARKDOWN = MarkdownIt("commonmark")
+
 
 DESIGN_SUFFIX = ".design.md"
 AUTHORITY_SUFFIXES = (".prd.md", DESIGN_SUFFIX)
@@ -145,7 +147,7 @@ def parse_name_status(output: str) -> dict[str, str]:
     return changed
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=2048)
 def without_html_comments(text: str) -> str:
     def preserve_newlines(match: re.Match[str]) -> str:
         return "".join(character for character in match.group(0) if character in "\r\n")
@@ -506,7 +508,7 @@ def authority_impacted_design_paths(
     return impacted
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=2048)
 def visible_lines(text: str) -> tuple[tuple[int, str], ...]:
     text = without_html_comments(text)
     excluded_lines = {
@@ -658,7 +660,7 @@ def github_heading_slug(value: str) -> str:
     return re.sub(r"\s+", "-", value)
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=2048)
 def fragment_counts(text: str) -> tuple[tuple[str, int], ...]:
     """Index the original heading/real-HTML semantics once per exact text."""
     counts: dict[str, int] = {}
@@ -676,12 +678,12 @@ def fragment_counts(text: str) -> tuple[tuple[str, int], ...]:
     return tuple(counts.items())
 
 
-@lru_cache(maxsize=1024)
+@lru_cache(maxsize=4096)
 def fragment_occurrences(text: str, fragment: str) -> int:
     return dict(fragment_counts(text)).get(fragment.strip().casefold(), 0)
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=2048)
 def asset_fragment_counts(suffix: str, text: str) -> tuple[tuple[str, int], ...]:
     """Index explicit id/route targets for static SVG and HTML assets."""
     cleaned = without_html_comments(text)
@@ -709,7 +711,7 @@ def target_fragment_occurrences(target_path: Path, text: str, fragment: str) -> 
 GLOBAL_TRACE_RE = re.compile(r"(?<![A-Za-z0-9_-])O7-REQ-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![A-Za-z0-9_-])")
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=2048)
 def formal_trace_fields(text: str) -> tuple[tuple[str, str], ...]:
     """Recognize existing paragraph/list/cell/column Trace syntax, not mentions."""
     lines = visible_lines(text)
@@ -785,7 +787,7 @@ def trace_reference_ids(text: str) -> tuple[set[str], set[str]]:
 
 def upstream_label_identities(cell: str, reference_context: str = "") -> set[str]:
     identities = set()
-    for block in MarkdownIt('commonmark').parse(cell, markdown_reference_env(reference_context)):
+    for block in _MARKDOWN.parse(cell, markdown_reference_env(reference_context)):
         inside = False
         for node in block.children or []:
             if node.type == 'link_open':
@@ -808,7 +810,7 @@ def declared_trace_ids(text: str) -> set[str]:
     return result
 
 
-@lru_cache(maxsize=1024)
+@lru_cache(maxsize=4096)
 def fragment_section(text: str, fragment: str) -> str | None:
     """Return only the addressed heading/anchor section, excluding child clauses.
 
