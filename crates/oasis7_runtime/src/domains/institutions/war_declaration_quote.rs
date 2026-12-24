@@ -1,6 +1,6 @@
-use super::super::{Action, M5_GAMEPLAY_WAR_MODULE_ID};
-use super::World;
+use crate::World;
 use crate::util::sha256_hex;
+use crate::{Action, M5_GAMEPLAY_WAR_MODULE_ID};
 
 const WAR_DECLARATION_QUOTE_MISSING: &str = "war_declaration_quote_missing";
 const WAR_MAX_INTENSITY: u32 = 10;

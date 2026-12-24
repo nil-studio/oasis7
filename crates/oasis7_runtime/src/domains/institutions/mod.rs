@@ -4,15 +4,26 @@
 //! Governance mutations still belong to the root World transaction until
 //! the #6136 commitment mapping and #6141 staged-install acceptance close.
 
+pub(crate) mod economic_contract_admission;
+pub(crate) mod economic_contract_settlement;
+pub(crate) mod gameplay_alliance_admission;
+pub(crate) mod gameplay_meta_admission;
+pub(crate) mod gameplay_proposal_admission;
+pub(crate) mod gameplay_vote_admission;
 mod governance_candidate_projection;
 mod governance_membership;
 mod governance_projection;
 mod governance_quote;
+mod organization_activity_lifecycle;
+mod organization_continuity_lifecycle;
 pub(crate) mod staged_governance;
 pub(crate) mod staged_publication;
+pub(crate) mod war_declaration_admission;
+mod war_declaration_quote;
 
 pub use governance_candidate_projection::WorldGovernanceCandidateRegistryProjectionV2;
 pub use governance_membership::{
     RuntimeMembershipApplicationView, WorldGovernanceFinalityRegistryProjectionV1,
     WorldGovernanceMembershipView,
 };
+pub use war_declaration_quote::WarDeclarationQuote;

@@ -1,6 +1,6 @@
 //! Shared native decisions for ordinary economic contract actions.
-use super::World;
-pub(super) use super::event_processing::action_to_event_policy_contract_rejection::{
+use crate::World;
+pub(crate) use crate::world::event_processing::action_to_event_policy_contract_rejection::{
     Denial, MAX_STAKE, Rule,
 };
 use crate::{
@@ -13,25 +13,25 @@ use std::convert::Infallible;
 
 const MAX_TAX_BPS: u16 = 10_000;
 const PAIR_COOLDOWN: u64 = 5;
-pub(super) const REWARD_WINDOW: u64 = 20;
+pub(crate) const REWARD_WINDOW: u64 = 20;
 const REWARD_CAP: i64 = 24;
-pub(super) const SERVICE_UNAVAILABLE: &str =
+pub(crate) const SERVICE_UNAVAILABLE: &str =
     "service contracts unavailable: collateral/evidence/remedy not implemented";
-pub(super) const SUCCESS_REQUIRED: &str = "atomic exchange settlement requires success=true";
+pub(crate) const SUCCESS_REQUIRED: &str = "atomic exchange settlement requires success=true";
 
 #[derive(Clone, Copy)]
-pub(super) struct ContractView<'a> {
+pub(crate) struct ContractView<'a> {
     pub terms: &'a EconomicContractState,
     pub status: EconomicContractStatus,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct RewardWindow {
+pub(crate) struct RewardWindow {
     pub started_at: Option<WorldTime>,
     pub awarded: i64,
 }
 impl RewardWindow {
-    pub(super) fn is_current(self, now: WorldTime) -> bool {
+    pub(crate) fn is_current(self, now: WorldTime) -> bool {
         self.started_at
             .is_some_and(|start| now.saturating_sub(start) < REWARD_WINDOW)
     }
@@ -45,7 +45,7 @@ impl RewardWindow {
     }
 }
 
-pub(super) trait ContractRead<'a> {
+pub(crate) trait ContractRead<'a> {
     type Error;
 
     fn work(&mut self, visits: u64, bytes: usize) -> Result<(), Self::Error>;
@@ -66,7 +66,7 @@ pub(super) trait ContractRead<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct OpenContract<'a> {
+pub(crate) struct OpenContract<'a> {
     pub id: &'a str,
     pub creator: &'a str,
     pub counterparty: &'a str,
@@ -79,7 +79,7 @@ pub(super) struct OpenContract<'a> {
 }
 
 impl OpenContract<'_> {
-    pub(super) fn state(self) -> EconomicContractState {
+    pub(crate) fn state(self) -> EconomicContractState {
         EconomicContractState {
             contract_id: self.id.into(),
             creator_agent_id: self.creator.into(),
@@ -102,7 +102,7 @@ impl OpenContract<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct SettleContract<'a> {
+pub(crate) struct SettleContract<'a> {
     pub id: &'a str,
     pub operator: &'a str,
     pub notes: &'a str,
@@ -112,7 +112,7 @@ pub(super) struct SettleContract<'a> {
     pub reward_counterparty: i64,
 }
 
-pub(super) enum Decision<'a> {
+pub(crate) enum Decision<'a> {
     Open(OpenContract<'a>),
     Accept { id: &'a str, accepter: &'a str },
     Settle(SettleContract<'a>),
@@ -301,7 +301,7 @@ fn settle<'a, R: ContractRead<'a>>(
     }))
 }
 
-pub(super) fn decide<'a, R: ContractRead<'a>>(
+pub(crate) fn decide<'a, R: ContractRead<'a>>(
     action: &'a Action,
     now: WorldTime,
     read: &mut R,
@@ -420,7 +420,7 @@ impl<'a> ContractRead<'a> for HotContractRead<'a> {
     }
 }
 
-pub(super) fn tax_bps(policy: &GameplayPolicyState, kind: ResourceKind) -> u16 {
+pub(crate) fn tax_bps(policy: &GameplayPolicyState, kind: ResourceKind) -> u16 {
     match kind {
         ResourceKind::Electricity => policy
             .electricity_tax_bps
@@ -430,7 +430,7 @@ pub(super) fn tax_bps(policy: &GameplayPolicyState, kind: ResourceKind) -> u16 {
     }
 }
 
-pub(super) fn reward_window(state: &WorldState, id: &str) -> RewardWindow {
+pub(crate) fn reward_window(state: &WorldState, id: &str) -> RewardWindow {
     RewardWindow {
         started_at: state.reputation_reward_window_started_at.get(id).copied(),
         awarded: state
@@ -442,7 +442,7 @@ pub(super) fn reward_window(state: &WorldState, id: &str) -> RewardWindow {
 }
 
 impl World {
-    pub(super) fn action_to_event_policy_economic_contract(
+    pub(crate) fn action_to_event_policy_economic_contract(
         &self,
         action_id: ActionId,
         action: &Action,

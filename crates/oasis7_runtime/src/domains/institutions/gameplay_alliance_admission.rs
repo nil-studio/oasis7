@@ -1,20 +1,20 @@
 //! Original alliance decisions over borrowed current state.
-use super::{
-    World,
-    event_processing::{WAR_MAX_ALLIANCE_MEMBERS, WAR_MIN_ALLIANCE_MEMBERS, canonical_alliance_id},
+use crate::World;
+use crate::world::event_processing::{
+    WAR_MAX_ALLIANCE_MEMBERS, WAR_MIN_ALLIANCE_MEMBERS, canonical_alliance_id,
 };
 use crate::{Action, ActionId, DomainEvent, RejectReason, WorldEventBody};
 use std::{cmp::Ordering, convert::Infallible, fmt, mem::size_of};
 
-pub(super) struct FormRequest<'a> {
-    pub(super) proposer: &'a str,
+pub(crate) struct FormRequest<'a> {
+    pub(crate) proposer: &'a str,
     key: &'a str,
     charter: &'a str,
     members: &'a [String],
 }
 
 impl<'a> FormRequest<'a> {
-    pub(super) fn from_action(action: &'a Action) -> Option<Self> {
+    pub(crate) fn from_action(action: &'a Action) -> Option<Self> {
         let Action::FormAlliance {
             proposer_agent_id,
             alliance_id,
@@ -33,7 +33,7 @@ impl<'a> FormRequest<'a> {
     }
 }
 
-pub(super) trait Read<'a> {
+pub(crate) trait Read<'a> {
     type Error;
     fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
     fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
@@ -41,7 +41,7 @@ pub(super) trait Read<'a> {
     fn current_alliance(&mut self, actor: &str) -> Result<Option<&'a str>, Self::Error>;
 }
 
-pub(super) enum Denial<'a> {
+pub(crate) enum Denial<'a> {
     MissingActor(&'a str),
     EmptyKey,
     Duplicate(&'a str),
@@ -73,13 +73,13 @@ impl fmt::Display for Denial<'_> {
     }
 }
 
-pub(super) struct AllianceRoster<'a> {
+pub(crate) struct AllianceRoster<'a> {
     members: [&'a str; WAR_MAX_ALLIANCE_MEMBERS],
     count: usize,
 }
 
 impl<'a> AllianceRoster<'a> {
-    pub(super) fn as_slice(&self) -> &[&'a str] {
+    pub(crate) fn as_slice(&self) -> &[&'a str] {
         &self.members[..self.count]
     }
 
@@ -105,13 +105,13 @@ impl<'a> AllianceRoster<'a> {
     }
 }
 
-pub(super) struct Founding<'a> {
-    pub(super) key: &'a str,
-    pub(super) charter: &'a str,
-    pub(super) members: AllianceRoster<'a>,
+pub(crate) struct Founding<'a> {
+    pub(crate) key: &'a str,
+    pub(crate) charter: &'a str,
+    pub(crate) members: AllianceRoster<'a>,
 }
 
-pub(super) fn evaluate<'a, R: Read<'a>>(
+pub(crate) fn evaluate<'a, R: Read<'a>>(
     request: &FormRequest<'a>,
     read: &mut R,
 ) -> Result<Result<Founding<'a>, Denial<'a>>, R::Error> {
@@ -184,7 +184,7 @@ impl<'a> Read<'a> for Hot<'a> {
     }
 }
 
-pub(super) fn hot_form(world: &World, action_id: ActionId, action: &Action) -> WorldEventBody {
+pub(crate) fn hot_form(world: &World, action_id: ActionId, action: &Action) -> WorldEventBody {
     let request = FormRequest::from_action(action).expect("native FormAlliance action");
     let event = match evaluate(&request, &mut Hot(world)).unwrap_or_else(|never| match never {}) {
         Ok(founding) => DomainEvent::AllianceFormed {
@@ -214,18 +214,18 @@ pub(super) fn hot_form(world: &World, action_id: ActionId, action: &Action) -> W
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum MembershipChange<'a> {
+pub(crate) enum MembershipChange<'a> {
     Join(&'a str),
     Leave(&'a str),
     Dissolve(&'a str),
 }
 
-pub(super) trait MembershipRead<'a>: Read<'a> {
+pub(crate) trait MembershipRead<'a>: Read<'a> {
     fn members(&mut self, key: &str) -> Result<Option<&'a [String]>, Self::Error>;
     fn active_war(&mut self, key: &str) -> Result<bool, Self::Error>;
 }
 
-pub(super) enum MembershipDenial<'a> {
+pub(crate) enum MembershipDenial<'a> {
     MissingActor(&'a str),
     EmptyKey,
     MissingAlliance(&'a str),
@@ -278,10 +278,10 @@ impl fmt::Display for MembershipDenial<'_> {
     }
 }
 
-pub(super) struct MembershipDecision<'a> {
-    pub(super) key: &'a str,
-    pub(super) change: MembershipChange<'a>,
-    pub(super) members: &'a [String],
+pub(crate) struct MembershipDecision<'a> {
+    pub(crate) key: &'a str,
+    pub(crate) change: MembershipChange<'a>,
+    pub(crate) members: &'a [String],
 }
 
 fn contains_member<'a, R: Read<'a>>(
@@ -299,7 +299,7 @@ fn contains_member<'a, R: Read<'a>>(
 }
 
 /// Admission only. The caller owns event construction, fees and publication.
-pub(super) fn evaluate_membership<'a, R: MembershipRead<'a>>(
+pub(crate) fn evaluate_membership<'a, R: MembershipRead<'a>>(
     operator: &'a str,
     key: &'a str,
     change: MembershipChange<'a>,
@@ -388,7 +388,7 @@ impl<'a> MembershipRead<'a> for Hot<'a> {
     }
 }
 
-pub(super) fn hot_membership(
+pub(crate) fn hot_membership(
     world: &World,
     action_id: ActionId,
     operator: &str,

@@ -1,4 +1,4 @@
-use super::World;
+use crate::World;
 use crate::{DomainEvent, WorldError, WorldEvent, WorldEventBody};
 use oasis7_agent_api::world_action::{
     OrganizationContinuityCommandV1 as Command, WorldRuleCommandV1,
@@ -7,7 +7,7 @@ use oasis7_agent_api::world_action::{
 impl World {
     /// Close registered organization activity catalogs after all gameplay
     /// cycles and their settlement reducers have completed for this tick.
-    pub(super) fn process_organization_activity_tick_close(
+    pub(crate) fn process_organization_activity_tick_close(
         &mut self,
     ) -> Result<Vec<WorldEvent>, WorldError> {
         let now = self.state.time;

@@ -2,16 +2,16 @@
 use crate::{Action, ActionId, DomainEvent, RejectReason, World};
 use std::convert::Infallible;
 
-pub(super) struct Grant<'a> {
-    pub(super) operator: &'a str,
-    pub(super) target: &'a str,
-    pub(super) track: &'a str,
-    pub(super) points: i64,
-    pub(super) achievement: Option<&'a str>,
+pub(crate) struct Grant<'a> {
+    pub(crate) operator: &'a str,
+    pub(crate) target: &'a str,
+    pub(crate) track: &'a str,
+    pub(crate) points: i64,
+    pub(crate) achievement: Option<&'a str>,
 }
 
 impl<'a> Grant<'a> {
-    pub(super) fn from_action(action: &'a Action) -> Option<Self> {
+    pub(crate) fn from_action(action: &'a Action) -> Option<Self> {
         let Action::GrantMetaProgress {
             operator_agent_id,
             target_agent_id,
@@ -32,19 +32,19 @@ impl<'a> Grant<'a> {
     }
 }
 
-pub(super) enum Denial<'a> {
+pub(crate) enum Denial<'a> {
     Missing(&'a str),
     InvalidAmount(i64),
     Rule(&'static str),
 }
 
-pub(super) trait Read {
+pub(crate) trait Read {
     type Error;
     fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn read_text(&mut self, text: &str) -> Result<(), Self::Error>;
 }
 
-pub(super) fn admit<'a, R: Read>(
+pub(crate) fn admit<'a, R: Read>(
     mut grant: Grant<'a>,
     read: &mut R,
 ) -> Result<Result<Grant<'a>, Denial<'a>>, R::Error> {
@@ -86,7 +86,7 @@ impl Read for Hot<'_> {
     }
 }
 
-pub(super) fn admit_hot(world: &World, action_id: ActionId, action: &Action) -> DomainEvent {
+pub(crate) fn admit_hot(world: &World, action_id: ActionId, action: &Action) -> DomainEvent {
     let grant = Grant::from_action(action).expect("meta progress action");
     match admit(grant, &mut Hot(world)).unwrap_or_else(|never| match never {}) {
         Ok(grant) => DomainEvent::MetaProgressGranted {

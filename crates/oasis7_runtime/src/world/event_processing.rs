@@ -38,13 +38,13 @@ use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_geometry::space_distance_cm;
 use std::collections::BTreeSet;
 
-pub(super) const GOVERNANCE_MIN_VOTING_WINDOW_TICKS: u64 = 1;
-pub(super) const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
-pub(super) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
-pub(super) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
-pub(super) const WAR_MAX_INTENSITY: u32 = 10;
-pub(super) const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
-pub(super) const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
+pub(crate) const GOVERNANCE_MIN_VOTING_WINDOW_TICKS: u64 = 1;
+pub(crate) const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
+pub(crate) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
+pub(crate) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
+pub(crate) const WAR_MAX_INTENSITY: u32 = 10;
+pub(crate) const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
+pub(crate) const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
 const WAR_DECLARE_BASE_ELECTRICITY_COST: i64 = 12;
 const WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY: i64 = 4;
 const WAR_DECLARE_BASE_DATA_COST: i64 = 8;
@@ -52,7 +52,7 @@ const WAR_DECLARE_DATA_COST_PER_INTENSITY: i64 = 3;
 
 const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
 
-pub(super) fn canonical_alliance_id(id: &str) -> &str {
+pub(crate) fn canonical_alliance_id(id: &str) -> &str {
     id.trim()
 }
 
@@ -74,7 +74,7 @@ pub(crate) mod action_to_event_economy;
 mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
 mod action_to_event_policy_contract;
-pub(in crate::world) use oasis7_runtime_kernel::world::action_to_event_policy_contract_rejection;
+pub(crate) use oasis7_runtime_kernel::world::action_to_event_policy_contract_rejection;
 pub(super) mod collect_data_command;
 mod core_policy_root;
 mod main_token;
