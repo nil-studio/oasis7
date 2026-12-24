@@ -35,17 +35,25 @@ fn legacy_zero_events_and_active_mining_or_survey_reveal_replays_identically() {
     use SubsurfaceDiscoveryTriggerKindV1::{
         CumulativeMiningThreshold as Mine, SensorPackSurvey as Survey,
     };
-    let mut w = World::new();
-    let n0 = w.journal.events.len();
-    w.bind_site_fragment_environment(bind("s.a", Mat::Metal, 1))
+    let mut w_leg = World::new();
+    let n0 = w_leg.journal.events.len();
+    w_leg
+        .bind_site_fragment_environment(bind("s.a", Mat::Metal, 1))
         .unwrap();
-    assert_eq!(w.journal.events.len(), n0 + 1);
+    assert_eq!(w_leg.journal.events.len(), n0 + 1);
     assert!(
-        !w.state
+        !w_leg
+            .state
             .module_states
             .contains_key(M4_SUBSURFACE_DISCOVERY_STATE_KEY)
     );
+
+    let mut w = World::new();
+    add_miner(&mut w, "f.a", "s.a");
+    add_miner(&mut w, "f.b", "s.b");
     let snap = w.snapshot();
+    w.bind_site_fragment_environment(bind("s.a", Mat::Metal, 1))
+        .unwrap();
     assert_eq!(
         w.enable_deterministic_subsurface_discovery(7, 1).unwrap(),
         1
@@ -57,7 +65,6 @@ fn legacy_zero_events_and_active_mining_or_survey_reveal_replays_identically() {
             .project_subsurface_public_mask("s.a")
             .unrevealed_subsurface_layer
     );
-    add_miner(&mut w, "f.a", "s.a");
     let th = w.state.subsurface_discovery_registry().unwrap().slots["s.a"]
         .reveal_mining_cycles_threshold;
     w.record_subsurface_mining_cycle_journaled("s.a", th - 1)
@@ -75,13 +82,15 @@ fn legacy_zero_events_and_active_mining_or_survey_reveal_replays_identically() {
         .settle_subsurface_reveal_journaled("s.a", "f.a", "a1", Mine)
         .unwrap();
     assert!(matches!(r1, Out::Revealed(_)) && matches!(r2, Out::AlreadyRevealed { .. }));
-    add_miner(&mut w, "f.b", "s.b");
     let mut bp = w.state.capability_backpressure_registry().unwrap();
     let slot = serde_json::from_value(json!({"slot_id":"sp1","owner_id":"a1","host_target":{"target_kind":"site","site_id":"s.b"},"kind":"sensor_pack","remaining_service_units":4,"commissioned_at_tick":0,"source_receipt_id":"r1"})).unwrap();
     bp.mounted_slots.insert("sp1".into(), slot);
-    let enc = w.state.store_capability_backpressure_registry(&bp);
-    w.put_mod(M4_CAPABILITY_BACKPRESSURE_STATE_KEY, "m-sp1".into(), enc)
-        .unwrap();
+    w.put_mod(
+        M4_CAPABILITY_BACKPRESSURE_STATE_KEY,
+        "m-sp1".into(),
+        bp.encode_bytes(),
+    )
+    .unwrap();
     let rs = w
         .settle_subsurface_reveal_journaled("s.b", "f.b", "a1", Survey)
         .unwrap();

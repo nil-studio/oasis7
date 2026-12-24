@@ -42,6 +42,20 @@ fn signed_enable_and_survey_subsurface_pocket_reveals_and_projects_pivot() {
         &mut Vec::new(),
     )
     .unwrap();
+    let mut st = s.world.state().clone();
+    let spec = json!({"factory_id":"f.m","display_name":"f.m","tier":1,"tags":["miner"],"build_cost":[],"build_time_ticks":1,"base_power_draw":1,"recipe_slots":1,"throughput_bps":10000,"maintenance_per_tick":0});
+    let mut f: FactoryState = serde_json::from_value(
+        json!({"factory_id":"f.m","site_id":"site.alpha","builder_agent_id":"a","built_at":0,"spec":spec}),
+    )
+    .unwrap();
+    (f.input_ledger, f.output_ledger) =
+        (MaterialLedgerId::agent("a"), MaterialLedgerId::agent("a"));
+    st.factories.insert("f.m".into(), f);
+    let mut bp = st.capability_backpressure_registry().unwrap();
+    let slot = serde_json::from_value(json!({"slot_id":"s.a","owner_id":"a","host_target":{"target_kind":"site","site_id":"site.alpha"},"kind":"sensor_pack","remaining_service_units":4,"commissioned_at_tick":0,"source_receipt_id":"r.a"})).unwrap();
+    bp.mounted_slots.insert("s.a".into(), slot);
+    st.store_capability_backpressure_registry(&bp);
+    s.world = oasis7_runtime_host::world::new_with_state(st);
     let env = SiteFragmentEnvironmentBindingV1 {
         site_id: "site.alpha".into(),
         location_id: "loc.alpha".into(),
@@ -52,21 +66,6 @@ fn signed_enable_and_survey_subsurface_pocket_reveals_and_projects_pivot() {
         manifest_version: 1,
     };
     s.world.bind_site_fragment_environment(env).unwrap();
-    let (mut snap, jr) = (s.world.snapshot(), s.world.journal().clone());
-    let spec = json!({"factory_id":"f.m","display_name":"f.m","tier":1,"tags":["miner"],"build_cost":[],"build_time_ticks":1,"base_power_draw":1,"recipe_slots":1,"throughput_bps":10000,"maintenance_per_tick":0});
-    let mut f: FactoryState = serde_json::from_value(
-        json!({"factory_id":"f.m","site_id":"site.alpha","builder_agent_id":"a","built_at":0,"spec":spec}),
-    )
-    .unwrap();
-    (f.input_ledger, f.output_ledger) =
-        (MaterialLedgerId::agent("a"), MaterialLedgerId::agent("a"));
-    snap.state.factories.insert("f.m".into(), f);
-    let mut bp = snap.state.capability_backpressure_registry().unwrap();
-    let slot = serde_json::from_value(json!({"slot_id":"s.a","owner_id":"a","host_target":{"target_kind":"site","site_id":"site.alpha"},"kind":"sensor_pack","remaining_service_units":4,"commissioned_at_tick":0,"source_receipt_id":"r.a"})).unwrap();
-    bp.mounted_slots.insert("s.a".into(), slot);
-    snap.state.store_capability_backpressure_registry(&bp);
-    snap.journal_commitment.clear();
-    s.world = oasis7_runtime_host::world::from_snapshot(snap, jr).unwrap();
     let en = signed(
         &s,
         "r1",
