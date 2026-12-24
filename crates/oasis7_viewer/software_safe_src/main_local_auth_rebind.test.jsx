@@ -23,7 +23,52 @@ import {
 } from "./test_support/main_test_harness.jsx";
 installMainTestLifecycleHooks();
 
+async function importOwnedCore() {
+  const core = await import("./legacy_core.js");
+  setActiveCleanup(() => core.disposeViewerTransportForTest());
+  return core;
+}
+
 describe("viewer local auth and starter force-rebind", () => {
+  it.each([
+    ["initial snapshot retry", 1000, false],
+    ["reconnect", 1200, true],
+  ])("disposes the directly imported core with a pending %s", async (_name, delay, disconnect) => {
+    clearActiveCleanup();
+    vi.resetModules();
+    window.history.replaceState(
+      {},
+      "",
+      "/software_safe.html?test_api=1&connect=1&hosted_bootstrap=0&locale=en&ws=ws://127.0.0.1:5011",
+    );
+    const { MockWebSocket, sockets, sentMessages } = installMockWebSocket();
+    const core = await importOwnedCore();
+    await core.initializeSoftwareSafeCore();
+    expect(sockets).toHaveLength(1);
+
+    vi.useFakeTimers();
+    const scheduled = vi.spyOn(window, "setTimeout");
+    const cancelled = vi.spyOn(window, "clearTimeout");
+    sockets[0].open();
+    sockets[0].receive({ type: "hello_ack", server: "test-live", world_id: "test-world" });
+    expect(sentMessages.filter(({ type }) => type === "request_snapshot")).toHaveLength(1);
+    if (disconnect) {
+      sockets[0].close();
+    }
+    const handles = scheduled.mock.calls.flatMap(([, ms], index) => (
+      ms === delay ? [scheduled.mock.results[index].value] : []
+    ));
+    expect(handles).toHaveLength(1);
+    expect(cancelled).not.toHaveBeenCalledWith(handles[0]);
+
+    clearActiveCleanup();
+    expect(cancelled).toHaveBeenCalledWith(handles[0]);
+    expect(sockets[0].readyState).toBe(MockWebSocket.CLOSED);
+    await vi.advanceTimersByTimeAsync(delay * 2);
+    expect(sockets).toHaveLength(1);
+    expect(sentMessages.filter(({ type }) => type === "request_snapshot")).toHaveLength(1);
+  }, HEAVY_UI_TEST_TIMEOUT_MS);
+
   it("auto-issues local test player auth before claiming the first agent", async () => {
     const { core } = await renderViewerApp({
       snapshot: sampleSnapshot({
@@ -82,7 +127,7 @@ describe("viewer local auth and starter force-rebind", () => {
     );
     window.localStorage.clear();
     document.body.innerHTML = "";
-    let core = await import("./legacy_core.js");
+    let core = await importOwnedCore();
 
     await core.initializeSoftwareSafeCore();
     core.sendGameplayAction({
@@ -99,9 +144,10 @@ describe("viewer local auth and starter force-rebind", () => {
     const firstPlayerId = core.state.auth.playerId;
     const firstPublicKey = core.state.auth.publicKey;
 
+    clearActiveCleanup();
     vi.resetModules();
     document.body.innerHTML = "";
-    core = await import("./legacy_core.js");
+    core = await importOwnedCore();
     await core.initializeSoftwareSafeCore();
     core.sendGameplayAction({
       actionId: "claim_first_agent",
@@ -128,7 +174,7 @@ describe("viewer local auth and starter force-rebind", () => {
     window.localStorage.clear();
     document.body.innerHTML = "";
     const { sockets, sentMessages } = installMockWebSocket();
-    const core = await import("./legacy_core.js");
+    const core = await importOwnedCore();
 
     await core.initializeSoftwareSafeCore();
     expect(sockets.length).toBe(1);
@@ -204,7 +250,7 @@ describe("viewer local auth and starter force-rebind", () => {
     window.localStorage.clear();
     document.body.innerHTML = "";
     const { sockets, sentMessages } = installMockWebSocket();
-    const core = await import("./legacy_core.js");
+    const core = await importOwnedCore();
 
     await core.initializeSoftwareSafeCore();
     sockets[0].open();
@@ -294,7 +340,7 @@ describe("viewer local auth and starter force-rebind", () => {
     window.localStorage.clear();
     document.body.innerHTML = "";
     const { sockets, sentMessages } = installMockWebSocket();
-    const core = await import("./legacy_core.js");
+    const core = await importOwnedCore();
 
     await core.initializeSoftwareSafeCore();
     sockets[0].open();
@@ -403,7 +449,7 @@ describe("viewer local auth and starter force-rebind", () => {
     window.localStorage.clear();
     document.body.innerHTML = "";
     const { sockets, sentMessages } = installMockWebSocket();
-    const core = await import("./legacy_core.js");
+    const core = await importOwnedCore();
 
     await core.initializeSoftwareSafeCore();
     sockets[0].open();
@@ -481,7 +527,7 @@ describe("viewer local auth and starter force-rebind", () => {
     window.localStorage.clear();
     document.body.innerHTML = "";
     const { sockets, sentMessages } = installMockWebSocket();
-    const core = await import("./legacy_core.js");
+    const core = await importOwnedCore();
 
     await core.initializeSoftwareSafeCore();
     sockets[0].open();
@@ -552,7 +598,7 @@ describe("viewer local auth and starter force-rebind", () => {
     );
     window.localStorage.clear();
     document.body.innerHTML = "";
-    const core = await import("./legacy_core.js");
+    const core = await importOwnedCore();
 
     expect(core.state.auth.available).toBe(false);
 
