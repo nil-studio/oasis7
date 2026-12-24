@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use super::super::{MaterialLedgerId, MaterialMarketQuote, MaterialStack};
-use super::World;
-use super::event_processing::action_to_event_economy::build_material_market_quotes;
+use crate::World;
+use crate::world::event_processing::action_to_event_economy::build_material_market_quotes;
+use crate::{MaterialLedgerId, MaterialMarketQuote, MaterialStack};
 
 /// A conditional, read-only explanation of the material market inputs that a
 /// recipe submission would use at the current world state.

@@ -53,11 +53,10 @@ pub(crate) mod capability_authorization;
 mod capability_authorization_admin;
 mod capability_authorization_command;
 pub(crate) mod capability_authorization_command_stage;
-mod capability_authorization_events;
+pub(crate) mod capability_authorization_events;
 pub(crate) mod capability_authorization_publication;
 mod capability_authorization_state;
-#[path = "../domains/capability_authz/mod.rs"]
-pub mod capability_authz;
+pub use crate::domains::capability_authz;
 mod provider_terminal_authority;
 pub(crate) mod session_delegation;
 // dark: #8600
@@ -72,10 +71,6 @@ pub(crate) use oasis7_runtime_kernel::world::claim_due_decision;
 mod claim_release_admission;
 mod cognition_command;
 pub(crate) use oasis7_runtime_kernel::world::cognition_economy;
-#[cfg(test)]
-mod cognition_economy_staged;
-#[path = "cognition_economy_world.rs"]
-mod cognition_economy_world;
 mod cognition_expiry;
 mod cognition_feedback;
 mod cognition_gpd;
@@ -188,13 +183,11 @@ mod power_publication_transaction_regressions;
 mod prepared_base_head_transaction_regressions;
 mod war_declaration_admission;
 mod war_declaration_quote;
+pub use crate::domains::monetary::{MarketQuoteDecisionPreview, MarketQuoteSupplyDelta};
 pub(crate) use oasis7_runtime_kernel::world::war_settlement;
 pub use war_declaration_quote::WarDeclarationQuote;
-mod market_quote_decision_preview;
-pub use market_quote_decision_preview::{MarketQuoteDecisionPreview, MarketQuoteSupplyDelta};
 mod defaults;
 mod local_test_provider_bootstrap;
-mod main_token_economy_audit;
 mod module_actions;
 mod module_artifact_retirement;
 #[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
@@ -224,7 +217,6 @@ mod policy;
 pub(crate) use oasis7_runtime_kernel::world::product_stack_admission;
 mod release_manifest;
 mod resources;
-mod restricted_claim_grants;
 mod rollback;
 pub use rollback::{rollback_affected_census_digest, rollback_journal_commitment};
 pub mod governed_rule_plan_binding;
@@ -478,19 +470,20 @@ pub struct World {
     /// typed wire DTO; JSON here keeps snapshots forward-compatible with ABI
     /// additions while retaining the exact values used for authorization.
     #[serde(default)]
-    capability_grants_v2: BTreeMap<String, JsonValue>,
+    pub(crate) capability_grants_v2: BTreeMap<String, JsonValue>,
     #[serde(default)]
     pub(crate) capability_revocation_state: CapabilityRevocationState,
     #[serde(default)]
-    capability_nonce_records: BTreeMap<String, CapabilityAuthorizationNonceRecord>,
+    pub(crate) capability_nonce_records: BTreeMap<String, CapabilityAuthorizationNonceRecord>,
     #[serde(default)]
-    capability_authorization_receipts: BTreeMap<String, CapabilityAuthorizationAuditReceipt>,
+    pub(crate) capability_authorization_receipts:
+        BTreeMap<String, CapabilityAuthorizationAuditReceipt>,
     #[serde(default)]
     capability_invocation_contexts: BTreeMap<String, CapabilityInvocationContext>,
     #[serde(default)]
     pub(crate) capability_authorization_root: String,
     #[serde(default)]
-    capability_budget_accounts: BTreeMap<String, CapabilityBudgetAccount>,
+    pub(crate) capability_budget_accounts: BTreeMap<String, CapabilityBudgetAccount>,
     /// Pending provider receipt association for module effects.  This remains
     /// durable across restart and is resolved only by an actual receipt.
     #[serde(default)]
@@ -501,7 +494,7 @@ pub struct World {
     #[serde(skip)]
     receipt_signer: Option<ReceiptSigner>,
     #[serde(skip, default)]
-    persistence_dir: RefCell<Option<PathBuf>>,
+    pub(crate) persistence_dir: RefCell<Option<PathBuf>>,
     #[serde(default)]
     pub(crate) runtime_memory_limits: WorldRuntimeMemoryLimits,
     #[serde(default)]

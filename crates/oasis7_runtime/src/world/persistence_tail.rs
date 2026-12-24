@@ -4,9 +4,7 @@ impl World {
     /// Persist the current Runtime transaction before returning a receipt,
     /// lease or continuation. The indexed distfs generation is the durable
     /// pair boundary; canonical JSON files remain compatibility mirrors.
-    pub(in crate::world) fn persist_runtime_transaction_if_configured(
-        &self,
-    ) -> Result<(), WorldError> {
+    pub(crate) fn persist_runtime_transaction_if_configured(&self) -> Result<(), WorldError> {
         let Some(dir) = self.persistence_dir.borrow().clone() else {
             return Ok(());
         };

@@ -438,7 +438,7 @@ Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；[REQ-WR-MW-004][r8]。
 ### 2.11 同候选经济审计与治理影响解释
 Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-005][r9]；产品验收：[AC-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-005)。
 
-当玩家、治理参与者或 QA 需要判断“一段世界历史里，资源去了哪里，政策改变了什么”时，只看库存上涨、某次发行告警为空或一次长跑成功不足以回答。本节要求把实际资源变化、原规则和治理效果放在同一候选、同一完整窗口中核对，并说明读者还不能据此判断什么。原 [OC 内部审计](../../../crates/oasis7_runtime/src/world/main_token_economy_audit.rs)与 [longrun 判定](../../../crates/oasis7_runtime/src/world/operability_release_gate.rs)提供真实但有限的子结果；下面是目标专业合同，不把这些子机制写成已经接通的成熟世界审计入口。
+当玩家、治理参与者或 QA 需要判断“一段世界历史里，资源去了哪里，政策改变了什么”时，只看库存上涨、某次发行告警为空或一次长跑成功不足以回答。本节要求把实际资源变化、原规则和治理效果放在同一候选、同一完整窗口中核对，并说明读者还不能据此判断什么。原 [OC 内部审计](../../../crates/oasis7_runtime/src/domains/monetary/main_token_economy_audit.rs)与 [longrun 判定](../../../crates/oasis7_runtime/src/world/operability_release_gate.rs)提供真实但有限的子结果；下面是目标专业合同，不把这些子机制写成已经接通的成熟世界审计入口。
 
 #### 2.11.1 首版范围与读者动作
 首版 `native_economic_window_v1` 选择一个有界的原执行窗口：核对 native 生产及零距离材料转移的非 levy 资源变化，并将 OC 的原发行、财库分发、转账及相关政策效果作为另一组独立单位核对。耐久、可生产状态等原规则导致的能力变化也在窗口内保留，不能因为资源余额未变就跳过。具体事件、账本、适配器、公式和预算由[系统设计](../../world-runtime/runtime/mature-world-economic-audit.design.md#economic-audit-identity)唯一规定，受控算例由[验收手册](../../testing/manual/mature-world-economic-audit-acceptance.manual.md#economic-audit-01)给出；算例输入不改变正式世界参数。

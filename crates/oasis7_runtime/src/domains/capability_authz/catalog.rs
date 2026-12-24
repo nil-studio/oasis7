@@ -150,7 +150,7 @@ impl World {
         let selected_module_version = selected_entry.module_version.clone();
         let module_registry_hash = canonical_hash(&self.module_registry)
             .map_err(|error| deny(format!("module registry hash: {error}")))?;
-        let policy_hash = canonical_hash(&self.policies)
+        let policy_hash = canonical_hash(self.policies())
             .map_err(|error| deny(format!("policy hash: {error}")))?;
         let valid_until_tick = grants
             .iter()
@@ -214,7 +214,7 @@ impl World {
         Ok(invocation)
     }
 
-    pub(in crate::world) fn verify_capability_catalog_audience(
+    pub(crate) fn verify_capability_catalog_audience(
         &self,
         grant: &CapabilityGrantV2,
     ) -> Result<(), WorldError> {
@@ -253,8 +253,8 @@ impl World {
         {
             return Err(deny("capability audience is not bound to live finality"));
         }
-        if self.chain_resource_manifest.world_id != "unbound"
-            && self.chain_resource_manifest.world_id != audience.world_id
+        if self.chain_resource_manifest().world_id != "unbound"
+            && self.chain_resource_manifest().world_id != audience.world_id
         {
             return Err(deny("capability audience world does not match live world"));
         }
@@ -267,7 +267,7 @@ impl World {
         {
             return Err(deny("capability audience conflicts with Runtime binding"));
         }
-        if let Some(record) = self.tick_consensus_records.last() {
+        if let Some(record) = self.tick_consensus_records().last() {
             let block_hash = record.block.block_hash();
             if record.certificate.block_hash != block_hash || record.certificate.threshold == 0 {
                 return Err(deny("capability live finality record is invalid"));

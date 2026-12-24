@@ -248,7 +248,7 @@ impl World {
         self.verify_parent_chain(&grant)
     }
 
-    pub(super) fn verify_issuer(&self, grant: &CapabilityGrantV2) -> Result<(), WorldError> {
+    pub(crate) fn verify_issuer(&self, grant: &CapabilityGrantV2) -> Result<(), WorldError> {
         self.verify_issuer_with_revocation_state(&self.capability_revocation_state, grant)
     }
     pub(in crate::world) fn verify_issuer_with_revocation_state(
@@ -262,9 +262,7 @@ impl World {
             &mut validation_work::HotAuthorityValidation,
         )
     }
-    pub(in crate::world) fn verify_issuer_with_validation<
-        K: validation_work::AuthorityValidationWork,
-    >(
+    pub(crate) fn verify_issuer_with_validation<K: validation_work::AuthorityValidationWork>(
         &self,
         state: &crate::capability_authorization::CapabilityRevocationState,
         grant: &CapabilityGrantV2,
@@ -319,7 +317,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn verify_live_revocation(
+    pub(crate) fn verify_live_revocation(
         &self,
         grant: &CapabilityGrantV2,
     ) -> Result<(), WorldError> {

@@ -1,14 +1,14 @@
 use oasis7_wasm_abi::{AgentCommandResponse, CapabilityCatalogSnapshot, CapabilityGrantV2};
 
-use super::super::WorldError;
 use super::World;
+use crate::WorldError;
 
 impl World {
     /// Resolve the audience against runtime-owned chain and target state at
     /// the execution boundary. A provider/catalog may repeat audience data,
     /// but it cannot make an institution or module-instance target live by
     /// assertion; this runtime currently exposes the world target only.
-    pub(in crate::world) fn verify_live_capability_audience(
+    pub(crate) fn verify_live_capability_audience(
         &self,
         grant: &CapabilityGrantV2,
         catalog: &CapabilityCatalogSnapshot,
@@ -21,7 +21,7 @@ impl World {
             &mut crate::world::capability_authorization::validation_work::HotAuthorityValidation,
         )
     }
-    pub(in crate::world) fn verify_live_capability_audience_with_validation<
+    pub(crate) fn verify_live_capability_audience_with_validation<
         K: crate::world::capability_authorization::validation_work::AuthorityValidationWork,
     >(
         &self,
@@ -117,17 +117,17 @@ impl World {
         }
         work.compare_texts(
             &[
-                &self.chain_resource_manifest.world_id,
+                &self.chain_resource_manifest().world_id,
                 &grant.audience.world_id,
             ],
             2,
         )?;
-        if self.chain_resource_manifest.world_id != "unbound"
-            && self.chain_resource_manifest.world_id != grant.audience.world_id
+        if self.chain_resource_manifest().world_id != "unbound"
+            && self.chain_resource_manifest().world_id != grant.audience.world_id
         {
             return Err(work.denied("capability audience world does not match live chain"));
         }
-        if let Some(record) = self.tick_consensus_records.last() {
+        if let Some(record) = self.tick_consensus_records().last() {
             let block_hash = work.block_hash(&record.block)?;
             work.compare_texts(&[&record.certificate.block_hash, block_hash.as_ref()], 1)?;
             if record.certificate.block_hash != block_hash.as_ref()
@@ -146,13 +146,10 @@ impl World {
         Ok(())
     }
 
-    pub(in crate::world) fn verify_parent_chain(
-        &self,
-        grant: &CapabilityGrantV2,
-    ) -> Result<(), WorldError> {
+    pub(crate) fn verify_parent_chain(&self, grant: &CapabilityGrantV2) -> Result<(), WorldError> {
         self.verify_parent_chain_with_revocation_state(&self.capability_revocation_state, grant)
     }
-    pub(in crate::world) fn verify_parent_chain_with_revocation_state(
+    pub(crate) fn verify_parent_chain_with_revocation_state(
         &self,
         rev: &crate::capability_authorization::CapabilityRevocationState,
         grant: &CapabilityGrantV2,
@@ -164,7 +161,7 @@ impl World {
             &mut crate::world::capability_authorization::validation_work::HotAuthorityValidation,
         )
     }
-    pub(in crate::world) fn verify_parent_chain_at_tick(
+    pub(crate) fn verify_parent_chain_at_tick(
         &self,
         grant: &CapabilityGrantV2,
         tick: u64,
@@ -176,7 +173,7 @@ impl World {
             &mut crate::world::capability_authorization::validation_work::HotAuthorityValidation,
         )
     }
-    pub(in crate::world) fn verify_parent_chain_with_validation<
+    pub(crate) fn verify_parent_chain_with_validation<
         K: crate::world::capability_authorization::validation_work::AuthorityValidationWork,
     >(
         &self,
@@ -195,7 +192,7 @@ impl World {
             work,
         )
     }
-    pub(in crate::world) fn verify_parent_chain_in_view<
+    pub(crate) fn verify_parent_chain_in_view<
         K: crate::world::capability_authorization::validation_work::AuthorityValidationWork,
     >(
         &self,
