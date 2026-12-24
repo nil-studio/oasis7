@@ -65,7 +65,7 @@ impl World {
         })
     }
 
-    pub(in crate::world) fn state_root_hash_for_state(
+    pub(crate) fn state_root_hash_for_state(
         &self,
         state: &WorldState,
     ) -> Result<String, WorldError> {
@@ -78,7 +78,7 @@ impl World {
         })
     }
 
-    pub(in crate::world) fn state_root_hash_for_state_with_industry_overlay(
+    pub(crate) fn state_root_hash_for_state_with_industry_overlay(
         &self,
         state: &WorldState,
         prepared: &crate::state::industry_transition::PreparedIndustryEvent,

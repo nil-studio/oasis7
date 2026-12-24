@@ -75,7 +75,7 @@ impl World {
         Ok(n)
     }
 
-    pub(in crate::world) fn seed_subsurface_slot_if_active_journaled(
+    pub(crate) fn seed_subsurface_slot_if_active_journaled(
         &mut self,
         site_id: &str,
         mat: FragmentMaterialKind,
@@ -108,7 +108,7 @@ impl World {
         Ok(true)
     }
 
-    pub(in crate::world) fn record_subsurface_mining_cycle_journaled(
+    pub(crate) fn record_subsurface_mining_cycle_journaled(
         &mut self,
         site_id: &str,
         delta: u32,

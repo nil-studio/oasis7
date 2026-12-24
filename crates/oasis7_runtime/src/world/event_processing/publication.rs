@@ -10,18 +10,75 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "prepared_state_delta.rs"]
 mod prepared_state_delta;
 pub(super) use prepared_state_delta::PreparedEventStateDelta;
-#[path = "../../domains/industrial/staged_publication.rs"]
-pub(in crate::world) mod staged_industrial;
 #[path = "../../domains/institutions/staged_publication.rs"]
 mod staged_institutions;
 #[path = "../../domains/institutions/staged_governance.rs"]
 mod staged_institutions_governance;
 #[path = "../../domains/monetary/staged_publication.rs"]
 pub(crate) mod staged_monetary;
-use staged_industrial::StagedIndustrialPublication;
+use crate::domains::industrial::staged_publication::StagedIndustrialPublication;
 use staged_institutions::StagedInstitutionsPublication;
 use staged_institutions_governance::StagedInstitutionsGovernanceTransition;
 use staged_monetary::StagedMonetaryPublication;
+
+pub(crate) struct PreparedPublicationStateDelta(PreparedEventStateDelta);
+
+impl PreparedPublicationStateDelta {
+    pub(crate) fn industry(
+        prepared: crate::state::industry_transition::PreparedIndustryEvent,
+    ) -> Self {
+        Self(PreparedEventStateDelta::Industry(prepared))
+    }
+
+    pub(crate) fn industry_history(
+        prepared: crate::state::industry_history_transition::PreparedIndustryHistoryEvent,
+    ) -> Self {
+        Self(PreparedEventStateDelta::IndustryHistory(prepared))
+    }
+
+    pub(crate) fn domain_route_only(event: DomainEvent, agent_id: String) -> Self {
+        Self(PreparedEventStateDelta::DomainRouteOnly { event, agent_id })
+    }
+
+    pub(crate) fn no_state(body: WorldEventBody) -> Self {
+        Self(PreparedEventStateDelta::NoState(body))
+    }
+
+    pub(crate) fn for_body(world: &World, body: &WorldEventBody) -> Option<Self> {
+        PreparedEventStateDelta::for_body(world, body).map(Self)
+    }
+
+    pub(crate) fn as_industry(
+        &self,
+    ) -> Option<&crate::state::industry_transition::PreparedIndustryEvent> {
+        match &self.0 {
+            PreparedEventStateDelta::Industry(prepared) => Some(prepared),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn install_working_industry_state(self, working_state: &mut crate::WorldState) {
+        match self.0 {
+            PreparedEventStateDelta::Industry(p) => p.install(working_state),
+            PreparedEventStateDelta::IndustryHistory(p) => p.install(working_state),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn install_infallible(self, world: &mut World) {
+        self.0.install_infallible(world);
+    }
+}
+
+pub(crate) struct PreparedPublicationRecord {
+    pub(crate) event: WorldEvent,
+    pub(crate) next_event_id: WorldEventId,
+    pub(crate) next_event_id_era: u64,
+    pub(crate) journal_events: Vec<WorldEvent>,
+    pub(crate) journal_events_evicted: u64,
+    pub(crate) consensus_record: TickConsensusRecord,
+    pub(crate) state_delta: PreparedPublicationStateDelta,
+}
 
 struct PreparedEventPublication {
     event: WorldEvent,
@@ -873,6 +930,24 @@ impl World {
             journal_events_evicted: overflow as u64,
             consensus_record,
             state_delta,
+        })
+    }
+
+    pub(crate) fn prepare_staged_event_publication(
+        &self,
+        body: WorldEventBody,
+        caused_by: Option<CausedBy>,
+        state_delta: PreparedPublicationStateDelta,
+    ) -> Result<PreparedPublicationRecord, WorldError> {
+        let prepared = self.prepare_event_publication(body, caused_by, state_delta.0)?;
+        Ok(PreparedPublicationRecord {
+            event: prepared.event,
+            next_event_id: prepared.next_event_id,
+            next_event_id_era: prepared.next_event_id_era,
+            journal_events: prepared.journal_events,
+            journal_events_evicted: prepared.journal_events_evicted,
+            consensus_record: prepared.consensus_record,
+            state_delta: PreparedPublicationStateDelta(prepared.state_delta),
         })
     }
 }

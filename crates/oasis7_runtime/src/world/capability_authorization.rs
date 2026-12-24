@@ -501,7 +501,7 @@ pub(super) fn validate_invocation_context(
     Ok(())
 }
 
-pub(super) fn deny(reason: impl Into<String>) -> WorldError {
+pub(crate) fn deny(reason: impl Into<String>) -> WorldError {
     WorldError::CapabilityAuthorizationDenied {
         reason: reason.into(),
     }

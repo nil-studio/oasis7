@@ -1,21 +1,24 @@
 //! One private, synchronous publication for one authorized manual start.
 //! Journal order is control evidence then recipe. No control-only transition
 //! can decode the first entry, and neither entry is installed independently.
-use super::{
-    BorrowedWorldView, CapabilityAuthorizationEvent, CapabilityRevocationState, ControlOutcomeV1,
-    ControlPublisher, PreparedStagedCommit, Preview, StagedTransition, SynchronousEventTransition,
-    TickConsensusRecord, TransitionContext, TransitionReject, World, WorldError, WorldEvent,
-    WorldEventBody, WorldEventId, deny, publish_synchronous_event,
-};
-use crate::service_admission::participant_handover::production::{
-    FreshStart, ProductionPosition, ProductionPublication, project,
+use crate::service_admission::participant_handover::{
+    Preview,
+    production::{FreshStart, ProductionPosition, ProductionPublication, project},
+    transaction::ControlPublisher,
 };
 use crate::state::industry_transition::PreparedIndustryEvent;
+use crate::transaction::{
+    BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
+    SynchronousEventTransition, TransitionContext, TransitionReject, publish_synchronous_event,
+};
+use crate::world::capability_authorization::deny;
 use crate::world::control_prepare::{HotControlProjection, PreparedControlDelta};
-use crate::world::transition::{RootInstallContext, SubsystemDelta};
-use crate::{CausedBy, DomainEvent};
+use crate::{
+    CapabilityAuthorizationEvent, CapabilityRevocationState, CausedBy, DomainEvent,
+    TickConsensusRecord, World, WorldError, WorldEvent, WorldEventBody, WorldEventId,
+};
 use oasis7_world_state::service_admission::participant_control::{
-    proof::ProductionProofV1, transaction::transaction_digest,
+    ControlOutcomeV1, proof::ProductionProofV1, transaction::transaction_digest,
 };
 
 // A CBOR break at offset zero is never a valid legacy ControlTransactionV1.
@@ -130,10 +133,10 @@ fn prepare_fresh(
         return Err(deny("production requires an existing controller"));
     }
     let authority_root = world.compute_capability_authorization_root_with_projection(
-        &world.capability_grants_v2,
+        world.capability_grants_v2(),
         &authority,
-        &world.capability_invocation_contexts,
-        &world.capability_budget_accounts,
+        world.capability_invocation_contexts(),
+        world.capability_budget_accounts(),
     )?;
     let bytes = evidence(proof)?;
     let position = ProductionPosition {

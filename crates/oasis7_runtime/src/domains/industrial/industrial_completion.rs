@@ -1,13 +1,18 @@
 use super::World;
+use super::staged_writes::{StagedFactoryConstruction, StagedIndustrialCompletion};
+use crate::transaction::{
+    BorrowedWorldView, DurableCommitConfirmation, StagedTransition, TransitionContext,
+    TransitionReject,
+};
 use crate::{DomainEvent, RecipeJobState, WorldEventBody};
 
-pub(super) enum IndustrialCompletionGuard {
+pub(crate) enum IndustrialCompletionGuard {
     Ready,
     Blocked(Option<Box<WorldEventBody>>),
 }
 
 impl World {
-    pub(super) fn recipe_completion_body(job: RecipeJobState) -> WorldEventBody {
+    pub(crate) fn recipe_completion_body(job: RecipeJobState) -> WorldEventBody {
         WorldEventBody::Domain(DomainEvent::RecipeCompleted {
             committed_recipe_origin: job.committed_recipe_origin,
             job_id: job.job_id,
@@ -23,7 +28,7 @@ impl World {
             logistics_path_ids: job.logistics_path_ids,
         })
     }
-    pub(super) fn industrial_completion_guard(
+    pub(crate) fn industrial_completion_guard(
         &self,
         job: &RecipeJobState,
     ) -> IndustrialCompletionGuard {
@@ -54,14 +59,11 @@ impl World {
         }))
     }
 
-    pub(super) fn install_staged_industrial<T: super::transition::StagedTransition>(
+    pub(crate) fn install_staged_industrial<T: StagedTransition>(
         &mut self,
         transition: &T,
         caused_by: Option<crate::CausedBy>,
     ) -> Result<(), crate::WorldError> {
-        use super::transition::{
-            BorrowedWorldView, DurableCommitConfirmation, TransitionContext, TransitionReject,
-        };
         let commit = {
             let view = BorrowedWorldView::new(self)?;
             transition
@@ -73,7 +75,7 @@ impl World {
             .map_err(TransitionReject::into_world_error)
     }
 
-    pub(super) fn install_staged_industrial_completion(
+    pub(crate) fn install_staged_industrial_completion(
         &mut self,
         job: &RecipeJobState,
     ) -> Result<Option<crate::WorldEvent>, crate::WorldError> {
@@ -87,10 +89,7 @@ impl World {
             )
             .is_err();
         let prev = self.next_event_id;
-        self.install_staged_industrial(
-            &super::industrial::staged_writes::StagedIndustrialCompletion { job },
-            None,
-        )?;
+        self.install_staged_industrial(&StagedIndustrialCompletion { job }, None)?;
         let completed_event = (self.next_event_id > prev)
             .then(|| self.journal.events.last().cloned())
             .flatten();
@@ -139,7 +138,7 @@ impl World {
         Ok(completed_event)
     }
 
-    pub(super) fn install_action_or_factory_event(
+    pub(crate) fn install_action_or_factory_event(
         &mut self,
         action_id: crate::ActionId,
         action: &crate::Action,
@@ -153,7 +152,7 @@ impl World {
         } = action
         {
             self.install_staged_industrial(
-                &super::industrial::staged_writes::StagedFactoryConstruction {
+                &StagedFactoryConstruction {
                     action_id,
                     builder_agent_id,
                     site_id,
@@ -172,7 +171,7 @@ impl World {
         self.append_event(event_body, caused_by)
     }
 
-    pub(super) fn process_due_industrial_completions(
+    pub(crate) fn process_due_industrial_completions(
         &mut self,
     ) -> Result<Vec<crate::WorldEvent>, crate::WorldError> {
         let now = self.state.time;

@@ -2,7 +2,7 @@ use super::*;
 use oasis7_agent_api::FactoryModuleSpec;
 
 impl World {
-    pub(in crate::world) fn validate_module_backed_factory_admission(
+    pub(crate) fn validate_module_backed_factory_admission(
         &self,
         action_id: ActionId,
         builder_agent_id: &String,
@@ -37,7 +37,7 @@ impl World {
         Ok(None)
     }
 
-    pub(in crate::world) fn build_factory_to_event(
+    pub(crate) fn build_factory_to_event(
         &self,
         action_id: ActionId,
         builder_agent_id: &String,

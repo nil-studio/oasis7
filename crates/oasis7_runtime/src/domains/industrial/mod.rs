@@ -4,13 +4,17 @@
 //! install state; future industrial mutations are staged at the shared root
 //! transaction rather than independently committed inside this module.
 
-use super::{ActionEnvelope, World, WorldError};
+use crate::{ActionEnvelope, World, WorldError};
 
 mod agent_service_record;
 mod factory_authority;
 mod factory_quote;
+mod industrial_completion;
+mod logistics_sla_metrics;
+mod participant_production_publication;
 mod recipe_quote;
-pub(in crate::world) mod staged_writes;
+pub(crate) mod staged_publication;
+pub(crate) mod staged_writes;
 mod subsurface_mask;
 
 pub use agent_service_record::{
@@ -22,6 +26,8 @@ pub use agent_service_record::{
     sanitize_custom_callsign,
 };
 pub use factory_quote::{BuiltinFactoryStartPreview, NativeBuiltinFactoryQuote};
+pub(crate) use industrial_completion::IndustrialCompletionGuard;
+pub use logistics_sla_metrics::LogisticsSlaMetrics;
 pub use recipe_quote::{
     BatchPreset, BuiltinRecipeDownstreamAffordability, BuiltinRecipePresetOptionQuote,
     BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation, FactoryDurabilityTier,

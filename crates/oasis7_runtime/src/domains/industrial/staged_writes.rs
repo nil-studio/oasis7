@@ -2,12 +2,12 @@
 //! control, and logistics supply-chain writes (#6140 PR 5/6).
 
 use super::World;
-use crate::world::event_processing::publication::staged_industrial::{
+use super::industrial_completion::IndustrialCompletionGuard;
+use super::logistics_sla_metrics::LogisticsSlaMetricsDelta;
+use super::staged_publication::{
     IndustrialBatchPublicationDelta, IndustrialPublicationDelta, StagedIndustrialPublication,
 };
-use crate::world::industrial_completion::IndustrialCompletionGuard;
-use crate::world::logistics_sla_metrics::LogisticsSlaMetricsDelta;
-use crate::world::transition::{
+use crate::transaction::{
     BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
     SynchronousEventTransition, TransitionContext, TransitionReject,
 };
@@ -16,7 +16,7 @@ use oasis7_agent_api::FactoryModuleSpec;
 
 /// Staged factory construction transition wrapping `World::build_factory_to_event`
 /// and optional module-backed admission validation.
-pub(in crate::world) struct StagedFactoryConstruction<'a> {
+pub(crate) struct StagedFactoryConstruction<'a> {
     pub action_id: ActionId,
     pub builder_agent_id: &'a String,
     pub site_id: &'a String,
@@ -25,7 +25,7 @@ pub(in crate::world) struct StagedFactoryConstruction<'a> {
     pub module_id: Option<&'a str>,
 }
 
-pub(in crate::world) struct FactoryConstructionDelta {
+pub(crate) struct FactoryConstructionDelta {
     publication: IndustrialPublicationDelta,
 }
 
@@ -96,11 +96,11 @@ impl StagedTransition for StagedFactoryConstruction<'_> {
 }
 
 /// Staged production completion control for a due [`RecipeJobState`].
-pub(in crate::world) struct StagedIndustrialCompletion<'a> {
+pub(crate) struct StagedIndustrialCompletion<'a> {
     pub job: &'a RecipeJobState,
 }
 
-pub(in crate::world) enum IndustrialCompletionDelta {
+pub(crate) enum IndustrialCompletionDelta {
     NoOp,
     Publish(Box<IndustrialPublicationDelta>),
 }
@@ -158,11 +158,11 @@ impl StagedTransition for StagedIndustrialCompletion<'_> {
 }
 
 /// Staged due material transit completions and SLA metrics update.
-pub(in crate::world) struct StagedDueMaterialTransits {
+pub(crate) struct StagedDueMaterialTransits {
     pub now: Option<WorldTime>,
 }
 
-pub(in crate::world) struct LogisticsDueTransitsDelta {
+pub(crate) struct LogisticsDueTransitsDelta {
     publication: IndustrialBatchPublicationDelta,
     sla_metrics: Option<LogisticsSlaMetricsDelta>,
 }
@@ -215,9 +215,7 @@ impl StagedTransition for StagedDueMaterialTransits {
 #[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
-    use crate::world::transition::{
-        DurableCommitConfirmation, StagedRootTransaction, TransitionReject,
-    };
+    use crate::transaction::{DurableCommitConfirmation, StagedRootTransaction, TransitionReject};
     use crate::{
         Action, AgentLocationAuthorityV1, FactoryConstructionPowerMode,
         FactoryConstructionPowerProfileV1, FactoryProfileV1, FactorySiteAuthorityV1,

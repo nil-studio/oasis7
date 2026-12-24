@@ -3,7 +3,7 @@ mod host_reads;
 pub use host_reads::{JournalEventPosition, RecipeExecutionReadiness};
 
 mod actions;
-mod control_prepare;
+pub(crate) mod control_prepare;
 pub(crate) use oasis7_world_state::world::{
     agent_claim_economic_publication, agent_claim_light_lifecycle_publication,
     agent_claim_terminal_publication, alliance_war_publication, economic_contract_publication,
@@ -31,8 +31,7 @@ mod body;
 pub(crate) mod bootstrap_economy;
 mod bootstrap_gameplay;
 mod bootstrap_power;
-#[path = "../domains/industrial/mod.rs"]
-pub mod industrial;
+pub use crate::domains::industrial;
 pub use industrial::{
     BatchPreset, BuiltinFactoryStartPreview, BuiltinRecipeDownstreamAffordability,
     BuiltinRecipePresetOptionQuote, BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation,
@@ -45,7 +44,7 @@ pub use industrial::{
 mod native_resource_basis;
 mod ordinary_starter;
 pub use native_resource_basis::*;
-mod capability_authorization;
+pub(crate) mod capability_authorization;
 mod capability_authorization_admin;
 mod capability_authorization_command;
 pub(crate) mod capability_authorization_command_stage;
@@ -295,7 +294,7 @@ use super::cognition_recovery::default_cognition_persistence_projection;
 use super::consensus::{TickConsensusRecord, TickConsensusRejectionAuditEvent};
 use super::effect::{CapabilityGrant, EffectIntent};
 use super::error::WorldError;
-use super::events::{ActionEnvelope, MaterialTransitPriority};
+use super::events::ActionEnvelope;
 use super::governance::{
     GovernanceExecutionPolicy, GovernanceFinalityEpochSnapshot, GovernanceFinalitySignerRegistry,
     GovernanceIdentityPenaltyMonitorStats, GovernanceIdentityPenaltyRecord,
@@ -353,8 +352,7 @@ fn default_tick_consensus_authority_source() -> String {
 
 pub use oasis7_world_state::world::runtime_values::*;
 
-mod logistics_sla_metrics;
-pub use logistics_sla_metrics::LogisticsSlaMetrics;
+pub use crate::domains::industrial::LogisticsSlaMetrics;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReleaseSecurityPolicy {
@@ -434,7 +432,7 @@ pub struct World {
     source_compiler: super::module_source_compiler::RuntimeSourceCompiler,
     manifest: Manifest,
     #[serde(default = "super::cognition_recovery::default_cognition_persistence_projection")]
-    cognition: JsonValue,
+    pub(crate) cognition: JsonValue,
     pub(crate) module_registry: ModuleRegistry,
     pub(crate) module_artifacts: BTreeSet<String>,
     #[serde(skip)]
@@ -467,9 +465,9 @@ pub struct World {
     pub(crate) next_event_id: WorldEventId,
     #[serde(default)]
     pub(crate) next_event_id_era: u64,
-    next_action_id: ActionId,
+    pub(crate) next_action_id: ActionId,
     #[serde(default)]
-    next_action_id_era: u64,
+    pub(crate) next_action_id_era: u64,
     next_intent_id: IntentSeq,
     #[serde(default)]
     next_intent_id_era: u64,
@@ -490,7 +488,7 @@ pub struct World {
     #[serde(default)]
     capability_grants_v2: BTreeMap<String, JsonValue>,
     #[serde(default)]
-    capability_revocation_state: CapabilityRevocationState,
+    pub(crate) capability_revocation_state: CapabilityRevocationState,
     #[serde(default)]
     capability_nonce_records: BTreeMap<String, CapabilityAuthorizationNonceRecord>,
     #[serde(default)]
@@ -498,7 +496,7 @@ pub struct World {
     #[serde(default)]
     capability_invocation_contexts: BTreeMap<String, CapabilityInvocationContext>,
     #[serde(default)]
-    capability_authorization_root: String,
+    pub(crate) capability_authorization_root: String,
     #[serde(default)]
     capability_budget_accounts: BTreeMap<String, CapabilityBudgetAccount>,
     /// Pending provider receipt association for module effects.  This remains
@@ -515,9 +513,9 @@ pub struct World {
     #[serde(default)]
     pub(crate) runtime_memory_limits: WorldRuntimeMemoryLimits,
     #[serde(default)]
-    runtime_backpressure_stats: WorldRuntimeBackpressureStats,
+    pub(crate) runtime_backpressure_stats: WorldRuntimeBackpressureStats,
     #[serde(default)]
-    logistics_sla_metrics: LogisticsSlaMetrics,
+    pub(crate) logistics_sla_metrics: LogisticsSlaMetrics,
     #[serde(default)]
     threat_heatmap: BTreeMap<String, i64>,
     #[serde(default)]
@@ -1089,7 +1087,6 @@ mod world_rule_lifecycle;
 mod industrial_control;
 pub use industrial_control::ResolvedAgentOwnerV1;
 
-mod industrial_completion;
 pub mod safe_alternative;
 
 mod participant;

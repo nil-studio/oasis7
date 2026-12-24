@@ -453,7 +453,7 @@ party读自己的原正文/付款/责任所需完整事实；原方即使已退�
 [r7]: ../../../crates/oasis7_world_state/src/world/economy_data_publication.rs
 [r8]: ../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs
 [r9]: ../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs
-[r10]: ../../../crates/oasis7_runtime/src/world/industrial_completion.rs
+[r10]: ../../../crates/oasis7_runtime/src/domains/industrial/industrial_completion.rs
 [r11]: ../../../crates/oasis7_runtime/src/world/agent_delegation.rs
 [r12]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002
 [r13]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002

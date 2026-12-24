@@ -56,6 +56,8 @@ mod state {
 #[cfg(all(not(target_arch = "wasm32"), test))]
 mod tests;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod transaction;
+#[cfg(not(target_arch = "wasm32"))]
 mod world;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod world_rules;

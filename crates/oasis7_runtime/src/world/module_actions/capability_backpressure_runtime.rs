@@ -512,7 +512,7 @@ impl World {
         )
     }
 
-    pub(in crate::world) fn park_completed_recipe_outputs_in_held_buffer(
+    pub(crate) fn park_completed_recipe_outputs_in_held_buffer(
         &mut self,
         job: &RecipeJobState,
     ) -> Result<(), WorldError> {
@@ -569,7 +569,7 @@ impl World {
         Ok(())
     }
 
-    pub(in crate::world) fn release_held_factory_outputs_via_events(
+    pub(crate) fn release_held_factory_outputs_via_events(
         &mut self,
         factory_id: &str,
         caused_by: Option<CausedBy>,
