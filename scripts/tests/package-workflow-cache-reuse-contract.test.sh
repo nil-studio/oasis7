@@ -807,7 +807,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
         default = env["RUST_TOOLCHAIN"]
         toolchains.add(default)
     web_image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:5a58ad02d1380e0156f59a2482e3bc22cdea90628ef5c9b3cbd929938447d704'
-    web_image_source = '15f7efd4116f45b9e6c16b43286a884e149113cc'
+    web_image_source = 'b6d1b45f278472a09b3983b965f023e0be267916'
     image_lane = (name == 'web-wasm-cache' and '      image: ' + web_image + '\n' in body) or image_web
     if image_lane:
         before_cache = body[:cache.start()]
@@ -1095,9 +1095,9 @@ if new_web_image:
                 workflow.replace('env-vars: CARGO CC CFLAGS CXX CMAKE RUST', 'env-vars: CARGO'),
                 workflow.replace('ci-rust-release-web@sha256:', 'ci-rust-build@sha256:'),
                 workflow.replace(' --preflight --image-source ', ' --lookup-only --image-source '),
-                workflow.replace('--release-web-image-source 15f7efd4116f45b9e6c16b43286a884e149113cc',
+                workflow.replace('--release-web-image-source b6d1b45f278472a09b3983b965f023e0be267916',
                                  '--release-web-image-source ' + '0' * 40) if selected else workflow.replace(
-                                 '--image-source 15f7efd4116f45b9e6c16b43286a884e149113cc',
+                                 '--image-source b6d1b45f278472a09b3983b965f023e0be267916',
                                  '--image-source ' + '0' * 40)):
             try:
                 cache_identity(broken, name, image_web=selected)

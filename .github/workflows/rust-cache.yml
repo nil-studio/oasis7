@@ -421,7 +421,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify the fixed Release Web image and main source
-        run: python3 scripts/ci-release-web-image.py --preflight --image-source 15f7efd4116f45b9e6c16b43286a884e149113cc --source "$GITHUB_SHA"
+        run: python3 scripts/ci-release-web-image.py --preflight --image-source b6d1b45f278472a09b3983b965f023e0be267916 --source "$GITHUB_SHA"
       - name: Configure pinned mold without writing the host auxiliary cache
         run: python3 .github/actions/setup-linux-mold/setup.py --install-dir "$RUNNER_TEMP/release-web-mold"
       - name: Verify current main cache source
