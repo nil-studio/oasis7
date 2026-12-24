@@ -5,7 +5,7 @@ import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 import { PreFlightIntentEchoCard } from "./preflight_intent_echo_card.jsx";
 import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.jsx";
 import { CanonicalAgentGoal } from "./canonical_agent_goal.jsx";
-import { AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
+import { AgentCallsignEditor, AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
 import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
 import { NextDispatchCliffhangerBar } from "./cliffhanger_relief_surface.jsx";
 import { resolveCliffhangerView } from "./cliffhanger_relief_model.js";
@@ -354,7 +354,17 @@ export function PixelWorldFocusCommandSurface(props) {
           const rec = resolveAgentServiceRecordView(core.state.snapshot?.player_gameplay, locale());
           return rec && (!rec.agentId || rec.agentId === agentId()) ? rec : null;
         })()}>
-          {(rec) => <AgentServiceRecordBadges view={rec()} locale={locale()} showSignature={true} />}
+          {(rec) => (
+            <div class="stack stack--compact">
+              <AgentServiceRecordBadges view={rec()} locale={locale()} showSignature={true} />
+              <AgentCallsignEditor
+                core={core}
+                agentId={agentId()}
+                currentCallsign={core.state.snapshot?.player_gameplay?.agent_service_record?.visible_custom_callsign || ""}
+                locale={locale()}
+              />
+            </div>
+          )}
         </Show>
         <NextDispatchCliffhangerBar view={resolveCliffhangerView(core.state.snapshot?.player_gameplay, locale())} locale={locale()} />
         <SubsurfaceDiscoverySurface

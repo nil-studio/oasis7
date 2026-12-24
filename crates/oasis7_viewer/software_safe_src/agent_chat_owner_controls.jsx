@@ -6,6 +6,7 @@ import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 import { HarvestUnpackHeader, OutcomeDispatchCard } from "./outcome_dispatch_surface.jsx";
 import { SubsurfaceDiscoverySurface } from "./subsurface_discovery_surface.jsx";
 import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
+import { AgentCallsignEditor } from "./agent_service_record_badges.jsx";
 import { NextDispatchCliffhangerBar } from "./cliffhanger_relief_surface.jsx";
 import { resolveCliffhangerView } from "./cliffhanger_relief_model.js";
 import {
@@ -37,6 +38,9 @@ export function AgentChatOwnerControls(props) {
     <StandingPolicyDilemmaSurface core={props.core} agentId={props.agentId} locale={props.locale} candidateGuardrails={candidateGuardrails()} />
     <Show when={!harvestFirst()}><HarvestUnpackHeader view={harvestView()} locale={props.locale} /></Show>
     <OutcomeDispatchCard view={dispatchView()} serviceRecord={serviceRecordView()} locale={props.locale} />
+    <Show when={props.agentId && (!gp()?.agent_service_record?.agent_id || gp()?.agent_service_record?.agent_id === props.agentId)}>
+      <AgentCallsignEditor core={props.core} agentId={props.agentId} currentCallsign={gp()?.agent_service_record?.visible_custom_callsign || ""} locale={props.locale} />
+    </Show>
     <SafeAlternativePanel core={props.core} locale={props.locale} />
     <CanonicalAgentGoal state={props.core.state} agentId={props.agentId} locale={props.locale} />
     <NextDispatchCliffhangerBar view={cliffhangerView()} locale={props.locale} />

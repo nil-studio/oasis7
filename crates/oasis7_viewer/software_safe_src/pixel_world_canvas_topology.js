@@ -1,3 +1,4 @@
+import { resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { resolveCanvasRightSafeLimit } from "./pixel_world_tactical_units.js";
 import {
@@ -137,6 +138,8 @@ function resolveEntityWorldPos(ref, renderState) {
   if (ref.kind === "hotspot") {
     return (renderState.visual_hotspots || []).find((h) => h.id === ref.id)?.pos || null;
   }
+  const bPos = resolveBeaconOrCrisisWorldPos(ref, renderState);
+  if (bPos) return bPos;
   return null;
 }
 
@@ -186,7 +189,7 @@ export function computeCoordinateAxisTicks(worldBounds, width, height, cameraSta
   const hasSelection = options.hasSelection === true;
   const baseStepM = scaleModel.chosenMeters * (scaleModel.barPx < 86 ? 4 : 2);
   const stepCm = Math.max(1000, Math.round(baseStepM * 100));
-  const rightSafeLimit = focusActive && focusDrawerOpen ? Math.min(width - 252, width - 455) : width - 252;
+  const rightSafeLimit = Math.min(width - 252, resolveCanvasRightSafeLimit(width) - 34);
 
   const xTicks = [];
   for (let xCm = stepCm; xCm < widthCm; xCm += stepCm) {

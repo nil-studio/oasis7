@@ -15,6 +15,14 @@ import {
   resolveLocationSubsurfaceState,
   syncSubsurfaceStrataOverlay,
 } from "./pixel_world_subsurface_strata.js";
+import {
+  describeSiteBeaconSummary,
+  describeSpatialCrisisSummary,
+  resolveEffectiveSiteBeacons,
+  resolveEffectiveSpatialCrises,
+  resolveOwnerRoverCallsign,
+  syncGameplayBeaconsCrisesCallsign,
+} from "./pixel_world_beacons_crises.js";
 
 function tr(locale, zh, en) {
   return core.isLocaleZh(locale) ? zh : en;
@@ -162,7 +170,9 @@ export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
 
   if (hoverRef.kind === "agent") {
     const agent = (visualState.agents || []).find((a) => a.id === hoverRef.id);
-    name = pixelWorldReadableAgentLabel(agent, hoverRef.id, isZh);
+    const callsign = resolveOwnerRoverCallsign(hoverRef.id);
+    const baseName = pixelWorldReadableAgentLabel(agent, hoverRef.id, isZh);
+    name = callsign ? `${baseName} · 「${callsign}」` : baseName;
     kindBadge = tr(locale, "行动体", "Agent");
     const loc = agent?.location_id ? (visualState.locations || []).find((l) => l.id === agent.location_id) : null;
     const depotMeta = describeDepotChip(findLocationDepot(visualState, loc), locale);
@@ -215,6 +225,27 @@ export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
         `Hub: ${pixelWorldReadableLocationLabel(hub, hub.id, isZh)}`,
       );
     }
+  } else if (hoverRef.kind === "site_beacon") {
+    const bcn = resolveEffectiveSiteBeacons(visualState).find((b) => b.id === hoverRef.id);
+    if (!bcn) return null;
+    const sum = describeSiteBeaconSummary(bcn, isZh);
+    const hostId = bcn.location_id || bcn.site_id;
+    const host = hostId ? (visualState.locations || []).find((l) => l.id === hostId) : null;
+    const hostLabel = host ? pixelWorldReadableLocationLabel(host, host.id, isZh) : "";
+    name = (bcn.label && bcn.label !== bcn.material_kind) ? bcn.label : (hostLabel || hoverRef.id);
+    kindBadge = tr(locale, "信标挂单", "Trade Beacon");
+    statusChip = sum.chip;
+    statusTone = sum.tone;
+    extraSpatial = sum.detail;
+  } else if (hoverRef.kind === "spatial_crisis") {
+    const crisis = resolveEffectiveSpatialCrises(visualState).find((c) => c.id === hoverRef.id);
+    if (!crisis) return null;
+    const meta = describeSpatialCrisisSummary(crisis, isZh);
+    name = meta.name;
+    kindBadge = tr(locale, "空间危机", "Spatial Crisis");
+    statusChip = meta.chip;
+    statusTone = meta.tone;
+    extraSpatial = meta.detail;
   } else if (hoverRef.kind === "hotspot") {
     const hs = (visualState.visualHotspots || []).find((h) => h.id === hoverRef.id);
     name = hs?.label || hoverRef.id;
@@ -511,6 +542,46 @@ export function PixelWorldRadarSvg(props) {
           ) : null;
         }}
       </For>
+      <For each={(() => resolveEffectiveSpatialCrises(rs()).slice(0, 10))()}>
+        {(crisis) => {
+          const pt = radarCoord(crisis.pos, bounds());
+          const meta = () => describeSpatialCrisisSummary(crisis, isZh());
+          return pt ? (
+            <g
+              class="pixel-world-radar-svg__node"
+              data-radar-target={`spatial_crisis:${crisis.id}`}
+              onMouseOver={() => props.onHoverNode?.({ badge: meta().chip, label: meta().name, tone: meta().tone })}
+              onClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "spatial_crisis", id: crisis.id }); }}
+              onDblClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "spatial_crisis", id: crisis.id }); panToWorldPos(crisis.pos); }}
+            >
+              <circle cx={pt.x} cy={pt.y} r="8.5" fill={meta().isForecast ? "rgba(245, 158, 11, 0.16)" : "rgba(239, 68, 68, 0.18)"} stroke={meta().isForecast ? "#fbbf24" : "#f87171"} stroke-width="0.95" stroke-dasharray="2.5 1.8" />
+              <rect x={pt.x - 2.6} y={pt.y - 2.6} width="5.2" height="5.2" fill={meta().isForecast ? "#f59e0b" : "#ef4444"} stroke="#fffbeb" stroke-width="0.7" />
+            </g>
+          ) : null;
+        }}
+      </For>
+      <For each={(() => resolveEffectiveSiteBeacons(rs()).slice(0, 14))()}>
+        {(bcn) => {
+          const pt = radarCoord(bcn.pos, bounds());
+          const sum = () => describeSiteBeaconSummary(bcn, isZh());
+          return pt ? (
+            <g
+              class="pixel-world-radar-svg__node"
+              data-radar-target={`site_beacon:${bcn.id}`}
+              onMouseOver={() => props.onHoverNode?.({ badge: sum().chip, label: (bcn.label && bcn.label !== bcn.material_kind) ? bcn.label : bcn.id, tone: sum().tone })}
+              onClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "site_beacon", id: bcn.id }); }}
+              onDblClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "site_beacon", id: bcn.id }); panToWorldPos(bcn.pos); }}
+            >
+              <polygon
+                points={`${pt.x},${pt.y - 4.2} ${pt.x + 4.2},${pt.y} ${pt.x},${pt.y + 4.2} ${pt.x - 4.2},${pt.y}`}
+                fill={sum().isBuy ? "#10b981" : "#f59e0b"}
+                stroke="#ecfdf5"
+                stroke-width="0.8"
+              />
+            </g>
+          ) : null;
+        }}
+      </For>
       <For each={agents().slice(0, 20)}>
         {(agent) => {
           const pt = radarCoord(agent.pos, bounds());
@@ -567,6 +638,13 @@ export function PixelWorldTacticalRadar(props) {
     const gp = core.state.snapshot?.player_gameplay;
     const sub = resolveSubsurfaceDiscoverySummary(gp, props.locale?.() || "en");
     syncSubsurfaceStrataOverlay({ reveals: sub.items, maskedSiteIds: sub.maskedSiteIds });
+    const rec = gp?.agent_service_record;
+    syncGameplayBeaconsCrisesCallsign({
+      siteBeacons: gp?.readable_site_beacons || [],
+      spatialCrises: gp?.visible_spatial_crises || [],
+      ownerAgentId: rec?.agent_id || core.state.auth?.boundAgentId || "",
+      ownerCustomCallsign: rec?.visible_custom_callsign || "",
+    });
   });
   const hasEntities = () => Boolean((rs()?.locations?.length || 0) + (rs()?.agents?.length || 0) > 0);
   const alertCount = () => (rs()?.visual_hotspots?.length || rs()?.visualHotspots?.length || 0);
