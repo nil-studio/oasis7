@@ -89,7 +89,7 @@ ServiceState 串行控制托管子进程和探测，快照字段在同一次状�
 
 设置阶段消费设置 authority；Web 错误表现消费控制面设计；公开 claim 仍须同候选跨层证据，局部进程与单元测试不能成立发行结论。
 
-活跃实现接点：`oasis7_web_launcher/control_plane.rs`、`control_plane/chain_status_probe.rs`。canonical 局部命令：`env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_web_launcher`；文档检查使用 `scripts/doc-governance-check.sh`。实际结果记录在 PR，不在长期设计预写通过。
+活跃实现接点：`crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher` 与 `scripts/run-launcher-stack.sh`（原 `oasis7_web_launcher` 二进制及控制面已随 `#10571` 退役）。canonical 局部命令：`env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_game_launcher`；文档检查使用 `scripts/doc-governance-check.sh`。实际结果记录在 PR，不在长期设计预写通过。
 
 ## 12. 决策、长期风险与未决问题
 

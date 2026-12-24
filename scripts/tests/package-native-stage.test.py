@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[2]
 helper = root / 'scripts/package-native-stage.py'
 with tempfile.TemporaryDirectory() as temporary:
     stage = Path(temporary) / 'stage'
-    for sub, names in [('bin', ['oasis7_game_launcher', 'oasis7_web_launcher',
+    for sub, names in [('bin', ['oasis7_game_launcher',
         'oasis7_local_server', 'oasis7_chain_runtime', 'oasis7-wasm-worker', 'provision-local-gateway.py']),
         ('ops/bin', ['oasis7_world_repair_rebuild', 'oasis7_governance_registry_import',
         'oasis7_governance_registry_audit', 'service-readback'])]:
@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as temporary:
         assert (result.returncode == 0) == succeeds, result.stderr.decode()
     invoke('write')
     invoke('verify')
-    for name in ['oasis7_viewer_live', 'oasis7_viewer_live.exe']:
+    for name in ['oasis7_viewer_live', 'oasis7_viewer_live.exe', 'oasis7_web_launcher', 'oasis7_web_launcher.exe']:
         retired = stage / 'bin' / name
         retired.symlink_to('missing')
         invoke('write', succeeds=False)

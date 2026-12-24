@@ -24,11 +24,11 @@ printf 'client\n' > "$bundle/web/browser-game-client/oasis7_browser_game_client.
 printf 'wasm\n' > "$bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 printf 'contract fixture\n' >"$bundle/README.txt"
 printf '{"schema":1,"serverMode":"managed"}\n' >"$bundle/.oasis7-bundle-manifest.json"
-for launcher in run-client.sh run-web-launcher.sh run-game.sh run-chain-runtime.sh; do
+for launcher in run-client.sh run-game.sh run-chain-runtime.sh; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bundle/$launcher"
   chmod +x "$bundle/$launcher"
 done
-for binary in oasis7_game_launcher oasis7_web_launcher oasis7_local_server oasis7_chain_runtime oasis7-wasm-worker provision-local-gateway.py; do
+for binary in oasis7_game_launcher oasis7_local_server oasis7_chain_runtime oasis7-wasm-worker provision-local-gateway.py; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bundle/bin/$binary"
   chmod +x "$bundle/bin/$binary"
 done
@@ -46,7 +46,7 @@ for name in oasis7_service_gateway oasis7_service_gateway.exe; do
   grep -Fq "unexpected service gateway: $name" "$TMP_DIR/gateway.log"
   rm "$bundle/bin/$name"
 done
-for retired in oasis7_viewer_live oasis7_viewer_live.exe; do
+for retired in oasis7_viewer_live oasis7_viewer_live.exe oasis7_web_launcher oasis7_web_launcher.exe; do
   ln -s missing "$bundle/bin/$retired"
   if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" \
     --platform linux-x64 --bundle-dir "$bundle" >"$TMP_DIR/retired.log" 2>&1; then
@@ -79,7 +79,7 @@ printf 'wasm\n' > "$canonical_bundle/web/browser-game-client/oasis7_browser_game
 native_stage="$TMP_DIR/native-stage"
 mkdir -p "$native_stage"
 cp -R "$canonical_bundle/bin" "$native_stage/bin"
-for binary in oasis7_game_launcher oasis7_web_launcher oasis7_chain_runtime; do
+for binary in oasis7_game_launcher oasis7_chain_runtime; do
   cat > "$native_stage/bin/$binary" <<'BUNDLE_BINARY'
 #!/bin/sh
 printf '<%s>\n' "${0##*/}" "${OASIS7_CHAIN_STORAGE_PROFILE:?}" \
@@ -136,13 +136,10 @@ game="$install_root/bin/oasis7_game_launcher"
 web="$install_root/web"
 profile='profile fixture'
 for cli_dir in "$extracted/usr/bin" "$extracted/bin"; do
-  for entrypoint in client game web-launcher chain-runtime; do
+  for entrypoint in client game chain-runtime; do
     case "$entrypoint" in
       game|client)
         expected=(oasis7_game_launcher "$profile" '' "$local_server" '' '' --viewer-static-dir "$web")
-        ;;
-      web-launcher)
-        expected=(oasis7_web_launcher "$profile" "$chain" '' "$game" "$web" --chain-storage-profile "$profile")
         ;;
       chain-runtime)
         expected=(oasis7_chain_runtime "$profile" '' '' '' '' --storage-profile "$profile")
