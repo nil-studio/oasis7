@@ -878,7 +878,7 @@ fn direct_treasury_genesis_buckets_fund_day0_starter_oc_and_slot1_claim_with_zer
     for agent_id in ["starter-agent", "claimer-agent", "target-agent"] {
         world.submit_action(Action::RegisterAgent {
             agent_id: agent_id.to_string(),
-            pos: GeoPos::new(0, 0, 0),
+            pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
         });
     }
     world.step().expect("register agents");
