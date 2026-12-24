@@ -251,10 +251,11 @@ fn caught_reader_panic_cannot_reenable_partial_seal() {
 
 #[test]
 fn external_contribution_failures_cannot_seal_partial_reducers() {
+    let base_parent = empty_parent();
     for mode in 0..4 {
         let pages = Pages::default();
         let memory = memory();
-        let parent = empty_parent();
+        let parent = base_parent.clone();
         let live = parent.fence().unwrap();
         let mut txn =
             ExecutionTransaction::begin(parent, [1; 32], &pages, &memory, limits()).unwrap();

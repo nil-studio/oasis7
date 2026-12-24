@@ -77,12 +77,12 @@ fn successor_source_retains_strict_hash_and_height_bounds() {
     for invalid_hash in ["A".repeat(64), "0".repeat(63), "g".repeat(64)] {
         let mut changed = base_source.clone();
         changed.binding_digest = invalid_hash;
-        assert!(changed.origin_digest().is_err());
+        assert_successor_source_err(&changed.origin_digest(), "changed.origin_digest()");
     }
     for position in [0, u64::MAX] {
         let mut changed = base_source.clone();
         changed.handoff_position = position;
-        assert!(changed.origin_digest().is_err());
+        assert_successor_source_err(&changed.origin_digest(), "changed.origin_digest()");
     }
     let mut edge = base_source;
     edge.handoff_position = u64::MAX - 1;
@@ -99,14 +99,17 @@ fn successor_source_retains_identity_bounds_and_rejects_unknown_fields() {
     ] {
         let mut changed = source();
         changed.scope.world_id = invalid_identity;
-        assert!(changed.origin_digest().is_err());
+        assert_successor_source_err(&changed.origin_digest(), "changed.origin_digest()");
     }
     let mut edge = source();
     edge.scope.world_id = "x".repeat(256);
     edge.validate().unwrap();
     let mut value = serde_json::to_value(source()).unwrap();
     value["authority"] = serde_json::json!(true);
-    assert!(serde_json::from_value::<BftSuccessorWindowSourceV1>(value).is_err());
+    assert_successor_source_err(
+        &serde_json::from_value::<BftSuccessorWindowSourceV1>(value),
+        "serde_json::from_value::<BftSuccessorWindowSourceV1>(value)",
+    );
 }
 
 #[test]
@@ -137,4 +140,20 @@ fn successor_source_maximum_valid_identity_still_has_original_digest() {
         maximal.origin_digest().unwrap(),
         blake3::hash(&framed).to_hex().to_string()
     );
+}
+
+fn assert_successor_source_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

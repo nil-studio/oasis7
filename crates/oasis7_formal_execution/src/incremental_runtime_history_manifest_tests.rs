@@ -31,17 +31,45 @@ fn runtime_history_wire_preserves_frozen_source_bytes_and_content_ids() {
         }
     }
     for original in [&GEN[..GEN.len() - 1], &[GEN.as_slice(), &[0]].concat()] {
-        assert!(RuntimeHistoryManifestV1::from_canonical_bytes(original).is_err());
+        assert_history_manifest_err(
+            &RuntimeHistoryManifestV1::from_canonical_bytes(original),
+            "RuntimeHistoryManifestV1::from_canonical_bytes(original)",
+        );
     }
     // The legacy golden fixes the four lane/state roots and trailing counters.
     // Exercise each semantic bound against genuine writer output.
     let mut wrong_archive = *GEN;
     wrong_archive[GEN.len() - 8..].copy_from_slice(&u64::MAX.to_be_bytes());
-    assert!(RuntimeHistoryManifestV1::from_canonical_bytes(&wrong_archive).is_err());
+    assert_history_manifest_err(
+        &RuntimeHistoryManifestV1::from_canonical_bytes(&wrong_archive),
+        "RuntimeHistoryManifestV1::from_canonical_bytes(&wrong_archive)",
+    );
     let mut wrong_snapshot = *GEN;
     wrong_snapshot[GEN.len() - 16..GEN.len() - 8].fill(0);
-    assert!(RuntimeHistoryManifestV1::from_canonical_bytes(&wrong_snapshot).is_err());
+    assert_history_manifest_err(
+        &RuntimeHistoryManifestV1::from_canonical_bytes(&wrong_snapshot),
+        "RuntimeHistoryManifestV1::from_canonical_bytes(&wrong_snapshot)",
+    );
     let mut forged = *GEN;
     forged[RUNTIME_HISTORY_MAGIC_V1.len() + 33] = 1;
-    assert!(RuntimeHistoryManifestV1::from_canonical_bytes(&forged).is_err());
+    assert_history_manifest_err(
+        &RuntimeHistoryManifestV1::from_canonical_bytes(&forged),
+        "RuntimeHistoryManifestV1::from_canonical_bytes(&forged)",
+    );
+}
+
+fn assert_history_manifest_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -373,7 +373,10 @@ fn exercise_nonempty_object_capability_and_retirement_fence(compressions: &[Page
             .write_object(&mut bytes.as_slice(), bytes.len() as u64, None, &mut io)
             .unwrap();
         fs::write(root.join(RETIRE), INTENT).unwrap();
-        assert!(IncrementalObjectStore::create(&pages, &mut physical_io(), &stop).is_err());
+        assert_page_reclaim_err(
+            &IncrementalObjectStore::create(&pages, &mut physical_io(), &stop),
+            "IncrementalObjectStore::create(&pages, &mut physical_io(), &stop)",
+        );
         struct NeverRead<'a>(&'a Cell<bool>);
         impl std::io::Read for NeverRead<'_> {
             fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
@@ -382,18 +385,16 @@ fn exercise_nonempty_object_capability_and_retirement_fence(compressions: &[Page
             }
         }
         let called = Cell::new(false);
-        assert!(
-            objects
-                .write_object(&mut NeverRead(&called), 1, None, &mut io)
-                .is_err()
+        assert_page_reclaim_err(
+            &objects.write_object(&mut NeverRead(&called), 1, None, &mut io),
+            "objects .write_object(&mut NeverRead(&called), 1, None, &mut io)",
         );
-        assert!(
-            objects
-                .write_object_from_stream::<()>(1, [0; 32], &mut io, &mut || false, |_| {
-                    called.set(true);
-                    panic!("fenced producer invoked")
-                })
-                .is_err()
+        assert_page_reclaim_err(
+            &objects.write_object_from_stream::<()>(1, [0; 32], &mut io, &mut || false, |_| {
+                called.set(true);
+                panic!("fenced producer invoked")
+            }),
+            "objects .write_object_from_stream::<()>(1, [0; 32], &mut io, &mut || ...",
         );
         assert!(!called.get());
         drop(objects);
@@ -413,15 +414,15 @@ fn exercise_nonempty_object_capability_and_retirement_fence(compressions: &[Page
                 1 => insufficient.max_object_bytes = 1,
                 _ => insufficient.object_logical.read_bytes_remaining = 0,
             }
-            assert!(
-                reclaim_orphan_page_frames(
+            assert_page_reclaim_err(
+                &reclaim_orphan_page_frames(
                     &root,
                     &memory,
                     &mut insufficient,
                     &mut physical_io(),
-                    &stop
-                )
-                .is_err()
+                    &stop,
+                ),
+                "reclaim_orphan_page_frames( &root, &memory, &mut insufficient, &mut p...",
             );
             assert_eq!(frames(), before);
             assert!(frame.exists());
@@ -461,15 +462,15 @@ fn unknown_and_partial_object_capabilities_preserve_every_orphan() {
             1 => fs::write(root.join("objects-format"), b"partial").unwrap(),
             _ => fs::write(root.join("unknown-object-capability"), b"unknown").unwrap(),
         }
-        assert!(
-            reclaim_orphan_page_frames(
+        assert_page_reclaim_err(
+            &reclaim_orphan_page_frames(
                 &root,
                 &memory,
                 &mut work(),
                 &mut physical_io(),
-                &AtomicBool::new(false)
-            )
-            .is_err()
+                &AtomicBool::new(false),
+            ),
+            "reclaim_orphan_page_frames( &root, &memory, &mut work(), &mut physica...",
         );
         assert!(first.exists() && second.exists());
     }
@@ -544,4 +545,20 @@ fn marker_open_failure_does_not_claim_writer_fencing() {
             &stop,
         )
         .unwrap();
+}
+
+fn assert_page_reclaim_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

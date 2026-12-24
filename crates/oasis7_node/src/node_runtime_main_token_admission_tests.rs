@@ -145,10 +145,9 @@ fn strict_proof_policy_qualification_uses_the_original_pool_and_refunds() {
     ));
     drop(other);
     assert_eq!(foreign.used(), 0);
-    assert!(
-        runtime
-            .qualify_paid_main_token_v1(&original, &mut allowance(), &mut || true)
-            .is_err()
+    assert_main_token_admission_err(
+        &runtime.qualify_paid_main_token_v1(&original, &mut allowance(), &mut || true),
+        "runtime .qualify_paid_main_token_v1(&original, &mut allowance(), &mut...",
     );
     assert_eq!(pool.used(), original.reserved_bytes());
     let mut wrong = config;
@@ -210,7 +209,10 @@ fn paid_pending_owner_preserves_originals_and_refunds_independently() {
 
     let backing = std::mem::size_of::<Box<ReservedValue<crate::NodeConsensusAction>>>();
     let short = MemoryBudget::new(backing - 1, 0).unwrap();
-    assert!(PaidPendingOwnerV1::new(&short, 1, usize::MAX).is_err());
+    assert_main_token_admission_err(
+        &PaidPendingOwnerV1::new(&short, 1, usize::MAX),
+        "PaidPendingOwnerV1::new(&short, 1, usize::MAX)",
+    );
     assert_eq!(short.used(), 0);
     let exact = MemoryBudget::new(backing, 0).unwrap();
     let empty = PaidPendingOwnerV1::new(&exact, 1, usize::MAX).unwrap();
@@ -729,10 +731,9 @@ fn prepared_original_keeps_both_owners_and_existing_wire_identity() {
         Err(QualificationError::Work(WorkError::Cancelled))
     ));
     assert_eq!(pool.used(), input.reserved_bytes());
-    assert!(
-        runtime
-            .prepare_paid_main_token_original_v1(0, &input, &mut allowance(), &mut || false,)
-            .is_err()
+    assert_main_token_admission_err(
+        &runtime.prepare_paid_main_token_original_v1(0, &input, &mut allowance(), &mut || false),
+        "runtime .prepare_paid_main_token_original_v1(0, &input, &mut allowanc...",
     );
     let foreign = MemoryBudget::new(16 << 20, 0).unwrap();
     let other = raw(&bytes, &foreign);
@@ -813,4 +814,20 @@ fn local_main_token_pending_cancellation_refunds_the_prepared_copy() {
         input.as_slice()
     );
     assert_eq!(pool.used(), baseline);
+}
+
+fn assert_main_token_admission_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

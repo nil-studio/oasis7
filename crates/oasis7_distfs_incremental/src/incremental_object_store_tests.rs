@@ -156,10 +156,9 @@ fn locator_substitution_with_a_valid_checksum_cannot_return_an_unverified_owned_
     ));
     assert_eq!(memory.used(), baseline);
     let mut provisional = Vec::new();
-    assert!(
-        objects
-            .read_object_into(&first, 8, &mut provisional, &mut io)
-            .is_err()
+    assert_object_store_err(
+        &objects.read_object_into(&first, 8, &mut provisional, &mut io),
+        "objects .read_object_into(&first, 8, &mut provisional, &mut io)",
     );
     // A streaming sink is explicitly provisional, not an authoritative value.
     assert_eq!(provisional, b"replaced");
@@ -203,10 +202,9 @@ fn empty_objects_and_exact_length_imports_do_not_consume_the_next_object() {
     let before = fs::read_dir(fixture.store().join("objects"))
         .unwrap()
         .count();
-    assert!(
-        objects
-            .write_object(&mut input, 6, Some([99; 32]), &mut io)
-            .is_err()
+    assert_object_store_err(
+        &objects.write_object(&mut input, 6, Some([99; 32]), &mut io),
+        "objects .write_object(&mut input, 6, Some([99; 32]), &mut io)",
     );
     assert_eq!(
         fs::read_dir(fixture.store().join("objects"))
@@ -226,9 +224,9 @@ fn missing_format_bounds_cancellation_and_retained_output_do_not_bypass_the_shar
     let cancelled = AtomicBool::new(false);
     let mut physical = physical_io();
     let mut logical = logical_io();
-    assert!(
-        IncrementalObjectStore::open(&pages, MemoryClass::Ordinary, &mut physical, &cancelled)
-            .is_err()
+    assert_object_store_err(
+        &IncrementalObjectStore::open(&pages, MemoryClass::Ordinary, &mut physical, &cancelled),
+        "IncrementalObjectStore::open(&pages, MemoryClass::Ordinary, &mut phys...",
     );
     assert!(!fixture.store().join("objects").exists());
     let objects = IncrementalObjectStore::create(&pages, &mut physical, &cancelled).unwrap();
@@ -552,9 +550,9 @@ fn empty_original_cannot_skip_missing_typed_data_leaf() {
     .load_root(&locator.value_root)
     .unwrap();
     fs::remove_file(fixture.store().join("recipes").join(hex::encode(root.0.id))).unwrap();
-    assert!(
-        objects.read_object_owned(&id, 0, &mut io).is_err(),
-        "empty flat hash cannot replace its required typed leaf"
+    assert_object_store_err(
+        &objects.read_object_owned(&id, 0, &mut io),
+        "empty flat hash cannot replace its required typed leaf",
     );
 }
 
@@ -640,3 +638,19 @@ fn cancellation_at_object_capability_sync_does_not_expose_a_handle() {
 
 #[path = "incremental_material_store_tests.rs"]
 mod material;
+
+fn assert_object_store_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}
