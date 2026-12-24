@@ -161,7 +161,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - 调用 `run_full_required_superset`、`rust_baseline` 及 full 扩展，另加 `formal_process`；`full-standard` 保留普通与扩展部分。
   - 已补齐 `oasis7_required_packages` / consensus / distfs / node / net 的组级 Clippy（net 默认启用 libp2p）、默认 snapshot 回归，以及依赖本轮实际构建的 `viewer-auth-browser-security-smoke.mjs`；workspace-support 的原检查保留（历史聚合单包已由 #7440 移出 workspace 并由 #7459 删除，不再以单包命令作为现行入口）。
   - hosted 完整覆盖由全部配置组、平台矩阵和 full 扩展共同提供，不能仅凭本地函数名或单个 `full` 命令通过推断跨平台完整结果。
-  - 主包拆解后现行全量执行由 `./scripts/ci-tests.sh full` 按 `oasis7_required_packages` 实际拆包库存（`oasis7_runtime`、`oasis7_world_state`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）附加 `--tests --features test_tier_full,wasmtime,viewer_live_integration` 调度执行（不改变既有 CI 路由）。
+  - 主包拆解后现行全量执行由 `./scripts/ci-tests.sh full` 按 `oasis7_required_packages` 实际拆包库存（`oasis7_runtime`、`oasis7_runtime_kernel`、`oasis7_world_state`、`oasis7_world_state_control`、`oasis7_world_state_records`、`oasis7_world_incremental_core`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_chain_node_ops`、`oasis7_simulator` 等）附加 `--tests --features test_tier_full,wasmtime,viewer_live_integration` 调度执行（不改变既有 CI 路由）。
   - `cargo test -p oasis7_node --lib`
   - `cargo test -p oasis7_net --lib`（默认启用 `libp2p` 和 `self_tests`）；vendor 和 WASM 检查保留各自入口。
   - `./scripts/llm-baseline-fixture-smoke.sh`

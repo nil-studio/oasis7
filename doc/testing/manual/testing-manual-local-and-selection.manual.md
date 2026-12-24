@@ -261,7 +261,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_agent_harness native_task::tests
 <a id="local-selection-section-7"></a>
 ### L1 核心逻辑确定性层（oasis7 主体）
 - 目标：覆盖 runtime/simulator/world-model/LLM 行为/viewer 协议主逻辑。
-- 入口：`test_tier_required` 与 `test_tier_full`（主要在 `oasis7` crate）。
+- 入口：`test_tier_required` 与 `test_tier_full`（主要分布在 `oasis7_runtime`、`oasis7_world_state`、`oasis7_world_state_records`、`oasis7_simulator` 与 `oasis7_runtime_host` 等核心逻辑包；历史 `oasis7` 伞包已退役）。
 - 性质：主覆盖层，应承接绝大多数回归风险。
 
 <a id="local-selection-section-8"></a>
