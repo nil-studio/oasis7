@@ -2,6 +2,7 @@ import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
 import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
 import { collectBeaconAndCrisisHitRegions, drawSiteExchangeBeacons, drawSpatialCrisisOverlays, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
+import { drawSelectedBeaconFulfillmentRing, drawStormExposureTethers, drawSupplyConvoyPackets } from "./pixel_world_convoy_exposure.js";
 import {
   drawCrystallineOreFragment,
   drawHotspotMicroCallout,
@@ -544,6 +545,7 @@ function drawBridgeFrame(
   context.globalAlpha = alphaFor("blocker");
   drawCrisisHazardZones(context, renderState, width, height, cameraState, animationMs);
   drawSpatialCrisisOverlays(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs, drawPillLabel, drawCornerBrackets);
+  drawStormExposureTethers(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs, drawPillLabel);
 
   context.globalAlpha = spotlightFilter ? 0.32 : 1;
   drawMineralAndFacilityTethers(context, renderState, width, height, cameraState, hoverSelection, animationMs, drawPillLabel);
@@ -553,12 +555,15 @@ function drawBridgeFrame(
 
   context.globalAlpha = alphaFor("route");
   drawSupplyRoutes(context, renderState, width, height, cameraState, animationMs, hoverSelection, isZh);
+  drawSupplyConvoyPackets(context, renderState, width, height, cameraState, animationMs);
 
   context.globalAlpha = alphaFor("agent");
   drawAgentAssignmentTethers(context, renderState, width, height, cameraState, hoverSelection);
 
   context.globalAlpha = alphaFor("facility");
   drawModulesAndStamps(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs);
+  context.globalAlpha = spotlightFilter === "facility" ? 1 : alphaFor("beacon");
+  drawSelectedBeaconFulfillmentRing(context, renderState, width, height, cameraState, hoverSelection, animationMs);
   drawSiteExchangeBeacons(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs, drawPillLabel, drawCornerBrackets);
 
   context.globalAlpha = alphaFor("location");

@@ -264,7 +264,7 @@ export function drawTacticalCoordinateAxes(
   const survey = resolveSurveyTarget(renderState, width, height, cameraState, pointerPoint, hoverSelection);
   const trackerX = survey ? Math.round(survey.pt.x) : null;
   const trackerY = survey ? Math.round(survey.pt.y) : null;
-  const rightSafeLimit = focusActive && focusDrawerOpen ? Math.min(width - 252, width - 455) : width - 252;
+  const rightSafeLimit = Math.min(width - 252, resolveCanvasRightSafeLimit(width) - 34);
   const showTrackerX = trackerX !== null
     && trackerX >= 224
     && trackerX <= rightSafeLimit

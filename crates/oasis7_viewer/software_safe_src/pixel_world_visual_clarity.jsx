@@ -1,4 +1,5 @@
 import { For, Index, Show, createSignal } from "solid-js";
+import { resolveEffectiveSiteBeacons, resolveEffectiveSpatialCrises } from "./pixel_world_beacons_crises.js";
 import * as core from "./legacy_core.js";
 import { pixelWorldEntityMarkerCode, pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel } from "./pixel_world_identity.js";
 import { pixelWorldSparseScenePresentation } from "./pixel_world_presentation.js";
@@ -178,7 +179,8 @@ export function PixelWorldCanvasLegend(props) {
     if (layer === "facility") return (rs.module_visual_entities || []).length;
     if (layer === "route") return (rs.links || []).length;
     if (layer === "goal") return (rs.visual_hotspots || []).filter((h) => h?.kind !== "blocker").length;
-    if (layer === "blocker") return (rs.visual_hotspots || []).filter((h) => h?.kind === "blocker").length;
+    if (layer === "blocker") return (rs.visual_hotspots || []).filter((h) => h?.kind === "blocker").length + resolveEffectiveSpatialCrises(rs).length;
+    if (layer === "beacon") return resolveEffectiveSiteBeacons(rs).length;
     if (layer === "resource") return (rs.fragment_terrain || []).length;
     return null;
   };
@@ -199,6 +201,7 @@ export function PixelWorldCanvasLegend(props) {
     { key: "location", swatchClass: " pixel-world-canvas__legend-swatch--location", glyph: "▣", label: tr(props.locale(), "地点微仓", "Location") },
     { key: "agent", swatchClass: " pixel-world-canvas__legend-swatch--agent", glyph: "●", label: tr(props.locale(), "行动体", "Agent") },
     { key: "facility", swatchClass: " pixel-world-canvas__legend-swatch--facility", glyph: "⚙", label: tr(props.locale(), "工业设施", "Facility") },
+    ...((countFor("beacon") || 0) > 0 ? [{ key: "beacon", swatchClass: " pixel-world-canvas__legend-swatch--beacon", glyph: "◈", label: tr(props.locale(), "供需信标", "Trade beacon") }] : []),
     { key: "route", swatchClass: "", glyph: "", label: tr(props.locale(), "路线", "Route") },
     { key: "goal", swatchClass: "", glyph: "◆", label: tr(props.locale(), "目标", "Goal") },
     { key: "blocker", swatchClass: "", glyph: "!", label: tr(props.locale(), "阻塞", "Blocker") },

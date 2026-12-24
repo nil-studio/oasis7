@@ -129,6 +129,26 @@ export function formatPixelWorldEntitySpatialTag(visualState, targetRef, isZh = 
     const yDist = formatWorldAxisDistance(pos?.y_cm);
     return xDist && yDist ? `${xDist}, ${yDist}` : "";
   }
+  if (targetRef.kind === "site_beacon") {
+    const pool = [...(visualState.siteBeacons || []), ...resolveEffectiveSiteBeacons(visualState)];
+    const bcn = pool.find((b) => (b?.id || b?.beacon_id) === targetRef.id);
+    if (!bcn) return "";
+    const summary = describeSiteBeaconSummary(bcn, isZh);
+    const xDist = formatWorldAxisDistance(bcn.pos?.x_cm);
+    const yDist = formatWorldAxisDistance(bcn.pos?.y_cm);
+    const coords = xDist && yDist ? `${xDist}, ${yDist}` : "";
+    return [summary.chip, coords].filter(Boolean).join(" · ");
+  }
+  if (targetRef.kind === "spatial_crisis") {
+    const pool = [...(visualState.spatialCrises || []), ...resolveEffectiveSpatialCrises(visualState)];
+    const crisis = pool.find((c) => (c?.id || c?.crisis_id) === targetRef.id);
+    if (!crisis) return "";
+    const meta = describeSpatialCrisisSummary(crisis, isZh);
+    const xDist = formatWorldAxisDistance(crisis.pos?.x_cm);
+    const yDist = formatWorldAxisDistance(crisis.pos?.y_cm);
+    const coords = xDist && yDist ? `${xDist}, ${yDist}` : "";
+    return [meta.chip, coords].filter(Boolean).join(" · ");
+  }
   if (targetRef.kind === "hotspot") {
     const hs = (visualState.visualHotspots || []).find((h) => h.id === targetRef.id);
     if (!hs) return "";

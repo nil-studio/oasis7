@@ -11,6 +11,7 @@ import {
 } from "./pixel_world_identity.js";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
 import { FacilityTacticalCard } from "./viewer_command_tactical_cards.jsx";
+import { BeaconCrisisInspectorCard } from "./beacon_crisis_inspector_card.jsx";
 
 const MODULE_KIND_ZH = {
   factory: "工业厂房 (factory)",
@@ -75,6 +76,8 @@ export function DetailsPanel(props) {
     && core.state.selectedId
     && !core.isAgentVisibleToCurrentSession(core.state.selectedId);
   const hasVisibleSelectedObject = () => core.state.selectedObject && !hiddenSelectedAgent();
+  const isBeaconOrCrisisSelected = () => core.state.selectedKind === "site_beacon" || core.state.selectedKind === "spatial_crisis";
+  const isOverlayInspectKind = () => core.state.selectedKind === "module_visual" || isBeaconOrCrisisSelected();
   const selectedModule = () => core.state.selectedKind === "module_visual" ? core.state.selectedObject : null;
   const selectedModuleAnchor = () => {
     const anchor = selectedModule()?.anchor;
@@ -175,9 +178,9 @@ export function DetailsPanel(props) {
           delegationPins={viewerRuntimeConfig().orthogonalContinue} />
       </Show>
       <Show
-        when={!hiddenSelectedAgent() && core.state.selectedKind !== "module_visual"}
+        when={!hiddenSelectedAgent() && !isOverlayInspectKind()}
         fallback={
-          <Show when={core.state.selectedKind !== "module_visual"}>
+          <Show when={!isOverlayInspectKind()}>
             <EmptyState>
               {tr(
                 locale(),
@@ -189,6 +192,9 @@ export function DetailsPanel(props) {
         }
       >
         <InteractionPanel />
+      </Show>
+      <Show when={isBeaconOrCrisisSelected()}>
+        <BeaconCrisisInspectorCard locale={locale} />
       </Show>
       <Show when={selectedModule()}>
         {(module) => (
