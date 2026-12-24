@@ -1,17 +1,19 @@
 //! Shared constant-workspace qualification for closed fixed-column record trees.
-pub(crate) use crate::{
+pub use crate::{
     incremental_field_read::WorldFieldReadContextV1,
     incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1},
 };
-pub(crate) use oasis7_formal_protocol::{
+pub use oasis7_formal_protocol::{
     incremental_state::{
         MerkleNodeReader, StateRootV1, StateScanBudget, StateScanContext, StateScanError,
     },
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
-pub(crate) use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-pub(crate) use std::{cell::RefCell, io};
+pub use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
+pub use std::{cell::RefCell, io};
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_fixed_column_records_closure_v1 {
     (
         family: ($QualTy:ident, $KindTy:ty, $CellTy:ident, $qualify_fn:ident, $SLOTS:literal, $workspace_bytes:expr, $verify_closure:literal),
@@ -104,4 +106,5 @@ macro_rules! define_fixed_column_records_closure_v1 {
         pub use __closure_impl::{$QualTy, $qualify_fn};
     };
 }
-pub(crate) use define_fixed_column_records_closure_v1;
+#[doc(hidden)]
+pub use crate::define_fixed_column_records_closure_v1;

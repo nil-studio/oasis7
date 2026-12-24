@@ -1,15 +1,15 @@
 //! Shared owner-keyed WorldField complete-family qualification and record opener.
-pub(crate) use crate::incremental_field_member::{
-    MemberRecordLimitsV1, read_member_record_header_v1,
-};
-pub(crate) use oasis7_formal_protocol::{
+pub use crate::incremental_field_member::{MemberRecordLimitsV1, read_member_record_header_v1};
+pub use oasis7_formal_protocol::{
     incremental_record_root::RECORD_ROOT_BYTES,
     incremental_state::{StateScanContext, StateScanError},
     incremental_value::ValueReadContext,
 };
-pub(crate) use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
-pub(crate) use std::{cell::RefCell, io};
+pub use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+pub use std::{cell::RefCell, io};
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_world_field_records_family_ops_v1 {
     (
         family: ($N:literal, $KindTy:ident, $QualTy:ident, $qualify_fn:ident),
@@ -119,4 +119,5 @@ macro_rules! define_world_field_records_family_ops_v1 {
         )?
     };
 }
-pub(crate) use define_world_field_records_family_ops_v1;
+#[doc(hidden)]
+pub use crate::define_world_field_records_family_ops_v1;

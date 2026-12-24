@@ -4,19 +4,19 @@ use crate::{
     incremental_record_key_read::{OriginalKeyKind, OriginalSemanticKeyProbe},
     incremental_world_field_key::WorldFieldKeyV1,
 };
-pub(crate) use crate::{
+pub use crate::{
     incremental_field_member::{MemberPayloadCodecV1, MemberRecordLimitsV1, read_member_record_v1},
     incremental_inventory_value_read::InventoryValueReader,
 };
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueTreeError};
-pub(crate) use oasis7_formal_protocol::{
+pub use oasis7_formal_protocol::{
     incremental_record_root::{RECORD_ROOT_BYTES, RecordRootRefV1},
     incremental_state::{StateScanContext, StateScanError},
 };
-pub(crate) use oasis7_proto::memory_budget::MemoryClass;
-pub(crate) use std::{cell::RefCell, io};
+pub use oasis7_proto::memory_budget::MemoryClass;
+pub use std::{cell::RefCell, io};
 
-pub(crate) fn decode_original_key_member<R: ValueNodeReader, C: FnMut() -> bool>(
+pub fn decode_original_key_member<R: ValueNodeReader, C: FnMut() -> bool>(
     kind: OriginalKeyKind,
     val: &[u8; 32],
     key: &WorldFieldKeyV1,
@@ -48,6 +48,8 @@ pub(crate) fn decode_original_key_member<R: ValueNodeReader, C: FnMut() -> bool>
     Ok(info)
 }
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_value_read_family_ops_v1 {
     (
         family: ($N:literal, $QualTy:ident, $CtxTy:ident, $WorkTy:ty, $KindTy:ty, $qualify_fn:ident),
@@ -133,8 +135,11 @@ macro_rules! define_value_read_family_ops_v1 {
         }
     };
 }
-pub(crate) use define_value_read_family_ops_v1;
+#[doc(hidden)]
+pub use crate::define_value_read_family_ops_v1;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! decode_with_outer_key_decoder_v1 {
     ($DecoderTy:ty: $kind:expr, $val:expr, $key:expr, $rec:expr, $scratch:expr $(, $u:tt)?) => {{
         use $crate::incremental_value_read_family_qualification::{MemberRecordLimitsV1, RECORD_ROOT_BYTES, io, read_member_record_v1};
@@ -146,4 +151,5 @@ macro_rules! decode_with_outer_key_decoder_v1 {
         if let Some(reason) = dec.bad { Err(ValueTreeError::Invalid(reason)) } else { let info = res?; dec.finish()?; Ok(info) }
     }};
 }
-pub(crate) use decode_with_outer_key_decoder_v1;
+#[doc(hidden)]
+pub use crate::decode_with_outer_key_decoder_v1;

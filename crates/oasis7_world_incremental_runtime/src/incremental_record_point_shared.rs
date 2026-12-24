@@ -1,6 +1,6 @@
 //! Shared declarative macros for qualified record-point, overlay-read, and
 //! selected-body qualification drivers across authority, policy, and material families.
-pub(crate) use crate::{
+pub use crate::{
     incremental_expected_bytes::Compare,
     incremental_field_member::MemberRecordWriteContext,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup},
@@ -9,13 +9,15 @@ pub(crate) use crate::{
     incremental_record_tree::RecordTreeWritePolicyV1,
     incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1},
 };
-pub(crate) use oasis7_formal_protocol::{
+pub use oasis7_formal_protocol::{
     incremental_execution::{ExecutionError, ExecutionFence, ExecutionTransaction, PreparedGuard},
     incremental_state::{MerkleNodeReader, StatePageWriter, StateRootV1, StateScanBudget},
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
-pub(crate) use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+pub use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! _oasis7_record_binding_phase {
     (true, $family:ident, $values:ident, $tx:ident) => {
         $family.validate_binding(&$tx.parent_fence().parent_roots)?;
@@ -32,8 +34,11 @@ macro_rules! _oasis7_record_binding_phase {
         $family.validate_binding(&$tx.parent_fence().parent_roots)?;
     };
 }
-pub(crate) use _oasis7_record_binding_phase;
+#[doc(hidden)]
+pub use crate::_oasis7_record_binding_phase;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_qualified_record_selected_v1 {
     (
         $(#[$attr:meta])*
@@ -145,8 +150,11 @@ macro_rules! define_qualified_record_selected_v1 {
         }
     };
 }
-pub(crate) use define_qualified_record_selected_v1;
+#[doc(hidden)]
+pub use crate::define_qualified_record_selected_v1;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_record_point_edge_v1 {
     (
         key_ty: $KeyTy:ident,
@@ -249,8 +257,11 @@ macro_rules! define_record_point_edge_v1 {
         }
     };
 }
-pub(crate) use define_record_point_edge_v1;
+#[doc(hidden)]
+pub use crate::define_record_point_edge_v1;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_single_cell_record_point_v1 {
     (
         key_ty: $KeyTy:ident,
@@ -515,8 +526,11 @@ macro_rules! define_single_cell_record_point_v1 {
         }
     };
 }
-pub(crate) use define_single_cell_record_point_v1;
+#[doc(hidden)]
+pub use crate::define_single_cell_record_point_v1;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_pair_cell_record_point_v1 {
     (
         key_ty: $KeyTy:ident,
@@ -724,4 +738,5 @@ macro_rules! define_pair_cell_record_point_v1 {
         }
     };
 }
-pub(crate) use define_pair_cell_record_point_v1;
+#[doc(hidden)]
+pub use crate::define_pair_cell_record_point_v1;

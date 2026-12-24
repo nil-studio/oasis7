@@ -1,5 +1,5 @@
 //! Shared transactional cell/record overlay operations for flat ValueRead record families.
-pub(crate) use crate::{
+pub use crate::{
     incremental_expected_bytes::Compare,
     incremental_field_member::{
         MemberPayloadCodecV1, MemberPayloadRefV1, MemberRecordWriteContext,
@@ -10,16 +10,16 @@ pub(crate) use crate::{
     incremental_record_tree::{self, RecordTreeWritePolicyV1},
     incremental_world_field_key::WorldFieldKeyV1,
 };
-pub(crate) use oasis7_formal_protocol::{
+pub use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, ExecutionTransaction, PreparedGuard},
     incremental_state::{MerkleNodeReader, StatePageWriter},
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
 };
-pub(crate) use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-pub(crate) use oasis7_world_state::MaterialLedgerId;
-pub(crate) use std::io::Write;
+pub use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
+pub use oasis7_world_state::MaterialLedgerId;
+pub use std::io::Write;
 
-pub(crate) fn check_pool<M: MerkleNodeReader>(
+pub fn check_pool<M: MerkleNodeReader>(
     tx: &ExecutionTransaction<'_, M>,
     class: MemoryClass,
     read_mem: &MemoryBudget,
@@ -32,14 +32,14 @@ pub(crate) fn check_pool<M: MerkleNodeReader>(
     Ok(())
 }
 
-pub(crate) fn check_not_cancelled(cancelled: bool) -> Result<(), WorldFieldOverlayErrorV1> {
+pub fn check_not_cancelled(cancelled: bool) -> Result<(), WorldFieldOverlayErrorV1> {
     if cancelled {
         return Err(ValueTreeError::Cancelled.into());
     }
     Ok(())
 }
 
-pub(crate) fn ledger_matches(ledger: &MaterialLedgerId, info: LedgerValueInfoV1) -> bool {
+pub fn ledger_matches(ledger: &MaterialLedgerId, info: LedgerValueInfoV1) -> bool {
     let (kind, len) = match ledger {
         MaterialLedgerId::World => (LedgerValueKindV1::World, 0),
         MaterialLedgerId::Agent(s) => (LedgerValueKindV1::Agent, s.len()),
@@ -49,6 +49,8 @@ pub(crate) fn ledger_matches(ledger: &MaterialLedgerId, info: LedgerValueInfoV1)
     info.kind == kind && info.id_bytes == len as u64
 }
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_flat_value_read_overlay_v1 {
     (
         family: ($domain:literal, $lt:lifetime, $ValueRefTy:ident, $ValueTy:ident, $CellReadTy:ident, $RecordRefTy:ident, $FamilyQualTy:ident, $WorkTy:ty),
@@ -253,4 +255,5 @@ macro_rules! define_flat_value_read_overlay_v1 {
         pub use __overlay_impl::{$CellChangeTy, $RecordCreateTy, $RecordDeleteTy, $ValueRefTy, $change_cell_fn, $create_record_fn, $delete_record_fn, $read_cell_fn, $read_root_fn};
     };
 }
-pub(crate) use define_flat_value_read_overlay_v1;
+#[doc(hidden)]
+pub use crate::define_flat_value_read_overlay_v1;

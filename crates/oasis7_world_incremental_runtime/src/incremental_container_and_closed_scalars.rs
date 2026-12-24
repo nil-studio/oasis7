@@ -10,6 +10,8 @@ use crate::{
 };
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueTreeError};
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_record_container_ops_v1 {
     ($domain:literal, |$KeyTy:ty| $record_cell:expr) => {
         pub(super) struct Outer {
@@ -88,9 +90,10 @@ macro_rules! define_record_container_ops_v1 {
         }
     };
 }
-pub(crate) use define_record_container_ops_v1;
+#[doc(hidden)]
+pub use crate::define_record_container_ops_v1;
 
-pub(crate) fn closed_scalar_equal_v1(
+pub fn closed_scalar_equal_v1(
     a: Option<MemberPayloadRefV1<'_>>,
     b: Option<MemberPayloadRefV1<'_>>,
 ) -> bool {
@@ -105,7 +108,7 @@ pub(crate) fn closed_scalar_equal_v1(
     }
 }
 
-pub(crate) fn verify_expected_closed_scalar_v1<R: ValueNodeReader, C: FnMut() -> bool>(
+pub fn verify_expected_closed_scalar_v1<R: ValueNodeReader, C: FnMut() -> bool>(
     payload: MemberPayloadRefV1<'_>,
     value: &[u8; 32],
     key: &(WorldFieldKeyV1, u64),
@@ -177,6 +180,8 @@ pub(crate) fn verify_expected_closed_scalar_v1<R: ValueNodeReader, C: FnMut() ->
     Ok(())
 }
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_closed_scalars_change_fn_v1 {
     (
         $(#[$meta:meta])*
@@ -304,4 +309,5 @@ macro_rules! define_closed_scalars_change_fn_v1 {
         }
     };
 }
-pub(crate) use define_closed_scalars_change_fn_v1;
+#[doc(hidden)]
+pub use crate::define_closed_scalars_change_fn_v1;

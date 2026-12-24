@@ -1,5 +1,5 @@
 //! Shared indexed-collection closed-record schema verification and changed-path advance.
-pub(crate) use crate::incremental_field_member::{
+pub use crate::incremental_field_member::{
     MemberPayloadCodecV1, read_member_record_header_v1, read_member_record_v1,
 };
 use crate::{
@@ -17,16 +17,16 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
 use std::cell::RefCell;
-pub(crate) use std::io;
+pub use std::io;
 
 #[derive(Clone, Copy)]
-pub(crate) struct CellProbe {
+pub struct CellProbe {
     pub unit: bool,
     pub unsigned: Option<u64>,
     pub boolean: Option<bool>,
 }
 impl CellProbe {
-    pub(crate) fn count(self, msg: &'static str) -> Result<u64, ValueTreeError> {
+    pub fn count(self, msg: &'static str) -> Result<u64, ValueTreeError> {
         if self.unit {
             Ok(0)
         } else {
@@ -35,10 +35,7 @@ impl CellProbe {
     }
 }
 
-pub(crate) fn rec_limits<R, C>(
-    r: &InventoryValueReader<'_, '_, R, C>,
-    max: u64,
-) -> MemberRecordLimitsV1 {
+pub fn rec_limits<R, C>(r: &InventoryValueReader<'_, '_, R, C>, max: u64) -> MemberRecordLimitsV1 {
     MemberRecordLimitsV1 {
         semantic_bytes: r.semantic_bytes,
         payload_bytes: max,
@@ -46,7 +43,7 @@ pub(crate) fn rec_limits<R, C>(
     }
 }
 
-pub(crate) fn check_nested_relation(
+pub fn check_nested_relation(
     (req, unit, present): (bool, bool, bool),
     msg: &'static str,
 ) -> Result<(), ValueTreeError> {
@@ -57,7 +54,7 @@ pub(crate) fn check_nested_relation(
     }
 }
 
-pub(crate) fn scan_closed_child<R: ValueNodeReader, C: FnMut() -> bool>(
+pub fn scan_closed_child<R: ValueNodeReader, C: FnMut() -> bool>(
     (field, ns, labels): (FieldDescriptor, StateNamespaceV1, RecordTreeLabelsV1),
     (inv, cells_msg, scan_msg): (&'static str, &'static str, &'static str),
     child: &StateRootV1,
@@ -151,7 +148,7 @@ fn fold_opt(slot: &mut Option<u64>, v: u64, f: fn(u64, u64) -> u64) {
 }
 
 #[derive(Default)]
-pub(crate) struct Members {
+pub struct Members {
     added: [u64; 2],
     removed: [u64; 2],
     old_max: Option<u64>,
@@ -161,7 +158,7 @@ pub(crate) struct Members {
     pub touched: bool,
 }
 impl Members {
-    pub(crate) fn observe(
+    pub fn observe(
         &mut self,
         (idx, p): (Option<u64>, usize),
         (old, new): (bool, bool),
@@ -191,7 +188,7 @@ impl Members {
         }
         Ok(())
     }
-    pub(crate) fn verify_counts(
+    pub fn verify_counts(
         &self,
         parts: usize,
         (old_n, new_n): (u64, u64),
@@ -215,6 +212,8 @@ impl Members {
     }
 }
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_indexed_collection_closure_v1 {
     (
         schema: ($COLS:literal, $COLLS:literal, $KindTy:ty, $ColTy:ident, $CollTy:ident, $StackTy:ident, $CellTy:ident, $ValTy:ident, $WorkTy:ty),
@@ -278,8 +277,11 @@ macro_rules! define_indexed_collection_closure_v1 {
         }
     };
 }
-pub(crate) use define_indexed_collection_closure_v1;
+#[doc(hidden)]
+pub use crate::define_indexed_collection_closure_v1;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_indexed_collection_advance_v1 {
     (
         schema: ($COLS:literal, $COLLS:literal, $KindTy:ty, $ColTy:ident, $CollTy:ident, $StackTy:ident, $CellTy:ident, $ValTy:ident, $WorkTy:ty),
@@ -357,4 +359,5 @@ macro_rules! define_indexed_collection_advance_v1 {
         }
     };
 }
-pub(crate) use define_indexed_collection_advance_v1;
+#[doc(hidden)]
+pub use crate::define_indexed_collection_advance_v1;
