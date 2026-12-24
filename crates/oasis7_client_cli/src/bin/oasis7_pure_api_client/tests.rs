@@ -725,40 +725,47 @@ fn quote_declare_war_cli_signs_request_and_preserves_logistics_runway_response()
 }
 
 #[test]
-fn set_agent_custom_callsign_agency_control_envelope_verifies_signature() {
-    let priv_hex = fixed_private_key_hex(82);
-    let pub_hex =
-        oasis7_client_api::viewer_auth::public_key_hex_from_private_hex(&priv_hex).expect("pub");
-    let command = json!({
-        "operation": "set_agent_custom_callsign",
-        "custom_callsign": "Ironclad-1"
-    });
-    let proof = oasis7_client_api::viewer_auth::sign_agency_control_auth_proof_for_test(
-        "callsign-req-1",
-        "player-a",
-        &pub_hex,
-        "agent-a",
-        "world-a",
-        0,
-        &command,
-        1,
-        &pub_hex,
-        &priv_hex,
-    )
-    .expect("sign callsign");
-    let verified = oasis7_client_api::viewer_auth::verify_agency_control_auth_proof(
-        "callsign-req-1",
-        "player-a",
-        &pub_hex,
-        "agent-a",
-        "world-a",
-        0,
-        &command,
-        &proof,
-    )
-    .expect("verify callsign");
-    assert_eq!(verified.player_id, "player-a");
-    assert_eq!(verified.nonce, 1);
+fn set_agent_custom_callsign_agency_control_cli_and_service_record_enrichment_parity() {
+    let req_json = json!({
+        "type": "agency_control_request",
+        "request_id": "callsign-req-1",
+        "player_id": "player-a",
+        "agent_id": "agent-a",
+        "world_id": "world-a",
+        "reorg_epoch": 0,
+        "command": {"operation": "set_agent_custom_callsign", "custom_callsign": "Ironclad-1"}
+    })
+    .to_string();
+    let mut args = ArgCursor {
+        args: vec!["agency-control".into(), "--request-json".into(), req_json],
+        pos: 0,
+    };
+    let cfg = parse_cli(&mut args).expect("parse set_agent_custom_callsign agency-control");
+    assert!(matches!(cfg.command, Command::AgencyControl { .. }));
+    let gp = oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(json!({
+        "available_actions": [],
+        "agent_service_record": {
+            "agent_id": "agent-a",
+            "visible_custom_callsign": "Ironclad-1",
+            "badges": [
+                {"kind": "first_ingot_founder"},
+                {"kind": "high_radiation_veteran"},
+                {"kind": "low_battery_clutch_return"},
+                {"kind": "zero_loss_courier_streak"}
+            ]
+        }
+    }));
+    assert_eq!(
+        gp["agent_service_record"]["visible_custom_callsign"],
+        "Ironclad-1"
+    );
+    assert_eq!(
+        gp["agent_service_record"]["badges"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
 }
 
 fn assert_viewer_decode_err<T, E: std::fmt::Debug>(

@@ -116,10 +116,10 @@ impl ViewerRuntimeLiveServer {
             Some(&ver.public_key),
         )
         .is_err()
-            || !self
+            || self
                 .world
                 .current_agent_owner(aid)
-                .is_some_and(|c| c.player_id == ver.player_id)
+                .is_none_or(|c| c.player_id != ver.player_id)
         {
             return err("agent_control_forbidden", "player is not current owner");
         }

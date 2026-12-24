@@ -610,7 +610,11 @@ fn signed_custom_callsign_roundtrips_journal_and_rejects_non_owner() {
     let mut s = projection_server(false);
     let mut owner = register(&mut s);
     let (o_sk, o_pk, i_sk) = (hex::encode([5; 32]), owner_test_key(), hex::encode([9; 32]));
-    let i_pk = crate::viewer::auth::public_key_hex_from_private_hex(&i_sk).unwrap();
+    let i_pk = hex::encode(
+        ed25519_dalek::SigningKey::from_bytes(&[9; 32])
+            .verifying_key()
+            .to_bytes(),
+    );
     let send = |s: &mut ViewerRuntimeLiveServer, id, pid, pk, sk, cs, n| {
         let cmd = json!({"operation":"set_agent_custom_callsign","custom_callsign":cs});
         let auth = crate::viewer::auth::sign_agency_control_auth_proof_for_test(
@@ -662,6 +666,7 @@ fn live_metal_hazard_and_low_battery_light_up_all_four_service_badges() {
     use oasis7_agent_api::spatial_beacon::{
         FragmentMaterialKind, SiteFragmentEnvironmentBindingV1, SpatialBeaconRegistryV1,
     };
+    use oasis7_agent_api::world_action::{MaterialTransitPriority, ResourceKind};
     use oasis7_agent_api::world_geometry::ChunkCoord;
     use oasis7_runtime::DomainEvent::{MaterialTransferred, RecipeCompleted};
     let mut s = projection_server(false);
@@ -673,7 +678,7 @@ fn live_metal_hazard_and_low_battery_light_up_all_four_service_badges() {
         .unwrap()
         .state
         .resources
-        .set(crate::models::ResourceKind::Electricity, 5)
+        .set(ResourceKind::Electricity, 5)
         .unwrap();
     let mut reg = SpatialBeaconRegistryV1::default();
     reg.site_environments.insert(
@@ -710,11 +715,15 @@ fn live_metal_hazard_and_low_battery_light_up_all_four_service_badges() {
             logistics_path_ids: vec![],
         },
         MaterialTransferred {
+            transfer_id: None,
             requester_agent_id: "a".into(),
             from_ledger: wl,
             to_ledger: al,
             kind: "iron_ingot".into(),
             amount: 1,
+            distance_km: 0,
+            priority: MaterialTransitPriority::Standard,
+            route_id: None,
         },
     ]
     .into_iter()
@@ -735,14 +744,10 @@ fn live_metal_hazard_and_low_battery_light_up_all_four_service_badges() {
     })["snapshot"]["player_gameplay"]
         .clone();
     let st = &pg["agent_service_record"]["badge_state"];
-    assert!(
-        st["first_ingot_founder_tick"].is_u64()
-            && st["high_radiation_completions"].as_u64().unwrap() >= 1
-    );
-    assert!(
-        st["low_battery_clutch_returns"].as_u64().unwrap() >= 1
-            && st["zero_loss_courier_streak"].as_u64().unwrap() >= 1
-    );
+    assert!(st["first_ingot_founder_tick"].is_u64());
+    assert!(st["high_radiation_completions"].as_u64().unwrap() >= 1);
+    assert!(st["low_battery_clutch_returns"].as_u64().unwrap() >= 1);
+    assert!(st["zero_loss_courier_streak"].as_u64().unwrap() >= 1);
     assert_eq!(
         pg["agent_service_record"]["badges"]
             .as_array()
