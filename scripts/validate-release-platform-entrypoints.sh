@@ -212,7 +212,7 @@ if ! grep -Fq 'src="./viewer.js"' "$BUNDLE_DIR/web/index.html"; then
   exit 1
 fi
 
-for name in oasis7_viewer_live oasis7_viewer_live.exe; do
+for name in oasis7_viewer_live oasis7_viewer_live.exe oasis7_web_launcher oasis7_web_launcher.exe; do
   if [[ -e "$BUNDLE_DIR/bin/$name" || -L "$BUNDLE_DIR/bin/$name" ]]; then
     echo "error: release bundle contains retired native entrypoint: $name" >&2
     exit 1
@@ -241,11 +241,9 @@ done
 case "$PLATFORM" in
   linux-x64)
     require_path "$BUNDLE_DIR/run-client.sh" executable
-    require_path "$BUNDLE_DIR/run-web-launcher.sh" executable
     require_path "$BUNDLE_DIR/run-game.sh" executable
     require_path "$BUNDLE_DIR/run-chain-runtime.sh" executable
     require_path "$BUNDLE_DIR/bin/oasis7_game_launcher" executable
-    require_path "$BUNDLE_DIR/bin/oasis7_web_launcher" executable
     require_path "$BUNDLE_DIR/bin/oasis7_local_server" executable
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime" executable
     require_path "$BUNDLE_DIR/bin/oasis7-wasm-worker" executable
@@ -253,11 +251,9 @@ case "$PLATFORM" in
     ;;
   macos-x64|macos-arm64)
     require_path "$BUNDLE_DIR/run-client.sh" executable
-    require_path "$BUNDLE_DIR/run-web-launcher.sh" executable
     require_path "$BUNDLE_DIR/run-game.sh" executable
     require_path "$BUNDLE_DIR/run-chain-runtime.sh" executable
     require_path "$BUNDLE_DIR/bin/oasis7_game_launcher" executable
-    require_path "$BUNDLE_DIR/bin/oasis7_web_launcher" executable
     require_path "$BUNDLE_DIR/bin/oasis7_local_server" executable
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime" executable
     if [[ "$PLATFORM" == "macos-arm64" ]]; then
@@ -268,11 +264,9 @@ case "$PLATFORM" in
     ;;
   windows-x64)
     require_path "$BUNDLE_DIR/bin/oasis7_game_launcher.exe" file
-    require_path "$BUNDLE_DIR/bin/oasis7_web_launcher.exe" file
     require_path "$BUNDLE_DIR/bin/oasis7_local_server.exe" file
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime.exe" file
     require_path "$BUNDLE_DIR/run-client.cmd" file
-    require_path "$BUNDLE_DIR/run-web-launcher.cmd" file
     require_path "$BUNDLE_DIR/run-game.cmd" file
     require_path "$BUNDLE_DIR/run-chain-runtime.cmd" file
     ;;

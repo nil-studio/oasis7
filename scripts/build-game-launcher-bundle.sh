@@ -21,14 +21,11 @@ Usage: ./scripts/build-game-launcher-bundle.sh [options]
 
 Build a distributable launcher bundle:
 - bin/oasis7_game_launcher
-- bin/oasis7_web_launcher
 - bin/oasis7_local_server
 - bin/oasis7_service_gateway (combined only)
 - bin/oasis7_chain_runtime
 - web/ (prebuilt viewer static assets)
-- web-launcher/ (prebuilt launcher web static assets)
 - run-client.sh (desktop client launcher entry)
-- run-web-launcher.sh (headless web console launcher entry)
 - run-game.sh (one-command entry)
 - run-chain-runtime.sh (direct chain runtime entry)
 
@@ -275,7 +272,6 @@ if [[ -n "$WEB_DIST_SOURCE" ]]; then
   validate_web_dist_source "$WEB_DIST_SOURCE"
 fi
 LAUNCHER_BIN_NAME="$(resolve_binary_name oasis7_game_launcher "$TARGET_TRIPLE")"
-WEB_LAUNCHER_BIN_NAME="$(resolve_binary_name oasis7_web_launcher "$TARGET_TRIPLE")"
 LOCAL_SERVER_BIN_NAME="$(resolve_binary_name oasis7_local_server "$TARGET_TRIPLE")"
 SERVICE_GATEWAY_BIN_NAME="$(resolve_binary_name oasis7_service_gateway "$TARGET_TRIPLE")"
 CHAIN_BIN_NAME="$(resolve_binary_name oasis7_chain_runtime "$TARGET_TRIPLE")"
@@ -333,7 +329,6 @@ BUNDLE_NATIVE_BUILD_ARGS=(
   -p oasis7_chain_runtime
   -p oasis7_launcher_backend
   --bin oasis7_game_launcher
-  --bin oasis7_web_launcher
   --bin oasis7_local_server
   --bin oasis7_chain_runtime
 )
@@ -364,7 +359,6 @@ else
 fi
 
 LAUNCHER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$LAUNCHER_BIN_NAME"
-WEB_LAUNCHER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$WEB_LAUNCHER_BIN_NAME"
 LOCAL_SERVER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$LOCAL_SERVER_BIN_NAME"
 SERVICE_GATEWAY_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$SERVICE_GATEWAY_BIN_NAME"
 CHAIN_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$CHAIN_BIN_NAME"
@@ -376,7 +370,6 @@ PROVISIONER_SRC="$ROOT_DIR/scripts/package-provision-local-gateway.py"
 
 if [[ -n "$NATIVE_BINARIES" ]]; then
   LAUNCHER_SRC="$NATIVE_BINARIES/bin/$LAUNCHER_BIN_NAME"
-  WEB_LAUNCHER_SRC="$NATIVE_BINARIES/bin/$WEB_LAUNCHER_BIN_NAME"
   LOCAL_SERVER_SRC="$NATIVE_BINARIES/bin/$LOCAL_SERVER_BIN_NAME"
   SERVICE_GATEWAY_SRC="$NATIVE_BINARIES/bin/$SERVICE_GATEWAY_BIN_NAME"
   PROVISIONER_SRC="$NATIVE_BINARIES/bin/provision-local-gateway.py"
@@ -388,7 +381,6 @@ fi
 
 if [[ "$DRY_RUN" != "1" ]]; then
   [[ -f "$LAUNCHER_SRC" ]] || { echo "error: launcher binary not found: $LAUNCHER_SRC" >&2; exit 1; }
-  [[ -f "$WEB_LAUNCHER_SRC" ]] || { echo "error: web launcher binary not found: $WEB_LAUNCHER_SRC" >&2; exit 1; }
   [[ -f "$LOCAL_SERVER_SRC" ]] || { echo "error: oasis7_local_server binary not found: $LOCAL_SERVER_SRC" >&2; exit 1; }
   if [[ "$SERVER_MODE" == combined ]]; then
     [[ -f "$SERVICE_GATEWAY_SRC" && ! -L "$SERVICE_GATEWAY_SRC" ]] || { echo "error: missing regular service gateway: $SERVICE_GATEWAY_SRC" >&2; exit 1; }
@@ -402,9 +394,8 @@ if [[ "$DRY_RUN" != "1" ]]; then
 fi
 
 replace_file "$LAUNCHER_SRC" "$BUNDLE_BIN_DIR/$LAUNCHER_BIN_NAME"
-replace_file "$WEB_LAUNCHER_SRC" "$BUNDLE_BIN_DIR/$WEB_LAUNCHER_BIN_NAME"
-# Reused bundle directories may still have the former Viewer executable.
-run rm -f -- "$BUNDLE_BIN_DIR/oasis7_viewer_live" "$BUNDLE_BIN_DIR/oasis7_viewer_live.exe"
+# Reused bundle directories may still have retired Viewer or Web Launcher executables.
+run rm -f -- "$BUNDLE_BIN_DIR/oasis7_viewer_live" "$BUNDLE_BIN_DIR/oasis7_viewer_live.exe" "$BUNDLE_BIN_DIR/oasis7_web_launcher" "$BUNDLE_BIN_DIR/oasis7_web_launcher.exe"
 # A managed rebuild must not inherit a service gateway from an older bundle.
 run rm -f -- "$BUNDLE_BIN_DIR/oasis7_service_gateway" "$BUNDLE_BIN_DIR/oasis7_service_gateway.exe"
 if [[ "$SERVER_MODE" == combined ]]; then
@@ -471,21 +462,7 @@ exec \"\$ROOT_DIR/run-game.sh\" \"\$@\"
 LAUNCH"
 run chmod +x "$OUT_DIR/run-client.sh"
 
-run bash -lc "cat > '$OUT_DIR/run-web-launcher.sh' <<'LAUNCH'
-#!/usr/bin/env bash
-set -euo pipefail
-ROOT_DIR=\"\$(cd \"\$(dirname \"\${BASH_SOURCE[0]}\")\" && pwd)\"
-CHAIN_STORAGE_PROFILE=\"\${OASIS7_CHAIN_STORAGE_PROFILE:-}\"
-CHAIN_STORAGE_PROFILE_ARGS=()
-if [[ -n \"\$CHAIN_STORAGE_PROFILE\" ]]; then
-  CHAIN_STORAGE_PROFILE_ARGS=(--chain-storage-profile \"\$CHAIN_STORAGE_PROFILE\")
-fi
-OASIS7_GAME_LAUNCHER_BIN=\"\$ROOT_DIR/bin/$LAUNCHER_BIN_NAME\" \
-OASIS7_GAME_STATIC_DIR=\"\$ROOT_DIR/web\" \
-OASIS7_CHAIN_RUNTIME_BIN=\"\$ROOT_DIR/bin/$CHAIN_BIN_NAME\" \
-\"\$ROOT_DIR/bin/$WEB_LAUNCHER_BIN_NAME\" \"\${CHAIN_STORAGE_PROFILE_ARGS[@]}\" \"\$@\"
-LAUNCH"
-run chmod +x "$OUT_DIR/run-web-launcher.sh"
+run rm -f -- "$OUT_DIR/run-web-launcher.sh" "$OUT_DIR/run-web-launcher.cmd"
 
 run bash -lc "cat > '$OUT_DIR/run-chain-runtime.sh' <<'LAUNCH'
 #!/usr/bin/env bash
@@ -513,20 +490,6 @@ if [[ "$BUNDLE_PLATFORM_ID" == "windows-x64" ]]; then
   run bash -lc "cat > '$OUT_DIR/run-client.cmd' <<'LAUNCH'
 @echo off
 call \"%~dp0run-game.cmd\" %*
-LAUNCH"
-
-  run bash -lc "cat > '$OUT_DIR/run-web-launcher.cmd' <<'LAUNCH'
-@echo off
-setlocal
-set \"ROOT_DIR=%~dp0\"
-set \"OASIS7_GAME_LAUNCHER_BIN=%ROOT_DIR%bin\\$LAUNCHER_BIN_NAME\"
-set \"OASIS7_GAME_STATIC_DIR=%ROOT_DIR%web\"
-set \"OASIS7_CHAIN_RUNTIME_BIN=%ROOT_DIR%bin\\$CHAIN_BIN_NAME\"
-if defined OASIS7_CHAIN_STORAGE_PROFILE (
-  \"%ROOT_DIR%bin\\$WEB_LAUNCHER_BIN_NAME\" --chain-storage-profile \"%OASIS7_CHAIN_STORAGE_PROFILE%\" %*
-) else (
-  \"%ROOT_DIR%bin\\$WEB_LAUNCHER_BIN_NAME\" %*
-)
 LAUNCH"
 
   run bash -lc "cat > '$OUT_DIR/run-chain-runtime.cmd' <<'LAUNCH'
@@ -568,18 +531,15 @@ Do not rerun provisioning for an existing world or set external World Service cr
 When browser opening is disabled, open the private link in enroll.url within five minutes.
 An incomplete installation must be inspected and preserved. Never overwrite a WAL to retry.
 1) CLI launcher: ./run-game.sh
-2) Web launcher (headless JSON control plane): ./run-web-launcher.sh --listen-bind 0.0.0.0:5410
-3) Direct chain runtime: ./run-chain-runtime.sh
-4) Open URL printed by launcher (CLI path defaults auto-open browser).
-5) Windows bundle: use run-game.cmd / run-web-launcher.cmd when present.
+2) Direct chain runtime: ./run-chain-runtime.sh
+3) Open URL printed by launcher (CLI path defaults auto-open browser).
+4) Windows bundle: use run-game.cmd / run-chain-runtime.cmd when present.
 
 Optional:
-- Web launcher provides an HTTP JSON control plane for headless server operation.
 - Enable LLM mode: ./run-game.sh --with-llm
 - Disable auto-open browser: ./run-game.sh --no-open-browser
 - Override chain storage profile without hardcoding wrapper defaults:
   OASIS7_CHAIN_STORAGE_PROFILE=release_default ./run-chain-runtime.sh
-  OASIS7_CHAIN_STORAGE_PROFILE=soak_forensics ./run-web-launcher.sh --listen-bind 0.0.0.0:5410
 
 Upgrade policy (current truth):
 - Re-download the latest primary package and manually replace/overwrite the current install.
@@ -592,18 +552,15 @@ Upgrade policy (current truth):
 
 Bundle layout:
 - bin/oasis7_game_launcher
-- bin/oasis7_web_launcher
 - bin/oasis7_local_server
 - bin/oasis7_service_gateway (combined only)
 - bin/oasis7_chain_runtime
 - web/
 - .oasis7-bundle-manifest.json
 - run-client.sh
-- run-web-launcher.sh
 - run-game.sh
 - run-chain-runtime.sh
 - run-client.cmd (Windows bundle only)
-- run-web-launcher.cmd (Windows bundle only)
 - run-game.cmd (Windows bundle only)
 - run-chain-runtime.cmd (Windows bundle only)
 - Operator repair/recovery and read-only service tools are published separately
@@ -707,11 +664,10 @@ fi
 cat <<INFO
 Bundle ready: $OUT_DIR
 - launcher:        $BUNDLE_BIN_DIR/$LAUNCHER_BIN_NAME
-- web launcher:    $BUNDLE_BIN_DIR/$WEB_LAUNCHER_BIN_NAME
 - local server:    $BUNDLE_BIN_DIR/$LOCAL_SERVER_BIN_NAME
 - chain runtime:   $BUNDLE_BIN_DIR/$CHAIN_BIN_NAME
 - web:             $BUNDLE_WEB_DIR
-- entries:         $OUT_DIR/run-client.sh, $OUT_DIR/run-web-launcher.sh, $OUT_DIR/run-game.sh, $OUT_DIR/run-chain-runtime.sh
+- entries:         $OUT_DIR/run-client.sh, $OUT_DIR/run-game.sh, $OUT_DIR/run-chain-runtime.sh
 - platform:        $BUNDLE_PLATFORM_ID
 INFO
 

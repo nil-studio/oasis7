@@ -98,9 +98,9 @@ for rel, contents in {
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(contents, encoding="utf-8")
 for rel in (
-    "run-client.sh", "run-web-launcher.sh", "run-game.sh", "run-chain-runtime.sh",
+    "run-client.sh", "run-game.sh", "run-chain-runtime.sh",
     "bin/oasis7_client_launcher", "bin/oasis7_game_launcher",
-    "bin/oasis7_web_launcher", "bin/oasis7_local_server", "bin/oasis7_service_gateway", "bin/oasis7_chain_runtime",
+    "bin/oasis7_local_server", "bin/oasis7_service_gateway", "bin/oasis7_chain_runtime",
     "oasis7 Client Launcher.app/Contents/MacOS/oasis7-client-launcher",
 ):
     path = bundle / rel

@@ -23,7 +23,7 @@ done
 printf 'claim\n' > "$TMP/web/viewer_first_agent_claim_evidence.html"
 printf 'icon\n' > "$TMP/web/favicon.ico"
 printf '<!doctype html>\n' >"$TMP/launcher/index.html"
-for binary in oasis7_game_launcher oasis7_web_launcher oasis7_local_server oasis7_service_gateway oasis7-wasm-worker oasis7_chain_runtime oasis7_client_launcher; do
+for binary in oasis7_game_launcher oasis7_local_server oasis7_service_gateway oasis7-wasm-worker oasis7_chain_runtime oasis7_client_launcher; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/cache/debug/$binary"
   chmod +x "$TMP/cache/debug/$binary"
 done

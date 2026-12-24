@@ -97,8 +97,6 @@ base_scope = [
     "crates/oasis7_legacy_viewer_host/src",
     "crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs",
     "crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher",
-    "crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher.rs",
-    "crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher",
     "crates/oasis7_ops_tools/src/bin/oasis7_governance_registry_import.rs",
     "crates/oasis7_ops_tools/src/bin/oasis7_governance_registry_audit.rs",
     "crates/oasis7_proto/Cargo.toml",

@@ -2,7 +2,7 @@
 
 更新时间: 2026-11-26
 
-> **架构职责边界**：玩家唯一正式图形界面为 SolidJS Web `viewer`（`crates/oasis7_viewer`）。本子域承载**无头本地编排与 HTTP JSON 控制面**（`crates/oasis7_launcher_backend`：`oasis7_game_launcher`、`oasis7_web_launcher` 控制面、`/api/state`、`/api/start|stop`、`/api/chain/*` 代理与 `/api/gui-agent/*` 机器接口），不维护独立的客户端启动器图形窗口。
+> **架构职责边界**：玩家唯一正式图形界面为 SolidJS Web `viewer`（`crates/oasis7_viewer`）。本子域承载**无头本地编排与启动器宿主入口**（`crates/oasis7_launcher_backend`：`oasis7_game_launcher` 与 `scripts/run-launcher-stack.sh`；旧独立 `oasis7_web_launcher` 二进制已随 `#10571` 退役），不维护独立的客户端启动器图形窗口。
 
 ## 从这里开始
 - 想确认普通用户下载、安装和升级体验边界：先读 `../../product/player-entry-distribution/prd.md`；再读 `../prd.md`、[站点 PRD](../../site/prd.md) 与 [站点设计](../../site/design.md) 确认 Pages、Release 资产、专业实现和 blocker

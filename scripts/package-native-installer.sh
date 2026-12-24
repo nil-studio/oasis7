@@ -213,7 +213,7 @@ EOF
       # Execute the bundle wrapper at its own path: Bash otherwise uses the
       # usr/bin symlink as BASH_SOURCE and the wrapper cannot find its siblings.
       # Keep the fixed usr/bin -> opt layout usable from a staged package too.
-      for entrypoint in client game web-launcher chain-runtime; do
+      for entrypoint in client game chain-runtime; do
         command_path="$BIN_DIR/oasis7-$entrypoint"
         {
           cat <<'DEB_COMMAND'

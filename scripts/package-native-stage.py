@@ -16,7 +16,8 @@ def manifest(directory, repository, profile, target, platform, ops, server_mode)
     require(server_mode == 'combined' or (platform == 'linux-x64' and server_mode == 'managed'),
             'invalid native server mode')
     suffix = '.exe' if platform == 'windows-x64' else ''
-    for name in ('oasis7_viewer_live', 'oasis7_viewer_live.exe'):
+    for name in ('oasis7_viewer_live', 'oasis7_viewer_live.exe',
+                 'oasis7_web_launcher', 'oasis7_web_launcher.exe'):
         retired = directory / 'bin' / name
         require(not retired.exists() and not retired.is_symlink(),
                 f'retired native stage entrypoint: {name}')
@@ -25,7 +26,7 @@ def manifest(directory, repository, profile, target, platform, ops, server_mode)
         expected = server_mode == 'combined' and entry == 'oasis7_service_gateway' + suffix
         require(not gateway.is_symlink() and gateway.exists() == expected,
                 f'native build identity or bytes mismatch: {entry}')
-    names = ['oasis7_game_launcher', 'oasis7_web_launcher',
+    names = ['oasis7_game_launcher',
              'oasis7_local_server', 'oasis7_chain_runtime']
     if server_mode == 'combined':
         names.append('oasis7_service_gateway')
