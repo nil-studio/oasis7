@@ -338,6 +338,12 @@ if [[ "$target" == codeql-rust ]]; then
       cmake -S "$scratch/cmake-probe" -B "$scratch/cmake-build"
       cmake --build "$scratch/cmake-build"
       "$scratch/cmake-build/native_probe"
+      # Verify the Go host toolchain required by native build scripts offline.
+      go version
+      printf "package main\nfunc main() {}\n" >"$scratch/go-probe.go"
+      GOCACHE="$scratch/go-cache" GOTOOLCHAIN=local GO111MODULE=off GOPROXY=off \
+        GOSUMDB=off go build -o "$scratch/go-probe" "$scratch/go-probe.go"
+      "$scratch/go-probe"
       PYTHONPATH=/codeql-check python3 -B - <<PY
 import importlib.util
 import subprocess
