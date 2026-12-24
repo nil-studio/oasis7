@@ -60,6 +60,7 @@ pub mod module_source;
 pub mod node_contribution;
 
 pub mod economy;
+pub mod phase3_midgame_economy;
 pub mod recipe_substitution;
 pub mod world_industry;
 pub use economy::*;
