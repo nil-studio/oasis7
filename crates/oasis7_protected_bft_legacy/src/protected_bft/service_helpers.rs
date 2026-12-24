@@ -7,7 +7,9 @@ use oasis7_consensus_tendermint::tendermint_v1::{
 use serde::Serialize;
 
 use super::super::backend::BftSignerBackendSnapshotV1;
-use super::super::binding::{BftSignerBindingV1, BftSignerError, invalid, verify_signature};
+use super::super::binding::{
+    BftSignerBindingV1, BftSignerError, BftSigningKeyHandleV1, invalid, verify_signature,
+};
 use super::super::validation::BftSignerStateV1;
 use super::super::wire::{
     BFT_REQUEST_DOMAIN_V1, BFT_SIGNER_MAX_SIGNING_BYTES_V1, BftSignerLeaseCredentialV1,
