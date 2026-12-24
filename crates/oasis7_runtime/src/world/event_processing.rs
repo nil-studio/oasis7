@@ -183,7 +183,7 @@ impl World {
         )
     }
 
-    pub(super) fn action_to_event(
+    pub(crate) fn action_to_event(
         &self,
         envelope: &ActionEnvelope,
     ) -> Result<WorldEventBody, WorldError> {
@@ -1040,7 +1040,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn validate_agent_intent_receipt_reference(
+    pub(crate) fn validate_agent_intent_receipt_reference(
         &self,
         event: &DomainEvent,
         envelope_event_seq: Option<WorldEventId>,

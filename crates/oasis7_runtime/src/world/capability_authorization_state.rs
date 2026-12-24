@@ -23,7 +23,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn verify_capability_authorization_root(&self) -> Result<(), WorldError> {
+    pub(crate) fn verify_capability_authorization_root(&self) -> Result<(), WorldError> {
         let expected = self.compute_capability_authorization_root()?;
         if self.capability_authorization_root != expected {
             return Err(deny(
@@ -42,7 +42,7 @@ impl World {
         )
     }
 
-    pub(super) fn compute_capability_authorization_root_with_projection(
+    pub(crate) fn compute_capability_authorization_root_with_projection(
         &self,
         capability_grants_v2: &std::collections::BTreeMap<String, serde_json::Value>,
         capability_revocation_state: &CapabilityRevocationState,

@@ -4,11 +4,11 @@
 //! preparation. This is an ordinary synchronous publication boundary, not an
 //! IWS durable-acceptance receipt or the complete five-domain tick transaction.
 
-use super::{PreparedEventPublication, PreparedEventStateDelta};
 use crate::state::industry_history_transition::PreparedIndustryHistoryEvent;
 use crate::state::industry_transition::PreparedIndustryEvent;
-use crate::world::transition::{
-    BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
+use crate::transaction::{
+    BorrowedWorldView, PreparedPublicationRecord, PreparedPublicationStateDelta,
+    PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
     SynchronousEventTransition, TransitionContext, TransitionReject, publish_synchronous_event,
 };
 use crate::{
@@ -16,7 +16,7 @@ use crate::{
     WorldEventId,
 };
 
-pub(in crate::world) enum StagedIndustrialPublication<'a> {
+pub(crate) enum StagedIndustrialPublication<'a> {
     State(&'a DomainEvent),
     History(&'a DomainEvent),
     RouteOnly(&'a DomainEvent, &'a str),
@@ -24,7 +24,7 @@ pub(in crate::world) enum StagedIndustrialPublication<'a> {
 }
 
 impl<'a> StagedIndustrialPublication<'a> {
-    pub(in crate::world) fn from_body(body: &'a WorldEventBody) -> Option<Self> {
+    pub(crate) fn from_body(body: &'a WorldEventBody) -> Option<Self> {
         if matches!(
             body,
             WorldEventBody::ProductValidationDeliveryCursorUpdated(_)
@@ -64,9 +64,9 @@ impl<'a> StagedIndustrialPublication<'a> {
     }
 }
 
-pub(in crate::world) struct IndustrialPublicationDelta {
+pub(crate) struct IndustrialPublicationDelta {
     event: WorldEvent,
-    state_delta: PreparedEventStateDelta,
+    state_delta: PreparedPublicationStateDelta,
     next_event_id: WorldEventId,
     next_event_id_era: u64,
     journal_events: Vec<WorldEvent>,
@@ -90,8 +90,8 @@ impl SubsystemDelta for IndustrialPublicationDelta {
 }
 
 #[derive(Default)]
-pub(in crate::world) struct IndustrialBatchPublicationDelta {
-    steps: Vec<(WorldEvent, PreparedEventStateDelta)>,
+pub(crate) struct IndustrialBatchPublicationDelta {
+    steps: Vec<(WorldEvent, PreparedPublicationStateDelta)>,
     next_event_id: WorldEventId,
     next_event_id_era: u64,
     journal_events: Vec<WorldEvent>,
@@ -124,30 +124,30 @@ impl StagedIndustrialPublication<'_> {
         &self,
         world: &World,
         state: &crate::WorldState,
-    ) -> Result<(WorldEventBody, PreparedEventStateDelta), TransitionReject> {
+    ) -> Result<(WorldEventBody, PreparedPublicationStateDelta), TransitionReject> {
         let (body, delta) = match self {
             Self::State(event) => (
                 WorldEventBody::Domain((*event).clone()),
-                PreparedEventStateDelta::Industry(PreparedIndustryEvent::prepare(
+                PreparedPublicationStateDelta::industry(PreparedIndustryEvent::prepare(
                     state, event, state.time,
                 )?),
             ),
             Self::History(event) => (
                 WorldEventBody::Domain((*event).clone()),
-                PreparedEventStateDelta::IndustryHistory(PreparedIndustryHistoryEvent::prepare(
-                    state, event, state.time,
-                )?),
+                PreparedPublicationStateDelta::industry_history(
+                    PreparedIndustryHistoryEvent::prepare(state, event, state.time)?,
+                ),
             ),
             Self::RouteOnly(event, agent_id) => (
                 WorldEventBody::Domain((*event).clone()),
-                PreparedEventStateDelta::DomainRouteOnly {
-                    event: (*event).clone(),
-                    agent_id: (*agent_id).to_owned(),
-                },
+                PreparedPublicationStateDelta::domain_route_only(
+                    (*event).clone(),
+                    (*agent_id).to_owned(),
+                ),
             ),
             Self::DeliveryCursor(body) => (
                 (*body).clone(),
-                PreparedEventStateDelta::for_body(world, body).ok_or_else(|| {
+                PreparedPublicationStateDelta::for_body(world, body).ok_or_else(|| {
                     WorldError::ResourceBalanceInvalid {
                         reason: "unclassified product validation delivery cursor".to_string(),
                     }
@@ -182,7 +182,7 @@ impl SynchronousEventTransition for StagedIndustrialPublication<'_> {
         ctx: &TransitionContext,
     ) -> Result<(WorldEventId, TickConsensusRecord, Self::Delta), TransitionReject> {
         let (body, state_delta) = self.prepare_state_delta(world, &world.state)?;
-        let PreparedEventPublication {
+        let PreparedPublicationRecord {
             event,
             next_event_id,
             next_event_id_era,
@@ -190,7 +190,7 @@ impl SynchronousEventTransition for StagedIndustrialPublication<'_> {
             journal_events_evicted,
             consensus_record,
             state_delta,
-        } = world.prepare_event_publication(body, ctx.caused_by.clone(), state_delta)?;
+        } = world.prepare_staged_event_publication(body, ctx.caused_by.clone(), state_delta)?;
         Ok((
             event.id,
             consensus_record,
@@ -207,7 +207,7 @@ impl SynchronousEventTransition for StagedIndustrialPublication<'_> {
 }
 
 impl World {
-    pub(super) fn append_staged_industrial_event(
+    pub(crate) fn append_staged_industrial_event(
         &mut self,
         transition: StagedIndustrialPublication<'_>,
         caused_by: Option<CausedBy>,
@@ -216,7 +216,7 @@ impl World {
         publish_synchronous_event(self, &transition, &ctx)
     }
 
-    pub(in crate::world) fn prepare_industrial_action_rejected_publication(
+    pub(crate) fn prepare_industrial_action_rejected_publication(
         &self,
         body: WorldEventBody,
         caused_by: Option<CausedBy>,
@@ -229,8 +229,8 @@ impl World {
                 reason: "expected ActionRejected event body".into(),
             });
         }
-        let state_delta = PreparedEventStateDelta::NoState(body.clone());
-        let p = self.prepare_event_publication(body, caused_by, state_delta)?;
+        let state_delta = PreparedPublicationStateDelta::no_state(body.clone());
+        let p = self.prepare_staged_event_publication(body, caused_by, state_delta)?;
         Ok((
             p.consensus_record,
             IndustrialPublicationDelta {
@@ -244,7 +244,7 @@ impl World {
         ))
     }
 
-    pub(in crate::world) fn prepare_industrial_batch_publication(
+    pub(crate) fn prepare_industrial_batch_publication(
         &self,
         bodies: &[WorldEventBody],
         caused_by: Option<CausedBy>,
@@ -316,11 +316,7 @@ impl World {
                 let (_, working_delta) = transition
                     .prepare_state_delta(self, &working_state)
                     .map_err(TransitionReject::into_world_error)?;
-                match working_delta {
-                    PreparedEventStateDelta::Industry(p) => p.install(&mut working_state),
-                    PreparedEventStateDelta::IndustryHistory(p) => p.install(&mut working_state),
-                    _ => {}
-                }
+                working_delta.install_working_industry_state(&mut working_state);
                 if let WorldEventBody::Domain(domain_event) = &event.body {
                     working_state.route_domain_event(domain_event);
                 }
@@ -333,11 +329,9 @@ impl World {
             .filter(|e| e.time == last_event_time)
             .cloned()
             .collect();
-        let state_root = match &steps.last().expect("nonempty").1 {
-            PreparedEventStateDelta::Industry(p) => {
-                self.state_root_hash_for_state_with_industry_overlay(&working_state, p)?
-            }
-            _ => self.state_root_hash_for_state(&working_state)?,
+        let state_root = match steps.last().expect("nonempty").1.as_industry() {
+            Some(p) => self.state_root_hash_for_state_with_industry_overlay(&working_state, p)?,
+            None => self.state_root_hash_for_state(&working_state)?,
         };
         let consensus_record = self.build_tick_consensus_record_for_prepared_events(
             last_event_time,
@@ -369,7 +363,7 @@ impl World {
 mod tests {
     use super::*;
     use crate::LocationAnchorV1;
-    use crate::world::transition::DurableCommitConfirmation;
+    use crate::transaction::DurableCommitConfirmation;
 
     #[test]
     fn industrial_staged_history_publication_preserves_exact_cold_replay() {

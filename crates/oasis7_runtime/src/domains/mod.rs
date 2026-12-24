@@ -4,7 +4,7 @@
 //! coordinates multi-slice staging and produces [`crate::SubsystemDelta`]s installed
 //! through [`crate::RootInstallContext`].
 
-pub use crate::world::industrial;
+pub mod industrial;
 pub mod institutions;
 pub mod module_lifecycle;
 pub(crate) mod monetary;

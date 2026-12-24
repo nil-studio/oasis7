@@ -1,4 +1,5 @@
-use super::{MaterialTransitPriority, WorldTime};
+use crate::transaction::{RootInstallContext, SubsystemDelta};
+use crate::{MaterialTransitPriority, WorldTime};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,7 +15,7 @@ pub struct LogisticsSlaMetrics {
 }
 
 impl LogisticsSlaMetrics {
-    pub(super) fn record_completion(
+    pub(crate) fn record_completion(
         &mut self,
         expected_ready_at: WorldTime,
         completed_at: WorldTime,
@@ -63,18 +64,18 @@ impl LogisticsSlaMetrics {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::world) struct LogisticsSlaMetricsDelta {
+pub(crate) struct LogisticsSlaMetricsDelta {
     next_metrics: LogisticsSlaMetrics,
 }
 
 impl LogisticsSlaMetricsDelta {
-    pub(in crate::world) fn new(next_metrics: LogisticsSlaMetrics) -> Self {
+    pub(crate) fn new(next_metrics: LogisticsSlaMetrics) -> Self {
         Self { next_metrics }
     }
 }
 
-impl super::transition::SubsystemDelta for LogisticsSlaMetricsDelta {
-    fn apply_infallible(self, ctx: &mut super::transition::RootInstallContext<'_>) {
+impl SubsystemDelta for LogisticsSlaMetricsDelta {
+    fn apply_infallible(self, ctx: &mut RootInstallContext<'_>) {
         ctx.world_mut().set_logistics_sla_metrics(self.next_metrics);
     }
 }

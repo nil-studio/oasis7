@@ -340,7 +340,7 @@ fn manufactured_identity_generation_with_meter<M: IndustrialIdentityWorkMeter>(
 }
 
 impl World {
-    pub(super) fn validate_manufactured_identity_acquisition(
+    pub(crate) fn validate_manufactured_identity_acquisition(
         &self,
         event: &crate::DomainEvent,
     ) -> Result<(), crate::WorldError> {

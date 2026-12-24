@@ -171,7 +171,7 @@ pub(super) fn safe_alternative_plan<'a, W: SafeAlternativeWork>(
 }
 
 /// Same immutable World; touched collections alone become owned candidates.
-pub(super) struct HotControlProjection<'a> {
+pub(crate) struct HotControlProjection<'a> {
     base: &'a World,
     actions: Cow<'a, VecDeque<ActionEnvelope>>,
     effects: Cow<'a, VecDeque<EffectIntent>>,
@@ -182,7 +182,7 @@ pub(super) struct HotControlProjection<'a> {
     effects_evicted: u64,
 }
 impl<'a> HotControlProjection<'a> {
-    pub(super) fn new(base: &'a World) -> Self {
+    pub(crate) fn new(base: &'a World) -> Self {
         Self {
             base,
             actions: Cow::Borrowed(&base.pending_actions),
@@ -197,7 +197,7 @@ impl<'a> HotControlProjection<'a> {
     pub(super) fn effects(&self) -> &VecDeque<EffectIntent> {
         &self.effects
     }
-    pub(super) fn allocate_action(&mut self) -> u64 {
+    pub(crate) fn allocate_action(&mut self) -> u64 {
         let (next, era) = self
             .next_action
             .unwrap_or((self.base.next_action_id, self.base.next_action_id_era));
@@ -279,7 +279,7 @@ impl<'a> HotControlProjection<'a> {
         }
         Ok(())
     }
-    pub(super) fn finish(self) -> PreparedControlDelta {
+    pub(crate) fn finish(self) -> PreparedControlDelta {
         fn owned<T: Clone>(value: Cow<'_, T>) -> Option<T> {
             match value {
                 Cow::Borrowed(_) => None,
@@ -300,7 +300,7 @@ impl<'a> HotControlProjection<'a> {
 
 /// Ready Hot data, not a durable permission or an independent commit.
 #[derive(Clone, Default)]
-pub(super) struct PreparedControlDelta {
+pub(crate) struct PreparedControlDelta {
     actions: Option<VecDeque<ActionEnvelope>>,
     effects: Option<VecDeque<EffectIntent>>,
     inflight: Option<BTreeMap<String, EffectIntent>>,
@@ -315,7 +315,7 @@ impl PreparedControlDelta {
     }
 }
 impl RootInstallContext<'_> {
-    pub(super) fn install_control(&mut self, delta: PreparedControlDelta) {
+    pub(crate) fn install_control(&mut self, delta: PreparedControlDelta) {
         let world = self.world_mut();
         if let Some(value) = delta.actions {
             world.pending_actions = value;

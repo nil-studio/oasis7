@@ -58,7 +58,7 @@ const BOTTLENECK_LOW_STOCK_THRESHOLDS: &[(&str, i64)] = &[
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum ProductionQueuePriority {
+pub(crate) enum ProductionQueuePriority {
     Survival = 0,
     Energy = 1,
     Scale = 2,
@@ -396,7 +396,7 @@ impl World {
 
         bodies.reserve(due_recipes.len());
         for job in due_recipes {
-            if let super::industrial_completion::IndustrialCompletionGuard::Blocked(body) =
+            if let crate::domains::industrial::IndustrialCompletionGuard::Blocked(body) =
                 self.industrial_completion_guard(&job)
             {
                 bodies.extend(body.map(|body| *body));
@@ -472,7 +472,7 @@ impl World {
         });
 
         for job in due_recipes {
-            if let super::industrial_completion::IndustrialCompletionGuard::Blocked(_) =
+            if let crate::domains::industrial::IndustrialCompletionGuard::Blocked(_) =
                 self.industrial_completion_guard(&job)
             {
                 if let Some(event) = self.install_staged_industrial_completion(&job)? {
@@ -748,7 +748,7 @@ impl World {
         }
     }
 
-    pub(super) fn production_priority_for_factory_job(
+    pub(crate) fn production_priority_for_factory_job(
         &self,
         job: &super::super::FactoryBuildJobState,
     ) -> ProductionQueuePriority {
@@ -759,7 +759,7 @@ impl World {
         )
     }
 
-    pub(super) fn production_priority_for_recipe_job(
+    pub(crate) fn production_priority_for_recipe_job(
         &self,
         job: &super::super::RecipeJobState,
     ) -> ProductionQueuePriority {

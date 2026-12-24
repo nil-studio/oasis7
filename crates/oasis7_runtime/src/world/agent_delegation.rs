@@ -498,7 +498,7 @@ impl World {
 
     /// Quote consumers read the exact validated host binding rather than
     /// independently selecting from the historical authorization read model.
-    pub(super) fn bound_agent_delegation_authorization(
+    pub(crate) fn bound_agent_delegation_authorization(
         &self,
         request_id: &str,
         action: &Action,
@@ -511,7 +511,7 @@ impl World {
         self.validate_delegation_decision(decision, action)
     }
 
-    pub(super) fn prepare_agent_delegation_commit(
+    pub(crate) fn prepare_agent_delegation_commit(
         &mut self,
         request_id: &str,
         action: &Action,

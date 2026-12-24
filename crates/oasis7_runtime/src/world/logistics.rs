@@ -20,9 +20,9 @@ use super::{LogisticsSlaMetrics, World};
 pub(super) mod route_source;
 use route_source::{PathInput, RequestedRoutes, RouteSource, path_cost, requested_path, unmetered};
 
-pub(in crate::world) struct PreparedDueMaterialTransits {
-    pub(in crate::world) bodies: Vec<WorldEventBody>,
-    pub(in crate::world) logistics_sla_metrics: LogisticsSlaMetrics,
+pub(crate) struct PreparedDueMaterialTransits {
+    pub(crate) bodies: Vec<WorldEventBody>,
+    pub(crate) logistics_sla_metrics: LogisticsSlaMetrics,
 }
 
 pub(super) const MATERIAL_TRANSFER_MAX_DISTANCE_KM: i64 = 10_000;
@@ -799,7 +799,7 @@ impl World {
         })
     }
 
-    pub(in crate::world) fn prepare_due_material_transits_at(
+    pub(crate) fn prepare_due_material_transits_at(
         &self,
         now: WorldTime,
     ) -> PreparedDueMaterialTransits {
@@ -845,7 +845,7 @@ impl World {
         }
     }
 
-    pub(in crate::world) fn set_logistics_sla_metrics(&mut self, metrics: LogisticsSlaMetrics) {
+    pub(crate) fn set_logistics_sla_metrics(&mut self, metrics: LogisticsSlaMetrics) {
         self.logistics_sla_metrics = metrics;
     }
 
@@ -870,7 +870,7 @@ impl World {
         (ordered, prepared.logistics_sla_metrics)
     }
 
-    pub(super) fn process_due_material_transits(&mut self) -> Result<Vec<WorldEvent>, WorldError> {
+    pub(crate) fn process_due_material_transits(&mut self) -> Result<Vec<WorldEvent>, WorldError> {
         let now = self.state.time;
         let due_jobs_for_wear: Vec<_> = if self
             .state
