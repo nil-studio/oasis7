@@ -70,7 +70,7 @@ pub trait SparseTableSchemaV1: Copy {
 
 /// Outcome returned by a caller-supplied overlay CAS planner after decoding
 /// and checking the current authenticated entry.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub enum SparseOverlayMutationPlanV1<'a> {
     /// Current state already equals desired state; poll cancellation and skip write.
     NoOp,

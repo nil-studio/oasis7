@@ -93,12 +93,12 @@ pub fn prepare_world_id_sets_genesis_v1<
     for field in WorldIdSetFieldV1::ALL {
         let descriptor = emit_genesis_metadata_v1(field, context, records, sink)?;
         macro_rules! members {
-            ($values:expr, $key_ref:expr) => {
+            ($values:expr) => {
                 for key in $values {
                     emit_genesis_entry_v1(
                         field,
                         descriptor,
-                        $key_ref(key),
+                        key,
                         MemberPayloadRefV1::Unit,
                         context,
                         SparseTableGenesisCountersV1 {
@@ -115,21 +115,19 @@ pub fn prepare_world_id_sets_genesis_v1<
                 source
                     .completed_logistics_route_ids
                     .iter()
-                    .map(String::as_str),
-                |k: &str| k
+                    .map(String::as_str)
             ),
             WorldIdSetFieldV1::SettledLogisticsTransits => {
-                members!(source.settled_logistics_transit_ids.iter(), |k: &u64| k)
+                members!(source.settled_logistics_transit_ids.iter())
             }
-            WorldIdSetFieldV1::RetiredFactories => members!(
-                source.retired_factory_ids.iter().map(String::as_str),
-                |k: &str| k
-            ),
+            WorldIdSetFieldV1::RetiredFactories => {
+                members!(source.retired_factory_ids.iter().map(String::as_str))
+            }
             WorldIdSetFieldV1::SettledFactoryBuilds => {
-                members!(source.settled_factory_build_ids.iter(), |k: &u64| k)
+                members!(source.settled_factory_build_ids.iter())
             }
             WorldIdSetFieldV1::SettledRecipeJobs => {
-                members!(source.settled_recipe_job_ids.iter(), |k: &u64| k)
+                members!(source.settled_recipe_job_ids.iter())
             }
         }
     }
