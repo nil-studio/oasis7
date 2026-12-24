@@ -41,8 +41,8 @@ function schemaMatches(value, schema, depth = 0) {
  default: return false;
  }
 }
-function normalizeResponse(raw, tools) {
- if (!object(raw) || raw.model !== PRESET.model || !Array.isArray(raw.choices) || raw.choices.length !== 1) fail("protocol_incompatible");
+export function normalizeBrowserModelResponse(raw, tools, expectedModel = PRESET.model) {
+ if (!object(raw) || raw.model !== expectedModel || !Array.isArray(raw.choices) || raw.choices.length !== 1) fail("protocol_incompatible");
  const choice = raw.choices[0], message = choice?.message;
  if (!object(message) || message.role !== "assistant" || !["stop", "tool_calls"].includes(choice.finish_reason)) fail("protocol_incompatible");
  if (message.content !== null && message.content !== undefined && typeof message.content !== "string") fail("protocol_incompatible");
@@ -63,7 +63,7 @@ function normalizeResponse(raw, tools) {
  if (object(raw.usage) && ["prompt_tokens", "completion_tokens", "total_tokens"].every((name) => Number.isSafeInteger(raw.usage[name]) && raw.usage[name] >= 0) && raw.usage.total_tokens === raw.usage.prompt_tokens + raw.usage.completion_tokens) {
   usage = { prompt_tokens: raw.usage.prompt_tokens, completion_tokens: raw.usage.completion_tokens, total_tokens: raw.usage.total_tokens };
  }
- return { model: PRESET.model, choices: [{ index: 0, finish_reason: choice.finish_reason, message: clean }], usage };
+ return { model: expectedModel, choices: [{ index: 0, finish_reason: choice.finish_reason, message: clean }], usage };
 }
 async function readBounded(response) {
  const declared = Number(response.headers?.get("content-length"));
@@ -83,12 +83,15 @@ async function readBounded(response) {
  } finally { try { await reader.cancel(); } catch { /* no upstream diagnostics */ } }
  try { return JSON.parse(result); } catch { fail("protocol_incompatible"); }
 }
-export async function callBrowserModel({ key, getCredential, messages, tools = [], toolChoice, signal, fetchImpl = globalThis.fetch, maxOutputTokens = 128, beforeSend, afterResponse } = {}) {
- const validKey = (value) => typeof value === "string" && value.trim() && !/[\r\n]/.test(value);
- if (typeof getCredential !== "function" && !validKey(key)) fail("credential_invalid");
+export function validateBrowserModelInputs({ messages, tools, maxOutputTokens }) {
  if (!Array.isArray(messages) || !messages.length || !Array.isArray(tools) || tools.length > 16 || tools.some((tool) => tool?.type !== "function" || !/^[A-Za-z0-9_-]{1,64}$/.test(tool.function?.name) || !supportedSchema(tool.function?.parameters))) fail("input_invalid");
  if (new Set(tools.map((tool) => tool.function.name)).size !== tools.length) fail("input_invalid");
  if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1 || maxOutputTokens > 2048) fail("input_limit");
+}
+export async function callBrowserModel({ key, getCredential, messages, tools = [], toolChoice, signal, fetchImpl = globalThis.fetch, maxOutputTokens = 128, beforeSend, afterResponse } = {}) {
+ const validKey = (value) => typeof value === "string" && value.trim() && !/[\r\n]/.test(value);
+ if (typeof getCredential !== "function" && !validKey(key)) fail("credential_invalid");
+ validateBrowserModelInputs({ messages, tools, maxOutputTokens });
  let body;
  try { body = JSON.stringify({ model: PRESET.model, messages, ...(tools.length ? { tools, ...(toolChoice ? { tool_choice: toolChoice } : {}) } : {}), stream: false, max_tokens: maxOutputTokens, thinking: { type: "disabled" } }); } catch { fail("input_invalid"); }
  const inputBytes = bytes(body);
@@ -110,7 +113,7 @@ export async function callBrowserModel({ key, getCredential, messages, tools = [
    sent = true;
    const response = await fetchImpl(PRESET.endpoint, { method: "POST", mode: "cors", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store", headers: { "Content-Type": "application/json", Authorization: `Bearer ${sendingKey}` }, body, signal: controller.signal });
    if (!response.ok) fail(response.status === 401 || response.status === 403 ? "authentication_failed" : response.status === 429 ? "rate_limited" : "provider_failed");
-   return normalizeResponse(await readBounded(response), tools);
+   return normalizeBrowserModelResponse(await readBounded(response), tools);
   })(), timedOut]);
  } catch (error) {
   if (sent) await afterResponse?.({ reservation, usage: null, status: "unknown" });

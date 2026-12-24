@@ -6,8 +6,9 @@ import { createBrowserParticipantEntry } from "./browser_participant_entry.js";
 import { createBrowserGameClient, BrowserGameError } from "./browser_game_client.js";
 import { createBrowserAgentRunner } from "./browser_agent_runner.js";
 import { createBrowserModelSession } from "./browser_model_session.js";
+import { createBrowserDeviceModelSession } from "./browser_device_model_session.js";
 import { assertNoLegacyRun, browserAgentLockName } from "./browser_legacy_run_guard.js";
-import { sameBrowserValue } from "./browser_game_permit.js";
+import { sameBrowserValue, validateBrowserActionSelection } from "./browser_game_permit.js";
 import { executeBrowserDirectAction } from "./browser_direct_executor.js";
 import { readBrowserActionPreview, endBrowserActionPreview, openBrowserPreviews } from "./browser_action_preview.js";
 
@@ -21,14 +22,24 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   protocolLoader = loadBrowserGameProtocol, identityStore = createBrowserExecutorIdentity(),
   participantFactory = createBrowserParticipantEntry, clientFactory = createBrowserGameClient,
   recoveryFactory = createBrowserGameRecovery, runnerFactory = createBrowserAgentRunner,
-  legacyGuard = assertNoLegacyRun, modelSession: injectedModel } = {}) {
+  legacyGuard = assertNoLegacyRun, modelSession: injectedModel, modelSource } = {}) {
   if (!config || !accountId || !agentId || !ownerSigner) fail("game_configuration_invalid");
-  const modelSession = config.byokEnabled === true ? (injectedModel ?? createBrowserModelSession({ accountId })) : null;
+  if (modelSource !== undefined && !["manual", "byok", "device"].includes(modelSource)) fail("game_configuration_invalid");
+  const device = modelSource === "device";
+  const selectedSource = modelSource ?? (config.byokEnabled === true ? "byok" : "manual");
+  const modelSession = device ? (injectedModel ?? createBrowserDeviceModelSession())
+    : selectedSource === "byok" && config.byokEnabled === true ? (injectedModel ?? createBrowserModelSession({ accountId })) : null;
+  // The formal path only enables a bounded delegation after an explicit source selection.
+  const formalDelegation = formalOnly && modelSource !== undefined && modelSource !== "manual" && !!modelSession;
+  const connectionReady = (snapshot) => snapshot?.checked === true &&
+    (device ? snapshot.source === "device" && snapshot.phase === "ready" && !snapshot.stopped : snapshot.hasKey === true);
+  const connectionLive = (snapshot) => device
+    ? snapshot.source === "device" && snapshot.phase === "running" && !snapshot.stopped : snapshot.hasKey === true && !snapshot.stopped;
   const listeners = new Set();
   let status = { phase: "unprepared", ready: false, code: null, fence: null };
   let codec, client, recovery, runner, credential, credentialRevision, runGeneration, operationController;
   let preparing = false, starting = null, disposed = false, generation = 0;
-  let playerPermit = null;
+  let playerPermit = null, formalModelPermit = null;
   let lastWall = now();
   const notify = () => { for (const listener of listeners) listener(); };
   const publish = (value) => { status = { ...status, ...(Object.hasOwn(value, "code") ? { diagnostic: undefined } : {}), ...value }; notify(); };
@@ -36,7 +47,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     if (runGeneration === generation && credential && credentialRevision !== undefined) {
       let current;
       try { current = modelSession.snapshot(); } catch { stop("storage_unavailable"); return; }
-      if (current.revision !== credentialRevision || current.stopped || !current.hasKey) { stop("model_connection_changed"); return; }
+      if (current.revision !== credentialRevision || !connectionLive(current)) { stop("model_connection_changed"); return; }
     }
     notify();
   });
@@ -74,7 +85,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   }
   function stop(code = "stopped") {
     const stoppedGeneration = ++generation;
-    operationController?.abort(); preparing = false; starting = null; runGeneration = null; playerPermit = null;
+    operationController?.abort(); preparing = false; starting = null; runGeneration = null; playerPermit = null; formalModelPermit = null;
     runner?.stop(code); credential = null; credentialRevision = undefined;
     void modelSession?.stop().catch(() => {
       if (generation === stoppedGeneration && !disposed) publish({ code: "storage_write_failed" });
@@ -182,31 +193,39 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
           return;
         }
         if (runGeneration !== expected || !credential || localRunner?.state().phase !== "running") fail("run_confirmation_required");
+        if (formalOnly) {
+          // A formal model run only acts on the explicitly confirmed original preview.
+          const permit = formalModelPermit;
+          if (!permit || permit.generation !== expected || !effect || !["action", "outcome"].includes(effect.kind)
+            || effect.operationId !== `${permit.contextOperationId}:${effect.kind}` || effect.runBudget?.runId !== permit.runId
+            || (effect.kind === "action" && (effect.runBudget?.permitId !== permit.permitId || effect.runBudget?.modelInvoked !== true))) fail("action_permit_scope_mismatch");
+        }
         await credential(); checked();
         if (runGeneration !== expected) fail("stopped");
       };
       localClient = clientFactory({ ...dependencies, recovery: localRecovery, taskId: current.fence.task_id, beforeEffect: runtimePermit });
       await localClient.bindFence(current.fence); checked();
+      let taskSnapshot;
       if (formalOnly) {
         if (!current.formalSetup) fail("game_protocol_unavailable");
-        const snapshot = current.formalSnapshot ? await localClient.snapshot() : null; checked();
-        const content = snapshot?.active_goal?.owner_proof?.request?.content;
-        client = localClient; recovery = localRecovery; runner = null;
-        // The first factory only grants manual, per-click permissions. It
-        // never creates a model runner or a background execution lease.
-        const ready = current.formalFactory === true && current.formalNative === true && !!snapshot;
-        publish({ phase: ready ? "ready" : "formal_bound", ready, code: null, fence: current.fence,
-          formalNative: current.formalNative === true, goal: content?.goal_text ?? null });
-        return { ...status };
-      }
-      const taskSnapshot = await localClient.snapshot(); checked();
+        taskSnapshot = current.formalSnapshot ? await localClient.snapshot() : null; checked();
+        const content = taskSnapshot?.active_goal?.owner_proof?.request?.content;
+        const ready = current.formalFactory === true && current.formalNative === true && !!taskSnapshot;
+        if (!ready || !formalDelegation) {
+          client = localClient; recovery = localRecovery; runner = null;
+          publish({ phase: ready ? "ready" : "formal_bound", ready, code: null, fence: current.fence,
+            formalNative: current.formalNative === true, goal: content?.goal_text ?? null });
+          return { ...status };
+        }
+      } else { taskSnapshot = await localClient.snapshot(); checked(); }
       const goal = taskSnapshot.active_goal?.owner_proof?.request?.content;
       let budgetRunId;
       const budget = {
         async initialize({ runId, fence }) { checked(); await localRecovery.initializeRun(runId, { fence }); checked(); budgetRunId = runId; },
         async reserve(candidate) {
           checked(); if (!budgetRunId) fail("run_budget_missing");
-          const durable = await localRecovery.reserveModelCall(budgetRunId, candidate.inputBytes, candidate.maxOutputTokens); checked();
+          const durable = await localRecovery.reserveModelCall(budgetRunId, candidate.inputBytes, candidate.maxOutputTokens,
+            ...(device ? [{ source: "device", localOutputBytes: candidate.localOutputBytes }] : [])); checked();
           const shared = await modelSession.reserveExecution(candidate); checked();
           return { durable, shared };
         },
@@ -219,12 +238,13 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
         },
       };
       if (modelSession) localRunner = runnerFactory({ gameClient: localClient, recovery: localRecovery, budget,
+        ...(device ? { modelCall: (options) => modelSession.modelCall(options) } : {}),
         getCredential: async () => { checked(); if (runGeneration !== expected || !credential) fail("stopped"); const key = await credential(); checked(); return key; },
         visibility: () => documentRef?.visibilityState === "visible" && isCurrent(), online: () => navigatorRef?.onLine !== false,
         onState: (next) => { if (generation === expected && !controller.signal.aborted) publish(next); } });
       checked(); client = localClient; recovery = localRecovery; runner = localRunner;
       publish({ phase: "ready", ready: true, code: null, fence: current.fence,
-        goal: typeof goal === "string" ? goal : typeof goal?.goal_text === "string" ? goal.goal_text : JSON.stringify(goal ?? null) });
+        ...(formalOnly ? { formalNative: current.formalNative === true } : {}), goal: typeof goal === "string" ? goal : typeof goal?.goal_text === "string" ? goal.goal_text : JSON.stringify(goal ?? null) });
       return { ...status };
     } catch (error) {
       controller.abort();
@@ -232,11 +252,16 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       throw error;
     } finally { if (expected === generation) preparing = false; }
   }
-  async function start({ delegation } = {}) {
+  async function start({ delegation, modelConfirmed = false } = {}) {
     lastWall = now(); assertCurrent();
-    if (!modelSession) fail("run_confirmation_required");
+    if (!modelSession || ((device || formalOnly) && modelConfirmed !== true)) fail("run_confirmation_required");
+    if (formalOnly) {
+      if (!formalDelegation || !delegation?.permitId || typeof delegation.contextOperationId !== "string" || !delegation.contextOperationId.startsWith("preview:")) fail("run_confirmation_required");
+      const selection = validateBrowserActionSelection(delegation.selection);
+      if (selection.kind !== "first_production" || selection.agentId !== agentId) fail("action_permit_scope_mismatch");
+    }
     const modelState = modelSession.snapshot();
-    if (!status.ready || !runner || !modelState.hasKey || modelState.checked !== true || operationController?.signal.aborted) fail("run_confirmation_required");
+    if (!status.ready || !runner || !connectionReady(modelState) || operationController?.signal.aborted) fail("run_confirmation_required");
     if (starting === generation || runner.state().phase === "running") fail("already_running");
     if (typeof locks?.request !== "function") fail("locks_unavailable");
     const expected = generation, confirmedFence = status.fence, controller = operationController;
@@ -246,16 +271,18 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       return await withAgentLock(expected, controller, async () => {
         const current = await currentClient.freshFence(); check(expected, controller);
         if (!same(current.fence, confirmedFence)) fail("task_fence_changed");
+        if (formalOnly && (current.formalFactory !== true || current.formalNative !== true)) fail("game_protocol_unavailable");
         const currentModel = modelSession.snapshot();
-        if (!currentModel.hasKey || currentModel.checked !== true) fail("run_confirmation_required");
-        const permission = await modelSession.beginExecution(currentModel.revision); check(expected, controller);
+        if (!connectionReady(currentModel)) fail("run_confirmation_required");
+        const permission = await modelSession.beginExecution(currentModel.revision, ...(device ? [{ confirmed: true }] : [])); check(expected, controller);
         credential = permission; credentialRevision = modelSession.snapshot().revision; runGeneration = expected;
         const runId = codec.requestDigest("browser-agent-run", JSON.stringify({ fence: confirmedFence, executor: currentClient.executorPublicKey }));
+        if (formalOnly) formalModelPermit = { generation: expected, runId, permitId: delegation.permitId, contextOperationId: delegation.contextOperationId };
         return currentRunner.start({ confirmedFence, runId, ...(delegation ? { delegation } : {}) });
       });
     } finally {
       if (starting === expected) starting = null;
-      if (generation === expected) { credential = null; credentialRevision = undefined; runGeneration = null; await modelSession.stop(); }
+      if (generation === expected) { credential = null; credentialRevision = undefined; runGeneration = null; formalModelPermit = null; await modelSession.stop(); }
     }
   }
   async function playerOperation(mode, options = {}) {
@@ -297,7 +324,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     }
   }
   return {
-    modelSession,
+    modelSession, modelSource: selectedSource,
     snapshot: () => ({ ...status }), subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     prepare, start, stop,
     preview: (options) => playerOperation("preview", options),
@@ -344,7 +371,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       publish({ phase: unknown ? "blocked" : "inspected", ready: false, code: unknown ? "recovery_required" : null, goal: null });
       return !unknown;
     },
-    async forget() { stop(); return modelSession?.forget(); },
+    async forget() { stop(); return modelSession?.forget?.(); },
     async logout() { stop(); return modelSession?.logout(); },
     dispose() {
       disposed = true; stop(); unsubscribe?.(); modelSession?.dispose(); clearInterval(clock); listeners.clear();

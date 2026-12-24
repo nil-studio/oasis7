@@ -1,5 +1,7 @@
 import { browserIdentityScope, createBrowserGameDatabase, gameStorageFail } from "./browser_game_identity.js";
 import { validateBrowserActionSelection } from "./browser_game_permit.js";
+import { BROWSER_GAME_RUN_LIMITS } from "./browser_model_limits.js";
+export { BROWSER_GAME_RUN_LIMITS } from "./browser_model_limits.js";
 
 // Sorting is for local immutable-record comparison only, never wire signatures.
 function stable(value) {
@@ -19,8 +21,6 @@ const copy = (value) => JSON.parse(JSON.stringify(value));
 const states = new Set(["received", "pending", "unknown", "history_unavailable", "committed", "rejected", "expired"]);
 const terminal = (state) => ["committed", "rejected", "expired"].includes(state);
 const integer = (value) => Number.isSafeInteger(value) && value >= 0;
-export const BROWSER_GAME_RUN_LIMITS = Object.freeze({ maxCalls: 8, maxTokens: 131072,
-  maxOutputTokens: 512, maxDurationMs: 120000 });
 function operationId(value) {
   if (typeof value !== "string" || !value.trim() || value.length > 256) gameStorageFail("recovery_operation_invalid");
   return value;
@@ -64,12 +64,17 @@ export function createBrowserGameRecovery({ scope, indexedDB, storage,
         || budget.deadline - budget.startedAt !== BROWSER_GAME_RUN_LIMITS.maxDurationMs
         || !integer(budget.callsReserved) || budget.callsReserved > BROWSER_GAME_RUN_LIMITS.maxCalls
         || !integer(budget.tokensReserved) || budget.tokensReserved > BROWSER_GAME_RUN_LIMITS.maxTokens
+        || !integer(budget.deviceBytesReserved ?? 0) || (budget.deviceBytesReserved ?? 0) > BROWSER_GAME_RUN_LIMITS.maxDeviceBytes
         || !Array.isArray(budget.reservations) || budget.reservations.length !== budget.callsReserved
         || budget.reservations.some((r, index) => r.id !== index + 1 || !integer(r.inputBytes)
           || !integer(r.maxOutputTokens) || r.maxOutputTokens > BROWSER_GAME_RUN_LIMITS.maxOutputTokens
           || !integer(r.tokens) || r.tokens > r.inputBytes + r.maxOutputTokens
-          || typeof r.settled !== "boolean")
-        || budget.reservations.reduce((sum, r) => sum + r.tokens, 0) !== budget.tokensReserved) {
+          || typeof r.settled !== "boolean"
+          || (r.source === "device" ? !integer(r.localOutputBytes) || r.localOutputBytes < 1
+            || r.localOutputBytes > BROWSER_GAME_RUN_LIMITS.maxDeviceOutputBytes || r.settled
+            : r.source !== undefined || r.localOutputBytes !== undefined))
+        || budget.reservations.reduce((sum, r) => sum + r.tokens, 0) !== budget.tokensReserved
+        || budget.reservations.reduce((sum, r) => sum + (r.source === "device" ? r.inputBytes + r.localOutputBytes : 0), 0) !== (budget.deviceBytesReserved ?? 0)) {
         gameStorageFail("run_budget_corrupt");
       }
       runs.add(budget.runId); fences.add(budget.fenceKey);
@@ -182,19 +187,26 @@ export function createBrowserGameRecovery({ scope, indexedDB, storage,
       return copy(actionPermit(record, permitId));
     },
     async getActionPermit(permitId) { return copy(actionPermit(validate(await database.get(key)), permitId)); },
-    async reserveModelCall(runId, inputBytes, maxOutputTokens = 512) {
+    async reserveModelCall(runId, inputBytes, maxOutputTokens = 512, device = undefined) {
       if (!integer(inputBytes) || inputBytes === 0 || !integer(maxOutputTokens) || maxOutputTokens === 0
         || maxOutputTokens > BROWSER_GAME_RUN_LIMITS.maxOutputTokens
         || !integer(inputBytes + maxOutputTokens)) gameStorageFail("run_reservation_invalid");
+      if (device !== undefined && (device?.source !== "device" || !integer(device.localOutputBytes)
+        || device.localOutputBytes < 1 || device.localOutputBytes > BROWSER_GAME_RUN_LIMITS.maxDeviceOutputBytes
+        || !integer(inputBytes + device.localOutputBytes))) gameStorageFail("run_reservation_invalid");
       let reservation;
       await mutate((stored) => {
         const budget = run(stored, runId);
         const time = now();
         if (!integer(time) || time < budget.startedAt || time >= budget.deadline) gameStorageFail("run_deadline_exceeded");
         const tokens = inputBytes + maxOutputTokens;
+        const localBytes = device ? inputBytes + device.localOutputBytes : 0;
         if (budget.callsReserved >= BROWSER_GAME_RUN_LIMITS.maxCalls
-          || budget.tokensReserved + tokens > BROWSER_GAME_RUN_LIMITS.maxTokens) gameStorageFail("run_budget_exhausted");
-        reservation = { id: budget.callsReserved + 1, inputBytes, maxOutputTokens, tokens, settled: false };
+          || budget.tokensReserved + tokens > BROWSER_GAME_RUN_LIMITS.maxTokens
+          || (budget.deviceBytesReserved ?? 0) + localBytes > BROWSER_GAME_RUN_LIMITS.maxDeviceBytes) gameStorageFail("run_budget_exhausted");
+        reservation = { id: budget.callsReserved + 1, inputBytes, maxOutputTokens, tokens, settled: false,
+          ...(device ? { source: "device", localOutputBytes: device.localOutputBytes } : {}) };
+        if (device) budget.deviceBytesReserved = (budget.deviceBytesReserved ?? 0) + localBytes;
         budget.reservations.push(reservation); budget.callsReserved += 1; budget.tokensReserved += tokens;
         return stored;
       });
@@ -206,6 +218,8 @@ export function createBrowserGameRecovery({ scope, indexedDB, storage,
         const budget = run(stored, runId, false);
         const found = budget.reservations.find((item) => item.id === reservation?.id);
         if (!found || reservation.runId !== runId || found.settled) gameStorageFail("run_reservation_invalid");
+        // Native browser byte reservations are conservatively retained, regardless of reported token usage.
+        if (found.source === "device") return stored;
         if (!usage || !integer(usage.inputTokens) || !integer(usage.outputTokens)
           || !integer(usage.inputTokens + usage.outputTokens)
           || usage.inputTokens + usage.outputTokens > found.tokens) return stored;
