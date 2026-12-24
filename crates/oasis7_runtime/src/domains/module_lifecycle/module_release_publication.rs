@@ -1,15 +1,15 @@
 //! Completion tail shared by governed and already-registered module releases,
 //! delegated to `crate::domains::module_lifecycle`.
-use super::super::state::module_instance_transition::PreparedModuleInstance;
-use super::super::{CausedBy, DomainEvent, WorldError};
-use super::World;
+use crate::World;
+use crate::state::module_instance_transition::PreparedModuleInstance;
+use crate::{CausedBy, DomainEvent, WorldError};
 
-pub(super) use crate::domains::module_lifecycle::{
+pub(crate) use super::{
     ModuleReleaseCompletion, PreparedModuleReleaseTail, ReleasePublicationJournal,
 };
 
 impl World {
-    pub(super) fn prepare_module_release_tail(
+    pub(crate) fn prepare_module_release_tail(
         &mut self,
         instance: &PreparedModuleInstance,
         install: &DomainEvent,
@@ -18,7 +18,7 @@ impl World {
         manifest_hash: &str,
         caused_by: Option<CausedBy>,
     ) -> Result<PreparedModuleReleaseTail, WorldError> {
-        crate::domains::module_lifecycle::prepare_module_release_tail_staged(
+        super::prepare_module_release_tail_staged(
             self,
             instance,
             install,

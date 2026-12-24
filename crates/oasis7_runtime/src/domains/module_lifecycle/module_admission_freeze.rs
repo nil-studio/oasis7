@@ -1,10 +1,9 @@
-use super::super::{ActionId, CausedBy, DomainEvent, RejectReason, WorldEventBody};
-use super::{World, WorldError};
 use crate::state::ModuleAdmissionFreeze;
+use crate::{ActionId, CausedBy, DomainEvent, RejectReason, World, WorldError, WorldEventBody};
 use oasis7_wasm_abi::ModuleManifest;
 
 impl World {
-    pub(super) fn ensure_module_admission_allowed(
+    pub(crate) fn ensure_module_admission_allowed(
         &self,
         manifest: &ModuleManifest,
     ) -> Result<(), WorldError> {
@@ -21,7 +20,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn reject_frozen_module_admission(
+    pub(crate) fn reject_frozen_module_admission(
         &mut self,
         action_id: ActionId,
         manifest: &ModuleManifest,

@@ -53,7 +53,7 @@
 
 增加独立反例：F1 已进入限制/退出，但 G0 尚在原普通时间窗口内，从 PPE Apply、直接 install、重新 activate 请求该受影响 scope 的新发布/安装/激活或扩权。均须拒绝，不能只挡排程/完工而留下新 admission；F2 的未受限当前授权及技术 active 也不能覆盖 F1。另核“只停止新 admission”本身不擅自停止既有实例，两种处分不能混成一个全局开关。
 
-重用相同请求与原 receipt、换客户端/节点/缓存、重启后再 Apply，均不能恢复已失效的资格。保留批准与失败历史；补齐当前 authority 后走原合同明确允许的新请求。还要从实际 [exact tuple admission freeze](../../../crates/oasis7_runtime/src/world/module_admission_freeze.rs) 对照：其范围是 `module_id/version/wasm_hash` 的新 admission，不能把这项现有能力报告成一般性既有实例停止、当前 grant 替代或安全退出。
+重用相同请求与原 receipt、换客户端/节点/缓存、重启后再 Apply，均不能恢复已失效的资格。保留批准与失败历史；补齐当前 authority 后走原合同明确允许的新请求。还要从实际 [exact tuple admission freeze](../../../crates/oasis7_runtime/src/domains/module_lifecycle/module_admission_freeze.rs) 对照：其范围是 `module_id/version/wasm_hash` 的新 admission，不能把这项现有能力报告成一般性既有实例停止、当前 grant 替代或安全退出。
 
 现有 PPE owner/role/payload/freeze 回归源码可作为组件方法来源，未运行时只记“源码已有”；fixture 中的工件、批准或 finality 不作为本场景真实 signed/consumer 证据。
 

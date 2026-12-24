@@ -153,7 +153,6 @@ pub(crate) mod governance_authorization_test_support;
 mod governance_registry_publication_transaction_regressions;
 #[cfg(test)]
 mod governed_module_lifecycle_transaction_regressions;
-mod module_admission_freeze;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod module_artifact_deployment_transaction_regressions;
 #[cfg(all(test, feature = "test_tier_full"))]
@@ -183,17 +182,15 @@ mod power_publication_transaction_regressions;
 mod prepared_base_head_transaction_regressions;
 mod war_declaration_admission;
 mod war_declaration_quote;
+pub(crate) use crate::domains::module_lifecycle::{
+    module_artifact_retirement, module_release_publication,
+};
 pub use crate::domains::monetary::{MarketQuoteDecisionPreview, MarketQuoteSupplyDelta};
 pub(crate) use oasis7_runtime_kernel::world::war_settlement;
 pub use war_declaration_quote::WarDeclarationQuote;
 mod defaults;
 mod local_test_provider_bootstrap;
 mod module_actions;
-mod module_artifact_retirement;
-#[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
-mod module_change_batch_publication;
-mod module_marketplace_publication;
-mod module_release_publication;
 mod module_routing_runtime;
 mod module_runtime;
 pub(crate) use oasis7_runtime_kernel::world::module_runtime_labels;
@@ -205,7 +202,7 @@ mod operability_release_gate;
 mod organization_activity_lifecycle;
 mod organization_continuity_lifecycle;
 mod persistence;
-mod prepared_base_head;
+pub(crate) mod prepared_base_head;
 mod provider_backed_bootstrap;
 pub use persistence::{
     AuthoritativeRecoveryCommitError, AuthoritativeRecoveryCommitStatus,
