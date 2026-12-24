@@ -1059,6 +1059,22 @@ jobs:
               require(min(out.values()) >= 0 and sum(out.values()) == elapsed, ("nested timing",out))
               return out
 
+          def check_artifact(h, key, nodes):
+              batches, n = h["batches"], h["artifact_bytes"]
+              work, holds = h["artifact_work_calls"], h["artifact_reserves"]
+              template, request = h["template_artifact_ns"], h["request_artifact_ns"]
+              require(all(type(x) is int and x >= 0 for x in (
+                  batches, n, work, holds, template, request, h["artifact_fields"])), key)
+              require(h["artifact_fields"] == batches and holds == n + batches, key)
+              require(bool(n) == bool(batches) == bool(request), key)
+              require(bool(template) == bool(h["envelope_ns"]) == bool(nodes), key)
+              require(template <= h["envelope_ns"] and request <= h["request_sizing_ns"], key)
+              # Each u8 >= 24 incurs one more four-callback octet. The Rust
+              # probe independently checks the exact count after each batch.
+              extra = work - 8*batches - 7*n
+              require(0 <= extra <= 4*n and extra % 4 == 0, key)
+              require(work <= h["preparation_work_calls"] and holds <= h["preparation_reserves"], key)
+
           def host_report(runs):
               report = {}
               for key, ref in runs["base"].items():
@@ -1074,7 +1090,8 @@ jobs:
                       for h, b, w, dt in zip(row["host_ticks"],ref["host_ticks"],row["worker_ticks"],
                                               row["samples_ns"],strict=True):
                           for f in ("prefix_root","evidence_digest","batches","artifact_bytes","input_bytes",
-                                    "canonical_request_bytes","preparation_work_calls","preparation_reserves"):
+                                    "canonical_request_bytes","preparation_work_calls","preparation_reserves",
+                                    "artifact_fields","artifact_work_calls","artifact_reserves"):
                               require(h[f] == b[f], (key,f))
                           require(h["prefix_root"] and h["batches"] + fanout == w["calls"], key)
                           if charge and h["batches"]:
@@ -1099,10 +1116,13 @@ jobs:
                               require(h["prepare_call_ns"] == h["request_sizing_ns"] == 0, key)
                           if not parallel:
                               require(h["block_ns"] == h["merge_ns"] == h["backoff_ns"] == 0, key)
+                          check_artifact(h, key, row["node_count"])
                           parts.append(partition(h,w,dt,parallel,fanout))
                       traced = statistics.mean(row["samples_ns"])
                       control = statistics.mean(t for r in plain for t in r["samples_ns"])
                       result[prefix] = dict(mean_ns={k:statistics.mean(p[k] for p in parts) for k in parts[0]},
+                                            nested_ns={k:statistics.mean(h[k+"_ns"] for h in row["host_ticks"])
+                                                       for k in ("template_artifact","request_artifact")},
                                             traced_ns=traced, plain_ns=control, trace_delta=traced/control-1,
                                         worker_totals_folded=bool(fanout))
                   report[key] = result
@@ -1111,15 +1131,18 @@ jobs:
                   print("### Host intervals per tick (traced means, ms)", file=output)
                   print("Sizing includes input and WASM. With fanout, worker time stays in the runner and route.", file=output)
                   print("Trace deltas include run order and host noise. Child lifetimes overlap.", file=output)
-                  print("| Case | Plain | Traced | Envelope | Request sizing | Backoff | Outside |", file=output)
-                  print("|---|---:|---:|---:|---:|---:|---:|", file=output)
+                  print("Artifact columns are inside the preceding interval. Do not add them again.", file=output)
+                  print("| Case | Plain | Traced | Envelope | Artifact | Request sizing | Artifact | Backoff | Outside |", file=output)
+                  print("|---|---:|---:|---:|---:|---:|---:|---:|---:|", file=output)
                   for k,r in report.items():
                       s = runs["base"][k]
                       if s["node_count"] != 4 or s["subscriber_fanout"] or s["row_count"] not in (256,257):
                           continue
                       a = r["candidate"]
                       values = [a["plain_ns"],a["traced_ns"]]
-                      values.extend(a["mean_ns"][f] for f in ("envelope","request_sizing","backoff","outside"))
+                      values.extend([a["mean_ns"]["envelope"], a["nested_ns"]["template_artifact"],
+                                     a["mean_ns"]["request_sizing"], a["nested_ns"]["request_artifact"],
+                                     a["mean_ns"]["backoff"], a["mean_ns"]["outside"]])
                       print(f"| {k} | " + " | ".join(f"{x/1e6:.3f}" for x in values) + " |", file=output)
 
           def check_dispatch(row, ref, trace):
