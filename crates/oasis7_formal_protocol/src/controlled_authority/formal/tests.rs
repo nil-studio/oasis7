@@ -34,8 +34,9 @@ fn initial_authorization_requires_external_policy_and_committed_receipts() {
 }
 #[test]
 fn policy_rejects_weak_keys_and_shared_external_roles() {
+    let base_policy = policy();
     for field in 0..3 {
-        let mut policy = policy();
+        let mut policy = base_policy.clone();
         match field {
             0 => policy.recovery_issuer_public_key = h(0),
             1 => policy.fencing_provider_public_key = h(0),
@@ -43,7 +44,7 @@ fn policy_rejects_weak_keys_and_shared_external_roles() {
         }
         assert!(matches!(policy.validate(), Err(FormalError::Invalid(_))));
     }
-    let mut shared = policy();
+    let mut shared = base_policy;
     shared.fencing_provider_public_key = shared.recovery_issuer_public_key.clone();
     assert_eq!(
         shared.validate().unwrap_err(),

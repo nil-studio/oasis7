@@ -69,23 +69,26 @@ fn state_read_memo_preserves_bounds_cancellation_and_finite_capacity() {
         drop(session.read_node(&names[1], 1024).unwrap());
     }
     assert_eq!(session.read_memo_stats().unwrap().unwrap().entries, 1);
-    assert!(
-        session.read_node(&names[0], 1).is_err(),
-        "cached bytes cannot bypass a tighter request"
+    assert_state_read_memo_err(
+        &session.read_node(&names[0], 1),
+        "cached bytes cannot bypass a tighter request",
     );
     assert!(session.take_read_error().is_some());
     session.cancelled.store(true, Ordering::Release);
-    assert!(session.read_node(&names[0], 1024).is_err());
+    assert_state_read_memo_err(
+        &session.read_node(&names[0], 1024),
+        "session.read_node(&names[0], 1024)",
+    );
     assert!(matches!(
         session.take_read_error(),
         Some(PageStoreError::Cancelled)
     ));
-    assert!(
-        store
+    assert_state_read_memo_err(
+        &store
             .state_session(physical_io(), MemoryClass::Ordinary)
             .unwrap()
-            .with_read_memo(usize::MAX, 16 << 10)
-            .is_err()
+            .with_read_memo(usize::MAX, 16 << 10),
+        "store .state_session(physical_io(), MemoryClass::Ordinary) .unwrap() ...",
     );
 }
 
@@ -112,7 +115,10 @@ fn caller_cancellation_invalidates_memo_hit_before_avoiding_physical_io() {
     assert!(session.read_node(&name, 1024).unwrap().is_some());
     let after_first = session.remaining_io().unwrap();
     caller.store(true, Ordering::Release);
-    assert!(session.read_node(&name, 1024).is_err());
+    assert_state_read_memo_err(
+        &session.read_node(&name, 1024),
+        "session.read_node(&name, 1024)",
+    );
     assert!(matches!(
         session.take_read_error(),
         Some(PageStoreError::Cancelled)
@@ -127,4 +133,20 @@ fn caller_cancellation_invalidates_memo_hit_before_avoiding_physical_io() {
     );
     let stats = session.read_memo_stats().unwrap().unwrap();
     assert_eq!((stats.hits, stats.misses), (1, 1));
+}
+
+fn assert_state_read_memo_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

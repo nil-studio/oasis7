@@ -179,8 +179,8 @@ fn pos_merge_index_uses_shared_pool_and_preserves_reservation_contract() {
     let counter = AtomicUsize::new(32);
 
     // The unrelated reservation (16 bytes) survives a refused ordinary merge.
-    assert!(
-        merge_pending_consensus_actions_with_budget(
+    assert_payload_budget_reservation_err(
+        &merge_pending_consensus_actions_with_budget(
             &mut pending,
             crate::consensus_support::QueuedMergeInput {
                 actions: vec![action.clone()],
@@ -191,8 +191,8 @@ fn pos_merge_index_uses_shared_pool_and_preserves_reservation_contract() {
             64,
             true,
             &pool,
-        )
-        .is_err()
+        ),
+        "merge_pending_consensus_actions_with_budget( &mut pending, crate::con...",
     );
     assert!(pending.is_empty());
     assert_eq!(counter.load(Ordering::Acquire), 16);
@@ -202,8 +202,8 @@ fn pos_merge_index_uses_shared_pool_and_preserves_reservation_contract() {
     counter.store(32, Ordering::Release);
     let mut rejected = vec![action];
     let pointer = rejected[0].payload_cbor.as_ptr();
-    assert!(
-        crate::consensus_support::merge_rejected_consensus_actions_with_budget(
+    assert_payload_budget_reservation_err(
+        &crate::consensus_support::merge_rejected_consensus_actions_with_budget(
             &mut pending,
             &mut rejected,
             8,
@@ -211,8 +211,8 @@ fn pos_merge_index_uses_shared_pool_and_preserves_reservation_contract() {
             64,
             true,
             &pool,
-        )
-        .is_err()
+        ),
+        "crate::consensus_support::merge_rejected_consensus_actions_with_budge...",
     );
     assert!(pending.is_empty());
     assert_eq!(counter.load(Ordering::Acquire), 32);
@@ -343,7 +343,7 @@ fn pos_worker_preserves_public_original_when_hook_lock_fails() {
         runtime.submit_consensus_action_payload(1, raw).unwrap();
         panic!("poison execution hook after accepting the action");
     }));
-    assert!(poison.is_err());
+    assert_payload_budget_reservation_err(&poison, "poison");
     assert!(hook.is_poisoned());
 
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -485,7 +485,10 @@ fn pos_proposal_filter_keeps_order_and_refunds_rejected_batch() {
     engine
         .pending_consensus_action_queue_bytes
         .store(33, Ordering::Release);
-    assert!(engine.drain_proposable_consensus_actions(1).is_err());
+    assert_payload_budget_reservation_err(
+        &engine.drain_proposable_consensus_actions(1),
+        "engine.drain_proposable_consensus_actions(1)",
+    );
     assert!(engine.pending_consensus_actions.is_empty());
     assert_eq!(
         engine
@@ -493,4 +496,20 @@ fn pos_proposal_filter_keeps_order_and_refunds_rejected_batch() {
             .load(Ordering::Acquire),
         0
     );
+}
+
+fn assert_payload_budget_reservation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

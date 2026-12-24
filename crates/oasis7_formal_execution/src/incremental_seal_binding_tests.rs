@@ -568,10 +568,11 @@ fn seal_binding_preserves_original_seal_bytes_and_releases_owners() {
 
 #[test]
 fn failed_seal_binding_releases_memory_without_exposing_witness() {
+    let base_parent = parent();
     for mode in 0..5 {
         let memory = MemoryBudget::new(32 << 20, 0).unwrap();
         let source = Empty;
-        let mut initial = parent();
+        let mut initial = base_parent.clone();
         if mode == 4 {
             initial.roots.simulation_tick = 10;
         }

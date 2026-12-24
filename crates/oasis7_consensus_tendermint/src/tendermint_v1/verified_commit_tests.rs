@@ -165,7 +165,10 @@ fn round_commit_continues_height_schedule_and_cold_replay_exactly() {
     );
     assert_eq!(cold_second.block_id(), warm.block_id());
 
-    assert!(verify_commit_certificate_token_v1(&set, &genesis, &second).is_err());
+    assert_tendermint_v1_commit_err(
+        &verify_commit_certificate_token_v1(&set, &genesis, &second),
+        "verify_commit_certificate_token_v1(&set, &genesis, &second)",
+    );
 }
 
 #[test]
@@ -274,17 +277,26 @@ fn schedule_rejects_wrong_fixed_set_parent_epoch_and_height() {
         SigningKey::from_bytes(&[24; 32]),
     ];
     let other_set = validator_set(&other_keys);
-    assert!(verify_commit_certificate_token_v1(&other_set, &genesis, &valid).is_err());
+    assert_tendermint_v1_commit_err(
+        &verify_commit_certificate_token_v1(&other_set, &genesis, &valid),
+        "verify_commit_certificate_token_v1(&other_set, &genesis, &valid)",
+    );
 
     let wrong_parent = certificate_with_block_changes(&set, &keys, &genesis, 1, |candidate| {
         candidate.parent_commit_ref = "88".repeat(32);
     });
-    assert!(verify_commit_certificate_token_v1(&set, &genesis, &wrong_parent).is_err());
+    assert_tendermint_v1_commit_err(
+        &verify_commit_certificate_token_v1(&set, &genesis, &wrong_parent),
+        "verify_commit_certificate_token_v1(&set, &genesis, &wrong_parent)",
+    );
 
     let wrong_epoch = certificate_with_block_changes(&set, &keys, &genesis, 1, |candidate| {
         candidate.authority_epoch = 10;
     });
-    assert!(verify_commit_certificate_token_v1(&set, &genesis, &wrong_epoch).is_err());
+    assert_tendermint_v1_commit_err(
+        &verify_commit_certificate_token_v1(&set, &genesis, &wrong_epoch),
+        "verify_commit_certificate_token_v1(&set, &genesis, &wrong_epoch)",
+    );
 }
 
 #[test]
@@ -370,5 +382,21 @@ fn certificate_with_block_changes(
     BftCommitCertificateV1 {
         proposal: Box::new(proposal),
         precommits,
+    }
+}
+
+fn assert_tendermint_v1_commit_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
