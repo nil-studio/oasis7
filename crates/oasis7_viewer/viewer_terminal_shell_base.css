@@ -1096,3 +1096,58 @@ body {
   background: rgba(244, 193, 93, 0.16);
   color: #fff8e7;
 }
+
+/* Round 20: Subsurface Geological Strata & SensorPack Survey Card */
+.subsurface-discovery-card {
+  display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid rgba(192, 132, 252, 0.34); border-left: 3px solid #c084fc;
+  background: linear-gradient(180deg, rgba(26, 15, 42, 0.72), rgba(9, 17, 24, 0.9));
+}
+.subsurface-site-list { display: grid; gap: 7px; }
+.subsurface-site-row {
+  display: grid; gap: 6px; padding: 7px 9px; border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22); background: rgba(8, 15, 22, 0.72);
+}
+.subsurface-site-row--revealed {
+  border-color: rgba(192, 132, 252, 0.38);
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.12), rgba(8, 15, 22, 0.78));
+}
+.subsurface-site-row--ancient_salvage_cache {
+  border-color: rgba(251, 191, 36, 0.44);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.14), rgba(14, 15, 20, 0.8));
+}
+.subsurface-site-row--masked {
+  border-color: rgba(56, 189, 248, 0.34); border-style: dashed;
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.1), rgba(8, 16, 24, 0.78));
+}
+.subsurface-site-row__head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.subsurface-site-row__title {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: #f8fafc;
+}
+.subsurface-tier-chip {
+  padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  color: #f3e8ff; background: rgba(168, 85, 247, 0.22); border: 1px solid rgba(192, 132, 252, 0.5);
+}
+.subsurface-tier-chip--masked {
+  color: #bae6fd; background: rgba(14, 165, 233, 0.18); border-color: rgba(56, 189, 248, 0.46);
+}
+.subsurface-stack-row, .subsurface-row-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.subsurface-stack-pill {
+  padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+  color: #d1fae5; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(52, 211, 153, 0.36);
+}
+.subsurface-stack-pill--buffer {
+  color: #fef3c7; background: rgba(245, 158, 11, 0.15); border-color: rgba(251, 191, 36, 0.38);
+}
+.subsurface-action-btn {
+  appearance: none; min-height: 25px; padding: 2px 9px; border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.36); background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0; font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
+.subsurface-action-btn--survey {
+  border-color: rgba(56, 189, 248, 0.62); background: rgba(14, 116, 144, 0.36); color: #e0f2fe;
+}
+.subsurface-survey-receipt { font-size: 11.5px; font-weight: 600; color: #6ee7b7; padding-top: 2px; }
+.subsurface-survey-error { font-size: 11.5px; font-weight: 600; color: #fdba74; padding-top: 2px; }

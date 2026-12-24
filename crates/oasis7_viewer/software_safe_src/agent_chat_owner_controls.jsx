@@ -4,6 +4,7 @@ import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.
 import { CanonicalAgentGoal } from "./canonical_agent_goal.jsx";
 import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 import { HarvestUnpackHeader, OutcomeDispatchCard } from "./outcome_dispatch_surface.jsx";
+import { SubsurfaceDiscoverySurface } from "./subsurface_discovery_surface.jsx";
 import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
 import { NextDispatchCliffhangerBar } from "./cliffhanger_relief_surface.jsx";
 import { resolveCliffhangerView } from "./cliffhanger_relief_model.js";
@@ -31,6 +32,7 @@ export function AgentChatOwnerControls(props) {
   };
   return <>
     <Show when={harvestFirst()}><HarvestUnpackHeader view={harvestView()} locale={props.locale} /></Show>
+    <SubsurfaceDiscoverySurface core={props.core} agentId={props.agentId} locale={props.locale} />
     <PreFlightIntentEchoCard core={props.core} locale={props.locale} draftText={props.draftText} liveWorldRevision={props.liveWorldRevision} posture={posture()} onPostureChange={handlePostureChange} />
     <StandingPolicyDilemmaSurface core={props.core} agentId={props.agentId} locale={props.locale} candidateGuardrails={candidateGuardrails()} />
     <Show when={!harvestFirst()}><HarvestUnpackHeader view={harvestView()} locale={props.locale} /></Show>

@@ -1,3 +1,4 @@
+import { drawRoverFieldTelemetry } from "./pixel_world_subsurface_strata.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import {
   pixelWorldReadableAgentLabel,
@@ -346,9 +347,13 @@ export function drawTacticalAgentUnit(
   readableLabel,
   drawPillLabelFn,
   drawCornerBracketsFn,
+  width = 1440,
+  height = 900,
+  cameraState = null,
 ) {
   const role = classifyAgentChassisRole(agent, renderState);
   const health = resolveAgentOperationalHealth(agent, renderState);
+  drawRoverFieldTelemetry(context, agent, point, index, role, health, renderState, width, height, cameraState, animationMs);
   const pulse = 1 + (0.05 * Math.sin((animationMs / 260) + index));
   const scale = (isSelected ? 1.12 : 1) * pulse;
 

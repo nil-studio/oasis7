@@ -1,5 +1,6 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
+import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
 import {
   drawCrystallineOreFragment,
   drawHotspotMicroCallout,
@@ -564,7 +565,7 @@ function drawBridgeFrame(
     const isSelected = renderState.selection?.kind === "location" && renderState.selection?.id === location.id;
     const isHovered = hoverSelection?.kind === "location" && hoverSelection?.id === location.id;
     const locLabel = pixelWorldReadableLocationLabel(location, location.id, isZh);
-    drawSubsurfaceGeodeHalo(context, location, point, animationMs);
+    drawSubsurfaceStrataOverlay(context, location, point, renderState, isSelected, isHovered, isZh, animationMs, width, drawPillLabel);
     drawTacticalLocationHub(
       context, location, point, renderState, isSelected, isHovered, isZh, animationMs, locLabel, width, drawPillLabel, drawCornerBrackets,
     );
@@ -580,7 +581,7 @@ function drawBridgeFrame(
     const isHovered = hoverSelection?.kind === "agent" && hoverSelection?.id === agent.id;
     const agentLabel = pixelWorldReadableAgentLabel(agent, agent.id, isZh);
     drawTacticalAgentUnit(
-      context, agent, point, index, renderState, isSelected, isHovered, isZh, animationMs, agentLabel, drawPillLabel, drawCornerBrackets,
+      context, agent, point, index, renderState, isSelected, isHovered, isZh, animationMs, agentLabel, drawPillLabel, drawCornerBrackets, width, height, cameraState,
     );
   }
 

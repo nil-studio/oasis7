@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import {
   pixelWorldReadableAgentLabel,
@@ -9,6 +9,12 @@ import {
 import { pixelWorldHotspotKindLabel } from "./pixel_world_hotspot.jsx";
 import { classifyFacilityVisualRole, describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
 import { isDepotDegraded } from "./pixel_world_tactical_units.js";
+import { resolveSubsurfaceDiscoverySummary } from "./outcome_dispatch_model.js";
+import {
+  describeSubsurfaceHoverBadge,
+  resolveLocationSubsurfaceState,
+  syncSubsurfaceStrataOverlay,
+} from "./pixel_world_subsurface_strata.js";
 
 function tr(locale, zh, en) {
   return core.isLocaleZh(locale) ? zh : en;
@@ -176,12 +182,13 @@ export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
     const stationedCount = (visualState.agents || []).filter((a) => a.location_id === hoverRef.id).length;
     const stationedCopy = stationedCount > 0 ? tr(locale, ` · 驻留 ${stationedCount}`, ` · ${stationedCount} stationed`) : "";
     const depotMeta = describeDepotChip(findLocationDepot(visualState, loc), locale);
+    const subBadge = describeSubsurfaceHoverBadge(resolveLocationSubsurfaceState(loc, visualState), isZh);
     if (depotMeta) {
-      statusChip = `${depotMeta.chip}${stationedCopy}`;
+      statusChip = `${depotMeta.chip}${subBadge ? ` · ${subBadge.chip}` : ""}${stationedCopy}`;
       statusTone = depotMeta.tone;
-    } else if (loc?.subsurface_pocket_revealed) {
-      statusChip = `${tr(locale, "⬡ 富矿袋", "⬡ Rich Pocket")}${stationedCopy}`;
-      statusTone = "accent";
+    } else if (subBadge) {
+      statusChip = `${subBadge.chip}${stationedCopy}`;
+      statusTone = subBadge.tone;
     }
   } else if (hoverRef.kind === "module_visual") {
     const mod = (visualState.moduleVisualEntities || []).find((m) => m.id === hoverRef.id);
@@ -430,15 +437,20 @@ export function PixelWorldRadarSvg(props) {
           const isSel = () => selection()?.kind === "location" && selection()?.id === loc.id;
           const depotMeta = () => describeDepotChip(depotForLoc(loc), props.locale());
           const isDeg = () => Boolean(depotMeta()?.degraded);
+          const subState = () => resolveLocationSubsurfaceState(loc, rs());
+          const subBadge = () => describeSubsurfaceHoverBadge(subState(), isZh());
           return pt ? (
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`location:${loc.id}`}
               data-radar-degraded={isDeg() ? "true" : undefined}
+              data-radar-subsurface={subState().mode !== "none" ? subState().mode : undefined}
               onMouseOver={() => props.onHoverNode?.({
-                badge: depotMeta()?.chip || tr(props.locale(), "地点", "Hub"),
+                badge: depotMeta()?.chip
+                  ? (subBadge() ? `${depotMeta().chip} · ${subBadge().chip}` : depotMeta().chip)
+                  : (subBadge()?.chip || tr(props.locale(), "地点", "Hub")),
                 label: pixelWorldReadableLocationLabel(loc, loc.id, isZh()),
-                tone: isDeg() ? "warn" : "good",
+                tone: isDeg() ? "warn" : (subBadge()?.tone || "good"),
               })}
               onClick={(e) => {
                 e.stopPropagation();
@@ -450,6 +462,12 @@ export function PixelWorldRadarSvg(props) {
                 panToWorldPos(loc.pos);
               }}
             >
+              <Show when={subState().mode === "revealed"}>
+                <circle cx={pt.x} cy={pt.y} r="8.2" fill="rgba(192, 132, 252, 0.22)" stroke="#c084fc" stroke-width="1.15" />
+              </Show>
+              <Show when={subState().mode === "masked"}>
+                <circle cx={pt.x} cy={pt.y} r="8" fill="rgba(56, 189, 248, 0.14)" stroke="#38bdf8" stroke-width="1.05" stroke-dasharray="2.5 1.8" />
+              </Show>
               <Show when={isDeg()}>
                 <circle cx={pt.x} cy={pt.y} r="7" fill="rgba(251, 146, 60, 0.18)" stroke="rgba(251, 146, 60, 0.65)" stroke-width="0.9" />
               </Show>
@@ -544,6 +562,12 @@ export function PixelWorldTacticalRadar(props) {
   const [collapsed, setCollapsed] = createSignal(false);
   const [radarHover, setRadarHover] = createSignal(null);
   const rs = () => props.renderState?.();
+  createEffect(() => {
+    core.state.revision;
+    const gp = core.state.snapshot?.player_gameplay;
+    const sub = resolveSubsurfaceDiscoverySummary(gp, props.locale?.() || "en");
+    syncSubsurfaceStrataOverlay({ reveals: sub.items, maskedSiteIds: sub.maskedSiteIds });
+  });
   const hasEntities = () => Boolean((rs()?.locations?.length || 0) + (rs()?.agents?.length || 0) > 0);
   const alertCount = () => (rs()?.visual_hotspots?.length || rs()?.visualHotspots?.length || 0);
   return (

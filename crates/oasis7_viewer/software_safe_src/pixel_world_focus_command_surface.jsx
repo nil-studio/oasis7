@@ -10,6 +10,7 @@ import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
 import { NextDispatchCliffhangerBar } from "./cliffhanger_relief_surface.jsx";
 import { resolveCliffhangerView } from "./cliffhanger_relief_model.js";
 import { HarvestUnpackHeader, OutcomeDispatchCard } from "./outcome_dispatch_surface.jsx";
+import { SubsurfaceDiscoverySurface } from "./subsurface_discovery_surface.jsx";
 import { resolveHarvestUnpackView, resolveOutcomeDispatchView } from "./outcome_dispatch_model.js";
 import {
   pixelWorldReadableAgentLabel,
@@ -356,6 +357,12 @@ export function PixelWorldFocusCommandSurface(props) {
           {(rec) => <AgentServiceRecordBadges view={rec()} locale={locale()} showSignature={true} />}
         </Show>
         <NextDispatchCliffhangerBar view={resolveCliffhangerView(core.state.snapshot?.player_gameplay, locale())} locale={locale()} />
+        <SubsurfaceDiscoverySurface
+          core={core}
+          agentId={agentId()}
+          locale={locale()}
+          onLocateSite={(siteId) => selectFocusTarget({ kind: "location", id: siteId })}
+        />
         <Show when={(() => {
           const gp = core.state.snapshot?.player_gameplay;
           const hv = resolveHarvestUnpackView(gp, locale());
