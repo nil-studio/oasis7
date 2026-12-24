@@ -479,15 +479,6 @@
         "elapsed_ms": 20
       },
       {
-        "package": "oasis7_protected_bft_legacy",
-        "target_kind": "lib",
-        "target_name": "oasis7_protected_bft_legacy",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 4000
-      },
-      {
         "package": "oasis7_protocol_tools",
         "target_kind": "bin",
         "target_name": "oasis7_chain_transfer_submit_client",
