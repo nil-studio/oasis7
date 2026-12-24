@@ -1156,6 +1156,7 @@ pub use paged_actions::{
 };
 
 mod spatial_beacon_conflict_runtime;
+mod spatial_storm_director;
 
 #[cfg(all(test, unix))]
 #[path = "incremental_action_physical_tests.rs"]

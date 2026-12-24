@@ -194,6 +194,8 @@ pub mod snapshot_delta;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod spatial_beacon_conflict;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod spatial_storm_upside;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod standing_policy {
     pub use oasis7_agent_api::dilemma_projection::*;
     pub use oasis7_agent_api::standing_policy::*;
