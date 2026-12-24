@@ -30,9 +30,6 @@ impl NodeRuntime {
         if self.bft_v3_config.is_some() {
             return crate::node_bft_v3_runtime::start(self);
         }
-        if self.bft_v2_config.is_some() {
-            return crate::node_bft_v2_runtime::start(self);
-        }
         if self.bft_config.is_some() {
             return crate::node_bft_runtime::start(self);
         }

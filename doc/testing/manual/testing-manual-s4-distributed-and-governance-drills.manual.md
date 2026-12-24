@@ -38,7 +38,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_consensus_tendermint --lib tendermint_
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib governance_bft_parent -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib candidate_projection -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_protected_bft_legacy --lib protected_bft_v2 -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib node_bft_v2 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib bft_v3 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_node_replication --lib node_bft_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib driver_bft_v2 -- --test-threads=1
 ```
@@ -77,7 +77,7 @@ env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib wire3_for
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_read -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_bft_header_cli -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_runtime --lib governance_bft_parent -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test --locked -p oasis7_node --lib node_bft_v2 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test --locked -p oasis7_node --lib bft_v3 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_node_replication --lib node_bft_v2 -- --test-threads=1
 ```
 

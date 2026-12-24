@@ -109,17 +109,14 @@ impl NodeRuntime {
         if self.bft_config.is_some() {
             self.validate_bft_payload_admission(payload)?;
         }
-        if self.bft_v2_config.is_some() {
-            self.validate_bft_v2_payload_admission(payload)?;
-        }
         if self.bft_v3_config.is_some() {
             self.validate_bft_v3_payload_admission(payload)?;
         }
         let envelope = governance_auth::decode_authenticated_payload(&self.config, payload)?;
-        // BFT V2 and V3 each perform stateful validation through their own
-        // execution hook. The ordinary governance preflight uses a different
-        // parent projection, so it is not applied to these profiles.
-        if self.bft_v2_config.is_none() && self.bft_v3_config.is_none() {
+        // BFT V3 performs stateful validation through its own execution hook.
+        // The ordinary governance preflight uses a different parent projection,
+        // so it is not applied to that profile.
+        if self.bft_v3_config.is_none() {
             governance_auth::preflight(self, payload, &envelope)?;
         }
         Ok(())
@@ -203,58 +200,6 @@ impl NodeRuntime {
                     .checked_add(action.payload_cbor.len())
                     .ok_or_else(|| NodeError::Consensus {
                         reason: "BFT local action byte accounting overflow".into(),
-                    })?;
-                rejected.push(action.action_id);
-            }
-        }
-        retain_selected_originals(pending, &selected, ordered);
-        release_action_payload_bytes(pending_bytes, released_bytes);
-        Ok((selected, rejected))
-    }
-
-    pub(crate) fn canonicalize_bft_v2_local_actions(
-        pending: &mut Vec<NodeConsensusAction>,
-        pending_bytes: &AtomicUsize,
-        hook: &mut dyn NodeExecutionHook,
-        schedule: &oasis7_consensus::tendermint_v2::BftHeightProposerScheduleV2,
-    ) -> Result<(Vec<NodeConsensusAction>, Vec<u64>), NodeError> {
-        let ordered = ordered_local_indices(pending)?;
-
-        // Check the cursor even when the queue is empty. Candidate-by-candidate
-        // validation below may discard a stale action, but must not disguise a
-        // broken execution cursor as an empty proposal.
-        hook.validate_bft_v2_action_batch(schedule, &[])
-            .map_err(|reason| NodeError::Consensus { reason })?;
-
-        let mut selected = selection_buffer(ordered.len())?;
-        let mut rejected = selection_buffer(ordered.len())?;
-        let mut released_bytes = 0usize;
-        for &index in &ordered {
-            let action = &pending[index];
-            if selected
-                .last()
-                .is_some_and(|previous: &NodeConsensusAction| {
-                    previous.action_id == action.action_id
-                })
-            {
-                released_bytes = released_bytes
-                    .checked_add(action.payload_cbor.len())
-                    .ok_or_else(|| NodeError::Consensus {
-                        reason: "BFT V2 local action byte accounting overflow".into(),
-                    })?;
-                continue;
-            }
-
-            selected.push((*action).clone());
-            if hook
-                .validate_bft_v2_action_batch(schedule, &selected)
-                .is_err()
-            {
-                drop(selected.pop());
-                released_bytes = released_bytes
-                    .checked_add(action.payload_cbor.len())
-                    .ok_or_else(|| NodeError::Consensus {
-                        reason: "BFT V2 local action byte accounting overflow".into(),
                     })?;
                 rejected.push(action.action_id);
             }

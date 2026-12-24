@@ -6644,7 +6644,6 @@ dependencies = [
  "oasis7_formal_bft",
  "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
- "oasis7_protected_bft_legacy",
  "oasis7_proto",
  "postgres",
  "serde",
