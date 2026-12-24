@@ -677,3 +677,140 @@ fn assert_budgeted_cbor_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+fn encode_rfc8949_u128_pair(pair: [u128; 2]) -> Vec<u8> {
+    let mut out = vec![0x82];
+    for value in pair {
+        if let Ok(v64) = u64::try_from(value) {
+            out.extend_from_slice(&serde_cbor::to_vec(&v64).expect("encode u64"));
+        } else {
+            let be = value.to_be_bytes();
+            let first = be.iter().position(|&b| b != 0).unwrap_or(15);
+            let slice = &be[first..];
+            out.push(0xc2);
+            out.push(0x40 | (slice.len() as u8));
+            out.extend_from_slice(slice);
+        }
+    }
+    out
+}
+
+fn read_u128_entry(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<u128> {
+    frame.u128_scalar(span, depth)
+}
+
+fn read_u128_root(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<[u128; 2]> {
+    frame.fixed_array(span, 0, read_u128_entry)
+}
+
+fn read_decimal_u128_entry(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<u128> {
+    frame.decimal_u128(span, depth)
+}
+
+fn read_decimal_u128_root(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+) -> DecodeResult<[u128; 2]> {
+    frame.fixed_array(span, 0, read_decimal_u128_entry)
+}
+
+#[test]
+fn budgeted_cbor_decodes_canonical_u128_and_rejects_noncanonical_tag2() {
+    let budget = MemoryBudget::new(64 * 1024, 0).unwrap();
+    let max = size_of::<[u128; 2]>();
+    for expected in [
+        [0_u128, 23_u128],
+        [u128::from(u64::MAX), u128::from(u64::MAX) + 1],
+        [10_000_000_000_000_000_000_u128, u128::MAX],
+    ] {
+        let bytes = encode_rfc8949_u128_pair(expected);
+        let mut limits = work(4096, 256);
+        let decoded = decode_budgeted_cbor_root(
+            &bytes,
+            &budget,
+            &mut limits,
+            &mut || false,
+            max,
+            read_u128_root,
+        )
+        .expect("decode u128 pair");
+        assert_eq!(*decoded.value(), expected);
+
+        let dec_wire =
+            serde_cbor::to_vec(&[expected[0].to_string(), expected[1].to_string()]).unwrap();
+        let mut dec_limits = work(4096, 256);
+        let dec_decoded = decode_budgeted_cbor_root(
+            &dec_wire,
+            &budget,
+            &mut dec_limits,
+            &mut || false,
+            max,
+            read_decimal_u128_root,
+        )
+        .expect("decode decimal u128 pair");
+        assert_eq!(*dec_decoded.value(), expected);
+    }
+
+    fn read_single_u128(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<u128> {
+        frame.u128_scalar(span, 0)
+    }
+    fn read_single_decimal_u128(
+        frame: &mut DecodeFrame<'_, '_>,
+        span: CborSpan,
+    ) -> DecodeResult<u128> {
+        frame.decimal_u128(span, 0)
+    }
+
+    for bad in [
+        vec![0xc2, 0x48, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+        vec![0xc2, 0x49, 0x00, 1, 2, 3, 4, 5, 6, 7, 8],
+        {
+            let mut v = vec![0xc2, 0x51];
+            v.extend_from_slice(&[0xff; 17]);
+            v
+        },
+    ] {
+        let mut limits = work(4096, 256);
+        let res = decode_budgeted_cbor_root(
+            &bad,
+            &budget,
+            &mut limits,
+            &mut || false,
+            size_of::<u128>(),
+            read_single_u128,
+        );
+        assert!(res.is_err(), "expected error for {bad:02x?}");
+    }
+
+    for bad_str in [
+        "",
+        "00",
+        "01",
+        "+1",
+        " 1",
+        "340282366920938463463374607431768211456",
+    ] {
+        let wire = serde_cbor::to_vec(&bad_str).unwrap();
+        let mut limits = work(4096, 256);
+        assert!(
+            decode_budgeted_cbor_root(
+                &wire,
+                &budget,
+                &mut limits,
+                &mut || false,
+                size_of::<u128>(),
+                read_single_decimal_u128,
+            )
+            .is_err(),
+            "expected rejection for {bad_str:?}"
+        );
+    }
+}

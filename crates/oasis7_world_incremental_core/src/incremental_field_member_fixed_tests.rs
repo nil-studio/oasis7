@@ -166,3 +166,60 @@ fn fixed_u64x7_is_entry_only_fixed_length_and_cancellable() {
     ));
     assert!(cancelled.get());
 }
+
+#[test]
+fn u128_and_identity_u128_triple_member_records_roundtrip_above_u64_max() {
+    let memory = MemoryBudget::new(2 << 20, 4096).unwrap();
+    let mut pages = Pages::new(&memory);
+    let limits = MemberRecordLimitsV1 {
+        semantic_bytes: 1024,
+        payload_bytes: 1024,
+        record_bytes: 4096,
+    };
+    let large = 10_000_000_000_000_000_000_u128;
+    let triple = [large, u128::from(u64::MAX) + 77, u128::MAX];
+    let rec = write_member_record_v1(
+        descriptor(WorldFieldRecordKindV1::Entry),
+        WorldFieldRecordKindV1::Entry,
+        "oc:pk:alice",
+        MemberPayloadRefV1::IdentityU128Triple {
+            identity: "oc:pk:alice",
+            amounts: triple,
+        },
+        &mut MemberRecordWriteContext {
+            sink: &mut pages,
+            memory: &memory,
+            io: &mut quota(),
+            key_work: &mut SemanticKeyBudget {
+                bytes_remaining: 4096,
+            },
+            limits,
+            cancelled: || false,
+        },
+    )
+    .unwrap();
+    let mut io = quota();
+    let mut values = ValueReadContext {
+        source: &pages,
+        memory: &memory,
+        class: MemoryClass::Ordinary,
+        io: &mut io,
+    };
+    let mut id_out = Vec::new();
+    let (id_len, actual) = crate::incremental_identity_amounts::read_identity_u128_amounts(
+        &rec.value_root,
+        &rec.field_key,
+        &mut values,
+        MemberReadProfileV1 {
+            codec: MemberPayloadCodecV1::IdentityU128Triple,
+            semantic_bytes: rec.info.semantic_bytes,
+            limits,
+        },
+        &mut id_out,
+        &mut || false,
+    )
+    .unwrap();
+    assert_eq!(id_len, "oc:pk:alice".len() as u64);
+    assert_eq!(id_out, b"oc:pk:alice");
+    assert_eq!(actual, triple);
+}

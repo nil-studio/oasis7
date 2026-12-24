@@ -1,5 +1,26 @@
 //! Budgeted definite-CBOR construction primitives for reviewed owner roots.
 //! The frame is not an allocator sandbox for arbitrary Rust callbacks.
+// dark: #10865
+pub fn parse_canonical_decimal_u128(text: &str) -> Result<u128, &'static str> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || bytes.len() > 39 {
+        return Err("u128 decimal length");
+    }
+    if bytes.len() > 1 && bytes[0] == b'0' {
+        return Err("u128 decimal leading zero");
+    }
+    let mut acc = 0_u128;
+    for &b in bytes {
+        if !b.is_ascii_digit() {
+            return Err("u128 decimal digit");
+        }
+        acc = acc
+            .checked_mul(10)
+            .and_then(|v| v.checked_add(u128::from(b - b'0')))
+            .ok_or("u128 decimal overflow")?;
+    }
+    Ok(acc)
+}
 use crate::cbor_decode_preflight::{
     CBOR_DEPTH_CEILING, CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1,
 };
@@ -195,6 +216,11 @@ impl<'b> DecodeFrame<'b, '_> {
             (7, 21) => Ok(true),
             _ => Err(invalid()),
         }
+    }
+    // dark: #10865
+    pub fn decimal_u128(&mut self, s: CborSpan, depth: usize) -> DecodeResult<u128> {
+        let raw = self.text(s, depth)?;
+        parse_canonical_decimal_u128(raw).map_err(|_| invalid())
     }
 
     pub fn null(&mut self, span: CborSpan, depth: usize) -> DecodeResult<bool> {
@@ -423,6 +449,23 @@ impl<'b> DecodeFrame<'b, '_> {
                     at = self.skip(at, depth + 1)?;
                 }
             }
+            6 if n == 2 => {
+                let inner_b = *self.bytes.get(at).ok_or_else(invalid)?;
+                if (inner_b >> 5) != 2 {
+                    return Err(invalid());
+                }
+                let len = (inner_b & 31) as usize;
+                if !(9..=16).contains(&len) {
+                    return Err(invalid());
+                }
+                let start = at.checked_add(1).ok_or_else(invalid)?;
+                at = start.checked_add(len).ok_or_else(invalid)?;
+                let payload = self.bytes.get(start..at).ok_or_else(invalid)?;
+                if payload.first().copied().unwrap_or(0) == 0 {
+                    return Err(invalid());
+                }
+                self.work(1 + len, depth + 1)?;
+            }
             _ => return Err(invalid()),
         }
         Ok(at)
@@ -433,6 +476,41 @@ impl<'b> DecodeFrame<'b, '_> {
             return Err(invalid());
         }
         Ok((m, n))
+    }
+    // dark: #10865
+    pub fn u128_scalar(&mut self, s: CborSpan, depth: usize) -> DecodeResult<u128> {
+        let (m, n, at) = self.head(s.start, depth)?;
+        match m {
+            0 => {
+                if at != s.end {
+                    return Err(invalid());
+                }
+                Ok(u128::from(n))
+            }
+            6 if n == 2 => {
+                let inner_b = *self.bytes.get(at).ok_or_else(invalid)?;
+                if (inner_b >> 5) != 2 {
+                    return Err(invalid());
+                }
+                let len = (inner_b & 31) as usize;
+                if !(9..=16).contains(&len) {
+                    return Err(invalid());
+                }
+                let start = at.checked_add(1).ok_or_else(invalid)?;
+                if start.checked_add(len) != Some(s.end) {
+                    return Err(invalid());
+                }
+                let payload = self.bytes.get(start..s.end).ok_or_else(invalid)?;
+                if payload.first().copied().unwrap_or(0) == 0 {
+                    return Err(invalid());
+                }
+                self.work(1 + len, depth + 1)?;
+                Ok(payload
+                    .iter()
+                    .fold(0_u128, |acc, byte| (acc << 8) | u128::from(*byte)))
+            }
+            _ => Err(invalid()),
+        }
     }
     pub fn text(&mut self, s: CborSpan, depth: usize) -> DecodeResult<&'b str> {
         let (m, n, start) = self.head(s.start, depth)?;
