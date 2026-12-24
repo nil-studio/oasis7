@@ -3,7 +3,7 @@ use oasis7_wasm_executor::{WasmEngineKind, WasmExecutor, WasmExecutorConfig};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
-pub(crate) struct GuardedExecutionPolicy {
+pub struct GuardedExecutionPolicy {
     pub profile_version: u32,
     pub engine: &'static str,
     pub max_fuel: u64,
@@ -18,7 +18,7 @@ pub(crate) struct GuardedExecutionPolicy {
     pub checkpoint_keep: usize,
 }
 impl GuardedExecutionPolicy {
-    pub(crate) fn current() -> Self {
+    pub fn current() -> Self {
         Self {
             profile_version: 3,
             engine: "wasmtime",
@@ -34,7 +34,7 @@ impl GuardedExecutionPolicy {
             checkpoint_keep: 4,
         }
     }
-    pub(crate) fn executor(&self) -> Result<WasmExecutor, String> {
+    pub fn executor(&self) -> Result<WasmExecutor, String> {
         if self.engine != "wasmtime"
             || self.wall_clock_results
             || !self.relaxed_simd_deterministic
@@ -54,16 +54,16 @@ impl GuardedExecutionPolicy {
         WasmExecutor::new_for_deterministic_replay(config).map_err(|e| e.to_string())
     }
 }
-pub(crate) fn executable_digest() -> Result<String, String> {
-    #[cfg(test)]
+pub fn executable_digest() -> Result<String, String> {
     if let Some(digest) = tests::fixture_image_digest() {
         return Ok(digest);
     }
     oasis7_executable_image::executable_digest()
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[doc(hidden)]
+pub mod tests {
+    #[cfg(test)]
     use super::*;
 
     thread_local! {
@@ -78,7 +78,7 @@ pub(crate) mod tests {
 
     /// Build and inspect a synthetic fixture for a separate shipping executable.
     /// The child independently verifies its loaded image through the normal CLI.
-    pub(crate) fn with_fixture_image_digest<T>(digest: String, run: impl FnOnce() -> T) -> T {
+    pub fn with_fixture_image_digest<T>(digest: String, run: impl FnOnce() -> T) -> T {
         struct Restore(Option<String>);
         impl Drop for Restore {
             fn drop(&mut self) {
@@ -90,6 +90,7 @@ pub(crate) mod tests {
         run()
     }
 
+    #[cfg(test)]
     #[test]
     fn fixture_image_digest_is_thread_local_and_restored() {
         let original = executable_digest();
@@ -103,6 +104,7 @@ pub(crate) mod tests {
         assert_eq!(executable_digest(), original);
     }
 
+    #[cfg(test)]
     #[test]
     fn original_native_policy_binds_anonymous_heap_initialization() {
         let policy = GuardedExecutionPolicy::current();

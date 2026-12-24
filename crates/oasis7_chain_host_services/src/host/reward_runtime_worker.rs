@@ -28,7 +28,7 @@ use super::reward_runtime_settlement::{
 };
 
 #[derive(Debug, Clone, Serialize)]
-pub(crate) struct RewardRuntimeMetricsSnapshot {
+pub struct RewardRuntimeMetricsSnapshot {
     pub enabled: bool,
     pub metrics_available: bool,
     pub report_dir: String,
@@ -78,10 +78,10 @@ impl RewardRuntimeMetricsSnapshot {
     }
 }
 
-pub(crate) type SharedRewardRuntimeMetrics = Arc<Mutex<RewardRuntimeMetricsSnapshot>>;
+pub type SharedRewardRuntimeMetrics = Arc<Mutex<RewardRuntimeMetricsSnapshot>>;
 
 #[derive(Debug, Clone)]
-pub(crate) struct RewardRuntimeWorkerConfig {
+pub struct RewardRuntimeWorkerConfig {
     pub enabled: bool,
     pub poll_interval: Duration,
     pub world_id: String,
@@ -101,15 +101,13 @@ pub(crate) struct RewardRuntimeWorkerConfig {
 }
 
 #[derive(Debug)]
-pub(crate) struct RewardRuntimeWorker {
+pub struct RewardRuntimeWorker {
     stop_tx: Sender<()>,
     error_rx: Receiver<String>,
     join_handle: Option<thread::JoinHandle<()>>,
 }
 
-pub(crate) fn init_shared_metrics(
-    config: &RewardRuntimeWorkerConfig,
-) -> SharedRewardRuntimeMetrics {
+pub fn init_shared_metrics(config: &RewardRuntimeWorkerConfig) -> SharedRewardRuntimeMetrics {
     let snapshot = if config.enabled {
         RewardRuntimeMetricsSnapshot::enabled(config.report_dir.as_path())
     } else {
@@ -118,16 +116,14 @@ pub(crate) fn init_shared_metrics(
     Arc::new(Mutex::new(snapshot))
 }
 
-pub(crate) fn snapshot_metrics(
-    metrics: &SharedRewardRuntimeMetrics,
-) -> RewardRuntimeMetricsSnapshot {
+pub fn snapshot_metrics(metrics: &SharedRewardRuntimeMetrics) -> RewardRuntimeMetricsSnapshot {
     match metrics.lock() {
         Ok(locked) => locked.clone(),
         Err(_) => RewardRuntimeMetricsSnapshot::disabled(Path::new("")),
     }
 }
 
-pub(crate) fn start_reward_runtime_worker(
+pub fn start_reward_runtime_worker(
     node_runtime: Arc<Mutex<NodeRuntime>>,
     config: RewardRuntimeWorkerConfig,
     metrics: SharedRewardRuntimeMetrics,
@@ -154,9 +150,7 @@ pub(crate) fn start_reward_runtime_worker(
     }))
 }
 
-pub(crate) fn poll_worker_error(
-    worker: &mut RewardRuntimeWorker,
-) -> Result<Option<String>, String> {
+pub fn poll_worker_error(worker: &mut RewardRuntimeWorker) -> Result<Option<String>, String> {
     match worker.error_rx.try_recv() {
         Ok(err) => Ok(Some(format!("reward runtime worker failed: {err}"))),
         Err(TryRecvError::Disconnected) => {
@@ -182,7 +176,7 @@ pub(crate) fn poll_worker_error(
     }
 }
 
-pub(crate) fn stop_reward_runtime_worker(worker: &mut Option<RewardRuntimeWorker>) {
+pub fn stop_reward_runtime_worker(worker: &mut Option<RewardRuntimeWorker>) {
     let Some(mut worker) = worker.take() else {
         return;
     };

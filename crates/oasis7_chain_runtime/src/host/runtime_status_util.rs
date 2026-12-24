@@ -8,12 +8,7 @@ pub(super) fn consensus_status_to_string(status: PosConsensusStatus) -> String {
     }
 }
 
-pub(super) fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
-}
+pub(super) use oasis7_chain_host_services::now_unix_ms;
 
 pub(super) fn print_runtime_ready_summary(
     options: &CliOptions,

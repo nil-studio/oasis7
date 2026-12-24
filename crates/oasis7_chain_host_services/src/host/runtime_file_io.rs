@@ -6,20 +6,20 @@ use sha2::{Digest, Sha256};
 
 #[path = "runtime_file_publication.rs"]
 mod publication;
-#[cfg(test)]
-pub(crate) use publication::{PublicationStep, with_observer};
+#[doc(hidden)]
+pub use publication::{PublicationStep, with_observer};
 
-pub(crate) fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     publication::write(path, bytes)
 }
 
 #[cfg(not(windows))]
-pub(crate) fn platform_atomic_replace(temp: &Path, target: &Path) -> io::Result<()> {
+pub fn platform_atomic_replace(temp: &Path, target: &Path) -> io::Result<()> {
     fs::rename(temp, target)
 }
 
 #[cfg(windows)]
-pub(crate) fn platform_atomic_replace(temp: &Path, target: &Path) -> io::Result<()> {
+pub fn platform_atomic_replace(temp: &Path, target: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
         MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
@@ -45,7 +45,7 @@ pub(crate) fn platform_atomic_replace(temp: &Path, target: &Path) -> io::Result<
     Ok(())
 }
 
-pub(crate) fn sha256_file_hex(path: &Path) -> io::Result<String> {
+pub fn sha256_file_hex(path: &Path) -> io::Result<String> {
     let file = fs::File::open(path)?;
     let mut reader = BufReader::new(file);
     let mut hasher = Sha256::new();
@@ -61,13 +61,13 @@ pub(crate) fn sha256_file_hex(path: &Path) -> io::Result<String> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Sha256DirTree {
-    pub(crate) sha256_tree: String,
-    pub(crate) file_count: u64,
-    pub(crate) total_bytes: u64,
+pub struct Sha256DirTree {
+    pub sha256_tree: String,
+    pub file_count: u64,
+    pub total_bytes: u64,
 }
 
-pub(crate) fn sha256_dir_tree_hex(path: &Path) -> io::Result<Sha256DirTree> {
+pub fn sha256_dir_tree_hex(path: &Path) -> io::Result<Sha256DirTree> {
     let mut files = Vec::new();
     collect_files(path, &mut files)?;
     files.sort();

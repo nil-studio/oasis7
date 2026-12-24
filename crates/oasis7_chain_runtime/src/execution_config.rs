@@ -1,19 +1,13 @@
 //! Explicit execution policy and retention values assembled by the chain host.
-use oasis7_proto::storage_profile::{StorageProfile, StorageProfileConfig};
+#[cfg(test)]
+use oasis7_proto::storage_profile::StorageProfile;
+use oasis7_proto::storage_profile::StorageProfileConfig;
 use oasis7_runtime::ReleaseSecurityPolicy;
 
-pub const EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER: &str = "retention-degraded";
-pub const EXECUTION_BRIDGE_RETENTION_IN_PROGRESS_MARKER: &str = "retention-in-progress";
-
-pub fn release_security_policy_for_storage_profile(
-    profile: StorageProfile,
-) -> ReleaseSecurityPolicy {
-    if matches!(profile, StorageProfile::ReleaseDefault) {
-        ReleaseSecurityPolicy::production_hardened()
-    } else {
-        ReleaseSecurityPolicy::default()
-    }
-}
+pub use oasis7_chain_host_services::{
+    EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER, EXECUTION_BRIDGE_RETENTION_IN_PROGRESS_MARKER,
+    release_security_policy_for_storage_profile,
+};
 
 #[derive(Clone, Default)]
 pub struct DevLocalParticipantConfig {

@@ -174,7 +174,7 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；产品承接子范围�
 
 ## 4. Technical Specifications
 - Architecture Overview: WASM observability 采用与 storage/traffic 一致的本地 cumulative snapshot 模型。build timing 进入 metadata/receipt；executor/router timing 在进程内聚合为共享 snapshot；`oasis7_chain_runtime` 负责通过 `/v1/chain/status.wasm` 暴露 bounded machine-readable 状态；外部脚本再将累计 counters 转换为窗口 summary。
-- Integration Points: `tools/wasm_build_suite/src/lib.rs`、`crates/oasis7_wasm_executor/src/lib.rs`、`crates/oasis7_wasm_router/src/lib.rs`、`crates/oasis7_chain_runtime/src/host/status_payload.rs`、`crates/oasis7_chain_runtime/src/host/storage_metrics.rs`、`doc/world-runtime/templates/runtime-release-gate-metrics-template.md`、`tools/wasm_module_observe`、`scripts/oasis7-wasm-module-observe.sh`、`crates/oasis7_builtin_wasm_modules/_templates/module_observe.json`、`crates/oasis7_builtin_wasm_modules/m1_rule_move/observability/module_observe.json` 及对应 GitHub task issue / Project。
+- Integration Points: `tools/wasm_build_suite/src/lib.rs`、`crates/oasis7_wasm_executor/src/lib.rs`、`crates/oasis7_wasm_router/src/lib.rs`、`crates/oasis7_chain_runtime/src/host/status_payload.rs`、`crates/oasis7_chain_host_services/src/host/storage_metrics.rs`、`doc/world-runtime/templates/runtime-release-gate-metrics-template.md`、`tools/wasm_module_observe`、`scripts/oasis7-wasm-module-observe.sh`、`crates/oasis7_builtin_wasm_modules/_templates/module_observe.json`、`crates/oasis7_builtin_wasm_modules/m1_rule_move/observability/module_observe.json` 及对应 GitHub task issue / Project。
 - Edge Cases & Error Handling:
   - metrics lock 中毒：返回 `degraded_reason`，不得阻断正常 module call。
   - 节点重启 / `observed_since_unix_ms` 变化：外部 summary 自动缩窗，避免负 delta 或跨重启伪增量。

@@ -8,7 +8,7 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PublicationStep {
+pub enum PublicationStep {
     Written,
     FileSynced,
     Renamed,
@@ -63,25 +63,18 @@ fn confirm_namespace(_parent: &Path) -> io::Result<()> {
     // This is deliberately NOT an fsync-directory or power-loss capability.
     Ok(())
 }
-#[cfg(not(test))]
-fn observe(_step: PublicationStep, _path: &Path) -> io::Result<()> {
-    Ok(())
-}
-#[cfg(test)]
 type Observer = Box<dyn FnMut(PublicationStep, &Path) -> io::Result<()>>;
-#[cfg(test)]
 std::thread_local! {
     static OBSERVER: std::cell::RefCell<Option<Observer>> = const { std::cell::RefCell::new(None) };
 }
-#[cfg(test)]
 fn observe(step: PublicationStep, path: &Path) -> io::Result<()> {
     OBSERVER.with(|observer| match observer.borrow_mut().as_mut() {
         Some(f) => f(step, path),
         None => Ok(()),
     })
 }
-#[cfg(test)]
-pub(crate) fn with_observer<T>(
+#[doc(hidden)]
+pub fn with_observer<T>(
     observer: impl FnMut(PublicationStep, &Path) -> io::Result<()> + 'static,
     run: impl FnOnce() -> T,
 ) -> T {

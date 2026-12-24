@@ -364,7 +364,7 @@ fn signed_handoff() {
 fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_epochs() {
     use crate::stage_s1_intent_classification::factory_runtime::{
         FactoryHost, FactoryPages, Failure,
-        frozen_handoff::{FrozenStageS1Authority, FrozenWorkerBounds},
+        frozen_handoff::{FrozenFactoryHostExt, FrozenStageS1Authority, FrozenWorkerBounds},
     };
     use oasis7_agent_api::world_action::MaterialLedgerId;
     use oasis7_cas::{LocalCasStore, verified_retention::VerifiedAssetScope};

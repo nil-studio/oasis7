@@ -8,13 +8,13 @@ use oasis7_distfs::{
 use oasis7_runtime::LocalCasStore;
 use serde::Serialize;
 
-pub(super) const DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_MAX_SAMPLE_BYTES: u32 = 64 * 1024;
-pub(super) const DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_PER_TICK: u32 = 1;
-pub(super) const DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_TTL_MS: i64 = 30_000;
-pub(super) const DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_ALLOWED_CLOCK_SKEW_MS: i64 = 5_000;
+pub const DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_MAX_SAMPLE_BYTES: u32 = 64 * 1024;
+pub const DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_PER_TICK: u32 = 1;
+pub const DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_TTL_MS: i64 = 30_000;
+pub const DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_ALLOWED_CLOCK_SKEW_MS: i64 = 5_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub(super) struct DistfsProbeRuntimeConfig {
+pub struct DistfsProbeRuntimeConfig {
     pub max_sample_bytes: u32,
     pub challenges_per_tick: u32,
     pub challenge_ttl_ms: i64,
@@ -34,7 +34,7 @@ impl Default for DistfsProbeRuntimeConfig {
     }
 }
 
-pub(super) fn parse_distfs_probe_runtime_option<'a, I: Iterator<Item = &'a str>>(
+pub fn parse_distfs_probe_runtime_option<'a, I: Iterator<Item = &'a str>>(
     arg: &str,
     iter: &mut Peekable<I>,
     config: &mut DistfsProbeRuntimeConfig,
@@ -191,7 +191,7 @@ fn parse_i64_flag<'a, I: Iterator<Item = &'a str>, F: Fn(i64) -> bool>(
         .ok_or_else(|| format!("{flag} requires {requirement}"))
 }
 
-pub(super) fn load_reward_runtime_distfs_probe_state(
+pub fn load_reward_runtime_distfs_probe_state(
     path: &Path,
 ) -> Result<StorageChallengeProbeCursorState, String> {
     if !path.exists() {
@@ -208,7 +208,7 @@ pub(super) fn load_reward_runtime_distfs_probe_state(
     })
 }
 
-pub(super) fn persist_reward_runtime_distfs_probe_state(
+pub fn persist_reward_runtime_distfs_probe_state(
     path: &Path,
     state: &StorageChallengeProbeCursorState,
 ) -> Result<(), String> {
@@ -217,7 +217,7 @@ pub(super) fn persist_reward_runtime_distfs_probe_state(
     super::write_bytes_atomic(path, bytes.as_slice())
 }
 
-pub(super) fn collect_distfs_challenge_report_with_config(
+pub fn collect_distfs_challenge_report_with_config(
     storage_root: &Path,
     world_id: &str,
     node_id: &str,

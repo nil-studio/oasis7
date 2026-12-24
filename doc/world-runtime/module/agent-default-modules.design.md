@@ -285,7 +285,7 @@ WASM 无直接 I/O，输出由宿主核对并按资源/燃料/字节预算执行
 
 因此采用保守的组合上界：原始状态至多164 KiB，外层按328 KiB计；其余 payload 的外层实际编码合计至多128 KiB，ctx/字段/数组头等剩余编码合计至多16 KiB，总计至多472 KiB，小于512 KiB。memory宿主响应16 KiB、cargo宿主分页32 KiB、sensor observation64 KiB各自还须满足专用上限；宿主只读响应不冒充ModuleOutput新增字段。批次/投影超限时有界分页或暂停，不悄然截掉业务必需字段。最终按真实完整输入/输出编码复验；新 manifest/适配未采用这些值时按旧限额执行，不能假设现有 memory 的8 KiB output已支持完整状态。预算字段是限制，不是已实现的ABI扩展或性能结论。
 
-这些是进程内WASM候选预算。当前[executor默认配置](../../../crates/oasis7_wasm_executor/src/lib.rs)与[受控执行策略](../../../crates/oasis7_chain_runtime/src/host/controlled_execution_policy.rs)的4 MiB输出上限容得下512 KiB，但实际采用还须满足该world的`module_limits_max`、真实executor、command及承载transport各自更严格限制；后者不因此调大。较小上限下候选须明确不适用，或经原治理作合法版本化配置/适配与受支持分页；不能把内部预算当作玩家或Provider接口的新增额度。
+这些是进程内WASM候选预算。当前[executor默认配置](../../../crates/oasis7_wasm_executor/src/lib.rs)与[受控执行策略](../../../crates/oasis7_chain_host_services/src/host/controlled_execution_policy.rs)的4 MiB输出上限容得下512 KiB，但实际采用还须满足该world的`module_limits_max`、真实executor、command及承载transport各自更严格限制；后者不因此调大。较小上限下候选须明确不适用，或经原治理作合法版本化配置/适配与受支持分页；不能把内部预算当作玩家或Provider接口的新增额度。
 
 <a id="adm-compatibility"></a>
 ## 10. 兼容、迁移与回滚

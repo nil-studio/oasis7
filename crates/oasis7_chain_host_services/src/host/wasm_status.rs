@@ -7,27 +7,27 @@ use oasis7_wasm_router::{WasmRouterMetricsSnapshot, snapshot_global_wasm_router_
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize)]
-pub(super) struct ChainWasmStatus {
-    pub(super) metrics_available: bool,
-    pub(super) observed_since_unix_ms: Option<i64>,
-    pub(super) degraded_reason: Option<String>,
-    pub(super) build: ChainWasmBuildStatus,
-    pub(super) executor: WasmExecutorMetricsSnapshot,
-    pub(super) router: WasmRouterMetricsSnapshot,
+pub struct ChainWasmStatus {
+    pub metrics_available: bool,
+    pub observed_since_unix_ms: Option<i64>,
+    pub degraded_reason: Option<String>,
+    pub build: ChainWasmBuildStatus,
+    pub executor: WasmExecutorMetricsSnapshot,
+    pub router: WasmRouterMetricsSnapshot,
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub(super) struct ChainWasmBuildStatus {
-    pub(super) metrics_available: bool,
-    pub(super) observed_since_unix_ms: Option<i64>,
-    pub(super) degraded_reason: Option<String>,
-    pub(super) total_build_wall_ms: Option<u64>,
-    pub(super) cargo_build_ms: Option<u64>,
-    pub(super) canonicalize_ms: Option<u64>,
-    pub(super) hash_ms: Option<u64>,
-    pub(super) receipt_write_ms: Option<u64>,
-    pub(super) metadata_write_ms: Option<u64>,
-    pub(super) wasm_size_bytes: Option<u64>,
+pub struct ChainWasmBuildStatus {
+    pub metrics_available: bool,
+    pub observed_since_unix_ms: Option<i64>,
+    pub degraded_reason: Option<String>,
+    pub total_build_wall_ms: Option<u64>,
+    pub cargo_build_ms: Option<u64>,
+    pub canonicalize_ms: Option<u64>,
+    pub hash_ms: Option<u64>,
+    pub receipt_write_ms: Option<u64>,
+    pub metadata_write_ms: Option<u64>,
+    pub wasm_size_bytes: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,7 +47,7 @@ struct BuildMetricsPayload {
     build_timing: BuildTimingPayload,
 }
 
-pub(super) fn build_chain_wasm_status() -> ChainWasmStatus {
+pub fn build_chain_wasm_status() -> ChainWasmStatus {
     let build = build_chain_wasm_build_status();
     let executor = snapshot_global_wasm_executor_metrics();
     let router = snapshot_global_wasm_router_metrics();

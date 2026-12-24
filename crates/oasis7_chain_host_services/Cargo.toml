@@ -1,0 +1,60 @@
+[package]
+name = "oasis7_chain_host_services"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+url = "2"
+oasis7_world_state = { path = "../oasis7_world_state" }
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
+oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
+oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
+oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
+oasis7_wasm_abi = { version = "0.1.0", path = "../oasis7_wasm_abi" }
+blake3 = "1"
+ed25519-dalek = { version = "3", features = ["rand_core"] }
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_cbor = { package = "serde_cbor_2", version = "0.13" }
+serde_json = "1"
+sha2 = "0.11"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oasis7_chain_node_ops = { path = "../oasis7_chain_node_ops" }
+oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false }
+oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
+oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
+oasis7_wasm_executor = { version = "0.1.0", path = "../oasis7_wasm_executor" }
+oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }
+oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
+oasis7_executable_image = { path = "../oasis7_executable_image" }
+oasis7_cas = { path = "../oasis7_cas" }
+oasis7_distfs = { version = "0.1.0", path = "../oasis7_distfs" }
+oasis7_observability = { path = "../oasis7_observability" }
+libc = "0.2"
+tracing = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+oasis7_game_client = { path = "../oasis7_game_client" }
+
+[target.'cfg(unix)'.dev-dependencies]
+rcgen = "0.13.2"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L3"
+capabilities = ["chain-runtime"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+split_from = "oasis7_chain_runtime"
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

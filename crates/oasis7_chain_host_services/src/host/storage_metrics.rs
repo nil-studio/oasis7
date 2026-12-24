@@ -19,7 +19,7 @@ mod storage_metrics_sidecar;
 use storage_metrics_sidecar::read_sidecar_metrics;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct StorageReplaySummary {
+pub struct StorageReplaySummary {
     pub retained_height_count: usize,
     pub earliest_retained_height: Option<u64>,
     pub latest_retained_height: Option<u64>,
@@ -42,7 +42,7 @@ impl Default for StorageReplaySummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct StorageMetricsSnapshot {
+pub struct StorageMetricsSnapshot {
     pub storage_profile: String,
     pub effective_budget: StorageProfileConfig,
     pub bytes_by_dir: BTreeMap<String, u64>,
@@ -81,7 +81,7 @@ impl StorageMetricsSnapshot {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct ExecutionRefCountCache {
+pub struct ExecutionRefCountCache {
     record_ref_counts: BTreeMap<u64, CachedRefCount>,
     checkpoint_ref_counts: BTreeMap<u64, CachedRefCount>,
 }
@@ -99,16 +99,16 @@ struct FileStamp {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct SharedStorageMetricsState {
+pub struct SharedStorageMetricsState {
     snapshot: StorageMetricsSnapshot,
     execution_ref_count_cache: ExecutionRefCountCache,
     storage_collection_degraded_reason: Option<String>,
     runtime_degraded_reason: Option<String>,
 }
 
-pub(super) type SharedStorageMetrics = Arc<Mutex<SharedStorageMetricsState>>;
+pub type SharedStorageMetrics = Arc<Mutex<SharedStorageMetricsState>>;
 
-pub(super) fn init_shared_storage_metrics(profile: StorageProfile) -> SharedStorageMetrics {
+pub fn init_shared_storage_metrics(profile: StorageProfile) -> SharedStorageMetrics {
     Arc::new(Mutex::new(SharedStorageMetricsState {
         snapshot: StorageMetricsSnapshot::empty(profile),
         execution_ref_count_cache: ExecutionRefCountCache::default(),
@@ -117,7 +117,7 @@ pub(super) fn init_shared_storage_metrics(profile: StorageProfile) -> SharedStor
     }))
 }
 
-pub(super) fn snapshot_storage_metrics(metrics: &SharedStorageMetrics) -> StorageMetricsSnapshot {
+pub fn snapshot_storage_metrics(metrics: &SharedStorageMetrics) -> StorageMetricsSnapshot {
     match metrics.lock() {
         Ok(locked) => locked.snapshot.clone(),
         Err(_) => StorageMetricsSnapshot {
@@ -127,7 +127,7 @@ pub(super) fn snapshot_storage_metrics(metrics: &SharedStorageMetrics) -> Storag
     }
 }
 
-pub(super) fn refresh_shared_storage_metrics(
+pub fn refresh_shared_storage_metrics(
     metrics: &SharedStorageMetrics,
     paths: &RuntimePaths,
     profile: StorageProfile,
@@ -162,7 +162,7 @@ pub(super) fn refresh_shared_storage_metrics(
     Ok(snapshot)
 }
 
-pub(super) fn update_shared_storage_metrics_degraded_reason(
+pub fn update_shared_storage_metrics_degraded_reason(
     metrics: &SharedStorageMetrics,
     degraded_reason: Option<String>,
 ) -> Result<(), String> {
@@ -177,7 +177,7 @@ pub(super) fn update_shared_storage_metrics_degraded_reason(
     Ok(())
 }
 
-pub(super) fn collect_storage_metrics(
+pub fn collect_storage_metrics(
     paths: &RuntimePaths,
     profile: StorageProfile,
     degraded_reason: Option<String>,
@@ -594,6 +594,6 @@ fn file_stamp_from_metadata(path: &Path, metadata: &Metadata) -> Result<FileStam
     })
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "storage_metrics_tests.rs"]
 mod tests;

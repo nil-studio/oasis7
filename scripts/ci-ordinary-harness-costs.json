@@ -38,6 +38,15 @@
         "elapsed_ms": 5
       },
       {
+        "package": "oasis7_chain_host_services",
+        "target_kind": "lib",
+        "target_name": "oasis7_chain_host_services",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 6000
+      },
+      {
         "package": "oasis7_chain_node_ops",
         "target_kind": "lib",
         "target_name": "oasis7_chain_node_ops",

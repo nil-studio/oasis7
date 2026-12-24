@@ -23,33 +23,29 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-pub(crate) struct FactoryPages {
-    pub(crate) store: Arc<IncrementalPageStore>,
-    pub(crate) reads: PageIoBudget,
-    pub(crate) writes: PageIoBudget,
+pub struct FactoryPages {
+    pub store: Arc<IncrementalPageStore>,
+    pub reads: PageIoBudget,
+    pub writes: PageIoBudget,
 }
-
-#[cfg(all(target_os = "linux", feature = "node-libp2p"))]
-#[path = "stage_s1_factory_frozen_handoff.rs"]
-pub(crate) mod frozen_handoff;
 
 #[cfg(target_os = "linux")]
 #[path = "stage_s1_local_gateway.rs"]
-pub(crate) mod local_gateway;
+pub mod local_gateway;
 
 #[cfg(target_os = "linux")]
 #[path = "stage_s1_local_runtime.rs"]
-pub(crate) mod local_runtime;
+pub mod local_runtime;
 
-pub(crate) struct FactoryHost<'lock> {
-    pub(crate) fence: WalFence<'lock>,
-    pub(crate) owner: StageS1IntentOwner,
-    pub(crate) runtime: PagedActionWorld<RetainedPageSource>,
-    pages: FactoryPages,
+pub struct FactoryHost<'lock> {
+    pub fence: WalFence<'lock>,
+    pub owner: StageS1IntentOwner,
+    pub runtime: PagedActionWorld<RetainedPageSource>,
+    pub pages: FactoryPages,
 }
 
 #[derive(Debug)]
-pub(crate) enum Failure {
+pub enum Failure {
     Admission(HostAdmissionError),
     Batch(FactoryError),
     Io(io::Error),
@@ -59,17 +55,17 @@ impl From<HostAdmissionError> for Failure {
         Self::Admission(e)
     }
 }
-fn io_failure(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Failure {
+pub fn io_failure(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Failure {
     Failure::Io(io::Error::other(e))
 }
-fn invalid() -> Failure {
+pub fn invalid() -> Failure {
     Failure::Admission(HostAdmissionError::RecoveryRequired)
 }
 
 // Indexed bootstrap and queue writes can be read back in the same
 // operation. Publish these values immediately, with the original physical
 // write allowance even on failure. Only sealed Merkle nodes may be packed.
-pub(crate) struct VisiblePages<'a> {
+pub struct VisiblePages<'a> {
     pages: &'a mut FactoryPages,
     cancel: &'a AtomicBool,
 }
@@ -111,7 +107,7 @@ impl FactoryStorage for FactoryPages {
 }
 
 impl FactoryPages {
-    fn bootstrap<C: FnMut() -> bool>(
+    pub fn bootstrap<C: FnMut() -> bool>(
         &mut self,
         world: Box<World>,
         ctx: &mut ControlPageContext<'_, C>,
@@ -153,7 +149,7 @@ impl FactoryPages {
 
 // WalFence intentionally omits Copy/Clone; reborrow shared references explicitly.
 #[allow(clippy::needless_match)]
-pub(super) fn reborrow_fence<'a>(fence: &WalFence<'a>) -> WalFence<'a> {
+pub fn reborrow_fence<'a>(fence: &WalFence<'a>) -> WalFence<'a> {
     match *fence {
         WalFence::Local(local) => WalFence::Local(local),
         WalFence::Fenced(sequencer, now) => WalFence::Fenced(sequencer, now),
@@ -162,7 +158,7 @@ pub(super) fn reborrow_fence<'a>(fence: &WalFence<'a>) -> WalFence<'a> {
 
 impl<'lock> FactoryHost<'lock> {
     // dark: #8601
-    pub(crate) fn create<C: FnMut() -> bool>(
+    pub fn create<C: FnMut() -> bool>(
         directory: &Path,
         fence: &'lock LocalFlockSequencer,
         world: Box<World>,
@@ -172,7 +168,7 @@ impl<'lock> FactoryHost<'lock> {
         Self::create_with_fence(directory, WalFence::Local(fence), world, pages, ctx)
     }
 
-    pub(crate) fn create_with_fence<C: FnMut() -> bool>(
+    pub fn create_with_fence<C: FnMut() -> bool>(
         directory: &Path,
         fence: WalFence<'lock>,
         world: Box<World>,
@@ -195,11 +191,11 @@ impl<'lock> FactoryHost<'lock> {
         })
     }
 
-    pub(crate) fn reborrow_fence(&self) -> WalFence<'lock> {
+    pub fn reborrow_fence(&self) -> WalFence<'lock> {
         reborrow_fence(&self.fence)
     }
 
-    pub(super) fn advance_fenced_clock(&mut self, now_ms: u64) -> Result<WalFence<'lock>, Failure> {
+    pub fn advance_fenced_clock(&mut self, now_ms: u64) -> Result<WalFence<'lock>, Failure> {
         match self.fence {
             WalFence::Fenced(sequencer, last_now_ms) if now_ms >= last_now_ms => {
                 self.fence = WalFence::Fenced(sequencer, now_ms);
@@ -215,7 +211,7 @@ impl<'lock> FactoryHost<'lock> {
     }
 
     // dark: #8601
-    pub(super) fn commit<C: FnMut() -> bool>(
+    pub fn commit<C: FnMut() -> bool>(
         &mut self,
         authority: &[oasis7_world_state::session_delegation::SessionAuthorityOriginal<'_>],
         wires: &[&[u8]],
@@ -248,7 +244,7 @@ impl<'lock> FactoryHost<'lock> {
     }
 
     // dark: #8601
-    pub(super) fn redeliver<C: FnMut() -> bool>(
+    pub fn redeliver<C: FnMut() -> bool>(
         &mut self,
         wire: &[u8],
         work: &mut AnchorRecoveryWork,
@@ -268,7 +264,7 @@ impl<'lock> FactoryHost<'lock> {
     }
 
     // dark: #8601
-    pub(super) fn recover<'worker, C: FnMut() -> bool>(
+    pub fn recover<'worker, C: FnMut() -> bool>(
         directory: &Path,
         fence: &'lock LocalFlockSequencer,
         world: Box<World>,
@@ -288,7 +284,7 @@ impl<'lock> FactoryHost<'lock> {
         )
     }
 
-    pub(super) fn recover_with_fence<'worker, C: FnMut() -> bool>(
+    pub fn recover_with_fence<'worker, C: FnMut() -> bool>(
         directory: &Path,
         fence: WalFence<'lock>,
         world: Box<World>,
@@ -332,7 +328,7 @@ impl FactoryHost<'_> {
     /// Submit one signed delegation original under the same writer that owns
     /// the installed paged session state. Redelivery reads the physical receipt.
     // dark: #8601
-    pub(super) fn submit_authority<C: FnMut() -> bool>(
+    pub fn submit_authority<C: FnMut() -> bool>(
         &mut self,
         original: oasis7_world_state::session_delegation::SessionAuthorityOriginal<'_>,
         assets: &oasis7_cas::verified_retention::VerifiedAssetScope,
@@ -447,7 +443,7 @@ impl FactoryHost<'_> {
         }
     }
 
-    pub(super) fn submit_native<C: FnMut() -> bool>(
+    pub fn submit_native<C: FnMut() -> bool>(
         &mut self,
         request: &oasis7_world_service::orthogonal_blob_data_http::AuthorizedIntent<'_>,
         mut profile: FactoryProfile<'_>,

@@ -45,12 +45,12 @@ struct NodePosStateSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct StartupReconcileReport {
-    pub(super) previous_committed_height: u64,
-    pub(super) reconciled_height: u64,
+pub struct StartupReconcileReport {
+    pub previous_committed_height: u64,
+    pub reconciled_height: u64,
 }
 
-pub(super) fn reserve_replication_listen_addr(
+pub fn reserve_replication_listen_addr(
     listen_addr: &str,
     tcp_listeners: &mut Vec<TcpListener>,
     udp_sockets: &mut Vec<UdpSocket>,
@@ -115,7 +115,7 @@ pub(super) fn reserve_replication_listen_addr(
     ))
 }
 
-pub(super) fn reconcile_startup_state_from_execution_latest(
+pub fn reconcile_startup_state_from_execution_latest(
     paths: &RuntimePaths,
     world_id: &str,
 ) -> Result<Option<StartupReconcileReport>, String> {
