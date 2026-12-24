@@ -44,6 +44,7 @@ pub(crate) fn verify_hosted_authorization_grant(
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(crate) fn test_hosted_authorization_context() -> HostedAuthContextV2 {
     HostedAuthContextV2 {
         version: 2,
