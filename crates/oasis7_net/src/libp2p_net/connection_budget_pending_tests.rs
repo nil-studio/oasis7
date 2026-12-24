@@ -98,10 +98,10 @@ fn exercise_pending_tcp_handshake_limit(total: u32, pending: u32, reason: Resour
                 assert_eq!(inner_error.kind(), io::ErrorKind::TimedOut);
                 assert_eq!(error.to_string(), "transport handshake deadline expired");
                 assert_eq!(occupancy(&budget, target), (0, [0, 0], 0));
-                assert!(
-                    tokio::time::timeout(Duration::from_millis(100), other_listener.accept())
-                        .await
-                        .is_err()
+                assert_connection_budget_pending_err(
+                    &tokio::time::timeout(Duration::from_millis(100), other_listener.accept())
+                        .await,
+                    "tokio::time::timeout(Duration::from_millis(100), other_listener.accep...",
                 );
 
                 // Drain any handshake bytes and verify that timing out shut down the real socket.
@@ -244,8 +244,27 @@ fn expired_pending_permit_rejects_authentication_before_peer_accounting() {
         .get_mut(&key)
         .unwrap()
         .deadline = Instant::now();
-    assert!(budget.authorize_inbound(connection, peer).is_err());
+    assert_connection_budget_pending_err(
+        &budget.authorize_inbound(connection, peer),
+        "budget.authorize_inbound(connection, peer)",
+    );
     assert_eq!(occupancy(&budget, peer), (1, [1, 0], 0));
     drop(permit);
     assert_eq!(occupancy(&budget, peer), (0, [0, 0], 0));
+}
+
+fn assert_connection_budget_pending_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

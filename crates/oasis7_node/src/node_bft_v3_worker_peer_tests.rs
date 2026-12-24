@@ -133,9 +133,9 @@ fn history_page_is_an_encodable_maximal_contiguous_prefix_under_the_real_wire_bu
         request: request.clone(),
         certificates: certificates.clone(),
     });
-    assert!(
-        encode_bft_public_peer_message_v3(&context, &whole).is_err(),
-        "64 individually valid large certificates must exceed the real 16MiB page budget"
+    assert_bft_v3_worker_peer_err(
+        &encode_bft_public_peer_message_v3(&context, &whole),
+        "64 individually valid large certificates must exceed the real 16MiB page budget",
     );
     let reply = bounded_history_reply(&context, request.clone(), certificates.clone()).unwrap();
     assert!(!reply.certificates.is_empty() && reply.certificates.len() < certificates.len());
@@ -155,9 +155,9 @@ fn history_page_is_an_encodable_maximal_contiguous_prefix_under_the_real_wire_bu
         request,
         certificates: certificates[..reply.certificates.len() + 1].to_vec(),
     });
-    assert!(
-        encode_bft_public_peer_message_v3(&context, &too_many).is_err(),
-        "the selected prefix is maximal, not merely an arbitrary small page"
+    assert_bft_v3_worker_peer_err(
+        &encode_bft_public_peer_message_v3(&context, &too_many),
+        "the selected prefix is maximal, not merely an arbitrary small page",
     );
 }
 #[test]
@@ -258,4 +258,20 @@ fn only_unreserved_vote_effects_at_retired_positions_are_discarded() {
         !retired_unreserved_vote(&intent, 9, 1, Some(&intent)),
         "a protected original decision must never be silently dropped"
     );
+}
+
+fn assert_bft_v3_worker_peer_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

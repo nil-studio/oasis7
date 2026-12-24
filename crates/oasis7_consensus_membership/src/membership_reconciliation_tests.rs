@@ -367,8 +367,8 @@ fn file_revocation_alert_sink_tiered_offload_lists_cold_and_hot_records() {
 
     let base_ms = 7_000_i64;
     let total = 4_100_i64;
+    let mut alert = sample_alert("w1", "node-a", "reconcile_diverged");
     for offset in 0..total {
-        let mut alert = sample_alert("w1", "node-a", "reconcile_diverged");
         alert.detected_at_ms = base_ms + offset;
         sink.emit(&alert).expect("emit alert");
     }

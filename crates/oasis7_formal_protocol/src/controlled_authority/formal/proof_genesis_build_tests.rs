@@ -59,15 +59,15 @@ fn actual_crypto_rejects_changed_final_or_complete_no_output_fee_survives() {
     let mut ctx = FormalBoundedContextV1::new(&memory, &work, &mut no);
     let mut changed = proof.decision.primary.clone();
     changed.signature_hex = "0".repeat(128);
-    assert!(
-        build_genesis_decision_bounded(
+    assert_proof_genesis_build_err(
+        &build_genesis_decision_bounded(
             &candidate,
             &context,
             &changed,
             &proof.decision.replica,
-            &mut ctx
-        )
-        .is_err()
+            &mut ctx,
+        ),
+        "build_genesis_decision_bounded( &candidate, &context, &changed, &proo...",
     );
     assert_eq!(memory.used(), 0);
     let decision = build_genesis_decision_bounded(
@@ -81,16 +81,16 @@ fn actual_crypto_rejects_changed_final_or_complete_no_output_fee_survives() {
     let baseline = memory.used();
     let mut changed = proof.replica_complete.clone();
     changed.signature_hex = "0".repeat(128);
-    assert!(
-        build_genesis_qualified_bounded(
+    assert_proof_genesis_build_err(
+        &build_genesis_qualified_bounded(
             &decision,
             &candidate,
             &context,
             &proof.primary_complete,
             &changed,
-            &mut ctx
-        )
-        .is_err()
+            &mut ctx,
+        ),
+        "build_genesis_qualified_bounded( &decision, &candidate, &context, &pr...",
     );
     assert_eq!(memory.used(), baseline);
     drop(decision);
@@ -108,16 +108,32 @@ fn cancellation_or_zero_memory_before_clone_never_returns_a_paid_proof() {
         let work = FormalBoundedWorkV1::new(10_000_000, 64 << 20).unwrap();
         let mut stop = || mode == 1;
         let mut ctx = FormalBoundedContextV1::new(&memory, &work, &mut stop);
-        assert!(
-            build_genesis_decision_bounded(
+        assert_proof_genesis_build_err(
+            &build_genesis_decision_bounded(
                 &candidate,
                 &context,
                 &proof.decision.primary,
                 &proof.decision.replica,
-                &mut ctx
-            )
-            .is_err()
+                &mut ctx,
+            ),
+            "build_genesis_decision_bounded( &candidate, &context, &proof.decision...",
         );
         assert_eq!(memory.used(), 0);
+    }
+}
+
+fn assert_proof_genesis_build_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

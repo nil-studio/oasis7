@@ -40,15 +40,15 @@ fn business_locator_keeps_exact_framing_and_its_output_reservation() {
     assert_eq!(memory.used(), 0);
 
     expected.push(0);
-    assert!(
-        BusinessOutputLocatorV1::from_canonical_bytes_with_work(&expected, &mut |_, _| Ok(()))
-            .is_err()
+    assert_business_output_err(
+        &BusinessOutputLocatorV1::from_canonical_bytes_with_work(&expected, &mut |_, _| Ok(())),
+        "BusinessOutputLocatorV1::from_canonical_bytes_with_work(&expected, &m...",
     );
     expected.pop();
     expected[0] ^= 1;
-    assert!(
-        BusinessOutputLocatorV1::from_canonical_bytes_with_work(&expected, &mut |_, _| Ok(()))
-            .is_err()
+    assert_business_output_err(
+        &BusinessOutputLocatorV1::from_canonical_bytes_with_work(&expected, &mut |_, _| Ok(())),
+        "BusinessOutputLocatorV1::from_canonical_bytes_with_work(&expected, &m...",
     );
 }
 
@@ -65,10 +65,9 @@ fn business_locator_rejects_unbounded_or_aliased_originals() {
             3 => value.delta.byte_len = MAX_ORIGINAL_BYTES + 1,
             _ => value.delta.id = value.descriptor.id,
         }
-        assert!(
-            value
-                .canonical_bytes_with_work(&memory, &mut |_, _| Ok(()))
-                .is_err()
+        assert_business_output_err(
+            &value.canonical_bytes_with_work(&memory, &mut |_, _| Ok(())),
+            "value .canonical_bytes_with_work(&memory, &mut |_, _| Ok(()))",
         );
         assert_eq!(memory.used(), 0);
     }
@@ -103,4 +102,20 @@ fn business_locator_preserves_first_work_failure_and_admission_failure() {
         Err(ExecutionError::Memory(_))
     ));
     assert_eq!(tiny.used(), 0);
+}
+
+fn assert_business_output_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
