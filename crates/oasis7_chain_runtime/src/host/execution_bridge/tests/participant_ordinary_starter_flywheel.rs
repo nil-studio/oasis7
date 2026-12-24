@@ -1,4 +1,4 @@
-//! Homestead survival flywheel continuation on the live HTTP + NodeRuntime session.
+//! Homestead survival flywheel continuation on the live HTTP + NodeRuntime session (ordinary starter lane).
 use super::*;
 use oasis7_agent_api::RecipeExecutionPlan;
 use oasis7_agent_api::spatial_beacon::FragmentMaterialKind::Metal;
