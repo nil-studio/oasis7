@@ -300,7 +300,7 @@ pub fn validate_consensus_action_root(
 }
 
 fn blake3_hex(bytes: &[u8]) -> String {
-    blake3::hash(bytes).to_hex().to_string()
+    oasis7_cas::blake3_hex(bytes)
 }
 
 #[cfg(test)]

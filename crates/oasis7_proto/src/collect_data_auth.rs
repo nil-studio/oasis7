@@ -131,16 +131,7 @@ pub fn verify_authorization_with_work_v1<A: oasis7_wasm_abi::CapabilityCanonical
 }
 
 fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
-    let bytes = hex::decode(raw).map_err(|err| format!("decode {label} failed: {err}"))?;
-    if bytes.len() != N {
-        return Err(format!(
-            "{label} length mismatch: expected {N} bytes, got {}",
-            bytes.len()
-        ));
-    }
-    let mut fixed = [0; N];
-    fixed.copy_from_slice(bytes.as_slice());
-    Ok(fixed)
+    crate::decode_hex_array(raw, label)
 }
 
 pub(crate) fn encode_authorization_payload_in_phase_v1<

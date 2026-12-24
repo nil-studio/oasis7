@@ -15,12 +15,10 @@ use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
-    CanonicalCborWorkV1, ModuleCallCaller, ModuleCallFailure, ModuleCallInput, ModuleCallOrigin,
-    ModuleCallRequest, ModuleContext, ModuleEmit, ModuleLimits, ModuleOutput, ModuleSandbox,
-    encode_canonical_cbor,
+    CanonicalCborWorkV1, ModuleCallFailure, ModuleSandbox, encode_canonical_cbor,
     rule_plan::{
-        GOVERNED_EXECUTION_VERSION_SPECS_V1, RuleBatchLimitsV1, RuleDescriptorRefV1, RuleHashV1,
-        RuleInputRefV1, RulePlanCarrierKindV1, rule_hash_hex_v1,
+        GOVERNED_EXECUTION_VERSION_SPECS_V1, RuleDescriptorRefV1, RuleHashV1, RuleInputRefV1,
+        RulePlanCarrierKindV1, rule_hash_hex_v1,
     },
 };
 use oasis7_wasm_orchestrator::{
@@ -483,103 +481,32 @@ impl World {
                 ))
             })?;
 
-        let eff_in = node.batch_limits.input_bytes.min(proj_node.input_per_call);
-        let eff_req = node
-            .batch_limits
-            .request_bytes
-            .min(proj_node.request_per_call);
-        let eff_out = node
-            .batch_limits
-            .output_bytes
-            .min(proj_node.output_per_call)
-            .min(resolved.manifest.limits.max_output_bytes);
-        let eff_batches = node.batch_limits.batches.min(proj_node.max_batches);
-        let eff_gas = resolved
-            .manifest
-            .limits
-            .max_gas
-            .min(proj_node.fuel_per_call);
-        let eff_rate = resolved
-            .manifest
-            .limits
-            .max_call_rate
-            .min(u32::try_from(proj_node.instance_call_limit).unwrap_or(u32::MAX));
-        if eff_in == 0
-            || eff_req == 0
-            || eff_out == 0
-            || eff_batches == 0
-            || eff_gas == 0
-            || eff_rate == 0
-        {
-            return Err(reject(
-                "governed factory-wear effective batch limits exhausted",
-            ));
-        }
-        let module_limits = ModuleLimits {
-            max_gas: eff_gas,
-            max_output_bytes: eff_out,
-            max_call_rate: eff_rate,
-            ..resolved.manifest.limits.clone()
-        };
-        let effective_limits = RuleBatchLimitsV1 {
-            rows: node.batch_limits.rows,
-            input_bytes: eff_in,
-            request_bytes: eff_req,
-            output_bytes: eff_out,
-            batches: eff_batches,
-        };
-        let wasm: Arc<[u8]> = Arc::from(resolved.artifact_bytes);
-
         let time = self.state.time;
         let journal_limit = self.runtime_memory_limits.max_journal_events.max(1);
         let journal_height = self.journal.events.len().min(journal_limit) as u64;
         let world_config_hex = rule_hash_hex_v1(&plan.governing_manifest_hash());
         let dummy_trace = "0".repeat(64);
-        let tpl_input = ModuleCallInput {
-            ctx: ModuleContext {
-                v: node.interface_version.clone(),
-                module_id: node.module_id.clone(),
-                trace_id: dummy_trace.clone(),
-                time,
-                origin: ModuleCallOrigin {
-                    kind: "system".into(),
-                    id: node.system_id.clone(),
-                },
-                caller: ModuleCallCaller::System {
-                    system_id: node.system_id.clone(),
-                },
-                limits: module_limits.clone(),
-                stage: Some("rule_plan_v1".into()),
-                world_config_hash: Some(world_config_hex),
-                manifest_hash: Some(rule_hash_hex_v1(&node.module_manifest_hash)),
-                journal_height: Some(journal_height),
-                module_version: Some(node.module_version.clone()),
-                module_kind: Some("pure".into()),
-                module_role: Some("domain".into()),
-            },
-            event: None,
-            action: Some(Vec::new()),
-            state: None,
-        };
-        let tpl_request = ModuleCallRequest {
-            module_id: node.module_id.clone(),
-            wasm_hash: rule_hash_hex_v1(&node.wasm_hash),
-            trace_id: dummy_trace.clone(),
-            entrypoint: "call".into(),
-            input: Vec::new(),
-            limits: module_limits.clone(),
-            wasm_bytes: wasm.clone(),
-        };
-        let tpl_output = ModuleOutput {
-            new_state: None,
-            effects: Vec::new(),
-            emits: vec![ModuleEmit {
-                kind: "runtime.rule_result.v1".into(),
-                payload: serde_json::json!([1, dummy_trace, []]),
-            }],
-            tick_lifecycle: None,
-            output_bytes: u64::MAX,
-        };
+        let crate::world::rule_plan_candidate::PreparedRuleNodeCallTemplates {
+            module_limits,
+            effective_limits,
+            eff_batches,
+            eff_gas,
+            eff_rate,
+            wasm,
+            tpl_input,
+            tpl_request,
+            tpl_output,
+        } = crate::world::rule_plan_candidate::prepare_effective_rule_node_call_templates(
+            node,
+            proj_node,
+            &resolved,
+            time,
+            journal_height,
+            &world_config_hex,
+            &dummy_trace,
+            serde_json::json!([1, dummy_trace, []]),
+        )
+        .ok_or_else(|| reject("governed factory-wear effective batch limits exhausted"))?;
 
         let mut input_columns = Vec::with_capacity(node.inputs.len());
         for input_ref in &node.inputs {

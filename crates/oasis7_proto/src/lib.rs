@@ -42,3 +42,6 @@ pub mod cbor_decode_preflight;
 pub mod orthogonal_intent;
 
 pub mod budgeted_cbor;
+
+pub mod hex_array;
+pub use hex_array::{HexArrayDecodeError, decode_hex_array, decode_hex_bytes};

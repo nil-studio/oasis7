@@ -946,16 +946,7 @@ fn normalize_public_key_field(raw: &str, label: &str) -> Result<String, String> 
 }
 
 fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
-    let bytes = hex::decode(raw).map_err(|err| format!("decode {label} failed: {err}"))?;
-    if bytes.len() != N {
-        return Err(format!(
-            "{label} length mismatch: expected {N} bytes, got {}",
-            bytes.len()
-        ));
-    }
-    let mut fixed = [0_u8; N];
-    fixed.copy_from_slice(bytes.as_slice());
-    Ok(fixed)
+    oasis7_proto::decode_hex_array(raw, label)
 }
 
 fn main_token_account_id_from_public_key(public_key_hex: &str) -> String {

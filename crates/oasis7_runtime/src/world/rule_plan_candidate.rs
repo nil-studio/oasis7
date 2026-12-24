@@ -2,8 +2,12 @@
 //! This module does not authenticate a plan, an activation, or a system instance.
 
 use oasis7_wasm_abi::{
-    ModuleArtifactIdentity, ModuleKind, ModuleManifest, ModuleRole,
-    rule_plan::{RuleDescriptorRefV1, RuleHashV1, RuleNodeV1, RulePlanV1},
+    ModuleArtifactIdentity, ModuleCallCaller, ModuleCallInput, ModuleCallOrigin, ModuleCallRequest,
+    ModuleContext, ModuleEmit, ModuleKind, ModuleLimits, ModuleManifest, ModuleOutput, ModuleRole,
+    rule_plan::{
+        RuleBatchLimitsV1, RuleDescriptorRefV1, RuleHashV1, RuleNodeV1, RulePlanV1,
+        rule_hash_hex_v1,
+    },
 };
 
 use super::{
@@ -486,6 +490,131 @@ impl World {
             artifact_bytes: total,
         })
     }
+}
+
+pub(in crate::world) struct PreparedRuleNodeCallTemplates {
+    pub module_limits: ModuleLimits,
+    pub effective_limits: RuleBatchLimitsV1,
+    pub eff_batches: u64,
+    pub eff_gas: u64,
+    pub eff_rate: u32,
+    pub wasm: std::sync::Arc<[u8]>,
+    pub tpl_input: ModuleCallInput,
+    pub tpl_request: ModuleCallRequest,
+    pub tpl_output: ModuleOutput,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::world) fn prepare_effective_rule_node_call_templates(
+    node: &RuleNodeV1,
+    proj_node: &crate::world::governed_rule_plan_binding::VerifiedNodeProjection,
+    resolved: &ResolvedRuleNodeCandidate<'_>,
+    time: u64,
+    journal_height: u64,
+    world_config_hex: &str,
+    dummy_trace: &str,
+    emit_payload: serde_json::Value,
+) -> Option<PreparedRuleNodeCallTemplates> {
+    let eff_in = node.batch_limits.input_bytes.min(proj_node.input_per_call);
+    let eff_req = node
+        .batch_limits
+        .request_bytes
+        .min(proj_node.request_per_call);
+    let eff_out = node
+        .batch_limits
+        .output_bytes
+        .min(proj_node.output_per_call)
+        .min(resolved.manifest.limits.max_output_bytes);
+    let eff_batches = node.batch_limits.batches.min(proj_node.max_batches);
+    let eff_gas = resolved
+        .manifest
+        .limits
+        .max_gas
+        .min(proj_node.fuel_per_call);
+    let eff_rate = resolved
+        .manifest
+        .limits
+        .max_call_rate
+        .min(u32::try_from(proj_node.instance_call_limit).unwrap_or(u32::MAX));
+    if eff_in == 0
+        || eff_req == 0
+        || eff_out == 0
+        || eff_batches == 0
+        || eff_gas == 0
+        || eff_rate == 0
+    {
+        return None;
+    }
+    let module_limits = ModuleLimits {
+        max_gas: eff_gas,
+        max_output_bytes: eff_out,
+        max_call_rate: eff_rate,
+        ..resolved.manifest.limits.clone()
+    };
+    let effective_limits = RuleBatchLimitsV1 {
+        rows: node.batch_limits.rows,
+        input_bytes: eff_in,
+        request_bytes: eff_req,
+        output_bytes: eff_out,
+        batches: eff_batches,
+    };
+    let wasm: std::sync::Arc<[u8]> = std::sync::Arc::from(resolved.artifact_bytes);
+    let tpl_input = ModuleCallInput {
+        ctx: ModuleContext {
+            v: node.interface_version.clone(),
+            module_id: node.module_id.clone(),
+            trace_id: dummy_trace.to_owned(),
+            time,
+            origin: ModuleCallOrigin {
+                kind: "system".into(),
+                id: node.system_id.clone(),
+            },
+            caller: ModuleCallCaller::System {
+                system_id: node.system_id.clone(),
+            },
+            limits: module_limits.clone(),
+            stage: Some("rule_plan_v1".into()),
+            world_config_hash: Some(world_config_hex.to_owned()),
+            manifest_hash: Some(rule_hash_hex_v1(&node.module_manifest_hash)),
+            journal_height: Some(journal_height),
+            module_version: Some(node.module_version.clone()),
+            module_kind: Some("pure".into()),
+            module_role: Some("domain".into()),
+        },
+        event: None,
+        action: Some(Vec::new()),
+        state: None,
+    };
+    let tpl_request = ModuleCallRequest {
+        module_id: node.module_id.clone(),
+        wasm_hash: rule_hash_hex_v1(&node.wasm_hash),
+        trace_id: dummy_trace.to_owned(),
+        entrypoint: "call".into(),
+        input: Vec::new(),
+        limits: module_limits.clone(),
+        wasm_bytes: wasm.clone(),
+    };
+    let tpl_output = ModuleOutput {
+        new_state: None,
+        effects: Vec::new(),
+        emits: vec![ModuleEmit {
+            kind: "runtime.rule_result.v1".into(),
+            payload: emit_payload,
+        }],
+        tick_lifecycle: None,
+        output_bytes: u64::MAX,
+    };
+    Some(PreparedRuleNodeCallTemplates {
+        module_limits,
+        effective_limits,
+        eff_batches,
+        eff_gas,
+        eff_rate,
+        wasm,
+        tpl_input,
+        tpl_request,
+        tpl_output,
+    })
 }
 
 #[cfg(all(test, feature = "test_tier_full"))]
