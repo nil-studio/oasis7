@@ -146,7 +146,7 @@ fn fleet_dilemma_inbox_prioritizes_unknown_and_idle_warning_and_digests_remainde
             "CHARLIE",
             DilemmaPriorityClassV1::GuardrailEscalated,
             Some(50),
-            7,
+            9,
         ),
         candidate_card(
             "c-unknown",
@@ -162,7 +162,7 @@ fn fleet_dilemma_inbox_prioritizes_unknown_and_idle_warning_and_digests_remainde
             "ALPHA",
             DilemmaPriorityClassV1::GuardrailEscalated,
             Some(12),
-            8,
+            7,
         ),
         candidate_card(
             "c-foreign",

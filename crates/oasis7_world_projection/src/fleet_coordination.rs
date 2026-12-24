@@ -35,27 +35,21 @@ pub fn derive_fleet_role_from_slots(
     for slot in mounted_slots.iter().filter(|s| s.is_active()) {
         match (&slot.host_target, slot.kind) {
             (CapabilityHostTarget::Agent { agent_id: host }, CapabilityItemKind::SensorPack)
-                if host == agent_id =>
+                if host == agent_id && scout.is_none() =>
             {
-                if scout.is_none() {
-                    scout = Some(slot);
-                }
+                scout = Some(slot);
             }
             (
                 CapabilityHostTarget::Agent { agent_id: host },
                 CapabilityItemKind::LogisticsDrone,
-            ) if host == agent_id => {
-                if hauler.is_none() {
-                    hauler = Some(slot);
-                }
+            ) if host == agent_id && hauler.is_none() => {
+                hauler = Some(slot);
             }
             (
                 CapabilityHostTarget::Factory { factory_id: host },
                 CapabilityItemKind::ModuleRack,
-            ) if stationed_factory_id == Some(host.as_str()) => {
-                if operator.is_none() {
-                    operator = Some(slot);
-                }
+            ) if stationed_factory_id == Some(host.as_str()) && operator.is_none() => {
+                operator = Some(slot);
             }
             _ => {}
         }
@@ -140,13 +134,26 @@ pub fn build_fleet_dilemma_inbox_view(
         .collect();
 
     filtered.sort_by(|left, right| {
-        let left_urgency = u8::from(left.idle_epochs_elapsed < FLEET_IDLE_RECLAIM_WARNING_EPOCHS);
-        let right_urgency = u8::from(right.idle_epochs_elapsed < FLEET_IDLE_RECLAIM_WARNING_EPOCHS);
+        let left_in_warning = left.idle_epochs_elapsed >= FLEET_IDLE_RECLAIM_WARNING_EPOCHS;
+        let right_in_warning = right.idle_epochs_elapsed >= FLEET_IDLE_RECLAIM_WARNING_EPOCHS;
+        let left_urgency = u8::from(!left_in_warning);
+        let right_urgency = u8::from(!right_in_warning);
+        let left_warning_epochs = if left_in_warning {
+            left.idle_epochs_elapsed
+        } else {
+            0
+        };
+        let right_warning_epochs = if right_in_warning {
+            right.idle_epochs_elapsed
+        } else {
+            0
+        };
         left.card
             .escalation_cause
             .priority_class
             .cmp(&right.card.escalation_cause.priority_class)
             .then_with(|| left_urgency.cmp(&right_urgency))
+            .then_with(|| right_warning_epochs.cmp(&left_warning_epochs))
             .then_with(|| {
                 left.card
                     .escalation_cause
