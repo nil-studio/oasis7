@@ -242,9 +242,7 @@ impl World {
         }
         Ok(())
     }
-    pub(in crate::world) fn project_bootstrap_finality_key_rotations_with_admission<
-        C: FnMut() -> bool,
-    >(
+    pub(crate) fn project_bootstrap_finality_key_rotations_with_admission<C: FnMut() -> bool>(
         &self,
         registry: &mut GovernanceFinalitySignerRegistry,
         authority: &BTreeMap<String, &GovernanceValidatorAdmissionRecord>,
@@ -394,7 +392,7 @@ impl World {
         }
         Ok(())
     }
-    pub(super) fn prepare_bootstrap_finality_key_rotation(
+    pub(crate) fn prepare_bootstrap_finality_key_rotation(
         &self,
         action: &Action,
         authorization: &GovernanceAuthorizationV1,

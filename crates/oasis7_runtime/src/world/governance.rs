@@ -13,9 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 #[path = "governance_internal.rs"]
 mod governance_internal;
-pub(in crate::world) use governance_internal::FinalityAdmission;
-#[path = "governance_validator_admission.rs"]
-mod governance_validator_admission;
+pub(crate) use governance_internal::FinalityAdmission;
 
 const LOCAL_GOVERNANCE_FINALITY_SIGNERS: [(&str, &str); 2] = [
     (
@@ -27,7 +25,7 @@ const LOCAL_GOVERNANCE_FINALITY_SIGNERS: [(&str, &str); 2] = [
         "oasis7-governance-local-finality-signer-2-v1",
     ),
 ];
-pub(super) const DEFAULT_GOVERNANCE_VALIDATOR_STAKE: u64 = 100;
+pub(crate) const DEFAULT_GOVERNANCE_VALIDATOR_STAKE: u64 = 100;
 
 pub(super) fn local_governance_finality_signer_public_keys() -> Vec<(String, String)> {
     let mut keys = Vec::with_capacity(LOCAL_GOVERNANCE_FINALITY_SIGNERS.len());
@@ -185,13 +183,13 @@ impl World {
         )
     }
 
-    pub(super) fn restricted_starter_claim_admin_registry_controller_account_id(
+    pub(crate) fn restricted_starter_claim_admin_registry_controller_account_id(
         registry: &GovernanceMainTokenControllerRegistry,
     ) -> Result<&str, WorldError> {
         Self::ecosystem_treasury_controller_account_id(registry, "restricted claim admin registry")
     }
 
-    pub(super) fn validator_admission_controller_account_id(
+    pub(crate) fn validator_admission_controller_account_id(
         registry: &GovernanceMainTokenControllerRegistry,
     ) -> Result<&str, WorldError> {
         let controller_account_id = registry.genesis_controller_account_id.trim();

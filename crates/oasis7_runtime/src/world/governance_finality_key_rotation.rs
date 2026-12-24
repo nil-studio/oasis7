@@ -91,7 +91,7 @@ fn rotation_order_key(record: &FinalityKeyRotationRecordV1) -> Result<(u64, &str
 }
 
 impl World {
-    pub(in crate::world) fn project_finality_key_rotations_with_admission<C: FnMut() -> bool>(
+    pub(crate) fn project_finality_key_rotations_with_admission<C: FnMut() -> bool>(
         &self,
         registry: &mut GovernanceFinalitySignerRegistry,
         admissions: &BTreeMap<String, GovernanceValidatorAdmissionRecord>,
@@ -236,7 +236,7 @@ impl World {
         })
     }
 
-    pub(super) fn prepare_finality_key_rotation(
+    pub(crate) fn prepare_finality_key_rotation(
         &self,
         action: &Action,
         authorization: &GovernanceAuthorizationV1,

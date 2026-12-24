@@ -12,7 +12,7 @@ impl World {
         &self.builtin_release_manifest
     }
 
-    pub(super) fn ordinary_step_rejection_reason(&self) -> Option<&'static str> {
+    pub(crate) fn ordinary_step_rejection_reason(&self) -> Option<&'static str> {
         if self.bft_governance_execution_in_progress() {
             return Some("BFT successor requires its exact committed context step");
         }

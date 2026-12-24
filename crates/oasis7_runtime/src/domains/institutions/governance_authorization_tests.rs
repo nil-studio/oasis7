@@ -4,7 +4,7 @@ use crate::{GovernanceThresholdSignerPolicy, WorldEventBody};
 
 fn world() -> World {
     let mut world = World::new();
-    let key = super::super::governance_authorization_test_support::fixture_key();
+    let key = crate::world::governance_authorization_test_support::fixture_key();
     world
         .set_governance_main_token_controller_registry(GovernanceMainTokenControllerRegistry {
             genesis_controller_account_id: "controller".into(),
@@ -63,7 +63,7 @@ fn new_unsigned_actions_and_raw_events_cannot_publish_governance() {
 fn signed_event_tampering_is_rejected_before_nonce_or_registry_publication() {
     let mut world = world();
     world.submit_governance_fixture_action(command());
-    let envelope = world.pending_actions.front().unwrap();
+    let envelope = world.pending_actions().front().unwrap();
     let WorldEventBody::Governance(mut event) = world.action_to_event(envelope).unwrap() else {
         panic!("governance event");
     };
@@ -87,7 +87,7 @@ fn post_prepare_failure_does_not_consume_a_valid_governance_nonce() {
     let mut world = world();
     world.submit_governance_fixture_action(command());
     let event = world
-        .action_to_event(world.pending_actions.front().unwrap())
+        .action_to_event(world.pending_actions().front().unwrap())
         .unwrap();
     let before = world.snapshot();
     let journal = world.journal().clone();
@@ -119,7 +119,7 @@ fn signed_replay_requires_its_original_qualified_parent_and_blocks_unsigned_suff
     let mut original = world();
     original.submit_governance_fixture_action(command());
     let WorldEventBody::Governance(event) = original
-        .action_to_event(original.pending_actions.front().unwrap())
+        .action_to_event(original.pending_actions().front().unwrap())
         .unwrap()
     else {
         unreachable!()

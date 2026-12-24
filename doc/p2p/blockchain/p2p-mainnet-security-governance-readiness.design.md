@@ -49,7 +49,7 @@
 
 | 能力 | 当前实现边界 | 后继目标与未完成部分 | 源码依据 |
 | --- | --- | --- | --- |
-| validator 治理主体认证 | 四类 admission Action 有 controller ID 和状态机检查；通用 RuntimeAction 的 auth-required 白名单未包含它们；未证明公开 HTTP 可直接提交这些 Action | 所有外部输入路径验证 committed policy 下的治理 proof；不能将字段相等描述为完整主体认证 | [Action 合约](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[通用提交](../../../crates/oasis7_node/src/node_runtime_core.rs)、[World 发布](../../../crates/oasis7_runtime/src/world/governance_registry_publication.rs) |
+| validator 治理主体认证 | 四类 admission Action 有 controller ID 和状态机检查；通用 RuntimeAction 的 auth-required 白名单未包含它们；未证明公开 HTTP 可直接提交这些 Action | 所有外部输入路径验证 committed policy 下的治理 proof；不能将字段相等描述为完整主体认证 | [Action 合约](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[通用提交](../../../crates/oasis7_node/src/node_runtime_core.rs)、[World 发布](../../../crates/oasis7_runtime/src/domains/institutions/governance_registry_publication.rs) |
 | 治理集合与本机应用 | World 可导出 effective registry；`supports_safe_runtime_update=false`、`applied_consensus_membership=None`，启动投影没有组件安装确认 | 在协议边界持久、原子安装并给出真实应用确认；在线更新与一般化 rotation 尚未建立 | [成员投影](../../../crates/oasis7_runtime/src/domains/institutions/governance_membership.rs)、[启动 registry 接线][r1] |
 | 私有 full-state grant | v1 绑定 issuer/world/chain/node/role/authority epoch 与最长 30 天 lease；更高 `grant_epoch` 只在客户端安装时排序 | 源端撤销代际、多 provider 完成条件及有界授权新鲜度 lease 尚未实现 | [grant v1](../../../crates/oasis7_client_api/src/world_service_full_sync.rs)、[源端授权](../../../crates/oasis7_chain_runtime/src/host/formal_live_full_sync.rs)、[安装](../../../crates/oasis7_chain_node_ops/src/host/node_lifecycle/formal_full_sync.rs) |
 
@@ -107,7 +107,7 @@ NodeRuntime 在入队前通过默认拒绝的 execution hook 调用真实 driver
 
 这是受控 profile-v2 的认证切片：旧读者不理解新增 auth variant，必须先升级 verifier/runtime，再启用有签名治理提交；没有把旧 raw Action 或旧无签名历史改写为已认证决定。profile-v1、BFT admission、policy/key rotation、组件实际安装 ACK 和全入口公开服务验证仍是 #4975 的后续义务；本切片不新增公开 HTTP/CLI 提交端点，也不开放新的写权限。测试区分真实签名 qualified anchor 的 host 集成与仅检查执行顺序的 synthetic parent 单测，不声称实机独立故障域或部署验收。
 
-源码：[签名合约](../../../crates/oasis7_agent_api/src/world_action/governance_authorization.rs)、[World 验证与重放](../../../crates/oasis7_runtime/src/world/governance_authorization.rs)、[提案前重检](../../../crates/oasis7_node/src/node_engine_governance_auth.rs)、[执行解码](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/driver_replicated_input.rs)。Trace refs: `O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3`。
+源码：[签名合约](../../../crates/oasis7_agent_api/src/world_action/governance_authorization.rs)、[World 验证与重放](../../../crates/oasis7_runtime/src/domains/institutions/governance_authorization.rs)、[提案前重检](../../../crates/oasis7_node/src/node_engine_governance_auth.rs)、[执行解码](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/driver_replicated_input.rs)。Trace refs: `O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3`。
 
 <a id="readiness-governance-history-authentication"></a>
 #### 跨 parent 的 qualified 治理历史认证（#4975）

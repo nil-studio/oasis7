@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use crate::{GovernanceValidatorAdmissionRecord, GovernanceValidatorAdmissionStatus};
 
 impl World {
-    pub(in crate::world) fn action_to_event_policy_contract(
+    pub(crate) fn action_to_event_policy_contract(
         &self,
         action_id: ActionId,
         action: &Action,

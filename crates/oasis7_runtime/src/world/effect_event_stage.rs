@@ -19,7 +19,7 @@ mod memory;
 pub(super) mod replay;
 
 #[derive(Debug)]
-pub(super) enum StageError {
+pub(crate) enum StageError {
     Invalid(&'static str),
     Memory(MemoryLimitExceeded),
     Control(ControlPageError),

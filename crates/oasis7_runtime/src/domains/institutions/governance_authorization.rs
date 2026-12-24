@@ -1,7 +1,7 @@
 //! Validator governance is authorized by the immutable qualified parent, never
 //! by configuration or by a registry modified during candidate execution.
-use super::{World, WorldError};
 use crate::{Action, ActionEnvelope, GovernanceEvent, GovernanceMainTokenControllerRegistry};
+use crate::{World, WorldError};
 use oasis7_agent_api::world_action::{
     GovernanceAuthorizationV1, governance_validator_admission_auth_required,
 };
@@ -39,12 +39,12 @@ fn action_authorization_gate(
     Ok(Some(proof))
 }
 
-pub(super) enum GovernanceGateFailure {
+pub(crate) enum GovernanceGateFailure {
     Ordinary(&'static str),
     Authorization(&'static str),
 }
 
-pub(super) fn policy_digest(
+pub(crate) fn policy_digest(
     registry: &GovernanceMainTokenControllerRegistry,
 ) -> Result<String, WorldError> {
     let bytes = serde_cbor::to_vec(&("oasis7.governance.controller-policy.v1", registry))
@@ -66,7 +66,7 @@ impl World {
     /// The same actual parent is checked for ordinary scope and authorization.
     /// Ordinary scope excludes both sources of formal qualification, so this
     /// cannot admit a signature or nonce publication through a caller flag.
-    pub(super) fn ordinary_action_governance_gate(
+    pub(crate) fn ordinary_action_governance_gate(
         &self,
         envelope: &ActionEnvelope,
     ) -> Result<(), GovernanceGateFailure> {
@@ -128,7 +128,7 @@ impl World {
     ) -> Result<(), WorldError> {
         self.verify_governance_proof(action, proof)
     }
-    pub(super) fn replay_from(&mut self, start_index: usize) -> Result<(), WorldError> {
+    pub(crate) fn replay_from(&mut self, start_index: usize) -> Result<(), WorldError> {
         self.governance_replaying = true;
         let result = self.replay_from_inner(start_index);
         self.governance_replaying = false;
@@ -167,7 +167,7 @@ impl World {
         Ok(proof)
     }
 
-    pub(super) fn validate_governance_action_authorization(
+    pub(crate) fn validate_governance_action_authorization(
         &self,
         envelope: &ActionEnvelope,
     ) -> Result<(), WorldError> {
@@ -247,7 +247,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn prepare_governance_event_authorization(
+    pub(crate) fn prepare_governance_event_authorization(
         &self,
         event: &GovernanceEvent,
     ) -> Result<BTreeMap<String, u64>, WorldError> {
@@ -302,7 +302,7 @@ fn event_authorization(
     }
 }
 
-pub(super) fn governance_record(
+pub(crate) fn governance_record(
     action: &Action,
     proof: Option<&GovernanceAuthorizationV1>,
 ) -> Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1> {

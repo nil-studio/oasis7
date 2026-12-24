@@ -69,7 +69,7 @@ impl World {
         Self::prepare_module_instance_schedule_with_registry(&self.module_registry, event, time)
     }
 
-    pub(super) fn prepare_module_instance_schedule_with_registry(
+    pub(crate) fn prepare_module_instance_schedule_with_registry(
         registry: &ModuleRegistry,
         event: &super::super::DomainEvent,
         time: u64,

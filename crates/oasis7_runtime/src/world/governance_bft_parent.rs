@@ -22,7 +22,7 @@ mod prefix_parent;
 mod header_parent;
 
 #[derive(Debug, Clone)]
-pub(super) struct BftGovernanceParentV2 {
+pub(crate) struct BftGovernanceParentV2 {
     pub(super) schedule: BftGovernanceSchedule,
     pub(super) controller_registry: Option<GovernanceMainTokenControllerRegistry>,
     pub(super) rotation_parent:
@@ -41,7 +41,7 @@ pub(super) enum BftGovernanceSchedule {
 }
 
 impl BftGovernanceSchedule {
-    pub(super) fn scope(&self) -> &BftScopeV2 {
+    pub(crate) fn scope(&self) -> &BftScopeV2 {
         match self {
             Self::V2(schedule) => schedule.scope(),
             Self::HeaderV3(schedule) => schedule.scope(),
@@ -62,21 +62,21 @@ impl BftGovernanceSchedule {
         }
     }
 
-    pub(super) fn parent_commit_ref(&self) -> &str {
+    pub(crate) fn parent_commit_ref(&self) -> &str {
         match self {
             Self::V2(schedule) => schedule.parent_commit_ref(),
             Self::HeaderV3(schedule) => schedule.parent_commit_ref(),
         }
     }
 
-    pub(super) fn parent_tick(&self) -> u64 {
+    pub(crate) fn parent_tick(&self) -> u64 {
         match self {
             Self::V2(schedule) => schedule.parent_tick(),
             Self::HeaderV3(schedule) => schedule.parent_tick(),
         }
     }
 
-    pub(super) fn parent_state_root(&self) -> &str {
+    pub(crate) fn parent_state_root(&self) -> &str {
         match self {
             Self::V2(schedule) => schedule.parent_state_root(),
             Self::HeaderV3(schedule) => schedule.parent_state_root(),
@@ -90,7 +90,7 @@ impl BftGovernanceSchedule {
         }
     }
 
-    pub(super) fn policy(
+    pub(crate) fn policy(
         &self,
     ) -> &oasis7_consensus_tendermint::tendermint_v2::BftSchedulePolicyV2 {
         match self {
@@ -536,7 +536,7 @@ impl World {
             .is_some_and(|parent| parent.formal_handoff.is_some())
     }
 
-    pub(super) fn governance_execution_is_qualified(&self) -> bool {
+    pub(crate) fn governance_execution_is_qualified(&self) -> bool {
         self.formal_execution_tick.is_some()
             || self.bft_governance_parent.as_ref().is_some_and(|parent| {
                 parent
@@ -649,7 +649,7 @@ impl World {
     /// Recheck only the immutable H capability while processing actions in an
     /// already-begun successor tick. The World has advanced by then, so the
     /// full H snapshot/root comparison belongs at attach and before mutation.
-    pub(super) fn validate_formal_handoff_authorization_parent(
+    pub(crate) fn validate_formal_handoff_authorization_parent(
         &self,
         parent: &BftGovernanceParentV2,
     ) -> Result<(), WorldError> {
