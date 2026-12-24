@@ -732,6 +732,7 @@ pub(super) fn restored_control_body(
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn fixture_control<'a>(
     original: &'a NodeLocalExecutionContinuation,
     bootstrap: &NodeExecutionBootstrap,

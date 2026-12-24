@@ -1,5 +1,6 @@
 //! Host qualification only. Charge the whole backing before allocation and
 //! conservatively keep each decoded root's original fee while it is in a slot.
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, PaidValue};
 
 pub(super) struct PaidBatch<'a, T> {

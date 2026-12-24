@@ -970,6 +970,7 @@ fn local_node_bootstrap_rejects_wrong_checkpoint_world_and_genesis_without_creat
     }
 }
 
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(crate) fn operation_replacement_receiver(
     config_path: &Path,
 ) -> (
