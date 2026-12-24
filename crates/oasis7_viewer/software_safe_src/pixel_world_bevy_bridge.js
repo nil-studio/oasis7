@@ -1,5 +1,6 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
+import { drawIndustrialExtractionAndPowerFlows } from "./pixel_world_industrial_telemetry.js";
 import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
 import { collectBeaconAndCrisisHitRegions, drawSiteExchangeBeacons, drawSpatialCrisisOverlays, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { drawSelectedBeaconFulfillmentRing, drawStormExposureTethers, drawSupplyConvoyPackets } from "./pixel_world_convoy_exposure.js";
@@ -551,6 +552,7 @@ function drawBridgeFrame(
 
   context.globalAlpha = spotlightFilter ? 0.32 : 1;
   drawMineralAndFacilityTethers(context, renderState, width, height, cameraState, hoverSelection, animationMs, drawPillLabel);
+  drawIndustrialExtractionAndPowerFlows(context, renderState, width, height, cameraState, animationMs);
 
   context.globalAlpha = alphaFor("resource");
   drawTerrainFragments(context, renderState, width, height, cameraState, hoverSelection, isZh);

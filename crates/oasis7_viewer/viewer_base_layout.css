@@ -1156,3 +1156,22 @@
 #viewer-details-panel .agent-intent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 3px 0; }
 #viewer-details-panel .command-surface__chat-panel { padding: 10px 12px; }
 #viewer-details-panel .command-surface__chat-panel textarea#agent-chat-message { min-height: 64px; }
+.rover-cockpit-telemetry { display: flex; flex-direction: column; gap: 5px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.24); background: rgba(5, 13, 20, 0.78); }
+.rover-cockpit-telemetry__meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; }
+.rover-cockpit-telemetry__role { color: #fde68a; font-weight: 700; letter-spacing: 0.01em; }
+.rover-cockpit-telemetry__payload { color: #94a3b8; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rover-power-meter { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rover-power-meter__label { color: #bae6fd; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rover-power-meter[data-low-power="true"] .rover-power-meter__label { color: #fdba74; }
+.rover-power-meter__segs { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; flex: 1; max-width: 196px; }
+.rover-power-meter__seg { height: 6px; border-radius: 2px; background: rgba(30, 41, 59, 0.88); border: 1px solid rgba(100, 116, 139, 0.26); }
+.rover-power-meter__seg--lit { background: linear-gradient(180deg, #7dd3fc, #0ea5e9); border-color: rgba(125, 211, 252, 0.76); box-shadow: 0 0 6px rgba(56, 189, 248, 0.42); }
+.rover-power-meter__seg--warn { background: linear-gradient(180deg, #fdba74, #ea580c); border-color: rgba(251, 146, 60, 0.8); box-shadow: 0 0 6px rgba(249, 115, 22, 0.45); }
+.command-agent-tactical-card__cargo-pill--energy { border-color: rgba(56, 189, 248, 0.48); background: rgba(10, 37, 56, 0.76); color: #e0f2fe; }
+.command-agent-tactical-card__cargo-pill--maintenance { border-color: rgba(251, 191, 36, 0.48); background: rgba(48, 30, 10, 0.76); color: #fef3c7; }
+.command-agent-tactical-card__cargo-pill--refined { border-color: rgba(52, 211, 153, 0.45); background: rgba(12, 44, 38, 0.76); color: #d1fae5; }
+.command-agent-tactical-card__cargo-pill--rare { border-color: rgba(192, 132, 252, 0.5); background: rgba(42, 18, 58, 0.76); color: #f3e8ff; }
+.tactical-schematic-wrap { width: 100%; border-radius: 8px; overflow: hidden; }
+.tactical-schematic-svg { display: block; width: 100%; height: auto; }
+.tactical-schematic-node { cursor: pointer; transition: opacity 120ms ease; }
+.tactical-schematic-node:hover { opacity: 0.9; filter: brightness(1.12); }
