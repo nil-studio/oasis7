@@ -11,7 +11,7 @@ export function BrowserFirstSessionPane(props) {
  const [delegateBatch, setDelegateBatch] = createSignal(false);
  const [preview, setPreview] = createSignal(null), [transferKind, setTransferKind] = createSignal(""), [amount, setAmount] = createSignal("1");
  const [choice, setChoice] = createSignal("");
- let installed, generation = 0;
+ let installed, installedDriver, generation = 0;
  const fence = () => state()?.fence, agentId = () => fence()?.agent_id;
  const setupOnly = () => state()?.phase === "formal_bound";
  const disabled = () => busy() || !state()?.ready || ["running", "direct_running", "preparing"].includes(state()?.phase);
@@ -33,6 +33,7 @@ export function BrowserFirstSessionPane(props) {
   if (["ordinary_starter_recipe_obligation_changed", "ordinary_starter_factory_profile_changed", "ordinary_starter_construction_power_changed", "ordinary_starter_recipe_unavailable"].includes(code)) return tr("起步方案的生产或建造条件已改变，当前方案不可用。请刷新公开供应并核对其他可用方案；没有可用方案时，需要世界发布更新。", "The starter's production or construction conditions changed, so this offer is unavailable. Refresh published offers and check other available options; if none are available, an updated world offer is needed.");
   if (["ordinary_starter_offer_missing", "ordinary_starter_offer_unavailable", "ordinary_starter_slot_missing", "ordinary_starter_slot_occupied", "ordinary_starter_slot_claimed", "ordinary_starter_factory_unavailable", "ordinary_starter_site_authority_changed"].includes(code)) return tr("所选起步方案或场地已不可用。请读取当前资源与作业，再选择仍可用的方案和场地；不要沿用旧选择提交。", "The selected starter offer or site is no longer available. Read current resources and jobs, then choose an available offer and site; do not submit the stale selection.");
   if (["operation_unknown", "operation_pending", "original_action_requires_recovery", "original_result_requires_recovery", "native_grant_not_committed", "native_grant_readback_required"].includes(code)) return tr("已有请求的结果或结束状态仍未确认。请保留原件，使用上方“只读核对原件”查询；结果未知时不要再次提交。已确认拒绝或过期的请求，按本页原期限提示处理。", "An existing request's result or closure is still unverified. Retain the original and use “Look up original operations” above; do not submit again while the result is unknown. For a confirmed rejection or expiry, follow this page's original-deadline guidance.");
+  if (["device_model_unsupported", "device_model_not_ready", "device_model_unavailable", "device_model_failed", "device_context_limit"].includes(code)) return tr("设备模型不能完成本次任务。当前接入仅验英文模型输入输出；核对浏览器和模型能力，或明确选择手动/BYOK 后重新核对原件。不会自动回退。", "The on-device model could not complete this task. This adapter checks English model input/output only. Review browser/model support or explicitly choose manual/BYOK and inspect originals. No automatic fallback.");
   if (code === "recovery_required") return tr("先前操作尚未完成核对。请先在上方只读核对原件；若本页显示条件核对仍打开，按提示结束或等待原期限。结果未知时保留原件，不要重复提交。", "A previous operation still needs verification. Look up original operations above first. If this page shows an open condition check, follow its guidance to end it or wait for its original deadline. Retain unknown originals and do not resubmit them.");
   if (["context_expired", "quote_expired"].includes(code)) return tr("这次条件核对或报价已过期。若本页提供“结束这次条件核对”，先明确结束，再重新核对当前条件；已有原件时先只读查询，并按原期限提示处理。", "This condition check or quote has expired. If “End this condition check” is available here, explicitly end it before checking current conditions again. Look up existing originals first and follow the original-deadline guidance.");
   if (code === "context_not_expired") return tr("原条件核对尚在有效期内。若结束请求已被拒绝，请等待原期限后读取当前资源与作业，再明确重新核对；原件结果未知时只读查询。", "The original condition check is still valid. If its cleanup request was rejected, wait for the original deadline, read current resources and jobs, then explicitly check again. Unknown originals remain lookup-only.");
@@ -71,8 +72,8 @@ export function BrowserFirstSessionPane(props) {
  }
  createEffect(() => {
   const key = `${driver() ? "session" : "none"}:${JSON.stringify(fence() || null)}:${state()?.ready === true || setupOnly()}`;
-  if (installed === key) return; installed = key; generation += 1;
-  setFacts(null); setDraft(null); setPreview(null); setConsent(false); setBusy(false); setError("");
+  if (installed === key && installedDriver === driver()) return; installed = key; installedDriver = driver(); generation += 1;
+  setFacts(null); setDraft(null); setPreview(null); setConsent(false); setDelegateBatch(false); setBusy(false); setError("");
   if ((state()?.ready || setupOnly()) && driver()?.firstSessionView) void act(async () => {});
  });
  function chooseDraft(value) { setDraft(value); setConsent(false); setPreview(null); }
@@ -135,17 +136,18 @@ export function BrowserFirstSessionPane(props) {
   await act(async () => {
    // A lost result must not let the other route resubmit this quote.
    setPreview(null);
-   if (agent) await driver().start({ delegation: { permitId, selection: current.selection, contextOperationId: current.contextOperationId } });
+   if (agent) await driver().start({ modelConfirmed: true, delegation: { permitId, selection: current.selection, contextOperationId: current.contextOperationId } });
    else await driver().directAction({ permitId, confirmedFence: current.confirmedFence, selection: current.selection, contextOperationId: current.contextOperationId });
   });
  }
  const firstBatch = () => preview()?.selection.kind === "first_production" && !facts()?.first;
+ const deviceModel = () => driver()?.modelSource === "device";
  const canDelegate = () => {
-  if (props.formalOnly) return false;
-  if (!firstBatch()) return false;
+  if (!firstBatch() || (props.formalOnly && (!state()?.formalNative || !["device", "byok"].includes(driver()?.modelSource)))) return false;
   state();
   const model = driver()?.modelSession?.snapshot();
-  return model?.checked === true && model.hasKey === true;
+  return model?.checked === true && (deviceModel()
+   ? model.source === "device" && model.phase === "ready" && !model.stopped : model.hasKey === true);
  };
  function changeExecution(agent) {
   setConsent(false);
@@ -271,14 +273,14 @@ export function BrowserFirstSessionPane(props) {
     <p>{preview()?.selection.kind === "first_production" ? tr("这座冶炼厂：铁锭 1 批", "This smelter: one iron-ingot batch") : tr("建造这座冶炼厂", "Build this smelter")}<br />{tr("完整投入上限", "Full input limit")}: {readable(preview()?.selection.maxConsume)} · {tr("电力上限", "Electricity limit")}: {preview()?.selection.maxElectricity}</p>
     <Show when={preview()?.selection.kind === "first_production"}><p>{tr("本次仅铁锭配方 1 批。原件一旦保存就消耗这次许可；等待、未知或拒绝都不会改造另一批。世界回执确认后继续看产品结算。", "This permits one iron-ingot batch. Saving the original spends this permission. Pending, unknown or rejected results never create another batch. Check product settlement after the request receipt.")}</p></Show>
     <Show when={firstBatch() && driver()?.modelSession}>
-     <Show when={canDelegate()} fallback={<p>{props.formalOnly ? tr("确认报价后，由你提交这一次操作。", "Confirm the quote to submit this action yourself.") : tr("可以自己提交首批。若想委托 Agent，请先配置并检查模型连接。", "You can submit this batch yourself. To delegate, configure and check a model connection first.")}</p>}>
+     <Show when={canDelegate()} fallback={<p>{tr("可以自己提交首批。若想委托 Agent，请先配置并检查模型连接。", "You can submit this batch yourself. To delegate, configure and check a model connection first.")}</p>}>
       <label>{tr("本批执行方式", "Batch execution")}<select value={delegateBatch() ? "agent" : "player"} disabled={disabled()} onChange={(event) => changeExecution(event.currentTarget.value === "agent")}>
        <option value="player">{tr("自己提交", "Submit myself")}</option>
-       <option value="agent">{tr("委托 Agent（模型计费）", "Delegate to Agent (paid model)")}</option>
+       <option value="agent">{deviceModel() ? tr("委托 Agent（设备资源）", "Delegate to Agent (device resources)") : tr("委托 Agent（模型计费）", "Delegate to Agent (paid model)")}</option>
       </select></label>
      </Show>
     </Show>
-    <label><input type="checkbox" checked={consent()} disabled={disabled()} onChange={(event) => setConsent(event.currentTarget.checked)} />{delegateBatch() ? tr("我确认这份报价及当前任务；模型代办会在我的供应商账号计费", "I confirm this quote and current task; model delegation charges my provider account") : tr("我确认这份报价和这次玩家操作", "I confirm this quote and this player action")}</label>
+    <label><input type="checkbox" checked={consent()} disabled={disabled()} onChange={(event) => setConsent(event.currentTarget.checked)} />{delegateBatch() ? (deviceModel() ? tr("我确认这份报价及当前任务；仅使用已安装设备模型，消耗设备资源", "I confirm this quote and current task; use only installed on-device model resources") : tr("我确认这份报价及当前任务；模型代办会在我的供应商账号计费", "I confirm this quote and current task; model delegation charges my provider account")) : tr("我确认这份报价和这次玩家操作", "I confirm this quote and this player action")}</label>
     <button type="button" disabled={disabled() || !consent()} onClick={() => void executePreview()}>{delegateBatch() ? tr("让 Agent 只代办这一批", "Let the Agent handle only this batch") : tr("由我提交这次操作", "Submit this action myself")}</button>
    </Show>
    <Show when={state()?.submissionState}><p role="status">{tr("请求结果", "Request result")}: {({ committed: tr("已确认", "Confirmed"), rejected: tr("已拒绝", "Rejected"), expired: tr("已过期", "Expired"), pending: tr("待确认", "Pending"), unknown: tr("未知，需查询原件", "Unknown; look up the original") })[state()?.submissionState] || tr("待核对", "Unverified")} · {state()?.agentDelegated ? tr("已调用模型的 Agent 代办", "Agent work after model invocation") : tr("玩家直接操作", "Direct player action")}<br />{tr("请求确认后，继续以上方世界事实核对建成或产出。", "After request confirmation, check the world facts above for construction or product settlement.")}</p></Show>

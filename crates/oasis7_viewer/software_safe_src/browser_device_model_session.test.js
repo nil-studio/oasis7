@@ -80,3 +80,19 @@ test("inference requires a real, unused local reservation", async () => {
     beforeSend: async () => ({ id: 1, revision: session.snapshot().revision }), afterResponse: async () => {} }), { code: "reservation_invalid" });
   assert.equal(stats().opened, 2);
 });
+
+test("negative capability recheck revokes old readiness without opening another model", async () => {
+  let capability = "available", opened = 0;
+  const session = createBrowserDeviceModelSession({
+    availability: async () => capability,
+    open: async () => ({ generate: async () => [first, final][opened++], close() {} }),
+  });
+  await session.probe(0, { confirmed: true });
+  assert.equal(session.snapshot().checked, true);
+  capability = "unavailable";
+  assert.equal(await session.availability(), "unavailable");
+  assert.equal(session.snapshot().checked, false);
+  assert.equal(session.snapshot().stopped, true);
+  await assert.rejects(session.beginExecution(session.snapshot().revision, { confirmed: true }), { code: "run_confirmation_required" });
+  assert.equal(opened, 2);
+});

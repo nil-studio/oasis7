@@ -44,7 +44,7 @@ export function BrowserModelConnectionPanel(props) {
     if (external) {
       session = external;
       unsubscribe = session.subscribe(refresh);
-    } else if (enabled) {
+    } else if (enabled && !props.session) {
       try {
         session = (props.createSession || createBrowserModelSession)({ accountId: account });
         unsubscribe = session.subscribe(refresh);

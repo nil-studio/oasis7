@@ -32,7 +32,13 @@ export function createBrowserDeviceModelSession({ languageModel = globalThis.Lan
   return {
     snapshot,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    availability({ signal } = {}) { return availability({ languageModel, signal }); },
+    async availability({ signal } = {}) {
+      const current = revision;
+      const result = await availability({ languageModel, signal });
+      // A negative fresh capability check invalidates only this model generation.
+      if (current === revision && !disposed && !signal?.aborted && result !== "available" && checked) stop();
+      return result;
+    },
     async probe(expected, { confirmed = false, signal } = {}) {
       ensureRevision(expected);
       if (confirmed !== true || phase === "checking" || phase === "running") fail("device_confirmation_required");

@@ -19,14 +19,14 @@ const signedOut = { api_version: 2, ok: true, authentication: { state: "expired"
 const verify = () => fireEvent.click(screen.getByRole("button", { name: "Verify account and player identity" }));
 const prepareButton = () => screen.findByRole("button", { name: "Prepare player, Agent and Task" });
 
-function setup({ createSession, ...overrides } = {}) {
+function setup({ createSession, createModelStore, ...overrides } = {}) {
   const accountClient = { session: vi.fn(async () => account("account")) };
   const identity = async scope => ({ publicKeyHex: `owner-${scope.accountId}`, sign: vi.fn(async () => new Uint8Array(64)) });
   const identityStore = { getOrCreate: vi.fn(identity), getExisting: vi.fn(identity) };
   const inspect = vi.fn(async () => ({ state: "needs_task", agentId: "canonical-agent" })), prepare = vi.fn();
   const createOwnerEntry = vi.fn(() => ({ inspect, prepare, dispose: vi.fn() }));
   const view = render(() => <BrowserCanonicalEntry locale="en" config={config} accountClient={accountClient} identityStore={identityStore}
-    surfaceProps={{ protocolLoader: async () => ({}), createOwnerEntry, createSession }} {...overrides} />);
+    surfaceProps={{ protocolLoader: async () => ({}), createOwnerEntry, createSession, createModelStore }} {...overrides} />);
   return { accountClient, identityStore, inspect, prepare, createOwnerEntry, view };
 }
 
@@ -134,6 +134,27 @@ describe("ordinary canonical account entry", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Verify account and player identity" })).toBeEnabled());
     expect(modelSession.logout).toHaveBeenCalledTimes(logout ? 1 : 0);
     expect(screen.queryByRole("button", { name: "Inspect current task" })).toBeNull();
+  });
+
+  it("clears retained BYOK on canonical logout after selecting device from formal manual", async () => {
+    const clear = vi.fn(async () => {}), deviceLogout = vi.fn(async () => {});
+    const createSession = vi.fn(({ modelSource }) => ({
+      modelSession: modelSource === "device" ? { logout: deviceLogout, snapshot: () => ({ source: "device", phase: "idle" }), subscribe: () => () => {} } : null,
+      snapshot: () => ({ phase: "unprepared" }), subscribe: () => () => {}, stop: vi.fn(), dispose: vi.fn(),
+    }));
+    const f = setup({ createSession, createModelStore: () => ({ clear }), config: { ...config, byokEnabled: true } });
+    f.inspect.mockResolvedValueOnce({ state: "ready", agentId: "canonical-agent" });
+    const source = await screen.findByRole("combobox", { name: "AI connection" });
+    expect(source.value).toBe("manual");
+    fireEvent.change(source, { target: { value: "device" } });
+    await waitFor(() => expect(createSession).toHaveBeenLastCalledWith(expect.objectContaining({ modelSource: "device" })));
+    expect(clear).not.toHaveBeenCalled();
+    f.accountClient.session.mockRejectedValue({ code: "session_revoked" });
+    verify();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Verify account and player identity" })).toBeEnabled());
+    expect(clear).toHaveBeenCalledOnce();
+    expect(deviceLogout).not.toHaveBeenCalled();
+    expect(screen.queryByRole("combobox", { name: "AI connection" })).toBeNull();
   });
 
   it("does not switch signers or retry when the participant authority rejects the owner", async () => {

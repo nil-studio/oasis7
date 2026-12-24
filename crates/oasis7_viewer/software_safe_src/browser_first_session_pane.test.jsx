@@ -8,7 +8,7 @@ afterEach(cleanup);
 const fence = { agent_id: "agent", task_id: "task", task_revision: "1", active_goal_reference: { goal_ref: "goal" } };
 const selection = boundedFirstProductionSelection({ factory: "factory", recipe: "recipe.smelter.iron_ingot", batches: 1, maxElectricity: 8,
  maxConsume: [{ kind: "iron_ore", amount: 4 }, { kind: "carbon_fuel", amount: 1 }, { kind: "maintenance_part", amount: 1 }] }, "agent");
-function fixture({ claimed = true, built = true, settled = false, modelReady = true, locale = "en" } = {}) {
+function fixture({ claimed = true, built = true, settled = false, modelReady = true, locale = "en", formalOnly = false, modelSource = "byok" } = {}) {
  const claim = { agent_id: "agent", owner_binding: "owner", offer_id: "offer", slot_id: "slot", site_id: "site", factory_id: "factory",
   location_id: "location", profile_id: "ordinary-industrial-starter-v1", profile_revision: 1, recipe_id: "recipe.smelter.iron_ingot", materials: { iron_ore: 8, carbon_fuel: 2, maintenance_part: 2 } };
  const first = { ...claim, job_id: 42, consume: selection.maxConsume, produce: [{ kind: "iron_ingot", amount: 3 }], byproducts: [{ kind: "slag", amount: 1 }], power_required: 8 };
@@ -25,14 +25,14 @@ function fixture({ claimed = true, built = true, settled = false, modelReady = t
   } } } };
  const [state, setState] = createSignal({ ready: true, phase: "ready", fence });
  const preview = { permitId: "preview-id", confirmedFence: fence, contextOperationId: "preview:fixture", selection };
- const driver = { firstSessionView: vi.fn(async () => observation), operationId: vi.fn((domain) => domain),
+ const driver = { modelSource, firstSessionView: vi.fn(async () => observation), operationId: vi.fn((domain) => domain),
   nextPreviewPermitId: vi.fn(async () => "preview-id"), endPreview: vi.fn(async () => {}),
   preview: vi.fn(async () => preview), nativeGrant: vi.fn(async () => {}), directAction: vi.fn(async () => {}),
   starterClaim: vi.fn(async () => ({ type: "WorldRule", data: { actor_id: "agent", request_id: "claim", command: { kind: "ordinary_starter", data: {} } } })),
-  modelSession: { snapshot: () => ({ checked: modelReady, hasKey: modelReady }) },
+  modelSession: { snapshot: () => modelSource === "device" ? ({ checked: modelReady, source: "device", phase: "ready", stopped: !modelReady }) : ({ checked: modelReady, hasKey: modelReady }) },
   start: vi.fn(async () => { setState((old) => ({ ...old, phase: "settled", submissionState: "committed", agentDelegated: true, originalOperationId: "original-action" })); }),
  };
- render(() => <BrowserFirstSessionPane locale={locale} driver={() => driver} state={state} />);
+ render(() => <BrowserFirstSessionPane formalOnly={formalOnly} locale={locale} driver={() => driver} state={state} />);
  return { driver, observation, first, setState, preview };
 }
 describe("ordinary first-session native consumer", () => {
@@ -192,7 +192,7 @@ describe("ordinary first-session native consumer", () => {
   fireEvent.click(screen.getByRole("checkbox", { name: "I confirm this quote and current task; model delegation charges my provider account" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Let the Agent handle only this batch" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Let the Agent handle only this batch" }));
-  await waitFor(() => expect(f.driver.start).toHaveBeenCalledWith({ delegation: { permitId: "first-session-agent-one-batch", selection,
+  await waitFor(() => expect(f.driver.start).toHaveBeenCalledWith({ modelConfirmed: true, delegation: { permitId: "first-session-agent-one-batch", selection,
    contextOperationId: "preview:fixture" } }));
   expect(f.driver.directAction).not.toHaveBeenCalled();
   expect(await screen.findByText(/Request result: Confirmed/)).toBeVisible();
@@ -232,4 +232,31 @@ describe("ordinary first-session native consumer", () => {
   delete observed.world.view.state.agents.agent;
   expect(firstSessionFacts(observed, "agent").electricity).toBeNull();
  });
+});
+
+it.each(["device", "byok"])("requires exact formal first-batch consent for %s", async (modelSource) => {
+ const f = fixture({ formalOnly: true, modelSource });
+ f.setState(old => ({ ...old, formalNative: true }));
+ const review = await screen.findByRole("button", { name: "Review one-batch authority and full quote" });
+ fireEvent.click(review);
+ const mode = await screen.findByRole("combobox", { name: "Batch execution" });
+ expect(mode.value).toBe("player");
+ fireEvent.change(mode, { target: { value: "agent" } });
+ const start = screen.getByRole("button", { name: "Let the Agent handle only this batch" });
+ expect(start).toBeDisabled();
+ const label = modelSource === "device" ? /use only installed on-device model resources/ : /model delegation charges my provider account/;
+ fireEvent.click(screen.getByRole("checkbox", { name: label }));
+ await waitFor(() => expect(start).toBeEnabled());
+ fireEvent.click(start);
+ await waitFor(() => expect(f.driver.start).toHaveBeenCalledWith({ modelConfirmed: true,
+  delegation: { permitId: "first-session-agent-one-batch", selection, contextOperationId: "preview:fixture" } }));
+ expect(f.driver.start).toHaveBeenCalledTimes(1);
+ expect(f.driver.directAction).not.toHaveBeenCalled();
+});
+it("keeps formal manual only when formal native qualification is absent", async () => {
+ const f = fixture({ formalOnly: true, modelSource: "device" });
+ fireEvent.click(await screen.findByRole("button", { name: "Review one-batch authority and full quote" }));
+ await screen.findByRole("button", { name: "Submit this action myself" });
+ expect(screen.queryByRole("combobox", { name: "Batch execution" })).toBeNull();
+ expect(f.driver.start).not.toHaveBeenCalled();
 });
