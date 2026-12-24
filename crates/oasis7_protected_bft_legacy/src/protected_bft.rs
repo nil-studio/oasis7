@@ -22,6 +22,3 @@ pub use validation::{
     BFT_SIGNER_MAX_JOURNAL_BYTES_V1, BftProtectedCheckpointV1, BftSignerCandidateV1,
     BftSignerStateV1,
 };
-
-#[cfg(all(test, unix))]
-mod tests;

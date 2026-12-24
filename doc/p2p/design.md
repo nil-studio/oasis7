@@ -299,9 +299,9 @@ timeout 随 round 增长，旧高度/round 的 timer 不改变当前状态；pre
 
 #### des-p2p-bft-protected-signer-v1
 
-Trace refs: O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46；承接 [REQ-DCS-004][r4] 与 [p2p-target-bft][r17]。**状态：存量工程兼容接口（大帧远程 journal 方案已由分册 [`oasis7-kms` 独立远程签名哨兵][r18] 替代）**。
+Trace refs: O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46；承接 [REQ-DCS-004][r4] 与 [p2p-target-bft][r17]。**状态：已替代废弃过渡设计（Superseded Transitional Design；V1 固定验证人集远程 journal 签名入口已退役，现行过渡回归统一由 `protected_bft_v3` 承接，目标态由分册 [`oasis7-kms` 独立远程签名哨兵][r18] 承接）**。
 
-存量代码中的 [`BftSignerServiceV1::open`](../../crates/oasis7_protected_bft_legacy/src/protected_bft/service.rs) 与 [`with_protected_bft_signer`](../../crates/oasis7_node/src/node_bft_protected.rs)（`RemoteBftSignerProviderV1`）保留既有工程回归兼容边界：独立 provisioning 预置固定 world/chain/genesis、validator set 与排他单调 `lease_generation`；PrepareAcquire/Acquire 绑定同一实际连接会话与一次性 CSPRNG nonce，断联或旧代次迟到请求一律拒绝；签名前完成协议转换核验与持久落盘，同槽同字节幂等重发、异字节或水位倒退停签，且不自动激活正式 BFT profile 或导出私钥。
+早期固定验证人集过渡接口（`BftSignerServiceV1` / `RemoteBftSignerProviderV1` / `with_protected_bft_signer`）已从 `oasis7_node`、`oasis7_node_replication` 与 `oasis7_protected_bft` 下线；其防双签核心契约（独立 provisioning 预置 world/chain/genesis、排他单调 `lease_generation`、PrepareAcquire/Acquire 会话与一次性 CSPRNG nonce 绑定、签名前协议转换核验与持久落盘、同槽同字节幂等重发、异字节或水位倒退停签、不自动激活正式 BFT profile 或导出私钥）现由 `crates/oasis7_protected_bft/src/protected_bft_v3` 及目标态独立远程签名守护进程 [`oasis7-kms`][r18] 承接。
 
 **架构演进裁决**：早期把高达 `256 MiB` 的完整高度 journal、QC 历史与每 `5–100 ms` 远程受保护时钟轮询塞入签名服务的过渡形态不再向生产扩写。Stage S2（M5）正式验证人远程签名统一收敛至独立极简守护进程 [`oasis7-kms`][r18]（定长 `69 B` 区块头投票请求 + `128 B` 双槽位 `O7KM` 单调防双签水位文件 + 可插拔软件/PKCS#11 后端），轮次超时活性归还验证人节点本地单调时钟。
 
