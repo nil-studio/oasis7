@@ -6,12 +6,12 @@ use oasis7_wasm_abi::{CanonicalCborStreamError, CapabilityCanonicalWorkV1};
 use std::mem::size_of;
 type Error<C> = ServiceAuthorityWorkErrorV1<C>;
 
-pub struct PaidExecutorReceiptDataV1<C> {
+pub(super) struct PaidExecutorReceiptDataV1<C> {
     value: ExecutorReceipt,
     _fee: Option<C>,
 }
 impl<C> PaidExecutorReceiptDataV1<C> {
-    pub fn receipt(&self) -> &ExecutorReceipt {
+    pub(super) fn receipt(&self) -> &ExecutorReceipt {
         &self.value
     }
     pub(super) fn into_legacy(self) -> ExecutorReceipt {
@@ -53,7 +53,7 @@ fn copy<A: CapabilityCanonicalWorkV1>(source: &A, value: &str) -> Result<String,
     }
     Ok(String::from_utf8(bytes).expect("original UTF-8"))
 }
-pub fn strong_key_with_work_v1<A: CapabilityCanonicalWorkV1>(
+pub(crate) fn strong_key_with_work_v1<A: CapabilityCanonicalWorkV1>(
     key: &str,
     source: &A,
 ) -> Result<(), Error<A::Charge>> {
@@ -100,7 +100,7 @@ pub fn strong_key_with_work_v1<A: CapabilityCanonicalWorkV1>(
     }
     Ok(())
 }
-pub fn verify_executor_control_with_work_v1<A: CapabilityCanonicalWorkV1>(
+pub(super) fn verify_executor_control_with_work_v1<A: CapabilityCanonicalWorkV1>(
     signed: &SignedReadRequest<GameExecutorControlV1>,
     source: &A,
 ) -> Result<(), Error<A::Charge>> {
@@ -204,7 +204,7 @@ pub fn verify_executor_control_with_work_v1<A: CapabilityCanonicalWorkV1>(
         source,
     )
 }
-pub fn executor_receipt_with_work_v1<A: CapabilityCanonicalWorkV1>(
+pub(super) fn executor_receipt_with_work_v1<A: CapabilityCanonicalWorkV1>(
     request: &SubmitIntentRequest<WorldServicePayloadV1<impl Sized, impl Sized>>,
     source: &A,
 ) -> Result<PaidExecutorReceiptDataV1<A::Charge>, Error<A::Charge>> {

@@ -15,7 +15,7 @@ fn same_text<A: CapabilityCanonicalWorkV1>(
     phase.trace(expected)?;
     Ok(actual == Some(expected))
 }
-pub fn validate_result_with_work_v1<A: CapabilityCanonicalWorkV1>(
+pub(crate) fn validate_result_with_work_v1<A: CapabilityCanonicalWorkV1>(
     result: &CanonicalIntentResultV1,
     source: &A,
 ) -> Result<(), Error<A::Charge>> {

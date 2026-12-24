@@ -95,11 +95,8 @@ impl WakeSchemeV2 {
         }
     }
 }
-#[path = "legacy_scheduler_evaluation_work.rs"]
-mod evaluation_work;
 #[path = "legacy_scheduler_work.rs"]
 mod work;
-pub use evaluation_work::PaidWakeEvaluationV1;
 pub use work::WakeConditionWorkErrorV1;
 pub struct WakeConditionValidator;
 
@@ -588,14 +585,6 @@ impl WakeEvaluationContext {
         self
     }
 
-    pub fn with_predicate_value(mut self, path: &str, value: &[u8]) -> Self {
-        self.predicate_values.insert(
-            (String::new(), String::new(), path.to_string()),
-            value.to_vec(),
-        );
-        self
-    }
-
     pub fn with_subject_predicate_value(
         mut self,
         subject: &PreconditionSubjectV1,
@@ -613,22 +602,6 @@ impl WakeEvaluationContext {
         self.predicate_values.insert(
             (String::new(), String::new(), path.to_string()),
             serde_cbor::to_vec(&value).expect("u64 must be CBOR encodable"),
-        );
-        self
-    }
-
-    pub fn with_predicate_i64(mut self, path: &str, value: i64) -> Self {
-        self.predicate_values.insert(
-            (String::new(), String::new(), path.to_string()),
-            serde_cbor::to_vec(&value).expect("i64 must be CBOR encodable"),
-        );
-        self
-    }
-
-    pub fn with_predicate_text(mut self, path: &str, value: &str) -> Self {
-        self.predicate_values.insert(
-            (String::new(), String::new(), path.to_string()),
-            serde_cbor::to_vec(&value).expect("text must be CBOR encodable"),
         );
         self
     }
