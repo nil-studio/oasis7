@@ -368,16 +368,15 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
     let mut other = selected();
     other.checkpoint.manifest_cid = blake3::Hash::from_bytes(checkpoint_cids[3]);
     let remaining = physical_bytes;
-    assert!(
-        checked
-            .restore_latest_namespace(
-                other,
-                &mut staged,
-                &mut pages,
-                &mut physical_bytes,
-                &mut ctx
-            )
-            .is_err()
+    assert_sealed_manifest_err(
+        &checked.restore_latest_namespace(
+            other,
+            &mut staged,
+            &mut pages,
+            &mut physical_bytes,
+            &mut ctx,
+        ),
+        "checked .restore_latest_namespace( other, &mut staged, &mut pages, &m...",
     );
     assert_eq!(physical_bytes, remaining);
     assert_eq!(staged.metadata().unwrap().len(), 0);
@@ -389,16 +388,15 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
     };
     let mut other = selected();
     other.image = &wrong_image;
-    assert!(
-        checked
-            .restore_latest_namespace(
-                other,
-                &mut staged,
-                &mut pages,
-                &mut physical_bytes,
-                &mut ctx
-            )
-            .is_err()
+    assert_sealed_manifest_err(
+        &checked.restore_latest_namespace(
+            other,
+            &mut staged,
+            &mut pages,
+            &mut physical_bytes,
+            &mut ctx,
+        ),
+        "checked .restore_latest_namespace( other, &mut staged, &mut pages, &m...",
     );
     assert_eq!(physical_bytes, remaining);
     assert_eq!(staged.metadata().unwrap().len(), 0);
@@ -459,8 +457,8 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
         ..select()
     };
     let remaining = physical_bytes;
-    assert!(
-        check_retained_archive_boundary(
+    assert_sealed_manifest_err(
+        &check_retained_archive_boundary(
             &store,
             ArchivedOriginalSelection {
                 manifest_cid: wrong_cid,
@@ -478,30 +476,30 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
                 original_limits: LIMITS,
             },
             &mut ctx,
-        )
-        .is_err()
+        ),
+        "check_retained_archive_boundary( &store, ArchivedOriginalSelection { ...",
     );
     assert_eq!(physical_bytes, remaining);
     assert_eq!(fs::read(&named_inventory).unwrap(), before);
     assert!(!writer.is_poisoned());
     let mut provisional = 0;
-    assert!(
-        scan_archived_originals(
+    assert_sealed_manifest_err(
+        &scan_archived_originals(
             &store,
             wrong_selection,
             checkpoint,
             ArchivedOriginalWork {
                 physical_bytes: &mut physical_bytes,
                 frame_work: &mut budget(),
-                original_limits: LIMITS
+                original_limits: LIMITS,
             },
             &mut ctx,
             |_, _| {
                 provisional += 1;
                 Ok(())
             },
-        )
-        .is_err()
+        ),
+        "scan_archived_originals( &store, wrong_selection, checkpoint, Archive...",
     );
     assert_eq!(provisional, 3);
     let foreign_roots = RootSetV1::empty("foreign-world".into(), [1; 32]).unwrap();
@@ -509,8 +507,8 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
         roots: &foreign_roots,
         ..checkpoint
     };
-    assert!(
-        scan_archived_originals(
+    assert_sealed_manifest_err(
+        &scan_archived_originals(
             &store,
             select(),
             foreign,
@@ -520,9 +518,9 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
                 original_limits: LIMITS,
             },
             &mut ctx,
-            |_, _| panic!("foreign RootSet reached the consumer")
-        )
-        .is_err()
+            |_, _| panic!("foreign RootSet reached the consumer"),
+        ),
+        "scan_archived_originals( &store, select(), foreign, ArchivedOriginalW...",
     );
     retirement::check_retirement_preflight(
         &root_path.0,
@@ -533,4 +531,20 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
         &lock,
         &mut ctx,
     );
+}
+
+fn assert_sealed_manifest_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

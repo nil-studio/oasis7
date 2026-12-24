@@ -9,7 +9,10 @@ fn deterministic_replay_requires_finite_budgets_and_preserves_mode_on_clone() {
         max_fuel: 0,
         ..Default::default()
     };
-    assert!(WasmExecutor::new_for_deterministic_replay(config).is_err());
+    assert_wasm_executor_err(
+        &WasmExecutor::new_for_deterministic_replay(config),
+        "WasmExecutor::new_for_deterministic_replay(config)",
+    );
     let executor =
         WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
     assert!(!executor.wall_clock_timeout_enabled);
@@ -618,9 +621,9 @@ fn wasm_executor_disables_wide_arithmetic_proposal() {
     )
     .expect("parse wide arithmetic proposal wat");
 
-    assert!(
-        wasmtime::Module::new(executor.engine(), &wasm).is_err(),
-        "wide arithmetic must remain disabled for module validation"
+    assert_wasm_executor_err(
+        &wasmtime::Module::new(executor.engine(), &wasm),
+        "wide arithmetic must remain disabled for module validation",
     );
 }
 
@@ -653,7 +656,7 @@ fn wasm_executor_store_limits_enforce_requested_memory_cap() {
         65,
         Some(128),
     );
-    assert!(deny.is_err());
+    assert_wasm_executor_err(&deny, "deny");
 }
 
 #[cfg(feature = "wasmtime")]
@@ -1117,3 +1120,19 @@ mod raw_output;
 #[cfg(feature = "wasmtime")]
 #[path = "tests/trusted_usage.rs"]
 mod trusted_usage;
+
+fn assert_wasm_executor_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

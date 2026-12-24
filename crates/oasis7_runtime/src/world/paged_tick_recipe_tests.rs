@@ -309,13 +309,12 @@ fn rejected_recipe_gate_and_final_cancellation_leave_all_rows_untouched() {
                     .is_none()
             );
             assert_eq!(memory.used(), before);
-            assert!(
-                frame
-                    .contribute_schedule_recipe(&front, MAX, |_, _| {
-                        stop.set(true);
-                        Ok(true)
-                    })
-                    .is_err()
+            assert_paged_tick_recipe_err(
+                &frame.contribute_schedule_recipe(&front, MAX, |_, _| {
+                    stop.set(true);
+                    Ok(true)
+                }),
+                "frame .contribute_schedule_recipe(&front, MAX, |_, _| { stop.set(true...",
             );
             assert_eq!(memory.used(), before);
             assert_eq!(frame.factories.recipes.pending_len(), 0);
@@ -706,7 +705,7 @@ fn recipe_projection_refunds_path_storage_when_quote_reservation_fails() {
                     assert_eq!(rows.fields().quotes[0].0, "ore");
                     assert_eq!(memory.used() - before, bytes);
                 } else {
-                    assert!(projected.is_err());
+                    assert_paged_tick_recipe_err(&projected, "projected");
                 }
                 assert_eq!(memory.used(), before);
             },
@@ -787,10 +786,9 @@ fn native_production_followup_matches_hot_before_installing_the_recipe() {
             drop(actual);
             assert_eq!(memory.used(), baseline);
             if expected.is_some() {
-                assert!(
-                    frame
-                        .prepare_production_followup(&front, &event, 1)
-                        .is_err()
+                assert_paged_tick_recipe_err(
+                    &frame.prepare_production_followup(&front, &event, 1),
+                    "frame .prepare_production_followup(&front, &event, 1)",
                 );
                 assert_eq!(memory.used(), baseline);
             }
@@ -979,3 +977,19 @@ pub(in super::super) fn recipe_fifo_source() -> (World, &'static str, &'static s
 mod due;
 #[path = "paged_tick_recipe_durability_tests.rs"]
 mod durability;
+
+fn assert_paged_tick_recipe_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

@@ -280,15 +280,15 @@ fn step_dispatch_updates_opaque_state_and_original_without_mailbox() {
     assert_eq!(accepted.states(), 1);
     assert_eq!(accepted.logical_bytes(), 4);
     assert_eq!(receiver_context.content.states_remaining, 0);
-    assert!(
-        crate::world::incremental_module_state_family::accept_module_state_transition_v1(
+    assert_module_state_step_err(
+        &crate::world::incremental_module_state_family::accept_module_state_transition_v1(
             &qualified,
             &prepared.record,
             &verifier,
             &mut receiver_context,
-            || false
-        )
-        .is_err()
+            || false,
+        ),
+        "crate::world::incremental_module_state_family::accept_module_state_tr...",
     );
     let state_write = prepared
         .record
@@ -356,12 +356,12 @@ fn wrong_clock_id_and_variant_abort_a_preexisting_step_prefix() {
             }
         };
         let called = Cell::new(false);
-        assert!(
-            step.dispatch_module_state_event(&qualified, &event, 4096, |_| {
+        assert_module_state_step_err(
+            &step.dispatch_module_state_event(&qualified, &event, 4096, |_| {
                 called.set(true);
                 Ok(())
-            })
-            .is_err()
+            }),
+            "step.dispatch_module_state_event(&qualified, &event, 4096, |_| { call...",
         );
         assert!(!called.get());
         let guard = txn.guard();
@@ -435,7 +435,7 @@ fn original_skip_late_cancel_and_partial_io_failure_abort_the_whole_step() {
             )),
             1 => {
                 assert!(prefix_bytes.get() > 0);
-                assert!(result.is_err());
+                assert_module_state_step_err(&result, "result");
             }
             _ => assert!(matches!(
                 result,
@@ -782,5 +782,21 @@ fn full_raw_qualification_rejects_misplaced_and_malformed_dedicated_keys() {
         }
         .qualify_family(&parent.roots, || false);
         assert!(matches!(result, Err(BodyMutationError::Invalid(_))));
+    }
+}
+
+fn assert_module_state_step_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

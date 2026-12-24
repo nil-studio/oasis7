@@ -240,7 +240,10 @@ fn indexed_safe_alternative_error_and_cancel_poison_actual_transaction_without_w
         assert!(ctx.is_poisoned());
         assert_eq!(cold.state().world.snapshot(), before);
         let guard = tx.guard();
-        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        assert_safe_alternative_err(
+            &tx.seal_with_binding(&guard, &fence, tick),
+            "tx.seal_with_binding(&guard, &fence, tick)",
+        );
         drop(guard);
         drop(ctx);
         drop(cold);
@@ -402,7 +405,10 @@ fn safe_alternative_scheduler_reader_short_work_keeps_resource_and_bounded_io() 
     assert!(actual > 0 && actual <= 259, "metadata reads: {actual}");
     assert_eq!(cold.state().world.snapshot(), before);
     let guard = tx.guard();
-    assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+    assert_safe_alternative_err(
+        &tx.seal_with_binding(&guard, &fence, tick),
+        "tx.seal_with_binding(&guard, &fence, tick)",
+    );
     drop(guard);
     drop(ctx);
     drop(cold);
@@ -473,7 +479,10 @@ fn indexed_safe_alternative_append_memory_failure_retires_prepared_action_withou
     assert!(ctx.is_poisoned());
     assert_eq!(cold.state().world.snapshot(), before);
     let guard = tx.guard();
-    assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+    assert_safe_alternative_err(
+        &tx.seal_with_binding(&guard, &fence, tick),
+        "tx.seal_with_binding(&guard, &fence, tick)",
+    );
     drop(guard);
     drop(hold);
     drop(ctx);
@@ -482,4 +491,20 @@ fn indexed_safe_alternative_append_memory_failure_retires_prepared_action_withou
     drop(p);
     assert_eq!(memory.used(), 0);
     drop(error);
+}
+
+fn assert_safe_alternative_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

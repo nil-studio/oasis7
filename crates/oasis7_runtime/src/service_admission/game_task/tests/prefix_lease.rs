@@ -57,7 +57,7 @@ fn reject_unchanged(world: &mut World, private: &str, intent: SchedulerIntentV1)
     let before = world.snapshot();
     let error = world
         .apply_authenticated_scheduler(sign_read_request("scheduler", intent, private).unwrap());
-    assert!(error.is_err(), "invalid prefix unexpectedly accepted");
+    assert_prefix_lease_err(&error, "invalid prefix unexpectedly accepted");
     assert_eq!(world.snapshot(), before, "rejection must be transactional");
 }
 
@@ -447,11 +447,13 @@ fn reject_replay(
     staged: &[CanonicalIntentResultV1],
 ) {
     let before = world.snapshot();
-    assert!(agent_authority::validate_cognition_staged(world, signed, staged).is_err());
-    assert!(
-        world
-            .commit_authenticated_cognition_disposition_staged(signed.clone(), staged)
-            .is_err()
+    assert_prefix_lease_err(
+        &agent_authority::validate_cognition_staged(world, signed, staged),
+        "agent_authority::validate_cognition_staged(world, signed, staged)",
+    );
+    assert_prefix_lease_err(
+        &world.commit_authenticated_cognition_disposition_staged(signed.clone(), staged),
+        "world .commit_authenticated_cognition_disposition_staged(signed.clone...",
     );
     assert_eq!(world.snapshot(), before);
 }
@@ -657,4 +659,20 @@ fn legacy_non_task_fenced_cognition_still_rejects_on_one_tick_drift() {
                 .to_string(),
         }
     );
+}
+
+fn assert_prefix_lease_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -81,9 +81,10 @@ fn expected_reason_bytes(reason: &RejectReason) -> usize {
 
 #[test]
 fn paid_clock_requires_the_world_time_in_the_fenced_parent_and_saturates() {
+    let mut base_world = World::new();
+    base_world.state.time = u64::MAX;
     for simulation_tick in [u64::MAX, u64::MAX - 1] {
-        let mut world = World::new();
-        world.state.time = u64::MAX;
+        let world = base_world.clone();
         let mut root = RootSetV1::empty("actor-clock".into(), [9; 32]).unwrap();
         root.simulation_tick = simulation_tick; // Host height remains zero.
         let memory = MemoryBudget::new(128 << 20, 0).unwrap();
@@ -267,8 +268,9 @@ fn indexed_actor_bodies_share_latest_position_body_and_mailbox_without_install()
 }
 #[test]
 fn actual_latest_actor_body_data_matches_original_hot_without_publishing_or_cloning_cell() {
+    let base_world = existing();
     for case in 0..7 {
-        let mut world = existing();
+        let mut world = base_world.clone();
         if case == 6 {
             world.state.agents.insert(
                 "industrial:actor".into(),

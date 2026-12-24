@@ -27,8 +27,9 @@ fn wasm_authz_001_denies_nested_or_case_variant_targets_when_command_selectors_o
         ),
     ];
 
+    let base_world = fixture_world();
     for (label, target_payload) in cases {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let grant = signed_grant(grant_json(json!({
             "grant_nonce": format!("wasm-authz-001-command-{label}"),
         })));
@@ -77,13 +78,15 @@ fn wasm_authz_001_denies_nested_or_case_variant_targets_when_effect_selectors_om
         ),
     ];
 
+    let base_effect_grant = signed_effect_grant();
+    let base_world = fixture_world_with_revocations_and_budget_and_effect_grant(
+        BTreeSet::new(),
+        128,
+        base_effect_grant.clone(),
+    );
     for (label, target_payload) in cases {
-        let effect_grant = signed_effect_grant();
-        let mut world = fixture_world_with_revocations_and_budget_and_effect_grant(
-            BTreeSet::new(),
-            128,
-            effect_grant.clone(),
-        );
+        let effect_grant = base_effect_grant.clone();
+        let mut world = base_world.clone();
         let grant = signed_grant(grant_json(json!({
             "grant_nonce": format!("wasm-authz-001-effect-{label}"),
         })));
