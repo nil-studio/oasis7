@@ -229,6 +229,13 @@ export function resolveDeconflictedPillSlot(
     [0, -63],
     [0, 85],
     [0, -85],
+    [-78, 0],
+    [-78, 22],
+    [-78, -22],
+    [0, 108],
+    [0, -108],
+    [-128, 0],
+    [-128, 22],
   ];
 
   let bestSlot = null;

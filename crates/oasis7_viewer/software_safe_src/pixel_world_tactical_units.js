@@ -1,4 +1,5 @@
 import { drawRoverFieldTelemetry } from "./pixel_world_subsurface_strata.js";
+import { drawRoverOnboardMicroTelemetry } from "./pixel_world_industrial_telemetry.js";
 import { resolveOwnerRoverCallsign } from "./pixel_world_beacons_crises.js";
 import { formatCallsignDisplay } from "./pixel_world_bilingual_labels.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
@@ -444,20 +445,7 @@ export function drawTacticalAgentUnit(
   context.lineWidth = isSelected || isHovered ? 2 : 1.5;
   context.strokeRect(left, top, w, h);
 
-  // 3-segment readiness micro-gauge
-  const barY = top + h + 4;
-  const segW = 4.5;
-  const barTotalW = segW * 3 + 3;
-  const barStartX = Math.round(point.x - barTotalW / 2);
-  context.fillStyle = "rgba(6, 12, 20, 0.88)";
-  context.fillRect(barStartX - 1, barY - 1, barTotalW + 2, 4.5);
-  for (let s = 0; s < 3; s += 1) {
-    const activeSeg = s < health.bars;
-    context.fillStyle = !activeSeg
-      ? "rgba(51, 65, 85, 0.65)"
-      : (health.atDegradedDepot || health.lowPower ? "#fb923c" : "#34d399");
-    context.fillRect(barStartX + s * (segW + 1.5), barY, segW, 2.5);
-  }
+  drawRoverOnboardMicroTelemetry(context, agent, point, role, renderState, width, height, cameraState, isSelected);
 
   if ((isSelected || isHovered) && typeof drawCornerBracketsFn === "function") {
     drawCornerBracketsFn(
@@ -500,7 +488,7 @@ export function drawTacticalAgentUnit(
     });
     const privateCallsign = resolveOwnerRoverCallsign(agent?.id);
     if (privateCallsign && point.x <= resolveCanvasRightSafeLimit(width) + 10) {
-      drawPillLabelFn(context, formatCallsignDisplay(privateCallsign, isZh), point.x, top + h + 11, {
+      drawPillLabelFn(context, formatCallsignDisplay(privateCallsign, isZh), point.x, top + h + 12, {
         borderColor: "rgba(251, 191, 36, 0.76)",
         textColor: "#fde68a",
         bgColor: "rgba(24, 18, 8, 0.9)",
