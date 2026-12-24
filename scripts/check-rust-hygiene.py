@@ -752,6 +752,91 @@ def check_workspace_allow_dead_code(
     return violations
 
 
+PATH_ATTR_RE = re.compile(r"""#\[\s*path\s*=\s*"([^"]+)"\s*\]""")
+WORLD_TRANSITION_REF_RE = re.compile(r"\bworld::transition\b")
+WASM_ABI_FORBIDDEN_BUSINESS_STEM_RE = re.compile(r"^(economy|recipe_substitution)(_.*)?$")
+WASM_ABI_FORBIDDEN_BUSINESS_EXPORT_RE = re.compile(
+    r"\b(?:mod\s+(economy|recipe_substitution)\b|pub\s+use\s+[^;]*\b(economy|recipe_substitution)\b)"
+)
+
+
+def _strip_comments_preserve_lines(source: str) -> str:
+    """Strip Rust `/* ... */` and `// ...` comments while preserving 1-based line numbers."""
+    if "/*" in source:
+        source = BLOCK_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), source)
+    if "//" in source:
+        source = LINE_COMMENT_STRIP_RE.sub("", source)
+    return source
+
+
+def check_layering_guardrails(repo_root: Path) -> list[str]:
+    """Enforce P0 and P1-B architecture layering invariants (#10687).
+
+    1. `crates/oasis7_runtime/src/world/` must not reverse-mount files under
+       `crates/oasis7_runtime/src/domains/` via `#[path = "..."]`.
+    2. `crates/oasis7_runtime/src/domains/` must use `crate::transaction`
+       instead of referencing `world::transition`.
+    3. L0 `crates/oasis7_wasm_abi/src/` must stay free of upper-layer business
+       modules (`economy*`, `recipe_substitution*`).
+    """
+    violations: list[str] = []
+
+    world_dir = repo_root / "crates/oasis7_runtime/src/world"
+    domains_dir = repo_root / "crates/oasis7_runtime/src/domains"
+    if world_dir.is_dir() and domains_dir.is_dir():
+        domains_resolved = domains_dir.resolve()
+        for rs_file in sorted(world_dir.rglob("*.rs")):
+            cleaned = _strip_comments_preserve_lines(rs_file.read_text(encoding="utf-8", errors="ignore"))
+            rel = rs_file.relative_to(repo_root).as_posix()
+            for match in PATH_ATTR_RE.finditer(cleaned):
+                raw_target = match.group(1)
+                resolved_target = (rs_file.parent / raw_target).resolve()
+                if resolved_target.is_relative_to(domains_resolved):
+                    line_no = cleaned.count("\n", 0, match.start()) + 1
+                    violations.append(
+                        f"{rel}:{line_no} | RUST_LAYERING_REVERSE_DOMAIN_PATH | "
+                        f"world/ must not reverse-mount domains/ via #[path = \"{raw_target}\"]; "
+                        "mount under domains/<context>/mod.rs instead (#10687 P1-B)."
+                    )
+
+    if domains_dir.is_dir():
+        for rs_file in sorted(domains_dir.rglob("*.rs")):
+            cleaned = _strip_comments_preserve_lines(rs_file.read_text(encoding="utf-8", errors="ignore"))
+            rel = rs_file.relative_to(repo_root).as_posix()
+            for idx, line in enumerate(cleaned.splitlines(), start=1):
+                if WORLD_TRANSITION_REF_RE.search(line):
+                    violations.append(
+                        f"{rel}:{idx} | RUST_LAYERING_DOMAIN_WORLD_TRANSITION | "
+                        "domains/ must import Tier-1 transaction types via `crate::transaction`, "
+                        "not `world::transition` (#10687 P1-B)."
+                    )
+
+    abi_dir = repo_root / "crates/oasis7_wasm_abi/src"
+    if abi_dir.is_dir():
+        for rs_file in sorted(abi_dir.rglob("*.rs")):
+            if WASM_ABI_FORBIDDEN_BUSINESS_STEM_RE.match(rs_file.stem):
+                rel = rs_file.relative_to(repo_root).as_posix()
+                violations.append(
+                    f"{rel}:1 | RUST_LAYERING_WASM_ABI_BUSINESS_LEAK | "
+                    f"L0 oasis7_wasm_abi must not host upper-layer business module `{rs_file.stem}`; "
+                    "keep in oasis7_agent_api (#10687 P0)."
+                )
+        abi_lib = abi_dir / "lib.rs"
+        if abi_lib.is_file():
+            cleaned = _strip_comments_preserve_lines(abi_lib.read_text(encoding="utf-8", errors="ignore"))
+            rel = abi_lib.relative_to(repo_root).as_posix()
+            for match in WASM_ABI_FORBIDDEN_BUSINESS_EXPORT_RE.finditer(cleaned):
+                leaked = match.group(1) or match.group(2)
+                line_no = cleaned.count("\n", 0, match.start()) + 1
+                violations.append(
+                    f"{rel}:{line_no} | RUST_LAYERING_WASM_ABI_BUSINESS_LEAK | "
+                    f"L0 oasis7_wasm_abi must not declare or re-export `{leaked}`; "
+                    "keep business types in oasis7_agent_api (#10687 P0)."
+                )
+
+    return violations
+
+
 def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = None) -> int:
     env = os.environ if environ is None else environ
     parser = argparse.ArgumentParser(description="Check Rust workspace hygiene.")
@@ -784,6 +869,7 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
     event_name = args.event_name if args.event_name is not None else env.get("GITHUB_EVENT_NAME", "")
     token = env.get("GITHUB_TOKEN") or env.get("GH_TOKEN")
     orphans = check_orphan_rust_files(repo_root)
+    layering_violations = check_layering_guardrails(repo_root)
     violations: list[str] = []
     deleted_doc_violations: list[str] = []
     if args.base and args.head:
@@ -849,6 +935,10 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
         print("check-rust-hygiene: FAIL: orphaned Rust source file(s) not reachable from any crate target:", file=sys.stderr)
         for path in orphans:
             print(f"  - {path}:1 | RUST_ORPHAN_SOURCE_FILE | Mount via `mod` / `include!` or delete unused source file.", file=sys.stderr)
+    if layering_violations:
+        print("check-rust-hygiene: FAIL: architecture layering guardrail violation(s):", file=sys.stderr)
+        for item in layering_violations:
+            print(f"  - {item}", file=sys.stderr)
     if violations:
         print("check-rust-hygiene: FAIL: allow(dead_code) addition(s) failed `#<issue>` hygiene check:", file=sys.stderr)
         for item in violations:
@@ -857,7 +947,7 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
         print("check-rust-hygiene: FAIL: deleted repository path(s) still referenced in active documentation:", file=sys.stderr)
         for item in deleted_doc_violations:
             print(f"  - {item}", file=sys.stderr)
-    if orphans or violations or deleted_doc_violations:
+    if orphans or layering_violations or violations or deleted_doc_violations:
         return 1
 
     print("check-rust-hygiene: OK (0 orphaned src/*.rs files)")

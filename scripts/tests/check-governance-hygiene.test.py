@@ -943,6 +943,65 @@ class RustHygieneGitHubIssueTests(unittest.TestCase):
         repo_root = SCRIPTS_DIR.parent
         self.assertEqual(rust_hygiene.check_workspace_allow_dead_code(repo_root), [])
 
+    def test_layering_guardrails_detects_regressions_and_ignores_comments(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            world_dir = root / "crates/oasis7_runtime/src/world"
+            domains_dir = root / "crates/oasis7_runtime/src/domains/industrial"
+            abi_dir = root / "crates/oasis7_wasm_abi/src"
+            world_dir.mkdir(parents=True)
+            domains_dir.mkdir(parents=True)
+            abi_dir.mkdir(parents=True)
+
+            # Clean baseline (including comments mentioning forbidden patterns) must pass.
+            (world_dir / "mod.rs").write_text(
+                '// #[path = "../domains/industrial/foo.rs"]\n'
+                '/* #[path = "../domains/industrial/bar.rs"] */\n'
+                'pub(crate) use crate::domains::industrial;\n',
+                encoding="utf-8",
+            )
+            (domains_dir / "mod.rs").write_text(
+                "// Previously used crate::world::transition::RootInstallContext.\n"
+                "use crate::transaction::RootInstallContext;\n",
+                encoding="utf-8",
+            )
+            (abi_dir / "lib.rs").write_text(
+                "// mod economy; moved to oasis7_agent_api\n"
+                "pub mod rule_plan;\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(rust_hygiene.check_layering_guardrails(root), [])
+
+            # Inject one violation for each of the 3 invariants.
+            (world_dir / "mod.rs").write_text(
+                '#[path = "../domains/industrial/mod.rs"]\nmod leaked;\n',
+                encoding="utf-8",
+            )
+            (domains_dir / "mod.rs").write_text(
+                "use crate::world::transition::RootInstallContext;\n",
+                encoding="utf-8",
+            )
+            (abi_dir / "economy.rs").write_text("pub struct Leaked;\n", encoding="utf-8")
+            (abi_dir / "lib.rs").write_text(
+                "pub mod economy;\n"
+                "pub use crate::recipe_substitution::Rule;\n",
+                encoding="utf-8",
+            )
+
+            violations = rust_hygiene.check_layering_guardrails(root)
+            self.assertEqual(len(violations), 5, violations)
+            self.assertTrue(any("RUST_LAYERING_REVERSE_DOMAIN_PATH" in v for v in violations))
+            self.assertTrue(any("RUST_LAYERING_DOMAIN_WORLD_TRANSITION" in v for v in violations))
+            self.assertEqual(
+                sum(1 for v in violations if "RUST_LAYERING_WASM_ABI_BUSINESS_LEAK" in v),
+                3,
+                violations,
+            )
+
+    def test_real_workspace_passes_layering_guardrails(self) -> None:
+        repo_root = SCRIPTS_DIR.parent
+        self.assertEqual(rust_hygiene.check_layering_guardrails(repo_root), [])
+
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     suite = unittest.TestSuite(tests)
