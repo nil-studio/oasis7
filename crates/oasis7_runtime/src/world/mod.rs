@@ -294,7 +294,7 @@ use super::cognition_recovery::default_cognition_persistence_projection;
 use super::consensus::{TickConsensusRecord, TickConsensusRejectionAuditEvent};
 use super::effect::{CapabilityGrant, EffectIntent};
 use super::error::WorldError;
-use super::events::{ActionEnvelope, MaterialTransitPriority};
+use super::events::ActionEnvelope;
 use super::governance::{
     GovernanceExecutionPolicy, GovernanceFinalityEpochSnapshot, GovernanceFinalitySignerRegistry,
     GovernanceIdentityPenaltyMonitorStats, GovernanceIdentityPenaltyRecord,

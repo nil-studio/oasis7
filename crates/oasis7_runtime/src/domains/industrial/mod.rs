@@ -28,7 +28,6 @@ pub use agent_service_record::{
 pub use factory_quote::{BuiltinFactoryStartPreview, NativeBuiltinFactoryQuote};
 pub(crate) use industrial_completion::IndustrialCompletionGuard;
 pub use logistics_sla_metrics::LogisticsSlaMetrics;
-pub(crate) use logistics_sla_metrics::LogisticsSlaMetricsDelta;
 pub use recipe_quote::{
     BatchPreset, BuiltinRecipeDownstreamAffordability, BuiltinRecipePresetOptionQuote,
     BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation, FactoryDurabilityTier,
