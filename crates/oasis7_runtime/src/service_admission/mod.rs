@@ -6,10 +6,10 @@ pub mod correlation;
 pub mod game_task;
 pub mod native_delegation;
 pub(crate) mod retained_queries;
-pub mod wire;
 pub use correlation::derive_correlation;
 use oasis7_client_api::world_service::private_goal as private_goal_prepare;
 pub use oasis7_client_api::world_service::*;
+pub use oasis7_runtime_paged_plan::service_admission::wire;
 pub use wire::*;
 
 pub mod safe_alternative;

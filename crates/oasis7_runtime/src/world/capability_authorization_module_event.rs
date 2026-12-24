@@ -13,10 +13,7 @@ use crate::world::{
         },
     },
 };
-use crate::{
-    CausedBy, GovernanceEvent, ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent,
-    WorldEventBody,
-};
+use crate::{ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent, WorldEventBody};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -34,9 +31,8 @@ mod recipe_events;
 #[path = "capability_authorization_tick_authority_events.rs"]
 mod tick_authority_events;
 
-#[path = "capability_authorization_module_event_domain.rs"]
-mod event_domain;
 use event_domain::{Domain, organization_close_predecessor};
+use oasis7_runtime_paged_plan::world::capability_authorization_module_event_domain as event_domain;
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
     fallback: PagedActionError,

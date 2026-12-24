@@ -1,0 +1,317 @@
+// Re-exported lower-layer value model, state types, and runtime_kernel primitives.
+pub use oasis7_runtime_kernel::*;
+pub mod events {
+    pub use oasis7_world_state::events::*;
+}
+pub mod state {
+    pub use oasis7_world_state::state::*;
+}
+pub use agent_cell::{
+    AGENT_INTENT_V2_SCHEMA_VERSION, AgentActivityStatus, AgentActivityV1, AgentCell,
+    AgentIntentAuthorityContext, AgentIntentReplayDisposition, AgentIntentV2,
+};
+pub use agent_claims::{
+    AgentClaimCostQuote, agent_claim_cap_for_tier, agent_claim_quote, agent_claim_reputation_tier,
+};
+pub use audit::{AuditCausedBy, AuditEventKind, AuditFilter};
+pub use builtin_factory_catalog::{
+    builtin_factory_spec, builtin_or_progression_factory_spec, progression_factory_spec,
+};
+pub use builtin_recipe_catalog::{
+    builtin_or_progression_recipe_plan, builtin_recipe_plan, progression_mining_recipe_plan,
+};
+pub use capability_authorization::{
+    CapabilityAgentIdentity, CapabilityAuthorityFinalityBinding, CapabilityAuthorityFinalityProof,
+    CapabilityAuthorityRecord, CapabilityAuthorizationAuditReceipt,
+    CapabilityAuthorizationNonceRecord, CapabilityBudgetAccount, CapabilityEffectReceiptLink,
+    CapabilityInvocationContext, CapabilityRevocationState,
+};
+pub use cognition_recovery::{
+    CognitionCrashPrefix, CognitionReceiptViewV1, CognitionRecovery, CognitionRecoveryError,
+    CognitionRecoveryFixture, CognitionRecoveryProbe, CognitionRecoveryReport,
+    CognitionResponseRecordV1, CognitionSnapshotV1, RuntimeCognitionBaseBindingV1,
+    RuntimeCognitionCommitRequestV1, RuntimeCognitionResponseArtifactV1,
+    RuntimeFeedbackOutboxRecordV1, RuntimeFeedbackProjectionV1, RuntimeFeedbackRequestV1,
+    RuntimeReceiptLineageV1, WorldCommitRecordV1, WorldRootViewV1,
+};
+pub use cognition_retention::{
+    CognitionRetentionStore, RetentionError, RetentionExecutionProbe, RetentionGcReport,
+    RetentionRecordV1, RetentionReplayRequestV1, RetentionReplayResult,
+};
+pub use cognition_scheduler::{
+    CognitionScheduler, SchedulerCrashPoint, SchedulerCursorRecoveryFixture,
+    SchedulerCursorRecoveryReport, SchedulerCursorV1, SchedulerEnqueueOutcome, SchedulerError,
+    SchedulerExecutionMetrics, SchedulerPolicyV1, SchedulerWakeV1,
+};
+pub use cognition_wake::{
+    AgentContinuation, CognitionBudgetConsumptionV1, CognitionContextDigestsV1,
+    CognitionContinuationProposalV1, CognitionContinuationResumeRequestV1,
+    CognitionWakeDispositionV1, CognitionWakeHandoffResultV1, ContinuationBudgetV1,
+    ContinuationReorgReport, ContinuationStatusV1, ContinuationTransition, WakeConditionError,
+    WakeConditionV1, WakeConditionValidator, WakeEvaluation, WakeEvaluationContext,
+};
+pub use consensus::{
+    RuntimeCommittedTickContext, TICK_BLOCK_HEADER_SCHEMA_V1, TICK_BLOCK_HEADER_SCHEMA_V2,
+    TickBlock, TickBlockHeader, TickCertificate, TickConsensusDriftReport, TickConsensusRecord,
+    TickConsensusRejectionAuditEvent, TickConsensusSubmissionRole, TickExecutionDigest,
+};
+pub use effect::{
+    CapabilityGrant, EffectIntent, EffectOrigin, EffectReceipt, OriginKind,
+    ReceiptParticipantSignature, ReceiptSignature, SignatureAlgorithm,
+};
+pub use error::WorldError;
+pub use events::{
+    Action, ActionEnvelope, CausedBy, CommittedRecipeOrigin, DomainEvent, GameplaySubmissionOrigin,
+    IndustryStage, MainTokenFeeKind, MaterialMarketQuote, MaterialTransitPriority,
+    ModuleProfileChanges, ModuleSourcePackage, RejectReason,
+};
+pub use formal_retained_history::{
+    FormalRetainedHistoryRootV1, RetainedHistoryReadError, VerifiedFormalRetainedHistoryParentV1,
+};
+pub use gameplay::{
+    ActiveGameplayModule, GAMEPLAY_BASELINE_KINDS, GameplayKindCoverage, GameplayModeReadiness,
+};
+pub use gameplay_state::{
+    AgentClaimControlSourceV1, AgentClaimState, AllianceState, CrisisState, CrisisStatus,
+    EconomicContractFulfillmentKind, EconomicContractState, EconomicContractStatus,
+    GOVERNANCE_IDENTITY_DEFAULT_MAX_VOTE_WEIGHT, GameplayPolicyState,
+    GovernanceIdentityProfileState, GovernanceIdentityStatus, GovernanceProposalState,
+    GovernanceProposalStatus, GovernanceVoteBallotState, GovernanceVoteState,
+    GovernanceVoteWeightSnapshotState, MetaProgressState, WarParticipantOutcome, WarState,
+};
+pub use governance::{
+    AgentSchedule, GovernanceEvent, GovernanceExecutionPolicy, GovernanceFinalityCertificate,
+    GovernanceFinalityEpochSnapshot, GovernanceFinalitySignerRegistry,
+    GovernanceIdentityPenaltyMonitorStats, GovernanceIdentityPenaltyRecord,
+    GovernanceIdentityPenaltyStatus, GovernanceMainTokenControllerRegistry,
+    GovernanceThresholdSignerPolicy, GovernanceValidatorAdmissionRecord,
+    GovernanceValidatorAdmissionStatus, Proposal, ProposalDecision, ProposalStatus,
+};
+pub use main_token::{
+    FROZEN_MAIN_TOKEN_INITIAL_SUPPLY, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
+    MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE, MAIN_TOKEN_TREASURY_BUCKET_MODULE_FEE,
+    MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD,
+    MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
+    MAIN_TOKEN_TREASURY_BUCKET_SECURITY_RESERVE, MAIN_TOKEN_TREASURY_BUCKET_SLASH,
+    MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD, MainTokenAccountBalance, MainTokenBurnPolicy,
+    MainTokenConfig, MainTokenEconomyAnomalyAlert, MainTokenEconomyAuditReport,
+    MainTokenEconomyAuditThresholds, MainTokenEpochIssuanceRecord,
+    MainTokenGenesisAllocationBucketState, MainTokenGenesisAllocationPlan,
+    MainTokenInflationPolicy, MainTokenIssuanceSplitPolicy, MainTokenNodePointsBridgeDistribution,
+    MainTokenNodePointsBridgeEpochRecord, MainTokenScheduledPolicyUpdate, MainTokenSupplyState,
+    MainTokenTreasuryDistribution, MainTokenTreasuryDistributionRecord,
+    RESTRICTED_STARTER_CLAIM_GRANT_SPEND_SCOPE_SLOT_1_ONLY, RestrictedStarterClaimGrantState,
+    RestrictedStarterClaimGrantStatus, RestrictedStarterClaimLiveopsPoolTopUpRecord,
+    RestrictedStarterClaimRefundSink, main_token_account_id_from_node_public_key,
+    main_token_bucket_unlocked_amount, production_hardened_main_token_config,
+};
+pub use major_world_event::{
+    MAJOR_WORLD_EVENT_PROJECTION_SCHEMA_VERSION, MajorWorldEventAnchor, MajorWorldEventAnchorScope,
+    MajorWorldEventCategory, MajorWorldEventCausalReference, MajorWorldEventFreshness,
+    MajorWorldEventIdentity, MajorWorldEventLifecycle, MajorWorldEventProjection,
+    MajorWorldEventProjectionContext, MajorWorldEventSource, MajorWorldEventSourceAuthority,
+    MajorWorldEventStreamState, MajorWorldEventVisibilityPermission,
+    project_major_world_events_with_canonical_state,
+};
+pub use manifest::{
+    ConflictKind, Manifest, ManifestPatch, ManifestPatchOp, ManifestUpdate, PatchConflict,
+    PatchMergeResult, PatchOpKind, PatchOpSummary, apply_manifest_patch, diff_manifest,
+    merge_manifest_patches, merge_manifest_patches_with_conflicts,
+};
+pub use module_store::ModuleStore;
+pub use modules::{
+    EconomyModuleKind, FactoryBuildDecision, FactoryBuildRequest, FactoryModuleApi,
+    FactoryModuleSpec, FactoryProfileV1, GameplayContract, GameplayModuleKind,
+    MaterialDefaultPriority, MaterialProfileV1, MaterialStack, MaterialTransportLossClass,
+    ModuleAbiContract, ModuleActivation, ModuleArtifact, ModuleArtifactIdentity, ModuleCache,
+    ModuleChangeSet, ModuleCommandCatalogEntry, ModuleDeactivation, ModuleEvent, ModuleEventKind,
+    ModuleKind, ModuleLimits, ModuleManifest, ModuleRecord, ModuleRegistry, ModuleRole,
+    ModuleSubscription, ModuleSubscriptionStage, ModuleUpgrade, ProductModuleApi,
+    ProductModuleSpec, ProductProfileV1, ProductValidationDecision, ProductValidationRequest,
+    RecipeExecutionPlan, RecipeExecutionRequest, RecipeModuleApi, RecipeModuleSpec,
+    RecipeProfileV1, module_command_catalog,
+};
+pub use node_points::{
+    EpochSettlementReport, NodeContributionSample, NodePointsConfig, NodePointsError,
+    NodePointsLedger, NodePointsLedgerSnapshot, NodeSettlement,
+};
+pub use node_points_runtime::{
+    NodePointsRole, NodePointsRuntimeAccumulatorSnapshot, NodePointsRuntimeCollector,
+    NodePointsRuntimeCollectorSnapshot, NodePointsRuntimeCursorSnapshot,
+    NodePointsRuntimeHeuristics, NodePointsRuntimeObservation,
+};
+pub use oasis7_agent_api::CognitionLeaseConsumptionViewV1;
+pub use oasis7_agent_api::world_action::{
+    ColocatedHandoffScopeV1, ColocatedTransferReceiptViewV1, GovernanceAuthorizationV1,
+    HandoffMode, STARTER_CAUSAL_HANDOFF_PROFILE_ID, StarterBootstrapLedgerMode,
+    StarterCausalLedgerSeedPlanV1,
+};
+pub use oasis7_agent_api::world_resource::{
+    CHAIN_RESOURCE_DELTA_SCHEMA_V1, CHAIN_RESOURCE_MANIFEST_SCHEMA_V1, CHUNK_GENERATION_SCHEMA_V1,
+    ChainChunkResourceManifestEntry, ChainChunkResourceStatus, ChainFragmentResourceRef,
+    ChainResourceCommitRef, ChainResourceDelta, ChainResourceDeltaEntry, ChainResourceDeltaSource,
+    ChainResourceDerivationContext, ChainResourceManifest, ChainResourceOrderingKey,
+    ChainResourceReplayStatus,
+};
+pub use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore, blake3_hex};
+pub use oasis7_runtime_kernel::chain_resource;
+pub use oasis7_wasm_store::{
+    M1_AGENT_DEFAULT_MODULE_VERSION, M1_BODY_ACTION_COST_ELECTRICITY, M1_BODY_MODULE_ID,
+    M1_MEMORY_MAX_ENTRIES, M1_MEMORY_MODULE_ID, M1_MOBILITY_MODULE_ID, M1_MOVE_RULE_MODULE_ID,
+    M1_POWER_HARVEST_BASE_PER_TICK, M1_POWER_HARVEST_DISTANCE_BONUS_CAP,
+    M1_POWER_HARVEST_DISTANCE_STEP_CM, M1_POWER_MODULE_VERSION, M1_POWER_STORAGE_CAPACITY,
+    M1_POWER_STORAGE_INITIAL_LEVEL, M1_POWER_STORAGE_MOVE_COST_PER_KM,
+    M1_RADIATION_POWER_MODULE_ID, M1_SENSOR_MODULE_ID, M1_STORAGE_CARGO_MODULE_ID,
+    M1_STORAGE_POWER_MODULE_ID, M1_STORAGE_POWER_MODULE_VERSION, M1_TRANSFER_RULE_MODULE_ID,
+    M1_VISIBILITY_RULE_MODULE_ID, M4_ECONOMY_MODULE_VERSION, M4_FACTORY_ASSEMBLER_MODULE_ID,
+    M4_FACTORY_MINER_MODULE_ID, M4_FACTORY_SMELTER_MODULE_ID, M4_PRODUCT_ALLOY_PLATE_MODULE_ID,
+    M4_PRODUCT_CONTROL_CHIP_MODULE_ID, M4_PRODUCT_FACTORY_CORE_MODULE_ID,
+    M4_PRODUCT_IRON_INGOT_MODULE_ID, M4_PRODUCT_LOGISTICS_DRONE_MODULE_ID,
+    M4_PRODUCT_MODULE_RACK_MODULE_ID, M4_PRODUCT_MOTOR_MODULE_ID, M4_PRODUCT_SENSOR_PACK_MODULE_ID,
+    M4_RECIPE_ASSEMBLE_CONTROL_CHIP_MODULE_ID, M4_RECIPE_ASSEMBLE_DRONE_MODULE_ID,
+    M4_RECIPE_ASSEMBLE_FACTORY_CORE_MODULE_ID, M4_RECIPE_ASSEMBLE_GEAR_MODULE_ID,
+    M4_RECIPE_ASSEMBLE_MODULE_RACK_MODULE_ID, M4_RECIPE_ASSEMBLE_MOTOR_MODULE_ID,
+    M4_RECIPE_ASSEMBLE_SENSOR_PACK_MODULE_ID, M4_RECIPE_SMELT_ALLOY_PLATE_MODULE_ID,
+    M4_RECIPE_SMELT_COPPER_WIRE_MODULE_ID, M4_RECIPE_SMELT_IRON_MODULE_ID,
+    M4_RECIPE_SMELT_POLYMER_RESIN_MODULE_ID, M5_GAMEPLAY_CRISIS_MODULE_ID,
+    M5_GAMEPLAY_ECONOMIC_MODULE_ID, M5_GAMEPLAY_GOVERNANCE_MODULE_ID, M5_GAMEPLAY_META_MODULE_ID,
+    M5_GAMEPLAY_MODULE_VERSION, M5_GAMEPLAY_WAR_MODULE_ID,
+};
+pub use oasis7_world_incremental::incremental_agent_authority_records;
+pub use oasis7_world_incremental::incremental_agent_body;
+pub use oasis7_world_incremental::incremental_agent_subtree;
+pub use oasis7_world_incremental::incremental_authenticated_nonces;
+pub use oasis7_world_incremental::incremental_authorization_mapsets;
+pub use oasis7_world_incremental::incremental_cognition_control_overlay;
+pub use oasis7_world_incremental::incremental_cognition_family;
+pub use oasis7_world_incremental::incremental_cognition_groups;
+pub use oasis7_world_incremental::incremental_cognition_history;
+pub use oasis7_world_incremental::incremental_cognition_json_overlay;
+pub use oasis7_world_incremental::incremental_cognition_json_receiver;
+pub use oasis7_world_incremental::incremental_delivery_cursor;
+pub use oasis7_world_incremental::incremental_diplomacy;
+pub use oasis7_world_incremental::incremental_factory_authority_records;
+pub use oasis7_world_incremental::incremental_factory_records;
+pub use oasis7_world_incremental::incremental_field_member;
+pub use oasis7_world_incremental::incremental_field_overlay;
+pub use oasis7_world_incremental::incremental_field_presence;
+pub use oasis7_world_incremental::incremental_fixed_economy_records;
+pub use oasis7_world_incremental::incremental_governance_records;
+pub use oasis7_world_incremental::incremental_industry_jobs;
+pub use oasis7_world_incremental::incremental_installed_module_targets;
+pub use oasis7_world_incremental::incremental_inventory_change;
+pub use oasis7_world_incremental::incremental_inventory_genesis;
+pub use oasis7_world_incremental::incremental_inventory_overlay_change;
+pub use oasis7_world_incremental::incremental_inventory_overlay_read;
+pub use oasis7_world_incremental::incremental_inventory_read;
+pub use oasis7_world_incremental::incremental_inventory_transaction;
+pub use oasis7_world_incremental::incremental_json_records;
+pub use oasis7_world_incremental::incremental_ledger_value;
+pub use oasis7_world_incremental::incremental_logistics_records;
+pub use oasis7_world_incremental::incremental_main_token_policy_records;
+pub use oasis7_world_incremental::incremental_material_records;
+pub use oasis7_world_incremental::incremental_module_fields;
+pub use oasis7_world_incremental::incremental_reward_budget_records;
+pub use oasis7_world_incremental::incremental_runtime_artifact_config;
+pub use oasis7_world_incremental::incremental_runtime_artifact_content;
+pub use oasis7_world_incremental::incremental_runtime_artifact_resources;
+pub use oasis7_world_incremental::incremental_runtime_capability_records;
+pub use oasis7_world_incremental::incremental_runtime_controls;
+pub use oasis7_world_incremental::incremental_runtime_effect_records;
+pub use oasis7_world_incremental::incremental_runtime_scheduler_controls;
+pub use oasis7_world_incremental::incremental_world_balances;
+pub use oasis7_world_incremental::incremental_world_id_sets;
+pub use oasis7_world_incremental::incremental_world_number_maps;
+pub use oasis7_world_incremental::incremental_world_rule_effects;
+pub use oasis7_world_incremental::incremental_world_rule_lineages;
+pub use oasis7_world_incremental::incremental_world_rule_organization;
+pub use oasis7_world_incremental::incremental_world_rule_shipments;
+pub use oasis7_world_incremental::incremental_world_rule_supply_root;
+pub use oasis7_world_incremental::incremental_world_text_maps;
+pub use oasis7_world_incremental::{incremental_agent_fields, incremental_event_fields};
+pub use oasis7_world_incremental::{
+    incremental_cognition_fields, incremental_cognition_genesis, incremental_cognition_json,
+    incremental_cognition_json_read, incremental_cognition_read,
+};
+pub use oasis7_world_incremental::{incremental_field_read, incremental_world_u64};
+pub use oasis7_world_state::agent_cell;
+pub use oasis7_world_state::agent_claims;
+pub use oasis7_world_state::agent_state;
+pub use oasis7_world_state::audit;
+pub use oasis7_world_state::builtin_factory_catalog;
+pub use oasis7_world_state::builtin_recipe_catalog;
+pub use oasis7_world_state::capability_authorization;
+pub use oasis7_world_state::codec;
+pub use oasis7_world_state::cognition_feedback_contract;
+pub use oasis7_world_state::commitment_envelope;
+pub use oasis7_world_state::commitment_envelope::{
+    CONTROL_CONTINUATION_COMMITMENT_V2_DOMAIN, ControlContinuationCommitmentView, Digest32,
+    GOVERNANCE_SIDECAR_COMMITMENT_V2_DOMAIN, GovernanceSidecarCommitmentView,
+    INCREMENTAL_COMMITMENT_BINDING_V2_DOMAIN, IncrementalWorldCommitmentBindingV2,
+    WORLD_COMMITMENT_ENVELOPE_FILE, WORLD_COMMITMENT_ENVELOPE_SCHEMA_V1,
+    WORLD_COMMITMENT_ENVELOPE_SCHEMA_V2, WORLD_COMMITMENT_ENVELOPE_V2_DOMAIN,
+    WorldCommitmentEnvelope, WorldCommitmentRecoveryProfile, digest32_from_hex, digest32_to_hex,
+};
+pub use oasis7_world_state::consensus;
+pub use oasis7_world_state::effect;
+pub use oasis7_world_state::error;
+pub use oasis7_world_state::formal_retained_history;
+pub use oasis7_world_state::gameplay_state;
+pub use oasis7_world_state::governance;
+pub use oasis7_world_state::main_token;
+pub use oasis7_world_state::manifest;
+pub use oasis7_world_state::modules;
+pub use oasis7_world_state::policy;
+pub use oasis7_world_state::reward_asset;
+pub use oasis7_world_state::snapshot;
+pub use oasis7_world_state::types;
+pub use oasis7_world_state::util;
+pub use oasis7_world_state::world_event;
+pub use operability::{
+    LongRunOperabilityGateViolation, LongRunOperabilityReleaseGateReport,
+    LongRunOperabilityReleaseGateThresholds, LongRunReleaseStage,
+};
+pub use policy::{PolicyDecision, PolicyDecisionRecord, PolicyRule, PolicySet, PolicyWhen};
+pub use reward_asset::{
+    NodeAssetBalance, NodeRewardMintRecord, ProtocolPowerReserve, RewardAssetConfig,
+    RewardAssetInvariantReport, RewardAssetInvariantViolation, RewardSignatureGovernancePolicy,
+    SystemOrderPoolBudget, reward_redeem_signature_v1,
+};
+pub use rules::{
+    ActionOverrideRecord, ResourceBalanceError, ResourceDelta, RuleDecision,
+    RuleDecisionMergeError, RuleDecisionRecord, RuleVerdict, merge_rule_decisions,
+};
+pub use signer::ReceiptSigner;
+pub use snapshot::{
+    Journal, RollbackApprovalSignature, RollbackAuthorityRecord, RollbackAuthorityRegistry,
+    RollbackAuthorityRole, RollbackAuthorizationEnvelope, RollbackCompensationCaseRef,
+    RollbackCompensationState, RollbackDispositionStatus, RollbackEvent, RollbackEventDisposition,
+    RollbackIntent, RollbackNonceOutcome, RollbackOutcomeRecoveryMetadata, RollbackReadiness,
+    RollbackReadinessEvidence, RollbackReceiptProjection, RollbackSourceEventIdentity, Snapshot,
+    SnapshotCatalog, SnapshotMeta, SnapshotRecord, SnapshotRetentionPolicy,
+};
+pub use state::{
+    AgentLocationAuthorityV1, BodyOverlay, FACTORY_BUILD_STARTED_MODERN_VERSION,
+    FactoryBuildJobState, FactoryBuildPowerObligationV1, FactoryConstructionPowerMode,
+    FactoryConstructionPowerProfileV1, FactoryProductionFailureDispositionV1,
+    FactoryProductionState, FactoryProductionStatus, FactoryRecycleReceiptV1,
+    FactorySiteAuthorityV1, FactoryState, IndustryProgressState, LocationAnchorV1,
+    LogisticsRouteV1, MaterialTransferReceiptV1, MaterialTransitJobState, ModuleInstanceState,
+    ModuleReleaseAttestationState, ModuleReleaseManifestMappingState,
+    POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON, PowerPlantFuelDebitV1, PowerPlantTickCreditV1,
+    PowerPlantTickSettlementOutcome, ProductValidationAttemptV1, ProductValidationDeliveryCursor,
+    ProductValidationReceiptV1, RecipeCompletionReceiptV1, RecipeJobState,
+    STARTER_ASSEMBLER_FACTORY_ID, STARTER_INDUSTRIAL_COMPLETION_BOUNDARY,
+    STARTER_INDUSTRIAL_PROFILE_ID, STARTER_INDUSTRIAL_PROFILE_REVISION, STARTER_SMELTER_FACTORY_ID,
+    STARTER_SMELTER_RECIPE_ID, StarterIndustrialFeasibilityResult,
+    StarterIndustrialFeasibilityStatus, StarterIndustrialMilestoneV1,
+    StarterIndustrialSettlementSummaryV1, WorldState, WorldStateProjection,
+    default_progression_construction_power_profiles, default_progression_factory_profiles,
+    default_progression_mining_recipe_profiles, default_progression_vein_material_profiles,
+};
+pub use types::{
+    ActionId, IntentSeq, MaterialLedgerId, PatchPath, ProposalId, WorldEventId, WorldTime,
+};
+pub use world_event::{
+    CapabilityAuthorizationEvent, ModuleRuntimeChargeEvent, WorldEvent, WorldEventBody,
+};

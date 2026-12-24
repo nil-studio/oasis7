@@ -1,7 +1,7 @@
 use super::*;
 use std::cell::Cell;
 
-pub(super) fn check_retirement_preflight<C: FnMut() -> bool>(
+pub fn check_retirement_preflight<C: FnMut() -> bool>(
     root: &Path,
     store: &LocalCasStore,
     writer: &mut AnchoredWriter,

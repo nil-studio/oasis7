@@ -13,13 +13,12 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::MemoryClass;
+use oasis7_runtime_paged_plan::world::paged_safe_alternative_position as position;
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, IndexedActionEdit, edit_indexed_actions, indexed_action_count,
     read_action_owner_metadata, write_action_owner_metadata,
 };
 use serde_json::Value;
-#[path = "paged_safe_alternative_position.rs"]
-mod position;
 
 fn size(value: usize, multiplier: usize, extra: usize) -> Result<usize, PagedActionError> {
     value

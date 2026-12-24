@@ -9,21 +9,21 @@ use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Scope<'a> {
+pub struct Scope<'a> {
     pub world: &'a str,
     pub branch: &'a str,
     pub profile: &'a str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Cut<'a> {
+pub struct Cut<'a> {
     pub scope: Scope<'a>,
     pub height: u64,
     pub block: RuleHashV1,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Selection<'a> {
+pub struct Selection<'a> {
     pub activation: RuleHashV1,
     pub manifest: RuleHashV1,
     pub version: &'a str,
@@ -31,7 +31,7 @@ pub(super) struct Selection<'a> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Transition<'a> {
+pub struct Transition<'a> {
     pub inclusion: Cut<'a>,
     pub effective: u64,
     pub prior_activation: RuleHashV1,
@@ -41,7 +41,7 @@ pub(super) struct Transition<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct History<'a> {
+pub struct History<'a> {
     pub anchor: Cut<'a>,
     pub initial: Selection<'a>,
     pub covered_through: Cut<'a>,
@@ -55,7 +55,7 @@ fn valid_id(value: &str) -> bool {
 }
 
 #[derive(Debug)]
-pub(super) enum HistoryError {
+pub enum HistoryError {
     Invalid,
     Control(ControlPageError),
 }
@@ -78,7 +78,7 @@ impl<'a> History<'a> {
     /// The supplied anchor precedes every represented upgrade. If a checkpoint
     /// has pending upgrades, use an earlier anchor that covers their inclusion.
     /// Reject conflicting order, never sort or choose a local fallback.
-    pub(super) fn select_paid<C: FnMut() -> bool>(
+    pub fn select_paid<C: FnMut() -> bool>(
         &self,
         target: Cut<'_>,
         max_records: usize,
@@ -166,7 +166,22 @@ impl<'a> History<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::paged_actions::tests::{quota, work};
+    fn quota() -> oasis7_formal_protocol::incremental_value::ValueIoBudget {
+        oasis7_formal_protocol::incremental_value::ValueIoBudget {
+            nodes_remaining: 100_000_000,
+            read_bytes_remaining: 64 << 30,
+            write_bytes_remaining: 64 << 30,
+        }
+    }
+    fn work() -> oasis7_wasm_abi::CanonicalCborWorkV1 {
+        oasis7_wasm_abi::CanonicalCborWorkV1 {
+            visits_remaining: 4_000_000_000,
+            bytes_remaining: 64 << 30,
+            max_depth: 64,
+            max_map_keys: 256,
+            max_key_bytes: 4096,
+        }
+    }
     use oasis7_proto::memory_budget::MemoryBudget;
 
     impl<'a> History<'a> {

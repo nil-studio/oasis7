@@ -21,13 +21,13 @@ use std::{
     sync::Arc,
 };
 
-pub(super) struct Charged(Arc<ReservedValue<Vec<u8>>>);
+pub struct Charged(Arc<ReservedValue<Vec<u8>>>);
 impl AsRef<[u8]> for Charged {
     fn as_ref(&self) -> &[u8] {
         self.0.as_slice()
     }
 }
-pub(super) struct IndexReader<'a, V> {
+pub struct IndexReader<'a, V> {
     values: &'a V,
     memory: &'a MemoryBudget,
     class: MemoryClass,
@@ -36,7 +36,7 @@ pub(super) struct IndexReader<'a, V> {
     error: RefCell<Option<ValueTreeError>>,
 }
 impl<'a, V> IndexReader<'a, V> {
-    pub(super) fn new(
+    pub fn new(
         values: &'a V,
         memory: &'a MemoryBudget,
         class: MemoryClass,
@@ -51,10 +51,7 @@ impl<'a, V> IndexReader<'a, V> {
             error: RefCell::new(None),
         }
     }
-    pub(super) fn result<T>(
-        &self,
-        result: Result<T, ExecutionError>,
-    ) -> Result<T, BodyMutationError> {
+    pub fn result<T>(&self, result: Result<T, ExecutionError>) -> Result<T, BodyMutationError> {
         match result {
             Ok(value) => Ok(value),
             Err(error) => Err(self
@@ -65,7 +62,7 @@ impl<'a, V> IndexReader<'a, V> {
                 .unwrap_or(BodyMutationError::Execution(error))),
         }
     }
-    pub(super) fn take_error(&self) -> Option<ValueTreeError> {
+    pub fn take_error(&self) -> Option<ValueTreeError> {
         self.error.borrow_mut().take()
     }
 }
@@ -114,7 +111,7 @@ impl<V: ValueNodeReader> MerkleNodeReader for IndexReader<'_, V> {
         })
     }
 }
-pub(super) fn build<W: ValueNodeReader, C>(
+pub fn build<W: ValueNodeReader, C>(
     root: &ScheduleIndexV1,
     instance: &str,
     before: Option<u64>,
@@ -124,7 +121,7 @@ pub(super) fn build<W: ValueNodeReader, C>(
     let reader = IndexReader::new(&*ctx.sink, ctx.memory, MemoryClass::Ordinary, ctx.io);
     reader.result(root.update(instance, before, after, &reader, ctx.memory, 256 * 1024))
 }
-pub(super) fn persist<W: SchedulePageWriter, C: FnMut() -> bool>(
+pub fn persist<W: SchedulePageWriter, C: FnMut() -> bool>(
     delta: &ReservedValue<ScheduleDeltaV1>,
     ctx: &mut BodyMutationContext<'_, W, C>,
 ) -> Result<(), BodyMutationError> {
@@ -148,7 +145,7 @@ pub(super) fn persist<W: SchedulePageWriter, C: FnMut() -> bool>(
     }
     Ok(())
 }
-pub(super) fn stage<
+pub fn stage<
     R: MerkleNodeReader,
     V: ValueNodeReader,
     W: SchedulePageWriter + ValueNodeReader,

@@ -44,15 +44,15 @@ impl ModuleInstanceFamilyQualificationV1 {
         Ok(())
     }
 }
-pub(super) fn invalid() -> BodyMutationError {
+pub fn invalid() -> BodyMutationError {
     BodyMutationError::Invalid("module instance family binding")
 }
-pub(super) fn owns(key: &[u8]) -> bool {
+pub fn owns(key: &[u8]) -> bool {
     ModuleInstanceKeyV1::is_instance_key(key)
         || key.starts_with(MODULE_INSTANCE_INDEX_KEY_V1)
         || is_module_instance_count_key(key)
 }
-pub(super) fn binding<R: MerkleNodeReader>(
+pub fn binding<R: MerkleNodeReader>(
     proof: &ReservedValue<ModuleInstanceFamilyQualificationV1>,
     txn: &ExecutionTransaction<'_, R>,
     memory: &MemoryBudget,
@@ -121,7 +121,7 @@ impl<R: MerkleNodeReader, V: ValueNodeReader, S: CounterScratchStore>
         )
     }
 }
-pub(super) fn mint(
+pub fn mint(
     roots: &RootSetV1,
     instances: u64,
     modules: u64,

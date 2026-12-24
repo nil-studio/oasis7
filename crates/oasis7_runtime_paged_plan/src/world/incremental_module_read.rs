@@ -34,14 +34,7 @@ impl PreparedModuleInstanceFields {
     /// owned text graph. The result is DATA, never an instance permission.
     // Only the future scheduled-invocation consumer can exercise this staged
     // read-only DATA prerequisite; unit tests exercise it until that split lands.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "scheduled invocation remains in a separate L2 slice"
-        )
-    )]
-    pub(in crate::world) fn snapshot_paid_v1(
+    pub fn snapshot_paid_v1(
         &self,
         common: &mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>,
     ) -> Result<ReservedValue<oasis7_world_state::ModuleInstanceState>, BodyMutationError> {
@@ -132,7 +125,7 @@ impl PreparedModuleInstanceFields {
     }
 }
 impl<V: ValueNodeReader, C: FnMut() -> bool> ModuleReadContext<'_, V, C> {
-    pub(super) fn check<R: MerkleNodeReader>(
+    pub fn check<R: MerkleNodeReader>(
         &mut self,
         txn: &ExecutionTransaction<'_, R>,
     ) -> Result<(), BodyMutationError> {
@@ -145,13 +138,10 @@ impl<V: ValueNodeReader, C: FnMut() -> bool> ModuleReadContext<'_, V, C> {
         super::incremental_module_instance_family::binding(self.qualification, txn, self.memory)?;
         Ok(())
     }
-    pub(super) fn load(
-        &mut self,
-        id: &[u8; 32],
-    ) -> Result<ReservedValue<Vec<u8>>, BodyMutationError> {
+    pub fn load(&mut self, id: &[u8; 32]) -> Result<ReservedValue<Vec<u8>>, BodyMutationError> {
         self.load_with_limit(id, self.max_value_bytes)
     }
-    pub(super) fn load_with_limit(
+    pub fn load_with_limit(
         &mut self,
         id: &[u8; 32],
         max: u64,
@@ -191,7 +181,7 @@ impl<V: ValueNodeReader, C: FnMut() -> bool> ModuleReadContext<'_, V, C> {
         }
         Ok(charge.retain(bytes))
     }
-    pub(super) fn instance_index_total<R: MerkleNodeReader>(
+    pub fn instance_index_total<R: MerkleNodeReader>(
         &mut self,
         txn: &mut ExecutionTransaction<'_, R>,
     ) -> Result<u64, BodyMutationError> {

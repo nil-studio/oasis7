@@ -87,7 +87,7 @@ impl<O: OriginalObjectStreamReader> OriginalObjectStreamReader for Capture<'_, O
 }
 type SelectedOriginalResult<E> =
     Result<(Arc<[u8]>, MemoryReservation), RuntimeArtifactOriginalErrorV1<E>>;
-pub(super) fn selected_original<O: OriginalObjectStreamReader, C: FnMut() -> bool>(
+pub fn selected_original<O: OriginalObjectStreamReader, C: FnMut() -> bool>(
     original: OriginalArtifactRefV1,
     source: &mut O,
     memory: &MemoryBudget,

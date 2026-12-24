@@ -10,7 +10,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
 use oasis7_proto::memory_budget::MemoryClass;
-pub(super) fn lookup<W: ValueNodeReader, C>(
+pub fn lookup<W: ValueNodeReader, C>(
     root: &StateRootV1,
     key: &[u8],
     context: &mut BodyMutationContext<'_, W, C>,
@@ -23,7 +23,7 @@ pub(super) fn lookup<W: ValueNodeReader, C>(
     );
     reader.result(root.get(key, &reader).map_err(ExecutionError::Tree))
 }
-pub(super) fn apply<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool>(
+pub fn apply<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool>(
     root: &mut StateRootV1,
     writes: Vec<StateWriteV1>,
     context: &mut BodyMutationContext<'_, W, C>,

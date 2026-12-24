@@ -12,12 +12,13 @@ use oasis7_wasm_abi::CanonicalCborWorkV1;
 use oasis7_world_state::ActionEnvelope;
 use std::io::{self, Write};
 
-struct ReadbackDigest<'a> {
-    hasher: blake3::Hasher,
-    bytes: u64,
-    limit: u64,
-    cancelled: &'a mut dyn FnMut() -> bool,
-    cancelled_during_readback: bool,
+#[doc(hidden)]
+pub struct ReadbackDigest<'a> {
+    pub hasher: blake3::Hasher,
+    pub bytes: u64,
+    pub limit: u64,
+    pub cancelled: &'a mut dyn FnMut() -> bool,
+    pub cancelled_during_readback: bool,
 }
 impl Write for ReadbackDigest<'_> {
     fn write(&mut self, input: &[u8]) -> io::Result<usize> {
@@ -177,7 +178,3 @@ pub use rooted_reader::{
     RootedPendingActionOriginalDataV1, RootedPendingActionRecordDataV1,
     read_rooted_pending_action_original_data_v1, read_rooted_pending_action_record_data_v1,
 };
-
-#[cfg(all(test, unix))]
-#[path = "incremental_action_physical_tests.rs"]
-mod tests;

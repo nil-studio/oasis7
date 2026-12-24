@@ -119,7 +119,7 @@ impl<R: MerkleNodeReader, V: ValueNodeReader> ModuleStateRecoveryContextV1<'_, R
     }
 }
 
-pub(super) fn scan_error(error: StateScanError<BodyMutationError>) -> BodyMutationError {
+pub fn scan_error(error: StateScanError<BodyMutationError>) -> BodyMutationError {
     match error {
         StateScanError::Visitor(error) => error,
         StateScanError::Memory(error) => ValueTreeError::Memory(error).into(),
