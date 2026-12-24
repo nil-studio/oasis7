@@ -342,13 +342,22 @@
 }
 
 .story-reader[data-reader-state="loading"] .reader-status {
-  color: #e8fff4;
-  border-color: rgba(67, 239, 187, 0.4);
+  color: var(--story-teal-strong);
+  background: rgba(20, 95, 107, 0.1);
+  border-color: rgba(12, 75, 86, 0.42);
 }
 
+.story-reader[data-reader-state="empty"] .reader-status,
 .story-reader[data-reader-state="error"] .reader-status {
-  color: #ffd9ca;
-  border-color: rgba(255, 156, 112, 0.42);
+  color: #6e2314;
+  background: rgba(180, 62, 36, 0.1);
+  border-color: rgba(140, 42, 20, 0.46);
+}
+
+.reader-panel a {
+  color: var(--story-teal-strong);
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
 }
 
 .reader-content {
@@ -457,10 +466,10 @@
 
   html[data-js="true"] .menu-button {
     display: inline-flex;
-    width: 42px;
-    height: 42px;
-    min-width: 42px;
-    min-height: 42px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
     margin-left: auto;
     margin-right: 2.1rem;

@@ -867,12 +867,15 @@
     if (!previewDetails) continue;
     const target = document.querySelector(anchor);
     let previewLinkHashPending = false;
-    const positionTarget = (focus = false) => {
+    const positionTarget = (focus = false, forceScroll = true) => {
       requestAnimationFrame(() => {
         if (window.location.hash !== anchor || !previewDetails.open || !target) return;
-        target.scrollIntoView({ block: "start", behavior: "instant" });
+        const rect = target.getBoundingClientRect();
+        if (forceScroll || rect.top < 0 || rect.top >= window.innerHeight / 2) {
+          target.scrollIntoView({ block: "start", behavior: "instant" });
+        }
         if (focus) {
-          const destination = target.querySelector("h2, [data-download-platform-button], summary") || target;
+          const destination = target.querySelector("h2, h3, summary") || target;
           if (!destination.matches("button, summary")) destination.setAttribute("tabindex", "-1");
           destination.focus({ preventScroll: true });
         }
@@ -882,8 +885,9 @@
       if (window.location.hash !== anchor) { previewLinkHashPending = false; return; }
       // The link already opened it before native navigation; a later hash event must not undo a quick close.
       if (previewLinkHashPending) { previewLinkHashPending = false; return; }
+      const wasOpen = previewDetails.open;
       previewDetails.open = true;
-      positionTarget();
+      positionTarget(false, !wasOpen);
     };
     openPreviewFromHash();
     window.addEventListener("hashchange", openPreviewFromHash);
@@ -892,7 +896,7 @@
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         if (window.location.hash !== anchor) previewLinkHashPending = true;
         previewDetails.open = true;
-        positionTarget(event.detail === 0);
+        positionTarget(event.detail === 0, true);
       });
     });
   }

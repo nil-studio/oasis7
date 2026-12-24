@@ -567,7 +567,9 @@ a[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
 }
 .content-main h1 { max-width: none; }
 .reader-recovery { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin: .8rem 0; }
-.reader-recovery button { min-height: 44px; padding: .5rem 1rem; cursor: pointer; }
+.reader-recovery a { display: inline-flex; align-items: center; min-height: 44px; color: var(--story-teal-strong); font-weight: 600; }
+.reader-recovery button { min-height: 44px; padding: .5rem 1rem; cursor: pointer; border: 1px solid rgba(12, 75, 86, 0.48); border-radius: 4px; background: rgba(12, 75, 86, 0.1); color: var(--story-ink); font: inherit; font-size: .88rem; font-weight: 600; }
+.reader-recovery button:hover { background: rgba(12, 75, 86, 0.18); }
 
 /* Content headers have always-visible links; they do not use the homepage menu. */
 @media (max-width: 1120px) {
@@ -980,4 +982,19 @@ body.discovery-page.observatory { --text-soft: #b7c9d3; --line-soft: #263d49; ba
 @media (max-width: 639px) {
   .observatory .preview-validation > dl { grid-template-columns: 1fr; gap: 16px; }
   .observatory #download, .observatory #package-download { scroll-margin-top: 24px; }
+}
+
+/* Universal keyboard focus visibility and 44px interactive disclosure/chip floor across routes. */
+.content-page .case-verification > summary,
+.download-platform-chip,
+.reader-nav button { min-height: 44px; }
+.content-page .case-verification > summary { padding-block: 10px; cursor: pointer; color: #c2d5cf; }
+.discovery-page :is(a, button, summary, [tabindex="-1"]):focus-visible,
+.story-page :is(a, button, summary, [tabindex="-1"]):focus-visible {
+  outline: 2px solid #43efbb;
+  outline-offset: 2px;
+}
+.story-page :is(.reader-panel, .reader-nav) :is(a, button, summary, [tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--story-teal-strong);
+  outline-offset: 2px;
 }
