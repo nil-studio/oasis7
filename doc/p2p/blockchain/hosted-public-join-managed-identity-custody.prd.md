@@ -221,8 +221,9 @@ Trace ID: O7-REQ-56c3a553-8216-4e44-86dc-bd368f3b53cb
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[职责与部署](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-boundaries)
-- 实现状态：未实现
-- 实现与验证依据：已有身份存储、broker 和 custody 组件可复用，尚无本 profile 的交付证据；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)（核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`）
+- 实现状态：部分实现
+- 实现与验证依据：[PR #10881](https://github.com/nil-studio/oasis7/pull/10881)（`af58d49590`，`[Slice: Dark]`）已暗发布落地有界测试账号目录元数据契约，配合既有身份存储、broker 和 custody 可复用组件；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（延续 `3bd96334c7ce3ad09111ed25d586afd1e20bab64` 审读基线并登记 `#10881` 暗发布元数据契约，`Active-Path-Impact: None`）
 - 剩余范围：实际服务封装、凭据管理和所选部署的隔离验证。
 
 <a id="req-dev-test-accounts-002"></a>
@@ -234,9 +235,10 @@ Trace ID: O7-REQ-8b95aab7-037d-45cc-8d02-e320d1ea4570
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[账号与会话](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-sessions)
-- 实现状态：未实现
-- 实现与验证依据：现有静态多资源 broker 不等于完整账号管理流程；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)（核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`）
-- 剩余范围：账号台账、配置／解锁流程、会话映射和真实双账号隔离。
+- 实现状态：部分实现
+- 实现与验证依据：[PR #10881](https://github.com/nil-studio/oasis7/pull/10881)（`af58d49590`，`[Slice: Dark]`）已交付有界账号目录元数据契约，现有静态多资源 broker 不等于完整账号管理流程；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（延续 `3bd96334c7ce3ad09111ed25d586afd1e20bab64` 审读基线并登记 `#10881` 暗发布账号目录元数据契约）
+- 剩余范围：账号台账持久化接线、配置／解锁流程、会话映射和真实双账号隔离。
 
 <a id="req-dev-test-accounts-003"></a>
 ### REQ-DEV-TEST-ACCOUNTS-003：受限调用、恢复与停用
@@ -249,8 +251,9 @@ Trace ID: O7-REQ-9dfc3e3f-250d-4e90-a246-42a7fcdc2ef5
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[执行、停用与恢复](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-operations)
-- 实现状态：未实现
-- 实现与验证依据：现有原操作与游戏权限检查只证明可复用基础；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)（核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`）
+- 实现状态：部分实现
+- 实现与验证依据：[PR #10881](https://github.com/nil-studio/oasis7/pull/10881)（`af58d49590`，`[Slice: Dark]`）已交付有界账号目录与作用域元数据基础结构，现有原操作与游戏权限检查提供可复用底座；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（延续 `3bd96334c7ce3ad09111ed25d586afd1e20bab64` 审读基线并登记 `#10881` 暗发布元数据契约）
 - 剩余范围：账号工具到真实客户端的调用、用量连续性、故障恢复及准确状态展示。
 
 <a id="req-dev-test-accounts-004"></a>
