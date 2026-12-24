@@ -146,6 +146,39 @@ fn first_failure_and_full_order_match_at_every_callback() {
 }
 
 #[test]
+fn observe_only_the_selected_root_struct_value() {
+    use std::cell::Cell;
+    struct Observer(Cell<u32>);
+    impl CanonicalCborAllocator for Observer {
+        type Charge = ();
+        fn observe_artifact(&self) -> impl Sized {
+            self.0.set(self.0.get() + 1);
+        }
+        fn reserve(&self, _: usize) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    #[derive(Serialize)]
+    struct Nested {
+        inner: ModuleCallRequest,
+    }
+    let observer = Observer(Cell::new(0));
+    let mut ctx =
+        CanonicalCborStreamContextV1::new(&observer, work(100_000, 100_000, 64), || false);
+    let req = request(&[23, 24]);
+    let nested = Nested { inner: req.clone() };
+    let map = std::collections::BTreeMap::from([("wasm_bytes", vec![23_u8, 24])]);
+    stream_canonical_cbor_v1(&nested, &mut ctx, &mut io::sink()).unwrap();
+    stream_canonical_cbor_v1(&map, &mut ctx, &mut io::sink()).unwrap();
+    assert_eq!(observer.0.get(), 0);
+    stream_canonical_cbor_v1(&req, &mut ctx, &mut io::sink()).unwrap();
+    assert_eq!(observer.0.get(), 1);
+    measure_module_call_request_v1(&req, &mut ctx).unwrap();
+    assert_eq!(observer.0.get(), 2);
+}
+
+#[test]
 fn array_headers_and_integer_widths_match_real_output() {
     struct Unlimited;
     impl CanonicalCborAllocator for Unlimited {

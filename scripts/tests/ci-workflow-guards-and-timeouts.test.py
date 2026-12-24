@@ -173,6 +173,24 @@ class RulePlanShortTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(tick(1, 0), False)
 
+    def test_artifact_counts_and_nested_intervals_fail_closed(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        check = self.load_probe(job)["check_artifact"]
+        tick = dict(batches=2, artifact_fields=2, artifact_bytes=8, artifact_work_calls=88,
+                    artifact_reserves=10, preparation_work_calls=100, preparation_reserves=15,
+                    envelope_ns=6, template_artifact_ns=5, request_sizing_ns=10, request_artifact_ns=9)
+        check(tick, "two batches", 1)
+        check(dict(tick, batches=0, artifact_fields=0, artifact_bytes=0, artifact_work_calls=0,
+                   artifact_reserves=0, request_sizing_ns=0, request_artifact_ns=0), "template only", 1)
+        for bad in (dict(artifact_fields=1), dict(artifact_reserves=9), dict(artifact_work_calls=89),
+                    dict(artifact_work_calls=68), dict(artifact_work_calls=108, preparation_work_calls=120),
+                    dict(preparation_work_calls=87), dict(preparation_reserves=9), dict(artifact_fields=2.0),
+                    dict(request_artifact_ns=0), dict(request_artifact_ns=11),
+                    dict(template_artifact_ns=0), dict(template_artifact_ns=7),
+                    dict(template_artifact_ns=0, envelope_ns=0)):
+            with self.assertRaises(ValueError):
+                check(dict(tick, **bad), "bad artifact sample", 1)
+
     def test_catalog_counts_only_usage_workers_and_fails_closed(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-catalog]')", job)

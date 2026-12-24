@@ -22,6 +22,16 @@ pub struct HostTick {
     pub merge_ns: u64,
     pub route_ns: u64,
     pub request_sizing_ns: u64,
+    // Nested in envelope and request sizing respectively, never additive.
+    pub template_artifact_ns: u64,
+    request_artifact_ns: u64,
+    artifact_fields: u64,
+    artifact_work_calls: u64,
+    artifact_reserves: u64,
+    #[serde(skip)]
+    expected_artifact_work: u64,
+    #[serde(skip)]
+    expected_artifact_reserves: u64,
     evidence_ns: u64,
     pub resolve_ns: u64,
     pub envelope_ns: u64,
@@ -47,7 +57,7 @@ pub struct HostTick {
     #[serde(skip_serializing_if = "Option::is_none")]
     indexed_reservations: Option<u64>,
     #[serde(skip)]
-    fixed: BTreeMap<String, BTreeMap<String, u64>>,
+    fixed: BTreeMap<String, BTreeMap<String, Template>>,
     artifact_bytes: u64,
     input_bytes: u64,
     canonical_request_bytes: u64,
@@ -129,15 +139,32 @@ pub fn fast_sizing() -> bool {
     SIZING.get() == Some(true)
 }
 
+#[derive(Clone, Debug)]
+struct Template {
+    fixed: u64,
+    work: u64,
+    reserves: u64,
+}
+
 // Shadow only. Never feed template lengths into the allocator or the request.
-pub fn record_fixed(group: &str, node: &str, fixed: u64) {
+pub fn record_fixed(group: &str, node: &str, fixed: u64, artifact: &[u8]) {
     if SIZING.get().is_some() || CHARGE.get().is_some() {
         ACTIVE.with_borrow_mut(|slot| {
             if let Some(tick) = slot {
+                // Compute once per template, outside the measured field. An array
+                // has eight fixed callbacks, three visits per element and four
+                // callbacks per encoded octet, plus one frame per array and item.
+                let n = artifact.len() as u64;
+                let wide = artifact.iter().filter(|&&b| b >= 24).count() as u64;
+                let template = Template {
+                    fixed,
+                    work: 8 + 7 * n + 4 * wide,
+                    reserves: n + 1,
+                };
                 tick.fixed
                     .entry(group.into())
                     .or_default()
-                    .insert(node.into(), fixed);
+                    .insert(node.into(), template);
             }
         });
     }
@@ -151,11 +178,14 @@ pub fn verify_sizing(group: &str, node: &str, input: &[u8], actual: u64) {
                 // array of unsigned integers, not a CBOR byte string.
                 let head = oasis7_wasm_orchestrator::canonical_head_len(input.len() as u64);
                 let extra = input.iter().filter(|&&b| b >= 24).count() as u64;
-                assert_eq!(
-                    tick.fixed[group][node] + head + input.len() as u64 + extra,
-                    actual
-                );
+                let template = &tick.fixed[group][node];
+                assert_eq!(template.fixed + head + input.len() as u64 + extra, actual);
                 tick.checked_batches += 1;
+                tick.expected_artifact_work += template.work;
+                tick.expected_artifact_reserves += template.reserves;
+                assert_eq!(tick.artifact_fields, tick.checked_batches);
+                assert_eq!(tick.artifact_work_calls, tick.expected_artifact_work);
+                assert_eq!(tick.artifact_reserves, tick.expected_artifact_reserves);
             }
         });
     }
@@ -230,6 +260,41 @@ pub fn span(field: fn(&mut HostTick) -> &mut u64) -> Option<Span> {
     })
 }
 
+struct RequestArtifact {
+    start: Instant,
+    work: u64,
+    reserves: u64,
+    _local: PhantomData<Rc<()>>,
+}
+
+// Snapshot the existing preparation counters, without clocks or new hooks
+// on each octet. Only a successfully prepared call checks the template.
+pub fn request_artifact() -> impl Sized {
+    ACTIVE.with_borrow(|slot| {
+        let tick = slot.as_ref()?;
+        Some(RequestArtifact {
+            start: Instant::now(),
+            work: tick.preparation_work_calls,
+            reserves: tick.preparation_reserves,
+            _local: PhantomData,
+        })
+    })
+}
+
+impl Drop for RequestArtifact {
+    fn drop(&mut self) {
+        let elapsed = self.start.elapsed().as_nanos() as u64;
+        ACTIVE.with_borrow_mut(|slot| {
+            if let Some(tick) = slot {
+                tick.request_artifact_ns += elapsed;
+                tick.artifact_fields += 1;
+                tick.artifact_work_calls += tick.preparation_work_calls - self.work;
+                tick.artifact_reserves += tick.preparation_reserves - self.reserves;
+            }
+        });
+    }
+}
+
 pub fn batch(artifact: usize, input: usize, canonical: u64) {
     ACTIVE.with_borrow_mut(|slot| {
         if let Some(tick) = slot {
@@ -288,6 +353,38 @@ mod tests {
         assert_eq!(ticks[0].evidence_digest, Some([7; 32]));
         assert_eq!(ticks[0].prefix_root, "root");
         assert!(Capture::begin().finish().evidence_digest.is_none());
+    }
+
+    #[test]
+    fn artifact_cost_excludes_adjacent_work_and_reuses_only_the_template() {
+        let _arm = SizingArm(PhantomData);
+        SIZING.set(Some(true));
+        let capture = Capture::begin();
+        record_fixed("g", "n", 100, &[0, 23, 24, 255]);
+        for input in [&[1_u8][..], &[24, 255][..]] {
+            reserve();
+            drop(sample_work());
+            {
+                let _field = request_artifact();
+                for _ in 0..5 {
+                    reserve();
+                }
+                for _ in 0..44 {
+                    drop(sample_work());
+                }
+            }
+            verify_sizing("g", "n", input, if input.len() == 1 { 102 } else { 105 });
+        }
+        let tick = capture.finish();
+        assert_eq!(tick.artifact_fields, 2);
+        assert_eq!(
+            (tick.artifact_work_calls, tick.preparation_work_calls),
+            (88, 90)
+        );
+        assert_eq!(
+            (tick.artifact_reserves, tick.preparation_reserves),
+            (10, 12)
+        );
     }
 
     #[test]
