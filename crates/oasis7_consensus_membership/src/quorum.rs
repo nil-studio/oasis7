@@ -752,10 +752,7 @@ fn decision_from_record(record: &HeadConsensusRecord) -> ConsensusDecision {
 }
 
 fn write_json_atomic<T: Serialize>(value: &T, path: &Path) -> Result<(), WorldError> {
-    let tmp = path.with_extension("tmp");
-    write_json_to_path(value, &tmp)?;
-    fs::rename(tmp, path)?;
-    Ok(())
+    write_json_to_path(value, path)
 }
 
 #[cfg(test)]

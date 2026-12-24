@@ -354,7 +354,7 @@ impl MembershipRevocationScheduleStateStore for FileMembershipRevocationSchedule
         }
 
         let bytes = serde_json::to_vec(state)?;
-        fs::write(path, bytes)?;
+        crate::util::write_bytes_atomic(&path, &bytes)?;
         Ok(())
     }
 }

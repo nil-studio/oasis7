@@ -159,6 +159,80 @@ pub(crate) fn read_jsonl_lines(path: &Path) -> Result<Vec<String>, WorldError> {
     Ok(lines)
 }
 
+pub(crate) fn replace_jsonl_with_cas_offload(
+    hot_path: &Path,
+    cold_refs_path: &Path,
+    cas_store: &LocalCasStore,
+    max_hot_lines: usize,
+    cold_segment_max_lines: usize,
+    lines: &[String],
+) -> Result<(), WorldError> {
+    if lines.is_empty() {
+        if hot_path.exists() {
+            fs::remove_file(hot_path)?;
+        }
+        if cold_refs_path.exists() {
+            fs::remove_file(cold_refs_path)?;
+        }
+        return Ok(());
+    }
+    if hot_path.is_dir() {
+        return Err(WorldError::Io(format!(
+            "tiered jsonl hot target is a directory: {}",
+            hot_path.display()
+        )));
+    }
+    if cold_refs_path.is_dir() {
+        return Err(WorldError::Io(format!(
+            "tiered jsonl cold refs target is a directory: {}",
+            cold_refs_path.display()
+        )));
+    }
+
+    let staged_hot = write_jsonl_temp_file(hot_path, lines)?;
+    let cold_parent = match cold_refs_path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => {
+            fs::create_dir_all(parent)?;
+            parent
+        }
+        _ => Path::new("."),
+    };
+    let cold_name = cold_refs_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("tiered.archive.refs.jsonl");
+    let pid = std::process::id();
+    let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let staged_cold = cold_parent.join(format!(".{cold_name}.tmp.{pid}.{seq}"));
+
+    if let Err(err) = compact_jsonl_with_cas_offload(
+        staged_hot.as_path(),
+        staged_cold.as_path(),
+        cas_store,
+        max_hot_lines,
+        cold_segment_max_lines,
+    ) {
+        cleanup_temp_file(Some(staged_hot.as_path()));
+        cleanup_temp_file(Some(staged_cold.as_path()));
+        return Err(err);
+    }
+
+    if let Err(err) = fs::rename(&staged_hot, hot_path) {
+        cleanup_temp_file(Some(staged_hot.as_path()));
+        cleanup_temp_file(Some(staged_cold.as_path()));
+        return Err(err.into());
+    }
+    if staged_cold.exists() {
+        if let Err(err) = fs::rename(&staged_cold, cold_refs_path) {
+            cleanup_temp_file(Some(staged_cold.as_path()));
+            return Err(err.into());
+        }
+    } else if cold_refs_path.exists() {
+        fs::remove_file(cold_refs_path)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn write_jsonl_lines(path: &Path, lines: &[String]) -> Result<(), WorldError> {
     if lines.is_empty() {
         if path.exists() {
@@ -200,6 +274,7 @@ fn write_jsonl_temp_file(path: &Path, lines: &[String]) -> Result<PathBuf, World
             file.write_all(b"\n")?;
         }
         file.flush()?;
+        file.sync_all()?;
         Ok(())
     })();
     if let Err(err) = write_result {
@@ -391,6 +466,83 @@ mod tests {
             !cold_refs_path.exists(),
             "rollback removes newly created cold refs file when prior_cold_len was None"
         );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn replace_jsonl_and_atomic_bytes_preserve_existing_files_on_failure() {
+        let root = unique_temp_dir("replace_atomic");
+        let hot_path = root.join("dead.jsonl");
+        let cold_refs_path = root.join("dead.archive.refs.jsonl");
+        let cas_store = LocalCasStore::new(root.join("cas"));
+
+        for idx in 0..5 {
+            append_jsonl_line_with_cas_offload(
+                &hot_path,
+                &cold_refs_path,
+                &cas_store,
+                2,
+                2,
+                &format!("{{\"seq\":{idx}}}"),
+            )
+            .expect("seed tiered stream");
+        }
+        assert!(cold_refs_path.exists());
+        let expected_before: Vec<String> = (0..5).map(|i| format!("{{\"seq\":{i}}}")).collect();
+
+        let obstacle_dir = root.join("hot_dir_obstacle");
+        fs::create_dir_all(&obstacle_dir).expect("create obstacle");
+        let err = replace_jsonl_with_cas_offload(
+            &obstacle_dir,
+            &cold_refs_path,
+            &cas_store,
+            2,
+            2,
+            &["{\"seq\":99}".to_string()],
+        )
+        .expect_err("directory hot target must fail before unlinking cold archive");
+        assert!(matches!(err, WorldError::Io(_)));
+        assert!(
+            cold_refs_path.exists(),
+            "existing cold archive must survive failed replace"
+        );
+        assert_eq!(
+            collect_jsonl_lines_with_cas_refs(&hot_path, &cold_refs_path, &cas_store)
+                .expect("collect after failed replace"),
+            expected_before
+        );
+
+        replace_jsonl_with_cas_offload(
+            &hot_path,
+            &cold_refs_path,
+            &cas_store,
+            2,
+            2,
+            &["{\"seq\":100}".to_string()],
+        )
+        .expect("replace within hot budget");
+        assert!(!cold_refs_path.exists());
+        assert_eq!(
+            collect_jsonl_lines_with_cas_refs(&hot_path, &cold_refs_path, &cas_store)
+                .expect("collect replaced"),
+            vec!["{\"seq\":100}".to_string()]
+        );
+
+        let state_path = root.join("cursor.json");
+        crate::util::write_bytes_atomic(&state_path, b"{\"v\":1}").expect("initial atomic write");
+        crate::util::write_bytes_atomic(&state_path, b"{\"v\":2}").expect("atomic overwrite");
+        assert_eq!(fs::read(&state_path).expect("read state"), b"{\"v\":2}");
+        assert!(
+            crate::util::write_bytes_atomic(&obstacle_dir, b"{\"v\":3}").is_err(),
+            "atomic write into directory path must fail cleanly"
+        );
+        let leaked_tmps: Vec<_> = fs::read_dir(&root)
+            .expect("read root")
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+            .collect();
+        assert!(leaked_tmps.is_empty(), "must not leak sibling temp files");
 
         let _ = fs::remove_dir_all(&root);
     }
