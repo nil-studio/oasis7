@@ -56,7 +56,10 @@ fn rejects_non_empty_effects_and_missing_or_malformed_emit() {
         tick_lifecycle: None,
         output_bytes: 0,
     };
-    assert!(resolve_factory_build_output(&base_spec(), &missing_emit).is_err());
+    assert_industrial_factory_decision_err(
+        &resolve_factory_build_output(&base_spec(), &missing_emit),
+        "resolve_factory_build_output(&base_spec(), &missing_emit)",
+    );
 
     let wrong_emit_kind = ModuleOutput {
         new_state: None,
@@ -68,7 +71,10 @@ fn rejects_non_empty_effects_and_missing_or_malformed_emit() {
         tick_lifecycle: None,
         output_bytes: 0,
     };
-    assert!(resolve_factory_build_output(&base_spec(), &wrong_emit_kind).is_err());
+    assert_industrial_factory_decision_err(
+        &resolve_factory_build_output(&base_spec(), &wrong_emit_kind),
+        "resolve_factory_build_output(&base_spec(), &wrong_emit_kind)",
+    );
 }
 
 #[test]
@@ -164,4 +170,20 @@ fn accepted_decision_overrides_only_non_empty_consume_and_positive_duration() {
         resolve_factory_build_output(&spec, &output_with_decision(&override_both)).unwrap(),
         FactoryBuildModuleOutcome::CandidateSpec(expected_both)
     );
+}
+
+fn assert_industrial_factory_decision_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

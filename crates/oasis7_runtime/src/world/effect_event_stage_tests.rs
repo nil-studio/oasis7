@@ -676,6 +676,11 @@ mod candidate {
 
     #[test]
     fn detached_events_require_the_qualified_clock_pool_and_retained_parent() {
+        let mut base_world = world(8);
+        base_world
+            .append_event(body("retained parent"), None)
+            .unwrap();
+        let before = base_world.snapshot();
         for expected in [
             "owned event candidate clock",
             "owned event pool",
@@ -683,9 +688,7 @@ mod candidate {
             "owned event retained parent",
             "effect event stage base/pool",
         ] {
-            let mut world = world(8);
-            world.append_event(body("retained parent"), None).unwrap();
-            let before = world.snapshot();
+            let mut world = base_world.clone();
             let clock = TickClockDelta::ordinary_after(world.state.time);
             let memory = MemoryBudget::new(128 << 20, 0).unwrap();
             let mut parts = indexed_parts(&world, &memory, clock.time(), &["original"]);

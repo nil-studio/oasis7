@@ -191,13 +191,13 @@ fn recorded_context_invalid_enum_preserves_owned_error_and_poison() {
                 },
             )
             .unwrap_err();
-        assert!(backend.finish(1, 0).is_err());
+        assert_recorded_command_control_err(&backend.finish(1, 0), "backend.finish(1, 0)");
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
         let fence = tx.parent_fence();
-        assert!(
-            tx.seal_with_binding(&guard, &fence, cold.roots().simulation_tick)
-                .is_err()
+        assert_recorded_command_control_err(
+            &tx.seal_with_binding(&guard, &fence, cold.roots().simulation_tick),
+            "tx.seal_with_binding(&guard, &fence, cold.roots().simulation_tick)",
         );
         drop(ctx);
         assert!(matches!(&error, PagedActionError::Effects(_)));
@@ -211,4 +211,20 @@ fn recorded_context_invalid_enum_preserves_owned_error_and_poison() {
     drop(cold);
     drop(pages);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_recorded_command_control_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

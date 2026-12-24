@@ -255,9 +255,28 @@ fn move_failure_aborts_all_outer_writes_and_preserves_world() {
                 original_work: original_work(),
             },
         );
-        assert!(result.is_err(), "failure {failure}");
+        assert_incremental_agent_move_err(&result, format!("failure {failure}"));
         let guard = txn.guard();
-        assert!(txn.seal(&guard, &live, 0).is_err());
+        assert_incremental_agent_move_err(
+            &txn.seal(&guard, &live, 0),
+            "txn.seal(&guard, &live, 0)",
+        );
         assert_eq!(world.state, unchanged);
+    }
+}
+
+fn assert_incremental_agent_move_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

@@ -80,10 +80,13 @@ fn paid_prefix_root_matches_native_clock_and_latest_manifest() {
         assert_eq!(&*root, &hot.current_state_root_hash().unwrap());
     }
     assert_eq!(owner.roots(), &before);
-    assert!(frame.prefix_state_root(1).is_err());
+    assert_paged_tick_state_root_err(&frame.prefix_state_root(1), "frame.prefix_state_root(1)");
     control.with_io(|tx, _, _, ctx| {
         assert!(ctx.is_poisoned());
-        assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+        assert_paged_tick_state_root_err(
+            &tx.contribute(|_| Ok::<_, PagedActionError>(())),
+            "tx.contribute(|_| Ok::<_, PagedActionError>(()))",
+        );
     });
     drop(frame);
     drop(control);
@@ -93,4 +96,20 @@ fn paid_prefix_root_matches_native_clock_and_latest_manifest() {
     drop(sink);
     drop(pages);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_paged_tick_state_root_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

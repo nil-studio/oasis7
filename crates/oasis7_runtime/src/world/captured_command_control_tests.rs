@@ -125,14 +125,33 @@ fn captured_raw_command_missing_link_keeps_the_original_rejection_and_poisons_th
         drop(error);
         // The caller may drop the original owned error, but the actual
         // context/transaction latches still forbid finishing or sealing.
-        assert!(backend.finish(1, 0).is_err());
+        assert_captured_command_control_err(&backend.finish(1, 0), "backend.finish(1, 0)");
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
-        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        assert_captured_command_control_err(
+            &tx.seal_with_binding(&guard, &fence, tick),
+            "tx.seal_with_binding(&guard, &fence, tick)",
+        );
         assert_eq!(cold.state().world.snapshot(), original);
     }
     assert_eq!(memory.used() - source_page_charge(&pages), baseline);
     drop(cold);
     drop(pages);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_captured_command_control_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

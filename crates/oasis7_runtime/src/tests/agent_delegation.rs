@@ -381,9 +381,10 @@ fn agent_delegation_atomic_commit_retry_and_shared_budget() {
 
 #[test]
 fn agent_delegation_pending_rechecks_revoke_expiry_owner_and_direct_bypass() {
+    let mut base_world = fixture();
+    base_world.install_agent_delegation_grant(grant()).unwrap();
     for boundary in ["revoked", "expired", "owner"] {
-        let mut world = fixture();
-        world.install_agent_delegation_grant(grant()).unwrap();
+        let mut world = base_world.clone();
         let prepared = prepare(&mut world, boundary, movement(10), 0, Default::default());
         match boundary {
             "revoked" => {

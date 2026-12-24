@@ -258,9 +258,12 @@ fn last_cancellation_keeps_the_prior_private_grant_and_refuses_publication() {
                     stop.is_some()
                 );
                 if stop.is_some() {
-                    assert!(result.is_err());
+                    assert_paged_tick_data_permission_err(&result, "result");
                     assert_eq!(private_events, 1);
-                    assert!(frame.prefix_state_root(MAX).is_err());
+                    assert_paged_tick_data_permission_err(
+                        &frame.prefix_state_root(MAX),
+                        "frame.prefix_state_root(MAX)",
+                    );
                 } else {
                     assert!(result.unwrap().is_some());
                     assert_eq!(private_events, 2);
@@ -274,4 +277,20 @@ fn last_cancellation_keeps_the_prior_private_grant_and_refuses_publication() {
     let last = run(None);
     assert!(last > 1);
     assert_eq!(run(Some(last)), last);
+}
+
+fn assert_paged_tick_data_permission_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
