@@ -1,6 +1,7 @@
-// Pure Canvas2D semantic zoom Level-of-Detail (LOD) profiles, cursor/stage-center
-// anchored precision zoom math, off-screen orphan pill culling, DOM HUD obstacle
-// seeding, proportional sprite hardware scaling, and close-up sub-telemetry plates.
+// Pure Canvas2D semantic zoom Level-of-Detail (LOD) profiles (50% - 350% across
+// Macro, Tactical, Close-Up, and Blueprint tiers), cursor/visible-sky anchored
+// precision zoom math, off-screen & DOM-HUD-occluded orphan pill culling,
+// proportional sprite hardware scaling, and close-up sub-telemetry plates.
 
 import {
   formatBilingualResourceToken,
@@ -18,22 +19,30 @@ function clamp(v, lo, hi) {
 }
 
 export function resolveSemanticZoomProfile(cameraState) {
-  const zoom = clamp(Number(cameraState?.zoom) || 1, 0.6, 3.5);
-  const tier = zoom < 0.82 ? "macro" : zoom >= 1.55 ? "closeup" : "tactical";
+  const zoom = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
+  const tier = zoom < 0.82
+    ? "macro"
+    : zoom >= 2.4
+      ? "blueprint"
+      : zoom >= 1.55
+        ? "closeup"
+        : "tactical";
+  const isCloseUp = tier === "closeup" || tier === "blueprint";
   const spriteScale = Math.abs(zoom - 1) < 0.02
     ? 1
-    : Number(clamp(Math.pow(zoom, 0.56), 0.76, 1.72).toFixed(3));
+    : Number(clamp(Math.pow(zoom, 0.56), 0.72, 1.85).toFixed(3));
   return {
     zoom,
     tier,
     isMacro: tier === "macro",
     isTactical: tier === "tactical",
-    isCloseUp: tier === "closeup",
+    isCloseUp,
+    isBlueprint: tier === "blueprint",
     spriteScale,
-    pillFontPx: tier === "macro" ? 10 : tier === "closeup" ? 12 : 11.5,
-    pillBoxH: tier === "macro" ? 16.5 : tier === "closeup" ? 20 : 19,
+    pillFontPx: tier === "macro" ? 10 : isCloseUp ? 12 : 11.5,
+    pillBoxH: tier === "macro" ? 16.5 : isCloseUp ? 20 : 19,
     pillPadX: tier === "macro" ? 13 : 17,
-    pillMaxUnits: tier === "macro" ? 36 : tier === "closeup" ? 48 : 44,
+    pillMaxUnits: tier === "macro" ? 36 : isCloseUp ? 48 : 44,
     showMineralPills: tier !== "macro",
     showCallsignPills: tier !== "macro",
     showSubsurfacePills: tier !== "macro",
@@ -48,6 +57,9 @@ export function describeZoomTierBadge(cameraState, isZh) {
   const { tier } = resolveSemanticZoomProfile(cameraState);
   if (tier === "macro") {
     return { tier, label: isZh ? "全域" : "Macro" };
+  }
+  if (tier === "blueprint") {
+    return { tier, label: isZh ? "蓝图" : "Blueprint" };
   }
   if (tier === "closeup") {
     return { tier, label: isZh ? "详查" : "Close-Up" };
@@ -78,6 +90,18 @@ export function withSpriteZoomTransform(context, point, spriteScale, drawBodyFn)
   }
 }
 
+let activeDomHudObstacleRects = [];
+
+export function isPointOccludedByDomHud(pt, hudRects = activeDomHudObstacleRects) {
+  if (!pt || !Array.isArray(hudRects) || !hudRects.length) return false;
+  for (const r of hudRects) {
+    if (pt.x >= r.left + 8 && pt.x <= r.right - 8 && pt.y >= r.top + 8 && pt.y <= r.bottom - 8) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isCanvasEntityWithinVisibleStage(
   pt,
   width,
@@ -87,18 +111,24 @@ export function isCanvasEntityWithinVisibleStage(
 ) {
   if (!pt) return false;
   const maxRight = (rightSafeLimit ?? resolveCanvasRightSafeLimit(width)) - 4;
-  return pt.x >= margin
-    && pt.x <= maxRight
-    && pt.y >= 24
-    && pt.y <= height - 20;
+  if (pt.x < margin || pt.x > maxRight || pt.y < 24 || pt.y > height - 20) {
+    return false;
+  }
+  return !isPointOccludedByDomHud(pt);
 }
 
 export function resolveVisibleStageCenter(width, height, rightSafeLimit = null) {
   const safeRight = rightSafeLimit ?? resolveCanvasRightSafeLimit(width);
   const drawerOpen = safeRight < width - 80;
+  const doc = typeof document !== "undefined" ? document : null;
+  const focusActive = doc?.body?.classList?.contains?.("pixel-world-focus-active") === true;
+  const decisionArea = !focusActive ? doc?.getElementById?.("viewer-decision-area") : null;
+  const hasBottomDecisionHud = Boolean(
+    decisionArea && (decisionArea.getBoundingClientRect?.()?.height || 0) > 120,
+  );
   return {
     x: drawerOpen ? Math.round((32 + safeRight) / 2) : Math.round(width / 2),
-    y: Math.round(height / 2),
+    y: hasBottomDecisionHud ? Math.round(height * 0.35) : Math.round(height / 2),
   };
 }
 
@@ -110,8 +140,8 @@ export function computeAnchoredZoomCamera(
   anchorPoint = null,
   rightSafeLimit = null,
 ) {
-  const prevZoom = clamp(Number(cameraState?.zoom) || 1, 0.6, 3.5);
-  const nextZoom = Number(clamp(Number(targetZoom) || 1, 0.6, 3.5).toFixed(3));
+  const prevZoom = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
+  const nextZoom = Number(clamp(Number(targetZoom) || 1, 0.5, 3.5).toFixed(3));
   const pan0X = Number(cameraState?.pan_x_px) || 0;
   const pan0Y = Number(cameraState?.pan_y_px) || 0;
   if (Math.abs(nextZoom - prevZoom) < 0.001) {
@@ -141,7 +171,15 @@ export function computeAnchoredZoomCamera(
   };
 }
 
+export function resolveSmartDoubleClickZoom(currentZoom) {
+  const z = clamp(Number(currentZoom) || 1, 0.5, 3.5);
+  if (z < 1.55) return 1.95;
+  if (z < 2.35) return 2.75;
+  return 1;
+}
+
 export function seedDomHudPillObstacles(placedRects, canvas, width, height) {
+  activeDomHudObstacleRects = [];
   if (!Array.isArray(placedRects) || typeof document === "undefined" || !canvas) return placedRects;
   const canvasRect = canvas.getBoundingClientRect?.();
   if (!canvasRect || !(canvasRect.width > 80 && canvasRect.height > 80)) return placedRects;
@@ -151,9 +189,18 @@ export function seedDomHudPillObstacles(placedRects, canvas, width, height) {
     ".pixel-world-canvas__camera-controls",
     ".pixel-world-canvas__selection",
     ".pixel-world-action-receipt",
+    ".pixel-world-command-strip",
+    ".pixel-world-canvas__legend",
+    "#viewer-world-feed",
     ".pixel-world-focus-hud__objective",
     ".pixel-world-focus-hud__blocker",
   ];
+  const occludingSelectors = new Set([
+    ".pixel-world-tactical-radar",
+    ".pixel-world-command-strip",
+    ".pixel-world-action-receipt",
+    ".pixel-world-canvas__camera-controls",
+  ]);
   for (const sel of selectors) {
     for (const el of document.querySelectorAll(sel)) {
       const r = el.getBoundingClientRect?.();
@@ -163,7 +210,11 @@ export function seedDomHudPillObstacles(placedRects, canvas, width, height) {
       const right = Math.round(r.right - canvasRect.left + 4);
       const bottom = Math.round(r.bottom - canvasRect.top + 4);
       if (right <= 0 || bottom <= 0 || left >= width || top >= height) continue;
-      placedRects.push({ isSpriteBody: true, left, top, right, bottom });
+      const box = { isSpriteBody: true, left, top, right, bottom };
+      placedRects.push(box);
+      if (occludingSelectors.has(sel)) {
+        activeDomHudObstacleRects.push(box);
+      }
     }
   }
   return placedRects;
@@ -222,13 +273,15 @@ export function drawCloseUpSubGridAndInspectionPlates(
 
   if (mode === "subgrid") {
     let subGridLines = 0;
-    const step = clamp(12 * profile.zoom, 16, 36);
+    const step = clamp(12 * profile.zoom, 16, 42);
     const panX = Number(cameraState?.pan_x_px) || 0;
     const panY = Number(cameraState?.pan_y_px) || 0;
     const offX = ((panX % step) + step) % step;
     const offY = ((panY % step) + step) % step;
     if (typeof context.moveTo === "function" && typeof context.lineTo === "function") {
-      context.strokeStyle = "rgba(56, 189, 248, 0.048)";
+      context.strokeStyle = profile.isBlueprint
+        ? "rgba(56, 189, 248, 0.082)"
+        : "rgba(56, 189, 248, 0.048)";
       context.lineWidth = 0.8;
       context.beginPath();
       for (let x = offX; x <= width; x += step) {
@@ -251,7 +304,6 @@ export function drawCloseUpSubGridAndInspectionPlates(
   let subPlates = 0;
   const locations = renderState.locations || [];
 
-  // 1. Station Hub precision docking ring & live stockpile/throughput sub-plate
   for (const loc of locations) {
     const pt = toCanvasPoint(loc.pos, bounds, width, height, cameraState);
     if (!isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe, 24)) continue;
@@ -261,8 +313,8 @@ export function drawCloseUpSubGridAndInspectionPlates(
       if (typeof context.setLineDash === "function") context.setLineDash([2.5, 3.5]);
       context.beginPath();
       context.arc(pt.x, pt.y, Math.round(33 * profile.spriteScale), 0, Math.PI * 2);
-      context.strokeStyle = "rgba(94, 234, 212, 0.28)";
-      context.lineWidth = 1.1;
+      context.strokeStyle = profile.isBlueprint ? "rgba(56, 189, 248, 0.42)" : "rgba(94, 234, 212, 0.28)";
+      context.lineWidth = 1.15;
       context.stroke();
       if (typeof context.restore === "function") context.restore();
     }
@@ -287,7 +339,6 @@ export function drawCloseUpSubGridAndInspectionPlates(
     subPlates += 1;
   }
 
-  // 2. Rover on-board power & top-cargo sub-plate
   for (const agent of renderState.agents || []) {
     const pt = toCanvasPoint(agent.pos, bounds, width, height, cameraState);
     if (!isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe, 24)) continue;
@@ -306,7 +357,6 @@ export function drawCloseUpSubGridAndInspectionPlates(
     subPlates += 1;
   }
 
-  // 3. Industrial Facility linked-hub feeder/grid sub-plate
   for (const mod of (renderState.module_visual_entities || []).slice(0, 16)) {
     const pos = mod.pos || mod.anchor?.data?.pos;
     const pt = toCanvasPoint(pos, bounds, width, height, cameraState);
@@ -329,7 +379,6 @@ export function drawCloseUpSubGridAndInspectionPlates(
     subPlates += 1;
   }
 
-  // 4. Mineral Vein geological deposit footprint sub-plate
   for (const patch of (renderState.fragment_terrain || []).slice(0, 16)) {
     const pt = toCanvasPoint(patch.pos, bounds, width, height, cameraState);
     if (!isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe, 24)) continue;
