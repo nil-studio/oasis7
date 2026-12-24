@@ -4366,6 +4366,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           # Compile legacy client-cache consumers without enabling their Unix-only store.
           env -u RUSTC_WRAPPER cargo check -p oasis7_world_service --no-default-features --lib --locked
+          # Prebuild the three client library test binaries concurrently in one Cargo invocation
+          # (matching the batched clippy step below) before the serial per-package test loop.
+          env -u RUSTC_WRAPPER cargo test --no-run --locked -p oasis7_client_storage -p oasis7_game_client_formal -p oasis7_game_client --lib
           for package in oasis7_client_storage oasis7_game_client_formal oasis7_game_client oasis7_client_cli; do
             args=(-p "$package" --lib --locked)
             if [ "$package" = oasis7_client_cli ]; then
