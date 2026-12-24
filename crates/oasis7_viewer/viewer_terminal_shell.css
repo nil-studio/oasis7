@@ -340,14 +340,18 @@
 
   #viewer-details-panel {
     max-height: min(80dvh, 660px);
+    --command-sticky-clearance: calc(var(--command-route-chrome-height, 148px) + 92px);
   }
 
   #viewer-details-panel .command-surface__target-row {
     position: sticky;
     top: var(--command-route-chrome-height, 96px);
     z-index: 2;
-    padding-block: 8px;
-    background: var(--panel-bg, rgba(9, 13, 11, 0.96));
+    margin-inline: -16px;
+    padding: 8px 16px;
+    border-radius: 0;
+    background: var(--panel-bg, rgba(9, 13, 11, 0.98));
+    box-shadow: 0 -14px 0 0 var(--panel-bg, #0f1613), 0 1px 0 rgba(152, 177, 150, 0.16), 0 8px 16px -8px rgba(0, 0, 0, 0.82);
   }
 
   #viewer-details-panel .command-surface__continuity-summary {
@@ -412,7 +416,8 @@
 
 @media (max-width: 640px) {
   #viewer-details-panel {
-    --command-route-chrome-height: 118px;
+    --command-route-chrome-height: 110px;
+    --command-sticky-clearance: calc(var(--command-route-chrome-height, 110px) + 84px);
   }
 
   #viewer-details-panel > .panel__header {
@@ -426,7 +431,8 @@
 
   #viewer-details-panel .command-surface__target-row {
     gap: 4px;
-    padding-block: 4px;
+    padding: 6px 14px;
+    margin-inline: -16px;
   }
 
   #viewer-details-panel .command-surface__target-row .badge {

@@ -501,12 +501,22 @@ export async function scrollIntoViewport(driver, selector, trace = null) {
     probe = await driver.evalJson(`(() => {
       const element = document.querySelector(${JSON.stringify(selector)});
       if (!element) return JSON.stringify({ found: false });
+      const inStickyChrome = Boolean(element.closest(".command-route-chrome, .panel__header, .command-surface__target-row"));
       let rect = element.getBoundingClientRect();
+      let minVisibleTop = 0;
       for (let node = element.parentElement; node && node !== document.documentElement; node = node.parentElement) {
         const style = getComputedStyle(node);
         if (/(auto|scroll)/.test(style.overflowY)) {
-          node.scrollTop = Math.max(0, rect.top - node.clientHeight / 2 + rect.height / 2 + node.scrollTop);
+          const nodeRect = node.getBoundingClientRect();
+          const padTop = inStickyChrome ? 0 : (Number.parseFloat(style.scrollPaddingTop) || 0);
+          const usableTop = nodeRect.top + padTop;
+          const usableHeight = Math.max(48, node.clientHeight - padTop);
+          const desiredTop = rect.height >= usableHeight ? usableTop + 8 : usableTop + (usableHeight - rect.height) / 2;
+          const maxScroll = Math.max(0, node.scrollHeight - node.clientHeight);
+          const nextScroll = Math.min(maxScroll, Math.max(0, node.scrollTop + (rect.top - desiredTop)));
+          node.scrollTop = nextScroll;
           rect = element.getBoundingClientRect();
+          if (nextScroll > 0 && nextScroll < maxScroll) minVisibleTop = Math.max(minVisibleTop, usableTop - 2);
         }
       }
       if (rect.top < 0 || rect.bottom > window.innerHeight) {
@@ -516,7 +526,7 @@ export async function scrollIntoViewport(driver, selector, trace = null) {
       }
       return JSON.stringify({
         found: true,
-        inView: rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.left >= 0
+        inView: rect.width > 0 && rect.height > 0 && rect.top >= minVisibleTop && rect.left >= 0
           && rect.bottom <= window.innerHeight && rect.right <= window.innerWidth,
         top: rect.top,
         bottom: rect.bottom,
