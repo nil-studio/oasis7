@@ -1,6 +1,7 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
 import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
+import { collectBeaconAndCrisisHitRegions, drawSiteExchangeBeacons, drawSpatialCrisisOverlays, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import {
   drawCrystallineOreFragment,
   drawHotspotMicroCallout,
@@ -542,6 +543,7 @@ function drawBridgeFrame(
 
   context.globalAlpha = alphaFor("blocker");
   drawCrisisHazardZones(context, renderState, width, height, cameraState, animationMs);
+  drawSpatialCrisisOverlays(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs, drawPillLabel, drawCornerBrackets);
 
   context.globalAlpha = spotlightFilter ? 0.32 : 1;
   drawMineralAndFacilityTethers(context, renderState, width, height, cameraState, hoverSelection, animationMs, drawPillLabel);
@@ -557,6 +559,7 @@ function drawBridgeFrame(
 
   context.globalAlpha = alphaFor("facility");
   drawModulesAndStamps(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs);
+  drawSiteExchangeBeacons(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs, drawPillLabel, drawCornerBrackets);
 
   context.globalAlpha = alphaFor("location");
   for (const location of renderState.locations || []) {
@@ -669,6 +672,8 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       const mod = (lastRenderState.module_visual_entities || []).find((m) => m.id === hit.id);
       return mod?.pos || mod?.anchor?.data?.pos || null;
     }
+    const overlayPos = resolveBeaconOrCrisisWorldPos(hit, lastRenderState);
+    if (overlayPos) return overlayPos;
     return null;
   }
 
@@ -727,6 +732,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       });
     }
 
+    nextRegions.push(...collectBeaconAndCrisisHitRegions(renderState, width, height, cameraState));
     for (const hs of (renderState.visual_hotspots || []).slice(0, 12)) {
       const point = toCanvasPoint(hs.pos, renderState.world_bounds, width, height, cameraState);
       if (!point) continue;

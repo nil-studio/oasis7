@@ -1,4 +1,5 @@
 import { drawRoverFieldTelemetry } from "./pixel_world_subsurface_strata.js";
+import { resolveOwnerRoverCallsign } from "./pixel_world_beacons_crises.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import {
   pixelWorldReadableAgentLabel,
@@ -494,6 +495,14 @@ export function drawTacticalAgentUnit(
         ? "rgba(38, 27, 10, 0.94)"
         : (health.atDegradedDepot ? "rgba(42, 20, 10, 0.92)" : "rgba(10, 18, 28, 0.9)"),
     });
+    const privateCallsign = resolveOwnerRoverCallsign(agent?.id);
+    if (privateCallsign && point.x <= resolveCanvasRightSafeLimit(width) + 10) {
+      drawPillLabelFn(context, `「${privateCallsign}」`, point.x, top + h + 11, {
+        borderColor: "rgba(251, 191, 36, 0.76)",
+        textColor: "#fde68a",
+        bgColor: "rgba(24, 18, 8, 0.9)",
+      });
+    }
   }
 }
 
