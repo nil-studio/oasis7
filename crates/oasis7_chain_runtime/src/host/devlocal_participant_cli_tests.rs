@@ -134,8 +134,14 @@ fn signed_snapshot_drives_only_detached_authorization_and_normal_install() {
 
 #[test]
 fn tamper_wrong_namespace_signer_and_stale_predecessor_leave_world_unchanged() {
+    let (base_world, base_config, base_snapshot, base_policy) = fixture();
     for variant in 0..5 {
-        let (mut world, config, mut snapshot, policy) = fixture();
+        let (mut world, config, mut snapshot, policy) = (
+            base_world.clone(),
+            base_config.clone(),
+            base_snapshot.clone(),
+            base_policy.clone(),
+        );
         let mut prepared = prepare(&world, &config.world, &config.expected_head).unwrap();
         match variant {
             0 => snapshot.complete = false,

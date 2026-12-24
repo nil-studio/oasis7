@@ -286,8 +286,9 @@ fn typed_bootstrap_restores_original_checkpoint_with_distinct_tick_and_height() 
 #[test]
 #[cfg(unix)]
 fn valid_issuer_and_durability_cannot_bless_invalid_runtime_checkpoint() {
+    let (base_s, base_j) = snapshot();
     for case in 0..7 {
-        let (mut s, j) = snapshot();
+        let mut s = base_s.clone();
         match case {
             0 => s.chain_resource_manifest.genesis_ref = None,
             1 => s.chain_resource_manifest.chain_id = "other".into(),
@@ -299,13 +300,13 @@ fn valid_issuer_and_durability_cannot_bless_invalid_runtime_checkpoint() {
             5 => s.latest_chain_resource_delta = None,
             _ => s.chain_resource_manifest.manifest_height = 42,
         }
-        let (token, record) = seal(package(&s, &j, 41));
+        let (token, record) = seal(package(&s, &base_j, 41));
         assert_bootstrap_anchor_err(
             &verify_bootstrap_anchor(&token, &record, &ReleaseSecurityPolicy::default()),
             format!("case {case}"),
         );
     }
-    let (s, j) = snapshot();
+    let (s, j) = (base_s, base_j);
     let (token, record) = seal(package(&s, &j, 42));
     assert_bootstrap_anchor_err(
         &verify_bootstrap_anchor(&token, &record, &ReleaseSecurityPolicy::default()),

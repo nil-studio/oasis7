@@ -26,17 +26,17 @@ fn committed_gate_rejects_forged_grant_before_remote_history_work() {
     let mut forged = grant(base, FormalNodeReadRoleV1::StateSync);
     forged.signature_hex = hex::encode([0; 64]);
     let calls = AtomicU64::new(0);
-    assert!(
-        gate.authorize_bft_committed_with_response(
+    assert_committed_read_gate_err(
+        &gate.authorize_bft_committed_with_response(
             &forged,
             &scope(&f),
             &public(READER_KEY),
             |_| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 Ok(vec![7])
-            }
-        )
-        .is_err()
+            },
+        ),
+        "gate.authorize_bft_committed_with_response( &forged, &scope(&f), &pub...",
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert_eq!(source.fetch_count(), 0);
@@ -96,31 +96,31 @@ fn committed_gate_preserves_both_legacy_roles_and_current_revoke() {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         // A separately valid root-signed grant for the other role cannot borrow
         // this role's committed provider lease, even when a target exists.
-        assert!(
-            gate.authorize_bft_committed_with_response(
+        assert_committed_read_gate_err(
+            &gate.authorize_bft_committed_with_response(
                 &grant(base, other),
                 &who,
                 &public(READER_KEY),
                 |_| {
                     calls.fetch_add(1, Ordering::SeqCst);
                     Ok(())
-                }
-            )
-            .is_err()
+                },
+            ),
+            "gate.authorize_bft_committed_with_response( &grant(base, other), &who...",
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         source.revoke_target(&f);
-        assert!(
-            gate.authorize_bft_committed_with_response(
+        assert_committed_read_gate_err(
+            &gate.authorize_bft_committed_with_response(
                 &original,
                 &who,
                 &public(READER_KEY),
                 |_| {
                     calls.fetch_add(1, Ordering::SeqCst);
                     Ok(())
-                }
-            )
-            .is_err()
+                },
+            ),
+            "gate.authorize_bft_committed_with_response( &original, &who, &public(...",
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
@@ -144,12 +144,12 @@ fn committed_gate_rejects_foreign_scope_epoch_and_subject_before_callback() {
             3 => who.authority_epoch += 1,
             _ => subject = public(99),
         }
-        assert!(
-            gate.authorize_bft_committed_with_response(&original, &who, &subject, |_| {
+        assert_committed_read_gate_err(
+            &gate.authorize_bft_committed_with_response(&original, &who, &subject, |_| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 Ok(())
-            })
-            .is_err()
+            }),
+            "gate.authorize_bft_committed_with_response(&original, &who, &subject,...",
         );
     }
     assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -170,12 +170,12 @@ fn original_full_sync_cut_epoch_cannot_borrow_current_grant_epoch() {
     })
     .unwrap();
     requested.authority_epoch += 1;
-    assert!(
-        gate.authorize_with_response(&original, &requested, &public(READER_KEY), || {
+    assert_committed_read_gate_err(
+        &gate.authorize_with_response(&original, &requested, &public(READER_KEY), || {
             calls.fetch_add(1, Ordering::SeqCst);
             Ok(())
-        })
-        .is_err()
+        }),
+        "gate.authorize_with_response(&original, &requested, &public(READER_KE...",
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
@@ -191,17 +191,33 @@ fn pending_candidate_lease_cannot_authorize_committed_history() {
     let source = Arc::new(SignedEvidenceSource::new(&f, f.lease_not_before));
     let gate = test_gate(&f, source, PROVIDER_INCARNATION);
     let calls = AtomicU64::new(0);
-    assert!(
-        gate.authorize_bft_committed_with_response(
+    assert_committed_read_gate_err(
+        &gate.authorize_bft_committed_with_response(
             &grant(base, FormalNodeReadRoleV1::StateSync),
             &scope(&f),
             &public(READER_KEY),
             |_| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 Ok(())
-            }
-        )
-        .is_err()
+            },
+        ),
+        "gate.authorize_bft_committed_with_response( &grant(base, FormalNodeRe...",
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+fn assert_committed_read_gate_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

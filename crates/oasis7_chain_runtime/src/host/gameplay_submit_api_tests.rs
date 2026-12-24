@@ -370,8 +370,9 @@ fn gameplay_submit_handler_preserves_signed_action_errors_without_consuming_nonc
             "gameplay_action `claim_agent` requires non-empty actor_agent_id",
         ),
     ];
+    let base_request = signed_gameplay_submit_request(player_id, 17);
     for (action_id, expected_code, expected_message) in cases {
-        let mut request = signed_gameplay_submit_request(player_id, 17);
+        let mut request = base_request.clone();
         request.action_id = action_id.to_string();
         request.auth = Some(
             sign_gameplay_action_auth_proof(&request, 17, &public_key, &private_key)
