@@ -4,6 +4,7 @@ import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js"
 import { collectBeaconAndCrisisHitRegions, drawSiteExchangeBeacons, drawSpatialCrisisOverlays, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { drawSelectedBeaconFulfillmentRing, drawStormExposureTethers, drawSupplyConvoyPackets } from "./pixel_world_convoy_exposure.js";
 import { resolveDeconflictedPillSlot, truncateCanvasPillText } from "./pixel_world_bilingual_labels.js";
+import { drawBeveledTelemetryPill, drawDualRailCorridorGuide, drawPlanetaryAtmosphereAndContours, drawSegmentedDepotCapacityRing, drawSelectedEntityFocalReticle, drawSurveyGridFiducials, seedSpriteBodyObstacles } from "./pixel_world_atmosphere_telemetry.js";
 import {
   drawCrystallineOreFragment,
   drawHotspotMicroCallout,
@@ -30,6 +31,7 @@ import {
   isLayerDimmedBySpotlight,
   resolveCanvasRightSafeLimit,
   resolveCorridorEndpointHealth,
+  resolveLocationDepotRecord,
 } from "./pixel_world_tactical_units.js";
 
 
@@ -144,20 +146,13 @@ function drawPillLabel(context, text, centerX, topY, { borderColor = "rgba(148, 
   const label = truncateCanvasPillText(text, 44);
   context.font = "600 11.5px 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
   const measured = typeof context.measureText === "function" ? context.measureText(label).width : label.length * 7.5;
-  const boxW = Math.ceil(measured + 14);
+  const boxW = Math.ceil(measured + 17);
   const boxH = 19;
   const slot = activeFramePillRects
     ? resolveDeconflictedPillSlot(centerX, topY, boxW, boxH, activeFramePillRects, activeFrameDims.width, activeFrameDims.height, resolveCanvasRightSafeLimit(activeFrameDims.width))
     : { centerX, left: Math.round(centerX - boxW / 2), top: Math.round(topY) };
-  context.fillStyle = bgColor;
-  context.fillRect(slot.left, slot.top, boxW, boxH);
-  context.strokeStyle = borderColor;
-  context.lineWidth = 1;
-  context.strokeRect(slot.left + 0.5, slot.top + 0.5, boxW - 1, boxH - 1);
-  context.fillStyle = textColor;
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText(label, slot.centerX, slot.top + boxH / 2 + 0.5);
+  drawBeveledTelemetryPill(context, label, slot, boxW, boxH, { borderColor, textColor, bgColor });
+  return slot;
 }
 
 function drawCornerBrackets(context, cx, cy, half, len, color, lineWidth = 2) {
@@ -237,14 +232,14 @@ function drawMicroDepotHalos(context, renderState, width, height, cameraState, a
       const gaugeY = Math.max(14, pt.y - radiusPx - 10);
       const estHalfW = Math.ceil(capText.length * (isZh ? 5.8 : 4.2) + 12);
       const safeGaugeX = clamp(pt.x, estHalfW + 8, Math.max(estHalfW + 8, resolveCanvasRightSafeLimit(width) - estHalfW - 4));
-      drawPillLabel(context, capText, safeGaugeX, gaugeY, {
+      const capSlot = drawPillLabel(context, capText, safeGaugeX, gaugeY, {
         borderColor: degraded ? "rgba(251, 146, 60, 0.75)" : "rgba(52, 211, 153, 0.62)",
         textColor: degraded ? "#fed7aa" : "#a7f3d0",
         bgColor: degraded ? "rgba(42, 20, 10, 0.9)" : "rgba(8, 26, 22, 0.88)",
       });
       const barW = 46;
-      const barLeft = Math.round(safeGaugeX - barW / 2);
-      const barTop = Math.round(gaugeY + 21);
+      const barLeft = Math.round((capSlot?.centerX ?? safeGaugeX) - barW / 2);
+      const barTop = Math.round((capSlot?.top ?? gaugeY) + 20.5);
       context.fillStyle = "rgba(15, 23, 30, 0.9)";
       context.fillRect(barLeft, barTop, barW, 3.5);
       context.fillStyle = degraded ? "#fb923c" : "#34d399";
@@ -278,6 +273,7 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
     if (endpointHealth.slagSubgrade) {
       drawSlagSubgradeSleepers(context, fromPt, toPt, associated, degraded, blocked);
     }
+    drawDualRailCorridorGuide(context, fromPt, toPt, { blocked, degraded, associated, animationMs });
 
     // Soft corridor glow
     context.beginPath();
@@ -343,15 +339,16 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
     context.lineTo(midX - cos * size + sin * (size * 0.7), midY - sin * size - cos * (size * 0.7));
     context.stroke();
 
-    // Route haul distance & degraded/blocked hazard callout
-    if (associated || blocked || degraded) {
+    // Route haul distance & throughput status callout
+    const showNominalCorridorPill = (renderState.links || []).length <= 4 && Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y) >= 135;
+    if (associated || blocked || degraded || showNominalCorridorPill) {
       const distText = formatWorldRouteDistance(link.from, link.to);
       const pctSegment = endpointHealth.worstPct !== null ? `${endpointHealth.worstPct}%` : "";
       const hazardPrefix = blocked
         ? (isZh ? "⚠ 阻塞" : "! Blocked")
         : degraded
           ? (isZh ? "⚠ 限流" : "! Degraded")
-          : "";
+          : (showNominalCorridorPill && !associated ? (isZh ? "✓ 畅通" : "✓ Flow") : "");
       const callout = [hazardPrefix, pctSegment, distText].filter(Boolean).join(" · ");
       const rightLimit = resolveCanvasRightSafeLimit(width);
       if (callout && midX <= rightLimit + 14) {
@@ -366,12 +363,12 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
         const safeMidX = clamp(midX, estHalfW + 10, Math.max(estHalfW + 10, resolveCanvasRightSafeLimit(width) - estHalfW - 4));
         drawPillLabel(context, callout, safeMidX, pillY, {
           borderColor: blocked
-            ? "rgba(248, 113, 113, 0.78)"
+            ? "rgba(248, 113, 113, 0.82)"
             : degraded
-              ? "rgba(251, 146, 60, 0.78)"
-              : "rgba(250, 204, 21, 0.62)",
-          textColor: blocked ? "#fecaca" : degraded ? "#fed7aa" : "#fef3c7",
-          bgColor: blocked ? "rgba(54, 14, 18, 0.92)" : degraded ? "rgba(45, 21, 10, 0.92)" : "rgba(20, 24, 15, 0.9)",
+              ? "rgba(251, 146, 60, 0.82)"
+              : (associated ? "rgba(250, 204, 21, 0.7)" : "rgba(52, 211, 153, 0.68)"),
+          textColor: blocked ? "#fecaca" : degraded ? "#fed7aa" : (associated ? "#fef3c7" : "#a7f3d0"),
+          bgColor: blocked ? "rgba(54, 14, 18, 0.92)" : degraded ? "rgba(45, 21, 10, 0.92)" : (associated ? "rgba(24, 26, 14, 0.92)" : "rgba(7, 26, 22, 0.9)"),
         });
       }
     }
@@ -534,15 +531,14 @@ function drawBridgeFrame(
 
   const { width, height } = syncLogicalCanvasSize(canvas, context);
   activeFrameDims = { width, height };
-  activeFramePillRects = [];
+  activeFramePillRects = seedSpriteBodyObstacles(renderState, width, height, cameraState);
   const isZh = isZhRenderState(renderState);
   const alphaFor = (layer) => (isLayerDimmedBySpotlight(spotlightFilter, layer) ? 0.22 : 1);
   context.clearRect(0, 0, width, height);
 
-  context.fillStyle = "#09131b";
-  context.fillRect(0, 0, width, height);
-
+  drawPlanetaryAtmosphereAndContours(context, renderState, width, height, cameraState);
   drawGrid(context, width, height, cameraState);
+  drawSurveyGridFiducials(context, width, height, cameraState);
   drawTacticalCoordinateAxes(context, renderState, width, height, cameraState, pointerPoint, hoverSelection);
 
   context.globalAlpha = alphaFor("location");
@@ -580,6 +576,7 @@ function drawBridgeFrame(
     const isHovered = hoverSelection?.kind === "location" && hoverSelection?.id === location.id;
     const locLabel = pixelWorldReadableLocationLabel(location, location.id, isZh);
     drawSubsurfaceStrataOverlay(context, location, point, renderState, isSelected, isHovered, isZh, animationMs, width, drawPillLabel);
+    drawSegmentedDepotCapacityRing(context, point, resolveLocationDepotRecord(location, renderState), location.marker_role === "primary_hub", animationMs);
     drawTacticalLocationHub(
       context, location, point, renderState, isSelected, isHovered, isZh, animationMs, locLabel, width, drawPillLabel, drawCornerBrackets,
     );
@@ -600,6 +597,7 @@ function drawBridgeFrame(
   }
 
   context.globalAlpha = 1;
+  drawSelectedEntityFocalReticle(context, renderState, width, height, cameraState, animationMs);
   drawOffscreenTargetWayfinders(context, renderState, width, height, cameraState, isZh, hoverSelection, drawPillLabel);
   activeFramePillRects = null;
   drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh, pointerPoint, hoverSelection);
