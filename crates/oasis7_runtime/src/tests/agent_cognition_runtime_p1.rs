@@ -11,8 +11,9 @@ use std::fs;
 
 #[test]
 fn non_verified_finality_hash_is_optional_and_scheduler_preserves_absence() {
+    let base_world = World::new();
     for status in ["pending", "reorged", "suspended"] {
-        let mut world = World::new();
+        let mut world = base_world.clone();
         world
             .bind_cognition_runtime(WORLD_ID, "main", 0, Some(digest(30)), status, 0)
             .expect("non-verified finality may carry a canonical block hash");

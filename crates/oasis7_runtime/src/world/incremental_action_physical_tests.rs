@@ -1,3 +1,5 @@
+use super::incremental_action_physical::*;
+use super::incremental_body::BodyMutationError;
 use super::*;
 use oasis7_agent_api::world_action::Action;
 use oasis7_distfs_incremental::incremental_page_store::{
@@ -6,6 +8,9 @@ use oasis7_distfs_incremental::incremental_page_store::{
 };
 use oasis7_formal_protocol::incremental_material::OriginalObjectStreamReader;
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+use oasis7_wasm_abi::CanonicalCborWorkV1;
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);

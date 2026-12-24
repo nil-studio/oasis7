@@ -63,13 +63,31 @@ class WarningTests(unittest.TestCase):
         file = self.root/'doc/system/broken.design.md'
         file.parent.mkdir()
         file.write_text('# Missing required trace tables\n')
+        # trace-mapping-format and trace-validation-format are blocking unless --full-corpus --warn-only is passed
         p = self.invoke('system-design-traceability-check.py','--base',self.base,'--head',self.head,'--worktree','--warn-only')
-        self.assertEqual(p.returncode,0,p.stdout+p.stderr)
-        self.assertIn('::warning::system-design-traceability:',p.stdout)
+        self.assertEqual(p.returncode,1,p.stdout+p.stderr)
+        self.assertIn('trace-mapping-format',p.stdout)
         default = self.invoke('system-design-traceability-check.py', '--full-corpus')
-        self.assertEqual(default.returncode, 0, default.stdout + default.stderr)
-        self.assertIn('::warning::system-design-traceability:', default.stdout)
-        self.assertEqual(self.scoped('system-design-traceability-check.py').returncode, 0)
+        self.assertEqual(default.returncode, 1, default.stdout + default.stderr)
+        warn_inv = self.invoke('system-design-traceability-check.py', '--full-corpus', '--warn-only')
+        self.assertEqual(warn_inv.returncode, 0, warn_inv.stdout + warn_inv.stderr)
+        self.assertIn('::warning::system-design-traceability:', warn_inv.stdout)
+        self.assertEqual(self.scoped('system-design-traceability-check.py').returncode, 1)
+        # Remaining column-count/N/A template codes in ADVISORY_CODES continue to warn without blocking
+        (self.root / 'doc/engineering').mkdir(parents=True, exist_ok=True)
+        (self.root / 'doc/engineering/rule.prd.md').write_text('# Rule\n<a id="req-rule"></a>\n### REQ-RULE-001\n', encoding='utf-8')
+        file.write_text(
+            '# Design with advisory N/A format\n\n'
+            '### 2.1 需求承接与分配表\n\n'
+            '| 上游条款（path#fragment） | 本设计条款（#anchor） | 具体 obligation | 验证方法与证据 | 未覆盖范围 |\n'
+            '| --- | --- | --- | --- | --- |\n'
+            '| [REQ-RULE-001](../engineering/rule.prd.md#req-rule) | [条款](#des-one) | 约束说明 | N/A: reason=manual check only | 产品适用性：N/A；reason=工程测试；scope=scripts |\n\n'
+            '<a id="des-one"></a>\n### 4.1 设计条款\n正文\n',
+            encoding='utf-8',
+        )
+        adv_scoped = self.scoped('system-design-traceability-check.py')
+        self.assertEqual(adv_scoped.returncode, 0, adv_scoped.stdout + adv_scoped.stderr)
+        self.assertIn('::warning::system-design-traceability: trace-na-format:', adv_scoped.stdout)
     def test_invalid_range_is_error(self):
         for name in ('product-doc-content-check.py','system-design-traceability-check.py','doc-core-content-check.py'):
             self.assertNotEqual(self.invoke(name,'--base','not-a-sha','--head',self.head,'--warn-only').returncode,0)
@@ -155,9 +173,15 @@ class WarningTests(unittest.TestCase):
         self.assertEqual(p.returncode,0,p.stdout+p.stderr)
         self.assertIn('::notice::',p.stdout)
         path.write_text(text.replace('映射：[问题目标](#接口说明)、[上游约束](#接口说明)、[边界结构](#接口说明)、[验证](#接口说明)、[决策风险](#接口说明)', '映射：[验证](#接口说明)'))
-        self.assertEqual(self.scoped('doc-core-content-check.py').returncode,0)
+        bad_map = self.scoped('doc-core-content-check.py')
+        self.assertEqual(bad_map.returncode,1,bad_map.stdout+bad_map.stderr)
+        self.assertIn('invalid-structure-tailoring',bad_map.stdout)
         path.write_text(text.replace('风险：不改变持久化；',''))
-        self.assertEqual(self.scoped('doc-core-content-check.py').returncode,0)
+        bad_risk = self.scoped('doc-core-content-check.py')
+        self.assertEqual(bad_risk.returncode,1,bad_risk.stdout+bad_risk.stderr)
+        self.assertIn('invalid-structure-tailoring',bad_risk.stdout)
+        warn_only_full = self.invoke('doc-core-content-check.py', '--full-corpus', '--warn-only')
+        self.assertEqual(warn_only_full.returncode,0,warn_only_full.stdout+warn_only_full.stderr)
     def test_retired_topic_skips_active_status_rules(self):
         path = self.root/fixture.TOPIC
         path.write_text(path.read_text().replace('- 生命周期：`active`', '- 生命周期：`retired`'))

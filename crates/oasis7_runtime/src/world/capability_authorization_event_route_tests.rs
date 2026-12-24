@@ -43,10 +43,11 @@ fn manifest() -> ModuleManifest {
 
 #[test]
 fn event_route_matches_original_empty_prepare_failure_and_missing_artifact_failure_audit() {
+    let mut base_world = World::new();
+    base_world.state.time = 99;
+    base_world.next_event_id = u64::MAX;
     for case in 0..4 {
-        let mut world = World::new();
-        world.state.time = 99;
-        world.next_event_id = u64::MAX;
+        let mut world = base_world.clone();
         if case != 0 {
             let mut manifest = manifest();
             manifest.subscriptions = vec![ModuleSubscription {

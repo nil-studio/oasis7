@@ -212,12 +212,16 @@ fn module_map_rejects_foreign_nodes_key_row_and_additional_owned_fee() {
             owned_value,
         );
         let mut q = budget(&memory);
-        assert!(view.get("same", &mut q, check_owned).is_err());
+        assert_module_read_map_err(
+            &view.get("same", &mut q, check_owned),
+            "view.get(\"same\", &mut q, check_owned)",
+        );
         let mut q = budget(&memory);
-        assert!(
-            view.iter(&mut q)
-                .and_then(|mut cursor| cursor.next(&mut q, check_owned))
-                .is_err()
+        assert_module_read_map_err(
+            &view
+                .iter(&mut q)
+                .and_then(|mut cursor| cursor.next(&mut q, check_owned)),
+            "view.iter(&mut q) .and_then(|mut cursor| cursor.next(&mut q, check_ow...",
         );
         drop(delta);
         drop(nodes);
@@ -246,4 +250,20 @@ fn module_map_borrows_different_artifact_storage_without_arc_or_value_copy() {
         .unwrap();
     assert!(std::ptr::eq(value.as_ptr(), base["artifact"].as_ptr()));
     assert_eq!(Arc::strong_count(&base["artifact"]), 1);
+}
+
+fn assert_module_read_map_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

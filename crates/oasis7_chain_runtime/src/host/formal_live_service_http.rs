@@ -387,7 +387,7 @@ impl Drop for FormalHttpServer {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod framing_tests {
     use super::{parse_http_headers, read_http_request, write_http_reply, write_http_reply_until};
     use std::{

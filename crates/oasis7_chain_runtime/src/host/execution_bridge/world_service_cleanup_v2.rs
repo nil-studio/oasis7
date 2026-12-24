@@ -54,6 +54,7 @@ pub(super) fn check_paid_routes(
 // Bootstrap is separated by the caller. Keep the validated
 // records and classification together through Host policy.
 #[derive(Debug)]
+#[cfg_attr(all(test, not(feature = "test_tier_full")), allow(dead_code))]
 pub(super) enum RetainedBatchError {
     Catalog(wire::consensus_action_payload::CommittedEnvelopeError),
     Composition(CleanupBatchErrorV2),
@@ -156,6 +157,6 @@ pub(super) fn apply_cleanup(
     Ok(Default::default())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "world_service_cleanup_v2_tests.rs"]
 mod tests;

@@ -88,7 +88,10 @@ pub(super) fn assert_completed_signature_retries(
                     assert_eq!(after.state, original);
                     let mut conflict = intent;
                     conflict.header.round += 1;
-                    assert!(lease.sign_proposal(original.revision, &conflict).is_err());
+                    assert_bft_v3_provider_retry_err(
+                        &lease.sign_proposal(original.revision, &conflict),
+                        "lease.sign_proposal(original.revision, &conflict)",
+                    );
                     proposal_count += 1;
                 }
                 BftSigningJournalEventV3::Vote {
@@ -107,7 +110,10 @@ pub(super) fn assert_completed_signature_retries(
                     assert_eq!(after.state, original);
                     let mut conflict = intent;
                     conflict.round += 1;
-                    assert!(lease.sign_vote(original.revision, &conflict).is_err());
+                    assert_bft_v3_provider_retry_err(
+                        &lease.sign_vote(original.revision, &conflict),
+                        "lease.sign_vote(original.revision, &conflict)",
+                    );
                     vote_count += 1;
                 }
                 _ => {}
@@ -127,10 +133,9 @@ pub(super) fn assert_completed_signature_retries(
         .unwrap()
         .events
         .clear();
-    assert!(
-        lease
-            .advance(original.revision, &original.state_digest, altered)
-            .is_err()
+    assert_bft_v3_provider_retry_err(
+        &lease.advance(original.revision, &original.state_digest, altered),
+        "lease .advance(original.revision, &original.state_digest, altered)",
     );
     assert_eq!(lease.checkpoint().unwrap().state, original);
     drop(lease);
@@ -170,10 +175,9 @@ fn timer_origin_case() {
     for origin in [0, 100, i64::MAX] {
         let mut altered = original.candidate();
         altered.journal.as_mut().unwrap().height_started_at_ms = Some(origin);
-        assert!(
-            lease
-                .advance(original.revision, &original.state_digest, altered)
-                .is_err()
+        assert_bft_v3_provider_retry_err(
+            &lease.advance(original.revision, &original.state_digest, altered),
+            "lease .advance(original.revision, &original.state_digest, altered)",
         );
         assert_eq!(lease.checkpoint().unwrap().state, original);
     }
@@ -188,12 +192,27 @@ fn timer_origin_case() {
     assert!(origin >= 100 && origin <= snapshot.lock().unwrap().protected_time_floor_ms);
     let mut altered = started.state.candidate();
     altered.journal.as_mut().unwrap().height_started_at_ms = None;
-    assert!(
-        lease
-            .advance(started.state.revision, &started.state.state_digest, altered)
-            .is_err()
+    assert_bft_v3_provider_retry_err(
+        &lease.advance(started.state.revision, &started.state.state_digest, altered),
+        "lease .advance(started.state.revision, &started.state.state_digest, a...",
     );
     assert_eq!(lease.checkpoint().unwrap().state, started.state);
     drop(lease);
     server.join().unwrap().unwrap();
+}
+
+fn assert_bft_v3_provider_retry_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

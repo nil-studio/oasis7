@@ -181,8 +181,30 @@ fn candidate_overlay_prefetch_failure_does_not_authorize_or_reject_independent_p
             .lock()
             .unwrap()
             .insert(needed.digest.clone(), vec![0xff]);
-        assert!(delta.new.get(&key(0), &overlay).is_err());
+        assert_overlay_prefetch_err(
+            &delta.new.get(&key(0), &overlay),
+            "delta.new.get(&key(0), &overlay)",
+        );
         source.source.0.lock().unwrap().remove(&needed.digest);
-        assert!(delta.new.get(&key(0), &overlay).is_err());
+        assert_overlay_prefetch_err(
+            &delta.new.get(&key(0), &overlay),
+            "delta.new.get(&key(0), &overlay)",
+        );
+    }
+}
+
+fn assert_overlay_prefetch_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

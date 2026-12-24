@@ -358,10 +358,11 @@ fn write_agent_claim_json_response(
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn reset_agent_claim_api_state_for_tests() {
     NEXT_AGENT_CLAIM_ACTION_ID.store(1, Ordering::Relaxed);
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "agent_claim_api_tests.rs"]
 mod tests;

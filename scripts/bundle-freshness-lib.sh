@@ -70,6 +70,8 @@ base_scope = [
     "crates/oasis7_runtime/src",
     "crates/oasis7_runtime_kernel/Cargo.toml",
     "crates/oasis7_runtime_kernel/src",
+    "crates/oasis7_runtime_paged_plan/Cargo.toml",
+    "crates/oasis7_runtime_paged_plan/src",
     "crates/oasis7_world_service/Cargo.toml",
     "crates/oasis7_world_service/src",
     "crates/oasis7_simulator/Cargo.toml",

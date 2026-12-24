@@ -436,6 +436,6 @@ pub(super) fn filter_spawn_receipt(
         .map(|_| snapshot))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "formal_live_owner_attempt_tests.rs"]
 mod tests;

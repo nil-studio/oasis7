@@ -209,10 +209,14 @@ def scenario_formatting_advice_does_not_skip_other_relation_facts() -> None:
         assert result.returncode == 1 and 'trace-system-design-missing' in result.stdout, result.stdout + result.stderr
         # Prose endpoints or valid file-level links get formatting advice;
         # a missing file must still fail before any missing-fragment advice.
-        for upstream, expected in [('REQ-SAMPLE-001', 0), ('[requirement](../product/sample.prd.md)', 0), ('[requirement](../product/missing.prd.md)', 1)]:
+        for upstream, expected_detail in [
+            ('REQ-SAMPLE-001', 'trace-mapping-format'),
+            ('[requirement](../product/sample.prd.md)', 'add a precise fragment'),
+            ('[requirement](../product/missing.prd.md)', 'reference target is missing'),
+        ]:
             (root / DESIGN).write_text('# Design\n| 上游要求 | 本设计条款 |\n| --- | --- |\n| ' + upstream + ' | [design](#local) |\n## Local\nBehavior.\n')
             result = relation_run(root, '--base', base, '--head', base, '--worktree', '--warn-only')
-            assert result.returncode == expected, result.stdout + result.stderr
+            assert result.returncode == 1 and expected_detail in result.stdout, result.stdout + result.stderr
         # An incomplete relation must not skip an independent test-source error.
         (root / DESIGN).write_text('# Design\n| 上游要求 | 本设计条款 | 验证方法 |\n| --- | --- | --- |\n| REQ-SAMPLE-001 | [design](#local) | [test](../tests/missing.test.py) |\n## Local\nBehavior.\n')
         result = relation_run(root, '--base', base, '--head', base, '--worktree', '--warn-only')
@@ -972,10 +976,12 @@ def scenario_root_scope_survives_advisory_structure_changes() -> None:
         assert p.returncode == 0, p.stdout + p.stderr
         path.write_text('# Module overview\n## Architecture\nNavigation only now.\n')
         p = relation_run(root, '--full-corpus')
-        assert p.returncode == 0 and 'trace-mapping-format' in p.stdout, p.stdout + p.stderr
+        assert p.returncode == 1 and 'trace-mapping-format' in p.stdout, p.stdout + p.stderr
+        p_warn = relation_run(root, '--full-corpus', '--warn-only')
+        assert p_warn.returncode == 0 and 'trace-mapping-format' in p_warn.stdout, p_warn.stdout + p_warn.stderr
         head = commit(root, 'remove root contract headings and tables')
         p = relation_run(root, '--base', contract, '--head', head)
-        assert p.returncode == 0 and 'trace-mapping-format' in p.stdout, p.stdout + p.stderr
+        assert p.returncode == 1 and 'trace-mapping-format' in p.stdout, p.stdout + p.stderr
         assert module.design_requires_traceability('doc/system/design.md', DESIGN_HEADER.replace('### 2.1 需求承接与分配表', '### Allocation').replace('### 11.1 验证映射表', '### Verification'))
     finally:
         shutil.rmtree(root)
@@ -1077,7 +1083,7 @@ def scenario_root_rename_keeps_previous_contract_in_inventory() -> None:
         head = commit(root, 'rename and remove mapping contract')
         assert 'R' in run_git(root, 'diff', '--name-status', '-M', base, head)
         p = relation_run(root, '--base', base, '--head', head)
-        assert p.returncode == 0 and 'trace-mapping-format' in p.stdout, p.stdout + p.stderr
+        assert p.returncode == 1 and 'trace-mapping-format' in p.stdout, p.stdout + p.stderr
     finally:
         shutil.rmtree(root)
 

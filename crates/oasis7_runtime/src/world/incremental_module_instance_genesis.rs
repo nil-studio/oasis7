@@ -6,44 +6,15 @@ use super::{
 use oasis7_formal_protocol::{
     incremental_execution::ExecutionError,
     incremental_state::{StateNamespaceV1, StatePageWriter, StateRootV1, StateWriteV1},
-    incremental_value::{
-        ValueNodeReader, ValueNodeWriter, ValueReadContext, ValueStreamWriter, ValueTreeError,
-    },
+    incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+pub use oasis7_runtime_paged_plan::world::incremental_module_instance_genesis::write_module_instance_scalar;
 use oasis7_world_incremental::incremental_module_instance_fields::{
-    ModuleInstanceFieldV1, ModuleInstanceKeyV1, ModuleInstanceScalarRefV1,
-    visit_module_instance_fields,
+    ModuleInstanceKeyV1, visit_module_instance_fields,
 };
 use oasis7_world_incremental::incremental_module_instance_index::*;
-pub fn write_module_instance_scalar<W: ValueNodeWriter, C: FnMut() -> bool>(
-    field: ModuleInstanceFieldV1,
-    value: ModuleInstanceScalarRefV1<'_>,
-    context: &mut BodyMutationContext<'_, W, C>,
-    max_bytes: u64,
-) -> Result<[u8; 32], BodyMutationError> {
-    let length = value
-        .encoded_len(field)
-        .map_err(BodyMutationError::Invalid)?;
-    if length > max_bytes {
-        return Err(ValueTreeError::ResourceLimited("module instance scalar bytes").into());
-    }
-    let mut writer = ValueStreamWriter::new(
-        context.sink,
-        context.memory,
-        context.io,
-        length,
-        &mut context.cancelled,
-    )?;
-    if value.write_to(field, &mut writer).is_err() {
-        return Err(writer
-            .finish()
-            .err()
-            .unwrap_or(ValueTreeError::Invalid("module instance scalar write"))
-            .into());
-    }
-    Ok(writer.finish()?.digest()?)
-}
+
 impl World {
     /// Build the complete field/count family from a base containing no module
     /// instance fields. Earlier pages are provisional until the final root.

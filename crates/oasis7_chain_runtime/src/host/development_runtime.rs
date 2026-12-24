@@ -584,7 +584,7 @@ pub(super) fn prepare_config<'a>(mut args: impl Iterator<Item = &'a str>) -> Res
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     #[test]

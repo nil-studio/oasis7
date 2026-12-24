@@ -153,7 +153,6 @@ pub(crate) mod governance_authorization_test_support;
 mod governance_registry_publication_transaction_regressions;
 #[cfg(test)]
 mod governed_module_lifecycle_transaction_regressions;
-mod module_admission_freeze;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod module_artifact_deployment_transaction_regressions;
 #[cfg(all(test, feature = "test_tier_full"))]
@@ -183,17 +182,15 @@ mod power_publication_transaction_regressions;
 mod prepared_base_head_transaction_regressions;
 mod war_declaration_admission;
 mod war_declaration_quote;
+pub(crate) use crate::domains::module_lifecycle::{
+    module_artifact_retirement, module_release_publication,
+};
 pub use crate::domains::monetary::{MarketQuoteDecisionPreview, MarketQuoteSupplyDelta};
 pub(crate) use oasis7_runtime_kernel::world::war_settlement;
 pub use war_declaration_quote::WarDeclarationQuote;
 mod defaults;
 mod local_test_provider_bootstrap;
 mod module_actions;
-mod module_artifact_retirement;
-#[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
-mod module_change_batch_publication;
-mod module_marketplace_publication;
-mod module_release_publication;
 mod module_routing_runtime;
 mod module_runtime;
 pub(crate) use oasis7_runtime_kernel::world::module_runtime_labels;
@@ -205,7 +202,7 @@ mod operability_release_gate;
 mod organization_activity_lifecycle;
 mod organization_continuity_lifecycle;
 mod persistence;
-mod prepared_base_head;
+pub(crate) mod prepared_base_head;
 mod provider_backed_bootstrap;
 pub use persistence::{
     AuthoritativeRecoveryCommitError, AuthoritativeRecoveryCommitStatus,
@@ -221,7 +218,7 @@ mod rollback;
 pub use rollback::{rollback_affected_census_digest, rollback_journal_commitment};
 pub mod governed_rule_plan_binding;
 pub(crate) use oasis7_runtime_kernel::world::movement_plan;
-mod rule_plan_activation_history;
+pub(crate) use oasis7_runtime_paged_plan::world::rule_plan_activation_history;
 mod rule_plan_candidate;
 mod rule_plan_compile_candidate;
 pub use governed_rule_plan_binding::*;
@@ -1092,23 +1089,23 @@ pub use participant_devlocal::DevLocalParticipantAuthority;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod persistence_fixture_identity_tests;
 
-pub mod incremental_action_original;
-pub mod incremental_action_physical;
+pub use oasis7_runtime_paged_plan::world::incremental_action_original;
+pub use oasis7_runtime_paged_plan::world::incremental_action_physical;
 pub mod incremental_body;
 pub mod incremental_body_event;
 pub(crate) use oasis7_runtime_kernel::world::incremental_module_fee;
 pub(crate) mod incremental_module_fee_accounts;
 pub(crate) mod incremental_module_fee_contribution;
 pub mod incremental_module_state;
-pub mod incremental_module_state_family;
-pub mod incremental_module_state_recovery;
+pub use oasis7_runtime_paged_plan::world::incremental_module_state_family;
+pub use oasis7_runtime_paged_plan::world::incremental_module_state_recovery;
 pub mod incremental_step;
 
 pub mod incremental_agent_genesis;
 pub mod incremental_agent_verified_genesis;
 pub mod incremental_scheduler;
-mod incremental_scheduler_index;
-pub mod incremental_scheduler_recovery;
+pub(crate) use oasis7_runtime_paged_plan::world::incremental_scheduler_index;
+pub use oasis7_runtime_paged_plan::world::incremental_scheduler_recovery;
 
 pub mod incremental_projection;
 
@@ -1131,16 +1128,16 @@ mod incremental_effect_records;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_capability_records;
-pub mod incremental_module_instance_change;
+pub use oasis7_runtime_paged_plan::world::incremental_module_instance_change;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_module_instance_family;
+pub use oasis7_runtime_paged_plan::world::incremental_module_instance_family;
 pub mod incremental_module_instance_genesis;
-mod incremental_module_instance_genesis_state;
+pub(crate) use oasis7_runtime_paged_plan::world::incremental_module_instance_genesis_state;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_module_instance_receiver;
-pub mod incremental_module_instance_recovery;
-pub mod incremental_module_invocation;
-pub mod incremental_module_read;
+pub use oasis7_runtime_paged_plan::world::incremental_module_instance_receiver;
+pub use oasis7_runtime_paged_plan::world::incremental_module_instance_recovery;
+pub use oasis7_runtime_paged_plan::world::incremental_module_invocation;
+pub use oasis7_runtime_paged_plan::world::incremental_module_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_scheduler_controls;
 
@@ -1165,3 +1162,7 @@ pub use paged_actions::{
 };
 
 mod spatial_beacon_conflict_runtime;
+
+#[cfg(all(test, unix))]
+#[path = "incremental_action_physical_tests.rs"]
+mod incremental_action_physical_tests;

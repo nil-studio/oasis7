@@ -288,7 +288,7 @@ class PrBoundaryGateTests(unittest.TestCase):
             "- **Active-Path-Impact:** None (Unwired / Additive Only)\n"
             "- **Trace-Refs:** `O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1`\n"
         )
-        res = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": body})
+        res = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat(sim): add unwired dark slice", "PR_BODY": body})
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("Effective Churn : 70 lines", res.stdout)
         self.assertIn("oasis7_simulator(L1)", res.stdout)
@@ -2063,7 +2063,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         )
         res_retained = self.run_gate(
             "--base", base_with_dark, "--head", "HEAD",
-            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Cutover] feat: cutover slice", "PR_BODY": cutover_body},
         )
         self.assertNotEqual(res_retained.returncode, 0)
         self.assertIn("retains `// dark: #9836` inside touched crate 'oasis7_proto'", res_retained.stderr)
@@ -2075,7 +2075,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
             self.git("commit", "-m", f"test: cutover variant {variant_marker}")
             res_var = self.run_gate(
                 "--base", base_with_dark, "--head", "HEAD",
-                env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+                env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Cutover] feat: cutover slice", "PR_BODY": cutover_body},
             )
             self.assertNotEqual(res_var.returncode, 0, f"expected {variant_marker} to fail Cutover retirement")
             self.assertIn("[FAIL][DARK-MARKER]", res_var.stderr)
@@ -2086,7 +2086,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         self.git("commit", "-m", "chore: retire dark marker in touched crate")
         res_cleaned = self.run_gate(
             "--base", base_with_dark, "--head", "HEAD",
-            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Cutover] feat: cutover slice", "PR_BODY": cutover_body},
         )
         self.assertEqual(res_cleaned.returncode, 0, res_cleaned.stdout + res_cleaned.stderr)
         self.assertIn("[WARN][DARK-MARKER] Untouched crate 'oasis7_simulator'", res_cleaned.stdout)
@@ -2147,7 +2147,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         # Final Cutover for #9836 also ignores `// dark: #9836` inside multiline raw strings
         res_cutover_raw = self.run_gate(
             "--base", inline_base, "--head", "HEAD",
-            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Cutover] feat: cutover slice", "PR_BODY": cutover_body},
         )
         self.assertEqual(res_cutover_raw.returncode, 0, res_cutover_raw.stdout + res_cutover_raw.stderr)
 
@@ -2167,7 +2167,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         )
         res_bold_inter = self.run_gate(
             "--base", base_with_dark, "--head", "HEAD",
-            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_intermediate_body},
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Cutover] feat: intermediate cutover", "PR_BODY": bold_intermediate_body},
         )
         self.assertEqual(res_bold_inter.returncode, 0, res_bold_inter.stdout + res_bold_inter.stderr)
 
@@ -2175,7 +2175,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         bold_final_body = bold_intermediate_body.replace("PR 1/3", "PR 3/3")
         res_bold_final = self.run_gate(
             "--base", base_with_dark, "--head", "HEAD",
-            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_final_body},
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Cutover] feat: final cutover", "PR_BODY": bold_final_body},
         )
         self.assertNotEqual(res_bold_final.returncode, 0)
         self.assertIn("[FAIL][DARK-MARKER]", res_bold_final.stderr)
@@ -2279,25 +2279,25 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
             "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
             "- Trace refs: O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16\n"
         )
-        res_ex = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bad_example_body})
+        res_ex = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat: dark example trace", "PR_BODY": bad_example_body})
         self.assertNotEqual(res_ex.returncode, 0)
         self.assertIn("reserved specification example Trace ID", res_ex.stderr)
 
         missing_trace_body = "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
-        res_default_blk = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body})
+        res_default_blk = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat: dark missing trace", "PR_BODY": missing_trace_body})
         self.assertNotEqual(res_default_blk.returncode, 0)
         self.assertIn("[FAIL][TRACE-REFS]", res_default_blk.stderr)
 
         res_adv = self.run_gate(
             "--trace-refs-gate-mode", "advisory",
-            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body},
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat: dark missing trace", "PR_BODY": missing_trace_body},
         )
         self.assertEqual(res_adv.returncode, 0, res_adv.stdout + res_adv.stderr)
         self.assertIn("[ADVISORY][TRACE-REFS]", res_adv.stdout)
 
         res_off = self.run_gate(
             "--trace-refs-gate-mode", "off",
-            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body},
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat: dark missing trace", "PR_BODY": missing_trace_body},
         )
         self.assertEqual(res_off.returncode, 0, res_off.stdout + res_off.stderr)
         self.assertNotIn("[ADVISORY][TRACE-REFS]", res_off.stdout)
@@ -2310,7 +2310,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         )
         res_bold_ok = self.run_gate(
             "--trace-refs-gate-mode", "blocking",
-            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_trace_body},
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat: dark bold trace", "PR_BODY": bold_trace_body},
         )
         self.assertEqual(res_bold_ok.returncode, 0, res_bold_ok.stdout + res_bold_ok.stderr)
 
@@ -2319,7 +2319,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
             "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
             "- Trace refs: **O7-REQ-4c622b94-bad**\n"
         )
-        res_bold_bad = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_bad_body})
+        res_bold_bad = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat: dark malformed trace", "PR_BODY": bold_bad_body})
         self.assertNotEqual(res_bold_bad.returncode, 0)
         self.assertIn("Malformed Trace ID 'O7-REQ-4c622b94-bad'", res_bold_bad.stderr)
 
@@ -2335,7 +2335,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
                     f"- Slice-Type: {biz_slice}\n- Allowed-Crates: oasis7_proto\n"
                     f"- Active-Path-Impact: None\n- Trace-Refs: {na_val}\n"
                 )
-                res_na_biz = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": na_biz_body})
+                res_na_biz = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": f"[Slice: {biz_slice}] feat: na trace check", "PR_BODY": na_biz_body})
                 self.assertNotEqual(res_na_biz.returncode, 0, f"{biz_slice} with {na_val} must fail")
                 self.assertIn("does not allow 'Trace-Refs: N/A' or 'none'", res_na_biz.stderr)
 
@@ -2345,7 +2345,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
                 f"- Slice-Type: {non_biz_slice}\n- Allowed-Crates: oasis7_proto\n"
                 "- Active-Path-Impact: None\n- Trace-Refs: N/A\n"
             )
-            res_non_biz = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": non_biz_body})
+            res_non_biz = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": f"[Slice: {non_biz_slice}] chore: non-biz trace check", "PR_BODY": non_biz_body})
             self.assertEqual(res_non_biz.returncode, 0, res_non_biz.stdout + res_non_biz.stderr)
 
         # Undeclared valid UUID v4 fails closed even on Chore and even under advisory mode
@@ -2355,7 +2355,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         )
         res_forged_chore = self.run_gate(
             "--trace-refs-gate-mode", "advisory",
-            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": forged_chore_body},
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Chore] chore: forged uuid", "PR_BODY": forged_chore_body},
         )
         self.assertNotEqual(res_forged_chore.returncode, 0)
         self.assertIn("Undeclared Trace ID 'O7-REQ-deadbeef-1234-4123-8123-123456789abc'", res_forged_chore.stderr)
@@ -2380,7 +2380,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
             "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n"
             f"- Active-Path-Impact: None\n- Trace-Refs: {candidate_id}\n"
         )
-        res_ref_only = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cand_body})
+        res_ref_only = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat: ref-only trace", "PR_BODY": cand_body})
         self.assertNotEqual(res_ref_only.returncode, 0)
         self.assertIn(f"Undeclared Trace ID '{candidate_id}'", res_ref_only.stderr)
 
@@ -2400,7 +2400,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
             "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n"
             f"- Active-Path-Impact: None\n- Trace-Refs: {candidate_id}, {table_id}\n"
         )
-        res_head_decl = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": both_body})
+        res_head_decl = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat: head trace decl", "PR_BODY": both_body})
         self.assertEqual(res_head_decl.returncode, 0, res_head_decl.stdout + res_head_decl.stderr)
 
         # A Trace ID newly merged on BASE_REF after branch fork also passes without forced rebase
@@ -2416,7 +2416,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
             "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n"
             f"- Active-Path-Impact: None\n- Trace-Refs: {base_merged_id}\n"
         )
-        res_base_decl = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": late_base_body})
+        res_base_decl = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat: late base trace decl", "PR_BODY": late_base_body})
         self.assertEqual(res_base_decl.returncode, 0, res_base_decl.stdout + res_base_decl.stderr)
 
 _SECURITY_DIR = str(Path(__file__).resolve().parent)
@@ -2424,6 +2424,7 @@ if _SECURITY_DIR not in _sys.path:
     _sys.path.insert(0, _SECURITY_DIR)
 
 from test_check_pr_boundaries_control_plane_lock import CiControlPlaneLockTests  # noqa: E402,F401
+from test_check_pr_boundaries_title_slice import PrTitleSliceConsistencyTests  # noqa: E402,F401
 
 
 if __name__ == "__main__":

@@ -152,25 +152,23 @@ fn runtime_candidate_history_reopens_and_continues_from_original_parent_material
             );
             let mut forged = first_binding.clone();
             forged.control_continuation_root = [0xff; 32];
-            assert!(
-                forged
-                    .verify_against_root_set(
-                        &first.transition().record.after,
-                        &[0x31; 32],
-                        &[0x52; 32],
-                    )
-                    .is_err()
+            assert_incremental_runtime_commit_err(
+                &forged.verify_against_root_set(
+                    &first.transition().record.after,
+                    &[0x31; 32],
+                    &[0x52; 32],
+                ),
+                "forged .verify_against_root_set( &first.transition().record.after, &[...",
             );
             let mut forged_namespace = first_binding.clone();
             forged_namespace.authorization_namespace_root = [0xaa; 32];
-            assert!(
-                forged_namespace
-                    .verify_against_root_set(
-                        &first.transition().record.after,
-                        &[0x31; 32],
-                        &[0x52; 32],
-                    )
-                    .is_err()
+            assert_incremental_runtime_commit_err(
+                &forged_namespace.verify_against_root_set(
+                    &first.transition().record.after,
+                    &[0x31; 32],
+                    &[0x52; 32],
+                ),
+                "forged_namespace .verify_against_root_set( &first.transition().record...",
             );
             let mut pages = store
                 .state_session(agent_fixture::state_physical(), MemoryClass::Ordinary)
@@ -257,10 +255,9 @@ fn runtime_candidate_history_reopens_and_continues_from_original_parent_material
         first_binding
             .verify_against_root_set(&roots, &[0x31; 32], &[0x52; 32])
             .expect("reopened original root-set matches candidate binding");
-        assert!(
-            first_binding
-                .verify_against_root_set(&roots, &[0x31; 32], &[0x53; 32])
-                .is_err()
+        assert_incremental_runtime_commit_err(
+            &first_binding.verify_against_root_set(&roots, &[0x31; 32], &[0x53; 32]),
+            "first_binding .verify_against_root_set(&roots, &[0x31; 32], &[0x53; 32])",
         );
 
         let prefix_bytes = objects
@@ -414,5 +411,21 @@ fn request<'a>(
         execution_environment: config.execution_environment,
         checkpoint: true,
         limits: limits(),
+    }
+}
+
+fn assert_incremental_runtime_commit_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

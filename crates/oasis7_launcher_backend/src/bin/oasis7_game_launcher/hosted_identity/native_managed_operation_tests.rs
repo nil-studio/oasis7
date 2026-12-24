@@ -126,13 +126,14 @@ fn managed_id_is_explicit_opt_in_and_does_not_change_ordinary_operation_id_behav
     assert_ne!(first["operation_id"], id);
     assert_ne!(first["operation_id"], second["operation_id"]);
     s.enable_managed_login_test_adapter();
+    let base_req = request(&id, &key);
     for bad in [json!(null), json!("x"), json!(format!("{id}="))] {
-        let mut p = request(&id, &key);
+        let mut p = base_req.clone();
         p["managed_operation_id"] = bad;
         assert_managed_store_err(start(&mut s, &p, 103), "start(&mut s, &p, 103)");
     }
     for purpose in ["bind", "reauth"] {
-        let mut p = request(&id, &key);
+        let mut p = base_req.clone();
         p["intent"] = json!(purpose);
         p["action_id"] = json!(random_token());
         assert_managed_store_err(

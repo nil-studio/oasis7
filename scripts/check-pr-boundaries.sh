@@ -1005,7 +1005,7 @@ crate_to_ring_static() {
     oasis7_signer_protocol|oasis7_observability)
       echo 0
       ;;
-    oasis7|oasis7_simulator|oasis7_runtime|oasis7_runtime_kernel|oasis7_wasm_*|\
+    oasis7|oasis7_simulator|oasis7_runtime|oasis7_runtime_kernel|oasis7_runtime_paged_plan|oasis7_wasm_*|\
     oasis7_builtin_wasm_modules|oasis7_executable_image|oasis7_runtime_host|oasis7_runtime_world_host|\
     scenario_test_runner|wasm_build_suite|wasm_module_observe)
       echo 1
@@ -1104,10 +1104,12 @@ if has_active_merge_hold_in_body; then
 fi
 
 # 1. Human Escape Hatch & Bot Exemption
-if [[ "$PR_AUTHOR" == "dependabot[bot]" ]]; then
-  echo "[PASS] Exempting automated dependency PR from dependabot[bot]."
-  exit 0
-fi
+case "${PR_AUTHOR:-}" in
+  "dependabot[bot]"|"app/dependabot"|"renovate[bot]"|"app/renovate")
+    echo "[PASS] Exempting automated dependency PR from ${PR_AUTHOR}."
+    exit 0
+    ;;
+esac
 
 if [[ ",${PR_LABELS}," == *",pr-boundary-override,"* ]]; then
   echo "[WARN] Label 'pr-boundary-override' detected. Bypassing boundary checks by maintainer override."
@@ -1148,48 +1150,82 @@ while IFS= read -r commit_sha; do
 done < <(git rev-list --reverse "${MERGE_BASE}..${HEAD_REF}")
 
 # 2. Parse Slice-Type & Allowed-Crates Contract
-SLICE_TYPE=""
-if [[ -n "$CLI_SLICE" ]]; then
-  SLICE_TYPE="$(normalize_slice_name "$CLI_SLICE")"
-fi
-
-if [[ -z "$SLICE_TYPE" && -n "$PR_TITLE" ]]; then
-  PARSED_TITLE_SLICE="$(printf '%s\n' "$PR_TITLE" | awk '
+RAW_TITLE_SLICE=""
+TITLE_SLICE=""
+if [[ -n "${PR_TITLE:-}" ]]; then
+  RAW_TITLE_SLICE="$(printf '%s\n' "$PR_TITLE" | awk '
     {
       line = $0
       sub(/\r$/, "", line)
-      if (match(tolower(line), /\[slice:[[:space:]]*(dark|adapter|cutover|bugfix|docs|chore|ci-release)\]/)) {
+      if (match(line, /\[[Ss][Ll][Ii][Cc][Ee]:[[:space:]]*[^]]+\]/)) {
         seg = substr(line, RSTART, RLENGTH)
         sub(/^\[[Ss][Ll][Ii][Cc][Ee]:[[:space:]]*/, "", seg)
-        sub(/\]$/, "", seg)
+        sub(/[[:space:]]*\]$/, "", seg)
         print seg
         exit
       }
     }
   ')"
-  if [[ -n "$PARSED_TITLE_SLICE" ]]; then
-    SLICE_TYPE="$(normalize_slice_name "$PARSED_TITLE_SLICE")"
-  fi
-fi
-
-if [[ -z "$SLICE_TYPE" && -n "$PR_BODY" ]]; then
-  PARSED_BODY_SLICE="$(extract_body_field "Slice-Type" | awk '{ print $1 }')"
-  if [[ -n "$PARSED_BODY_SLICE" ]]; then
-    CANDIDATE_SLICE="$(normalize_slice_name "$PARSED_BODY_SLICE")"
-    case "$CANDIDATE_SLICE" in
-      Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release) SLICE_TYPE="$CANDIDATE_SLICE" ;;
+  if [[ -n "$RAW_TITLE_SLICE" ]]; then
+    CANDIDATE_TITLE_SLICE="$(normalize_slice_name "$RAW_TITLE_SLICE")"
+    case "$CANDIDATE_TITLE_SLICE" in
+      Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release)
+        TITLE_SLICE="$CANDIDATE_TITLE_SLICE"
+        ;;
+      *)
+        if [[ -z "$CLI_SLICE" ]]; then
+          echo "[FAIL] Unsupported PR title slice tag '[Slice: ${RAW_TITLE_SLICE}]' (expected: Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release)." >&2
+          exit 1
+        fi
+        ;;
     esac
   fi
 fi
 
-if [[ -z "$SLICE_TYPE" ]]; then
-  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
-    echo "[FAIL] Missing Slice Type! Add '[Slice: Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release]' to PR title or 'Slice-Type: <Type>' in PR body." >&2
-    exit 1
-  else
-    echo "[INFO] No --slice provided in local mode; defaulting to 'Dark' threshold check."
-    SLICE_TYPE="Dark"
+RAW_BODY_SLICE=""
+BODY_SLICE=""
+if [[ -n "${PR_BODY:-}" ]]; then
+  RAW_BODY_SLICE="$(extract_body_field "Slice-Type" | awk '{ print $1 }')"
+  if [[ -n "$RAW_BODY_SLICE" ]]; then
+    CANDIDATE_BODY_SLICE="$(normalize_slice_name "$RAW_BODY_SLICE")"
+    case "$CANDIDATE_BODY_SLICE" in
+      Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release)
+        BODY_SLICE="$CANDIDATE_BODY_SLICE"
+        ;;
+      *)
+        if [[ -z "$CLI_SLICE" ]]; then
+          echo "[FAIL] Unsupported Slice-Type '${RAW_BODY_SLICE}' in PR body (expected: Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release)." >&2
+          exit 1
+        fi
+        ;;
+    esac
   fi
+fi
+
+if [[ -z "$CLI_SLICE" && -n "$TITLE_SLICE" && -n "$BODY_SLICE" && "$TITLE_SLICE" != "$BODY_SLICE" ]]; then
+  echo "[FAIL] PR title slice '[Slice: ${TITLE_SLICE}]' does not match PR body 'Slice-Type: ${BODY_SLICE}'." >&2
+  exit 1
+fi
+
+if [[ -z "$CLI_SLICE" && -n "${GITHUB_ACTIONS:-}" && -z "$TITLE_SLICE" ]]; then
+  if [[ -n "$BODY_SLICE" ]]; then
+    echo "[FAIL] Missing Slice Type in PR title! Non-bot PR titles must include '[Slice: ${BODY_SLICE}]' matching PR body 'Slice-Type: ${BODY_SLICE}'." >&2
+  else
+    echo "[FAIL] Missing Slice Type in PR title! Add '[Slice: Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release]' to PR title and 'Slice-Type: <Type>' in PR body." >&2
+  fi
+  exit 1
+fi
+
+SLICE_TYPE=""
+if [[ -n "$CLI_SLICE" ]]; then
+  SLICE_TYPE="$(normalize_slice_name "$CLI_SLICE")"
+elif [[ -n "$TITLE_SLICE" ]]; then
+  SLICE_TYPE="$TITLE_SLICE"
+elif [[ -n "$BODY_SLICE" ]]; then
+  SLICE_TYPE="$BODY_SLICE"
+elif [[ -z "${GITHUB_ACTIONS:-}" ]]; then
+  echo "[INFO] No --slice provided in local mode; defaulting to 'Dark' threshold check."
+  SLICE_TYPE="Dark"
 fi
 
 case "$SLICE_TYPE" in

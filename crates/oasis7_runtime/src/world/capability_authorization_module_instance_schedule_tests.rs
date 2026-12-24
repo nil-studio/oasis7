@@ -179,11 +179,30 @@ fn schedule_limit_and_late_cancellation_leave_private_stage_unchanged() {
             &event("absent", false),
             if cancel { 1 << 20 } else { 0 },
         );
-        assert!(result.is_err());
+        assert_module_instance_schedule_err(&result, "result");
         assert!(stage.module_tick_schedule.is_empty());
         io.with_io(|tx, _, _, ctx| {
             assert!(ctx.is_poisoned());
-            assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+            assert_module_instance_schedule_err(
+                &tx.contribute(|_| Ok::<_, PagedActionError>(())),
+                "tx.contribute(|_| Ok::<_, PagedActionError>(()))",
+            );
         });
+    }
+}
+
+fn assert_module_instance_schedule_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

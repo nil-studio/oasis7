@@ -566,6 +566,6 @@ fn unique_temp_path(path: &Path) -> PathBuf {
     path.with_extension(format!("arm-{}-{suffix}.tmp", std::process::id()))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "formal_durable_set_arm_tests.rs"]
 mod tests;

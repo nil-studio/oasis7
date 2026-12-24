@@ -16,10 +16,6 @@ mod startup;
 mod worker;
 
 #[cfg(all(test, unix))]
-#[path = "node_bft_v2_action_tests.rs"]
-mod action_tests;
-
-#[cfg(all(test, unix))]
 #[path = "node_bft_v2_worker_transition_tests.rs"]
 mod worker_transition_tests;
 

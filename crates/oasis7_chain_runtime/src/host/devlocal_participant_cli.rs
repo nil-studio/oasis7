@@ -12,17 +12,19 @@ use std::{
     path::{Path, PathBuf},
 };
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 #[path = "devlocal_participant_cli_copy.rs"]
 mod copy;
 #[path = "devlocal_participant_cli_files.rs"]
 mod files;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "devlocal_participant_cli_tests.rs"]
 mod tests;
 
 #[cfg(not(test))]
 use super::execution_bridge::world_service_read;
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
 use super::execution_bridge_real_tests::real_execution_bridge::world_service_read;
 
 #[derive(Clone, Serialize, Deserialize)]

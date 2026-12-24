@@ -40,6 +40,7 @@ pub(super) struct RuntimeAuthorityBinding {
 /// is not bound by the loaded network-tier manifest.  No repository-local
 /// path, digest, or signer is synthesized here.
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn load_runtime_authority_binding(
     execution_world_dir: &Path,
     registry_path: Option<&Path>,
@@ -65,6 +66,7 @@ pub(super) fn load_runtime_authority_binding(
 /// topology and is not a valid authority for the two-validator observer sync
 /// adapter.
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn load_runtime_authority_binding_for_node(
     execution_world_dir: &Path,
     node_id: &str,
@@ -812,6 +814,6 @@ fn required_sha256(
     Ok(value)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "runtime_authority_tests.rs"]
 mod tests;

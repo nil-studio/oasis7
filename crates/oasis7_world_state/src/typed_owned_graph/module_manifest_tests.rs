@@ -51,7 +51,7 @@ fn manifest_clone_exact_n_ignores_source_spare_capacity_and_retains_fee() {
         original.exports[0].reserve(1024);
         let result = ctx.clone_tick_module_manifest_graph(&original, n);
         if available < n {
-            assert!(result.is_err());
+            assert_module_manifest_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), 1024);
         } else {
@@ -142,12 +142,12 @@ fn both_hash_sources_enforce_actual_nested_depth_work_and_cancellation() {
             } else {
                 ctx.visit_tick_module_manifest_hash_source(&module, depth)
             };
-            assert!(result.is_err(), "world={world_source} mode={mode}");
+            assert_module_manifest_err(&result, format!("world={world_source} mode={mode}"));
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), before);
-            assert!(
-                ctx.visit_tick_module_manifest_hash_source(&module, 0)
-                    .is_err()
+            assert_module_manifest_err(
+                &ctx.visit_tick_module_manifest_hash_source(&module, 0),
+                "ctx.visit_tick_module_manifest_hash_source(&module, 0)",
             );
         }
     }
@@ -158,24 +158,40 @@ fn manifest_clone_maximum_and_unwind_release_only_destination_pool() {
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
     let before = memory.used();
-    assert!(
-        ctx.clone_tick_module_manifest_graph(&source(), clone_bytes() - 1)
-            .is_err()
+    assert_module_manifest_err(
+        &ctx.clone_tick_module_manifest_graph(&source(), clone_bytes() - 1),
+        "ctx.clone_tick_module_manifest_graph(&source(), clone_bytes() - 1)",
     );
     assert_eq!(memory.used(), before);
     drop(ctx);
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
     let before = memory.used();
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    assert_module_manifest_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _owned = ctx
                 .clone_tick_module_manifest_graph(&source(), clone_bytes())
                 .unwrap();
             assert_eq!(memory.used(), before + clone_bytes());
             panic!("drop paid module manifest");
-        }))
-        .is_err()
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _owned...",
     );
     assert_eq!(memory.used(), before);
+}
+
+fn assert_module_manifest_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -59,6 +59,7 @@ pub(super) fn check_canonical_submission(original: &[u8], signed_token: bool) {
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn check_with_controller(original: &[u8], config: oasis7_node::NodeConfig) {
     check_submission(original, true, Some(config));
 }

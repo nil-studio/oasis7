@@ -30,7 +30,7 @@ system = load_checker('system-design-traceability-check')
 STATUS_FIELDS = ('系统设计状态', '实现状态', '系统设计依据', '实现与验证依据', '核对日期与基线', '剩余范围')
 DESIGN_STATUS = {'未核实', '未设计', '部分覆盖', '已覆盖', '不适用'}
 IMPLEMENTATION_STATUS = {'未核实', '未实现', '部分实现', '已实现待验证', '已验证'}
-ADVISORY_CODES = frozenset({'missing-core-section', 'invalid-structure-tailoring', 'missing-status-field'})
+ADVISORY_CODES = frozenset({'missing-core-section', 'missing-status-field'})
 EXCLUDED_NONPRODUCT_PRD_DIRS = frozenset({
     'product', '.governance', 'novel', 'novels', 'fiction',
     'devlog', 'evidence', 'archive', 'templates', 'examples', 'fixtures',
