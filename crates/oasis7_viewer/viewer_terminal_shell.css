@@ -1162,3 +1162,6 @@
 .beacon-crisis-draft-btn--primary:hover { background: rgba(5, 150, 105, 0.52); }
 .beacon-crisis-draft-btn--warn { color: #ffedd5; background: rgba(217, 119, 6, 0.34); border-color: rgba(251, 146, 60, 0.64); }
 .beacon-crisis-draft-btn--warn:hover { background: rgba(217, 119, 6, 0.5); }
+.targets-depot-overview__grid .targets-depot-overview__card { display: grid; min-width: 0; width: 100%; overflow: hidden; }
+.targets-depot-overview__card .targets-depot-overview__top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; width: 100%; }
+.targets-depot-overview__card .targets-depot-overview__name { flex: 1 1 0%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

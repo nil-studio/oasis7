@@ -189,6 +189,7 @@ export function drawSelectedBeaconFulfillmentRing(
   cameraState,
   hoverSelection,
   animationMs = 0,
+  isZh = true,
 ) {
   const bounds = renderState?.world_bounds;
   if (!bounds || typeof context.arc !== "function") return;
@@ -201,7 +202,7 @@ export function drawSelectedBeaconFulfillmentRing(
   const pt = toCanvasPoint(bcn.pos, bounds, width, height, cameraState);
   if (!pt) return;
 
-  const summary = describeSiteBeaconSummary(bcn, true);
+  const summary = describeSiteBeaconSummary(bcn, isZh);
   const pulse = 1 + 0.04 * Math.sin(animationMs / 360);
   const r = 28 * pulse;
 

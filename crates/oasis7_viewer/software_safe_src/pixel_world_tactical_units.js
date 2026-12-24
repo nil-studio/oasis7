@@ -1,5 +1,6 @@
 import { drawRoverFieldTelemetry } from "./pixel_world_subsurface_strata.js";
 import { resolveOwnerRoverCallsign } from "./pixel_world_beacons_crises.js";
+import { formatCallsignDisplay } from "./pixel_world_bilingual_labels.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import {
   pixelWorldReadableAgentLabel,
@@ -499,7 +500,7 @@ export function drawTacticalAgentUnit(
     });
     const privateCallsign = resolveOwnerRoverCallsign(agent?.id);
     if (privateCallsign && point.x <= resolveCanvasRightSafeLimit(width) + 10) {
-      drawPillLabelFn(context, `「${privateCallsign}」`, point.x, top + h + 11, {
+      drawPillLabelFn(context, formatCallsignDisplay(privateCallsign, isZh), point.x, top + h + 11, {
         borderColor: "rgba(251, 191, 36, 0.76)",
         textColor: "#fde68a",
         bgColor: "rgba(24, 18, 8, 0.9)",
@@ -606,15 +607,26 @@ export function computeOffscreenTargetWayfinders(renderState, width, height, cam
   const visibleObstacles = [];
   for (const loc of renderState.locations || []) {
     const lpt = toCanvasPoint(loc?.pos, bounds, width, height, cameraState);
-    if (lpt && lpt.x <= safe.right + 16) visibleObstacles.push({ x: lpt.x, y: lpt.y, padX: 115, padY: 42 });
+    if (lpt && lpt.x <= safe.right + 115) {
+      visibleObstacles.push({ x: lpt.x, y: lpt.y + 12, padX: 152, padY: 50 });
+      visibleObstacles.push({ x: lpt.x, y: lpt.y - 68, padX: 148, padY: 36 });
+    }
   }
   for (const ag of renderState.agents || []) {
     const apt = toCanvasPoint(ag?.pos, bounds, width, height, cameraState);
-    if (apt && apt.x <= safe.right + 16) visibleObstacles.push({ x: apt.x, y: apt.y, padX: 115, padY: 42 });
+    if (apt && apt.x <= safe.right + 115) visibleObstacles.push({ x: apt.x, y: apt.y + 16, padX: 152, padY: 48 });
+  }
+  for (const mod of renderState.module_visual_entities || []) {
+    const mpt = toCanvasPoint(mod?.pos || mod?.anchor?.data?.pos, bounds, width, height, cameraState);
+    if (mpt && mpt.x <= safe.right + 115) visibleObstacles.push({ x: mpt.x, y: mpt.y + 10, padX: 152, padY: 48 });
+  }
+  for (const bcn of renderState.site_beacons || []) {
+    const bpt = toCanvasPoint(bcn?.pos, bounds, width, height, cameraState);
+    if (bpt && bpt.x <= safe.right + 115) visibleObstacles.push({ x: bpt.x, y: bpt.y - 16, padX: 156, padY: 42 });
   }
   for (const hs of (renderState.visual_hotspots || []).slice(0, 12)) {
     const hpt = toCanvasPoint(hs?.pos, bounds, width, height, cameraState);
-    if (hpt && hpt.x <= safe.right + 24) visibleObstacles.push({ x: hpt.x, y: hpt.y - 10, padX: 132, padY: 48 });
+    if (hpt && hpt.x <= safe.right + 115) visibleObstacles.push({ x: hpt.x, y: hpt.y - 10, padX: 138, padY: 48 });
   }
 
   for (const cand of candidates) {
@@ -622,7 +634,7 @@ export function computeOffscreenTargetWayfinders(renderState, width, height, cam
     const pt = toCanvasPoint(cand.pos, bounds, width, height, cameraState);
     if (!pt) continue;
     const occludedRightDrawer = rightDrawerOccluding
-      && pt.x > safe.right + 8
+      && pt.x > safe.right + 32
       && pt.y >= 64
       && pt.y <= height - 96;
     const outCanvas = pt.x < 14 || pt.x > width - 14 || pt.y < (safe.focusActive ? 96 : 58) || pt.y > height - 42;
@@ -637,32 +649,6 @@ export function computeOffscreenTargetWayfinders(renderState, width, height, cam
     const edgeX = centerX + dx * t;
     let edgeY = clamp(centerY + dy * t, safe.top + 16, safe.bottom - 16);
 
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const beaconClash = beacons.find((b) => Math.abs(b.anchorX - edgeX) < 170 && Math.abs(b.y - edgeY) < 28);
-      if (beaconClash) {
-        edgeY = clamp(
-          beaconClash.y + 30 <= safe.bottom - 18 ? beaconClash.y + 30 : beaconClash.y - 30,
-          safe.top + 18,
-          safe.bottom - 18,
-        );
-        continue;
-      }
-      const pinClash = visibleObstacles.find(
-        (p) => Math.abs(p.x - (edgeX - 70)) < (p.padX || 115) && Math.abs(p.y - edgeY) < (p.padY || 42),
-      );
-      if (pinClash) {
-        const downCandidate = pinClash.y + 62;
-        const upCandidate = pinClash.y - 58;
-        edgeY = clamp(
-          downCandidate <= safe.bottom - 20 ? downCandidate : upCandidate,
-          safe.top + 18,
-          safe.bottom - 18,
-        );
-        continue;
-      }
-      break;
-    }
-
     const arrow = Math.abs(dx) >= Math.abs(dy) * 0.65
       ? (dx >= 0 ? "▶" : "◀")
       : (dy >= 0 ? "▼" : "▲");
@@ -673,13 +659,41 @@ export function computeOffscreenTargetWayfinders(renderState, width, height, cam
       : `${arrow} ${shortName}${dist ? ` · ${dist}` : ""}`;
     const estW = Math.ceil(text.length * (isZh ? 9.6 : 6.8) + 18);
     const pillX = dx >= 0 ? Math.round(edgeX - estW / 2 - 4) : Math.round(edgeX + estW / 2 + 4);
+    const clampedPillX = clamp(pillX, safe.left + estW / 2, safe.right - estW / 2);
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const beaconClash = beacons.find((b) => Math.abs(b.anchorX - edgeX) < 180 && Math.abs(b.y - edgeY) < 30);
+      if (beaconClash) {
+        edgeY = clamp(
+          beaconClash.y + 32 <= safe.bottom - 18 ? beaconClash.y + 32 : beaconClash.y - 32,
+          safe.top + 18,
+          safe.bottom - 18,
+        );
+        continue;
+      }
+      const pinClash = visibleObstacles.find(
+        (p) => Math.abs(p.x - clampedPillX) < (p.padX || 148) && Math.abs(p.y - edgeY) < (p.padY || 48),
+      );
+      if (pinClash) {
+        const clearance = (pinClash.padY || 48) + 8;
+        const downCandidate = pinClash.y + clearance;
+        const upCandidate = pinClash.y - clearance;
+        edgeY = clamp(
+          upCandidate >= safe.top + 20 && (downCandidate > safe.bottom - 20 || edgeY <= pinClash.y) ? upCandidate : downCandidate,
+          safe.top + 18,
+          safe.bottom - 18,
+        );
+        continue;
+      }
+      break;
+    }
 
     beacons.push({
       id: cand.key,
       text,
       tone: cand.tone,
       anchorX: edgeX,
-      x: clamp(pillX, safe.left + estW / 2, safe.right - estW / 2),
+      x: clampedPillX,
       y: Math.round(edgeY),
       width: estW,
       height: 22,

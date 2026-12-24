@@ -6,6 +6,7 @@ import {
   pixelWorldReadableModuleLabel,
 } from "./pixel_world_identity.js";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
+import { formatBilingualResourceToken, formatEnglishFacilityKindLabel } from "./pixel_world_bilingual_labels.js";
 
 const RESOURCE_LABELS_ZH = {
   electricity: "电力",
@@ -109,7 +110,7 @@ function formatResourceList(resources, locale) {
   return entries.map(([kind, count]) => ({
     kind,
     count,
-    label: zh ? `${RESOURCE_LABELS_ZH[kind] || kind} ×${count}` : `${kind}:${count}`,
+    label: zh ? `${RESOURCE_LABELS_ZH[kind] || kind} ×${count}` : formatBilingualResourceToken(kind, count, false, false),
   }));
 }
 
@@ -144,7 +145,7 @@ export function buildFacilityTacticalModel(moduleEntity, locale, renderState = n
     : tr(locale, "● 在线运行", "Online");
   const kindLabel = zh
     ? `${MODULE_KIND_ZH[rawKind] || rawKind} · ${moduleEntity.module_id || "runtime_module"}`
-    : `${rawKind} · ${moduleEntity.module_id || "runtime_module"}`;
+    : `${formatEnglishFacilityKindLabel(rawKind)} · ${moduleEntity.module_id || "runtime_module"}`;
 
   const locations = Object.values(core.state.snapshot?.model?.locations || {});
   const explicitLocId = moduleEntity.location_id || moduleEntity.anchor?.data?.location_id || null;

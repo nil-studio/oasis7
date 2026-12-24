@@ -3,6 +3,7 @@ import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
 import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
 import { collectBeaconAndCrisisHitRegions, drawSiteExchangeBeacons, drawSpatialCrisisOverlays, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { drawSelectedBeaconFulfillmentRing, drawStormExposureTethers, drawSupplyConvoyPackets } from "./pixel_world_convoy_exposure.js";
+import { resolveDeconflictedPillSlot, truncateCanvasPillText } from "./pixel_world_bilingual_labels.js";
 import {
   drawCrystallineOreFragment,
   drawHotspotMicroCallout,
@@ -135,25 +136,28 @@ function drawGrid(context, width, height, cameraState) {
   }
 }
 
+let activeFramePillRects = null;
+let activeFrameDims = { width: 1440, height: 900 };
+
 function drawPillLabel(context, text, centerX, topY, { borderColor = "rgba(148, 163, 184, 0.42)", textColor = "#e5efe8", bgColor = "rgba(8, 15, 13, 0.86)" } = {}) {
   if (!text || typeof context.fillText !== "function") return;
-  const label = String(text).slice(0, 22);
+  const label = truncateCanvasPillText(text, 44);
   context.font = "600 11.5px 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
-  const measured = typeof context.measureText === "function" ? context.measureText(label).width : label.length * 10;
-  const padX = 7;
-  const boxW = Math.ceil(measured + padX * 2);
+  const measured = typeof context.measureText === "function" ? context.measureText(label).width : label.length * 7.5;
+  const boxW = Math.ceil(measured + 14);
   const boxH = 19;
-  const left = Math.round(centerX - boxW / 2);
-  const top = Math.round(topY);
+  const slot = activeFramePillRects
+    ? resolveDeconflictedPillSlot(centerX, topY, boxW, boxH, activeFramePillRects, activeFrameDims.width, activeFrameDims.height, resolveCanvasRightSafeLimit(activeFrameDims.width))
+    : { centerX, left: Math.round(centerX - boxW / 2), top: Math.round(topY) };
   context.fillStyle = bgColor;
-  context.fillRect(left, top, boxW, boxH);
+  context.fillRect(slot.left, slot.top, boxW, boxH);
   context.strokeStyle = borderColor;
   context.lineWidth = 1;
-  context.strokeRect(left + 0.5, top + 0.5, boxW - 1, boxH - 1);
+  context.strokeRect(slot.left + 0.5, slot.top + 0.5, boxW - 1, boxH - 1);
   context.fillStyle = textColor;
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillText(label, centerX, top + boxH / 2 + 0.5);
+  context.fillText(label, slot.centerX, slot.top + boxH / 2 + 0.5);
 }
 
 function drawCornerBrackets(context, cx, cy, half, len, color, lineWidth = 2) {
@@ -529,6 +533,8 @@ function drawBridgeFrame(
   }
 
   const { width, height } = syncLogicalCanvasSize(canvas, context);
+  activeFrameDims = { width, height };
+  activeFramePillRects = [];
   const isZh = isZhRenderState(renderState);
   const alphaFor = (layer) => (isLayerDimmedBySpotlight(spotlightFilter, layer) ? 0.22 : 1);
   context.clearRect(0, 0, width, height);
@@ -563,7 +569,7 @@ function drawBridgeFrame(
   context.globalAlpha = alphaFor("facility");
   drawModulesAndStamps(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs);
   context.globalAlpha = spotlightFilter === "facility" ? 1 : alphaFor("beacon");
-  drawSelectedBeaconFulfillmentRing(context, renderState, width, height, cameraState, hoverSelection, animationMs);
+  drawSelectedBeaconFulfillmentRing(context, renderState, width, height, cameraState, hoverSelection, animationMs, isZh);
   drawSiteExchangeBeacons(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs, drawPillLabel, drawCornerBrackets);
 
   context.globalAlpha = alphaFor("location");
@@ -595,6 +601,7 @@ function drawBridgeFrame(
 
   context.globalAlpha = 1;
   drawOffscreenTargetWayfinders(context, renderState, width, height, cameraState, isZh, hoverSelection, drawPillLabel);
+  activeFramePillRects = null;
   drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh, pointerPoint, hoverSelection);
 }
 

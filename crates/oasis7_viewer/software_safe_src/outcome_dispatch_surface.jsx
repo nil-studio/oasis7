@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
+import { humanizeStackSummaryForUi } from "./pixel_world_bilingual_labels.js";
 
 // Read-only HarvestUnpackHeaderV1 banner. Placed above routine summary cards
 // only when display_priority === "top_harvest_first" and not yielded to safety
@@ -40,7 +41,7 @@ export function HarvestUnpackHeader(props) {
           </div>
           <p data-harvest-headline>{h().headline}</p>
           <Show when={h().stacksSummary}>
-            <div class="feedback-detail" data-harvest-stacks>{h().stacksSummary}</div>
+            <div class="feedback-detail" data-harvest-stacks>{humanizeStackSummaryForUi(h().stacksSummary, zh())}</div>
           </Show>
         </section>
       )}
@@ -70,7 +71,7 @@ export function OutcomeDispatchCard(props) {
           <p data-outcome-headline>{d().headline}</p>
           <p data-outcome-causal-pivot>{d().causalPivotLine}</p>
           <Show when={d().stacksSummary}>
-            <div class="feedback-detail" data-outcome-stacks>{d().stacksSummary}</div>
+            <div class="feedback-detail" data-outcome-stacks>{humanizeStackSummaryForUi(d().stacksSummary, zh())}</div>
           </Show>
           <Show when={d().postureTradeoffLine}>
             <p class="badge badge--warn" data-outcome-posture-tradeoff>{d().postureTradeoffLine}</p>

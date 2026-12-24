@@ -1,4 +1,5 @@
 import { For, Show, createSignal } from "solid-js";
+import { formatEnglishMaterialLabel } from "./pixel_world_bilingual_labels.js";
 
 const RECOVERY_POWER_ACTIONS = ["build_factory_radiation_power_mk1", "build_factory_thermal_power_mk1", "schedule_recipe_miner_extract_carbon_fuel"];
 const DELEGABLE_KINDS = ["MoveAgent", "TransferMaterial", "ScheduleRecipe"];
@@ -106,10 +107,13 @@ export function StandingPolicyDilemmaSurface(props) {
   const visibleOptions = (c) => c?.escalation_cause?.priority_class === "prior_outcome_unknown"
     ? (c.verified_options || []).filter((o) => o.kind === "reconcile_original_request" && !o.creates_new_request_identity).slice(0, 1)
     : (c?.verified_options || []).slice(0, 3);
-  const priorityText = (code) => (zh() ? PRIORITY_ZH[code] || String(code || "").replace(/_/g, " ") : code);
-  const stageText = (stage) => (zh() ? STAGE_ZH[stage] || stage : stage);
-  const resourceText = (kind) => (zh() ? RESOURCE_ZH[kind] || kind : kind);
-  const blockerText = (code) => (zh() ? BLOCKER_ZH[code] || code : code);
+  const STAGE_EN = { queued: "Queued", executing: "Executing", output_ready: "Output Ready", blocked: "Blocked", settled: "Settled" };
+  const PRIORITY_EN = { prior_outcome_unknown: "Prior Outcome Unknown", grant_or_budget_exhausted: "Grant / Budget Exhausted", output_container_or_durability_blocked: "Output / Durability Blocked", guardrail_breached: "Guardrail Breached", immediate_halt: "Immediate Halt" };
+  const BLOCKER_EN = { low_power: "Low power", material_shortage: "Material shortage", output_full: "Output full", durability_low: "Low durability" };
+  const priorityText = (code) => (zh() ? PRIORITY_ZH[code] || String(code || "").replace(/_/g, " ") : (PRIORITY_EN[code] || String(code || "").replace(/_/g, " ")));
+  const stageText = (stage) => (zh() ? STAGE_ZH[stage] || stage : (STAGE_EN[stage] || stage));
+  const resourceText = (kind) => (zh() ? RESOURCE_ZH[kind] || kind : formatEnglishMaterialLabel(kind));
+  const blockerText = (code) => (zh() ? BLOCKER_ZH[code] || code : (BLOCKER_EN[code] || String(code || "").replace(/_/g, " ")));
   const runSafe = async (fn) => {
     try {
       setErr("");

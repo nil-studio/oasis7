@@ -996,7 +996,7 @@ input[type="email"], input[type="number"], input[type="search"], input[type="tex
   gap: 7px;
 }
 .targets-depot-overview__card {
-  display: grid;
+  display: grid; min-width: 0;
   gap: 5px;
   padding: 7px 9px;
   border-radius: 8px;
@@ -1022,7 +1022,7 @@ input[type="email"], input[type="number"], input[type="search"], input[type="tex
   font-weight: 600;
 }
 .targets-depot-overview__name {
-  color: #f1f5f9;
+  color: #f1f5f9; min-width: 0; flex: 1 1 auto;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1033,7 +1033,7 @@ input[type="email"], input[type="number"], input[type="search"], input[type="tex
 }
 .targets-depot-overview__pct {
   font-family: "JetBrains Mono", ui-monospace, monospace;
-  font-size: 11px;
+  font-size: 11px; flex: 0 0 auto;
   color: #6ee7b7;
   white-space: nowrap;
 }
