@@ -193,7 +193,7 @@ pub struct BftSignedTransitionInstallAckV2 {
 }
 
 impl BftSignedTransitionInstallAckV2 {
-    pub(crate) fn sign(
+    pub fn sign(
         intent: &BftTransitionInstallIntentV2,
         evidence: BftLocalInstallEvidenceV2,
         binding: &BftSignerBindingV2,

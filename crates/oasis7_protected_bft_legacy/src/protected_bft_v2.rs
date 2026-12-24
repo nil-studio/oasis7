@@ -5,23 +5,16 @@
 
 mod backend;
 mod binding;
-mod client;
 mod crypto;
 mod install;
 mod service;
 mod state;
 mod wire;
 
-#[cfg(all(test, unix))]
-mod tests;
-
 pub use backend::{BftSignerAcquireOutcomeV2, BftSignerBackendSnapshotV2, BftSignerBackendV2};
 pub use binding::{
     BftSignerBindingV2, BftSignerErrorV2, BftSignerKeyIdentityV2, BftSignerTrustV2,
     BftSigningKeyHandleV2,
-};
-pub use client::{
-    BftSignerLeaseV2, BftSignerProviderV2, RemoteBftSignerLeaseV2, RemoteBftSignerProviderV2,
 };
 pub use install::{
     BftLocalInstallEvidenceV2, BftSignedTransitionInstallAckV2, BftTransitionInstallIntentBodyV2,

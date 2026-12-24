@@ -11,12 +11,11 @@ use super::binding::{BftSignerBindingV2, BftSignerErrorV2, invalid};
 use super::crypto::{
     BFT_SIGNER_MAX_FRAME_BYTES_V2, BFT_SIGNER_MAX_HISTORY_BYTES_V2,
     BFT_SIGNER_MAX_INSTALL_HISTORY_BYTES_V2, BFT_SIGNER_MAX_INSTALL_RECORD_BYTES_V2,
-    BFT_SIGNER_MAX_JOURNAL_BYTES_V2, digest_hex, encode_bounded, verify_signature,
+    BFT_SIGNER_MAX_JOURNAL_BYTES_V2, digest_hex, encode_bounded,
 };
 use super::install::{BftTransitionInstallIntentV2, BftTransitionInstallReceiptV2};
 
 const STATE_DOMAIN_V2: &str = "oasis7.bft.protected-signer.v2.state";
-const CHECKPOINT_DOMAIN_V2: &str = "oasis7.bft.protected-signer.v2.checkpoint";
 pub const BFT_SIGNER_MAX_HISTORY_HEIGHTS_V2: usize = BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,31 +135,6 @@ impl BftSignerCheckpointV2 {
             challenge: &self.challenge,
             request_digest: &self.request_digest,
         }
-    }
-
-    pub(crate) fn validate(
-        &self,
-        binding: &BftSignerBindingV2,
-        expected_challenge: &str,
-        expected_request_digest: &str,
-        expected_generation: u64,
-        provider_public_key: &str,
-    ) -> Result<VerifiedBftSignerStateV2, BftSignerErrorV2> {
-        if self.challenge != expected_challenge
-            || self.request_digest != expected_request_digest
-            || self.lease_generation != expected_generation
-            || self.provider_public_key != provider_public_key
-        {
-            return Err(invalid("BFT V2 checkpoint freshness or lease binding"));
-        }
-        let verified = validate_state(binding, Some(provider_public_key), &self.state)?;
-        verify_signature(
-            CHECKPOINT_DOMAIN_V2,
-            &self.signable_body(),
-            &self.provider_signature_hex,
-            provider_public_key,
-        )?;
-        Ok(verified)
     }
 }
 
