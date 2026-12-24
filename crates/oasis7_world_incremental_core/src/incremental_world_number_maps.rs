@@ -1,7 +1,11 @@
 //! Original scalar map values; no business authorization or full World root.
 use crate::{
-    incremental_field_member::*, incremental_field_presence::*,
-    incremental_field_read::WorldFieldReadContextV1, incremental_projection::WORLD_STATE_FIELDS,
+    incremental_field_member::*,
+    incremental_field_read::WorldFieldReadContextV1,
+    incremental_sparse_table::{
+        SparseKeyV1, SparseTableGenesisCountersV1, SparseTableLabelsV1, SparseTableSchemaV1,
+        emit_genesis_entry_v1, emit_genesis_metadata_v1, read_authenticated_entry_v1,
+    },
 };
 use oasis7_formal_protocol::{
     incremental_execution::ExecutionWriteV1,
@@ -81,18 +85,6 @@ impl WorldNumberMapFieldV1 {
             Self::ReputationWindowAccumulated | Self::ReputationScores
         )
     }
-    fn descriptor(self) -> Result<FieldDescriptor, ValueTreeError> {
-        WORLD_STATE_FIELDS
-            .iter()
-            .copied()
-            .find(|field| {
-                field.name == self.name()
-                    && field.owner == FieldOwner::WorldState
-                    && field.shape == FieldShape::Map
-                    && field.destination == FieldDestination::State(self.namespace())
-            })
-            .ok_or(ValueTreeError::Invalid("world number map registration"))
-    }
     fn check_key(self, key: WorldNumberMapKeyRefV1<'_>) -> Result<(), ValueTreeError> {
         if matches!(self, Self::IndustrySettlementOrders)
             != matches!(key, WorldNumberMapKeyRefV1::Action(_))
@@ -108,48 +100,26 @@ impl WorldNumberMapFieldV1 {
         Ok(())
     }
 }
-fn start<W, C: FnMut() -> bool>(
-    context: &mut MemberRecordWriteContext<'_, W, C>,
-    records: &mut u64,
-) -> Result<(), MemberRecordError> {
-    if (context.cancelled)() {
-        return Err(ValueTreeError::Cancelled.into());
+impl SparseTableSchemaV1 for WorldNumberMapFieldV1 {
+    fn field_name(self) -> &'static str {
+        self.name()
     }
-    if *records == 0 {
-        return Err(ValueTreeError::ResourceLimited("world number map records").into());
+    fn field_shape(self) -> FieldShape {
+        FieldShape::Map
     }
-    *records -= 1;
-    Ok(())
-}
-fn entry<
-    W: ValueNodeWriter,
-    C: FnMut() -> bool,
-    S: FnMut(ReservedValue<ExecutionWriteV1>) -> Result<(), ValueTreeError>,
->(
-    field: WorldNumberMapFieldV1,
-    key: WorldNumberMapKeyRefV1<'_>,
-    value: WorldNumberV1,
-    context: &mut MemberRecordWriteContext<'_, W, C>,
-    records: &mut u64,
-    sink: &mut S,
-) -> Result<(), MemberRecordError> {
-    field.check_key(key)?;
-    field.check_value(value)?;
-    start(context, records)?;
-    let field = field.descriptor()?;
-    let payload = match value {
-        WorldNumberV1::Unsigned(v) => MemberPayloadRefV1::U64(v),
-        WorldNumberV1::Signed(v) => MemberPayloadRefV1::I64(v),
-    };
-    let record = match key {
-        WorldNumberMapKeyRefV1::Text(key) => {
-            write_member_record_v1(field, WorldFieldRecordKindV1::Entry, key, payload, context)?
+    fn namespace(self) -> StateNamespaceV1 {
+        self.namespace()
+    }
+    fn labels(self) -> SparseTableLabelsV1 {
+        SparseTableLabelsV1 {
+            registration: "world number map registration",
+            records_limit: "world number map records",
+            count_overflow: "world number map count",
+            missing_metadata: "world number map missing metadata",
+            overlay_pool: "world number map overlay pool/class",
+            writer_key: "world number map writer key",
         }
-        WorldNumberMapKeyRefV1::Action(key) => {
-            write_member_record_v1(field, WorldFieldRecordKindV1::Entry, &key, payload, context)?
-        }
-    };
-    crate::incremental_field_write::emit(record.field_key, record.value_root, context, sink)
+    }
 }
 /// Outputs stay provisional; caller admits source and batch/index storage.
 pub fn prepare_world_number_maps_genesis_v1<
@@ -164,36 +134,22 @@ pub fn prepare_world_number_maps_genesis_v1<
 ) -> Result<u64, MemberRecordError> {
     let mut count = 0u64;
     for field in WorldNumberMapFieldV1::ALL {
-        start(context, records)?;
-        let record = write_field_metadata_v1(
-            field.descriptor()?,
-            &mut PresenceRecordWriteContext {
-                sink: &mut *context.sink,
-                memory: context.memory,
-                io: &mut *context.io,
-                key_work: &mut *context.key_work,
-                limits: PresenceRecordLimitsV1 {
-                    semantic_bytes: context.limits.semantic_bytes,
-                    record_bytes: context.limits.record_bytes,
-                },
-                cancelled: &mut context.cancelled,
-            },
-        )?;
-        crate::incremental_field_write::emit(record.field_key, record.value_root, context, sink)?;
+        let descriptor = emit_genesis_metadata_v1(field, context, records, sink)?;
         macro_rules! members {
-            ($values:expr,$key:ident,$value:ident) => {
+            ($values:expr, $payload:ident) => {
                 for (key, value) in $values {
-                    entry(
+                    emit_genesis_entry_v1(
                         field,
-                        WorldNumberMapKeyRefV1::$key(key),
-                        WorldNumberV1::$value(value),
+                        descriptor,
+                        key,
+                        MemberPayloadRefV1::$payload(value),
                         context,
-                        records,
+                        SparseTableGenesisCountersV1 {
+                            remaining_records: records,
+                            emitted_entries: &mut count,
+                        },
                         sink,
                     )?;
-                    count = count
-                        .checked_add(1)
-                        .ok_or(MemberRecordError::Invalid("world number map count"))?;
                 }
             };
         }
@@ -202,89 +158,78 @@ pub fn prepare_world_number_maps_genesis_v1<
                 source
                     .industry_settlement_orders
                     .iter()
-                    .map(|(key, value)| (*key, *value)),
-                Action,
-                Unsigned
+                    .map(|(key, value)| (key, *value)),
+                U64
             ),
             WorldNumberMapFieldV1::AgentClaimAcquisitionSequences => members!(
                 source
                     .agent_claim_acquisition_sequences
                     .iter()
                     .map(|(key, value)| (key.as_str(), *value)),
-                Text,
-                Unsigned
+                U64
             ),
             WorldNumberMapFieldV1::ContractPairLastSuccess => members!(
                 source
                     .contract_pair_last_success_settled_at
                     .iter()
                     .map(|(key, value)| (key.as_str(), *value)),
-                Text,
-                Unsigned
+                U64
             ),
             WorldNumberMapFieldV1::ReputationWindowStarted => members!(
                 source
                     .reputation_reward_window_started_at
                     .iter()
                     .map(|(key, value)| (key.as_str(), *value)),
-                Text,
-                Unsigned
+                U64
             ),
             WorldNumberMapFieldV1::ReputationWindowAccumulated => members!(
                 source
                     .reputation_reward_window_accumulated
                     .iter()
                     .map(|(key, value)| (key.as_str(), *value)),
-                Text,
-                Signed
+                I64
             ),
             WorldNumberMapFieldV1::ReputationScores => members!(
                 source
                     .reputation_scores
                     .iter()
                     .map(|(key, value)| (key.as_str(), *value)),
-                Text,
-                Signed
+                I64
             ),
             WorldNumberMapFieldV1::MainTokenTreasuryBalances => members!(
                 source
                     .main_token_treasury_balances
                     .iter()
                     .map(|(key, value)| (key.as_str(), *value)),
-                Text,
-                Unsigned
+                U64
             ),
             WorldNumberMapFieldV1::MainTokenClaimNonces => members!(
                 source
                     .main_token_claim_nonces
                     .iter()
                     .map(|(key, value)| (key.as_str(), *value)),
-                Text,
-                Unsigned
+                U64
             ),
             WorldNumberMapFieldV1::MainTokenTransferNonces => members!(
                 source
                     .main_token_transfer_nonces
                     .iter()
                     .map(|(key, value)| (key.as_str(), *value)),
-                Text,
-                Unsigned
+                U64
             ),
             WorldNumberMapFieldV1::NodeRedeemNonces => members!(
                 source
                     .node_redeem_nonces
                     .iter()
                     .map(|(key, value)| (key.as_str(), *value)),
-                Text,
-                Unsigned
+                U64
             ),
             WorldNumberMapFieldV1::GovernanceAuthorizationNonces => members!(
                 source
                     .governance_authorization_nonces
                     .iter()
                     .map(|(key, value)| (key.as_str(), *value)),
-                Text,
-                Unsigned
+                U64
             ),
         }
     }
@@ -300,32 +245,33 @@ pub fn read_world_number_map_v1<
     key: WorldNumberMapKeyRefV1<'_>,
     context: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
 ) -> Result<Option<WorldNumberV1>, ValueTreeError> {
-    context.check()?;
-    field.check_key(key)?;
-    let descriptor = field.descriptor()?;
-    let metadata = WorldFieldKeyV1::new(descriptor, WorldFieldRecordKindV1::Metadata, None)
-        .map_err(ValueTreeError::Invalid)?;
-    let root = context
-        .lookup(&metadata)?
-        .ok_or(ValueTreeError::Invalid("world number map missing metadata"))?;
-    context.records().presence(&root, &metadata, 0)?;
-    let (key, bytes) = match key {
-        WorldNumberMapKeyRefV1::Text(key) => {
-            context.key(descriptor, WorldFieldRecordKindV1::Entry, key)?
+    let validation = field.check_key(key);
+    let signed = field.signed();
+    let decode = |root: &[u8; 32],
+                  encoded: &WorldFieldKeyV1,
+                  bytes: u64,
+                  ctx: &mut WorldFieldReadContextV1<'_, M, R, E, C>| {
+        if signed {
+            ctx.records()
+                .quantity(root, encoded, bytes)
+                .map(WorldNumberV1::Signed)
+        } else {
+            ctx.records()
+                .unsigned(root, encoded, bytes)
+                .map(WorldNumberV1::Unsigned)
         }
-        WorldNumberMapKeyRefV1::Action(key) => {
-            context.key(descriptor, WorldFieldRecordKindV1::Entry, &key)?
+    };
+    match key {
+        WorldNumberMapKeyRefV1::Text(k) => {
+            read_authenticated_entry_v1(field, SparseKeyV1::checked(k, validation), context, decode)
         }
-    };
-    let Some(root) = context.lookup(&key)? else {
-        return Ok(None);
-    };
-    let value = if field.signed() {
-        WorldNumberV1::Signed(context.records().quantity(&root, &key, bytes)?)
-    } else {
-        WorldNumberV1::Unsigned(context.records().unsigned(&root, &key, bytes)?)
-    };
-    Ok(Some(value))
+        WorldNumberMapKeyRefV1::Action(k) => read_authenticated_entry_v1(
+            field,
+            SparseKeyV1::checked(&k, validation),
+            context,
+            decode,
+        ),
+    }
 }
 
 #[path = "incremental_world_number_maps_overlay.rs"]
