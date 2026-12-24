@@ -9,6 +9,7 @@ import {
   resolveEffectiveSpatialCrises,
 } from "./pixel_world_beacons_crises.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
 import {
   isDepotDegraded,
   resolveLocationDepotRecord,
@@ -31,15 +32,16 @@ function hashSeed(id) {
 export function seedSpriteBodyObstacles(renderState, width, height, cameraState) {
   const bounds = renderState?.world_bounds;
   if (!bounds) return [];
+  const s = resolveSemanticZoomProfile(cameraState).spriteScale;
   const rects = [];
   const pushBox = (pt, rx, ry) => {
     if (!pt || pt.x < -40 || pt.x > width + 40 || pt.y < -40 || pt.y > height + 40) return;
     rects.push({
       isSpriteBody: true,
-      left: Math.round(pt.x - rx),
-      top: Math.round(pt.y - ry),
-      right: Math.round(pt.x + rx),
-      bottom: Math.round(pt.y + ry),
+      left: Math.round(pt.x - rx * s),
+      top: Math.round(pt.y - ry * s),
+      right: Math.round(pt.x + rx * s),
+      bottom: Math.round(pt.y + ry * s),
     });
   };
 
@@ -360,11 +362,12 @@ export function drawSegmentedDepotCapacityRing(
   depotInfo,
   isPrimary = false,
   animationMs = 0,
+  spriteScale = 1,
 ) {
   if (!point || !depotInfo || depotInfo.pct === null || typeof context.arc !== "function") return;
   const totalSegs = 12;
   const litSegs = clamp(Math.round((depotInfo.pct / 100) * totalSegs), depotInfo.pct > 0 ? 1 : 0, totalSegs);
-  const radius = isPrimary ? 24.5 : 22;
+  const radius = (isPrimary ? 24.5 : 22) * (Number(spriteScale) || 1);
   const step = (Math.PI * 2) / totalSegs;
   const gap = 0.13;
   const startBase = -Math.PI / 2;
@@ -381,10 +384,10 @@ export function drawSegmentedDepotCapacityRing(
       context.strokeStyle = degraded
         ? `rgba(251, 146, 60, ${(0.95 * warnPulse).toFixed(2)})`
         : (isPrimary ? "rgba(52, 211, 153, 0.94)" : "rgba(45, 212, 191, 0.9)");
-      context.lineWidth = 2.6;
+      context.lineWidth = 2.6 * clamp(Number(spriteScale) || 1, 0.85, 1.35);
     } else {
       context.strokeStyle = degraded ? "rgba(251, 146, 60, 0.18)" : "rgba(148, 163, 184, 0.2)";
-      context.lineWidth = 1.8;
+      context.lineWidth = 1.8 * clamp(Number(spriteScale) || 1, 0.85, 1.35);
     }
     context.stroke();
   }
@@ -430,7 +433,8 @@ export function drawSelectedEntityFocalReticle(
       ? "rgba(52, 211, 153, 0.2)"
       : "rgba(251, 191, 36, 0.2)";
 
-  const r = sel.kind === "location" ? 33 : 29;
+  const s = resolveSemanticZoomProfile(cameraState).spriteScale;
+  const r = (sel.kind === "location" ? 33 : 29) * s;
   const rot = (animationMs / 3200) * Math.PI * 2;
 
   if (typeof context.save === "function") context.save();

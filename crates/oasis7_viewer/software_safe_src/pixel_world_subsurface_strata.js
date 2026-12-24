@@ -3,6 +3,7 @@
 // and rover convoy directional exhaust wakes / field sensor beams.
 
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
 import { resolveCanvasRightSafeLimit } from "./pixel_world_tactical_units.js";
 
 const SUBSURFACE_OVERLAY_KEY = "__OASIS7_SUBSURFACE_STRATA_OVERLAY__";
@@ -108,17 +109,21 @@ export function drawSubsurfaceStrataOverlay(
   animationMs,
   width = 1440,
   drawPillLabelFn = null,
+  height = 900,
+  cameraState = null,
 ) {
   const sub = resolveLocationSubsurfaceState(location, renderState);
   if (sub.mode === "none" || !point) return sub;
 
+  const zoomProfile = resolveSemanticZoomProfile(cameraState);
   const rightSafe = resolveCanvasRightSafeLimit(width);
-  const showTag = point.x <= rightSafe + 10;
+  const showTag = (isSelected || isHovered || zoomProfile.showSubsurfacePills)
+    && isCanvasEntityWithinVisibleStage(point, width, height, rightSafe);
 
   if (sub.mode === "revealed") {
     const isSalvage = sub.tier === "ancient_salvage_cache";
     const pulse = 1 + 0.035 * Math.sin((animationMs / 460) + 0.7);
-    const outerR = (isSelected || isHovered ? 38 : 35) * pulse;
+    const outerR = (isSelected || isHovered ? 38 : 35) * pulse * zoomProfile.spriteScale;
     const innerR = outerR * 0.76;
 
     if (typeof context.save === "function") context.save();
@@ -173,7 +178,7 @@ export function drawSubsurfaceStrataOverlay(
         : (isZh ? "⬡ 富矿袋已揭晓" : "⬡ Geode Revealed");
       const halfW = Math.ceil(tag.length * (isZh ? 5.8 : 4.1) + 12);
       const safeX = clamp(point.x, halfW + 8, Math.max(halfW + 8, rightSafe - halfW - 4));
-      drawPillLabelFn(context, tag, safeX, point.y + 39, {
+      drawPillLabelFn(context, tag, safeX, Math.round(point.y + 36 * zoomProfile.spriteScale + 4), {
         borderColor: isSalvage ? "rgba(251, 191, 36, 0.88)" : "rgba(192, 132, 252, 0.88)",
         textColor: isSalvage ? "#fef3c7" : "#f3e8ff",
         bgColor: isSalvage ? "rgba(38, 24, 8, 0.92)" : "rgba(29, 14, 46, 0.92)",
@@ -183,7 +188,7 @@ export function drawSubsurfaceStrataOverlay(
   }
 
   // Unrevealed seismic layer: neutral cyan-slate sonar scan ring (zero oracle leakage)
-  const scanR = isSelected || isHovered ? 36 : 33;
+  const scanR = (isSelected || isHovered ? 36 : 33) * zoomProfile.spriteScale;
   const sweepAngle = ((animationMs / 1600) % 1) * Math.PI * 2;
   if (typeof context.save === "function") context.save();
   if (typeof context.arc === "function") {
@@ -218,7 +223,7 @@ export function drawSubsurfaceStrataOverlay(
     const tag = isZh ? "◎ 待勘探岩层" : "◎ Unsurveyed Strata";
     const halfW = Math.ceil(tag.length * (isZh ? 5.8 : 4.1) + 12);
     const safeX = clamp(point.x, halfW + 8, Math.max(halfW + 8, rightSafe - halfW - 4));
-    drawPillLabelFn(context, tag, safeX, point.y + 39, {
+    drawPillLabelFn(context, tag, safeX, Math.round(point.y + 35 * zoomProfile.spriteScale + 4), {
       borderColor: "rgba(56, 189, 248, 0.78)",
       textColor: "#bae6fd",
       bgColor: "rgba(7, 24, 36, 0.92)",

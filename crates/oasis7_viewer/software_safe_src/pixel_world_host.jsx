@@ -24,7 +24,7 @@ import { pixelWorldHotspotGlyphSize, pixelWorldHotspotStyle } from "./pixel_worl
 import { PixelWorldRendererTargets } from './pixel_world_renderer_targets.jsx';
 import { focusViewerAnchor, focusViewerPanel } from "./viewer_navigation.jsx";
 import { PixelWorldHostDiagnostics, describePixelWorldStageFallback } from "./pixel_world_host_diagnostics.jsx";
-import { PixelWorldFocusMinimapCard, PixelWorldFocusRail, PixelWorldTacticalRadar, formatPixelWorldEntitySpatialTag, formatPixelWorldHoverLabel } from "./pixel_world_radar_minimap.jsx";
+import { PixelWorldFocusMinimapCard, PixelWorldFocusRail, PixelWorldTacticalRadar, PixelWorldZoomTierControls, formatPixelWorldEntitySpatialTag, formatPixelWorldHoverLabel } from "./pixel_world_radar_minimap.jsx";
 import { createPixelWorldHostRuntimeController } from "./pixel_world_host_runtime.js";
 import { settledLandmarkSummaryFromStage } from "./pixel_world_settled_landmark_stamps.js";
 import { PixelWorldObjectiveProgressMeter } from "./pixel_world_objective_vitals.jsx";
@@ -361,6 +361,7 @@ export function PixelWorldCanvasRenderer(props) {
           >
             +
           </button>
+          <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} onSetZoom={props.onSetZoom} />
           <button
             type="button"
             class="pixel-world-canvas__camera-reset"
@@ -1081,6 +1082,7 @@ export function PixelWorldHost(props) {
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
           onResetCamera={handleResetCamera}
+          onSetZoom={(z) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().setZoom(z); }}
           onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }}
           onCenterSelection={(selection) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().centerOnSelection(selection); }}
           renderInput={renderInput}

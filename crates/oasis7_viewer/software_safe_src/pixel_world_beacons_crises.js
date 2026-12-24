@@ -3,6 +3,7 @@
 // (forecast storm fronts & active crisis sectors), and owner-private rover callsigns.
 
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, withSpriteZoomTransform } from "./pixel_world_zoom_lod.js";
 import { resolveCanvasRightSafeLimit } from "./pixel_world_tactical_units.js";
 import { formatEnglishCrisisKindLabel, formatEnglishMaterialLabel } from "./pixel_world_bilingual_labels.js";
 
@@ -178,8 +179,9 @@ export function drawSpatialCrisisOverlays(
     const isSel = renderState?.selection?.kind === "spatial_crisis" && renderState?.selection?.id === crisis.id;
     const isHov = hoverSelection?.kind === "spatial_crisis" && hoverSelection?.id === crisis.id;
     const meta = describeSpatialCrisisSummary(crisis, isZh);
+    const s = resolveSemanticZoomProfile(cameraState).spriteScale;
     const pulse = 1 + 0.045 * Math.sin((animationMs / 430) + idx);
-    const r = (isSel || isHov ? 36 : 32) * pulse;
+    const r = (isSel || isHov ? 36 : 32) * pulse * s;
 
     if (typeof context.save === "function") context.save();
     if (typeof context.createRadialGradient === "function" && typeof context.arc === "function") {
@@ -226,7 +228,7 @@ export function drawSpatialCrisisOverlays(
     if ((isSel || isHov) && typeof drawCornerBracketsFn === "function") {
       drawCornerBracketsFn(context, pt.x, pt.y, 16, 4.5, isSel ? "#fde047" : "#7dd3fc", 2);
     }
-    if (pt.x <= rightSafe - 48 && typeof drawPillLabelFn === "function") {
+    if (isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe) && typeof drawPillLabelFn === "function") {
       const pillText = `${meta.chip} · ${meta.name}`;
       const halfW = Math.ceil(pillText.length * (isZh ? 5.6 : 4.1) + 12);
       const safeX = clamp(pt.x, halfW + 8, Math.max(halfW + 8, rightSafe - halfW - 4));
@@ -281,33 +283,28 @@ export function drawSiteExchangeBeacons(
       if (typeof context.restore === "function") context.restore();
     }
 
-    // Holographic trade pylon plinth + spire
-    const bob = Math.sin((animationMs / 380) + idx) * 1.4;
-    context.fillStyle = "rgba(4, 12, 20, 0.86)";
-    context.fillRect(pt.x - 10, pt.y - 8, 20, 16);
-    context.strokeStyle = isSel
-      ? "#fde047"
-      : isHov
-        ? "#38bdf8"
-        : (summary.isBuy ? "#34d399" : "#f59e0b");
-    context.lineWidth = isSel || isHov ? 2 : 1.45;
-    context.strokeRect(pt.x - 10, pt.y - 8, 20, 16);
-
-    // Hologram floating crystal obelisk above plinth
-    context.fillStyle = summary.isBuy ? "#10b981" : "#d97706";
-    context.fillRect(pt.x - 5, pt.y - 5 + bob * 0.4, 10, 10);
-    context.fillStyle = summary.isBuy ? "#a7f3d0" : "#fef08a";
-    context.fillRect(pt.x - 2.2, pt.y - 2.2 + bob * 0.4, 4.4, 4.4);
-    // Top trade antenna pip
-    context.fillRect(pt.x - 1, pt.y - 13 + bob, 2, 4);
+    const s = resolveSemanticZoomProfile(cameraState).spriteScale;
+    withSpriteZoomTransform(context, pt, s, () => {
+      const bob = Math.sin((animationMs / 380) + idx) * 1.4;
+      context.fillStyle = "rgba(4, 12, 20, 0.86)";
+      context.fillRect(pt.x - 10, pt.y - 8, 20, 16);
+      context.strokeStyle = isSel ? "#fde047" : isHov ? "#38bdf8" : (summary.isBuy ? "#34d399" : "#f59e0b");
+      context.lineWidth = isSel || isHov ? 2 : 1.45;
+      context.strokeRect(pt.x - 10, pt.y - 8, 20, 16);
+      context.fillStyle = summary.isBuy ? "#10b981" : "#d97706";
+      context.fillRect(pt.x - 5, pt.y - 5 + bob * 0.4, 10, 10);
+      context.fillStyle = summary.isBuy ? "#a7f3d0" : "#fef08a";
+      context.fillRect(pt.x - 2.2, pt.y - 2.2 + bob * 0.4, 4.4, 4.4);
+      context.fillRect(pt.x - 1, pt.y - 13 + bob, 2, 4);
+    });
 
     if ((isSel || isHov) && typeof drawCornerBracketsFn === "function") {
       drawCornerBracketsFn(context, pt.x, pt.y, 15, 4.5, isSel ? "#fde047" : "#7dd3fc", 2);
     }
-    if (pt.x <= rightSafe - 48 && typeof drawPillLabelFn === "function") {
+    if (isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe) && typeof drawPillLabelFn === "function") {
       const halfW = Math.ceil(summary.chip.length * (isZh ? 5.6 : 4.1) + 12);
       const safeX = clamp(pt.x, halfW + 8, Math.max(halfW + 8, rightSafe - halfW - 4));
-      drawPillLabelFn(context, summary.chip, safeX, pt.y + 12, {
+      drawPillLabelFn(context, summary.chip, safeX, Math.round(pt.y + 12 * s), {
         borderColor: summary.isBuy ? "rgba(52, 211, 153, 0.86)" : "rgba(251, 191, 36, 0.86)",
         textColor: summary.isBuy ? "#d1fae5" : "#fef3c7",
         bgColor: summary.isBuy ? "rgba(6, 32, 26, 0.93)" : "rgba(38, 24, 8, 0.93)",

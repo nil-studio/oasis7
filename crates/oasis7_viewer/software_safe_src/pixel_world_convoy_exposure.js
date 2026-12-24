@@ -2,6 +2,7 @@
 // warning vectors, and selected site-beacon co-located fulfillment zone rings.
 
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
 import {
   resolveCanvasRightSafeLimit,
   resolveCorridorEndpointHealth,
@@ -166,7 +167,8 @@ export function drawStormExposureTethers(
     if (exp.distLabel && typeof drawPillLabelFn === "function") {
       const mx = (cPt.x + aPt.x) * 0.5;
       const my = (cPt.y + aPt.y) * 0.5 - 8;
-      if (mx <= rightSafe - 44) {
+      const zoomProfile = resolveSemanticZoomProfile(cameraState);
+      if ((highlighted || zoomProfile.showStormExposureMidpointPills) && isCanvasEntityWithinVisibleStage({ x: mx, y: my }, width, height, rightSafe)) {
         const label = isZh ? `⚡ 锋面 ${exp.distLabel}` : `⚡ Front ${exp.distLabel}`;
         const halfW = Math.ceil(label.length * (isZh ? 5.5 : 4.1) + 10);
         const safeX = clamp(mx, halfW + 8, Math.max(halfW + 8, rightSafe - halfW - 6));

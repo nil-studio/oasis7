@@ -1,6 +1,7 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
 import { drawIndustrialExtractionAndPowerFlows } from "./pixel_world_industrial_telemetry.js";
+import { computeAnchoredZoomCamera, drawCloseUpSubGridAndInspectionPlates, isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, resolveVisibleStageCenter, seedDomHudPillObstacles } from "./pixel_world_zoom_lod.js";
 import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
 import { collectBeaconAndCrisisHitRegions, drawSiteExchangeBeacons, drawSpatialCrisisOverlays, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { drawSelectedBeaconFulfillmentRing, drawStormExposureTethers, drawSupplyConvoyPackets } from "./pixel_world_convoy_exposure.js";
@@ -141,14 +142,16 @@ function drawGrid(context, width, height, cameraState) {
 
 let activeFramePillRects = null;
 let activeFrameDims = { width: 1440, height: 900 };
+let activeFrameZoomProfile = resolveSemanticZoomProfile(null);
 
-function drawPillLabel(context, text, centerX, topY, { borderColor = "rgba(148, 163, 184, 0.42)", textColor = "#e5efe8", bgColor = "rgba(8, 15, 13, 0.86)" } = {}) {
+function drawPillLabel(context, text, centerX, topY, { borderColor = "rgba(148, 163, 184, 0.42)", textColor = "#e5efe8", bgColor = "rgba(8, 15, 13, 0.86)", compactSubPlate = false } = {}) {
   if (!text || typeof context.fillText !== "function") return;
-  const label = truncateCanvasPillText(text, 44);
-  context.font = "600 11.5px 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
-  const measured = typeof context.measureText === "function" ? context.measureText(label).width : label.length * 7.5;
-  const boxW = Math.ceil(measured + 17);
-  const boxH = 19;
+  const label = truncateCanvasPillText(text, compactSubPlate ? 38 : activeFrameZoomProfile.pillMaxUnits);
+  const fontPx = compactSubPlate ? 10 : activeFrameZoomProfile.pillFontPx;
+  context.font = `600 ${fontPx}px 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif`;
+  const measured = typeof context.measureText === "function" ? context.measureText(label).width : label.length * (fontPx * 0.65);
+  const boxW = Math.ceil(measured + (compactSubPlate ? 13 : activeFrameZoomProfile.pillPadX));
+  const boxH = compactSubPlate ? 16.5 : activeFrameZoomProfile.pillBoxH;
   const slot = activeFramePillRects
     ? resolveDeconflictedPillSlot(centerX, topY, boxW, boxH, activeFramePillRects, activeFrameDims.width, activeFrameDims.height, resolveCanvasRightSafeLimit(activeFrameDims.width))
     : { centerX, left: Math.round(centerX - boxW / 2), top: Math.round(topY) };
@@ -175,7 +178,7 @@ function drawTerrainFragments(context, renderState, width, height, cameraState, 
   if (!bounds) return;
   const zoom = clamp(Number(cameraState?.zoom) || 1, 0.6, 3.5);
   const fragments = (renderState.fragment_terrain || []).slice(0, 96);
-  const showCompoundTag = fragments.length <= 12 || zoom >= 1.25;
+  const showCompoundTag = activeFrameZoomProfile.showMineralPills && (fragments.length <= 12 || zoom >= 1.25);
   const sel = renderState.selection;
   for (const [idx, patch] of fragments.entries()) {
     const pt = toCanvasPoint(patch.pos, bounds, width, height, cameraState);
@@ -183,7 +186,7 @@ function drawTerrainFragments(context, renderState, width, height, cameraState, 
     const isHovered = hoverSelection?.kind === "fragment" && hoverSelection.id === patch.id;
     const isOwnerSelected = sel?.kind === "location" && Boolean(patch.location_id) && sel.id === patch.location_id;
     drawCrystallineOreFragment(
-      context, patch, pt, idx, zoom, isHovered, isOwnerSelected, isZh, showCompoundTag, drawPillLabel, drawCornerBrackets,
+      context, patch, pt, idx, zoom, isHovered, isOwnerSelected, isZh, showCompoundTag, drawPillLabel, drawCornerBrackets, width, height,
     );
   }
 }
@@ -197,7 +200,7 @@ function drawMicroDepotHalos(context, renderState, width, height, cameraState, a
     const pt = toCanvasPoint(depot.pos, bounds, width, height, cameraState);
     if (!pt) continue;
     const radiusCm = Number(depot.service_radius_cm ?? depot.serviceRadiusCm) || 600000;
-    const radiusPx = clamp((radiusCm / worldSpanW) * (width * 0.84) * zoom, 32, 130);
+    const radiusPx = clamp((radiusCm / worldSpanW) * (width * 0.84) * zoom, 24, 290);
     const rem = Number(depot.throughput_remaining_units ?? depot.throughputRemainingUnits);
     const lim = Number(depot.throughput_limit_units_per_epoch ?? depot.throughputLimitUnitsPerEpoch);
     const pct = Number.isFinite(rem) && Number.isFinite(lim) && lim > 0
@@ -226,7 +229,7 @@ function drawMicroDepotHalos(context, renderState, width, height, cameraState, a
 
     // Industrial throughput & upkeep capacity gauge docked on halo crest
     const rightLimit = resolveCanvasRightSafeLimit(width);
-    if (pct !== null && pt.x <= rightLimit + 14) {
+    if (pct !== null && (degraded || activeFrameZoomProfile.showNominalDepotCapPills) && isCanvasEntityWithinVisibleStage(pt, width, height, rightLimit)) {
       const capText = isZh
         ? `${degraded ? "⚠ " : ""}储运 ${pct}%${unpaid ? "·欠费" : ""}`
         : `${degraded ? "! " : ""}Cap ${pct}%${unpaid ? "·unpaid" : ""}`;
@@ -341,8 +344,8 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
     context.stroke();
 
     // Route haul distance & throughput status callout
-    const showNominalCorridorPill = (renderState.links || []).length <= 4 && Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y) >= 135;
-    if (associated || blocked || degraded || showNominalCorridorPill) {
+    const showNominalCorridorPill = activeFrameZoomProfile.showNominalCorridorPills && (renderState.links || []).length <= 4 && Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y) >= 135;
+    if (blocked || degraded || (associated && activeFrameZoomProfile.showNominalCorridorPills) || showNominalCorridorPill) {
       const distText = formatWorldRouteDistance(link.from, link.to);
       const pctSegment = endpointHealth.worstPct !== null ? `${endpointHealth.worstPct}%` : "";
       const hazardPrefix = blocked
@@ -352,7 +355,7 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
           : (showNominalCorridorPill && !associated ? (isZh ? "✓ 畅通" : "✓ Flow") : "");
       const callout = [hazardPrefix, pctSegment, distText].filter(Boolean).join(" · ");
       const rightLimit = resolveCanvasRightSafeLimit(width);
-      if (callout && midX <= rightLimit + 14) {
+      if (callout && isCanvasEntityWithinVisibleStage({ x: midX, y: midY }, width, height, rightLimit)) {
         let pillY = midY - 24;
         for (const agent of renderState.agents || []) {
           const apt = toCanvasPoint(agent.pos, bounds, width, height, cameraState);
@@ -445,7 +448,7 @@ function drawModulesAndStamps(context, renderState, width, height, cameraState, 
     const isHovered = hoverSelection?.kind === "module_visual" && hoverSelection?.id === mod.id;
     const label = pixelWorldReadableModuleLabel(mod, mod.id, isZh);
     drawIndustrialFacilityModule(
-      context, mod, pt, idx, isSelected, isHovered, isZh, animationMs, label, drawPillLabel, drawCornerBrackets, width,
+      context, mod, pt, idx, isSelected, isHovered, isZh, animationMs, label, drawPillLabel, drawCornerBrackets, width, height, cameraState,
     );
   }
 
@@ -532,13 +535,15 @@ function drawBridgeFrame(
 
   const { width, height } = syncLogicalCanvasSize(canvas, context);
   activeFrameDims = { width, height };
-  activeFramePillRects = seedSpriteBodyObstacles(renderState, width, height, cameraState);
+  activeFrameZoomProfile = resolveSemanticZoomProfile(cameraState);
+  activeFramePillRects = seedDomHudPillObstacles(seedSpriteBodyObstacles(renderState, width, height, cameraState), canvas, width, height);
   const isZh = isZhRenderState(renderState);
   const alphaFor = (layer) => (isLayerDimmedBySpotlight(spotlightFilter, layer) ? 0.22 : 1);
   context.clearRect(0, 0, width, height);
 
   drawPlanetaryAtmosphereAndContours(context, renderState, width, height, cameraState);
   drawGrid(context, width, height, cameraState);
+  drawCloseUpSubGridAndInspectionPlates(context, renderState, width, height, cameraState, isZh, drawPillLabel, "subgrid");
   drawSurveyGridFiducials(context, width, height, cameraState);
   drawTacticalCoordinateAxes(context, renderState, width, height, cameraState, pointerPoint, hoverSelection);
 
@@ -577,10 +582,10 @@ function drawBridgeFrame(
     const isSelected = renderState.selection?.kind === "location" && renderState.selection?.id === location.id;
     const isHovered = hoverSelection?.kind === "location" && hoverSelection?.id === location.id;
     const locLabel = pixelWorldReadableLocationLabel(location, location.id, isZh);
-    drawSubsurfaceStrataOverlay(context, location, point, renderState, isSelected, isHovered, isZh, animationMs, width, drawPillLabel);
-    drawSegmentedDepotCapacityRing(context, point, resolveLocationDepotRecord(location, renderState), location.marker_role === "primary_hub", animationMs);
+    drawSubsurfaceStrataOverlay(context, location, point, renderState, isSelected, isHovered, isZh, animationMs, width, drawPillLabel, height, cameraState);
+    drawSegmentedDepotCapacityRing(context, point, resolveLocationDepotRecord(location, renderState), location.marker_role === "primary_hub", animationMs, activeFrameZoomProfile.spriteScale);
     drawTacticalLocationHub(
-      context, location, point, renderState, isSelected, isHovered, isZh, animationMs, locLabel, width, drawPillLabel, drawCornerBrackets,
+      context, location, point, renderState, isSelected, isHovered, isZh, animationMs, locLabel, width, drawPillLabel, drawCornerBrackets, height, cameraState,
     );
   }
 
@@ -600,6 +605,7 @@ function drawBridgeFrame(
 
   context.globalAlpha = 1;
   drawSelectedEntityFocalReticle(context, renderState, width, height, cameraState, animationMs);
+  drawCloseUpSubGridAndInspectionPlates(context, renderState, width, height, cameraState, isZh, drawPillLabel, "plates");
   drawOffscreenTargetWayfinders(context, renderState, width, height, cameraState, isZh, hoverSelection, drawPillLabel);
   activeFramePillRects = null;
   drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh, pointerPoint, hoverSelection);
@@ -663,13 +669,17 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     });
   }
 
-  function stepZoom(factor) {
+  function applyTargetZoom(targetZoom, anchorPoint = null) {
     if (!mountedCanvas) return;
-    const nextZoom = Number(clamp(cameraState.zoom * factor, 0.6, 3.5).toFixed(3));
-    if (Math.abs(nextZoom - cameraState.zoom) < 0.001) return;
-    cameraState = { ...cameraState, zoom: nextZoom };
+    const { width, height } = logicalDimensions(mountedCanvas);
+    const nextCam = computeAnchoredZoomCamera(cameraState, targetZoom, width, height, anchorPoint, resolveCanvasRightSafeLimit(width));
+    if (Math.abs(nextCam.zoom - cameraState.zoom) < 0.001 && nextCam.pan_x_px === cameraState.pan_x_px && nextCam.pan_y_px === cameraState.pan_y_px) return;
+    cameraState = nextCam;
     renderCurrentFrame();
     emitCameraState();
+  }
+  function stepZoom(factor, anchorPoint = null) {
+    applyTargetZoom(cameraState.zoom * factor, anchorPoint);
   }
 
   function findEntityWorldPos(hit) {
@@ -700,10 +710,11 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       { zoom: cameraState.zoom, pan_x_px: 0, pan_y_px: 0 },
     );
     if (!unpanned) return false;
+    const stageCenter = resolveVisibleStageCenter(width, height, resolveCanvasRightSafeLimit(width));
     cameraState = {
       ...cameraState,
-      pan_x_px: Math.round((width / 2) - unpanned.x),
-      pan_y_px: Math.round((height / 2) - unpanned.y),
+      pan_x_px: Math.round(stageCenter.x - unpanned.x),
+      pan_y_px: Math.round(stageCenter.y - unpanned.y),
     };
     renderCurrentFrame();
     emitCameraState();
@@ -728,6 +739,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     const nextRegions = [];
 
     const zoom = clamp(Number(cameraState?.zoom) || 1, 0.6, 3.5);
+    const sHit = resolveSemanticZoomProfile(cameraState).spriteScale;
     for (const patch of (renderState.fragment_terrain || []).slice(0, 96)) {
       if (!patch?.id) continue;
       const point = toCanvasPoint(patch.pos, renderState.world_bounds, width, height, cameraState);
@@ -1050,7 +1062,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     };
     boundWheel = (event) => {
       event.preventDefault();
-      stepZoom(event.deltaY < 0 ? 1.12 : 0.89);
+      stepZoom(event.deltaY < 0 ? 1.12 : 0.89, eventPoint(canvas, event));
     };
     boundClick = (event) => {
       if (suppressNextClick) {
@@ -1141,6 +1153,9 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     },
     zoomOut() {
       stepZoom(0.89);
+    },
+    setZoom(targetZoom) {
+      applyTargetZoom(targetZoom);
     },
     resetCamera() {
       if (!mountedCanvas) return;
