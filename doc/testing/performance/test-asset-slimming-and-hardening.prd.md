@@ -50,7 +50,7 @@ CI 测试分片规划与执行校验层（`scripts/ci-ordinary-harness-costs.jso
 - 系统设计依据：[静态成本画像驱动的 LPT 分片器与最小用例防缩水校验设计](test-asset-slimming-and-hardening.design.md#lpt-sharding-and-min-case-inventory-guard)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/ci-ordinary-harness-costs.json`](../../../scripts/ci-ordinary-harness-costs.json)、[`scripts/ci-formal-process-suites.json`](../../../scripts/ci-formal-process-suites.json)、[`scripts/tests/ci-formal-process-ordinary-and-harnesses-sharding.test.py`](../../../scripts/tests/ci-formal-process-ordinary-and-harnesses-sharding.test.py)、[`tools/oasis7-ci/tests/test_bundle_contracts.rs`](../../../tools/oasis7-ci/tests/test_bundle_contracts.rs)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`（含 `#10322` 成本配置外置、`#10460` 普通 v2 未拆分 Harness 独占投递、`#10713`/`#10740` 分片并发调优及配对设计 `test_bundle` 精确 `scope` 收敛复核）；环境：Hosted Linux CI（`workflow-governance` 分片契约测试）及本地 `oasis7-ci` `test_bundle_contracts` 契约套件；验收范围：静态成本表驱动的确定性 LPT 无交集全覆盖分片、`min_cases` 最小用例防缩水基线及 `0` 用例空跑 fail-closed 阻断（见 `AC-TST-SLIM-001`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（含 `#10322` 成本配置外置、`#10460` 普通 v2 未拆分 Harness 独占投递、`#10692` 二期测试治理全 18 子项收官、`#10777` 只读审计工具执行/跳过头演进及 `#10838`/`#10883`/`#10896`/`#10898`/`#10909` 套件与成本表校准复核）；环境：Hosted Linux CI（`workflow-governance` 分片契约测试）及本地 `oasis7-ci` `test_bundle_contracts` 契约套件；验收范围：静态成本表驱动的确定性 LPT 无交集全覆盖分片、`min_cases` 最小用例防缩水基线及 `0` 用例空跑 fail-closed 阻断（见 `AC-TST-SLIM-001`）
 - 剩余范围：无（新增/拆分测试套件按维护触发同步更新清单与成本表）
 
 <a id="ac-tst-slim-001"></a>
@@ -75,7 +75,7 @@ Trace ID: O7-REQ-276baddd-c365-44df-afa4-823165df3475
 - 系统设计依据：[只读测试线索扫描器、受保护协议回归红线与可选变异消融工作流设计](test-asset-slimming-and-hardening.design.md#readonly-test-audit-and-protected-regressions)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-governance-hygiene-test-audit.py`](../../../scripts/check-governance-hygiene-test-audit.py)、[`scripts/tests/check-governance-hygiene-test-audit.test.py`](../../../scripts/tests/check-governance-hygiene-test-audit.test.py)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（已在 `#10437`、`#10546` 与 `#10547` L0–L2 重型测试拆分及裸断言硬化中持续实战复核）；环境：Hosted Linux CI `baseline` 治理单测与离线全仓只读测试资产扫描；验收范围：纯离线只读线索诊断（零 PR 词法门禁挂载）、`Result`/`#[should_panic]`/`proptest!`/`insta`/`.unwrap_err()` 合法验证形态识别及线协议往返回归保护豁免（见 `AC-TST-SLIM-002`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（已在 `#10437`、`#10546`、`#10547`、`#10692` 及 `#10896`/`#10898` 测试资产合并瘦身与裸断言硬化中持续实战复核，并对齐 PR `#10777` `check-governance-hygiene-test-audit.py` 可选工具 `executed`/`skipped` 诊断头与预检提示增强及 `#10883` 新拆包扫描对齐）；环境：Hosted Linux CI `baseline` 治理单测与离线全仓只读测试资产扫描；验收范围：纯离线只读线索诊断（零 PR 词法门禁挂载）、`Result`/`#[should_panic]`/`proptest!`/`insta`/`.unwrap_err()` 合法验证形态识别及线协议往返回归保护豁免（见 `AC-TST-SLIM-002`）
 - 剩余范围：无
 
 <a id="ac-tst-slim-002"></a>

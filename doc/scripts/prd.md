@@ -160,7 +160,7 @@ Trace ID: O7-REQ-84facb73-fa1f-4af3-9d4a-a044e1e75b47
 - 系统设计依据：[Worktree 隔离 Harness 启动栈与状态流](design.md#worktree-isolated-harness)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/worktree-harness.sh`](../../scripts/worktree-harness.sh)、[`scripts/run-launcher-stack.sh`](../../scripts/run-launcher-stack.sh)、[`scripts/run-producer-playtest.sh`](../../scripts/run-producer-playtest.sh)、[`scripts/tests/worktree-harness-contract.test.sh`](../../scripts/tests/worktree-harness-contract.test.sh)、[`scripts/tests/worktree-harness-lifecycle.test.sh`](../../scripts/tests/worktree-harness-lifecycle.test.sh)、[`scripts/tests/worktree-harness-lifecycle-races.test.sh`](../../scripts/tests/worktree-harness-lifecycle-races.test.sh)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`（含 `#10565` 启动栈切换权威服务结果消费与 `#10663` 旧 Viewer 交付入口清退复核）；环境：Hosted Linux CI `baseline` Shell 契约套件与本地 `worktree-harness-{contract,lifecycle,lifecycle-races}.test.sh` 并行隔离回归；验收范围：按 worktree 派生端口组/bundle/日志/node ID/浏览器会话、`state.json` 与 `session.meta` 原子发布、PID+PGID+leader 身份核验终止及共享 watchdog 超时保护（承接 `AC-4/9/10/11`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（含 `#10565` 启动栈切换权威服务结果消费、`#10663` 旧 Viewer 交付入口清退及 PR `#10798` `run-launcher-stack.sh` 退役旧 `builtin_llm` 决策源切流 `provider_backed` 复核）；环境：Hosted Linux CI `baseline` Shell 契约套件与本地 `worktree-harness-{contract,lifecycle,lifecycle-races}.test.sh` 并行隔离回归；验收范围：按 worktree 派生端口组/bundle/日志/node ID/浏览器会话、`state.json` 与 `session.meta` 原子发布、PID+PGID+leader 身份核验终止及共享 watchdog 超时保护（承接 `AC-4/9/10/11`）
 - 剩余范围：无（新增 wrapper 按下沉注入契约接入并受生命周期回归约束）
 
 <a id="req-scr-003"></a>

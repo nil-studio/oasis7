@@ -4,10 +4,10 @@
 - 状态：`active`
 - owner_role：`producer_system_designer`
 - module：`engineering`
-- last_reviewed_at：2026-12-23
+- last_reviewed_at：2026-12-24
 - 上游：[工程域 PRD](../prd.md#PRD-ENGINEERING-035)
 - 配对设计：[系统设计](private-context.design.md)
-- 审读基线：`nil-studio/oasis7@fbef6e77e2dc191b8f80cc86f35e522e7179a86e`
+- 审读基线：`nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`
 
 ## 目标与边界
 
@@ -35,7 +35,7 @@ Trace ID: O7-REQ-25e3b88f-77e1-423f-bb4b-059ef623e335
 - 系统设计依据：[DES-PC-001](private-context.design.md#DES-PC-001)
 - 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_context/src/model.rs`](../../../crates/oasis7_context/src/model.rs)、[`crates/oasis7_context/src/application.rs`](../../../crates/oasis7_context/src/application.rs)、[`crates/oasis7_context/tests/cli.rs`](../../../crates/oasis7_context/tests/cli.rs)、[`crates/oasis7_local_signer/tests/context_cli.rs`](../../../crates/oasis7_local_signer/tests/context_cli.rs)、[验证手册](private-context.manual.md#TEST-PC-001)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@fbef6e77e2dc191b8f80cc86f35e522e7179a86e`（含 `#4580` 双入口与三类条目落地、`#10270` 与 `#10399` `context_cli` 双入口契约断言硬化；Hosted Linux CI `workspace-support-other` Run `50808146437` 与 `macos-15` `fleet-health` Full Run `50621503188` 通过）；环境：Hosted Linux CI、Hosted `macos-15` CI 与本地 `oasis7_context`/`oasis7_local_signer` 契约测试套件；验收范围：无 signer 安装夹具下双 CLI 业务结果与错误码等价、未知子命令零回退、三类条目单文件操作及严格 JSON front matter 校验（见 `AC-PC-001`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（含 `#4580` 双入口与三类条目落地、`#10270`/`#10399`/`#10896` `context_cli` 与 L0 契约断言硬化；Hosted Linux CI `workspace-support-other` Run `50808146437` 与 `macos-15` `fleet-health` Full Run `50621503188` 通过）；环境：Hosted Linux CI、Hosted `macos-15` CI 与本地 `oasis7_context`/`oasis7_local_signer` 契约测试套件；验收范围：无 signer 安装夹具下双 CLI 业务结果与错误码等价、未知子命令零回退、三类条目单文件操作及严格 JSON front matter 校验（见 `AC-PC-001`）
 - 剩余范围：无（仓库工程契约与 Linux/macOS 虚构夹具 CI 验证已闭环；开发者本机按需安装与真实私有库录入属运行期日常使用，Windows、GUI、MCP 与远程服务按首版排除范围不纳入本契约）
 
 <a id="REQ-PC-002"></a>
@@ -54,7 +54,7 @@ Trace ID: O7-REQ-18ede8f0-1801-4642-bab5-25827ccb3ebe
 - 系统设计依据：[DES-PC-002](private-context.design.md#DES-PC-002)
 - 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_context/src/store.rs`](../../../crates/oasis7_context/src/store.rs)、[`crates/oasis7_context/src/fs.rs`](../../../crates/oasis7_context/src/fs.rs)、[`crates/oasis7_context/src/editor.rs`](../../../crates/oasis7_context/src/editor.rs)、[`crates/oasis7_context/tests/core.rs`](../../../crates/oasis7_context/tests/core.rs)、[`crates/oasis7_context/tests/cli.rs`](../../../crates/oasis7_context/tests/cli.rs)、[验证手册](private-context.manual.md#TEST-PC-002)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@fbef6e77e2dc191b8f80cc86f35e522e7179a86e`（含 `#4580` 条件写与 `O_NOFOLLOW` 目录句柄防替换、`#4583` macOS 锁创建修复；Hosted Linux CI Run `50808146437`、`macos-15` Full Run `50621503188` 及本地 `fs::tests`/`store::tests`/`tests/core.rs` 全绿）；环境：Hosted Linux CI、Hosted `macos-15` CI 与本地文件系统并发故障注入测试；验收范围：`sha256` revision 并发更新互斥、`edit` 冲突私有草稿保留、末端软硬链接/FIFO/越界 ID 拒绝、字节与条目双容量上限及 staging/发布故障 `effect` 回执（见 `AC-PC-002`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（含 `#4580` 条件写与 `O_NOFOLLOW` 目录句柄防替换、`#4583` macOS 锁创建修复及 PR `#10896` `tests/core.rs` 断言强化；Hosted Linux CI Run `50808146437`、`macos-15` Full Run `50621503188` 及本地 `fs::tests`/`store::tests`/`tests/core.rs` 全绿）；环境：Hosted Linux CI、Hosted `macos-15` CI 与本地文件系统并发故障注入测试；验收范围：`sha256` revision 并发更新互斥、`edit` 冲突私有草稿保留、末端软硬链接/FIFO/越界 ID 拒绝、字节与条目双容量上限及 staging/发布故障 `effect` 回执（见 `AC-PC-002`）
 - 剩余范围：无（仓库工程契约与 Linux/macOS 虚构夹具 CI 验证已闭环；开发者本机按需安装与真实私有库录入属运行期日常使用，Windows、GUI、MCP 与远程服务按首版排除范围不纳入本契约）
 
 <a id="REQ-PC-003"></a>
@@ -73,7 +73,7 @@ updated_at 是保存声明，verification 是事实检查声明。检查声明�
 - 系统设计依据：[DES-PC-003](private-context.design.md#DES-PC-003)
 - 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_context/src/format.rs`](../../../crates/oasis7_context/src/format.rs)、[`crates/oasis7_context/tests/core.rs`](../../../crates/oasis7_context/tests/core.rs)、[验证手册](private-context.manual.md#TEST-PC-003)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@fbef6e77e2dc191b8f80cc86f35e522e7179a86e`（含 `#4580` 规范业务摘要与声明年龄语义落地；Hosted Linux CI Run `50808146437`、`macos-15` Full Run `50621503188` 及本地 `canonical_contract_vector`/`cas_and_verification` 全绿）；环境：Hosted Linux CI、Hosted `macos-15` CI 与本地确定性向量单测；验收范围：`updated_at` 与 `verification` 分离、正文/事实元数据/凭据引用/关系变更触发 `subject mismatch`、固定摘要向量及声明过期状态判定（见 `AC-PC-003`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（含 `#4580` 规范业务摘要与声明年龄语义落地及 PR `#10896` `tests/core.rs` 断言强化；Hosted Linux CI Run `50808146437`、`macos-15` Full Run `50621503188` 及本地 `canonical_contract_vector`/`cas_and_verification` 全绿）；环境：Hosted Linux CI、Hosted `macos-15` CI 与本地确定性向量单测；验收范围：`updated_at` 与 `verification` 分离、正文/事实元数据/凭据引用/关系变更触发 `subject mismatch`、固定摘要向量及声明过期状态判定（见 `AC-PC-003`）
 - 剩余范围：无（仓库工程契约与 Linux/macOS 虚构夹具 CI 验证已闭环；开发者本机按需安装与真实私有库录入属运行期日常使用，Windows、GUI、MCP 与远程服务按首版排除范围不纳入本契约）
 
 <a id="REQ-PC-004"></a>
@@ -92,7 +92,7 @@ Trace ID: O7-REQ-67edf2d1-5b94-4cfa-b360-9f80fce01bb2
 - 系统设计依据：[DES-PC-004](private-context.design.md#DES-PC-004)
 - 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_context/src/git.rs`](../../../crates/oasis7_context/src/git.rs)、[`crates/oasis7_context/src/git/identity.rs`](../../../crates/oasis7_context/src/git/identity.rs)、[`crates/oasis7_context/src/git/metadata_tests.rs`](../../../crates/oasis7_context/src/git/metadata_tests.rs)、[`crates/oasis7_context/tests/git.rs`](../../../crates/oasis7_context/tests/git.rs)、[验证手册](private-context.manual.md#TEST-PC-004)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@fbef6e77e2dc191b8f80cc86f35e522e7179a86e`（含 `#4580` 离线原始 Git 查询、`#5444` 历史恢复契约与 `#6188` CI 基础镜像固化支持 `--no-lazy-fetch`/`--no-replace-objects` 的固定路径 Git；Hosted Linux CI `workspace-support-other` Run `50808146437` 与 `macos-15` `fleet-health` Full Run `50621503188` 全量通过）；环境：Hosted Linux CI（预制离线 Git 镜像）与 Hosted `macos-15` CI；验收范围：固定路径离线 Git 能力探测、零触网与禁 filter/fsmonitor/replace-objects、`.git` 句柄防偷换、浅库/缺对象 `HISTORY_INCOMPLETE` 及同 `store_id` 条件写恢复不重置历史（见 `AC-PC-004`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（含 `#4580` 离线原始 Git 查询、`#5444` 历史恢复契约、`#6188` CI 基础镜像固化支持 `--no-lazy-fetch`/`--no-replace-objects` 的固定路径 Git 及 PR `#10896` `tests/{core,git}.rs` 断言强化；Hosted Linux CI `workspace-support-other` Run `50808146437` 与 `macos-15` `fleet-health` Full Run `50621503188` 全量通过）；环境：Hosted Linux CI（预制离线 Git 镜像）与 Hosted `macos-15` CI；验收范围：固定路径离线 Git 能力探测、零触网与禁 filter/fsmonitor/replace-objects、`.git` 句柄防偷换、浅库/缺对象 `HISTORY_INCOMPLETE` 及同 `store_id` 条件写恢复不重置历史（见 `AC-PC-004`）
 - 剩余范围：无（仓库工程契约与 Linux/macOS 虚构夹具 CI 验证已闭环；开发者本机按需安装与真实私有库录入属运行期日常使用，Windows、GUI、MCP 与远程服务按首版排除范围不纳入本契约）
 
 <a id="REQ-PC-005"></a>
@@ -111,7 +111,7 @@ Trace ID: O7-REQ-765a6466-55ab-4947-a39d-a2e2e3a48361
 - 系统设计依据：[DES-PC-005](private-context.design.md#DES-PC-005)
 - 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_context/src/snapshot.rs`](../../../crates/oasis7_context/src/snapshot.rs)、[`crates/oasis7_context/src/snapshot_tests.rs`](../../../crates/oasis7_context/src/snapshot_tests.rs)、[`crates/oasis7_secure_envelope/src/lib.rs`](../../../crates/oasis7_secure_envelope/src/lib.rs)、[`crates/oasis7_context/tests/cli.rs`](../../../crates/oasis7_context/tests/cli.rs)、[验证手册](private-context.manual.md#TEST-PC-005)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@fbef6e77e2dc191b8f80cc86f35e522e7179a86e`（含 `#4580` Argon2id + XChaCha20-Poly1305 独立 `kind` 加密快照、`#5444` 恢复保护及 `#10399` `snapshot_tests` 断言硬化；Hosted Linux CI Run `50808146437`、`macos-15` Full Run `50621503188` 及本地 `oasis7_secure_envelope` 与 `snapshot::tests` 全绿）；环境：Hosted Linux CI、Hosted `macos-15` CI 与本地加密往返/故障注入单测；验收范围：加密快照导出/检查/不存在新目录 `no-replace` 恢复、Git/锁/草稿/本机配置排除、发布前完整性阻断及旧 signer envelope 互操作（见 `AC-PC-005`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（含 `#4580` Argon2id + XChaCha20-Poly1305 独立 `kind` 加密快照、`#5444` 恢复保护及 `#10399`/`#10896` `snapshot_tests` 与 `tests/git.rs` 断言硬化；Hosted Linux CI Run `50808146437`、`macos-15` Full Run `50621503188` 及本地 `oasis7_secure_envelope` 与 `snapshot::tests` 全绿）；环境：Hosted Linux CI、Hosted `macos-15` CI 与本地加密往返/故障注入单测；验收范围：加密快照导出/检查/不存在新目录 `no-replace` 恢复、Git/锁/草稿/本机配置排除、发布前完整性阻断及旧 signer envelope 互操作（见 `AC-PC-005`）
 - 剩余范围：无（仓库工程契约与 Linux/macOS 虚构夹具 CI 验证已闭环；开发者本机按需安装与真实私有库录入属运行期日常使用，Windows、GUI、MCP 与远程服务按首版排除范围不纳入本契约）
 
 <a id="REQ-PC-006"></a>
@@ -130,7 +130,7 @@ Trace ID: O7-REQ-24e6ff03-fbfb-4ddd-af9e-4a69abdf0c2a
 - 系统设计依据：[DES-PC-006](private-context.design.md#DES-PC-006)
 - 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_context/src/cli.rs`](../../../crates/oasis7_context/src/cli.rs)、[`crates/oasis7_context/src/query.rs`](../../../crates/oasis7_context/src/query.rs)、[`crates/oasis7_context/src/passphrase.rs`](../../../crates/oasis7_context/src/passphrase.rs)、[`crates/oasis7_context/tests/privacy.rs`](../../../crates/oasis7_context/tests/privacy.rs)、[`crates/oasis7_context/tests/core.rs`](../../../crates/oasis7_context/tests/core.rs)、[验证手册](private-context.manual.md#TEST-PC-006)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@fbef6e77e2dc191b8f80cc86f35e522e7179a86e`（含 `#4580` 有界分页与终端隐私转义、`#6939` `fleet-health` 动态双平台矩阵及 `#9103` CI 元数据接线；Hosted Linux CI `workspace-support-other` Run `50808146437` 与 `macos-15` `fleet-health` Full Run `50621503188` 双平台全绿）；环境：Hosted Linux CI、Hosted `macos-15` CI 与本地 `tests/privacy.rs` / `tests/core.rs` 契约套件；验收范围：有界扫描与游标页间修改 `stale` 拒绝、损坏条目拒签完整游标、诊断零明文/口令泄露与 TTY 控制符转义、以及 Linux/macOS CI 常态化执行（见 `AC-PC-006`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（含 `#4580` 有界分页与终端隐私转义、`#6939` `fleet-health` 动态双平台矩阵、`#9103` CI 元数据接线及 PR `#10896` `tests/core.rs` 断言硬化；Hosted Linux CI `workspace-support-other` Run `50808146437` 与 `macos-15` `fleet-health` Full Run `50621503188` 双平台全绿）；环境：Hosted Linux CI、Hosted `macos-15` CI 与本地 `tests/privacy.rs` / `tests/core.rs` 契约套件；验收范围：有界扫描与游标页间修改 `stale` 拒绝、损坏条目拒签完整游标、诊断零明文/口令泄露与 TTY 控制符转义、以及 Linux/macOS CI 常态化执行（见 `AC-PC-006`）
 - 剩余范围：无（仓库工程契约与 Linux/macOS 虚构夹具 CI 验证已闭环；开发者本机按需安装与真实私有库录入属运行期日常使用，Windows、GUI、MCP 与远程服务按首版排除范围不纳入本契约）
 
 ## 首版排除范围

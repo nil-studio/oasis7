@@ -178,9 +178,10 @@ Trace ID: O7-REQ-35880ae9-b972-4892-96c1-bb9163db840c
 - 验收：[AC-BROWSER-PROVIDER-001](#ac-browser-provider-001)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BROWSER-PROVIDER-001](../../world-simulator/llm/self-supplied-model-connection.design.md#des-browser-provider-001)。
-- 实现状态：未实现
-- 实现与验证依据：现有浏览器 Runner 的模型调用接缝及 BYOK 正式适配是复用基础；不证明端侧 AI 已接入或两者已平行。
-- 剩余范围：正式端侧 provider、共同模型连接/切换接口与实际兼容设备、无远端模型调用和真实正式世界验收。
+- 实现状态：部分实现
+- 实现与验证依据：[PR #10781](https://github.com/nil-studio/oasis7/pull/10781)、[PR #10791](https://github.com/nil-studio/oasis7/pull/10791)（`6ae705d4`）、[PR #10793](https://github.com/nil-studio/oasis7/pull/10793)（`b5ea48f9`）与 [PR #10814](https://github.com/nil-studio/oasis7/pull/10814)（`a2b89293`）已在 `oasis7_viewer` 交付端侧模型能力探测与显式有界本地推理原语、统一浏览器模型 Provider/会话/Runner 契约，以及正式首局手动/端侧 AI/BYOK 三路显式选择界面、切换先停旧代与退出清理凭证回归及真实 Chromium 12 图隔离组件夹具视觉矩阵（Hosted Viewer CI 224 测试文件 / 1973 用例通过，不代签完整应用壳、真实已安装端侧模型或付费供应商调用）。
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（固定源码与 Hosted Viewer CI 组件夹具测试复核，未执行真实设备本地模型或付费 BYOK 实跑）。
+- 剩余范围：含 `a2b89293` 的正式部署候选启用、OpenRouter 等多供应商浏览器直连扩展，以及支持端侧已安装真实模型的物理设备有界委托（零远端请求）、显式授权真实 BYOK 计费运行与正式世界权威回执终验仍由 [#10774](https://github.com/nil-studio/oasis7/issues/10774)（`type:test`）与 [#6102](https://github.com/nil-studio/oasis7/issues/6102) 承接。
 
 ## 5. 验收与证据
 
