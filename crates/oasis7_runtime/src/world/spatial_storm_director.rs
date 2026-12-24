@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use oasis7_agent_api::world_geometry::ChunkCoord;
 use oasis7_world_state::spatial_storm_upside::{
-    derive_periodic_chunk_crisis_candidate_v1, SpatialStormDirectorModeV1,
+    SpatialStormDirectorModeV1, derive_periodic_chunk_crisis_candidate_v1,
 };
 
 use super::World;
