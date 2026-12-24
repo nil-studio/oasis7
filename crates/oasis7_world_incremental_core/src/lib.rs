@@ -112,6 +112,8 @@ pub mod incremental_runtime_module_authorization;
 pub mod incremental_scheduler_fields;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_semantic_key;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod incremental_sparse_table;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) mod incremental_test_pages;
 #[cfg(not(target_arch = "wasm32"))]

@@ -1,7 +1,11 @@
 //! Original map strings, not identity/account authorization or World qualification.
 use crate::{
-    incremental_field_member::*, incremental_field_presence::*,
-    incremental_field_read::WorldFieldReadContextV1, incremental_projection::WORLD_STATE_FIELDS,
+    incremental_field_member::*,
+    incremental_field_read::WorldFieldReadContextV1,
+    incremental_sparse_table::{
+        SparseTableGenesisCountersV1, SparseTableLabelsV1, SparseTableSchemaV1,
+        emit_genesis_entry_v1, emit_genesis_metadata_v1, read_authenticated_entry_v1,
+    },
     incremental_utf8_output::read_text_value,
 };
 use oasis7_formal_protocol::{
@@ -37,30 +41,27 @@ impl WorldTextMapFieldV1 {
             _ => StateNamespaceV1::Authorization,
         }
     }
-    fn descriptor(self) -> Result<FieldDescriptor, ValueTreeError> {
-        WORLD_STATE_FIELDS
-            .iter()
-            .copied()
-            .find(|field| {
-                field.name == self.name()
-                    && field.owner == FieldOwner::WorldState
-                    && field.shape == FieldShape::Map
-                    && field.destination == FieldDestination::State(self.namespace())
-            })
-            .ok_or(ValueTreeError::Invalid("world text map registration"))
-    }
 }
-fn start<W, C: FnMut() -> bool>(
-    context: &mut MemberRecordWriteContext<'_, W, C>,
-    records: &mut u64,
-) -> Result<(), MemberRecordError> {
-    if (context.cancelled)() {
-        return Err(ValueTreeError::Cancelled.into());
+impl SparseTableSchemaV1 for WorldTextMapFieldV1 {
+    fn field_name(self) -> &'static str {
+        self.name()
     }
-    *records = records
-        .checked_sub(1)
-        .ok_or(ValueTreeError::ResourceLimited("world text map records"))?;
-    Ok(())
+    fn field_shape(self) -> FieldShape {
+        FieldShape::Map
+    }
+    fn namespace(self) -> StateNamespaceV1 {
+        self.namespace()
+    }
+    fn labels(self) -> SparseTableLabelsV1 {
+        SparseTableLabelsV1 {
+            registration: "world text map registration",
+            records_limit: "world text map records",
+            count_overflow: "world text map count",
+            missing_metadata: "world text map missing metadata",
+            overlay_pool: "world text map overlay pool/class",
+            writer_key: "world text map writer key",
+        }
+    }
 }
 /// Caller admits source/batch storage and discards every emitted prefix on error.
 pub fn prepare_world_text_maps_genesis_v1<
@@ -75,28 +76,7 @@ pub fn prepare_world_text_maps_genesis_v1<
 ) -> Result<u64, MemberRecordError> {
     let mut count = 0u64;
     for field in WorldTextMapFieldV1::ALL {
-        start(context, records)?;
-        let descriptor = field.descriptor()?;
-        let metadata = write_field_metadata_v1(
-            descriptor,
-            &mut PresenceRecordWriteContext {
-                sink: &mut *context.sink,
-                memory: context.memory,
-                io: &mut *context.io,
-                key_work: &mut *context.key_work,
-                limits: PresenceRecordLimitsV1 {
-                    semantic_bytes: context.limits.semantic_bytes,
-                    record_bytes: context.limits.record_bytes,
-                },
-                cancelled: &mut context.cancelled,
-            },
-        )?;
-        crate::incremental_field_write::emit(
-            metadata.field_key,
-            metadata.value_root,
-            context,
-            sink,
-        )?;
+        let descriptor = emit_genesis_metadata_v1(field, context, records, sink)?;
         let values = match field {
             WorldTextMapFieldV1::ModuleArtifactOwners => &source.module_artifact_owners,
             WorldTextMapFieldV1::NodeIdentityBindings => &source.node_identity_bindings,
@@ -105,23 +85,18 @@ pub fn prepare_world_text_maps_genesis_v1<
             }
         };
         for (key, value) in values {
-            start(context, records)?;
-            let record = write_member_record_v1(
+            emit_genesis_entry_v1(
+                field,
                 descriptor,
-                WorldFieldRecordKindV1::Entry,
                 key.as_str(),
                 MemberPayloadRefV1::Text(value),
                 context,
-            )?;
-            crate::incremental_field_write::emit(
-                record.field_key,
-                record.value_root,
-                context,
+                SparseTableGenesisCountersV1 {
+                    remaining_records: records,
+                    emitted_entries: &mut count,
+                },
                 sink,
             )?;
-            count = count
-                .checked_add(1)
-                .ok_or(MemberRecordError::Invalid("world text map count"))?;
         }
     }
     Ok(count)
@@ -141,36 +116,25 @@ pub fn read_world_text_map_v1<
     max_payload_bytes: u64,
     output: &mut impl Write,
 ) -> Result<Option<u64>, ValueTreeError> {
-    context.check()?;
-    let descriptor = field.descriptor()?;
-    let metadata = WorldFieldKeyV1::new(descriptor, WorldFieldRecordKindV1::Metadata, None)
-        .map_err(ValueTreeError::Invalid)?;
-    let root = context
-        .lookup(&metadata)?
-        .ok_or(ValueTreeError::Invalid("world text map missing metadata"))?;
-    context.records().presence(&root, &metadata, 0)?;
-    let (key, bytes) = context.key(descriptor, WorldFieldRecordKindV1::Entry, key)?;
-    let Some(root) = context.lookup(&key)? else {
-        return Ok(None);
-    };
-    read_text_value(
-        &root,
-        &key,
-        &mut context.values,
-        MemberReadProfileV1 {
-            codec: MemberPayloadCodecV1::Text,
-            semantic_bytes: bytes,
-            limits: MemberRecordLimitsV1 {
-                semantic_bytes: context.semantic_bytes,
-                payload_bytes: max_payload_bytes,
-                record_bytes: context.record_bytes,
+    read_authenticated_entry_v1(field, key, context, |root, key, bytes, context| {
+        read_text_value(
+            root,
+            key,
+            &mut context.values,
+            MemberReadProfileV1 {
+                codec: MemberPayloadCodecV1::Text,
+                semantic_bytes: bytes,
+                limits: MemberRecordLimitsV1 {
+                    semantic_bytes: context.semantic_bytes,
+                    payload_bytes: max_payload_bytes,
+                    record_bytes: context.record_bytes,
+                },
             },
-        },
-        output,
-        "world text map UTF-8",
-        &mut context.cancelled,
-    )
-    .map(Some)
+            output,
+            "world text map UTF-8",
+            &mut context.cancelled,
+        )
+    })
 }
 #[path = "incremental_world_text_maps_overlay.rs"]
 mod overlay;
