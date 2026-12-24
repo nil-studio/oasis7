@@ -20,7 +20,7 @@ use super::super::{
     MainTokenGenesisAllocationPlan, MainTokenNodePointsBridgeDistribution, MaterialLedgerId,
     MaterialStack, NodeRewardMintRecord, NodeSettlement, ProposalId, ProposalStatus, RejectReason,
     TickConsensusRecord, WorldError, WorldEvent, WorldEventBody, WorldEventId, WorldTime,
-    main_token_bucket_unlocked_amount, util::hash_json,
+    main_token_bucket_unlocked_amount, parse_main_token_treasury_recipient, util::hash_json,
 };
 use super::World;
 use super::body::{

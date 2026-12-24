@@ -5,6 +5,7 @@ const DEFAULT_MAIN_TOKEN_DECIMALS: u8 = 9;
 pub const FROZEN_MAIN_TOKEN_INITIAL_SUPPLY: u64 = 10_000_000_000;
 pub const MAIN_TOKEN_BPS_DENOMINATOR: u32 = 10_000;
 pub const MAIN_TOKEN_NODE_ACCOUNT_PREFIX: &str = "oc:pk:";
+pub const MAIN_TOKEN_TREASURY_RECIPIENT_PREFIX: &str = "treasury:";
 
 pub const MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD: &str = "staking_reward_pool";
 pub const MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD: &str = "node_service_reward_pool";
@@ -311,10 +312,50 @@ pub fn is_main_token_treasury_distribution_bucket(bucket_id: &str) -> bool {
     )
 }
 
+pub fn is_main_token_genesis_direct_treasury_bucket(bucket_id: &str) -> bool {
+    matches!(
+        bucket_id,
+        MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD
+            | MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD
+            | MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL
+            | MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
+            | MAIN_TOKEN_TREASURY_BUCKET_SECURITY_RESERVE
+    )
+}
+
+pub fn parse_main_token_treasury_recipient(recipient: &str) -> Result<Option<&str>, String> {
+    let trimmed = recipient.trim();
+    let Some(raw_bucket) = trimmed.strip_prefix(MAIN_TOKEN_TREASURY_RECIPIENT_PREFIX) else {
+        return Ok(None);
+    };
+    let bucket_id = raw_bucket.trim();
+    if bucket_id.is_empty() {
+        return Err("main token treasury recipient bucket_id cannot be empty".to_string());
+    }
+    if raw_bucket != bucket_id || trimmed != recipient {
+        return Err(format!(
+            "main token treasury recipient must be canonical `{MAIN_TOKEN_TREASURY_RECIPIENT_PREFIX}<bucket_id>`: {recipient}"
+        ));
+    }
+    if !is_main_token_genesis_direct_treasury_bucket(bucket_id) {
+        return Err(format!(
+            "main token genesis direct treasury bucket is not allowed: {bucket_id}"
+        ));
+    }
+    Ok(Some(bucket_id))
+}
+
 pub fn main_token_bucket_unlocked_amount(
     bucket: &MainTokenGenesisAllocationBucketState,
     current_epoch: u64,
 ) -> u64 {
+    if bucket
+        .recipient
+        .trim()
+        .starts_with(MAIN_TOKEN_TREASURY_RECIPIENT_PREFIX)
+    {
+        return 0;
+    }
     let unlock_start_epoch = bucket.start_epoch.saturating_add(bucket.cliff_epochs);
     if current_epoch < unlock_start_epoch {
         return 0;
@@ -327,4 +368,48 @@ pub fn main_token_bucket_unlocked_amount(
         return bucket.allocated_amount;
     }
     bucket.allocated_amount.saturating_mul(elapsed) / bucket.linear_unlock_epochs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_main_token_treasury_recipient_validates_allowed_buckets_and_canonical_form() {
+        assert_eq!(
+            parse_main_token_treasury_recipient("protocol:ecosystem-governance"),
+            Ok(None)
+        );
+        assert_eq!(
+            parse_main_token_treasury_recipient("treasury:ecosystem_pool"),
+            Ok(Some("ecosystem_pool"))
+        );
+        assert_eq!(
+            parse_main_token_treasury_recipient("treasury:restricted_starter_claim_liveops_pool"),
+            Ok(Some("restricted_starter_claim_liveops_pool"))
+        );
+        let empty_err = parse_main_token_treasury_recipient("treasury:").unwrap_err();
+        assert!(empty_err.contains("cannot be empty"), "{empty_err}");
+        let ws_err = parse_main_token_treasury_recipient("treasury: ecosystem_pool").unwrap_err();
+        assert!(ws_err.contains("canonical"), "{ws_err}");
+        let disallowed_err =
+            parse_main_token_treasury_recipient("treasury:gas_fee_treasury").unwrap_err();
+        assert!(disallowed_err.contains("not allowed"), "{disallowed_err}");
+    }
+
+    #[test]
+    fn direct_treasury_bucket_never_reports_unlocked_personal_vesting() {
+        let bucket = MainTokenGenesisAllocationBucketState {
+            bucket_id: "ecosystem_boot".to_string(),
+            ratio_bps: 1_500,
+            recipient: "treasury:ecosystem_pool".to_string(),
+            cliff_epochs: 0,
+            linear_unlock_epochs: 0,
+            start_epoch: 0,
+            allocated_amount: 500_000_000,
+            claimed_amount: 0,
+        };
+        assert_eq!(main_token_bucket_unlocked_amount(&bucket, 0), 0);
+        assert_eq!(main_token_bucket_unlocked_amount(&bucket, 365), 0);
+    }
 }

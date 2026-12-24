@@ -98,6 +98,17 @@ impl StarterRows<'_> {
                     text = plus(text, plus(plan.bucket_id.len(), plan.recipient.len())?)?;
                     longest = longest.max(plan.bucket_id.len()).max(plan.recipient.len());
                 }
+                for bound in [
+                    ECOSYSTEM,
+                    crate::world::claim_acquisition_admission::LIVEOPS,
+                    crate::MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD,
+                    crate::MAIN_TOKEN_TREASURY_BUCKET_SECURITY_RESERVE,
+                    crate::MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD,
+                ] {
+                    self.accepted_terminal_treasury(bound, ctx)?;
+                    pay_lookup(base.main_token_treasury_balances.len(), bound, ctx)?;
+                    pay_lookup(self.other_treasury.rows.len(), bound, ctx)?;
+                }
             }
             Action::TransferMainToken {
                 from_account_id: from,
@@ -178,7 +189,7 @@ impl StarterRows<'_> {
             tree::<String, u64>(n)?,
             tree::<String, Bucket>(n)?,
             tree::<String, MainTokenAccountBalance>(n.max(2))?,
-            tree::<String, u64>(4)?,
+            tree::<String, u64>(5)?,
             tree::<String, u64>(1)?,
             tree::<u64, Issuance>(1)?,
             tree::<u64, Policy>(1)?,

@@ -303,6 +303,14 @@ impl MonetaryEvaluator<'_> {
                     plan.bucket_id
                 ));
             }
+            if parse_main_token_treasury_recipient(&plan.recipient)?.is_some()
+                && (plan.cliff_epochs != 0 || plan.linear_unlock_epochs != 0)
+            {
+                return Err(format!(
+                    "direct treasury genesis bucket cannot specify cliff_epochs or linear_unlock_epochs: bucket={}",
+                    plan.bucket_id
+                ));
+            }
             if plan.ratio_bps == 0 {
                 return Err(format!(
                     "allocation ratio must be > 0: bucket={}",
@@ -458,6 +466,27 @@ impl MonetaryEvaluator<'_> {
                 },
             };
         };
+        match parse_main_token_treasury_recipient(&bucket.recipient) {
+            Ok(Some(treasury_bucket)) => {
+                return DomainEvent::ActionRejected {
+                    action_id,
+                    reason: RejectReason::RuleDenied {
+                        notes: vec![format!(
+                            "direct treasury genesis bucket cannot be claimed via vesting: bucket={bucket_id} treasury_bucket={treasury_bucket}"
+                        )],
+                    },
+                };
+            }
+            Err(reason) => {
+                return DomainEvent::ActionRejected {
+                    action_id,
+                    reason: RejectReason::RuleDenied {
+                        notes: vec![reason],
+                    },
+                };
+            }
+            Ok(None) => {}
+        }
         if bucket.recipient != beneficiary {
             return DomainEvent::ActionRejected {
                 action_id,

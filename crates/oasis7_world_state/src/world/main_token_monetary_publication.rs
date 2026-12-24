@@ -282,6 +282,19 @@ impl PreparedMainTokenMonetaryEvent {
                     allocation.bucket_id
                 )));
             }
+            let direct_treasury_bucket =
+                super::super::main_token::parse_main_token_treasury_recipient(
+                    &allocation.recipient,
+                )
+                .map_err(invalid)?;
+            if direct_treasury_bucket.is_some()
+                && (allocation.cliff_epochs != 0 || allocation.linear_unlock_epochs != 0)
+            {
+                return Err(invalid(format!(
+                    "main token direct treasury genesis bucket cannot set cliff_epochs or linear_unlock_epochs: bucket={} cliff={} linear={}",
+                    allocation.bucket_id, allocation.cliff_epochs, allocation.linear_unlock_epochs
+                )));
+            }
             if allocation.ratio_bps == 0 {
                 return Err(invalid(format!(
                     "main token allocation ratio must be > 0: bucket={}",
@@ -306,10 +319,18 @@ impl PreparedMainTokenMonetaryEvent {
                     allocation.bucket_id
                 )));
             }
-            recipient_vested
-                .entry(allocation.recipient.clone())
-                .and_modify(|value| *value = value.saturating_add(allocation.allocated_amount))
-                .or_insert(allocation.allocated_amount);
+            if let Some(treasury_bucket) = direct_treasury_bucket {
+                super::super::state::apply_domain_event_main_token::helpers::add_main_token_treasury_balance(
+                    &mut self.treasury_balances,
+                    treasury_bucket,
+                    allocation.allocated_amount,
+                )?;
+            } else {
+                recipient_vested
+                    .entry(allocation.recipient.clone())
+                    .and_modify(|value| *value = value.saturating_add(allocation.allocated_amount))
+                    .or_insert(allocation.allocated_amount);
+            }
         }
         if ratio_sum != 10_000 {
             return Err(invalid(format!(
@@ -376,6 +397,15 @@ impl PreparedMainTokenMonetaryEvent {
             .bucket(bucket_id)
             .cloned()
             .ok_or_else(|| invalid(format!("main token genesis bucket not found: {bucket_id}")))?;
+        if super::super::main_token::parse_main_token_treasury_recipient(&bucket.recipient)
+            .map_err(invalid)?
+            .is_some()
+        {
+            return Err(invalid(format!(
+                "main token direct treasury genesis bucket cannot be claimed via vesting: bucket={bucket_id} recipient={}",
+                bucket.recipient
+            )));
+        }
         if bucket.recipient != beneficiary {
             return Err(invalid(format!(
                 "main token vesting beneficiary mismatch: bucket recipient={} beneficiary={beneficiary}",
