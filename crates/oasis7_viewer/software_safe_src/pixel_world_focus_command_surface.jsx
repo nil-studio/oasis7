@@ -16,7 +16,9 @@ import {
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
   pixelWorldReadableModuleLabel,
+  pixelWorldSelectedEntityLabel,
 } from "./pixel_world_identity.js";
+import { BeaconCrisisInspectorCard } from "./beacon_crisis_inspector_card.jsx";
 import {
   AgentTacticalLoadoutCard,
   FacilityTacticalCard,
@@ -156,6 +158,10 @@ export function PixelWorldFocusCommandSurface(props) {
     const fromRender = (props.renderState?.()?.module_visual_entities || []).find((m) => m.id === sel.id) || null;
     if (raw) return { ...raw, id: raw.entity_id || raw.id || sel.id };
     return fromRender;
+  };
+  const isFocusBeaconOrCrisis = () => {
+    const k = activeSelection()?.kind;
+    return k === "site_beacon" || k === "spatial_crisis";
   };
   const selectFocusTarget = (target) => {
     if (!target?.kind || !target?.id) return;
@@ -309,7 +315,27 @@ export function PixelWorldFocusCommandSurface(props) {
                   />
                 </div>
               )
-              : <div class="empty">{tr(locale(), "先选中一个行动体，才能在电影视图里直接下指令。", "Select an agent to issue direct commands in Cinematic View.")}</div>
+              : isFocusBeaconOrCrisis()
+                ? (
+                  <div class="stack" data-testid="focus-command-beacon-crisis-surface">
+                    <div class="badge-row">
+                      <span class="badge badge--accent">{tr(locale(), "当前核查目标", "Current Inspect Target")}</span>
+                      <span class="badge">{pixelWorldSelectedEntityLabel(props.renderState?.() || core.entityCollections?.() || {}, activeSelection(), core.isLocaleZh(locale()))}</span>
+                    </div>
+                    <BeaconCrisisInspectorCard
+                      locale={locale}
+                      renderState={props.renderState}
+                      selectedKind={() => activeSelection()?.kind}
+                      selectedId={() => activeSelection()?.id}
+                      onSelectTarget={selectFocusTarget}
+                      onDraftPrefilled={(_, posture) => {
+                        setDraftRevision((n) => n + 1);
+                        if (posture) setFocusPosture(posture);
+                      }}
+                    />
+                  </div>
+                )
+                : <div class="empty">{tr(locale(), "先选中一个行动体，才能在电影视图里直接下指令。", "Select an agent to issue direct commands in Cinematic View.")}</div>
         }
       >
         <div class="badge-row">

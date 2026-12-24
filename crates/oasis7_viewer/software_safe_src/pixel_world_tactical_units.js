@@ -176,10 +176,12 @@ export function resolveCanvasRightSafeLimit(width) {
     return focusDrawerOpen ? Math.max(260, width - 454) : width - 24;
   }
   const hash = typeof window !== "undefined" ? String(window.location?.hash || "") : "";
-  const routeOverlayOpen = (hash === "#viewer-targets-panel" || hash === "#viewer-details-panel")
-    && Boolean(doc.getElementById?.(hash.slice(1)));
+  const activeRoute = String(doc.documentElement?.getAttribute?.("data-viewer-active-route") || "");
+  const routeOverlayOpen = ((hash === "#viewer-targets-panel" || hash === "#viewer-details-panel") && Boolean(doc.getElementById?.(hash.slice(1))))
+    || (activeRoute === "targets" && Boolean(doc.getElementById?.("viewer-targets-panel")))
+    || (activeRoute === "command" && Boolean(doc.getElementById?.("viewer-details-panel")));
   if (routeOverlayOpen && width >= 1024) {
-    return Math.max(260, width - 462);
+    return Math.max(260, width - 474);
   }
   const worldFeedOpen = Boolean(doc.getElementById?.("viewer-world-feed")?.open);
   if (worldFeedOpen && width >= 960) {

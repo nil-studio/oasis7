@@ -38,14 +38,38 @@ export function createViewerSelectionProjectionModule({
     };
   }
 
+  function normalizeOverlayBeacon(entry) {
+    if (!entry || typeof entry !== "object") return null;
+    const id = String(entry.beacon_id || entry.id || "").trim();
+    if (!id) return null;
+    return { ...entry, id, pos: entry.pos || entry.position || null };
+  }
+
+  function normalizeOverlayCrisis(entry) {
+    if (!entry || typeof entry !== "object") return null;
+    const id = String(entry.crisis_id || entry.id || "").trim();
+    if (!id) return null;
+    return { ...entry, id, pos: entry.pos || entry.position || null };
+  }
+
   function entityCollections() {
     const model = state.snapshot?.model || {};
+    const pg = state.snapshot?.player_gameplay || {};
+    const overlay = globalThis.__OASIS7_BEACONS_CRISES_OVERLAY__ || {};
+    const rawBeacons = Array.isArray(pg.readable_site_beacons) && pg.readable_site_beacons.length > 0
+      ? pg.readable_site_beacons
+      : (Array.isArray(overlay.siteBeacons) ? overlay.siteBeacons : []);
+    const rawCrises = Array.isArray(pg.visible_spatial_crises) && pg.visible_spatial_crises.length > 0
+      ? pg.visible_spatial_crises
+      : (Array.isArray(overlay.spatialCrises) ? overlay.spatialCrises : []);
     return {
       agents: Object.values(model.agents || {}),
       locations: Object.values(model.locations || {}),
       moduleVisualEntities: Object.values(model.module_visual_entities || {})
         .map((entry) => normalizeModuleVisualEntity(entry))
         .filter(Boolean),
+      siteBeacons: rawBeacons.map(normalizeOverlayBeacon).filter(Boolean),
+      spatialCrises: rawCrises.map(normalizeOverlayCrisis).filter(Boolean),
     };
   }
 
@@ -162,11 +186,13 @@ export function createViewerSelectionProjectionModule({
     if (!selection) return null;
     const kind = String(selection.kind || "").toLowerCase();
     const id = String(selection.id || "");
-    const { agents, locations, moduleVisualEntities } = entityCollections();
+    const { agents, locations, moduleVisualEntities, siteBeacons, spatialCrises } = entityCollections();
     let object = null;
     if (kind === "agent") object = agents.find((entry) => entry.id === id) || null;
     else if (kind === "location") object = locations.find((entry) => entry.id === id) || null;
     else if (kind === "module_visual") object = moduleVisualEntities.find((entry) => entry.id === id) || null;
+    else if (kind === "site_beacon") object = siteBeacons.find((entry) => entry.id === id) || null;
+    else if (kind === "spatial_crisis") object = spatialCrises.find((entry) => entry.id === id) || null;
     if (!object) return null;
     state.selectedKind = kind;
     state.selectedId = id;

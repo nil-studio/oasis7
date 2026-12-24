@@ -1,3 +1,10 @@
+import {
+  describeSiteBeaconSummary,
+  describeSpatialCrisisSummary,
+  resolveEffectiveSiteBeacons,
+  resolveEffectiveSpatialCrises,
+} from "./pixel_world_beacons_crises.js";
+
 function agentIdentityParts(agent, fallbackId = "") {
   const id = String(agent?.id || fallbackId || "").trim();
   const explicitLabel = String(agent?.name || agent?.label || "").trim();
@@ -107,6 +114,20 @@ export function pixelWorldSelectedEntityLabel(visualState, selection, isLocaleZh
     const module = (visualState.moduleVisualEntities || []).find((candidate) => candidate.id === selection.id);
     return pixelWorldReadableModuleLabel(module, selection.id, isLocaleZh);
   }
-  const location = visualState.locations.find((candidate) => candidate.id === selection.id);
+  if (selection.kind === "site_beacon") {
+    const pool = [...(visualState?.siteBeacons || []), ...resolveEffectiveSiteBeacons(visualState)];
+    const bcn = pool.find((candidate) => (candidate?.id || candidate?.beacon_id) === selection.id);
+    if (!bcn) return selection.id;
+    const explicit = String(bcn.label || "").trim();
+    if (explicit && explicit !== bcn.id && explicit !== bcn.material_kind) return explicit;
+    return describeSiteBeaconSummary(bcn, isLocaleZh).chip;
+  }
+  if (selection.kind === "spatial_crisis") {
+    const pool = [...(visualState?.spatialCrises || []), ...resolveEffectiveSpatialCrises(visualState)];
+    const crisis = pool.find((candidate) => (candidate?.id || candidate?.crisis_id) === selection.id);
+    if (!crisis) return selection.id;
+    return describeSpatialCrisisSummary(crisis, isLocaleZh).name;
+  }
+  const location = (visualState.locations || []).find((candidate) => candidate.id === selection.id);
   return pixelWorldReadableLocationLabel(location, selection.id, isLocaleZh);
 }

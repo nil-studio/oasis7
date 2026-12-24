@@ -1142,3 +1142,23 @@
   background: rgba(12, 18, 15, 0.97);
   backdrop-filter: blur(8px);
 }
+.pixel-world-canvas__legend-swatch--beacon { color: #6ee7b7; text-shadow: 0 0 6px rgba(16, 185, 129, 0.55); }
+.beacon-crisis-inspector-card { display: grid; gap: 10px; padding: 12px 13px; border-radius: 11px; border: 1px solid rgba(110, 231, 183, 0.34); background: linear-gradient(165deg, rgba(11, 26, 30, 0.94), rgba(10, 18, 22, 0.96)); }
+.beacon-crisis-inspector-card--sell { border-color: rgba(251, 191, 36, 0.42); background: linear-gradient(165deg, rgba(29, 23, 12, 0.94), rgba(14, 16, 20, 0.96)); }
+.beacon-crisis-inspector-card--forecast { border-color: rgba(245, 158, 11, 0.48); background: linear-gradient(165deg, rgba(34, 21, 11, 0.95), rgba(16, 15, 20, 0.96)); }
+.beacon-crisis-inspector-card--active-crisis { border-color: rgba(248, 113, 113, 0.52); background: linear-gradient(165deg, rgba(40, 15, 18, 0.95), rgba(16, 14, 20, 0.96)); }
+.beacon-crisis-inspector__title { font-size: 15px; font-weight: 700; color: #f1f5f9; letter-spacing: 0.01em; }
+.beacon-crisis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.beacon-crisis-cell { display: grid; gap: 3px; padding: 7px 9px; border-radius: 8px; background: rgba(6, 13, 18, 0.66); border: 1px solid rgba(148, 163, 184, 0.16); }
+.beacon-crisis-cell span { font-size: 11px; color: #94a3b8; }
+.beacon-crisis-cell strong { font-size: 12.5px; color: #e2e8f0; font-weight: 600; }
+.beacon-crisis-rover-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 8px; font-size: 12px; color: #a7f3d0; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(52, 211, 153, 0.25); }
+.beacon-crisis-rover-bar--warn { color: #fed7aa; background: rgba(245, 158, 11, 0.12); border-color: rgba(251, 146, 60, 0.34); }
+.beacon-crisis-link-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: #7dd3fc; background: rgba(14, 116, 144, 0.22); border: 1px solid rgba(56, 189, 248, 0.38); cursor: pointer; }
+.beacon-crisis-link-pill:hover { background: rgba(14, 116, 144, 0.38); color: #e0f2fe; }
+.beacon-crisis-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.beacon-crisis-draft-btn { padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #cbd5e1; background: rgba(30, 41, 59, 0.72); border: 1px solid rgba(148, 163, 184, 0.28); cursor: pointer; }
+.beacon-crisis-draft-btn--primary { color: #ecfdf5; background: rgba(5, 150, 105, 0.36); border-color: rgba(52, 211, 153, 0.62); }
+.beacon-crisis-draft-btn--primary:hover { background: rgba(5, 150, 105, 0.52); }
+.beacon-crisis-draft-btn--warn { color: #ffedd5; background: rgba(217, 119, 6, 0.34); border-color: rgba(251, 146, 60, 0.64); }
+.beacon-crisis-draft-btn--warn:hover { background: rgba(217, 119, 6, 0.5); }

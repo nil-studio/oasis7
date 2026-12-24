@@ -116,6 +116,8 @@ export function PixelWorldCanvasRenderer(props) {
       ...(vs.agents || []).map((a) => ({ kind: "agent", id: a.id })),
       ...(vs.locations || []).map((l) => ({ kind: "location", id: l.id })),
       ...(vs.moduleVisualEntities || []).map((m) => ({ kind: "module_visual", id: m.id })),
+      ...(vs.siteBeacons || []).map((b) => ({ kind: "site_beacon", id: b.id })),
+      ...(vs.spatialCrises || []).map((c) => ({ kind: "spatial_crisis", id: c.id })),
     ].filter((item) => Boolean(item.id));
   };
   const activeCycleIndex = () => {
@@ -845,8 +847,9 @@ export function PixelWorldHost(props) {
     onResourceStage: setResourceStage,
     onNavigationResult: spatial.navigationResult,
     onSelectEntity(selection) {
+      if (["site_beacon", "spatial_crisis"].includes(selection?.kind)) core.applySelection?.(selection);
       const applied = spatial.selectPresented(selection);
-      if (applied?.kind === "module_visual") {
+      if (["module_visual", "site_beacon", "spatial_crisis"].includes(applied?.kind)) {
         if (focusMode()) focusController.openCommandDrawer();
         else focusViewerPanel("viewer-details-panel");
       }
