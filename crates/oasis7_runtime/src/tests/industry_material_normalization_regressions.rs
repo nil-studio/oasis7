@@ -53,7 +53,10 @@ fn factory_build_started_cost_preflight_reads_legacy_world_materials() {
     if let DomainEvent::FactoryBuildStarted { spec, .. } = &mut insufficient {
         spec.build_cost = vec![MaterialStack::new("steel", 11)];
     }
-    assert!(PreparedFactoryLifecycle::prepare(&state, &insufficient, state.time).is_err());
+    assert_material_normalization_err(
+        &PreparedFactoryLifecycle::prepare(&state, &insufficient, state.time),
+        "PreparedFactoryLifecycle::prepare(&state, &insufficient, state.time)",
+    );
     assert_eq!(state, before);
     PreparedFactoryLifecycle::prepare(&state, &event, state.time)
         .unwrap()
@@ -134,7 +137,10 @@ fn recipe_started_cost_preflight_reads_legacy_world_materials() {
     if let DomainEvent::RecipeStarted { consume, .. } = &mut insufficient {
         *consume = vec![MaterialStack::new("ore", 5)];
     }
-    assert!(PreparedRecipeLifecycle::prepare(&state, &insufficient, state.time).is_err());
+    assert_material_normalization_err(
+        &PreparedRecipeLifecycle::prepare(&state, &insufficient, state.time),
+        "PreparedRecipeLifecycle::prepare(&state, &insufficient, state.time)",
+    );
     assert_eq!(state, before);
     PreparedRecipeLifecycle::prepare(&state, &event, state.time)
         .unwrap()
@@ -243,4 +249,20 @@ fn three_whitespace_only_recipe_identities_do_not_form_a_canonical_stable_line()
         )
         .unwrap();
     assert_eq!(state.industry_progress.stage, IndustryStage::Bootstrap);
+}
+
+fn assert_material_normalization_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

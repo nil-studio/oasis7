@@ -33,7 +33,10 @@ fn artifact_schema_rejects_non_bytes_nested_and_over_allocation() {
         serde_json::json!([[1]]),
         serde_json::json!({"nested": [1]}),
     ] {
-        assert!(snapshot_cbor(&artifact(value), ObserverReadLimits::default()).is_err());
+        assert_observer_decode_budget_err(
+            &snapshot_cbor(&artifact(value), ObserverReadLimits::default()),
+            "snapshot_cbor(&artifact(value), ObserverReadLimits::default())",
+        );
     }
     let allowed = std::mem::size_of::<WorldEvent>().max(256);
     let limits = ObserverReadLimits {
@@ -98,7 +101,7 @@ fn byte_buffer_preflight_keeps_allocation_and_node_bounds() {
     let typed = serde_cbor::from_slice::<
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<u8>>>,
     >(&bytes);
-    assert!(typed.is_err());
+    assert_observer_decode_budget_err(&typed, "typed");
     let limits = ObserverReadLimits {
         max_elements: 8,
         ..ObserverReadLimits::default()
@@ -149,4 +152,20 @@ fn duplicate_fields_do_not_skip_bytes_or_typed_duplicate_rejection() {
         snapshot_cbor(&duplicate_hash, limits),
         Err(ObserverLoadError::ResourceLimited)
     ));
+}
+
+fn assert_observer_decode_budget_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

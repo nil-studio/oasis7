@@ -240,13 +240,19 @@ fn governed_manifest_updates_feed_the_actual_next_rule_route() {
         manifest_hash: oasis7_world_state::util::hash_json(&manifest).unwrap(),
         manifest,
     };
-    assert!(frame.publish_governed_manifest(&update, 1).is_err());
+    assert_paged_tick_rule_frame_err(
+        &frame.publish_governed_manifest(&update, 1),
+        "frame.publish_governed_manifest(&update, 1)",
+    );
     let stage = frame.commands.stage.as_ref().unwrap();
     assert_eq!(stage.private_event_count(), 2);
     assert_ne!(base.manifest().version, 103);
     control.with_io(|tx, _, _, ctx| {
         assert!(ctx.is_poisoned());
-        assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+        assert_paged_tick_rule_frame_err(
+            &tx.contribute(|_| Ok::<_, PagedActionError>(())),
+            "tx.contribute(|_| Ok::<_, PagedActionError>(()))",
+        );
     });
     drop(frame);
     drop(control);
@@ -256,4 +262,20 @@ fn governed_manifest_updates_feed_the_actual_next_rule_route() {
     drop(sink);
     drop(pages);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_paged_tick_rule_frame_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

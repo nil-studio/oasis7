@@ -969,12 +969,13 @@ fn revoked_restricted_grant_returns_spendable_balance_and_redirects_release_refu
 
 #[test]
 fn restricted_grant_issue_and_revoke_enforce_admin_registry_allowlist_before_checks() {
+    let base_world = setup_claim_world_with_treasury(1_000, 0, 0);
     for (configure_registry, revoke_existing, expected_note) in [
         (false, false, "admin registry is not configured"),
         (true, false, "not allowlisted admin"),
         (true, true, "not allowlisted admin"),
     ] {
-        let mut world = setup_claim_world_with_treasury(1_000, 0, 0);
+        let mut world = base_world.clone();
         if configure_registry {
             allowlist_restricted_grant_admins(&mut world, &["liveops"]);
         }
