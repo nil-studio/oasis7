@@ -511,11 +511,11 @@ fn remove_local_file(path: impl AsRef<Path>) -> std::io::Result<()> {
     }
 }
 
-fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), WorldError> {
+pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), WorldError> {
     write_file_atomic(path, |file| file.write_all(bytes))
 }
 
-fn write_file_atomic(
+pub fn write_file_atomic(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
 ) -> Result<(), WorldError> {
@@ -620,8 +620,13 @@ fn sync_local_directory(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn write_json_atomic<T: Serialize>(value: &T, path: &Path) -> Result<(), WorldError> {
+pub fn write_json_atomic<T: Serialize>(value: &T, path: &Path) -> Result<(), WorldError> {
     let bytes = serde_json::to_vec(value)?;
+    write_bytes_atomic(path, &bytes)
+}
+
+pub fn write_json_pretty_atomic<T: Serialize>(value: &T, path: &Path) -> Result<(), WorldError> {
+    let bytes = serde_json::to_vec_pretty(value)?;
     write_bytes_atomic(path, &bytes)
 }
 

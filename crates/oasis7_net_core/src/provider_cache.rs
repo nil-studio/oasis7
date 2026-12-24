@@ -102,9 +102,9 @@ impl ProviderCache {
         if !cached.is_empty() {
             return Ok(cached);
         }
-        let providers = self.dht.get_providers(world_id, content_hash)?;
+        let providers = self.trim_providers(self.dht.get_providers(world_id, content_hash)?);
         self.cache_providers(world_id, content_hash, &providers)?;
-        Ok(self.trim_providers(providers))
+        Ok(providers)
     }
 
     pub fn republish_local(&self) -> Result<usize, WorldError> {
@@ -449,5 +449,31 @@ mod tests {
                 .expect("clock rollback recovers republish"),
             1
         );
+    }
+
+    #[test]
+    fn provider_cache_trims_dht_response_before_persisting_into_index_store() {
+        let config = ProviderCacheConfig {
+            provider_ttl_ms: 1_000,
+            republish_interval_ms: 50,
+            max_providers_per_content: 2,
+        };
+        let dht = Arc::new(InMemoryDht::new());
+        let store = Arc::new(InMemoryIndexStore::new());
+        let cache = ProviderCache::new(dht.clone(), store.clone(), "node-1", config);
+
+        for idx in 0..5 {
+            dht.publish_provider("w1", "hash-cap", &format!("peer-{idx}"))
+                .expect("publish provider");
+        }
+
+        let returned = cache
+            .query_providers_at("w1", "hash-cap", 5_000)
+            .expect("query providers");
+        assert_eq!(returned.len(), 2);
+        let stored = store
+            .get_providers("w1", "hash-cap")
+            .expect("stored providers");
+        assert_eq!(stored.len(), 2);
     }
 }

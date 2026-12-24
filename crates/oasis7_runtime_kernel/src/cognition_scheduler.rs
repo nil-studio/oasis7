@@ -554,13 +554,14 @@ impl CognitionScheduler {
 
     fn effective_priority(&self, wake: &SchedulerWakeV1) -> i64 {
         let age = self.logical_tick.saturating_sub(wake.eligible_since_tick);
-        let promotion = if self.policy.aging_after_ticks == 0 {
+        let promotion_u64 = if self.policy.aging_after_ticks == 0 {
             age
         } else {
             age.checked_div(self.policy.aging_after_ticks)
                 .unwrap_or_default()
-        } as i64;
-        (wake.initial_priority + promotion).clamp(0, 7)
+        };
+        let promotion = i64::try_from(promotion_u64).unwrap_or(i64::MAX);
+        wake.initial_priority.saturating_add(promotion).clamp(0, 7)
     }
 
     fn cursor_distance(&self, agent_id: &str) -> usize {
@@ -711,5 +712,67 @@ impl CognitionScheduler {
             cursor: self.cursor.clone(),
             metrics: self.metrics,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_policy(aging_after_ticks: u64) -> SchedulerPolicyV1 {
+        SchedulerPolicyV1 {
+            schema_version: SchedulerPolicyV1::SCHEMA_VERSION.to_string(),
+            max_total_wakes_per_tick: 8,
+            max_wakes_per_agent_per_tick: 4,
+            aging_after_ticks,
+            max_starvation_ticks: 16,
+            initial_priority: 0,
+            comparator: SchedulerPolicyV1::COMPARATOR.to_string(),
+            service_order: SchedulerPolicyV1::SERVICE_ORDER.to_string(),
+        }
+    }
+
+    fn test_wake(initial_priority: i64, eligible_since_tick: u64) -> SchedulerWakeV1 {
+        SchedulerWakeV1 {
+            schema_version: SchedulerWakeV1::SCHEMA_VERSION.to_string(),
+            wake_id: "wake_1".to_string(),
+            continuation_id: "cont_1".to_string(),
+            world_id: "world_1".to_string(),
+            branch_id: "main".to_string(),
+            finality_epoch: 1,
+            finality_block_hash: None,
+            finality_status: "local".to_string(),
+            reorg_epoch: 0,
+            runtime_manifest_hash: "manifest_1".to_string(),
+            agent_id: "agent_1".to_string(),
+            agent_session_id: "sess_1".to_string(),
+            agent_turn_id: "turn_1".to_string(),
+            decision_request_id: "req_1".to_string(),
+            request_digest: "req_digest_1".to_string(),
+            next_wake_tick: 1,
+            eligible_since_tick,
+            starvation_deadline_tick: 10,
+            initial_priority,
+            wake_seq: 1,
+            retry_seq: 0,
+            status: "pending".to_string(),
+            pending_reason: "scheduled".to_string(),
+        }
+    }
+
+    #[test]
+    fn effective_priority_saturates_on_extreme_tick_age_and_initial_priority() {
+        let mut scheduler = CognitionScheduler::new(test_policy(1), 4);
+        scheduler.logical_tick = u64::MAX;
+        let wake_wrap = test_wake(0, 0);
+        assert_eq!(scheduler.effective_priority(&wake_wrap), 7);
+
+        scheduler.logical_tick = i64::MAX as u64;
+        let wake_add_overflow = test_wake(5, 0);
+        assert_eq!(scheduler.effective_priority(&wake_add_overflow), 7);
+
+        let mut zero_aging = CognitionScheduler::new(test_policy(0), 4);
+        zero_aging.logical_tick = (i64::MAX as u64) + 42;
+        assert_eq!(zero_aging.effective_priority(&wake_wrap), 7);
     }
 }

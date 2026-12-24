@@ -17,7 +17,9 @@ pub(super) fn coordinate(directory: &Path) -> io::Result<OwnedLock> {
     };
     if create {
         for entry in fs::read_dir(directory)? {
-            if entry?.file_name() != "LOCK" {
+            let entry = entry?;
+            let name = entry.file_name();
+            if name != "LOCK" && !(name == "BINDING.tmp" && entry.file_type()?.is_file()) {
                 return Err(invalid());
             }
         }
@@ -91,20 +93,53 @@ impl Binding {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 // Old epochs did not hold LOCK. Never infer their absence or
                 // migrate an existing profile merely by creating this record.
+                let mut stale_temp = false;
                 for entry in fs::read_dir(directory)? {
                     let entry = entry?;
-                    if entry.file_name() != "LOCK" || entry.metadata()?.len() != 0 {
+                    let name = entry.file_name();
+                    if name == "LOCK" {
+                        if entry.metadata()?.len() != 0 {
+                            return Err(invalid());
+                        }
+                    } else if name == "BINDING.tmp" {
+                        let meta = fs::symlink_metadata(entry.path())?;
+                        if !meta.is_file() || meta.len() > MAX_BINDING_RECORD_BYTES as u64 {
+                            return Err(invalid());
+                        }
+                        stale_temp = true;
+                    } else {
                         return Err(invalid());
                     }
                 }
                 let temporary = directory.join("BINDING.tmp");
+                if stale_temp {
+                    fs::remove_file(&temporary)?;
+                    sync(directory)?;
+                }
+                struct TempCleanup<'a> {
+                    path: &'a Path,
+                    armed: bool,
+                }
+                impl Drop for TempCleanup<'_> {
+                    fn drop(&mut self) {
+                        if self.armed {
+                            let _ = fs::remove_file(self.path);
+                        }
+                    }
+                }
                 let mut file = OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(&temporary)?;
+                let mut cleanup = TempCleanup {
+                    path: &temporary,
+                    armed: true,
+                };
                 file.write_all(&record)?;
                 file.sync_all()?;
+                drop(file);
                 super::local_files::publish(&temporary, &path)?;
+                cleanup.armed = false;
                 sync(directory)?;
             }
             Err(error) => return Err(error),
@@ -328,6 +363,17 @@ mod tests {
             &_lock.metadata().unwrap().ino().to_le_bytes()
         );
         assert!(Binding::acquire(&path, Some("LEASE"), &_lock).is_err());
+        fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn orphaned_regular_binding_tmp_on_fresh_lock_directory_recovers_cleanly() {
+        let path = root();
+        fs::write(path.join("BINDING.tmp"), b"partial").unwrap();
+        let lock = coordinate(&path).unwrap();
+        let binding = Binding::acquire(&path, None, &lock).unwrap();
+        binding.check().unwrap();
+        assert!(!path.join("BINDING.tmp").exists());
+        assert!(path.join("BINDING").is_file());
         fs::remove_dir_all(path).unwrap();
     }
 }

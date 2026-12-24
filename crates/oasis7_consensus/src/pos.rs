@@ -18,7 +18,7 @@ use super::node_pos_core::{
     decision_from_proposal as node_decision_from_proposal,
     insert_attestation as node_insert_attestation,
 };
-use super::util::{read_json_from_path, write_json_to_path};
+use super::util::read_json_from_path;
 
 pub const POS_CONSENSUS_SNAPSHOT_VERSION: u64 = 1;
 const DEFAULT_MAX_RECORDS_PER_WORLD: usize = 4096;
@@ -987,10 +987,13 @@ fn insert_pos_attestation(
 }
 
 fn write_json_atomic<T: Serialize>(value: &T, path: &Path) -> Result<(), WorldError> {
-    let tmp = path.with_extension("tmp");
-    write_json_to_path(value, &tmp)?;
-    fs::rename(tmp, path)?;
-    Ok(())
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent)?;
+    }
+    oasis7_cas::write_json_pretty_atomic(value, path)
 }
 
 #[cfg(test)]
