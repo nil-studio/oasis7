@@ -30,9 +30,9 @@ mod paid_gameplay_host;
 mod paid_gameplay_root;
 // dark: #8601
 #[path = "stage_s1_factory_runtime.rs"]
-pub(crate) mod factory_runtime;
+pub mod factory_runtime;
 
-pub(crate) enum IntentPath {
+pub enum IntentPath {
     /// Only this outcome lends the actual signed blob references to CAS.
     Fresh { commit_tick: u64 },
     /// Runtime still has to stage the original zero-spend tombstone.
@@ -44,13 +44,13 @@ pub(crate) enum IntentPath {
 /// The Host admits only against the watermark table owned with this writer.
 /// Genesis starts at an empty table. Recovery and durable publication must
 /// establish the same owner invariant through their actual ordered replay.
-pub(crate) struct StageS1IntentOwner {
-    writer: AnchoredWriter,
-    watermarks: BoundStreams,
+pub struct StageS1IntentOwner {
+    pub writer: AnchoredWriter,
+    pub watermarks: BoundStreams,
 }
-struct BoundStreams {
-    binding: DedupCheckpointBinding,
-    table: DedupTable,
+pub struct BoundStreams {
+    pub binding: DedupCheckpointBinding,
+    pub table: DedupTable,
 }
 impl std::ops::Deref for BoundStreams {
     type Target = DedupTable;
@@ -60,11 +60,11 @@ impl std::ops::Deref for BoundStreams {
 }
 
 impl StageS1IntentOwner {
-    pub(crate) fn checkpoint_binding(&self) -> DedupCheckpointBinding {
+    pub fn checkpoint_binding(&self) -> DedupCheckpointBinding {
         self.watermarks.binding
     }
 
-    pub(crate) fn create_genesis<C: FnMut() -> bool>(
+    pub fn create_genesis<C: FnMut() -> bool>(
         directory: &Path,
         scope: WalScope,
         initial_ledger: [u8; 32],
@@ -92,7 +92,7 @@ impl StageS1IntentOwner {
 
     /// Use the same continuing Control run for signature, sequence, and the
     /// optional Fresh CAS admission while borrowing the actual writer.
-    pub(crate) fn classify_intent_with_assets<'owner, 'wire, 'cas, C: FnMut() -> bool>(
+    pub fn classify_intent_with_assets<'owner, 'wire, 'cas, C: FnMut() -> bool>(
         &'owner mut self,
         fence: WalFence<'_>,
         intent: VerifiedIntent<'wire>,
@@ -105,7 +105,7 @@ impl StageS1IntentOwner {
             .lease_for_preparation(scope, ctx)
     }
 
-    pub(crate) fn classify_current_intent<'owner, 'wire, C: FnMut() -> bool>(
+    pub fn classify_current_intent<'owner, 'wire, C: FnMut() -> bool>(
         &'owner mut self,
         fence: WalFence<'_>,
         intent: VerifiedIntent<'wire>,
@@ -198,7 +198,7 @@ impl StageS1IntentOwner {
         })
     }
 
-    fn qualify_intent_parent<C: FnMut() -> bool>(
+    pub fn qualify_intent_parent<C: FnMut() -> bool>(
         &mut self,
         fence: WalFence<'_>,
         ctx: &mut ControlPageContext<'_, C>,
@@ -240,10 +240,10 @@ fn prepare_intent_watermarks<C: FnMut() -> bool>(
     DedupTable::new_paid(ctx.memory_budget()).map_err(PreflightError::Io)
 }
 
-pub(crate) struct IntentParent<'owner> {
-    append: QualifiedIntentAppend<'owner>,
-    watermarks: &'owner mut DedupTable,
-    binding: &'owner mut DedupCheckpointBinding,
+pub struct IntentParent<'owner> {
+    pub append: QualifiedIntentAppend<'owner>,
+    pub watermarks: &'owner mut DedupTable,
+    pub binding: &'owner mut DedupCheckpointBinding,
 }
 
 /// Shared only for the duration of the admitted prefix or replay callback.
@@ -261,7 +261,7 @@ impl IntentParent<'_> {
 }
 /// Borrow the actual writer and private watermarks through pre-CAS admission.
 /// A classified original is never a durable result.
-pub(crate) struct ClassifiedIntent<'owner, 'wire> {
+pub struct ClassifiedIntent<'owner, 'wire> {
     parent: IntentParent<'owner>,
     original: VerifiedIntent<'wire>,
     path: IntentPath,
@@ -269,19 +269,19 @@ pub(crate) struct ClassifiedIntent<'owner, 'wire> {
 }
 
 impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
-    pub(crate) fn path(&self) -> &IntentPath {
+    pub fn path(&self) -> &IntentPath {
         &self.path
     }
 
-    pub(crate) fn fresh_blob_refs(&self) -> Option<&BlobRefList> {
+    pub fn fresh_blob_refs(&self) -> Option<&BlobRefList> {
         self.fresh_blob_refs.as_ref()
     }
 
-    pub(crate) fn original(&self) -> &VerifiedIntent<'wire> {
+    pub fn original(&self) -> &VerifiedIntent<'wire> {
         &self.original
     }
 
-    pub(crate) fn tip(&self) -> &QualifiedIntentTip {
+    pub fn tip(&self) -> &QualifiedIntentTip {
         self.parent.append.tip()
     }
 
@@ -306,7 +306,7 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
         })
     }
 
-    pub(crate) fn into_inputs(self) -> (IntentParent<'owner>, VerifiedIntent<'wire>, IntentPath) {
+    pub fn into_inputs(self) -> (IntentParent<'owner>, VerifiedIntent<'wire>, IntentPath) {
         (self.parent, self.original, self.path)
     }
 }
@@ -348,21 +348,21 @@ impl IntentParent<'_> {
 
 /// Keep the original writer exclusively borrowed beside its actual input lease
 /// until Stage S1 hands both owners into batch preparation.
-pub(crate) struct AssetAdmittedIntent<'owner, 'wire, 'cas> {
+pub struct AssetAdmittedIntent<'owner, 'wire, 'cas> {
     classified: ClassifiedIntent<'owner, 'wire>,
     lease: Option<AssetLease<'cas>>,
 }
 
 impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
-    pub(crate) fn tip(&self) -> &QualifiedIntentTip {
+    pub fn tip(&self) -> &QualifiedIntentTip {
         self.classified.tip()
     }
 
-    pub(crate) fn lease(&self) -> Option<&AssetLease<'cas>> {
+    pub fn lease(&self) -> Option<&AssetLease<'cas>> {
         self.lease.as_ref()
     }
 
-    pub(crate) fn into_inputs(
+    pub fn into_inputs(
         self,
     ) -> (
         IntentParent<'owner>,
@@ -376,7 +376,7 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
 }
 
 #[derive(Debug)]
-pub(crate) enum AssetAdmissionError {
+pub enum AssetAdmissionError {
     Host(HostAdmissionError),
     Source,
     Control(ControlPageError),

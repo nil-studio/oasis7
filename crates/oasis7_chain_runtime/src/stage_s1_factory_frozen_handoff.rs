@@ -4,16 +4,32 @@
 //! No `memfd` handle or native descriptor can escape the `with_native_input`
 //! closure scope; unfenced writers, stale fence epochs, and cross-world/branch
 //! Frozen materials fail closed before unsealing or dispatching a worker.
-use super::*;
 use crate::execution_bridge::formal_package::{
     VerifiedFrozenSnapshot, native_worker_handoff::with_native_input,
 };
+use crate::stage_s1_intent_classification::{
+    BoundStreams, StageS1IntentOwner,
+    factory_runtime::{FactoryHost, FactoryPages, Failure, invalid, io_failure, reborrow_fence},
+};
+use crate::stage_s1_snapshot_source::RetainedPageSource;
+use oasis7_client_api::orthogonal_response::IntentReceipt;
 use oasis7_distfs::controlled_authority::formal::{
     VerifiedAuthorityV1, VerifiedFormalCommitV1, coordinator::ExecutableFormalFrozenV1,
 };
 use oasis7_formal_protocol::incremental_execution::TransactionLimits;
+use oasis7_proto::memory_budget::ReservedValue;
+use oasis7_runtime::{
+    PagedActionWorld, World,
+    stage_s1::{
+        anchored_writer::{AnchorRecoveryWork, WalFence, WalScope},
+        host_contract::HostAdmissionError,
+    },
+    stage_s1_batch::{FactoryError, FactoryGenesis, FactoryInput, FactoryParent, FactoryProfile},
+};
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::control_page_cbor::ControlPageError;
+use oasis7_world_state::control_page_cbor::{ControlPageContext, StageS1OriginalLimits};
+use std::{path::Path, sync::atomic::AtomicBool};
 
 pub(crate) struct FrozenStageS1Authority<'a> {
     pub snapshot: &'a VerifiedFrozenSnapshot<'a>,
@@ -85,17 +101,47 @@ fn verify_frozen_scope<C: FnMut() -> bool>(
     Ok(())
 }
 
-impl<'lock> FactoryHost<'lock> {
+// dark: #8601
+#[allow(dead_code)]
+pub(crate) trait FrozenFactoryHostExt<'lock>: Sized {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Live fenced commit binds Frozen authority, session originals, intent wires, CAS scope, worker bounds, live lease clock, and control budget explicitly."
+    )]
+    fn commit_with_signed_frozen<C: FnMut() -> bool>(
+        &mut self,
+        handoff: FrozenStageS1Authority<'_>,
+        clock_ms: &mut dyn FnMut() -> u64,
+        authority: &[oasis7_world_state::session_delegation::SessionAuthorityOriginal<'_>],
+        wires: &[&[u8]],
+        assets: &oasis7_cas::verified_retention::VerifiedAssetScope,
+        bounds: FrozenWorkerBounds<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<Vec<IntentReceipt>>, Failure>;
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Fenced WAL recovery binds directory, fence, Frozen authority, genesis World, page budgets, recovery work, worker bounds, and control budget explicitly."
+    )]
+    fn recover_with_signed_frozen<C: FnMut() -> bool>(
+        directory: &Path,
+        fence: WalFence<'lock>,
+        handoff: FrozenStageS1Authority<'_>,
+        world: Box<World>,
+        pages: FactoryPages,
+        work: &mut AnchorRecoveryWork,
+        bounds: FrozenWorkerBounds<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, Failure>;
+}
+
+impl<'lock> FrozenFactoryHostExt<'lock> for FactoryHost<'lock> {
     /// Execute one live Stage S1 batch using the sealed `memfd` borrowed from
     /// a verified signed Frozen v3 closure under an active epoch-fenced writer,
     /// sampling `clock_ms` both pre-qualification and right before WAL confirmation.
     // dark: #8601
     #[allow(dead_code)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Live fenced commit binds Frozen authority, session originals, intent wires, CAS scope, worker bounds, live lease clock, and control budget explicitly."
-    )]
-    pub(crate) fn commit_with_signed_frozen<C: FnMut() -> bool>(
+    fn commit_with_signed_frozen<C: FnMut() -> bool>(
         &mut self,
         handoff: FrozenStageS1Authority<'_>,
         clock_ms: &mut dyn FnMut() -> u64,
@@ -186,11 +232,7 @@ impl<'lock> FactoryHost<'lock> {
     /// scoped `NativeBoundSealedFd` from a verified signed Frozen v3 closure.
     // dark: #8601
     #[allow(dead_code)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Fenced WAL recovery binds directory, fence, Frozen authority, genesis World, page budgets, recovery work, worker bounds, and control budget explicitly."
-    )]
-    pub(crate) fn recover_with_signed_frozen<C: FnMut() -> bool>(
+    fn recover_with_signed_frozen<C: FnMut() -> bool>(
         directory: &Path,
         fence: WalFence<'lock>,
         handoff: FrozenStageS1Authority<'_>,

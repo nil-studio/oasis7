@@ -28,6 +28,7 @@ members = [
     # Local worlds and remote/diagnostic sessions have separate executables.
     "crates/oasis7_chain_runtime",
     "crates/oasis7_chain_node_ops",
+    "crates/oasis7_chain_host_services",
     "crates/oasis7_legacy_viewer_host",
     "crates/oasis7_executable_image",
     "crates/oasis7_observability",

@@ -145,7 +145,9 @@ fn dispatched_options(source: &str) -> std::collections::BTreeSet<&str> {
 fn cli_help_catalog_exactly_covers_flat_assignment_dispatch() {
     use crate::cli::cli_contract::{OPTIONS, OptionKind};
     let mut dispatched = dispatched_options(include_str!("cli.rs"));
-    dispatched.extend(dispatched_options(include_str!("distfs_probe_runtime.rs")));
+    dispatched.extend(dispatched_options(include_str!(
+        "../../../oasis7_chain_host_services/src/host/distfs_probe_runtime.rs"
+    )));
     let names: std::collections::BTreeSet<_> = OPTIONS.iter().map(|s| s.name).collect();
     assert_eq!(
         names, dispatched,

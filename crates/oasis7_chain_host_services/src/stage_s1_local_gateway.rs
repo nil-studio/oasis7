@@ -46,7 +46,7 @@ fn browser_origin(authority: &str) -> Result<String, HostAdmissionError> {
         return Err(invalid());
     }
     let origin = format!("https://{authority}");
-    let url = reqwest::Url::parse(&origin).map_err(|_| invalid())?;
+    let url = url::Url::parse(&origin).map_err(|_| invalid())?;
     let host = url.host_str().ok_or_else(invalid)?;
     if url.origin().ascii_serialization() != origin
         || url.port() == Some(0)

@@ -16,7 +16,7 @@ pub(crate) use std::path::{Path, PathBuf};
 pub(crate) use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 pub(crate) use std::sync::{Arc, Mutex};
 pub(crate) use std::thread;
-pub(crate) use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+pub(crate) use std::time::{Duration, Instant};
 
 pub(crate) use crate::runtime_status_util::now_unix_ms;
 pub(crate) use crate::signer_derivation::{
@@ -97,9 +97,9 @@ pub(crate) use crate::wasm_status::build_chain_wasm_status;
 
 pub(crate) const DEFAULT_RECENT_MINT_RECORD_LIMIT: usize = 20;
 pub(crate) const STORAGE_METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
-pub(crate) use crate::execution_config::{
-    EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER, release_security_policy_for_storage_profile,
-};
+#[cfg(test)]
+pub(crate) use crate::execution_config::EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER;
+pub(crate) use crate::execution_config::release_security_policy_for_storage_profile;
 
 // Both JSON parsers need one callback type independent of the request type.
 // serde_ignored carries it through every nested visitor and deserializer.
@@ -109,19 +109,7 @@ pub(crate) fn mark_ignored_field(
     move |_| *ignored = true
 }
 
-#[derive(Debug, Clone)]
-pub struct RuntimePaths {
-    pub runtime_root: PathBuf,
-    pub execution_bridge_state_path: PathBuf,
-    pub execution_world_dir: PathBuf,
-    pub execution_records_dir: PathBuf,
-    pub storage_root: PathBuf,
-    pub replication_root: PathBuf,
-    pub reward_runtime_state_path: PathBuf,
-    pub reward_runtime_distfs_probe_state_path: PathBuf,
-    pub reward_runtime_report_dir: PathBuf,
-    pub reward_runtime_storage_metrics_path: PathBuf,
-}
+pub use oasis7_chain_host_services::RuntimePaths;
 
 /// Parsed native host configuration. Parse once, inspect paths, then run.
 #[derive(Debug, Clone)]
@@ -930,7 +918,3 @@ pub(crate) fn apply_network_tier_manifest_defaults(options: &mut CliOptions) {
         options.world_id = loaded_manifest.manifest.chain_id.clone();
     }
 }
-
-#[cfg(test)]
-#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
-pub(crate) use crate::execution_config::EXECUTION_BRIDGE_RETENTION_IN_PROGRESS_MARKER;

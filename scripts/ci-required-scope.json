@@ -1057,6 +1057,7 @@
     "scenario_test_runner",
     "oasis7_chain_runtime",
     "oasis7_chain_node_ops",
+    "oasis7_chain_host_services",
     "oasis7_legacy_viewer_host",
     "oasis7_executable_image",
     "oasis7_client_cli",
@@ -2763,6 +2764,9 @@
     "oasis7_chain_node_ops": {
       "ordinary_package": true
     },
+    "oasis7_chain_host_services": {
+      "ordinary_package": true
+    },
     "oasis7_client_api": {
       "ordinary_package": false,
       "support_profile": {
@@ -3423,6 +3427,10 @@
       "formal_process"
     ],
     "oasis7_chain_node_ops": [
+      "oasis7_required",
+      "formal_process"
+    ],
+    "oasis7_chain_host_services": [
       "oasis7_required",
       "formal_process"
     ],

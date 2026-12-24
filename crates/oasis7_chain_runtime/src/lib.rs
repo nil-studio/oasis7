@@ -37,8 +37,7 @@ pub(crate) use oasis7_chain_node_ops::cognition_authority_diagnostic;
 #[path = "host/controlled_bootstrap_cli.rs"]
 mod controlled_bootstrap_cli;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/controlled_execution_policy.rs"]
-mod controlled_execution_policy;
+pub(crate) use oasis7_chain_host_services::controlled_execution_policy;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/controlled_history_cli.rs"]
 mod controlled_history_cli;
@@ -58,8 +57,7 @@ mod development_runtime;
 #[path = "host/devlocal_participant_cli.rs"]
 mod devlocal_participant_cli;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/distfs_probe_runtime.rs"]
-mod distfs_probe_runtime;
+pub(crate) use oasis7_chain_host_services::distfs_probe_runtime;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", not(test)))]
 #[allow(dead_code)] // keep(dead_code): shared host module only invoked by chain runtime binary.
 #[path = "host/execution_bridge/mod.rs"]
@@ -196,7 +194,7 @@ mod node_lifecycle;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/node_operations.rs"]
 mod node_operations;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
 pub(crate) use oasis7_chain_node_ops::node_points_observation;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
 #[path = "host/node_points_runtime_closure.rs"]
@@ -262,16 +260,12 @@ mod receiver_upgrade_process_tests;
 #[path = "host/replication_network.rs"]
 mod replication_network;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-pub(crate) use oasis7_chain_node_ops::reward_runtime_settlement;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/reward_runtime_worker.rs"]
-mod reward_runtime_worker;
+pub(crate) use oasis7_chain_host_services::reward_runtime_worker;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/runtime_authority.rs"]
 mod runtime_authority;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/runtime_file_io.rs"]
-mod runtime_file_io;
+pub(crate) use oasis7_chain_host_services::runtime_file_io;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/runtime_status_util.rs"]
 mod runtime_status_util;
@@ -284,8 +278,7 @@ pub(crate) use oasis7_chain_node_ops::signer_derivation;
 #[path = "host/startup_execution.rs"]
 mod startup_execution;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/startup_reconcile.rs"]
-mod startup_reconcile;
+pub(crate) use oasis7_chain_host_services::startup_reconcile;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/status_admission.rs"]
 mod status_admission;
@@ -308,8 +301,7 @@ mod status_payload_tests;
 #[path = "host/status_server_support.rs"]
 mod status_server_support;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/storage_metrics.rs"]
-mod storage_metrics;
+pub(crate) use oasis7_chain_host_services::storage_metrics;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
 #[path = "host/oasis7_chain_runtime_tests.rs"]
 mod tests;
@@ -322,8 +314,7 @@ pub(crate) use oasis7_chain_node_ops::traffic_status;
 #[path = "host/transfer_submit_api.rs"]
 mod transfer_submit_api;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/wasm_status.rs"]
-mod wasm_status;
+pub(crate) use oasis7_chain_host_services::wasm_status;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
 #[path = "host/world_initialization.rs"]
 mod world_initialization;
@@ -352,12 +343,17 @@ pub use oasis7_chain_node_ops::issuer_evidence_server;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_chain_node_ops::stage_s1_snapshot_source;
 
-#[cfg(not(target_arch = "wasm32"))]
-// dark: #8601 connects the current-session authenticator to the sole writer.
-#[allow(dead_code)]
-pub(crate) use oasis7_chain_node_ops::stage_s1_intent_verification;
-
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(target_os = "linux", feature = "node-libp2p"))]
 // dark: #8601 connects private pre-CAS classification to Runtime batch admission.
 #[allow(dead_code)]
-mod stage_s1_intent_classification;
+mod stage_s1_factory_frozen_handoff;
+
+mod stage_s1_intent_classification {
+    pub use oasis7_chain_host_services::stage_s1_intent_classification::*;
+    pub(crate) mod factory_runtime {
+        #[cfg(all(target_os = "linux", feature = "node-libp2p"))]
+        #[allow(unused_imports)]
+        pub(crate) use crate::stage_s1_factory_frozen_handoff as frozen_handoff;
+        pub use oasis7_chain_host_services::stage_s1_intent_classification::factory_runtime::*;
+    }
+}

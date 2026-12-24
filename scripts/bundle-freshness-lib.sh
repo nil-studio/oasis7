@@ -38,6 +38,8 @@ base_scope = [
     "crates/oasis7_chain_runtime/src",
     "crates/oasis7_chain_node_ops/Cargo.toml",
     "crates/oasis7_chain_node_ops/src",
+    "crates/oasis7_chain_host_services/Cargo.toml",
+    "crates/oasis7_chain_host_services/src",
     "crates/oasis7_launcher_backend/Cargo.toml",
     "crates/oasis7_launcher_backend/src",
     "crates/oasis7_hosted_access/Cargo.toml",
