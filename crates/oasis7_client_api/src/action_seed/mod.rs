@@ -247,6 +247,11 @@ macro_rules! integers {
     })*};
 }
 integers!(u8, u16, u32, u64, usize, i8, i16, i32, i64);
+impl ActionSeedDecode for u128 {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.u128_scalar(s, depth)
+    }
+}
 impl ActionSeedDecode for bool {
     fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
         d.boolean(s, depth)
@@ -388,9 +393,19 @@ impl sealed::Sealed for oasis7_agent_api::game::DecimalU64 {
         Self(0)
     }
 }
+impl ActionSeedDecode for oasis7_agent_api::game::DecimalU128 {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.decimal_u128(s, depth).map(|v| Self(v.get()))
+    }
+}
+impl sealed::Sealed for oasis7_agent_api::game::DecimalU128 {
+    fn fixture() -> Self {
+        Self(0)
+    }
+}
 
 macro_rules! primitive_fixture {($($t:ty=>$v:expr),*)=>{$(impl sealed::Sealed for $t{fn fixture()->Self{$v}})*};}
-primitive_fixture!(u8=>1,u16=>1,u32=>1,u64=>1,usize=>1,i8=>1,i16=>1,i32=>1,i64=>1,bool=>true,f32=>1.25,f64=>1.25);
+primitive_fixture!(u8=>1,u16=>1,u32=>1,u64=>1,u128=>1,usize=>1,i8=>1,i16=>1,i32=>1,i64=>1,bool=>true,f32=>1.25,f64=>1.25);
 impl sealed::Sealed for String {
     fn fixture() -> Self {
         "fixture".into()

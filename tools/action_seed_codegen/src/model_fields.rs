@@ -27,7 +27,7 @@ impl Model {
         }
         if [
             "Option", "Vec", "BTreeMap", "BTreeSet", "String", "bool", "u8", "u16", "u32", "u64",
-            "usize", "i8", "i16", "i32", "i64", "f32", "f64",
+            "u128", "usize", "i8", "i16", "i32", "i64", "f32", "f64",
         ]
         .contains(&n.as_str())
         {
@@ -72,7 +72,7 @@ impl Model {
         let seg = t.path.segments.last().unwrap();
         let n = seg.ident.to_string();
         if [
-            "String", "bool", "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64",
+            "String", "bool", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64",
         ]
         .contains(&n.as_str())
         {
@@ -197,7 +197,7 @@ impl Model {
                 }
                 syn::Expr::Path(x)
                     if x.path.segments.len() == 2
-                        && ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64"]
+                        && ["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64"]
                             .contains(&x.path.segments[0].ident.to_string().as_str())
                         && ["MAX", "MIN"]
                             .contains(&x.path.segments[1].ident.to_string().as_str()) =>

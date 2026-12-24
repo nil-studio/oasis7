@@ -1,5 +1,5 @@
 //! Optional developer-time schemas. This module never changes protocol serialization.
-use crate::game::{DecimalU64, ReadBootstrapError};
+use crate::game::{DecimalU64, DecimalU128, ReadBootstrapError};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use std::borrow::Cow;
 
@@ -42,6 +42,16 @@ impl JsonSchema for DecimalU64 {
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         schemars::json_schema!({"type":"string", "minLength":1, "maxLength":20,
             "pattern":format!("^{}$",bounded_decimal_pattern("18446744073709551615"))})
+    }
+}
+
+impl JsonSchema for DecimalU128 {
+    fn schema_name() -> Cow<'static, str> {
+        "DecimalU128".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        schemars::json_schema!({"type":"string", "minLength":1, "maxLength":39,
+            "pattern":format!("^{}$",bounded_decimal_pattern("340282366920938463463374607431768211455"))})
     }
 }
 

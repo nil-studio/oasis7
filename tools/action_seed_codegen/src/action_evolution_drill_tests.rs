@@ -253,3 +253,52 @@ fn committed_generated_outlets_parse_cleanly_and_respect_file_size_cap() {
         }
     });
 }
+
+#[test]
+fn u128_and_decimal_u128_fields_regenerate_all_codegen_outlets() {
+    crate::run_on_cached_test_worker(|| {
+        let mut model = Model::load(&workspace_root()).expect("load live Action model");
+        let item: syn::ItemEnum = syn::parse_str(
+            r#"
+            enum Drill {
+                DrillFundTreasuryU128 {
+                    funder_account_id: String,
+                    raw_amount: u128,
+                    wire_amount: crate::game::DecimalU128,
+                    #[serde(default, skip_serializing_if = "Option::is_none")]
+                    optional_cap: Option<u128>,
+                }
+            }
+            "#,
+        )
+        .expect("parse u128 drill variant");
+        let new_variant = item.variants.into_iter().next().unwrap();
+        let action_enum = {
+            let (_, Decl::Enum(action)) = model.types.get_mut("Action").expect("Action enum")
+            else {
+                panic!("expected Action to be an enum");
+            };
+            action.variants.push(new_variant);
+            action.clone()
+        };
+
+        let decoder_src = model
+            .generate()
+            .expect("regenerate paid DATA decoder with u128");
+        syn::parse_file(&decoder_src).expect("u128 decoder output must parse");
+        assert!(decoder_src.contains("DrillFundTreasuryU128"));
+        assert!(decoder_src.contains("u128"));
+        assert!(decoder_src.contains("oasis7_agent_api::game::DecimalU128"));
+
+        let mut tags = action_serialize_gen::LOCKED_ACTION_TAGS_FOR_TEST.to_vec();
+        let next_index = tags.len() as u32;
+        tags.push((next_index, "DrillFundTreasuryU128"));
+        let [serializer_src, head_src, tail_src, payloads_src] =
+            action_serialize_gen::render_all_for_tags(&action_enum, &tags)
+                .expect("regenerate Action Serialize with u128");
+        for src in [&serializer_src, &head_src, &tail_src, &payloads_src] {
+            syn::parse_file(src).expect("serialized output must parse");
+        }
+        assert!(payloads_src.contains("pub(super) raw_amount: &'a u128,"));
+    });
+}

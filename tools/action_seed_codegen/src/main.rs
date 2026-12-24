@@ -328,7 +328,7 @@ impl Model {
     fn name(&self, n: &str) -> Result<String, String> {
         Ok(match n {
             "Vec" | "Option" | "Box" | "String" | "bool" | "u8" | "u16" | "u32" | "u64"
-            | "usize" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => n.into(),
+            | "u128" | "usize" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => n.into(),
             "T" => "T".into(),
             "BTreeMap" | "BTreeSet" | "VecDeque" => format!("std::collections::{n}"),
             "Value" => "serde_json::Value".into(),
@@ -1038,16 +1038,13 @@ fn extract_model_file_uncached(rel: &Path, source: &str) -> Result<ExtractedMode
                             i.to_token_stream().to_string(),
                         ));
                     }
-                    if n == "DecimalU64"
+                    if matches!(n.as_str(), "DecimalU64" | "DecimalU128")
                         && rel == Path::new("crates/oasis7_agent_api/src/game.rs")
                         && let Some((_, tr, _)) = &i.trait_
                     {
                         let name = tr.segments.last().unwrap().ident.to_string();
                         if ["Serialize", "Deserialize"].contains(&name.as_str()) {
-                            entries.push((
-                                format!("DecimalU64.{name}"),
-                                i.to_token_stream().to_string(),
-                            ));
+                            entries.push((format!("{n}.{name}"), i.to_token_stream().to_string()));
                         }
                     }
                     if n == "GeoPos"

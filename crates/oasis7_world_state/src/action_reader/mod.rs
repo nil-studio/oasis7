@@ -220,6 +220,11 @@ macro_rules! integer {
     })*};
 }
 integer!(u8, u16, u32, u64, usize, i8, i16, i32, i64);
+impl Decode for u128 {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.u128_scalar(s, depth)
+    }
+}
 impl Decode for bool {
     fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
         d.boolean(s, depth)
@@ -336,6 +341,17 @@ impl Decode for oasis7_agent_api::game::DecimalU64 {
 }
 #[cfg(test)]
 impl Fixture for oasis7_agent_api::game::DecimalU64 {
+    fn fixture() -> Self {
+        Self(0)
+    }
+}
+impl Decode for oasis7_agent_api::game::DecimalU128 {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.decimal_u128(s, depth).map(|v| Self(v.get()))
+    }
+}
+#[cfg(test)]
+impl Fixture for oasis7_agent_api::game::DecimalU128 {
     fn fixture() -> Self {
         Self(0)
     }

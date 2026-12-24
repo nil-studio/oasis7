@@ -129,7 +129,9 @@ fn extra_sequence(input: Input<'_>, actual: usize, expected: usize) -> Error {
     }
 }
 macro_rules! leaves {($($ty:ty),* $(,)?)=>{$(impl Read for Seed<$ty> {type Value=$ty;fn read(input:Input<'_>)->Result<Self::Value>{input.work(1,0)?;leaf::<$ty>(input)} fn owned_string(value:String)->Result<Self::Value>{<$ty>::deserialize(de::value::StringDeserializer::<Error>::new(value))}})*};}
-leaves!(bool, u8, u16, u32, u64, usize, i8, i16, i32, i64, f32, f64,);
+leaves!(
+    bool, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, f32, f64,
+);
 // DecimalU64's original Deserialize owns its input String and formats the
 // parsed u64 once more for the canonical-spelling comparison. Neither String
 // is retained by the scalar result, so both belong to an independent phase.
@@ -153,6 +155,32 @@ impl Read for Seed<oasis7_agent_api::game::DecimalU64> {
         // Pinned integer ToString emits at most the twenty decimal u64 digits
         // in one write; the original input String remains live beside it.
         let temporary = input.temporary(length.checked_add(20).ok_or_else(|| input.overflow())?)?;
+        let value = leaf::<Self::Value>(input)?;
+        drop(temporary);
+        Ok(value)
+    }
+    fn owned_string(value: String) -> Result<Self::Value> {
+        Self::Value::deserialize(de::value::StringDeserializer::<Error>::new(value))
+    }
+}
+impl Read for Seed<oasis7_agent_api::game::DecimalU128> {
+    type Value = oasis7_agent_api::game::DecimalU128;
+    fn read(input: Input<'_>) -> Result<Self::Value> {
+        if input.policy.is_none() {
+            return leaf::<Self::Value>(input);
+        }
+        let length = input.value.as_str().map_or(0, str::len);
+        input.work(
+            length
+                .checked_mul(2)
+                .and_then(|n| n.checked_add(32))
+                .ok_or_else(|| input.overflow())?,
+            length
+                .checked_mul(4)
+                .and_then(|n| n.checked_add(39))
+                .ok_or_else(|| input.overflow())?,
+        )?;
+        let temporary = input.temporary(length.checked_add(39).ok_or_else(|| input.overflow())?)?;
         let value = leaf::<Self::Value>(input)?;
         drop(temporary);
         Ok(value)
