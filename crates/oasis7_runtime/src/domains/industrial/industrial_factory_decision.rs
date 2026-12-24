@@ -1,6 +1,6 @@
 //! Shared interpretation of `FactoryBuildDecision` for `Action::BuildFactoryWithModule`.
 //!
-//! Both Hot (`world/economy.rs`) and Paged (`world/paged_tick_economy.rs`)
+//! Both Hot (`domains/industrial/economy.rs`) and Paged (`world/paged_tick_economy.rs`)
 //! retain their own module invocation, staging/trial isolation, final build
 //! admission, and delayed publication boundaries while sharing this single
 //! decode + rejection + spec-override rule.

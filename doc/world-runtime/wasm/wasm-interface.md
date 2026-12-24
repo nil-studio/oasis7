@@ -151,7 +151,7 @@ SchemaMigrationV1 = { object_kind:component|event,namespace:Id,name:Id, from_sch
 
 #### 每个非空批次的节点调用
 
-复用 [M4 的 Pure / Domain 与 call 导出](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)和 [wasm-1 外层](../../../crates/oasis7_wasm_abi/src/lib.rs)。每个节点必须是治理授权的活跃系统实例，`subscriptions=[]`、无外部能力、无私有状态。宿主注入 `caller=System { system_id }`、`origin={kind:"system", id:system_id}` 和 `ctx.stage="rule_plan_v1"`，核对配置及清单哈希。身份来自可信入口，来宾构造相同字符串无授权效果。
+复用 [M4 的 Pure / Domain 与 call 导出](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs)和 [wasm-1 外层](../../../crates/oasis7_wasm_abi/src/lib.rs)。每个节点必须是治理授权的活跃系统实例，`subscriptions=[]`、无外部能力、无私有状态。宿主注入 `caller=System { system_id }`、`origin={kind:"system", id:system_id}` 和 `ctx.stage="rule_plan_v1"`，核对配置及清单哈希。身份来自可信入口，来宾构造相同字符串无授权效果。
 
 执行版本固定 `wasm-1` 外层构造器、序列化与可选字段的在场性。`world_config_hash` 取本轮固定配置，`manifest_hash`、版本、类型、角色及限额取已核实的节点模块清单。调用使用显式正的 `max_gas`、`max_call_rate` 和至少一次 emit 的额度，不从本机默认值推断。请求和上下文中的模块 ID、限额及追踪 ID 必须一致。
 

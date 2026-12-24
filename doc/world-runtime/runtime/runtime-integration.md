@@ -212,7 +212,7 @@ LLM observation/decision/provider/context/memory/goal 依赖原 cognition/harnes
 
 [折旧](../prd.md#factory-wear-example)仅使用一组、一个[计算节点](../wasm/wasm-interface.md#wasm-factory-wear-v1)和一个耐久度终端。实施在 `oasis7_wasm_abi` 与 SDK 固定接口向量，在 `oasis7_builtin_wasm_modules` 放置模型。普通入口和[分页入口](../../../crates/oasis7_runtime/src/world/paged_tick_factory_depreciation.rs)共享同一适配器。
 
-沿用[原生批量准备](../../../crates/oasis7_runtime/src/world/economy.rs)的同一读点。普通入口按原逻辑将世界时间饱和加一，提交上下文与恢复入口沿用[各自时钟校验](../../../crates/oasis7_runtime/src/world/step_staged_driver.rs)。Stage S1 的 WAL 序号不代表模拟时间。到达时间上限时仍按原执行位置区别不同批次。
+沿用[原生批量准备](../../../crates/oasis7_runtime/src/domains/industrial/economy.rs)的同一读点。普通入口按原逻辑将世界时间饱和加一，提交上下文与恢复入口沿用[各自时钟校验](../../../crates/oasis7_runtime/src/world/step_staged_driver.rs)。Stage S1 的 WAL 序号不代表模拟时间。到达时间上限时仍按原执行位置区别不同批次。
 
 1. 冻结前序入口的最新厂房与任务视图，不复制整个 World。按内嵌 `factory_id`、外层 map 键依次升序，等价于对有序 map 的值按内嵌 ID 稳定排序。以全局行号关联输出，同名行不能合并。分批期间不重读上一批的应用结果。
 2. 按内嵌 ID 汇总待处理配方任务条数（含本轮稍后到期项）与符合[制造订单资格](../../../crates/oasis7_runtime/src/world_rules/industrial.rs)的 `Producing` 订单条数，按 i64 饱和相加。V1 只将两类计数的合计传给模型。若需分别定价，须升级输入版本。按原规则无效、被阻塞或已达生产截止时间的订单不计入。宿主读取、计量失败则停止求值，不能视作空闲。

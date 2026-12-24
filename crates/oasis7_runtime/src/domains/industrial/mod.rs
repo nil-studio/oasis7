@@ -7,6 +7,10 @@
 use crate::{ActionEnvelope, World, WorldError};
 
 mod agent_service_record;
+pub(crate) mod bootstrap_economy;
+pub(crate) mod economy;
+pub(crate) mod economy_product_validation;
+mod economy_scheduling;
 mod factory_authority;
 pub(crate) mod factory_build_admission;
 mod factory_quote;
@@ -16,7 +20,9 @@ pub(crate) mod industrial_control;
 pub(crate) mod industrial_factory_decision;
 pub(crate) mod industrial_product_decision;
 pub(crate) mod industrial_recipe_decision;
+pub(crate) mod logistics;
 mod logistics_sla_metrics;
+pub(crate) mod material_transfer_admission;
 mod ordinary_starter;
 mod participant_production_publication;
 mod product_validation_quote;
@@ -37,6 +43,7 @@ pub use agent_service_record::{
 pub use factory_quote::{BuiltinFactoryStartPreview, NativeBuiltinFactoryQuote};
 pub(crate) use industrial_completion::IndustrialCompletionGuard;
 pub use industrial_control::ResolvedAgentOwnerV1;
+pub use logistics::{DIRECT_COLOCATED_QUOTE_PATH_PREFIX, LogisticsTransferQuote};
 pub use logistics_sla_metrics::LogisticsSlaMetrics;
 pub use product_validation_quote::ProductValidationQuote;
 pub use recipe_quote::{

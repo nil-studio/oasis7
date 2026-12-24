@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | 作者材料 | [PPE 输入](../module/player-published-entities.design.md#ppe-creator-inputs)、[交付包](../module/player-published-entities.design.md#ppe-creator-delivery)及离线铁锭例已定义来源、编辑对象、参数与阶段缺口。 | 复用其交接；新增可执行的证据链、模拟与试点，不重造内容台账。 |
 | Shadow / Apply | [Shadow hash](../../../crates/oasis7_runtime/src/world/module_actions/release_normalization.rs) 校验 module changes/Profile commitment；[release 消费者](../../../crates/oasis7_runtime/src/world/module_actions/release_support.rs)检查当前 owner/roles 并完成发布。 | 此链不含工业模拟与试点；技术 `Applied` 不能充当四阶段结果。 |
-| 工业使用 | [经济模块入口](../../../crates/oasis7_runtime/src/world/economy.rs)有 Build/Schedule/Validate 消费者，recipe 读取 factory ledger 与 builder 电力；[普通经济动作](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)另做实际排程检查。 | 原生、模块和后继执行均须接入同一 stage/purpose guard，不能只检查发布或 UI。 |
+| 工业使用 | [经济模块入口](../../../crates/oasis7_runtime/src/domains/industrial/economy.rs)有 Build/Schedule/Validate 消费者，recipe 读取 factory ledger 与 builder 电力；[普通经济动作](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)另做实际排程检查。 | 原生、模块和后继执行均须接入同一 stage/purpose guard，不能只检查发布或 UI。 |
 | 工作与配方 | [工作图与六态](industrial-work-graph-and-recipe-lifecycle.design.md#recipe-lifecycle)已有完整目标合同；当前/目标差异由原专题持续维护。 | 本文只供应 creation evidence/admission 输入，不重复 #4856 工作图实现或代签在途实现。 |
 | 完整链 | PPE、GAME-018 与 Viewer GR-009 均明确四阶段未完整承接。 | 本文补目标合同和方法；新的 producer、adapter、记录/恢复与消费者组合尚须实现和同候选验收。 |
 

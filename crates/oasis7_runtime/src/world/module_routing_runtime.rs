@@ -50,7 +50,7 @@ impl World {
         self.route_event_to_modules_with_event_era(event, None, sandbox)
     }
 
-    pub(super) fn route_event_to_modules_with_event_era(
+    pub(crate) fn route_event_to_modules_with_event_era(
         &mut self,
         event: &WorldEvent,
         product_validation_event_id_era: Option<u64>,

@@ -86,7 +86,7 @@ impl<'a> ProductResult<'a> {
 
 impl World {
     // External actions and already bound due results use the same decisions.
-    pub(in crate::world) fn product_validation_result_to_event(
+    pub(crate) fn product_validation_result_to_event(
         &self,
         action_id: ActionId,
         requester: &str,

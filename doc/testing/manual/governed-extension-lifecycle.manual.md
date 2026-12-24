@@ -66,7 +66,7 @@
 
 独立读取[铁锭源](../../../crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_iron_ingot/src/lib.rs)和[共享模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs)：每批 `4 iron_ore + 1 carbon_fuel → 3 iron_ingot + 1 slag`，生产电力 8，计划时长 1。源中的 factory ID `smelter` marker 只决定模板匹配，当前设施和使用权还须原验证。
 
-正常世界的实际 `iron_ingot` ProductProfile 必须与[默认经济 Profile](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)一致且 `maintenance_sink=[]`：源码默认函数确实使用空 sink，但安装只补缺项，不覆盖已有 Profile。因此不能从仓库默认推断任意世界也为空。实际非空时本数值例不适用；按[真实消费合并](../../../crates/oasis7_world_state/src/state/apply_domain_event_industry_helpers.rs)每批额外 `3×maintenance_sink` 另立完整场景，不修改原 Profile 造零成本。
+正常世界的实际 `iron_ingot` ProductProfile 必须与[默认经济 Profile](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs)一致且 `maintenance_sink=[]`：源码默认函数确实使用空 sink，但安装只补缺项，不覆盖已有 Profile。因此不能从仓库默认推断任意世界也为空。实际非空时本数值例不适用；按[真实消费合并](../../../crates/oasis7_world_state/src/state/apply_domain_event_industry_helpers.rs)每批额外 `3×maintenance_sink` 另立完整场景，不修改原 Profile 造零成本。
 
 F1/F2 均已合法建成，工厂 ID/标签和阶段匹配，实际 input/output ledger 分别属于原设施，容量足够。物料在 checkpoint 前已真实送达，准备成本与 receipt 独立记录；试验中无物流、替换或额外维护输入。由于排产使用各自本地 input ledger，[Runtime 消费者](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)的 world-fallback scarcity delay 不触发，实际 duration 仍为 1；以 `RecipeStarted` 中的真实 duration/ready_at 再核，不凭模板忽略 Runtime。
 
@@ -205,7 +205,7 @@ pin 实际铁锭 product validator 的 module/version/hash 和合法技术准入
 | [smelter 源](../../../crates/oasis7_builtin_wasm_modules/m4_factory_smelter_mk1/src/lib.rs)及[工厂模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_factory_module_template.rs) | 12 structural_frame、4 heat_coil、6 refractory_brick；最低可用电力6；计划工期1 | 新候选若用新 factory ID，实际源码、build proof、受审 spec/Profile 与工件必须匹配；内置模板本身不证明新增扩展已发布 |
 | [iron 产品源][r1]及[产品模板][r2] | iron_ingot 的 positive amount、stack_limit=500、可交易和 quality 输出 | 实际 exact validator/输入来源/用途/当前 grant；沿源派生新 ID 必须重新真实发布 |
 | [建设准入](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy_factory.rs)、[建设 reducer](../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs) | actual construction-power profile 与 site/owner/投入；维护、建成与回收有不同原身份 | 完整当前 extension gate、建设退出与原物理权，不能把最低电力6当建设电费 |
-| [产品恢复](../../../crates/oasis7_runtime/src/world/economy_product_validation.rs)、[due 与解析][r3] | 原 attempt/decision/delivery 的真实路径，with/no-modules、名称 resolver 和普通完成均存在 | 精确行为来源、全入口最终 gate、完整调用/费用与原义务索引 |
+| [产品恢复](../../../crates/oasis7_runtime/src/domains/industrial/economy_product_validation.rs)、[due 与解析][r3] | 原 attempt/decision/delivery 的真实路径，with/no-modules、名称 resolver 和普通完成均存在 | 精确行为来源、全入口最终 gate、完整调用/费用与原义务索引 |
 
 test_tier_required 对同一实现候选逐一做正常、拒绝、同 tick 顺序、原始/自动入口、重复与事务故障；test_tier_full 再核真实 G1 保存/重启/多节点、最大合法工作图、依赖组合和三面读者。保存每阶段当前 read-set 与索引 cut、实际调用/计量、原 work/node/source-lot、前后账、receipt/generation/journal；独立按原 quantity 与 effect role 对账，不能只看 active 标签或最终 root 发生变化。业务拒绝若发生在合法实际计算之后，只应拒绝非法业务，已获准真实计算仍须单次计费。
 
@@ -344,5 +344,5 @@ test_tier_required 对同一实现候选逐一做正常、拒绝、同 tick 顺�
 
 [r1]: ../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs
 [r2]: ../../../crates/oasis7_builtin_wasm_modules/_templates/m4_product_module_template.rs
-[r3]: ../../../crates/oasis7_runtime/src/world/economy.rs
+[r3]: ../../../crates/oasis7_runtime/src/domains/industrial/economy.rs
 [r4]: ../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs

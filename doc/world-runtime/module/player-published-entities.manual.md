@@ -37,7 +37,7 @@
 | [铁锭行为源](../../../crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_iron_ingot/src/lib.rs) | 原 module/recipe ID；输入 4 铁矿、1 碳燃料，输出 3 铁锭、副产物 1 炉渣，电力 8，计划时长 1，marker `smelter` |
 | [recipe 共享模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs) | recipe 精确匹配、工厂 ID marker、批次大于 0、按可用输入/电力限制接纳批次、空 effects 与计划 emit；时长不是批次数乘数 |
 | [Cargo manifest](../../../crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_iron_ingot/Cargo.toml) 及同目录 `Cargo.lock` | includes 与 SDK path dependency；改名后构建输入闭包仍对应实际文件，包的版本不是发布成功证明 |
-| [默认经济 Profile](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs) | `recipe.smelter.iron_ingot` 的 bottleneck `iron_ore`、stage `bootstrap`、preferred factory `smelter`；确认读到该配方而非相邻条目 |
+| [默认经济 Profile](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs) | `recipe.smelter.iron_ingot` 的 bottleneck `iron_ore`、stage `bootstrap`、preferred factory `smelter`；确认读到该配方而非相邻条目 |
 | [Profile 类型](../../../crates/oasis7_agent_api/src/economy.rs)、[ModuleProfileChanges](../../../crates/oasis7_agent_api/src/world_action/action.rs) | 三组数组和具体字段；空 `substitution_rules` 不授权材料替代；RecipeProfile 没有输入产量/电力等行为字段 |
 
 按以下步骤记录实际结果：
@@ -103,7 +103,7 @@
 
 1. 从 release committed 结果和 [Profile reader](../../../crates/oasis7_runtime/src/world/resources.rs)核对实际新增 ID 与 payload。保持原 Profile、资产和历史定位，不能手动写 map 补全观察。
 2. 核对实际 module/version/artifact、实例、安装目标和 active 状态；保留“发布定义存在但尚未安装/激活”的反例。使用目标来自实际世界，不能从示例名称构造。
-3. 对 recipe 使用 [`ScheduleRecipeWithModule`](../../../crates/oasis7_runtime/src/world/economy.rs) 的真实调用。记录 requester、工厂 owner、实际 input ledger、builder 电力、recipe/module 及批次；资源不足、无合法工厂、错 module/recipe 的案例分别保留拒绝原因。
+3. 对 recipe 使用 [`ScheduleRecipeWithModule`](../../../crates/oasis7_runtime/src/domains/industrial/economy.rs) 的真实调用。记录 requester、工厂 owner、实际 input ledger、builder 电力、recipe/module 及批次；资源不足、无合法工厂、错 module/recipe 的案例分别保留拒绝原因。
 4. 比较模块输出计划与普通 `ScheduleRecipe` 后续结果；区分计划接纳、调度/工作状态和最终产出到账。分别定位权威事件和账本，不能用 emit 文本替代产物或结算。
 5. 若候选还发布产品或设施，分别沿 `ValidateProductWithModule`、`BuildFactoryWithModule` 及其后续消费者验证；recipe 通过不能代签这些类型。其他路径没有执行就保留未执行状态。
 6. 回到作者说明，让实际使用者找到“已确认、尚缺、失败原因、保留事实、下一步”。记录其与运行结果是否相符；界面未提供该内容时记录未交付，不用本文静态文案冒充当前 UI。

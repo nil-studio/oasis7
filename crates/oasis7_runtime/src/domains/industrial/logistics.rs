@@ -8,16 +8,16 @@ use oasis7_world_state::state::{
     validate_target_material_stack_limit,
 };
 
-use super::super::state::LogisticsRouteV1;
-use super::super::util::sha256_hex;
-use super::super::{
+use super::{LogisticsSlaMetrics, World};
+use crate::state::LogisticsRouteV1;
+use crate::util::sha256_hex;
+use crate::{
     DomainEvent, MaterialDefaultPriority, MaterialLedgerId, MaterialTransitPriority, RejectReason,
     WorldError, WorldEvent, WorldEventBody, WorldTime,
 };
-use super::{LogisticsSlaMetrics, World};
 
 #[path = "logistics_route_source.rs"]
-pub(super) mod route_source;
+pub(crate) mod route_source;
 use route_source::{PathInput, RequestedRoutes, RouteSource, path_cost, requested_path, unmetered};
 
 pub(crate) struct PreparedDueMaterialTransits {
@@ -25,20 +25,20 @@ pub(crate) struct PreparedDueMaterialTransits {
     pub(crate) logistics_sla_metrics: LogisticsSlaMetrics,
 }
 
-pub(super) const MATERIAL_TRANSFER_MAX_DISTANCE_KM: i64 = 10_000;
-pub(super) use oasis7_world_state::world::pure_helpers::MATERIAL_TRANSFER_MAX_INFLIGHT;
+pub(crate) const MATERIAL_TRANSFER_MAX_DISTANCE_KM: i64 = 10_000;
+pub(crate) use oasis7_world_state::world::pure_helpers::MATERIAL_TRANSFER_MAX_INFLIGHT;
 
 /// Stable prefix encoded in [`LogisticsTransferQuote::path_id`] when a quote
 /// resolves to `HandoffMode::DirectColocated`, preserving struct field layout
 /// compatibility across downstream adapters.
 pub const DIRECT_COLOCATED_QUOTE_PATH_PREFIX: &str = "direct_colocated:";
 
-pub(super) fn normalize_logistics_route_kind(kind: &str) -> Option<String> {
+pub(crate) fn normalize_logistics_route_kind(kind: &str) -> Option<String> {
     let normalized = kind.trim().to_ascii_lowercase();
     (!normalized.is_empty()).then_some(normalized)
 }
 
-pub(super) fn logistics_route_id(
+pub(crate) fn logistics_route_id(
     from_ledger: &MaterialLedgerId,
     to_ledger: &MaterialLedgerId,
     kind: &str,
@@ -50,7 +50,7 @@ pub(super) fn logistics_route_id(
     sha256_hex(&bytes)
 }
 
-pub(super) fn logistics_route_matches(
+pub(crate) fn logistics_route_matches(
     route: &LogisticsRouteV1,
     from_ledger: &MaterialLedgerId,
     to_ledger: &MaterialLedgerId,
@@ -151,7 +151,7 @@ impl LogisticsTransferQuote {
 /// tariff, and priority cannot drift between pre-submit projection and authoritative
 /// submission. It deliberately does not inspect or mutate any reservations or ledgers.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct LogisticsTransferPathPlan {
+pub(crate) struct LogisticsTransferPathPlan {
     pub effective_kind: String,
     pub route_priority: Option<MaterialTransitPriority>,
     pub effective_distance_km: i64,
@@ -161,20 +161,20 @@ pub(super) struct LogisticsTransferPathPlan {
     pub reroute_count: u32,
 }
 
-pub(super) fn material_transit_priority_for_kind(
+pub(crate) fn material_transit_priority_for_kind(
     world: &World,
     kind: &str,
 ) -> MaterialTransitPriority {
     material_transit_priority_for_state(&world.state, kind)
 }
 
-pub(super) fn material_transit_priority_for_state(
+pub(crate) fn material_transit_priority_for_state(
     state: &crate::WorldState,
     kind: &str,
 ) -> MaterialTransitPriority {
     material_transit_priority_for_profile(state.material_profiles.get(kind), kind)
 }
-pub(super) fn material_transit_priority_for_profile(
+pub(crate) fn material_transit_priority_for_profile(
     profile: Option<&crate::MaterialProfileV1>,
     kind: &str,
 ) -> MaterialTransitPriority {
@@ -202,7 +202,7 @@ pub(crate) use oasis7_world_state::world::pure_helpers::material_transit_loss_bp
 
 pub(crate) use oasis7_world_state::world::pure_helpers::material_transit_ticks;
 
-pub(super) fn material_transit_loss_amount(amount: i64, distance_km: i64, loss_bps: i64) -> i64 {
+pub(crate) fn material_transit_loss_amount(amount: i64, distance_km: i64, loss_bps: i64) -> i64 {
     ((amount as i128)
         .saturating_mul(distance_km as i128)
         .saturating_mul(loss_bps as i128)
@@ -256,7 +256,7 @@ fn max_sent_within_target_stack_limit(
     clippy::too_many_arguments,
     reason = "Transfer path resolution preserves the action/quote input tuple explicitly."
 )]
-pub(super) fn resolve_logistics_transfer_path(
+pub(crate) fn resolve_logistics_transfer_path(
     world: &World,
     from_ledger: &MaterialLedgerId,
     to_ledger: &MaterialLedgerId,
@@ -891,7 +891,7 @@ impl World {
         };
         let prev_next_event_id = self.next_event_id;
         self.install_staged_industrial(
-            &super::industrial::staged_writes::StagedDueMaterialTransits { now: Some(now) },
+            &super::staged_writes::StagedDueMaterialTransits { now: Some(now) },
             None,
         )?;
         if !due_jobs_for_wear.is_empty() {

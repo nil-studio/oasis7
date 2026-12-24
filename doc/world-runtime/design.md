@@ -371,7 +371,7 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；承接 [REQ-DWE-004 / 
 | --- | --- | --- |
 | 同一批对象，后一步需要上一步的数值 | 将已校验的输出列接到下游输入。同一列可供多步读取，一步也可合并多个上游。 | 组内只读，允许独立节点并行。中间值不进世界日志。 |
 | 后一步要读取前一步实际结算后的世界 | 划分有序组。宿主先在私有候选应用上一组全部原始事件并完成订阅，再为下一组取数。 | 组间串行，仍在同一事务，后组失败整轮回滚。 |
-| 依赖后续动作、到期或下一 Tick | 继续通过原任务、事件、回执和调度记录衔接。例如[配方排产与到期产品校验](../../crates/oasis7_runtime/src/world/economy.rs)。 | 不能用短期内存中的列替代跨阶段的持久记录。 |
+| 依赖后续动作、到期或下一 Tick | 继续通过原任务、事件、回执和调度记录衔接。例如[配方排产与到期产品校验](../../crates/oasis7_runtime/src/domains/industrial/economy.rs)。 | 不能用短期内存中的列替代跨阶段的持久记录。 |
 
 [事件订阅](../../crates/oasis7_runtime/src/world/module_routing_runtime.rs)将已有事件发给匹配实例。[到期唤醒](../../crates/oasis7_runtime/src/world/module_tick_runtime.rs)按原 schedule 选择实例。现有 [Gameplay Tick](../../crates/oasis7_runtime/src/world/gameplay_loop.rs)晚于 FIFO 和到期处理，订阅它还会影响整组原生玩法的选择。例如 [M5 经济模块](../../crates/oasis7_builtin_wasm_modules/m5_gameplay_economic_overlay/src/lib.rs)在 Tick 输出 `MetaGrant`，宿主转为 `MetaProgressGranted` 后才路由给[进度模块](../../crates/oasis7_builtin_wasm_modules/m5_gameplay_meta_progression/src/lib.rs)。后者排队的奖励等下次唤醒，不能递归提前发放。计划首版只在[普通 Tick](../../crates/oasis7_runtime/src/world/step.rs)的前序接入，不增加公开 Action、递归调用或第二个主循环。
 

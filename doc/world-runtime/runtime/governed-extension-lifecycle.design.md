@@ -75,7 +75,7 @@ PPE 的精确工件 freeze 已能阻止该工件的新准入；模块 active、�
 | [模块建设解析][r1]、[建设准入][r15] | 先核 site/location/Profile/construction-power source，再调用模块；计划转为普通 BuildFactory，decision 可改变实际 consume/duration | 传播精确行为/批准 spec/grant 与调用结果；前后同一当前范围，不能丢 stamp 后走普通入口 |
 | [建设 prepared reducer][r7] | 建设 start 保存 site/power 义务、真实 sink；built 核 pending/payload/ready_at 后形成原 factory 和 receipt；已回收 ID 不复用 | start 与 built 都读当前扩展处分和原物理权利；到期后不能仅因 ready_at 已到而自动建成 |
 | [产品模块与 due][r1]、[结果转换][r16] | standalone validation 与 due 输出验证是两条实际路径；结果核 product_id/量/stack_limit；resolver 可按 active module 名后缀选择，找不到时 due 可跳过 | 正向 exact validator/版本/范围绑定、必须验证或有权 not_required；ProductValidated 不等于产物入账 |
-| [产品 attempt/恢复](../../../crates/oasis7_runtime/src/world/economy_product_validation.rs)、[历史 prepared](../../../crates/oasis7_world_state/src/state/industry_history_transition.rs) | 已确认 validation receipt 可恢复；旧 attempt 无 decision 不重新调用；实际记录尚非完整 artifact/grant/许可 stamp | 原 attempt、真实计量、版本、结果和后继 current gate 同一身份；未知不能选最新模块再试 |
+| [产品 attempt/恢复](../../../crates/oasis7_runtime/src/domains/industrial/economy_product_validation.rs)、[历史 prepared](../../../crates/oasis7_world_state/src/state/industry_history_transition.rs) | 已确认 validation receipt 可恢复；旧 attempt 无 decision 不重新调用；实际记录尚非完整 artifact/grant/许可 stamp | 原 attempt、真实计量、版本、结果和后继 current gate 同一身份；未知不能选最新模块再试 |
 | [maintenance 合并](../../../crates/oasis7_world_state/src/state/apply_domain_event_industry_helpers.rs)、[排程][r2]、[工业 start][r8] | 输出量乘 ProductProfile maintenance_sink，并核 stage/其他工业条件；factory Profile 与 spec 的 ID/tier/slots/tags 匹配 | 内容 revision 与新产出权限进入原计划和 sink；不能只保护 standalone validate |
 | [factory 维护/回收][r7]、[其他制造负载][r17] | 已建资产有 durability、parts 消耗、回收 receipt/retired identity；制造中 Agent order 也占 factory workload | 完整 stock 不只 pending_recipe_jobs；维护/普通资产处置与持续扩展新效果分开，不能因缺扩展 grant 删除原资产 |
 | [只读产品 quote](../../../crates/oasis7_runtime/src/domains/industrial/product_validation_quote.rs)、[Profile reader](../../../crates/oasis7_runtime/src/world/resources.rs) | 可读取/预览原 Profile | 标注来源、当前可执行与 historical/unknown；不把 bootstrap fallback 或 quote 当新准入 |
@@ -381,7 +381,7 @@ Pure factory/product只返回bounded decision，不直接I/O、mint、写state�
 
 唯一行为源沿 [PPE §8.3 交接例](../module/player-published-entities.design.md#ppe-creator-example)：现有[铁锭源码](../../../crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_iron_ingot/src/lib.rs)、[共享 recipe 模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs)和其 [source input/Cargo 声明](../../../crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_iron_ingot/Cargo.toml)。制作候选把 module/recipe 分别改成 `example.m4.recipe.smelter.iron_ingot.v1`、`example.recipe.smelter.iron_ingot.v1`，其真实 source paths/includes/SDK lock、build identity、manifest、WASM hash 与 Profile 必须一致。参数保持 4 ore/1 fuel→3 iron/1 slag、生产8E、计划1tick；extension plan 实际输出须与所接受批数下这些输入/产物/电力/时长精确匹配。F1/F2只是文档简称，真实完整factory ID满足template的smelter marker，但 marker 不证明工厂权限。示例是未制作的身份说明，不是当前注册 artifact；normal G0/G1 只替代授权，始终引用同一真实候选。
 
-铁锭 validator 固定真实 [`m4.product.material.iron_ingot`](../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs)及[产品模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_product_module_template.rs)对应的 exact manifest/version/hash/activation 和 payer V，其真实 limits/输出必须符合 §9.1。slag 由原产品 authority 明确不需额外 validator，不能用当前 resolver 查无 module 的 continue 分支证明。实际 snapshot 的铁锭 [maintenance sink](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)必须确认为空，stage/factory/material/product及原普通权限均有效；否则输入/费用重算，不能使用本算例。原输出 ledger 需容纳 F1 累计6 iron/2 slag、F2累计3/1，且 no external delivery/royalty/其他 terminal 义务有正向证据。
+铁锭 validator 固定真实 [`m4.product.material.iron_ingot`](../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs)及[产品模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_product_module_template.rs)对应的 exact manifest/version/hash/activation 和 payer V，其真实 limits/输出必须符合 §9.1。slag 由原产品 authority 明确不需额外 validator，不能用当前 resolver 查无 module 的 continue 分支证明。实际 snapshot 的铁锭 [maintenance sink](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs)必须确认为空，stage/factory/material/product及原普通权限均有效；否则输入/费用重算，不能使用本算例。原输出 ledger 需容纳 F1 累计6 iron/2 slag、F2累计3/1，且 no external delivery/royalty/其他 terminal 义务有正向证据。
 
 | 账户/用途 | start 前完整额度或来源 | 三个 job 的实际结果 | 未消耗部分 |
 | --- | --- | --- | --- |
@@ -499,7 +499,7 @@ PPE `rollback_stop_new_admission` 继续是精确 artifact 的新准入硬门，
 
 普通类型选择不可变定义、准确facet和三阶段真实调用，代价是升级必须等待完整旧依赖结清或取得原专业迁移证据；它避免将创建者授权误当独立资产所有权。共同工程容量允许不同product/factory内容沿同一合同接入，不把例子中的资源/validator或首版2工厂上限复制成所有内容规则。当前最大风险是writer/index漏项、直接/自动路径丢失stamp、跨scope全局activation以及预算缺真实payer；这些都有对应拒绝门和独立方法，不能靠更多文档profile规避实现义务。
 
-[r1]: ../../../crates/oasis7_runtime/src/world/economy.rs
+[r1]: ../../../crates/oasis7_runtime/src/domains/industrial/economy.rs
 [r2]: ../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs
 [r3]: ../../../crates/oasis7_runtime/src/world/base_layer.rs
 [r4]: ../../../crates/oasis7_agent_api/src/economy.rs
