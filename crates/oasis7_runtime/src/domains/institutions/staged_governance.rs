@@ -8,12 +8,11 @@
 
 use oasis7_agent_api::world_action::WorldRuleCommandV1;
 
-use super::super::prepared_governance_events;
-use super::{PreparedEventPublication, PreparedEventStateDelta};
-use crate::world::transition::{
-    BorrowedWorldView, DurableCommitConfirmation, PreparedStagedCommit, RootInstallContext,
-    StagedTransition, SubsystemDelta, SynchronousEventTransition, TransitionContext,
-    TransitionReject, publish_synchronous_event,
+use crate::transaction::{
+    BorrowedWorldView, DurableCommitConfirmation, PreparedPublicationRecord,
+    PreparedPublicationStateDelta, PreparedStagedCommit, RootInstallContext, StagedTransition,
+    SubsystemDelta, SynchronousEventTransition, TransitionContext, TransitionReject,
+    publish_synchronous_event,
 };
 use crate::{
     CausedBy, DomainEvent, GovernanceEvent, Proposal, ProposalId, TickConsensusRecord, World,
@@ -24,7 +23,7 @@ use crate::{
 #[path = "staged_governance_tests.rs"]
 mod tests;
 
-pub(in crate::world::event_processing) enum StagedInstitutionsGovernanceTransition<'a> {
+pub(crate) enum StagedInstitutionsGovernanceTransition<'a> {
     ProposalState(&'a GovernanceEvent),
     IdentityPenaltySidecar(&'a GovernanceEvent),
     EmergencyBrakeSidecar(&'a GovernanceEvent),
@@ -32,7 +31,7 @@ pub(in crate::world::event_processing) enum StagedInstitutionsGovernanceTransiti
 }
 
 impl<'a> StagedInstitutionsGovernanceTransition<'a> {
-    pub(in crate::world::event_processing) fn from_body(body: &'a WorldEventBody) -> Option<Self> {
+    pub(crate) fn from_body(body: &'a WorldEventBody) -> Option<Self> {
         match body {
             WorldEventBody::Governance(event) => match event {
                 GovernanceEvent::Proposed { .. }
@@ -69,27 +68,25 @@ impl<'a> StagedInstitutionsGovernanceTransition<'a> {
     fn prepare_state_delta(
         &self,
         world: &World,
-    ) -> Result<(WorldEventBody, PreparedEventStateDelta), WorldError> {
+    ) -> Result<(WorldEventBody, PreparedPublicationStateDelta), WorldError> {
         match self {
             Self::ProposalState(event) | Self::IdentityPenaltySidecar(event) => {
                 let body = WorldEventBody::Governance((*event).clone());
-                let delta =
-                    prepared_governance_events::prepare(world, &body)?.ok_or_else(|| {
-                        WorldError::GovernancePolicyInvalid {
-                            reason: "unclassified governance event in institutions adapter"
-                                .to_string(),
-                        }
+                let delta = PreparedPublicationStateDelta::prepare_governance(world, &body)?
+                    .ok_or_else(|| WorldError::GovernancePolicyInvalid {
+                        reason: "unclassified governance event in institutions adapter".to_string(),
                     })?;
                 Ok((body, delta))
             }
             Self::EmergencyBrakeSidecar(event) => {
                 let body = WorldEventBody::Governance((*event).clone());
-                let delta = PreparedEventStateDelta::for_body(world, &body).ok_or_else(|| {
-                    WorldError::GovernancePolicyInvalid {
-                        reason: "unclassified emergency brake event in institutions adapter"
-                            .to_string(),
-                    }
-                })?;
+                let delta =
+                    PreparedPublicationStateDelta::for_body(world, &body).ok_or_else(|| {
+                        WorldError::GovernancePolicyInvalid {
+                            reason: "unclassified emergency brake event in institutions adapter"
+                                .to_string(),
+                        }
+                    })?;
                 Ok((body, delta))
             }
             Self::OrganizationContinuity(event) => {
@@ -104,16 +101,16 @@ impl<'a> StagedInstitutionsGovernanceTransition<'a> {
                 let prepared = world.prepare_world_rule_event(event, world.state.time)?;
                 Ok((
                     WorldEventBody::Domain((*event).clone()),
-                    PreparedEventStateDelta::WorldRule(Box::new(prepared)),
+                    PreparedPublicationStateDelta::world_rule(Box::new(prepared)),
                 ))
             }
         }
     }
 }
 
-pub(in crate::world::event_processing) struct InstitutionsGovernanceDelta {
+pub(crate) struct InstitutionsGovernanceDelta {
     event: WorldEvent,
-    state_delta: PreparedEventStateDelta,
+    state_delta: PreparedPublicationStateDelta,
     next_event_id: WorldEventId,
     next_event_id_era: u64,
     journal_events: Vec<WorldEvent>,
@@ -160,7 +157,7 @@ impl SynchronousEventTransition for StagedInstitutionsGovernanceTransition<'_> {
         ctx: &TransitionContext,
     ) -> Result<(WorldEventId, TickConsensusRecord, Self::Delta), TransitionReject> {
         let (body, state_delta) = self.prepare_state_delta(world)?;
-        let PreparedEventPublication {
+        let PreparedPublicationRecord {
             event,
             next_event_id,
             next_event_id_era,
@@ -168,7 +165,7 @@ impl SynchronousEventTransition for StagedInstitutionsGovernanceTransition<'_> {
             journal_events_evicted,
             consensus_record,
             state_delta,
-        } = world.prepare_event_publication(body, ctx.caused_by.clone(), state_delta)?;
+        } = world.prepare_staged_event_publication(body, ctx.caused_by.clone(), state_delta)?;
         Ok((
             event.id,
             consensus_record,
@@ -185,12 +182,12 @@ impl SynchronousEventTransition for StagedInstitutionsGovernanceTransition<'_> {
 }
 
 /// Staged adapter for atomic `Approved` (+ optional `Queued`) governance proposal transitions.
-pub(super) struct StagedGovernanceApproval<'a> {
-    pub(super) approved: &'a GovernanceEvent,
-    pub(super) queued: Option<&'a GovernanceEvent>,
+pub(crate) struct StagedGovernanceApproval<'a> {
+    pub(crate) approved: &'a GovernanceEvent,
+    pub(crate) queued: Option<&'a GovernanceEvent>,
 }
 
-pub(super) struct GovernanceApprovalDelta {
+pub(crate) struct GovernanceApprovalDelta {
     proposal_id: ProposalId,
     proposal: Proposal,
     events: Vec<WorldEvent>,
@@ -202,9 +199,7 @@ pub(super) struct GovernanceApprovalDelta {
 
 impl SubsystemDelta for GovernanceApprovalDelta {
     fn apply_infallible(self, ctx: &mut RootInstallContext<'_>) {
-        ctx.world_mut()
-            .proposals
-            .insert(self.proposal_id, self.proposal);
+        ctx.insert_proposal(self.proposal_id, self.proposal);
         if let Some(event) = self.events.last() {
             ctx.state_mut().time = event.time;
         }
@@ -245,7 +240,7 @@ impl StagedTransition for StagedGovernanceApproval<'_> {
 }
 
 impl World {
-    pub(in crate::world::event_processing) fn append_staged_institutions_governance_event(
+    pub(crate) fn append_staged_institutions_governance_event(
         &mut self,
         transition: StagedInstitutionsGovernanceTransition<'_>,
         caused_by: Option<CausedBy>,
@@ -254,7 +249,7 @@ impl World {
         publish_synchronous_event(self, &transition, &ctx)
     }
 
-    pub(in crate::world) fn append_staged_governance_approval(
+    pub(crate) fn append_staged_governance_approval(
         &mut self,
         approved: &GovernanceEvent,
         queued: Option<&GovernanceEvent>,

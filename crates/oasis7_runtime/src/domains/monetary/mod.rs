@@ -11,17 +11,19 @@ use oasis7_domain_types::rule_settlement::{
     AuthoritativeDebit, RuleActionDisposition, RuleSettlementInput, RuleSettlementPolicy,
 };
 
-use crate::world::bootstrap_economy::{
+use crate::domains::industrial::bootstrap_economy::{
     m4_default_material_profiles, m4_default_product_profiles, m4_default_recipe_profiles,
 };
 #[cfg(test)]
-use crate::world::event_processing::publication::staged_monetary::MonetaryPublicationDelta;
-#[cfg(test)]
-use crate::world::transition::StagedRootTransaction;
-use crate::world::transition::{
+use crate::transaction::StagedRootTransaction;
+use crate::transaction::{
     BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
     TransitionContext, TransitionReject,
 };
+#[cfg(test)]
+use staged_publication::MonetaryPublicationDelta;
+
+pub(crate) mod staged_publication;
 use crate::{
     CognitionEconomyError, CognitionEconomyStateV1, CognitionLeaseRequestV1, CognitionLeaseV1,
     CognitionProvisioningReceiptV1, CognitionReceiptV1, MaterialProfileV1, ProductProfileV1,

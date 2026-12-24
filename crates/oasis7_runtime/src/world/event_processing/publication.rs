@@ -9,17 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "prepared_state_delta.rs"]
 mod prepared_state_delta;
-pub(super) use prepared_state_delta::PreparedEventStateDelta;
-#[path = "../../domains/institutions/staged_publication.rs"]
-mod staged_institutions;
-#[path = "../../domains/institutions/staged_governance.rs"]
-mod staged_institutions_governance;
-#[path = "../../domains/monetary/staged_publication.rs"]
-pub(crate) mod staged_monetary;
 use crate::domains::industrial::staged_publication::StagedIndustrialPublication;
-use staged_institutions::StagedInstitutionsPublication;
-use staged_institutions_governance::StagedInstitutionsGovernanceTransition;
-use staged_monetary::StagedMonetaryPublication;
+use crate::domains::institutions::staged_governance::StagedInstitutionsGovernanceTransition;
+use crate::domains::institutions::staged_publication::StagedInstitutionsPublication;
+use crate::domains::monetary::staged_publication::StagedMonetaryPublication;
+pub(super) use prepared_state_delta::PreparedEventStateDelta;
 
 pub(crate) struct PreparedPublicationStateDelta(PreparedEventStateDelta);
 
@@ -34,6 +28,103 @@ impl PreparedPublicationStateDelta {
         prepared: crate::state::industry_history_transition::PreparedIndustryHistoryEvent,
     ) -> Self {
         Self(PreparedEventStateDelta::IndustryHistory(prepared))
+    }
+
+    pub(crate) fn alliance_war(
+        prepared: crate::world::alliance_war_publication::PreparedAllianceWarEvent,
+    ) -> Self {
+        Self(PreparedEventStateDelta::AllianceWar(prepared))
+    }
+
+    pub(crate) fn governance_meta(
+        prepared: crate::world::governance_meta_publication::PreparedGovernanceMetaEvent,
+    ) -> Self {
+        Self(PreparedEventStateDelta::GovernanceMeta(prepared))
+    }
+
+    pub(crate) fn prepare_governance(
+        world: &World,
+        body: &WorldEventBody,
+    ) -> Result<Option<Self>, WorldError> {
+        Ok(prepared_governance_events::prepare(world, body)?.map(Self))
+    }
+
+    pub(crate) fn world_rule(prepared: Box<crate::world_rules::PreparedWorldRule>) -> Self {
+        Self(PreparedEventStateDelta::WorldRule(prepared))
+    }
+
+    pub(crate) fn economy_data(
+        prepared: crate::world::economy_data_publication::PreparedEconomyDataEvent,
+    ) -> Self {
+        Self(PreparedEventStateDelta::EconomyData(prepared))
+    }
+
+    pub(crate) fn power_redemption(
+        prepared: crate::world::power_redemption_publication::PreparedPowerRedemptionEvent,
+    ) -> Self {
+        Self(PreparedEventStateDelta::PowerRedemption(prepared))
+    }
+
+    pub(crate) fn node_points_settlement(
+        prepared: crate::world::node_points_settlement_publication::PreparedNodePointsSettlement,
+    ) -> Self {
+        Self(PreparedEventStateDelta::NodePointsSettlement(prepared))
+    }
+
+    pub(crate) fn main_token_monetary(
+        prepared: crate::world::main_token_monetary_publication::PreparedMainTokenMonetaryEvent,
+    ) -> Self {
+        Self(PreparedEventStateDelta::MainTokenMonetary(prepared))
+    }
+
+    pub(crate) fn main_token_governance_monetary(
+        prepared: crate::world::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent,
+    ) -> Self {
+        Self(PreparedEventStateDelta::MainTokenGovernanceMonetary(
+            prepared,
+        ))
+    }
+
+    pub(crate) fn main_token_restricted_claim(
+        prepared: crate::world::main_token_restricted_claim_publication::PreparedMainTokenRestrictedClaimEvent,
+    ) -> Self {
+        Self(PreparedEventStateDelta::MainTokenRestrictedClaim(prepared))
+    }
+
+    pub(crate) fn starter_oc_claimed(prepared: PreparedStarterOcClaimed) -> Self {
+        Self(PreparedEventStateDelta::StarterOcClaimed(prepared))
+    }
+
+    pub(crate) fn agent_claim_light_lifecycle(prepared: PreparedAgentClaimLightLifecycle) -> Self {
+        Self(PreparedEventStateDelta::AgentClaimLightLifecycle(prepared))
+    }
+
+    pub(crate) fn agent_claim_economic(
+        prepared: Box<crate::world::agent_claim_economic_publication::PreparedAgentClaimEconomic>,
+    ) -> Self {
+        Self(PreparedEventStateDelta::AgentClaimEconomic(prepared))
+    }
+
+    pub(crate) fn agent_claim_terminal(
+        prepared: crate::world::agent_claim_terminal_publication::PreparedAgentClaimTerminal,
+    ) -> Self {
+        Self(PreparedEventStateDelta::AgentClaimTerminal(prepared))
+    }
+
+    pub(crate) fn economic_contract(
+        prepared: crate::world::economic_contract_publication::PreparedEconomicContractEvent,
+    ) -> Self {
+        Self(PreparedEventStateDelta::EconomicContract(prepared))
+    }
+
+    pub(crate) fn prepare_module_runtime_charged(
+        world: &World,
+        charge: &crate::ModuleRuntimeChargeEvent,
+        now: WorldTime,
+    ) -> Result<Self, WorldError> {
+        Ok(Self(PreparedEventStateDelta::ModuleRuntimeCharged(
+            world.prepare_module_runtime_charge_event(charge, now)?,
+        )))
     }
 
     pub(crate) fn domain_route_only(event: DomainEvent, agent_id: String) -> Self {

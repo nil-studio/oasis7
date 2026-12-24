@@ -1,6 +1,14 @@
 //! Sync monetary DomainEvent and ModuleRuntimeCharged publication in the shared staged boundary.
 
-use super::{PreparedEventPublication, PreparedEventStateDelta};
+#[cfg(test)]
+use super::MonetaryDomainDelta;
+#[cfg(test)]
+use crate::transaction::StagedRootTransaction;
+use crate::transaction::{
+    BorrowedWorldView, PreparedPublicationRecord, PreparedPublicationStateDelta,
+    PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
+    SynchronousEventTransition, TransitionContext, TransitionReject, publish_synchronous_event,
+};
 use crate::world::{
     agent_claim_economic_publication::PreparedAgentClaimEconomic,
     agent_claim_light_lifecycle_publication::PreparedAgentClaimLightLifecycle,
@@ -13,18 +21,11 @@ use crate::world::{
     node_points_settlement_publication::PreparedNodePointsSettlement,
     power_redemption_publication::PreparedPowerRedemptionEvent,
     starter_oc_claim_publication::PreparedStarterOcClaimed,
-    transition::{
-        BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition,
-        SubsystemDelta, SynchronousEventTransition, TransitionContext, TransitionReject,
-        publish_synchronous_event,
-    },
 };
 use crate::{
     CausedBy, DomainEvent, ModuleRuntimeChargeEvent, TickConsensusRecord, World, WorldError,
     WorldEvent, WorldEventBody, WorldEventId,
 };
-#[cfg(test)]
-use crate::{domains::monetary::MonetaryDomainDelta, world::transition::StagedRootTransaction};
 
 pub(crate) enum StagedMonetaryPublication<'a> {
     EconomyData(&'a DomainEvent),
@@ -111,7 +112,7 @@ impl<'a> StagedMonetaryPublication<'a> {
 
 pub(crate) struct MonetaryPublicationDelta {
     event: WorldEvent,
-    state_delta: PreparedEventStateDelta,
+    state_delta: PreparedPublicationStateDelta,
     next_event_id: WorldEventId,
     next_event_id_era: u64,
     journal_events: Vec<WorldEvent>,
@@ -172,76 +173,76 @@ impl SynchronousEventTransition for StagedMonetaryPublication<'_> {
         let (body, state_delta) = match self {
             Self::EconomyData(e) => (
                 WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::EconomyData(PreparedEconomyDataEvent::prepare(s, e, t)?),
-            ),
-            Self::PowerRedemption(e) => (
-                WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::PowerRedemption(PreparedPowerRedemptionEvent::prepare(
+                PreparedPublicationStateDelta::economy_data(PreparedEconomyDataEvent::prepare(
                     s, e, t,
                 )?),
             ),
+            Self::PowerRedemption(e) => (
+                WorldEventBody::Domain((*e).clone()),
+                PreparedPublicationStateDelta::power_redemption(
+                    PreparedPowerRedemptionEvent::prepare(s, e, t)?,
+                ),
+            ),
             Self::NodePointsSettlement(e) => (
                 WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::NodePointsSettlement(
+                PreparedPublicationStateDelta::node_points_settlement(
                     PreparedNodePointsSettlement::prepare(s, e)?,
                 ),
             ),
             Self::MainTokenMonetary(e) => (
                 WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::MainTokenMonetary(
+                PreparedPublicationStateDelta::main_token_monetary(
                     PreparedMainTokenMonetaryEvent::prepare(s, e, t)?,
                 ),
             ),
             Self::MainTokenGovernanceMonetary(e) => (
                 WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::MainTokenGovernanceMonetary(
+                PreparedPublicationStateDelta::main_token_governance_monetary(
                     PreparedMainTokenGovernanceMonetaryEvent::prepare(s, e, t)?,
                 ),
             ),
             Self::MainTokenRestrictedClaim(e) => (
                 WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::MainTokenRestrictedClaim(
+                PreparedPublicationStateDelta::main_token_restricted_claim(
                     PreparedMainTokenRestrictedClaimEvent::prepare(s, e)?,
                 ),
             ),
             Self::StarterOcClaimed(e) => (
                 WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::StarterOcClaimed(PreparedStarterOcClaimed::prepare(
-                    s, e, t,
-                )?),
+                PreparedPublicationStateDelta::starter_oc_claimed(
+                    PreparedStarterOcClaimed::prepare(s, e, t)?,
+                ),
             ),
             Self::AgentClaimLightLifecycle(e) => (
                 WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::AgentClaimLightLifecycle(
+                PreparedPublicationStateDelta::agent_claim_light_lifecycle(
                     PreparedAgentClaimLightLifecycle::prepare(s, e, t)?,
                 ),
             ),
             Self::AgentClaimEconomic(e) => (
                 WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::AgentClaimEconomic(Box::new(
+                PreparedPublicationStateDelta::agent_claim_economic(Box::new(
                     PreparedAgentClaimEconomic::prepare(s, e, t)?,
                 )),
             ),
             Self::AgentClaimTerminal(e) => (
                 WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::AgentClaimTerminal(PreparedAgentClaimTerminal::prepare(
-                    s, e, t,
-                )?),
+                PreparedPublicationStateDelta::agent_claim_terminal(
+                    PreparedAgentClaimTerminal::prepare(s, e, t)?,
+                ),
             ),
             Self::EconomicContract(e) => (
                 WorldEventBody::Domain((*e).clone()),
-                PreparedEventStateDelta::EconomicContract(PreparedEconomicContractEvent::prepare(
-                    s, e, t,
-                )?),
+                PreparedPublicationStateDelta::economic_contract(
+                    PreparedEconomicContractEvent::prepare(s, e, t)?,
+                ),
             ),
             Self::ModuleRuntimeCharged(c) => (
                 WorldEventBody::ModuleRuntimeCharged((*c).clone()),
-                PreparedEventStateDelta::ModuleRuntimeCharged(
-                    world.prepare_module_runtime_charge_event(c, t)?,
-                ),
+                PreparedPublicationStateDelta::prepare_module_runtime_charged(world, c, t)?,
             ),
         };
-        let PreparedEventPublication {
+        let PreparedPublicationRecord {
             event,
             next_event_id,
             next_event_id_era,
@@ -249,7 +250,7 @@ impl SynchronousEventTransition for StagedMonetaryPublication<'_> {
             journal_events_evicted,
             consensus_record,
             state_delta,
-        } = world.prepare_event_publication(body, ctx.caused_by.clone(), state_delta)?;
+        } = world.prepare_staged_event_publication(body, ctx.caused_by.clone(), state_delta)?;
         Ok((
             event.id,
             consensus_record,

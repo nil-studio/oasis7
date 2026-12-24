@@ -11,14 +11,14 @@ use super::PreparedEventStateDelta;
 use std::convert::Infallible;
 
 pub(crate) struct PreparedGovernanceApprovalPublication {
-    pub(in crate::world::event_processing) proposal_id: ProposalId,
-    pub(in crate::world::event_processing) proposal: Proposal,
-    pub(in crate::world::event_processing) events: Vec<WorldEvent>,
-    pub(in crate::world::event_processing) next_event_id: WorldEventId,
-    pub(in crate::world::event_processing) next_event_id_era: u64,
-    pub(in crate::world::event_processing) journal_events: Vec<WorldEvent>,
-    pub(in crate::world::event_processing) journal_events_evicted: u64,
-    pub(in crate::world::event_processing) consensus_record: TickConsensusRecord,
+    pub(crate) proposal_id: ProposalId,
+    pub(crate) proposal: Proposal,
+    pub(crate) events: Vec<WorldEvent>,
+    pub(crate) next_event_id: WorldEventId,
+    pub(crate) next_event_id_era: u64,
+    pub(crate) journal_events: Vec<WorldEvent>,
+    pub(crate) journal_events_evicted: u64,
+    pub(crate) consensus_record: TickConsensusRecord,
 }
 
 pub(super) fn prepare(
@@ -279,7 +279,7 @@ pub(crate) fn prepare_queued_proposal(
 }
 
 impl World {
-    pub(in crate::world::event_processing) fn prepare_governance_approval(
+    pub(crate) fn prepare_governance_approval(
         &self,
         approved_event: GovernanceEvent,
         queued_event: Option<GovernanceEvent>,

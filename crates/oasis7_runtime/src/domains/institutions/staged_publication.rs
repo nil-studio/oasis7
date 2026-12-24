@@ -1,25 +1,25 @@
 //! Original alliance and governance-domain events in the shared staged publication boundary.
 //! Pure WorldState reducers remain the single authority; no new durable IWS receipt is minted.
 
-use super::{PreparedEventPublication, PreparedEventStateDelta};
-use crate::world::alliance_war_publication::PreparedAllianceWarEvent;
-use crate::world::governance_meta_publication::PreparedGovernanceMetaEvent;
-use crate::world::transition::{
-    BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
+use crate::transaction::{
+    BorrowedWorldView, PreparedPublicationRecord, PreparedPublicationStateDelta,
+    PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
     SynchronousEventTransition, TransitionContext, TransitionReject, publish_synchronous_event,
 };
+use crate::world::alliance_war_publication::PreparedAllianceWarEvent;
+use crate::world::governance_meta_publication::PreparedGovernanceMetaEvent;
 use crate::{
     CausedBy, DomainEvent, TickConsensusRecord, World, WorldError, WorldEvent, WorldEventBody,
     WorldEventId,
 };
 
-pub(super) enum StagedInstitutionsPublication<'a> {
+pub(crate) enum StagedInstitutionsPublication<'a> {
     Alliance(&'a DomainEvent),
     Governance(&'a DomainEvent),
 }
 
 impl<'a> StagedInstitutionsPublication<'a> {
-    pub(super) fn from_body(body: &'a WorldEventBody) -> Option<Self> {
+    pub(crate) fn from_body(body: &'a WorldEventBody) -> Option<Self> {
         let WorldEventBody::Domain(event) = body else {
             return None;
         };
@@ -43,9 +43,9 @@ impl<'a> StagedInstitutionsPublication<'a> {
     }
 }
 
-pub(super) struct InstitutionsDelta {
+pub(crate) struct InstitutionsDelta {
     event: WorldEvent,
-    state_delta: PreparedEventStateDelta,
+    state_delta: PreparedPublicationStateDelta,
     next_event_id: WorldEventId,
     next_event_id_era: u64,
     journal_events: Vec<WorldEvent>,
@@ -95,14 +95,14 @@ impl SynchronousEventTransition for StagedInstitutionsPublication<'_> {
             Self::Alliance(event) | Self::Governance(event) => *event,
         };
         let state_delta = match self {
-            Self::Alliance(_) => PreparedEventStateDelta::AllianceWar(
+            Self::Alliance(_) => PreparedPublicationStateDelta::alliance_war(
                 PreparedAllianceWarEvent::prepare(&world.state, event, world.state.time)?,
             ),
-            Self::Governance(_) => PreparedEventStateDelta::GovernanceMeta(
+            Self::Governance(_) => PreparedPublicationStateDelta::governance_meta(
                 PreparedGovernanceMetaEvent::prepare(&world.state, event, world.state.time)?,
             ),
         };
-        let PreparedEventPublication {
+        let PreparedPublicationRecord {
             event,
             next_event_id,
             next_event_id_era,
@@ -110,7 +110,7 @@ impl SynchronousEventTransition for StagedInstitutionsPublication<'_> {
             journal_events_evicted,
             consensus_record,
             state_delta,
-        } = world.prepare_event_publication(
+        } = world.prepare_staged_event_publication(
             WorldEventBody::Domain(event.clone()),
             ctx.caused_by.clone(),
             state_delta,
@@ -131,7 +131,7 @@ impl SynchronousEventTransition for StagedInstitutionsPublication<'_> {
 }
 
 impl World {
-    pub(super) fn append_staged_institutions_event(
+    pub(crate) fn append_staged_institutions_event(
         &mut self,
         transition: StagedInstitutionsPublication<'_>,
         caused_by: Option<CausedBy>,
@@ -144,7 +144,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::transition::DurableCommitConfirmation;
+    use crate::transaction::DurableCommitConfirmation;
 
     fn crisis(id: &str) -> WorldEventBody {
         WorldEventBody::Domain(DomainEvent::CrisisSpawned {
