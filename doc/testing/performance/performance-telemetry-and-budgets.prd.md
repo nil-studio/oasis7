@@ -6,7 +6,7 @@
 - 上游：[testing 主 PRD](../prd.md#testing-sc-1)
 - 配对系统设计：[编译、运行时与前端性能遥测及预算系统设计](performance-telemetry-and-budgets.design.md)、[Compile Metrics V2 冷暖检查专项设计](compile-metrics-v2-warm-check.design.md)
 - 相邻契约与覆盖矩阵：[性能测试补测矩阵](performance-coverage-gap-matrix-2026-06-09.md)、[Viewer 当前 Web 性能采集与评测 Harness](viewer-current-web-performance-harness-2026-06-02.prd.md)
-- 审读基线：`nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`
+- 审读基线：`nil-studio/oasis7@2b923e0ae3da919b7fcfb9d6ad818e827cfa12a5`
 
 ## 1. 定位、目标与非目标
 
@@ -17,15 +17,15 @@
 本需求文档统一收敛仓库三大核心技术栈（Rust 编译与二进制产物、Runtime 步进与外部 LLM 回路、Viewer Web 浏览器渲染与交互）的性能遥测、机器可读产物结构与分级门禁晋升契约：
 1. **编译闭包、冷暖 `cargo check` 与二进制体积遥测契约**：保持离线锁定、运行私有外部 target 隔离的确定性采样身份与 fail-closed 比较器，严格区分 no-op warm 检查与触源码增量重编；
 2. **Runtime 本地四阶段预算、外部 LLM 延迟解耦与确定性内环探针契约**：以固定样本窗追踪本地四阶段延迟分布与超预算比率，隔离外部 API 抖动并识别观测降级样本；
-3. **Viewer Web 真实浏览器性能探针与 `required-scoped` report-only 门禁契约**：在显式测试构建产物上采集帧率、帧间隔分位数、长任务与可信交互延迟，严格区分缺样本 `skip` 与有效 `0 ms`，并在噪音未收敛前实施“性能阈值退化仅告警、探针产物损坏或基础设施异常必阻断”的分层守卫。
+3. **Viewer Web 真实浏览器性能探针与 `required-scoped` 分层门禁契约**：在显式测试构建产物上采集场景注入就绪耗时（`readyMs`）、DOM 加载里程碑、帧率、帧间隔分位数、长任务、可信交互延迟与像素世界运行态，严格区分缺样本 `skip` 与有效 `0 ms`，并在无 GPU 托管 Runner（SwiftShader 软件渲染）下实施“9 项确定性加载/采样/运行态门禁与产物损坏强阻断、6 项 CPU 软渲染时序门禁 report-only 告警”的实证分层守卫。
 
-产品适用性：N/A；reason=本专题定义工程编译成本、运行时阶段遥测与前端浏览器探针的量测口径及 CI 分级门禁策略，不直接变更玩家玩法规则；scope=`doc/testing/performance/`、`scripts/ci-compile-metrics*`、`scripts/runtime-module-routing-perf-harness.sh`、`scripts/viewer-performance-probe.sh` 及配套测试。
+产品适用性：N/A；reason=本专题定义工程编译成本、运行时阶段遥测与前端浏览器探针的量测口径及 CI 分级门禁策略，不直接变更玩家玩法规则；scope=`doc/testing/performance/`、`scripts/ci-compile-metrics*`、`scripts/runtime-module-routing-perf-harness.sh`、`scripts/viewer-performance-probe.sh`、`scripts/viewer-performance-report-only.sh` 及配套测试。
 
 ### 1.2 非目标
 
-- 不在基线与托管 Runner 噪音边界收敛前，把全部性能探针无差别升格为所有日常 PR 的默认阻断门禁。
+- 不在基线与托管 Runner 噪音边界收敛前，把受无头软件渲染限制的帧率与交互延迟时序指标无差别升格为日常 PR 的默认阻断门禁。
 - 不将无源码改动的 `warm/no-op cargo check` 样本冒充为 `touch-proto` / `touch-node` 等触源码增量编译证据。
-- 不将无外部调用耗时追踪字段（observability-degraded）或跳过交互采样的浏览器 smoke 结果冒充为正式端到端压测或发布就绪凭证。
+- 不将无外部调用耗时追踪字段（observability-degraded）、跳过交互采样或运行于 SwiftShader 软件渲染（`rendererEligibility.eligible = false`）的浏览器 smoke 结果冒充为正式端到端硬件 GPU 压测或发布就绪凭证。
 
 ## 2. 核心用户与高频场景
 
@@ -33,7 +33,7 @@
 | --- | --- | --- |
 | 架构与编译维护者 | 拆分核心 crate、裁剪 Cargo feature 依赖或评估开发内循环空跑检查开销 | 通过本地按需 `ci-compile-metrics.sh` 获取隔离外部 target 下的冷/暖耗时、依赖闭包与产物大小，配对比较器对身份不匹配或非法指标行严格 fail-closed |
 | Runtime 与 AI 工程师 | 修改模块路由热路径或排查长跑中本地步进与外部模型 API 的耗时归属 | 通过 `RuntimePerfSnapshot` 本地四阶段分位数及 `runtime-module-routing-perf-harness.sh` 定向回归验证本地热路径，外部 `llm_api` 延迟单独诊断且不污染本地瓶颈判定 |
-| 前端与 QA 工程师 | 修改 Viewer Web 性能探针、渲染指标聚合器或核查页面卡顿签名 | 命中性能输入路径时自动运行 `required-scoped` report-only 浏览器探针并保留 `summary.json`、`summary.md` 与截图；产物缺失或解析异常立即阻断，阈值波动仅输出结构化告警供基线沉淀 |
+| 前端与 QA 工程师 | 修改 Viewer Web 性能探针、渲染指标聚合器或核查页面卡顿签名 | 命中性能输入路径时自动运行 `required-scoped` 浏览器探针并保留 `summary.json`、`summary.md` 与截图；产物缺失/损坏及 9 项确定性加载/采样/像素世界运行态子门禁回归立即阻断，6 项 SwiftShader 时序波动输出结构化 `report-only` 告警 |
 
 ## 3. 稳定需求与验收条款
 
@@ -50,7 +50,7 @@ Trace ID: O7-REQ-05e70cca-b222-4b2b-b3cd-2573c3b7270d
 - 系统设计依据：[编译遥测隔离采样与配对门禁设计](performance-telemetry-and-budgets.design.md#compile-telemetry-and-gate-contract)、[Compile Metrics V2 冷暖检查完整协议](compile-metrics-v2-warm-check.design.md#9-rollout-and-rollback)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/ci-compile-metrics.sh`](../../../scripts/ci-compile-metrics.sh)、[`scripts/ci-compile-metrics-gate.py`](../../../scripts/ci-compile-metrics-gate.py)、[`scripts/tests/ci-compile-metrics-contract.test.sh`](../../../scripts/tests/ci-compile-metrics-contract.test.sh)、[`tools/oasis7-ci/tests/maint_and_compile_gate.rs`](../../../tools/oasis7-ci/tests/maint_and_compile_gate.rs)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`（`ci-compile-metrics-gate.py` 委托 `oasis7-ci compile-metrics-gate` 强类型校验器薄包装，配对设计 `scope` 已收敛至精确模块路径以消除跨模块级联噪声）；环境：Hosted Linux CI（`workflow-governance`）及本地 `ci-compile-metrics-contract.test.sh` 与 `oasis7-ci` `maint_and_compile_gate` 契约回归；验收范围：运行私有外部 check target 冷/暖采样物理隔离、采样期脏改动 fail-closed、`metric_rows` 唯一有限非负数值校验及显式 warm 阈值配对身份校验闭环（见 `AC-PERF-COMP-001`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@2b923e0ae3da919b7fcfb9d6ad818e827cfa12a5`（`ci-compile-metrics-gate.py` 委托 `oasis7-ci compile-metrics-gate` 强类型校验器薄包装，本地重跑 `ci-compile-metrics-contract.test.sh` 全项契约绿灯复核）；环境：Hosted Linux CI（`workflow-governance`）及本地 `ci-compile-metrics-contract.test.sh` 与 `oasis7-ci` `maint_and_compile_gate` 契约回归；验收范围：运行私有外部 check target 冷/暖采样物理隔离、采样期脏改动 fail-closed、`metric_rows` 唯一有限非负数值校验及显式 warm 阈值配对身份校验闭环（见 `AC-PERF-COMP-001`）
 - 剩余范围：无（受控单点源码突变的 `touch-*` 增量编译夹具属独立后续专题，当前契约严禁将 no-op warm 数据外推为增量编译结论）
 
 <a id="ac-perf-comp-001"></a>
@@ -75,7 +75,7 @@ Runtime 性能观测与热路径探针必须遵循以下分层预算与解耦规
 - 系统设计依据：[Runtime 四阶段滑动窗口预算、LLM 解耦与内环探针设计](performance-telemetry-and-budgets.design.md#runtime-stage-budgets-and-llm-decoupling)
 - 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_simulator/src/runtime_perf.rs`](../../../crates/oasis7_simulator/src/runtime_perf.rs)、[`crates/oasis7_simulator/src/runner_stats.rs`](../../../crates/oasis7_simulator/src/runner_stats.rs)、[`crates/oasis7_runtime_host/src/tests/runner_runtime_perf.rs`](../../../crates/oasis7_runtime_host/src/tests/runner_runtime_perf.rs)、[`crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs`](../../../crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs)、[`scripts/runtime-module-routing-perf-harness.sh`](../../../scripts/runtime-module-routing-perf-harness.sh)、[`scripts/tests/runtime-module-routing-perf-harness.test.py`](../../../scripts/tests/runtime-module-routing-perf-harness.test.py)、[`scripts/tests/provider-parity-p0-runtime-perf.test.sh`](../../../scripts/tests/provider-parity-p0-runtime-perf.test.sh)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`（含 `#10395` `observability_degraded` 告警、`#10600`/`#10709` 外围示例与宿主对话测试标准 `mod` 化及 `#10673` 提示词断言收紧复核）；环境：Hosted Linux CI（`oasis7-required`、`baseline` 与 Runtime 宿主回归套件）及本地 `runtime-module-routing-perf-harness.test.py` 契约测试；验收范围：512 样本四阶段本地滑动窗口预算、`llm_api` 延迟剥离、缺失诊断显式降级标识及 `runtime-module-routing-perf-harness.sh` 确定性内环探针输出（见 `AC-PERF-RT-001`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@2b923e0ae3da919b7fcfb9d6ad818e827cfa12a5`（含 `#10395` `observability_degraded` 告警、外围模块解耦后 `runtime-module-routing-perf-harness.test.py` 本地契约回归绿灯复核）；环境：Hosted Linux CI（`oasis7-required`、`baseline` 与 Runtime 宿主回归套件）及本地 `runtime-module-routing-perf-harness.test.py` 契约测试；验收范围：512 样本四阶段本地滑动窗口预算、`llm_api` 延迟剥离、缺失诊断显式降级标识及 `runtime-module-routing-perf-harness.sh` 确定性内环探针输出（见 `AC-PERF-RT-001`）
 - 剩余范围：无
 
 <a id="ac-perf-rt-001"></a>
@@ -87,29 +87,29 @@ Trace refs: O7-REQ-b78cfbf1-0c79-4cc0-ae2c-8e97470b2774；对应 [REQ-PERF-RT-00
 2. `runtime-module-routing-perf-harness.sh` 在固定输入下稳定产出结构化耗时字段并通过配套契约单测。
 
 <a id="req-perf-web-001"></a>
-### REQ-PERF-WEB-001：Viewer Web 浏览器性能探针、缺样本语义与 Scoped Report-Only 门禁契约
+### REQ-PERF-WEB-001：Viewer Web 浏览器性能探针、缺样本语义与 Scoped 分层门禁契约
 
 Trace ID: O7-REQ-5c2fa480-57b8-4c7b-90ff-cfe74d69cdf8
 
-Viewer Web 性能评测探针（`scripts/viewer-performance-probe.sh` 与 `crates/oasis7_viewer/scripts/viewer-performance-probe.mjs`）及 CI 接线必须满足以下契约：
-1. **显式测试产物隔离与三件套输出**：探针仅读取 `build:viewer:visual-test` 生成的 `.viewer-test-dist/` 显式测试构建产物（不向正式生产构建注入测试钩子），在真实浏览器中输出 `summary.json`、`summary.md` 与页面截图（涵盖 `frame_samples`、`fps_avg`、`frame_p95_ms`、`frame_p99_ms`、`long_task_count`、`long_task_total_ms`、`dom_content_loaded_ms`、`load_event_ms`、`interaction_p95_ms`；原始 `readyMs` 在未正式发布至聚合 `summary.json` 前不得冒充已生效门禁基线）；
-2. **可选交互延迟缺样本与零值严格区分**：`summarizeViewerPerformance`、`evaluateViewerPerformance` 与 `buildViewerPerformanceMarkdown` 全链路必须将缺失或空 `interactionLatencies` 保持为 `null` / `skip`（不得隐式转为 `0 ms` 或伪造交互门禁 `pass`），将真实 `[0]` 样本按有效 `0 ms` 参与阈值判定，并与样本数门禁失败明确区分；
-3. **窄路径触发与 Report-Only 边界**：CI 规划器仅在命中 Viewer 性能专用输入路径时触发 `required-scoped` 性能 smoke（普通薄客户端库或主工程常规 Viewer UI 改动走 `viewer_js_required`）；在噪音未收敛的 report-only 阶段，**结构完整且 `summary.status=fail` 的结果退化为告警（退出码 `0`），但 `summary.json`/截图/`.viewer-test-dist` 缺失、JSON 结构损坏、或探针进程非零退出却声称 `status=pass` 时，必须阻断 `required-gate`**。
+Viewer Web 性能评测探针（`scripts/viewer-performance-probe.sh`、`crates/oasis7_viewer/scripts/viewer-performance-probe.mjs` 与 `crates/oasis7_viewer/software_safe_src/performance_metrics.js`）及 CI 包装（`scripts/viewer-performance-report-only.sh`）必须满足以下契约：
+1. **显式测试产物隔离、`readyMs` 聚合导出与三件套输出**：探针仅读取 `build:viewer:visual-test` 生成的 `.viewer-test-dist/` 显式测试构建产物（不向正式生产构建注入测试钩子），在真实浏览器中输出 `summary.json`、`summary.md` 与页面截图，完整覆盖 15 项子门禁（`frame_samples`、`fps_avg`、`frame_p95_ms`、`frame_p99_ms`、`long_task_count`、`long_task_total_ms`、`dom_content_loaded_ms`、`load_event_ms`、`ready_ms`、`interaction_samples`、`interaction_p95_ms`、`pixel_world_runtime_status`、`pixel_world_runtime_source`、`rendered_canvas_count`、`fallback_shell_count`）以及 `metrics.readyMs`、`baselines.{idle,dense}[].readyMs`、`Ready(ms)` Markdown 行与 `--max-ready-ms` 阈值覆盖（默认 `smoke` `maxReadyMs: 5000 ms`、`release` `maxReadyMs: 3000 ms`）；
+2. **可选交互延迟与 `readyMs` 的缺样本三态防伪**：`summarizeViewerPerformance`、`evaluateViewerPerformance` 与 `buildViewerPerformanceMarkdown` 全链路必须严格保留 `null` 与数值 `0` 边界——缺失、空或非法负值的 `interactionLatencies` / `readyMs` 保持为 `null` / `skip`（不得隐式转为 `0 ms` 或伪造门禁 `pass`），真实 `0` 样本按有效 `0 ms` 参与阈值判定，超预算样本判为 `fail`，且交互延迟 `skip` 与 `interaction_samples` 样本数门禁失败明确区分；
+3. **窄路径触发与 9 阻断 / 6 SwiftShader Report-Only 实证分层边界**：CI 规划器仅在命中 Viewer 性能专用输入路径时触发 `required-scoped` 性能 smoke（常规 Viewer UI 改动走 `viewer_js_required`）；基于托管无头 Linux Runner（SwiftShader 软件渲染，`rendererEligibility.eligible = false`）连续 17 轮实证基线，包装器必须对 **9 项确定性加载、采样完备性与像素世界运行态子门禁**（`frame_samples`、`interaction_samples`、`dom_content_loaded_ms`、`load_event_ms`、`ready_ms`、`pixel_world_runtime_status`、`pixel_world_runtime_source`、`rendered_canvas_count`、`fallback_shell_count`）执行强阻断（任一 `fail`、意外 `skip` 或字段缺失，以及 `summary.json`/截图/`web-dist` 缺失、JSON 损坏或探针异常退出伪造 `pass`，均返回非零阻断 `required-gate`），仅当失败项全部落于 **6 项受 SwiftShader CPU 软渲染限制的时序子门禁**（`fps_avg`、`frame_p95_ms`、`frame_p99_ms`、`long_task_count`、`long_task_total_ms`、`interaction_p95_ms`）时输出结构化 `report-only` 告警并返回 `0`。
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[Viewer Web 浏览器探针、三态样本判定与 Report-Only 门禁边界设计](performance-telemetry-and-budgets.design.md#viewer-web-perf-probe-and-gate)
-- 实现状态：已实现待验证
-- 实现与验证依据：[`scripts/viewer-performance-probe.sh`](../../../scripts/viewer-performance-probe.sh)、[`crates/oasis7_viewer/scripts/viewer-performance-probe.mjs`](../../../crates/oasis7_viewer/scripts/viewer-performance-probe.mjs)、[`crates/oasis7_viewer/software_safe_src/performance_metrics.test.js`](../../../crates/oasis7_viewer/software_safe_src/performance_metrics.test.js)、[`scripts/tests/viewer-performance-report-only-contract.test.sh`](../../../scripts/tests/viewer-performance-report-only-contract.test.sh)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8842ad4c`
-- 剩余范围：将 `readyMs` 正式发布至聚合 `summary.json` 并沉淀托管环境帧率与真实交互延迟噪音分布后，再由 `qa_engineer` 审定可升格为阻断的具体子指标
+- 系统设计依据：[Viewer Web 浏览器探针、三态样本判定与分层门禁边界设计](performance-telemetry-and-budgets.design.md#viewer-web-perf-probe-and-gate)
+- 实现状态：已验证
+- 实现与验证依据：[`crates/oasis7_viewer/software_safe_src/performance_metrics.js`](../../../crates/oasis7_viewer/software_safe_src/performance_metrics.js)、[`crates/oasis7_viewer/software_safe_src/performance_metrics.test.js`](../../../crates/oasis7_viewer/software_safe_src/performance_metrics.test.js)、[`crates/oasis7_viewer/scripts/viewer-performance-probe.mjs`](../../../crates/oasis7_viewer/scripts/viewer-performance-probe.mjs)、[`scripts/viewer-performance-probe.sh`](../../../scripts/viewer-performance-probe.sh)、[`scripts/viewer-performance-report-only.sh`](../../../scripts/viewer-performance-report-only.sh)、[`scripts/tests/viewer-performance-report-only-contract.test.sh`](../../../scripts/tests/viewer-performance-report-only-contract.test.sh)
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@2b923e0ae3da919b7fcfb9d6ad818e827cfa12a5`（PR `#10833` 合入主干，Hosted Linux CI Run `51518745908` `viewer-js-required` 实测产出 `metrics.readyMs=788.8 ms`、`gates[ready_ms]=pass` 及 `baselines.{idle,dense}[].readyMs`，汇总 Run `51332348978`..`51518745908` 共 17 轮托管 SwiftShader 实测：`readyMs` 分布 `40.40..1257.00 ms` 中位数 `810.40 ms`，9 项阻断子门禁 `17/17 = 100%` 达标）；环境：Hosted Linux CI（`viewer-js-required` / `viewer_performance_report`）及本地 `performance_metrics.test.js` 与 `viewer-performance-report-only-contract.test.sh` 契约回归；验收范围：`.viewer-test-dist/` 显式测试产物隔离、`readyMs` 与 `interactionLatencies` 三态防伪聚合、9 项确定性阻断子门禁与 6 项 SwiftShader 时序 `report-only` 子门禁分层守卫（见 `AC-PERF-WEB-001`）
+- 剩余范围：无（真实 GPU headed 浏览器渲染帧率与硬件交互基准属独立 `full-scoped` / 发布前核验面，不与无 GPU 托管 runner SwiftShader 软件渲染门禁混同）
 
 <a id="ac-perf-web-001"></a>
-#### AC-PERF-WEB-001：交互缺样本防伪与 Report-Only 损坏必阻断验收
+#### AC-PERF-WEB-001：三态缺样本防伪与 9 阻断 / 6 Report-Only 分层门禁验收
 
 Trace refs: O7-REQ-5c2fa480-57b8-4c7b-90ff-cfe74d69cdf8；对应 [REQ-PERF-WEB-001](#req-perf-web-001) 与 [Viewer 性能 Harness 专项规范](viewer-current-web-performance-harness-2026-06-02.prd.md)。
 
-1. Vitest 性能指标单测对省略输入、`[]`、`[0]` 及超阈值样本四类情况一致验证 `skip`、`0 ms` 与 `fail` 语义，绝不把 `null` 强转为 `0`。
-2. `viewer-performance-report-only-contract.test.sh` 验证：结构合法的 `status=fail` 报告在 report-only 包装下输出告警并返回 `0`，而摘要缺失、JSON 非法、截图缺失或进程异常退出伪造 `pass` 时必须返回非零阻断。
+1. `performance_metrics.test.js` 对 `interactionLatencies` 与 `readyMs` 的省略/空/负值输入、`0` 样本及超阈值样本一致验证 `skip`、`0 ms pass` 与 `fail` 三态语义，绝不把 `null` 强转为 `0`，并验证 `baselines.{idle,dense}[].readyMs` 与 Markdown `Ready(ms)` 输出。
+2. `viewer-performance-report-only-contract.test.sh` 验证：当 9 项确定性阻断子门禁全部 `pass` 且仅 6 项 SwiftShader 时序子门禁 `fail` 时，包装器输出 `report-only` 告警并返回 `0`；任一阻断子门禁出现 `fail`、`skip` 或缺失，或摘要/截图/`web-dist` 缺失、JSON 非法、进程异常退出伪造 `pass` 时，必须返回非零阻断。
 
 ## 4. 相邻权威与维护触发
 
