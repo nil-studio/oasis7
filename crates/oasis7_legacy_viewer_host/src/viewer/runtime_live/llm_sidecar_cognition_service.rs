@@ -1033,11 +1033,11 @@ impl RuntimeLlmSidecar {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_sidecar_service_wake_handoff_tests.rs"]
 mod service_wake_handoff_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod service_wait_checkpoint_tests {
     use super::*;
 

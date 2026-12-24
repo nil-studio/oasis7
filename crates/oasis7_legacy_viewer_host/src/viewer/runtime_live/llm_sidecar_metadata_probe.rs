@@ -127,6 +127,7 @@ impl RuntimeLlmSidecar {
 
 impl crate::viewer::ViewerRuntimeLiveServer {
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(in crate::viewer::runtime_live) fn prepare_agent_service_io(
         &mut self,
         eligible: bool,
@@ -255,6 +256,6 @@ impl RuntimeLlmSidecar {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_sidecar_metadata_probe_tests.rs"]
 mod tests;

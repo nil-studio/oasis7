@@ -44,7 +44,7 @@ use crate::viewer::{
     VerifiedPlayerAuth, verify_schedule_recipe_quote_auth_proof,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "production_quote_tests.rs"]
 mod production_quote_tests;
 

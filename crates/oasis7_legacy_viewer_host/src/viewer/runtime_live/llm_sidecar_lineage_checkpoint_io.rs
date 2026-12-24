@@ -7,14 +7,17 @@ use std::{
 };
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 static NEXT_TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn publish(path: &Path, bytes: &[u8]) -> io::Result<()> {
     publish_observed(path, bytes, |_| Ok(()))
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 fn publish_observed(
     path: &Path,
     bytes: &[u8],
@@ -130,7 +133,7 @@ pub(super) fn sync_directories(mut directory: &Path, boundary: &Path) -> io::Res
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     use std::{

@@ -10,10 +10,10 @@ use oasis7_client_api::world_service::{
     RequestCorrelation, SubmitIntentRequest, SubmitObservation, WORLD_SERVICE_CONTRACT_VERSION,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod coherence_tests;
 mod formal_refresh;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod formal_tests;
 
 pub(super) fn coherence_trace_request_kind(request: &ViewerRequest) -> &'static str {

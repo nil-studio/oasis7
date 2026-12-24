@@ -429,6 +429,6 @@ fn decode_cursor(value: &str) -> Result<Cursor, ()> {
     serde_json::from_slice(&bytes).map_err(|_| ())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "world_feed_tests.rs"]
 mod tests;

@@ -758,6 +758,6 @@ impl ViewerRuntimeLiveServer {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "gameplay_feedback_scope_tests.rs"]
 mod tests;

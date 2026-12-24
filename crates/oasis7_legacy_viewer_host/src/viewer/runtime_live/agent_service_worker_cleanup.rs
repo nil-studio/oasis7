@@ -9,12 +9,14 @@ pub(super) struct Workers {
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) struct IterationGate {
     pub(super) entered: Sender<()>,
     pub(super) release: std::sync::mpsc::Receiver<()>,
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 impl super::agent_service_io_diagnostics::IoDiagnostics {
     pub(super) fn hold_iteration(&self) {
         let gate = self.iteration_gate.lock().unwrap().take();
@@ -77,6 +79,6 @@ impl ViewerRuntimeLiveServer {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "agent_service_worker_cleanup_tests.rs"]
 mod tests;

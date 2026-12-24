@@ -312,7 +312,7 @@ fn ack_path_for(command_path: &Path) -> PathBuf {
     PathBuf::from(ack_path)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     use crate::runtime::WorldEventBody;

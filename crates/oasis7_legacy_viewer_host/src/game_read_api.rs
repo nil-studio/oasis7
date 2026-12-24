@@ -352,10 +352,10 @@ fn decimal_integers(value: Value) -> Value {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "game_read_api_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "game_read_api_subsurface_tests.rs"]
 mod subsurface_tests;

@@ -891,11 +891,11 @@ impl crate::viewer::ViewerRuntimeLiveServer {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_sidecar_feedback_admission_tests.rs"]
 mod feedback_admission_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_sidecar_reserve_rejection_tests.rs"]
 mod reserve_rejection_tests;
 

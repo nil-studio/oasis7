@@ -125,11 +125,11 @@ fn runtime_social_quotes<'a>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "social_view_tests.rs"]
 mod view_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "social_publish_tests.rs"]
 mod publish_tests;
 
