@@ -1,5 +1,6 @@
 import { resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, withSpriteZoomTransform } from "./pixel_world_zoom_lod.js";
 import { resolveCanvasRightSafeLimit } from "./pixel_world_tactical_units.js";
 import {
   classifyFacilityVisualRole,
@@ -189,6 +190,7 @@ export function computeCoordinateAxisTicks(worldBounds, width, height, cameraSta
   const hasSelection = options.hasSelection === true;
   const baseStepM = scaleModel.chosenMeters * (scaleModel.barPx < 86 ? 4 : 2);
   const stepCm = Math.max(1000, Math.round(baseStepM * 100));
+  const minSafeAxisX = Math.max(228, 42 + scaleModel.barPx + 102);
   const rightSafeLimit = Math.min(width - 252, resolveCanvasRightSafeLimit(width) - 34);
 
   const xTicks = [];
@@ -200,7 +202,7 @@ export function computeCoordinateAxisTicks(worldBounds, width, height, cameraSta
       cm: xCm,
       px: Math.round(pt.x),
       label: formatAxisMeters(xCm),
-      showLabel: pt.x >= 216 && pt.x <= rightSafeLimit && !inFocusSelectionZone,
+      showLabel: pt.x >= minSafeAxisX && pt.x <= rightSafeLimit && !inFocusSelectionZone,
     });
   }
 
@@ -268,7 +270,7 @@ export function drawTacticalCoordinateAxes(
   const hoverBannerActive = Boolean(hoverSelection && hoverSelection.kind !== "hotspot");
   const inTopCenterHudZone = (px) => px >= width * 0.23 && px <= width * 0.78;
   const showTrackerX = trackerX !== null
-    && trackerX >= 224
+    && trackerX >= Math.max(232, 42 + (computeTacticalScaleModel(renderState?.world_bounds, width, cameraState, false)?.barPx || 96) + 104)
     && trackerX <= rightSafeLimit
     && !((hoverBannerActive || (focusActive && renderState?.selection?.id)) && inTopCenterHudZone(trackerX));
   const showTrackerY = trackerY !== null && trackerY >= (focusActive ? 172 : 132) && trackerY <= (focusActive ? height - 136 : height - 346);
@@ -557,6 +559,8 @@ export function drawCrystallineOreFragment(
   showCompoundTag,
   drawPillLabelFn,
   drawCornerBracketsFn,
+  width = 1440,
+  height = 900,
 ) {
   const rgb = Array.isArray(patch.color) && patch.color.length >= 3
     ? patch.color
@@ -605,7 +609,8 @@ export function drawCrystallineOreFragment(
   }
 
   const compoundPair = TOPOLOGY_COMPOUND_TAGS[patch.dominant_compound];
-  if ((showCompoundTag || isHovered) && compoundPair && typeof drawPillLabelFn === "function") {
+  const inStage = isHovered || isCanvasEntityWithinVisibleStage(pt, width, height);
+  if ((showCompoundTag || isHovered) && inStage && compoundPair && typeof drawPillLabelFn === "function") {
     drawPillLabelFn(context, isZh ? compoundPair[0] : compoundPair[1], pt.x, pt.y + half + 4, {
       borderColor: isHovered ? "rgba(56, 189, 248, 0.88)" : `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.65)`,
       textColor: isHovered
@@ -669,7 +674,9 @@ export function drawHotspotMicroCallout(
   const fullText = `${prefix}${clipped}`;
   const estHalfW = Math.ceil(fullText.length * (isZh ? 5.9 : 4.2) + 12);
   const rightSafe = resolveCanvasRightSafeLimit(width);
-  if (pt.x > rightSafe + 14) return;
+  const zoomProfile = resolveSemanticZoomProfile(cameraState);
+  if (!isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe)) return;
+  if (!isBlocker && !zoomProfile.showGoalHotspotCallout) return;
   const rawX = pt.x + (placeAbove ? 14 : 0);
   const safeX = clamp(rawX, estHalfW + 10, Math.max(estHalfW + 10, rightSafe - estHalfW - 4));
   drawPillLabelFn(context, fullText, safeX, pillTop, {
@@ -832,22 +839,31 @@ export function drawIndustrialFacilityModule(
   drawPillLabelFn,
   drawCornerBracketsFn,
   width = 1440,
+  height = 900,
+  cameraState = null,
 ) {
+  const s = resolveSemanticZoomProfile(cameraState).spriteScale;
   const rightSafe = resolveCanvasRightSafeLimit(width);
-  const showLabel = pt.x <= rightSafe + 14;
+  const showLabel = isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe);
   const estHalfW = Math.ceil(String(readableLabel || "").length * (isZh ? 6.1 : 4.2) + 12);
   const safeLabelX = clamp(pt.x, estHalfW + 8, Math.max(estHalfW + 8, rightSafe - estHalfW - 4));
   const facRole = classifyFacilityVisualRole(mod);
-  if (facRole === "beacon_relay") {
-    drawBeaconRelayFacility(
-      context, pt, idx, isSelected, isHovered, animationMs, safeLabelX, showLabel, readableLabel, drawPillLabelFn, drawCornerBracketsFn,
-    );
-    return;
-  }
-  if (facRole === "power_array") {
-    drawPowerArrayFacility(
-      context, pt, idx, isSelected, isHovered, animationMs, safeLabelX, showLabel, readableLabel, drawPillLabelFn, drawCornerBracketsFn,
-    );
+  if (facRole === "beacon_relay" || facRole === "power_array") {
+    withSpriteZoomTransform(context, pt, s, () => {
+      if (facRole === "beacon_relay") {
+        drawBeaconRelayFacility(context, pt, idx, isSelected, isHovered, animationMs, safeLabelX, false, readableLabel, drawPillLabelFn, drawCornerBracketsFn);
+      } else {
+        drawPowerArrayFacility(context, pt, idx, isSelected, isHovered, animationMs, safeLabelX, false, readableLabel, drawPillLabelFn, drawCornerBracketsFn);
+      }
+    });
+    if (showLabel && typeof drawPillLabelFn === "function") {
+      const isPower = facRole === "power_array";
+      drawPillLabelFn(context, readableLabel, safeLabelX, Math.round(pt.y + 16 * s + 3), {
+        borderColor: isSelected ? "rgba(251, 191, 36, 0.88)" : (isPower ? "rgba(56, 189, 248, 0.68)" : "rgba(52, 211, 153, 0.68)"),
+        textColor: isSelected ? "#fffbeb" : (isPower ? "#e0f2fe" : "#d1fae5"),
+        bgColor: isSelected ? "rgba(42, 26, 8, 0.94)" : "rgba(8, 20, 28, 0.9)",
+      });
+    }
     return;
   }
   const isSmelter = mod.active_smelter_hearth === true
@@ -855,6 +871,9 @@ export function drawIndustrialFacilityModule(
     || String(mod.factory_kind || "").toLowerCase().includes("smelter");
   const w = 26;
   const h = 19;
+  const padW = w + 10;
+  const padH = h + 8;
+  withSpriteZoomTransform(context, pt, s, () => {
 
   if (isSmelter && typeof context.arc === "function" && typeof context.fill === "function") {
     const emberRadius = 21 + 2.4 * Math.sin((animationMs / 300) + idx);
@@ -865,8 +884,6 @@ export function drawIndustrialFacilityModule(
   }
 
   // Stepped slag/concrete industrial plinth pad
-  const padW = w + 10;
-  const padH = h + 8;
   context.fillStyle = "rgba(20, 18, 15, 0.72)";
   context.fillRect(pt.x - padW / 2, pt.y - padH / 2 + 1, padW, padH);
   context.strokeStyle = isSelected ? "rgba(251, 191, 36, 0.46)" : "rgba(217, 119, 6, 0.3)";
@@ -917,8 +934,9 @@ export function drawIndustrialFacilityModule(
   if ((isSelected || isHovered) && typeof drawCornerBracketsFn === "function") {
     drawCornerBracketsFn(context, pt.x, pt.y, 18, 4.5, isSelected ? "#fde68a" : "#7dd3fc", 2);
   }
+  });
   if (showLabel && typeof drawPillLabelFn === "function") {
-    drawPillLabelFn(context, readableLabel, safeLabelX, pt.y + padH / 2 + 4, {
+    drawPillLabelFn(context, readableLabel, safeLabelX, Math.round(pt.y + (padH / 2 + 4) * s), {
       borderColor: isSelected ? "rgba(251, 191, 36, 0.88)" : "rgba(245, 158, 11, 0.56)",
       textColor: isSelected ? "#fffbeb" : "#fef3c7",
       bgColor: isSelected ? "rgba(42, 26, 8, 0.94)" : "rgba(15, 18, 22, 0.9)",

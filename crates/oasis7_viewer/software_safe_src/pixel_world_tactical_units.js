@@ -3,6 +3,7 @@ import { drawRoverOnboardMicroTelemetry } from "./pixel_world_industrial_telemet
 import { resolveOwnerRoverCallsign } from "./pixel_world_beacons_crises.js";
 import { formatCallsignDisplay } from "./pixel_world_bilingual_labels.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, withSpriteZoomTransform } from "./pixel_world_zoom_lod.js";
 import {
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
@@ -205,7 +206,11 @@ export function drawTacticalLocationHub(
   width,
   drawPillLabelFn,
   drawCornerBracketsFn,
+  height = 900,
+  cameraState = null,
 ) {
+  const zoomProfile = resolveSemanticZoomProfile(cameraState);
+  const s = zoomProfile.spriteScale;
   const isPrimary = location.marker_role === "primary_hub";
   const depotInfo = resolveLocationDepotRecord(location, renderState);
   const degraded = Boolean(depotInfo?.degraded);
@@ -217,6 +222,7 @@ export function drawTacticalLocationHub(
   const padW = w + 10;
   const padH = h + 10;
 
+  withSpriteZoomTransform(context, point, s, () => {
   // Stepped industrial foundation apron
   context.fillStyle = degraded ? "rgba(42, 20, 12, 0.7)" : "rgba(10, 29, 34, 0.66)";
   context.fillRect(point.x - padW / 2, point.y - padH / 2, padW, padH);
@@ -321,11 +327,13 @@ export function drawTacticalLocationHub(
     context.fillText(pipText, pipX + pipW / 2, pipY + 6.5);
   }
 
+  });
+
   const rightLimit = resolveCanvasRightSafeLimit(width);
-  if (typeof drawPillLabelFn === "function" && point.x <= rightLimit + 14) {
+  if (typeof drawPillLabelFn === "function" && isCanvasEntityWithinVisibleStage(point, width, height, rightLimit)) {
     const estHalfW = Math.ceil(String(locLabel || "").length * (isZh ? 6.2 : 4.2) + 12);
     const safeLabelX = clamp(point.x, estHalfW + 8, Math.max(estHalfW + 8, rightLimit - estHalfW - 4));
-    drawPillLabelFn(context, locLabel, safeLabelX, point.y + padH / 2 + 5, {
+    drawPillLabelFn(context, locLabel, safeLabelX, Math.round(point.y + (padH / 2 + 5) * s), {
       borderColor: isSelected
         ? "rgba(251, 191, 36, 0.82)"
         : degraded
@@ -356,12 +364,20 @@ export function drawTacticalAgentUnit(
   height = 900,
   cameraState = null,
 ) {
+  const zoomProfile = resolveSemanticZoomProfile(cameraState);
+  const s = zoomProfile.spriteScale;
   const role = classifyAgentChassisRole(agent, renderState);
   const health = resolveAgentOperationalHealth(agent, renderState);
   drawRoverFieldTelemetry(context, agent, point, index, role, health, renderState, width, height, cameraState, animationMs);
   const pulse = 1 + (0.05 * Math.sin((animationMs / 260) + index));
   const scale = (isSelected ? 1.12 : 1) * pulse;
 
+  const w = Math.round((role === "hauler" ? 19 : role === "scout" ? 15 : 16) * scale);
+  const h = Math.round((role === "hauler" ? 13 : 14) * scale);
+  const left = Math.round(point.x - w / 2);
+  const top = Math.round(point.y - h / 2);
+
+  withSpriteZoomTransform(context, point, s, () => {
   if ((health.isActiveCommand || isSelected) && typeof context.arc === "function" && typeof context.stroke === "function") {
     context.beginPath();
     context.arc(point.x, point.y, 15 * scale, 0, Math.PI * 2);
@@ -369,11 +385,6 @@ export function drawTacticalAgentUnit(
     context.lineWidth = 1.3;
     context.stroke();
   }
-
-  const w = Math.round((role === "hauler" ? 19 : role === "scout" ? 15 : 16) * scale);
-  const h = Math.round((role === "hauler" ? 13 : 14) * scale);
-  const left = Math.round(point.x - w / 2);
-  const top = Math.round(point.y - h / 2);
 
   // Ground contact shadow
   context.fillStyle = "rgba(2, 6, 14, 0.76)";
@@ -472,8 +483,11 @@ export function drawTacticalAgentUnit(
     context.textBaseline = "middle";
     context.fillText(badgeGlyph, left - 1, top - 1.5);
   }
-  if (typeof drawPillLabelFn === "function") {
-    drawPillLabelFn(context, readableLabel, point.x, top - 25, {
+  });
+
+  const rightSafe = resolveCanvasRightSafeLimit(width);
+  if (typeof drawPillLabelFn === "function" && isCanvasEntityWithinVisibleStage(point, width, height, rightSafe)) {
+    drawPillLabelFn(context, readableLabel, point.x, Math.round(point.y - (h / 2 + 6) * s - zoomProfile.pillBoxH), {
       borderColor: isSelected
         ? "rgba(251, 191, 36, 0.88)"
         : health.atDegradedDepot
@@ -487,8 +501,8 @@ export function drawTacticalAgentUnit(
         : (health.atDegradedDepot ? "rgba(42, 20, 10, 0.92)" : "rgba(10, 18, 28, 0.9)"),
     });
     const privateCallsign = resolveOwnerRoverCallsign(agent?.id);
-    if (privateCallsign && point.x <= resolveCanvasRightSafeLimit(width) + 10) {
-      drawPillLabelFn(context, formatCallsignDisplay(privateCallsign, isZh), point.x, top + h + 12, {
+    if (privateCallsign && (isSelected || zoomProfile.showCallsignPills)) {
+      drawPillLabelFn(context, formatCallsignDisplay(privateCallsign, isZh), point.x, Math.round(point.y + (h / 2 + 12) * s), {
         borderColor: "rgba(251, 191, 36, 0.76)",
         textColor: "#fde68a",
         bgColor: "rgba(24, 18, 8, 0.9)",
@@ -508,7 +522,7 @@ function resolveStageSafeBounds(width, height) {
     && (hash === "#viewer-targets-panel" || hash === "#viewer-details-panel")
     && Boolean(doc?.getElementById?.(hash.slice(1)));
 
-  const left = 54;
+  const left = width >= 640 ? 86 : 54;
   const top = focusActive ? 136 : 98;
   const bottom = focusActive ? height - 92 : height - 304;
   const right = resolveCanvasRightSafeLimit(width);

@@ -1,3 +1,4 @@
+import { describeZoomTierBadge, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { PixelWorldRadarVitalStrip } from "./pixel_world_objective_vitals.jsx";
 import * as core from "./legacy_core.js";
@@ -351,17 +352,24 @@ function computeRadarCameraViewport(camera, w = 200, h = 106) {
   const panX = Number(camera.pan_x_px) || 0;
   const panY = Number(camera.pan_y_px) || 0;
   if (Math.abs(zoom - 1) <= 0.02 && Math.hypot(panX, panY) <= 4) return null;
+  const isMacro = zoom < 0.82;
+  const isCloseUp = zoom >= 1.55;
   const innerW = w - 24;
   const innerH = h - 24;
-  const boxW = clamp(innerW / zoom, 22, innerW);
-  const boxH = clamp(innerH / zoom, 16, innerH);
-  const centerX = 12 + innerW * clamp(0.5 - panX / (1120 * zoom), 0.08, 0.92);
-  const centerY = 12 + innerH * clamp(0.5 - panY / (680 * zoom), 0.1, 0.9);
+  const maxW = zoom < 0.96 ? w - 8 : innerW;
+  const maxH = zoom < 0.96 ? h - 8 : innerH;
+  const boxW = clamp(innerW / zoom, 22, maxW);
+  const boxH = clamp(innerH / zoom, 16, maxH);
+  const centerX = 12 + innerW * clamp(0.5 - panX / (1120 * zoom), 0.06, 0.94);
+  const centerY = 12 + innerH * clamp(0.5 - panY / (680 * zoom), 0.08, 0.92);
   return {
     x: Number(clamp(centerX - boxW / 2, 4, w - 4 - boxW).toFixed(1)),
     y: Number(clamp(centerY - boxH / 2, 4, h - 4 - boxH).toFixed(1)),
     width: Number(boxW.toFixed(1)),
     height: Number(boxH.toFixed(1)),
+    isMacro,
+    isCloseUp,
+    zoomLabel: `${Math.round(zoom * 100)}%`,
   };
 }
 
@@ -633,21 +641,39 @@ export function PixelWorldRadarSvg(props) {
         }}
       </For>
       <Show when={viewportBox()}>
-        {(box) => (
-          <rect
-            data-testid="radar-camera-viewport"
-            x={box().x}
-            y={box().y}
-            width={box().width}
-            height={box().height}
-            rx="2"
-            fill="rgba(56, 189, 248, 0.08)"
-            stroke="#38bdf8"
-            stroke-width="1.1"
-            stroke-dasharray="3 2"
-            pointer-events="none"
-          />
-        )}
+        {(box) => {
+          const stroke = () => (box().isCloseUp ? "#fbbf24" : box().isMacro ? "#a78bfa" : "#38bdf8");
+          const x0 = () => box().x;
+          const y0 = () => box().y;
+          const x1 = () => box().x + box().width;
+          const y1 = () => box().y + box().height;
+          return (
+            <g pointer-events="none">
+              <rect
+                data-testid="radar-camera-viewport"
+                x={x0()}
+                y={y0()}
+                width={box().width}
+                height={box().height}
+                rx="2"
+                fill={box().isCloseUp ? "rgba(251, 191, 36, 0.09)" : "rgba(56, 189, 248, 0.08)"}
+                stroke={stroke()}
+                stroke-width="1.15"
+                stroke-dasharray="3 2"
+              />
+              <path
+                d={`M ${x0()} ${y0() + 5} L ${x0()} ${y0()} L ${x0() + 5} ${y0()} M ${x1() - 5} ${y0()} L ${x1()} ${y0()} L ${x1()} ${y0() + 5} M ${x0()} ${y1() - 5} L ${x0()} ${y1()} L ${x0() + 5} ${y1()} M ${x1() - 5} ${y1()} L ${x1()} ${y1()} L ${x1()} ${y1() - 5}`}
+                fill="none"
+                stroke={stroke()}
+                stroke-width="1.7"
+              />
+              <rect x="156" y="5" width="38" height="13" rx="3" fill="rgba(5, 13, 20, 0.9)" stroke={stroke()} stroke-width="0.8" />
+              <text x="175" y="14" text-anchor="middle" fill="#f8fafc" font-size="7.6" font-weight="700">
+                {box().zoomLabel}
+              </text>
+            </g>
+          );
+        }}
       </Show>
     </svg>
   );
@@ -823,6 +849,41 @@ export function PixelWorldFocusMinimapCard(props) {
           <span>{isZh() ? `矿脉 ${props.renderState().fragment_terrain.length}` : `fragments=${props.renderState().fragment_terrain.length}`}</span>
         </div>
       </div>
+    </Show>
+  );
+}
+
+export function PixelWorldZoomTierControls(props) {
+  const isZh = () => core.isLocaleZh(props.locale?.());
+  const profile = () => resolveSemanticZoomProfile(props.cameraState?.());
+  const badge = () => describeZoomTierBadge(props.cameraState?.(), isZh());
+  return (
+    <Show when={typeof props.onSetZoom === "function"}>
+      <span
+        class={`pixel-world-zoom-tier-badge pixel-world-zoom-tier-badge--${badge().tier}`}
+        data-testid="pixel-world-zoom-tier-badge"
+        data-zoom-tier={badge().tier}
+      >
+        {badge().label}
+      </span>
+      <button
+        type="button"
+        class={`pixel-world-zoom-preset-btn${profile().isMacro ? " pixel-world-zoom-preset-btn--active" : ""}`}
+        data-testid="pixel-world-zoom-preset-macro"
+        title={isZh() ? "切换至全域战略视角 (63%)" : "Switch to Macro overview (63%)"}
+        onClick={() => props.onSetZoom(0.63)}
+      >
+        0.6×
+      </button>
+      <button
+        type="button"
+        class={`pixel-world-zoom-preset-btn${profile().isCloseUp ? " pixel-world-zoom-preset-btn--active" : ""}`}
+        data-testid="pixel-world-zoom-preset-closeup"
+        title={isZh() ? "切换至近距详查视角 (200%)" : "Switch to Close-Up inspection (200%)"}
+        onClick={() => props.onSetZoom(2)}
+      >
+        2×
+      </button>
     </Show>
   );
 }

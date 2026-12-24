@@ -4,6 +4,7 @@
 
 import { classifyFacilityVisualRole } from "./pixel_world_facility_hazards.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
 
 const COMPOUND_FLOW_RGB = {
   silicate_matrix: [152, 174, 122],
@@ -60,6 +61,7 @@ export function drawIndustrialExtractionAndPowerFlows(
     return { mineralStreams: 0, facilityPulses: 0, smelterPlumes: 0 };
   }
 
+  const s = resolveSemanticZoomProfile(cameraState).spriteScale;
   const locations = renderState?.locations || [];
   let mineralStreams = 0;
   let facilityPulses = 0;
@@ -142,7 +144,7 @@ export function drawIndustrialExtractionAndPowerFlows(
     if (isActiveSmelter) {
       if (typeof context.createRadialGradient === "function" && typeof context.arc === "function") {
         const pulse = 1 + 0.08 * Math.sin((animationMs / 320) + idx);
-        const r = 24 * pulse;
+        const r = 24 * pulse * s;
         const grad = context.createRadialGradient(modPt.x, modPt.y - 2, 3, modPt.x, modPt.y - 2, r);
         grad.addColorStop(0, "rgba(251, 146, 60, 0.28)");
         grad.addColorStop(0.6, "rgba(234, 88, 12, 0.1)");
@@ -156,7 +158,7 @@ export function drawIndustrialExtractionAndPowerFlows(
         const lift = ((animationMs / 1450) + e * 0.33 + idx * 0.17) % 1;
         const driftX = Math.sin(lift * Math.PI * 2 + e * 1.7) * 4.5 + (e - 1) * 3.2;
         const ex = modPt.x + driftX;
-        const ey = modPt.y - 12 - lift * 15;
+        const ey = modPt.y - (12 + lift * 15) * s;
         const alpha = (1 - lift) * 0.9;
         context.fillStyle = lift < 0.45
           ? `rgba(254, 240, 138, ${alpha.toFixed(2)})`
@@ -224,6 +226,15 @@ export function drawRoverOnboardMicroTelemetry(
             ? "rgba(251, 146, 60, 0.18)"
             : "rgba(56, 189, 248, 0.16)";
         context.fill();
+        if (resolveSemanticZoomProfile(cameraState).isCloseUp && typeof context.stroke === "function") {
+          context.strokeStyle = isSelected ? "rgba(251, 191, 36, 0.42)" : "rgba(125, 211, 252, 0.35)";
+          context.lineWidth = 0.85;
+          for (const frac of [0.58, 0.82]) {
+            context.beginPath();
+            context.arc(point.x, point.y, rInner + (coneR - rInner) * frac, heading - spread * 0.92, heading + spread * 0.92);
+            context.stroke();
+          }
+        }
       }
     }
   }
