@@ -2419,87 +2419,12 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         res_base_decl = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_TITLE": "[Slice: Dark] feat: late base trace decl", "PR_BODY": late_base_body})
         self.assertEqual(res_base_decl.returncode, 0, res_base_decl.stdout + res_base_decl.stderr)
 
-    def test_pr_title_slice_prefix_required_and_consistent_with_body_for_non_bot_prs(self) -> None:
-        self.git("checkout", "-b", "task/title-slice-contract")
-        self.write("doc/note.md", "# Title contract check\n")
-        self.git("add", ".")
-        self.git("commit", "-m", "docs: verify pr title slice contract")
-
-        docs_body = "- Slice-Type: Docs\n- Allowed-Crates: none\n"
-
-        # 1. Non-bot PR in GITHUB_ACTIONS missing [Slice: ...] in title -> BLOCKED even if body has Slice-Type
-        missing_title_tag = self.run_gate(
-            env_overrides={
-                "GITHUB_ACTIONS": "true",
-                "PR_TITLE": "docs(governance): update workflow note without slice prefix",
-                "PR_BODY": docs_body,
-            }
-        )
-        self.assertNotEqual(missing_title_tag.returncode, 0)
-        self.assertIn("Missing Slice Type in PR title", missing_title_tag.stderr)
-        self.assertIn("[Slice: Docs]", missing_title_tag.stderr)
-
-        # 2. Non-bot PR with mismatched title [Slice: Chore] vs body Slice-Type: Docs -> BLOCKED
-        mismatch_res = self.run_gate(
-            env_overrides={
-                "GITHUB_ACTIONS": "true",
-                "PR_TITLE": "chore(governance): [Slice: Chore] mismatched title tag",
-                "PR_BODY": docs_body,
-            }
-        )
-        self.assertNotEqual(mismatch_res.returncode, 0)
-        self.assertIn("PR title slice '[Slice: Chore]' does not match PR body 'Slice-Type: Docs'", mismatch_res.stderr)
-
-        # 3. Unsupported slice tag in PR title or PR body -> BLOCKED
-        bad_title_slice = self.run_gate(
-            env_overrides={
-                "GITHUB_ACTIONS": "true",
-                "PR_TITLE": "docs: [Slice: Hotfix] unsupported tag",
-                "PR_BODY": docs_body,
-            }
-        )
-        self.assertNotEqual(bad_title_slice.returncode, 0)
-        self.assertIn("Unsupported PR title slice tag '[Slice: Hotfix]'", bad_title_slice.stderr)
-
-        bad_body_slice = self.run_gate(
-            env_overrides={
-                "GITHUB_ACTIONS": "true",
-                "PR_TITLE": "docs: [Slice: Docs] valid title tag",
-                "PR_BODY": "- Slice-Type: Hotfix\n- Allowed-Crates: none\n",
-            }
-        )
-        self.assertNotEqual(bad_body_slice.returncode, 0)
-        self.assertIn("Unsupported Slice-Type 'Hotfix' in PR body", bad_body_slice.stderr)
-
-        # 4. Matching conventional-commit + [Slice: Docs] title and body -> PASS
-        matching_ok = self.run_gate(
-            env_overrides={
-                "GITHUB_ACTIONS": "true",
-                "PR_TITLE": "docs(governance): [Slice: Docs] aligned title and body",
-                "PR_BODY": docs_body,
-            }
-        )
-        self.assertEqual(matching_ok.returncode, 0, matching_ok.stdout + matching_ok.stderr)
-
-        # 5. Automated dependency bots without [Slice: ...] in title -> exempted
-        for bot_login in ("dependabot[bot]", "app/dependabot", "renovate[bot]", "app/renovate"):
-            bot_ok = self.run_gate(
-                env_overrides={
-                    "GITHUB_ACTIONS": "true",
-                    "PR_AUTHOR": bot_login,
-                    "PR_TITLE": "chore(deps): bump dependency without slice tag",
-                    "PR_BODY": "Bumps dependency version.",
-                }
-            )
-            self.assertEqual(bot_ok.returncode, 0, bot_ok.stdout + bot_ok.stderr)
-            self.assertIn(bot_login, bot_ok.stdout)
-
-
 _SECURITY_DIR = str(Path(__file__).resolve().parent)
 if _SECURITY_DIR not in _sys.path:
     _sys.path.insert(0, _SECURITY_DIR)
 
 from test_check_pr_boundaries_control_plane_lock import CiControlPlaneLockTests  # noqa: E402,F401
+from test_check_pr_boundaries_title_slice import PrTitleSliceConsistencyTests  # noqa: E402,F401
 
 
 if __name__ == "__main__":
