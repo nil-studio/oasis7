@@ -7,6 +7,7 @@ export const DEFAULT_VIEWER_PERF_THRESHOLDS = Object.freeze({
   maxLongTaskTotalMs: 200,
   maxDomContentLoadedMs: 3000,
   maxLoadEventMs: 3500,
+  maxReadyMs: 5000,
   maxInteractionP95Ms: 200,
   frameBudgetMs: 16.7,
   severeFrameBudgetMs: 50,
@@ -27,6 +28,7 @@ export const VIEWER_PERF_PROFILES = Object.freeze({
       maxFrameP99Ms: 33.3,
       maxLongTaskCount: 1,
       maxLongTaskTotalMs: 120,
+      maxReadyMs: 3000,
       maxInteractionP95Ms: 120,
     },
   },
@@ -44,6 +46,11 @@ function round(value, digits = 2) {
   }
   const multiplier = 10 ** digits;
   return Math.round(value * multiplier) / multiplier;
+}
+
+function nonNegativeMetric(value) {
+  const numeric = asNumber(value, NaN);
+  return Number.isFinite(numeric) && numeric >= 0 ? round(numeric) : null;
 }
 
 function percentileSorted(sortedValues, quantile) {
@@ -104,6 +111,7 @@ function summarizeCpu(cpuSamples) {
 function normalizeBaselines(baselines = {}) {
   const normalize = (samples) => (Array.isArray(samples) ? samples.map((sample) => ({
     runId: sample?.runId || null,
+    readyMs: nonNegativeMetric(sample?.readyMs),
     frameP95Ms: round(asNumber(sample?.frameP95Ms)),
     processTreeCpuPctAvg: sample?.processTreeCpuPctAvg == null
       ? null
@@ -184,6 +192,7 @@ export function normalizeViewerPerfThresholds(overrides = {}) {
     asNumber(thresholds.severeFrameBudgetMs, 50),
   );
   thresholds.minFrameSamples = Math.max(1, Math.floor(asNumber(thresholds.minFrameSamples, 90)));
+  thresholds.maxReadyMs = asNumber(thresholds.maxReadyMs, DEFAULT_VIEWER_PERF_THRESHOLDS.maxReadyMs);
   return thresholds;
 }
 
@@ -192,6 +201,7 @@ export function summarizeViewerPerformance({
   url,
   profile = "smoke",
   scenario = null,
+  readyMs = null,
   durationMs = 0,
   sampleDurationMs = null,
   frameIntervals = [],
@@ -255,6 +265,7 @@ export function summarizeViewerPerformance({
     longTaskMaxMs: round(longTaskMaxMs),
     domContentLoadedMs: round(asNumber(domReadiness.domContentLoadedMs)),
     loadEventMs: round(asNumber(domReadiness.loadEventMs)),
+    readyMs: nonNegativeMetric(readyMs),
     domInteractiveMs: round(asNumber(domReadiness.domInteractiveMs)),
     responseEndMs: round(asNumber(domReadiness.responseEndMs)),
     interactionSamples: interactions.length,
@@ -311,6 +322,8 @@ export function evaluateViewerPerformance(summary) {
   const metrics = summary?.metrics || {};
   const thresholds = normalizeViewerPerfThresholds(summary?.thresholds || {});
   const finalState = summary?.finalState || {};
+  const rawReadyMs = asNumber(metrics.readyMs, NaN);
+  const readyActual = Number.isFinite(rawReadyMs) && rawReadyMs >= 0 ? rawReadyMs : NaN;
   const gates = [
     compareGate("frame_samples", "frame sample count", asNumber(metrics.frameSamples), thresholds.minFrameSamples, ">="),
     compareGate("fps_avg", "average FPS", asNumber(metrics.fpsAvg), thresholds.minFps, ">="),
@@ -320,6 +333,7 @@ export function evaluateViewerPerformance(summary) {
     compareGate("long_task_total_ms", "long task total time", asNumber(metrics.longTaskTotalMs), thresholds.maxLongTaskTotalMs, "<="),
     compareGate("dom_content_loaded_ms", "DOMContentLoaded", asNumber(metrics.domContentLoadedMs), thresholds.maxDomContentLoadedMs, "<="),
     compareGate("load_event_ms", "load event", asNumber(metrics.loadEventMs), thresholds.maxLoadEventMs, "<="),
+    compareGate("ready_ms", "scene injection ready", readyActual, thresholds.maxReadyMs, "<="),
     compareGate("interaction_samples", "measured interaction sample count", asNumber(metrics.interactionSamples, 0), 1, ">="),
     compareGate("interaction_p95_ms", "interaction p95", asNumber(metrics.interactionP95Ms), thresholds.maxInteractionP95Ms, "<="),
     compareExactGate("pixel_world_runtime_status", "pixel world runtime status", finalState.pixelWorldRuntimeStatus ?? null, "ready"),
@@ -353,6 +367,7 @@ export function buildViewerPerformanceMarkdown(summary) {
     `- Long tasks: \`${metrics.longTaskCount}\`, total(ms): \`${metrics.longTaskTotalMs}\`, max(ms): \`${metrics.longTaskMaxMs}\``,
     `- DOMContentLoaded(ms): \`${metrics.domContentLoadedMs}\``,
     `- Load event(ms): \`${metrics.loadEventMs}\``,
+    `- Ready(ms): \`${metrics.readyMs ?? "-"}\``,
     `- Interaction p95(ms): \`${metrics.interactionP95Ms ?? "-"}\``,
     `- Process-tree CPU(%): avg \`${summary.cpu?.processTreeCpuPctAvg ?? "-"}\`, p95 \`${summary.cpu?.processTreeCpuPctP95 ?? "-"}\`, samples \`${summary.cpu?.sampleCount ?? 0}\``,
     `- Renderer eligibility: \`${summary.rendererEligibility?.eligible === true ? "eligible" : "ineligible"}\` (\`${summary.rendererEligibility?.renderer || "unknown"}\`)`,

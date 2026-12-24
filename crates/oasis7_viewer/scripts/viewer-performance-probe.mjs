@@ -139,6 +139,7 @@ function parseArgs(argv) {
       case "--max-long-task-total-ms": options.thresholds.maxLongTaskTotalMs = Number(next()); break;
       case "--max-dom-content-loaded-ms": options.thresholds.maxDomContentLoadedMs = Number(next()); break;
       case "--max-load-event-ms": options.thresholds.maxLoadEventMs = Number(next()); break;
+      case "--max-ready-ms": options.thresholds.maxReadyMs = Number(next()); break;
       case "--max-interaction-p95-ms": options.thresholds.maxInteractionP95Ms = Number(next()); break;
       case "-h":
       case "--help":
@@ -184,6 +185,7 @@ Options:
   --max-long-task-total-ms <n>    Gate: browser long task total time
   --max-dom-content-loaded-ms <n> Gate: DOMContentLoaded
   --max-load-event-ms <n>         Gate: load event
+  --max-ready-ms <n>              Gate: scene injection ready
   --max-interaction-p95-ms <n>    Gate: interaction p95
 `;
 }
@@ -649,6 +651,7 @@ try {
     const measured = summarizeViewerPerformance({ runId: `${runId}-${suffix}`, thresholds, ...run });
     return {
       runId: measured.runId,
+      readyMs: measured.metrics.readyMs,
       frameP95Ms: measured.metrics.frameP95Ms,
       processTreeCpuPctAvg: measured.cpu.processTreeCpuPctAvg,
     };
