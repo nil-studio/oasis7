@@ -180,6 +180,11 @@ impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
 impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, '_, B> {
     type Charge = MemoryReservation;
 
+    #[cfg(any(test, feature = "test-support"))]
+    fn observe_artifact(&self) -> impl Sized {
+        host::request_artifact()
+    }
+
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
         if self.is_stopped() {
             self.record::<()>(Err(PortError::Cancelled.into()));

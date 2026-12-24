@@ -1,5 +1,5 @@
 //! Shared multi-family borrowed StateRoot genesis helpers and work-budget scaffolding.
-pub(crate) use crate::{
+pub use crate::{
     incremental_field_member::{
         FieldDescriptor, MemberPayloadRefV1, MemberRecordError, MemberRecordV1,
         MemberRecordWriteContext, WorldFieldRecordKindV1, write_member_record_v1,
@@ -12,16 +12,16 @@ pub(crate) use crate::{
     incremental_record_tree::{self, RecordTreeLabelsV1, RecordTreeWritePolicyV1},
     incremental_semantic_key::{SemanticKeyV1, hash_semantic_key_v1},
 };
-pub(crate) use oasis7_formal_protocol::{
+pub use oasis7_formal_protocol::{
     incremental_execution::ExecutionWriteV1,
     incremental_record_root::RecordRootRefV1,
     incremental_state::{StatePageWriter, StateRootV1, StateScanBudget},
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
 };
-pub(crate) use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-pub(crate) use oasis7_world_state::WorldState;
+pub use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+pub use oasis7_world_state::WorldState;
 
-pub(crate) fn write_record_metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
+pub fn write_record_metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
     desc: FieldDescriptor,
     ctx: &mut MemberRecordWriteContext<'_, W, C>,
 ) -> Result<PresenceRecordV1, MemberRecordError> {
@@ -42,7 +42,7 @@ pub(crate) fn write_record_metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
     )
 }
 
-pub(crate) fn write_record_root<K: SemanticKeyV1, W: ValueNodeWriter, C: FnMut() -> bool>(
+pub fn write_record_root<K: SemanticKeyV1, W: ValueNodeWriter, C: FnMut() -> bool>(
     desc: FieldDescriptor,
     schema: [u8; 32],
     key: &K,
@@ -73,6 +73,8 @@ pub(crate) fn write_record_root<K: SemanticKeyV1, W: ValueNodeWriter, C: FnMut()
     )
 }
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_borrowed_records_genesis_v1 {
     (
         family: ($domain:literal, $WorkTy:ident, $KindTy:ident, $KeyTy:ty, $RefTy:ty, $visit_fn:path, $prepare_fn:ident),
@@ -165,4 +167,5 @@ macro_rules! define_borrowed_records_genesis_v1 {
         pub use __genesis_impl::{$WorkTy, $prepare_fn};
     };
 }
-pub(crate) use define_borrowed_records_genesis_v1;
+#[doc(hidden)]
+pub use crate::define_borrowed_records_genesis_v1;

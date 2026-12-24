@@ -348,7 +348,7 @@ function radarCoord(pos, bounds, w = 200, h = 106) {
 
 function computeRadarCameraViewport(camera, w = 200, h = 106) {
   if (!camera) return null;
-  const zoom = clamp(Number(camera.zoom) || 1, 0.6, 3.5);
+  const zoom = clamp(Number(camera.zoom) || 1, 0.5, 3.5);
   const panX = Number(camera.pan_x_px) || 0;
   const panY = Number(camera.pan_y_px) || 0;
   if (Math.abs(zoom - 1) <= 0.02 && Math.hypot(panX, panY) <= 4) return null;
@@ -403,17 +403,22 @@ export function PixelWorldRadarSvg(props) {
     props.onPanToRatio(clamp(Number(pos.x_cm) / bw, 0, 1), clamp(Number(pos.y_cm) / bd, 0, 1));
   };
 
-  const handleBackdropClick = (event) => {
-    if (typeof props.onPanToRatio !== "function") return;
-    const svg = event.currentTarget;
+  let radarDragging = false;
+  const panFromSvgPointer = (event, svg) => {
+    if (typeof props.onPanToRatio !== "function" || !svg) return;
     const rect = svg.getBoundingClientRect?.();
     const width = rect?.width > 0 ? rect.width : 200;
     const height = rect?.height > 0 ? rect.height : 106;
     const svgX = ((event.clientX - (rect?.left || 0)) / width) * 200;
     const svgY = ((event.clientY - (rect?.top || 0)) / height) * 106;
-    const rx = clamp((svgX - 12) / (200 - 24), 0, 1);
-    const ry = clamp((svgY - 12) / (106 - 24), 0, 1);
-    props.onPanToRatio(rx, ry);
+    props.onPanToRatio(clamp((svgX - 12) / (200 - 24), 0, 1), clamp((svgY - 12) / (106 - 24), 0, 1));
+  };
+  const handleBackdropClick = (event) => panFromSvgPointer(event, event.currentTarget);
+  const handleRadarWheel = (event) => {
+    if (typeof props.onSetZoom !== "function") return;
+    event.preventDefault();
+    const cur = clamp(Number(props.cameraState?.()?.zoom) || 1, 0.5, 3.5);
+    props.onSetZoom(Number(clamp(cur * (event.deltaY < 0 ? 1.15 : 0.87), 0.5, 3.5).toFixed(3)));
   };
 
   return (
@@ -424,7 +429,12 @@ export function PixelWorldRadarSvg(props) {
       role="img"
       aria-label={tr(props.locale(), "世界战术雷达缩略图（点击任意扇区可快速平移视角）", "World tactical radar overview (click any sector to pan view)")}
       onClick={handleBackdropClick}
-      onMouseLeave={() => props.onHoverNode?.(null)}
+      onPointerDown={(e) => { if (!e.target?.closest?.('.pixel-world-radar-svg__node')) { radarDragging = true; e.currentTarget.setPointerCapture?.(e.pointerId); panFromSvgPointer(e, e.currentTarget); } }}
+      onPointerMove={(e) => { if (radarDragging) panFromSvgPointer(e, e.currentTarget); }}
+      onPointerUp={() => { radarDragging = false; }}
+      onPointerCancel={() => { radarDragging = false; }}
+      onWheel={handleRadarWheel}
+      onMouseLeave={() => { radarDragging = false; props.onHoverNode?.(null); }}
     >
       <rect x="1" y="1" width="198" height="104" rx="6" fill="rgba(5, 13, 20, 0.92)" stroke="rgba(110, 231, 183, 0.3)" stroke-width="1" />
       <circle cx="100" cy="53" r="21" fill="none" stroke="rgba(94, 234, 212, 0.11)" stroke-width="0.8" stroke-dasharray="2 2.5" />
@@ -729,6 +739,7 @@ export function PixelWorldTacticalRadar(props) {
             selection={props.selection}
             cameraState={props.cameraState}
             onPanToRatio={props.onPanToRatio}
+            onSetZoom={props.onSetZoom}
             onSelect={props.onSelect}
             onHoverNode={setRadarHover}
             testId="tactical-radar-svg"
@@ -870,19 +881,28 @@ export function PixelWorldZoomTierControls(props) {
         type="button"
         class={`pixel-world-zoom-preset-btn${profile().isMacro ? " pixel-world-zoom-preset-btn--active" : ""}`}
         data-testid="pixel-world-zoom-preset-macro"
-        title={isZh() ? "切换至全域战略视角 (63%)" : "Switch to Macro overview (63%)"}
-        onClick={() => props.onSetZoom(0.63)}
+        title={isZh() ? "切换至广角全域战略视角 (52%)" : "Switch to Wide Macro overview (52%)"}
+        onClick={() => props.onSetZoom(0.52)}
       >
-        0.6×
+        0.5×
       </button>
       <button
         type="button"
-        class={`pixel-world-zoom-preset-btn${profile().isCloseUp ? " pixel-world-zoom-preset-btn--active" : ""}`}
+        class={`pixel-world-zoom-preset-btn${profile().tier === "closeup" ? " pixel-world-zoom-preset-btn--active" : ""}`}
         data-testid="pixel-world-zoom-preset-closeup"
         title={isZh() ? "切换至近距详查视角 (200%)" : "Switch to Close-Up inspection (200%)"}
         onClick={() => props.onSetZoom(2)}
       >
         2×
+      </button>
+      <button
+        type="button"
+        class={`pixel-world-zoom-preset-btn${profile().isBlueprint ? " pixel-world-zoom-preset-btn--active" : ""}`}
+        data-testid="pixel-world-zoom-preset-blueprint"
+        title={isZh() ? "切换至深距工业蓝图视角 (280%)" : "Switch to Deep Blueprint view (280%)"}
+        onClick={() => props.onSetZoom(2.8)}
+      >
+        3×
       </button>
     </Show>
   );

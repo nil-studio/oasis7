@@ -456,11 +456,14 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> SelectedMap<'_, '_, '_, A, C
         }
         if self.count == self.select.index {
             let engine = &mut *self.select.engine;
-            if engine.depth == 1
-                && key == Some("wasm_bytes")
-                && let Some(bytes) = engine.request_artifact.take()
-            {
-                engine.size_artifact(bytes, self.select.out)?;
+            if engine.depth == 1 && key == Some("wasm_bytes") {
+                let allocator = engine.allocator;
+                let _field = allocator.observe_artifact();
+                if let Some(bytes) = engine.request_artifact.take() {
+                    engine.size_artifact(bytes, self.select.out)?;
+                } else {
+                    engine.encode(value, self.select.out)?;
+                }
             } else {
                 engine.encode(value, self.select.out)?;
             }

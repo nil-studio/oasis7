@@ -1028,6 +1028,15 @@
         "elapsed_ms": 8000
       },
       {
+        "package": "oasis7_world_incremental_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_incremental_runtime",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 12000
+      },
+      {
         "package": "oasis7_world_projection",
         "target_kind": "lib",
         "target_name": "oasis7_world_projection",

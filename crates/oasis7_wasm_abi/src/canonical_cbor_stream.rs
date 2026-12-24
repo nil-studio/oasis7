@@ -62,6 +62,14 @@ pub trait CanonicalCborAllocator {
     fn use_static_struct_keys(&self) -> bool {
         false
     }
+    /// Optional diagnostic scope around a selected root struct field named
+    /// wasm_bytes. The name is not proof of request identity or authorization.
+    #[doc(hidden)]
+    fn observe_artifact(&self) -> impl Sized
+    where
+        Self: Sized,
+    {
+    }
     /// Optional continuing caller meter. Implementations debit before returning;
     /// the codec never refunds these debits or treats them as authority.
     fn charge_work(&self, _steps: u64, _bytes: u64) -> Result<(), CanonicalCborStreamError> {

@@ -7057,6 +7057,7 @@ dependencies = [
  "oasis7_proto",
  "oasis7_wasm_abi",
  "oasis7_world_incremental_core",
+ "oasis7_world_incremental_runtime",
  "oasis7_world_state",
  "serde",
  "serde_cbor_2",
@@ -7073,6 +7074,23 @@ dependencies = [
  "oasis7_formal_protocol",
  "oasis7_proto",
  "oasis7_wasm_abi",
+ "oasis7_world_state",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+]
+
+[[package]]
+name = "oasis7_world_incremental_runtime"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "oasis7_agent_api",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "oasis7_wasm_abi",
+ "oasis7_world_incremental_core",
  "oasis7_world_state",
  "serde",
  "serde_cbor_2",

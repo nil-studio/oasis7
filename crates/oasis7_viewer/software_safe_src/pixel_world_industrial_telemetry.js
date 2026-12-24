@@ -61,7 +61,8 @@ export function drawIndustrialExtractionAndPowerFlows(
     return { mineralStreams: 0, facilityPulses: 0, smelterPlumes: 0 };
   }
 
-  const s = resolveSemanticZoomProfile(cameraState).spriteScale;
+  const zoomProfile = resolveSemanticZoomProfile(cameraState);
+  const s = zoomProfile.spriteScale;
   const locations = renderState?.locations || [];
   let mineralStreams = 0;
   let facilityPulses = 0;
@@ -76,7 +77,7 @@ export function drawIndustrialExtractionAndPowerFlows(
     const hubPt = toCanvasPoint(hub.pos, bounds, width, height, cameraState);
     if (!patchPt || !hubPt) continue;
     const span = Math.hypot(hubPt.x - patchPt.x, hubPt.y - patchPt.y);
-    if (span < 24 || span > width * 0.6) continue;
+    if (span < 24 || span > width * 0.62 * Math.max(1, zoomProfile.zoom)) continue;
 
     const rgb = Array.isArray(patch.color) && patch.color.length >= 3
       ? patch.color

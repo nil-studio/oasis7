@@ -1,37 +1,37 @@
 //! Charged page observation shared by closed typed-family validators.
 //! This tracker has no schema/authority knowledge. Only the owning validator
 //! can decide that its complete typed closure has been traversed successfully.
-pub(crate) use oasis7_formal_protocol::{
+pub use oasis7_formal_protocol::{
     incremental_execution::RootSetV1,
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::MemoryBudget;
-pub(crate) use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+pub use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use std::sync::Arc;
-pub(crate) use std::{cell::RefCell, collections::BTreeSet};
+pub use std::{cell::RefCell, collections::BTreeSet};
 
 #[derive(Clone, Copy)]
-pub(crate) struct TrackingLabels {
-    pub(crate) allowance: &'static str,
-    pub(crate) hash: &'static str,
-    pub(crate) page_limit: &'static str,
-    pub(crate) state_bound: &'static str,
-    pub(crate) state_digest: &'static str,
-    pub(crate) state_tracking: &'static str,
-    pub(crate) value_admission: &'static str,
+pub struct TrackingLabels {
+    pub allowance: &'static str,
+    pub hash: &'static str,
+    pub page_limit: &'static str,
+    pub state_bound: &'static str,
+    pub state_digest: &'static str,
+    pub state_tracking: &'static str,
+    pub value_admission: &'static str,
 }
 
-pub(crate) struct Tracking<'a, W> {
-    pub(crate) pages: ReservedValue<RefCell<BTreeSet<[u8; 32]>>>,
+pub struct Tracking<'a, W> {
+    pub pages: ReservedValue<RefCell<BTreeSet<[u8; 32]>>>,
     max: usize,
     class: MemoryClass,
     sink: Option<&'a mut W>,
-    pub(crate) error: Option<ValueTreeError>,
+    pub error: Option<ValueTreeError>,
     labels: TrackingLabels,
 }
 impl<'a, W: ValueNodeWriter> Tracking<'a, W> {
-    pub(crate) fn new(
+    pub fn new(
         memory: &MemoryBudget,
         class: MemoryClass,
         max: usize,
@@ -76,10 +76,10 @@ impl<'a, W: ValueNodeWriter> Tracking<'a, W> {
         Ok(())
     }
 }
-pub(crate) struct State<'a, 's, M, W> {
-    pub(crate) source: &'a M,
-    pub(crate) tracking: &'a RefCell<Tracking<'s, W>>,
-    pub(crate) memory: &'a MemoryBudget,
+pub struct State<'a, 's, M, W> {
+    pub source: &'a M,
+    pub tracking: &'a RefCell<Tracking<'s, W>>,
+    pub memory: &'a MemoryBudget,
 }
 impl<M: MerkleNodeReader, W: ValueNodeWriter> MerkleNodeReader for State<'_, '_, M, W> {
     type Node = M::Node;
@@ -116,9 +116,9 @@ impl<M: MerkleNodeReader, W: ValueNodeWriter> MerkleNodeReader for State<'_, '_,
         Ok(page)
     }
 }
-pub(crate) struct Values<'a, 's, R, W> {
-    pub(crate) source: &'a R,
-    pub(crate) tracking: &'a RefCell<Tracking<'s, W>>,
+pub struct Values<'a, 's, R, W> {
+    pub source: &'a R,
+    pub tracking: &'a RefCell<Tracking<'s, W>>,
 }
 impl<R: ValueNodeReader, W: ValueNodeWriter> ValueNodeReader for Values<'_, '_, R, W> {
     fn read_node(
@@ -139,13 +139,15 @@ impl<R: ValueNodeReader, W: ValueNodeWriter> ValueNodeReader for Values<'_, '_, 
         Ok(page)
     }
 }
-pub(crate) struct NoSink;
+pub struct NoSink;
 impl ValueNodeWriter for NoSink {
     fn put_node(&mut self, _: [u8; 32], _: ReservedValue<Vec<u8>>) -> Result<(), ValueTreeError> {
         unreachable!("mark does not write")
     }
 }
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_qualified_family_pages_v1 {
     (
         pages_ty: $PagesTy:ident,
@@ -279,8 +281,11 @@ macro_rules! define_qualified_family_pages_v1 {
         }
     };
 }
-pub(crate) use define_qualified_family_pages_v1;
+#[doc(hidden)]
+pub use crate::define_qualified_family_pages_v1;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_value_read_family_pages_v1 {
     (
         pages_ty: $PagesTy:ident,
@@ -427,7 +432,8 @@ macro_rules! define_value_read_family_pages_v1 {
         }
     };
 }
-pub(crate) use define_value_read_family_pages_v1;
+#[doc(hidden)]
+pub use crate::define_value_read_family_pages_v1;
 
 #[cfg(test)]
 mod tests {

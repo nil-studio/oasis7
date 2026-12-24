@@ -4,6 +4,7 @@ import { resolveOwnerRoverCallsign } from "./pixel_world_beacons_crises.js";
 import { formatCallsignDisplay } from "./pixel_world_bilingual_labels.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, withSpriteZoomTransform } from "./pixel_world_zoom_lod.js";
+import { drawMacroStrategicHubEmblem, drawMacroStrategicRoverVector, drawRoverBlueprintMicroDetail, drawStationBlueprintMicroDetail } from "./pixel_world_zoom_blueprint.js";
 import {
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
@@ -222,6 +223,9 @@ export function drawTacticalLocationHub(
   const padW = w + 10;
   const padH = h + 10;
 
+  if (zoomProfile.isMacro && drawMacroStrategicHubEmblem(context, point, isPrimary, degraded, isSelected, isHovered)) {
+    // Strategic citadel emblem rendered at macro zoom
+  } else {
   withSpriteZoomTransform(context, point, s, () => {
   // Stepped industrial foundation apron
   context.fillStyle = degraded ? "rgba(42, 20, 12, 0.7)" : "rgba(10, 29, 34, 0.66)";
@@ -327,7 +331,11 @@ export function drawTacticalLocationHub(
     context.fillText(pipText, pipX + pipW / 2, pipY + 6.5);
   }
 
+  if (zoomProfile.isCloseUp) {
+    drawStationBlueprintMicroDetail(context, point, w, h, padW, padH, isPrimary, degraded, animationMs, zoomProfile.isBlueprint);
+  }
   });
+  }
 
   const rightLimit = resolveCanvasRightSafeLimit(width);
   if (typeof drawPillLabelFn === "function" && isCanvasEntityWithinVisibleStage(point, width, height, rightLimit)) {
@@ -377,6 +385,9 @@ export function drawTacticalAgentUnit(
   const left = Math.round(point.x - w / 2);
   const top = Math.round(point.y - h / 2);
 
+  if (zoomProfile.isMacro && drawMacroStrategicRoverVector(context, agent, point, role, health, isSelected, isHovered, renderState, width, height, cameraState)) {
+    // Directional heading vector rendered at macro zoom
+  } else {
   withSpriteZoomTransform(context, point, s, () => {
   if ((health.isActiveCommand || isSelected) && typeof context.arc === "function" && typeof context.stroke === "function") {
     context.beginPath();
@@ -483,7 +494,11 @@ export function drawTacticalAgentUnit(
     context.textBaseline = "middle";
     context.fillText(badgeGlyph, left - 1, top - 1.5);
   }
+  if (zoomProfile.isCloseUp) {
+    drawRoverBlueprintMicroDetail(context, agent, point, w, h, role, renderState, width, height, cameraState, zoomProfile.isBlueprint);
+  }
   });
+  }
 
   const rightSafe = resolveCanvasRightSafeLimit(width);
   if (typeof drawPillLabelFn === "function" && isCanvasEntityWithinVisibleStage(point, width, height, rightSafe)) {
@@ -501,7 +516,7 @@ export function drawTacticalAgentUnit(
         : (health.atDegradedDepot ? "rgba(42, 20, 10, 0.92)" : "rgba(10, 18, 28, 0.9)"),
     });
     const privateCallsign = resolveOwnerRoverCallsign(agent?.id);
-    if (privateCallsign && (isSelected || zoomProfile.showCallsignPills)) {
+    if (privateCallsign && zoomProfile.showCallsignPills) {
       drawPillLabelFn(context, formatCallsignDisplay(privateCallsign, isZh), point.x, Math.round(point.y + (h / 2 + 12) * s), {
         borderColor: "rgba(251, 191, 36, 0.76)",
         textColor: "#fde68a",
@@ -616,7 +631,10 @@ export function computeOffscreenTargetWayfinders(renderState, width, height, cam
   }
   for (const ag of renderState.agents || []) {
     const apt = toCanvasPoint(ag?.pos, bounds, width, height, cameraState);
-    if (apt && apt.x <= safe.right + 115) visibleObstacles.push({ x: apt.x, y: apt.y + 16, padX: 152, padY: 48 });
+    if (apt && apt.x <= safe.right + 115) {
+      visibleObstacles.push({ x: apt.x, y: apt.y + 16, padX: 152, padY: 48 });
+      visibleObstacles.push({ x: apt.x, y: apt.y - 32, padX: 152, padY: 36 });
+    }
   }
   for (const mod of renderState.module_visual_entities || []) {
     const mpt = toCanvasPoint(mod?.pos || mod?.anchor?.data?.pos, bounds, width, height, cameraState);

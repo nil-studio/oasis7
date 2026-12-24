@@ -1,5 +1,7 @@
 //! Shared declarative macro for closed relative-key streaming decoders with
 //! fixed prefix storage and single-byte framing consumption.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_relative_cell_key_decoder {
     (
         prefix: $prefix:literal,
@@ -200,4 +202,5 @@ macro_rules! define_relative_cell_key_decoder {
         }
     };
 }
-pub(crate) use define_relative_cell_key_decoder;
+#[doc(hidden)]
+pub use crate::define_relative_cell_key_decoder;

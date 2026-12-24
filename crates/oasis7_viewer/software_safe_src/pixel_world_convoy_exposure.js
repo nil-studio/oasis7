@@ -3,6 +3,7 @@
 
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
+import { drawZoomScaledConvoyHaulerPod } from "./pixel_world_zoom_blueprint.js";
 import {
   resolveCanvasRightSafeLimit,
   resolveCorridorEndpointHealth,
@@ -84,7 +85,8 @@ export function drawSupplyConvoyPackets(
     const uy = dy / span;
     const nx = -uy;
     const ny = ux;
-    const packetCount = isThrottled ? 1 : 3;
+    const zoomProfile = resolveSemanticZoomProfile(cameraState);
+    const packetCount = isThrottled ? 1 : (zoomProfile.isMacro ? 2 : 3);
     const cycleMs = isThrottled ? 4800 : 2800;
 
     for (let p = 0; p < packetCount; p += 1) {
@@ -93,26 +95,7 @@ export function drawSupplyConvoyPackets(
       const cx = fromPt.x + dx * t;
       const cy = fromPt.y + dy * t;
 
-      // Soft energy wake behind cargo pod
-      context.fillStyle = isThrottled
-        ? "rgba(251, 146, 60, 0.32)"
-        : "rgba(52, 211, 153, 0.34)";
-      context.fillRect(cx - ux * 5 - 3, cy - uy * 5 - 3, 6, 6);
-
-      // Main pixel cargo canister pod
-      context.fillStyle = isThrottled ? "#fb923c" : "#10b981";
-      context.fillRect(cx - 3.2, cy - 3.2, 6.4, 6.4);
-      context.strokeStyle = isThrottled ? "#ffedd5" : "#d1fae5";
-      context.lineWidth = 1;
-      if (typeof context.strokeRect === "function") {
-        context.strokeRect(cx - 3.2, cy - 3.2, 6.4, 6.4);
-      }
-
-      // Forward nose specular glint + side winglet pips
-      context.fillStyle = isThrottled ? "#fef3c7" : "#ecfdf5";
-      context.fillRect(cx + ux * 2.4 - 1.1, cy + uy * 2.4 - 1.1, 2.2, 2.2);
-      context.fillRect(cx + nx * 3.4 - 0.8, cy + ny * 3.4 - 0.8, 1.6, 1.6);
-      context.fillRect(cx - nx * 3.4 - 0.8, cy - ny * 3.4 - 0.8, 1.6, 1.6);
+      drawZoomScaledConvoyHaulerPod(context, cx, cy, ux, uy, nx, ny, isThrottled, zoomProfile);
     }
   }
 }

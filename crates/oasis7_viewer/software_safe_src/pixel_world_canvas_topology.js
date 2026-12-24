@@ -1,6 +1,7 @@
 import { resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, withSpriteZoomTransform } from "./pixel_world_zoom_lod.js";
+import { drawFacilityBlueprintMicroDetail, drawMacroStrategicFacilityNode, drawMineralBlueprintMicroDetail } from "./pixel_world_zoom_blueprint.js";
 import { resolveCanvasRightSafeLimit } from "./pixel_world_tactical_units.js";
 import {
   classifyFacilityVisualRole,
@@ -232,6 +233,7 @@ export function drawTacticalCoordinateAxes(
   cameraState,
   pointerPoint = null,
   hoverSelection = null,
+  placedPillRects = null,
 ) {
   const focusActive = isFocusModeActive();
   const focusDrawerOpen = isFocusDrawerOpen();
@@ -330,6 +332,9 @@ export function drawTacticalCoordinateAxes(
     context.textAlign = "left";
     context.textBaseline = "middle";
     context.fillText(tick.label, bx + 5, by + 8);
+    if (Array.isArray(placedPillRects)) {
+      placedPillRects.push({ isSpriteBody: true, left: bx - 3, top: by - 2, right: bx + bw + 4, bottom: by + 17 });
+    }
   }
 
   // Live surveyor crosshair guide hairlines + axis projection callout pills
@@ -438,8 +443,9 @@ export function drawMineralAndFacilityTethers(
     const hubPt = toCanvasPoint(hub.pos, bounds, width, height, cameraState);
     const patchPt = toCanvasPoint(patch.pos, bounds, width, height, cameraState);
     if (!hubPt || !patchPt) continue;
+    const zoomTether = Math.max(0.5, Number(cameraState?.zoom) || 1);
     const spanPx = Math.hypot(patchPt.x - hubPt.x, patchPt.y - hubPt.y);
-    if (spanPx < 18 || spanPx > width * 0.55) continue;
+    if (spanPx < 18 || spanPx > width * 0.58 * Math.max(1, zoomTether)) continue;
 
     const rgb = Array.isArray(patch.color) && patch.color.length >= 3
       ? patch.color
@@ -596,6 +602,9 @@ export function drawCrystallineOreFragment(
   context.fillRect(pt.x - half + 3, pt.y - half + 3, fleck, fleck);
   context.fillRect(pt.x + half - fleck - 3, pt.y + half - fleck - 3, fleck, fleck);
 
+  if (zoom >= 1.55) {
+    drawMineralBlueprintMicroDetail(context, pt, baseSize, rgb, zoom >= 2.4);
+  }
   if ((isHovered || isOwnerSelected) && typeof drawCornerBracketsFn === "function") {
     drawCornerBracketsFn(
       context,
@@ -842,12 +851,25 @@ export function drawIndustrialFacilityModule(
   height = 900,
   cameraState = null,
 ) {
-  const s = resolveSemanticZoomProfile(cameraState).spriteScale;
+  const zoomProfile = resolveSemanticZoomProfile(cameraState);
+  const s = zoomProfile.spriteScale;
   const rightSafe = resolveCanvasRightSafeLimit(width);
   const showLabel = isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe);
   const estHalfW = Math.ceil(String(readableLabel || "").length * (isZh ? 6.1 : 4.2) + 12);
   const safeLabelX = clamp(pt.x, estHalfW + 8, Math.max(estHalfW + 8, rightSafe - estHalfW - 4));
   const facRole = classifyFacilityVisualRole(mod);
+  if (zoomProfile.isMacro && drawMacroStrategicFacilityNode(context, mod, pt, isSelected, isHovered)) {
+    if (showLabel && typeof drawPillLabelFn === "function") {
+      const isPower = facRole === "power_array";
+      const isRelay = facRole === "beacon_relay";
+      drawPillLabelFn(context, readableLabel, safeLabelX, Math.round(pt.y + 11), {
+        borderColor: isSelected ? "rgba(251, 191, 36, 0.88)" : isPower ? "rgba(56, 189, 248, 0.68)" : isRelay ? "rgba(52, 211, 153, 0.68)" : "rgba(245, 158, 11, 0.62)",
+        textColor: isSelected ? "#fffbeb" : isPower ? "#e0f2fe" : isRelay ? "#d1fae5" : "#fef3c7",
+        bgColor: isSelected ? "rgba(42, 26, 8, 0.94)" : "rgba(10, 20, 28, 0.9)",
+      });
+    }
+    return;
+  }
   if (facRole === "beacon_relay" || facRole === "power_array") {
     withSpriteZoomTransform(context, pt, s, () => {
       if (facRole === "beacon_relay") {
@@ -855,6 +877,7 @@ export function drawIndustrialFacilityModule(
       } else {
         drawPowerArrayFacility(context, pt, idx, isSelected, isHovered, animationMs, safeLabelX, false, readableLabel, drawPillLabelFn, drawCornerBracketsFn);
       }
+      if (zoomProfile.isCloseUp) drawFacilityBlueprintMicroDetail(context, mod, pt, zoomProfile.isBlueprint);
     });
     if (showLabel && typeof drawPillLabelFn === "function") {
       const isPower = facRole === "power_array";
@@ -931,6 +954,7 @@ export function drawIndustrialFacilityModule(
   context.lineWidth = isSelected || isHovered ? 2.1 : 1.5;
   context.strokeRect(pt.x - w / 2, pt.y - h / 2, w, h);
 
+  if (zoomProfile.isCloseUp) drawFacilityBlueprintMicroDetail(context, mod, pt, zoomProfile.isBlueprint);
   if ((isSelected || isHovered) && typeof drawCornerBracketsFn === "function") {
     drawCornerBracketsFn(context, pt.x, pt.y, 18, 4.5, isSelected ? "#fde68a" : "#7dd3fc", 2);
   }

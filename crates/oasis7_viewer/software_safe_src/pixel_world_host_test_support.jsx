@@ -68,7 +68,7 @@ vi.mock("./pixel_world_runtime_loader.js", async () => ({
           onEvent?.({ type: "camera_state_changed", camera: { ...runtimeMock.camera } });
         },
         zoomOut() {
-          runtimeMock.camera = { ...runtimeMock.camera, zoom: Math.max(0.6, Number((runtimeMock.camera.zoom * 0.89).toFixed(3))) };
+          runtimeMock.camera = { ...runtimeMock.camera, zoom: Math.max(0.5, Number((runtimeMock.camera.zoom * 0.89).toFixed(3))) };
           onEvent?.({ type: "camera_state_changed", camera: { ...runtimeMock.camera } });
         },
         resetCamera() {

@@ -1,17 +1,19 @@
 //! Shared qualified record create/delete lifecycle and nullable-cell overlay-read constructors.
-pub(crate) use crate::{
+pub use crate::{
     incremental_field_member::MemberRecordWriteContext,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup},
     incremental_inventory_value_read::InventoryValueReader,
     incremental_world_field_key::WorldFieldKeyV1,
 };
-pub(crate) use oasis7_formal_protocol::{
+pub use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, ExecutionTransaction, PreparedGuard},
     incremental_state::{MerkleNodeReader, StatePageWriter, StateRootV1},
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
-pub(crate) use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+pub use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_qualified_record_lifecycle_v1 {
     (
         create_ty: $CreateTy:ident<$lt:lifetime> {
@@ -179,8 +181,11 @@ macro_rules! define_qualified_record_lifecycle_v1 {
         }
     };
 }
-pub(crate) use define_qualified_record_lifecycle_v1;
+#[doc(hidden)]
+pub use crate::define_qualified_record_lifecycle_v1;
 
+#[doc(hidden)]
+#[macro_export]
 macro_rules! define_nullable_cell_overlay_read_v1 {
     (
         request_ty: $RequestTy:ident,
@@ -344,4 +349,5 @@ macro_rules! define_nullable_cell_overlay_read_v1 {
         }
     };
 }
-pub(crate) use define_nullable_cell_overlay_read_v1;
+#[doc(hidden)]
+pub use crate::define_nullable_cell_overlay_read_v1;

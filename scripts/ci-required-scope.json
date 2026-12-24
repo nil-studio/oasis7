@@ -94,6 +94,7 @@
     "runtime-lib",
     "world-incremental-lib",
     "world-incremental-core-lib",
+    "world-incremental-runtime-lib",
     "world-state-lib",
     "net-core-lib",
     "runtime-paged-plan-lib"
@@ -706,6 +707,17 @@
         "world::paged_tick_rule_plan_bench_host::tests::evidence_is_lazy_and_matches_the_captured_tick",
         "world::rule_plan_activation_history::tests::historical_cut_is_inclusive_and_rejects_broken_or_late_transitions"
       ]
+    },
+    "world-incremental-runtime-lib": {
+      "package": "oasis7_world_incremental_runtime",
+      "target_kind": "lib",
+      "target_name": "oasis7_world_incremental_runtime",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "incremental_family_page_tracking::tests::transfer_copy_uses_the_selected_recovery_class",
+        "incremental_cognition_lifecycle_row_v2::tests::original_five_strings_stream_without_normalization_or_truncation"
+      ]
     }
   },
   "ordinary_fast_rules": [
@@ -1051,6 +1063,7 @@
     "oasis7_world_state_records",
     "oasis7_world_incremental",
     "oasis7_world_incremental_core",
+    "oasis7_world_incremental_runtime",
     "oasis7_world_projection",
     "oasis7_world_service",
     "oasis7_world_service_orthogonal_blob",
@@ -3158,6 +3171,9 @@
     "oasis7_world_incremental_core": {
       "ordinary_package": true
     },
+    "oasis7_world_incremental_runtime": {
+      "ordinary_package": true
+    },
     "oasis7_world_projection": {
       "ordinary_package": true
     },
@@ -3262,6 +3278,9 @@
       "oasis7_required"
     ],
     "oasis7_world_incremental_core": [
+      "oasis7_required"
+    ],
+    "oasis7_world_incremental_runtime": [
       "oasis7_required"
     ],
     "oasis7_world_projection": [

@@ -93,6 +93,11 @@ struct CtxStreamAllocator<'a, 'ctx, C> {
 impl<C: FnMut() -> bool> CanonicalCborAllocator for CtxStreamAllocator<'_, '_, C> {
     type Charge = MemoryReservation;
 
+    #[cfg(any(test, feature = "test-support"))]
+    fn observe_artifact(&self) -> impl Sized {
+        host::span(|t| &mut t.template_artifact_ns)
+    }
+
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
         match self
             .ctx
@@ -439,7 +444,12 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
             };
 
             #[cfg(any(test, feature = "test-support"))]
-            host::record_fixed(&group.group_id, &node.node_id, fixed.request);
+            host::record_fixed(
+                &group.group_id,
+                &node.node_id,
+                fixed.request,
+                &tpl_request.wasm_bytes,
+            );
             nodes_out.push(PreparedNodeMetadata {
                 input_columns,
                 output_values_bytes,

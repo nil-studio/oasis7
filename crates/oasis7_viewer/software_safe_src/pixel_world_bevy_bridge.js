@@ -1,7 +1,7 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { drawCrisisHazardZones } from "./pixel_world_facility_hazards.js";
 import { drawIndustrialExtractionAndPowerFlows } from "./pixel_world_industrial_telemetry.js";
-import { computeAnchoredZoomCamera, drawCloseUpSubGridAndInspectionPlates, isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, resolveVisibleStageCenter, seedDomHudPillObstacles } from "./pixel_world_zoom_lod.js";
+import { computeAnchoredZoomCamera, drawCloseUpSubGridAndInspectionPlates, isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, resolveSmartDoubleClickZoom, resolveVisibleStageCenter, seedDomHudPillObstacles } from "./pixel_world_zoom_lod.js";
 import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
 import { collectBeaconAndCrisisHitRegions, drawSiteExchangeBeacons, drawSpatialCrisisOverlays, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { drawSelectedBeaconFulfillmentRing, drawStormExposureTethers, drawSupplyConvoyPackets } from "./pixel_world_convoy_exposure.js";
@@ -176,7 +176,7 @@ function drawCornerBrackets(context, cx, cy, half, len, color, lineWidth = 2) {
 function drawTerrainFragments(context, renderState, width, height, cameraState, hoverSelection, isZh) {
   const bounds = renderState.world_bounds;
   if (!bounds) return;
-  const zoom = clamp(Number(cameraState?.zoom) || 1, 0.6, 3.5);
+  const zoom = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
   const fragments = (renderState.fragment_terrain || []).slice(0, 96);
   const showCompoundTag = activeFrameZoomProfile.showMineralPills && (fragments.length <= 12 || zoom >= 1.25);
   const sel = renderState.selection;
@@ -195,7 +195,7 @@ function drawMicroDepotHalos(context, renderState, width, height, cameraState, a
   const bounds = renderState.world_bounds;
   if (!bounds || typeof context.arc !== "function") return;
   const worldSpanW = Math.max(1, Number(bounds.width_cm) || 1);
-  const zoom = clamp(Number(cameraState?.zoom) || 1, 0.6, 3.5);
+  const zoom = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
   for (const [idx, depot] of (renderState.micro_depot_facilities || []).entries()) {
     const pt = toCanvasPoint(depot.pos, bounds, width, height, cameraState);
     if (!pt) continue;
@@ -277,7 +277,7 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
     if (endpointHealth.slagSubgrade) {
       drawSlagSubgradeSleepers(context, fromPt, toPt, associated, degraded, blocked);
     }
-    drawDualRailCorridorGuide(context, fromPt, toPt, { blocked, degraded, associated, animationMs });
+    drawDualRailCorridorGuide(context, fromPt, toPt, { blocked, degraded, associated, animationMs, spriteScale: activeFrameZoomProfile.spriteScale });
 
     // Soft corridor glow
     context.beginPath();
@@ -311,22 +311,6 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
     context.stroke();
     if (typeof context.restore === "function") context.restore();
 
-    // In-transit cargo convoy packets traveling along active/degraded corridors
-    if (!blocked) {
-      const basePhase = ((animationMs / (degraded ? 5200 : 3400)) + 0.26 + idx * 0.33) % 1;
-      const offsets = degraded ? [0] : [0, 0.5];
-      for (const offset of offsets) {
-        const t = (basePhase + offset) % 1;
-        const px = fromPt.x + (toPt.x - fromPt.x) * t;
-        const py = fromPt.y + (toPt.y - fromPt.y) * t;
-        context.fillStyle = degraded
-          ? "rgba(251, 146, 60, 0.28)"
-          : (associated ? "rgba(250, 204, 21, 0.26)" : "rgba(52, 211, 153, 0.24)");
-        context.fillRect(px - 4.5, py - 4.5, 9, 9);
-        context.fillStyle = degraded ? "#fdba74" : (associated ? "#fef08a" : "#6ee7b7");
-        context.fillRect(px - 2.2, py - 2.2, 4.4, 4.4);
-      }
-    }
 
     // Directional midpoint chevron
     const midX = (fromPt.x + toPt.x) / 2;
@@ -545,7 +529,7 @@ function drawBridgeFrame(
   drawGrid(context, width, height, cameraState);
   drawCloseUpSubGridAndInspectionPlates(context, renderState, width, height, cameraState, isZh, drawPillLabel, "subgrid");
   drawSurveyGridFiducials(context, width, height, cameraState);
-  drawTacticalCoordinateAxes(context, renderState, width, height, cameraState, pointerPoint, hoverSelection);
+  drawTacticalCoordinateAxes(context, renderState, width, height, cameraState, pointerPoint, hoverSelection, activeFramePillRects);
 
   context.globalAlpha = alphaFor("location");
   drawMicroDepotHalos(context, renderState, width, height, cameraState, animationMs, isZh);
@@ -738,7 +722,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     const { width, height } = logicalDimensions(canvas);
     const nextRegions = [];
 
-    const zoom = clamp(Number(cameraState?.zoom) || 1, 0.6, 3.5);
+    const zoom = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
     const sHit = resolveSemanticZoomProfile(cameraState).spriteScale;
     for (const patch of (renderState.fragment_terrain || []).slice(0, 96)) {
       if (!patch?.id) continue;
@@ -1084,6 +1068,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       if (!target) return;
       event.preventDefault();
       emit({ type: "select_entity", selection: target });
+      cameraState = { ...cameraState, zoom: resolveSmartDoubleClickZoom(cameraState.zoom) };
       centerCameraOnSelection(target);
     };
     canvas.style.cursor = "grab";
