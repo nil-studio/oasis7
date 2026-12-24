@@ -11,7 +11,6 @@ path = "src/lib.rs"
 [dependencies]
 oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
 oasis7_formal_bft = { version = "0.1.0", path = "../oasis7_formal_bft" }
-oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 blake3 = "1"
 ed25519-dalek = "3"
 hex = "0.4"

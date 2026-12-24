@@ -4058,6 +4058,15 @@
         },
         {
           "name": "async-openai"
+        },
+        {
+          "name": "multiaddr"
+        },
+        {
+          "name": "libp2p-identity"
+        },
+        {
+          "name": "libp2p"
         }
       ],
       "kinds": [
@@ -7676,6 +7685,27 @@
         },
         {
           "name": "oasis7_runtime_paged_plan"
+        },
+        {
+          "name": "oasis7_bft_protocol"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
+          "name": "oasis7_formal_bft"
+        },
+        {
+          "name": "oasis7_local_wal"
+        },
+        {
+          "name": "oasis7_wasm_orchestrator"
+        },
+        {
+          "name": "cap-std"
+        },
+        {
+          "name": "cap-fs-ext"
         }
       ],
       "kinds": [
@@ -8577,6 +8607,21 @@
         },
         {
           "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_bft_protocol"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
+          "name": "oasis7_formal_bft"
+        },
+        {
+          "name": "cap-std"
+        },
+        {
+          "name": "cap-fs-ext"
         }
       ],
       "kinds": [

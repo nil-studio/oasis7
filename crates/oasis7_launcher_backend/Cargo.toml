@@ -7,7 +7,6 @@ license = "MIT"
 [dependencies]
 oasis7_custody_core = { path = "../oasis7_custody_core", optional = true }
 oasis7_observability = { path = "../oasis7_observability" }
-multiaddr = "0.19"
 oasis7_hosted_access = { path = "../oasis7_hosted_access", optional = true }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
@@ -38,7 +37,6 @@ libc = "0.2"
 aliyun-tablestore-rs = { version = "0.1.2", default-features = false, features = ["rust-tls"] }
 ctrlc = { version = "3.4", features = ["termination"] }
 reqwest = { version = "0.13.4", features = ["blocking", "json", "rustls"], default-features = false }
-tokio = { version = "1", features = ["rt", "time"] }
 toml = "1.1.6"
 tracing = "0.1"
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
