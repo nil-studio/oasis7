@@ -3,7 +3,7 @@ use super::*;
 use oasis7_client_api::network_tier_manifest::LoadedNetworkTierManifest;
 use oasis7_proto::storage_profile::StorageProfile;
 use std::io::{BufRead, BufReader, Read};
-use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Sender};
