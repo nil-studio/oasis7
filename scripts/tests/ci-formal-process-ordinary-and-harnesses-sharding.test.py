@@ -274,6 +274,20 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
             self.assertEqual(policy, 'serial_candidate_runtime_libtest')
             self.assertEqual(cand_omitted['CARGO_BUILD_JOBS'], '1')
 
+            with unittest.mock.patch.object(artifacts, '_candidate_runtime_parallel_memory_available', return_value=False):
+                cand_chain, policy = artifacts.ordinary_runtime_compiler_environment(
+                    cand_env, stack,
+                    args=['test', '-p', 'oasis7_chain_node_ops', '-p', chain_pkg, '--tests', '--no-run'])
+                self.assertEqual(policy, 'bounded_candidate_workspace_libtest')
+                self.assertEqual(cand_chain['CARGO_BUILD_JOBS'], '2')
+                self.assertNotIn('RUSTC_WRAPPER', cand_chain)
+
+                cand_chain_capped, policy = artifacts.ordinary_runtime_compiler_environment(
+                    {**cand_env, 'CARGO_BUILD_JOBS': '1'}, stack,
+                    args=['test', '-p', chain_pkg, '--tests', '--no-run'])
+                self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+                self.assertEqual(cand_chain_capped['CARGO_BUILD_JOBS'], '1')
+
     def test_candidate_shards_build_pack_merge_parity_and_fail_closed_guards(self):
         rt_pkg = artifacts._DEFAULT_SCOPE_CONFIG['ordinary_runtime_observer_package']
         chain_pkg = artifacts._PRIMARY_RUNTIME_PACKAGE

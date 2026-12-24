@@ -2967,23 +2967,19 @@ def ordinary_runtime_compiler_environment(env, resources, *, args=None):
         return serial, 'serial_inline_runtime_libtest'
     if env.get('GITHUB_JOB') == 'oasis7-test-build-trusted':
         return serial, 'serial_trusted_cache_writer'
-    if env.get('GITHUB_JOB') == 'oasis7-test-build-candidate':
+    if env.get('GITHUB_JOB') in ('oasis7-test-build-candidate', 'oasis7-test-build-candidate-workspace'):
         rt_pkg = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
         pkgs = _variant_packages(args) if args is not None else []
-        if isinstance(rt_pkg, str) and pkgs == [rt_pkg] and _candidate_runtime_parallel_memory_available():
-            raw_jobs = env.get('CARGO_BUILD_JOBS')
-            if raw_jobs is not None:
-                if not raw_jobs.isdecimal() or int(raw_jobs) <= 1:
-                    return serial, 'serial_candidate_runtime_libtest'
-                jobs = str(min(2, int(raw_jobs)))
-            else:
-                jobs = '2'
-            return {**env, 'CARGO_BUILD_JOBS': jobs}, 'bounded_candidate_runtime_libtest'
-        return serial, 'serial_candidate_runtime_libtest'
-    if env.get('GITHUB_JOB') == 'oasis7-test-build-candidate-workspace':
-        rt_pkg = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
-        if args is None or (isinstance(rt_pkg, str) and rt_pkg in _variant_packages(args)):
+        if not pkgs:
             return serial, 'serial_candidate_runtime_libtest'
+        if isinstance(rt_pkg, str) and rt_pkg in pkgs:
+            if (env.get('GITHUB_JOB') == 'oasis7-test-build-candidate'
+                    and pkgs == [rt_pkg] and _candidate_runtime_parallel_memory_available()):
+                policy = 'bounded_candidate_runtime_libtest'
+            else:
+                return serial, 'serial_candidate_runtime_libtest'
+        else:
+            policy = 'bounded_candidate_workspace_libtest'
         raw_jobs = env.get('CARGO_BUILD_JOBS')
         if raw_jobs is not None:
             if not raw_jobs.isdecimal() or int(raw_jobs) <= 1:
@@ -2991,7 +2987,7 @@ def ordinary_runtime_compiler_environment(env, resources, *, args=None):
             jobs = str(min(2, int(raw_jobs)))
         else:
             jobs = '2'
-        return {**env, 'CARGO_BUILD_JOBS': jobs}, 'bounded_candidate_workspace_libtest'
+        return {**env, 'CARGO_BUILD_JOBS': jobs}, policy
     if (sys.platform != 'linux' or env.get('CARGO_BUILD_JOBS') == '1'
             or env.get('RUSTC_WORKSPACE_WRAPPER') or shutil.which('flock') is None):
         return serial, 'serial_fallback'

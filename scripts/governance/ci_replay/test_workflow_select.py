@@ -21,6 +21,7 @@ if str(GOVERNANCE_ROOT) not in sys.path:
     sys.path.insert(0, str(GOVERNANCE_ROOT))
 
 from ci_replay.workflow_select import (  # noqa: E402
+    _is_viewer_production_owner_change,
     load_git_policy,
     publish_workflow_projection,
     resolve_legacy_support_fixture_required,
@@ -527,6 +528,128 @@ class WorkflowSelectTrustedPlanTests(unittest.TestCase):
                     enable_tier2_bridge=False,
                 )
             self.assertFalse((rt_unreg / "selection.json").exists())
+
+    def test_viewer_production_owner_change_skips_test_submodules_and_sibling_bins(self) -> None:
+        owner = "crates/oasis7_chain_runtime"
+        vbin = "oasis7_local_server"
+        for non_prod in (
+            f"{owner}/src/host/execution_bridge/tests/participant_ordinary_starter.rs",
+            f"{owner}/src/host/execution_bridge/tests/qa_conformance/viewer_process.rs",
+            f"{owner}/src/host/execution_bridge/driver_bft_v3_node_membership_tests.rs",
+            f"{owner}/src/host/node_operations/tests.rs",
+            f"{owner}/src/host/foo_regressions.rs",
+            f"{owner}/tests/host_api.rs",
+            f"{owner}/examples/codec_cost/native.rs",
+            f"{owner}/benches/bench_codec.rs",
+            f"{owner}/src/bin/oasis7_chain_runtime.rs",
+            f"{owner}/src/bin/oasis7_chain_runtime/cli.rs",
+        ):
+            self.assertFalse(
+                _is_viewer_production_owner_change(non_prod, owner, vbin),
+                non_prod,
+            )
+        for prod in (
+            f"{owner}/Cargo.toml",
+            f"{owner}/build.rs",
+            f"{owner}/src/lib.rs",
+            f"{owner}/src/host/world_initialization_budget.rs",
+            f"{owner}/src/bin/{vbin}.rs",
+            f"{owner}/src/bin/{vbin}/gateway.rs",
+        ):
+            self.assertTrue(
+                _is_viewer_production_owner_change(prod, owner, vbin),
+                prod,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            repo, auth_dir, _ = self._build_fixture_repo(tmp_root)
+            rust_auth = auth_dir / "rust-plan"
+
+            def git(*args: str) -> str:
+                return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+            (repo / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/oasis7_runtime", "crates/oasis7_chain_runtime"]\n'
+                'exclude = ["tools/oasis7-ci"]\nresolver = "2"\n',
+                encoding="utf-8",
+            )
+            cr_dir = repo / "crates/oasis7_chain_runtime"
+            (cr_dir / "src/bin").mkdir(parents=True, exist_ok=True)
+            (cr_dir / "src/host/execution_bridge/tests").mkdir(parents=True, exist_ok=True)
+            (cr_dir / "Cargo.toml").write_text(
+                '[package]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[features]\ndefault = []\ntest_tier_required = []\n',
+                encoding="utf-8",
+            )
+            (cr_dir / "build.rs").write_text("fn main() {}\n", encoding="utf-8")
+            (cr_dir / "src/lib.rs").write_text("pub fn host() -> u32 { 1 }\n", encoding="utf-8")
+            (cr_dir / "src/bin/oasis7_local_server.rs").write_text("fn main() {}\n", encoding="utf-8")
+            (cr_dir / "src/bin/oasis7_chain_runtime.rs").write_text("fn main() {}\n", encoding="utf-8")
+            (cr_dir / "src/host/execution_bridge/tests/starter.rs").write_text(
+                "#[test]\nfn t() {}\n", encoding="utf-8"
+            )
+            git("add", ".")
+            git("commit", "-qm", "seed viewer owner crate")
+            base_sha = git("rev-parse", "HEAD")
+
+            # Case A: test submodule inside src/**/tests/*.rs must NOT schedule production viewer rebuilds
+            git("checkout", "-qb", "pr-test-submodule", base_sha)
+            (cr_dir / "src/host/execution_bridge/tests/starter.rs").write_text(
+                "#[test]\nfn t() { assert_eq!(1, 1); }\n", encoding="utf-8"
+            )
+            git("add", ".")
+            git("commit", "-qm", "edit src/**/tests submodule")
+            test_only_sha = git("rev-parse", "HEAD")
+
+            rt_test = tmp_root / "run-chain-test-submod"
+            rt_test.mkdir()
+            run_trusted_rust_plan(
+                policy_sha=base_sha,
+                range_base=base_sha,
+                source_sha=test_only_sha,
+                tested_sha=test_only_sha,
+                profile="pr-fast",
+                auth_dir=auth_dir,
+                rust_auth=rust_auth,
+                workspace_dir=repo,
+                runner_temp=rt_test,
+                step_summary=rt_test / "summary.md",
+                ci_hotfix=False,
+                enable_tier2_bridge=False,
+            )
+            sel_test = json.loads((rt_test / "selection.json").read_text(encoding="utf-8"))
+            self.assertNotIn("ordinary_production_binary", sel_test)
+            self.assertNotIn("ordinary_default_production_binary", sel_test)
+            self.assertEqual(sel_test["ordinary_execution_contract"]["version"], 1)
+
+            # Case B: production library source inside oasis7_chain_runtime MUST schedule both production binaries
+            git("checkout", "-qb", "pr-prod-lib", base_sha)
+            (cr_dir / "src/lib.rs").write_text("pub fn host() -> u32 { 2 }\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "edit production lib.rs")
+            prod_sha = git("rev-parse", "HEAD")
+
+            rt_prod = tmp_root / "run-chain-prod"
+            rt_prod.mkdir()
+            run_trusted_rust_plan(
+                policy_sha=base_sha,
+                range_base=base_sha,
+                source_sha=prod_sha,
+                tested_sha=prod_sha,
+                profile="pr-fast",
+                auth_dir=auth_dir,
+                rust_auth=rust_auth,
+                workspace_dir=repo,
+                runner_temp=rt_prod,
+                step_summary=rt_prod / "summary.md",
+                ci_hotfix=False,
+                enable_tier2_bridge=False,
+            )
+            sel_prod = json.loads((rt_prod / "selection.json").read_text(encoding="utf-8"))
+            self.assertEqual(sel_prod["ordinary_production_binary"]["binary"], vbin)
+            self.assertEqual(sel_prod["ordinary_default_production_binary"]["binary"], vbin)
+            self.assertEqual(sel_prod["ordinary_execution_contract"]["version"], 3)
 
 
 if __name__ == "__main__":
