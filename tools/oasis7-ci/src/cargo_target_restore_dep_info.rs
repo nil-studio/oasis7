@@ -190,5 +190,3 @@ fn rewrite_dep_token(
         Err("empty dep-info path".to_string())
     }
 }
-
-
