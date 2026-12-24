@@ -23,12 +23,20 @@ use crate::transaction::{
 #[cfg(test)]
 use staged_publication::MonetaryPublicationDelta;
 
+#[cfg(test)]
+mod cognition_economy_staged;
+mod cognition_economy_world;
+mod main_token_economy_audit;
+mod market_quote_decision_preview;
+mod restricted_claim_grants;
 pub(crate) mod staged_publication;
+
 use crate::{
     CognitionEconomyError, CognitionEconomyStateV1, CognitionLeaseRequestV1, CognitionLeaseV1,
     CognitionProvisioningReceiptV1, CognitionReceiptV1, MaterialProfileV1, ProductProfileV1,
     RecipeProfileV1, ResourceDelta, World, WorldError, WorldTime,
 };
+pub use market_quote_decision_preview::{MarketQuoteDecisionPreview, MarketQuoteSupplyDelta};
 
 pub(crate) fn cognition_economy_world_error(error: CognitionEconomyError) -> WorldError {
     WorldError::DistributedValidationFailed {

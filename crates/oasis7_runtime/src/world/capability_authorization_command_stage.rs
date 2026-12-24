@@ -182,7 +182,7 @@ pub(crate) struct PreparedTrustedCommand {
     pub(super) journal_events_evicted: u64,
     pub(super) module_tick_schedule: BTreeMap<String, WorldTime>,
     pub(super) module_tick_routing_sample: Option<PreparedModuleTickRoutingSample>,
-    pub(in crate::world) consensus_record: Option<super::super::TickConsensusRecord>,
+    pub(crate) consensus_record: Option<super::super::TickConsensusRecord>,
     pub(super) capability_authorization: Option<PreparedCapabilityAuthorizationProjection>,
 }
 

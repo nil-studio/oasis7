@@ -1,13 +1,13 @@
 //! World persistence boundary for the typed cognition economy projection.
 
-use super::super::error::WorldError;
-use super::World;
-use super::cognition_economy::{
+use super::{CognitionEconomyOutput, StagedCognitionEconomyOp};
+use crate::World;
+use crate::error::WorldError;
+use crate::transaction::{RootInstallContext, SubsystemDelta};
+use crate::world::cognition_economy::{
     CognitionEconomyError, CognitionEconomyStateV1, CognitionLeaseRequestV1, CognitionLeaseV1,
     CognitionProvisioningReceiptV1, CognitionProvisioningRequestV1, CognitionReceiptV1,
 };
-use super::transition::{RootInstallContext, SubsystemDelta};
-use crate::domains::monetary::{CognitionEconomyOutput, StagedCognitionEconomyOp};
 
 fn world_economy_error(error: CognitionEconomyError) -> WorldError {
     WorldError::DistributedValidationFailed {

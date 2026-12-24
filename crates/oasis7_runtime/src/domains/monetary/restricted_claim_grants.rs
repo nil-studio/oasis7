@@ -1,17 +1,17 @@
-use super::super::{
+use crate::World;
+use crate::{
     AgentClaimState, DomainEvent, RestrictedStarterClaimGrantStatus,
     RestrictedStarterClaimRefundSink, WorldError, WorldEvent, WorldEventBody,
 };
-use super::World;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct RestrictedStarterClaimRefundDecision {
+pub(crate) struct RestrictedStarterClaimRefundDecision {
     pub sink: RestrictedStarterClaimRefundSink,
     pub treasury_bucket_id: Option<String>,
 }
 
 impl World {
-    pub(super) fn restricted_starter_claim_locked_amount(&self, account_id: &str) -> u64 {
+    pub(crate) fn restricted_starter_claim_locked_amount(&self, account_id: &str) -> u64 {
         self.state
             .agent_claims
             .values()
@@ -21,7 +21,7 @@ impl World {
             })
     }
 
-    pub(super) fn restricted_starter_claim_grant_can_be_reissued(&self, account_id: &str) -> bool {
+    pub(crate) fn restricted_starter_claim_grant_can_be_reissued(&self, account_id: &str) -> bool {
         let Some(grant) = self.state.restricted_starter_claim_grants.get(account_id) else {
             return true;
         };
@@ -32,7 +32,7 @@ impl World {
             && self.restricted_starter_claim_locked_amount(account_id) == 0
     }
 
-    pub(super) fn restricted_starter_claim_refund_sink_for_claim(
+    pub(crate) fn restricted_starter_claim_refund_sink_for_claim(
         &self,
         claim: &AgentClaimState,
     ) -> RestrictedStarterClaimRefundDecision {
@@ -112,7 +112,7 @@ impl World {
             .collect()
     }
 
-    pub(super) fn process_restricted_starter_claim_grant_epochs(
+    pub(crate) fn process_restricted_starter_claim_grant_epochs(
         &mut self,
     ) -> Result<Vec<WorldEvent>, WorldError> {
         let current_epoch = self.current_governance_epoch();

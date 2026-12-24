@@ -18,7 +18,7 @@ use super::World;
 use super::capability_authorization_state::{capability_budget_key, validate_budget_account};
 
 #[path = "capability_authorization_validation_work.rs"]
-pub(in crate::world) mod validation_work;
+pub(crate) mod validation_work;
 
 impl World {
     /// Reject the legacy unproven authority import path.
@@ -248,7 +248,7 @@ impl World {
         self.verify_parent_chain(&grant)
     }
 
-    pub(super) fn verify_issuer(&self, grant: &CapabilityGrantV2) -> Result<(), WorldError> {
+    pub(crate) fn verify_issuer(&self, grant: &CapabilityGrantV2) -> Result<(), WorldError> {
         self.verify_issuer_with_revocation_state(&self.capability_revocation_state, grant)
     }
     pub(in crate::world) fn verify_issuer_with_revocation_state(
@@ -262,9 +262,7 @@ impl World {
             &mut validation_work::HotAuthorityValidation,
         )
     }
-    pub(in crate::world) fn verify_issuer_with_validation<
-        K: validation_work::AuthorityValidationWork,
-    >(
+    pub(crate) fn verify_issuer_with_validation<K: validation_work::AuthorityValidationWork>(
         &self,
         state: &crate::capability_authorization::CapabilityRevocationState,
         grant: &CapabilityGrantV2,
@@ -319,7 +317,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn verify_live_revocation(
+    pub(crate) fn verify_live_revocation(
         &self,
         grant: &CapabilityGrantV2,
     ) -> Result<(), WorldError> {
@@ -335,9 +333,7 @@ impl World {
             &mut validation_work::HotAuthorityValidation,
         )
     }
-    pub(in crate::world) fn verify_revocation_with_validation<
-        K: validation_work::AuthorityValidationWork,
-    >(
+    pub(crate) fn verify_revocation_with_validation<K: validation_work::AuthorityValidationWork>(
         state: &crate::capability_authorization::CapabilityRevocationState,
         grant: &CapabilityGrantV2,
         work: &mut K,
@@ -472,7 +468,7 @@ pub(super) fn validate_agent_identity(
     Ok(())
 }
 
-pub(super) fn validate_invocation_context(
+pub(crate) fn validate_invocation_context(
     context: &CapabilityInvocationContext,
 ) -> Result<(), WorldError> {
     for (field, value) in [

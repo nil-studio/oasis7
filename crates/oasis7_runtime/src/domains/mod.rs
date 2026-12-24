@@ -4,8 +4,8 @@
 //! coordinates multi-slice staging and produces [`crate::SubsystemDelta`]s installed
 //! through [`crate::RootInstallContext`].
 
+pub mod capability_authz;
 pub mod industrial;
 pub mod institutions;
 pub mod module_lifecycle;
 pub(crate) mod monetary;
-pub use crate::world::capability_authz;

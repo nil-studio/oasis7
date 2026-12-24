@@ -3,18 +3,18 @@
 
 use std::cell::RefCell;
 
-use super::super::capability_authorization_events::capability_invocation_context_key;
 use super::World;
 use super::capability_authorization::{deny, validate_invocation_context};
 use crate::WorldError;
 use crate::capability_authorization::{
     CapabilityAuthorizationAuditReceipt, CapabilityInvocationContext,
 };
-use crate::world::capability_authorization_command_stage::TrustedCommandDelta;
-use crate::world::transition::{
+use crate::transaction::{
     BorrowedWorldView, DurableCommitConfirmation, PreparedStagedCommit, StagedTransition,
     TransitionContext, TransitionReject,
 };
+use crate::world::capability_authorization_command_stage::TrustedCommandDelta;
+use crate::world::capability_authorization_events::capability_invocation_context_key;
 use oasis7_wasm_abi::{
     AgentCommandResponse, CapabilityCatalogSnapshot, CapabilityGrantV2, ModuleSandbox,
 };

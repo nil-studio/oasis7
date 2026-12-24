@@ -1,8 +1,8 @@
-use super::super::{
+use crate::World;
+use crate::{
     MainTokenEconomyAnomalyAlert, MainTokenEconomyAuditReport, MainTokenEconomyAuditThresholds,
     WorldError,
 };
-use super::World;
 
 impl World {
     pub fn main_token_economy_audit_report(

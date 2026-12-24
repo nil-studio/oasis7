@@ -21,7 +21,7 @@ pub(in crate::world) struct CommandPrefix<'a> {
 }
 /// Latest accepted replacements belong to the paid frame. A missing replacement
 /// always falls through to the unique owner's unchanged base value.
-pub(in crate::world) struct CommandReadView<'a> {
+pub(crate) struct CommandReadView<'a> {
     pub(in crate::world) base: &'a World,
     pub(super) updates: Option<&'a CommandAuthorizationUpdates>,
     pub(in crate::world) head: u64,
@@ -207,7 +207,7 @@ fn borrowed_updates<'a, V, C: FnMut() -> bool>(
     Ok(BorrowedUpdates { values, _fee: fee })
 }
 impl<'a> CommandReadView<'a> {
-    pub(in crate::world) fn base(base: &'a World) -> Self {
+    pub(crate) fn base(base: &'a World) -> Self {
         Self {
             base,
             updates: None,
@@ -387,7 +387,7 @@ impl<'a> CommandReadView<'a> {
             .map(|v| &v.value)
             .or_else(|| self.base.capability_invocation_contexts.get(key))
     }
-    pub(in crate::world) fn grant(&self, key: &str) -> Option<&Value> {
+    pub(crate) fn grant(&self, key: &str) -> Option<&Value> {
         self.updates
             .and_then(|u| u.grants.get(key))
             .map(|v| &v.value)
@@ -395,7 +395,7 @@ impl<'a> CommandReadView<'a> {
     }
     // Each layer is a separate actual BTree search. Callers charge each
     // layer before using a getter; log(base + updates) is not a bound on both.
-    pub(in crate::world) fn grant_reads(&self) -> [Option<usize>; 2] {
+    pub(crate) fn grant_reads(&self) -> [Option<usize>; 2] {
         [
             Some(self.base.capability_grants_v2.len()),
             self.updates.map(|u| u.grants.len()),

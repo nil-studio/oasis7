@@ -4,22 +4,22 @@
 //! this delta. Existing shipping cognition mutations retain their original
 //! clone/persist/recovery boundary until the full monetary owner is migrated.
 
-use super::transition::{
+use crate::WorldError;
+use crate::transaction::{
     BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
     TransitionContext, TransitionReject,
 };
-use crate::WorldError;
 
 /// Prepare the original explicit bootstrap balance without cloning World.
 /// The authoritative typed economy validates the account and resource before
 /// the JSON projection is staged for a single confirmed root installation.
-pub(super) struct StagedCognitionResourceBalance<'a> {
+pub(crate) struct StagedCognitionResourceBalance<'a> {
     pub account_id: &'a str,
     pub resource: &'a str,
     pub available: u64,
 }
 
-pub(super) struct CognitionResourceBalanceDelta {
+pub(crate) struct CognitionResourceBalanceDelta {
     projection: serde_json::Value,
 }
 
@@ -65,9 +65,9 @@ impl StagedTransition for StagedCognitionResourceBalance<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::World;
-    use super::super::transition::DurableCommitConfirmation;
     use super::*;
+    use crate::World;
+    use crate::transaction::DurableCommitConfirmation;
 
     fn prepare(
         world: &World,

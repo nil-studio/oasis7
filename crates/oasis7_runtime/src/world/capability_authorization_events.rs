@@ -859,7 +859,7 @@ pub(super) fn authorization_nonce_key(
         .map_err(|error| deny(format!("authorization nonce key: {error}")))
 }
 
-pub(super) fn capability_invocation_context_key(
+pub(crate) fn capability_invocation_context_key(
     context: &CapabilityInvocationContext,
 ) -> Result<String, WorldError> {
     capability_invocation_context_key_for_values(

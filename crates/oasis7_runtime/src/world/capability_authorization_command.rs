@@ -75,7 +75,7 @@ impl World {
         Ok(receipt)
     }
 
-    pub(in crate::world) fn prepare_trusted_module_command_with_staged_context(
+    pub(crate) fn prepare_trusted_module_command_with_staged_context(
         &self,
         grant: CapabilityGrantV2,
         catalog: CapabilityCatalogSnapshot,

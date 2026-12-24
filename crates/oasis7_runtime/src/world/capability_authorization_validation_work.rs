@@ -4,31 +4,31 @@
 use super::*;
 use std::ops::Deref;
 
-pub(in crate::world) enum AuthorityKeyPurpose {
+pub(crate) enum AuthorityKeyPurpose {
     Issuer,
     Record,
 }
 impl AuthorityKeyPurpose {
-    pub(in crate::world) fn invalid_hex(&self) -> &'static str {
+    pub(crate) fn invalid_hex(&self) -> &'static str {
         match self {
             Self::Issuer => "issuer public key is invalid",
             Self::Record => "authority record public key is invalid hex",
         }
     }
-    pub(in crate::world) fn invalid_length(&self) -> &'static str {
+    pub(crate) fn invalid_length(&self) -> &'static str {
         match self {
             Self::Issuer => "issuer public key length is invalid",
             Self::Record => "authority record public key length is invalid",
         }
     }
-    pub(in crate::world) fn invalid_point(&self) -> &'static str {
+    pub(crate) fn invalid_point(&self) -> &'static str {
         match self {
             Self::Issuer => "issuer public key is invalid",
             Self::Record => "authority record public key is invalid",
         }
     }
 }
-pub(in crate::world) trait AuthorityValidationWork {
+pub(crate) trait AuthorityValidationWork {
     type Error;
     type Message: AsRef<[u8]>;
     type BlockHash: AsRef<str>;
@@ -115,8 +115,8 @@ pub(in crate::world) trait AuthorityValidationWork {
         Ok(a == b)
     }
 }
-pub(in crate::world) struct HotAuthorityValidation;
-pub(in crate::world) struct HotGrant(CapabilityGrantV2);
+pub(crate) struct HotAuthorityValidation;
+pub(crate) struct HotGrant(CapabilityGrantV2);
 impl Deref for HotGrant {
     type Target = CapabilityGrantV2;
     fn deref(&self) -> &Self::Target {
