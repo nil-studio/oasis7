@@ -159,69 +159,14 @@ pub(super) fn ensure_dir_all_durable(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
 fn replace_file(temp: &Path, path: &Path) -> Result<(), String> {
-    fs::rename(temp, path).map_err(|err| {
+    crate::runtime_file_io::platform_atomic_replace(temp, path).map_err(|err| {
         format!(
             "replace durable file {} -> {} failed: {err}",
             temp.display(),
             path.display()
         )
     })
-}
-
-#[cfg(windows)]
-fn replace_file(temp: &Path, path: &Path) -> Result<(), String> {
-    if !path.exists() {
-        return fs::rename(temp, path).map_err(|err| {
-            format!(
-                "publish durable file {} -> {} failed: {err}",
-                temp.display(),
-                path.display()
-            )
-        });
-    }
-    replace_existing_file_windows(temp, path)
-}
-
-#[cfg(windows)]
-fn replace_existing_file_windows(temp: &Path, path: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use std::ptr;
-
-    #[link(name = "Kernel32")]
-    unsafe extern "system" {
-        fn ReplaceFileW(
-            replaced_file_name: *const u16,
-            replacement_file_name: *const u16,
-            backup_file_name: *const u16,
-            replace_flags: u32,
-            exclude: *mut std::ffi::c_void,
-            reserved: *mut std::ffi::c_void,
-        ) -> i32;
-    }
-
-    let replaced: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let replacement: Vec<u16> = temp.as_os_str().encode_wide().chain(Some(0)).collect();
-    let replaced_ok = unsafe {
-        ReplaceFileW(
-            replaced.as_ptr(),
-            replacement.as_ptr(),
-            ptr::null(),
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )
-    };
-    if replaced_ok == 0 {
-        return Err(format!(
-            "replace durable file {} -> {} failed: {}",
-            temp.display(),
-            path.display(),
-            std::io::Error::last_os_error()
-        ));
-    }
-    Ok(())
 }
 
 pub(super) fn remove_file_durable(path: &Path) -> Result<(), String> {

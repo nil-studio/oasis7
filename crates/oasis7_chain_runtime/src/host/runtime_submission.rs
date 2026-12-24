@@ -27,6 +27,30 @@ pub(super) fn encode_token(
     encode_consensus_action_payload(&envelope)
 }
 
+pub(crate) fn next_submit_action_id(
+    counter: &std::sync::atomic::AtomicU64,
+    label: &str,
+) -> Result<u64, String> {
+    let action_id = counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if action_id == 0 {
+        return Err(format!("{label} action id allocator exhausted"));
+    }
+    Ok(action_id)
+}
+
+pub(crate) fn write_submit_json_response<T: serde::Serialize>(
+    stream: &mut std::net::TcpStream,
+    status_code: u16,
+    payload: &T,
+    label: &str,
+    head_only: bool,
+) -> Result<(), String> {
+    let body = serde_json::to_vec_pretty(payload)
+        .map_err(|err| format!("failed to encode {label}: {err}"))?;
+    super::write_json_response(stream, status_code, body.as_slice(), head_only)
+        .map_err(|err| format!("failed to write {label}: {err}"))
+}
+
 // The submitted bytes are an immutable test oracle. Never feed a re-encoding
 // back to the node or use structural decoding as authorization.
 #[cfg(test)]
