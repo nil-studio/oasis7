@@ -3,6 +3,8 @@
 //! fail-closed non-fallback, and 37-module legacy compatibility suite (`#9175`,
 //! `Active-Path-Impact: None`).
 
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
+
 #[path = "paged_tick_factory_wear_shadow_fixture.rs"]
 pub(in crate::world) mod shadow_fixture;
 
@@ -55,6 +57,7 @@ use crate::{
 };
 
 #[test]
+#[cfg(feature = "test_tier_full")]
 fn paged_and_ordinary_shadow_parity_cover_fifo_823500_event_ids_41_43_duplicates_and_4500_four_tick_vector()
  {
     with_installed_worker(|memory, worker_file| {
