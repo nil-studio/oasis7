@@ -4,6 +4,7 @@
 // mid-tether range/compound callouts, and smart 1-click Fit-All camera framing.
 
 import { formatChineseMaterialLabel, formatEnglishMaterialLabel } from "./pixel_world_bilingual_labels.js";
+import { computeOrbitalSectorVitalSummary } from "./pixel_world_info_density.js";
 import { computeCoordinateAxisTicks } from "./pixel_world_canvas_topology.js";
 import { classifyFacilityVisualRole } from "./pixel_world_facility_hazards.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
@@ -309,6 +310,12 @@ export function drawMacroPlanetarySectorFrame(
       context.textAlign = "left";
       context.textBaseline = "bottom";
       context.fillText(headerText, Math.max(24, left), top - 7);
+      const vitalHeader = computeOrbitalSectorVitalSummary(renderState, isZh);
+      if (vitalHeader && frameW >= 360) {
+        context.fillStyle = "rgba(186, 230, 253, 0.86)";
+        context.textAlign = "right";
+        context.fillText(vitalHeader, Math.min(width - 24, right), top - 7);
+      }
     }
     if (bottom <= height - 30) {
       context.fillStyle = "rgba(125, 211, 252, 0.82)";
@@ -421,7 +428,9 @@ export function drawBlueprintTetherRangeCallouts(
   cameraState,
   isZh,
   drawPillLabelFn,
+  options = {},
 ) {
+  const suppressVisibleEndpoints = options.suppressVisibleEndpoints === true;
   const profile = resolveSemanticZoomProfile(cameraState);
   const bounds = renderState?.world_bounds;
   if (!profile.isCloseUp || profile.zoom < 1.85 || !bounds || typeof drawPillLabelFn !== "function") {
@@ -442,6 +451,7 @@ export function drawBlueprintTetherRangeCallouts(
     if (!patchPt || !hubPt) continue;
     const spanPx = Math.hypot(hubPt.x - patchPt.x, hubPt.y - patchPt.y);
     if (spanPx < 175 || spanPx > width * 0.62 * Math.max(1, profile.zoom)) continue;
+    if (suppressVisibleEndpoints && isCanvasEntityWithinVisibleStage(patchPt, width, height, rightSafe, 20)) continue;
 
     const midPt = {
       x: Math.round(hubPt.x + (patchPt.x - hubPt.x) * 0.52),
@@ -472,6 +482,7 @@ export function drawBlueprintTetherRangeCallouts(
     if (!modPt || !hubPt) continue;
     const spanPx = Math.hypot(hubPt.x - modPt.x, hubPt.y - modPt.y);
     if (spanPx < 185) continue;
+    if (suppressVisibleEndpoints && isCanvasEntityWithinVisibleStage(modPt, width, height, rightSafe, 20)) continue;
 
     const midPt = {
       x: Math.round(hubPt.x + (modPt.x - hubPt.x) * 0.5),

@@ -1171,3 +1171,6 @@ html[lang^="en"] .agent-callsign-editor::before { content: "★ Callsign"; }
 .pixel-world-zoom-preset-btn--active { border-color: rgba(56, 189, 248, 0.78); background: rgba(12, 42, 62, 0.92); color: #e0f2fe; box-shadow: 0 0 8px rgba(56, 189, 248, 0.28); }
 .pixel-world-zoom-preset-btn--fit { border-color: rgba(94, 234, 212, 0.44); color: #99f6e4; }
 .pixel-world-canvas__selection-zoom { border-color: rgba(56, 189, 248, 0.48); color: #bae6fd; }
+.pixel-world-zoom-preset-btn--density { border-color: rgba(148, 163, 184, 0.36); color: #e2e8f0; }
+.pixel-world-zoom-preset-btn--density-clean { border-color: rgba(52, 211, 153, 0.58); background: rgba(6, 38, 30, 0.9); color: #a7f3d0; }
+.pixel-world-zoom-preset-btn--density-rich { border-color: rgba(251, 191, 36, 0.62); background: rgba(44, 28, 8, 0.9); color: #fde68a; }
