@@ -110,10 +110,7 @@ fn unknown_fields_and_type_mismatches_in_config_toml_fail_closed() {
             "unknown [profiles.*] key",
             "[profiles.default]\nmodl = \"gpt-test\"\n",
         ),
-        (
-            "unknown [node] key",
-            "[node]\nprivat_key = \"deadbeef\"\n",
-        ),
+        ("unknown [node] key", "[node]\nprivat_key = \"deadbeef\"\n"),
         (
             "wrong scalar type for timeout_ms",
             "[llm]\ntimeout_ms = \"5000\"\nbase_url = \"http://127.0.0.1:1/v1\"\napi_key = \"k\"\n",

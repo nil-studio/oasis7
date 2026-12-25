@@ -261,7 +261,10 @@ fn llm_config_rejects_unknown_toml_fields_and_supports_injected_env_fallback() {
     match err {
         LlmConfigError::ParseConfigFile { path, message } => {
             assert_eq!(path, "config.toml");
-            assert!(message.contains("timout_ms"), "unexpected message: {message}");
+            assert!(
+                message.contains("timout_ms"),
+                "unexpected message: {message}"
+            );
         }
         other => panic!("expected ParseConfigFile, got {other:?}"),
     }

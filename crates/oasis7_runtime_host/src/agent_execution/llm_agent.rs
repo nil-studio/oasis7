@@ -298,12 +298,13 @@ impl LlmAgentConfig {
     where
         F: FnMut(&str) -> Option<String>,
     {
-        let schema = oasis7_model_provider::Oasis7ConfigFile::parse_str(toml_text).map_err(
-            |message| LlmConfigError::ParseConfigFile {
-                path: path_label.to_string(),
-                message,
-            },
-        )?;
+        let schema =
+            oasis7_model_provider::Oasis7ConfigFile::parse_str(toml_text).map_err(|message| {
+                LlmConfigError::ParseConfigFile {
+                    path: path_label.to_string(),
+                    message,
+                }
+            })?;
         Self::from_env_with(
             |key| schema.value_for_env_key(key).or_else(|| env_get(key)),
             agent_id,
