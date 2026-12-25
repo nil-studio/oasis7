@@ -127,8 +127,9 @@ impl World {
 
         work.authority(view, grant)?;
 
-        let manifest = work.manifest(
+        let (manifest, state_key) = work.target_manifest_and_state_key(
             self,
+            &grant.audience,
             response.selected_entry.module_id.as_str(),
             "active module",
         )?;
@@ -252,6 +253,7 @@ impl World {
         }
         Ok(CommandPreflight::Execute(CommandValidation {
             manifest,
+            state_key,
             request_hash,
             nonce_key_hash,
             state_hash_before,
@@ -376,6 +378,7 @@ impl World {
             catalog,
             response,
             manifest,
+            state_key,
             world_head_before,
             staged_context,
         } = inputs;
@@ -414,13 +417,15 @@ impl World {
         {
             return Err(work.denied("active module changed before commit"));
         }
-        let active_manifest = work.manifest(
+        let (active_manifest, active_state_key) = work.target_manifest_and_state_key(
             self,
+            &grant.audience,
             manifest.module_id.as_str(),
             "active module changed before commit",
         )?;
+        work.compare(&[active_state_key, state_key], 1)?;
         work.manifest_equal(active_manifest, manifest)?;
-        if active_manifest != manifest {
+        if active_manifest != manifest || active_state_key != state_key {
             return Err(work.denied("active module manifest changed before commit"));
         }
         if grant.status != "verified" {

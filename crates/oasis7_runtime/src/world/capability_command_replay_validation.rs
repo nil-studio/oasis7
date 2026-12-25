@@ -68,7 +68,11 @@ pub(in crate::world) trait RawCommandWork {
         self.json_eq(left, right.value())
     }
     fn json_eq(&mut self, left: &Value, right: &Value) -> Result<bool, Self::Error>;
-    fn manifest_hash(&mut self, world: &World, id: &str) -> Result<Self::Hash, Self::Error>;
+    fn manifest_hash(
+        &mut self,
+        world: &World,
+        grant: &CapabilityGrantV2,
+    ) -> Result<Self::Hash, Self::Error>;
     fn state_hash(&mut self, world: &World) -> Result<Self::Hash, Self::Error>;
     fn link_binding(
         &mut self,
@@ -139,12 +143,47 @@ impl RawCommandWork for Hot {
     fn json_eq(&mut self, left: &Value, right: &Value) -> Result<bool, WorldError> {
         Ok(left == right)
     }
-    fn manifest_hash(&mut self, world: &World, id: &str) -> Result<String, WorldError> {
-        let manifest = world.active_module_manifest(id).map_err(|error| {
-            deny(format!(
-                "capability command receipt module is missing: {error:?}"
-            ))
-        })?;
+    fn manifest_hash(
+        &mut self,
+        world: &World,
+        grant: &CapabilityGrantV2,
+    ) -> Result<String, WorldError> {
+        if grant.audience.target_kind == "module_instance" {
+            let target_id = grant
+                .audience
+                .target_id
+                .as_deref()
+                .ok_or_else(|| deny("module-instance audience target id is required"))?;
+            let instance = world
+                .state
+                .module_instances
+                .get(target_id)
+                .filter(|instance| {
+                    instance.active
+                        && instance.instance_id == target_id
+                        && instance.module_id == grant.scope.module_id
+                        && instance.module_version == grant.scope.module_version
+                })
+                .ok_or_else(|| deny("capability command receipt module instance is missing"))?;
+            let record = world
+                .module_registry
+                .records
+                .values()
+                .find(|record| {
+                    record.manifest.module_id == instance.module_id
+                        && record.manifest.version == instance.module_version
+                        && record.manifest.wasm_hash == instance.wasm_hash
+                })
+                .ok_or_else(|| deny("capability command receipt module record is missing"))?;
+            return self.hash(&record.manifest, "capability command receipt manifest hash");
+        }
+        let manifest = world
+            .active_module_manifest(grant.scope.module_id.as_str())
+            .map_err(|error| {
+                deny(format!(
+                    "capability command receipt module is missing: {error:?}"
+                ))
+            })?;
         self.hash(manifest, "capability command receipt manifest hash")
     }
     fn state_hash(&mut self, world: &World) -> Result<String, WorldError> {
@@ -575,7 +614,7 @@ pub(in crate::world) fn validate_capability_context_receipt_and_finality_binding
     {
         return Err(ops.denied("capability command receipt finality binding is invalid"));
     }
-    let manifest_hash = ops.manifest_hash(world, grant.scope.module_id.as_str())?;
+    let manifest_hash = ops.manifest_hash(world, grant)?;
     if receipt.manifest_hash.as_deref() != Some(manifest_hash.text())
         || receipt.state_hash_after.as_deref()
             != Some(compute_expected_state_hash_after(ops)?.text())

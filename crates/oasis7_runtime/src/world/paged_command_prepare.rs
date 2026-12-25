@@ -130,6 +130,7 @@ impl World {
         };
         let CommandValidation {
             manifest,
+            state_key,
             request_hash,
             nonce_key_hash,
             state_hash_before,
@@ -166,6 +167,7 @@ impl World {
             control,
             IndexedCommandInput {
                 manifest,
+                state_key,
                 response,
                 subject: &grant.subject,
                 maximum_grant_owned_bytes: limits.maximum_grant_owned_bytes,
@@ -191,6 +193,7 @@ impl World {
                 catalog,
                 response,
                 manifest,
+                state_key,
                 world_head_before: *world_head_before,
                 staged_context: staged_context.map(|(k, v)| (k.as_str(), v)),
             },

@@ -730,6 +730,93 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
             }
         })
     }
+    fn target_manifest_and_state_key<'w>(
+        &mut self,
+        w: &'w World,
+        audience: &oasis7_wasm_abi::CapabilityAudience,
+        id: &str,
+        label: &'static str,
+    ) -> Result<(&'w ModuleManifest, &'w str)> {
+        if audience.target_kind == "module_instance" {
+            let Some(target_id) = audience.target_id.as_deref() else {
+                return Err(self.denied("module-instance audience target id is required"));
+            };
+            self.lookup(w.state.module_instances.len(), target_id)?;
+            let Some(instance) = w.state.module_instances.get(target_id) else {
+                return Err(self.denied("module-instance audience target is not live"));
+            };
+            self.compare(
+                &[&instance.instance_id, target_id, &instance.module_id, id],
+                1,
+            )?;
+            if !instance.active || instance.instance_id != target_id || instance.module_id != id {
+                return Err(self.denied("module-instance audience target is not live"));
+            }
+            for record in w.module_registry.records.values() {
+                self.compare(
+                    &[
+                        &record.manifest.module_id,
+                        &instance.module_id,
+                        &record.manifest.version,
+                        &instance.module_version,
+                        &record.manifest.wasm_hash,
+                        &instance.wasm_hash,
+                    ],
+                    1,
+                )?;
+                if record.manifest.module_id == instance.module_id
+                    && record.manifest.version == instance.module_version
+                    && record.manifest.wasm_hash == instance.wasm_hash
+                {
+                    return Ok((&record.manifest, instance.instance_id.as_str()));
+                }
+            }
+            return Err(self.denied("module-instance audience target manifest is missing"));
+        }
+        let manifest = self.manifest(w, id, label)?;
+        let mut total_for_module = 0usize;
+        let mut active_for_module = 0usize;
+        let mut sole_state_key: Option<&'w str> = None;
+        for instance in w.state.module_instances.values() {
+            self.compare(
+                &[
+                    &instance.module_id,
+                    &manifest.module_id,
+                    &instance.module_version,
+                    &manifest.version,
+                    &instance.wasm_hash,
+                    &manifest.wasm_hash,
+                ],
+                1,
+            )?;
+            if instance.module_id != manifest.module_id {
+                continue;
+            }
+            total_for_module += 1;
+            if instance.active {
+                active_for_module += 1;
+                if instance.module_version == manifest.version
+                    && instance.wasm_hash == manifest.wasm_hash
+                {
+                    sole_state_key = Some(instance.instance_id.as_str());
+                }
+            }
+        }
+        if total_for_module == 0 {
+            return Ok((manifest, manifest.module_id.as_str()));
+        }
+        if active_for_module > 1 {
+            return Err(self.denied(
+                "world capability audience is ambiguous across multiple active module instances",
+            ));
+        }
+        let Some(state_key) = sole_state_key else {
+            return Err(
+                self.denied("world capability audience has no matching active module instance")
+            );
+        };
+        Ok((manifest, state_key))
+    }
     fn declarations(&mut self, d: &ModuleSchemaDeclarations) -> Result<()> {
         self.control.with_io(|_, _, _, ctx| {
             let (_phase, _error) = declaration_admission(d, None, ctx)?;

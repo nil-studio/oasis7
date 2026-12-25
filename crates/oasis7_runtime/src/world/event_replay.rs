@@ -171,7 +171,9 @@ impl World {
                     WorldEventBody::ModuleStateUpdated(update) => {
                         // ModuleStateUpdated is also emitted by ordinary module
                         // ticks and commands.  Only a state update carrying the
-                        // trace/module identity of a pending trusted invocation
+                        // trace and resolved state key (instance_id for
+                        // module_instance targets, or module_id / sole instance_id
+                        // for world targets) of a pending trusted invocation
                         // context indicates a capability command that may have
                         // crashed before its CommandCommitted journal event.
                         tracking::iteration(world.capability_invocation_contexts.len(), control)?;
@@ -182,8 +184,32 @@ impl World {
                                 &context.response_nonce,
                                 control,
                             )?;
-                            if tracking.pending.contains(&identity, control)?
-                                && context.module_id == update.module_id
+                            if !tracking.pending.contains(&identity, control)? {
+                                continue;
+                            }
+                            let key_matches = if context.audience.target_kind == "module_instance" {
+                                context.audience.target_id.as_deref()
+                                    == Some(update.module_id.as_str())
+                            } else if context.module_id == update.module_id {
+                                true
+                            } else {
+                                let count = world.state.module_instances.len();
+                                let height =
+                                    (usize::BITS - count.max(1).leading_zeros()) as u64 + 1;
+                                let visits = height.saturating_mul(11).saturating_add(1);
+                                let bytes = height
+                                    .saturating_mul(11)
+                                    .saturating_mul(update.module_id.len() as u64)
+                                    .saturating_add(update.module_id.len() as u64)
+                                    .saturating_add(context.module_id.len() as u64);
+                                control.tracking_work(visits, bytes)?;
+                                world
+                                    .state
+                                    .module_instances
+                                    .get(&update.module_id)
+                                    .is_some_and(|instance| instance.module_id == context.module_id)
+                            };
+                            if key_matches
                                 && trace_matches(
                                     &update.trace_id,
                                     &context.response_nonce,

@@ -897,9 +897,21 @@ fn trusted_executor_atomically_commits_state_effect_emit_budget_nonce_and_receip
     );
     assert_eq!(world.capability_nonce_records().len(), 1);
     assert_eq!(world.capability_authorization_receipts().len(), 1);
+    let sole_instance_id = world
+        .state()
+        .module_instances
+        .keys()
+        .next()
+        .expect("fixture_world installs one active module instance")
+        .clone();
+    assert_eq!(
+        world.state().module_states.get(&sole_instance_id),
+        Some(&vec![0x99])
+    );
+    assert!(!world.state().module_states.contains_key(MODULE_ID));
     assert!(world.journal().events.iter().any(|event| matches!(
         &event.body,
-        WorldEventBody::ModuleStateUpdated(update) if update.module_id == MODULE_ID
+        WorldEventBody::ModuleStateUpdated(update) if update.module_id == sole_instance_id
     )));
     assert!(world.journal().events.iter().any(|event| matches!(
         &event.body,

@@ -418,3 +418,133 @@ pub(crate) fn indexed_command_fixture_with_budget(
     );
     indexed_command_fixture_from_world(world, max_effects, max_emits)
 }
+
+pub(crate) fn indexed_dual_instance_pinned_version_fixture() -> (
+    World,
+    oasis7_wasm_abi::CapabilityGrantV2,
+    oasis7_wasm_abi::CapabilityCatalogSnapshot,
+    oasis7_wasm_abi::AgentCommandResponse,
+) {
+    let (mut world, base_grant, _, _) = indexed_command_fixture(4, 4);
+    let module_id = base_grant.scope.module_id.clone();
+    let v1_version = base_grant.scope.module_version.clone();
+    let v1_manifest = world.active_module_manifest(&module_id).unwrap().clone();
+    let mut v2_manifest = v1_manifest.clone();
+    v2_manifest.version = "2.0.0".into();
+    let v2_bytes = b"paged-command-pinned-v2-instance-artifact";
+    v2_manifest.wasm_hash = util::sha256_hex(v2_bytes);
+    v2_manifest.artifact_identity =
+        Some(super::signed_test_artifact_identity(&v2_manifest.wasm_hash));
+    world
+        .register_module_artifact(v2_manifest.wasm_hash.clone(), v2_bytes)
+        .unwrap();
+    let changes = oasis7_wasm_abi::ModuleChangeSet {
+        register: vec![v2_manifest.clone()],
+        ..Default::default()
+    };
+    let proposal = world
+        .propose_manifest_update(
+            Manifest {
+                version: world.manifest().version + 1,
+                content: json!({ "module_changes": changes }),
+            },
+            "tester",
+        )
+        .unwrap();
+    world.shadow_proposal(proposal).unwrap();
+    world
+        .approve_proposal(proposal, "tester", ProposalDecision::Approve)
+        .unwrap();
+    world.apply_proposal(proposal).unwrap();
+
+    world.state.module_instances.clear();
+    world.state.module_instances.insert(
+        "inst-a".into(),
+        crate::state::ModuleInstanceState {
+            instance_id: "inst-a".into(),
+            module_id: module_id.clone(),
+            module_version: v1_version,
+            wasm_hash: v1_manifest.wasm_hash.clone(),
+            owner_agent_id: "agent-7".into(),
+            install_target: Default::default(),
+            active: true,
+            installed_at: world.state.time,
+        },
+    );
+    world.state.module_instances.insert(
+        "inst-b".into(),
+        crate::state::ModuleInstanceState {
+            instance_id: "inst-b".into(),
+            module_id: module_id.clone(),
+            module_version: "2.0.0".into(),
+            wasm_hash: v2_manifest.wasm_hash.clone(),
+            owner_agent_id: "agent-7".into(),
+            install_target: Default::default(),
+            active: true,
+            installed_at: world.state.time,
+        },
+    );
+    world
+        .state
+        .module_states
+        .insert("inst-a".into(), b"prior-a".to_vec());
+    world
+        .state
+        .module_states
+        .insert("inst-b".into(), b"prior-b".to_vec());
+
+    let grant_b =
+        super::capability_grant_v2::signed_grant(super::capability_grant_v2::grant_json(json!({
+            "grant_nonce": "paged-dual-inst-b",
+            "scope": {
+                "module_id": module_id,
+                "module_version": "2.0.0"
+            },
+            "audience": {
+                "target_kind": "module_instance",
+                "target_id": "inst-b"
+            }
+        })));
+    world.register_capability_grant_v2(grant_b.clone()).unwrap();
+    super::capability_grant_v2::install_budget_for_grant(&mut world, &grant_b, 128);
+    let presenter = oasis7_wasm_abi::CapabilityPresenter {
+        presenter_id: "provider-openai".into(),
+        presenter_kind: "provider".into(),
+        session_id: Some("provider-session-1".into()),
+        attestation_ref: None,
+    };
+    let (mut catalog_b, mut ctx_b) = world
+        .capability_context_for_agent_on_instance(
+            "agent-7",
+            "inst-b",
+            presenter,
+            "nonce-paged-inst-b",
+        )
+        .unwrap();
+    let mut probe = world.clone();
+    probe
+        .install_capability_invocation_context(ctx_b.clone())
+        .unwrap();
+    let expected_head = probe
+        .journal()
+        .events
+        .last()
+        .map(|event| event.id)
+        .unwrap_or(0);
+    if catalog_b.world_head != expected_head {
+        catalog_b.world_head = expected_head;
+        catalog_b.snapshot_id = catalog_b.canonical_hash().unwrap();
+        ctx_b.catalog_snapshot_id = catalog_b.snapshot_id.clone();
+    }
+    world.install_capability_invocation_context(ctx_b).unwrap();
+    let response_b = super::capability_grant_v2::prepared_response(
+        super::capability_grant_v2::response_json(json!({
+            "response_nonce": "nonce-paged-inst-b",
+            "presenter": { "session_id": "provider-session-1" },
+            "audience": { "target_kind": "module_instance", "target_id": "inst-b" },
+            "selected_entry": { "module_version": "2.0.0" }
+        })),
+        &catalog_b,
+    );
+    (world, grant_b, catalog_b, response_b)
+}

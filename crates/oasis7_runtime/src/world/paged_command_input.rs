@@ -111,6 +111,13 @@ pub(in crate::world) trait CommandInputWork {
         id: &str,
         label: &'static str,
     ) -> Result<&'w ModuleManifest, Self::Error>;
+    fn target_manifest_and_state_key<'w>(
+        &mut self,
+        world: &'w World,
+        audience: &oasis7_wasm_abi::CapabilityAudience,
+        module_id: &str,
+        label: &'static str,
+    ) -> Result<(&'w ModuleManifest, &'w str), Self::Error>;
     fn declarations(&mut self, value: &ModuleSchemaDeclarations) -> Result<(), Self::Error>;
     fn envelope(
         &mut self,
@@ -337,6 +344,66 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
         w.active_module_manifest(id)
             .map_err(|e| deny(format!("{label}: {e:?}")))
     }
+    fn target_manifest_and_state_key<'w>(
+        &mut self,
+        w: &'w World,
+        audience: &oasis7_wasm_abi::CapabilityAudience,
+        id: &str,
+        label: &'static str,
+    ) -> Result<(&'w ModuleManifest, &'w str), WorldError> {
+        if audience.target_kind == "module_instance" {
+            let Some(target_id) = audience.target_id.as_deref() else {
+                return Err(deny("module-instance audience target id is required"));
+            };
+            let Some(instance) = w.state.module_instances.get(target_id) else {
+                return Err(deny("module-instance audience target is not live"));
+            };
+            if !instance.active || instance.instance_id != target_id || instance.module_id != id {
+                return Err(deny("module-instance audience target is not live"));
+            }
+            for record in w.module_registry.records.values() {
+                if record.manifest.module_id == instance.module_id
+                    && record.manifest.version == instance.module_version
+                    && record.manifest.wasm_hash == instance.wasm_hash
+                {
+                    return Ok((&record.manifest, instance.instance_id.as_str()));
+                }
+            }
+            return Err(deny("module-instance audience target manifest is missing"));
+        }
+        let manifest = self.manifest(w, id, label)?;
+        let mut total_for_module = 0usize;
+        let mut active_for_module = 0usize;
+        let mut sole_state_key: Option<&'w str> = None;
+        for instance in w.state.module_instances.values() {
+            if instance.module_id != manifest.module_id {
+                continue;
+            }
+            total_for_module += 1;
+            if instance.active {
+                active_for_module += 1;
+                if instance.module_version == manifest.version
+                    && instance.wasm_hash == manifest.wasm_hash
+                {
+                    sole_state_key = Some(instance.instance_id.as_str());
+                }
+            }
+        }
+        if total_for_module == 0 {
+            return Ok((manifest, manifest.module_id.as_str()));
+        }
+        if active_for_module > 1 {
+            return Err(deny(
+                "world capability audience is ambiguous across multiple active module instances",
+            ));
+        }
+        let Some(state_key) = sole_state_key else {
+            return Err(deny(
+                "world capability audience has no matching active module instance",
+            ));
+        };
+        Ok((manifest, state_key))
+    }
     fn declarations(&mut self, d: &ModuleSchemaDeclarations) -> Result<(), WorldError> {
         validate_module_command_declarations(d)
             .map_err(|e| deny(format!("module declaration: {e}")))
@@ -402,6 +469,7 @@ pub(in crate::world) struct CommandLiveInputs<'a> {
     pub(in crate::world) catalog: &'a CapabilityCatalogSnapshot,
     pub(in crate::world) response: &'a AgentCommandResponse,
     pub(in crate::world) manifest: &'a ModuleManifest,
+    pub(in crate::world) state_key: &'a str,
     pub(in crate::world) world_head_before: u64,
     pub(in crate::world) staged_context:
         Option<(&'a str, &'a oasis7_agent_api::CapabilityInvocationContext)>,

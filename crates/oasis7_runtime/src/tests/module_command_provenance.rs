@@ -348,3 +348,205 @@ fn expired_required_capability_is_rejected_before_module_side_effects() {
     assert_eq!(world.journal().events.len(), baseline_events);
     assert_eq!(world.module_cache_len(), baseline_cache);
 }
+
+#[test]
+fn direct_module_instance_commands_isolate_dual_instances_and_reject_legacy_ambiguity() {
+    let wasm_bytes = b"module-command-dual-instance-reducer";
+    let wasm_hash = util::sha256_hex(wasm_bytes);
+    let schema_hash = "55".repeat(32);
+    let mut world = World::new();
+    world
+        .register_module_artifact(wasm_hash.clone(), wasm_bytes)
+        .unwrap();
+    let mut manifest = execution_command_manifest("m.dual.escrow", &wasm_hash, &schema_hash);
+    manifest.kind = ModuleKind::Reducer;
+    manifest.exports = vec!["reduce".to_string()];
+    activate_module_manifest(&mut world, manifest.clone());
+
+    world.state.module_instances.insert(
+        "inst-alpha".to_string(),
+        crate::state::ModuleInstanceState {
+            instance_id: "inst-alpha".to_string(),
+            module_id: manifest.module_id.clone(),
+            module_version: manifest.version.clone(),
+            wasm_hash: wasm_hash.clone(),
+            owner_agent_id: "operator-a".to_string(),
+            install_target: Default::default(),
+            active: true,
+            installed_at: world.state().time,
+        },
+    );
+    world.state.module_instances.insert(
+        "inst-beta".to_string(),
+        crate::state::ModuleInstanceState {
+            instance_id: "inst-beta".to_string(),
+            module_id: manifest.module_id.clone(),
+            module_version: manifest.version.clone(),
+            wasm_hash: wasm_hash.clone(),
+            owner_agent_id: "operator-b".to_string(),
+            install_target: Default::default(),
+            active: true,
+            installed_at: world.state().time,
+        },
+    );
+
+    let checkpoint_snapshot = world.snapshot();
+    let baseline_events = world.journal().events.len();
+
+    // Ambiguous module_id-only call must fail closed before touching sandbox or journal.
+    let mut ambiguity_sandbox = CaptureContextSandbox::with_outputs(Vec::new());
+    let err = world
+        .execute_module_command(
+            "m.dual.escrow",
+            "trace-ambiguous",
+            command_envelope(&schema_hash),
+            &mut ambiguity_sandbox,
+        )
+        .unwrap_err();
+    assert!(matches!(err, WorldError::ModuleChangeInvalid { .. }));
+    assert!(ambiguity_sandbox.requests.is_empty());
+    assert_eq!(world.journal().events.len(), baseline_events);
+
+    // Target inst-alpha, then inst-beta, then inst-alpha again; verify zero cross-write.
+    let mut sandbox = CaptureContextSandbox::with_outputs(vec![
+        ModuleOutput {
+            new_state: Some(b"alpha-v1".to_vec()),
+            effects: Vec::new(),
+            emits: Vec::new(),
+            tick_lifecycle: None,
+            output_bytes: 16,
+        },
+        ModuleOutput {
+            new_state: Some(b"beta-v1".to_vec()),
+            effects: Vec::new(),
+            emits: Vec::new(),
+            tick_lifecycle: None,
+            output_bytes: 16,
+        },
+        ModuleOutput {
+            new_state: Some(b"alpha-v2".to_vec()),
+            effects: Vec::new(),
+            emits: Vec::new(),
+            tick_lifecycle: None,
+            output_bytes: 16,
+        },
+    ]);
+    world
+        .execute_module_instance_command(
+            "inst-alpha",
+            "trace-alpha-1",
+            command_envelope(&schema_hash),
+            &mut sandbox,
+        )
+        .unwrap();
+    world
+        .execute_module_instance_command(
+            "inst-beta",
+            "trace-beta-1",
+            command_envelope(&schema_hash),
+            &mut sandbox,
+        )
+        .unwrap();
+    world
+        .execute_module_instance_command(
+            "inst-alpha",
+            "trace-alpha-2",
+            command_envelope(&schema_hash),
+            &mut sandbox,
+        )
+        .unwrap();
+
+    let call_alpha_1: ModuleCallInput = serde_cbor::from_slice(&sandbox.requests[0].input).unwrap();
+    let call_beta_1: ModuleCallInput = serde_cbor::from_slice(&sandbox.requests[1].input).unwrap();
+    let call_alpha_2: ModuleCallInput = serde_cbor::from_slice(&sandbox.requests[2].input).unwrap();
+    assert_eq!(call_alpha_1.state.as_deref(), Some([].as_slice()));
+    assert_eq!(call_beta_1.state.as_deref(), Some([].as_slice()));
+    assert_eq!(
+        call_alpha_2.state.as_deref(),
+        Some(b"alpha-v1".as_slice()),
+        "second call to inst-alpha must observe inst-alpha's state, not inst-beta's"
+    );
+    assert_eq!(
+        world.state().module_states.get("inst-alpha"),
+        Some(&b"alpha-v2".to_vec())
+    );
+    assert_eq!(
+        world.state().module_states.get("inst-beta"),
+        Some(&b"beta-v1".to_vec())
+    );
+    assert!(!world.state().module_states.contains_key("m.dual.escrow"));
+
+    // Snapshot + journal replay must reconstruct identical per-instance state and root.
+    let replayed = World::from_snapshot(checkpoint_snapshot, world.journal().clone()).unwrap();
+    assert_eq!(
+        replayed.state().module_states.get("inst-alpha"),
+        Some(&b"alpha-v2".to_vec())
+    );
+    assert_eq!(
+        replayed.state().module_states.get("inst-beta"),
+        Some(&b"beta-v1".to_vec())
+    );
+    assert_eq!(
+        replayed.current_state_root_hash().unwrap(),
+        world.current_state_root_hash().unwrap()
+    );
+
+    // Deactivating inst-beta resolves legacy module_id uniquely to sole active inst-alpha;
+    // deactivating both rejects without falling back to global module_id.
+    world
+        .state
+        .module_instances
+        .get_mut("inst-beta")
+        .unwrap()
+        .active = false;
+    let mut sole_sandbox = CaptureContextSandbox::with_outputs(vec![ModuleOutput {
+        new_state: Some(b"alpha-v3".to_vec()),
+        effects: Vec::new(),
+        emits: Vec::new(),
+        tick_lifecycle: None,
+        output_bytes: 16,
+    }]);
+    world
+        .execute_module_command(
+            "m.dual.escrow",
+            "trace-sole-alpha",
+            command_envelope(&schema_hash),
+            &mut sole_sandbox,
+        )
+        .unwrap();
+    assert_eq!(
+        world.state().module_states.get("inst-alpha"),
+        Some(&b"alpha-v3".to_vec())
+    );
+
+    world
+        .state
+        .module_instances
+        .get_mut("inst-alpha")
+        .unwrap()
+        .active = false;
+    let events_before_inactive = world.journal().events.len();
+    let mut inactive_sandbox = CaptureContextSandbox::with_outputs(Vec::new());
+    assert!(
+        world
+            .execute_module_instance_command(
+                "inst-alpha",
+                "trace-inactive-alpha",
+                command_envelope(&schema_hash),
+                &mut inactive_sandbox,
+            )
+            .is_err()
+    );
+    assert!(
+        world
+            .execute_module_command(
+                "m.dual.escrow",
+                "trace-all-inactive",
+                command_envelope(&schema_hash),
+                &mut inactive_sandbox,
+            )
+            .is_err()
+    );
+    assert!(inactive_sandbox.requests.is_empty());
+    assert_eq!(world.journal().events.len(), events_before_inactive);
+}

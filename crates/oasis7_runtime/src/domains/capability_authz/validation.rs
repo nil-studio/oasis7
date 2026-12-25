@@ -52,17 +52,13 @@ impl World {
             return Err(work.denied("capability audience changed before execution"));
         }
         match grant.audience.target_kind.as_str() {
-            "world" if grant.audience.target_id.is_none() => {}
-            "module_instance" => {
-                let Some(target_id) = grant.audience.target_id.as_deref() else {
-                    return Err(work.denied("module-instance audience target id is required"));
-                };
-                work.lookup(self.state.module_instances.len(), target_id)?;
-                let live = if let Some(instance) = self.state.module_instances.get(target_id) {
+            "world" if grant.audience.target_id.is_none() => {
+                let mut total_for_module = 0usize;
+                let mut active_for_module = 0usize;
+                let mut matching_active: Option<&str> = None;
+                for instance in self.state.module_instances.values() {
                     work.compare_texts(
                         &[
-                            &instance.instance_id,
-                            target_id,
                             &instance.module_id,
                             &grant.scope.module_id,
                             &instance.module_version,
@@ -70,14 +66,103 @@ impl World {
                         ],
                         1,
                     )?;
-                    instance.active
-                        && instance.instance_id == target_id
-                        && instance.module_id == grant.scope.module_id
-                        && instance.module_version == grant.scope.module_version
-                } else {
-                    false
+                    if instance.module_id != grant.scope.module_id {
+                        continue;
+                    }
+                    total_for_module += 1;
+                    if instance.active {
+                        active_for_module += 1;
+                        if instance.module_version == grant.scope.module_version {
+                            matching_active = Some(instance.wasm_hash.as_str());
+                        }
+                    }
+                }
+                if total_for_module > 0 {
+                    if active_for_module > 1 {
+                        return Err(work.denied(
+                            "world capability audience is ambiguous across multiple active module instances",
+                        ));
+                    }
+                    let Some(expected_wasm_hash) = matching_active else {
+                        return Err(work.denied(
+                            "world capability audience has no matching active module instance",
+                        ));
+                    };
+                    let mut record_matches = false;
+                    for record in self.module_registry.records.values() {
+                        work.compare_texts(
+                            &[
+                                &record.manifest.module_id,
+                                &grant.scope.module_id,
+                                &record.manifest.version,
+                                &grant.scope.module_version,
+                                &record.manifest.wasm_hash,
+                                expected_wasm_hash,
+                            ],
+                            1,
+                        )?;
+                        if record.manifest.module_id == grant.scope.module_id
+                            && record.manifest.version == grant.scope.module_version
+                            && record.manifest.wasm_hash == expected_wasm_hash
+                        {
+                            record_matches = true;
+                            break;
+                        }
+                    }
+                    if !record_matches {
+                        return Err(work.denied(
+                            "world capability audience active instance manifest mismatch",
+                        ));
+                    }
+                }
+            }
+            "module_instance" => {
+                let Some(target_id) = grant.audience.target_id.as_deref() else {
+                    return Err(work.denied("module-instance audience target id is required"));
                 };
-                if !live {
+                work.lookup(self.state.module_instances.len(), target_id)?;
+                let Some(instance) = self.state.module_instances.get(target_id) else {
+                    return Err(work.denied("module-instance audience target is not live"));
+                };
+                work.compare_texts(
+                    &[
+                        &instance.instance_id,
+                        target_id,
+                        &instance.module_id,
+                        &grant.scope.module_id,
+                        &instance.module_version,
+                        &grant.scope.module_version,
+                    ],
+                    1,
+                )?;
+                let mut record_matches = false;
+                if instance.active
+                    && instance.instance_id == target_id
+                    && instance.module_id == grant.scope.module_id
+                    && instance.module_version == grant.scope.module_version
+                {
+                    for record in self.module_registry.records.values() {
+                        work.compare_texts(
+                            &[
+                                &record.manifest.module_id,
+                                &instance.module_id,
+                                &record.manifest.version,
+                                &instance.module_version,
+                                &record.manifest.wasm_hash,
+                                &instance.wasm_hash,
+                            ],
+                            1,
+                        )?;
+                        if record.manifest.module_id == instance.module_id
+                            && record.manifest.version == instance.module_version
+                            && record.manifest.wasm_hash == instance.wasm_hash
+                        {
+                            record_matches = true;
+                            break;
+                        }
+                    }
+                }
+                if !record_matches {
                     return Err(work.denied("module-instance audience target is not live"));
                 }
             }
