@@ -5,7 +5,7 @@ use serde::Serialize;
 mod directory_view;
 pub(super) use directory_view::DirectoryLocale;
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(super) struct DirectoryEntry {
     account_ref: String,
     account_id: String,
@@ -16,7 +16,7 @@ pub(super) struct DirectoryEntry {
     disabled: bool,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(super) struct DirectorySnapshot {
     policy_generation: u64,
     accounts: Vec<DirectoryEntry>,
@@ -40,7 +40,44 @@ pub(super) struct AliasProposal {
     pub(super) alias: String,
 }
 
+impl DirectoryEntry {
+    pub(super) fn new(
+        account_ref: String,
+        account_id: String,
+        alias: String,
+        provider: String,
+        environment: String,
+        credential_version: u64,
+        disabled: bool,
+    ) -> Self {
+        Self {
+            account_ref,
+            account_id,
+            alias,
+            provider,
+            environment,
+            credential_version,
+            disabled,
+        }
+    }
+}
+
 impl DirectorySnapshot {
+    pub(super) fn from_entries(policy_generation: u64, accounts: Vec<DirectoryEntry>) -> Self {
+        Self {
+            policy_generation,
+            accounts,
+        }
+    }
+
+    pub(super) fn policy_generation(&self) -> u64 {
+        self.policy_generation
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.accounts.len()
+    }
+
     /// Render only non-secret metadata; the caller owns access control.
     pub(super) fn render_readonly_html(&self, locale: DirectoryLocale) -> String {
         directory_view::render(self, locale)
@@ -49,22 +86,24 @@ impl DirectorySnapshot {
     /// Project an already validated configuration without copying internal
     /// credential references, grants, or caller metadata.
     pub(super) fn from_config(config: &Config) -> Self {
-        Self {
-            policy_generation: config.generation,
-            accounts: config
+        Self::from_entries(
+            config.generation,
+            config
                 .accounts
                 .iter()
-                .map(|(reference, account)| DirectoryEntry {
-                    account_ref: reference.clone(),
-                    account_id: account.account_id.clone(),
-                    alias: account.alias.clone(),
-                    provider: account.provider.clone(),
-                    environment: account.environment.clone(),
-                    credential_version: account.credential_version,
-                    disabled: account.disabled,
+                .map(|(reference, account)| {
+                    DirectoryEntry::new(
+                        reference.clone(),
+                        account.account_id.clone(),
+                        account.alias.clone(),
+                        account.provider.clone(),
+                        account.environment.clone(),
+                        account.credential_version,
+                        account.disabled,
+                    )
                 })
                 .collect(),
-        }
+        )
     }
 
     pub(super) fn propose_alias(
