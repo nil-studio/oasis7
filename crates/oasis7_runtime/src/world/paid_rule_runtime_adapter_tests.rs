@@ -513,5 +513,91 @@ fn capability_gating_rejects_fixture_path_and_accepts_sealed_or_native_bound_fd(
     });
 }
 
+#[test]
+fn preparation_adapter_preserves_first_error_and_stop_boundaries() {
+    use std::cell::Cell;
+    for mode in 0..=5 {
+        let run = |inline| {
+            let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+            let mut io = quota();
+            let stop = AtomicBool::new(false);
+            let worker = AtomicBool::new(false);
+            let armed = Cell::new(false);
+            let polls = Cell::new(0);
+            let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100, || {
+                if armed.get() {
+                    polls.set(polls.get() + 1);
+                    if matches!(mode, 3 | 4) {
+                        stop.store(true, Ordering::Release);
+                    }
+                    if mode == 5 {
+                        worker.store(true, Ordering::Release);
+                    }
+                    return mode == 4;
+                }
+                false
+            })
+            .unwrap();
+            let before = memory.used();
+            let (status, first) = {
+                let mut scope =
+                    PaidRuleBudgetScope::new(&mut ctx, LogicalUsage::default()).unwrap();
+                let backing = PrepareStreamBacking {
+                    scope: RefCell::new(&mut scope),
+                    stop: &stop,
+                    worker_stop: &worker,
+                    first: RefCell::new(None),
+                    adapter: Some(inline),
+                };
+                armed.set(true);
+                stop.store(mode == 1, Ordering::Release);
+                worker.store(mode == 2, Ordering::Release);
+                let status = backing.charge_work(1, 2);
+                match mode {
+                    0 | 5 => assert!(status.is_ok()),
+                    1 | 2 => assert!(matches!(status, Err(CanonicalCborStreamError::Cancelled))),
+                    _ => assert!(matches!(
+                        status,
+                        Err(CanonicalCborStreamError::ResourceLimited(_))
+                    )),
+                }
+                let initial = format!("{:?}", backing.first.borrow());
+                match mode {
+                    0 | 5 => assert!(backing.first.borrow().is_none()),
+                    4 => assert!(matches!(
+                        *backing.first.borrow(),
+                        Some(PaidRuleBudgetError::Control(_))
+                    )),
+                    _ => assert!(matches!(
+                        *backing.first.borrow(),
+                        Some(PaidRuleBudgetError::Logical(PortError::Cancelled))
+                    )),
+                }
+                if mode != 0 {
+                    assert!(matches!(
+                        backing.charge_work(1, 2),
+                        Err(CanonicalCborStreamError::Cancelled)
+                    ));
+                    if mode != 5 {
+                        assert_eq!(format!("{:?}", backing.first.borrow()), initial);
+                    }
+                }
+                (format!("{status:?}"), initial)
+            };
+            assert_eq!(memory.used(), before);
+            assert_eq!(ctx.is_poisoned(), mode == 4);
+            let left = ctx.work.as_ref().unwrap();
+            (
+                status,
+                first,
+                polls.get(),
+                left.visits_remaining,
+                left.bytes_remaining,
+            )
+        };
+        assert_eq!(run(false), run(true));
+    }
+}
+
 #[path = "paid_rule_runtime_adapter_budget_and_trap_tests.rs"]
 mod budget_and_trap_tests;

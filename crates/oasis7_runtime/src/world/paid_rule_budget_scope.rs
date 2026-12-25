@@ -34,6 +34,10 @@ impl From<PortError> for PaidRuleBudgetError {
 /// `ControlBudgetFloor` is locked for FIFO, due jobs, and commit preparation.
 pub(in crate::world) trait PaidControlBacking {
     fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError>;
+    #[cfg(any(test, feature = "test-support"))]
+    fn charge_preparation_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError> {
+        self.charge_work(visits, bytes)
+    }
     fn charge_work_at_depth(
         &mut self,
         visits: u64,
@@ -315,10 +319,30 @@ impl<'a, B: PaidControlBacking> PaidRuleBudgetScope<'a, B> {
         visits: u64,
         bytes: u64,
     ) -> Result<(), PaidRuleBudgetError> {
+        self.checked_debit(stop, |ctx| ctx.charge_work(visits, bytes))
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    #[inline(always)]
+    pub(in crate::world) fn charge_preparation_work(
+        &mut self,
+        stop: &AtomicBool,
+        visits: u64,
+        bytes: u64,
+    ) -> Result<(), PaidRuleBudgetError> {
+        self.checked_debit(stop, |ctx| ctx.charge_preparation_work(visits, bytes))
+    }
+
+    #[inline(always)]
+    fn checked_debit(
+        &mut self,
+        stop: &AtomicBool,
+        debit: impl FnOnce(&mut B) -> Result<(), ControlPageError>,
+    ) -> Result<(), PaidRuleBudgetError> {
         if stop.load(Ordering::Acquire) {
             return Err(PortError::Cancelled.into());
         }
-        self.ctx.charge_work(visits, bytes)?;
+        debit(self.ctx)?;
         // A successful control callback may still set the independent flag.
         if stop.load(Ordering::Acquire) {
             return Err(PortError::Cancelled.into());
