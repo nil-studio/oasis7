@@ -1043,7 +1043,7 @@ function AppShell(props = {}) {
   return (
     <div class="viewer-shell" data-viewer-shell="player-fullscreen">
       <MobileJumpRail locale={locale} tr={tr} data-viewer-overlay="navigation" />
-      <SecondaryViewerNavigation locale={locale} tr={tr} />
+      <SecondaryViewerNavigation locale={locale} tr={tr} onToggleLocale={() => core.toggleViewerLocale()} />
       <LiveControlStatus state={core.state} locale={locale} tr={tr} />
       <HostedLoginGate admission={admission} required={admission ? entryPending() : undefined} />
       <Show when={!entryPending()}><StarterOcRequiredGate /></Show>

@@ -265,6 +265,26 @@ describe("mobile jump rail", () => {
     expect(more).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("exposes a visible Chinese/English toggle in the top-right secondary navigation bar", () => {
+    const toggle = document.querySelector('.secondary-viewer-nav [data-testid="viewer-locale-toggle"]');
+    expect(toggle).toBeTruthy();
+    expect(toggle.closest(".stage-hero")).toBeNull();
+    expect(toggle).toHaveTextContent("中文");
+    expect(toggle).toHaveAttribute("data-target-locale", "zh");
+
+    fireEvent.click(toggle);
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(toggle).toHaveTextContent("EN");
+    expect(toggle).toHaveAttribute("data-target-locale", "en");
+    expect(document.querySelector(".secondary-viewer-nav__more")).toHaveTextContent("更多");
+
+    fireEvent.click(toggle);
+    expect(document.documentElement.lang).toBe("en");
+    expect(toggle).toHaveTextContent("中文");
+    expect(toggle).toHaveAttribute("data-target-locale", "zh");
+    expect(document.querySelector(".secondary-viewer-nav__more")).toHaveTextContent("More");
+  });
+
   it("collapses an expanded World Feed disclosure on Escape while on the World stage", () => {
     const worldFeed = document.querySelector("#viewer-world-feed");
     expect(worldFeed).toBeTruthy();

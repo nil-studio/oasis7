@@ -108,7 +108,7 @@ body {
   position: fixed;
   z-index: 40;
   top: 16px;
-  right: 112px;
+  right: 160px;
   display: flex;
   pointer-events: auto;
 }
@@ -332,7 +332,7 @@ body {
 
 [data-viewer-overlay="world-hud"] .pixel-world-canvas__selection {
   top: 16px;
-  right: 280px;
+  right: 308px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -600,6 +600,7 @@ body {
   pointer-events: auto;
 }
 
+.secondary-viewer-nav__locale,
 .secondary-viewer-nav__more {
   appearance: none;
   min-width: 72px;
@@ -616,10 +617,14 @@ body {
   text-transform: uppercase;
 }
 
+.secondary-viewer-nav__locale { min-width: 52px; padding: 6px 12px; font-size: 12px; letter-spacing: 0.04em; text-transform: none; }
+
 .secondary-viewer-nav__more::after {
   content: " ▾";
 }
 
+.secondary-viewer-nav__locale:hover,
+.secondary-viewer-nav__locale:focus-visible,
 .secondary-viewer-nav__more:hover,
 .secondary-viewer-nav__more:focus-visible {
   border-color: rgba(152, 177, 150, 0.52);
