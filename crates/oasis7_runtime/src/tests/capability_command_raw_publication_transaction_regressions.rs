@@ -506,7 +506,11 @@ pub(crate) fn indexed_dual_instance_pinned_version_fixture() -> (
             }
         })));
     world.register_capability_grant_v2(grant_b.clone()).unwrap();
-    super::capability_grant_v2::install_budget_for_grant(&mut world, &grant_b, 128);
+    // The cloned manifest admits 1 MiB output, four effects and four emits.
+    // Reserve one input KiB + 1024 output KiB + 2 * 4 effects + 4 emits.
+    // The positive isolation fixture must fund this bound, not the tiny actual output.
+    const INSTANCE_B_BUDGET: i64 = 1 + 1024 + 2 * 4 + 4;
+    super::capability_grant_v2::install_budget_for_grant(&mut world, &grant_b, INSTANCE_B_BUDGET);
     let presenter = oasis7_wasm_abi::CapabilityPresenter {
         presenter_id: super::capability_grant_v2::PRESENTER_ID.into(),
         presenter_kind: "provider".into(),
@@ -546,5 +550,16 @@ pub(crate) fn indexed_dual_instance_pinned_version_fixture() -> (
         })),
         &catalog_b,
     );
+    // An exact-bound positive fixture must remain admissible without raising live limits.
+    assert!(matches!(
+        world
+            .preview_trusted_module_command(&grant_b, &catalog_b, &response_b)
+            .expect("preview instance B command"),
+        crate::world::TrustedCommandFreeGateOutcome::Preview {
+            reservation_units: INSTANCE_B_BUDGET,
+            remaining_budget_units: INSTANCE_B_BUDGET,
+            ..
+        }
+    ));
     (world, grant_b, catalog_b, response_b)
 }
