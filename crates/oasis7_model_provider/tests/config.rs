@@ -73,3 +73,77 @@ fn invalid_budget_and_timeout_fail_before_provider_construction() {
         );
     }
 }
+
+#[test]
+fn repository_config_example_toml_conforms_to_typed_schema_and_redacts_secrets() {
+    let example = include_str!("../../../config.example.toml");
+    let parsed = oasis7_model_provider::Oasis7ConfigFile::parse_str(example)
+        .expect("config.example.toml must conform to Oasis7ConfigFile schema");
+    assert_eq!(
+        parsed.value_for_env_key(ENV_LLM_BASE_URL).as_deref(),
+        Some("https://ark.cn-beijing.volces.com/api/v3")
+    );
+    assert_eq!(
+        parsed.value_for_env_key(ENV_LLM_TIMEOUT_MS).as_deref(),
+        Some("180000")
+    );
+    let loaded =
+        ModelProviderConfig::from_toml_and_env_for_agent(example, "agent-0", |_| None).unwrap();
+    assert_eq!(loaded.base_url, "https://ark.cn-beijing.volces.com/api/v3");
+    assert_eq!(loaded.api_key, "replace-me");
+    assert!(!format!("{parsed:?}").contains("replace-me"));
+}
+
+#[test]
+fn unknown_fields_and_type_mismatches_in_config_toml_fail_closed() {
+    let invalid_cases = [
+        ("unknown root key", "model_providr = \"ark\"\n"),
+        (
+            "unknown [llm] key",
+            "[llm]\ntimout_ms = 5000\nbase_url = \"http://127.0.0.1:1/v1\"\napi_key = \"k\"\n",
+        ),
+        (
+            "unknown [model_providers.*] key",
+            "[model_providers.ark]\nbase_url = \"http://127.0.0.1:1/v1\"\nauth_tokn = \"k\"\n",
+        ),
+        (
+            "unknown [profiles.*] key",
+            "[profiles.default]\nmodl = \"gpt-test\"\n",
+        ),
+        ("unknown [node] key", "[node]\nprivat_key = \"deadbeef\"\n"),
+        (
+            "wrong scalar type for timeout_ms",
+            "[llm]\ntimeout_ms = \"5000\"\nbase_url = \"http://127.0.0.1:1/v1\"\napi_key = \"k\"\n",
+        ),
+    ];
+
+    for (label, toml_text) in invalid_cases {
+        let err = ModelProviderConfig::from_toml_and_env_for_agent(toml_text, "agent-0", |_| {
+            Some("env-fallback-should-not-mask-schema-error".into())
+        })
+        .expect_err(label);
+        assert!(
+            err.contains("invalid model provider config"),
+            "case `{label}` produced unexpected error: {err}"
+        );
+    }
+}
+
+#[test]
+fn pure_toml_and_env_resolver_uses_injected_env_only_for_missing_toml_fields() {
+    let toml_text = r#"
+[llm]
+model = "toml-model"
+"#;
+    let resolved =
+        ModelProviderConfig::from_toml_and_env_for_agent(toml_text, "agent-1", |key| match key {
+            ENV_LLM_MODEL => Some("env-model-ignored-when-toml-set".into()),
+            ENV_LLM_BASE_URL => Some("http://127.0.0.1:8080/v1".into()),
+            ENV_LLM_API_KEY => Some("injected-key".into()),
+            _ => None,
+        })
+        .expect("resolve from toml + injected env");
+    assert_eq!(resolved.model, "toml-model");
+    assert_eq!(resolved.base_url, "http://127.0.0.1:8080/v1");
+    assert_eq!(resolved.api_key, "injected-key");
+}
