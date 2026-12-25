@@ -686,6 +686,8 @@ mod formal;
 pub use formal::*;
 #[path = "world_service_formal_bft.rs"]
 mod formal_bft;
+#[path = "world_service_formal_bft_common.rs"]
+mod formal_bft_common;
 pub use formal_bft::*;
 #[path = "world_service_formal_bft_prefix.rs"]
 mod formal_bft_prefix;

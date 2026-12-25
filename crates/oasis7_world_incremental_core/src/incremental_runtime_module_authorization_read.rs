@@ -58,15 +58,16 @@ pub enum ModuleAuthorizationValueV1 {
     Text { utf8_bytes: u64 },
     Label(&'static str),
 }
-const LABELS: RecordReadLabelsV1 = RecordReadLabelsV1 {
-    utf8: "module authorization UTF8",
-    ledger_utf8: "module authorization unused ledger UTF8",
-    ledger_frame: "module authorization unused ledger",
-    boolean: "module authorization Bool",
-    fixed: "module authorization fixed",
-    profile: "module authorization profile",
-    integer: "module authorization U64",
-};
+const LABELS: RecordReadLabelsV1 = crate::record_read_labels_v1!(
+    "module authorization",
+    utf8: "UTF8",
+    ledger_utf8: "unused ledger UTF8",
+    ledger_frame: "unused ledger",
+    boolean: "Bool",
+    fixed: "fixed",
+    profile: "profile",
+    integer: "U64",
+);
 pub(super) fn key<R: ValueNodeReader, C: FnMut() -> bool>(
     field: ModuleAuthorizationFieldV1,
     address: ModuleAuthorizationAddressV1,

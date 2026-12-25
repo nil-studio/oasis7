@@ -264,14 +264,7 @@ impl PreparedEconomyDataEvent {
         state: &WorldState,
         output: &mut S,
     ) -> Result<(), S::Error> {
-        output.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &self.routed_agents(),
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(output, "agents", &state.agents, &self.routed_agents())
     }
 
     pub fn serialize_material_fields<S: SerializeStruct>(
@@ -281,13 +274,11 @@ impl PreparedEconomyDataEvent {
     ) -> Result<(), S::Error> {
         output.serialize_field("materials", &self.world_materials)?;
         let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        output.serialize_field(
+        serialize_sparse_map(
+            output,
             "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
+            &state.material_ledgers,
+            &updates,
         )
     }
 
@@ -305,13 +296,12 @@ impl PreparedEconomyDataEvent {
                 deletion = Some(owner);
             }
         }
-        output.serialize_field(
+        serialize_sparse_map_with_deletion(
+            output,
             "data_access_permissions",
-            &SparseMapProjection {
-                base: &state.data_access_permissions,
-                updates: &updates,
-                deletion,
-            },
+            &state.data_access_permissions,
+            &updates,
+            deletion,
         )
     }
 
@@ -325,13 +315,11 @@ impl PreparedEconomyDataEvent {
             .as_ref()
             .map(|(player, nonces)| BTreeMap::from([(player.clone(), nonces.clone())]))
             .unwrap_or_default();
-        output.serialize_field(
+        serialize_sparse_map(
+            output,
             "authenticated_collect_data_last_nonces",
-            &SparseMapProjection {
-                base: &state.authenticated_collect_data_last_nonces,
-                updates: &updates,
-                deletion: None,
-            },
+            &state.authenticated_collect_data_last_nonces,
+            &updates,
         )
     }
 
@@ -442,4 +430,47 @@ where
         }
         map.end()
     }
+}
+
+pub fn serialize_sparse_map<S, K, V>(
+    out: &mut S,
+    field_name: &'static str,
+    base: &BTreeMap<K, V>,
+    updates: &BTreeMap<K, V>,
+) -> Result<(), S::Error>
+where
+    S: SerializeStruct,
+    K: Serialize + Ord,
+    V: Serialize,
+{
+    out.serialize_field(
+        field_name,
+        &SparseMapProjection {
+            base,
+            updates,
+            deletion: None,
+        },
+    )
+}
+
+pub fn serialize_sparse_map_with_deletion<S, K, V>(
+    out: &mut S,
+    field_name: &'static str,
+    base: &BTreeMap<K, V>,
+    updates: &BTreeMap<K, V>,
+    deletion: Option<&K>,
+) -> Result<(), S::Error>
+where
+    S: SerializeStruct,
+    K: Serialize + Ord,
+    V: Serialize,
+{
+    out.serialize_field(
+        field_name,
+        &SparseMapProjection {
+            base,
+            updates,
+            deletion,
+        },
+    )
 }

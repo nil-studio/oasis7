@@ -8,7 +8,7 @@ use super::super::{
     AgentCell, DomainEvent, EconomicContractFulfillmentKind, EconomicContractState,
     EconomicContractStatus, MaterialLedgerId, WorldError, WorldState, WorldTime,
 };
-use super::economy_data_publication::SparseMapProjection;
+use super::economy_data_publication::serialize_sparse_map;
 
 const REPUTATION_WINDOW_TICKS: u64 = 20;
 
@@ -363,14 +363,7 @@ impl PreparedEconomicContractEvent {
         {
             agent.mailbox.push_back(self.event.clone());
         }
-        out.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agents", &state.agents, &updates)
     }
     pub fn serialize_resources<S: SerializeStruct>(
         &self,
@@ -392,14 +385,7 @@ impl PreparedEconomicContractEvent {
     ) -> Result<(), S::Error> {
         out.serialize_field("materials", &self.materials)?;
         let updates = BTreeMap::from([(MaterialLedgerId::world(), self.materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
     }
     pub fn serialize_contracts<S: SerializeStruct>(
         &self,
@@ -407,13 +393,11 @@ impl PreparedEconomicContractEvent {
         out: &mut S,
     ) -> Result<(), S::Error> {
         let updates = BTreeMap::from([(self.contract_id.clone(), self.contract.clone())]);
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "economic_contracts",
-            &SparseMapProjection {
-                base: &state.economic_contracts,
-                updates: &updates,
-                deletion: None,
-            },
+            &state.economic_contracts,
+            &updates,
         )
     }
     pub fn serialize_reputation<S: SerializeStruct>(
@@ -421,37 +405,29 @@ impl PreparedEconomicContractEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "contract_pair_last_success_settled_at",
-            &SparseMapProjection {
-                base: &state.contract_pair_last_success_settled_at,
-                updates: &self.pair_settled,
-                deletion: None,
-            },
+            &state.contract_pair_last_success_settled_at,
+            &self.pair_settled,
         )?;
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "reputation_reward_window_started_at",
-            &SparseMapProjection {
-                base: &state.reputation_reward_window_started_at,
-                updates: &self.window_started,
-                deletion: None,
-            },
+            &state.reputation_reward_window_started_at,
+            &self.window_started,
         )?;
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "reputation_reward_window_accumulated",
-            &SparseMapProjection {
-                base: &state.reputation_reward_window_accumulated,
-                updates: &self.window_accumulated,
-                deletion: None,
-            },
+            &state.reputation_reward_window_accumulated,
+            &self.window_accumulated,
         )?;
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "reputation_scores",
-            &SparseMapProjection {
-                base: &state.reputation_scores,
-                updates: &self.reputation,
-                deletion: None,
-            },
+            &state.reputation_scores,
+            &self.reputation,
         )
     }
 }

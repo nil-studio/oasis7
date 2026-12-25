@@ -8,7 +8,7 @@ use super::super::{
     GovernanceProposalStatus, GovernanceVoteBallotState, GovernanceVoteState, MetaProgressState,
     WorldError, WorldState, WorldTime,
 };
-use super::economy_data_publication::SparseMapProjection;
+use super::economy_data_publication::serialize_sparse_map;
 use super::governance_vote_transition::{
     HotVoteReplay, VoteReplayError, VoteReplayInput, plan_vote_replay,
 };
@@ -132,14 +132,7 @@ impl PreparedGovernanceMetaEvent {
         {
             cell.mailbox.push_back(event.clone());
         }
-        out.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &agents,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agents", &state.agents, &agents)
     }
 
     pub fn serialize_product<S: SerializeStruct>(
@@ -164,21 +157,17 @@ impl PreparedGovernanceMetaEvent {
         out: &mut S,
     ) -> Result<(), S::Error> {
         if let Self::Proposal(value) = self {
-            out.serialize_field(
+            serialize_sparse_map(
+                out,
                 "governance_votes",
-                &SparseMapProjection {
-                    base: &state.governance_votes,
-                    updates: &value.votes,
-                    deletion: None,
-                },
+                &state.governance_votes,
+                &value.votes,
             )?;
-            out.serialize_field(
+            serialize_sparse_map(
+                out,
                 "governance_proposals",
-                &SparseMapProjection {
-                    base: &state.governance_proposals,
-                    updates: &value.proposals,
-                    deletion: None,
-                },
+                &state.governance_proposals,
+                &value.proposals,
             )
         } else {
             out.serialize_field("governance_votes", &state.governance_votes)?;
@@ -191,14 +180,7 @@ impl PreparedGovernanceMetaEvent {
         out: &mut S,
     ) -> Result<(), S::Error> {
         if let Self::Crisis(value) = self {
-            out.serialize_field(
-                "crises",
-                &SparseMapProjection {
-                    base: &state.crises,
-                    updates: &value.crises,
-                    deletion: None,
-                },
-            )
+            serialize_sparse_map(out, "crises", &state.crises, &value.crises)
         } else {
             out.serialize_field("crises", &state.crises)
         }
@@ -209,14 +191,7 @@ impl PreparedGovernanceMetaEvent {
         out: &mut S,
     ) -> Result<(), S::Error> {
         if let Self::Meta(value) = self {
-            out.serialize_field(
-                "meta_progress",
-                &SparseMapProjection {
-                    base: &state.meta_progress,
-                    updates: &value.progress,
-                    deletion: None,
-                },
-            )
+            serialize_sparse_map(out, "meta_progress", &state.meta_progress, &value.progress)
         } else {
             out.serialize_field("meta_progress", &state.meta_progress)
         }

@@ -7,7 +7,7 @@ use super::super::{
     AgentCell, DomainEvent, MainTokenAccountBalance, MainTokenSupplyState, MaterialLedgerId,
     WorldError, WorldState, WorldTime,
 };
-use super::economy_data_publication::SparseMapProjection;
+use super::economy_data_publication::serialize_sparse_map;
 use crate::gameplay_state::StarterOcClaimState;
 
 /// Checked token effects shared by raw replay and the paid starter producer.
@@ -294,14 +294,7 @@ impl PreparedStarterOcClaimed {
         let mut agent = self.agent.clone();
         agent.mailbox.push_back(self.event.clone());
         let updates = BTreeMap::from([(self.claim.agent_id.clone(), agent)]);
-        out.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agents", &state.agents, &updates)
     }
 
     pub fn serialize_materials<S: SerializeStruct>(
@@ -311,14 +304,7 @@ impl PreparedStarterOcClaimed {
     ) -> Result<(), S::Error> {
         out.serialize_field("materials", &self.world_materials)?;
         let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
     }
     pub fn serialize_supply_balances<S: SerializeStruct>(
         &self,
@@ -327,13 +313,11 @@ impl PreparedStarterOcClaimed {
     ) -> Result<(), S::Error> {
         out.serialize_field("main_token_supply", &self.supply)?;
         let updates = BTreeMap::from([(self.claim.agent_id.clone(), self.account.clone())]);
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_balances",
-            &SparseMapProjection {
-                base: &state.main_token_balances,
-                updates: &updates,
-                deletion: None,
-            },
+            &state.main_token_balances,
+            &updates,
         )
     }
     pub fn serialize_claims<S: SerializeStruct>(
@@ -342,27 +326,18 @@ impl PreparedStarterOcClaimed {
         out: &mut S,
     ) -> Result<(), S::Error> {
         let updates = BTreeMap::from([(self.claim.agent_id.clone(), self.claim.clone())]);
-        out.serialize_field(
-            "starter_oc_claims",
-            &SparseMapProjection {
-                base: &state.starter_oc_claims,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "starter_oc_claims", &state.starter_oc_claims, &updates)
     }
     pub fn serialize_treasury<S: SerializeStruct>(
         &self,
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_treasury_balances",
-            &SparseMapProjection {
-                base: &state.main_token_treasury_balances,
-                updates: &self.treasury,
-                deletion: None,
-            },
+            &state.main_token_treasury_balances,
+            &self.treasury,
         )
     }
 }

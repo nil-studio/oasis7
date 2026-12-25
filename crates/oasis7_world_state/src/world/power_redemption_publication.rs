@@ -9,7 +9,7 @@ use super::super::{
     DomainEvent, MaterialLedgerId, NodeAssetBalance, ProtocolPowerReserve, WorldError, WorldState,
     WorldTime,
 };
-use super::economy_data_publication::SparseMapProjection;
+use super::economy_data_publication::serialize_sparse_map;
 
 #[derive(Debug)]
 pub struct PreparedPowerRedemptionEvent {
@@ -199,14 +199,7 @@ impl PreparedPowerRedemptionEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &self.routed_agents(),
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agents", &state.agents, &self.routed_agents())
     }
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
@@ -215,14 +208,7 @@ impl PreparedPowerRedemptionEvent {
     ) -> Result<(), S::Error> {
         out.serialize_field("materials", &self.world_materials)?;
         let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
     }
     pub fn serialize_node_balances<S: SerializeStruct>(
         &self,
@@ -234,13 +220,11 @@ impl PreparedPowerRedemptionEvent {
             .as_ref()
             .map(|(id, value)| BTreeMap::from([(id.clone(), value.clone())]))
             .unwrap_or_default();
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "node_asset_balances",
-            &SparseMapProjection {
-                base: &state.node_asset_balances,
-                updates: &updates,
-                deletion: None,
-            },
+            &state.node_asset_balances,
+            &updates,
         )
     }
     pub fn serialize_reserve<S: SerializeStruct>(
@@ -265,13 +249,11 @@ impl PreparedPowerRedemptionEvent {
             .as_ref()
             .map(|(id, value)| BTreeMap::from([(id.clone(), *value)]))
             .unwrap_or_default();
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "node_redeem_nonces",
-            &SparseMapProjection {
-                base: &state.node_redeem_nonces,
-                updates: &updates,
-                deletion: None,
-            },
+            &state.node_redeem_nonces,
+            &updates,
         )
     }
 }

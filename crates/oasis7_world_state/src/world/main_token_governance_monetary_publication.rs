@@ -9,7 +9,7 @@ use super::super::{
     MainTokenSupplyState, MainTokenTreasuryDistribution, MainTokenTreasuryDistributionRecord,
     MaterialLedgerId, ProposalId, WorldError, WorldState, WorldTime,
 };
-use super::economy_data_publication::SparseMapProjection;
+use super::economy_data_publication::serialize_sparse_map;
 
 #[derive(Debug)]
 pub struct PreparedMainTokenGovernanceMonetaryEvent {
@@ -335,14 +335,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
     ) -> Result<(), S::Error> {
         out.serialize_field("materials", &self.world_materials)?;
         let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
     }
     pub fn serialize_supply_balances<S: SerializeStruct>(
         &self,
@@ -353,13 +346,11 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
             "main_token_supply",
             self.supply.as_ref().unwrap_or(&state.main_token_supply),
         )?;
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_balances",
-            &SparseMapProjection {
-                base: &state.main_token_balances,
-                updates: &self.balances,
-                deletion: None,
-            },
+            &state.main_token_balances,
+            &self.balances,
         )
     }
     pub fn serialize_treasury<S: SerializeStruct>(
@@ -367,13 +358,11 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_treasury_balances",
-            &SparseMapProjection {
-                base: &state.main_token_treasury_balances,
-                updates: &self.treasury_balances,
-                deletion: None,
-            },
+            &state.main_token_treasury_balances,
+            &self.treasury_balances,
         )
     }
     pub fn serialize_scheduled<S: SerializeStruct>(
@@ -381,13 +370,11 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_scheduled_policy_updates",
-            &SparseMapProjection {
-                base: &state.main_token_scheduled_policy_updates,
-                updates: &self.scheduled_updates,
-                deletion: None,
-            },
+            &state.main_token_scheduled_policy_updates,
+            &self.scheduled_updates,
         )
     }
     pub fn serialize_distributions<S: SerializeStruct>(
@@ -395,13 +382,11 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_treasury_distribution_records",
-            &SparseMapProjection {
-                base: &state.main_token_treasury_distribution_records,
-                updates: &self.distribution_records,
-                deletion: None,
-            },
+            &state.main_token_treasury_distribution_records,
+            &self.distribution_records,
         )
     }
 }
