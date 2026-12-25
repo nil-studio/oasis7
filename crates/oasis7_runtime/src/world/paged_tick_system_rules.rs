@@ -175,8 +175,15 @@ where
             latest.minimum.len(),
         )?;
         let closes = supply.map_or(0, |s| s.authorizations.len());
+        let starter_claims = add(
+            base.map_or(0, |b| b.ordinary_starter.claims.len()),
+            latest.claims.len(),
+        )?;
         let mut tasks = Schedule::new(
-            add(add(auths, ships)?, add(orders, add(services, closes)?)?)?,
+            add(
+                add(auths, ships)?,
+                add(orders, add(services, add(closes, starter_claims)?)?)?,
+            )?,
             maximum,
             ctx,
         )?;
@@ -325,6 +332,60 @@ where
         }
         if let Some(s) = supply {
             self.schedule_closes(s, &mut tasks, maximum, ctx)?;
+        }
+        if starter_claims != 0 {
+            let _fee = reserve(
+                tree::<&str, &oasis7_agent_api::world_action::OrdinaryStarterClaimV1>(
+                    starter_claims,
+                )?,
+                maximum,
+                ctx,
+            )?;
+            let mut current = BTreeMap::new();
+            for (id, claim) in base
+                .into_iter()
+                .flat_map(|b| b.ordinary_starter.claims.iter())
+                .map(|(k, v)| (k.as_str(), v))
+                .chain(latest.claims.iter().map(|(&k, &v)| (k, v)))
+            {
+                pay_lookup(starter_claims, id, ctx)?;
+                current.insert(id, claim);
+            }
+            ctx.charge_work(current.len() as u64, 0)?;
+            for claim in current.values() {
+                if claim.reclaimed_at.is_some()
+                    || !claim.lease_until_tick.is_some_and(|until| now > until)
+                {
+                    continue;
+                }
+                if self.factories.read(&claim.factory_id, ctx)?.is_some()
+                    || self.factories.service_retired(&claim.factory_id, ctx)?
+                    || self
+                        .pending_builds
+                        .has_pending_factory(&claim.factory_id, ctx)?
+                {
+                    continue;
+                }
+                tasks.push(
+                    &claim.agent_id,
+                    &claim.receipt.receipt_key,
+                    "starter-reclaim",
+                    Some(now),
+                    || Op::OrdinaryStarter {
+                        command: Box::new(
+                            oasis7_agent_api::world_action::OrdinaryStarterCommandV1::Claim {
+                                offer_id: claim.offer_id.clone(),
+                                offer_revision: claim.offer_revision,
+                                slot_id: claim.slot_id.clone(),
+                                offer_digest: claim.offer_digest.clone(),
+                                owner_binding: claim.owner_binding.clone(),
+                                owner_generation: claim.owner_generation,
+                            },
+                        ),
+                    },
+                    ctx,
+                )?;
+            }
         }
         Ok(tasks)
     }

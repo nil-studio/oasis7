@@ -148,6 +148,33 @@ impl World {
                     ));
                 }
             }
+            for claim in rules.ordinary_starter.claims.values() {
+                if oasis7_world_state::world_rules::is_pioneer_claim_expired_unbuilt(
+                    &self.state,
+                    claim,
+                    now,
+                ) {
+                    work.push((
+                        claim.agent_id.clone(),
+                        format!(
+                            "starter-reclaim:{}:{now}",
+                            crate::util::hash_json(&claim.receipt.receipt_key)?
+                        ),
+                        Command::OrdinaryStarter {
+                            command: Box::new(
+                                oasis7_agent_api::world_action::OrdinaryStarterCommandV1::Claim {
+                                    offer_id: claim.offer_id.clone(),
+                                    offer_revision: claim.offer_revision,
+                                    slot_id: claim.slot_id.clone(),
+                                    offer_digest: claim.offer_digest.clone(),
+                                    owner_binding: claim.owner_binding.clone(),
+                                    owner_generation: claim.owner_generation,
+                                },
+                            ),
+                        },
+                    ));
+                }
+            }
         }
         let mut emitted = Vec::new();
         for (actor_id, request_id, command) in work {

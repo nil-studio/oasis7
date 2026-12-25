@@ -4,7 +4,7 @@ use oasis7_agent_api::world_action::*;
 use oasis7_agent_api::world_quote::{builtin_factory_spec, builtin_recipe_plan};
 use std::collections::BTreeSet;
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod tests;
 
 pub const ORDINARY_STARTER_DEFAULT_INPUT_BATCHES: u32 = 2;
@@ -93,7 +93,7 @@ pub fn ordinary_starter_slot_rings(offer: &OrdinaryStarterOfferV1) -> (u32, BTre
     (total_rings, rings)
 }
 
-pub fn compute_unlocked_ring(
+fn compute_unlocked_ring(
     state: &WorldState,
     offer: &OrdinaryStarterOfferV1,
     total_rings: u32,
@@ -791,6 +791,21 @@ impl PreparedWorldRule {
                 {
                     return Err(invalid("ordinary_starter_recipe_obligation_changed"));
                 }
+                let (total_rings, rings) = ordinary_starter_slot_rings(&offer);
+                let unlocked_ring = compute_unlocked_ring(
+                    state,
+                    &offer,
+                    total_rings,
+                    &rings,
+                    is_slot_claimed,
+                    |candidate| {
+                        validate_slot(state, &offer, candidate, now, false).is_ok()
+                            && !is_slot_claimed(candidate)
+                    },
+                );
+                if rings.get(slot_id).copied().unwrap_or(1) > unlocked_ring {
+                    return Err(invalid("ordinary_starter_ring_locked"));
+                }
                 validate_slot(state, &offer, slot, now, false)?;
                 let electricity = electricity
                     .checked_add(slot.construction_electricity)
@@ -874,6 +889,9 @@ impl PreparedWorldRule {
                     .ok_or_else(|| invalid("ordinary_starter_site_revision_overflow"))?;
                 site.registered_at = now;
                 self.sites.insert(slot.site_id.clone(), site);
+                let lease_until_tick = now
+                    .checked_add(ORDINARY_STARTER_PIONEER_LEASE_TICKS)
+                    .ok_or_else(|| invalid("ordinary_starter_lease_overflow"))?;
                 self.rules.ordinary_starter.claims.insert(
                     owner_key.clone(),
                     OrdinaryStarterClaimV1 {
@@ -900,7 +918,7 @@ impl PreparedWorldRule {
                             command: command.clone(),
                             committed_at: now,
                         },
-                        lease_until_tick: None,
+                        lease_until_tick: Some(lease_until_tick),
                         reclaimed_at: None,
                         first_production: None,
                     },
@@ -969,10 +987,21 @@ pub fn ordinary_starter_public_offers(
                         .iter()
                         .all(|(kind, amount)| stock.get(kind).copied().unwrap_or(0) >= *amount)
             };
+            let (total_rings, rings) = ordinary_starter_slot_rings(offer);
+            let unlocked_ring = compute_unlocked_ring(
+                state,
+                offer,
+                total_rings,
+                &rings,
+                is_claimed,
+                is_structurally_available,
+            );
             let available_slots = offer
                 .slots
                 .iter()
-                .filter(|(_, slot)| is_ready(slot))
+                .filter(|(slot_id, slot)| {
+                    rings.get(*slot_id).copied().unwrap_or(1) <= unlocked_ring && is_ready(slot)
+                })
                 .map(|(id, _)| id.clone())
                 .collect::<Vec<_>>();
             if blocker.is_none() && available_slots.is_empty() {
@@ -987,9 +1016,9 @@ pub fn ordinary_starter_public_offers(
                     supplier_materials: stock,
                     supplier_electricity: electricity,
                     blocker,
-                    unlocked_ring: 0,
-                    total_rings: 0,
-                    pioneer_lease_ticks: 0,
+                    unlocked_ring,
+                    total_rings,
+                    pioneer_lease_ticks: ORDINARY_STARTER_PIONEER_LEASE_TICKS,
                 },
             )
         })
