@@ -1,7 +1,7 @@
 //! Local administrator inputs join the ordinary rollback/commit candidate.
 use super::*;
 impl NodeRuntimeExecutionDriver {
-    pub(super) fn pin_devlocal_participant_resource_identity(&mut self) -> Result<(), String> {
+    pub(crate) fn pin_devlocal_participant_resource_identity(&mut self) -> Result<(), String> {
         if self.devlocal_participant.authority.is_none() {
             return Ok(());
         }

@@ -255,10 +255,18 @@ impl NodeRuntimeExecutionDriver {
                 )?;
             }
         }
-        // Keep a published pool's identity through commits and restarts, even
-        // before participant administration is enabled. Restoring committed
-        // identity here grants no participant rights or additional inventory.
-        let starter = driver.execution_world.ordinary_starter_status(None);
+        driver.pin_committed_starter_resource_identity()?;
+        driver.pin_devlocal_participant_resource_identity()?;
+        driver.validate_devlocal_participant_startup()?;
+        Ok(driver)
+    }
+
+    /// Keep a published pool's identity through commits, restarts, and offline
+    /// history replay, even before participant administration is enabled.
+    /// Restoring committed identity here grants no participant rights or
+    /// additional inventory.
+    pub(crate) fn pin_committed_starter_resource_identity(&mut self) -> Result<(), String> {
+        let starter = self.execution_world.ordinary_starter_status(None);
         if !starter.offers.is_empty() {
             let binding = starter
                 .world_binding
@@ -271,8 +279,8 @@ impl NodeRuntimeExecutionDriver {
             {
                 return Err("ordinary starter startup world binding mismatch".into());
             }
-            let manifest = driver.execution_world.chain_resource_manifest();
-            driver.resource_identity = Some(ExecutionResourceIdentity {
+            let manifest = self.execution_world.chain_resource_manifest();
+            self.resource_identity = Some(ExecutionResourceIdentity {
                 chain_id: manifest.chain_id.clone(),
                 genesis_ref: manifest
                     .genesis_ref
@@ -280,9 +288,7 @@ impl NodeRuntimeExecutionDriver {
                     .ok_or("ordinary starter startup genesis unavailable")?,
             });
         }
-        driver.pin_devlocal_participant_resource_identity()?;
-        driver.validate_devlocal_participant_startup()?;
-        Ok(driver)
+        Ok(())
     }
 
     #[expect(
