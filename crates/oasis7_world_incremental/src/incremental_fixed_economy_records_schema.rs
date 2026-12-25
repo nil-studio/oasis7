@@ -84,13 +84,12 @@ impl FixedEconomyColumnV1 {
             | Self::AllowMintsigV1Fallback
             | Self::RequireRedeemSignature
             | Self::RequireRedeemSignerMatchNodeId => MemberPayloadCodecV1::Bool,
-            Self::TotalSupply
-            | Self::CirculatingSupply
-            | Self::TotalIssued
-            | Self::TotalBurned
-            | Self::PointsPerCredit
-            | Self::CreditsPerPowerUnit
-            | Self::EpochIndex => MemberPayloadCodecV1::U64,
+            Self::TotalSupply | Self::CirculatingSupply | Self::TotalIssued | Self::TotalBurned => {
+                MemberPayloadCodecV1::U128
+            }
+            Self::PointsPerCredit | Self::CreditsPerPowerUnit | Self::EpochIndex => {
+                MemberPayloadCodecV1::U64
+            }
         }
     }
 }

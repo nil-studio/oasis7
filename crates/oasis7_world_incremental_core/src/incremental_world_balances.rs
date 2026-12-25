@@ -2,7 +2,7 @@
 use crate::{
     incremental_field_member::*,
     incremental_field_read::WorldFieldReadContextV1,
-    incremental_identity_amounts::read_identity_amounts,
+    incremental_identity_amounts::{read_identity_amounts, read_identity_u128_amounts},
     incremental_sparse_table::{
         SparseKeyV1, SparseTableGenesisCountersV1, SparseTableLabelsV1, SparseTableSchemaV1,
         emit_genesis_entry_v1, emit_genesis_metadata_v1, read_authenticated_entry_v1,
@@ -11,7 +11,7 @@ use crate::{
 use oasis7_formal_protocol::{
     incremental_execution::ExecutionWriteV1,
     incremental_state::{MerkleNodeReader, StateNamespaceV1},
-    incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
+    incremental_value::{ValueNodeReader, ValueNodeWriter, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_world_state::{MainTokenAccountBalance, NodeAssetBalance, state::WorldState};
@@ -55,9 +55,9 @@ impl SparseTableSchemaV1 for WorldBalanceFieldV1 {
 pub enum WorldBalanceReadV1 {
     MainToken {
         identity_utf8_bytes: u64,
-        liquid_balance: u64,
-        vested_balance: u64,
-        restricted_starter_claim_balance: u64,
+        liquid_balance: u128,
+        vested_balance: u128,
+        restricted_starter_claim_balance: u128,
     },
     NodeAsset {
         identity_utf8_bytes: u64,
@@ -89,10 +89,7 @@ pub fn prepare_world_balances_genesis_v1<
                         field,
                         descriptor,
                         key.as_str(),
-                        MemberPayloadRefV1::IdentityU64Triple {
-                            identity: balance.identity(),
-                            amounts: balance.amounts(),
-                        },
+                        balance.payload(),
                         context,
                         SparseTableGenesisCountersV1 {
                             remaining_records: records,
@@ -109,10 +106,7 @@ pub fn prepare_world_balances_genesis_v1<
                         field,
                         descriptor,
                         key.as_str(),
-                        MemberPayloadRefV1::IdentityU64Triple {
-                            identity: balance.identity(),
-                            amounts: balance.amounts(),
-                        },
+                        balance.payload(),
                         context,
                         SparseTableGenesisCountersV1 {
                             remaining_records: records,
@@ -148,47 +142,92 @@ pub fn read_world_balance_v1<
         SparseKeyV1::valid(key),
         context,
         |root, encoded, bytes, context| {
+            read_balance_entry(
+                field,
+                root,
+                encoded,
+                bytes,
+                &mut context.values,
+                context.semantic_bytes,
+                context.record_bytes,
+                max_identity_bytes,
+                output,
+                &mut context.cancelled,
+            )
+        },
+    )
+}
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Independent bounded limits and read contexts are passed explicitly."
+)]
+pub(super) fn read_balance_entry<R: ValueNodeReader, C: FnMut() -> bool>(
+    field: WorldBalanceFieldV1,
+    root: &[u8; 32],
+    encoded: &WorldFieldKeyV1,
+    bytes: u64,
+    values: &mut ValueReadContext<'_, R>,
+    semantic_bytes: u64,
+    record_bytes: u64,
+    max_identity_bytes: u64,
+    output: &mut impl Write,
+    cancelled: &mut C,
+) -> Result<WorldBalanceReadV1, ValueTreeError> {
+    match field {
+        WorldBalanceFieldV1::MainToken => {
+            let max_payload = max_identity_bytes
+                .checked_add(56)
+                .ok_or(ValueTreeError::ResourceLimited("balance identity limit"))?;
+            let (identity_utf8_bytes, [first, second, third]) = read_identity_u128_amounts(
+                root,
+                encoded,
+                values,
+                MemberReadProfileV1 {
+                    codec: MemberPayloadCodecV1::IdentityU128Triple,
+                    semantic_bytes: bytes,
+                    limits: MemberRecordLimitsV1 {
+                        semantic_bytes,
+                        payload_bytes: max_payload,
+                        record_bytes,
+                    },
+                },
+                output,
+                cancelled,
+            )?;
+            Ok(WorldBalanceReadV1::MainToken {
+                identity_utf8_bytes,
+                liquid_balance: first,
+                vested_balance: second,
+                restricted_starter_claim_balance: third,
+            })
+        }
+        WorldBalanceFieldV1::NodeAsset => {
             let max_payload = max_identity_bytes
                 .checked_add(32)
                 .ok_or(ValueTreeError::ResourceLimited("balance identity limit"))?;
-            let (identity_utf8_bytes, amounts) = read_identity_amounts(
+            let (identity_utf8_bytes, [first, second, third]) = read_identity_amounts(
                 root,
                 encoded,
-                &mut context.values,
+                values,
                 MemberReadProfileV1 {
                     codec: MemberPayloadCodecV1::IdentityU64Triple,
                     semantic_bytes: bytes,
                     limits: MemberRecordLimitsV1 {
-                        semantic_bytes: context.semantic_bytes,
+                        semantic_bytes,
                         payload_bytes: max_payload,
-                        record_bytes: context.record_bytes,
+                        record_bytes,
                     },
                 },
                 output,
-                &mut context.cancelled,
+                cancelled,
             )?;
-            Ok(summary(field, identity_utf8_bytes, amounts))
-        },
-    )
-}
-fn summary(
-    field: WorldBalanceFieldV1,
-    identity_utf8_bytes: u64,
-    [first, second, third]: [u64; 3],
-) -> WorldBalanceReadV1 {
-    match field {
-        WorldBalanceFieldV1::MainToken => WorldBalanceReadV1::MainToken {
-            identity_utf8_bytes,
-            liquid_balance: first,
-            vested_balance: second,
-            restricted_starter_claim_balance: third,
-        },
-        WorldBalanceFieldV1::NodeAsset => WorldBalanceReadV1::NodeAsset {
-            identity_utf8_bytes,
-            power_credit_balance: first,
-            total_minted_credits: second,
-            total_burned_credits: third,
-        },
+            Ok(WorldBalanceReadV1::NodeAsset {
+                identity_utf8_bytes,
+                power_credit_balance: first,
+                total_minted_credits: second,
+                total_burned_credits: third,
+            })
+        }
     }
 }
 #[path = "incremental_world_balance_ref.rs"]

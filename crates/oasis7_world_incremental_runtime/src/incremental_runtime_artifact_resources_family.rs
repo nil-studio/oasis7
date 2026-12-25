@@ -908,6 +908,7 @@ fn decoded_value(value: RecordValueV1) -> Result<Decoded, ValueTreeError> {
         RecordValueV1::Unsigned(value) => Decoded::Unsigned(value),
         RecordValueV1::Bool(value) => Decoded::Bool(value),
         RecordValueV1::Unit
+        | RecordValueV1::Unsigned128(_)
         | RecordValueV1::Signed(_)
         | RecordValueV1::Text { .. }
         | RecordValueV1::Ledger(_) => Decoded::Other,

@@ -147,8 +147,8 @@ fn exercise_point_options_closed_status_and_lifecycle_replay(compressions: &[Pag
             (
                 K::Config,
                 vec![
-                    (Cell::Config(Config::MaxSupply), P::U64(0), P::Unit),
-                    (Cell::Config(Config::MaxSupply), P::Unit, P::U64(u64::MAX)),
+                    (Cell::Config(Config::MaxSupply), P::U128(0), P::Unit),
+                    (Cell::Config(Config::MaxSupply), P::Unit, P::U128(u128::MAX)),
                     (Cell::Config(Config::Decimals), P::U64(255), P::U64(0)),
                     (Cell::Config(Config::Symbol), P::Text(" Ω "), P::Text("")),
                 ],
@@ -156,7 +156,7 @@ fn exercise_point_options_closed_status_and_lifecycle_replay(compressions: &[Pag
             (
                 K::Scheduled(9),
                 vec![
-                    (Cell::NextConfig(Config::MaxSupply), P::Unit, P::U64(0)),
+                    (Cell::NextConfig(Config::MaxSupply), P::Unit, P::U128(0)),
                     (Cell::Column(C::ProposalId), P::U64(19), P::U64(0)),
                 ],
             ),
@@ -234,6 +234,10 @@ fn exercise_point_options_closed_status_and_lifecycle_replay(compressions: &[Pag
                     }
                     P::U64(n) => {
                         assert_eq!(got, V::Unsigned(n));
+                        assert!(output.is_empty())
+                    }
+                    P::U128(n) => {
+                        assert_eq!(got, V::Unsigned128(n));
                         assert!(output.is_empty())
                     }
                     P::Text(text) => {
@@ -450,13 +454,13 @@ fn exercise_point_options_closed_status_and_lifecycle_replay(compressions: &[Pag
             (
                 K::Config,
                 Cell::Config(Config::MaxSupply),
-                V::Unsigned(u64::MAX),
+                V::Unsigned128(u128::MAX),
                 "",
             ),
             (
                 K::Scheduled(9),
                 Cell::NextConfig(Config::MaxSupply),
-                V::Unsigned(0),
+                V::Unsigned128(0),
                 "",
             ),
             (

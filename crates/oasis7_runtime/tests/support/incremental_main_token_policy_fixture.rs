@@ -41,7 +41,7 @@ pub(crate) fn source() -> WorldState {
         main_token_config: MainTokenConfig {
             symbol: " Ω ".into(),
             decimals: u8::MAX,
-            initial_supply: u64::MAX,
+            initial_supply: u64::MAX.into(),
             max_supply: Some(0),
             inflation_policy: MainTokenInflationPolicy {
                 base_rate_bps: 1,
@@ -87,7 +87,7 @@ pub(crate) fn source() -> WorldState {
             staking_reward_amount: 1,
             node_service_reward_amount: 2,
             ecosystem_pool_amount: 3,
-            security_reserve_amount: u64::MAX,
+            security_reserve_amount: u64::MAX.into(),
         },
     );
     let grant = RestrictedStarterClaimGrantState {
@@ -96,7 +96,7 @@ pub(crate) fn source() -> WorldState {
         issuance_reason: "reason".into(),
         spend_scope: "scope".into(),
         source_treasury_bucket_id: "treasury".into(),
-        issued_amount: u64::MAX,
+        issued_amount: u64::MAX.into(),
         issued_at_epoch: 0,
         expires_at_epoch: 1,
         status: RestrictedStarterClaimGrantStatus::Revoked,

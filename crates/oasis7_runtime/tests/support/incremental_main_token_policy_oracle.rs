@@ -70,6 +70,22 @@ fn descriptor(name: &str) -> FieldDescriptor {
     }
 }
 type Expected = BTreeMap<Vec<u8>, (u8, Vec<u8>)>;
+fn is_u128_policy_column(name: Option<&str>) -> bool {
+    matches!(
+        name,
+        Some(
+            "initial_supply"
+                | "max_supply"
+                | "allocated_amount"
+                | "claimed_amount"
+                | "issued_amount"
+                | "staking_reward_amount"
+                | "node_service_reward_amount"
+                | "ecosystem_pool_amount"
+                | "security_reserve_amount"
+        )
+    )
+}
 fn flatten<'a>(v: &'a serde_json::Value, names: &mut Vec<&'a str>, out: &mut Expected) {
     if let serde_json::Value::Object(fields) = v {
         for (name, value) in fields {
@@ -79,10 +95,17 @@ fn flatten<'a>(v: &'a serde_json::Value, names: &mut Vec<&'a str>, out: &mut Exp
         }
         return;
     }
-    let payload = match v {
-        serde_json::Value::Null => (1, vec![]),
-        serde_json::Value::String(s) => (5, s.as_bytes().to_vec()),
-        serde_json::Value::Number(n) => (2, n.as_u64().unwrap().to_be_bytes().to_vec()),
+    let is_u128 = is_u128_policy_column(names.last().copied());
+    let payload = match (is_u128, v) {
+        (_, serde_json::Value::Null) => (1, vec![]),
+        (true, serde_json::Value::Number(n)) => {
+            (12, u128::from(n.as_u64().unwrap()).to_be_bytes().to_vec())
+        }
+        (true, serde_json::Value::String(s)) => {
+            (12, s.parse::<u128>().unwrap().to_be_bytes().to_vec())
+        }
+        (false, serde_json::Value::String(s)) => (5, s.as_bytes().to_vec()),
+        (false, serde_json::Value::Number(n)) => (2, n.as_u64().unwrap().to_be_bytes().to_vec()),
         _ => panic!("unexpected original DTO primitive"),
     };
     assert!(out.insert(path(names), payload).is_none());

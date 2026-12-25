@@ -37,10 +37,10 @@ fn scan() -> StateScanBudget {
 }
 fn source() -> WorldState {
     let mut value = WorldState::default();
-    value.main_token_supply.total_supply = u64::MAX;
+    value.main_token_supply.total_supply = u64::MAX.into();
     value.main_token_supply.circulating_supply = 0;
     value.main_token_supply.total_issued = 1;
-    value.main_token_supply.total_burned = u64::MAX;
+    value.main_token_supply.total_burned = u64::MAX.into();
     value.reward_asset_config.points_per_credit = 0;
     value.reward_asset_config.credits_per_power_unit = u64::MAX;
     value.reward_asset_config.max_redeem_power_per_epoch = i64::MIN;
@@ -165,25 +165,25 @@ fn expected() -> [(
             F::MainTokenSupply,
             C::TotalSupply,
             "total_supply",
-            V::U64(u64::MAX),
+            V::U128(u128::from(u64::MAX)),
         ),
         (
             F::MainTokenSupply,
             C::CirculatingSupply,
             "circulating_supply",
-            V::U64(0),
+            V::U128(0),
         ),
         (
             F::MainTokenSupply,
             C::TotalIssued,
             "total_issued",
-            V::U64(1),
+            V::U128(1),
         ),
         (
             F::MainTokenSupply,
             C::TotalBurned,
             "total_burned",
-            V::U64(u64::MAX),
+            V::U128(u128::from(u64::MAX)),
         ),
         (
             F::RewardAssetConfig,
@@ -400,6 +400,7 @@ fn exercise_fixed_economy_cold_literal_oracles(compressions: &[PageCompression])
                 );
                 let (codec, data) = match want {
                     FixedEconomyValueV1::U64(value) => (2, value.to_be_bytes().to_vec()),
+                    FixedEconomyValueV1::U128(value) => (12, value.to_be_bytes().to_vec()),
                     FixedEconomyValueV1::I64(value) => (3, value.to_be_bytes().to_vec()),
                     FixedEconomyValueV1::Bool(value) => (4, vec![u8::from(value)]),
                 };

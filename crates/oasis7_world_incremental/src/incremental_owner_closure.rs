@@ -233,18 +233,22 @@ fn read_typed_member<R: ValueNodeReader>(
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<(), WorldStateOwnerError> {
     let mut key_probe = OwnerSemanticKeyProbe::new(profile.key_kind, profile.max_record_bytes);
-    let mut payload = [0u8; 8];
+    let mut payload = [0u8; 16];
+    let payload_slice_len = usize::try_from(profile.payload_bytes)
+        .ok()
+        .filter(|len| *len <= payload.len())
+        .ok_or(WorldStateOwnerError::Invalid("typed owner payload profile"))?;
     let result = read_member_record_v1(
         value,
         field_key,
         values,
         MemberRecordLimitsV1 {
             semantic_bytes: profile.max_record_bytes,
-            payload_bytes: payload.len() as u64,
+            payload_bytes: profile.payload_bytes,
             record_bytes: profile.max_record_bytes,
         },
         &mut key_probe,
-        &mut &mut payload[..],
+        &mut &mut payload[..payload_slice_len],
         cancelled,
     );
     if key_probe.invalid {
@@ -262,9 +266,11 @@ fn read_typed_member<R: ValueNodeReader>(
         return Err(WorldStateOwnerError::Invalid("typed owner payload profile"));
     }
     if profile.codec == MemberPayloadCodecV1::U64 {
-        let _value = u64::from_be_bytes(payload);
+        let _value = u64::from_be_bytes(payload[..8].try_into().unwrap());
+    } else if profile.codec == MemberPayloadCodecV1::U128 {
+        let _value = u128::from_be_bytes(payload);
     } else if profile.codec == MemberPayloadCodecV1::I64 {
-        let _value = i64::from_be_bytes(payload);
+        let _value = i64::from_be_bytes(payload[..8].try_into().unwrap());
     }
     Ok(())
 }
@@ -388,6 +394,8 @@ fn number_map_profile(field: WorldNumberMapFieldV1) -> (OwnerKeyKind, MemberPayl
             | WorldNumberMapFieldV1::ReputationScores
     ) {
         MemberPayloadCodecV1::I64
+    } else if field == WorldNumberMapFieldV1::MainTokenTreasuryBalances {
+        MemberPayloadCodecV1::U128
     } else {
         MemberPayloadCodecV1::U64
     };
@@ -616,7 +624,11 @@ pub fn verify_world_state_owner_closure_v1<S: MerkleNodeReader, V: ValueNodeRead
                             OwnerMemberProfile {
                                 key_kind,
                                 codec,
-                                payload_bytes: 8,
+                                payload_bytes: if codec == MemberPayloadCodecV1::U128 {
+                                    16
+                                } else {
+                                    8
+                                },
                                 max_record_bytes: max_value_bytes,
                             },
                             values,

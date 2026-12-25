@@ -98,7 +98,7 @@ pub fn visit_fixed_economy_record_v1<'a, E>(
                 (C::TotalIssued, *total_issued),
                 (C::TotalBurned, *total_burned),
             ] {
-                emit(cell, P::U64(value))?;
+                emit(cell, P::U128(u128::from(value)))?;
             }
         }
         FixedEconomyRecordRefV1::AssetConfig(value) => {
@@ -172,6 +172,9 @@ fn write_cell<W: oasis7_formal_protocol::incremental_value::ValueNodeWriter, C: 
         (None, MemberPayloadRefV1::Unit) => true,
         (Some(cell), MemberPayloadRefV1::U64(_)) => {
             cell.field() == field && cell.codec() == MemberPayloadCodecV1::U64
+        }
+        (Some(cell), MemberPayloadRefV1::U128(_)) => {
+            cell.field() == field && cell.codec() == MemberPayloadCodecV1::U128
         }
         (Some(cell), MemberPayloadRefV1::I64(_)) => {
             cell.field() == field && cell.codec() == MemberPayloadCodecV1::I64

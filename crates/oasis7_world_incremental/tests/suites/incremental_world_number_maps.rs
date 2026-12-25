@@ -67,7 +67,7 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
                         },
                         limits: MemberRecordLimitsV1 {
                             semantic_bytes: 1024,
-                            payload_bytes: 8,
+                            payload_bytes: 16,
                             record_bytes: 4096
                         },
                         cancelled: || false
@@ -89,49 +89,49 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
                     "acct",
                     StateNamespaceV1::Business,
                     MemberPayloadCodecV1::I64,
-                    i64::MIN.to_be_bytes(),
+                    i64::MIN.to_be_bytes().to_vec(),
                 ),
                 (
                     "reputation_scores",
                     "acct",
                     StateNamespaceV1::Business,
                     MemberPayloadCodecV1::I64,
-                    i64::MAX.to_be_bytes(),
+                    i64::MAX.to_be_bytes().to_vec(),
                 ),
                 (
                     "main_token_treasury_balances",
                     "treasury",
                     StateNamespaceV1::Business,
-                    MemberPayloadCodecV1::U64,
-                    0u64.to_be_bytes(),
+                    MemberPayloadCodecV1::U128,
+                    0u128.to_be_bytes().to_vec(),
                 ),
                 (
                     "main_token_claim_nonces",
                     "claim",
                     StateNamespaceV1::Authorization,
                     MemberPayloadCodecV1::U64,
-                    17u64.to_be_bytes(),
+                    17u64.to_be_bytes().to_vec(),
                 ),
                 (
                     "main_token_transfer_nonces",
                     "transfer",
                     StateNamespaceV1::Authorization,
                     MemberPayloadCodecV1::U64,
-                    u64::MAX.to_be_bytes(),
+                    u64::MAX.to_be_bytes().to_vec(),
                 ),
                 (
                     "node_redeem_nonces",
                     "node",
                     StateNamespaceV1::Authorization,
                     MemberPayloadCodecV1::U64,
-                    7u64.to_be_bytes(),
+                    7u64.to_be_bytes().to_vec(),
                 ),
                 (
                     "governance_authorization_nonces",
                     "governance",
                     StateNamespaceV1::Authorization,
                     MemberPayloadCodecV1::U64,
-                    9u64.to_be_bytes(),
+                    9u64.to_be_bytes().to_vec(),
                 ),
             ] {
                 let mut key = Vec::from(&b"oasis7.iws.semantic-key.v1\0"[..]);
@@ -154,7 +154,7 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
                     .iter()
                     .find(|row| row.mutation.key == expected_key.as_bytes())
                     .unwrap();
-                let mut payload = [0; 8];
+                let mut payload = vec![0; expected.len()];
                 read_member_record_profile_v1(
                     &row.mutation.after.unwrap(),
                     &expected_key,
@@ -169,12 +169,12 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
                         semantic_bytes: key.len() as u64,
                         limits: MemberRecordLimitsV1 {
                             semantic_bytes: 1024,
-                            payload_bytes: 8,
+                            payload_bytes: expected.len() as u64,
                             record_bytes: 4096,
                         },
                     },
                     &mut std::io::sink(),
-                    &mut &mut payload[..],
+                    &mut payload.as_mut_slice(),
                     || false,
                 )
                 .unwrap();
@@ -199,7 +199,7 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
                     },
                     limits: MemberRecordLimitsV1 {
                         semantic_bytes: 1024,
-                        payload_bytes: 8,
+                        payload_bytes: 16,
                         record_bytes: 4096,
                     },
                     cancelled: || false,
@@ -283,7 +283,7 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
                 (
                     Field::MainTokenTreasuryBalances,
                     Key::Text("treasury"),
-                    Some(Number::Unsigned(0)),
+                    Some(Number::Unsigned128(0)),
                 ),
                 (Field::MainTokenTreasuryBalances, Key::Text("missing"), None),
                 (
@@ -523,8 +523,8 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
                     (
                         Field::MainTokenTreasuryBalances,
                         Key::Text("treasury"),
-                        Some(Number::Unsigned(0)),
-                        Some(Number::Unsigned(42)),
+                        Some(Number::Unsigned128(0)),
+                        Some(Number::Unsigned128(u128::from(u64::MAX) + 42)),
                         true,
                     ),
                     (
@@ -736,7 +736,7 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
                         },
                         limits: MemberRecordLimitsV1 {
                             semantic_bytes: 1024,
-                            payload_bytes: 8,
+                            payload_bytes: 16,
                             record_bytes: 4096,
                         },
                         cancelled: || false,
@@ -841,9 +841,9 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
                         Field::MainTokenTreasuryBalances,
                         Key::Text("treasury"),
                         if newer {
-                            Some(Number::Unsigned(42))
+                            Some(Number::Unsigned128(u128::from(u64::MAX) + 42))
                         } else {
-                            Some(Number::Unsigned(0))
+                            Some(Number::Unsigned128(0))
                         },
                     ),
                     (

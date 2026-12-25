@@ -105,12 +105,12 @@ fn config_expected(
         (C::Decimals, V::Unsigned(if next { 0 } else { 255 }), ""),
         (
             C::InitialSupply,
-            V::Unsigned(if next { 0 } else { u64::MAX }),
+            V::Unsigned128(if next { 0 } else { u128::from(u64::MAX) }),
             "",
         ),
         (
             C::MaxSupply,
-            if next { V::Unit } else { V::Unsigned(0) },
+            if next { V::Unit } else { V::Unsigned128(0) },
             "",
         ),
     ];
@@ -240,10 +240,11 @@ fn exercise_all_original_policy_fields_cold_recover(compressions: &[PageCompress
                         (C::CliffEpochs, 0),
                         (C::LinearUnlockEpochs, 1),
                         (C::StartEpoch, u64::MAX),
-                        (C::AllocatedAmount, 2),
-                        (C::ClaimedAmount, 3),
                     ] {
                         cells.push((Cell::Column(c), V::Unsigned(n), ""))
+                    }
+                    for (c, n) in [(C::AllocatedAmount, 2u128), (C::ClaimedAmount, 3u128)] {
+                        cells.push((Cell::Column(c), V::Unsigned128(n), ""))
                     }
                     for (c, s) in [(C::BucketId, " other bucket "), (C::Recipient, " Ω ")] {
                         cells.push((
@@ -259,13 +260,17 @@ fn exercise_all_original_policy_fields_cold_recover(compressions: &[PageCompress
                     for (c, n) in [
                         (C::EpochIndex, 17),
                         (C::InflationRateBps, u64::from(u32::MAX)),
-                        (C::IssuedAmount, 0),
-                        (C::StakingRewardAmount, 1),
-                        (C::NodeServiceRewardAmount, 2),
-                        (C::EcosystemPoolAmount, 3),
-                        (C::SecurityReserveAmount, u64::MAX),
                     ] {
                         cells.push((Cell::Column(c), V::Unsigned(n), ""))
+                    }
+                    for (c, n) in [
+                        (C::IssuedAmount, 0u128),
+                        (C::StakingRewardAmount, 1u128),
+                        (C::NodeServiceRewardAmount, 2u128),
+                        (C::EcosystemPoolAmount, 3u128),
+                        (C::SecurityReserveAmount, u128::from(u64::MAX)),
+                    ] {
+                        cells.push((Cell::Column(c), V::Unsigned128(n), ""))
                     }
                 }
                 K::Grant(id) => {
@@ -285,11 +290,12 @@ fn exercise_all_original_policy_fields_cold_recover(compressions: &[PageCompress
                             s,
                         ))
                     }
-                    for (c, n) in [
-                        (C::IssuedAmount, u64::MAX),
-                        (C::IssuedAtEpoch, 0),
-                        (C::ExpiresAtEpoch, 1),
-                    ] {
+                    cells.push((
+                        Cell::Column(C::IssuedAmount),
+                        V::Unsigned128(u128::from(u64::MAX)),
+                        "",
+                    ));
+                    for (c, n) in [(C::IssuedAtEpoch, 0), (C::ExpiresAtEpoch, 1)] {
                         cells.push((Cell::Column(c), V::Unsigned(n), ""))
                     }
                     cells.push((

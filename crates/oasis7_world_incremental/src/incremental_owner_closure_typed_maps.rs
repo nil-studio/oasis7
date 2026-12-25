@@ -3,7 +3,9 @@ use crate::{
     incremental_field_member::{
         MemberPayloadCodecV1, MemberRecordLimitsV1, WorldFieldKeyV1, read_member_record_v1,
     },
-    incremental_identity_amounts::read_identity_amounts_record_v1,
+    incremental_identity_amounts::{
+        read_identity_amounts_record_v1, read_identity_u128_amounts_record_v1,
+    },
     incremental_projection::{FieldDescriptor, FieldDestination, FieldOwner, FieldShape},
     incremental_utf8_output::Utf8Output,
     incremental_world_balances::WorldBalanceFieldV1,
@@ -156,31 +158,52 @@ where
     }
     let mut key_probe = OwnerSemanticKeyProbe::new(OwnerKeyKind::Text, max_value_bytes);
     let mut discarded = io::sink();
-    let decoded = read_identity_amounts_record_v1(
-        &entry.value,
-        &key,
-        values,
-        MemberRecordLimitsV1 {
-            semantic_bytes: max_value_bytes,
-            payload_bytes: max_value_bytes,
-            record_bytes: max_value_bytes,
-        },
-        &mut key_probe,
-        &mut discarded,
-        cancelled,
-    );
+    let limits = MemberRecordLimitsV1 {
+        semantic_bytes: max_value_bytes,
+        payload_bytes: max_value_bytes,
+        record_bytes: max_value_bytes,
+    };
+    let (decoded_info, expected_codec) = if field.name == WorldBalanceFieldV1::MainToken.name() {
+        (
+            read_identity_u128_amounts_record_v1(
+                &entry.value,
+                &key,
+                values,
+                limits,
+                &mut key_probe,
+                &mut discarded,
+                cancelled,
+            )
+            .map(|(info, _, _)| info),
+            MemberPayloadCodecV1::IdentityU128Triple,
+        )
+    } else {
+        (
+            read_identity_amounts_record_v1(
+                &entry.value,
+                &key,
+                values,
+                limits,
+                &mut key_probe,
+                &mut discarded,
+                cancelled,
+            )
+            .map(|(info, _, _)| info),
+            MemberPayloadCodecV1::IdentityU64Triple,
+        )
+    };
     if key_probe.invalid {
         return Err(WorldStateOwnerError::Invalid(
             "world balance semantic key profile",
         ));
     }
-    let (info, _, _) = decoded.map_err(WorldStateOwnerError::Value)?;
+    let info = decoded_info.map_err(WorldStateOwnerError::Value)?;
     if !key_probe.finish() {
         return Err(WorldStateOwnerError::Invalid(
             "world balance semantic key profile",
         ));
     }
-    if info.codec != MemberPayloadCodecV1::IdentityU64Triple {
+    if info.codec != expected_codec {
         return Err(WorldStateOwnerError::Invalid("world balance payload codec"));
     }
     Ok(())

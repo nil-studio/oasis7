@@ -414,6 +414,9 @@ fn fixture_with_issue(include_u64_entries: bool, issue: Option<FixtureIssue>) ->
                 let (key_kind, codec) = number_map_profile(map);
                 let payload = match codec {
                     MemberPayloadCodecV1::U64 => MemberPayloadRefV1::U64(123),
+                    MemberPayloadCodecV1::U128 => {
+                        MemberPayloadRefV1::U128(u128::from(u64::MAX) + 123)
+                    }
                     MemberPayloadCodecV1::I64 => MemberPayloadRefV1::I64(-123),
                     _ => unreachable!(),
                 };
@@ -430,7 +433,7 @@ fn fixture_with_issue(include_u64_entries: bool, issue: Option<FixtureIssue>) ->
                             key_work: &mut key_work,
                             limits: MemberRecordLimitsV1 {
                                 semantic_bytes: 1024,
-                                payload_bytes: 8,
+                                payload_bytes: 16,
                                 record_bytes: 4096,
                             },
                             cancelled: || false,
@@ -448,7 +451,7 @@ fn fixture_with_issue(include_u64_entries: bool, issue: Option<FixtureIssue>) ->
                             key_work: &mut key_work,
                             limits: MemberRecordLimitsV1 {
                                 semantic_bytes: 1024,
-                                payload_bytes: 8,
+                                payload_bytes: 16,
                                 record_bytes: 4096,
                             },
                             cancelled: || false,
@@ -503,9 +506,9 @@ fn fixture_with_issue(include_u64_entries: bool, issue: Option<FixtureIssue>) ->
                         field,
                         WorldFieldRecordKindV1::Entry,
                         &43u64,
-                        MemberPayloadRefV1::IdentityU64Triple {
+                        MemberPayloadRefV1::IdentityU128Triple {
                             identity,
-                            amounts: [0, u64::MAX, 17],
+                            amounts: [0, u128::MAX, 17],
                         },
                     );
                 } else if issue == Some(FixtureIssue::WrongWorldBalanceCodec) && main {
@@ -520,9 +523,16 @@ fn fixture_with_issue(include_u64_entries: bool, issue: Option<FixtureIssue>) ->
                         field,
                         WorldFieldRecordKindV1::Entry,
                         if main { "main-map-key" } else { "node-map-key" },
-                        MemberPayloadRefV1::IdentityU64Triple {
-                            identity,
-                            amounts: [0, u64::MAX, 17],
+                        if main {
+                            MemberPayloadRefV1::IdentityU128Triple {
+                                identity,
+                                amounts: [0, u128::MAX, 17],
+                            }
+                        } else {
+                            MemberPayloadRefV1::IdentityU64Triple {
+                                identity,
+                                amounts: [0, u64::MAX, 17],
+                            }
                         },
                     );
                 }

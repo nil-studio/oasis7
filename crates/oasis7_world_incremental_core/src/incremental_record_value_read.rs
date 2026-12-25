@@ -87,6 +87,7 @@ pub struct RecordReadProfileV1 {
 pub enum RecordValueV1 {
     Unit,
     Unsigned(u64),
+    Unsigned128(u128),
     Signed(i64),
     Bool(bool),
     Text { utf8_bytes: u64 },
@@ -127,7 +128,7 @@ pub fn read_record_value_v1<R: ValueNodeReader, C: FnMut() -> bool>(
         payload_bytes: max_payload_bytes,
         record_bytes: records.record_bytes,
     };
-    let mut fixed = [0u8; 8];
+    let mut fixed = [0u8; 16];
     let (info, decoded) = match codec {
         MemberPayloadCodecV1::Text => {
             let mut checked = Utf8Output::new(output, profile.labels.utf8);
@@ -193,7 +194,7 @@ pub fn read_record_value_v1<R: ValueNodeReader, C: FnMut() -> bool>(
                 &key.0,
                 records.values,
                 MemberRecordLimitsV1 {
-                    payload_bytes: max_payload_bytes.min(8),
+                    payload_bytes: max_payload_bytes.min(16),
                     ..limits
                 },
                 &mut io::sink(),
@@ -202,8 +203,15 @@ pub fn read_record_value_v1<R: ValueNodeReader, C: FnMut() -> bool>(
             )?;
             let decoded = match info.codec {
                 MemberPayloadCodecV1::Unit => RecordValueV1::Unit,
-                MemberPayloadCodecV1::U64 => RecordValueV1::Unsigned(u64::from_be_bytes(fixed)),
-                MemberPayloadCodecV1::I64 => RecordValueV1::Signed(i64::from_be_bytes(fixed)),
+                MemberPayloadCodecV1::U64 => {
+                    RecordValueV1::Unsigned(u64::from_be_bytes(fixed[..8].try_into().unwrap()))
+                }
+                MemberPayloadCodecV1::U128 => {
+                    RecordValueV1::Unsigned128(u128::from_be_bytes(fixed))
+                }
+                MemberPayloadCodecV1::I64 => {
+                    RecordValueV1::Signed(i64::from_be_bytes(fixed[..8].try_into().unwrap()))
+                }
                 MemberPayloadCodecV1::Bool => match fixed[0] {
                     0 => RecordValueV1::Bool(false),
                     1 => RecordValueV1::Bool(true),

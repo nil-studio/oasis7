@@ -82,7 +82,7 @@ fn source() -> WorldState {
                 MainTokenAccountBalance {
                     account_id: " 原\0é ".into(),
                     liquid_balance: 0,
-                    vested_balance: u64::MAX,
+                    vested_balance: u64::MAX.into(),
                     restricted_starter_claim_balance: 17,
                 },
             ),
@@ -90,7 +90,7 @@ fn source() -> WorldState {
                 "empty-id".into(),
                 MainTokenAccountBalance {
                     account_id: "".into(),
-                    liquid_balance: u64::MAX,
+                    liquid_balance: u64::MAX.into(),
                     vested_balance: 0,
                     restricted_starter_claim_balance: 1,
                 },
@@ -249,14 +249,27 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
             };
             // Independent semantic token, literal tag9 and original payload order.
             let _outputs = memory.reserve(32 << 10, MemoryClass::Ordinary).unwrap();
-            for (name, key, identity, amounts) in [
+            for (name, key, identity, expected_tag, encoded_amounts) in [
                 (
                     "main_token_balances",
                     "main-map",
                     " 原\0é ",
-                    [0, u64::MAX, 17],
+                    13u8,
+                    [0u128, u128::from(u64::MAX), 17u128]
+                        .into_iter()
+                        .flat_map(u128::to_be_bytes)
+                        .collect::<Vec<_>>(),
                 ),
-                ("node_asset_balances", "node-map", "账户", [u64::MAX, 17, 0]),
+                (
+                    "node_asset_balances",
+                    "node-map",
+                    "账户",
+                    9u8,
+                    [u64::MAX, 17u64, 0u64]
+                        .into_iter()
+                        .flat_map(u64::to_be_bytes)
+                        .collect::<Vec<_>>(),
+                ),
             ] {
                 let descriptor = FieldDescriptor { name, ..field };
                 let mut semantic = Vec::from(&b"oasis7.iws.semantic-key.v1\0"[..]);
@@ -286,13 +299,11 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
                     .unwrap();
                 let domain = b"oasis7.iws.field-member.v1\0";
                 assert!(raw.starts_with(domain));
-                assert_eq!(raw[domain.len() + 2], 9);
+                assert_eq!(raw[domain.len() + 2], expected_tag);
                 let mut payload = Vec::with_capacity(256);
                 payload.extend_from_slice(&(identity.len() as u64).to_be_bytes());
                 payload.extend_from_slice(identity.as_bytes());
-                for amount in amounts {
-                    payload.extend_from_slice(&amount.to_be_bytes());
-                }
+                payload.extend_from_slice(&encoded_amounts);
                 assert_eq!(&raw[raw.len() - payload.len()..], payload);
             }
             let mut semantic = Vec::from(&b"oasis7.iws.semantic-key.v1\0"[..]);
@@ -346,7 +357,7 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
                     .unwrap();
             }
             let identity = " 原\0é ";
-            let payload_start = raw.len() - 32 - identity.len();
+            let payload_start = raw.len() - 56 - identity.len();
             let domain = b"oasis7.iws.field-member.v1\0";
             let malformed = (0..7)
                 .map(|case| {
@@ -359,19 +370,19 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
                         3 => {
                             bytes.push(0);
                             bytes[domain.len() + 11..domain.len() + 19]
-                                .copy_from_slice(&((33 + identity.len()) as u64).to_be_bytes());
+                                .copy_from_slice(&((57 + identity.len()) as u64).to_be_bytes());
                         }
                         4 => {
                             bytes.pop();
                             bytes[domain.len() + 11..domain.len() + 19]
-                                .copy_from_slice(&((31 + identity.len()) as u64).to_be_bytes());
+                                .copy_from_slice(&((55 + identity.len()) as u64).to_be_bytes());
                         }
                         5 => bytes[payload_start..payload_start + 8]
                             .copy_from_slice(&u64::MAX.to_be_bytes()),
                         _ => {
-                            bytes.truncate(payload_start + 31);
+                            bytes.truncate(payload_start + 55);
                             bytes[domain.len() + 11..domain.len() + 19]
-                                .copy_from_slice(&31u64.to_be_bytes());
+                                .copy_from_slice(&55u64.to_be_bytes());
                         }
                     };
                     write_value(
@@ -450,7 +461,7 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
                     Some(V::MainToken {
                         identity_utf8_bytes: " 原\0é ".len() as u64,
                         liquid_balance: 0,
-                        vested_balance: u64::MAX,
+                        vested_balance: u128::from(u64::MAX),
                         restricted_starter_claim_balance: 17,
                     }),
                     " 原\0é ",
@@ -460,7 +471,7 @@ fn exercise_account_and_node_balances_reopen(compressions: &[PageCompression]) {
                     "empty-id",
                     Some(V::MainToken {
                         identity_utf8_bytes: 0,
-                        liquid_balance: u64::MAX,
+                        liquid_balance: u128::from(u64::MAX),
                         vested_balance: 0,
                         restricted_starter_claim_balance: 1,
                     }),
@@ -744,7 +755,7 @@ fn exercise_large_inner_identity_streams(compressions: &[PageCompression]) {
                     "large".into(),
                     MainTokenAccountBalance {
                         account_id: "x".repeat(length),
-                        liquid_balance: u64::MAX,
+                        liquid_balance: u64::MAX.into(),
                         vested_balance: 0,
                         restricted_starter_claim_balance: 17,
                     },
@@ -807,7 +818,7 @@ fn exercise_large_inner_identity_streams(compressions: &[PageCompression]) {
                     .unwrap(),
                 Some(WorldBalanceReadV1::MainToken {
                     identity_utf8_bytes: length as u64,
-                    liquid_balance: u64::MAX,
+                    liquid_balance: u128::from(u64::MAX),
                     vested_balance: 0,
                     restricted_starter_claim_balance: 17
                 })

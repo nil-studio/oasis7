@@ -9,7 +9,7 @@ use oasis7_world_incremental::incremental_field_overlay::{
 };
 use std::path::Path;
 
-fn main_balance(id: &str, [a, b, c]: [u64; 3]) -> WorldBalanceRefV1<'_> {
+fn main_balance(id: &str, [a, b, c]: [u128; 3]) -> WorldBalanceRefV1<'_> {
     WorldBalanceRefV1::MainToken {
         account_id: id,
         liquid_balance: a,
@@ -64,15 +64,15 @@ fn expected_identity(balance: Option<WorldBalanceRefV1<'_>>) -> &str {
 
 pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u8>]) {
     use WorldBalanceFieldV1 as F;
-    let original_main = main_balance(" 原\0é ", [0, u64::MAX, 17]);
-    let original_empty = main_balance("", [u64::MAX, 0, 1]);
+    let original_main = main_balance(" 原\0é ", [0, u128::from(u64::MAX), 17]);
+    let original_empty = main_balance("", [u128::from(u64::MAX), 0, 1]);
     let original_node = node_balance("账户", [u64::MAX, 17, 0]);
     let original_zero = node_balance("", [0, 0, 0]);
-    let new_main = main_balance("owner-é", [7, 8, 9]);
+    let new_main = main_balance("owner-é", [7, u128::MAX, 9]);
     let final_main = main_balance("", [0, 0, 0]);
     let new_node = node_balance("fresh-node", [17, 18, 19]);
     let inserted_node = node_balance("inner-node\0", [u64::MAX, u64::MAX, 1]);
-    let inserted_main = main_balance("inner-main", [u64::MAX, 7, 8]);
+    let inserted_main = main_balance("inner-main", [u128::MAX, 7, 8]);
     let after = {
         let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
         let _requests = memory.reserve(64 << 10, MemoryClass::Ordinary).unwrap();
@@ -300,10 +300,13 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                     };
                     let expected = match case {
                         0 => None,
-                        1 => Some(main_balance(same_length_wrong_identity, [0, u64::MAX, 17])),
-                        2 => Some(main_balance(" 原\0é ", [1, u64::MAX, 17])),
-                        3 => Some(main_balance(" 原", [0, u64::MAX, 17])),
-                        4 => Some(main_balance(" 原\0é extra", [0, u64::MAX, 17])),
+                        1 => Some(main_balance(
+                            same_length_wrong_identity,
+                            [0, u128::from(u64::MAX), 17],
+                        )),
+                        2 => Some(main_balance(" 原\0é ", [1, u128::from(u64::MAX), 17])),
+                        3 => Some(main_balance(" 原", [0, u128::from(u64::MAX), 17])),
+                        4 => Some(main_balance(" 原\0é extra", [0, u128::from(u64::MAX), 17])),
                         5 => Some(node_balance(" 原\0é ", [0, u64::MAX, 17])),
                         _ => Some(original_main),
                     };

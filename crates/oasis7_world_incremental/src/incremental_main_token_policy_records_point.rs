@@ -7,6 +7,7 @@ fn invalid() -> ValueTreeError {
 pub enum MainTokenPolicyValueRefV1<'a> {
     Unit,
     U64(u64),
+    U128(u128),
     Text(&'a str),
 }
 impl<'a> MainTokenPolicyValueRefV1<'a> {
@@ -14,6 +15,7 @@ impl<'a> MainTokenPolicyValueRefV1<'a> {
         match self {
             Self::Unit => MemberPayloadRefV1::Unit,
             Self::U64(v) => MemberPayloadRefV1::U64(v),
+            Self::U128(v) => MemberPayloadRefV1::U128(v),
             Self::Text(v) => MemberPayloadRefV1::Text(v),
         }
     }
@@ -35,6 +37,7 @@ impl<'a> MainTokenPolicyValueRefV1<'a> {
         match (self, value) {
             (Self::Unit, MainTokenPolicyValueV1::Unit) => true,
             (Self::U64(a), MainTokenPolicyValueV1::Unsigned(b)) => a == b,
+            (Self::U128(a), MainTokenPolicyValueV1::Unsigned128(b)) => a == b,
             (Self::Text(v), MainTokenPolicyValueV1::Text { utf8_bytes }) => {
                 v.len() as u64 == utf8_bytes
             }

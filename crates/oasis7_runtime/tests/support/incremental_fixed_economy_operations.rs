@@ -116,6 +116,7 @@ fn exercise_all_fixed_economy_columns_update_and_query(compressions: &[PageCompr
                 .unwrap();
             let after = match before {
                 FixedEconomyValueV1::U64(v) => FixedEconomyValueV1::U64(v.wrapping_add(1)),
+                FixedEconomyValueV1::U128(v) => FixedEconomyValueV1::U128(v.wrapping_add(1)),
                 FixedEconomyValueV1::I64(v) => {
                     FixedEconomyValueV1::I64(if v == i64::MIN { i64::MAX } else { i64::MIN })
                 }

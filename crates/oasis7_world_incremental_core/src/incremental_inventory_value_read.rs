@@ -74,6 +74,15 @@ impl<R: ValueNodeReader, C: FnMut() -> bool> InventoryValueReader<'_, '_, R, C> 
         self.fixed(value, key, semantic_bytes, MemberPayloadCodecV1::U64)
             .map(u64::from_be_bytes)
     }
+    pub fn unsigned_u128(
+        &mut self,
+        value: &[u8; 32],
+        key: &WorldFieldKeyV1,
+        semantic_bytes: u64,
+    ) -> Result<u128, ValueTreeError> {
+        self.fixed(value, key, semantic_bytes, MemberPayloadCodecV1::U128)
+            .map(u128::from_be_bytes)
+    }
     pub fn fixed<const N: usize>(
         &mut self,
         value: &[u8; 32],
