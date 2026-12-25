@@ -828,8 +828,18 @@ class PackageTests(unittest.TestCase):
     def test_actual_cold_entry_gates_bundle_and_probe_stays_out_of_delivery(self):
         workflow = (ROOT / ".github/workflows/ecs-packages.yml").read_text()
         native = workflow.split("  native:\n", 1)[1].split("  native-trusted:\n", 1)[0]
+        self.assertIn("ecs-workspace-cache/workspace-units.tar.zst", native)
+        self.assertNotIn("ecs-workspace-cache/workspace-units.tar.gz", native)
         probe = native.split("      - name: Compile actual cold entry integration probe\n", 1)[1].split("      - name:", 1)[0]
-        self.assertIn("cargo build --locked --profile ecs -p oasis7_game_client --example cold_entry_probe", probe)
+        normalized_probe = " ".join(probe.replace("\\\n", " ").split())
+        self.assertIn(
+            "cargo build --locked --profile ecs "
+            "-p oasis7_chain_runtime -p oasis7_launcher_backend -p oasis7_legacy_viewer_host -p oasis7_game_client "
+            "--example cold_entry_probe",
+            normalized_probe,
+        )
+        for pkg_name in ecs.PACKAGES.values():
+            self.assertIn(f"-p {pkg_name}", normalized_probe)
         self.assertNotIn("continue-on-error", probe)
         self.assertIn("ref: ${{ github.sha }}", native)
         self.assertIn("name: ecs-cold-entry-probe-stage", native)

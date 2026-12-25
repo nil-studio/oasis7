@@ -15,10 +15,17 @@ import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = '.github/workflows/ecs-packages.yml'
+ECS_CORE_PACKAGES = (
+    'oasis7_chain_runtime',
+    'oasis7_launcher_backend',
+    'oasis7_legacy_viewer_host',
+    'oasis7_game_client',
+)
 
 
 def load(name, filename):
@@ -53,7 +60,7 @@ class _NativeCacheArchive:
         return cls._BIN_CACHE
 
     @classmethod
-    def _invoke(cls, subcmd: str, *args: str, non_compact_pack: bool = False) -> dict:
+    def _invoke(cls, subcmd: str, *args: str, pack_op: bool = False) -> dict:
         proc = subprocess.run(
             [str(cls._bin()), 'cache-archive', subcmd, *args],
             capture_output=True, text=True,
@@ -62,7 +69,8 @@ class _NativeCacheArchive:
             msg = (proc.stderr or proc.stdout or f'cache-archive {subcmd} failed').strip()
             if msg.startswith('ci-cache-archive: '):
                 msg = msg[len('ci-cache-archive: '):]
-            if non_compact_pack and 'checksum or size changed while packing' in msg:
+            if pack_op and ('checksum or size changed while packing' in msg
+                            or 'compact archive source differs from its staged metadata' in msg):
                 raise OSError(msg)
             raise ValueError(msg)
         return json.loads(proc.stdout)
@@ -78,7 +86,7 @@ class _NativeCacheArchive:
         return json.loads(raw_bytes.decode('utf-8'))
 
     @classmethod
-    def pack_archive(cls, staged: Path, destination: Path, max_bytes: int = 10 * 1024 ** 3, *, compact: bool = False) -> dict:
+    def pack_archive(cls, staged: Path, destination: Path, max_bytes: int = 10 * 1024 ** 3, *, compact: bool = True) -> dict:
         extra = ('--compact',) if compact else ()
         return cls._invoke(
             'pack',
@@ -86,7 +94,7 @@ class _NativeCacheArchive:
             '--archive', str(destination),
             '--max-bytes', str(int(max_bytes)),
             *extra,
-            non_compact_pack=not compact,
+            pack_op=True,
         )
 
     @classmethod
@@ -99,6 +107,27 @@ class _NativeCacheArchive:
         )
 
     @classmethod
+    def unpack_and_restore(cls, archive_path: Path, destination: Path, root: Path, max_bytes: int = 10 * 1024 ** 3,
+                           *, consume_source: bool = False, unrelated_members=()) -> dict:
+        cmd = [
+            str(cls._bin()), 'cache-archive', 'unpack-restore',
+            '--archive', str(archive_path),
+            '--destination', str(destination),
+            '--root', str(root),
+            '--max-bytes', str(int(max_bytes)),
+            *(['--consume-source'] if consume_source else []),
+            *(tok for m in unrelated_members for tok in ('--unrelated-member', m)),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        text = (proc.stdout or '').strip()
+        if text.startswith('{'):
+            return json.loads(text)
+        if proc.returncode != 0:
+            msg = (proc.stderr or proc.stdout or 'cache-archive unpack-restore failed').strip().removeprefix('ci-cache-archive: ')
+            raise ValueError(msg)
+        raise ValueError('cache-archive unpack-restore produced invalid output')
+
+    @classmethod
     def upload_bound(cls, archive_path: Path, root: Path | None = None) -> dict:
         base = root if root is not None else ROOT
         return cls._invoke('upload-bound', '--archive', str(archive_path), '--root', str(base))
@@ -109,7 +138,7 @@ STAGING_BYTES = policy.FAMILIES['ecs']['staging_bytes']
 FAMILY_BYTES = policy.FAMILIES['ecs']['max_bytes']
 GENERATIONS = policy.FAMILIES['ecs']['keep_generations']
 ECS_KEY = policy.FAMILIES['ecs']['managed_pattern']
-ARCHIVE_NAME = archive_codec.ARCHIVE_NAME
+ARCHIVE_NAME = archive_codec.COMPACT_ARCHIVE_NAME
 MANIFEST_BYTES = archive_codec.MANIFEST_BYTES
 MAX_FILES = archive_codec.MAX_FILES
 
@@ -122,14 +151,142 @@ def temporary(path):
     return path
 
 
+def _no_symlink_walk(base: Path, raw_path: str) -> Path | None:
+    raw = Path(raw_path)
+    if raw.is_absolute():
+        cur = Path(raw.anchor)
+        parts = raw.parts[1:]
+    else:
+        cur = base
+        parts = raw.parts
+    for part in parts:
+        if part in ('', '.'):
+            continue
+        nxt = cur / part
+        if part != '..' and nxt.is_symlink():
+            return None
+        cur = nxt
+    if cur.is_symlink():
+        return None
+    return cur
+
+
+def _is_closed_file_only_custom_build(root: Path, target_root: Path, inputs: dict, manifest_name: str, exec_dirs) -> bool:
+    """Return True iff every executed build-script unit watched only captured regular files."""
+    if not exec_dirs:
+        return False
+    try:
+        manifest_dir = units._cache_path(root, manifest_name).parent
+    except ValueError:
+        return False
+    for dir_rel in exec_dirs:
+        try:
+            output_path = units._cache_path(target_root, dir_rel + '/output')
+        except ValueError:
+            return False
+        if not output_path.is_file():
+            return False
+        try:
+            lines = [ln.removesuffix('\r') for ln in output_path.read_text(encoding='utf-8').split('\n')]
+        except (OSError, UnicodeDecodeError):
+            return False
+        rerun_paths = []
+        for line in lines:
+            if line.startswith('cargo:rerun-if-changed='):
+                rerun_paths.append(line[len('cargo:rerun-if-changed='):])
+            elif line.startswith('cargo::rerun-if-changed='):
+                rerun_paths.append(line[len('cargo::rerun-if-changed='):])
+        if not rerun_paths:
+            return False
+        for raw_p in rerun_paths:
+            if not raw_p or '\x00' in raw_p:
+                return False
+            cand = _no_symlink_walk(manifest_dir, raw_p)
+            if cand is None:
+                return False
+            resolved = cand.resolve()
+            if not resolved.is_relative_to(root):
+                return False
+            rel = resolved.relative_to(root).as_posix()
+            if rel not in inputs:
+                return False
+            try:
+                verified = units._cache_path(root, rel)
+            except ValueError:
+                return False
+            if not verified.is_file():
+                return False
+    return True
+
+
+def _new_custom_build_tracker() -> dict:
+    return {'custom_builds': {}, 'proc_macros': {}, 'executed_dirs': {}}
+
+
+def _record_custom_build_message(root: Path, target_root: Path, state: dict, tracker: dict, message: dict) -> None:
+    reason = message.get('reason')
+    if reason == 'compiler-artifact':
+        manifest = Path(message.get('manifest_path', ''))
+        if not manifest.is_relative_to(root):
+            return
+        target = message.get('target') or {}
+        kinds_set = set(target.get('kind') or ())
+        if not kinds_set.intersection(('custom-build', 'proc-macro')):
+            return
+        src = Path(target.get('src_path', ''))
+        if not src.is_relative_to(root):
+            return
+        manifest_name = manifest.relative_to(root).as_posix()
+        source = src.relative_to(root).as_posix()
+        if 'proc-macro' in kinds_set:
+            pm = tracker['proc_macros'].setdefault(manifest_name, [])
+            if source not in pm:
+                pm.append(source)
+        if 'custom-build' in kinds_set:
+            pkg_id = message.get('package_id')
+            if isinstance(pkg_id, str):
+                cb = tracker['custom_builds'].setdefault(pkg_id, [])
+                pair = [manifest_name, source]
+                if pair not in cb:
+                    cb.append(pair)
+    elif reason == 'build-script-executed':
+        pkg_id = message.get('package_id')
+        if not isinstance(pkg_id, str) or pkg_id not in (state.get('packages') or {}):
+            return
+        out_dir = Path(message.get('out_dir', ''))
+        if out_dir.name == 'out' and out_dir.parent.is_relative_to(target_root):
+            dir_posix = out_dir.parent.relative_to(target_root).as_posix()
+            exec_dirs = tracker['executed_dirs'].setdefault(pkg_id, [])
+            if dir_posix not in exec_dirs:
+                exec_dirs.append(dir_posix)
+
+
+def _prune_closed_custom_build_observers(root: Path, state: dict, tracker: dict) -> None:
+    if not tracker['custom_builds'] or not isinstance(state.get('input_owners'), dict):
+        return
+    target_root = Path(state['target'])
+    inputs = state.get('inputs') or {}
+    for pkg_id, pairs in tracker['custom_builds'].items():
+        exec_dirs = tracker['executed_dirs'].get(pkg_id, ())
+        for manifest_name, source in pairs:
+            if source in tracker['proc_macros'].get(manifest_name, ()):
+                continue
+            if _is_closed_file_only_custom_build(root, target_root, inputs, manifest_name, exec_dirs):
+                owners = state['input_owners'].get(manifest_name)
+                if isinstance(owners, list) and source in owners:
+                    owners.remove(source)
+
+
 def build(command, env, state_path):
     state_path = temporary(state_path)
     started = time.monotonic()
     state = None
+    tracker = _new_custom_build_tracker()
     try:
         state = units.cache_begin(ROOT)
     except (OSError, ValueError) as error:
         print('ECS cache recording unavailable: ' + str(error), flush=True)
+    target_root = Path(state['target']) if state is not None and 'target' in state else (ROOT / 'target').resolve()
     local = []
     with subprocess.Popen([*command, '--message-format=json-render-diagnostics'], cwd=ROOT,
                           env=env, stdout=subprocess.PIPE, text=True) as process:
@@ -148,6 +305,7 @@ def build(command, env, state_path):
             if state is not None:
                 try:
                     units.cache_record(state, message)
+                    _record_custom_build_message(ROOT, target_root, state, tracker, message)
                 except (OSError, ValueError, KeyError, TypeError) as error:
                     state['error'] = str(error)
         status = process.wait()
@@ -156,6 +314,7 @@ def build(command, env, state_path):
     if state is not None and not state.get('error'):
         try:
             units.cache_finish(state)
+            _prune_closed_custom_build_observers(ROOT, state, tracker)
         except (OSError, ValueError) as error:
             state['error'] = str(error)
     try:
@@ -168,25 +327,93 @@ def build(command, env, state_path):
         print('ECS cache report unavailable: ' + str(error), flush=True)
 
 
+def _workspace_packages():
+    return json.loads(subprocess.check_output(
+        ['cargo', 'metadata', '--locked', '--no-deps', '--format-version=1'], cwd=ROOT, text=True))['packages']
+
+
+def ecs_closure_members(packages):
+    """Resolve the local normal/build dependency closure of the four ECS core packages."""
+    by_name = {
+        pkg['name']: pkg
+        for pkg in packages
+        if isinstance(pkg, dict) and isinstance(pkg.get('name'), str) and isinstance(pkg.get('manifest_path'), str)
+    }
+    if not set(ECS_CORE_PACKAGES).issubset(by_name):
+        return {str(Path(pkg['manifest_path']).relative_to(ROOT)) for pkg in packages if isinstance(pkg, dict) and 'manifest_path' in pkg}
+    visited = set()
+    stack = list(ECS_CORE_PACKAGES)
+    while stack:
+        current = stack.pop()
+        if current in visited:
+            continue
+        visited.add(current)
+        for dep in by_name[current].get('dependencies', ()):
+            if isinstance(dep, dict) and dep.get('kind') in (None, 'build') and dep.get('name') in by_name:
+                stack.append(dep['name'])
+    return {str(Path(by_name[name]['manifest_path']).relative_to(ROOT)) for name in visited}
+
+
+def unrelated_ecs_members():
+    packages = _workspace_packages()
+    selected = ecs_closure_members(packages)
+    all_manifests = {str(Path(p['manifest_path']).relative_to(ROOT)) for p in packages if isinstance(p, dict) and 'manifest_path' in p}
+    return all_manifests - selected
+
+
 def identity():
-    # Cargo source contents are validated by the unit manifest; source SHA is
-    # deliberately separate from the compatible build-configuration identity.
-    metadata = json.loads(subprocess.check_output(
-        ['cargo', 'metadata', '--locked', '--no-deps', '--format-version=1'], cwd=ROOT, text=True))
-    # A virtual workspace's root manifest is absent from metadata.packages,
-    # but owns the ECS profile and workspace dependencies. Always hash it.
-    # Workflow orchestration and capacity policy do not change compiled units;
-    # actual compiler environment and build/restore helpers remain below.
-    files = {'Cargo.toml', 'Cargo.lock', 'scripts/ci-ecs-cache.py',
-             'scripts/package-ecs.py', 'scripts/ci-test-artifacts.py'}
+    # Cargo source contents, Cargo.lock and member manifests are validated and
+    # retimed by unpack-restore; keep the restore prefix scoped to the ECS
+    # compile configuration and local dependency closure.
+    packages = _workspace_packages()
+    by_name = {
+        pkg['name']: pkg
+        for pkg in packages
+        if isinstance(pkg, dict) and isinstance(pkg.get('name'), str) and isinstance(pkg.get('manifest_path'), str)
+    }
+    has_full_ecs_closure = set(ECS_CORE_PACKAGES).issubset(by_name)
+    selected = ecs_closure_members(packages)
+    root_manifest_path = ROOT / 'Cargo.toml'
+    root_raw = root_manifest_path.read_text(encoding='utf-8')
+    try:
+        root_manifest = tomllib.loads(root_raw)
+        if has_full_ecs_closure and isinstance(root_manifest.get('workspace'), dict):
+            root_manifest['workspace'].pop('members', None)
+    except tomllib.TOMLDecodeError:
+        root_manifest = {'raw_sha256': units.digest(root_manifest_path)}
+    files = {'scripts/ci-ecs-cache.py', 'scripts/package-ecs.py'}
+    if not has_full_ecs_closure:
+        files.update(selected)
+        for fallback_file in ('Cargo.lock', 'scripts/ci-test-artifacts.py'):
+            if (ROOT / fallback_file).is_file():
+                files.add(fallback_file)
     if (ROOT / 'scripts/ci-cache-archive.py').is_file():
         files.add('scripts/ci-cache-archive.py')
-    files.update(str(Path(package['manifest_path']).relative_to(ROOT)) for package in metadata['packages'])
-    files.update(str(path.relative_to(ROOT)) for path in (ROOT / '.cargo').rglob('*') if path.is_file())
+    if (ROOT / '.cargo').is_dir():
+        files.update(str(path.relative_to(ROOT)) for path in (ROOT / '.cargo').rglob('*') if path.is_file())
     files.update(name for name in ('rust-toolchain', 'rust-toolchain.toml') if (ROOT / name).is_file())
+    dep_keys = ('name', 'rename', 'req', 'kind', 'target', 'optional', 'uses_default_features', 'source')
+    dependency_graph = {}
+    for pkg in packages:
+        rel_manifest = str(Path(pkg['manifest_path']).relative_to(ROOT))
+        if rel_manifest not in selected:
+            continue
+        pkg_name = pkg.get('name', rel_manifest)
+        deps = [
+            json.dumps({k: dep.get(k) for k in dep_keys} | {'features': sorted(dep.get('features', ()))}, sort_keys=True)
+            for dep in pkg.get('dependencies', ())
+            if isinstance(dep, dict) and dep.get('kind') in (None, 'build')
+        ]
+        features_tbl = {k: sorted(v) for k, v in sorted((pkg.get('features') or {}).items())} if isinstance(pkg.get('features'), dict) else {}
+        dependency_graph[pkg_name] = {'deps': sorted(deps), 'features': features_tbl}
     configuration = dict(rustc=subprocess.check_output(['rustc', '-vV'], text=True),
                          cargo=subprocess.check_output(['cargo', '-V'], text=True),
                          profile='ecs', features='default', target='native',
+                         cache_schema=units.CACHE_SCHEMA,
+                         archive_format='compact-zstd-v1',
+                         member_manifests=sorted(selected),
+                         root_manifest=root_manifest,
+                         dependency_graph=dependency_graph,
                          environment={key: value for key, value in os.environ.items()
                                       if (key.startswith(('CARGO_', 'RUST', 'CC_', 'CXX_', 'AR_', 'PKG_CONFIG'))
                                           or key in ('CC', 'CXX', 'AR', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS',
@@ -218,8 +445,8 @@ def archive_manifest(metadata):
     return archive_codec.archive_manifest(metadata, max_bytes=STAGING_BYTES)
 
 
-def pack_archive(staged, destination):
-    return archive_codec.pack_archive(staged, destination, max_bytes=STAGING_BYTES)
+def pack_archive(staged, destination, *, compact=False):
+    return archive_codec.pack_archive(staged, destination, max_bytes=STAGING_BYTES, compact=compact)
 
 
 def unpack_archive(archive, destination):
@@ -269,7 +496,7 @@ def stage_cache(args, budget, report):
         report.update(result, save=False)
         if not result.get('save'):
             return
-        report.update(pack_archive(staged, archive))
+        report.update(pack_archive(staged, archive, compact=True))
     report.update(upload_bound(archive))
     # Copying and compression can be significant. Do not reuse the preflight
     # inventory or its capacity observation as a reservation for this save.
@@ -296,9 +523,33 @@ def restore_cache(args, report):
     cache = units._cache_location(args.cache, ROOT, (ROOT / 'target').resolve())
     if not cache.is_dir() or set(path.name for path in cache.iterdir()) != {ARCHIVE_NAME}:
         raise ValueError('ECS cache archive is missing or contains extra files')
+    archive_path = cache / ARCHIVE_NAME
+    with archive_path.open('rb') as handle:
+        is_zstd = handle.read(4) == b'\x28\xb5\x2f\xfd'
     with tempfile.TemporaryDirectory(prefix='ecs-restore-', dir=cache.parent) as directory:
-        report.update(unpack_archive(cache / ARCHIVE_NAME, Path(directory)))
-        report.update(units.cache_restore(ROOT, Path(directory), STAGING_BYTES))
+        drop_fn = getattr(units, 'drop_vfs_page_cache', None)
+        if is_zstd:
+            outcome = archive_codec.unpack_and_restore(
+                archive_path, Path(directory), ROOT, max_bytes=STAGING_BYTES, consume_source=True,
+            )
+            if callable(drop_fn):
+                outcome['archive_page_cache_drop'] = drop_fn([archive_path], min_bytes=0)
+            if not outcome.get('restored') and outcome.get('reason') == 'Cargo configuration paths changed':
+                outcome.update(units.cache_restore(
+                    ROOT, Path(directory), STAGING_BYTES, consume_source=True,
+                    unrelated_members=unrelated_ecs_members,
+                ))
+        else:
+            outcome = unpack_archive(archive_path, Path(directory))
+            if callable(drop_fn):
+                outcome['archive_page_cache_drop'] = drop_fn([archive_path], min_bytes=0)
+            outcome.update(units.cache_restore(
+                ROOT, Path(directory), STAGING_BYTES, consume_source=True,
+                unrelated_members=unrelated_ecs_members,
+            ))
+        if callable(drop_fn) and outcome.get('restored'):
+            outcome['page_cache_drop'] = drop_fn([(ROOT / 'target').resolve()])
+    report.update(outcome)
 
 
 def observe_save(key, report):

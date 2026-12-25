@@ -257,7 +257,7 @@ jobs:
         if: needs.plan.outputs.standard_programs == 'true'
         continue-on-error: true
         run: |
-          printf 'archive=%s/ecs-workspace-cache/workspace-units.tar.gz\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
+          printf 'archive=%s/ecs-workspace-cache/workspace-units.tar.zst\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
           python3 scripts/ci-ecs-cache.py identity
       - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4
         id: ecs-workspace-cache
@@ -336,7 +336,9 @@ jobs:
           if [[ "$ECS_OPTIMIZATION" == size ]]; then
             config+=(--config 'profile.ecs.opt-level="s"' --config 'profile.ecs.package."*".opt-level=3')
           fi
-          env -u RUSTC_WRAPPER cargo build --locked --profile ecs -p oasis7_game_client --example cold_entry_probe "${config[@]}"
+          env -u RUSTC_WRAPPER cargo build --locked --profile ecs \
+            -p oasis7_chain_runtime -p oasis7_launcher_backend -p oasis7_legacy_viewer_host -p oasis7_game_client \
+            --example cold_entry_probe "${config[@]}"
           mkdir -p "$RUNNER_TEMP/ecs-cold-entry-probe"
           cp target/ecs/examples/cold_entry_probe "$RUNNER_TEMP/ecs-cold-entry-probe/cold_entry_probe"
           printf 'binary=%s/ecs-cold-entry-probe/cold_entry_probe\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"

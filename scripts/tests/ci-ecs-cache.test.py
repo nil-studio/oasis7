@@ -78,28 +78,74 @@ def fixture(root):
     assert result['save'], result
     cache = root / 'cache'
     cache.mkdir()
-    ecs.pack_archive(staged, cache / ecs.ARCHIVE_NAME)
+    ecs.pack_archive(staged, cache / ecs.ARCHIVE_NAME, compact=True)
     return checkout, state_path, staged, cache
 
 
 class EcsCacheTests(unittest.TestCase):
     def test_compilation_and_restore_inputs_control_identity(self):
+        self.assertEqual(ecs.ARCHIVE_NAME, 'workspace-units.tar.zst')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            files = ('Cargo.toml', 'Cargo.lock', 'crates/leaf/Cargo.toml',
-                     'scripts/ci-ecs-cache.py', 'scripts/package-ecs.py', 'scripts/ci-test-artifacts.py',
-                     '.cargo/config.toml', 'rust-toolchain.toml')
-            operational = (ecs.WORKFLOW, 'scripts/ci-cache-policy.py')
-            for name in (*files, *operational, 'crates/leaf/src/lib.rs'):
+            core_crates = tuple(f'crates/{pkg}/Cargo.toml' for pkg in ecs.ECS_CORE_PACKAGES)
+            files = (
+                'scripts/ci-ecs-cache.py',
+                'scripts/package-ecs.py',
+                '.cargo/config.toml',
+                'rust-toolchain.toml',
+            )
+            non_prefix_files = (
+                ecs.WORKFLOW,
+                'scripts/ci-cache-policy.py',
+                'Cargo.lock',
+                'scripts/ci-test-artifacts.py',
+                'crates/unrelated_tool/Cargo.toml',
+            )
+            for name in (*files, *non_prefix_files, *core_crates, 'crates/shared_dep/Cargo.toml', 'crates/leaf/src/lib.rs'):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('original')
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nmembers = ["crates/*"]\n[profile.ecs]\ninherits = "release"\nopt-level = 3\n',
+                encoding='utf-8',
+            )
             source, version = ['b' * 40], ['fixed version']
+            packages_state = [
+                {
+                    'name': ecs.ECS_CORE_PACKAGES[0],
+                    'manifest_path': str(root / core_crates[0]),
+                    'dependencies': [
+                        {'name': 'shared_dep', 'kind': None, 'features': ['fast'], 'uses_default_features': True},
+                        {'name': 'unrelated_tool', 'kind': 'dev', 'features': [], 'uses_default_features': True},
+                    ],
+                    'features': {'default': ['std']},
+                },
+                *(
+                    {
+                        'name': pkg,
+                        'manifest_path': str(root / f'crates/{pkg}/Cargo.toml'),
+                        'dependencies': [],
+                        'features': {},
+                    }
+                    for pkg in ecs.ECS_CORE_PACKAGES[1:]
+                ),
+                {
+                    'name': 'shared_dep',
+                    'manifest_path': str(root / 'crates/shared_dep/Cargo.toml'),
+                    'dependencies': [],
+                    'features': {'fast': []},
+                },
+                {
+                    'name': 'unrelated_tool',
+                    'manifest_path': str(root / 'crates/unrelated_tool/Cargo.toml'),
+                    'dependencies': [{'name': 'serde', 'kind': None, 'features': ['derive']}],
+                    'features': {},
+                },
+            ]
 
             def command_output(command, **kwargs):
                 if command[:2] == ['cargo', 'metadata']:
-                    # Virtual workspace roots own profiles but are not packages.
-                    return json.dumps({'packages': [{'manifest_path': str(root / 'crates/leaf/Cargo.toml')}]})
+                    return json.dumps({'packages': packages_state})
                 if command[0] in ('rustc', 'cargo'):
                     return command[0] + ' ' + version[0]
                 if command[:2] == ['git', 'rev-parse']:
@@ -108,14 +154,37 @@ class EcsCacheTests(unittest.TestCase):
 
             with patch.object(ecs, 'ROOT', root), patch.dict(os.environ, {}, clear=True), \
                     patch.object(ecs.subprocess, 'check_output', side_effect=command_output):
+                self.assertEqual(ecs.unrelated_ecs_members(), {'crates/unrelated_tool/Cargo.toml'})
                 baseline = ecs.identity()
-                for name in (*files, *operational):
+                for name in (*files, *non_prefix_files):
                     with self.subTest(path=name):
                         (root / name).write_text('changed')
                         changed = ecs.identity()
-                        self.assertEqual(changed['prefix'] == baseline['prefix'], name in operational)
+                        self.assertEqual(changed['prefix'] == baseline['prefix'], name in non_prefix_files)
                         self.assertTrue(changed['key'].endswith('-' + 'b' * 40))
                         (root / name).write_text('original')
+                # Workspace member list edits alone do not rotate ECS prefix, whereas [profile.ecs] edits do.
+                (root / 'Cargo.toml').write_text(
+                    '[workspace]\nmembers = ["crates/*", "tools/*"]\n[profile.ecs]\ninherits = "release"\nopt-level = 3\n',
+                    encoding='utf-8',
+                )
+                self.assertEqual(ecs.identity()['prefix'], baseline['prefix'])
+                (root / 'Cargo.toml').write_text(
+                    '[workspace]\nmembers = ["crates/*"]\n[profile.ecs]\ninherits = "release"\nopt-level = 2\n',
+                    encoding='utf-8',
+                )
+                self.assertNotEqual(ecs.identity()['prefix'], baseline['prefix'])
+                (root / 'Cargo.toml').write_text(
+                    '[workspace]\nmembers = ["crates/*"]\n[profile.ecs]\ninherits = "release"\nopt-level = 3\n',
+                    encoding='utf-8',
+                )
+                # Dev-only or unrelated crate dependency edits do not rotate prefix; normal closure dependency edits do.
+                packages_state[-1]['dependencies'].append({'name': 'rand', 'kind': None, 'features': []})
+                packages_state[0]['dependencies'].append({'name': 'proptest', 'kind': 'dev', 'features': []})
+                self.assertEqual(ecs.identity()['prefix'], baseline['prefix'])
+                packages_state[0]['dependencies'][0]['features'] = ['fast', 'extra']
+                self.assertNotEqual(ecs.identity()['prefix'], baseline['prefix'])
+                packages_state[0]['dependencies'][0]['features'] = ['fast']
                 source[0] = 'c' * 40
                 (root / 'crates/leaf/src/lib.rs').write_text('changed source')
                 self.assertEqual(ecs.identity()['prefix'], baseline['prefix'])
@@ -373,7 +442,12 @@ class EcsArchiveTests(unittest.TestCase):
             workspace.mkdir()
             archive = base / ('long-' + 'a' * 100) / ('long-' + 'b' * 100) / ecs.ARCHIVE_NAME
             archive.parent.mkdir(parents=True)
-            archive.write_bytes(gzip.compress(os.urandom(256 * 1024), compresslevel=1, mtime=0))
+            archive.write_bytes(subprocess.run(
+                ['zstd', '-q', '-1', '--check', '-c'],
+                input=os.urandom(256 * 1024),
+                check=True,
+                capture_output=True,
+            ).stdout)
             with patch.object(ecs, 'ROOT', workspace), \
                  patch.dict(os.environ, GITHUB_WORKSPACE=str(workspace)):
                 bound = ecs.upload_bound(archive)
@@ -393,20 +467,30 @@ class EcsArchiveTests(unittest.TestCase):
                            (tarfile.REGTYPE, 'manifest.json')]:
             with self.subTest(kind=kind, name=name), tempfile.TemporaryDirectory() as directory:
                 checkout, _, staged, cache = fixture(Path(directory))
-                metadata = (staged / 'manifest.json').read_bytes()
-                with gzip.open(cache / ecs.ARCHIVE_NAME, 'wb') as stream:
-                    manifest_header = tarfile.TarInfo('manifest.json')
-                    manifest_header.size = len(metadata)
-                    stream.write(manifest_header.tobuf(tarfile.USTAR_FORMAT))
-                    stream.write(metadata + b'\0' * (-len(metadata) % 512))
-                    header = tarfile.TarInfo(name)
-                    header.type, header.size = kind, 1024 ** 3
-                    stream.write(header.tobuf(tarfile.USTAR_FORMAT))
+                manifest_obj = json.loads((staged / 'manifest.json').read_text())
+                manifest_obj['archive'] = {'version': 1, 'aliases': {}}
+                metadata = (json.dumps(manifest_obj, sort_keys=True) + '\n').encode()
+                manifest_header = tarfile.TarInfo('manifest.json')
+                manifest_header.size = len(metadata)
+                header = tarfile.TarInfo(name)
+                header.type, header.size = kind, 1024 ** 3
+                tar_bytes = (
+                    manifest_header.tobuf(tarfile.USTAR_FORMAT)
+                    + metadata + b'\0' * (-len(metadata) % 512)
+                    + header.tobuf(tarfile.USTAR_FORMAT)
+                )
+                (cache / ecs.ARCHIVE_NAME).write_bytes(subprocess.run(
+                    ['zstd', '-q', '-3', '--check', '-c'],
+                    input=tar_bytes,
+                    check=True,
+                    capture_output=True,
+                ).stdout)
                 shutil.rmtree(checkout / 'target')
                 output = Path(directory) / 'unpacked'
                 output.mkdir()
-                with self.assertRaises(ValueError):
+                with self.assertRaises(ValueError) as err:
                     ecs.unpack_archive(cache / ecs.ARCHIVE_NAME, output)
+                self.assertNotIn('decompression or checksum failed', str(err.exception))
                 self.assertFalse((checkout / 'target').exists())
                 self.assertFalse((Path(directory) / 'escape').exists())
 
@@ -434,15 +518,70 @@ class EcsArchiveTests(unittest.TestCase):
                 if damage == 'truncated':
                     value = value[:-8]
                 elif damage == 'extra':
-                    value += gzip.compress(b'not part of the bounded archive')
+                    value += value
                 else:
                     value = value[:-8] + b'bad-crc!'
                 archive.write_bytes(value)
                 shutil.rmtree(checkout / 'target')
                 args = SimpleNamespace(cache=cache, requested_key=KEY, matched_key=KEY, cache_hit='true')
-                with patch.object(ecs, 'ROOT', checkout), self.assertRaises((ValueError, OSError, EOFError)):
-                    ecs.restore_cache(args, {})
+                report = {}
+                with patch.object(ecs, 'ROOT', checkout):
+                    try:
+                        ecs.restore_cache(args, report)
+                    except (ValueError, OSError, EOFError):
+                        report['restored'] = False
+                self.assertFalse(report.get('restored'))
                 self.assertFalse((checkout / 'target').exists())
+
+    def test_compact_archive_deduplicates_hardlinks_and_tolerates_unrelated_new_member(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            checkout, _, staged, cache = fixture(base)
+            # Link a public executable to the same inode as its deps unit and repack.
+            (checkout / 'crates/tiny/src').mkdir(parents=True)
+            (checkout / 'crates/tiny/Cargo.toml').write_text('[package]\nname="tiny"\nversion="0.1.0"\n')
+            (checkout / 'crates/tiny/src/lib.rs').write_text('pub fn tiny() {}\n')
+            pub_copy = checkout / 'target/ecs/tiny_pub'
+            os.link(checkout / 'target/ecs/deps/libtiny-1234567890abcdef.rlib', pub_copy)
+            state = ecs.units.cache_begin(checkout)
+            state.update(
+                packages={'tiny': str(checkout / 'crates/tiny/Cargo.toml')},
+                files=['ecs/deps/libtiny-1234567890abcdef.rlib', 'ecs/tiny_pub'],
+                directories=['ecs/.fingerprint/tiny-1234567890abcdef'],
+            )
+            ecs.units.cache_finish(state)
+            state['input_owners'] = {'crates/tiny/Cargo.toml': []}
+            staged2 = base / 'staged2'
+            self.assertTrue(ecs.units.cache_stage(state, staged2, ecs.STAGING_BYTES)['save'])
+            packed = ecs.pack_archive(staged2, cache / ecs.ARCHIVE_NAME, compact=True)
+            self.assertEqual(packed['archive_codec'], 'zstd')
+            self.assertEqual(packed['archive_alias_count'], 1)
+            self.assertGreater(packed['archive_deduplicated_bytes'], 0)
+
+            # Adding an unrelated workspace crate succeeds when listed in unrelated_ecs_members,
+            # while an owned/unknown new Cargo.toml still fails closed.
+            shutil.rmtree(checkout / 'target')
+            (checkout / 'crates/unrelated/src').mkdir(parents=True)
+            (checkout / 'crates/unrelated/Cargo.toml').write_text('[package]\nname="unrelated"\nversion="0.1.0"\n')
+            (checkout / 'crates/unrelated/src/lib.rs').write_text('pub fn f() {}\n')
+            args = SimpleNamespace(cache=cache, requested_key=KEY, matched_key=KEY, cache_hit='false')
+            with patch.object(ecs, 'ROOT', checkout), \
+                 patch.object(ecs, 'unrelated_ecs_members', return_value=set()):
+                rejected = {}
+                ecs.restore_cache(args, rejected)
+            self.assertFalse(rejected['restored'])
+            self.assertEqual(rejected.get('reason'), 'Cargo configuration paths changed')
+            self.assertFalse((checkout / 'target').exists())
+
+            with patch.object(ecs, 'ROOT', checkout), \
+                 patch.object(ecs, 'unrelated_ecs_members', return_value={'crates/unrelated/Cargo.toml'}):
+                accepted = {}
+                ecs.restore_cache(args, accepted)
+            self.assertTrue(accepted['restored'], accepted)
+            self.assertTrue(os.path.samefile(
+                checkout / 'target/ecs/deps/libtiny-1234567890abcdef.rlib',
+                checkout / 'target/ecs/tiny_pub',
+            ))
 
     def test_source_path_changes_and_payload_hash_mismatch_are_cache_misses(self):
         for change in ('new-source', 'payload'):
@@ -451,15 +590,26 @@ class EcsArchiveTests(unittest.TestCase):
                 if change == 'new-source':
                     (checkout / 'src' / 'new.rs').write_text('// newly tracked input')
                 else:
-                    payload = staged / 'target/ecs/deps/libtiny-1234567890abcdef.rlib'
-                    data = payload.read_bytes()
-                    payload.write_bytes(b'X' + data[1:])
-                    ecs.pack_archive(staged, cache / ecs.ARCHIVE_NAME)
+                    archive_file = cache / ecs.ARCHIVE_NAME
+                    raw_tar = bytearray(subprocess.check_output(['zstd', '-dc', str(archive_file)]))
+                    original = (staged / 'target/ecs/deps/libtiny-1234567890abcdef.rlib').read_bytes()
+                    offset = raw_tar.index(original)
+                    raw_tar[offset] ^= 0x5A
+                    compressed = subprocess.run(
+                        ['zstd', '-q', '-3', '--check', '-c'],
+                        input=bytes(raw_tar),
+                        check=True,
+                        capture_output=True,
+                    ).stdout
+                    archive_file.write_bytes(compressed)
                 shutil.rmtree(checkout / 'target')
                 args = SimpleNamespace(cache=cache, requested_key=KEY, matched_key=KEY, cache_hit='true')
+                report = {}
                 with patch.object(ecs, 'ROOT', checkout):
-                    report = {}
-                    ecs.restore_cache(args, report)
+                    try:
+                        ecs.restore_cache(args, report)
+                    except ValueError:
+                        report['restored'] = False
                 self.assertFalse(report['restored'])
                 self.assertFalse((checkout / 'target').exists())
 
@@ -578,6 +728,117 @@ class RealCargoArchiveTests(unittest.TestCase):
                                 ecs.stage_cache(SimpleNamespace(cache=base / 'consumer-cache',
                                     state=consumer_state, preview=True), 10_000_000_000, restaged)
                             self.assertIs(restaged.get('would_save'), True, restaged)
+
+    def test_closed_file_only_custom_build_is_pruned_while_directory_unscoped_and_proc_macro_stay_observers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            checkout, target, cache = base / 'checkout', base / 'checkout/target', base / 'cache'
+            sources = {
+                'Cargo.toml': '[workspace]\nmembers=["base", "leaf", "unscoped"]\nresolver="2"\n'
+                              '[profile.ecs]\ninherits="dev"\ndebug=0\nincremental=false\n',
+                'base/Cargo.toml': '[package]\nname="ecs_cache_base"\nversion="0.1.0"\nedition="2021"\n',
+                'base/build.rs': (
+                    'fn main() {\n'
+                    '    println!("cargo:rerun-if-changed=build.rs");\n'
+                    '    println!("cargo:rerun-if-changed=../Cargo.lock");\n'
+                    '}\n'
+                ),
+                'base/src/lib.rs': 'pub fn value() -> u32 { 7 }\n',
+                'leaf/Cargo.toml': '[package]\nname="ecs_cache_leaf"\nversion="0.1.0"\nedition="2021"\n'
+                                   '[dependencies]\necs_cache_base={path="../base"}\n',
+                'leaf/src/lib.rs': 'pub fn value() -> u32 { ecs_cache_base::value() }\n',
+                'unscoped/Cargo.toml': '[package]\nname="ecs_unscoped"\nversion="0.1.0"\nedition="2021"\n',
+                'unscoped/build.rs': 'fn main() {}\n',
+                'unscoped/src/lib.rs': 'pub fn u() -> u32 { 1 }\n',
+            }
+            for name, content in sources.items():
+                path = checkout / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            toolchain = tomllib.loads((ROOT / 'rust-toolchain.toml').read_text())['toolchain']['channel']
+            env = dict(os.environ, CARGO_INCREMENTAL='0', RUSTUP_TOOLCHAIN=toolchain)
+            for name in ('CARGO_TARGET_DIR', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER'):
+                env.pop(name, None)
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=checkout,
+                           env=env, check=True, capture_output=True)
+
+            # Build only base + leaf so unscoped build.rs does not pollute the closed-set cache test.
+            cmd_scoped = ['cargo', 'build', '-p', 'ecs_cache_base', '-p', 'ecs_cache_leaf',
+                          '--offline', '--locked', '--profile', 'ecs', '--target-dir', str(target)]
+            state_path = base / 'producer/state.json'
+            with patch.object(ecs, 'ROOT', checkout):
+                ecs.build(cmd_scoped, env, state_path)
+                recorded = json.loads(state_path.read_text())
+                self.assertEqual(recorded['input_owners']['base/Cargo.toml'], [])
+                with patch.object(ecs, 'identity', return_value={'key': KEY}), \
+                     patch.object(ecs, 'api_client', return_value=(maintenance, capacity_api())):
+                    staged = {'save': False}
+                    ecs.stage_cache(SimpleNamespace(cache=cache, state=state_path, preview=True),
+                                    10_000_000_000, staged)
+                self.assertIs(staged.get('would_save'), True, staged)
+                # Adding a brand-new source file in leaf must NOT touch/invalidate base!
+                shutil.rmtree(target)
+                (checkout / 'leaf/src/extra_note.rs').write_text('// unrelated new file in leaf\n')
+                restored = {}
+                ecs.restore_cache(SimpleNamespace(cache=cache, requested_key=KEY,
+                                                  matched_key=KEY, cache_hit='false'), restored)
+                self.assertTrue(restored['restored'], restored)
+                consumer_state = base / 'consumer/state.json'
+                ecs.build(cmd_scoped, env, consumer_state)
+                consumer = json.loads(consumer_state.with_name('ecs-units.json').read_text())
+                fresh_by_name = {
+                    (u['target']['name'], tuple(u['target']['kind'])): u['fresh']
+                    for u in consumer['units']
+                }
+                self.assertTrue(fresh_by_name[('ecs_cache_base', ('lib',))], fresh_by_name)
+                self.assertTrue(fresh_by_name[('build-script-build', ('custom-build',))], fresh_by_name)
+
+                # Unscoped build.rs (0 rerun-if-changed) MUST remain an input_owners observer.
+                unscoped_state = base / 'unscoped/state.json'
+                ecs.build(['cargo', 'build', '-p', 'ecs_unscoped', '--offline', '--locked',
+                           '--profile', 'ecs', '--target-dir', str(target)], env, unscoped_state)
+                unscoped_doc = json.loads(unscoped_state.read_text())
+                self.assertEqual(unscoped_doc['input_owners']['unscoped/Cargo.toml'], ['unscoped/build.rs'])
+
+            # Boundary negative checks: directory, missing path, external path, symlink traversal, and proc-macro stay observers.
+            inputs = recorded['inputs']
+            bdir = target / 'ecs/build/fake-0123456789abcdef'
+            bdir.mkdir(parents=True, exist_ok=True)
+            out_file = bdir / 'output'
+            outside_file = base / 'outside.txt'
+            outside_file.write_text('outside')
+            sym_dir = checkout / 'base/sym_dir'
+            sym_dir.symlink_to(checkout)
+            try:
+                for bad_line in (
+                    'cargo:rerun-if-changed=src',
+                    'cargo:rerun-if-changed=missing.proto',
+                    f'cargo:rerun-if-changed={outside_file}',
+                    'cargo:rerun-if-changed=sym_dir/Cargo.lock',
+                ):
+                    out_file.write_text(bad_line + '\n', encoding='utf-8')
+                    self.assertFalse(ecs._is_closed_file_only_custom_build(
+                        checkout, target, inputs, 'base/Cargo.toml', ['ecs/build/fake-0123456789abcdef'],
+                    ), bad_line)
+            finally:
+                sym_dir.unlink()
+
+            out_file.write_text('cargo:rerun-if-changed=build.rs\r\n', encoding='utf-8')
+            self.assertTrue(ecs._is_closed_file_only_custom_build(
+                checkout, target, inputs, 'base/Cargo.toml', ['ecs/build/fake-0123456789abcdef'],
+            ))
+            pm_state = {
+                'target': str(target),
+                'inputs': inputs,
+                'input_owners': {'base/Cargo.toml': ['base/build.rs']},
+            }
+            pm_tracker = {
+                'custom_builds': {'pkg1': [['base/Cargo.toml', 'base/build.rs']]},
+                'proc_macros': {'base/Cargo.toml': ['base/build.rs']},
+                'executed_dirs': {'pkg1': ['ecs/build/fake-0123456789abcdef']},
+            }
+            ecs._prune_closed_custom_build_observers(checkout, pm_state, pm_tracker)
+            self.assertEqual(pm_state['input_owners']['base/Cargo.toml'], ['base/build.rs'])
 
 
 if __name__ == '__main__':

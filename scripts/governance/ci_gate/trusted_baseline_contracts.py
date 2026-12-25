@@ -40,6 +40,7 @@ EVOLVING_POLICY_TESTS = frozenset({
     "scripts/tests/ci-cache-maintenance.test.py",
     "scripts/tests/ci-cache-policy.test.py",
     "scripts/tests/ci-contract-jobs.test.py",
+    "scripts/tests/ci-ecs-cache.test.py",
     "scripts/tests/ci-formal-process.test.py",
     "scripts/tests/ci-full-result.test.py",
     "scripts/tests/ci-hosted-login-package.test.py",
@@ -89,6 +90,13 @@ FIXED_TESTS: dict[str, list[str]] = {
         "TestContractJobs.test_rejects_symlink_parent_directory",
         "TestContractJobs.test_rejects_symlink_workflow",
         "TestContractJobs.test_rejects_unknown_or_missing_group_in_scope_config",
+    ],
+    "scripts/tests/ci-ecs-cache.test.py": [
+        "EcsCacheTests.test_corrupt_cache_falls_back",
+        "EcsCacheTests.test_inventory_failure_prevents_quota_fallback",
+        "EcsCacheTests.test_missing_budget_invalid_quota_or_rate_limits_never_fallback",
+        "EcsCacheTests.test_only_current_trusted_main_writer_can_stage",
+        "EcsCacheTests.test_unrelated_caches_exhaust_repository_quota",
     ],
     "scripts/tests/ci-formal-process.test.py": [
         "Transition.test_selected_requires_real_success_and_not_selected_requires_skip",

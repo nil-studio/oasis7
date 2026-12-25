@@ -554,6 +554,95 @@ class Attempts(unittest.TestCase):
             self.verify()
         self.assertEqual(self.api.downloads, [])
 
+    def test_wait_fails_fast_without_sleeping_when_active_attempt_already_has_failed_job(self):
+        for conclusion in ("failure", "cancelled", "timed_out", "startup_failure", "action_required"):
+            with self.subTest(conclusion=conclusion):
+                doomed = dict(self.green, id=43, run_attempt=1, status="in_progress", conclusion=None,
+                              created_at="2026-10-30T11:00:00Z", run_started_at="2026-10-30T11:00:00Z",
+                              updated_at="2026-10-30T11:15:00Z")
+                self.api.runs = [self.green, doomed]
+                self.api.jobs[(43, 1)] = [
+                    dict(id=91, name="oasis7-test-build-trusted", run_attempt=1, status="completed", conclusion=conclusion),
+                    dict(id=92, name="full-regression (core)", run_attempt=1, status="in_progress", conclusion=None),
+                ]
+                with mock.patch.object(module.time, "sleep") as sleep:
+                    with self.assertRaisesRegex(ValueError, "no successful complete result"):
+                        self.wait()
+                    sleep.assert_not_called()
+
+    def test_wait_stops_polling_early_when_job_fails_mid_run_and_tracks_rerun_attempt(self):
+        active = dict(self.green, id=43, run_attempt=1, status="in_progress", conclusion=None,
+                      created_at="2026-10-30T11:00:00Z", run_started_at="2026-10-30T11:00:00Z",
+                      updated_at="2026-10-30T11:05:00Z")
+        self.api.runs = [self.green, active]
+        self.api.jobs[(43, 1)] = [
+            dict(id=91, name="oasis7-test-build-trusted", run_attempt=1, status="in_progress", conclusion=None),
+            dict(id=92, name="full-regression (core)", run_attempt=1, status="in_progress", conclusion=None),
+        ]
+
+        def fail_first_job(_):
+            self.api.jobs[(43, 1)][0].update(status="completed", conclusion="failure")
+
+        with mock.patch.object(module.time, "sleep", side_effect=fail_first_job) as sleep:
+            with self.assertRaisesRegex(ValueError, "no successful complete result"):
+                self.wait()
+            sleep.assert_called_once()
+
+        # If attempt 1 failed jobs exist in history, an active rerun attempt 2 is still waited on and verified.
+        active.update(run_attempt=2, status="in_progress", conclusion=None,
+                      run_started_at="2026-10-30T11:20:00Z", updated_at="2026-10-30T11:20:00Z")
+        receipt43 = copy.deepcopy(self.receipt)
+        receipt43["context"].update(run_id=43, run_attempt=2)
+        gate43 = copy.deepcopy(self.gate)
+        for job in gate43:
+            job.update(run_id=43, run_attempt=2)
+        self.api.jobs[(43, 2)] = [
+            dict(id=93, name="oasis7-test-build-trusted", run_attempt=1, status="completed", conclusion="failure"),
+            dict(id=94, name="oasis7-test-build-trusted", run_attempt=2, status="in_progress", conclusion=None),
+        ]
+
+        def finish_rerun(_):
+            active.update(status="completed", conclusion="success")
+            self.api.jobs[(43, 2)] = gate43
+            self.api.artifacts[43] = [{"id": 4302, "name": "ci-full-result-43-2", "expired": False}]
+            self.api.payloads[4302] = receipt43
+
+        with mock.patch.object(module.time, "sleep", side_effect=finish_rerun) as sleep:
+            verified = self.wait()
+            self.assertEqual((verified["context"]["run_id"], verified["context"]["run_attempt"]), (43, 2))
+            sleep.assert_called_once()
+
+    def test_wait_waits_for_newer_healthy_attempt_superseding_older_doomed_active_run(self):
+        older_doomed = dict(self.green, id=43, run_attempt=1, status="in_progress", conclusion=None,
+                            created_at="2026-10-30T10:45:00Z", run_started_at="2026-10-30T10:45:00Z",
+                            updated_at="2026-10-30T11:10:00Z")
+        newer_healthy = dict(self.green, id=44, run_attempt=1, status="in_progress", conclusion=None,
+                             created_at="2026-10-30T11:00:00Z", run_started_at="2026-10-30T11:00:00Z",
+                             updated_at="2026-10-30T11:05:00Z")
+        self.api.runs = [self.green, older_doomed, newer_healthy]
+        self.api.jobs[(43, 1)] = [
+            dict(id=91, name="oasis7-test-build-trusted", run_attempt=1, status="completed", conclusion="failure"),
+        ]
+        self.api.jobs[(44, 1)] = [
+            dict(id=95, name="full-regression (core)", run_attempt=1, status="in_progress", conclusion=None),
+        ]
+        receipt44 = copy.deepcopy(self.receipt)
+        receipt44["context"].update(run_id=44, run_attempt=1)
+        gate44 = copy.deepcopy(self.gate)
+        for job in gate44:
+            job.update(run_id=44, run_attempt=1)
+
+        def finish_newer(_):
+            newer_healthy.update(status="completed", conclusion="success", updated_at="2026-10-30T11:30:00Z")
+            self.api.jobs[(44, 1)] = gate44
+            self.api.artifacts[44] = [{"id": 4401, "name": "ci-full-result-44-1", "expired": False}]
+            self.api.payloads[4401] = receipt44
+
+        with mock.patch.object(module.time, "sleep", side_effect=finish_newer) as sleep:
+            verified = self.wait()
+            self.assertEqual((verified["context"]["run_id"], verified["context"]["run_attempt"]), (44, 1))
+            sleep.assert_called_once()
+
     def diagnostic_attempt(self, name="codeql-rust-model-diagnostic"):
         run = dict(self.green, id=43, event="workflow_dispatch", head_sha=B,
                    created_at="2026-10-30T11:00:00Z", run_started_at="2026-10-30T11:00:00Z",
