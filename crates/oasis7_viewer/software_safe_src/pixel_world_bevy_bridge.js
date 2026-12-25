@@ -27,6 +27,14 @@ import {
   drawStormIsobarShockwaveField,
 } from "./pixel_world_blueprint_holodeck.js";
 import {
+  shouldShowEngineeringAxesInView,
+  drawCinematicAnamorphicScopeOverlay,
+  drawCinematicNarrativeCommandArc,
+  drawCinematicStarlightAndChiaroscuro,
+  resolveCinematicCrisisOrGoalTarget,
+  resolveCinematicHeroTarget,
+} from "./pixel_world_cinematic_director.js";
+import {
   drawOrbitalSatelliteVitalChip,
   drawPioneerPolarSurveyRose,
 } from "./pixel_world_visual_craft.js";
@@ -371,6 +379,7 @@ function drawBridgeFrame(
   context.clearRect(0, 0, width, height);
 
   drawPlanetaryAtmosphereAndContours(context, renderState, width, height, cameraState);
+  drawCinematicStarlightAndChiaroscuro(context, renderState, width, height, cameraState, animationMs);
   drawWorldLockedCartographicGrid(context, renderState, width, height, cameraState);
   drawMacroPlanetarySectorFrame(context, renderState, width, height, cameraState, isZh);
   drawTacticalCoordinateAxes(context, renderState, width, height, cameraState, pointerPoint, hoverSelection, activeFramePillRects);
@@ -508,6 +517,7 @@ function drawBridgeFrame(
   }
 
   context.globalAlpha = 1;
+  drawCinematicNarrativeCommandArc(context, renderState, width, height, cameraState, animationMs, isZh);
   drawSelectedEntityFocalReticle(context, renderState, width, height, cameraState, animationMs);
   drawUnifiedEntityTelemetryPlaques(
     context,
@@ -539,7 +549,10 @@ function drawBridgeFrame(
     onlySelected: activeFrameDensityBudget.onlySelectedWayfinder,
   });
   activeFramePillRects = null;
-  drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh, pointerPoint, hoverSelection);
+  drawCinematicAnamorphicScopeOverlay(context, renderState, width, height, cameraState, activeFrameDensityBudget.stageInfo, isZh, pointerPoint, hoverSelection);
+  drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh, pointerPoint, hoverSelection, {
+    suppressLockedCoord: !shouldShowEngineeringAxesInView(renderState, pointerPoint, hoverSelection),
+  });
 }
 
 export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
@@ -555,6 +568,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
   let boundDblClick = null;
   let boundLegendFilter = null;
   let boundDensityListener = null;
+  let boundCinematicListener = null;
   let activeSpotlightFilter = null;
   let activeDensityMode = "auto";
   let lastHoverId = null;
@@ -912,8 +926,12 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     if (boundDensityListener && typeof window !== "undefined") {
       window.removeEventListener("oasis7:pixel-world-density-mode", boundDensityListener);
     }
+    if (boundCinematicListener && typeof window !== "undefined") {
+      window.removeEventListener("oasis7:pixel-world-cinematic-state", boundCinematicListener);
+    }
     boundLegendFilter = null;
     boundDensityListener = null;
+    boundCinematicListener = null;
     activeSpotlightFilter = null;
     dragState = null;
     suppressNextClick = false;
@@ -1042,8 +1060,10 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
         activeDensityMode = normalizeDensityMode(ev?.detail?.mode);
         renderCurrentFrame();
       };
+      boundCinematicListener = () => renderCurrentFrame();
       window.addEventListener("oasis7:pixel-world-legend-filter", boundLegendFilter);
       window.addEventListener("oasis7:pixel-world-density-mode", boundDensityListener);
+      window.addEventListener("oasis7:pixel-world-cinematic-state", boundCinematicListener);
     }
   }
 
@@ -1122,6 +1142,20 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       renderCurrentFrame();
       emitCameraState();
       return true;
+    },
+    frameCinematicShot(shotKind = "hero") {
+      if (!mountedCanvas || !lastRenderState) return false;
+      const hero = resolveCinematicHeroTarget(lastRenderState);
+      const target = shotKind === "crisis"
+        ? resolveCinematicCrisisOrGoalTarget(lastRenderState, hero)
+        : hero;
+      if (!target?.pos) return false;
+      cameraState = { ...cameraState, zoom: shotKind === "crisis" ? 1.48 : 1.72 };
+      const ok = centerCameraOnWorldPos(target.pos);
+      if (target.id && ["agent", "location", "spatial_crisis", "site_beacon", "module_visual"].includes(target.kind)) {
+        emit({ type: "select_entity", selection: { kind: target.kind, id: target.id } });
+      }
+      return ok;
     },
     panToRatio(ratioX, ratioY) {
       if (!mountedCanvas) return;

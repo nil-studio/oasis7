@@ -1,3 +1,4 @@
+import { isCinematicFocusModeActive } from "./pixel_world_cinematic_director.js";
 // Pure Canvas2D Development-Stage-Aware (Pioneer / Industrial / Metropolis)
 // & Post-Zoom Progressive Information Density Governor:
 // - Classifies the live world footprint into 3 deterministic civilization stages:
@@ -152,28 +153,38 @@ export function resolveStageAwareDensityPlan(
   const pioneerAutoEnriched = isAuto && isPioneer && profile.zoom >= 0.85;
   const useUnifiedPlaques = base.useUnifiedPlaques || pioneerAutoEnriched;
 
-  // Midgame Industrial Focal Spotlight (118% - 154% upper-Tactical transition):
-  // Smoothly promotes ONLY the Selected/Hovered entity and Active Command Rover
-  // to 2-row avionics plaques before the full 155% Close-Up cluster expansion.
-  const industrialFocalSpotlight = isAuto
+  const cinematicMode = isCinematicFocusModeActive(renderState);
+
+  // Midgame Industrial Focal Spotlight (118% - 154% upper-Tactical transition)
+  // OR Cinematic Hero Narrative Spotlight (>= 85% across Industrial & Metropolis):
+  // Promotes the Selected/Hovered entity and Active Command Hero Rover to 2-row
+  // glassmorphic avionics plaques so the protagonist shines on stage!
+  const cinematicHeroSpotlight = isAuto
+    && cinematicMode
+    && !useUnifiedPlaques
+    && profile.zoom >= 0.85;
+  const industrialFocalSpotlight = (
+    isAuto
     && isIndustrial
     && !useUnifiedPlaques
     && profile.zoom >= 1.18
-    && profile.zoom < 1.55;
+    && profile.zoom < 1.55
+  ) || cinematicHeroSpotlight;
 
   // Late Metropolis Orbital Constellation (< 82% Macro zoom in Auto mode):
-  // Condenses unselected healthy satellite hubs into Vital Micro-Chips ("94%"),
-  // dissolves healthy overlapping dashed depot circles, and streamlines solo
-  // healthy satellite patrol rovers into silent directional vectors.
   const macroConstellationMode = isAuto && isMetropolis && profile.isMacro;
+  const cinematicQuietPeriphery = isAuto && cinematicMode && !profile.isCloseUp;
 
   const metropolisOverview = isMetropolis && !profile.isCloseUp && !base.isRich;
   const integrateMacroHubVitals = base.integrateMacroHubVitals || (isAuto && metropolisOverview);
-  const showNominalDepotCapPills = base.showNominalDepotCapPills && !(isAuto && metropolisOverview);
+  const showNominalDepotCapPills = base.showNominalDepotCapPills
+    && !(isAuto && metropolisOverview)
+    && !cinematicQuietPeriphery;
+  const showNominalCorridorPills = base.showNominalCorridorPills && !cinematicQuietPeriphery;
   const foldCoLocatedSquadrons = isMetropolis && !profile.isCloseUp && !base.isRich;
   const compactWingmanPlaques = isAuto && isMetropolis && profile.isCloseUp && profile.zoom < 2.9;
-  const calmUnselectedSecondaryPills = isAuto && metropolisOverview;
-  const calmStormExposureMidpointPills = isAuto && metropolisOverview;
+  const calmUnselectedSecondaryPills = (isAuto && metropolisOverview) || (cinematicQuietPeriphery && isMetropolis);
+  const calmStormExposureMidpointPills = (isAuto && metropolisOverview) || cinematicQuietPeriphery;
   const ultraBlueprintExtendedTelemetry = profile.zoom >= 2.85 && !base.isClean;
   const arterialRouteHierarchy = isMetropolis && !base.isRich;
 
@@ -183,11 +194,15 @@ export function resolveStageAwareDensityPlan(
     stageInfo,
     pioneerAutoEnriched,
     showPioneerPolarSurveyRose: isPioneer && profile.zoom >= 0.85,
+    cinematicMode,
+    cinematicHeroSpotlight,
+    cinematicQuietPeriphery,
     industrialFocalSpotlight,
     macroConstellationMode,
     useUnifiedPlaques,
     integrateMacroHubVitals,
     showNominalDepotCapPills,
+    showNominalCorridorPills,
     suppressVisibleEndpointTetherPills: useUnifiedPlaques,
     foldCoLocatedSquadrons,
     compactWingmanPlaques,
@@ -243,7 +258,9 @@ export function shouldSilenceMacroSatellitePatrolPill(
   hoverSelection,
   stagePlan,
 ) {
-  if (!stagePlan?.macroConstellationMode || !agent) return false;
+  const quietMode = stagePlan?.macroConstellationMode
+    || (stagePlan?.cinematicQuietPeriphery && stagePlan?.stage === "metropolis");
+  if (!quietMode || !agent) return false;
   const sel = renderState?.selection;
   if (sel?.kind === "agent" && sel?.id === agent.id) return false;
   if (hoverSelection?.kind === "agent" && hoverSelection?.id === agent.id) return false;

@@ -203,6 +203,7 @@ export function createPixelWorldHostAdapter({ onSelectEntity, onHoverEntity, onF
     centerOnSelection(selection) { return bridge?.centerOnSelection?.(selection) ?? false; },
     zoomInspectSelection(selection) { return bridge?.zoomInspectSelection?.(selection) ?? false; },
     fitWorldBounds() { return bridge?.fitWorldBounds?.() ?? false; },
+    frameCinematicShot(kind) { return bridge?.frameCinematicShot?.(kind) ?? false; },
     simulateSelect(selection) {
       if (!selection?.kind || !selection?.id) {
         return;

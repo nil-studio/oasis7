@@ -1,3 +1,4 @@
+import { isCinematicFocusModeActive } from "./pixel_world_cinematic_director.js";
 // Pure Canvas2D world-locked multi-scale cartographic grid, wide-angle Macro
 // planetary survey sector perimeter & quadrant holomap, true physical-scale
 // micro-depot range rings with dynamic viewport-arc gauge docking, blueprint
@@ -144,13 +145,17 @@ export function drawWorldLockedCartographicGrid(
     return count;
   };
 
+  const cine = isCinematicFocusModeActive(renderState);
+
   // 1. Fine CAD sub-kilometer cells (1/8 major step) in Close-Up & Blueprint
   let cadSubLines = 0;
   if (profile.isCloseUp) {
     cadSubLines = emitGridPass(
       majorStepXPx / 8,
       majorStepYPx / 8,
-      profile.isBlueprint ? "rgba(56, 189, 248, 0.078)" : "rgba(56, 189, 248, 0.048)",
+      cine
+        ? (profile.isBlueprint ? "rgba(56, 189, 248, 0.036)" : "rgba(56, 189, 248, 0.022)")
+        : (profile.isBlueprint ? "rgba(56, 189, 248, 0.078)" : "rgba(56, 189, 248, 0.048)"),
       0.8,
     );
   }
@@ -159,7 +164,7 @@ export function drawWorldLockedCartographicGrid(
   const minorLines = emitGridPass(
     majorStepXPx / 4,
     majorStepYPx / 4,
-    "rgba(99, 179, 255, 0.082)",
+    cine ? "rgba(99, 179, 255, 0.036)" : "rgba(99, 179, 255, 0.082)",
     1,
   );
 
@@ -167,14 +172,14 @@ export function drawWorldLockedCartographicGrid(
   const majorLines = emitGridPass(
     majorStepXPx,
     majorStepYPx,
-    "rgba(110, 231, 183, 0.14)",
+    cine ? "rgba(110, 231, 183, 0.068)" : "rgba(110, 231, 183, 0.14)",
     1,
   );
 
   // 4. World-locked survey fiducial crosshairs (+) at major kilometer intersections
   const startMajorX = p0.x - Math.ceil(p0.x / majorStepXPx) * majorStepXPx;
   const startMajorY = p0.y - Math.ceil(p0.y / majorStepYPx) * majorStepYPx;
-  context.strokeStyle = "rgba(125, 211, 252, 0.25)";
+  context.strokeStyle = cine ? "rgba(125, 211, 252, 0.12)" : "rgba(125, 211, 252, 0.25)";
   context.lineWidth = 1;
   context.beginPath();
   for (let x = startMajorX; x <= width + 1; x += majorStepXPx) {

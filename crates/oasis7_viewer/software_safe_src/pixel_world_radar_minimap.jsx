@@ -962,10 +962,10 @@ export function PixelWorldFocusRail(props) {
     <Show when={surface() && hasFocusItems()}>
       <div class="pixel-world-focus-rail" data-focus-rail="true">
         <div class="pixel-world-focus-rail__label">{tr(props.locale(), "焦点", "Focus")}</div>
-        <Show when={surface()?.blocker.label}>
+        <Show when={surface()?.blocker?.label}>
           <div class="pixel-world-focus-rail__item pixel-world-focus-rail__item--blocker" data-focus-priority="blocker">
             <span>{tr(props.locale(), "阻塞", "Blocker")}</span>
-            <strong>{surface().blocker.label}</strong>
+            <strong>{surface()?.blocker?.label}</strong>
           </div>
         </Show>
         <Show when={activeAgent()}>
@@ -1119,6 +1119,51 @@ export function PixelWorldZoomTierControls(props) {
       >
         {densityBadge().label}
       </button>
+      <Show when={props.focusMode?.()}>
+        <span class="pixel-world-director-sep" aria-hidden="true" />
+        <Show when={typeof props.onDirectorShot === "function"}>
+          <button
+            type="button"
+            class="pixel-world-zoom-preset-btn pixel-world-director-btn"
+            data-testid="cinematic-director-shot-hero"
+            title={isZh() ? "导演镜头：聚焦主角行动体 (1.72×)" : "Director Shot: Focus Hero Rover (1.72×)"}
+            onClick={() => props.onDirectorShot("hero")}
+          >
+            {isZh() ? "★ 主角" : "★ Hero"}
+          </button>
+          <button
+            type="button"
+            class="pixel-world-zoom-preset-btn pixel-world-director-btn pixel-world-director-btn--crisis"
+            data-testid="cinematic-director-shot-crisis"
+            title={isZh() ? "导演镜头：切入关键危机或前沿目标 (1.48×)" : "Director Shot: Cut to Crisis / Frontier Goal (1.48×)"}
+            onClick={() => props.onDirectorShot("crisis")}
+          >
+            {(() => {
+              const rsVal = props.renderState?.() || {};
+              const hasCrisis = resolveEffectiveSpatialCrises(rsVal).length > 0
+                || (rsVal.visual_hotspots || []).some((h) => h?.kind === "blocker")
+                || (rsVal.micro_depot_facilities || []).some((d) => isDepotDegraded(d));
+              return hasCrisis
+                ? (isZh() ? "⚡ 危机" : "⚡ Crisis")
+                : (isZh() ? "◎ 勘探" : "◎ Frontier");
+            })()}
+          </button>
+        </Show>
+        <Show when={typeof props.onTogglePureTheater === "function"}>
+          <button
+            type="button"
+            class={`pixel-world-zoom-preset-btn pixel-world-director-btn${props.maximized?.() ? " pixel-world-director-btn--pure-active" : ""}`}
+            data-testid="cinematic-director-pure-toggle"
+            aria-pressed={props.maximized?.() ? "true" : "false"}
+            title={isZh() ? "切换纯净剧场画幅（收起侧栏与雷达）" : "Toggle Pure Theater Frame (hide radar & side chrome)"}
+            onClick={() => props.onTogglePureTheater()}
+          >
+            {props.maximized?.()
+              ? (isZh() ? "✦ 退出纯净" : "✦ Exit Pure")
+              : (isZh() ? "✦ 纯净" : "✦ Pure")}
+          </button>
+        </Show>
+      </Show>
     </Show>
   );
 }
