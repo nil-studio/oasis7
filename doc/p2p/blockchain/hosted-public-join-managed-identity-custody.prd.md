@@ -222,9 +222,9 @@ Trace ID: O7-REQ-56c3a553-8216-4e44-86dc-bd368f3b53cb
 - 系统设计状态：已覆盖
 - 系统设计依据：[职责与部署](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-boundaries)
 - 实现状态：部分实现
-- 实现与验证依据：[PR #10881](https://github.com/nil-studio/oasis7/pull/10881)（`af58d49590`，`[Slice: Dark]`）已暗发布落地有界测试账号目录元数据契约，配合既有身份存储、broker 和 custody 可复用组件；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)
-- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（延续 `3bd96334c7ce3ad09111ed25d586afd1e20bab64` 审读基线并登记 `#10881` 暗发布元数据契约，`Active-Path-Impact: None`）
-- 剩余范围：实际服务封装、凭据管理和所选部署的隔离验证。
+- 实现与验证依据：`account-service-v1` 在线管理与 AES-256-GCM 密封凭据库、Cloudflare Access JWS + Origin + DO 绑定 CSRF 管理边界及客户端私有 `0600` 凭据隔离已通过 [#10881](https://github.com/nil-studio/oasis7/pull/10881)（`af58d495`）、[#10919](https://github.com/nil-studio/oasis7/pull/10919)（`9eb08d19`）、[#10993](https://github.com/nil-studio/oasis7/pull/10993)（`a8ac3808`）、[#11008](https://github.com/nil-studio/oasis7/pull/11008)（`6c39a43c`）、[#11028](https://github.com/nil-studio/oasis7/pull/11028)（`5b8f300e`）与 [#11033](https://github.com/nil-studio/oasis7/pull/11033)（`aaaa5fdb`）落地并通过单测、`workerd` SQLite DO 集成测试与客户端回路回归；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)
+- 核对日期与基线：`2026-12-25`；基线 `nil-studio/oasis7@aaaa5fdbe7cb2da7496f9ba499ae9abfb64823fc`
+- 剩余范围：获准 Cloudflare `oasis7-accounts-test`／`oasis7-accounts` 线上部署、管理面实操及正式环境身份会话联调（不以 CI／`workerd`／本地回路测试代签线上验收）；游戏世界工具完整封装按 §6.1／§6.2 独立推进。
 
 <a id="req-dev-test-accounts-002"></a>
 ### REQ-DEV-TEST-ACCOUNTS-002：账号目录与会话选择
@@ -236,9 +236,9 @@ Trace ID: O7-REQ-8b95aab7-037d-45cc-8d02-e320d1ea4570
 - 系统设计状态：已覆盖
 - 系统设计依据：[账号与会话](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-sessions)
 - 实现状态：部分实现
-- 实现与验证依据：[PR #10881](https://github.com/nil-studio/oasis7/pull/10881)（`af58d49590`，`[Slice: Dark]`）已交付有界账号目录元数据契约，现有静态多资源 broker 不等于完整账号管理流程；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)
-- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（延续 `3bd96334c7ce3ad09111ed25d586afd1e20bab64` 审读基线并登记 `#10881` 暗发布账号目录元数据契约）
-- 剩余范围：账号台账持久化接线、配置／解锁流程、会话映射和真实双账号隔离。
+- 实现与验证依据：同 DO 权威动态目录、受控静态→动态一次性迁移、增量账号／别名／有限授权维护、双语管理视图（含 `1440`/`360` 视口实测截图）及 `oasis7_game_client` 可选 OASIS7 正式身份 `A -> B -> A` 隔离会话核验已由 [#10881](https://github.com/nil-studio/oasis7/pull/10881)、[#10919](https://github.com/nil-studio/oasis7/pull/10919)、[#10993](https://github.com/nil-studio/oasis7/pull/10993)、[#11008](https://github.com/nil-studio/oasis7/pull/11008)、[#11028](https://github.com/nil-studio/oasis7/pull/11028) 与 [#11033](https://github.com/nil-studio/oasis7/pull/11033) 合入主干；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)
+- 核对日期与基线：`2026-12-25`；基线 `nil-studio/oasis7@aaaa5fdbe7cb2da7496f9ba499ae9abfb64823fc`
+- 剩余范围：获准线上 Worker 部署受控迁移与已批准正式环境的真实双测试身份登录对账；Native 游戏侧静态多资源 broker 解耦仍按 §6.2 独立跟进。
 
 <a id="req-dev-test-accounts-003"></a>
 ### REQ-DEV-TEST-ACCOUNTS-003：受限调用、恢复与停用
@@ -252,9 +252,9 @@ Trace ID: O7-REQ-9dfc3e3f-250d-4e90-a246-42a7fcdc2ef5
 - 系统设计状态：已覆盖
 - 系统设计依据：[执行、停用与恢复](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-operations)
 - 实现状态：部分实现
-- 实现与验证依据：[PR #10881](https://github.com/nil-studio/oasis7/pull/10881)（`af58d49590`，`[Slice: Dark]`）已交付有界账号目录与作用域元数据基础结构，现有原操作与游戏权限检查提供可复用底座；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)
-- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（延续 `3bd96334c7ce3ad09111ed25d586afd1e20bab64` 审读基线并登记 `#10881` 暗发布元数据契约）
-- 剩余范围：账号工具到真实客户端的调用、用量连续性、故障恢复及准确状态展示。
+- 实现与验证依据：`account-service-v1` 的 `operation_id` 幂等审计回执、凭据轮换／账号停用／恢复启用下的 `authorization_version` 单调递进与旧会话永久失效、额度耗尽后 `close` 可执行、无秘密清单导出及 OASIS7 身份不可用时无 fallback 独立运行已在 [#10993](https://github.com/nil-studio/oasis7/pull/10993)、[#11008](https://github.com/nil-studio/oasis7/pull/11008)、[#11028](https://github.com/nil-studio/oasis7/pull/11028) 与 [#11033](https://github.com/nil-studio/oasis7/pull/11033) 完成代码与 `workerd`／回路验证；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)
+- 核对日期与基线：`2026-12-25`；基线 `nil-studio/oasis7@aaaa5fdbe7cb2da7496f9ba499ae9abfb64823fc`
+- 剩余范围：获准线上环境的实际迁移／轮换／撤权与实例替换回读验收，以及 §6.1 游戏动作工具层的完整端到端联调。
 
 <a id="req-dev-test-accounts-004"></a>
 ### REQ-DEV-TEST-ACCOUNTS-004：外部 Agent 接入与真实验收
