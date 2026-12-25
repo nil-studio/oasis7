@@ -118,3 +118,22 @@ Trace ID: O7-REQ-5ef8b941-eaa3-4975-a020-59b4d74fba89
 成功意图不重复重启；下载瞬时失败有界重试且保留旧服务。部署验证失败的意图保持失败，timer 不重复切换，须新意图或本地显式 retry。观察频道不等于完成部署。中断恢复读取持久阶段和实际服务状态，不能盲目重做切换或直接记成功。兼容许可明确支持的失败回退须恢复并验证前一组件及 Web/Skill；涉及不兼容写入、迁移或未知写入时保留现场，拒绝旧程序重新读当前数据。版本清理仅处理确认不被进程/unit/配置引用的安装版本，当前、前一可用及所有引用版本受保护；不清理世界、身份、密钥、备份和 journal。
 
 操作入口及一次性云配置见 [单机自动更新手册](../../testing/manual/single-ecs-preview-auto-update.manual.md)。启用前安装预检核对已有服务、组件路径及世界身份，安装器不初始化世界。真实环境未配置/验收时必须保留 unknown，不把代码可用写成已上线。
+
+<a id="ecs-preview-diagnostic-log-download"></a>
+## ECS Preview 受控诊断日志下载
+
+Trace ID: O7-REQ-7107f503-1527-4287-b502-177296c42f7e
+
+产品适用性：N/A；reason=单机 ECS Preview 宿主机受控运维故障排查诊断面，不改变玩家业务协议、世界规则或公开页面 claim；scope=[`crates/oasis7_launcher_backend`](../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs) 与单机 Preview 运维配置。本节定义目标安全与限流合同，代码实现与线上机器配置验收由 [#11004](https://github.com/nil-studio/oasis7/issues/11004) 追踪推进，合同落库不代表线上实例已开启。
+
+单机 Preview 的 [`oasis7_game_launcher`](../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs) 仅在显式传入启动参数 `--enable-log-download` 时初始化受控运维诊断路由 `GET /api/ops/logs/sources` 与 `GET /api/ops/logs/download`；默认未传入该启动参数时完全不暴露诊断面，对 `/api/ops/logs/*` 统一返回 `404 Not Found`，且该路径不得纳入 [`oasis7_hosted_access::web_launcher_public_endpoints()`](../../../crates/oasis7_hosted_access/src/lib.rs) 玩家公开端点清单（遵循 [访问面隔离](../../p2p/blockchain/hosted-player-access-operator-runbook.md#1-入口与信任面)）。该机制不改变 ECS 实例只读 OSS RAM 角色权限，也不向外部对象存储上传日志。
+
+凭据必须与命令行参数和访问日志隔离：启动参数仅承载布尔开关与有界配额（`--log-download-config`、`--log-download-rate-per-10m`、`--log-download-max-raw-mib`），不得在 CLI `argv` 中传递明文密钥；服务端仅从 `0600` 环境文件读取 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256`（高熵随机 Token 的 64 位十六进制 SHA-256 摘要）。开启 `--enable-log-download` 但缺失该变量、格式非法或为空串/全零弱摘要时必须启动失败（Fail-Closed）；Launcher 派生 [`oasis7_service_gateway`](../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/gateway_command.rs) 子进程前必须剥离 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256`。请求仅接受 `Authorization: Bearer <token>` 头并以常量时间比较 SHA-256 摘要；任何在 URL query 中携带 `token`、`access_token` 或 `auth` 参数的请求直接拒绝返回 `400 Bad Request`，防止凭据落入 Nginx `access.log` 后随日志包外泄。
+
+诊断端点必须执行边缘与进程内四层防滥用保护，避免暴力猜解、带宽/磁盘耗尽或挤占玩家连接池：
+1. **边缘精确路由与削峰（L0）：** Nginx 仅精确代理 `/api/ops/logs/sources` 与 `/api/ops/logs/download`（`GET` only），保留 `/api/` 默认拒绝，并配置单 IP `limit_req`、`limit_conn`、`limit_rate` 下行限速及 `proxy_buffering off` 流式透传。
+2. **鉴权前 IP 防爆破（L1）：** 仅当 TCP 对端为本机回环地址时读取单值 `X-Real-IP`，直连流量一律取 socket 对端 IP；使用固定容量上限（`1024` 个 IP，过期与最旧访问淘汰）的内存表限制单 IP 请求速率（`<= 10 次/分钟`），并在 `5 分钟` 窗口内累计 `>= 5` 次 `401` 后锁定该 IP `15 分钟`（锁定期间直接短路返回 `429 Too Many Requests` 与 `Retry-After`）。
+3. **独立并发舱壁（L2）：** 独立于嵌入式 HTTP 服务的全局 `32` 连接 `ConnectionBudget`，日志导出并发许可上限固定为 `1`；已有导出在途时，新请求立即返回 `429`（`export_in_progress`），保留其余连接槽位服务正常玩家准入与静态资源。
+4. **鉴权后双桶配额与单次硬上界（L3/L4）：** 成功导出之间强制最小冷却间隔 `5 秒`，默认限制每 `10 分钟` 最多 `6 次`（CLI 可调 `1..=60`）且累计原始采集字节不超过 `128 MiB / 10 分钟`；单次请求时间窗 `since_secs` 默认 `1800`（上限 `86400`）、每源最大行数 `lines` 默认 `5000`（上限 `50000`）、单源原始上限 `8 MiB`（硬上限 `16 MiB`）、整包原始总上限默认 `32 MiB`（CLI 可调 `1..=64 MiB`）、单 `journalctl` 子进程超时 `5 秒`（超时立即终止并回收子进程）、HTTP 写出总墙钟上限 `20 秒`。
+
+采集范围严格锁定为单机 Preview 六类枚举逻辑源（`chain`、`launcher`、`gateway`、`updater`、`nginx_access`、`nginx_error`），不接受调用方传入任意文件路径或 unit 名称，禁止读取 `*.env`、`*.key`、`node-keypair.toml` 或 `private/`。`journalctl` 必须无 Shell 直接执行固定参数；文件日志源必须校验非符号链接普通文件（Unix `O_NOFOLLOW`）并采用尾部逆向分块读取，不顺序全表扫描超大文件；单个源无权限或缺失时在归档末尾 `manifest.json` 记录 `unavailable` 优雅降级。所有日志行进入内存 POSIX USTAR + gzip 流前必须逐行掩码 `Authorization`、`Cookie`/`Set-Cookie`、`release_token`、`approval_code`、`private_key`、`secret`、`password`、`otp`、`seed`、`session_key`、`OASIS7_*_(KEY|TOKEN|SECRET|PASSWORD|CODE)` 及 URL 敏感查询参数，不在磁盘创建临时归档文件，并为每次访问输出不含凭据的结构化审计事件。主机配置与验证步骤见[单机自动更新手册](../../testing/manual/single-ecs-preview-auto-update.manual.md#ecs-preview-log-download-manual)。

@@ -3,8 +3,8 @@
 - 状态：active
 - owner_role：blockchain_ops_engineer
 - 适用：已有世界、身份、systemd 和 Nginx 的 Linux x64 单机 Preview。
-- 合同：[来源、安全与自动部署](../../engineering/workflow/package-source-security.md#ecs-preview-automatic-deployment)。
-- Trace refs: O7-REQ-5ef8b941-eaa3-4975-a020-59b4d74fba89。
+- 合同：[来源、安全与自动部署](../../engineering/workflow/package-source-security.md#ecs-preview-automatic-deployment)、[受控诊断日志下载](../../engineering/workflow/package-source-security.md#ecs-preview-diagnostic-log-download)。
+- Trace refs: O7-REQ-5ef8b941-eaa3-4975-a020-59b4d74fba89, O7-REQ-7107f503-1527-4287-b502-177296c42f7e。
 
 这是单机 Preview 日常部署的唯一操作入口：触发可信 ECS 发包并启用 Preview 发布，由 CI 上传 OSS、主机协调器完成下载、校验、组件切换和验收。首次世界初始化见[初始化手册](fresh-world-preview-bootstrap.manual.md)，正式多节点部署见[测试网运行手册](../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md)。代码上线不等于云资源已配置或真实更新已验收。现有部署暂停或环境限制仍适用。
 
@@ -293,3 +293,106 @@ Retain actual trusted main native producer and compatible consumer run/job links
 Inspect the live quota, configured and effective budgets, capacity basis, complete usage across all refs/families, measured archive bytes and conservative outer upload bound. A live positive integer quota is converted conservatively to decimal bytes. Only recognized quota-access denial without rate limiting may use an explicitly configured, independently verified repository budget; the report must still identify the live quota as unknown. Other quota failures, an absent verified fallback or insufficient capacity skip saving without changing settings or deleting caches. See the [capacity policy and configuration source](../ci/ci-tiered-execution.design.md#ecs-workspace-artifact-cache). Concurrent writers and later dependency-cache post-job saves can change capacity after this point-in-time guard, so it does not reserve space atomically.
 
 Candidate native jobs run archive/capacity preview with `save=false`. Confirm actual trusted main uploads through the separate `observe-save` report and a subsequent compatible consumer; preview, a successful action or local tests alone do not establish cross-run reuse. Record pending remote evidence explicitly.
+
+<a id="ecs-preview-log-download-manual"></a>
+## 受控诊断日志下载配置
+
+本节落实 [受控诊断日志下载合同](../../engineering/workflow/package-source-security.md#ecs-preview-diagnostic-log-download)（Trace refs: O7-REQ-7107f503-1527-4287-b502-177296c42f7e；运行时代码与集成实现由 [#11004](https://github.com/nil-studio/oasis7/issues/11004) 推进）。日志下载默认关闭；仅在包含该能力的 release 部署后，由主机管理员显式配置 `0600` 摘要环境文件、`--enable-log-download` 启动参数及精确限流 Nginx 路由后才开放受鉴权导出。不要为日志下载扩大 ECS 实例只读 OSS RAM 角色或开放 `/api/` 泛代理。
+
+### 1. 生成高熵鉴权 Token 与摘要环境文件
+
+在受控运维终端生成至少 32 字节的高熵随机 Token，明文仅保存在运维密码库；ECS 上只写入其 64 位小写十六进制 SHA-256 摘要，不要将明文 Token 写入 systemd `ExecStart`、世界配置或日志：
+
+```bash
+TOKEN="$(openssl rand -hex 32)"
+printf 'Store operator token privately: %s\n' "$TOKEN"
+
+DIGEST="$(printf '%s' "$TOKEN" | sha256sum | awk '{print $1}')"
+sudo install -d -m 0700 /etc/oasis7-preview
+sudo install -m 0600 /dev/null /etc/oasis7-preview/log-download.env
+printf 'OASIS7_LOG_DOWNLOAD_TOKEN_SHA256=%s\n' "$DIGEST" | sudo tee /etc/oasis7-preview/log-download.env >/dev/null
+```
+
+### 2. 配置 Launcher 启动参数与最小只读日志组
+
+通过 systemd drop-in 为 `<player-service>`（示例 `oasis7-preview-player.service`）加载摘要环境文件、补充只读系统日志组 `systemd-journal` 与 `adm`，并在原 `ExecStart` 参数末尾追加 `--enable-log-download`（可选 `--log-download-config /etc/oasis7-preview/log-download.json`、`--log-download-rate-per-10m 6`、`--log-download-max-raw-mib 32`）。保持非 root 运行用户、`NoNewPrivileges=true` 与 `oasis7-preview-chain.service` 进程不变：
+
+```ini
+# /etc/systemd/system/oasis7-preview-player.service.d/log-download.conf
+[Service]
+EnvironmentFile=/etc/oasis7-preview/log-download.env
+SupplementaryGroups=systemd-journal adm
+```
+
+若本机服务名或链 `runtime.log` 路径与默认单机 Preview 约定不同，可配置 root 所有的非符号链接普通文件 `/etc/oasis7-preview/log-download.json`（`0644` 或 `0600`）覆盖白名单源绑定；配置只允许绑定 `chain`、`launcher`、`gateway`、`updater`、`nginx_access`、`nginx_error` 六类固定源，不能暴露 `*.env`、`*.key`、`node-keypair.toml` 或 `private/`。在维护锁内执行 `systemctl daemon-reload` 并重启 `<player-service>`；若缺失或写错 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256`，Launcher 会按 Fail-Closed 拒绝启动。
+
+### 3. 配置 Nginx 精确路由与边缘限流
+
+在 Nginx `http` 层级定义专用请求速率与并发连接限流区，并在现有 HTTPS `server` 内仅添加以下两条精确 `location`（替换本机实际 Launcher 静态 HTTP 监听端口，示例 `4173`；保留 `/api/` 默认拒绝）：
+
+```nginx
+# http {} 层级
+limit_req_zone $binary_remote_addr zone=oasis7_ops_logs_req:1m rate=6r/m;
+limit_conn_zone $binary_remote_addr zone=oasis7_ops_logs_conn:1m;
+
+# HTTPS server {} 层级
+location = /api/ops/logs/sources {
+    if ($request_method != "GET") { return 405; }
+    limit_req zone=oasis7_ops_logs_req burst=2 nodelay;
+    limit_req_status 429;
+    proxy_pass http://127.0.0.1:4173;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For "";
+    proxy_set_header X-Forwarded-Host "";
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_cache off;
+}
+
+location = /api/ops/logs/download {
+    if ($request_method != "GET") { return 405; }
+    limit_req zone=oasis7_ops_logs_req burst=2 nodelay;
+    limit_req_status 429;
+    limit_conn oasis7_ops_logs_conn 1;
+    limit_conn_status 429;
+    limit_rate 2m;
+    proxy_pass http://127.0.0.1:4173;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For "";
+    proxy_set_header X-Forwarded-Host "";
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 30s;
+    proxy_send_timeout 30s;
+}
+```
+
+先备份站点配置，在同一维护锁内完成 `nginx -t` 与 reload，失败恢复原配置。
+
+### 4. 下载验证与关闭开关
+
+仅使用 `Authorization: Bearer <token>` 请求头下载，严禁在 URL query 中拼接 `?token=`：
+
+```bash
+curl --fail --silent --show-error --max-time 15 \
+  -H "Authorization: Bearer $OASIS7_OPS_LOG_TOKEN" \
+  "https://<public-host>/api/ops/logs/sources"
+
+curl --fail --show-error --max-time 30 \
+  -H "Authorization: Bearer $OASIS7_OPS_LOG_TOKEN" \
+  "https://<public-host>/api/ops/logs/download?sources=all&since_secs=1800&lines=5000" \
+  -o oasis7-ecs-logs.tar.gz
+```
+
+| 检查项 | 预期结果 |
+| --- | --- |
+| 未开启 `--enable-log-download` 时 GET 任一 `/api/ops/logs/*` | `404` |
+| 开启后不带 `Authorization` 头或携带错误 Token | `401`；同一 IP 5 分钟内累计 5 次失败后转 `429`（封禁 15 分钟） |
+| URL query 携带 `?token=...` | `400` |
+| POST `/api/ops/logs/download` | `405` |
+| 携带有效 Bearer Token 正常下载 | `200`，`application/gzip`，解压含 `logs/*` 与末尾统计 `manifest.json`，敏感字段已替换为 `[REDACTED]` |
+| 并发第 2 个下载或 `< 5s` 连续重复下载 | `429` 并返回 `Retry-After`，且 `/api/public/player-session/admission` 仍正常返回 `200` |
+
+排查结束后如需关闭诊断下载，移除 `ExecStart` 中的 `--enable-log-download`（或移除上述 drop-in）并在维护锁内重启 `<player-service>`，复核公网请求已恢复 `404`。
