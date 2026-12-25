@@ -17,6 +17,7 @@ use super::{
 use crate::transfer_submit_api::preflight_validate_transfer_request;
 use ed25519_dalek::SigningKey;
 use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_client_api::MainTokenWireAmount;
 use oasis7_node::{
     NodeConfig, NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExecutionHook, NodeRole,
     NodeRuntime,
