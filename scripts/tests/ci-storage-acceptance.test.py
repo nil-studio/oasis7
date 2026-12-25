@@ -457,7 +457,7 @@ class Contracts(unittest.TestCase):
         if '    container:' in header:
             expected += ("      packages: read\n"
                 "    container:\n"
-                "      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:85fc715c57d8195a17bf15ad4de77beaea4d67d0b2aa7321a86f5e8a35d7165d\n"
+                "      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:de4d3b3706660967428bb8da9a4066cf45fd56c24b4b9bdaac10f2572e2c10b2\n"
                 "      credentials:\n        username: ${{ github.actor }}\n        password: ${{ github.token }}\n"
                 "      options: --user 1001:1001 --init\n")
             preflight = ('      - name: Verify the preinstalled admission shell\n'

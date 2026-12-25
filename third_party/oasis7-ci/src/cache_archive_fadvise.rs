@@ -44,7 +44,7 @@ pub mod linux_page_cache {
             }
         }
 
-        pub fn record_written(&mut self, path: PathBuf, file: &File, bytes: u64) {
+        pub fn kick_writeback(file: &File, bytes: u64) {
             if bytes < MIN_ADVISE_BYTES {
                 return;
             }
@@ -53,6 +53,19 @@ pub mod linux_page_cache {
             unsafe {
                 let _ = sync_file_range(fd, 0, 0, SYNC_FILE_RANGE_WRITE);
             }
+        }
+
+        pub fn evict_verified(&self, path: &Path, bytes: u64) {
+            if bytes >= MIN_ADVISE_BYTES {
+                Self::evict_path(path);
+            }
+        }
+
+        pub fn record_written(&mut self, path: PathBuf, file: &File, bytes: u64) {
+            if bytes < MIN_ADVISE_BYTES {
+                return;
+            }
+            Self::kick_writeback(file, bytes);
             self.current_window.push(path);
             self.current_bytes = self.current_bytes.saturating_add(bytes);
             if self.current_bytes >= WINDOW_BYTES {
@@ -95,7 +108,7 @@ pub mod linux_page_cache {
 #[cfg(not(target_os = "linux"))]
 pub mod linux_page_cache {
     use std::fs::File;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     pub struct LaggedPageCacheReleaser;
 
@@ -104,12 +117,49 @@ pub mod linux_page_cache {
             Self
         }
 
+        pub fn kick_writeback(_file: &File, _bytes: u64) {}
+
+        pub fn evict_verified(&self, _path: &Path, _bytes: u64) {}
+
         pub fn record_written(&mut self, _path: PathBuf, _file: &File, _bytes: u64) {}
 
         pub fn finish(self) {}
     }
 }
 
+
+pub(crate) const COMPACT_VERIFY_BATCH_BYTES: u64 = 128 * 1024 * 1024;
+pub(crate) type PendingCompactVerify = (PathBuf, Option<String>, u64, u64, u64, u32);
+
+pub(crate) fn flush_compact_verify_batch(
+    pending: &mut Vec<PendingCompactVerify>,
+    pending_bytes: &mut u64,
+    releaser: &linux_page_cache::LaggedPageCacheReleaser,
+) -> Result<(), String> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let paths: Vec<PathBuf> = pending.iter().map(|(p, ..)| p.clone()).collect();
+    let computed = crate::cargo_target_fs::batch_sha256_regular_files(&paths)?;
+    if computed.len() != pending.len() {
+        return Err("compact archive payload checksum mismatch".to_string());
+    }
+    for ((path, expected_sha, dev, ino, bytes, mode), (actual_sha, stat)) in
+        pending.drain(..).zip(computed)
+    {
+        if Some(actual_sha.as_str()) != expected_sha.as_deref()
+            || stat.dev != dev
+            || stat.ino != ino
+            || stat.bytes != bytes
+        {
+            return Err("compact archive payload checksum mismatch".to_string());
+        }
+        super::apply_mode(&path, mode)?;
+        releaser.evict_verified(&path, bytes);
+    }
+    *pending_bytes = 0;
+    Ok(())
+}
 
 pub(crate) fn run_unpack_restore(args: &[String]) -> Result<(), String> {
     let started = Instant::now();

@@ -1,4 +1,4 @@
-FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:1a6598d1e5d1b9885c00dc06fea588697b5a111bedc7af04737d4882e4bdeb5d
+FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:80393e83cfc505932688273cc39946379c1a020999b5f1fefc9815bb4d599704
 COPY docker/ci-base/workspace-support-fixture/service.py /opt/oasis7-support-fixture/service.py
 COPY crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py /opt/oasis7-support-fixture/fixture.py
 RUN apt-get update \
