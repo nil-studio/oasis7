@@ -67,8 +67,20 @@ fn normalize_gameplay_token(value: Option<&str>) -> String {
         .trim()
         .to_ascii_lowercase()
         .chars()
-        .filter(|ch| !ch.is_whitespace() && *ch != '_' && *ch != '-')
+        .filter(|ch| !ch.is_whitespace() && *ch != '_' && *ch != '-' && *ch != '.')
         .collect()
+}
+
+fn matches_locale_script(locale: &str, value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if is_zh_locale(locale) {
+        contains_cjk(trimmed)
+    } else {
+        !contains_cjk(trimmed)
+    }
 }
 
 fn zh_or_published(
@@ -77,15 +89,12 @@ fn zh_or_published(
     zh_fallback: &str,
     en_fallback: &str,
 ) -> String {
-    if !is_zh_locale(locale) {
-        return published.unwrap_or(en_fallback).to_string();
-    }
     if let Some(published) = published
-        && contains_cjk(published)
+        && matches_locale_script(locale, published)
     {
         return published.to_string();
     }
-    zh_fallback.to_string()
+    tr(locale, zh_fallback, en_fallback)
 }
 
 fn obj<'a>(value: &'a Value, key: &str) -> &'a Value {

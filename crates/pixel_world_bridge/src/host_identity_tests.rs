@@ -100,3 +100,71 @@ fn render_projection_keeps_receipt_a_after_selection_moves_to_b() {
     );
     assert_eq!(state["receipt_target"]["agent_id"], "A");
 }
+
+#[test]
+fn commercial_surface_localizes_structured_codes_symmetrically_without_cjk_leakage() {
+    let zh_surface = build_commercial_surface(
+        "zh",
+        &json!({
+            "goalKind": "create_first_world_feedback",
+            "goalTitle": "Create the first visible world feedback",
+            "blockerKind": "material_shortage",
+            "blockerLabel": "Missing Material",
+            "blockerDetail": "missing 8 iron_ore in hub-0",
+            "executionState": "executing",
+            "executionStateLabel": "Executing",
+            "nextStepHint": "runtime exposed an empty new-user world; claim_first_agent first",
+            "recommendedAction": {
+                "actionId": "claim_first_agent",
+                "label": "Claim first Agent",
+                "executeKind": "gameplay_action"
+            }
+        }),
+        &[],
+        &[],
+        &[],
+        &[],
+        &Value::Null,
+    );
+    assert_eq!(zh_surface["objective"]["title"], "确认第一条世界反馈");
+    assert_eq!(zh_surface["next_action"]["label"], "认领第一个 Agent");
+    assert_eq!(
+        zh_surface["next_action"]["detail"],
+        "当前是新用户空世界，请先认领第一个 Agent 开启引导流程。"
+    );
+    assert_eq!(zh_surface["blocker"]["label"], "物料不足");
+    assert!(zh_surface["blocker"]["detail"].is_null());
+    assert_eq!(zh_surface["player_leverage"]["label"], "执行中");
+
+    let en_surface = build_commercial_surface(
+        "en",
+        &json!({
+            "goalKind": "create_first_world_feedback",
+            "goalTitle": "确认第一条世界反馈",
+            "blockerKind": "material_shortage",
+            "blockerLabel": "物料不足",
+            "blockerDetail": "铁矿石不足",
+            "executionState": "executing",
+            "executionStateLabel": "执行中",
+            "nextStepHint": "先请求一次快照",
+            "recommendedAction": {
+                "actionId": "claim_first_agent",
+                "label": "认领第一个 Agent",
+                "executeKind": "gameplay_action"
+            }
+        }),
+        &[],
+        &[],
+        &[],
+        &[],
+        &Value::Null,
+    );
+    assert_eq!(
+        en_surface["objective"]["title"],
+        "Confirm the first world feedback"
+    );
+    assert_eq!(en_surface["next_action"]["label"], "Claim first Agent");
+    assert_eq!(en_surface["blocker"]["label"], "Missing Material");
+    assert!(en_surface["blocker"]["detail"].is_null());
+    assert_eq!(en_surface["player_leverage"]["label"], "Executing");
+}

@@ -3,14 +3,75 @@ function normalizeGameplayToken(value) {
     .trim()
     .toLowerCase()
     .replaceAll("_", "")
-    .replaceAll("-", "");
+    .replaceAll("-", "")
+    .replaceAll(".", "");
+}
+
+function containsCjk(value) {
+  return /[\u3400-\u9fff]/.test(String(value || ""));
+}
+
+function textMatchesLocale(locale, value, localeText) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) {
+    return false;
+  }
+  const isZh = localeText(locale, true, false) === true;
+  return isZh ? containsCjk(trimmed) : !containsCjk(trimmed);
+}
+
+function resolveStructuredActionCopy(locale, localeText, recommendedAction, fallbackLabel) {
+  if (textMatchesLocale(locale, fallbackLabel, localeText)) {
+    return String(fallbackLabel).trim();
+  }
+  const actionToken = normalizeGameplayToken(
+    recommendedAction?.actionId || recommendedAction?.protocolAction || fallbackLabel,
+  );
+  if (actionToken === "claimfirstagent") {
+    return localeText(locale, "认领第一个 Agent", "Claim the first Agent");
+  }
+  if (actionToken === "claimstarteroc") {
+    return localeText(locale, "领取第一笔启动 OC", "Claim starter OC");
+  }
+  if (actionToken === "buildfactorysmeltermk1" || actionToken.includes("smeltermk1")) {
+    return localeText(locale, "排队建造一型冶炼炉", "Queue Smelter MK1 construction");
+  }
+  if (actionToken === "advancestep" || actionToken === "livecontrolstep") {
+    return localeText(locale, "推进世界一步", "Advance 1 step");
+  }
+  if (actionToken === "requestsnapshot") {
+    return localeText(locale, "刷新世界快照", "Refresh gameplay snapshot");
+  }
+  if (actionToken === "resumeplay" || actionToken === "livecontrolplay") {
+    return localeText(locale, "继续运行世界", "Resume live play");
+  }
+  if (actionToken === "pauseplay" || actionToken === "livecontrolpause") {
+    return localeText(locale, "暂停世界运行", "Pause live play");
+  }
+  const executeKind = normalizeGameplayToken(recommendedAction?.executeKind);
+  if (executeKind === "step") {
+    return localeText(locale, "推进世界一步", "Advance the world one step");
+  }
+  if (executeKind === "play") {
+    return localeText(locale, "继续运行世界", "Keep the world running");
+  }
+  if (executeKind === "requestsnapshot") {
+    return localeText(locale, "刷新世界快照", "Refresh world snapshot");
+  }
+  if (executeKind === "agentchat") {
+    return localeText(locale, "向选中 Agent 发送消息", "Message the selected agent");
+  }
+  if (executeKind === "gameplayaction") {
+    return localeText(locale, "提交推荐玩法动作", "Submit recommended gameplay action");
+  }
+  return null;
 }
 
 export function buildGameplayEconomicSurface({
   locale,
   localeText,
   gameplay,
-  availableActions,
+  availableActions: _availableActions,
   recommendedAction,
   recentFeedback,
   blockerLabel,
@@ -19,47 +80,65 @@ export function buildGameplayEconomicSurface({
 }) {
   const goalKind = normalizeGameplayToken(gameplay.goal_kind);
   const blockerKind = normalizeGameplayToken(gameplay.blocker_kind);
-  const blockerDetail = gameplay.blocker_detail || recentFeedback?.reason || null;
-  const fallbackLabel = gameplay.fallback_action_label || recommendedAction?.label || null;
+  const rawBlockerDetail = gameplay.blocker_detail || recentFeedback?.reason || null;
+  const localizedBlockerDetail = textMatchesLocale(locale, rawBlockerDetail, localeText)
+    ? String(rawBlockerDetail).trim()
+    : null;
+  const rawFallbackLabel = gameplay.fallback_action_label || recommendedAction?.label || null;
+  const fallbackLabel = resolveStructuredActionCopy(
+    locale,
+    localeText,
+    recommendedAction,
+    rawFallbackLabel,
+  );
 
   const input = (() => {
     if (blockerKind === "materialshortage") {
       return localeText(
         locale,
-        blockerDetail
-          ? `当前关键投入缺口是物料链：${blockerDetail}`
+        localizedBlockerDetail
+          ? `当前关键投入缺口是物料链：${localizedBlockerDetail}`
           : "当前关键投入缺口是物料链，先把原料重新接上。",
-        blockerDetail
-          ? `The gating input is the material chain: ${blockerDetail}`
+        localizedBlockerDetail
+          ? `The gating input is the material chain: ${localizedBlockerDetail}`
           : "The gating input is the material chain; restore raw material flow first.",
       );
     }
     if (blockerKind === "powershortage") {
       return localeText(
         locale,
-        blockerDetail
-          ? `当前关键投入缺口是供电：${blockerDetail}`
+        localizedBlockerDetail
+          ? `当前关键投入缺口是供电：${localizedBlockerDetail}`
           : "当前关键投入缺口是供电，先恢复能量再谈扩产。",
-        blockerDetail
-          ? `The gating input is power availability: ${blockerDetail}`
+        localizedBlockerDetail
+          ? `The gating input is power availability: ${localizedBlockerDetail}`
           : "The gating input is power availability; restore energy before expanding.",
       );
     }
     if (blockerKind === "governancegate") {
       return localeText(
         locale,
-        blockerDetail
-          ? `当前关键投入缺口是许可或治理前提：${blockerDetail}`
+        localizedBlockerDetail
+          ? `当前关键投入缺口是许可或治理前提：${localizedBlockerDetail}`
           : "当前关键投入缺口是许可或治理前提，先补齐访问资格。",
-        blockerDetail
-          ? `The gating input is permission/governance: ${blockerDetail}`
+        localizedBlockerDetail
+          ? `The gating input is permission/governance: ${localizedBlockerDetail}`
           : "The gating input is permission/governance; satisfy the access prerequisite first.",
+      );
+    }
+    if (blockerKind === "runtimesnapshotemptyentities") {
+      return localeText(
+        locale,
+        "当前处于新用户空世界引导阶段，先认领第一个 Agent。",
+        localizedBlockerDetail
+          ? `The gating input is initial world onboarding: ${localizedBlockerDetail}`
+          : "This is an empty new-user world; claim the first Agent to begin.",
       );
     }
     if (goalKind === "createfirstworldfeedback") {
       return localeText(
         locale,
-        "当前投入不是更多库存，而是 1 次 committed world step 加 1 次可读 delta。",
+        "当前投入不是更多库存，而是 1 次已提交的世界推进加 1 次可读状态变化。",
         "The current input is not more inventory; it is one committed world step plus one readable delta.",
       );
     }
@@ -91,8 +170,10 @@ export function buildGameplayEconomicSurface({
         "The current input is one proven capability line plus a branch worth its opportunity cost.",
       );
     }
-    return gameplay.objective
-      || gameplay.progress_detail
+    const objectiveCandidate = [gameplay.objective, gameplay.progress_detail].find((candidate) =>
+      textMatchesLocale(locale, candidate, localeText),
+    );
+    return objectiveCandidate
       || localeText(
         locale,
         "当前还没有发布更细的经济投入说明。",
@@ -100,9 +181,10 @@ export function buildGameplayEconomicSurface({
       );
   })();
 
-  const output = lastWorldChange
-    || recentFeedback?.effect
-    || gameplay.progress_detail
+  const outputCandidate = [lastWorldChange, recentFeedback?.effect, gameplay.progress_detail].find(
+    (candidate) => textMatchesLocale(locale, candidate, localeText),
+  );
+  const output = outputCandidate
     || localeText(
       locale,
       "当前还没有新的世界级结果；先看阻塞与下一步。",
@@ -113,7 +195,7 @@ export function buildGameplayEconomicSurface({
     if (goalKind === "createfirstworldfeedback") {
       return localeText(
         locale,
-        "一旦看见第一条 committed delta，你拿到的是“我的命令真的会改世界”的信任，而不是单纯一条日志。",
+        "一旦看见第一条已提交的世界变化，你拿到的是“我的命令真的会改世界”的信任，而不是单纯一条日志。",
         "Once the first committed delta lands, you gain trust that your command truly changes the world, not just another log line.",
       );
     }
@@ -147,7 +229,7 @@ export function buildGameplayEconomicSurface({
     }
     return localeText(
       locale,
-      "当前系统已经在尝试把“继续推进”解释成新的 leverage，而不是更多库存数字。",
+      "当前系统正在把“继续推进”转化为新的可操作能力，而不是单纯累加库存数字。",
       "The system is trying to frame this step as new leverage, not just bigger stockpile numbers.",
     );
   })();
@@ -156,15 +238,18 @@ export function buildGameplayEconomicSurface({
   // a domain assessment or a promise that a repair is available.
   const repairAction = (() => {
     if (fallbackLabel) {
-      return blockerDetail
+      return rawBlockerDetail
         ? localeText(
           locale,
-          `${fallbackLabel}，然后检查提交结果及 blocker 是否变化。`,
+          `${fallbackLabel}，然后检查提交结果及阻塞状态是否变化。`,
           `${fallbackLabel}, then inspect the committed result and whether the blocker changed.`,
         )
         : fallbackLabel;
     }
-    return narrativeNextStep
+    const localizedNextStep = textMatchesLocale(locale, narrativeNextStep, localeText)
+      ? narrativeNextStep
+      : null;
+    return localizedNextStep
       || localeText(
         locale,
         "请先读取下一步指引并检查当前状态。",
@@ -173,7 +258,7 @@ export function buildGameplayEconomicSurface({
   })();
 
   const nextValue = (() => {
-    if (gameplay.branch_hint) {
+    if (textMatchesLocale(locale, gameplay.branch_hint, localeText)) {
       return gameplay.branch_hint;
     }
     if (goalKind === "recovercapability") {
@@ -193,7 +278,7 @@ export function buildGameplayEconomicSurface({
     if (goalKind === "choosefirstexpansiontradeoff" || goalKind === "choosemidlooppath") {
       return localeText(
         locale,
-        "下一步会改变你拿到的杠杆类型，而不只是把同一种产出做得更多。",
+        "下一步会改变你拿到的能力类型，而不只是把同一种产出做得更多。",
         "The next move changes the kind of leverage you get, not just the amount of the same output.",
       );
     }
@@ -204,7 +289,10 @@ export function buildGameplayEconomicSurface({
         "Confirm the first world feedback so later industrial choices stop feeling blind.",
       );
     }
-    return narrativeNextStep
+    const localizedNextStep = textMatchesLocale(locale, narrativeNextStep, localeText)
+      ? narrativeNextStep
+      : null;
+    return localizedNextStep
       || localeText(
         locale,
         "下一步应该带来新的用途、恢复弹性或更清晰的分支价值。",
@@ -218,6 +306,6 @@ export function buildGameplayEconomicSurface({
     unlockedValue,
     repairAction,
     nextValue,
-    blockerLabel: blockerLabel || null,
+    blockerLabel: textMatchesLocale(locale, blockerLabel, localeText) ? blockerLabel : null,
   };
 }
