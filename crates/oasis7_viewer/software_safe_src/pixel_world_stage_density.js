@@ -173,6 +173,8 @@ export function resolveStageAwareDensityPlan(
   const foldCoLocatedSquadrons = isMetropolis && !profile.isCloseUp && !base.isRich;
   const compactWingmanPlaques = isAuto && isMetropolis && profile.isCloseUp && profile.zoom < 2.9;
   const calmUnselectedSecondaryPills = isAuto && metropolisOverview;
+  const calmStormExposureMidpointPills = isAuto && metropolisOverview;
+  const ultraBlueprintExtendedTelemetry = profile.zoom >= 2.85 && !base.isClean;
   const arterialRouteHierarchy = isMetropolis && !base.isRich;
 
   return {
@@ -190,6 +192,8 @@ export function resolveStageAwareDensityPlan(
     foldCoLocatedSquadrons,
     compactWingmanPlaques,
     calmUnselectedSecondaryPills,
+    calmStormExposureMidpointPills,
+    ultraBlueprintExtendedTelemetry,
     arterialRouteHierarchy,
     showTacticalDepotGraduations: pioneerAutoEnriched,
     maxOffscreenWayfinders: base.isClean
@@ -591,11 +595,10 @@ export function drawStageAwareMicroDepotHalos(
       ),
     );
 
-    // When a healthy hub already displays a 2-Row Avionics Plaque (which includes 94% + 15/16 u + LED meter),
-    // replace the redundant heavy top `Cap 94% · R 8.6 km` box with a whisper-clean diegetic perimeter range arc badge!
+    // When a hub already displays a 2-Row Avionics Plaque (which includes capacity % + rem/lim + LED meter),
+    // replace the redundant heavy top `Cap ...` box with a whisper-clean diegetic perimeter range arc badge!
     if (
       !zoomProfile.isMacro
-      && !degraded
       && hubAlreadyShowsTwoRowPlaque
       && gaugeAnchor
       && isCanvasEntityWithinVisibleStage(pt, width, height, rightLimit)
@@ -604,7 +607,7 @@ export function drawStageAwareMicroDepotHalos(
       continue;
     }
 
-    const showHaloCapPill = !zoomProfile.isMacro && (
+    const showHaloCapPill = !zoomProfile.isMacro && !stagePlan?.isClean && (
       degraded
       || (!stagePlan?.integrateMacroHubVitals && stagePlan?.showNominalDepotCapPills)
     );

@@ -110,6 +110,7 @@ export function drawStormExposureTethers(
   isZh,
   animationMs = 0,
   drawPillLabelFn = null,
+  options = {},
 ) {
   const bounds = renderState?.world_bounds;
   if (!bounds) return [];
@@ -151,7 +152,8 @@ export function drawStormExposureTethers(
       const mx = (cPt.x + aPt.x) * 0.5;
       const my = (cPt.y + aPt.y) * 0.5 - 8;
       const zoomProfile = resolveSemanticZoomProfile(cameraState);
-      if ((highlighted || zoomProfile.showStormExposureMidpointPills) && isCanvasEntityWithinVisibleStage({ x: mx, y: my }, width, height, rightSafe)) {
+      const allowMidpointPill = highlighted || (zoomProfile.showStormExposureMidpointPills && !options.suppressUnselectedMidpointPills);
+      if (allowMidpointPill && isCanvasEntityWithinVisibleStage({ x: mx, y: my }, width, height, rightSafe)) {
         const label = isZh ? `⚡ 锋面 ${exp.distLabel}` : `⚡ Front ${exp.distLabel}`;
         const halfW = Math.ceil(label.length * (isZh ? 5.5 : 4.1) + 10);
         const safeX = clamp(mx, halfW + 8, Math.max(halfW + 8, rightSafe - halfW - 6));
