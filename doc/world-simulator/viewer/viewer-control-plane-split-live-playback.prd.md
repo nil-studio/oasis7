@@ -95,7 +95,7 @@ ACK/error 仍能完成；只加双击锁、延长超时或执行全套绿色测�
 <a id="prompt-control-authority-contract"></a>
 ### PromptControl authority contract
 
-- `prompt_control_result_v1` 是增强 PromptControl 结果合同的协商 capability；通过 `HelloV2` 选择，不改变全局 Viewer protocol version。只有实现完整合同并显式协商后，请求才属于 W3 证据；未协商的客户端仍可使用旧版只读预览。Apply 与 Rollback 必须先协商该能力。Write 回执为 `no_change` 时保留当前 primary intent，只有显式产生变更的操作可以更新它。
+- `prompt_control_result_v1` 是增强 PromptControl 结果合同的协商 capability；通过 `HelloV2` 选择，不改变全局 Viewer protocol version。只有实现完整合同并显式协商后，请求才属于 W3 证据；Preview、Apply 与 Rollback 均必须先协商该能力，未协商的请求统一返回 `prompt_control_capability_required`。Write 回执为 `no_change` 时保留当前 primary intent，只有显式产生变更的操作可以更新它。
 - 既有 serialized runtime authority 是唯一应用来源。客户端本地发送、accepted/queued、ack 到达、重连和本地 snapshot 都不等于 runtime 已应用。产品承诺与四个目标验收项见 [`Agent 对话与 Prompt 控制`](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md) 的 AC-PROMPT-004、007、009、011；本合同只规定系统边界与可观察结果。
 - 配对设计中的状态图与证据示例见 [`viewer 控制面设计`](viewer-control-plane-split-live-playback.design.md)。本节以下六个锚点是本专业 authority 的可消费合同。
 

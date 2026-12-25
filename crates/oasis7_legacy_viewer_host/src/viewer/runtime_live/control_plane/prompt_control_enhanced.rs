@@ -60,16 +60,10 @@ impl ViewerRuntimeLiveServer {
         let capability_selected =
             crate::viewer::protocol::viewer_protocol_supports_prompt_control_result(negotiated);
         if !capability_selected {
-            if let PromptControlCommand::Preview { request } = command
-                && !has_enhanced_prompt_identity_apply(&request)
-            {
-                return self.handle_legacy_prompt_preview(request);
-            }
             return Err(PromptControlError {
                 code: "prompt_control_capability_required".to_string(),
-                message:
-                    "prompt_control_result_v1 must be negotiated for writes and enhanced requests"
-                        .to_string(),
+                message: "prompt_control_result_v1 must be negotiated for prompt_control requests"
+                    .to_string(),
                 ..PromptControlError::default_legacy()
             });
         }

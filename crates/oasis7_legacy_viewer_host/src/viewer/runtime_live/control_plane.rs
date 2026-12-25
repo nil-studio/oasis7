@@ -2,9 +2,9 @@ use super::*;
 
 use super::super::auth::{
     AGENT_CHAT_AUTHORITY_SCOPE, PromptControlAuthIntent, VerifiedPlayerAuth,
-    has_enhanced_prompt_identity_apply, normalize_prompt_control_operation_identity,
-    prompt_control_operation_digest, verify_agent_chat_auth_proof_with_authority,
-    verify_prompt_control_apply_auth_proof, verify_prompt_control_rollback_auth_proof,
+    normalize_prompt_control_operation_identity, prompt_control_operation_digest,
+    verify_agent_chat_auth_proof_with_authority, verify_prompt_control_apply_auth_proof,
+    verify_prompt_control_rollback_auth_proof,
 };
 use super::super::protocol::{
     AgentChatAck, AgentChatError, AgentChatRequest, PromptControlAck,
@@ -34,8 +34,6 @@ pub(in crate::viewer::runtime_live) mod llm_sidecar;
 mod prompt_control_auth;
 #[path = "control_plane/prompt_control_enhanced.rs"]
 mod prompt_control_enhanced;
-#[path = "control_plane/prompt_control_legacy.rs"]
-mod prompt_control_legacy;
 #[path = "control_plane/prompt_control_terminal.rs"]
 mod prompt_control_terminal;
 #[path = "control_plane/prompt_profile.rs"]
@@ -743,32 +741,6 @@ pub(super) fn prompt_profile_digest_runtime(profile: &AgentPromptProfile) -> Str
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hex::encode(hasher.finalize())
-}
-
-#[expect(
-    clippy::result_large_err,
-    reason = "Prompt-control protocol errors preserve the stable typed error envelope"
-)]
-pub(super) fn ensure_expected_prompt_version_runtime(
-    agent_id: &str,
-    current_version: u64,
-    expected_version: Option<u64>,
-) -> Result<(), PromptControlError> {
-    if let Some(expected) = expected_version
-        && expected != current_version
-    {
-        return Err(PromptControlError {
-            code: "version_conflict".to_string(),
-            message: format!(
-                "prompt profile version conflict for {}: expected {}, current {}",
-                agent_id, expected, current_version
-            ),
-            agent_id: Some(agent_id.to_string()),
-            current_version: Some(current_version),
-            ..PromptControlError::default_legacy()
-        });
-    }
-    Ok(())
 }
 
 #[cfg(test)]

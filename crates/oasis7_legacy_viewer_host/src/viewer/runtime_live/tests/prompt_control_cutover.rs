@@ -39,15 +39,13 @@ fn legacy_preview_and_negotiated_writes_preserve_receipts_and_mutation_order() {
         &public,
         &private,
     );
-    let ack = server
+    let unnegotiated = server
         .handle_prompt_control_for_protocol(
             PromptControlCommand::Preview { request: preview },
             &session.negotiated_protocol,
         )
-        .unwrap();
-    assert!(ack.preview);
-    assert!(ack.request_id.is_none());
-    assert_eq!(ack.version, 1);
+        .expect_err("unnegotiated preview must require prompt_control_result_v1");
+    assert_eq!(unnegotiated.code, "prompt_control_capability_required");
     assert!(server.llm_sidecar.prompt_profiles.is_empty());
     assert!(server.offline_prompt_goal(&agent, player).is_none());
 
@@ -236,7 +234,10 @@ fn preview_dispatch_correlates_only_negotiated_receipts_without_write_feedback()
         )
     };
     let legacy = dispatch(&mut server, &mut session, sign(patch.clone(), 2));
-    assert_eq!(legacy["ack"]["preview"], true);
+    assert_eq!(
+        legacy["error"]["code"],
+        "prompt_control_capability_required"
+    );
     assert!(legacy.get("request_auth_nonce").is_none());
 
     let preview = sign(

@@ -71,8 +71,6 @@ mod periodic_connection_lifecycle;
 mod power_projection;
 #[cfg(feature = "test_tier_full")]
 mod power_sale_quote;
-#[cfg(feature = "test_tier_full")]
-mod prompt_control;
 mod prompt_control_cutover;
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/prompt_control_enhanced.rs"]
