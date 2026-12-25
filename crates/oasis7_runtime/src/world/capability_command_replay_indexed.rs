@@ -291,7 +291,60 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
             })
             .map_err(PagedActionError::from)
     }
-    fn manifest_hash(&mut self, world: &World, id: &str) -> Result<Self::Hash, PagedActionError> {
+    fn manifest_hash(
+        &mut self,
+        world: &World,
+        grant: &CapabilityGrantV2,
+    ) -> Result<Self::Hash, PagedActionError> {
+        self.charge(1, grant.audience.target_kind.len())?;
+        if grant.audience.target_kind == "module_instance" {
+            let Some(target_id) = grant.audience.target_id.as_deref() else {
+                return Err(self.denied("module-instance audience target id is required"));
+            };
+            self.lookup(world.state.module_instances.len(), target_id)?;
+            let Some(instance) = world.state.module_instances.get(target_id) else {
+                return Err(self.denied("capability command receipt module instance is missing"));
+            };
+            let inst_bytes = add(
+                add(instance.instance_id.len(), target_id.len())?,
+                add(
+                    add(instance.module_id.len(), grant.scope.module_id.len())?,
+                    add(
+                        instance.module_version.len(),
+                        grant.scope.module_version.len(),
+                    )?,
+                )?,
+            )?;
+            self.charge(4, inst_bytes)?;
+            if !instance.active
+                || instance.instance_id != target_id
+                || instance.module_id != grant.scope.module_id
+                || instance.module_version != grant.scope.module_version
+            {
+                return Err(self.denied("capability command receipt module instance is missing"));
+            }
+            let record_count = world.module_registry.records.len();
+            let height = (usize::BITS - record_count.max(1).leading_zeros()) as u64 + 1;
+            self.charge(height, 0)?;
+            for record in world.module_registry.records.values() {
+                let rec_bytes = add(
+                    add(record.manifest.module_id.len(), instance.module_id.len())?,
+                    add(
+                        add(record.manifest.version.len(), instance.module_version.len())?,
+                        add(record.manifest.wasm_hash.len(), instance.wasm_hash.len())?,
+                    )?,
+                )?;
+                self.charge(3, rec_bytes)?;
+                if record.manifest.module_id == instance.module_id
+                    && record.manifest.version == instance.module_version
+                    && record.manifest.wasm_hash == instance.wasm_hash
+                {
+                    return self.hash(&record.manifest, "capability command receipt manifest hash");
+                }
+            }
+            return Err(self.denied("capability command receipt module record is missing"));
+        }
+        let id = grant.scope.module_id.as_str();
         self.lookup(world.module_registry.active.len(), id)?;
         let version = world.module_registry.active.get(id);
         let key_bytes = add(add(id.len(), version.map_or(0, String::len))?, 1)?;

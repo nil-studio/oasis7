@@ -27,13 +27,125 @@ impl World {
         presenter: CapabilityPresenter,
         response_nonce: impl Into<String>,
     ) -> Result<(CapabilityCatalogSnapshot, CapabilityInvocationContext), WorldError> {
+        let response_nonce = response_nonce.into();
+        let grants =
+            self.collect_live_agent_command_grants(agent_id, &presenter, &response_nonce, None)?;
+        let first_audience = grants[0].audience.clone();
+        if grants.iter().any(|grant| grant.audience != first_audience) {
+            return Err(deny("agent capability grants have conflicting audiences"));
+        }
+        self.build_capability_context_for_audience(
+            &grants,
+            first_audience,
+            presenter,
+            response_nonce,
+        )
+    }
+
+    /// Derive the capability catalog and invocation context scoped to one
+    /// explicit active `instance_id` (`CapabilityAudience.target_kind == "module_instance"`),
+    /// allowing an agent to hold concurrent live grants across multiple active
+    /// instances of the same or different module artifacts without cross-instance
+    /// audience interference.
+    pub fn capability_context_for_agent_on_instance(
+        &self,
+        agent_id: &str,
+        instance_id: &str,
+        presenter: CapabilityPresenter,
+        response_nonce: impl Into<String>,
+    ) -> Result<(CapabilityCatalogSnapshot, CapabilityInvocationContext), WorldError> {
+        if instance_id.trim().is_empty() {
+            return Err(deny("capability target instance id is required"));
+        }
+        let response_nonce = response_nonce.into();
+        let grants = self.collect_live_agent_command_grants(
+            agent_id,
+            &presenter,
+            &response_nonce,
+            Some(instance_id),
+        )?;
+        let audience = grants[0].audience.clone();
+        if grants.iter().any(|grant| grant.audience != audience) {
+            return Err(deny("agent capability grants have conflicting audiences"));
+        }
+        self.build_capability_context_for_audience(&grants, audience, presenter, response_nonce)
+    }
+
+    /// Deterministically project one `(CapabilityCatalogSnapshot, CapabilityInvocationContext)`
+    /// per distinct live `CapabilityAudience` for an agent holding grants across
+    /// multiple active module instances within the same `(world_id, branch_id, finality_epoch)`.
+    pub fn capability_contexts_for_agent(
+        &self,
+        agent_id: &str,
+        presenter: CapabilityPresenter,
+        response_nonce_prefix: &str,
+    ) -> Result<Vec<(CapabilityCatalogSnapshot, CapabilityInvocationContext)>, WorldError> {
+        if response_nonce_prefix.trim().is_empty() {
+            return Err(deny("capability response nonce is required"));
+        }
+        let grants = self.collect_live_agent_command_grants(
+            agent_id,
+            &presenter,
+            response_nonce_prefix,
+            None,
+        )?;
+        let first = &grants[0].audience;
+        if grants.iter().any(|grant| {
+            grant.audience.world_id != first.world_id
+                || grant.audience.branch_id != first.branch_id
+                || grant.audience.finality_epoch != first.finality_epoch
+        }) {
+            return Err(deny(
+                "agent capability grants have conflicting world/branch/epoch bindings",
+            ));
+        }
+        let mut grouped: std::collections::BTreeMap<
+            (String, Option<String>),
+            Vec<CapabilityGrantV2>,
+        > = std::collections::BTreeMap::new();
+        for grant in grants {
+            grouped
+                .entry((
+                    grant.audience.target_kind.clone(),
+                    grant.audience.target_id.clone(),
+                ))
+                .or_default()
+                .push(grant);
+        }
+        let total = grouped.len();
+        let mut contexts = Vec::with_capacity(total);
+        for (index, ((_target_kind, target_id), group)) in grouped.into_iter().enumerate() {
+            let audience = group[0].audience.clone();
+            let nonce = if total == 1 {
+                response_nonce_prefix.to_string()
+            } else if let Some(ref instance_id) = target_id {
+                format!("{response_nonce_prefix}:instance:{instance_id}")
+            } else {
+                format!("{response_nonce_prefix}:world:{index}")
+            };
+            contexts.push(self.build_capability_context_for_audience(
+                &group,
+                audience,
+                presenter.clone(),
+                nonce,
+            )?);
+        }
+        Ok(contexts)
+    }
+
+    fn collect_live_agent_command_grants(
+        &self,
+        agent_id: &str,
+        presenter: &CapabilityPresenter,
+        response_nonce: &str,
+        filter_instance_id: Option<&str>,
+    ) -> Result<Vec<CapabilityGrantV2>, WorldError> {
         if agent_id.trim().is_empty() || !self.state.agents.contains_key(agent_id) {
             return Err(deny("capability subject agent is not live"));
         }
         presenter
             .validate()
             .map_err(|error| deny(format!("capability presenter: {error}")))?;
-        let response_nonce = response_nonce.into();
         if response_nonce.trim().is_empty() {
             return Err(deny("capability response nonce is required"));
         }
@@ -59,6 +171,12 @@ impl World {
             if subject_id != agent_id
                 || owner_binding != &identity.owner_binding
                 || *generation != identity.generation
+            {
+                continue;
+            }
+            if let Some(target_instance_id) = filter_instance_id
+                && (grant.audience.target_kind != "module_instance"
+                    || grant.audience.target_id.as_deref() != Some(target_instance_id))
             {
                 continue;
             }
@@ -97,13 +215,71 @@ impl World {
         if grants.is_empty() {
             return Err(deny("no live command capability grant for agent"));
         }
+        Ok(grants)
+    }
 
-        let first_audience = grants[0].audience.clone();
-        if grants.iter().any(|grant| grant.audience != first_audience) {
-            return Err(deny("agent capability grants have conflicting audiences"));
+    fn command_declarations_for_audience(
+        &self,
+        audience: &oasis7_wasm_abi::CapabilityAudience,
+    ) -> Vec<oasis7_wasm_abi::ModuleCommandCatalogEntry> {
+        if audience.target_kind == "module_instance"
+            && let Some(target_id) = audience.target_id.as_deref()
+            && let Some(instance) = self.state.module_instances.get(target_id)
+            && instance.active
+        {
+            let record_key = oasis7_wasm_abi::ModuleRegistry::record_key(
+                &instance.module_id,
+                &instance.module_version,
+            );
+            if let Some(record) = self.module_registry.records.get(&record_key)
+                && record.manifest.module_id == instance.module_id
+                && record.manifest.version == instance.module_version
+                && record.manifest.wasm_hash == instance.wasm_hash
+                && oasis7_wasm_abi::validate_module_command_declarations(
+                    &record.manifest.abi_contract.declarations,
+                )
+                .is_ok()
+            {
+                let mut entries: Vec<_> = record
+                    .manifest
+                    .abi_contract
+                    .declarations
+                    .commands
+                    .iter()
+                    .map(|declaration| oasis7_wasm_abi::ModuleCommandCatalogEntry {
+                        module_id: instance.module_id.clone(),
+                        module_version: instance.module_version.clone(),
+                        namespace: declaration.namespace.clone(),
+                        name: declaration.name.clone(),
+                        schema_version: declaration.schema_version,
+                        schema_hash: declaration.schema_hash.clone(),
+                        max_payload_bytes: declaration.max_payload_bytes,
+                    })
+                    .collect();
+                entries.sort_unstable();
+                entries.dedup_by(|left, right| {
+                    left.module_id == right.module_id
+                        && left.module_version == right.module_version
+                        && left.namespace == right.namespace
+                        && left.name == right.name
+                        && left.schema_version == right.schema_version
+                });
+                return entries;
+            }
+            return Vec::new();
         }
+        self.module_command_catalog()
+    }
+
+    fn build_capability_context_for_audience(
+        &self,
+        grants: &[CapabilityGrantV2],
+        audience: oasis7_wasm_abi::CapabilityAudience,
+        presenter: CapabilityPresenter,
+        response_nonce: String,
+    ) -> Result<(CapabilityCatalogSnapshot, CapabilityInvocationContext), WorldError> {
         let mut entries = Vec::new();
-        for command in self.module_command_catalog() {
+        for command in self.command_declarations_for_audience(&audience) {
             let eligible_grant_ids: Vec<String> = grants
                 .iter()
                 .filter(|grant| {
@@ -159,22 +335,22 @@ impl World {
             .ok_or_else(|| deny("live command grant expiry is missing"))?;
         let catalog = CapabilityCatalogSnapshot {
             snapshot_id: String::new(),
-            world_id: first_audience.world_id.clone(),
+            world_id: audience.world_id.clone(),
             world_head: self
                 .journal
                 .events
                 .last()
                 .map(|event| event.id)
                 .unwrap_or(0),
-            branch_id: first_audience.branch_id.clone(),
-            finality_epoch: first_audience.finality_epoch,
+            branch_id: audience.branch_id.clone(),
+            finality_epoch: audience.finality_epoch,
             logical_tick: self.state.time,
             module_registry_hash,
             policy_hash,
             revocation_epoch: self.capability_revocation_state.epoch,
             subject: grants[0].subject.clone(),
             presenter: presenter.clone(),
-            audience: first_audience.clone(),
+            audience,
             entries,
             valid_until_tick,
         };
@@ -214,13 +390,73 @@ impl World {
         Ok(invocation)
     }
 
+    /// Persist a provider invocation scoped to one explicit active `instance_id`.
+    pub fn install_capability_invocation_context_for_agent_on_instance(
+        &mut self,
+        agent_id: &str,
+        instance_id: &str,
+        presenter: CapabilityPresenter,
+        response_nonce: impl Into<String>,
+    ) -> Result<CapabilityInvocationContext, WorldError> {
+        let (_, invocation) = self.capability_context_for_agent_on_instance(
+            agent_id,
+            instance_id,
+            presenter,
+            response_nonce,
+        )?;
+        self.install_capability_invocation_context(invocation.clone())?;
+        Ok(invocation)
+    }
+
     pub(crate) fn verify_capability_catalog_audience(
         &self,
         grant: &CapabilityGrantV2,
     ) -> Result<(), WorldError> {
         let audience = &grant.audience;
         match audience.target_kind.as_str() {
-            "world" if audience.target_id.is_none() => {}
+            "world" if audience.target_id.is_none() => {
+                let mut total_for_module = 0usize;
+                let mut active_for_module = 0usize;
+                let mut matching_active_hash: Option<&str> = None;
+                for instance in self.state.module_instances.values() {
+                    if instance.module_id != grant.scope.module_id {
+                        continue;
+                    }
+                    total_for_module += 1;
+                    if instance.active {
+                        active_for_module += 1;
+                        if instance.module_version == grant.scope.module_version {
+                            matching_active_hash = Some(instance.wasm_hash.as_str());
+                        }
+                    }
+                }
+                if total_for_module > 0 {
+                    if active_for_module > 1 {
+                        return Err(deny(
+                            "world capability audience is ambiguous across multiple active module instances",
+                        ));
+                    }
+                    let Some(expected_hash) = matching_active_hash else {
+                        return Err(deny(
+                            "world capability audience has no matching active module instance",
+                        ));
+                    };
+                    let key = oasis7_wasm_abi::ModuleRegistry::record_key(
+                        &grant.scope.module_id,
+                        &grant.scope.module_version,
+                    );
+                    let valid_record = self.module_registry.records.get(&key).is_some_and(|rec| {
+                        rec.manifest.module_id == grant.scope.module_id
+                            && rec.manifest.version == grant.scope.module_version
+                            && rec.manifest.wasm_hash == expected_hash
+                    });
+                    if !valid_record {
+                        return Err(deny(
+                            "world capability audience active instance manifest mismatch",
+                        ));
+                    }
+                }
+            }
             "module_instance" => {
                 let target_id = audience
                     .target_id
@@ -231,10 +467,19 @@ impl World {
                     .module_instances
                     .get(target_id)
                     .is_some_and(|instance| {
+                        let key = oasis7_wasm_abi::ModuleRegistry::record_key(
+                            &instance.module_id,
+                            &instance.module_version,
+                        );
                         instance.active
                             && instance.instance_id == target_id
                             && instance.module_id == grant.scope.module_id
                             && instance.module_version == grant.scope.module_version
+                            && self.module_registry.records.get(&key).is_some_and(|rec| {
+                                rec.manifest.module_id == instance.module_id
+                                    && rec.manifest.version == instance.module_version
+                                    && rec.manifest.wasm_hash == instance.wasm_hash
+                            })
                     });
                 if !live {
                     return Err(deny("capability module-instance target is not live"));

@@ -590,17 +590,111 @@ impl World {
         );
         Ok(prepared)
     }
+}
 
-    pub(super) fn execute_module_command_with_provenance_inner(
+#[derive(Clone, Copy)]
+pub(in crate::world) struct ResolvedModuleCommandTarget<'a> {
+    pub(in crate::world) module_id: &'a str,
+    pub(in crate::world) state_key: &'a str,
+    pub(in crate::world) manifest: &'a ModuleManifest,
+}
+
+impl World {
+    pub(in crate::world) fn resolve_explicit_module_instance_target(
+        &self,
+        instance_id: &str,
+    ) -> Result<ResolvedModuleCommandTarget<'_>, WorldError> {
+        if instance_id.trim().is_empty() {
+            return Err(WorldError::ModuleChangeInvalid {
+                reason: "module instance_id must not be empty".to_string(),
+            });
+        }
+        let instance = self
+            .state
+            .module_instances
+            .get(instance_id)
+            .ok_or_else(|| WorldError::ModuleChangeInvalid {
+                reason: format!("module instance not found: {instance_id}"),
+            })?;
+        if !instance.active || instance.instance_id != instance_id {
+            return Err(WorldError::ModuleChangeInvalid {
+                reason: format!("module instance not active: {instance_id}"),
+            });
+        }
+        let key = ModuleRegistry::record_key(&instance.module_id, &instance.module_version);
+        let record = self.module_registry.records.get(&key).ok_or_else(|| {
+            WorldError::ModuleChangeInvalid {
+                reason: format!("module record missing {key}"),
+            }
+        })?;
+        if record.manifest.module_id != instance.module_id
+            || record.manifest.version != instance.module_version
+            || record.manifest.wasm_hash != instance.wasm_hash
+        {
+            return Err(WorldError::ModuleChangeInvalid {
+                reason: format!(
+                    "module instance {} manifest binding mismatch for {}",
+                    instance_id, key
+                ),
+            });
+        }
+        Ok(ResolvedModuleCommandTarget {
+            module_id: instance.module_id.as_str(),
+            state_key: instance.instance_id.as_str(),
+            manifest: &record.manifest,
+        })
+    }
+
+    pub(in crate::world) fn resolve_legacy_module_command_target(
+        &self,
+        module_id: &str,
+    ) -> Result<ResolvedModuleCommandTarget<'_>, WorldError> {
+        let mut total_for_module = 0usize;
+        let mut sole_active_instance_id: Option<&str> = None;
+        for instance in self.state.module_instances.values() {
+            if instance.module_id != module_id {
+                continue;
+            }
+            total_for_module += 1;
+            if instance.active {
+                if sole_active_instance_id.is_some() {
+                    return Err(WorldError::ModuleChangeInvalid {
+                        reason: format!(
+                            "ambiguous module target for {module_id}: multiple active instances require explicit instance_id"
+                        ),
+                    });
+                }
+                sole_active_instance_id = Some(instance.instance_id.as_str());
+            }
+        }
+        if total_for_module > 0 {
+            let instance_id =
+                sole_active_instance_id.ok_or_else(|| WorldError::ModuleChangeInvalid {
+                    reason: format!("no active module instance for {module_id}"),
+                })?;
+            return self.resolve_explicit_module_instance_target(instance_id);
+        }
+        let manifest = self.active_module_manifest(module_id)?;
+        Ok(ResolvedModuleCommandTarget {
+            module_id: manifest.module_id.as_str(),
+            state_key: manifest.module_id.as_str(),
+            manifest,
+        })
+    }
+}
+
+impl World {
+    pub(super) fn execute_module_command_for_target_inner(
         &self,
         staged: &mut TrustedCommandStage<'_>,
-        module_id: &str,
+        target: ResolvedModuleCommandTarget<'_>,
         trace_id: impl Into<String>,
         envelope: ModuleCommandEnvelope,
         provenance: ModuleInvocationProvenance,
         sandbox: &mut dyn ModuleSandbox,
     ) -> Result<ModuleOutput, WorldError> {
-        let manifest = self.active_module_manifest(module_id)?.clone();
+        let manifest = target.manifest.clone();
+        let module_id = target.module_id;
         self.validate_required_module_capabilities(&manifest)?;
         validate_module_command_declarations(&manifest.abi_contract.declarations).map_err(
             |error| WorldError::ModuleChangeInvalid {
@@ -626,7 +720,7 @@ impl World {
         let world_config_hash = self.current_manifest_hash()?;
         let module_manifest_hash = hash_json(&manifest)?;
         let state = match manifest.kind {
-            ModuleKind::Reducer => Some(staged.module_state(module_id)),
+            ModuleKind::Reducer => Some(staged.module_state(target.state_key)),
             ModuleKind::Pure => None,
         };
         let input = ModuleCallInput {
@@ -655,7 +749,7 @@ impl World {
         execute_module_call_for_target(
             staged,
             module_id,
-            module_id,
+            target.state_key,
             &manifest,
             trace_id,
             input_bytes,

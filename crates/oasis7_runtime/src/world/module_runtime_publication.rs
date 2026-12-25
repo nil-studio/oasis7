@@ -15,12 +15,63 @@ impl World {
         input: Vec<u8>,
         sandbox: &mut dyn ModuleSandbox,
     ) -> Result<ModuleOutput, WorldError> {
-        let manifest = self.active_module_manifest(module_id)?.clone();
+        let (resolved_module_id, state_key, manifest) = {
+            let target = self.resolve_legacy_module_command_target(module_id)?;
+            (
+                target.module_id.to_owned(),
+                target.state_key.to_owned(),
+                target.manifest.clone(),
+            )
+        };
+        self.execute_resolved_module_call(
+            &resolved_module_id,
+            &state_key,
+            &manifest,
+            trace_id,
+            input,
+            sandbox,
+        )
+    }
+
+    pub fn execute_module_instance_call(
+        &mut self,
+        instance_id: &str,
+        trace_id: impl Into<String>,
+        input: Vec<u8>,
+        sandbox: &mut dyn ModuleSandbox,
+    ) -> Result<ModuleOutput, WorldError> {
+        let (resolved_module_id, state_key, manifest) = {
+            let target = self.resolve_explicit_module_instance_target(instance_id)?;
+            (
+                target.module_id.to_owned(),
+                target.state_key.to_owned(),
+                target.manifest.clone(),
+            )
+        };
+        self.execute_resolved_module_call(
+            &resolved_module_id,
+            &state_key,
+            &manifest,
+            trace_id,
+            input,
+            sandbox,
+        )
+    }
+
+    fn execute_resolved_module_call(
+        &mut self,
+        module_id: &str,
+        state_key: &str,
+        manifest: &oasis7_wasm_abi::ModuleManifest,
+        trace_id: impl Into<String>,
+        input: Vec<u8>,
+        sandbox: &mut dyn ModuleSandbox,
+    ) -> Result<ModuleOutput, WorldError> {
         let mut staged = TrustedCommandStage::new(self)?;
         let result = staged.execute_module_call_with_manifest_and_state_key(
             module_id,
-            module_id,
-            &manifest,
+            state_key,
+            manifest,
             trace_id.into(),
             input,
             sandbox,
@@ -64,6 +115,30 @@ impl World {
         )
     }
 
+    /// Execute a declared module command against an explicit active `instance_id`
+    /// without global `module_id` fallback.
+    pub fn execute_module_instance_command(
+        &mut self,
+        instance_id: &str,
+        trace_id: impl Into<String>,
+        envelope: ModuleCommandEnvelope,
+        sandbox: &mut dyn ModuleSandbox,
+    ) -> Result<ModuleOutput, WorldError> {
+        self.execute_module_instance_command_with_provenance(
+            instance_id,
+            trace_id,
+            envelope,
+            ModuleInvocationProvenance {
+                caller: ModuleCallCaller::LegacyUnspecified,
+                origin: ModuleCallOrigin {
+                    kind: "legacy_unspecified".to_string(),
+                    id: "legacy_unspecified".to_string(),
+                },
+            },
+            sandbox,
+        )
+    }
+
     /// Execute a module command while keeping trusted provenance outside the
     /// untrusted command envelope and publishing the resulting world atomically.
     pub fn execute_module_command_with_provenance(
@@ -74,23 +149,61 @@ impl World {
         provenance: ModuleInvocationProvenance,
         sandbox: &mut dyn ModuleSandbox,
     ) -> Result<ModuleOutput, WorldError> {
-        let mut staged = TrustedCommandStage::new(self)?;
-        let result = self.execute_module_command_with_provenance_inner(
-            &mut staged,
-            module_id,
-            trace_id,
-            envelope,
-            provenance,
-            sandbox,
-        );
-        let prepared = match result {
-            Ok(output) => {
-                let state_root = staged.consensus_state_root_hash()?;
-                Ok((staged.prepare(state_root)?, output))
+        let prepared = {
+            let target = self.resolve_legacy_module_command_target(module_id)?;
+            let mut staged = TrustedCommandStage::new(self)?;
+            let result = self.execute_module_command_for_target_inner(
+                &mut staged,
+                target,
+                trace_id,
+                envelope,
+                provenance,
+                sandbox,
+            );
+            match result {
+                Ok(output) => {
+                    let state_root = staged.consensus_state_root_hash()?;
+                    Ok((staged.prepare(state_root)?, output))
+                }
+                Err(error) => {
+                    drop(staged);
+                    Err(error)
+                }
             }
-            Err(error) => {
-                drop(staged);
-                Err(error)
+        };
+        self.publish_prepared_module_output(prepared)
+    }
+
+    /// Execute a module command against an explicit active `instance_id` while
+    /// keeping trusted provenance outside the untrusted command envelope.
+    pub fn execute_module_instance_command_with_provenance(
+        &mut self,
+        instance_id: &str,
+        trace_id: impl Into<String>,
+        envelope: ModuleCommandEnvelope,
+        provenance: ModuleInvocationProvenance,
+        sandbox: &mut dyn ModuleSandbox,
+    ) -> Result<ModuleOutput, WorldError> {
+        let prepared = {
+            let target = self.resolve_explicit_module_instance_target(instance_id)?;
+            let mut staged = TrustedCommandStage::new(self)?;
+            let result = self.execute_module_command_for_target_inner(
+                &mut staged,
+                target,
+                trace_id,
+                envelope,
+                provenance,
+                sandbox,
+            );
+            match result {
+                Ok(output) => {
+                    let state_root = staged.consensus_state_root_hash()?;
+                    Ok((staged.prepare(state_root)?, output))
+                }
+                Err(error) => {
+                    drop(staged);
+                    Err(error)
+                }
             }
         };
         self.publish_prepared_module_output(prepared)

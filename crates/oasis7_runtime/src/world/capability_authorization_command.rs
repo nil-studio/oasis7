@@ -34,6 +34,7 @@ pub(in crate::world) enum CommandPreflight<'a> {
 }
 pub(in crate::world) struct CommandValidation<'a> {
     pub(in crate::world) manifest: &'a oasis7_wasm_abi::ModuleManifest,
+    pub(in crate::world) state_key: &'a str,
     pub(in crate::world) request_hash: String,
     pub(in crate::world) nonce_key_hash: String,
     pub(in crate::world) state_hash_before: String,
@@ -101,6 +102,7 @@ impl World {
         )?;
         let CommandPreflight::Execute(CommandValidation {
             manifest,
+            state_key,
             request_hash,
             nonce_key_hash,
             state_hash_before,
@@ -126,6 +128,7 @@ impl World {
         let output = self.execute_trusted_module_sandbox(
             &mut staged,
             manifest,
+            state_key,
             &response,
             &grant.subject,
             sandbox,
@@ -141,6 +144,7 @@ impl World {
             &catalog,
             &response,
             manifest,
+            state_key,
             world_head_before,
             staged_context.as_ref().map(|(k, c)| (k.as_str(), c)),
         )?;
@@ -377,6 +381,7 @@ impl World {
         catalog: &CapabilityCatalogSnapshot,
         response: &AgentCommandResponse,
         manifest: &oasis7_wasm_abi::ModuleManifest,
+        state_key: &str,
         world_head_before: u64,
         staged_context: Option<(
             &str,
@@ -390,6 +395,7 @@ impl World {
                 catalog,
                 response,
                 manifest,
+                state_key,
                 world_head_before,
                 staged_context,
             },
@@ -417,6 +423,7 @@ impl World {
         &self,
         staged: &mut TrustedCommandStage<'_>,
         manifest: &oasis7_wasm_abi::ModuleManifest,
+        state_key: &str,
         response: &AgentCommandResponse,
         subject: &oasis7_wasm_abi::CapabilitySubject,
         sandbox: &mut dyn ModuleSandbox,
@@ -430,8 +437,7 @@ impl World {
             .envelope
             .encode_canonical()
             .map_err(|error| deny(format!("command encoding: {error}")))?;
-        let state = (manifest.kind == ModuleKind::Reducer)
-            .then(|| staged.module_state(manifest.module_id.as_str()));
+        let state = (manifest.kind == ModuleKind::Reducer).then(|| staged.module_state(state_key));
         let call_input = ModuleCallInput {
             ctx: oasis7_wasm_abi::ModuleContext {
                 v: "wasm-1".to_string(),
@@ -528,7 +534,7 @@ impl World {
         if let Some(state) = &output.new_state {
             staged.append_event(WorldEventBody::ModuleStateUpdated(
                 oasis7_wasm_abi::ModuleStateUpdate {
-                    module_id: manifest.module_id.clone(),
+                    module_id: state_key.to_owned(),
                     trace_id: trace_id.clone(),
                     state: state.clone(),
                 },

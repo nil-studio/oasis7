@@ -33,6 +33,8 @@ struct ModuleCommandCostQuoteV1 {
     valid_until_tick: u64,
     module_id: String,
     module_version: String,
+    #[serde(default)]
+    instance_id: Option<String>,
     schema_hash: String,
 }
 
@@ -52,6 +54,18 @@ impl ModuleCommandCostQuoteV1 {
             || self.module_version != response.selected_entry.module_version
             || self.schema_hash != response.selected_entry.schema_hash
         {
+            return Err("runtime_denied");
+        }
+        if response.audience.target_kind == "module_instance" {
+            let Some(ref quote_instance_id) = self.instance_id else {
+                return Err("runtime_denied");
+            };
+            if quote_instance_id.trim().is_empty()
+                || response.audience.target_id.as_deref() != Some(quote_instance_id.as_str())
+            {
+                return Err("runtime_denied");
+            }
+        } else if self.instance_id.is_some() {
             return Err("runtime_denied");
         }
         if self.units == 0
@@ -273,9 +287,19 @@ impl World {
         self.verify_live_revocation(grant)?;
         self.verify_parent_chain(grant)?;
 
-        let manifest = self
-            .active_module_manifest(response.selected_entry.module_id.as_str())?
-            .clone();
+        let manifest = if grant.audience.target_kind == "module_instance" {
+            let target_id =
+                grant.audience.target_id.as_deref().ok_or_else(|| {
+                    command_denied("module-instance audience target id is required")
+                })?;
+            self.resolve_explicit_module_instance_target(target_id)
+                .map_err(|error| command_denied(format!("active module instance: {error:?}")))?
+                .manifest
+                .clone()
+        } else {
+            self.active_module_manifest(response.selected_entry.module_id.as_str())?
+                .clone()
+        };
         if manifest.version != response.selected_entry.module_version
             || manifest.module_id != grant.scope.module_id
             || manifest.version != grant.scope.module_version

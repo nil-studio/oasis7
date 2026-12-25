@@ -18,6 +18,7 @@ use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError
 
 pub(in crate::world) struct IndexedCommandInput<'a> {
     pub manifest: &'a ModuleManifest,
+    pub state_key: &'a str,
     pub response: &'a AgentCommandResponse,
     pub subject: &'a CapabilitySubject,
     pub maximum_grant_owned_bytes: usize,
@@ -607,7 +608,7 @@ impl World {
             let bytes = add(
                 std::mem::size_of::<oasis7_wasm_abi::ModuleStateUpdate>(),
                 add(
-                    input.manifest.module_id.len(),
+                    input.state_key.len(),
                     add(prepared.trace.len(), state.len())?,
                 )?,
             )?;
@@ -615,7 +616,7 @@ impl World {
             staged.merge_indexed_fee(io.reserve_owned(bytes)?)?;
             staged.append_event(WorldEventBody::ModuleStateUpdated(
                 oasis7_wasm_abi::ModuleStateUpdate {
-                    module_id: input.manifest.module_id.clone(),
+                    module_id: input.state_key.to_owned(),
                     trace_id: prepared.trace.clone(),
                     state: state.clone(),
                 },
@@ -946,6 +947,7 @@ impl TrustedCommandStage<'_> {
         use std::fmt::Write;
         let IndexedCommandInput {
             manifest,
+            state_key,
             response,
             subject,
             maximum_grant_owned_bytes: _,
@@ -1046,16 +1048,14 @@ impl TrustedCommandStage<'_> {
         io.charge_work_at_depth(
             visits as u64,
             visits
-                .checked_mul(manifest.module_id.len())
+                .checked_mul(state_key.len())
                 .and_then(|n| n.checked_mul(2))
                 .ok_or(WorldError::JournalMismatch)? as u64,
             1,
         )?;
         let empty_state = Vec::new();
-        let state = (manifest.kind == oasis7_wasm_abi::ModuleKind::Reducer).then(|| {
-            self.indexed_module_state(&manifest.module_id)
-                .unwrap_or(&empty_state)
-        });
+        let state = (manifest.kind == oasis7_wasm_abi::ModuleKind::Reducer)
+            .then(|| self.indexed_module_state(state_key).unwrap_or(&empty_state));
         let call = BorrowedInput {
             ctx: &context,
             event: None,

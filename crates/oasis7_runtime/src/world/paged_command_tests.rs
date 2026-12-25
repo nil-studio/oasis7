@@ -667,3 +667,82 @@ fn assert_paged_command_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn paged_command_matches_hot_dual_instance_pinned_version_isolation() {
+    use crate::tests::capability_command_raw_publication_transaction_regressions::indexed_dual_instance_pinned_version_fixture;
+    struct StateIncrementSandbox {
+        seen: Option<Option<Vec<u8>>>,
+        next: Vec<u8>,
+    }
+    impl ModuleSandbox for StateIncrementSandbox {
+        fn call(
+            &mut self,
+            request: &ModuleCallRequest,
+        ) -> std::result::Result<ModuleOutput, ModuleCallFailure> {
+            let input: oasis7_wasm_abi::ModuleCallInput =
+                serde_cbor::from_slice(&request.input).unwrap();
+            self.seen = Some(input.state);
+            Ok(ModuleOutput {
+                new_state: Some(self.next.clone()),
+                effects: Vec::new(),
+                emits: Vec::new(),
+                tick_lifecycle: None,
+                output_bytes: self.next.len() as u64,
+            })
+        }
+    }
+
+    let memory = MemoryBudget::new(512 << 20, 0).unwrap();
+    {
+        let p = pages(&memory);
+        let (mut hot, grant_b, catalog_b, response_b) =
+            indexed_dual_instance_pinned_version_fixture();
+        let mut cold = owner(hot.clone(), &p);
+        let mut hot_sandbox = StateIncrementSandbox {
+            seen: None,
+            next: b"updated-b".to_vec(),
+        };
+        let mut cold_sandbox = StateIncrementSandbox {
+            seen: None,
+            next: b"updated-b".to_vec(),
+        };
+        let expected = hot
+            .execute_trusted_module_command(
+                grant_b.clone(),
+                catalog_b.clone(),
+                response_b.clone(),
+                &mut (),
+                &mut hot_sandbox,
+            )
+            .unwrap();
+        let actual = apply(
+            &mut cold,
+            &p,
+            PagedCommandRequest {
+                grant: &grant_b,
+                catalog: &catalog_b,
+                response: &response_b,
+                sandbox: &mut cold_sandbox,
+                staged_context: None,
+            },
+        );
+        assert_eq!(hot_sandbox.seen, Some(Some(b"prior-b".to_vec())));
+        assert_eq!(cold_sandbox.seen, hot_sandbox.seen);
+        assert_eq!(*actual, expected);
+        assert_eq!(
+            hot.state.module_states.get("inst-a"),
+            Some(&b"prior-a".to_vec())
+        );
+        assert_eq!(
+            hot.state.module_states.get("inst-b"),
+            Some(&b"updated-b".to_vec())
+        );
+        assert_eq!(
+            cold.state().world.state.module_states,
+            hot.state.module_states
+        );
+        assert_eq!(cold.state().world.journal, hot.journal);
+    }
+    assert_eq!(memory.used(), 0);
+}
