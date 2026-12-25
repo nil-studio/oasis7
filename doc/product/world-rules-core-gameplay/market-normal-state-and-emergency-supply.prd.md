@@ -115,8 +115,8 @@ Trace ID: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
 - 系统设计依据：[DES-WR-ES-001](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001)：本条覆盖危机证据、normal/effective 覆盖分离、首版政策、完整授权包、权限/预算、新鲜度与期限逐提交校验。
-- 实现与验证依据：普通材料市场报价、短缺拒绝和原生危机生命周期仍在；它们没有签发本合同紧急资格（见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)）。
-- 基线：[`e4bfdb8d`][d1]。
+- 实现与验证依据：普通材料市场报价、短缺拒绝和原生危机生命周期仍在；它们没有签发本合同紧急资格（见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)）；另随 [#10879](https://github.com/nil-studio/oasis7/issues/10879)（[PR #10918](https://github.com/nil-studio/oasis7/pull/10918) `525a63a70279`、[PR #10948](https://github.com/nil-studio/oasis7/pull/10948) `0c7ee5d1e30a`）在 [`spatial_storm_upside.rs`](../../../crates/oasis7_world_state/src/spatial_storm_upside.rs)、[`spatial_storm_director.rs`](../../../crates/oasis7_runtime/src/world/spatial_storm_director.rs) 与 [`peacetime_sector_pulse.rs`](../../../crates/oasis7_world_projection/src/peacetime_sector_pulse.rs) 将和平期脱敏星区供需指数与规则门控空间风暴救援窗口显式分离（默认 `LegacyDisabled` 维持常态规则，不签发系统性必需品最小紧急授权包）。
+- 核对日期与基线：`2026-12-25`；基线 `nil-studio/oasis7@7a5378a112d6687404f6b846c33ecee39fe4ddd3`（增量登记 `#10918`/`#10948` 和平期星区供需脉冲与空间风暴救援窗口分界；保留原静态基线 [`e4bfdb8d`][d1]）。
 - 剩余范围：实现仍需专用最低服务义务/证据 producer、授权命令与预算状态、原子校验和读面。
 
 - 要求：普通价格波动、局部故障和暂时短缺维持常态市场；只有预声明的系统性必需品危机具备证据、范围、授权来源、起止时间、介入方式和复核入口的最小授权包时，才可产生紧急世界效果。
@@ -140,8 +140,8 @@ Trace ID: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[DES-WR-ES-002](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002)：本条覆盖固定窗口、完整不可变五类快照、按主体聚合的确定性分配、跨地点共用资源与需求/预算联合 CAS。
-- 实现与验证依据：沿 typed action、事件、bootstrap、native/builtin producer、WorldState 与 publication 核对，尚无本合同批次/需求/分配及其 receipt；普通快照与原子底座不代签业务。
-- 基线：[`e4bfdb8d`][d1]。
+- 实现与验证依据：沿 typed action、事件、bootstrap、native/builtin producer、WorldState 与 publication 核对，尚无本合同五类冻结快照稀缺分配批次/需求/分配及其 receipt；普通快照与原子底座不代签业务（注：[#10879](https://github.com/nil-studio/oasis7/issues/10879) [PR #10918](https://github.com/nil-studio/oasis7/pull/10918) `525a63a70279` / [PR #10948](https://github.com/nil-studio/oasis7/pull/10948) `0c7ee5d1e30a` 在 [`spatial_storm_upside.rs`](../../../crates/oasis7_world_state/src/spatial_storm_upside.rs) 仅提供确定性种子空间风暴调度与暴后单次 `PostStormOutcropSlotV1` 矿脉槽位，未引入多主体比例稀缺配给批次）。
+- 核对日期与基线：`2026-12-25`；基线 `nil-studio/oasis7@7a5378a112d6687404f6b846c33ecee39fe4ddd3`（增量核对 `#10918`/`#10948` 未改变冻结批次稀缺分配未实现边界；保留原静态基线 [`e4bfdb8d`][d1]）。
 - 剩余范围：实现仍需冻结批次与分配 producer、共享资源/资金/需求占用、同源 reducer 和专用重排/竞争验收。
 
 - 要求：同一授权批次必须冻结资格、需求、范围、资源和政策快照，使用已声明的优先依据与 tie resolution；快照漂移只能原子拒绝或形成新批次，不能以隐藏到达顺序追溯重排。
@@ -190,8 +190,8 @@ Trace ID: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
 - 系统设计依据：[DES-WR-ES-004](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004)：本条覆盖同一义务的采购/补偿/分配/rationing、真实资源/escrow 来源、物理接收/用途限制、部分结算及两维结果投影。
-- 实现与验证依据：普通市场与材料运输仍校验库存、路线、到达及其原始结算；此窄子范围不证明保供专用 allocated/partial、补偿守恒或紧急用途约束（见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)）。
-- 基线：[`e4bfdb8d`][d1]。
+- 实现与验证依据：普通市场与材料运输仍校验库存、路线、到达及其原始结算；此窄子范围不证明保供专用 allocated/partial、补偿守恒或紧急用途约束（见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)）；另随 [#10879](https://github.com/nil-studio/oasis7/issues/10879)（[PR #10918](https://github.com/nil-studio/oasis7/pull/10918) `525a63a70279`、[PR #10948](https://github.com/nil-studio/oasis7/pull/10948) `0c7ee5d1e30a`）在 [`action_parsers_core.rs`](../../../crates/oasis7_runtime_host/src/agent_execution/llm_agent/decision_flow/action_parsers_core.rs)、[`agent_decision.rs`](../../../crates/oasis7_provider_local_bridge/src/bin/oasis7_provider_local_bridge/agent_decision.rs)、[`spatial_beacon_host.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/spatial_beacon_host.rs)、[`beacon_crisis_inspector_card.jsx`](../../../crates/oasis7_viewer/software_safe_src/beacon_crisis_inspector_card.jsx) 与 [`micro_depot_facilities_panel.jsx`](../../../crates/oasis7_viewer/software_safe_src/micro_depot_facilities_panel.jsx) 落地可选同点托管信标（`post_site_beacon / fulfill_site_beacon / cancel_site_beacon`）有界救援窗口与微仓维修/维护/暂停/回收运维交互（单测见 [`micro_depot_facilities_panel.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/micro_depot_facilities_panel.test.jsx)）。
+- 核对日期与基线：`2026-12-25`；基线 `nil-studio/oasis7@7a5378a112d6687404f6b846c33ecee39fe4ddd3`（增量登记 `#10918`/`#10948` 同点托管信标救援窗口与微仓运维接线；保留原静态基线 [`e4bfdb8d`][d1]）。
 - 剩余范围：实现仍需与真实电力路径、存储/使用、OC escrow/预算的业务联合提交，以及 API/Agent/正式 Viewer、并发与恢复验证。
 
 - 要求：正常价格、供需、竞争和局部故障继续由市场、合约与物流形成；只有预声明的系统性必需品危机并具备事实证据、品类、受影响范围、授权来源、开始/到期时间、介入方式、补偿/公开分配、复核和申诉入口的最小授权包，才可产生紧急世界效果。介入不得变成常态限价、永久配给、任意没收、可转让/可叠加资格或绕过路线、到达、存储、合同结算、世界资格与 receipt 的旁路。
