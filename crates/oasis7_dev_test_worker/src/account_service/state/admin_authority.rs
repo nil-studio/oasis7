@@ -147,7 +147,9 @@ impl State {
         })
     }
 
-    fn resolve_environment<'a>(
+    // dark: #10857
+    #[allow(dead_code)]
+    pub(in crate::account_service) fn resolve_environment<'a>(
         c: &'a Config,
         worker_env: Option<&'a str>,
     ) -> Result<Option<&'a str>, &'static str> {
@@ -387,10 +389,16 @@ impl State {
                         AliasProposalError::Unchanged => "unchanged",
                     })?;
                 let dir = next.dynamic.as_mut().expect("dynamic");
-                dir.accounts
+                let target = dir
+                    .accounts
                     .get_mut(&proposal.account_ref)
-                    .ok_or("unknown_account")?
-                    .alias = proposal.alias;
+                    .ok_or("unknown_account")?;
+                if proposal.expected_generation != from_generation
+                    || target.alias != proposal.previous_alias
+                {
+                    return Err("version_conflict");
+                }
+                target.alias = proposal.alias;
             }
             AdminCommand::SetAccountDisabled {
                 account_ref,

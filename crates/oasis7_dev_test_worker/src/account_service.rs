@@ -2,6 +2,8 @@
 #[allow(dead_code)] // dark: #10857
 mod admin;
 #[allow(dead_code)] // dark: #10857
+mod admin_http;
+#[allow(dead_code)] // dark: #10857
 mod admin_view;
 mod config;
 #[allow(dead_code)] // dark: #10857

@@ -217,12 +217,6 @@ impl State {
         Ok(self.admin_csrf_key.as_deref().expect("csrf key set"))
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
-    pub fn csrf_key(&self) -> Option<&str> {
-        self.admin_csrf_key.as_deref()
-    }
-
     pub fn reconcile(&mut self, c: &Config, digest: &str) -> Result<(), &'static str> {
         if self.dynamic.is_some() {
             return self.reconcile_dynamic_platform(c, digest);
@@ -554,6 +548,39 @@ impl State {
         }
     }
 
+    pub(super) fn service_id_for<'a>(&'a self, c: &'a Config) -> &'a str {
+        self.effective_service_id(c)
+    }
+
+    // dark: #10857
+    #[allow(dead_code)]
+    pub(super) fn limits_for(&self, c: &Config) -> (u64, u64) {
+        (self.effective_expires(c), self.effective_max_calls(c))
+    }
+
+    // dark: #10857
+    #[allow(dead_code)]
+    pub(super) fn account_credential(&self, account_ref: &str) -> Option<(&CredentialSource, u64)> {
+        let a = self.dynamic.as_ref()?.accounts.get(account_ref)?;
+        Some((&a.credential, a.credential_version))
+    }
+
+    pub(super) fn open_credential_target(
+        &self,
+        c: &Config,
+        caller: &str,
+        grant_ref: &str,
+        now: u64,
+    ) -> Option<(CredentialSource, u64, String)> {
+        let r = self.resolve_grant(c, caller, grant_ref, now).ok()?;
+        Some((
+            r.credential,
+            r.credential_version,
+            r.grant.account_ref.clone(),
+        ))
+    }
+
+    #[cfg(test)]
     pub fn dispatch(
         &mut self,
         c: &Config,

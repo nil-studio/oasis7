@@ -74,6 +74,7 @@ impl DirectorySnapshot {
         self.policy_generation
     }
 
+    #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         self.accounts.len()
     }
