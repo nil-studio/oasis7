@@ -189,34 +189,6 @@ fn trusted_and_governed_commands_isolate_dual_instances_and_reject_cross_instanc
         attestation_ref: None,
     };
 
-    fn install_instance_context_bound(
-        world: &mut World,
-        mut catalog: oasis7_wasm_abi::CapabilityCatalogSnapshot,
-        mut ctx: CapabilityInvocationContext,
-    ) -> oasis7_wasm_abi::CapabilityCatalogSnapshot {
-        let mut probe = world.clone();
-        probe
-            .install_capability_invocation_context(ctx.clone())
-            .expect("probe install instance invocation context");
-        let expected_head = probe
-            .journal()
-            .events
-            .last()
-            .map(|event| event.id)
-            .unwrap_or(0);
-        if catalog.world_head != expected_head {
-            catalog.world_head = expected_head;
-            catalog.snapshot_id = catalog
-                .canonical_hash()
-                .expect("recompute head-bound catalog snapshot hash");
-            ctx.catalog_snapshot_id = catalog.snapshot_id.clone();
-        }
-        world
-            .install_capability_invocation_context(ctx)
-            .expect("install head-bound instance invocation context");
-        catalog
-    }
-
     // Multi-instance projection enumerates both audiences deterministically.
     let projected = world
         .capability_contexts_for_agent(SUBJECT_ID, presenter.clone(), "dual-turn")
