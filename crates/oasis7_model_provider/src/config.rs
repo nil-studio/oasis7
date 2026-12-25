@@ -199,13 +199,17 @@ impl ModelProviderConfig {
     pub fn from_config_file_for_agent(path: &std::path::Path, agent: &str) -> Result<Self, String> {
         let text =
             std::fs::read_to_string(path).map_err(|_| "model provider config unavailable")?;
-        let value: toml::Value =
-            toml::from_str(&text).map_err(|_| "invalid model provider config")?;
-        let table = value
-            .as_table()
-            .ok_or("model provider config must be a table")?;
+        Self::from_toml_and_env_for_agent(&text, agent, |key| std::env::var(key).ok())
+    }
+    pub fn from_toml_and_env_for_agent(
+        toml_text: &str,
+        agent: &str,
+        mut env_get: impl FnMut(&str) -> Option<String>,
+    ) -> Result<Self, String> {
+        let schema = crate::config_schema::Oasis7ConfigFile::parse_str(toml_text)
+            .map_err(|err| format!("invalid model provider config: {err}"))?;
         Self::from_values_for_agent(
-            |key| config_value_for_env_key(table, key).or_else(|| std::env::var(key).ok()),
+            |key| schema.value_for_env_key(key).or_else(|| env_get(key)),
             agent,
         )
     }

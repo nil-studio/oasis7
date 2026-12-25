@@ -250,6 +250,34 @@ short_term_goal = "agent-short"
 }
 
 #[test]
+fn llm_config_rejects_unknown_toml_fields_and_supports_injected_env_fallback() {
+    let err = LlmAgentConfig::from_toml_and_env_for_agent(
+        "config.toml",
+        "[llm]\ntimout_ms = 1234\nbase_url = \"https://api.example.com/v1\"\napi_key = \"secret\"\n",
+        "agent-1",
+        |_| None,
+    )
+    .expect_err("misspelled key must fail schema validation");
+    match err {
+        LlmConfigError::ParseConfigFile { path, message } => {
+            assert_eq!(path, "config.toml");
+            assert!(message.contains("timout_ms"), "unexpected message: {message}");
+        }
+        other => panic!("expected ParseConfigFile, got {other:?}"),
+    }
+
+    let valid = LlmAgentConfig::from_toml_and_env_for_agent(
+        "config.toml",
+        include_str!("../../../../../config.example.toml"),
+        "agent-1",
+        |_| None,
+    )
+    .expect("config.example.toml must parse cleanly in LlmAgentConfig");
+    assert_eq!(valid.base_url, "https://ark.cn-beijing.volces.com/api/v3");
+    assert_eq!(valid.timeout_ms, 180_000);
+}
+
+#[test]
 fn normalize_openai_api_base_url_handles_suffix_variants() {
     assert_eq!(
         normalize_openai_api_base_url("https://api.example.com/v1"),

@@ -281,20 +281,31 @@ impl LlmAgentConfig {
             path: path.display().to_string(),
             message: err.to_string(),
         })?;
-        let value: toml::Value =
-            toml::from_str(&content).map_err(|err| LlmConfigError::ParseConfigFile {
-                path: path.display().to_string(),
-                message: err.to_string(),
-            })?;
-        let table = value
-            .as_table()
-            .ok_or_else(|| LlmConfigError::ParseConfigFile {
-                path: path.display().to_string(),
-                message: "root is not a TOML table".to_string(),
-            })?;
+        Self::from_toml_and_env_for_agent(
+            path.display().to_string().as_str(),
+            &content,
+            agent_id,
+            llm_env_var,
+        )
+    }
 
+    pub fn from_toml_and_env_for_agent<F>(
+        path_label: &str,
+        toml_text: &str,
+        agent_id: &str,
+        mut env_get: F,
+    ) -> Result<Self, LlmConfigError>
+    where
+        F: FnMut(&str) -> Option<String>,
+    {
+        let schema = oasis7_model_provider::Oasis7ConfigFile::parse_str(toml_text).map_err(
+            |message| LlmConfigError::ParseConfigFile {
+                path: path_label.to_string(),
+                message,
+            },
+        )?;
         Self::from_env_with(
-            |key| config_value_for_env_key(table, key).or_else(|| llm_env_var(key)),
+            |key| schema.value_for_env_key(key).or_else(|| env_get(key)),
             agent_id,
         )
     }
@@ -415,8 +426,6 @@ impl LlmAgentConfig {
 fn llm_env_var(key: &str) -> Option<String> {
     std::env::var(key).ok()
 }
-
-use oasis7_model_provider::config_value_for_env_key;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LlmConfigError {

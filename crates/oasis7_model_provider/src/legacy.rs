@@ -11,6 +11,8 @@ use std::{error::Error, fmt};
 mod config;
 #[path = "config_constants.rs"]
 pub mod config_constants;
+#[path = "config_schema.rs"]
+pub mod config_schema;
 #[path = "openai_payload.rs"]
 pub mod openai_payload;
 #[path = "openai_retry.rs"]
@@ -21,6 +23,7 @@ use config_constants::ENV_LLM_STREAM_DIAGNOSTICS;
 #[path = "harness_provider.rs"]
 mod harness_provider;
 pub use config::*;
+pub use config_schema::*;
 pub use harness_provider::CompletionToolProfile;
 use openai_payload::{
     build_responses_request_payload, build_text_probe_request_payload,
