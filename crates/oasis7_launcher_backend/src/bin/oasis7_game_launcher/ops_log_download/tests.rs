@@ -378,7 +378,7 @@ fn reverse_tail_reader_truncates_large_logs_rejects_symlinks_and_forbidden_paths
 
         // Mock slow journalctl script to verify bounded timeout kill & cleanup.
         let slow_script = dir.join("slow-journalctl.sh");
-        fs::write(&slow_script, b"#!/bin/sh\nsleep 10\n").expect("write slow script");
+        fs::write(&slow_script, b"#!/bin/sh\nexec sleep 10\n").expect("write slow script");
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&slow_script, fs::Permissions::from_mode(0o755))
             .expect("chmod slow script");

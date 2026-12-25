@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -566,15 +567,20 @@ pub(super) fn collect_journal_unit(
         .ok_or_else(|| "journalctl stderr unavailable".to_string())?;
 
     let read_cap = max_bytes.saturating_add(1);
-    let out_handle = thread::spawn(move || -> std::io::Result<Vec<u8>> {
+    let (out_tx, out_rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
         let mut buf = Vec::new();
-        stdout.take(read_cap as u64).read_to_end(&mut buf)?;
-        Ok(buf)
+        let res = stdout
+            .take(read_cap as u64)
+            .read_to_end(&mut buf)
+            .map(|_| buf);
+        let _ = out_tx.send(res);
     });
-    let err_handle = thread::spawn(move || -> std::io::Result<Vec<u8>> {
+    let (err_tx, err_rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
         let mut buf = Vec::new();
-        stderr.take(4096).read_to_end(&mut buf)?;
-        Ok(buf)
+        let res = stderr.take(4096).read_to_end(&mut buf).map(|_| buf);
+        let _ = err_tx.send(res);
     });
 
     let start = Instant::now();
@@ -598,21 +604,24 @@ pub(super) fn collect_journal_unit(
         }
     };
 
-    let mut out_bytes = out_handle
-        .join()
-        .map_err(|_| "journalctl stdout reader panicked".to_string())?
-        .map_err(|err| format!("read journalctl stdout failed: {err}"))?;
-    let err_bytes = err_handle
-        .join()
-        .map_err(|_| "journalctl stderr reader panicked".to_string())?
-        .unwrap_or_default();
-
     if timed_out {
+        let _ = out_rx.recv_timeout(Duration::from_millis(50));
+        let _ = err_rx.recv_timeout(Duration::from_millis(50));
         return Err(format!(
             "journalctl for `{unit}` timed out after {}ms",
             timeout.as_millis()
         ));
     }
+
+    let mut out_bytes = out_rx
+        .recv_timeout(Duration::from_secs(1))
+        .map_err(|_| "journalctl stdout reader timed out".to_string())?
+        .map_err(|err| format!("read journalctl stdout failed: {err}"))?;
+    let err_bytes = err_rx
+        .recv_timeout(Duration::from_secs(1))
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
     let exit_status = status.map_err(|err| format!("wait journalctl failed: {err}"))?;
     if !exit_status.success() {
         let detail = String::from_utf8_lossy(&err_bytes).trim().to_string();
