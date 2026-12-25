@@ -171,7 +171,7 @@ impl OpsLogDownloadService {
         )))
     }
 
-    pub(super) fn with_bindings(
+    fn with_bindings(
         expected_token_sha256: [u8; 32],
         bindings: SourceBindings,
         rate_per_10m: u32,

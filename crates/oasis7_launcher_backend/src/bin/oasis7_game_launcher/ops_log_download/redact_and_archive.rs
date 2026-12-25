@@ -447,7 +447,7 @@ impl<'a> BitWriter<'a> {
         }
     }
 
-    fn finish(mut self) {
+    fn finish(self) {
         if self.bit_count > 0 {
             self.out.push((self.bit_buf & 0xff) as u8);
         }

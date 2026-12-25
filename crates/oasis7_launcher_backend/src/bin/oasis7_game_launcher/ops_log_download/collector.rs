@@ -408,8 +408,6 @@ fn read_small_regular_file(path: &Path, max_bytes: usize) -> Result<Vec<u8>, Str
 pub(super) struct RawReadChunk {
     pub(super) archive_path: String,
     pub(super) bytes: Vec<u8>,
-    pub(super) lines: usize,
-    pub(super) truncated: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -491,7 +489,6 @@ pub(super) fn read_regular_file_tail(
             if next_pos > 0 || start > 0 {
                 truncated = true;
             }
-            pos = 0;
             break;
         }
 
@@ -825,8 +822,6 @@ impl SourceAccumulator {
                 self.chunks.push(RawReadChunk {
                     archive_path: archive_path.to_string(),
                     bytes,
-                    lines,
-                    truncated: trunc,
                 });
             }
             Err(err) => self.errors.push(err),

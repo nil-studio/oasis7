@@ -322,6 +322,7 @@ impl PreAuthIpLimiter {
         None
     }
 
+    #[cfg(test)]
     pub(super) fn tracked_ip_count(&self) -> usize {
         self.entries.len()
     }
@@ -404,10 +405,6 @@ pub(super) struct QuotaSnapshot {
 }
 
 impl PostAuthQuota {
-    pub(super) fn new(max_exports_per_10m: u32) -> Self {
-        Self::with_byte_cap(max_exports_per_10m, MAX_RAW_BYTES_PER_10M)
-    }
-
     pub(super) fn with_byte_cap(max_exports_per_10m: u32, max_raw_bytes_per_10m: u64) -> Self {
         Self {
             max_exports_per_10m,
