@@ -7,6 +7,7 @@ import {
   describeSpatialCrisisSummary,
 } from "./pixel_world_beacons_crises.js";
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
+import { focusViewerPanel } from "./viewer_navigation.jsx";
 
 
 function formatPositionTag(pos) {
@@ -67,6 +68,7 @@ export function TargetsBeaconsCrisesSection(props) {
                         data-selected={selected()}
                         aria-pressed={selected() ? "true" : "false"}
                         onClick={() => core.applySelection({ kind: "spatial_crisis", id: crisis.id })}
+                        onDblClick={() => { core.applySelection({ kind: "spatial_crisis", id: crisis.id }); focusViewerPanel("viewer-details-panel"); }}
                       >
                         <div class="list-item__header">
                           <div class="list-item__title">{meta().name}</div>
@@ -76,11 +78,12 @@ export function TargetsBeaconsCrisesSection(props) {
                             </Show>
                             <Show when={selected()}>
                               <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
+                              <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "核查 →", "Inspect →")}</span>
                             </Show>
                           </div>
                         </div>
                         <div class="badge-row">
-                          <span class="entity-id">{crisis.id}</span>
+                          <span class={meta().name !== crisis.id ? "entity-id sr-only" : "entity-id"}>{crisis.id}</span>
                           <Badge class="badge badge--warn">{meta().chip}</Badge>
                           <Show when={meta().detail}>
                             <Badge>{meta().detail}</Badge>
@@ -144,6 +147,7 @@ export function TargetsBeaconsCrisesSection(props) {
                         data-selected={selected()}
                         aria-pressed={selected() ? "true" : "false"}
                         onClick={() => core.applySelection({ kind: "site_beacon", id: bcn.id })}
+                        onDblClick={() => { core.applySelection({ kind: "site_beacon", id: bcn.id }); focusViewerPanel("viewer-details-panel"); }}
                       >
                         <div class="list-item__header">
                           <div class="list-item__title">{title()}</div>
@@ -153,11 +157,12 @@ export function TargetsBeaconsCrisesSection(props) {
                             </Show>
                             <Show when={selected()}>
                               <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
+                              <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "核查 →", "Inspect →")}</span>
                             </Show>
                           </div>
                         </div>
                         <div class="badge-row">
-                          <span class="entity-id">{bcn.id}</span>
+                          <span class={title() !== bcn.id ? "entity-id sr-only" : "entity-id"}>{bcn.id}</span>
                           <Badge class={summary().isBuy ? "badge badge--good" : "badge badge--warn"}>
                             {summary().chip}
                           </Badge>

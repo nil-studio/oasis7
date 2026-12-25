@@ -1,5 +1,5 @@
 import { tr } from "./viewer_i18n.js";
-import { For, Show } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import * as core from "./legacy_core.js";
 import { BrowserOrthogonalContinue } from "./browser_orthogonal_continue.jsx";
 import { BrowserCanonicalEntry } from "./browser_canonical_entry.jsx";
@@ -41,8 +41,20 @@ export function DetailsPanel(props) {
       .filter((candidate) => candidate?.id && core.isAgentVisibleToCurrentSession(candidate.id))
       .sort((a, b) => String(a.id).localeCompare(String(b.id)));
   };
+  const [showAllAgentPills, setShowAllAgentPills] = createSignal(false);
   const showInlineAgentSwitcher = () =>
     visibleAgents().length > 1 || (core.state.selectedKind !== "agent" && visibleAgents().length >= 1);
+  const displayedAgentPills = () => {
+    const all = visibleAgents();
+    if (showAllAgentPills() || all.length <= 4) return all;
+    const selId = core.state.selectedKind === "agent" ? core.state.selectedId : null;
+    const top = all.slice(0, 4);
+    if (selId && !top.some((a) => a.id === selId)) {
+      const selAg = all.find((a) => a.id === selId);
+      if (selAg) return [selAg, ...top.slice(0, 3)];
+    }
+    return top;
+  };
   const worldMetaSummary = () => {
     const physicalTruth = worldScaleSurface().physicalTruth;
     const segments = [];
@@ -144,7 +156,7 @@ export function DetailsPanel(props) {
             {tr(locale(), "直达行动体指挥", "Quick Command Agent")}
           </span>
           <div class="pixel-world-focus-agent-switcher__pills">
-            <For each={visibleAgents()}>
+            <For each={displayedAgentPills()}>
               {(candidate) => {
                 const isActive = () => core.state.selectedKind === "agent" && core.state.selectedId === candidate.id;
                 const label = () => pixelWorldReadableAgentLabel(candidate, candidate.id, isZh());
@@ -161,6 +173,11 @@ export function DetailsPanel(props) {
                 );
               }}
             </For>
+            <Show when={visibleAgents().length > 4}>
+              <button type="button" class="pixel-world-focus-agent-pill" data-testid="details-agent-switcher-expand" onClick={() => setShowAllAgentPills((v) => !v)}>
+                {showAllAgentPills() ? tr(locale(), "收起", "Less") : `+${visibleAgents().length - displayedAgentPills().length}`}
+              </button>
+            </Show>
           </div>
         </div>
       </Show>
