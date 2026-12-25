@@ -403,5 +403,201 @@ class PrTitleSliceConsistencyTests(unittest.TestCase):
         self.assertIn("surface-5:boundary-gate-self", bad_gate_res.stderr)
 
 
+    def test_final_cutover_issue_closing_backfill_gate(self) -> None:
+        trace_a = "O7-REQ-11111111-2222-4333-8444-555555555555"
+        trace_b = "O7-REQ-66666666-7777-4888-9999-aaaaaaaaaaaa"
+        self.write(
+            "Cargo.toml",
+            '[workspace]\nmembers = ["crates/oasis7_context"]\nresolver = "2"\n',
+        )
+        self.write(
+            "crates/oasis7_context/Cargo.toml",
+            '[package]\nname = "oasis7_context"\nversion = "0.1.0"\nedition = "2021"\n',
+        )
+        self.write("crates/oasis7_context/src/lib.rs", "pub fn active_entry() -> u32 { 1 }\n")
+        self.write(
+            "doc/product/demo/demo_a.prd.md",
+            f"# Demo A PRD\n\n### REQ-DEMO-A\n- Trace ID: {trace_a}\n- 实现状态：部分实现\n",
+        )
+        self.write(
+            "doc/product/demo/demo_b.prd.md",
+            f"# Demo B PRD\n\n### REQ-DEMO-B\n- Trace ID: {trace_b}\n- 实现状态：部分实现\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: baseline with two governed product cards")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+        # Branch 1: code-only Cutover without doc update
+        self.git("checkout", "-b", "task/cutover-code-only", "main")
+        self.write("crates/oasis7_context/src/lib.rs", "pub fn active_entry() -> u32 { 2 }\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat(context): [Slice: Cutover] wire active entry")
+
+        # Case 1: Final Cutover + Closes #100 WITHOUT doc update or Docs-Followup-Issue -> BLOCKED
+        r1 = self.run_gate(
+            "--ci-control-plane-lock-mode",
+            "off",
+            "--trace-refs-gate-mode",
+            "blocking",
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "feat(context): [Slice: Cutover] wire active entry (#100)",
+                "PR_BODY": (
+                    "- Slice-Type: Cutover\n"
+                    "- Allowed-Crates: oasis7_context\n"
+                    "- Active-Path-Impact: wires active entry\n"
+                    "- Related-Issue: #100\n"
+                    f"- Trace-Refs: {trace_a}\n\n"
+                    "Closes #100\n"
+                ),
+            },
+        )
+        self.assertNotEqual(r1.returncode, 0)
+        self.assertIn("[FAIL][CUTOVER-BACKFILL]", r1.stderr)
+        self.assertIn("doc/product/demo/demo_a.prd.md", r1.stderr)
+
+        # Case 2: Final Cutover + Closes #100 WITH distinct Docs-Followup-Issue: #101 -> PASS
+        r2 = self.run_gate(
+            "--ci-control-plane-lock-mode",
+            "off",
+            "--trace-refs-gate-mode",
+            "blocking",
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "feat(context): [Slice: Cutover] wire active entry (#100)",
+                "PR_BODY": (
+                    "- Slice-Type: Cutover\n"
+                    "- Allowed-Crates: oasis7_context\n"
+                    "- Active-Path-Impact: wires active entry\n"
+                    "- Related-Issue: #100\n"
+                    "- Docs-Followup-Issue: #101\n"
+                    f"- Trace-Refs: {trace_a}\n\n"
+                    "Closes #100\n"
+                ),
+            },
+        )
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+
+        # Case 3: Self-referencing Docs-Followup-Issue (#100 or full GitHub URL to #100) -> BLOCKED
+        for bad_followup in ("#100", "https://github.com/nil-studio/oasis7/issues/100", "#101, #100"):
+            r3 = self.run_gate(
+                "--ci-control-plane-lock-mode",
+                "off",
+                "--trace-refs-gate-mode",
+                "blocking",
+                env_overrides={
+                    "GITHUB_ACTIONS": "true",
+                    "PR_TITLE": "feat(context): [Slice: Cutover] wire active entry (#100)",
+                    "PR_BODY": (
+                        "- Slice-Type: Cutover\n"
+                        "- Allowed-Crates: oasis7_context\n"
+                        "- Active-Path-Impact: wires active entry\n"
+                        "- Related-Issue: #100\n"
+                        f"- Docs-Followup-Issue: {bad_followup}\n"
+                        f"- Trace-Refs: {trace_a}\n\n"
+                        "Closes #100\n"
+                    ),
+                },
+            )
+            self.assertNotEqual(r3.returncode, 0)
+            self.assertIn("cannot reference the same issue being closed", r3.stderr)
+
+        # Case 4: Intermediate Cutover (Planned-Slice: PR 1/2) + Closes #100 (or inline-code `Closes #100`) -> PASS
+        r4 = self.run_gate(
+            "--ci-control-plane-lock-mode",
+            "off",
+            "--trace-refs-gate-mode",
+            "blocking",
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "feat(context): [Slice: Cutover] partial wire (#100)",
+                "PR_BODY": (
+                    "- Slice-Type: Cutover\n"
+                    "- Allowed-Crates: oasis7_context\n"
+                    "- Active-Path-Impact: partial wire\n"
+                    "- Planned-Slice: PR 1/2\n"
+                    "- Related-Issue: #100\n"
+                    f"- Trace-Refs: {trace_a}\n\n"
+                    "Closes #100\n"
+                ),
+            },
+        )
+        self.assertEqual(r4.returncode, 0, r4.stdout + r4.stderr)
+
+        # Case 5: Updating owning PRD status card in same PR (even if Non-Goals mentions out-of-scope trace_b) -> PASS
+        self.git("checkout", "-b", "task/cutover-with-doc", "task/cutover-code-only")
+        self.write(
+            "doc/product/demo/demo_a.prd.md",
+            f"# Demo A PRD\n\n### REQ-DEMO-A\n- Trace ID: {trace_a}\n- 实现状态：已实现待验证\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "docs(demo): update status card to ready for signoff")
+        r5 = self.run_gate(
+            "--ci-control-plane-lock-mode",
+            "off",
+            "--trace-refs-gate-mode",
+            "blocking",
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "feat(context): [Slice: Cutover] wire active entry and update card (#100)",
+                "PR_BODY": (
+                    "- Slice-Type: Cutover\n"
+                    "- Allowed-Crates: oasis7_context\n"
+                    "- Active-Path-Impact: wires active entry\n"
+                    "- Related-Issue: #100\n"
+                    f"- Trace-Refs: {trace_a}\n\n"
+                    f"Non-Goals: {trace_b} remains tracked separately.\n\n"
+                    "Closes #100\n"
+                ),
+            },
+        )
+        self.assertEqual(r5.returncode, 0, r5.stdout + r5.stderr)
+
+        # Case 5b: Multi-Trace-Refs where trace_a is updated but trace_b is NOT updated -> BLOCKED
+        r5b = self.run_gate(
+            "--ci-control-plane-lock-mode",
+            "off",
+            "--trace-refs-gate-mode",
+            "blocking",
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "feat(context): [Slice: Cutover] wire active entry (#100)",
+                "PR_BODY": (
+                    "- Slice-Type: Cutover\n"
+                    "- Allowed-Crates: oasis7_context\n"
+                    "- Active-Path-Impact: wires active entry\n"
+                    "- Related-Issue: #100\n"
+                    f"- Trace-Refs: {trace_a}, {trace_b}\n\n"
+                    "Closes #100\n"
+                ),
+            },
+        )
+        self.assertNotEqual(r5b.returncode, 0)
+        self.assertIn("doc/product/demo/demo_b.prd.md", r5b.stderr)
+
+        # Case 6: Zero-diff Contract Draft PR with Closes #100 -> PASS (short-circuits before Section 6.5)
+        self.git("checkout", "-b", "task/cutover-empty-draft", "main")
+        self.git("commit", "--allow-empty", "-m", "chore(context): [Slice: Cutover] lock cutover scope")
+        r6 = self.run_gate(
+            "--ci-control-plane-lock-mode",
+            "off",
+            "--trace-refs-gate-mode",
+            "blocking",
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "feat(context): [Slice: Cutover] lock cutover scope (#100)",
+                "PR_BODY": (
+                    "- Slice-Type: Cutover\n"
+                    "- Allowed-Crates: oasis7_context\n"
+                    "- Active-Path-Impact: wires active entry\n"
+                    "- Related-Issue: #100\n"
+                    f"- Trace-Refs: {trace_a}\n\n"
+                    "Closes #100\n"
+                ),
+            },
+        )
+        self.assertEqual(r6.returncode, 0, r6.stdout + r6.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

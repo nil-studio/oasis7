@@ -42,13 +42,13 @@
 
 Trace ID: O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a
 
-每个非自动依赖机器人 PR 必须在标题（`[Slice: <Type>]`）与非空可见正文（`Slice-Type: <Type>`）中显式声明一致的合法切片类型（`Dark` / `Adapter` / `Cutover` / `Bugfix` / `Docs` / `Chore` / `CI-Release`）与 `Allowed-Crates`（`pr-boundary-override` 亦不得豁免英文标题及非空标题/正文 `Slice-Type` 合法性与一致性），禁止 `[Slice: Bugfix]` 使用 `feat:` / `feat(...):` / `feat!:` 特性标题借道跳过 `Trace-Refs`，并受对应有效增删行上限、单 PR 最多 6 个 workspace 成员、PR 切片四环（`L0–L3`）最大跨度不超过 2（禁止 `L0` 直穿 `L3`）、只读控制面锁（对 `[Slice: Chore]` 净室拆包 `crate_to_ring_static()` 纯增量环登记与 `cargo-dev-architecture.json` 零例外新包隔离规则/单调 `forbidden` 禁止边收紧执行确定性双写同步免 override 放行）及 `Merge-Hold` 物理阻断保护；零文件改动的契约 Draft 在元数据与 `Trace-Refs` 校验通过后短路放行。
+每个非自动依赖机器人 PR 必须在标题（`[Slice: <Type>]`）与非空可见正文（`Slice-Type: <Type>`）中显式声明一致的合法切片类型（`Dark` / `Adapter` / `Cutover` / `Bugfix` / `Docs` / `Chore` / `CI-Release`）与 `Allowed-Crates`（`pr-boundary-override` 亦不得豁免英文标题及非空标题/正文 `Slice-Type` 合法性与一致性），禁止 `[Slice: Bugfix]` 使用 `feat:` / `feat(...):` / `feat!:` 特性标题借道跳过 `Trace-Refs`，要求携带自动关单指令的非中间 `[Slice: Cutover]` 同单回写 `Trace-Refs` 权威声明文档或声明非自指 `Docs-Followup-Issue`，并受对应有效增删行上限、单 PR 最多 6 个 workspace 成员、PR 切片四环（`L0–L3`）最大跨度不超过 2（禁止 `L0` 直穿 `L3`）、只读控制面锁（对 `[Slice: Chore]` 净室拆包 `crate_to_ring_static()` 纯增量环登记与 `cargo-dev-architecture.json` 零例外新包隔离规则/单调 `forbidden` 禁止边收紧执行确定性双写同步免 override 放行）及 `Merge-Hold` 物理阻断保护；零文件改动的契约 Draft 在元数据与 `Trace-Refs` 校验通过后短路放行。
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[PR 切片、环跨度与控制面锁门禁设计](delivery-governance-and-hygiene.design.md#pr-boundary-and-ring-gate)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/governance/pr-boundary-limits.sh`](../../../scripts/governance/pr-boundary-limits.sh)、[`scripts/governance/ci_baseline/phase4_readiness.py`](../../../scripts/governance/ci_baseline/phase4_readiness.py)、[`.github/workflows/pr-boundary-gate.yml`](../../../.github/workflows/pr-boundary-gate.yml)、[`scripts/security/test_check_pr_boundaries_title_slice.py`](../../../scripts/security/test_check_pr_boundaries_title_slice.py)、[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)
-- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@a7a7dc4ed442d3fc0f1cf2cbcd0aa3609d451ccc`（含 `#10923` `oasis7_world_incremental_runtime` 拆包、`#10929` `oasis7_protected_bft_legacy` 物理退役及 PR `#10949` 整体治理加固：净室拆包环映射与单调 `forbidden` 架构边收紧免 `pr-boundary-override` 双写放行、`pr-boundary-override` 不豁免英文标题与非空标题/正文 `Slice-Type` 一致性、以及 `[Slice: Bugfix]` 拦截 `feat` 特性标题借道）；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地 36 项边界安全测试套件回归；验收范围：全仓 86 个 workspace crate `L0–L3` 环映射闭合（`L0=33, L1=19, L2=16, L3=18; unmapped=0`）、非机器人 PR 标题/正文切片一致性（含 override 场景）、`Bugfix` `feat` 标题语义拦截、拆包/单调架构收紧双写免豁免、`Allowed-Crates`/行数阈值/五级控制面锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
+- 核对日期与基线：`2026-12-25`；基线 `nil-studio/oasis7@7a5378a112d6687404f6b846c33ecee39fe4ddd3`（含 `#10923` `oasis7_world_incremental_runtime` 拆包、`#10929` `oasis7_protected_bft_legacy` 物理退役、PR `#10949` 整体治理加固，以及 `#10996` 终态关单 `[Slice: Cutover]` 上层权威状态卡同步回写或非自指 `Docs-Followup-Issue` 门禁）；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地 37 项边界安全测试套件回归；验收范围：全仓 86 个 workspace crate `L0–L3` 环映射闭合（`L0=33, L1=19, L2=16, L3=18; unmapped=0`）、非机器人 PR 标题/正文切片一致性（含 override 场景）、`Bugfix` `feat` 标题语义拦截、终态关单 `Cutover` 上层文档回填/防自指挂单校验、拆包/单调架构收紧双写免豁免、`Allowed-Crates`/行数阈值/五级控制面锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
 - 剩余范围：无（新增拆包按常规维护触发同 PR 登记环号映射）
 
 <a id="ac-gov-slice-001"></a>
@@ -57,7 +57,7 @@ Trace ID: O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a
 Trace refs: O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a；对应 [REQ-GOV-SLICE-001](#req-gov-slice-001)。
 
 1. 修改超出 `Allowed-Crates`、`[Slice: Docs]` 触碰 `crates/` 或 `scripts/`、单 PR 触碰超过 6 个包或同时包含 `L0` 与 `L3` 包、或非锁有效行数超出对应切片阈值时，`scripts/check-pr-boundaries.sh` 在无 `pr-boundary-override` 标签下必须失败阻断。
-2. 携带 `Merge-Hold: active` 或暂停标签、标题含中文（CJK）、或非空标题/正文缺失或不一致 `Slice-Type` 的非机器人 PR，即使拥有 `pr-boundary-override` 也必须被物理阻断；非 override 的 `[Slice: Bugfix]` 若使用 `feat:` / `feat(...):` / `feat!:` 标题必须失败阻断。
+2. 携带 `Merge-Hold: active` 或暂停标签、标题含中文（CJK）、或非空标题/正文缺失或不一致 `Slice-Type` 的非机器人 PR，即使拥有 `pr-boundary-override` 也必须被物理阻断；非 override 的 `[Slice: Bugfix]` 若使用 `feat:` / `feat(...):` / `feat!:` 标题必须失败阻断；携带自动关单指令的非中间 `[Slice: Cutover]` 若未同单修改 `Trace-Refs` 权威声明文档且未声明非自指的 `Docs-Followup-Issue` 必须失败阻断。
 3. `[Slice: Chore]` 仅对 `cargo-dev-architecture.json` 单调追加 `forbidden` 边或当次新拆包零例外隔离规则、以及仅在 `check-pr-boundaries.sh` `crate_to_ring_static()` 内纯增量登记新拆包环号时无需 `pr-boundary-override` 即可放行；`0` 文件变更的 Draft PR 仅校验元数据与已声明 `Trace-Refs`，不触发重型业务编译矩阵。
 
 <a id="req-gov-hygiene-001"></a>

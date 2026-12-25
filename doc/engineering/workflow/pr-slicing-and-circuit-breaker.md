@@ -22,7 +22,7 @@
 *(注：独立小修补与纯文档/维护分别使用 `[Slice: Bugfix]` `<= 2000` 行、`[Slice: Docs]` / `[Slice: Chore]` `<= 4800` 行。除自动依赖更新机器人外，所有 PR 标题须携带合法 `[Slice: <Type>]` 且非空正文须显式声明一致的 `Slice-Type: <Type>`；`[Slice: Bugfix]` 仅限缺陷修复，门禁拒绝 `feat:` / `feat(...):` / `feat!:` 约定式特性标题借道合入（新增特性须走 `Dark` / `Adapter` / `Cutover` 并声明 `Trace-Refs`）。`Docs` 禁止修改 `crates/*`、`tools/*`、`scripts/*`、`.github/workflows/*`、`.github/actions/*`、`docker/*`、`.codex/*`、构建/锁清单及代码/可执行脚本文件，放行说明文档、Issue/PR 模板与文档静态资源；`Chore` 仅用于不改变产品业务语义的机械或工具维护，不得将新业务/宿主实现或跨层切换伪装为 `Chore`。所有类型均须遵守第 3 节 Crate/架构环边界。)*
 
 <a id="transitional-code-and-cutover-retirement"></a>
-**过渡实现标记与 `Cutover` 退役收口：** 先行合入的 `[Slice: Dark]` 未接线实现、`[Slice: Adapter]` 过渡分支及非测试源码中的过渡态 `#[allow(dead_code)]`，须在同行或紧邻前一行注释中关联开放的 `#<issue>`（如 `// dark: #7863`）；跨 FFI/JS 桥接契约、`--no-default-features` 桩模块或仅二进制入口消费等永久结构性保留项，须标注 `// keep(dead_code): <结构性原因>`。`[Slice: Cutover]` 生效时须同步清理已替代的旧开关/桥接、过期活跃文档、废弃配置及旧兼容测试；若拆除超出单片上限，在同一计划内紧接按 `L3 -> L2 -> L1 -> L0` 自顶向下（先调用方、后下层定义）安排清理切片。
+**过渡实现标记与 `Cutover` 退役收口：** 先行合入的 `[Slice: Dark]` 未接线实现、`[Slice: Adapter]` 过渡分支及非测试源码中的过渡态 `#[allow(dead_code)]`，须在同行或紧邻前一行注释中关联开放的 `#<issue>`（如 `// dark: #7863`）；跨 FFI/JS 桥接契约、`--no-default-features` 桩模块或仅二进制入口消费等永久结构性保留项，须标注 `// keep(dead_code): <结构性原因>`。`[Slice: Cutover]` 生效时须同步清理已替代的旧开关/桥接、过期活跃文档、废弃配置及旧兼容测试；若本片非中间切片（未声明 `Planned-Slice: k/N` 且 `k < N`）且可见正文携带自动关单指令（`Closes / Fixes / Resolves #<issue>`），须同单回写 `Trace-Refs` 指向的权威需求状态卡/契约文档，或显式声明非自指的 `- Docs-Followup-Issue: #<doc-issue>` 移交回填责任；若拆除超出单片上限，在同一计划内紧接按 `L3 -> L2 -> L1 -> L0` 自顶向下（先调用方、后下层定义）安排清理切片。
 
 ## 3. L0–L3 架构环隔离与白名单红线（Architecture Ring & Whitelist Limits）
 
