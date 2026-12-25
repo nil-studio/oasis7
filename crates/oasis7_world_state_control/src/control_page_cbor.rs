@@ -450,11 +450,11 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
         if self.is_poisoned() {
             return Err(ControlPageError::Poisoned);
         }
-        self.poll_cancelled()
+        Self::poll_cancelled(&mut self.cancelled.borrow_mut())
     }
 
-    fn poll_cancelled(&self) -> Result<()> {
-        if (self.cancelled.borrow_mut())() {
+    fn poll_cancelled(cancelled: &mut C) -> Result<()> {
+        if cancelled() {
             return Err(ValueTreeError::Cancelled.into());
         }
         Ok(())

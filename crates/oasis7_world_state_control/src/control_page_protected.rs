@@ -126,16 +126,19 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         if unhealthy {
             return Err(ControlPageError::Poisoned);
         }
-        self.poll_cancelled()?;
+        // No intervening operation borrows the callback. Take its checked
+        // borrow once, but never cache the outcome of a cancellation poll.
+        let mut cancelled = self.cancelled.borrow_mut();
+        Self::poll_cancelled(&mut cancelled)?;
         floor.check_floor(self)?;
         let _held = self.memory.borrow_ordinary_zero()?;
-        self.poll_cancelled()?;
+        Self::poll_cancelled(&mut cancelled)?;
         floor.check_work(self, visits, bytes)?;
         let work = self.work.as_mut().ok_or(ControlPageError::Poisoned)?;
         Self::debit_work(work, visits, bytes, 0)?;
         // The inner and outer exit polls both see the guard and a spent debit.
-        self.poll_cancelled()?;
-        self.poll_cancelled()?;
+        Self::poll_cancelled(&mut cancelled)?;
+        Self::poll_cancelled(&mut cancelled)?;
         self.poisoned = false;
         Ok(())
     }
