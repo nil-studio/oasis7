@@ -255,7 +255,7 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
 3. 不切断统一事务、状态 owner、预算、授权，以及 WAL/replay/recovery/checkpoint 等原子合同。
 4. 不复制类型或 codec，不引入第二执行环，不为拆分新增 trait facade。
 
-为降低迁移风险，允许保留短期 `pub use` 兼容路径。但在包图中，只要消费者仍依赖旧 facade，重编扇出就不会减少，因此兼容路径必须在同一计划内退役。纯移动应以 Git rename 形式提交：[切片检查][r4]按 `--numstat -M` 计算有效 churn，路径改写只计实际修改的行；文件数量较多的原子移动须在 PR 中说明理由。
+为降低迁移风险，允许保留短期 `pub use` 兼容路径。但在包图中，只要消费者仍依赖旧 facade，重编扇出就不会减少，因此兼容路径必须在同一计划内退役。纯移动应以 Git rename 形式提交：[切片检查][r4]按 `--numstat -M` 计算有效 churn，路径改写只计实际修改的行，且对 `[Slice: Chore]` 新拆包在 `cargo-dev-architecture.json`（追加零例外隔离规则与单调 `forbidden` 禁止边）、`ci-required-scope.json`、`ci-tests.sh` 及 `check-pr-boundaries.sh` `crate_to_ring_static()` 的纯增量双写登记直接免 `pr-boundary-override` 放行（`#10949`）；文件数量较多的原子移动须在 PR 中说明理由。
 
 <a id="formal-fixture-production-isolation"></a>
 
