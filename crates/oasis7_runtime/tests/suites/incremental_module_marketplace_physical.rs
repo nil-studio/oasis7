@@ -845,11 +845,17 @@ fn marketplace_owner_closure_and_bid_update_survive_raw_zstd_cold_reopen_case(
                 &guard,
                 &live,
             );
-            assert!(result.is_err(), "cancelled value write must not complete");
+            assert_module_marketplace_physical_err(
+                &result,
+                "cancelled value write must not complete",
+            );
             assert!(cancelled.get());
             assert!(value_writer.puts > 0, "cancellation must follow a real put");
             let guard = transaction.guard();
-            assert!(transaction.seal(&guard, &live, 0).is_err());
+            assert_module_marketplace_physical_err(
+                &transaction.seal(&guard, &live, 0),
+                "transaction.seal(&guard, &live, 0)",
+            );
         }
 
         // Drop the writer, transaction and memory pool; only the earlier
@@ -868,3 +874,19 @@ fn marketplace_owner_closure_and_bid_update_survive_raw_zstd_cold_reopen_case(
 
 #[path = "../support/incremental_module_marketplace_bid_membership_physical.rs"]
 mod bid_membership_physical_tests;
+
+fn assert_module_marketplace_physical_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

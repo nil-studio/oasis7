@@ -1,15 +1,16 @@
+use oasis7_consensus_tendermint::signing_journal_common::{
+    BFT_MAX_SIGNING_JOURNAL_BYTES, BFT_MAX_SIGNING_JOURNAL_EVENTS, StaticJournalBindingRef,
+    StaticScheduleBindingRef, deserialize_bounded_journal_events, hash_bounded_journal,
+    record_monotonic_unique_journal_event, validate_journal_local_identity,
+    validate_journal_replay_header, validate_journal_static_binding,
+};
 use std::collections::HashSet;
-use std::io::{self, Write};
 
 use oasis7_bft_protocol::{
     v2::BftScopeV2,
     v3::{BftProposalHeaderV3, BftVoteV3},
 };
-use serde::{
-    Deserialize, Deserializer, Serialize,
-    de::{self, SeqAccess, Visitor},
-};
-use std::fmt;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
     BFT_MAX_ROUNDS_PER_HEIGHT_V3, BftConsensusActionV3, BftConsensusMachineV3,
@@ -18,8 +19,8 @@ use super::{
 };
 use crate::tendermint_v1::BftTimeoutsV1;
 
-pub const BFT_MAX_SIGNING_JOURNAL_BYTES_V3: usize = 256 * 1024 * 1024;
-pub const BFT_MAX_SIGNING_JOURNAL_EVENTS_V3: usize = 1_000_000;
+pub const BFT_MAX_SIGNING_JOURNAL_BYTES_V3: usize = BFT_MAX_SIGNING_JOURNAL_BYTES;
+pub const BFT_MAX_SIGNING_JOURNAL_EVENTS_V3: usize = BFT_MAX_SIGNING_JOURNAL_EVENTS;
 const BFT_SIGNING_JOURNAL_DIGEST_DOMAIN_V3: &[u8] = b"oasis7-bft-signing-journal-v3|";
 const BFT_SIGNING_JOURNAL_EVENT_DOMAIN_V3: &[u8] = b"oasis7-bft-signing-journal-event-v3|";
 const BFT_MAX_OUTSTANDING_SIGN_INTENTS_V3: usize = 2 * (BFT_MAX_ROUNDS_PER_HEIGHT_V3 as usize + 1);
@@ -85,35 +86,12 @@ pub enum BftSigningJournalEventV3 {
 fn bounded_events<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<BftSigningJournalEventV3>, D::Error> {
-    struct Events;
-    impl<'de> Visitor<'de> for Events {
-        type Value = Vec<BftSigningJournalEventV3>;
-        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            f.write_str("a bounded V3 signing journal event sequence")
-        }
-        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-            if seq
-                .size_hint()
-                .is_some_and(|n| n > BFT_MAX_SIGNING_JOURNAL_EVENTS_V3)
-            {
-                return Err(de::Error::custom(
-                    "BFT V3 journal event count exceeds bound",
-                ));
-            }
-            // Never reserve an untrusted declared length before reading data.
-            let mut events = Vec::new();
-            while let Some(event) = seq.next_element()? {
-                if events.len() == BFT_MAX_SIGNING_JOURNAL_EVENTS_V3 {
-                    return Err(de::Error::custom(
-                        "BFT V3 journal event count exceeds bound",
-                    ));
-                }
-                events.push(event);
-            }
-            Ok(events)
-        }
-    }
-    deserializer.deserialize_seq(Events)
+    deserialize_bounded_journal_events(
+        deserializer,
+        BFT_MAX_SIGNING_JOURNAL_EVENTS_V3,
+        "a bounded V3 signing journal event sequence",
+        "BFT V3 journal event count exceeds bound",
+    )
 }
 
 impl BftSigningJournalEventV3 {
@@ -308,29 +286,18 @@ fn replay_journal(
     timeouts: BftTimeoutsV1,
 ) -> Result<JournalReplay, String> {
     validate_static_binding(journal, set, schedule)?;
-    if journal.events.len() > BFT_MAX_SIGNING_JOURNAL_EVENTS_V3 {
-        return Err("BFT V3 journal event count exceeds bound".into());
-    }
-    timeouts.validate()?;
-    hash_bounded(journal, &[])?;
-    let start_ms = journal.height_started_at_ms.unwrap_or(0);
-    if start_ms < 0 {
-        return Err("BFT signing journal timer origin cannot be negative".into());
-    }
-    if journal.height_started_at_ms.is_none()
-        && (!journal.events.is_empty()
-            || journal.pending_proposal_intent.is_some()
-            || journal.pending_vote_intent.is_some()
-            || journal.pending_commit.is_some())
-    {
-        return Err("BFT signing journal has height state without a durable timer origin".into());
-    }
-    let pending_count = usize::from(journal.pending_proposal_intent.is_some())
-        + usize::from(journal.pending_vote_intent.is_some())
-        + usize::from(journal.pending_commit.is_some());
-    if pending_count > 1 {
-        return Err("BFT signing journal contains conflicting pending decisions".into());
-    }
+    let start_ms = validate_journal_replay_header(
+        journal,
+        BFT_MAX_SIGNING_JOURNAL_BYTES_V3,
+        journal.events.len(),
+        BFT_MAX_SIGNING_JOURNAL_EVENTS_V3,
+        "BFT V3 journal event count exceeds bound",
+        journal.height_started_at_ms,
+        journal.pending_proposal_intent.is_some(),
+        journal.pending_vote_intent.is_some(),
+        journal.pending_commit.is_some(),
+        timeouts,
+    )?;
 
     let mut machine = BftConsensusMachineV3::new(
         schedule.clone(),
@@ -344,19 +311,15 @@ fn replay_journal(
     let mut seen_events = HashSet::<[u8; 32]>::new();
 
     for (index, event) in journal.events.iter().enumerate() {
-        let now_ms = event.event_time_ms();
-        if now_ms < 0 || previous_time.is_some_and(|previous| now_ms < previous) {
-            return Err(format!(
-                "BFT signing journal event {index} has a non-monotonic timestamp"
-            ));
-        }
-        previous_time = Some(now_ms);
-        let (event_digest, _) = hash_bounded(event, BFT_SIGNING_JOURNAL_EVENT_DOMAIN_V3)?;
-        if !seen_events.insert(*event_digest.as_bytes()) {
-            return Err(
-                "BFT signing journal repeats an event instead of recording one transition".into(),
-            );
-        }
+        record_monotonic_unique_journal_event(
+            &mut seen_events,
+            &mut previous_time,
+            index,
+            event.event_time_ms(),
+            event,
+            BFT_SIGNING_JOURNAL_EVENT_DOMAIN_V3,
+            BFT_MAX_SIGNING_JOURNAL_BYTES_V3,
+        )?;
 
         let actions = match event {
             BftSigningJournalEventV3::Proposal {
@@ -754,24 +717,37 @@ fn validate_static_binding(
         &journal.local_validator_id,
         &journal.local_signing_public_key,
     )?;
-    if journal.schema_version != 3
-        || journal.scope != *schedule.scope()
-        || journal.scope != *set.scope()
-        || journal.authority_epoch != schedule.authority_epoch()
-        || journal.active_validator_set_hash != schedule.active_set().set_hash()
-        || journal.active_validator_set_hash != set.set_hash()
-        || journal.schedule_policy_hash != schedule.policy_hash()
-        || journal.schedule_digest != expected_schedule_digest
-        || journal.height != schedule.height()
-        || journal.parent_commit_ref != schedule.parent_commit_ref()
-        || journal.parent_tick != schedule.parent_tick()
-        || journal.parent_state_root != schedule.parent_state_root()
-        || journal.parent_manifest_hash != schedule.parent_manifest_hash()
-        || journal.starting_priority != *schedule.starting_priority().priorities()
-    {
-        return Err("BFT signing journal differs from its authorized schedule or signer".into());
-    }
-    Ok(())
+    validate_journal_static_binding(
+        3,
+        &StaticJournalBindingRef {
+            schema_version: journal.schema_version,
+            scope: &journal.scope,
+            authority_epoch: journal.authority_epoch,
+            active_validator_set_hash: &journal.active_validator_set_hash,
+            schedule_policy_hash: &journal.schedule_policy_hash,
+            schedule_digest: &journal.schedule_digest,
+            height: journal.height,
+            parent_commit_ref: &journal.parent_commit_ref,
+            parent_tick: journal.parent_tick,
+            parent_state_root: &journal.parent_state_root,
+            parent_manifest_hash: &journal.parent_manifest_hash,
+            starting_priority: &journal.starting_priority,
+        },
+        set,
+        &StaticScheduleBindingRef {
+            scope: schedule.scope(),
+            authority_epoch: schedule.authority_epoch(),
+            active_set_hash: schedule.active_set().set_hash(),
+            policy_hash: schedule.policy_hash(),
+            height: schedule.height(),
+            parent_commit_ref: schedule.parent_commit_ref(),
+            parent_tick: schedule.parent_tick(),
+            parent_state_root: schedule.parent_state_root(),
+            parent_manifest_hash: schedule.parent_manifest_hash(),
+            starting_priority: schedule.starting_priority().priorities(),
+        },
+        &expected_schedule_digest,
+    )
 }
 
 fn validate_local_identity(
@@ -779,29 +755,14 @@ fn validate_local_identity(
     local_validator_id: &str,
     local_signing_public_key: &str,
 ) -> Result<(), String> {
-    if local_validator_id.trim().is_empty()
-        || local_validator_id.len() > 128
-        || local_signing_public_key.len() != 64
-        || !local_signing_public_key
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
-        return Err("BFT V3 journal local identity is invalid".into());
-    }
-    let key_bytes: [u8; 32] = hex::decode(local_signing_public_key)
-        .map_err(|_| "BFT V3 journal local public key is invalid")?
-        .try_into()
-        .map_err(|_| "BFT V3 journal local public key is invalid")?;
-    ed25519_dalek::VerifyingKey::from_bytes(&key_bytes)
-        .map_err(|_| "BFT V3 journal local public key is invalid")?;
-    if schedule
-        .active_set()
-        .validator(local_validator_id)
-        .is_some_and(|validator| validator.public_key_hex != local_signing_public_key)
-    {
-        return Err("BFT V3 journal active local key differs from validator set".into());
-    }
-    Ok(())
+    validate_journal_local_identity(
+        schedule.active_set(),
+        local_validator_id,
+        local_signing_public_key,
+        "BFT V3 journal local identity is invalid",
+        "BFT V3 journal local public key is invalid",
+        "BFT V3 journal active local key differs from validator set",
+    )
 }
 
 fn vote_intent_from_vote(vote: &BftVoteV3) -> BftVoteIntentV3 {
@@ -824,49 +785,5 @@ fn proposal_matches_intent(proposal: &BftPublicProposalV3, intent: &BftProposalI
 }
 
 fn hash_bounded<T: Serialize>(value: &T, domain: &[u8]) -> Result<(blake3::Hash, usize), String> {
-    let mut writer = BoundedHasher::new(BFT_MAX_SIGNING_JOURNAL_BYTES_V3);
-    writer.hasher.update(domain);
-    let mut serializer =
-        serde_cbor::ser::Serializer::new(serde_cbor::ser::IoWrite::new(&mut writer));
-    value
-        .serialize(&mut serializer)
-        .map_err(|error| format!("hash bounded BFT signing journal: {error}"))?;
-    Ok((writer.hasher.finalize(), writer.bytes_written))
-}
-
-struct BoundedHasher {
-    hasher: blake3::Hasher,
-    bytes_written: usize,
-    limit: usize,
-}
-
-impl BoundedHasher {
-    fn new(limit: usize) -> Self {
-        Self {
-            hasher: blake3::Hasher::new(),
-            bytes_written: 0,
-            limit,
-        }
-    }
-}
-
-impl Write for BoundedHasher {
-    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        let next_len = self
-            .bytes_written
-            .checked_add(buffer.len())
-            .ok_or_else(|| io::Error::other("BFT signing journal size overflow"))?;
-        if next_len > self.limit {
-            return Err(io::Error::other(
-                "BFT signing journal exceeds its byte bound",
-            ));
-        }
-        self.hasher.update(buffer);
-        self.bytes_written = next_len;
-        Ok(buffer.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+    hash_bounded_journal(value, domain, BFT_MAX_SIGNING_JOURNAL_BYTES_V3)
 }

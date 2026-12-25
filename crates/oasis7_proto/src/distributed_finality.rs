@@ -804,11 +804,15 @@ pub(crate) fn verify_ed25519_signature(
 }
 
 fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
-    let bytes =
-        hex::decode(raw.trim()).map_err(|err| format!("{label} hex decode failed: {err}"))?;
-    bytes
-        .try_into()
-        .map_err(|bytes: Vec<u8>| format!("{label} must be {N} bytes, got {}", bytes.len()))
+    match crate::decode_hex_bytes::<N>(raw.trim()) {
+        Ok(array) => Ok(array),
+        Err(crate::HexArrayDecodeError::InvalidHex(err)) => {
+            Err(format!("{label} hex decode failed: {err}"))
+        }
+        Err(crate::HexArrayDecodeError::LengthMismatch { actual }) => {
+            Err(format!("{label} must be {N} bytes, got {actual}"))
+        }
+    }
 }
 
 fn canonical_blake3_hex<T: Serialize>(value: &T) -> Result<String, serde_cbor::Error> {

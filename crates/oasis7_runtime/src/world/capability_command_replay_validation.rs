@@ -260,22 +260,8 @@ pub(super) fn validate_with<K: RawCommandWork>(
     {
         return Err(ops.denied("capability command budget predecessor is invalid"));
     }
-    if nonce_record.state != "committed"
-        || nonce_record.request_hash.trim().is_empty()
-        || nonce_record.outcome_hash.trim().is_empty()
-        || nonce_record.committed_receipt_id.as_deref() != Some(receipt.receipt_id.as_str())
-        || nonce_record.request_hash != receipt.canonical_request_hash
-        || nonce_record.outcome_hash != receipt.canonical_result_hash
-    {
-        return Err(ops.denied("capability command nonce journal record is invalid"));
-    }
-    let response_nonce = receipt
-        .response_nonce
-        .as_deref()
-        .ok_or_else(|| ops.denied("capability command receipt nonce is required"))?;
-    if ops.nonce_key(grant, response_nonce)?.text() != nonce_key {
-        return Err(ops.denied("capability command nonce key is not canonical"));
-    }
+    let response_nonce =
+        validate_committed_capability_nonce_and_key(ops, grant, nonce_key, nonce_record, receipt)?;
     let context_key = ops.context_key(grant.grant_id.as_str(), response_nonce)?;
     ops.lookup(
         world.capability_invocation_contexts.len(),
@@ -287,72 +273,16 @@ pub(super) fn validate_with<K: RawCommandWork>(
         .get(context_key.text())
         .or_else(|| world.capability_invocation_contexts.get(&grant.grant_id))
         .ok_or_else(|| ops.denied("capability command invocation context is missing"))?;
-    ops.read_context(context)?;
-    let context_presenter = ops.presenter(&context.presenter)?;
-    if context.grant_id != grant.grant_id
-        || context.subject != grant.subject
-        || context.audience != grant.audience
-        || context.module_id != grant.scope.module_id
-        || context.module_version != grant.scope.module_version
-        || context.response_nonce != response_nonce
-        || !ops.json_eq(
-            context_presenter.value(),
-            receipt.presenter.as_ref().unwrap_or(&Value::Null),
-        )?
-        || context.catalog_snapshot_id != receipt.catalog_snapshot_id.as_deref().unwrap_or_default()
-    {
-        return Err(ops.denied("capability command receipt invocation context binding is invalid"));
-    }
-    if receipt.grant_id.as_deref() != Some(grant.grant_id.as_str())
-        || receipt.authorization_nonce_key_hash.as_deref() != Some(nonce_key)
-        || receipt.decision != "accepted"
-        || receipt.receipt_id.trim().is_empty()
-        || receipt.canonical_request_hash.trim().is_empty()
-        || receipt.canonical_result_hash.trim().is_empty()
-        || !ops.subject_matches(&receipt.subject, &grant.subject)?
-        || !ops.audience_matches(&receipt.audience, &grant.audience)?
-        || receipt.presenter.is_none()
-        || receipt.scope_hash != ops.hash(&grant.scope, "scope hash")?.text()
-        || receipt.module_id.as_deref() != Some(grant.scope.module_id.as_str())
-        || receipt.module_version.as_deref() != Some(grant.scope.module_version.as_str())
-        || receipt
-            .catalog_snapshot_id
-            .as_deref()
-            .is_none_or(str::is_empty)
-        || receipt.state_hash_before.trim().is_empty()
-        || receipt
-            .state_hash_after
-            .as_deref()
-            .is_none_or(str::is_empty)
-        || !is_sha256_hex(receipt.state_hash_before.as_str())
-        || !is_sha256_hex(receipt.state_hash_after.as_deref().unwrap_or_default())
-        || !is_sha256_hex(receipt.canonical_request_hash.as_str())
-        || !is_sha256_hex(receipt.canonical_result_hash.as_str())
-    {
-        return Err(ops.denied("capability command receipt journal binding is invalid"));
-    }
-    ops.lookup(
-        world.capability_revocation_state.authority_records.len(),
-        &grant.issuer.issuer_id,
+    validate_capability_context_receipt_and_finality_binding(
+        ops,
+        world,
+        grant,
+        nonce_key,
+        response_nonce,
+        context,
+        receipt,
+        |ops| ops.state_hash(world),
     )?;
-    let authority = world
-        .capability_revocation_state
-        .authority_records
-        .get(&grant.issuer.issuer_id)
-        .ok_or_else(|| ops.denied("capability command receipt issuer authority is missing"))?;
-    if receipt.branch_id != authority.branch_id
-        || receipt.finality_epoch != authority.finality_epoch
-        || receipt.finality_status != "verified"
-        || receipt.finality_block_hash.as_deref() != Some(authority.finality_block_hash.as_str())
-    {
-        return Err(ops.denied("capability command receipt finality binding is invalid"));
-    }
-    let manifest_hash = ops.manifest_hash(world, &grant.scope.module_id)?;
-    if receipt.manifest_hash.as_deref() != Some(manifest_hash.text())
-        || receipt.state_hash_after.as_deref() != Some(ops.state_hash(world)?.text())
-    {
-        return Err(ops.denied("capability command receipt state or manifest hash is invalid"));
-    }
     // Sandbox output events are journaled between the preflight head and the
     // authorization commit, so the current tail is not necessarily the
     // receipt's `world_head_before`.  Validate ordering and bind the after
@@ -543,4 +473,114 @@ pub(super) fn validate_recorded_receipt(
     effect: &str,
 ) -> Result<bool, WorldError> {
     super::receipt_validation::validate(world, identity, audit, effect, &mut Hot)
+}
+
+pub(in crate::world) fn validate_committed_capability_nonce_and_key<'a, K: RawCommandWork>(
+    ops: &mut K,
+    grant: &CapabilityGrantV2,
+    nonce_key: &str,
+    nonce_record: &CapabilityAuthorizationNonceRecord,
+    receipt: &'a CapabilityAuthorizationAuditReceipt,
+) -> Result<&'a str, K::Error> {
+    if nonce_record.state != "committed"
+        || nonce_record.request_hash.trim().is_empty()
+        || nonce_record.outcome_hash.trim().is_empty()
+        || nonce_record.committed_receipt_id.as_deref() != Some(receipt.receipt_id.as_str())
+        || nonce_record.request_hash != receipt.canonical_request_hash
+        || nonce_record.outcome_hash != receipt.canonical_result_hash
+    {
+        return Err(ops.denied("capability command nonce journal record is invalid"));
+    }
+    let response_nonce = receipt
+        .response_nonce
+        .as_deref()
+        .ok_or_else(|| ops.denied("capability command receipt nonce is required"))?;
+    if ops.nonce_key(grant, response_nonce)?.text() != nonce_key {
+        return Err(ops.denied("capability command nonce key is not canonical"));
+    }
+    Ok(response_nonce)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::world) fn validate_capability_context_receipt_and_finality_binding<
+    K: RawCommandWork,
+    H: RawHash,
+>(
+    ops: &mut K,
+    world: &World,
+    grant: &CapabilityGrantV2,
+    nonce_key: &str,
+    response_nonce: &str,
+    context: &CapabilityInvocationContext,
+    receipt: &CapabilityAuthorizationAuditReceipt,
+    compute_expected_state_hash_after: impl FnOnce(&mut K) -> Result<H, K::Error>,
+) -> Result<(), K::Error> {
+    ops.read_context(context)?;
+    let context_presenter = ops.presenter(&context.presenter)?;
+    if context.grant_id != grant.grant_id
+        || context.subject != grant.subject
+        || context.audience != grant.audience
+        || context.module_id != grant.scope.module_id
+        || context.module_version != grant.scope.module_version
+        || context.response_nonce != response_nonce
+        || !ops.json_eq(
+            context_presenter.value(),
+            receipt.presenter.as_ref().unwrap_or(&Value::Null),
+        )?
+        || context.catalog_snapshot_id != receipt.catalog_snapshot_id.as_deref().unwrap_or_default()
+    {
+        return Err(ops.denied("capability command receipt invocation context binding is invalid"));
+    }
+    if receipt.grant_id.as_deref() != Some(grant.grant_id.as_str())
+        || receipt.authorization_nonce_key_hash.as_deref() != Some(nonce_key)
+        || receipt.decision != "accepted"
+        || receipt.receipt_id.trim().is_empty()
+        || receipt.canonical_request_hash.trim().is_empty()
+        || receipt.canonical_result_hash.trim().is_empty()
+        || !ops.subject_matches(&receipt.subject, &grant.subject)?
+        || !ops.audience_matches(&receipt.audience, &grant.audience)?
+        || receipt.presenter.is_none()
+        || receipt.scope_hash != ops.hash(&grant.scope, "scope hash")?.text()
+        || receipt.module_id.as_deref() != Some(grant.scope.module_id.as_str())
+        || receipt.module_version.as_deref() != Some(grant.scope.module_version.as_str())
+        || receipt
+            .catalog_snapshot_id
+            .as_deref()
+            .is_none_or(str::is_empty)
+        || receipt.state_hash_before.trim().is_empty()
+        || receipt
+            .state_hash_after
+            .as_deref()
+            .is_none_or(str::is_empty)
+        || !is_sha256_hex(receipt.state_hash_before.as_str())
+        || !is_sha256_hex(receipt.state_hash_after.as_deref().unwrap_or_default())
+        || !is_sha256_hex(receipt.canonical_request_hash.as_str())
+        || !is_sha256_hex(receipt.canonical_result_hash.as_str())
+    {
+        return Err(ops.denied("capability command receipt journal binding is invalid"));
+    }
+    ops.lookup(
+        world.capability_revocation_state.authority_records.len(),
+        &grant.issuer.issuer_id,
+    )?;
+    let authority = world
+        .capability_revocation_state
+        .authority_records
+        .get(&grant.issuer.issuer_id)
+        .ok_or_else(|| ops.denied("capability command receipt issuer authority is missing"))?;
+    if receipt.branch_id != authority.branch_id
+        || receipt.finality_epoch != authority.finality_epoch
+        || receipt.finality_status != "verified"
+        || receipt.finality_block_hash.as_deref() != Some(authority.finality_block_hash.as_str())
+    {
+        return Err(ops.denied("capability command receipt finality binding is invalid"));
+    }
+    let manifest_hash = ops.manifest_hash(world, grant.scope.module_id.as_str())?;
+    if receipt.manifest_hash.as_deref() != Some(manifest_hash.text())
+        || receipt.state_hash_after.as_deref()
+            != Some(compute_expected_state_hash_after(ops)?.text())
+    {
+        return Err(ops.denied("capability command receipt state or manifest hash is invalid"));
+    }
+    Ok(())
 }

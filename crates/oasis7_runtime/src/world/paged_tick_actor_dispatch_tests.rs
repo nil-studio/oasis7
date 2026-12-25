@@ -261,16 +261,14 @@ fn foreign_or_wrong_identity_final_action_poison_before_any_accepted_or_result()
                 .clone_override_action_envelope(&action, 7, 8 << 20)
                 .unwrap()
         };
-        assert!(
-            frame
-                .prepare_actor(&front, Some(&final_action), &[], 8 << 20)
-                .is_err()
+        assert_paged_tick_actor_dispatch_err(
+            &frame.prepare_actor(&front, Some(&final_action), &[], 8 << 20),
+            "frame .prepare_actor(&front, Some(&final_action), &[], 8 << 20)",
         );
         assert!(control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
-        assert!(
-            control
-                .with_io(|tx, _, _, _| tx.contribute(|_| Ok::<(), PagedActionError>(())))
-                .is_err()
+        assert_paged_tick_actor_dispatch_err(
+            &control.with_io(|tx, _, _, _| tx.contribute(|_| Ok::<(), PagedActionError>(()))),
+            "control .with_io(|tx, _, _, _| tx.contribute(|_| Ok::<(), PagedAction...",
         );
         assert!(frame.commands.stage.is_none());
         assert!(!owner_world(&owner).state.agents.contains_key("new"));
@@ -820,5 +818,21 @@ fn selected_observation_budget_and_cancellation_preserve_owner_and_original_fifo
             assert_eq!(front.original.id, action_id);
             assert_eq!(front.original.action, action);
         });
+    }
+}
+
+fn assert_paged_tick_actor_dispatch_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

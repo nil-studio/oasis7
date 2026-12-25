@@ -1027,8 +1027,8 @@ fn same_kind_sequential_fees_zero_missing_and_second_debit_failure_match_world()
             world.state().resources.get(&kind).copied()
         });
         if mode >= 2 {
-            assert!(result.is_err());
-            assert!(expected.is_err());
+            assert_incremental_module_fee_err(&result, "result");
+            assert_incremental_module_fee_err(&expected, "expected");
             if mode == 2 {
                 assert_eq!(stock.get(ResourceKind::Data), 17);
             } else {
@@ -1053,3 +1053,19 @@ fn same_kind_sequential_fees_zero_missing_and_second_debit_failure_match_world()
 
 #[path = "incremental_module_fee_boundary_tests.rs"]
 mod boundaries;
+
+fn assert_incremental_module_fee_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

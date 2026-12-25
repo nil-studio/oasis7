@@ -281,7 +281,10 @@ fn world_step_runs_the_production_scheduler_and_releases_exact_wake_identity() {
             .any(|event| event["kind"] == "SchedulerWakeReleased")
     );
     let before = world.cognition_scheduler_snapshot();
-    assert!(world.release_cognition_wake("wake-missing").is_err());
+    assert_cognition_live_scheduler_err(
+        &world.release_cognition_wake("wake-missing"),
+        "world.release_cognition_wake(\"wake-missing\")",
+    );
     assert_eq!(world.cognition_scheduler_snapshot(), before);
 }
 
@@ -512,9 +515,9 @@ fn scheduler_restore_rejects_active_and_inflight_capacity_overflow() {
         wake(AGENT_A, "wake-overflow-a", "continuation-overflow-a", 1),
         wake(AGENT_B, "wake-overflow-b", "continuation-overflow-b", 1)
     ]);
-    assert!(
-        CognitionScheduler::from_snapshot_json(state).is_err(),
-        "restore must reject active plus in-flight entries over capacity"
+    assert_cognition_live_scheduler_err(
+        &CognitionScheduler::from_snapshot_json(state),
+        "restore must reject active plus in-flight entries over capacity",
     );
 }
 
@@ -765,4 +768,20 @@ fn world_scheduler_state_is_durable_json_and_contains_no_provider_effect_or_debi
     assert_eq!(state["metrics"]["provider_invocation_count"], 0);
     assert_eq!(state["metrics"]["effect_count"], 0);
     assert_eq!(state["metrics"]["debit_count"], 0);
+}
+
+fn assert_cognition_live_scheduler_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

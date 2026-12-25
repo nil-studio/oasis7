@@ -1073,21 +1073,26 @@ impl WorldKernel {
     }
 }
 
-fn move_towards_geo_pos(from: GeoPos, to: GeoPos, step_cm: i64) -> GeoPos {
+pub(super) fn move_towards_geo_pos(from: GeoPos, to: GeoPos, step_cm: i64) -> GeoPos {
     if step_cm <= 0 {
         return from;
     }
-    let dx = to.x_cm - from.x_cm;
-    let dy = to.y_cm - from.y_cm;
-    let dz = to.z_cm - from.z_cm;
-    let distance_sq = squared_distance_cm(dx, dy, dz);
+    let dx = i128::from(to.x_cm) - i128::from(from.x_cm);
+    let dy = i128::from(to.y_cm) - i128::from(from.y_cm);
+    let dz = i128::from(to.z_cm) - i128::from(from.z_cm);
+    let ux = dx.unsigned_abs();
+    let uy = dy.unsigned_abs();
+    let uz = dz.unsigned_abs();
+    let distance_sq = (ux * ux).saturating_add(uy * uy).saturating_add(uz * uz);
     if distance_sq == 0 {
         return to;
     }
-    let step_sq = squared_distance_cm(step_cm, 0, 0);
-    if distance_sq <= step_sq {
+    let step_u = u128::from(step_cm.unsigned_abs());
+    let step_sq_u128 = step_u * step_u;
+    if distance_sq <= step_sq_u128 {
         return to;
     }
+    let step_sq = squared_distance_cm(step_cm, 0, 0);
     let distance = (distance_sq as f64).sqrt();
     let ratio = (step_cm as f64 / distance).clamp(0.0, 1.0);
     let scaled = [
@@ -1104,21 +1109,24 @@ fn move_towards_geo_pos(from: GeoPos, to: GeoPos, step_cm: i64) -> GeoPos {
 
     let mut order = [0usize, 1, 2];
     order.sort_by(|left, right| {
-        let left_residual = scaled[*left].abs() - delta[*left].abs() as f64;
-        let right_residual = scaled[*right].abs() - delta[*right].abs() as f64;
+        let left_residual = scaled[*left].abs() - (delta[*left].unsigned_abs() as f64);
+        let right_residual = scaled[*right].abs() - (delta[*right].unsigned_abs() as f64);
         right_residual
             .total_cmp(&left_residual)
             .then_with(|| left.cmp(right))
     });
 
     for axis in order {
-        let direction = original[axis].signum();
+        let direction = original[axis].signum() as i64;
         if direction == 0 {
             continue;
         }
         let mut candidate = delta;
-        candidate[axis] += direction;
-        if candidate[axis].abs() > original[axis].abs() {
+        let Some(next_axis) = candidate[axis].checked_add(direction) else {
+            continue;
+        };
+        candidate[axis] = next_axis;
+        if u128::from(candidate[axis].unsigned_abs()) > original[axis].unsigned_abs() {
             continue;
         }
         if squared_distance_cm(candidate[0], candidate[1], candidate[2]) <= step_sq {
@@ -1129,17 +1137,17 @@ fn move_towards_geo_pos(from: GeoPos, to: GeoPos, step_cm: i64) -> GeoPos {
     if delta == [0, 0, 0] {
         let mut dominant_axis = 0usize;
         for axis in 1..3 {
-            if original[axis].abs() > original[dominant_axis].abs() {
+            if original[axis].unsigned_abs() > original[dominant_axis].unsigned_abs() {
                 dominant_axis = axis;
             }
         }
-        delta[dominant_axis] = original[dominant_axis].signum();
+        delta[dominant_axis] = original[dominant_axis].signum() as i64;
     }
 
     GeoPos::new(
-        from.x_cm + delta[0],
-        from.y_cm + delta[1],
-        from.z_cm + delta[2],
+        from.x_cm.saturating_add(delta[0]),
+        from.y_cm.saturating_add(delta[1]),
+        from.z_cm.saturating_add(delta[2]),
     )
 }
 

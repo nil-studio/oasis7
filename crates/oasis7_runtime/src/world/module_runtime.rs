@@ -878,6 +878,52 @@ impl PreparedModuleArtifactRegistration {
     }
 }
 
+pub(in crate::world) fn build_module_state_updated_event_body(
+    state_key: &str,
+    trace_id: &str,
+    state: &[u8],
+) -> WorldEventBody {
+    WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+        module_id: state_key.to_owned(),
+        trace_id: trace_id.to_owned(),
+        state: state.to_vec(),
+    })
+}
+
+pub(in crate::world) fn build_module_emitted_event_body(
+    module_id: &str,
+    trace_id: &str,
+    kind: &str,
+    payload: &serde_json::Value,
+) -> WorldEventBody {
+    WorldEventBody::ModuleEmitted(ModuleEmitEvent {
+        module_id: module_id.to_owned(),
+        trace_id: trace_id.to_owned(),
+        kind: kind.to_owned(),
+        payload: payload.clone(),
+    })
+}
+
+pub(in crate::world) fn build_module_call_rejected_failure(
+    module_id: &str,
+    trace_id: &str,
+    code: ModuleCallErrorCode,
+    detail: std::fmt::Arguments<'_>,
+) -> ModuleCallFailure {
+    ModuleCallFailure {
+        module_id: module_id.to_owned(),
+        trace_id: trace_id.to_owned(),
+        code,
+        detail: detail.to_string(),
+    }
+}
+
+pub(in crate::world) fn build_module_effect_origin(module_id: &str) -> EffectOrigin {
+    EffectOrigin::Module {
+        module_id: module_id.to_owned(),
+    }
+}
+
 impl ModuleCallTarget for World {
     type Output = ModuleOutput;
     type Backend<'backend> = dyn ModuleSandbox + 'backend;
@@ -966,11 +1012,7 @@ impl ModuleCallTarget for World {
         state: &[u8],
     ) -> Result<u64, WorldError> {
         self.append_event(
-            WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
-                module_id: state_key.to_owned(),
-                trace_id: trace_id.to_owned(),
-                state: state.to_vec(),
-            }),
+            build_module_state_updated_event_body(state_key, trace_id, state),
             None,
         )
     }
@@ -983,12 +1025,7 @@ impl ModuleCallTarget for World {
         payload: &serde_json::Value,
     ) -> Result<u64, WorldError> {
         self.append_event(
-            WorldEventBody::ModuleEmitted(ModuleEmitEvent {
-                module_id: module_id.to_owned(),
-                trace_id: trace_id.to_owned(),
-                kind: kind.to_owned(),
-                payload: payload.clone(),
-            }),
+            build_module_emitted_event_body(module_id, trace_id, kind, payload),
             None,
         )
     }
@@ -1007,12 +1044,9 @@ impl ModuleCallTarget for World {
         code: ModuleCallErrorCode,
         detail: std::fmt::Arguments<'_>,
     ) -> Result<ModuleCallFailure, WorldError> {
-        Ok(ModuleCallFailure {
-            module_id: module_id.to_owned(),
-            trace_id: trace_id.to_owned(),
-            code,
-            detail: detail.to_string(),
-        })
+        Ok(build_module_call_rejected_failure(
+            module_id, trace_id, code, detail,
+        ))
     }
 
     fn try_charge_module_runtime_for_call(
@@ -1038,9 +1072,7 @@ impl ModuleCallTarget for World {
             kind.to_owned(),
             params.clone(),
             cap_ref.to_owned(),
-            EffectOrigin::Module {
-                module_id: module_id.to_owned(),
-            },
+            build_module_effect_origin(module_id),
         )
         .map_err(ModulePreparationFailure::Business)
     }

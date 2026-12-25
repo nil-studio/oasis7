@@ -6,10 +6,9 @@ fn unbound_continuation_admission_requires_a_registered_turn() {
     let mut world = World::new()
         .try_with_cognition_scheduler(policy(), 1)
         .expect("scheduler");
-    assert!(
-        world
-            .admit_cognition_continuation(proposal(&world))
-            .is_err()
+    assert_cognition_followup_replay_err(
+        &world.admit_cognition_continuation(proposal(&world)),
+        "world .admit_cognition_continuation(proposal(&world))",
     );
 }
 
@@ -350,7 +349,7 @@ fn recovery_rejects_a_rehashed_out_of_order_lifecycle_event() {
     ));
     write_snapshot(&dir, &snapshot);
     fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON recovery");
-    assert!(World::load_from_dir(&dir).is_err());
+    assert_cognition_followup_replay_err(&World::load_from_dir(&dir), "World::load_from_dir(&dir)");
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -553,4 +552,20 @@ fn wake_handoff_revalidates_current_state_head_before_budget_debit() {
         world.cognition()["continuations"][0]["remaining_budget"]["value"],
         2
     );
+}
+
+fn assert_cognition_followup_replay_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

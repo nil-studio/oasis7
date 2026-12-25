@@ -1,3 +1,4 @@
+import { cycleDensityMode, describeDensityModeBadge, normalizeDensityMode } from "./pixel_world_info_density.js";
 import { describeZoomTierBadge, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { PixelWorldRadarVitalStrip } from "./pixel_world_objective_vitals.jsx";
@@ -865,9 +866,20 @@ export function PixelWorldFocusMinimapCard(props) {
 }
 
 export function PixelWorldZoomTierControls(props) {
+  const [localDensity, setLocalDensity] = createSignal("auto");
+  const densityMode = () => normalizeDensityMode(props.densityMode?.() ?? localDensity());
   const isZh = () => core.isLocaleZh(props.locale?.());
   const profile = () => resolveSemanticZoomProfile(props.cameraState?.());
   const badge = () => describeZoomTierBadge(props.cameraState?.(), isZh());
+  const densityBadge = () => describeDensityModeBadge(densityMode(), isZh());
+  const handleCycleDensity = () => {
+    const next = cycleDensityMode(densityMode());
+    setLocalDensity(next);
+    props.onChangeDensityMode?.(next);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("oasis7:pixel-world-density-mode", { detail: { mode: next } }));
+    }
+  };
   return (
     <Show when={typeof props.onSetZoom === "function"}>
       <span
@@ -916,6 +928,16 @@ export function PixelWorldZoomTierControls(props) {
           {isZh() ? "全景" : "Fit"}
         </button>
       </Show>
+      <button
+        type="button"
+        class={`pixel-world-zoom-preset-btn pixel-world-zoom-preset-btn--density pixel-world-zoom-preset-btn--density-${densityBadge().mode}`}
+        data-testid="pixel-world-density-cycle"
+        data-density-mode={densityBadge().mode}
+        title={densityBadge().title}
+        onClick={handleCycleDensity}
+      >
+        {densityBadge().label}
+      </button>
     </Show>
   );
 }

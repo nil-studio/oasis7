@@ -122,10 +122,19 @@ impl Model {
                     Decl::Enum(_) => Site::Enum(&n),
                 },
             )?;
-            if !["GeoPos", "DecimalU64"].contains(&n.as_str()) && !Self::derived(d, "Deserialize") {
+            if !["GeoPos", "DecimalU64", "DecimalU128"].contains(&n.as_str())
+                && !Self::derived(d, "Deserialize")
+            {
                 return Err(format!("unreviewed manual Deserialize {n}"));
             }
-            if !["Action", "MaterialLedgerId", "DecimalU64", "DomainEvent"].contains(&n.as_str())
+            if ![
+                "Action",
+                "MaterialLedgerId",
+                "DecimalU64",
+                "DecimalU128",
+                "DomainEvent",
+            ]
+            .contains(&n.as_str())
                 && !Self::derived(d, "Serialize")
             {
                 return Err(format!("unreviewed manual Serialize {n}"));
@@ -133,12 +142,13 @@ impl Model {
             if self.manual_drop.contains(&n) {
                 return Err(format!("unreviewed Drop {n}"));
             }
-            if n == "DecimalU64" {
+            if matches!(n.as_str(), "DecimalU64" | "DecimalU128") {
+                let expected_inner = if n == "DecimalU64" { "u64" } else { "u128" };
                 let Decl::Struct(st) = d else {
                     return Err("decimal representation changed".into());
                 };
                 if p != Path::new("crates/oasis7_agent_api/src/game.rs")
-                    || !matches!(&st.fields, Fields::Unnamed(fields) if fields.unnamed.len() == 1 && fields.unnamed[0].ty.to_token_stream().to_string() == "u64")
+                    || !matches!(&st.fields, Fields::Unnamed(fields) if fields.unnamed.len() == 1 && fields.unnamed[0].ty.to_token_stream().to_string() == expected_inner)
                 {
                     return Err("decimal representation changed".into());
                 }
@@ -648,7 +658,10 @@ mod shard_tests {
                     .closure_from(&["GameTaskRevokeAndCloseV2"])
                     .unwrap()
                     .into_iter()
-                    .filter(|name| name != "DecimalU64" && !previous_shared.contains(name))
+                    .filter(
+                        |name| !matches!(name.as_str(), "DecimalU64" | "DecimalU128")
+                            && !previous_shared.contains(name)
+                    )
                     .collect::<BTreeSet<_>>()
             );
             assert_eq!(moved.len(), 7);

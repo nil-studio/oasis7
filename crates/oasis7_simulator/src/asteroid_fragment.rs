@@ -287,9 +287,24 @@ fn estimate_radiation_emission(
     emission_scale: f64,
     radius_exponent: f64,
 ) -> i64 {
+    if !radius_cm.is_finite()
+        || !material_factor.is_finite()
+        || !emission_scale.is_finite()
+        || !radius_exponent.is_finite()
+    {
+        return 1;
+    }
     let radius_term = radius_cm.max(1.0).powf(radius_exponent.max(0.0));
     let base = radius_term * emission_scale.max(0.0) * material_factor.max(0.0);
-    base.round().max(1.0) as i64
+    if !base.is_finite() {
+        return i64::MAX;
+    }
+    let rounded = base.round().max(1.0);
+    if rounded >= i64::MAX as f64 {
+        i64::MAX
+    } else {
+        rounded as i64
+    }
 }
 
 fn sample_power_law(rng: &mut Lcg, r_min: f64, r_max: f64, q: f64) -> f64 {
@@ -374,5 +389,19 @@ mod finite_poisson_tests {
         assert!(!spacing_allows(&far, 1_000, &existing, 9_000_000_000.0));
         assert!(!spacing_allows(&far, 1_000, &existing, f64::NAN));
         assert!(!spacing_allows(&far, 1_000, &existing, f64::INFINITY));
+    }
+
+    #[test]
+    fn estimate_radiation_emission_guards_non_finite_inputs_and_saturates_overflow() {
+        assert_eq!(estimate_radiation_emission(f64::NAN, 1.0, 1.0, 1.0), 1);
+        assert_eq!(estimate_radiation_emission(10.0, f64::NAN, 1.0, 1.0), 1);
+        assert_eq!(
+            estimate_radiation_emission(10.0, 1.0, f64::INFINITY, 1.0),
+            1
+        );
+        assert_eq!(
+            estimate_radiation_emission(1e100, 10.0, 10.0, 4.0),
+            i64::MAX
+        );
     }
 }

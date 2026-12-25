@@ -378,7 +378,7 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                     &guard,
                     &case_live,
                 );
-                assert!(result.is_err(), "case {case}");
+                assert_installed_target_overlay_err(&result, format!("case {case}"));
                 if case == 14 {
                     assert!(put.get());
                     assert!(matches!(
@@ -398,9 +398,9 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                 }
             }
             let guard = tx.guard();
-            assert!(
-                tx.seal(&guard, &case_live, 1).is_err(),
-                "case {case} retained a sealable prefix"
+            assert_installed_target_overlay_err(
+                &tx.seal(&guard, &case_live, 1),
+                format!("case {case} retained a sealable prefix"),
             );
         }
         sealed.record.after.clone()
@@ -470,6 +470,22 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                     }
                 );
             }
+        }
+    }
+}
+
+fn assert_installed_target_overlay_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }
