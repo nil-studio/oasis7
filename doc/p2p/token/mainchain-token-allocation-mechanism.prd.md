@@ -28,6 +28,7 @@
   - AC-4: `ClaimMainTokenVesting`
   - AC-5: `ApplyMainTokenEpochIssuance`
   - AC-6: `SettleMainTokenFee`
+  - AC-7: `FundMainTokenTreasury`（受控金库回充）与创世 `treasury:<bucket_id>` 直通运行时金库桶
 - Non-Goals:
   - 跨链桥、DEX/CEX 上线、自动做市与兑换市场。
   - 法币入口、KYC/合规主体配置。
@@ -75,6 +76,7 @@ MainTokenConfig {
 ```rust
 Action::InitializeMainTokenGenesis { allocations }
 Action::ClaimMainTokenVesting { bucket_id, beneficiary, nonce }
+Action::FundMainTokenTreasury { funding_id, funder_account_id, target_bucket_id, amount, nonce, memo }
 Action::ApplyMainTokenEpochIssuance { epoch_index, actual_stake_ratio_bps }
 Action::SettleMainTokenFee { fee_kind, amount }
 Action::UpdateMainTokenPolicy { proposal_id, next }
@@ -84,6 +86,7 @@ Action::ApplyNodePointsSettlementSigned { report, signer_node_id, mint_records }
 ```rust
 DomainEvent::MainTokenGenesisInitialized { total_supply, allocations }
 DomainEvent::MainTokenVestingClaimed { bucket_id, beneficiary, amount, nonce }
+DomainEvent::MainTokenTreasuryFunded { funding_id, funder_account_id, target_bucket_id, amount, nonce, memo }
 DomainEvent::MainTokenEpochIssued { epoch_index, inflation_rate_bps, issued_amount, ... }
 DomainEvent::MainTokenFeeSettled { fee_kind, amount, burn_amount, treasury_amount }
 DomainEvent::MainTokenPolicyUpdateScheduled { proposal_id, effective_epoch, next }
@@ -115,10 +118,12 @@ DomainEvent::NodePointsSettlementApplied {
   - `main_token_node_points_bridge_record(epoch_index)`
 
 ### 4) 已落地关键语义
-- 创世分配：
+- 创世分配与受控金库注资：
   - 分桶比例和必须为 `10000`；
-  - `initial_supply` 在创世时一次性写入 `total_supply`；
-  - 初始进入 `vested_balance`，需通过 `ClaimMainTokenVesting` 释放到 `liquid_balance`。
+  - `initial_supply` 在创世时一次性写入 `total_supply`，全网初始 `circulating_supply = 0` 且所有个人/托管账户 `liquid_balance = 0`；
+  - 普通/托管接收方初始进入账户 `vested_balance`，需通过 `ClaimMainTokenVesting` 释放到 `liquid_balance`；
+  - 规范 `treasury:<bucket_id>` 接收方（仅限受控运行时金库白名单桶 `ecosystem_pool`、`restricted_starter_claim_liveops_pool`、`staking_reward_pool`、`node_service_reward_pool`、`security_reserve`，且须满足 `cliff_epochs == 0 && linear_unlock_epochs == 0`）在创世时直接贷记 `main_token_treasury_balances[bucket_id]`，不计入 `circulating_supply` 且拒绝 `ClaimMainTokenVesting`；
+  - 创世后任意已解锁 `liquid_balance` 持有账户（`oc:pk:` Ed25519 自签或已配置 `controller_signer_policies` 的受控多签账户）可通过签名鉴权的 `Action::FundMainTokenTreasury`（域前缀 `octreasuryfundauth:v1:`，共享单调递增 `main_token_transfer_nonces`）向上述受控金库桶回充，原子扣减出资方 `liquid_balance` 与 `circulating_supply`、累加目标金库桶余额并保持 `total_supply` 守恒。
 - epoch 增发：
   - `effective_rate = clamp(base + gain * (target - actual) / 10000, min, max)`；
   - `issued = floor(circulating_supply * rate / epochs_per_year / 10000)`；

@@ -16,14 +16,15 @@
 ## 3. 关键接口 / 入口
 - `Action::InitializeMainTokenGenesis`
 - `Action::ClaimMainTokenVesting`
+- `Action::FundMainTokenTreasury`
 - `Action::DistributeMainTokenTreasury`
 - `WorldState.main_token_genesis_buckets`
 - `WorldState.main_token_treasury_balances`
 
 ### 3.1 TIGR-1 创世参数表（草案）
 - 实现约束：
-  - `InitializeMainTokenGenesis` 当前只会把 bucket 分配写入 recipient account 的 `vested_balance`，不会直接初始化 `main_token_treasury_balances`。
-  - 因此本表中的 `protocol:*` recipient 全部是 custody account 名称草案，不等于 runtime treasury bucket 名称。
+  - `InitializeMainTokenGenesis` 对普通/托管账户 recipient 写入账户 `vested_balance`，对显式 `treasury:<bucket_id>`（须满足 `cliff_epochs == 0 && linear_unlock_epochs == 0` 且命中受控金库桶白名单）直接初始化 `main_token_treasury_balances[bucket_id]` 并保持 `circulating_supply = 0`；创世后亦可通过受控签名动作 `Action::FundMainTokenTreasury` 将已解锁 `liquid_balance` 回充至运行时金库桶。
+  - 本表中的 `protocol:*` recipient 全部保持 custody account 语义，不等于 `treasury:<bucket_id>` 运行时金库直通目标。
   - 当前暂按 `genesis_epoch=0`、`1 epoch ~= 1 day` 进行锁仓换算；若最终链上 epoch 节奏不同，需保持相同自然时间重新换算。
 
 | bucket_id | ratio_bps | recipient | controller | start_epoch | cliff_epochs | linear_unlock_epochs | recommended_claim_cadence | 说明 |
@@ -61,7 +62,7 @@
 
 ### 3.3 TIGR-4 制作人执行路径决策
 - 当前 limited preview 期间，`early_contributor_reward_reserve` 保持为独立的 reward multisig / producer approval 执行路径，不并入 `ecosystem_pool`。
-- 原因-1：`InitializeMainTokenGenesis` 当前只把分配写入 recipient account `vested_balance`，创世时并不会直接生成 treasury bucket 余额。
+- 原因-1：`TIGR-1` 中 `early_contributor_reward_reserve` 选用 `protocol:early-contributor-reward` 长期线性释放托管账户（`linear_unlock_epochs = 3650`），而非零锁仓的 `treasury:*` 直通金库桶，以严格限制首年最大可解锁容量。
 - 原因-2：limited preview 需要更强的低流通与低承诺纪律，独立储备更容易把“贡献奖励”与“生态 grant”分开管理。
 - 原因-3：`TIGR-3` 已把奖励口径固定为 contribution-based review，如果现在并入 `ecosystem_pool`，会放大对外对 grant / reward / airdrop 的语义混淆。
 - 重审条件：至少完成 1~2 轮真实贡献奖励台账、审批记录与复盘，再由新专题决定是否迁移到 fully on-chain 的治理分发路径。
@@ -71,7 +72,7 @@
 - runtime 真值：
   - `Action::InitializeMainTokenGenesis` 输入的是 `MainTokenGenesisAllocationPlan`。
   - runtime 会先按 `floor(initial_supply * ratio_bps / 10000)` 计算 `allocated_amount`，再将 remainder 按 `ratio_bps` 降序、`bucket_id` 升序逐个补 1。
-  - 生成的 `MainTokenGenesisAllocationBucketState` 会写入 `main_token_genesis_buckets`，并把 recipient 对应账户的 `vested_balance` 初始化为聚合后的已分配金额。
+  - 生成的 `MainTokenGenesisAllocationBucketState` 会写入 `main_token_genesis_buckets`：普通/托管账户 recipient 聚合写入对应账户 `vested_balance`，而 `treasury:<bucket_id>`（`cliff_epochs == 0 && linear_unlock_epochs == 0`）直接聚合写入 `main_token_treasury_balances[bucket_id]`（不生成个人 `vested_balance` / `liquid_balance`，且拒绝 `ClaimMainTokenVesting`）。
 - 当前冻结值下的执行含义：
   - `initial_supply = 10,000,000,000 OC`
   - 由于 7 个 bucket 的 `ratio_bps` 在该口径下都能整除，当前 `remainder = 0`。
