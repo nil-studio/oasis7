@@ -500,7 +500,7 @@ impl World {
     fn resolve_manifest_and_state_key_for_quote<'a>(
         &'a self,
         grant: Option<&CapabilityGrantV2>,
-        request: &'a WorldOwnerBudgetQuoteRequestV1,
+        request: &WorldOwnerBudgetQuoteRequestV1,
     ) -> Result<(&'a ModuleManifest, &'a str), QuoteErr> {
         if let Some(ref instance_id) = request.instance_id {
             let target = self
@@ -583,7 +583,6 @@ impl World {
             name: declaration.name.clone(),
             schema_version: declaration.schema_version,
             schema_hash: declaration.schema_hash.clone(),
-            encoding: "cbor".to_string(),
             payload: vec![0u8; payload_len],
         };
         let state = (manifest.kind == ModuleKind::Reducer).then(|| {

@@ -29,7 +29,7 @@ use super::capability_authorization_command_stage::TrustedCommandStage;
 use super::capability_authorization_state::capability_actual_units;
 
 /// Unified zero-debit free-gate outcome (`DES-WR-SC32-V1` §5.3).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TrustedCommandFreeGateOutcome {
     Preview {
         module_id: String,

@@ -216,8 +216,10 @@ mod tests {
 
     #[test]
     fn world_service_budget_quote_matches_projection_wire_and_flags_binding_drift_unknown() {
-        let mut state = WorldState::default();
-        state.time = 5;
+        let mut state = WorldState {
+            time: 5,
+            ..Default::default()
+        };
         let mut payer = AgentCell::new(AgentState::new("agent-7", GeoPos::new(0, 0, 0)), 0);
         payer
             .state

@@ -179,8 +179,10 @@ mod tests {
             cell.state.resources.set(ResourceKind::Data, data).unwrap();
             cell
         };
-        let mut state = WorldState::default();
-        state.time = 12;
+        let mut state = WorldState {
+            time: 12,
+            ..Default::default()
+        };
         state
             .agents
             .insert("payer-1".to_string(), make_agent("payer-1", 30, 20));
