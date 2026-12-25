@@ -34,6 +34,10 @@ mod hosted_player_session;
 mod hosted_strong_auth;
 #[path = "oasis7_game_launcher/local_stack.rs"]
 mod local_stack;
+// dark: #11004
+#[allow(dead_code)]
+#[path = "oasis7_game_launcher/ops_log_download/mod.rs"]
+mod ops_log_download;
 #[path = "oasis7_game_launcher/runtime_paths.rs"]
 mod runtime_paths;
 #[path = "oasis7_game_launcher/runtime_presence.rs"]
