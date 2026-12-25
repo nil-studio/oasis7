@@ -92,13 +92,11 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
         trace_id: &str,
         state: &[u8],
     ) -> Result<u64, WorldError> {
-        self.append_event(WorldEventBody::ModuleStateUpdated(
-            oasis7_wasm_abi::ModuleStateUpdate {
-                module_id: state_key.to_owned(),
-                trace_id: trace_id.to_owned(),
-                state: state.to_vec(),
-            },
-        ))
+        self.append_event(
+            crate::world::module_runtime::build_module_state_updated_event_body(
+                state_key, trace_id, state,
+            ),
+        )
     }
 
     fn append_module_emit_for_call(
@@ -108,14 +106,11 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
         kind: &str,
         payload: &JsonValue,
     ) -> Result<u64, WorldError> {
-        self.append_event(WorldEventBody::ModuleEmitted(
-            oasis7_wasm_abi::ModuleEmitEvent {
-                module_id: module_id.to_owned(),
-                trace_id: trace_id.to_owned(),
-                kind: kind.to_owned(),
-                payload: payload.clone(),
-            },
-        ))
+        self.append_event(
+            crate::world::module_runtime::build_module_emitted_event_body(
+                module_id, trace_id, kind, payload,
+            ),
+        )
     }
 
     fn append_module_effect_for_call(&mut self, intent: EffectIntent) -> Result<u64, WorldError> {
@@ -129,12 +124,11 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
         code: ModuleCallErrorCode,
         detail: std::fmt::Arguments<'_>,
     ) -> Result<ModuleCallFailure, WorldError> {
-        Ok(ModuleCallFailure {
-            module_id: module_id.to_owned(),
-            trace_id: trace_id.to_owned(),
-            code,
-            detail: detail.to_string(),
-        })
+        Ok(
+            crate::world::module_runtime::build_module_call_rejected_failure(
+                module_id, trace_id, code, detail,
+            ),
+        )
     }
 
     fn try_charge_module_runtime_for_call(
@@ -165,9 +159,7 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
             kind.to_owned(),
             params.clone(),
             cap_ref.to_owned(),
-            EffectOrigin::Module {
-                module_id: module_id.to_owned(),
-            },
+            crate::world::module_runtime::build_module_effect_origin(module_id),
         )
         .map_err(ModulePreparationFailure::Business)
     }

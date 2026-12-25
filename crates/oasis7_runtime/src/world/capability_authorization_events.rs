@@ -573,6 +573,8 @@ mod command_validation;
 use command_validation::RawCommandCommit;
 pub(in crate::world) use command_validation::{
     Hot as HotRawCommandWork, Indexed as IndexedRawCommandWork, RawCommandWork, RawHash, RawJson,
+    validate_capability_context_receipt_and_finality_binding,
+    validate_committed_capability_nonce_and_key,
 };
 
 fn apply_command_commit(

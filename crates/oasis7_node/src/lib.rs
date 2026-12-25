@@ -58,6 +58,7 @@ mod node_engine_replicated_input;
 mod node_engine_replication;
 mod node_engine_replication_checkpoint;
 mod node_engine_replication_checkpoint_fetch;
+mod node_engine_replication_gap_sync;
 mod node_engine_replication_lineage;
 mod node_engine_replication_local_state_block;
 mod node_engine_replication_pending_checkpoint_receipt;

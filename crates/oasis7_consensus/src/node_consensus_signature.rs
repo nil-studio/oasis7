@@ -260,10 +260,13 @@ fn to_canonical_cbor<T: Serialize>(value: &T) -> Result<Vec<u8>, NodeConsensusEr
 }
 
 fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], NodeConsensusError> {
-    let bytes = hex::decode(raw).map_err(|_| NodeConsensusError {
-        reason: format!("{label} must be valid hex"),
-    })?;
-    bytes.try_into().map_err(|_| NodeConsensusError {
-        reason: format!("{label} must be {N}-byte hex"),
-    })
+    match oasis7_proto::decode_hex_bytes::<N>(raw) {
+        Ok(array) => Ok(array),
+        Err(oasis7_proto::HexArrayDecodeError::InvalidHex(_)) => Err(NodeConsensusError {
+            reason: format!("{label} must be valid hex"),
+        }),
+        Err(oasis7_proto::HexArrayDecodeError::LengthMismatch { .. }) => Err(NodeConsensusError {
+            reason: format!("{label} must be {N}-byte hex"),
+        }),
+    }
 }
