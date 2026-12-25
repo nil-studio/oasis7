@@ -114,21 +114,10 @@ const CHAT_HISTORY_LIMIT = 40;
 const STARTER_AGENT_ID = "starter-agent-0";
 const LOCAL_TEST_PLAYER_ID_PREFIX = "local-test-player-";
 const PROMPT_CONTROL_RESULT_CAPABILITY = "prompt_control_result_v1";
-function normalizeUiLocale(raw) {
-  const value = String(raw || "").trim().toLowerCase();
-  if (["zh", "zh-cn", "zh_cn", "cn", "chinese"].includes(value)) {
-    return "zh";
-  }
-  if (["en", "en-us", "en_us", "english"].includes(value)) {
-    return "en";
-  }
-  return null;
-}
+import { isZhLocale, normalizeUiLocale, setViewerDefaultLocaleReader, tr as localeText } from "./viewer_i18n.js";
+setViewerDefaultLocaleReader(() => state.uiLocale);
 export function isLocaleZh(locale = state.uiLocale) {
-  return normalizeUiLocale(locale) === "zh";
-}
-function localeText(locale, zh, en) {
-  return isLocaleZh(locale) ? zh : en;
+  return isZhLocale(locale);
 }
 const {
   applyUiLocaleToDocument,

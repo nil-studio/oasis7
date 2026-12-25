@@ -1,8 +1,8 @@
+import { tr } from "./viewer_i18n.js";
 import { Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { arrayField } from "./pixel_world_visual_clarity.jsx";
 
-function tr(locale, zh, en) { return core.isLocaleZh(locale) ? zh : en; }
 
 const RENDERER_STATUS_ZH = {
   ready: "运行就绪",

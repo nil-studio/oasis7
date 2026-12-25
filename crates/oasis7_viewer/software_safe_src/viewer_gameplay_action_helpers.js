@@ -1,8 +1,6 @@
+import { tr } from "./viewer_i18n.js";
 import * as core from "./legacy_core.js";
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 function normalizedId(value) {
   return String(value || "").trim();

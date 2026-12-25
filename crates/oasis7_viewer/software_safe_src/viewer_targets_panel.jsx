@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { For, Show, createSignal } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
@@ -57,9 +58,6 @@ const MODULE_KIND_LABELS_ZH = {
 };
 
 function uiLocale() { return core.state.uiLocale; }
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 export function formatLocalizedTargetResources(resources, locale, fallbackRenderer) {
   if (!core.isLocaleZh(locale)) {

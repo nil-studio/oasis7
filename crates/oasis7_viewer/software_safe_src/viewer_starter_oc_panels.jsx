@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge } from "./viewer_ui_primitives.jsx";
@@ -34,9 +35,6 @@ function uiLocale() {
   return core.state.uiLocale;
 }
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 export function StarterOcGuide(props) {
   const locale = () => props.locale;

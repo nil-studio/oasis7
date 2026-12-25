@@ -221,10 +221,41 @@ async function validateGeneratedRuntimeContracts() {
   return failures;
 }
 
+async function validateViewerI18nContracts() {
+  const failures = [];
+  const canonicalI18nPath = resolve(sourceDir, "viewer_i18n.js");
+  if (!await fileExists(canonicalI18nPath)) {
+    failures.push("crates/oasis7_viewer/software_safe_src/viewer_i18n.js must exist as the shared Viewer i18n helper");
+  }
+  const sourceFiles = await listMatchingFiles(sourceDir, /\.(js|jsx)$/, { recursive: true });
+  for (const filePath of sourceFiles) {
+    const fileName = basename(filePath);
+    if (/\.test\.(js|jsx)$/.test(fileName) || filePath === canonicalI18nPath) {
+      continue;
+    }
+    const content = await readFile(filePath, "utf8");
+    if (/(?:^|\n)\s*(?:export\s+)?function\s+tr\s*\(/.test(content)) {
+      failures.push(`${repoRelative(filePath)} declares a duplicate local function tr(); import tr from ./viewer_i18n.js instead`);
+    }
+  }
+  const [navSource, appSource] = await Promise.all([
+    readFile(resolve(sourceDir, "viewer_navigation.jsx"), "utf8"),
+    readFile(resolve(sourceDir, "viewer_app.jsx"), "utf8"),
+  ]);
+  if (!navSource.includes('data-testid="viewer-locale-toggle"')) {
+    failures.push('viewer_navigation.jsx must expose data-testid="viewer-locale-toggle" in SecondaryViewerNavigation');
+  }
+  if (!appSource.includes("onToggleLocale=")) {
+    failures.push("viewer_app.jsx must wire onToggleLocale to SecondaryViewerNavigation in the fullscreen shell");
+  }
+  return failures;
+}
+
 const lineAudit = await validateLineThresholds();
 const compatFailures = await validateCanonicalCompatContracts();
+const i18nFailures = await validateViewerI18nContracts();
 const generatedRuntimeFailures = await validateGeneratedRuntimeContracts();
-const failures = [...lineAudit.failures, ...compatFailures, ...generatedRuntimeFailures];
+const failures = [...lineAudit.failures, ...compatFailures, ...i18nFailures, ...generatedRuntimeFailures];
 
 if (failures.length > 0) {
   console.error("frontend structure audit failed:");

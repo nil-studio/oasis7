@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge } from "./viewer_ui_primitives.jsx";
@@ -16,9 +17,6 @@ import {
 import { FirstDeliveryPreview } from "./first_delivery_preview.jsx";
 
 function uiLocale() { return core.state.uiLocale; }
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 function EntityListPendingState(props) {
   const locale = () => props.locale ?? uiLocale();

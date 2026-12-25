@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import {
@@ -77,9 +78,6 @@ const MODULE_KIND_ZH = {
   artifact: "模块制品",
 };
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 function formatAxisDistanceCm(cmValue) {
   const num = Number(cmValue);

@@ -1,10 +1,5 @@
-function isZhLocale(locale) {
-  return String(locale || "").trim().toLowerCase().startsWith("zh");
-}
+import { tr } from "./viewer_i18n.js";
 
-function tr(locale, zh, en) {
-  return isZhLocale(locale) ? zh : en;
-}
 
 function warn(label, state) {
   return {
