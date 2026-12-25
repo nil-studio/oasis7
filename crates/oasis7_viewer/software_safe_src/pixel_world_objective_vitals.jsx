@@ -1,5 +1,5 @@
+import { tr } from "./viewer_i18n.js";
 import { For, Show } from "solid-js";
-import * as core from "./legacy_core.js";
 import {
   resolveEffectiveSiteBeacons,
   resolveEffectiveSpatialCrises,
@@ -9,9 +9,6 @@ import {
   resolveCorridorEndpointHealth,
 } from "./pixel_world_tactical_units.js";
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 export function computePixelWorldVitalMetrics(renderState) {
   const rs = renderState || {};

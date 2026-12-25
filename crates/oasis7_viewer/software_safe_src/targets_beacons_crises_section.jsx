@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
@@ -7,9 +8,6 @@ import {
 } from "./pixel_world_beacons_crises.js";
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 function formatPositionTag(pos) {
   if (!pos || typeof pos !== "object") return "";

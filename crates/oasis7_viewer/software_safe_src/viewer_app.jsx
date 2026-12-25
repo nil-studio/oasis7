@@ -1,3 +1,4 @@
+import { localeCode, tr } from "./viewer_i18n.js";
 import { createHostedMapAdmission } from "./viewer_hosted_map_admission.js";
 import { WorldDiagnosticsSection } from "./viewer_world_diagnostics_section.jsx";
 import {
@@ -134,12 +135,6 @@ function observeViewerStateRevision() {
   viewerStateRevision();
 }
 function uiLocale() { return core.state.uiLocale; }
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
-function localeCode(locale) {
-  return core.isLocaleZh(locale) ? "zh" : "en";
-}
 function buildViewerEntryUrls(locale) {
   const softwareSafeUrl = new URL(window.location.href);
   softwareSafeUrl.searchParams.set("locale", localeCode(locale));

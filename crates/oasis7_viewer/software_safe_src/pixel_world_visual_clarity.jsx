@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { For, Index, Show, createSignal } from "solid-js";
 import { resolveEffectiveSiteBeacons, resolveEffectiveSpatialCrises } from "./pixel_world_beacons_crises.js";
 import * as core from "./legacy_core.js";
@@ -11,7 +12,6 @@ const FRAGMENT_TERRAIN_PALETTE = {
   unknown: [148, 163, 184],
 };
 
-function tr(locale, zh, en) { return core.isLocaleZh(locale) ? zh : en; }
 function safeNumber(value, fallback = 0) { const number = Number(value); return Number.isFinite(number) ? number : fallback; }
 function colorToCss(color, alpha = 0.36) {
   const [red, green, blue] = Array.isArray(color) ? color : FRAGMENT_TERRAIN_PALETTE.unknown;

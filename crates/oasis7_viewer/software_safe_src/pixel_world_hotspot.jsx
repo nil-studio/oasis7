@@ -1,16 +1,11 @@
+import { tr } from "./viewer_i18n.js";
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { installHotspotTooltipPlacement } from "./pixel_world_tooltip_placement.js";
 import { moveFocusFromHotspotTooltip } from "./pixel_world_hotspot_focus.js";
 import { pixelWorldHotspotIntersectsStage } from "./pixel_world_hotspot_projection.js";
 
-function isZhLocale(locale) {
-  return String(locale || "").trim().toLowerCase().startsWith("zh");
-}
 
-function tr(locale, zh, en) {
-  return isZhLocale(locale) ? zh : en;
-}
 
 function formatHotspotAxisDistance(cmValue) {
   const num = Number(cmValue);

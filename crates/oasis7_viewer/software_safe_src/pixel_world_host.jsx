@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { PixelWorldFocusCommandSurface } from "./pixel_world_focus_command_surface.jsx";
 import { buildPixelWorldRenderInput } from "./pixel_world_host_input.js";
 export { buildPixelWorldRenderInput } from "./pixel_world_host_input.js";
@@ -29,7 +30,6 @@ import { createPixelWorldHostRuntimeController } from "./pixel_world_host_runtim
 import { settledLandmarkSummaryFromStage } from "./pixel_world_settled_landmark_stamps.js";
 import { PixelWorldObjectiveProgressMeter } from "./pixel_world_objective_vitals.jsx";
 export { pixelWorldSelectedBlockerVisualFixture };
-function tr(locale, zh, en) { return core.isLocaleZh(locale) ? zh : en; }
 function pixelWorldAgentIdentity(agent, fallbackId = "", isLocaleZh = false) {
   return pixelWorldReadableAgentLabel(agent, fallbackId, isLocaleZh) || "Agent";
 }

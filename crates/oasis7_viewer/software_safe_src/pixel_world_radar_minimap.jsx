@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { cycleDensityMode, describeDensityModeBadge, normalizeDensityMode } from "./pixel_world_info_density.js";
 import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
 import { describeZoomTierBadge, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
@@ -29,9 +30,6 @@ import {
 } from "./pixel_world_beacons_crises.js";
 import { formatCallsignDisplay, formatEnglishMaterialLabel } from "./pixel_world_bilingual_labels.js";
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));

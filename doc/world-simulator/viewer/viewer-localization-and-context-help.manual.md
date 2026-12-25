@@ -69,15 +69,15 @@ npm --prefix crates/oasis7_viewer run test:ui -- \
   software_safe_src/viewer_locale_preferences_module.test.js
 ```
 
-[现有测试](../../../crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.test.js)覆盖 Viewer aliases、旧 query fallback、忽略并保留旧入口专用存储键、存储/history 不可写与非 alias 路径隔离。它也包含 Prompt 展开偏好测试，该部分不能当作语言正文覆盖。只有命令真实成功才记通过；不证明字体、页面全部字符串或玩家理解。
+[现有测试](../../../crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.test.js)覆盖 Viewer aliases、旧 query fallback、忽略并保留旧入口专用存储键、浏览器 `navigator.languages` / `navigator.language` 回退、声明式偏好存储、存储/history 不可写与非 alias 路径隔离。它也包含 Prompt 展开偏好测试，该部分不能当作语言正文覆盖。只有命令真实成功才记通过；不证明字体、页面全部字符串或玩家理解。
 
 ### 3.2 已采用候选的操作核对
 
 同候选分别核以下独立情境，避免后一个情境被前一个遗留偏好污染：
 
 1. 有效 `locale=zh` 和 `locale=en`；同时存在冲突旧 `language` 时核 `locale` 优先。
-2. 无效 `locale` 加有效旧 `language`；无 query 时读取有效保存值；两者都无效/无值时 Viewer 取 `en`。记实际初态，不能以作者浏览器已有偏好当默认。
-3. 在三个受支持 alias 间保持偏好；其他 pathname 按原模块隔离。切换后核 `document.lang`、URL 与实际正文，页面语言属性正确不代签所有文字已经变化。
+2. 无效 `locale` 加有效旧 `language`；无 query 时读取有效保存值；无 query 且无保存值时按浏览器 `navigator.languages` / `navigator.language` 匹配 `zh` / `en`，其余未支持语言或缺失 `navigator` 时回退 `en`。核对时显式记录测试浏览器的语言列表与干净存储初态。
+3. 在两规范入口（`/viewer.html`、`/`）间保持偏好；其他 pathname 按原模块隔离。切换后核全屏顶栏切换按钮、`document.lang`、URL 与实际正文，页面语言属性正确不代签所有文字已经变化。
 4. 在受控测试环境拒绝 localStorage 或 history 写入，核当前切换仍可使用；重新打开时只按实际可恢复值断言。不得在个人真实账号中清站点数据来制造样例。
 5. 切语言前后核当前目标、原操作、可安全保留草稿、权限与结果不改变；缺中文/英文时按 LH-FALLBACK 记缺陷，不删除该语言测试。
 

@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { BrowserOrthogonalContinue } from "./browser_orthogonal_continue.jsx";
@@ -25,9 +26,6 @@ function uiLocale() {
   return core.state.uiLocale;
 }
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 export function DetailsPanel(props) {
   const { observeViewerStateRevision, InteractionPanel, EmptyEntityRecoveryCard, DiagnosticDetails } = props;

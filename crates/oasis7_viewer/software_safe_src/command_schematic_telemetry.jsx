@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import {
@@ -5,9 +6,6 @@ import {
   formatAgentChassisRoleLabel,
 } from "./pixel_world_tactical_units.js";
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 function truncateSvgLabel(text, maxZh = 7, maxEn = 15, isZh = true) {
   const s = String(text || "").trim();

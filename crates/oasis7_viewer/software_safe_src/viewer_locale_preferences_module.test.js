@@ -163,4 +163,66 @@ describe("viewer locale preferences module", () => {
     expect(createPreferencesModule().resolveInitialUiLocale()).toBe("zh");
     expect(createPreferencesModule().resolveStoredPromptOverridesVisibility()).toBe(true);
   });
+
+  it("falls back to browser navigator.languages when query and stored preferences are absent", () => {
+    const withNavigator = (navigatorValue) =>
+      createViewerLocalePreferencesModule({
+        documentRef: document,
+        getSearchParams: () => new URL(window.location.href).searchParams,
+        normalizeUiLocale,
+        promptOverridesVisibilityStoragePrefix: "oasis7:viewer:prompt-overrides-visible",
+        renderViewer: vi.fn(),
+        state: { promptOverridesVisible: false, uiLocale: "en" },
+        uiLocaleStoragePrefix: "oasis7:viewer:ui-locale",
+        windowRef: {
+          history: window.history,
+          localStorage: window.localStorage,
+          location: window.location,
+          navigator: navigatorValue,
+        },
+      });
+
+    setViewerPath("/viewer.html?test_api=1&connect=0");
+    expect(withNavigator({ languages: ["zh-CN", "en-US"], language: "zh-CN" }).resolveInitialUiLocale()).toBe("zh");
+    expect(withNavigator({ languages: ["fr-FR", "zh-TW"], language: "fr-FR" }).resolveInitialUiLocale()).toBe("zh");
+    expect(withNavigator({ languages: ["en-GB"], language: "en-GB" }).resolveInitialUiLocale()).toBe("en");
+    expect(withNavigator({ languages: ["fr-FR", "ja-JP"], language: "fr-FR" }).resolveInitialUiLocale()).toBe("en");
+    expect(withNavigator({ languages: [], language: "zh_HK" }).resolveInitialUiLocale()).toBe("zh");
+    expect(withNavigator(null).resolveInitialUiLocale()).toBe("en");
+
+    window.localStorage.setItem("oasis7:viewer:ui-locale:viewer", "en");
+    expect(withNavigator({ languages: ["zh-CN"], language: "zh-CN" }).resolveInitialUiLocale()).toBe("en");
+
+    setViewerPath("/viewer.html?locale=zh&test_api=1");
+    expect(withNavigator({ languages: ["en-US"], language: "en-US" }).resolveInitialUiLocale()).toBe("zh");
+  });
+
+  it("validates shared viewer_i18n helpers and declarative preferences store unknown-key guard", async () => {
+    const i18n = await import("./viewer_i18n.js");
+    const { createViewerUserPreferencesStore } = await import("./viewer_user_preferences_store.js");
+
+    expect(i18n.normalizeUiLocale("zh-TW")).toBe("zh");
+    expect(i18n.normalizeUiLocale("en-GB")).toBe("en");
+    expect(i18n.normalizeUiLocale("fr")).toBeNull();
+    expect(i18n.localeCode("zh-CN")).toBe("zh");
+    expect(i18n.localeCode("en")).toBe("en");
+    expect(i18n.tr("zh-CN", "中文", "English")).toBe("中文");
+    expect(i18n.tr("en-US", "中文", "English")).toBe("English");
+
+    const store = createViewerUserPreferencesStore({
+      windowRef: window,
+      definitions: {
+        sample: {
+          storagePrefix: "oasis7:viewer:test-sample",
+          fallbackValue: "default",
+          deserialize: (raw) => raw || "default",
+          serialize: (val) => val,
+        },
+      },
+    });
+    expect(store.read("sample")).toBe("default");
+    expect(store.write("sample", "custom")).toBe(true);
+    expect(store.read("sample")).toBe("custom");
+    expect(() => store.read("unknown_key")).toThrow(/unknown viewer preference/);
+  });
 });

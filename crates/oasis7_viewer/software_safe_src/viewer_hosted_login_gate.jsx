@@ -1,3 +1,4 @@
+import { localeCode, tr } from "./viewer_i18n.js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { LocalGameGate } from "./viewer_local_gate.jsx";
 import * as core from "./legacy_core.js";
@@ -20,13 +21,7 @@ function uiLocale() {
   return core.state.uiLocale;
 }
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
-function localeCode(locale) {
-  return core.isLocaleZh(locale) ? "zh" : "en";
-}
 
 export function HostedLoginForm(props) {
   return <PasskeyAccountSurface
@@ -239,7 +234,7 @@ export function ViewerEntryMenu(props) {
         </div>
         <div class="feedback-detail">{viewerEntryUrls().softwareSafeUrl}</div>
         <Show when={isHostedPublicJoinDeploymentMode(core.state.hostedAccess?.deployment_mode) && core.state.auth.available}>
-          <details aria-label="账号与安全">
+          <details aria-label={tr(locale(), "账号与安全", "Account and Security")}>
             <summary>{tr(locale(), "账号与安全", "Account and Security")}</summary>
             <div style={{ "max-height": "60vh", overflow: "auto" }}><HostedLoginForm locale={locale()} /></div>
           </details>

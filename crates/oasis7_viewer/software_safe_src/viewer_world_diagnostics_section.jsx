@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
@@ -8,9 +9,6 @@ import {
   isHostedPublicJoinDeploymentMode,
 } from "./software_safe_constants.js";
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 const TIER_TITLE_ZH = {
   guest_session: "访客只读会话",

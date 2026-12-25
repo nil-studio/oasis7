@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import {
   alternativeAuthorityLabel,
   alternativeBlockerLabel,
@@ -10,9 +11,6 @@ import {
 import { safeAlternativeStyles } from "./safe_alternative_styles.js";
 import { For, Show, createSignal } from "solid-js";
 
-function tr(locale, zh, en) {
-  return String(locale || "").trim().toLowerCase().startsWith("zh") ? zh : en;
-}
 
 export function SafeAlternativePanel(props) {
   const [goal, setGoal] = createSignal("");

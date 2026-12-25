@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { createSignal, For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
@@ -27,9 +28,6 @@ import {
 import { pixelWorldBlockerPresentation } from "./pixel_world_presentation.js";
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 function pixelWorldAgentIdentity(agent, fallbackId = "", isLocaleZh = false) {
   return pixelWorldReadableAgentLabel(agent, fallbackId, isLocaleZh) || "Agent";

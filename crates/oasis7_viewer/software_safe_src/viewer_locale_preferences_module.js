@@ -1,3 +1,5 @@
+import { createViewerUserPreferencesStore } from "./viewer_user_preferences_store.js";
+
 export function createViewerLocalePreferencesModule({
   documentRef,
   getSearchParams,
@@ -8,60 +10,72 @@ export function createViewerLocalePreferencesModule({
   uiLocaleStoragePrefix,
   windowRef,
 }) {
-  const viewerEntryAliasSegments = ["/viewer.html", "/"];
+  const preferencesStore = createViewerUserPreferencesStore({
+    windowRef,
+    definitions: {
+      uiLocale: {
+        storagePrefix: uiLocaleStoragePrefix,
+        fallbackValue: null,
+        deserialize: (raw) => normalizeUiLocale(raw),
+        serialize: (locale) => normalizeUiLocale(locale),
+      },
+      promptOverridesVisible: {
+        storagePrefix: promptOverridesVisibilityStoragePrefix,
+        fallbackValue: false,
+        deserialize: (raw) => raw === "1",
+        serialize: (visible) => (visible ? "1" : "0"),
+      },
+    },
+  });
 
-  function viewerEntryStorageSegment() {
-    const pathname = windowRef.location.pathname || "/viewer.html";
-    if (viewerEntryAliasSegments.includes(pathname)) {
-      return "viewer";
+  function matchBrowserLanguageTag(tag) {
+    const normalized = String(tag || "").trim().toLowerCase();
+    if (!normalized) {
+      return null;
     }
-    return pathname;
+    if (normalized === "zh" || normalized.startsWith("zh-") || normalized.startsWith("zh_")) {
+      return normalizeUiLocale("zh") || "zh";
+    }
+    if (normalized === "en" || normalized.startsWith("en-") || normalized.startsWith("en_")) {
+      return normalizeUiLocale("en") || "en";
+    }
+    return normalizeUiLocale(normalized);
   }
 
-  function uiLocaleStorageKey() {
-    return `${uiLocaleStoragePrefix}:${viewerEntryStorageSegment()}`;
-  }
-
-  function trySetStorageItem(getStorage, key, value) {
+  function resolveBrowserUiLocale() {
     try {
-      getStorage()?.setItem(key, value);
+      const nav = windowRef?.navigator;
+      if (!nav) {
+        return null;
+      }
+      const candidates = Array.isArray(nav.languages) && nav.languages.length > 0
+        ? nav.languages
+        : [nav.language];
+      for (const candidate of candidates) {
+        const matched = matchBrowserLanguageTag(candidate);
+        if (matched) {
+          return matched;
+        }
+      }
     } catch (_) {
     }
-  }
-
-  function persistUiLocale(locale) {
-    trySetStorageItem(() => windowRef.localStorage, uiLocaleStorageKey(), locale);
+    return null;
   }
 
   function resolveStoredUiLocale() {
-    try {
-      return normalizeUiLocale(windowRef.localStorage?.getItem(uiLocaleStorageKey()));
-    } catch (_) {
-      return null;
-    }
+    return preferencesStore.read("uiLocale");
   }
 
   function resolveInitialUiLocale() {
     const params = getSearchParams();
     return normalizeUiLocale(params.get("locale"))
       || resolveStoredUiLocale()
+      || resolveBrowserUiLocale()
       || "en";
   }
 
-  function promptOverridesVisibilityStorageKey() {
-    return `${promptOverridesVisibilityStoragePrefix}:${viewerEntryStorageSegment()}`;
-  }
-
-  function persistPromptOverridesVisibility(visible) {
-    trySetStorageItem(() => windowRef.localStorage, promptOverridesVisibilityStorageKey(), visible ? "1" : "0");
-  }
-
   function resolveStoredPromptOverridesVisibility() {
-    try {
-      return windowRef.localStorage?.getItem(promptOverridesVisibilityStorageKey()) === "1";
-    } catch (_) {
-      return false;
-    }
+    return preferencesStore.read("promptOverridesVisible");
   }
 
   function applyUiLocaleToDocument(locale) {
@@ -83,7 +97,7 @@ export function createViewerLocalePreferencesModule({
       return state.uiLocale;
     }
     state.uiLocale = normalized;
-    persistUiLocale(normalized);
+    preferencesStore.write("uiLocale", normalized);
     applyUiLocaleToDocument(normalized);
     updateUiLocaleQuery(normalized);
     renderViewer();
@@ -96,7 +110,7 @@ export function createViewerLocalePreferencesModule({
 
   function setPromptOverridesVisible(visible) {
     state.promptOverridesVisible = !!visible;
-    persistPromptOverridesVisibility(state.promptOverridesVisible);
+    preferencesStore.write("promptOverridesVisible", state.promptOverridesVisible);
     renderViewer();
     return state.promptOverridesVisible;
   }
@@ -107,6 +121,7 @@ export function createViewerLocalePreferencesModule({
 
   return {
     applyUiLocaleToDocument,
+    resolveBrowserUiLocale,
     resolveInitialUiLocale,
     resolveStoredPromptOverridesVisibility,
     setPromptOverridesVisible,

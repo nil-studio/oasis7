@@ -1,3 +1,4 @@
+import { tr } from "./viewer_i18n.js";
 import { createSignal, For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge } from "./viewer_ui_primitives.jsx";
@@ -19,9 +20,6 @@ function uiLocale() {
   return core.state.uiLocale;
 }
 
-function tr(locale, zh, en) {
-  return core.isLocaleZh(locale) ? zh : en;
-}
 
 const {
   buildAgentClaimAction,
