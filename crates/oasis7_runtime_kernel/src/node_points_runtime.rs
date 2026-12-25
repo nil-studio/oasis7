@@ -401,10 +401,17 @@ impl NodePointsRuntimeCollector {
 }
 
 fn scale_ticks(ticks: u64, ratio: f64) -> u64 {
-    if !ratio.is_finite() || ratio <= 0.0 {
+    if ticks == 0 || !ratio.is_finite() || ratio <= 0.0 {
         return 0;
     }
-    (ticks as f64 * ratio).floor() as u64
+    let scaled = (ticks as f64 * ratio).floor();
+    if scaled.is_nan() || scaled <= 0.0 {
+        return 0;
+    }
+    if !scaled.is_finite() || scaled >= u64::MAX as f64 {
+        return u64::MAX;
+    }
+    scaled as u64
 }
 
 fn clamp_finite_ratio(value: f64) -> f64 {
@@ -863,5 +870,16 @@ mod tests {
             .expect("settle without NaN poisoning")
             .expect("epoch settled");
         assert!(report.settlements.iter().all(|s| s.total_score.is_finite()));
+    }
+
+    #[test]
+    fn scale_ticks_bounds_overflowing_and_zero_products() {
+        assert_eq!(super::scale_ticks(0, f64::MAX), 0);
+        assert_eq!(super::scale_ticks(100, f64::NAN), 0);
+        assert_eq!(super::scale_ticks(100, f64::INFINITY), 0);
+        assert_eq!(super::scale_ticks(100, -1.5), 0);
+        assert_eq!(super::scale_ticks(100, 0.25), 25);
+        assert_eq!(super::scale_ticks(100, f64::MAX), u64::MAX);
+        assert_eq!(super::scale_ticks(u64::MAX, 2.0), u64::MAX);
     }
 }

@@ -563,25 +563,94 @@ pub(super) fn prepare_config<'a>(mut args: impl Iterator<Item = &'a str>) -> Res
     let config = from_options(&options)?;
     into_options(config.clone(), false)?; // all validation before config file effect
     let output = Path::new(output);
-    if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
     // Configuration contains public settings/paths only, never secret bytes.
     let bytes = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
-    let mut temporary = output.to_path_buf();
-    temporary.set_extension(format!("dev-config-{}.tmp", std::process::id()));
-    use std::io::Write;
+    write_prepared_config_atomically(output, &bytes)?;
+    println!("{}", output.display());
+    Ok(())
+}
+
+fn write_prepared_config_atomically(output: &Path, bytes: &[u8]) -> Result<(), String> {
+    static DEV_CONFIG_TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let file_name = output
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("dev-node-config.json");
+    let seq = DEV_CONFIG_TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporary = parent.join(format!(
+        ".{file_name}.dev-config-{}-{seq}.tmp",
+        std::process::id()
+    ));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temporary)
         .map_err(|e| e.to_string())?;
-    file.write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .map_err(|e| e.to_string())?;
-    std::fs::rename(&temporary, output).map_err(|e| e.to_string())?;
-    println!("{}", output.display());
+    if let Err(err) = std::io::Write::write_all(&mut file, bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(&temporary);
+        return Err(err.to_string());
+    }
+    drop(file);
+    if let Err(err) = std::fs::rename(&temporary, output) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(err.to_string());
+    }
+    #[cfg(unix)]
+    {
+        std::fs::File::open(parent)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod atomic_config_write_tests {
+    use super::write_prepared_config_atomically;
+
+    #[test]
+    fn write_prepared_config_cleans_up_temp_file_on_failure_and_isolates_shared_stems() {
+        let root = std::env::temp_dir().join(format!(
+            "oasis7-dev-config-atomic-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let colliding_dir = root.join("node.json");
+        std::fs::create_dir_all(&colliding_dir).expect("create colliding directory");
+
+        let err = write_prepared_config_atomically(&colliding_dir, br#"{"ok":true}"#)
+            .expect_err("renaming onto an existing directory must fail");
+        assert!(!err.is_empty());
+
+        let leaked = std::fs::read_dir(&root)
+            .expect("read root")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".dev-config-"))
+            .collect::<Vec<_>>();
+        assert!(
+            leaked.is_empty(),
+            "failed config write leaked temp file: {leaked:?}"
+        );
+
+        let sibling_bak = root.join("node.bak");
+        write_prepared_config_atomically(&sibling_bak, b"sibling-bytes")
+            .expect("shared-stem sibling write must succeed");
+        assert_eq!(
+            std::fs::read(&sibling_bak).expect("read sibling"),
+            b"sibling-bytes"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(all(test, feature = "test_tier_full"))]

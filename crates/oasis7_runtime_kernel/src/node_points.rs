@@ -481,6 +481,14 @@ fn allocate_awards_for_score(
         }
 
         let exact_points = if let Some(norm_total) = norm_total_score {
+            if !norm_total.is_finite() || norm_total <= f64::EPSILON {
+                return Err(NodePointsError {
+                    reason: format!(
+                        "non-finite or zero normalized score total for {}: {norm_total}",
+                        settlement.node_id
+                    ),
+                });
+            }
             (pool_points as f64) * ((score / max_score) / norm_total)
         } else {
             let product = (pool_points as f64) * score;
@@ -490,7 +498,20 @@ fn allocate_awards_for_score(
                 (pool_points as f64) * (score / total_score)
             }
         };
-        let floor_points = exact_points.floor() as u64;
+        if !exact_points.is_finite() || exact_points < 0.0 {
+            return Err(NodePointsError {
+                reason: format!(
+                    "non-finite or negative exact_points for {}: {exact_points}",
+                    settlement.node_id
+                ),
+            });
+        }
+        let raw_floor = if exact_points >= (u64::MAX as f64) {
+            u64::MAX
+        } else {
+            exact_points.floor() as u64
+        };
+        let floor_points = raw_floor.min(pool_points.saturating_sub(distributed));
         *award_mut(settlement) = floor_points;
         distributed = distributed
             .checked_add(floor_points)
@@ -503,7 +524,7 @@ fn allocate_awards_for_score(
         remainders.push(RemainderEntry {
             settlement_index: index,
             node_id: settlement.node_id.clone(),
-            fractional: exact_points - floor_points as f64,
+            fractional: (exact_points - floor_points as f64).max(0.0),
         });
     }
 

@@ -605,3 +605,22 @@ fn settle_epoch_rejects_non_finite_parameters_and_handles_large_finite_scores() 
     assert_eq!(report.settlements[0].awarded_points, 500);
     assert_eq!(report.settlements[1].awarded_points, 500);
 }
+
+#[test]
+fn settle_epoch_caps_high_precision_pool_floor_without_exceeding_pool() {
+    let pool = (1_u64 << 60) - 1;
+    let mut ledger = NodePointsLedger::new(compute_only_config(pool));
+    let mut node_a = sample("node-a");
+    node_a.delegated_sim_compute_units = 10;
+    let mut node_b = sample("node-b");
+    node_b.delegated_sim_compute_units = 10;
+
+    let report = ledger
+        .settle_epoch(&[node_a, node_b])
+        .expect("pool above 2^53 rounding up in f64 must not exceed pool_points");
+    assert_eq!(report.distributed_points, pool);
+    assert_eq!(
+        report.settlements[0].awarded_points + report.settlements[1].awarded_points,
+        pool
+    );
+}

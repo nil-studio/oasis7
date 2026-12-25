@@ -926,27 +926,57 @@ impl HostedPlayerSessionIssuer {
     }
 }
 
+fn next_hosted_session_temp_seq() -> u64 {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let parent = path
+        .parent()
+        .filter(|candidate| !candidate.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)
         .map_err(|err| format!("create hosted session ledger directory failed: {err}"))?;
     let file_name = path
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("hosted-player-sessions.json");
-    let temp_path = parent.join(format!(".{file_name}.tmp-{}", std::process::id()));
+    let temp_path = parent.join(format!(
+        ".{file_name}.tmp-{}-{}",
+        std::process::id(),
+        next_hosted_session_temp_seq()
+    ));
     let bytes = serde_json::to_vec(value)
         .map_err(|err| format!("encode hosted session ledger failed: {err}"))?;
-    let mut temp_file = fs::File::create(&temp_path)
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut temp_file = options
+        .open(&temp_path)
         .map_err(|err| format!("create hosted session ledger temp file failed: {err}"))?;
-    temp_file
+    if let Err(err) = temp_file
         .write_all(bytes.as_slice())
-        .map_err(|err| format!("write hosted session ledger temp file failed: {err}"))?;
-    temp_file
-        .sync_all()
-        .map_err(|err| format!("sync hosted session ledger temp file failed: {err}"))?;
-    platform_atomic_replace(&temp_path, path)
-        .map_err(|err| format!("replace hosted session ledger failed: {err}"))?;
+        .map_err(|err| format!("write hosted session ledger temp file failed: {err}"))
+        .and_then(|()| {
+            temp_file
+                .sync_all()
+                .map_err(|err| format!("sync hosted session ledger temp file failed: {err}"))
+        })
+    {
+        drop(temp_file);
+        let _ = fs::remove_file(&temp_path);
+        return Err(err);
+    }
+    drop(temp_file);
+    if let Err(err) = platform_atomic_replace(&temp_path, path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!("replace hosted session ledger failed: {err}"));
+    }
     sync_parent_directory(parent)
         .map_err(|err| format!("sync hosted session ledger directory failed: {err}"))
 }
