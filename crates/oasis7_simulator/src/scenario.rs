@@ -297,9 +297,9 @@ impl ScenarioPos {
             } => {
                 let center = center_pos(space);
                 GeoPos::new(
-                    center.x_cm + offset_component(space.width_cm, dx_pct),
-                    center.y_cm + offset_component(space.depth_cm, dy_pct),
-                    center.z_cm + offset_component(space.height_cm, dz_pct),
+                    add_clamped_i64(center.x_cm, offset_component(space.width_cm, dx_pct)),
+                    add_clamped_i64(center.y_cm, offset_component(space.depth_cm, dy_pct)),
+                    add_clamped_i64(center.z_cm, offset_component(space.height_cm, dz_pct)),
                 )
             }
             ScenarioPos::Absolute { x_cm, y_cm, z_cm } => GeoPos::new(x_cm, y_cm, z_cm),
@@ -307,15 +307,35 @@ impl ScenarioPos {
     }
 }
 
-fn offset_component(dim_cm: i64, pct: f64) -> i64 {
-    if pct == 0.0 {
+fn add_clamped_i64(base: i64, offset: i128) -> i64 {
+    i128::from(base)
+        .saturating_add(offset)
+        .clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+}
+
+fn offset_component(dim_cm: i64, pct: f64) -> i128 {
+    if !pct.is_finite() || pct == 0.0 || dim_cm == 0 {
         return 0;
     }
-    let raw = dim_cm as f64 * pct;
+    let raw = (dim_cm as f64) * pct;
+    if !raw.is_finite() {
+        return if raw.is_sign_negative() {
+            i128::MIN
+        } else {
+            i128::MAX
+        };
+    }
     if raw.abs() < 1.0 {
-        raw.signum() as i64
+        raw.signum() as i128
     } else {
-        raw.round() as i64
+        let rounded = raw.round();
+        if rounded >= i128::MAX as f64 {
+            i128::MAX
+        } else if rounded <= i128::MIN as f64 {
+            i128::MIN
+        } else {
+            rounded as i128
+        }
     }
 }
 
@@ -386,5 +406,31 @@ mod tests {
                 serde_json::Value::String(spec.id)
             );
         }
+    }
+
+    #[test]
+    fn center_offset_rejects_non_finite_percentages_and_saturates_extreme_bounds() {
+        let space = SpaceConfig {
+            width_cm: i64::MAX,
+            depth_cm: i64::MAX,
+            height_cm: 1_000,
+        };
+        let nan_pos = ScenarioPos::CenterOffset {
+            dx_pct: f64::NAN,
+            dy_pct: f64::INFINITY,
+            dz_pct: f64::NEG_INFINITY,
+        }
+        .to_geo(&space);
+        assert_eq!(nan_pos, center_pos(&space));
+
+        let extreme = ScenarioPos::CenterOffset {
+            dx_pct: 10.0,
+            dy_pct: -10.0,
+            dz_pct: 0.25,
+        }
+        .to_geo(&space);
+        assert_eq!(extreme.x_cm, i64::MAX);
+        assert_eq!(extreme.y_cm, i64::MIN);
+        assert_eq!(extreme.z_cm, 750);
     }
 }

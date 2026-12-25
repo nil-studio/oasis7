@@ -917,38 +917,53 @@ fn persist_state(directory: &Path, state: &BftWalStateV1) -> Result<(), NodeErro
     persist_bytes(directory, BFT_WAL_FILE, bytes.as_slice())
 }
 
+fn open_unique_wal_temp_file(directory: &Path, name: &str) -> Result<(PathBuf, File), NodeError> {
+    static BFT_WAL_TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let pid = std::process::id();
+    for _ in 0..32 {
+        let seq = BFT_WAL_TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let candidate = directory.join(format!(".{name}.tmp-{pid}-{seq}"));
+        match OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&candidate)
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(wal_io("create BFT WAL temporary file", error)),
+        }
+    }
+    Err(wal_io(
+        "create BFT WAL temporary file",
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "exhausted unique BFT WAL temporary file attempts",
+        ),
+    ))
+}
+
 fn persist_bytes(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), NodeError> {
     let state_path = directory.join(name);
-    let temp_path = directory.join(format!("{name}.tmp-{}", std::process::id()));
-    if temp_path.exists() {
-        let metadata = fs::symlink_metadata(&temp_path)
-            .map_err(|error| wal_io("stat stale BFT WAL temporary file", error))?;
-        if metadata.file_type().is_symlink() || !metadata.is_file() {
-            return Err(NodeError::Consensus {
-                reason: "BFT WAL temporary path is not a regular file; preserve evidence and stop"
-                    .into(),
-            });
+    let (temp_path, mut file) = open_unique_wal_temp_file(directory, name)?;
+    let write_and_replace = (|| -> Result<(), NodeError> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o600))
+                .map_err(|error| wal_io("set BFT WAL permissions", error))?;
         }
-        fs::remove_file(&temp_path)
-            .map_err(|error| wal_io("remove interrupted BFT WAL temporary file", error))?;
+        file.write_all(bytes)
+            .map_err(|error| wal_io("write BFT WAL", error))?;
+        file.sync_all()
+            .map_err(|error| wal_io("sync BFT WAL", error))?;
+        drop(file);
+        fs::rename(&temp_path, &state_path).map_err(|error| wal_io("replace BFT WAL", error))?;
+        Ok(())
+    })();
+    if let Err(error) = write_and_replace {
+        let _ = fs::remove_file(&temp_path);
+        return Err(error);
     }
-    let mut file = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&temp_path)
-        .map_err(|error| wal_io("create BFT WAL temporary file", error))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|error| wal_io("set BFT WAL permissions", error))?;
-    }
-    file.write_all(bytes)
-        .map_err(|error| wal_io("write BFT WAL", error))?;
-    file.sync_all()
-        .map_err(|error| wal_io("sync BFT WAL", error))?;
-    drop(file);
-    fs::rename(&temp_path, &state_path).map_err(|error| wal_io("replace BFT WAL", error))?;
     File::open(directory)
         .and_then(|directory| directory.sync_all())
         .map_err(|error| wal_io("sync BFT WAL directory", error))

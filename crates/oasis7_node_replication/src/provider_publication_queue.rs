@@ -49,6 +49,12 @@ pub struct ProviderPublicationQueueSnapshot {
     pub retries: u64,
 }
 
+fn lock_pending_keys(mutex: &Mutex<HashSet<String>>) -> std::sync::MutexGuard<'_, HashSet<String>> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 impl Default for ProviderPublicationQueue {
     fn default() -> Self {
         Self::new()
@@ -89,10 +95,7 @@ impl ProviderPublicationQueue {
                             terminal => break terminal,
                         }
                     };
-                    worker_keys
-                        .lock()
-                        .expect("provider publication keys")
-                        .remove(job.key.as_str());
+                    lock_pending_keys(&worker_keys).remove(job.key.as_str());
                     match result {
                         Ok(Ok(())) => {
                             let completed =
@@ -138,7 +141,7 @@ impl ProviderPublicationQueue {
         work: impl FnMut() -> Result<(), String> + Send + 'static,
     ) -> ProviderPublicationEnqueueResult {
         {
-            let mut pending = self.pending_keys.lock().expect("provider publication keys");
+            let mut pending = lock_pending_keys(&self.pending_keys);
             if pending.contains(&key) {
                 self.counters.coalesced.fetch_add(1, Ordering::Relaxed);
                 return ProviderPublicationEnqueueResult::Coalesced;
@@ -155,18 +158,12 @@ impl ProviderPublicationQueue {
         }) {
             Ok(()) => ProviderPublicationEnqueueResult::Enqueued,
             Err(TrySendError::Full(_)) => {
-                self.pending_keys
-                    .lock()
-                    .expect("provider publication keys")
-                    .remove(key.as_str());
+                lock_pending_keys(&self.pending_keys).remove(key.as_str());
                 self.counters.dropped.fetch_add(1, Ordering::Relaxed);
                 ProviderPublicationEnqueueResult::Saturated
             }
             Err(TrySendError::Disconnected(_)) => {
-                self.pending_keys
-                    .lock()
-                    .expect("provider publication keys")
-                    .remove(key.as_str());
+                lock_pending_keys(&self.pending_keys).remove(key.as_str());
                 self.counters.dropped.fetch_add(1, Ordering::Relaxed);
                 ProviderPublicationEnqueueResult::Disconnected
             }
@@ -175,19 +172,12 @@ impl ProviderPublicationQueue {
 
     #[doc(hidden)]
     pub fn pending_jobs(&self) -> usize {
-        self.pending_keys
-            .lock()
-            .expect("provider publication keys")
-            .len()
+        lock_pending_keys(&self.pending_keys).len()
     }
 
     pub fn snapshot(&self) -> ProviderPublicationQueueSnapshot {
         ProviderPublicationQueueSnapshot {
-            depth: self
-                .pending_keys
-                .lock()
-                .expect("provider publication keys")
-                .len(),
+            depth: lock_pending_keys(&self.pending_keys).len(),
             coalesced: self.counters.coalesced.load(Ordering::Relaxed),
             dropped: self.counters.dropped.load(Ordering::Relaxed),
             failed: self.counters.failed.load(Ordering::Relaxed),
@@ -420,5 +410,31 @@ mod tests {
         drop(queue);
         let completed: Vec<_> = completed_rx.iter().collect();
         assert_eq!(completed, (0..8).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn poisoned_pending_keys_mutex_recovers_without_panicking_callers_or_worker() {
+        let queue = ProviderPublicationQueue::new();
+        let poisoned_arc = Arc::clone(&queue.pending_keys);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let mut guard = poisoned_arc.lock().expect("initial lock before poison");
+            guard.insert("stale-before-poison".to_string());
+            panic!("simulate panic while holding pending_keys");
+        }));
+        assert!(queue.pending_keys.is_poisoned());
+        assert_eq!(queue.pending_jobs(), 1);
+        assert_eq!(queue.snapshot().depth, 1);
+
+        let (done_tx, done_rx) = mpsc::channel();
+        assert_eq!(
+            queue.enqueue("healthy-after-poison".to_string(), move || {
+                done_tx.send(()).expect("notify completion");
+                Ok(())
+            }),
+            ProviderPublicationEnqueueResult::Enqueued
+        );
+        done_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("worker should survive poisoned mutex and finish job");
     }
 }

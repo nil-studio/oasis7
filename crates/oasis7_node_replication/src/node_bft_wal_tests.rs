@@ -682,3 +682,49 @@ fn pending_intents_are_bound_to_the_pinned_wal_height_and_parent() {
     ));
     let _ = fs::remove_dir_all(vote_root);
 }
+
+#[test]
+fn persist_bytes_isolates_concurrent_same_process_flushes_and_cleans_up_failed_replace() {
+    use std::sync::Arc;
+    use std::thread;
+
+    let root = Arc::new(temp_dir("concurrent-persist-bytes"));
+    fs::create_dir_all(root.as_path()).expect("create WAL test directory");
+    let mut handles = Vec::new();
+    for worker in 0..8u32 {
+        let dir = Arc::clone(&root);
+        handles.push(thread::spawn(move || {
+            for seq in 0..16u32 {
+                let payload = format!("wal-payload-{worker}-{seq}");
+                super::persist_bytes(dir.as_path(), BFT_WAL_FILE, payload.as_bytes())
+                    .expect("concurrent persist_bytes must not race on PID-only temp path");
+            }
+        }));
+    }
+    for handle in handles {
+        handle.join().expect("concurrent WAL writer thread");
+    }
+
+    let final_bytes = fs::read(root.join(BFT_WAL_FILE)).expect("read final WAL file");
+    let final_str = std::str::from_utf8(final_bytes.as_slice()).expect("utf8 WAL test payload");
+    assert!(final_str.starts_with("wal-payload-"));
+
+    let blocked_dir = root.join("directory-target.cbor");
+    fs::create_dir_all(&blocked_dir).expect("create conflicting target directory");
+    assert!(matches!(
+        super::persist_bytes(root.as_path(), "directory-target.cbor", b"blocked"),
+        Err(NodeError::Consensus { reason }) if reason.contains("replace BFT WAL failed")
+    ));
+
+    let temp_leftovers: Vec<_> = fs::read_dir(root.as_path())
+        .expect("list WAL directory")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".tmp-"))
+        .collect();
+    assert!(
+        temp_leftovers.is_empty(),
+        "failed or concurrent WAL persists must not leak temp files: {temp_leftovers:?}"
+    );
+    let _ = fs::remove_dir_all(root.as_path());
+}
