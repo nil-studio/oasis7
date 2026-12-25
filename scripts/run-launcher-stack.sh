@@ -29,7 +29,6 @@ WEB_BRIDGE_ADDR="127.0.0.1:5011"
 ENABLE_LLM="1"
 AUTO_PLAY="${OASIS7_RUNTIME_AUTO_PLAY:-1}"
 SCENARIO=""
-ALLOW_DEBUG_SCENARIO="0"
 VIEWER_STATIC_DIR="web"
 DISABLE_MANAGED_LOCAL=0
 DEPLOYMENT_MODE="${OASIS7_DEPLOYMENT_MODE:-}"
@@ -87,8 +86,7 @@ World service:
   and OASIS7_LOCAL_NODE_ID. Debug scenarios require explicit isolation.
 
 Options:
-  --scenario <name>        Optional debug scenario; default uses formal release fixed world
-  --allow-debug-scenario   Allow seeded debug scenarios such as llm_bootstrap
+  --scenario <name>        Optional scenario; default uses formal release fixed world
   --bundle-dir <path>      Use packaged bundle <path>/run-game.sh (advanced / wrapper path;
                            producer manual play should prefer run-producer-playtest.sh)
   --bundle-profile <name>  Expected bundle build profile: packaging|dev (default: packaging)
@@ -146,10 +144,6 @@ while [[ $# -gt 0 ]]; do
       fi
       SCENARIO="$2"
       shift 2
-      ;;
-    --allow-debug-scenario)
-      ALLOW_DEBUG_SCENARIO="1"
-      shift
       ;;
     --bundle-dir)
       BUNDLE_DIR="${2:-}"
@@ -348,7 +342,7 @@ if [[ -n "$BUNDLE_DIR" ]]; then
   fi
   if [[ "$ALLOW_STALE_BUNDLE" != "1" ]]; then
     REQUIRED_SERVER_MODE=""
-    if [[ -n "${OASIS7_WORLD_SERVICE_ENDPOINT:-}" || "$ALLOW_DEBUG_SCENARIO" == 1 ]]; then
+    if [[ -n "${OASIS7_WORLD_SERVICE_ENDPOINT:-}" ]]; then
       REQUIRED_SERVER_MODE=combined
     fi
     if ! freshness_note=$(bundle_check_freshness "$ROOT_DIR" "$BUNDLE_DIR" "$BUNDLE_PROFILE" "$BUNDLE_TARGET_TRIPLE" "$REQUIRED_SERVER_MODE" 2>&1); then
@@ -361,7 +355,7 @@ fi
 
 if [[ "$ENABLE_LLM" != "1" ]]; then
   echo "error: ./scripts/run-launcher-stack.sh now wraps oasis7_game_launcher, which requires active LLM access" >&2
-  echo "hint: use env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- diagnose llm_bootstrap --allow-debug-scenario --no-llm ... only for direct observer/debug diagnostics" >&2
+  echo "hint: use oasis7_service_gateway connect --no-llm against an authenticated World Service only for direct observer/debug diagnostics" >&2
   exit 1
 fi
 
@@ -473,8 +467,6 @@ if [[ -n "${OASIS7_LOCAL_WORLD_DIR:-}" || -n "${OASIS7_LOCAL_NODE_CONFIG:-}" ]];
   SKIP_LLM_PROVIDER_PREFLIGHT=1
 elif [[ -n "${OASIS7_WORLD_SERVICE_ENDPOINT:-}" ]]; then
   WORLD_SERVICE_MODE=external
-elif [[ "$ALLOW_DEBUG_SCENARIO" == 1 ]]; then
-  WORLD_SERVICE_MODE=offline
 fi
 if [[ "$PRINT_AGENT_PROVIDER_CONFIG" == "1" ]]; then
   python3 - <<PY
@@ -813,9 +805,6 @@ WORLD_ARGS=(
 )
 if [[ -n "$SCENARIO" ]]; then
   WORLD_ARGS+=(--scenario "$SCENARIO")
-fi
-if [[ "$ALLOW_DEBUG_SCENARIO" == "1" ]]; then
-  WORLD_ARGS+=(--allow-debug-scenario)
 fi
 if [[ "$ALLOW_TRUSTED_LOCAL_PLAYTEST" == "1" ]]; then
   WORLD_ARGS+=(--allow-trusted-local-playtest)

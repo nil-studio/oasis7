@@ -278,7 +278,7 @@ class Ownership(unittest.TestCase):
         entry = (viewer / 'mod.rs').read_text()
         self.assertIn('mod world_service_bootstrap;', entry)
         self.assertIn('Some("connect")', entry)
-        self.assertIn('Some("diagnose")', entry)
+        self.assertNotIn('Some("diagnose")', entry)
         bootstrap = (viewer / 'world_service_bootstrap.rs').read_text()
         for host_type in ('oasis7_legacy_viewer_host', 'ViewerRuntimeLiveServer', 'CliOptions'):
             self.assertNotIn(host_type, bootstrap.split('#[cfg(test)]', 1)[0])

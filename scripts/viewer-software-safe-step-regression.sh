@@ -389,7 +389,7 @@ fi
 if [[ "$RELEASE_WEB_FIXTURE" -eq 1 ]]; then
     for stack_arg in "${STACK_ARGS[@]}"; do
       case "$stack_arg" in
-        --chain-node-id*|--chain-world-id*|--deployment-mode*|--allow-trusted-local-playtest|--scenario*|--generated-world-dir*|--allow-debug-scenario)
+        --chain-node-id*|--chain-world-id*|--deployment-mode*|--allow-trusted-local-playtest|--scenario*|--generated-world-dir*)
           echo "error: $stack_arg is incompatible with the isolated signed Web QA fixture" >&2
           exit 2
           ;;

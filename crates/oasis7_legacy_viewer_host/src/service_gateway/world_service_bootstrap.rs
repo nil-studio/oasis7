@@ -1,4 +1,4 @@
-//! Native service preflight shared by the hosted and diagnostic Viewer.
+//! Native World Service preflight for `oasis7_service_gateway connect`.
 pub use oasis7_game_client::game_read_api::GameReadClient as GameReader;
 use oasis7_game_client::remote_world_service::{
     WorldServiceAgentSignerConfig, WorldServiceClientConfig,
@@ -12,7 +12,6 @@ pub struct Service {
 
 #[derive(Default)]
 pub struct ServiceOptions {
-    pub allow_debug_scenario: bool,
     pub generated_world: bool,
     pub game_api_read: bool,
 }
@@ -42,15 +41,12 @@ impl ServiceOptions {
             if agent_signer.is_some() {
                 return Err("Agent signer requires a world service connection".into());
             }
-            if !self.allow_debug_scenario {
-                return Err("formal Viewer requires authenticated world service configuration; isolated offline diagnostics require --allow-debug-scenario".into());
-            }
             if self.game_api_read {
                 return Err(
                     "--game-api-read requires authenticated World Service configuration".into(),
                 );
             }
-            return Ok(None);
+            return Err("formal Viewer requires authenticated world service configuration".into());
         };
         if self.generated_world {
             return Err(
@@ -140,7 +136,6 @@ pub(super) mod tests {
     #[test]
     fn game_reader_requires_service_and_invalid_credentials_fail_before_host_start() {
         let mut options = ServiceOptions {
-            allow_debug_scenario: true,
             game_api_read: true,
             ..Default::default()
         };
@@ -184,18 +179,16 @@ pub(super) mod tests {
         let mut invalid = service();
         invalid.trusted_service_public_key = "not-a-key".into();
         assert!(formal.configure(Some(invalid), None).is_err());
-        let mut offline = ServiceOptions {
-            allow_debug_scenario: true,
-            ..Default::default()
-        };
-        assert!(offline.configure(None, None).unwrap().is_none());
         let signer = WorldServiceAgentSignerConfig {
             private_key_hex: hex::encode([8; 32]),
             delegation_generation: 1,
         };
-        assert!(offline.configure(None, Some(signer)).is_err());
-        offline.generated_world = true;
-        assert!(offline.configure(None, None).unwrap().is_none());
-        assert!(offline.configure(Some(service()), None).is_err());
+        assert!(formal.configure(None, Some(signer)).is_err());
+        let local_world = ServiceOptions {
+            generated_world: true,
+            ..Default::default()
+        };
+        assert!(local_world.configure(None, None).is_err());
+        assert!(local_world.configure(Some(service()), None).is_err());
     }
 }

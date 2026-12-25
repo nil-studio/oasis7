@@ -7,11 +7,7 @@ pub(super) fn build_gateway_command(
     repo_has_node_config_file: bool,
 ) -> Command {
     let mut command = Command::new(path);
-    command.arg(if options.allow_debug_scenario {
-        "diagnose"
-    } else {
-        "connect"
-    });
+    command.arg("connect");
     if !options.scenario.trim().is_empty() {
         command.arg(options.scenario.as_str());
     }
@@ -85,9 +81,6 @@ pub(super) fn build_gateway_command(
         command.arg("--auto-play");
     } else {
         command.arg("--no-auto-play");
-    }
-    if options.allow_debug_scenario {
-        command.arg("--allow-debug-scenario");
     }
     if options.with_llm {
         command.arg("--llm");
@@ -220,16 +213,15 @@ mod service_assembly_tests {
     }
 
     #[test]
-    fn offline_viewer_keeps_explicit_local_source_without_node_arguments() {
+    fn gateway_command_always_targets_connect_without_node_arguments() {
         let options = CliOptions {
             generated_world_dir: "offline-generated-world".into(),
-            allow_debug_scenario: true,
             ..CliOptions::default()
         };
         let command = build_gateway_command(Path::new("viewer"), &options, false, false);
         let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args.first().copied(), Some(std::ffi::OsStr::new("connect")));
         assert!(args.iter().any(|arg| *arg == "--generated-world-dir"));
-        assert!(args.iter().any(|arg| *arg == "--allow-debug-scenario"));
         assert!(!args.iter().any(|arg| *arg == "--chain-status-bind"));
     }
 }

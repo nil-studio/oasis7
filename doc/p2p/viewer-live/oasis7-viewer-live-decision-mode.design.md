@@ -8,7 +8,7 @@
 1. **解析层**：`CliOptions` 默认 `llm_mode=true`；`--llm` 写入 true，`--no-llm` 写入 false，因此重复 flag 遵循最后一次写入。
 2. **配置层**：解析结果映射到 `ViewerLiveDecisionMode::{Llm, Script}`，仅配置 direct viewer live 服务。
 3. **入口边界层**：launcher 的 gameplay boot 不复用 Script 作为成功回退；其无 LLM 负向路径应在启动前失败并给出 direct observer/debug 提示。
-4. **控制面层**：网关 CLI 承载原生 TCP 与 WebSocket 监听、决策模式以及认证服务接入或隔离离线诊断；release/node/runtime 选项被解析层拒绝，避免双控制面。
+4. **控制面层**：网关 CLI 承载原生 TCP 与 WebSocket 监听、决策模式以及认证 World Service 接入（`connect`）；离线诊断、本地场景与 release/node/runtime 选项均被入口或解析层拒绝，避免双控制面。
 
 ## 表现与验收边界
 

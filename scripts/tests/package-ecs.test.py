@@ -993,7 +993,7 @@ class PackageTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ecs-packages.yml").read_text()
         self.assertIn("options: [ecs, ecs-lite, ecs-hosted, full, custom]", workflow)
         self.assertIn("if: inputs.package_profile == 'ecs-hosted'", workflow)
-        self.assertIn("minimal --allow-debug-scenario --no-web-bind", workflow)
+        self.assertIn("formal Viewer requires authenticated world service configuration", workflow)
         self.assertIn('timeout 10 "$server" diagnose', workflow)
         self.assertIn("for profile in implicit explicit", workflow)
         self.assertIn("args+=(--profile=local)", workflow)

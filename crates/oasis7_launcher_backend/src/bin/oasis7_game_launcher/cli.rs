@@ -71,9 +71,6 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
             "--no-auto-play" => {
                 options.auto_play = false;
             }
-            "--allow-debug-scenario" => {
-                options.allow_debug_scenario = true;
-            }
             "--agent-decision-source" => {
                 options.agent_decision_source =
                     parse_provider_selection(&mut iter, "--agent-decision-source")?;
@@ -230,13 +227,13 @@ fn validate_generated_world_options(options: &CliOptions) -> Result<(), String> 
 
 fn validate_debug_scenario_guardrail(options: &CliOptions) -> Result<(), String> {
     let scenario = options.scenario.trim();
-    if scenario.is_empty() || options.allow_debug_scenario {
+    if scenario.is_empty() {
         return Ok(());
     }
     if is_debug_world_scenario(scenario) {
         return Err(
             "`llm_bootstrap` is a seeded debug/LLM scenario, not a normal playtest or testnet entry; \
-rerun with `--allow-debug-scenario` only for targeted diagnostics, or omit `--scenario` for the formal release default world"
+omit `--scenario` and connect to an authenticated World Service or managed local world"
                 .to_string(),
         );
     }
@@ -326,8 +323,8 @@ pub(super) fn print_help() {
         "Usage: oasis7_game_launcher [options]\n\n\
 Start player stack with one command:\n\
 - provisioned Linux world: start one Stage S1 HTTPS gateway for the browser and writer\n\
-- hosted and external deployments use oasis7_service_gateway connect; offline diagnostics use diagnose\n\
-- external and diagnostic modes also start the built-in static web server\n\
+- hosted and external deployments use oasis7_service_gateway connect\n\
+- external service mode also starts the built-in static web server\n\
 - print URL and optionally open browser\n\n\
 Options:\n\
   --deployment-mode <mode>    hosted_public_join (default: {DEFAULT_DEPLOYMENT_MODE})\n\
@@ -338,7 +335,7 @@ Options:\n\
   Set OASIS7_LOCAL_NODE_ID (or --chain-node-id) and trust local-ca.pem in the browser profile.
   First launch binds this browser via the private enroll.url. Leave external service variables unset.
   OASIS7_LOCAL_SERVER_BIN overrides the managed oasis7_local_server.
-  OASIS7_SERVICE_GATEWAY_BIN selects an absolute gateway path for service or diagnostic sessions.
+  OASIS7_SERVICE_GATEWAY_BIN selects an absolute gateway path for external service sessions.
 
   --scenario <name>            optional debug scenario; default uses formal release fixed world\n\
   --generated-world-dir <dir>  generated-world root with generated-scenario-world sidecar\n\
@@ -354,7 +351,6 @@ Options:\n\
   --with-llm                   enable llm mode (default; required for gameplay)\n\
   --auto-play                  start gameplay/world progression on connect (default)\n\
   --no-auto-play               keep gameplay/world paused until explicit Play actions\n\
-  --allow-debug-scenario       allow seeded debug scenarios such as llm_bootstrap\n\
   --provider-lineage-store <path>\n\
                                explicit durable provider lineage checkpoint for formal/synthetic restart recovery\n\
   --agent-decision-source <src>\n\
