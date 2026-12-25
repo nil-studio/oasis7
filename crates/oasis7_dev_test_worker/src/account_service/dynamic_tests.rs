@@ -882,6 +882,23 @@ fn admin_access_jwt_origin_fetch_metadata_and_csrf_reject_spoofing_and_cross_sit
         "admin_forbidden"
     );
 
+    let check_write = |origin: Option<&str>, site: Option<&str>, email: Option<&str>| {
+        verify_admin_http(
+            cfg.admin.as_ref(),
+            &cfg.origin,
+            &AdminHttpContext {
+                is_write: true,
+                url_origin: "https://worker.example.test",
+                origin_header: origin,
+                sec_fetch_site: site,
+                access_jwt: Some(&valid_jwt),
+                unverified_email_header: email,
+                authorization_header: None,
+            },
+            200,
+            |_, _, _| true,
+        )
+    };
     for (origin, site) in [
         (None, Some("same-origin")),
         (Some("https://evil.example"), Some("same-origin")),
@@ -889,40 +906,15 @@ fn admin_access_jwt_origin_fetch_metadata_and_csrf_reject_spoofing_and_cross_sit
         (Some("https://worker.example.test"), Some("same-site")),
     ] {
         assert_eq!(
-            verify_admin_http(
-                cfg.admin.as_ref(),
-                &cfg.origin,
-                &AdminHttpContext {
-                    is_write: true,
-                    url_origin: "https://worker.example.test",
-                    origin_header: origin,
-                    sec_fetch_site: site,
-                    access_jwt: Some(&valid_jwt),
-                    unverified_email_header: None,
-                    authorization_header: None,
-                },
-                200,
-                |_, _, _| true,
-            )
-            .unwrap_err(),
+            check_write(origin, site, None).unwrap_err(),
             "origin_denied"
         );
     }
 
-    let verified = verify_admin_http(
-        cfg.admin.as_ref(),
-        &cfg.origin,
-        &AdminHttpContext {
-            is_write: true,
-            url_origin: "https://worker.example.test",
-            origin_header: Some("https://worker.example.test"),
-            sec_fetch_site: Some("same-origin"),
-            access_jwt: Some(&valid_jwt),
-            unverified_email_header: Some("ops-admin@example.test"),
-            authorization_header: None,
-        },
-        200,
-        |_, _, _| true,
+    let verified = check_write(
+        Some("https://worker.example.test"),
+        Some("same-origin"),
+        Some("ops-admin@example.test"),
     )
     .unwrap();
     assert_eq!(verified.principal_id, TEST_ADMIN);
