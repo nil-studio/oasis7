@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createSignal, onCleanup, onMount } from "solid-js";
 
 const CANONICAL_VIEWER_ROUTE_HASHES = new Set([
   "#viewer-stage-panel",
@@ -319,8 +319,22 @@ function SecondaryViewerNavigation(props) {
       gameplay?.removeEventListener("toggle", handleGameplayToggle);
     });
   });
+  const isZh = () => locale() === "zh";
   return (
     <nav class="secondary-viewer-nav" aria-label={translate("次级查看入口", "Secondary viewer navigation")}>
+      <Show when={typeof props.onToggleLocale === "function"}>
+        <button
+          type="button"
+          class="secondary-viewer-nav__locale"
+          data-testid="viewer-locale-toggle"
+          data-target-locale={isZh() ? "en" : "zh"}
+          aria-label={isZh() ? "Switch to English" : "切换为中文"}
+          title={isZh() ? "Switch to English" : "切换为中文"}
+          onClick={() => props.onToggleLocale()}
+        >
+          {isZh() ? "EN" : "中文"}
+        </button>
+      </Show>
       <button
         type="button"
         class="secondary-viewer-nav__more"
