@@ -112,7 +112,10 @@ fn migration_dispatch_without_source_intent_stays_query_only() {
     assert!(result.blocker.unwrap().contains("query only"));
     assert!(!destination.exists());
     assert!(!binding.data_dir.join("management-migrations").exists());
-    assert!(super::super::recover::reconstruct(request).is_err());
+    assert_migration_and_status_err(
+        &super::super::recover::reconstruct(request),
+        "super::super::recover::reconstruct(request)",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -425,7 +428,10 @@ fn operation_result_binds_verified_formal_read_to_exact_operation_and_instance()
 
     let mut changed = record.clone();
     changed.request.operation_id.push_str("-other");
-    assert!(result.validate_record_binding(&changed).is_err());
+    assert_migration_and_status_err(
+        &result.validate_record_binding(&changed),
+        "result.validate_record_binding(&changed)",
+    );
     let wrong_instance = super::super::super::node_lifecycle::LocalInstance {
         generation: instance.generation + 1,
         ..instance.clone()
@@ -439,10 +445,9 @@ fn operation_result_binds_verified_formal_read_to_exact_operation_and_instance()
             instance: wrong_instance,
         };
     let mut wrong_result = super::super::result::OperationResultV1::collect(&record).unwrap();
-    assert!(
-        wrong_result
-            .attach_verified_world_view(&record, &wrong_observation)
-            .is_err()
+    assert_migration_and_status_err(
+        &wrong_result.attach_verified_world_view(&record, &wrong_observation),
+        "wrong_result .attach_verified_world_view(&record, &wrong_observation)",
     );
 }
 
@@ -544,4 +549,20 @@ fn protected_handoff_admission_persists_exact_plan_in_shared_result() {
     assert_eq!(persisted.state, "queued");
     assert_eq!(persisted.operation_result.unwrap().target_id, "node-a");
     std::fs::remove_dir_all(&store_path).unwrap();
+}
+
+fn assert_migration_and_status_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

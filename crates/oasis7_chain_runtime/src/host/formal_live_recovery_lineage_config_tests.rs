@@ -104,13 +104,19 @@ fn formal_recovery_loader_advanced_cut_and_retained_chain_preserve_c0_and_reject
         verified3.external_anchor().checkpoint()
     );
     assert_eq!(actual.cut().head(), cut.head().head());
-    assert!(
-        recovery_config::load_recovery_permission(&permission_path, &floor_path, None, &trust, &c0)
-            .is_err()
+    assert_recovery_lineage_config_err(
+        &recovery_config::load_recovery_permission(
+            &permission_path,
+            &floor_path,
+            None,
+            &trust,
+            &c0,
+        ),
+        "recovery_config::load_recovery_permission(&permission_path, &floor_pa...",
     );
     let (fork_page, fork_cut) = page(&c0, 81);
     write_private(&page_path, &fork_page.encode_bytes().unwrap());
-    assert!(load().is_err());
+    assert_recovery_lineage_config_err(&load(), "load()");
     write_private(&page_path, &first_page.encode_bytes().unwrap());
     let (fork2, _) = permission_evidence_at_cut(
         &fork_cut,
@@ -124,11 +130,11 @@ fn formal_recovery_loader_advanced_cut_and_retained_chain_preserve_c0_and_reject
     let mut bad = raw3.clone();
     bad.prior_permission = Some(Box::new(fork2));
     write_private(&permission_path, &serde_json::to_vec(&bad).unwrap());
-    assert!(load().is_err());
+    assert_recovery_lineage_config_err(&load(), "load()");
     let mut bad = raw3;
     bad.predecessor_checkpoint.head_record.request_digest = fixtures::h(222);
     write_private(&permission_path, &serde_json::to_vec(&bad).unwrap());
-    assert!(load().is_err());
+    assert_recovery_lineage_config_err(&load(), "load()");
     assert_eq!(
         fs::read(fixture.root.0.join("formal-read-trust.json")).unwrap(),
         trust_bytes
@@ -137,4 +143,20 @@ fn formal_recovery_loader_advanced_cut_and_retained_chain_preserve_c0_and_reject
         fs::read_dir(fixture.root.0.join("writer")).unwrap().count(),
         0
     );
+}
+
+fn assert_recovery_lineage_config_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

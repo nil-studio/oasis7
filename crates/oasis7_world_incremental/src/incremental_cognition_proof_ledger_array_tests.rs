@@ -64,8 +64,9 @@ fn signed_native_evidence_arrays_lend_only_matching_rows_in_original_order() {
         json!({"status":"committed", "receipt_id":"receipt:m"}),
     ];
     let receipt = json!({"receipt_id":"receipt:z", "receipt_digest":"digest:z"});
+    let base_source = native_source();
     for wire in [Wire::Arrays, Wire::Empty, Wire::Null] {
-        let mut source = native_source();
+        let mut source = base_source.clone();
         match wire {
             Wire::Arrays => {
                 source["commit_records"] = json!(marker_rows);

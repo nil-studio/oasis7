@@ -472,8 +472,9 @@ fn rule_interval_never_uses_a_local_initial_proof_as_its_own_verifier() {
 fn rule_interval_checks_snapshot_world_chain_and_genesis_even_after_requalification() {
     let (archive, first) = initial();
     let second = successor(&archive, &first, Change::None);
+    let base_snapshot = second.world.snapshot();
     for mismatch in 0..3 {
-        let mut snapshot = second.world.snapshot();
+        let mut snapshot = base_snapshot.clone();
         let scope = &mut snapshot.chain_resource_manifest;
         match mismatch {
             0 => scope.world_id.push_str(".other"),

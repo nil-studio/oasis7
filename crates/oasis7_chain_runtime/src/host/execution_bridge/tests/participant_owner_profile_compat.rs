@@ -113,18 +113,41 @@ pub(super) fn exercise(
         starter.owner_binding.as_ref(),
         Some(&control.payload.view.canonical_agent_owner.player_id)
     );
-    assert!(
-        serde_json::from_slice::<SignedServiceResponse<LegacyControl>>(&industry_bytes).is_err()
+    assert_owner_profile_compat_err(
+        &serde_json::from_slice::<SignedServiceResponse<LegacyControl>>(&industry_bytes),
+        "serde_json::from_slice::<SignedServiceResponse<LegacyControl>>(&indus...",
     );
-    assert!(industry.payload.validate(control_request).is_err());
-    assert!(setup.payload.control.validate(&industry_request).is_err());
-    assert!(
-        verify_service_response(
+    assert_owner_profile_compat_err(
+        &industry.payload.validate(control_request),
+        "industry.payload.validate(control_request)",
+    );
+    assert_owner_profile_compat_err(
+        &setup.payload.control.validate(&industry_request),
+        "setup.payload.control.validate(&industry_request)",
+    );
+    assert_owner_profile_compat_err(
+        &verify_service_response(
             PARTICIPANT_OWNER_VIEW_PATH,
             &request_digest(PARTICIPANT_OWNER_VIEW_PATH, control_request).unwrap(),
             &industry,
-            service_key
-        )
-        .is_err()
+            service_key,
+        ),
+        "verify_service_response( PARTICIPANT_OWNER_VIEW_PATH, &request_digest...",
     );
+}
+
+fn assert_owner_profile_compat_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

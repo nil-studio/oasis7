@@ -490,8 +490,11 @@ impl BudgetFixture {
         let thread = Arc::clone(&owner)
             .spawn_bound_worker(move || worker.run_once())
             .unwrap();
-        assert!(thread.join().is_err());
-        assert!(process::lock(&self.node.identity.data_dir).is_err());
+        assert_full_sync_op_lifecycle_err(&thread.join(), "thread.join()");
+        assert_full_sync_op_lifecycle_err(
+            &process::lock(&self.node.identity.data_dir),
+            "process::lock(&self.node.identity.data_dir)",
+        );
         drop(owner);
         let snapshot = self.snapshot();
         assert!(snapshot.publication.is_some());
@@ -655,7 +658,10 @@ pub(super) fn budgeted_shipping_cli_native_takeover_keeps_original_unknown_charg
             .unwrap()
             <= 10000
     );
-    assert!(process::lock(&fixture.node.identity.data_dir).is_err());
+    assert_full_sync_op_lifecycle_err(
+        &process::lock(&fixture.node.identity.data_dir),
+        "process::lock(&fixture.node.identity.data_dir)",
+    );
     let pid = live["instance"]["supervisor_pid"].as_u64().unwrap() as i32;
     // Pin the exact child process first, then re-query its authenticated private
     // control socket. A later PID reuse cannot become our signal target.
@@ -722,4 +728,20 @@ pub(super) fn budgeted_shipping_cli_native_takeover_keeps_original_unknown_charg
         "formal_budgeted_cli case=native_takeover_original_unknown_charge phase=passed generation=2 attempts=2 unknown_final_charged={}",
         completed.unknown_final_charged
     );
+}
+
+fn assert_full_sync_op_lifecycle_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

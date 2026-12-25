@@ -60,14 +60,14 @@ fn recovery_commit_adapter_uses_original_authority_from_successor_anchor() {
         let (other_intent, _, _, _, _) =
             protocol_fixtures::recovery_fixture_with_profile(branch, None, 13, 1);
         let other_recovery = protocol_fixtures::verified_recovery(&other_intent, &original);
-        assert!(
-            saved_candidate::verify_qualified_commit(
+        assert_saved_candidate_err(
+            &saved_candidate::verify_qualified_commit(
                 &anchor,
                 Some(&other_recovery),
                 &proof,
                 record.position,
-            )
-            .is_err()
+            ),
+            "saved_candidate::verify_qualified_commit( &anchor, Some(&other_recove...",
         );
         assert!(
             saved_candidate::verify_qualified_commit(
@@ -124,7 +124,10 @@ fn formal_cached_candidate_matches_exact_frozen_and_cannot_assert_prepared_rank(
         .unwrap()
         .candidate
         .writer_signature_hex = "00".repeat(64);
-    assert!(saved_candidate::checked_cached_candidate(&anchor, None, &forged, &remote).is_err());
+    assert_saved_candidate_err(
+        &saved_candidate::checked_cached_candidate(&anchor, None, &forged, &remote),
+        "saved_candidate::checked_cached_candidate(&anchor, None, &forged, &re...",
+    );
     let mut altered = local.clone();
     altered
         .candidate
@@ -136,10 +139,16 @@ fn formal_cached_candidate_matches_exact_frozen_and_cannot_assert_prepared_rank(
         .objects[0]
         .bytes
         .push(0);
-    assert!(saved_candidate::checked_cached_candidate(&anchor, None, &altered, &remote).is_err());
+    assert_saved_candidate_err(
+        &saved_candidate::checked_cached_candidate(&anchor, None, &altered, &remote),
+        "saved_candidate::checked_cached_candidate(&anchor, None, &altered, &r...",
+    );
     let mut absent = remote.clone();
     absent.frozen_certificate = None;
-    assert!(saved_candidate::checked_cached_candidate(&anchor, None, &local, &absent).is_err());
+    assert_saved_candidate_err(
+        &saved_candidate::checked_cached_candidate(&anchor, None, &local, &absent),
+        "saved_candidate::checked_cached_candidate(&anchor, None, &local, &abs...",
+    );
     local.candidate.as_mut().unwrap().branch = FormalCompletionBranchV1::CompletePrepared;
     assert!(
         saved_candidate::checked_cached_candidate(&anchor, None, &local, &remote)
@@ -148,4 +157,20 @@ fn formal_cached_candidate_matches_exact_frozen_and_cannot_assert_prepared_rank(
     );
     drop(writer);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_saved_candidate_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

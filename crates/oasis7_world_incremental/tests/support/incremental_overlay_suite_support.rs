@@ -170,7 +170,10 @@ pub(crate) fn exercise_reopen_across_memory_classes(
             let filler = memory
                 .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
                 .unwrap();
-            assert!(memory.reserve(1, MemoryClass::Ordinary).is_err());
+            crate::overlay_suite_support::assert_overlay_suite_support_err(
+                &memory.reserve(1, MemoryClass::Ordinary),
+                "memory.reserve(1, MemoryClass::Ordinary)",
+            );
             Some(filler)
         } else {
             None
@@ -494,10 +497,9 @@ macro_rules! run_field_overlay_poison_case {
             $body
         }
         let guard = tx.guard();
-        assert!(
-            tx.seal(&guard, &$case_live, 1).is_err(),
-            "case {} retained a sealable prefix",
-            $case
+        crate::overlay_suite_support::assert_overlay_suite_support_err(
+            &tx.seal(&guard, &$case_live, 1),
+            format!("case {} retained a sealable prefix", $case),
         );
     }};
 }
@@ -567,14 +569,17 @@ macro_rules! assert_absent_rules_noop_and_create_rejection {
             let $guard = $read.transaction.guard();
             let result = $change_expr;
             if $create {
-                assert!(result.is_err());
+                crate::overlay_suite_support::assert_overlay_suite_support_err(&result, "result");
             } else {
                 assert!(!result.unwrap());
             }
             drop($read);
             let guard = tx.guard();
             if $create {
-                assert!(tx.seal(&guard, &$absent_live, 1).is_err());
+                crate::overlay_suite_support::assert_overlay_suite_support_err(
+                    &tx.seal(&guard, &$absent_live, 1),
+                    "tx.seal(&guard, &$absent_live, 1)",
+                );
             } else {
                 let sealed = tx.seal(&guard, &$absent_live, 1).unwrap();
                 assert_eq!(sealed.record.reads.len(), $expected_reads);
@@ -587,3 +592,19 @@ macro_rules! assert_absent_rules_noop_and_create_rejection {
 #[cfg(feature = "test_tier_full")]
 pub(crate) use assert_absent_rules_noop_and_create_rejection;
 pub(crate) use run_field_overlay_poison_case;
+
+pub(crate) fn assert_overlay_suite_support_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}
