@@ -140,13 +140,15 @@ impl World {
             capability_actual_units(response.envelope.payload.len(), &output)?,
         )?;
         self.verify_live_authorization_before_commit(
-            &grant,
-            &catalog,
-            &response,
-            manifest,
-            state_key,
-            world_head_before,
-            staged_context.as_ref().map(|(k, c)| (k.as_str(), c)),
+            crate::world::paged_actions::commands::authorization::input::CommandLiveInputs {
+                grant: &grant,
+                catalog: &catalog,
+                response: &response,
+                manifest,
+                state_key,
+                world_head_before,
+                staged_context: staged_context.as_ref().map(|(k, c)| (k.as_str(), c)),
+            },
         )?;
         let state_hash_after = staged.state_hash()?;
         let result_hash =
@@ -377,28 +379,11 @@ impl World {
     }
     fn verify_live_authorization_before_commit(
         &self,
-        grant: &CapabilityGrantV2,
-        catalog: &CapabilityCatalogSnapshot,
-        response: &AgentCommandResponse,
-        manifest: &oasis7_wasm_abi::ModuleManifest,
-        state_key: &str,
-        world_head_before: u64,
-        staged_context: Option<(
-            &str,
-            &super::super::capability_authorization::CapabilityInvocationContext,
-        )>,
+        inputs: crate::world::paged_actions::commands::authorization::input::CommandLiveInputs<'_>,
     ) -> Result<(), WorldError> {
         let mut root = |world: &World| world.verify_capability_authorization_root();
         self.verify_live_authorization_with_input_work(
-            crate::world::paged_actions::commands::authorization::input::CommandLiveInputs {
-                grant,
-                catalog,
-                response,
-                manifest,
-                state_key,
-                world_head_before,
-                staged_context,
-            },
+            inputs,
             &mut crate::world::paged_actions::commands::authorization::input::HotInputWork {
                 root: &mut root,
             },
