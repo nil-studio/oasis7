@@ -102,4 +102,30 @@ describe("Subsurface discovery projection and settled landmark stamp parity", ()
     expect(calls[0][0]).toBe("a1");
     expect(calls[0][1].operation).toBe("survey_subsurface_pocket");
   });
+
+  it("hides infinite durability on legacy props and renders finite wear + charter chip", async () => {
+    const { SubsurfaceDiscoverySurface } = await import("./subsurface_discovery_surface.jsx");
+    const legacy = render(() => (
+      <SubsurfaceDiscoverySurface
+        locale="en-US"
+        sensorPackRemainingUnits={0xffffffff}
+        core={{ state: { snapshot: { player_gameplay: { subsurface_site_masks: { "site.b": { unrevealed_subsurface_layer: true } } } } } }}
+      />
+    ));
+    expect(legacy.container.querySelector("[data-subsurface-sensor-durability]")).toBeNull();
+    expect(legacy.container.querySelector("[data-regional-charter-chip]")).toBeNull();
+
+    const active = render(() => (
+      <SubsurfaceDiscoverySurface
+        locale="en-US"
+        sensorPackRemainingUnits={3}
+        regionalCharter={{ charter_id: "c1", material_kind: "alloy_plate", delivered_qty: 2, target_qty: 6, expires_at_tick: 120 }}
+        onFulfillCharter={() => {}}
+        core={{ state: { snapshot: { player_gameplay: {} } } }}
+      />
+    ));
+    expect(active.container.querySelector("[data-subsurface-sensor-durability]").textContent).toContain("3");
+    expect(active.container.querySelector("[data-regional-charter-chip]").textContent).toContain("alloy_plate 2/6");
+    expect(active.container.querySelector("[data-regional-charter-fulfill-btn]")).not.toBeNull();
+  });
 });

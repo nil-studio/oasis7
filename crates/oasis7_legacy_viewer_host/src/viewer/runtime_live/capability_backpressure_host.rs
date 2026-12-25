@@ -95,7 +95,8 @@ pub(super) fn extend_capability_backpressure_actions(
             continue;
         }
         let cap = tgt.max_active_slots_for_kind(kind);
-        let life = if kind == Kind::LogisticsDrone {
+        let finite_sensor = kind == Kind::SensorPack && rem > 0 && rem < u32::MAX;
+        let life = if kind == Kind::LogisticsDrone || finite_sensor {
             format!(" · remaining_service_units={rem} · retired={}", tot - act)
         } else {
             String::new()
@@ -110,6 +111,30 @@ pub(super) fn extend_capability_backpressure_actions(
         };
         let lbl = format!("Mount {mk} on {tk} (slots={act}/{cap}{life})");
         push(id, lbl, dis);
+    }
+    if let Some(raw) = st
+        .module_states
+        .get(oasis7_world_state::regional_charter_sink::M4_REGIONAL_CHARTER_SINK_STATE_KEY)
+        && let Ok(ledger) = serde_json::from_slice::<
+            oasis7_world_state::regional_charter_sink::RegionalCharterLedgerStateV1,
+        >(raw)
+        && ledger.mode.is_active()
+    {
+        for slot in ledger.slots.values() {
+            if slot.remaining_qty == 0 {
+                continue;
+            }
+            let cid = format!("fulfill_regional_charter:{}", slot.charter_id);
+            let lbl = format!(
+                "Charter {} ({} {}/{} · ≤t{})",
+                slot.charter_id,
+                slot.demanded_material,
+                slot.matched_qty,
+                slot.target_qty,
+                slot.expires_at_tick
+            );
+            push(&cid, lbl, None);
+        }
     }
     let ds = site_name(st);
     let fc_o = pick_colocated_l(
