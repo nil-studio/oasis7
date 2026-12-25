@@ -16,6 +16,13 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     #[cfg(unix)]
     if args
         .first()
+        .is_some_and(|v| v.starts_with("account-service-"))
+    {
+        return crate::account_service_identity::run_cli(&args);
+    }
+    #[cfg(unix)]
+    if args
+        .first()
         .is_some_and(|v| v.starts_with("dev-test-catalog-"))
     {
         return crate::dev_test_catalog::run(&args);

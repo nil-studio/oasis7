@@ -266,6 +266,28 @@ impl IdentityClient {
     pub fn public_key(&self) -> String {
         hex::encode(self.signing_key.verifying_key().to_bytes())
     }
+    pub fn identity_service_id(&self) -> &str {
+        &self.config.identity_service_id
+    }
+    pub fn environment_id(&self) -> &str {
+        &self.config.environment_id
+    }
+    #[cfg(test)]
+    pub(crate) fn seed_test_login_session(
+        &self,
+        operation: &str,
+        account_id: &str,
+        cookie: &str,
+    ) -> Result<(), String> {
+        let session = IdentitySession {
+            account_id: account_id.into(),
+            cookie: cookie.into(),
+        };
+        let _: IdentitySession =
+            self.store
+                .put_original(&self.scope, operation, "login-session", &session)?;
+        Ok(())
+    }
 
     /// Nonsecret historical progress only; never a second permissions ledger.
     pub fn status(&self, operation: &str) -> Result<IdentityProgress, String> {
