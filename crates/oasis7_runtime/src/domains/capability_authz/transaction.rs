@@ -37,7 +37,6 @@ impl<'a> StagedTrustedModuleCommandWithContext<'a> {
         catalog: CapabilityCatalogSnapshot,
         response: AgentCommandResponse,
         context: CapabilityInvocationContext,
-        discard_no_effect: bool,
         sandbox: &'a mut dyn ModuleSandbox,
     ) -> Self {
         Self {
@@ -45,10 +44,14 @@ impl<'a> StagedTrustedModuleCommandWithContext<'a> {
             catalog,
             response,
             context,
-            discard_no_effect,
+            discard_no_effect: false,
             sandbox: RefCell::new(sandbox),
             outcome: RefCell::new(None),
         }
+    }
+    pub(crate) fn with_discard_no_effect(mut self) -> Self {
+        self.discard_no_effect = true;
+        self
     }
     pub(crate) fn take_outcome(&self) -> Option<TrustedCommandFreeGateOutcome> {
         self.outcome.borrow_mut().take()
@@ -103,8 +106,7 @@ impl StagedTransition for StagedTrustedModuleCommandWithContext<'_> {
 }
 
 impl World {
-    /// Read-only zero-debit `preview` preflight for a provider command whose
-    /// `CapabilityInvocationContext` has not yet been durably installed.
+    /// Read-only zero-debit `preview` preflight with an unstaged invocation context.
     pub fn preview_trusted_module_command_with_context(
         &self,
         grant: &CapabilityGrantV2,
@@ -131,10 +133,7 @@ impl World {
         )
     }
 
-    /// Execute a provider command with its context staged in the same atomic
-    /// `TrustedCommandStage` transaction under the zero-debit free gate:
-    /// if the sandbox returns `no_effect`, neither the invocation context nor
-    /// any budget/resource/nonce/receipt/journal mutation is published.
+    /// Execute a provider command with its context staged under the zero-debit free gate.
     pub fn execute_trusted_module_command_with_context_zero_debit<E>(
         &mut self,
         grant: CapabilityGrantV2,
@@ -144,9 +143,9 @@ impl World {
         _executor: &mut E,
         sandbox: &mut dyn ModuleSandbox,
     ) -> Result<TrustedCommandFreeGateOutcome, WorldError> {
-        let staged = StagedTrustedModuleCommandWithContext::new(
-            grant, catalog, response, context, true, sandbox,
-        );
+        let staged =
+            StagedTrustedModuleCommandWithContext::new(grant, catalog, response, context, sandbox)
+                .with_discard_no_effect();
         let commit = staged
             .prepare(
                 &BorrowedWorldView::new(self)?,
@@ -182,9 +181,8 @@ impl World {
         _executor: &mut E,
         sandbox: &mut dyn ModuleSandbox,
     ) -> Result<CapabilityAuthorizationAuditReceipt, WorldError> {
-        let staged = StagedTrustedModuleCommandWithContext::new(
-            grant, catalog, response, context, false, sandbox,
-        );
+        let staged =
+            StagedTrustedModuleCommandWithContext::new(grant, catalog, response, context, sandbox);
         let commit = staged
             .prepare(
                 &BorrowedWorldView::new(self)?,
