@@ -90,7 +90,12 @@ mod paid_json_image;
 #[allow(dead_code)]
 mod paid_rule_preparation;
 // dark: #8600
+pub mod durable_effect_outbox;
 mod effect_publication;
+pub use durable_effect_outbox::{
+    DurableOutboxDispatchReportV1, DurableOutboxGenerationRecoveryOutcomeV1,
+    DurableOutboxSubmitOutcomeV1,
+};
 // dark: #8600 — ordinary Tick paid Rule worker integration.
 #[allow(dead_code)]
 mod paid_rule_worker;
@@ -481,6 +486,9 @@ pub struct World {
     /// durable across restart and is resolved only by an actual receipt.
     #[serde(default)]
     capability_effect_receipt_links: BTreeMap<String, CapabilityEffectReceiptLink>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) durable_effect_outbox:
+        BTreeMap<super::DurableEffectOutboxKeyV1, super::DurableEffectOutboxRecordV1>,
     pub(crate) policies: PolicySet,
     pub(crate) proposals: BTreeMap<ProposalId, Proposal>,
     scheduler_cursor: Option<String>,
@@ -488,6 +496,8 @@ pub struct World {
     receipt_signer: Option<ReceiptSigner>,
     #[serde(skip, default)]
     pub(crate) persistence_dir: RefCell<Option<PathBuf>>,
+    #[serde(skip, default)]
+    pub(crate) status_unknown_fenced_reason: Option<String>,
     #[serde(default)]
     pub(crate) runtime_memory_limits: WorldRuntimeMemoryLimits,
     #[serde(default)]
@@ -677,11 +687,13 @@ impl World {
             capability_authorization_root: String::new(),
             capability_budget_accounts: BTreeMap::new(),
             capability_effect_receipt_links: BTreeMap::new(),
+            durable_effect_outbox: BTreeMap::new(),
             policies: PolicySet::default(),
             proposals: BTreeMap::new(),
             scheduler_cursor: None,
             receipt_signer: None,
             persistence_dir: RefCell::new(None),
+            status_unknown_fenced_reason: None,
             runtime_memory_limits: WorldRuntimeMemoryLimits::default(),
             runtime_backpressure_stats: WorldRuntimeBackpressureStats::default(),
             logistics_sla_metrics: LogisticsSlaMetrics::default(),

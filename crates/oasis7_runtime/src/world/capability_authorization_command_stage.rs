@@ -174,6 +174,8 @@ pub(crate) struct PreparedTrustedCommand {
     pub(super) agent_updates: BTreeMap<String, super::super::agent_cell::AgentCell>,
     pub(super) resource_updates: BTreeMap<ResourceKind, i64>,
     pub(super) control: PreparedControlDelta,
+    pub(super) durable_effect_outbox_updates:
+        BTreeMap<super::super::DurableEffectOutboxKeyV1, super::super::DurableEffectOutboxRecordV1>,
     pub(super) next_event_id: u64,
     pub(super) next_event_id_era: u64,
     pub(super) next_intent_id: u64,
@@ -199,6 +201,8 @@ pub(super) struct TrustedCommandStage<'a> {
     agent_resource_updates: BTreeMap<String, super::super::state::CommandAgentResourceUpdate>,
     resource_updates: BTreeMap<ResourceKind, i64>,
     control: CommandControl<'a>,
+    durable_effect_outbox_updates:
+        BTreeMap<super::super::DurableEffectOutboxKeyV1, super::super::DurableEffectOutboxRecordV1>,
     next_event_id: u64,
     next_event_id_era: u64,
     next_intent_id: u64,
@@ -227,6 +231,7 @@ impl<'a> TrustedCommandStage<'a> {
             agent_resource_updates: BTreeMap::new(),
             resource_updates: BTreeMap::new(),
             control: CommandControl::hot(base),
+            durable_effect_outbox_updates: BTreeMap::new(),
             next_event_id: base.next_event_id,
             next_event_id_era: base.next_event_id_era,
             next_intent_id: base.next_intent_id,
@@ -240,6 +245,49 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_visual_extent: base.state.module_visual_entities.len(),
             indexed_resource_patch_bytes: 0,
         })
+    }
+
+    // dark: #11023
+    #[allow(dead_code)]
+    pub(super) fn base_world(&self) -> &'a World {
+        self.base
+    }
+
+    // dark: #11023
+    #[allow(dead_code)]
+    pub(super) fn state_time(&self) -> WorldTime {
+        self.now
+    }
+
+    // dark: #11023
+    #[allow(dead_code)]
+    pub(super) fn staged_durable_effect_outbox_updates(
+        &self,
+    ) -> &BTreeMap<super::super::DurableEffectOutboxKeyV1, super::super::DurableEffectOutboxRecordV1>
+    {
+        &self.durable_effect_outbox_updates
+    }
+
+    // dark: #11023
+    #[allow(dead_code)]
+    pub(super) fn record_staged_durable_effect_outbox_commit(
+        &mut self,
+        inserts: BTreeMap<
+            super::super::DurableEffectOutboxKeyV1,
+            super::super::DurableEffectOutboxRecordV1,
+        >,
+        records: Vec<super::super::DurableEffectOutboxRecordV1>,
+    ) -> Result<(), WorldError> {
+        let auth_event = super::super::DurableEffectOutboxJournalEventV1::Committed { records }
+            .to_capability_authorization_event()
+            .map_err(|err| WorldError::DistributedValidationFailed {
+                reason: err.to_string(),
+            })?;
+        self.append_event(WorldEventBody::CapabilityAuthorization(auth_event))?;
+        for (key, record) in inserts {
+            self.durable_effect_outbox_updates.insert(key, record);
+        }
+        Ok(())
     }
 
     pub(in crate::world) fn effect_allocator(&self) -> (u64, u64) {
@@ -298,14 +346,16 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn has_recognized_command_effect(&self) -> bool {
-        self.events.iter().any(|event| {
-            matches!(
-                event.body,
+        !self.durable_effect_outbox_updates.is_empty()
+            || self.events.iter().any(|event| match &event.body {
                 WorldEventBody::EffectQueued(_)
-                    | WorldEventBody::ModuleStateUpdated(_)
-                    | WorldEventBody::ModuleEmitted(_)
-            )
-        })
+                | WorldEventBody::ModuleStateUpdated(_)
+                | WorldEventBody::ModuleEmitted(_) => true,
+                WorldEventBody::CapabilityAuthorization(
+                    CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. },
+                ) => key == super::super::DURABLE_EFFECT_OUTBOX_JOURNAL_COMMITTED_KEY_V1,
+                _ => false,
+            })
     }
 
     pub(super) fn staged_effect_count(&self) -> u64 {
@@ -691,6 +741,9 @@ impl<'a> TrustedCommandStage<'a> {
                 | CapabilityAuthorizationEvent::InvocationContextInstalled { .. }
                 | CapabilityAuthorizationEvent::EffectReceiptCommitted { .. },
             ) => {}
+            WorldEventBody::CapabilityAuthorization(
+                CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. },
+            ) if super::super::is_durable_outbox_journal_key(key) => {}
             WorldEventBody::ReceiptAppended(_) => {}
             WorldEventBody::PolicyDecisionRecorded(_) => {}
             WorldEventBody::ModuleEmitted(event) => {
@@ -954,6 +1007,7 @@ impl<'a> TrustedCommandStage<'a> {
             agent_updates: self.agent_updates,
             resource_updates: self.resource_updates,
             control: self.control.finish_hot()?,
+            durable_effect_outbox_updates: self.durable_effect_outbox_updates,
             next_event_id: self.next_event_id,
             next_event_id_era: self.next_event_id_era,
             next_intent_id: self.next_intent_id,
@@ -985,6 +1039,7 @@ impl<'a> TrustedCommandStage<'a> {
                         agent_updates: self.agent_updates,
                         resource_updates: self.resource_updates,
                         control: self.control.finish_hot()?,
+                        durable_effect_outbox_updates: self.durable_effect_outbox_updates,
                         next_event_id: self.next_event_id,
                         next_event_id_era: self.next_event_id_era,
                         next_intent_id: self.next_intent_id,
@@ -1039,6 +1094,11 @@ impl PreparedTrustedCommand {
         }
         for (kind, amount) in self.resource_updates {
             world.state.resources.insert(kind, amount);
+        }
+        for (outbox_key, outbox_record) in self.durable_effect_outbox_updates {
+            world
+                .durable_effect_outbox
+                .insert(outbox_key, outbox_record);
         }
         RootInstallContext::new(world).install_control(self.control);
         world.next_event_id = self.next_event_id;

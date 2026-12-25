@@ -116,7 +116,24 @@ pub use capability_authorization::{
 pub use oasis7_agent_api::owner_budget_quote::{
     BudgetAffordabilityV1, OWNER_BUDGET_QUOTE_SCHEMA_V1, OwnerBudgetQuoteViewV1,
 };
-pub use world::{TrustedCommandFreeGateOutcome, WorldOwnerBudgetQuoteRequestV1};
+pub use oasis7_world_incremental::{incremental_durable_effect_outbox, incremental_sparse_table};
+pub use oasis7_world_state::durable_effect_outbox;
+pub use oasis7_world_state::durable_effect_outbox::{
+    DURABLE_EFFECT_ID_DOMAIN_V1, DURABLE_EFFECT_KEY_PREFIX_V1,
+    DURABLE_EFFECT_OUTBOX_JOURNAL_COMMITTED_KEY_V1, DURABLE_EFFECT_OUTBOX_JOURNAL_KEY_PREFIX_V1,
+    DURABLE_EFFECT_OUTBOX_JOURNAL_TRANSITIONED_KEY_V1, DurableEffectConflictAlertV1,
+    DurableEffectDispatchStateV1, DurableEffectExternalAckReceiptV1, DurableEffectOutboxError,
+    DurableEffectOutboxJournalEventV1, DurableEffectOutboxKeyV1, DurableEffectOutboxRecordV1,
+    DurableEffectOutboxSpecV1, DurableEffectReconcileDecisionV1,
+    MAX_DURABLE_OUTBOX_EFFECTS_PER_COMMAND, MAX_DURABLE_OUTBOX_IDENTIFIER_BYTES,
+    MAX_DURABLE_OUTBOX_PAYLOAD_BYTES, MAX_DURABLE_OUTBOX_RECORDS, REASON_EFFECT_ID_CONFLICT,
+    REASON_OUTBOX_CAPACITY_EXCEEDED, canonical_payload_blake3_hex, derive_durable_effect_id_v1,
+    is_durable_outbox_journal_key, validate_hex_digest_64,
+};
+pub use world::{
+    DurableOutboxDispatchReportV1, DurableOutboxGenerationRecoveryOutcomeV1,
+    DurableOutboxSubmitOutcomeV1, TrustedCommandFreeGateOutcome, WorldOwnerBudgetQuoteRequestV1,
+};
 
 // Effect system
 pub use effect::{

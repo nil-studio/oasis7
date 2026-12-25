@@ -162,6 +162,23 @@ fn stale_head_covers_each_durable_projection_group() {
             .tick_consensus_authority_source
             .push_str("-consensus-drift");
     });
+    assert_stale_after("durable-outbox", &mut base_world.clone(), |world| {
+        let hex_digest = "a".repeat(64);
+        let record =
+            crate::DurableEffectOutboxRecordV1::from_spec(crate::DurableEffectOutboxSpecV1 {
+                world_id: "world-drift".to_string(),
+                execution_receipt_id: "rcpt-drift".to_string(),
+                effect_ordinal: 0,
+                effect_kind: "notice.v1".to_string(),
+                descriptor_hash: hex_digest.clone(),
+                pre_state_root: hex_digest.clone(),
+                post_state_root: hex_digest.clone(),
+                intent_hash: hex_digest,
+                canonical_payload: b"drift".to_vec(),
+            })
+            .expect("valid outbox record");
+        world.durable_effect_outbox.insert(record.key(), record);
+    });
 }
 
 #[test]

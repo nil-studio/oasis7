@@ -153,6 +153,27 @@ pub fn check_metadata_present<
     Ok(())
 }
 
+pub fn lookup_metadata_backed_record<
+    K: SemanticKeyV1 + ?Sized,
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+>(
+    field: FieldDescriptor,
+    record_kind: WorldFieldRecordKindV1,
+    missing_error: &'static str,
+    entry_key: &K,
+    transaction: &mut ExecutionTransaction<'_, M>,
+    records: &mut InventoryValueReader<'_, '_, R, C>,
+    take_state_error: &mut E,
+) -> Result<(WorldFieldKeyV1, u64, Option<[u8; 32]>), WorldFieldOverlayErrorV1> {
+    check_metadata_present(field, missing_error, transaction, records, take_state_error)?;
+    let (key, bytes) = records.key(field, record_kind, entry_key)?;
+    let root = lookup(transaction, &key, records, take_state_error)?;
+    Ok((key, bytes, root))
+}
+
 pub fn lookup_metadata_backed_entry<
     K: SemanticKeyV1 + ?Sized,
     M: MerkleNodeReader,
@@ -167,10 +188,15 @@ pub fn lookup_metadata_backed_entry<
     records: &mut InventoryValueReader<'_, '_, R, C>,
     take_state_error: &mut E,
 ) -> Result<(WorldFieldKeyV1, u64, Option<[u8; 32]>), WorldFieldOverlayErrorV1> {
-    check_metadata_present(field, missing_error, transaction, records, take_state_error)?;
-    let (key, bytes) = records.key(field, WorldFieldRecordKindV1::Entry, entry_key)?;
-    let root = lookup(transaction, &key, records, take_state_error)?;
-    Ok((key, bytes, root))
+    lookup_metadata_backed_record(
+        field,
+        WorldFieldRecordKindV1::Entry,
+        missing_error,
+        entry_key,
+        transaction,
+        records,
+        take_state_error,
+    )
 }
 
 /// Both required records stay in the same transaction read dependency set.
@@ -277,7 +303,7 @@ pub fn commit_overlay_slot_write<M: MerkleNodeReader, C: FnMut() -> bool, CW: Fn
     Ok(true)
 }
 
-pub fn finish_single_overlay_write<
+pub fn finish_single_overlay_record_write<
     K: SemanticKeyV1 + ?Sized,
     M: MerkleNodeReader,
     W: ValueNodeWriter,
@@ -285,7 +311,7 @@ pub fn finish_single_overlay_write<
     C: FnMut() -> bool,
 >(
     transaction: &mut ExecutionTransaction<'_, M>,
-    namespace: StateNamespaceV1,
+    (namespace, record_kind): (StateNamespaceV1, WorldFieldRecordKindV1),
     key: &K,
     entry: Option<(FieldDescriptor, MemberPayloadRefV1<'_>)>,
     (encoded, writer_key_error): (&WorldFieldKeyV1, &'static str),
@@ -302,13 +328,7 @@ pub fn finish_single_overlay_write<
             limits: write.limits,
             cancelled: || cancelled() || write_cancelled(),
         };
-        let output = write_member_record_v1(
-            field,
-            WorldFieldRecordKindV1::Entry,
-            key,
-            payload,
-            &mut combined,
-        )?;
+        let output = write_member_record_v1(field, record_kind, key, payload, &mut combined)?;
         if output.field_key != *encoded {
             return Err(ValueTreeError::Invalid(writer_key_error).into());
         }
@@ -323,6 +343,32 @@ pub fn finish_single_overlay_write<
         root,
         cancelled,
         &mut write.cancelled,
+    )
+}
+
+pub fn finish_single_overlay_write<
+    K: SemanticKeyV1 + ?Sized,
+    M: MerkleNodeReader,
+    W: ValueNodeWriter,
+    CW: FnMut() -> bool,
+    C: FnMut() -> bool,
+>(
+    transaction: &mut ExecutionTransaction<'_, M>,
+    namespace: StateNamespaceV1,
+    key: &K,
+    entry: Option<(FieldDescriptor, MemberPayloadRefV1<'_>)>,
+    encoded_and_error: (&WorldFieldKeyV1, &'static str),
+    cancelled: &mut C,
+    write: &mut MemberRecordWriteContext<'_, W, CW>,
+) -> Result<bool, WorldFieldOverlayErrorV1> {
+    finish_single_overlay_record_write(
+        transaction,
+        (namespace, WorldFieldRecordKindV1::Entry),
+        key,
+        entry,
+        encoded_and_error,
+        cancelled,
+        write,
     )
 }
 

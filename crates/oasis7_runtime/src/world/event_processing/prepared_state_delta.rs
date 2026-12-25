@@ -59,6 +59,9 @@ pub(in crate::world::event_processing) enum PreparedEventStateDelta {
     CapabilityEffectReceipt(
         super::super::super::capability_authz::effect_receipt_projection::PreparedCapabilityEffectReceipt,
     ),
+    DurableEffectOutbox(
+        super::super::super::durable_effect_outbox::PreparedDurableEffectOutboxEvent,
+    ),
     AgentIntent(super::super::super::agent_intent_publication::PreparedAgentIntent),
     EconomyData(super::super::super::economy_data_publication::PreparedEconomyDataEvent),
     EconomicContract(super::super::super::economic_contract_publication::PreparedEconomicContractEvent),
@@ -235,6 +238,10 @@ impl PreparedEventStateDelta {
                 body,
                 WorldEventBody::CapabilityAuthorization(event) if prepared.matches_event(event)
             ),
+            Self::DurableEffectOutbox(prepared) => matches!(
+                body,
+                WorldEventBody::CapabilityAuthorization(event) if prepared.matches_event(event)
+            ),
             Self::AgentIntent(prepared) => {
                 matches!(body, WorldEventBody::Domain(event) if prepared.matches_event(event))
             }
@@ -398,6 +405,9 @@ impl PreparedEventStateDelta {
             Self::CapabilityEffectReceipt(_) => {
                 unreachable!("capability effect receipt uses sidecar state")
             }
+            Self::DurableEffectOutbox(_) => {
+                unreachable!("durable effect outbox uses runtime sidecar state")
+            }
             Self::AgentIntent(_) => unreachable!("agent intent uses a sparse state projection"),
             Self::EconomyData(_) => {
                 unreachable!("economy/data events use a sparse state projection")
@@ -526,6 +536,7 @@ impl PreparedEventStateDelta {
             Self::CapabilityAuthorization(prepared) => (*prepared).install(world),
             Self::CapabilityCommandCommit(prepared) => prepared.install(world),
             Self::CapabilityEffectReceipt(prepared) => prepared.install(world),
+            Self::DurableEffectOutbox(prepared) => prepared.install_infallible(world),
             Self::AgentIntent(prepared) => prepared.install_infallible(&mut world.state),
             Self::EconomyData(prepared) => prepared.install_infallible(&mut world.state),
             Self::EconomicContract(prepared) => prepared.install_infallible(&mut world.state),

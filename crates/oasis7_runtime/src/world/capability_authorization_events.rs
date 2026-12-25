@@ -355,6 +355,13 @@ impl World {
             CapabilityAuthorizationEvent::AgentIdentityInstalled { agent_id, identity } => {
                 apply_agent_identity(self, agent_id, identity)?;
             }
+            event @ CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. }
+                if crate::durable_effect_outbox::is_durable_outbox_journal_key(key) =>
+            {
+                self.prepare_raw_durable_effect_outbox_event(event, time)?
+                    .install_infallible(self);
+                return Ok(false);
+            }
             event @ (CapabilityAuthorizationEvent::TaskTerminalRecordedV2 { .. }
             | CapabilityAuthorizationEvent::AgentSignerDelegationInstalled { .. }
             | CapabilityAuthorizationEvent::WorldServiceIntentRecorded { .. }

@@ -84,6 +84,15 @@ impl<A: sealed::Key, B: sealed::Key> sealed::Key for (A, B) {
         self.1.encode(output, depth + 1)
     }
 }
+impl sealed::Key for oasis7_world_state::DurableEffectOutboxKeyV1 {
+    fn encode<W: Write>(&self, output: &mut W, depth: usize) -> io::Result<()> {
+        (
+            (self.world_id.as_str(), self.execution_receipt_id.as_str()),
+            self.effect_id.as_str(),
+        )
+            .encode(output, depth)
+    }
+}
 
 /// Borrowed view of an already encoded semantic-key-v1 value. This is useful
 /// when a fixed, bounded buffer is the only place a dynamically resolved

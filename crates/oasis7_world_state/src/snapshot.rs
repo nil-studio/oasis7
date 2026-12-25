@@ -128,6 +128,11 @@ pub struct Snapshot {
     pub capability_budget_accounts: BTreeMap<String, CapabilityBudgetAccount>,
     #[serde(default)]
     pub capability_effect_receipt_links: BTreeMap<String, CapabilityEffectReceiptLink>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub durable_effect_outbox: BTreeMap<
+        crate::durable_effect_outbox::DurableEffectOutboxKeyV1,
+        crate::durable_effect_outbox::DurableEffectOutboxRecordV1,
+    >,
     pub policies: PolicySet,
     #[serde(deserialize_with = "deserialize_btreemap_u64_keys")]
     pub proposals: BTreeMap<ProposalId, Proposal>,

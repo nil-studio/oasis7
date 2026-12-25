@@ -505,6 +505,11 @@ impl World {
                 super::task_terminal_v2::project(self, capability_revocation_state, record)
             }
             CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, record } => {
+                if crate::durable_effect_outbox::is_durable_outbox_journal_key(key) {
+                    return Err(super::capability_authorization::deny(
+                        "durable effect outbox journal event requires DurableEffectOutbox state delta",
+                    ));
+                }
                 super::world_service::validate_receipt(
                     self,
                     capability_revocation_state,

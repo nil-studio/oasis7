@@ -22,6 +22,7 @@ pub(crate) struct WorldPreparedBaseHead {
 
 impl WorldPreparedBaseHead {
     pub(crate) fn capture(world: &World) -> Result<Self, WorldError> {
+        world.ensure_not_status_unknown_fenced()?;
         let artifact_bytes: Vec<(&String, String)> = world
             .module_artifact_bytes
             .iter()
@@ -73,6 +74,7 @@ impl WorldPreparedBaseHead {
                 &world.pending_actions,
                 &world.pending_effects,
                 &world.inflight_effects,
+                &world.durable_effect_outbox,
                 &world.module_tick_schedule,
                 &world.module_tick_routing_metrics.deterministic_snapshot(),
                 &world.runtime_memory_limits,

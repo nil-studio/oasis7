@@ -209,6 +209,7 @@ macro_rules! fields {
             FieldDescriptor { owner: FieldOwner::Runtime, name: "prepared_subscription_cache", destination: FieldDestination::Process, shape: FieldShape::Process },
             FieldDescriptor { owner: FieldOwner::Runtime, name: "receipt_signer", destination: FieldDestination::Process, shape: FieldShape::Process },
             FieldDescriptor { owner: FieldOwner::Runtime, name: "source_compiler", destination: FieldDestination::Process, shape: FieldShape::Process },
+            FieldDescriptor { owner: FieldOwner::Runtime, name: "status_unknown_fenced_reason", destination: FieldDestination::Process, shape: FieldShape::Process },
         ];
         impl World {
             pub fn iws_runtime_fields() -> &'static [FieldDescriptor] { RUNTIME_FIELDS }
@@ -226,6 +227,7 @@ macro_rules! fields {
                     prepared_subscription_cache: _,
                     receipt_signer: _,
                     source_compiler: _,
+                    status_unknown_fenced_reason: _,
                     #[cfg(test)] fail_append_after_publication_prepare_countdown: _,
                     #[cfg(test)] fail_next_append_after_publication_prepare: _,
                     #[cfg(test)] fail_next_append_after_reducer: _,
@@ -243,12 +245,29 @@ macro_rules! fields {
                 sink.process(FieldDescriptor { owner: FieldOwner::Runtime, name: "prepared_subscription_cache", destination: FieldDestination::Process, shape: FieldShape::Process }).map_err(ProjectionError::Sink)?;
                 sink.process(FieldDescriptor { owner: FieldOwner::Runtime, name: "receipt_signer", destination: FieldDestination::Process, shape: FieldShape::Process }).map_err(ProjectionError::Sink)?;
                 sink.process(FieldDescriptor { owner: FieldOwner::Runtime, name: "source_compiler", destination: FieldDestination::Process, shape: FieldShape::Process }).map_err(ProjectionError::Sink)?;
+                sink.process(FieldDescriptor { owner: FieldOwner::Runtime, name: "status_unknown_fenced_reason", destination: FieldDestination::Process, shape: FieldShape::Process }).map_err(ProjectionError::Sink)?;
                 Ok(())
             }
         }
     }
 }
 macro_rules! field_visit {
+    ($this:expr, $sink:expr, $field:expr, $name:ident, durable_outbox) => {{
+        $sink
+            .begin($field, Some($this.durable_effect_outbox.len()))
+            .map_err(ProjectionError::Sink)?;
+        for (key, record) in &$this.durable_effect_outbox {
+            key.validate()
+                .map_err(|_| ProjectionError::Invalid("durable effect outbox key"))?;
+            let cbor = record
+                .encode_canonical_cbor()
+                .map_err(|_| ProjectionError::Invalid("durable effect outbox CBOR"))?;
+            $sink
+                .bytes($field, key, &cbor)
+                .map_err(ProjectionError::Sink)?;
+        }
+        $sink.end($field).map_err(ProjectionError::Sink)
+    }};
     ($this:expr, $sink:expr, $field:expr, $name:ident, limits) => {
         visit_limits(&$this.runtime_memory_limits, $sink)
     };
@@ -311,6 +330,7 @@ fields! {
     capability_authorization_root => value, Value, FieldDestination::State(Namespace::Authorization);
     capability_budget_accounts => map, Map, FieldDestination::State(Namespace::Authorization);
     capability_effect_receipt_links => map, Map, FieldDestination::State(Namespace::Effects);
+    durable_effect_outbox => durable_outbox, ByteMap, FieldDestination::State(Namespace::Effects);
     policies => policies, Children, FieldDestination::Children;
     proposals => map, Map, FieldDestination::State(Namespace::Authorization);
     scheduler_cursor => value, Value, FieldDestination::State(Namespace::Scheduler);

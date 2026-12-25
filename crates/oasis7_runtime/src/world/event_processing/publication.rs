@@ -497,6 +497,13 @@ impl World {
                 ));
             }
             WorldEventBody::CapabilityAuthorization(
+                event @ CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. },
+            ) if crate::durable_effect_outbox::is_durable_outbox_journal_key(key) => {
+                Some(PreparedEventStateDelta::DurableEffectOutbox(
+                    self.prepare_raw_durable_effect_outbox_event(event, self.state.time)?,
+                ))
+            }
+            WorldEventBody::CapabilityAuthorization(
                 event @ (CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
                 | CapabilityAuthorizationEvent::SessionDelegationRevoked { .. }
                 | CapabilityAuthorizationEvent::DevLocalParticipantPolicyInstalled { .. } | CapabilityAuthorizationEvent::ParticipantPolicyInstalled { .. }
@@ -804,6 +811,7 @@ impl World {
         caused_by: Option<CausedBy>,
         state_delta: PreparedEventStateDelta,
     ) -> Result<PreparedEventPublication, WorldError> {
+        self.ensure_not_status_unknown_fenced()?;
         if !state_delta.matches_body(&body) {
             return Err(WorldError::ResourceBalanceInvalid {
                 reason: "prepared body delta does not match body event".to_string(),
@@ -886,9 +894,8 @@ impl World {
             }
             PreparedEventStateDelta::CapabilityAuthorization(_)
             | PreparedEventStateDelta::CapabilityCommandCommit(_)
-            | PreparedEventStateDelta::CapabilityEffectReceipt(_) => {
-                self.current_state_root_hash()?
-            }
+            | PreparedEventStateDelta::CapabilityEffectReceipt(_)
+            | PreparedEventStateDelta::DurableEffectOutbox(_) => self.current_state_root_hash()?,
             PreparedEventStateDelta::AgentIntent(prepared) => {
                 self.state_root_hash_with_agent_intent_overlay(prepared)?
             }
