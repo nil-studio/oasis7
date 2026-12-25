@@ -19,13 +19,16 @@ use oasis7_wasm_abi::{
     AgentCommandResponse, CapabilityCatalogSnapshot, CapabilityGrantV2, ModuleSandbox,
 };
 
+use crate::world::TrustedCommandFreeGateOutcome;
+
 pub(crate) struct StagedTrustedModuleCommandWithContext<'a> {
     pub(crate) grant: CapabilityGrantV2,
     pub(crate) catalog: CapabilityCatalogSnapshot,
     pub(crate) response: AgentCommandResponse,
     pub(crate) context: CapabilityInvocationContext,
+    pub(crate) discard_no_effect: bool,
     pub(crate) sandbox: RefCell<&'a mut dyn ModuleSandbox>,
-    pub(crate) receipt: RefCell<Option<CapabilityAuthorizationAuditReceipt>>,
+    pub(crate) outcome: RefCell<Option<TrustedCommandFreeGateOutcome>>,
 }
 
 impl<'a> StagedTrustedModuleCommandWithContext<'a> {
@@ -41,12 +44,25 @@ impl<'a> StagedTrustedModuleCommandWithContext<'a> {
             catalog,
             response,
             context,
+            discard_no_effect: false,
             sandbox: RefCell::new(sandbox),
-            receipt: RefCell::new(None),
+            outcome: RefCell::new(None),
         }
     }
+    pub(crate) fn with_discard_no_effect(mut self) -> Self {
+        self.discard_no_effect = true;
+        self
+    }
+    pub(crate) fn take_outcome(&self) -> Option<TrustedCommandFreeGateOutcome> {
+        self.outcome.borrow_mut().take()
+    }
     pub(crate) fn take_receipt(&self) -> Option<CapabilityAuthorizationAuditReceipt> {
-        self.receipt.borrow_mut().take()
+        match self.take_outcome()? {
+            TrustedCommandFreeGateOutcome::Idempotent { receipt }
+            | TrustedCommandFreeGateOutcome::Committed { receipt, .. } => Some(receipt),
+            TrustedCommandFreeGateOutcome::Preview { .. }
+            | TrustedCommandFreeGateOutcome::NoEffect => None,
+        }
     }
 }
 
@@ -69,14 +85,15 @@ impl StagedTransition for StagedTrustedModuleCommandWithContext<'_> {
             return Err(deny("invocation context is immutable").into());
         }
         let mut sandbox = self.sandbox.borrow_mut();
-        let (receipt, prepared) = world.prepare_trusted_module_command_with_staged_context(
+        let (outcome, prepared) = world.prepare_trusted_module_command_with_policy(
             self.grant.clone(),
             self.catalog.clone(),
             self.response.clone(),
             &mut **sandbox,
             Some((key, self.context.clone())),
+            self.discard_no_effect,
         )?;
-        *self.receipt.borrow_mut() = Some(receipt);
+        *self.outcome.borrow_mut() = Some(outcome);
         Ok(match prepared {
             Some(mut p) => PreparedStagedCommit::new(
                 view.base_head().clone(),
@@ -89,6 +106,68 @@ impl StagedTransition for StagedTrustedModuleCommandWithContext<'_> {
 }
 
 impl World {
+    /// Read-only zero-debit `preview` preflight with an unstaged invocation context.
+    pub fn preview_trusted_module_command_with_context(
+        &self,
+        grant: &CapabilityGrantV2,
+        catalog: &CapabilityCatalogSnapshot,
+        response: &AgentCommandResponse,
+        context: &CapabilityInvocationContext,
+    ) -> Result<TrustedCommandFreeGateOutcome, WorldError> {
+        self.verify_capability_authorization_root()?;
+        validate_invocation_context(context)?;
+        let key = capability_invocation_context_key(context)?;
+        if self
+            .capability_invocation_contexts
+            .get(&key)
+            .is_some_and(|existing| existing != context)
+        {
+            return Err(deny("invocation context is immutable"));
+        }
+        let staged_pair = (key, context.clone());
+        self.preview_trusted_module_command_with_staged_context(
+            grant,
+            catalog,
+            response,
+            Some(&staged_pair),
+        )
+    }
+
+    /// Execute a provider command with its context staged under the zero-debit free gate.
+    pub fn execute_trusted_module_command_with_context_zero_debit<E>(
+        &mut self,
+        grant: CapabilityGrantV2,
+        catalog: CapabilityCatalogSnapshot,
+        response: AgentCommandResponse,
+        context: CapabilityInvocationContext,
+        _executor: &mut E,
+        sandbox: &mut dyn ModuleSandbox,
+    ) -> Result<TrustedCommandFreeGateOutcome, WorldError> {
+        let staged =
+            StagedTrustedModuleCommandWithContext::new(grant, catalog, response, context, sandbox)
+                .with_discard_no_effect();
+        let commit = staged
+            .prepare(
+                &BorrowedWorldView::new(self)?,
+                &TransitionContext::default(),
+            )
+            .map_err(TransitionReject::into_world_error)?;
+        let outcome = staged
+            .take_outcome()
+            .expect("staged trusted command free-gate outcome");
+        if matches!(outcome, TrustedCommandFreeGateOutcome::Committed { .. }) {
+            if self.take_fail_next_append_after_publication_prepare_for_test() {
+                return Err(deny(
+                    "injected append_event failure after publication preparation",
+                ));
+            }
+            commit
+                .install_confirmed_unchecked_head(self, DurableCommitConfirmation::Confirmed)
+                .map_err(TransitionReject::into_world_error)?;
+        }
+        Ok(outcome)
+    }
+
     /// Execute a provider command with its context installed in the same
     /// World transaction. Staging the context map avoids advancing the World
     /// head between catalog projection and execution; the durable install

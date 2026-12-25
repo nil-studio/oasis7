@@ -28,6 +28,29 @@ use super::capability_authorization::deny;
 use super::capability_authorization_command_stage::TrustedCommandStage;
 use super::capability_authorization_state::capability_actual_units;
 
+/// Unified zero-debit free-gate outcome (`DES-WR-SC32-V1` §5.3).
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrustedCommandFreeGateOutcome {
+    Preview {
+        module_id: String,
+        module_version: String,
+        state_key: String,
+        reservation_units: i64,
+        remaining_budget_units: i64,
+    },
+    Idempotent {
+        receipt: CapabilityAuthorizationAuditReceipt,
+    },
+    NoEffect,
+    Committed {
+        receipt: CapabilityAuthorizationAuditReceipt,
+        effect_count: u64,
+        debit_count: u64,
+        world_receipt_linked_count: u64,
+        world_event_count: u64,
+    },
+}
+
 pub(in crate::world) enum CommandPreflight<'a> {
     Idempotent(Box<CapabilityAuthorizationAuditReceipt>),
     Execute(CommandValidation<'a>),
@@ -49,6 +72,86 @@ pub(in crate::world) struct CommandValidation<'a> {
 mod ordered_validation;
 
 impl World {
+    /// Read-only zero-debit `preview` preflight for a direct trusted v2 command.
+    pub fn preview_trusted_module_command(
+        &self,
+        grant: &CapabilityGrantV2,
+        catalog: &CapabilityCatalogSnapshot,
+        response: &AgentCommandResponse,
+    ) -> Result<TrustedCommandFreeGateOutcome, WorldError> {
+        self.preview_trusted_module_command_with_staged_context(grant, catalog, response, None)
+    }
+
+    pub(crate) fn preview_trusted_module_command_with_staged_context(
+        &self,
+        grant: &CapabilityGrantV2,
+        catalog: &CapabilityCatalogSnapshot,
+        response: &AgentCommandResponse,
+        staged_context: Option<&(
+            String,
+            super::super::capability_authorization::CapabilityInvocationContext,
+        )>,
+    ) -> Result<TrustedCommandFreeGateOutcome, WorldError> {
+        let checked = self.validate_trusted_command_inputs(
+            grant,
+            catalog,
+            response,
+            staged_context,
+            &mut |world| world.verify_capability_authorization_root(),
+        )?;
+        match checked {
+            CommandPreflight::Idempotent(receipt) => {
+                Ok(TrustedCommandFreeGateOutcome::Idempotent { receipt: *receipt })
+            }
+            CommandPreflight::Execute(validation) => {
+                let state = (validation.manifest.kind == ModuleKind::Reducer).then(|| {
+                    self.state
+                        .module_states
+                        .get(validation.state_key)
+                        .cloned()
+                        .unwrap_or_default()
+                });
+                let _ = self.encode_and_preflight_trusted_module_call_input(
+                    state,
+                    validation.manifest,
+                    response,
+                    &grant.subject,
+                )?;
+                Ok(TrustedCommandFreeGateOutcome::Preview {
+                    module_id: validation.manifest.module_id.clone(),
+                    module_version: validation.manifest.version.clone(),
+                    state_key: validation.state_key.to_string(),
+                    reservation_units: validation.reservation_units,
+                    remaining_budget_units: validation.budget_before,
+                })
+            }
+        }
+    }
+
+    /// Execute one authenticated v2 command through the unified zero-debit free gate.
+    pub fn execute_trusted_module_command_zero_debit<E>(
+        &mut self,
+        grant: CapabilityGrantV2,
+        catalog: CapabilityCatalogSnapshot,
+        response: AgentCommandResponse,
+        _executor: &mut E,
+        sandbox: &mut dyn ModuleSandbox,
+    ) -> Result<TrustedCommandFreeGateOutcome, WorldError> {
+        let (outcome, prepared) = self.prepare_trusted_module_command_with_policy(
+            grant, catalog, response, sandbox, None, true,
+        )?;
+        if let Some(prepared) = prepared {
+            if self.take_fail_next_append_after_publication_prepare_for_test() {
+                return Err(WorldError::ResourceBalanceInvalid {
+                    reason: "injected append_event failure after publication preparation"
+                        .to_string(),
+                });
+            }
+            prepared.install(self)?;
+        }
+        Ok(outcome)
+    }
+
     /// Execute one authenticated v2 command. The executor argument is kept
     /// generic so the runtime remains buildable on wasm targets where the
     /// native executor dependency is unavailable; sandbox is the actual call
@@ -93,6 +196,43 @@ impl World {
         ),
         WorldError,
     > {
+        let (outcome, prepared) = self.prepare_trusted_module_command_with_policy(
+            grant,
+            catalog,
+            response,
+            sandbox,
+            staged_context,
+            false,
+        )?;
+        let receipt = match outcome {
+            TrustedCommandFreeGateOutcome::Idempotent { receipt }
+            | TrustedCommandFreeGateOutcome::Committed { receipt, .. } => receipt,
+            TrustedCommandFreeGateOutcome::Preview { .. }
+            | TrustedCommandFreeGateOutcome::NoEffect => {
+                unreachable!("non-discarding command preparation always yields a receipt")
+            }
+        };
+        Ok((receipt, prepared))
+    }
+
+    pub(crate) fn prepare_trusted_module_command_with_policy(
+        &self,
+        grant: CapabilityGrantV2,
+        catalog: CapabilityCatalogSnapshot,
+        response: AgentCommandResponse,
+        sandbox: &mut dyn ModuleSandbox,
+        staged_context: Option<(
+            String,
+            super::super::capability_authorization::CapabilityInvocationContext,
+        )>,
+        discard_no_effect: bool,
+    ) -> Result<
+        (
+            TrustedCommandFreeGateOutcome,
+            Option<super::capability_authorization_command_stage::PreparedTrustedCommand>,
+        ),
+        WorldError,
+    > {
         let checked = self.validate_trusted_command_inputs(
             &grant,
             &catalog,
@@ -116,7 +256,10 @@ impl World {
             let CommandPreflight::Idempotent(receipt) = checked else {
                 unreachable!()
             };
-            return Ok((*receipt, None));
+            return Ok((
+                TrustedCommandFreeGateOutcome::Idempotent { receipt: *receipt },
+                None,
+            ));
         };
         let mut budget_account = self
             .capability_budget_accounts
@@ -133,6 +276,10 @@ impl World {
             &grant.subject,
             sandbox,
         )?;
+        if discard_no_effect && !staged.has_recognized_command_effect() {
+            return Ok((TrustedCommandFreeGateOutcome::NoEffect, None));
+        }
+        let effect_count = staged.staged_effect_count();
         let effect_intent_ids = staged.effect_intent_ids(world_head_before);
         let budget_after = staged.settle_capability_budget(
             &mut budget_account,
@@ -282,6 +429,15 @@ impl World {
                 CapabilityAuthorizationEvent::InvocationContextInstalled { key, context },
             ))?;
         }
+        let debit_count = projected_receipts
+            .len()
+            .saturating_sub(self.capability_authorization_receipts.len())
+            as u64;
+        let world_receipt_linked_count = projected_effect_receipt_links
+            .len()
+            .saturating_sub(self.capability_effect_receipt_links.len())
+            as u64;
+        let world_event_count = staged.staged_event_count();
         let consensus_state_root = staged.consensus_state_root_hash()?;
         let prepared = staged.prepare(consensus_state_root)?.with_capability_authorization_projection(
             super::capability_authorization_command_stage::PreparedCapabilityAuthorizationProjection {
@@ -294,7 +450,16 @@ impl World {
                 capability_authorization_root,
             },
         );
-        Ok((receipt, Some(prepared)))
+        Ok((
+            TrustedCommandFreeGateOutcome::Committed {
+                receipt,
+                effect_count,
+                debit_count,
+                world_receipt_linked_count,
+                world_event_count,
+            },
+            Some(prepared),
+        ))
     }
 
     /// One validator/order for Hot and the indexed command consumer. Root DATA
@@ -404,25 +569,18 @@ impl World {
             },
         )
     }
-    fn execute_trusted_module_sandbox(
+    pub(crate) fn encode_trusted_module_call_input_bytes_for_envelope(
         &self,
-        staged: &mut TrustedCommandStage<'_>,
+        state: Option<Vec<u8>>,
         manifest: &oasis7_wasm_abi::ModuleManifest,
-        state_key: &str,
-        response: &AgentCommandResponse,
+        envelope: &oasis7_wasm_abi::ModuleCommandEnvelope,
+        response_nonce: &str,
         subject: &oasis7_wasm_abi::CapabilitySubject,
-        sandbox: &mut dyn ModuleSandbox,
-    ) -> Result<oasis7_wasm_abi::ModuleOutput, WorldError> {
-        // The provider-supplied trace id is observability data, not an
-        // authority binding. Use the host-bound response nonce for the
-        // durable trusted-command trace so replay can distinguish this
-        // command's state update from an unrelated module tail event.
-        let trace_id = format!("trusted-command-{}", response.response_nonce);
-        let input = response
-            .envelope
+    ) -> Result<(String, Vec<u8>), WorldError> {
+        let trace_id = format!("trusted-command-{response_nonce}");
+        let input = envelope
             .encode_canonical()
             .map_err(|error| deny(format!("command encoding: {error}")))?;
-        let state = (manifest.kind == ModuleKind::Reducer).then(|| staged.module_state(state_key));
         let call_input = ModuleCallInput {
             ctx: oasis7_wasm_abi::ModuleContext {
                 v: "wasm-1".to_string(),
@@ -431,7 +589,7 @@ impl World {
                 time: self.state.time,
                 origin: ModuleCallOrigin {
                     kind: "trusted_module_command".to_string(),
-                    id: response.response_nonce.clone(),
+                    id: response_nonce.to_string(),
                 },
                 caller: super::capability_authorization_events::module_call_caller(subject),
                 limits: manifest.limits.clone(),
@@ -448,6 +606,23 @@ impl World {
             state,
         };
         let input_bytes = super::super::util::to_canonical_cbor(&call_input)?;
+        Ok((trace_id, input_bytes))
+    }
+
+    fn encode_and_preflight_trusted_module_call_input(
+        &self,
+        state: Option<Vec<u8>>,
+        manifest: &oasis7_wasm_abi::ModuleManifest,
+        response: &AgentCommandResponse,
+        subject: &oasis7_wasm_abi::CapabilitySubject,
+    ) -> Result<(String, Vec<u8>), WorldError> {
+        let (trace_id, input_bytes) = self.encode_trusted_module_call_input_bytes_for_envelope(
+            state,
+            manifest,
+            &response.envelope,
+            &response.response_nonce,
+            subject,
+        )?;
         self.check_module_runtime_resources(
             &manifest.module_id,
             &trace_id,
@@ -455,6 +630,25 @@ impl World {
             input_bytes.len() as u64,
         )
         .map_err(|failure| deny(format!("runtime upper-bound charge: {}", failure.detail)))?;
+        Ok((trace_id, input_bytes))
+    }
+
+    fn execute_trusted_module_sandbox(
+        &self,
+        staged: &mut TrustedCommandStage<'_>,
+        manifest: &oasis7_wasm_abi::ModuleManifest,
+        state_key: &str,
+        response: &AgentCommandResponse,
+        subject: &oasis7_wasm_abi::CapabilitySubject,
+        sandbox: &mut dyn ModuleSandbox,
+    ) -> Result<oasis7_wasm_abi::ModuleOutput, WorldError> {
+        // The provider-supplied trace id is observability data, not an
+        // authority binding. Use the host-bound response nonce for the
+        // durable trusted-command trace so replay can distinguish this
+        // command's state update from an unrelated module tail event.
+        let state = (manifest.kind == ModuleKind::Reducer).then(|| staged.module_state(state_key));
+        let (trace_id, input_bytes) = self
+            .encode_and_preflight_trusted_module_call_input(state, manifest, response, subject)?;
         let output = staged
             .call_module_raw(
                 &manifest.module_id,

@@ -113,6 +113,10 @@ pub use capability_authorization::{
     CapabilityAuthorizationNonceRecord, CapabilityBudgetAccount, CapabilityEffectReceiptLink,
     CapabilityInvocationContext, CapabilityRevocationState,
 };
+pub use oasis7_agent_api::owner_budget_quote::{
+    BudgetAffordabilityV1, OWNER_BUDGET_QUOTE_SCHEMA_V1, OwnerBudgetQuoteViewV1,
+};
+pub use world::{TrustedCommandFreeGateOutcome, WorldOwnerBudgetQuoteRequestV1};
 
 // Effect system
 pub use effect::{

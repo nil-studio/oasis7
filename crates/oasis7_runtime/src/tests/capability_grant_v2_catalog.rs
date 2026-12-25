@@ -613,3 +613,326 @@ fn trusted_command_executes_and_replays_against_pinned_non_active_version_instan
         world.capability_authorization_root()
     );
 }
+
+#[test]
+fn owner_bound_budget_quote_verifies_four_states_and_three_ledger_isolation_across_subjects() {
+    use oasis7_agent_api::owner_budget_quote::BudgetAffordabilityV1;
+    use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+
+    let quote_req = |subject: oasis7_wasm_abi::CapabilitySubject,
+                     grant_id: &str,
+                     instance_id: Option<&str>,
+                     expected_owner_binding: Option<&str>,
+                     degraded_detail: Option<&str>| {
+        crate::WorldOwnerBudgetQuoteRequestV1 {
+            catalog_snapshot_id: "c".repeat(64),
+            subject: subject.clone(),
+            expected_owner_binding: expected_owner_binding.map(str::to_owned),
+            budget_payer: Some(subject),
+            explicit_resource_payer: Some(SUBJECT_ID.to_string()),
+            grant_id: grant_id.to_string(),
+            module_id: MODULE_ID.to_string(),
+            module_version: MODULE_VERSION.to_string(),
+            instance_id: instance_id.map(str::to_owned),
+            namespace: "weather".to_string(),
+            command: "observe".to_string(),
+            payload_bytes_hint: Some(32),
+            degraded_detail: degraded_detail.map(str::to_owned),
+        }
+    };
+
+    let mut world = fixture_world();
+    let manifest = world
+        .active_module_manifest(MODULE_ID)
+        .expect("active weather manifest")
+        .clone();
+
+    world.state.module_instances.clear();
+    world.state.module_instances.insert(
+        "inst-budget-a".to_string(),
+        crate::state::ModuleInstanceState {
+            instance_id: "inst-budget-a".to_string(),
+            module_id: MODULE_ID.to_string(),
+            module_version: MODULE_VERSION.to_string(),
+            wasm_hash: manifest.wasm_hash.clone(),
+            owner_agent_id: SUBJECT_ID.to_string(),
+            install_target: Default::default(),
+            active: true,
+            installed_at: world.state().time,
+        },
+    );
+    world
+        .state
+        .module_states
+        .insert("inst-budget-a".to_string(), vec![0xab; 4_096]);
+    let mut rich_owner = crate::agent_cell::AgentCell::new(
+        oasis7_world_state::agent_state::AgentState::new(
+            "unrelated-rich-owner",
+            GeoPos::new(0, 0, 0),
+        ),
+        0,
+    );
+    rich_owner
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 99_999)
+        .unwrap();
+    rich_owner
+        .state
+        .resources
+        .set(ResourceKind::Data, 99_999)
+        .unwrap();
+    world
+        .state
+        .agents
+        .insert("unrelated-rich-owner".to_string(), rich_owner);
+    world.state.module_artifact_owners.insert(
+        manifest.wasm_hash.clone(),
+        "unrelated-rich-owner".to_string(),
+    );
+
+    let set_payer_stock = |world: &mut World, elec: i64, data: i64| {
+        let payer = world
+            .state
+            .agents
+            .get_mut(SUBJECT_ID)
+            .expect("live agent-7");
+        payer
+            .state
+            .resources
+            .set(ResourceKind::Electricity, elec)
+            .unwrap();
+        payer.state.resources.set(ResourceKind::Data, data).unwrap();
+    };
+    set_payer_stock(&mut world, 500, 500);
+
+    world
+        .install_capability_invocation_context(CapabilityInvocationContext {
+            grant_id: "system-identity-seed-grant".to_string(),
+            subject: oasis7_wasm_abi::CapabilitySubject::System {
+                system_id: "system-weather".to_string(),
+                epoch: 2,
+            },
+            presenter: CapabilityPresenter {
+                presenter_id: PRESENTER_ID.to_string(),
+                presenter_kind: "provider".to_string(),
+                session_id: Some("session-system-seed".to_string()),
+                attestation_ref: None,
+            },
+            audience: oasis7_wasm_abi::CapabilityAudience {
+                world_id: WORLD_ID.to_string(),
+                branch_id: BRANCH_ID.to_string(),
+                finality_epoch: 4,
+                target_kind: "module_instance".to_string(),
+                target_id: Some("inst-budget-a".to_string()),
+            },
+            catalog_snapshot_id: "a".repeat(64),
+            module_id: MODULE_ID.to_string(),
+            module_version: MODULE_VERSION.to_string(),
+            response_nonce: "nonce-system-seed".to_string(),
+        })
+        .expect("install system subject identity");
+
+    let inst_audience = json!({ "target_kind": "module_instance", "target_id": "inst-budget-a" });
+    let agent_grant = signed_grant(grant_json(json!({
+        "grant_nonce": "sc32-verify-002-agent",
+        "audience": inst_audience
+    })));
+    let world_agent_grant = signed_grant(grant_json(json!({
+        "grant_nonce": "sc32-verify-002-world-agent"
+    })));
+    let module_grant = signed_grant(grant_json(json!({
+        "grant_nonce": "sc32-verify-002-module",
+        "subject": {
+            "kind": "module",
+            "module_id": MODULE_ID,
+            "module_version": MODULE_VERSION,
+            "instance_id": "inst-budget-a"
+        },
+        "audience": inst_audience
+    })));
+    let system_grant = signed_grant(grant_json(json!({
+        "grant_nonce": "sc32-verify-002-system",
+        "subject": { "kind": "system", "system_id": "system-weather", "epoch": 2 },
+        "audience": inst_audience
+    })));
+
+    for grant in [
+        &agent_grant,
+        &world_agent_grant,
+        &module_grant,
+        &system_grant,
+    ] {
+        world
+            .register_capability_grant_v2(grant.clone())
+            .expect("register subject grant");
+        install_budget_for_grant(&mut world, grant, 128);
+    }
+
+    let expected_owner_for_agent = world
+        .current_agent_identity(SUBJECT_ID)
+        .expect("agent-7 identity")
+        .owner_binding;
+
+    for (label, grant, expected_owner) in [
+        ("agent", &agent_grant, expected_owner_for_agent.as_str()),
+        ("module", &module_grant, expected_owner_for_agent.as_str()),
+        ("system", &system_grant, "system:system-weather"),
+    ] {
+        let affordable = world
+            .derive_owner_budget_quote(quote_req(
+                grant.subject.clone(),
+                &grant.grant_id,
+                Some("inst-budget-a"),
+                Some(expected_owner),
+                None,
+            ))
+            .expect("affordable quote");
+        assert_eq!(
+            affordable.affordability,
+            BudgetAffordabilityV1::Affordable,
+            "subject={label}"
+        );
+        assert_eq!(affordable.owner_binding, expected_owner, "subject={label}");
+        assert_eq!(affordable.budget_payer, grant.subject, "subject={label}");
+        assert_eq!(
+            affordable.resource_payer.as_deref(),
+            Some(SUBJECT_ID),
+            "subject={label}"
+        );
+        assert!(affordable.quoted_budget_units > 0);
+        assert_eq!(affordable.remaining_budget_units, Some(128));
+        assert_eq!(affordable.remaining_electricity, Some(500));
+        assert_eq!(affordable.remaining_data, Some(500));
+
+        let degraded = world
+            .derive_owner_budget_quote(quote_req(
+                grant.subject.clone(),
+                &grant.grant_id,
+                Some("inst-budget-a"),
+                Some(expected_owner),
+                Some("local_recommendation_index_lagging"),
+            ))
+            .expect("degraded quote");
+        assert_eq!(
+            degraded.affordability,
+            BudgetAffordabilityV1::Degraded,
+            "subject={label}"
+        );
+        assert_eq!(
+            degraded.degraded_detail.as_deref(),
+            Some("local_recommendation_index_lagging"),
+            "subject={label}"
+        );
+    }
+
+    // `"world"` audience with sole active instance must quote the same reducer state upper bounds as explicit instance target.
+    let explicit_inst_quote = world
+        .derive_owner_budget_quote(quote_req(
+            agent_grant.subject.clone(),
+            &agent_grant.grant_id,
+            Some("inst-budget-a"),
+            None,
+            None,
+        ))
+        .unwrap();
+    let world_sole_inst_quote = world
+        .derive_owner_budget_quote(quote_req(
+            world_agent_grant.subject.clone(),
+            &world_agent_grant.grant_id,
+            None,
+            None,
+            None,
+        ))
+        .unwrap();
+    assert_eq!(
+        (
+            world_sole_inst_quote.quoted_electricity,
+            world_sole_inst_quote.quoted_data
+        ),
+        (
+            explicit_inst_quote.quoted_electricity,
+            explicit_inst_quote.quoted_data
+        )
+    );
+
+    // Case 2: CapabilityBudgetAccount insufficient (while Electricity/Data remain abundant).
+    let low_budget_grant = signed_grant(grant_json(json!({
+        "grant_nonce": "sc32-verify-002-low-budget",
+        "audience": inst_audience
+    })));
+    world
+        .register_capability_grant_v2(low_budget_grant.clone())
+        .expect("register low budget grant");
+    install_budget_for_grant(&mut world, &low_budget_grant, 1);
+    let budget_short = world
+        .derive_owner_budget_quote(quote_req(
+            low_budget_grant.subject.clone(),
+            &low_budget_grant.grant_id,
+            Some("inst-budget-a"),
+            None,
+            None,
+        ))
+        .expect("budget insufficient quote");
+    assert_eq!(
+        budget_short.affordability,
+        BudgetAffordabilityV1::Insufficient
+    );
+    assert_eq!(budget_short.reason_code, "capability_budget_insufficient");
+    assert!(budget_short.budget_shortfall_units > 0);
+    assert_eq!(budget_short.electricity_shortfall, 0);
+    assert_eq!(budget_short.data_shortfall, 0);
+
+    // Case 3: Electricity / Data runtime resource insufficient on explicit resource_payer.
+    set_payer_stock(&mut world, 0, 0);
+    let resource_short = world
+        .derive_owner_budget_quote(quote_req(
+            agent_grant.subject.clone(),
+            &agent_grant.grant_id,
+            Some("inst-budget-a"),
+            None,
+            None,
+        ))
+        .expect("resource insufficient quote");
+    assert_eq!(
+        resource_short.affordability,
+        BudgetAffordabilityV1::Insufficient
+    );
+    assert_eq!(resource_short.budget_shortfall_units, 0);
+    assert!(resource_short.electricity_shortfall > 0 || resource_short.data_shortfall > 0);
+
+    // Case 4: Unknown when live subject generation / epoch rotates (never guessed Affordable or 0).
+    set_payer_stock(&mut world, 500, 500);
+    world
+        .install_capability_agent_identity(SUBJECT_ID, "rotated-owner-7", 2)
+        .expect("rotate live agent identity generation");
+    let unknown_agent = world
+        .derive_owner_budget_quote(quote_req(
+            agent_grant.subject.clone(),
+            &agent_grant.grant_id,
+            Some("inst-budget-a"),
+            None,
+            None,
+        ))
+        .expect("rotated agent generation quote");
+    assert_eq!(unknown_agent.affordability, BudgetAffordabilityV1::Unknown);
+    assert_eq!(
+        unknown_agent.reason_code,
+        "subject_generation_or_owner_unproven"
+    );
+
+    let unknown_system = world
+        .derive_owner_budget_quote(quote_req(
+            oasis7_wasm_abi::CapabilitySubject::System {
+                system_id: "system-weather".to_string(),
+                epoch: 99,
+            },
+            &system_grant.grant_id,
+            Some("inst-budget-a"),
+            None,
+            None,
+        ))
+        .expect("unproven system epoch quote");
+    assert_eq!(unknown_system.affordability, BudgetAffordabilityV1::Unknown);
+    assert_eq!(unknown_system.reason_code, "system_subject_epoch_unproven");
+}

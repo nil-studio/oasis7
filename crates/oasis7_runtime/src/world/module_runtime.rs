@@ -593,14 +593,14 @@ impl World {
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::world) struct ResolvedModuleCommandTarget<'a> {
-    pub(in crate::world) module_id: &'a str,
-    pub(in crate::world) state_key: &'a str,
-    pub(in crate::world) manifest: &'a ModuleManifest,
+pub(crate) struct ResolvedModuleCommandTarget<'a> {
+    pub(crate) module_id: &'a str,
+    pub(crate) state_key: &'a str,
+    pub(crate) manifest: &'a ModuleManifest,
 }
 
 impl World {
-    pub(in crate::world) fn resolve_explicit_module_instance_target(
+    pub(crate) fn resolve_explicit_module_instance_target(
         &self,
         instance_id: &str,
     ) -> Result<ResolvedModuleCommandTarget<'_>, WorldError> {
@@ -645,7 +645,7 @@ impl World {
         })
     }
 
-    pub(in crate::world) fn resolve_legacy_module_command_target(
+    pub(crate) fn resolve_legacy_module_command_target(
         &self,
         module_id: &str,
     ) -> Result<ResolvedModuleCommandTarget<'_>, WorldError> {

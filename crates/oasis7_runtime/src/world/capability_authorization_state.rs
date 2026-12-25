@@ -169,7 +169,7 @@ pub(in crate::world) fn capability_budget_key_input<'a>(
     CapabilityBudgetKey { subject, grant_id }
 }
 
-pub(super) fn capability_budget_key(
+pub(crate) fn capability_budget_key(
     subject: &oasis7_wasm_abi::CapabilitySubject,
     grant_id: &str,
 ) -> Result<String, WorldError> {
@@ -205,7 +205,7 @@ fn budget_units_for_bytes(bytes: u64) -> Result<i64, WorldError> {
     i64::try_from(rounded).map_err(|_| deny("capability budget byte cost is too large"))
 }
 
-pub(super) fn budget_reservation_units(
+pub(crate) fn budget_reservation_units(
     payload_len: usize,
     limits: &oasis7_wasm_abi::ModuleLimits,
 ) -> Result<i64, WorldError> {

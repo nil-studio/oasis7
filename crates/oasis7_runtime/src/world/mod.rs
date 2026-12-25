@@ -52,11 +52,13 @@ pub use native_resource_basis::*;
 pub(crate) mod capability_authorization;
 mod capability_authorization_admin;
 mod capability_authorization_command;
+pub use capability_authorization_command::TrustedCommandFreeGateOutcome;
 pub(crate) mod capability_authorization_command_stage;
 pub(crate) mod capability_authorization_events;
 pub(crate) mod capability_authorization_publication;
-mod capability_authorization_state;
+pub(crate) mod capability_authorization_state;
 pub use crate::domains::capability_authz;
+pub use capability_authz::WorldOwnerBudgetQuoteRequestV1;
 mod provider_terminal_authority;
 pub(crate) mod session_delegation;
 // dark: #8600
