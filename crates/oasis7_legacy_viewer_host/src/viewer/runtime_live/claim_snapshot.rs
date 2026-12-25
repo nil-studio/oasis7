@@ -38,21 +38,23 @@ pub(super) fn build_player_agent_claim_snapshot(
         .get(primary_agent_id)
         .copied()
         .unwrap_or(0);
-    let liquid_main_token_balance = state
+    let raw_liquid_main_token_balance = state
         .main_token_balances
         .get(primary_agent_id)
         .map(|balance| balance.liquid_balance)
         .unwrap_or(0);
-    let restricted_starter_claim_balance = state
+    let raw_restricted_starter_claim_balance = state
         .main_token_balances
         .get(primary_agent_id)
         .map(|balance| balance.restricted_starter_claim_balance)
         .unwrap_or(0);
+    let liquid_main_token_balance = into_u128(raw_liquid_main_token_balance);
+    let restricted_starter_claim_balance = into_u128(raw_restricted_starter_claim_balance);
     let has_active_restricted_grant = state
         .restricted_starter_claim_grants
         .get(primary_agent_id)
         .is_some_and(|grant| grant.status == RestrictedStarterClaimGrantStatus::Issued);
-    let liveops_pool_balance = state
+    let raw_liveops_pool_balance = state
         .main_token_treasury_balances
         .get(MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL)
         .copied()
@@ -60,16 +62,19 @@ pub(super) fn build_player_agent_claim_snapshot(
 
     let next_claim_quote = match agent_claim_quote(reputation_score, owned_claims_count) {
         Ok(quote) => {
-            let total_upfront_amount = quote
-                .activation_fee_amount
-                .saturating_add(quote.claim_bond_amount)
-                .saturating_add(quote.upkeep_per_epoch);
-            let auto_restricted_starter_claim_amount = quote.preview_restricted_starter_grant(
-                liquid_main_token_balance,
-                restricted_starter_claim_balance,
-                liveops_pool_balance,
-                has_active_restricted_grant,
-            );
+            let activation_fee_amount = into_u128(quote.activation_fee_amount);
+            let claim_bond_amount = into_u128(quote.claim_bond_amount);
+            let upkeep_per_epoch = into_u128(quote.upkeep_per_epoch);
+            let total_upfront_amount = activation_fee_amount
+                .saturating_add(claim_bond_amount)
+                .saturating_add(upkeep_per_epoch);
+            let auto_restricted_starter_claim_amount =
+                into_u128(quote.preview_restricted_starter_grant(
+                    raw_liquid_main_token_balance,
+                    raw_restricted_starter_claim_balance,
+                    raw_liveops_pool_balance,
+                    has_active_restricted_grant,
+                ));
             let eligible_claim_balance = if quote.slot_index == 1 {
                 liquid_main_token_balance
                     .saturating_add(restricted_starter_claim_balance)
@@ -104,8 +109,8 @@ pub(super) fn build_player_agent_claim_snapshot(
             } else {
                 0
             };
-            let upkeep_runway_epochs = if blocked_reason.is_none() && quote.upkeep_per_epoch > 0 {
-                eligible_balance_after / quote.upkeep_per_epoch
+            let upkeep_runway_epochs = if blocked_reason.is_none() && upkeep_per_epoch > 0 {
+                u64::try_from(eligible_balance_after / upkeep_per_epoch).unwrap_or(u64::MAX)
             } else {
                 0
             };
@@ -140,9 +145,9 @@ pub(super) fn build_player_agent_claim_snapshot(
                 reputation_tier: quote.reputation_tier,
                 claim_cap: quote.claim_cap,
                 owned_claim_count: u8::try_from(owned_claims_count).unwrap_or(u8::MAX),
-                activation_fee_amount: quote.activation_fee_amount,
-                claim_bond_amount: quote.claim_bond_amount,
-                upkeep_per_epoch: quote.upkeep_per_epoch,
+                activation_fee_amount,
+                claim_bond_amount,
+                upkeep_per_epoch,
                 total_upfront_amount,
                 transferable_liquid_balance: liquid_main_token_balance,
                 restricted_starter_claim_balance,
@@ -256,8 +261,8 @@ pub(super) fn build_player_agent_claim_snapshot(
 fn build_slot_1_claim_choice_quote(
     state: &WorldState,
     primary_agent_id: &str,
-    total_upfront_amount: u64,
-    eligible_claim_balance: u64,
+    total_upfront_amount: u128,
+    eligible_claim_balance: u128,
     upkeep_runway_epochs: u64,
     grace_epochs: u64,
     claim_is_affordable: bool,
@@ -582,10 +587,10 @@ fn owned_claim_to_snapshot(
         target_agent_id: claim.target_agent_id.clone(),
         status: status.to_string(),
         upkeep_paid_through_epoch: claim.upkeep_paid_through_epoch,
-        upfront_restricted_spent_amount: claim.upfront_restricted_spent_amount,
-        upfront_liquid_spent_amount: claim.upfront_liquid_spent_amount,
-        claim_bond_locked_restricted_amount: claim.claim_bond_locked_restricted_amount,
-        claim_bond_locked_liquid_amount: claim.claim_bond_locked_liquid_amount,
+        upfront_restricted_spent_amount: into_u128(claim.upfront_restricted_spent_amount),
+        upfront_liquid_spent_amount: into_u128(claim.upfront_liquid_spent_amount),
+        claim_bond_locked_restricted_amount: into_u128(claim.claim_bond_locked_restricted_amount),
+        claim_bond_locked_liquid_amount: into_u128(claim.claim_bond_locked_liquid_amount),
         release_ready_at_epoch: claim.release_ready_at_epoch,
         release_ready_in_epochs,
         grace_deadline_epoch: claim.grace_deadline_epoch,
@@ -613,4 +618,8 @@ fn claim_status(claim: &AgentClaimState, current_epoch: u64) -> &'static str {
 
 fn agent_claim_epoch(time: u64, epoch_length_ticks: u64) -> u64 {
     time / epoch_length_ticks.max(1)
+}
+
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
 }

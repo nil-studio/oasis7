@@ -325,26 +325,91 @@ pub struct PlayerGameplayWaitResolutionQuote {
     pub alternative_unlock_condition: String,
 }
 
+mod decimal_u128_wire {
+    use serde::de::{self, Visitor};
+    use serde::{Deserializer, Serializer};
+    use std::fmt;
+
+    pub(super) fn serialize<S>(value: &u128, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&value.to_string())
+    }
+
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<u128, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct DecimalU128WireVisitor;
+
+        impl Visitor<'_> for DecimalU128WireVisitor {
+            type Value = u128;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a canonical decimal u128 string or non-negative integer")
+            }
+
+            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+                Ok(u128::from(value))
+            }
+
+            fn visit_u128<E>(self, value: u128) -> Result<Self::Value, E> {
+                Ok(value)
+            }
+
+            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                u128::try_from(value)
+                    .map_err(|_| E::custom("negative integer is not valid for u128 amount"))
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                if value.is_empty()
+                    || !value.bytes().all(|b| b.is_ascii_digit())
+                    || (value.len() > 1 && value.starts_with('0'))
+                {
+                    return Err(E::custom("expected canonical decimal u128 string"));
+                }
+                value
+                    .parse::<u128>()
+                    .map_err(|_| E::custom("decimal u128 overflow"))
+            }
+        }
+
+        deserializer.deserialize_any(DecimalU128WireVisitor)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerAgentClaimQuoteSnapshot {
     pub slot_index: u8,
     pub reputation_tier: u8,
     pub claim_cap: u8,
     pub owned_claim_count: u8,
-    pub activation_fee_amount: u64,
-    pub claim_bond_amount: u64,
-    pub upkeep_per_epoch: u64,
-    pub total_upfront_amount: u64,
-    #[serde(default)]
-    pub transferable_liquid_balance: u64,
-    #[serde(default)]
-    pub restricted_starter_claim_balance: u64,
-    #[serde(default)]
-    pub auto_restricted_starter_claim_amount: u64,
-    #[serde(default)]
-    pub eligible_claim_balance: u64,
-    #[serde(default)]
-    pub eligible_balance_after: u64,
+    #[serde(with = "decimal_u128_wire")]
+    pub activation_fee_amount: u128,
+    #[serde(with = "decimal_u128_wire")]
+    pub claim_bond_amount: u128,
+    #[serde(with = "decimal_u128_wire")]
+    pub upkeep_per_epoch: u128,
+    #[serde(with = "decimal_u128_wire")]
+    pub total_upfront_amount: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub transferable_liquid_balance: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub restricted_starter_claim_balance: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub auto_restricted_starter_claim_amount: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub eligible_claim_balance: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub eligible_balance_after: u128,
     #[serde(default)]
     pub upkeep_runway_epochs: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -412,14 +477,14 @@ pub struct PlayerAgentClaimOwnedSnapshot {
     pub target_agent_id: String,
     pub status: String,
     pub upkeep_paid_through_epoch: u64,
-    #[serde(default)]
-    pub upfront_restricted_spent_amount: u64,
-    #[serde(default)]
-    pub upfront_liquid_spent_amount: u64,
-    #[serde(default)]
-    pub claim_bond_locked_restricted_amount: u64,
-    #[serde(default)]
-    pub claim_bond_locked_liquid_amount: u64,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub upfront_restricted_spent_amount: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub upfront_liquid_spent_amount: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub claim_bond_locked_restricted_amount: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub claim_bond_locked_liquid_amount: u128,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_ready_at_epoch: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -451,13 +516,14 @@ pub struct PlayerAgentClaimSnapshot {
     pub reputation_tier: u8,
     pub claim_cap: u8,
     pub owned_claim_count: u8,
-    pub liquid_main_token_balance: u64,
-    #[serde(default)]
-    pub restricted_starter_claim_balance: u64,
-    #[serde(default)]
-    pub slot_1_auto_restricted_starter_claim_amount: u64,
-    #[serde(default)]
-    pub slot_1_eligible_claim_balance: u64,
+    #[serde(with = "decimal_u128_wire")]
+    pub liquid_main_token_balance: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub restricted_starter_claim_balance: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub slot_1_auto_restricted_starter_claim_amount: u128,
+    #[serde(default, with = "decimal_u128_wire")]
+    pub slot_1_eligible_claim_balance: u128,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_claim_quote: Option<PlayerAgentClaimQuoteSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -856,4 +922,36 @@ pub fn write_json_to_path<T: Serialize>(value: &T, path: &Path) -> Result<(), Pe
 pub fn read_json_from_path<T: DeserializeOwned>(path: &Path) -> Result<T, PersistError> {
     let data = fs::read(path)?;
     Ok(serde_json::from_slice(&data)?)
+}
+
+#[cfg(test)]
+mod decimal_u128_claim_snapshot_wire_tests {
+    use super::*;
+
+    #[test]
+    fn claim_snapshot_serializes_above_u64_max_as_decimal_strings_and_reads_legacy_numbers() {
+        let large: u128 = 10_000_000_000_000_000_000;
+        let snapshot = PlayerAgentClaimSnapshot {
+            claimer_agent_id: "agent-0".to_string(),
+            current_epoch: 1,
+            reputation_tier: 0,
+            claim_cap: 1,
+            owned_claim_count: 0,
+            liquid_main_token_balance: large,
+            restricted_starter_claim_balance: 325_000_000_000,
+            slot_1_auto_restricted_starter_claim_amount: 0,
+            slot_1_eligible_claim_balance: large + 325_000_000_000,
+            next_claim_quote: None,
+            first_chat_unlock_preview: None,
+            owned_claims: Vec::new(),
+        };
+        let encoded = serde_json::to_value(&snapshot).expect("encode u128 claim snapshot");
+        assert_eq!(
+            encoded["liquid_main_token_balance"],
+            serde_json::json!("10000000000000000000")
+        );
+        let roundtrip: PlayerAgentClaimSnapshot =
+            serde_json::from_value(encoded).expect("decode u128 claim snapshot");
+        assert_eq!(roundtrip, snapshot);
+    }
 }
