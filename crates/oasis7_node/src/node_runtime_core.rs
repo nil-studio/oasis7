@@ -138,11 +138,61 @@ enum LocalMainTokenActionSigningPayload<'a> {
     ),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LocalMainTokenWireAmount {
+    JsonNumber(u64),
+    DecimalString(u128),
+}
+
+impl LocalMainTokenWireAmount {
+    pub(crate) fn from_json_value(value: &JsonValue) -> Option<Self> {
+        if let Some(n) = value.as_u64() {
+            return Some(Self::JsonNumber(n));
+        }
+        let text = value.as_str()?;
+        oasis7_proto::budgeted_cbor::parse_canonical_decimal_u128(text)
+            .ok()
+            .map(Self::DecimalString)
+    }
+}
+
+impl Serialize for LocalMainTokenWireAmount {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::JsonNumber(n) => serializer.serialize_u64(n),
+            Self::DecimalString(v) => {
+                let mut digits = [0_u8; 39];
+                let mut start = digits.len();
+                let mut cur = v;
+                loop {
+                    start -= 1;
+                    digits[start] = b'0' + (cur % 10) as u8;
+                    cur /= 10;
+                    if cur == 0 {
+                        break;
+                    }
+                }
+                let text = std::str::from_utf8(&digits[start..]).expect("decimal u128 digits");
+                serializer.serialize_str(text)
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for LocalMainTokenWireAmount {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = JsonValue::deserialize(deserializer)?;
+        Self::from_json_value(&value).ok_or_else(|| {
+            serde::de::Error::custom("expected u64 JSON integer or canonical decimal u128 string")
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct LocalTransferMainTokenSigningData<'a> {
     from_account_id: &'a str,
     to_account_id: &'a str,
-    amount: u64,
+    amount: LocalMainTokenWireAmount,
     nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     asset_id: Option<&'a str>,
@@ -159,7 +209,7 @@ struct LocalTransferMainTokenSigningData<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     valid_until_unix_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    max_fee: Option<u64>,
+    max_fee: Option<LocalMainTokenWireAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fee_asset_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -192,7 +242,7 @@ struct LocalDistributeMainTokenTreasurySigningData {
 struct LocalTopUpRestrictedStarterClaimLiveopsPoolSigningData<'a> {
     controller_account_id: &'a str,
     top_up_id: &'a str,
-    amount: u64,
+    amount: LocalMainTokenWireAmount,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -214,7 +264,7 @@ struct LocalMainTokenGenesisAllocationPlan {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct LocalMainTokenTreasuryDistribution {
     account_id: String,
-    amount: u64,
+    amount: LocalMainTokenWireAmount,
 }
 
 impl fmt::Debug for NodeRuntime {
@@ -722,7 +772,7 @@ fn build_local_main_token_action_signing_action(
                     .ok_or_else(|| "transfer action missing to_account_id".to_string())?,
                 amount: data
                     .get("amount")
-                    .and_then(JsonValue::as_u64)
+                    .and_then(LocalMainTokenWireAmount::from_json_value)
                     .ok_or_else(|| "transfer action missing amount".to_string())?,
                 nonce: data
                     .get("nonce")
@@ -735,7 +785,13 @@ fn build_local_main_token_action_signing_action(
                 tx_version: data.get("tx_version").and_then(JsonValue::as_u64),
                 tx_type: data.get("tx_type").and_then(JsonValue::as_str),
                 valid_until_unix_ms: data.get("valid_until_unix_ms").and_then(JsonValue::as_i64),
-                max_fee: data.get("max_fee").and_then(JsonValue::as_u64),
+                max_fee: match data.get("max_fee") {
+                    None | Some(JsonValue::Null) => None,
+                    Some(raw) => Some(
+                        LocalMainTokenWireAmount::from_json_value(raw)
+                            .ok_or_else(|| "transfer action invalid max_fee".to_string())?,
+                    ),
+                },
                 fee_asset_id: data.get("fee_asset_id").and_then(JsonValue::as_str),
                 application_payload_hash: data
                     .get("application_payload_hash")
@@ -816,7 +872,7 @@ fn build_local_main_token_action_signing_action(
                         })?,
                     amount: data
                         .get("amount")
-                        .and_then(JsonValue::as_u64)
+                        .and_then(LocalMainTokenWireAmount::from_json_value)
                         .ok_or_else(|| {
                             "restricted claim liveops pool top-up action missing amount"
                                 .to_string()
