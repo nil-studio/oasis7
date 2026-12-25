@@ -881,7 +881,7 @@ impl World {
         manifest: &ModuleManifest,
         response: &AgentCommandResponse,
         effects: &[ModuleEffectIntent],
-    ) -> Result<(Vec<EscrowHoldEffectIntentV1>, Vec<(String, Vec<u8>)>), WorldError> {
+    ) -> Result<CollectedInstitutionEffects, WorldError> {
         let mut escrow_intents = Vec::new();
         let mut outbox_payloads = Vec::new();
         for effect in effects {
@@ -1060,6 +1060,9 @@ impl World {
     }
 }
 
+type OutboxNoticePayload = (String, Vec<u8>);
+type CollectedInstitutionEffects = (Vec<EscrowHoldEffectIntentV1>, Vec<OutboxNoticePayload>);
+
 struct CapabilityCommitAuditArgs<'a> {
     authorization_receipt_id: String,
     grant: CapabilityGrantV2,
@@ -1078,6 +1081,14 @@ struct CapabilityCommitAuditArgs<'a> {
     state_hash_before: String,
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
+#[path = "institution_migration_v1_test_support.rs"]
+mod institution_migration_v1_test_support;
+
+#[cfg(test)]
 #[path = "institution_migration_v1_tests.rs"]
 mod institution_migration_v1_tests;
+
+#[cfg(test)]
+#[path = "institution_migration_v1_report_tests.rs"]
+mod institution_migration_v1_report_tests;

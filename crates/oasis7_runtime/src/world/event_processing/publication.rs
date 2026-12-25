@@ -506,9 +506,9 @@ impl World {
             WorldEventBody::CapabilityAuthorization(
                 event @ CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. },
             ) if crate::institution_escrow::is_institution_migration_journal_key(key) => {
-                Some(PreparedEventStateDelta::InstitutionMigration(
+                Some(PreparedEventStateDelta::InstitutionMigration(Box::new(
                     self.prepare_raw_institution_migration_event(event, self.state.time)?,
-                ))
+                )))
             }
             WorldEventBody::CapabilityAuthorization(
                 event @ (CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }

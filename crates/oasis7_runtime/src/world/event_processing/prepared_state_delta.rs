@@ -63,7 +63,7 @@ pub(in crate::world::event_processing) enum PreparedEventStateDelta {
         super::super::super::durable_effect_outbox::PreparedDurableEffectOutboxEvent,
     ),
     InstitutionMigration(
-        super::super::super::institution_exemplar::PreparedInstitutionMigrationEvent,
+        Box<super::super::super::institution_exemplar::PreparedInstitutionMigrationEvent>,
     ),
     AgentIntent(super::super::super::agent_intent_publication::PreparedAgentIntent),
     EconomyData(super::super::super::economy_data_publication::PreparedEconomyDataEvent),
@@ -547,7 +547,7 @@ impl PreparedEventStateDelta {
             Self::CapabilityCommandCommit(prepared) => prepared.install(world),
             Self::CapabilityEffectReceipt(prepared) => prepared.install(world),
             Self::DurableEffectOutbox(prepared) => prepared.install_infallible(world),
-            Self::InstitutionMigration(prepared) => prepared.install_infallible(world),
+            Self::InstitutionMigration(prepared) => (*prepared).install_infallible(world),
             Self::AgentIntent(prepared) => prepared.install_infallible(&mut world.state),
             Self::EconomyData(prepared) => prepared.install_infallible(&mut world.state),
             Self::EconomicContract(prepared) => prepared.install_infallible(&mut world.state),

@@ -56,6 +56,11 @@ fn apply_agent_delta(
 
 pub struct KernelEscrowAdapter;
 
+pub type ReplayedEscrowSettlement = (
+    BTreeMap<String, AgentCell>,
+    BTreeMap<EscrowHoldKeyV1, EscrowSlotRecordV1>,
+);
+
 impl KernelEscrowAdapter {
     pub fn plan_command_escrow_intents(
         ctx: &EscrowPlanningContext<'_>,
@@ -216,13 +221,7 @@ impl KernelEscrowAdapter {
         expected_escrow_digest: &str,
         escrow_updates: &[EscrowSlotRecordV1],
         agent_escrow_deltas: &[AgentEscrowResourceDeltaV1],
-    ) -> Result<
-        (
-            BTreeMap<String, AgentCell>,
-            BTreeMap<EscrowHoldKeyV1, EscrowSlotRecordV1>,
-        ),
-        InstitutionEscrowError,
-    > {
+    ) -> Result<ReplayedEscrowSettlement, InstitutionEscrowError> {
         if derive_escrow_updates_digest_v1(escrow_updates)? != expected_escrow_digest {
             return Err(InstitutionEscrowError::invalid_field(
                 "escrow_digest",
