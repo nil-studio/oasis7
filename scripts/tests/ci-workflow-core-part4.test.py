@@ -913,6 +913,23 @@ class RulePlanShortTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(dict(row,**bad),257,1,True,True)
 
+    def test_frame_samples_require_paired_releases_and_actual_reservation_route(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        check = self.load_probe(job)["check_frames"]
+        h = dict(frame_calls=258, preparation_reserves=264, artifact_reserves=250, batches=1,
+                 indexed_reservations=267, sampled_frames=2, sampled_frame_releases=2,
+                 preparation_work_calls=3000, sampled_work_calls=2, direct_charge=True,
+                 sampled_frame_reserve_ns=187, sampled_frame_release_ns=71, sampled_clock_ns=20,
+                 paired_reserve=True)
+        check(h,True,"paired")
+        check(dict(h,frame_calls=257,sampled_frames=1,sampled_frame_releases=1,
+                   paired_reserve=False),False,"split")
+        for bad in (dict(frame_calls=249),dict(frame_calls=265),dict(sampled_frames=1),
+                    dict(sampled_frame_releases=1),dict(sampled_work_calls=0),dict(sampled_clock_ns=-1),
+                    dict(indexed_reservations=1),dict(direct_charge=False),dict(paired_reserve=False)):
+            with self.assertRaises(ValueError):
+                check(dict(h,**bad),True,"bad")
+
     def test_direct_sizing_keeps_debits_fixed_and_checks_the_measured_arm(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         scope = self.load_probe(job)

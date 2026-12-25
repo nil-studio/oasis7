@@ -66,7 +66,7 @@ impl<'b, A: CanonicalCborAllocator, C: FnMut() -> bool> Parser<'b, '_, '_, A, C>
         if self.engine.depth >= self.engine.work.max_depth {
             return Err(Error::ResourceLimited("key model depth"));
         }
-        let _frame = self.engine.allocator.reserve(512)?;
+        let _frame = self.engine.allocator.reserve_frame(512)?;
         self.engine.depth += 1;
         let result = self.item();
         self.engine.depth -= 1;

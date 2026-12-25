@@ -76,6 +76,20 @@ pub trait CanonicalCborAllocator {
         Ok(())
     }
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError>;
+
+    /// Scope a codec frame separately from key storage. A diagnostic wrapper
+    /// must retain the original charge until drop. Never enlarge Self::Charge
+    /// for instrumentation: its size participates in key admission.
+    #[doc(hidden)]
+    fn reserve_frame(
+        &self,
+        bytes: usize,
+    ) -> Result<impl Sized + use<Self>, CanonicalCborStreamError>
+    where
+        Self: Sized,
+    {
+        self.reserve(bytes)
+    }
 }
 /// Work includes key discovery/replay and every output attempt, including
 /// Interrupted retries. bytes_remaining covers output plus discovered/selected
@@ -330,12 +344,12 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> Engine<'_, A, C> {
         self.head(out, 3, value.len() as u64)?;
         self.emit(out, value.as_bytes())
     }
-    fn frame(&mut self, depth: usize) -> Result<A::Charge, Error> {
+    fn frame(&mut self, depth: usize) -> Result<impl Sized + use<A, C>, Error> {
         self.step()?;
         if depth >= self.work.max_depth {
             return Err(Error::ResourceLimited("depth"));
         }
-        self.allocator.reserve(512)
+        self.allocator.reserve_frame(512)
     }
 
     // Mirror the sequence count pass, then each selected primitive. The

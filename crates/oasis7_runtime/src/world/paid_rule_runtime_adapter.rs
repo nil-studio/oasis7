@@ -199,6 +199,11 @@ impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, 
         host::request_artifact()
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    fn reserve_frame(&self, bytes: usize) -> Result<impl Sized + use<B>, CanonicalCborStreamError> {
+        host::meter_frame(|| self.reserve(bytes))
+    }
+
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
         if self.is_stopped() {
             self.record::<()>(Err(PortError::Cancelled.into()));
