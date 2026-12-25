@@ -140,18 +140,15 @@ fn local_inventory_pages_are_fresh_bounded_and_bound_to_original_owner() {
     assert_eq!(second.objects.len(), 1);
     let corrupted = &second.objects[0].digest;
     fs::write(root.join(corrupted), b"corrupt original").unwrap();
-    assert!(
-        endpoint
-            .storage_logical_inventory_page(Some(&cursor))
-            .is_err()
+    assert_storage_maintenance_err(
+        &endpoint.storage_logical_inventory_page(Some(&cursor)),
+        "endpoint .storage_logical_inventory_page(Some(&cursor))",
     );
     drop(endpoint);
     let mut reopened = fixture.endpoint(EndpointRole::Primary);
-    assert!(
-        reopened
-            .storage_logical_inventory_page(Some(&cursor))
-            .is_err(),
-        "reopened owner cannot reuse an old session cursor"
+    assert_storage_maintenance_err(
+        &reopened.storage_logical_inventory_page(Some(&cursor)),
+        "reopened owner cannot reuse an old session cursor",
     );
 }
 
@@ -226,4 +223,20 @@ fn sequential_authenticated_head_rpcs_observe_readiness_without_poll_sleep() {
     );
     // Latency is observation evidence, not a tight wall-clock gate on shared CI.
     // The separate socket tests require actual readiness and timeout outcomes.
+}
+
+fn assert_storage_maintenance_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -319,9 +319,9 @@ fn v3_migration_resume_proves_competing_migration_and_rejects_request_id_reuse()
         },
         original_migration_receipt: None,
     };
-    assert!(
-        recover_migration_resume_v3(old, requested_policy, &expected_query, reused_id_bundle,)
-            .is_err()
+    assert_migration_resume_err(
+        &recover_migration_resume_v3(old, requested_policy, &expected_query, reused_id_bundle),
+        "recover_migration_resume_v3(old, requested_policy, &expected_query, r...",
     );
 }
 
@@ -355,13 +355,12 @@ fn migration_resume_proves_old_request_absent_after_v2_policy_rotation_wins() {
         rotated_state.anchor().revision,
         original_state.anchor().revision + 1
     );
-    assert!(
-        VerifiedFullSyncIssuerStateV2::from_committed_records(
+    assert_migration_resume_err(
+        &VerifiedFullSyncIssuerStateV2::from_committed_records(
             old_policy.clone(),
             rotated_state.records().to_vec(),
-        )
-        .is_err(),
-        "serving restore must retain the configured-policy generation fence"
+        ),
+        "serving restore must retain the configured-policy generation fence",
     );
     assert_eq!(
         VerifiedFullSyncIssuerStateV2::from_committed_records(
@@ -499,6 +498,22 @@ fn migration_resume_proves_old_request_absent_after_rotated_v2_then_competing_v3
         }
         FullSyncIssuerMigrationResumeResultV3::NotCommittedV2 { .. } => {
             panic!("the witness reports V3 mode after B's migration")
+        }
+    }
+}
+
+fn assert_migration_resume_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

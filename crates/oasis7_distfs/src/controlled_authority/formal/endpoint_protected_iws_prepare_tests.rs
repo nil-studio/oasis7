@@ -63,10 +63,9 @@ pub(in super::super) fn exercise_iws_prepare(
     let mut server =
         FormalEndpointServer::new_with_frame_admission(open(), timeout, frame(1 << 34)).unwrap();
     let missing_namespace = pages.join("absent-page-store");
-    assert!(
-        server
-            .open_iws_page_store(&missing_namespace, budgets.clone())
-            .is_err()
+    assert_protected_iws_prepare_err(
+        &server.open_iws_page_store(&missing_namespace, budgets.clone()),
+        "server .open_iws_page_store(&missing_namespace, budgets.clone())",
     );
     assert!(!missing_namespace.exists());
     server.open_iws_page_store(pages, budgets.clone()).unwrap();
@@ -178,7 +177,7 @@ pub(in super::super) fn exercise_iws_prepare(
             error.to_string().contains("deadline") || error.to_string().contains("cancelled"),
             "{error:?}"
         );
-        assert!(peer.join().unwrap().is_err());
+        assert_protected_iws_prepare_err(&peer.join().unwrap(), "peer.join().unwrap()");
     });
     drop(expired);
 
@@ -194,4 +193,20 @@ pub(in super::super) fn exercise_iws_prepare(
         exchange(&mut legacy, &listener, || client.query(&request)).unwrap(),
         FormalQueryOutcomeV1::NotRecorded
     ));
+}
+
+fn assert_protected_iws_prepare_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

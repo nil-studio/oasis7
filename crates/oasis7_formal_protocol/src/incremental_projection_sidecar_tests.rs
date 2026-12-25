@@ -121,22 +121,22 @@ fn sidecar_reads_real_originals_and_retains_exact_head_core_and_work_binding() {
         .unwrap();
     assert!(s.memory.used() > before);
     let other_work = work();
-    assert!(
-        paid.validate_context(
+    assert_projection_sidecar_err(
+        &paid.validate_context(
             &s.commit,
             &core,
             &mut FormalBoundedContextV1::new(&s.memory, &other_work, &mut stop),
-        )
-        .is_err()
+        ),
+        "paid.validate_context( &s.commit, &core, &mut FormalBoundedContextV1:...",
     );
     let other_pool = MemoryBudget::new(32 << 20, 0).unwrap();
-    assert!(
-        paid.validate_context(
+    assert_projection_sidecar_err(
+        &paid.validate_context(
             &s.commit,
             &core,
             &mut FormalBoundedContextV1::new(&other_pool, &meter, &mut stop),
-        )
-        .is_err()
+        ),
+        "paid.validate_context( &s.commit, &core, &mut FormalBoundedContextV1:...",
     );
     drop(paid);
     assert_eq!(s.memory.used(), before);
@@ -302,4 +302,20 @@ fn sidecar_codec_preserves_opaque_json_bytes_and_rejects_size_and_work_failures(
     ));
     assert_eq!(calls, 3);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_projection_sidecar_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

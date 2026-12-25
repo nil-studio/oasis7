@@ -190,14 +190,13 @@ fn v3_migration_uses_active_v2_manager_and_fences_retired_issuer_keys() {
 
     let (old_manager_migration, old_manager_observation) =
         migration(&active_v2_policy, &state, &fresh_v3_policy, 231, 2);
-    assert!(
-        state
-            .prepare_migration_v3(
-                fresh_v3_policy,
-                old_manager_migration,
-                &old_manager_observation,
-            )
-            .is_err()
+    assert_issuer_key_reuse_err(
+        &state.prepare_migration_v3(
+            fresh_v3_policy,
+            old_manager_migration,
+            &old_manager_observation,
+        ),
+        "state .prepare_migration_v3( fresh_v3_policy, old_manager_migration, ...",
     );
 
     let reused_v3_policy = v3_policy_with_lease_signer(&active_v2_policy, 3);
@@ -206,14 +205,28 @@ fn v3_migration_uses_active_v2_manager_and_fences_retired_issuer_keys() {
     reused_old_issuer_migration
         .verify(&active_v2_policy, &reused_v3_policy)
         .expect("active manager signature and root-signed policy must be valid");
-    assert!(
-        state
-            .prepare_migration_v3(
-                reused_v3_policy,
-                reused_old_issuer_migration,
-                &reused_observation,
-            )
-            .is_err(),
-        "V3 must not reuse a V2 issuer key retired by the verified prefix"
+    assert_issuer_key_reuse_err(
+        &state.prepare_migration_v3(
+            reused_v3_policy,
+            reused_old_issuer_migration,
+            &reused_observation,
+        ),
+        "V3 must not reuse a V2 issuer key retired by the verified prefix",
     );
+}
+
+fn assert_issuer_key_reuse_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

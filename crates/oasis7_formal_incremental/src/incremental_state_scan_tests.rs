@@ -182,10 +182,9 @@ fn nested_walk_spends_the_parent_leaf_allowance_and_scan_io() {
                     Err(StateScanError::ResourceLimited)
                 ));
                 let after_child_rejection = source.reads.get();
-                assert!(
-                    reader
-                        .read_node(&outer.node_root, STATE_MAX_PAGE_BYTES)
-                        .is_err()
+                assert_incremental_state_scan_err(
+                    &reader.read_node(&outer.node_root, STATE_MAX_PAGE_BYTES),
+                    "reader .read_node(&outer.node_root, STATE_MAX_PAGE_BYTES)",
                 );
                 assert_eq!(source.reads.get(), after_child_rejection);
                 Ok::<_, StateScanError<()>>(())
@@ -222,10 +221,9 @@ fn caught_nested_cancellation_is_sticky_and_blocks_more_source_reads() {
                 Err(StateScanError::Cancelled)
             ));
             let after_cancel = source.reads.get();
-            assert!(
-                reader
-                    .read_node(&outer.node_root, STATE_MAX_PAGE_BYTES)
-                    .is_err()
+            assert_incremental_state_scan_err(
+                &reader.read_node(&outer.node_root, STATE_MAX_PAGE_BYTES),
+                "reader .read_node(&outer.node_root, STATE_MAX_PAGE_BYTES)",
             );
             assert_eq!(source.reads.get(), after_cancel);
             Ok::<_, StateScanError<()>>(())
@@ -392,7 +390,10 @@ fn authenticated_wrong_path_depth_namespace_count_and_missing_page_fail() {
         } else {
             source.nodes.remove(&root.node_root);
         }
-        assert!(scan(&root, &source, &mut io(), |_| Ok::<_, ()>(()), || false).is_err());
+        assert_incremental_state_scan_err(
+            &scan(&root, &source, &mut io(), |_| Ok::<_, ()>(()), || false),
+            "scan(&root, &source, &mut io(), |_| Ok::<_, ()>(()), || false)",
+        );
     }
 }
 #[test]
@@ -451,8 +452,8 @@ fn caught_source_unwind_does_not_refund_scan_admission() {
     let (root, source) = source(&[b"a"]);
     let mut io = io();
     let before = source.memory.used();
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    assert_incremental_state_scan_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             StateScanContext {
                 source: &Panics(&source),
                 memory: &source.memory,
@@ -460,8 +461,8 @@ fn caught_source_unwind_does_not_refund_scan_admission() {
                 io: &mut io,
             }
             .visit_entries(&root, |_| Ok::<_, ()>(()), || false)
-        }))
-        .is_err()
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { StateScanC...",
     );
     assert_eq!(io.nodes_remaining, 9999);
     assert_eq!(
@@ -519,3 +520,19 @@ mod lookup_and_page_tests;
 
 #[path = "incremental_state_scoped_reader_tests.rs"]
 mod scoped_reader_tests;
+
+fn assert_incremental_state_scan_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

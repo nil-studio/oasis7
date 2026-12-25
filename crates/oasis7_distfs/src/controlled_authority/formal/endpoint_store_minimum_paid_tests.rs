@@ -50,7 +50,7 @@ fn paid_minimum_keeps_real_skip_bytes_owners_and_continuing_work() {
         assert!(spent > 0);
         let debit = work.remaining_read_bytes() - (spent - 1);
         work.consume_read_bytes(debit, &mut || false).unwrap();
-        assert!(run().is_err());
+        assert_store_minimum_paid_err(&run(), "run()");
         assert_eq!(work.remaining_read_bytes(), 0);
         assert!(!child_active(&work, &pool));
         assert_eq!(pool.used(), 0);
@@ -277,7 +277,10 @@ fn remote_minimum_borrows_original_witness_and_preserves_signed_bridge() {
         );
         let mut bad_hot = bytes.clone();
         bad_hot[0] ^= 1;
-        assert!(Store::verify_remote_minimum(&bad_hot, key, min, &witness).is_err());
+        assert_store_minimum_paid_err(
+            &Store::verify_remote_minimum(&bad_hot, key, min, &witness),
+            "Store::verify_remote_minimum(&bad_hot, key, min, &witness)",
+        );
     });
 }
 
@@ -413,4 +416,20 @@ fn paid_remote_hot_without_ancestry_retains_owner() {
         assert_eq!(pool.used(), 0);
         assert!(!child_active(&work, &pool));
     });
+}
+
+fn assert_store_minimum_paid_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

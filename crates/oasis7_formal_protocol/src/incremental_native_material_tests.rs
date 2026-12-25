@@ -146,11 +146,10 @@ fn missing_substituted_and_individually_valid_but_wrong_whole_component_fail() {
 #[test]
 fn admission_cancel_pool_and_one_less_object_or_bytes_never_return_marker() {
     let (base_native, base_raw) = native();
+    let base_bytes = base_native.encode().unwrap();
+    let length = base_bytes.len() as u64 + base_raw.iter().map(|b| b.len() as u64).sum::<u64>();
     for mode in 0..7 {
-        let (native, raw) = (base_native.clone(), base_raw.clone());
-        let bytes = native.encode().unwrap();
-        let length = bytes.len() as u64 + raw.iter().map(|b| b.len() as u64).sum::<u64>();
-        let (s, mut objects, core) = prepared(bytes, raw);
+        let (s, mut objects, core) = prepared(base_bytes.clone(), base_raw.clone());
         let before_reads = objects.reads;
         let mut quota = budget();
         quota.objects_remaining = 4;
