@@ -44,7 +44,7 @@ pub(super) fn types(model: &Model) -> Result<BTreeSet<String>, String> {
         .into_iter()
         .filter(|name| {
             // DecimalU64 has existing reviewed owner-local manual adapters.
-            name != "DecimalU64"
+            !matches!(name.as_str(), "DecimalU64" | "DecimalU128")
                 && !model.types[name].0.starts_with("crates/oasis7_world_state")
                 && !model.types[name]
                     .0
@@ -56,7 +56,10 @@ pub(super) fn types(model: &Model) -> Result<BTreeSet<String>, String> {
 pub(super) fn verify(model: &Model) -> Result<(), String> {
     for name in types(model)? {
         let (file, decl) = &model.types[&name];
-        let manual = matches!(name.as_str(), "MaterialLedgerId" | "DecimalU64");
+        let manual = matches!(
+            name.as_str(),
+            "MaterialLedgerId" | "DecimalU64" | "DecimalU128"
+        );
         let path = if manual {
             PathBuf::from("crates/oasis7_client_api/src/action_seed/mod.rs")
         } else {

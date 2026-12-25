@@ -23,7 +23,7 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
             .graph
             .verify_export(path, &name, &model.name(&name)?)?;
         model.graph.verify_derives(path, decl.attributes())?;
-        if ["GeoPos", "DecimalU64", "MaterialLedgerId"].contains(&name.as_str()) {
+        if ["GeoPos", "DecimalU64", "DecimalU128", "MaterialLedgerId"].contains(&name.as_str()) {
             continue;
         }
         if !Model::derived(decl, "Deserialize") {

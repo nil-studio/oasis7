@@ -156,6 +156,46 @@ impl<'de> Deserialize<'de> for DecimalU64 {
     }
 }
 
+/// Lossless JSON and CBOR decimal representation for 128-bit token amounts (`decimals = 9`).
+// dark: #10865
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DecimalU128(pub u128);
+
+impl DecimalU128 {
+    // dark: #10865
+    pub const fn get(self) -> u128 {
+        self.0
+    }
+}
+
+impl Serialize for DecimalU128 {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut digits = [0u8; 39];
+        let mut start = digits.len();
+        let mut value = self.0;
+        loop {
+            start -= 1;
+            digits[start] = b'0' + (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                break;
+            }
+        }
+        serializer.serialize_str(std::str::from_utf8(&digits[start..]).expect("decimal digits"))
+    }
+}
+
+impl<'de> Deserialize<'de> for DecimalU128 {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        let number = value.parse::<u128>().map_err(de::Error::custom)?;
+        if number.to_string() != value {
+            return Err(de::Error::custom("expected canonical decimal u128 string"));
+        }
+        Ok(Self(number))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActorProofV1 {
@@ -229,6 +269,44 @@ mod decimal_stack_serialization_tests {
                 serde_cbor::to_vec(&DecimalU64(value)).unwrap(),
                 serde_cbor::to_vec(&original).unwrap()
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod decimal_u128_tests {
+    use super::DecimalU128;
+
+    #[test]
+    fn decimal_u128_roundtrips_json_and_cbor_and_rejects_noncanonical() {
+        for value in [
+            0_u128,
+            u128::from(u64::MAX),
+            10_000_000_000_000_000_000_u128,
+            u128::MAX,
+        ] {
+            let wrapped = DecimalU128(value);
+            assert_eq!(wrapped.get(), value);
+            let json = serde_json::to_vec(&wrapped).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<DecimalU128>(&json).unwrap(),
+                wrapped
+            );
+            let cbor = serde_cbor::to_vec(&wrapped).unwrap();
+            assert_eq!(
+                serde_cbor::from_slice::<DecimalU128>(&cbor).unwrap(),
+                wrapped
+            );
+        }
+        for invalid in [
+            r#""""#,
+            r#""00""#,
+            r#""01""#,
+            r#""+1""#,
+            r#""-1""#,
+            r#""340282366920938463463374607431768211456""#,
+        ] {
+            assert!(serde_json::from_str::<DecimalU128>(invalid).is_err());
         }
     }
 }

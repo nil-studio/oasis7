@@ -287,7 +287,7 @@ fn render_source(
         let domain_serializer = source_root == "WorldEvent" && name == "DomainEvent";
         if !Model::derived(declaration, "Serialize")
             && !domain_serializer
-            && !["Action", "DecimalU64", "MaterialLedgerId"].contains(&name.as_str())
+            && !["Action", "DecimalU64", "DecimalU128", "MaterialLedgerId"].contains(&name.as_str())
         {
             return Err(format!("unreviewed Action JSON serializer {name}"));
         }

@@ -370,9 +370,8 @@ impl Audit<'_> {
                 self.constructor(&kind, "default", true, vec![], depth)
             }
             "String" | "Vec" | "VecDeque" | "BTreeMap" | "Option" => Ok(Plan::node(depth)),
-            "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "bool" => {
-                Ok(Plan::node(depth))
-            }
+            "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32" | "i64"
+            | "bool" => Ok(Plan::node(depth)),
             _ => {
                 let (file, st) = self.schema(&kind)?;
                 let decl = &self.model.types[&kind].1;
@@ -539,7 +538,8 @@ impl Audit<'_> {
             Expr::Lit(lit)
                 if matches!(lit.lit, syn::Lit::Int(_) | syn::Lit::Bool(_))
                     && [
-                        "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "bool",
+                        "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64",
+                        "bool",
                     ]
                     .contains(&kind.as_str()) =>
             {
