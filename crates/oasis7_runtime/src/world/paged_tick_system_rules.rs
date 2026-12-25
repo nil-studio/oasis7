@@ -354,7 +354,7 @@ where
             ctx.charge_work(current.len() as u64, 0)?;
             for claim in current.values() {
                 if claim.reclaimed_at.is_some()
-                    || !claim.lease_until_tick.is_some_and(|until| now > until)
+                    || claim.lease_until_tick.is_none_or(|until| now <= until)
                 {
                     continue;
                 }

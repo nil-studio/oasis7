@@ -353,7 +353,14 @@ impl WorldState {
             )));
         }
         let (location_id, site_owner, site_authorized) = resolve_active_site_scope(self, site_id)?;
-        if site_owner != maker_agent_id && !site_authorized.iter().any(|id| id == maker_agent_id) {
+        let is_bound_micro_depot = registry
+            .site_environments
+            .get(site_id)
+            .is_some_and(|env| env.is_micro_depot);
+        if !is_bound_micro_depot
+            && site_owner != maker_agent_id
+            && !site_authorized.iter().any(|id| id == maker_agent_id)
+        {
             return Err(invalid_state(format!(
                 "maker `{maker_agent_id}` lacks authority on site `{site_id}`"
             )));
@@ -374,11 +381,7 @@ impl WorldState {
                 "site `{site_id}` active escrow beacon cap reached ({active_at_site}/{MAX_ACTIVE_ESCROW_BEACONS_PER_SITE})"
             )));
         }
-        let is_micro_depot = registry
-            .site_environments
-            .get(site_id)
-            .is_some_and(|env| env.is_micro_depot)
-            || site_id.contains("depot");
+        let is_micro_depot = is_bound_micro_depot || site_id.contains("depot");
         let mut staged = self.clone();
         let mut events = Vec::new();
         let locked_escrow_balance = match side {
