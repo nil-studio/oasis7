@@ -104,6 +104,9 @@ impl DomainEvent {
             DomainEvent::MainTokenTransferred {
                 from_account_id, ..
             } => Some(from_account_id.as_str()),
+            DomainEvent::MainTokenTreasuryFunded {
+                funder_account_id, ..
+            } => Some(funder_account_id.as_str()),
             DomainEvent::MainTokenEpochIssued { .. } => None,
             DomainEvent::MainTokenFeeSettled { .. } => None,
             DomainEvent::MainTokenPolicyUpdateScheduled { .. } => None,

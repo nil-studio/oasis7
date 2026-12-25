@@ -197,6 +197,21 @@ impl PreparedMainTokenMonetaryEvent {
                 nonce,
                 ..
             } => out.prepare_transfer(read, from_account_id, to_account_id, *amount, *nonce)?,
+            DomainEvent::MainTokenTreasuryFunded {
+                funding_id,
+                funder_account_id,
+                target_bucket_id,
+                amount,
+                nonce,
+                ..
+            } => out.prepare_fund_treasury(
+                read,
+                funding_id,
+                funder_account_id,
+                target_bucket_id,
+                *amount,
+                *nonce,
+            )?,
             DomainEvent::MainTokenEpochIssued {
                 epoch_index,
                 inflation_rate_bps,
@@ -552,6 +567,93 @@ impl PreparedMainTokenMonetaryEvent {
         Ok(())
     }
 
+    // dark: #10864
+    fn prepare_fund_treasury(
+        &mut self,
+        read: &MonetaryRead<'_>,
+        funding_id: &str,
+        funder_account_id: &str,
+        target_bucket_id: &str,
+        amount: u64,
+        nonce: u64,
+    ) -> Result<(), WorldError> {
+        let funding_id = funding_id.trim();
+        let funder = funder_account_id.trim();
+        let bucket = target_bucket_id.trim();
+        if funding_id.is_empty() {
+            return Err(invalid("main token treasury funding_id cannot be empty"));
+        }
+        if funder.is_empty() {
+            return Err(invalid(
+                "main token treasury funder_account_id cannot be empty",
+            ));
+        }
+        if oasis7_world_state_records::parse_main_token_treasury_recipient(funder).is_some() {
+            return Err(invalid(format!(
+                "main token treasury funder_account_id cannot be a direct treasury recipient: {funder}"
+            )));
+        }
+        if !oasis7_world_state_records::is_main_token_genesis_direct_treasury_bucket(bucket) {
+            return Err(invalid(format!(
+                "main token treasury funding target_bucket_id is not an allowed runtime treasury bucket: {bucket}"
+            )));
+        }
+        if amount == 0 {
+            return Err(invalid("main token treasury funding amount must be > 0"));
+        }
+        if nonce == 0 {
+            return Err(invalid("main token treasury funding nonce must be > 0"));
+        }
+        if let Some(last) = read
+            .edits
+            .transfers
+            .get(funder)
+            .or_else(|| read.base.main_token_transfer_nonces.get(funder))
+            && nonce <= *last
+        {
+            return Err(invalid(format!(
+                "main token treasury funding nonce replay: funder_account_id={funder} nonce={nonce} last_nonce={last}"
+            )));
+        }
+        let mut source = (read.account)(funder).cloned().ok_or_else(|| {
+            invalid(format!(
+                "main token treasury funder account not found: {funder}"
+            ))
+        })?;
+        if source.account_id != funder {
+            return Err(invalid(format!(
+                "main token treasury funder account key mismatch: key={funder} value={}",
+                source.account_id
+            )));
+        }
+        if source.liquid_balance < amount {
+            return Err(invalid(format!(
+                "main token treasury funder liquid balance insufficient: funder_account_id={funder} balance={} amount={amount}",
+                source.liquid_balance
+            )));
+        }
+        let mut supply = read.supply.clone();
+        if supply.circulating_supply < amount {
+            return Err(invalid(format!(
+                "main token circulating supply insufficient for treasury funding: circulating={} amount={amount}",
+                supply.circulating_supply
+            )));
+        }
+        source.liquid_balance -= amount;
+        supply.circulating_supply -= amount;
+        let next_treasury = (read.treasury)(bucket).checked_add(amount).ok_or_else(|| {
+            invalid(format!(
+                "main token treasury balance overflow: bucket={bucket} amount={amount}"
+            ))
+        })?;
+        self.balances.insert(funder.to_string(), source);
+        self.treasury_balances
+            .insert(bucket.to_string(), next_treasury);
+        self.transfer_nonces.insert(funder.to_string(), nonce);
+        self.supply = Some(supply);
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn prepare_epoch(
         &mut self,
@@ -703,6 +805,9 @@ impl PreparedMainTokenMonetaryEvent {
             DomainEvent::MainTokenTransferred {
                 from_account_id, ..
             } => Some(from_account_id),
+            DomainEvent::MainTokenTreasuryFunded {
+                funder_account_id, ..
+            } => Some(funder_account_id),
             _ => None,
         };
         let mut out = BTreeMap::new();

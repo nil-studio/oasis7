@@ -28,6 +28,14 @@ pub(super) enum TokenClaimsView<'a> {
         asset_id: &'a Option<String>,
         memo: &'a Option<String>,
     },
+    MainTokenTreasuryFunded {
+        funding_id: &'a String,
+        funder_account_id: &'a String,
+        target_bucket_id: &'a String,
+        amount: &'a u64,
+        nonce: &'a u64,
+        memo: &'a Option<String>,
+    },
     MainTokenEpochIssued {
         epoch_index: &'a u64,
         inflation_rate_bps: &'a u32,
@@ -236,6 +244,21 @@ impl<'a> TokenClaimsView<'a> {
                 amount,
                 nonce,
                 asset_id,
+                memo,
+            },
+            DomainEvent::MainTokenTreasuryFunded {
+                funding_id,
+                funder_account_id,
+                target_bucket_id,
+                amount,
+                nonce,
+                memo,
+            } => Self::MainTokenTreasuryFunded {
+                funding_id,
+                funder_account_id,
+                target_bucket_id,
+                amount,
+                nonce,
                 memo,
             },
             DomainEvent::MainTokenEpochIssued {

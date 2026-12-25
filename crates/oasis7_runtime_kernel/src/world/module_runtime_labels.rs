@@ -69,6 +69,7 @@ pub fn event_kind_label(body: &WorldEventBody) -> &'static str {
             }
             DomainEvent::MainTokenVestingClaimed { .. } => "domain.main_token.vesting_claimed",
             DomainEvent::MainTokenTransferred { .. } => "domain.main_token.transferred",
+            DomainEvent::MainTokenTreasuryFunded { .. } => "domain.main_token.treasury_funded",
             DomainEvent::MainTokenEpochIssued { .. } => "domain.main_token.epoch_issued",
             DomainEvent::MainTokenFeeSettled { .. } => "domain.main_token.fee_settled",
             DomainEvent::MainTokenPolicyUpdateScheduled { .. } => {

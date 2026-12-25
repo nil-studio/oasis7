@@ -802,6 +802,14 @@ ModuleTickScheduleUpdated{
 instance_id:String,
 next_tick:Option<u64>,
 },
+MainTokenTreasuryFunded{
+funding_id:String,
+funder_account_id:String,
+target_bucket_id:String,
+amount:u64,
+nonce:u64,
+memo:Option<String>,
+},
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: EconomicContractFulfillmentKind
@@ -832,16 +840,4 @@ Module{
 module_id:String,
 },
 System,
-});
-
-// Source: crates/oasis7_world_state_records/src/effect.rs :: EffectReceipt
-owned_struct!(crate::effect::EffectReceipt,{
-birth_era:Option<u64>,
-world:Option<oasis7_formal_protocol::controlled_authority::formal::types::FormalWorldIdentityV1>,
-intent_payload_digest:Option<String>,
-intent_id:String,
-status:String,
-payload:serde_json::Value,
-cost_cents:Option<u64>,
-signature:Option<crate::effect::ReceiptSignature>,
 });

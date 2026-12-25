@@ -221,6 +221,7 @@ ProductProfileGoverned{operator_agent_id:(&'a str,text,text),proposal_id:(u64,sc
 RecipeProfileGoverned{operator_agent_id:(&'a str,text,text),proposal_id:(u64,scalar,scalar),profile:(&'a oasis7_agent_api::RecipeProfileV1,graph,graph),},
 FactoryProfileGoverned{operator_agent_id:(&'a str,text,text),proposal_id:(u64,scalar,scalar),profile:(&'a oasis7_agent_api::FactoryProfileV1,graph,graph),},
 ModuleTickScheduleUpdated{instance_id:(&'a str,text,text),next_tick:(&'a Option<u64>,graph,graph),},
+MainTokenTreasuryFunded{funding_id:(&'a str,text,text),funder_account_id:(&'a str,text,text),target_bucket_id:(&'a str,text,text),amount:(u64,scalar,scalar),nonce:(u64,scalar,scalar),memo:(Option<&'a str>,optional_text,optional_text),},
 });
 tick_enum_parts_from!(DomainEventParts,crate::events::DomainEvent,{
 WorldRuleCommitted{action_id=>*action_id,
@@ -813,6 +814,12 @@ proposal_id=>*proposal_id,
 profile=>profile,
 },ModuleTickScheduleUpdated{instance_id=>instance_id.as_str(),
 next_tick=>next_tick,
+},MainTokenTreasuryFunded{funding_id=>funding_id.as_str(),
+funder_account_id=>funder_account_id.as_str(),
+target_bucket_id=>target_bucket_id.as_str(),
+amount=>*amount,
+nonce=>*nonce,
+memo=>memo.as_deref(),
 },});
 pub struct EffectIntentParts<'a> {
     pub birth_era: &'a Option<u64>,
@@ -1061,37 +1068,3 @@ node_id=>node_id.as_str(),
 revoked_at_epoch=>*revoked_at_epoch,
 reason=>reason.as_str(),
 },});
-pub struct ManifestParts<'a> {
-    pub version: u64,
-    pub content: &'a serde_json::Value,
-}
-impl<'a> ManifestParts<'a> {
-    pub(in crate::control_page_cbor::typed_owned_graph) fn allocation(
-        &self,
-        w: &mut Work<'_, '_, impl FnMut() -> bool>,
-        d: usize,
-    ) -> Result<usize> {
-        w.visit(d)?;
-        let Self { version, content } = self;
-        let n = 0usize;
-        let n = add(n, part_measure!(version, scalar, w, d + 1)?)?;
-        let n = add(n, part_measure!(content, graph, w, d + 1)?)?;
-        Ok(n)
-    }
-    pub(in crate::control_page_cbor::typed_owned_graph) fn build(
-        self,
-    ) -> crate::manifest::Manifest {
-        crate::manifest::Manifest {
-            version: part_build!(self.version, scalar),
-            content: part_build!(self.content, graph),
-        }
-    }
-}
-impl<'a> ManifestParts<'a> {
-    pub fn borrow_fields(source: &'a crate::manifest::Manifest) -> Self {
-        Self {
-            version: source.version,
-            content: (&source.content),
-        }
-    }
-}

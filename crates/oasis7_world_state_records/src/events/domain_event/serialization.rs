@@ -437,6 +437,10 @@ impl Tag {
         index: 104,
         name: "ModuleTickScheduleUpdated",
     };
+    const MAIN_TOKEN_TREASURY_FUNDED: Self = Self {
+        index: 105,
+        name: "MainTokenTreasuryFunded",
+    };
 }
 
 impl serde::Serialize for Tag {
@@ -509,6 +513,7 @@ impl serde::Serialize for DomainEvent {
             | Self::MainTokenGenesisInitialized { .. }
             | Self::MainTokenVestingClaimed { .. }
             | Self::MainTokenTransferred { .. }
+            | Self::MainTokenTreasuryFunded { .. }
             | Self::MainTokenEpochIssued { .. }
             | Self::MainTokenFeeSettled { .. }
             | Self::MainTokenPolicyUpdateScheduled { .. }

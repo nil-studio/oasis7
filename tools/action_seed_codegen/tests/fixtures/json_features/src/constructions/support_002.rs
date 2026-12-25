@@ -838,6 +838,14 @@ description: <String as Fixture>::fixture(),
             instance_id: <String as Fixture>::fixture(),
             next_tick: <Option<u64> as Fixture>::fixture(),
         });
+        f(Self::MainTokenTreasuryFunded {
+            funding_id: <String as Fixture>::fixture(),
+            funder_account_id: <String as Fixture>::fixture(),
+            target_bucket_id: <String as Fixture>::fixture(),
+            amount: <u64 as Fixture>::fixture(),
+            nonce: <u64 as Fixture>::fixture(),
+            memo: <Option<String> as Fixture>::fixture(),
+        });
     }
 }
 
@@ -1077,18 +1085,6 @@ impl Fixture
             world_id: <String as Fixture>::fixture(),
             chain_id: <String as Fixture>::fixture(),
             genesis_digest: <String as Fixture>::fixture(),
-        }
-    }
-}
-
-// Original: crates/oasis7_agent_api/src/game/executor.rs :: GameExecutorBindingV1
-impl Fixture for oasis7_agent_api::game::GameExecutorBindingV1 {
-    fn fixture() -> Self {
-        Self {
-            executor_id: <String as Fixture>::fixture(),
-            executor_public_key: <String as Fixture>::fixture(),
-            delegation_generation: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
-            executor_epoch: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
         }
     }
 }
