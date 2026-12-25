@@ -1659,5 +1659,22 @@ class WorkflowAndImageCacheCargoFeatureContractTests(unittest.TestCase):
                     )
 
 
+    def test_runtime_basic_featureless_supplement_scopes_to_basic_prefix(self):
+        """Featureless pr_fast_runtime supplement (required-full-fast) must filter to tests::basic:: while required runs all suites."""
+        cfg = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text(encoding='utf-8'))
+        self.assertEqual(cfg.get('ordinary_case_prefix_contract_version'), 1)
+        runtime_basic = cfg['ordinary_fast_targets']['runtime-basic']
+        self.assertEqual(runtime_basic['package'], 'oasis7_runtime')
+        self.assertEqual(runtime_basic['target_kind'], 'test')
+        self.assertEqual(runtime_basic['target_name'], 'pr_fast_runtime')
+        self.assertFalse(runtime_basic['default_features'])
+        self.assertEqual(runtime_basic['features'], [])
+        self.assertEqual(runtime_basic.get('case_prefixes'), ['tests::basic::'])
+        basic_src = (ROOT / 'crates/oasis7_runtime/src/tests/basic.rs').read_text(encoding='utf-8')
+        basic_cases = {'tests::basic::' + name for name in re.findall(r'#\[test\]\s+fn (\w+)\(', basic_src)}
+        self.assertTrue(basic_cases, 'expected #[test] cases in crates/oasis7_runtime/src/tests/basic.rs')
+        self.assertEqual(set(runtime_basic['cases']), basic_cases)
+
+
 if __name__ == '__main__':
     unittest.main()

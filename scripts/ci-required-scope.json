@@ -475,6 +475,9 @@
         "tests::basic::tick_consensus_authority_source_can_be_reconfigured_for_new_commits",
         "tests::basic::tick_consensus_propagation_conflict_requires_authority_adjudication",
         "tests::basic::tick_consensus_authority_can_replace_propagation_record_after_conflict"
+      ],
+      "case_prefixes": [
+        "tests::basic::"
       ]
     },
     "world-reducers": {
