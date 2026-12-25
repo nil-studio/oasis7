@@ -665,7 +665,11 @@ impl World {
         let receipt_present = !outbox_records.is_empty()
             || world
                 .capability_authorization_receipts
-                .contains_key(execution_receipt_id);
+                .contains_key(execution_receipt_id)
+            || world
+                .institution_execution_receipts
+                .values()
+                .any(|r| r.execution_receipt_id == execution_receipt_id);
         *self = world;
         if receipt_present {
             Ok(

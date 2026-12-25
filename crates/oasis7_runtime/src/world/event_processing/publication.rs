@@ -504,6 +504,13 @@ impl World {
                 ))
             }
             WorldEventBody::CapabilityAuthorization(
+                event @ CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. },
+            ) if crate::institution_escrow::is_institution_migration_journal_key(key) => {
+                Some(PreparedEventStateDelta::InstitutionMigration(
+                    self.prepare_raw_institution_migration_event(event, self.state.time)?,
+                ))
+            }
+            WorldEventBody::CapabilityAuthorization(
                 event @ (CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
                 | CapabilityAuthorizationEvent::SessionDelegationRevoked { .. }
                 | CapabilityAuthorizationEvent::DevLocalParticipantPolicyInstalled { .. } | CapabilityAuthorizationEvent::ParticipantPolicyInstalled { .. }
@@ -896,6 +903,9 @@ impl World {
             | PreparedEventStateDelta::CapabilityCommandCommit(_)
             | PreparedEventStateDelta::CapabilityEffectReceipt(_)
             | PreparedEventStateDelta::DurableEffectOutbox(_) => self.current_state_root_hash()?,
+            PreparedEventStateDelta::InstitutionMigration(prepared) => {
+                prepared.prospective_state_root_hash(self)?
+            }
             PreparedEventStateDelta::AgentIntent(prepared) => {
                 self.state_root_hash_with_agent_intent_overlay(prepared)?
             }

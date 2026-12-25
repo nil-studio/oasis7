@@ -179,6 +179,18 @@ fn stale_head_covers_each_durable_projection_group() {
             .expect("valid outbox record");
         world.durable_effect_outbox.insert(record.key(), record);
     });
+    assert_stale_after("escrow-holds", &mut base_world.clone(), |world| {
+        let slot = crate::EscrowSlotRecordV1 {
+            instance_id: "inst-drift".to_string(),
+            escrow_slot_id: "slot-drift".to_string(),
+            locked_resources: std::collections::BTreeMap::new(),
+            authorized_parties: std::collections::BTreeSet::from(["alice".to_string()]),
+            created_at_tick: 1,
+            updated_at_tick: 1,
+            settled_operation_count: 1,
+        };
+        world.escrow_holds.insert(slot.key(), slot);
+    });
 }
 
 #[test]

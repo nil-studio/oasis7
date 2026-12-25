@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InstitutionMigrationReportV1",
+  "description": "Content-addressed SC-32 open-institution migration verification bundle (PRD-WORLD_RUNTIME-045 / AC-43).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_id",
+    "pilot_kind",
+    "governance_authority_preempted",
+    "classification_matrix",
+    "manifest_digest",
+    "artifact_digest",
+    "input_root",
+    "execution_receipt_digests",
+    "dual_instance_isolation_digest",
+    "budget_audit_digest",
+    "escrow_conservation_digest",
+    "outbox_recovery_digest",
+    "snapshot_replay_root",
+    "legacy_conformance_digest",
+    "report_bundle_digest"
+  ],
+  "properties": {
+    "contract_id": { "const": "institution-migration-v1" },
+    "pilot_kind": { "enum": ["economic_contract", "alliance"] },
+    "governance_authority_preempted": { "const": false },
+    "classification_matrix": {
+      "type": "object",
+      "required": ["alliance", "economic_contract", "governance", "war"]
+    },
+    "manifest_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "artifact_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "input_root": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "execution_receipt_digests": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+    },
+    "dual_instance_isolation_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "budget_audit_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "escrow_conservation_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "outbox_recovery_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "snapshot_replay_root": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "legacy_conformance_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "report_bundle_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

@@ -55,6 +55,9 @@ links! {
     capability_budget_accounts => "capability_budget_accounts", Direct;
     capability_effect_receipt_links => "capability_effect_receipt_links", Direct;
     durable_effect_outbox => "durable_effect_outbox", Direct;
+    escrow_holds => "escrow_holds", Direct;
+    sc32_pilot_activation => "sc32_pilot_activation", Direct;
+    institution_execution_receipts => "institution_execution_receipts", Direct;
     policies => "policies", Direct;
     proposals => "proposals", Direct;
     scheduler_cursor => "scheduler_cursor", Direct;

@@ -92,10 +92,12 @@ mod paid_rule_preparation;
 // dark: #8600
 pub mod durable_effect_outbox;
 mod effect_publication;
+pub mod institution_exemplar;
 pub use durable_effect_outbox::{
     DurableOutboxDispatchReportV1, DurableOutboxGenerationRecoveryOutcomeV1,
     DurableOutboxSubmitOutcomeV1,
 };
+pub use institution_exemplar::InstitutionCommandOutcomeV1;
 // dark: #8600 — ordinary Tick paid Rule worker integration.
 #[allow(dead_code)]
 mod paid_rule_worker;
@@ -489,6 +491,13 @@ pub struct World {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) durable_effect_outbox:
         BTreeMap<super::DurableEffectOutboxKeyV1, super::DurableEffectOutboxRecordV1>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) escrow_holds: BTreeMap<super::EscrowHoldKeyV1, super::EscrowSlotRecordV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) sc32_pilot_activation: Option<super::GovernedSc32PilotActivationV1>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) institution_execution_receipts:
+        BTreeMap<super::CommandOperationKeyV1, super::InstitutionExecutionReceiptV1>,
     pub(crate) policies: PolicySet,
     pub(crate) proposals: BTreeMap<ProposalId, Proposal>,
     scheduler_cursor: Option<String>,
@@ -688,6 +697,9 @@ impl World {
             capability_budget_accounts: BTreeMap::new(),
             capability_effect_receipt_links: BTreeMap::new(),
             durable_effect_outbox: BTreeMap::new(),
+            escrow_holds: BTreeMap::new(),
+            sc32_pilot_activation: None,
+            institution_execution_receipts: BTreeMap::new(),
             policies: PolicySet::default(),
             proposals: BTreeMap::new(),
             scheduler_cursor: None,

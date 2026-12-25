@@ -1,0 +1,42 @@
+{
+  "contract_id": "institution-migration-v1",
+  "schema_version": 1,
+  "design_ref": "doc/world-runtime/runtime/sc32-institution-wasm-vertical-exemplar.design.md",
+  "prd_ref": "doc/world-runtime/prd.md#kernelgoverned-physics-\u4e0e-institution-module-\u8fb9\u754c",
+  "governance_pilot_authority_preempted": false,
+  "baseline_sc32_classification": {
+    "alliance": "compatibility_keep",
+    "economic_contract": "compatibility_keep",
+    "governance": "kernel_keep",
+    "war": "defer"
+  },
+  "reference_exemplar": {
+    "pilot_candidate_demonstrated": "economic_contract",
+    "symmetric_peer_preserved": "alliance",
+    "module_id": "module.sc32.inst_escrow_exchange",
+    "module_version": "1.0.0",
+    "namespace": "inst.escrow_exchange",
+    "commands": [
+      "propose_terms",
+      "accept_terms",
+      "settle_escrow",
+      "cancel_or_expire",
+      "inspect_noop"
+    ],
+    "cap_slots": {
+      "escrow_hold_slot": "escrow.hold.v1",
+      "outbox_notice_slot": "outbox.notice.v1"
+    },
+    "artifact_file": "sc32_inst_escrow_exchange_v1.bin",
+    "artifact_sha256": "e30cdb0eb27ea82529b96e9d72ccae1fa1d3fba70e229ceebea5c59d640ba766",
+    "source_template": "crates/oasis7_builtin_wasm_modules/_templates/sc32_inst_escrow_exchange_v1_template.rs",
+    "source_template_sha256": "c16acc81fc630b701ab135979bc80e2737776c2672ae2b285dd33607ff565587"
+  },
+  "verification_obligations": [
+    "SC32-VERIFY-001",
+    "SC32-VERIFY-002",
+    "SC32-VERIFY-003",
+    "SC32-VERIFY-004",
+    "SC32-VERIFY-005"
+  ]
+}

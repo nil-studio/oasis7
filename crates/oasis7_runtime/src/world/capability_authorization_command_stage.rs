@@ -176,6 +176,10 @@ pub(crate) struct PreparedTrustedCommand {
     pub(super) control: PreparedControlDelta,
     pub(super) durable_effect_outbox_updates:
         BTreeMap<super::super::DurableEffectOutboxKeyV1, super::super::DurableEffectOutboxRecordV1>,
+    pub(super) escrow_holds_updates:
+        BTreeMap<super::super::EscrowHoldKeyV1, super::super::EscrowSlotRecordV1>,
+    pub(super) institution_execution_receipt_updates:
+        BTreeMap<super::super::CommandOperationKeyV1, super::super::InstitutionExecutionReceiptV1>,
     pub(super) next_event_id: u64,
     pub(super) next_event_id_era: u64,
     pub(super) next_intent_id: u64,
@@ -197,17 +201,21 @@ pub(super) struct TrustedCommandStage<'a> {
     module_cache_additions: Vec<ModuleArtifact>,
     module_states: BTreeMap<String, Vec<u8>>,
     module_visual_entities: BTreeMap<String, ModuleVisualEntity>,
-    agent_updates: BTreeMap<String, super::super::agent_cell::AgentCell>,
+    pub(in crate::world) agent_updates: BTreeMap<String, super::super::agent_cell::AgentCell>,
     agent_resource_updates: BTreeMap<String, super::super::state::CommandAgentResourceUpdate>,
     resource_updates: BTreeMap<ResourceKind, i64>,
     control: CommandControl<'a>,
     durable_effect_outbox_updates:
         BTreeMap<super::super::DurableEffectOutboxKeyV1, super::super::DurableEffectOutboxRecordV1>,
+    pub(in crate::world) escrow_holds_updates:
+        BTreeMap<super::super::EscrowHoldKeyV1, super::super::EscrowSlotRecordV1>,
+    pub(in crate::world) institution_execution_receipt_updates:
+        BTreeMap<super::super::CommandOperationKeyV1, super::super::InstitutionExecutionReceiptV1>,
     next_event_id: u64,
     next_event_id_era: u64,
     next_intent_id: u64,
     next_intent_id_era: u64,
-    events: Vec<WorldEvent>,
+    pub(in crate::world) events: Vec<WorldEvent>,
     module_tick_schedule: BTreeMap<String, WorldTime>,
     module_tick_routing_sample: Option<PreparedModuleTickRoutingSample>,
     indexed_allocations: Option<oasis7_proto::memory_budget::MemoryReservation>,
@@ -232,6 +240,8 @@ impl<'a> TrustedCommandStage<'a> {
             resource_updates: BTreeMap::new(),
             control: CommandControl::hot(base),
             durable_effect_outbox_updates: BTreeMap::new(),
+            escrow_holds_updates: BTreeMap::new(),
+            institution_execution_receipt_updates: BTreeMap::new(),
             next_event_id: base.next_event_id,
             next_event_id_era: base.next_event_id_era,
             next_intent_id: base.next_intent_id,
@@ -247,20 +257,14 @@ impl<'a> TrustedCommandStage<'a> {
         })
     }
 
-    // dark: #11023
-    #[allow(dead_code)]
     pub(super) fn base_world(&self) -> &'a World {
         self.base
     }
 
-    // dark: #11023
-    #[allow(dead_code)]
     pub(super) fn state_time(&self) -> WorldTime {
         self.now
     }
 
-    // dark: #11023
-    #[allow(dead_code)]
     pub(super) fn staged_durable_effect_outbox_updates(
         &self,
     ) -> &BTreeMap<super::super::DurableEffectOutboxKeyV1, super::super::DurableEffectOutboxRecordV1>
@@ -268,8 +272,6 @@ impl<'a> TrustedCommandStage<'a> {
         &self.durable_effect_outbox_updates
     }
 
-    // dark: #11023
-    #[allow(dead_code)]
     pub(super) fn record_staged_durable_effect_outbox_commit(
         &mut self,
         inserts: BTreeMap<
@@ -347,13 +349,17 @@ impl<'a> TrustedCommandStage<'a> {
 
     pub(super) fn has_recognized_command_effect(&self) -> bool {
         !self.durable_effect_outbox_updates.is_empty()
+            || !self.escrow_holds_updates.is_empty()
             || self.events.iter().any(|event| match &event.body {
                 WorldEventBody::EffectQueued(_)
                 | WorldEventBody::ModuleStateUpdated(_)
                 | WorldEventBody::ModuleEmitted(_) => true,
                 WorldEventBody::CapabilityAuthorization(
                     CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. },
-                ) => key == super::super::DURABLE_EFFECT_OUTBOX_JOURNAL_COMMITTED_KEY_V1,
+                ) => {
+                    key == super::super::DURABLE_EFFECT_OUTBOX_JOURNAL_COMMITTED_KEY_V1
+                        || key == super::super::INSTITUTION_MIGRATION_JOURNAL_COMMAND_SETTLED_KEY_V1
+                }
                 _ => false,
             })
     }
@@ -743,7 +749,8 @@ impl<'a> TrustedCommandStage<'a> {
             ) => {}
             WorldEventBody::CapabilityAuthorization(
                 CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. },
-            ) if super::super::is_durable_outbox_journal_key(key) => {}
+            ) if super::super::is_durable_outbox_journal_key(key)
+                || super::super::is_institution_migration_journal_key(key) => {}
             WorldEventBody::ReceiptAppended(_) => {}
             WorldEventBody::PolicyDecisionRecorded(_) => {}
             WorldEventBody::ModuleEmitted(event) => {
@@ -1008,6 +1015,8 @@ impl<'a> TrustedCommandStage<'a> {
             resource_updates: self.resource_updates,
             control: self.control.finish_hot()?,
             durable_effect_outbox_updates: self.durable_effect_outbox_updates,
+            escrow_holds_updates: self.escrow_holds_updates,
+            institution_execution_receipt_updates: self.institution_execution_receipt_updates,
             next_event_id: self.next_event_id,
             next_event_id_era: self.next_event_id_era,
             next_intent_id: self.next_intent_id,
@@ -1040,6 +1049,9 @@ impl<'a> TrustedCommandStage<'a> {
                         resource_updates: self.resource_updates,
                         control: self.control.finish_hot()?,
                         durable_effect_outbox_updates: self.durable_effect_outbox_updates,
+                        escrow_holds_updates: self.escrow_holds_updates,
+                        institution_execution_receipt_updates: self
+                            .institution_execution_receipt_updates,
                         next_event_id: self.next_event_id,
                         next_event_id_era: self.next_event_id_era,
                         next_intent_id: self.next_intent_id,
@@ -1099,6 +1111,12 @@ impl PreparedTrustedCommand {
             world
                 .durable_effect_outbox
                 .insert(outbox_key, outbox_record);
+        }
+        for (escrow_key, escrow_slot) in self.escrow_holds_updates {
+            world.escrow_holds.insert(escrow_key, escrow_slot);
+        }
+        for (op_key, receipt) in self.institution_execution_receipt_updates {
+            world.institution_execution_receipts.insert(op_key, receipt);
         }
         RootInstallContext::new(world).install_control(self.control);
         world.next_event_id = self.next_event_id;

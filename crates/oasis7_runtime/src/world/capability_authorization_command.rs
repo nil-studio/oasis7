@@ -486,7 +486,7 @@ impl World {
         )
     }
     #[allow(clippy::too_many_arguments)]
-    fn validate_projected_command_commit(
+    pub(in crate::world) fn validate_projected_command_commit(
         &self,
         budget_key: &str,
         budget_before: i64,
@@ -542,7 +542,7 @@ impl World {
             },
         )
     }
-    fn verify_live_authorization_before_commit(
+    pub(in crate::world) fn verify_live_authorization_before_commit(
         &self,
         inputs: crate::world::paged_actions::commands::authorization::input::CommandLiveInputs<'_>,
     ) -> Result<(), WorldError> {
@@ -609,7 +609,7 @@ impl World {
         Ok((trace_id, input_bytes))
     }
 
-    fn encode_and_preflight_trusted_module_call_input(
+    pub(in crate::world) fn encode_and_preflight_trusted_module_call_input(
         &self,
         state: Option<Vec<u8>>,
         manifest: &oasis7_wasm_abi::ModuleManifest,
@@ -765,7 +765,7 @@ impl World {
         Ok(cap_ref)
     }
 
-    fn verify_trusted_effect_grant(
+    pub(super) fn verify_trusted_effect_grant(
         &self,
         cap_ref: &str,
         manifest: &oasis7_wasm_abi::ModuleManifest,
