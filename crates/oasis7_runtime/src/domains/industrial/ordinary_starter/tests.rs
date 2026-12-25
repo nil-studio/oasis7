@@ -1,6 +1,9 @@
 use super::*;
 use crate::world::participant_tests::{fixture, policy, request};
 
+#[path = "lease_tests.rs"]
+mod lease_tests;
+
 fn participant() -> (World, oasis7_agent_api::game::GameParticipantReceiptV1) {
     let mut world = fixture();
     world

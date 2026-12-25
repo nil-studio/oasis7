@@ -3,8 +3,8 @@ use super::World;
 use crate::{DomainEvent, WorldError, WorldEventBody};
 use oasis7_agent_api::world_action::*;
 use oasis7_world_state::world_rules::{
-    invalid, ordinary_starter_offer_digest, ordinary_starter_owner_key,
-    ordinary_starter_public_offers,
+    invalid, is_active_ordinary_starter_claim, is_pioneer_claim_expired_unbuilt,
+    ordinary_starter_offer_digest, ordinary_starter_owner_key, ordinary_starter_public_offers,
 };
 
 #[cfg(test)]
@@ -68,13 +68,44 @@ impl World {
                 }
             }
             OrdinaryStarterCommandV1::Claim {
+                offer_id,
+                offer_revision,
+                slot_id,
+                offer_digest,
                 owner_binding,
                 owner_generation,
-                ..
             } => {
-                let (binding, generation) = self.ordinary_starter_owner(actor_id)?;
-                if *action_id == 0 || owner_binding != &binding || *owner_generation != generation {
-                    return Err(invalid("ordinary_starter_current_owner_mismatch"));
+                if *action_id == 0 {
+                    let binding = world_binding
+                        .as_deref()
+                        .ok_or_else(|| invalid("ordinary_starter_world_binding_mismatch"))?;
+                    let rules = self
+                        .state
+                        .world_rules
+                        .as_ref()
+                        .ok_or_else(|| invalid("ordinary_starter_reclaim_claim_missing"))?;
+                    let owner_key = ordinary_starter_owner_key(binding, owner_binding)?;
+                    let claim = rules
+                        .ordinary_starter
+                        .claims
+                        .get(&owner_key)
+                        .ok_or_else(|| invalid("ordinary_starter_reclaim_claim_missing"))?;
+                    if claim.agent_id != *actor_id
+                        || claim.offer_id != *offer_id
+                        || claim.offer_revision != *offer_revision
+                        || claim.slot_id != *slot_id
+                        || claim.offer_digest != *offer_digest
+                        || claim.owner_binding != *owner_binding
+                        || claim.owner_generation != *owner_generation
+                        || !is_pioneer_claim_expired_unbuilt(&self.state, claim, self.state.time)
+                    {
+                        return Err(invalid("ordinary_starter_reclaim_not_eligible"));
+                    }
+                } else {
+                    let (binding, generation) = self.ordinary_starter_owner(actor_id)?;
+                    if owner_binding != &binding || *owner_generation != generation {
+                        return Err(invalid("ordinary_starter_current_owner_mismatch"));
+                    }
                 }
             }
         }
@@ -140,7 +171,7 @@ impl World {
                 .ordinary_starter
                 .claims
                 .get(&key)
-                .filter(|claim| claim.agent_id == actor)
+                .filter(|claim| claim.agent_id == actor && is_active_ordinary_starter_claim(claim))
                 .cloned();
         }
         if status.claim.is_some() {

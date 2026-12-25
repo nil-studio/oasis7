@@ -809,7 +809,7 @@ fn ordinary_starter_five_batch_survival_package_and_32_slot_completion_math() {
 }
 
 #[test]
-fn ordinary_starter_rolling_frontier_rings_helper_computes_threshold_progression() {
+fn ordinary_starter_rolling_frontier_rings_unlock_at_threshold_and_reject_locked_outer_rings() {
     let (mut state, offer) = fixture_with_batches(ORDINARY_STARTER_MAX_SLOTS, 5);
     let mut overflow = offer
         .slots
@@ -830,26 +830,20 @@ fn ordinary_starter_rolling_frontier_rings_helper_computes_threshold_progression
         "129 slots must reject",
     );
     publish(&mut state, &offer);
-    let (total_rings, rings) = ordinary_starter_slot_rings(&offer);
-    assert_eq!(total_rings, 4);
-    assert_eq!(rings["slot-0"], 1);
-    assert_eq!(rings["slot-31"], 1);
-    assert_eq!(rings["slot-32"], 2);
-    assert_eq!(rings["slot-127"], 4);
+    let status = &ordinary_starter_public_offers(&state, Some(WORLD), 1)["starter-v1"];
+    assert_eq!([status.unlocked_ring, status.total_rings], [1, 4]);
+    assert_eq!(
+        status.pioneer_lease_ticks,
+        ORDINARY_STARTER_PIONEER_LEASE_TICKS
+    );
+    assert_eq!(status.available_slots.len(), 32);
+    assert!(!status.available_slots.iter().any(|id| id == "slot-32"));
 
-    let eval_unlocked = |st: &WorldState| {
-        let claims = &st.world_rules.as_ref().unwrap().ordinary_starter.claims;
-        let is_claimed = |slot: &OrdinaryStarterSlotV1| {
-            claims.values().any(|claim| {
-                is_active_ordinary_starter_claim(claim)
-                    && (claim.site_id == slot.site_id || claim.factory_id == slot.factory_id)
-            })
-        };
-        compute_unlocked_ring(st, &offer, total_rings, &rings, is_claimed, |slot| {
-            validate_slot(st, &offer, slot, 3, false).is_ok() && !is_claimed(slot)
-        })
-    };
-    assert_eq!(eval_unlocked(&state), 1);
+    // Cannot cherry-pick Ring 2 while Ring 1 still has >= 4 slots.
+    assert_ordinary_starter_err(
+        &state.apply_domain_event(&claim(&offer, "alice", "owner-alice", 32, "early-r2"), 1),
+        "locked outer ring",
+    );
 
     for i in 0..28 {
         let actor = format!("pioneer-{i}");
@@ -864,19 +858,45 @@ fn ordinary_starter_rolling_frontier_rings_helper_computes_threshold_progression
             2,
         );
     }
-    assert_eq!(eval_unlocked(&state), 1);
+    let at_four = &ordinary_starter_public_offers(&state, Some(WORLD), 2)["starter-v1"];
+    assert_eq!(
+        [
+            at_four.unlocked_ring as usize,
+            at_four.available_slots.len()
+        ],
+        [1, 4]
+    );
 
-    // 29th claim leaves 3 (< 4) in Ring 1 -> compute_unlocked_ring advances to Ring 2.
+    // 29th claim leaves 3 (< 4) in Ring 1 -> Ring 2 unlocks automatically!
     apply(
         &mut state,
         &claim(&offer, "alice", "owner-alice", 28, "c-28"),
         3,
     );
-    assert_eq!(eval_unlocked(&state), 2);
+    let unlocked_r2 = &ordinary_starter_public_offers(&state, Some(WORLD), 3)["starter-v1"];
+    assert_eq!(
+        [
+            unlocked_r2.unlocked_ring as usize,
+            unlocked_r2.available_slots.len()
+        ],
+        [2, 35]
+    );
+    assert!(unlocked_r2.available_slots.iter().any(|id| id == "slot-32"));
+
+    // Ring 2 is now claimable, while Ring 3 remains locked.
+    assert_ordinary_starter_err(
+        &state.apply_domain_event(&claim(&offer, "bob", "owner-bob", 64, "early-r3"), 3),
+        "ring 3 still locked",
+    );
+    apply(
+        &mut state,
+        &claim(&offer, "bob", "owner-bob", 32, "c-r2"),
+        3,
+    );
 }
 
 #[test]
-fn ordinary_starter_dark_pioneer_lease_escrow_and_system_reclamation_conserve_stock() {
+fn ordinary_starter_300_tick_pioneer_lease_reclaims_unbuilt_stock_and_allows_reclaim() {
     let (mut state, offer) = fixture_with_batches(2, 5);
     publish(&mut state, &offer);
     let initial_supplier_mat = state.material_ledgers[&MaterialLedgerId::agent(SUPPLIER)].clone();
@@ -892,23 +912,12 @@ fn ordinary_starter_dark_pioneer_lease_escrow_and_system_reclamation_conserve_st
         10,
     );
     let key = ordinary_starter_owner_key(WORLD, "owner-alice").unwrap();
-    // Dark slice invariant: live !system Claim still writes lease_until_tick = None until PR 3/5 Cutover.
+    let c = &state.world_rules.as_ref().unwrap().ordinary_starter.claims[&key];
     assert_eq!(
-        state.world_rules.as_ref().unwrap().ordinary_starter.claims[&key].lease_until_tick,
-        None
+        c.lease_until_tick,
+        Some(10 + ORDINARY_STARTER_PIONEER_LEASE_TICKS)
     );
-    assert!(!state.has_unbuilt_pioneer_lease("alice"));
-
-    // Opt into pioneer lease directly on state to verify dark escrow guards + system reclamation reducer.
-    state
-        .world_rules
-        .as_mut()
-        .unwrap()
-        .ordinary_starter
-        .claims
-        .get_mut(&key)
-        .unwrap()
-        .lease_until_tick = Some(10 + ORDINARY_STARTER_PIONEER_LEASE_TICKS);
+    assert_eq!(c.reclaimed_at, None);
     assert!(state.has_unbuilt_pioneer_lease("alice"));
 
     // Non-system WorldRule and SiteBeacon are blocked while starter Smelter is unbuilt.

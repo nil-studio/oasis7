@@ -129,6 +129,26 @@ impl<'base> PendingBuildRows<'base> {
         Ok(self.settled.contains(&id))
     }
 
+    pub(in super::super) fn has_pending_factory<C: FnMut() -> bool>(
+        &self,
+        factory_id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        for (&key, job) in &self.jobs {
+            ctx.charge_work(1, factory_id.len() as u64)?;
+            if !self.completed(key, ctx)? && job.spec.factory_id == factory_id {
+                return Ok(true);
+            }
+        }
+        for (&key, job) in &self.base.pending_factory_builds {
+            ctx.charge_work(1, factory_id.len() as u64)?;
+            if !self.completed(key, ctx)? && job.spec.factory_id == factory_id {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn prepare_settlement<C: FnMut() -> bool>(
         &self,
         id: ActionId,
