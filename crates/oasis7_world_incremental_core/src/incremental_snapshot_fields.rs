@@ -54,6 +54,7 @@ links! {
     capability_authorization_root => "capability_authorization_root", Direct;
     capability_budget_accounts => "capability_budget_accounts", Direct;
     capability_effect_receipt_links => "capability_effect_receipt_links", Direct;
+    durable_effect_outbox => "durable_effect_outbox", Direct;
     policies => "policies", Direct;
     proposals => "proposals", Direct;
     scheduler_cursor => "scheduler_cursor", Direct;

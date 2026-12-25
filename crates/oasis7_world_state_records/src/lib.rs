@@ -24,6 +24,8 @@ pub mod control_page_cbor {
     pub use oasis7_world_state_control::control_page_cbor::{ControlPageContext, ControlPageError};
 }
 #[cfg(not(target_arch = "wasm32"))]
+pub mod durable_effect_outbox;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod effect;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod error {
@@ -108,6 +110,8 @@ pub use audit::*;
 pub use capability_authorization::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use consensus::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use durable_effect_outbox::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use effect::*;
 #[cfg(not(target_arch = "wasm32"))]

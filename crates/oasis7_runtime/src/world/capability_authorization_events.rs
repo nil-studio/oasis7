@@ -382,6 +382,12 @@ impl World {
                 self.prepare_raw_effect_receipt_commit(event)?.install(self);
                 return Ok(false);
             }
+            CapabilityAuthorizationEvent::DurableEffectOutboxCommitted { .. }
+            | CapabilityAuthorizationEvent::DurableEffectOutboxTransitioned { .. } => {
+                self.prepare_raw_durable_effect_outbox_event(event, time)?
+                    .install_infallible(self);
+                return Ok(false);
+            }
         }
         Ok(true)
     }

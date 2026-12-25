@@ -12,8 +12,8 @@ use crate::{
         write_member_record_v1,
     },
     incremental_field_overlay::{
-        WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, finish_single_overlay_write,
-        lookup_metadata_backed_entry, poll_combined_cancel, read_ordinary_overlay,
+        WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, finish_single_overlay_record_write,
+        lookup_metadata_backed_record, poll_combined_cancel, read_ordinary_overlay,
         validate_ordinary_write_overlay,
     },
     incremental_field_presence::{
@@ -44,13 +44,20 @@ pub struct SparseTableLabelsV1 {
 }
 
 /// Declarative schema binding a typed business table family to its registered
-/// `WORLD_STATE_FIELDS` descriptor and state namespace.
+/// `WORLD_STATE_FIELDS` (or `FieldOwner::Runtime`) descriptor and state namespace.
 pub trait SparseTableSchemaV1: Copy {
     fn field_name(self) -> &'static str;
     fn field_owner(self) -> FieldOwner {
         FieldOwner::WorldState
     }
     fn field_shape(self) -> FieldShape;
+    fn record_kind(self) -> WorldFieldRecordKindV1 {
+        if self.field_shape() == FieldShape::ByteMap {
+            WorldFieldRecordKindV1::Bytes
+        } else {
+            WorldFieldRecordKindV1::Entry
+        }
+    }
     fn namespace(self) -> StateNamespaceV1;
     fn labels(self) -> SparseTableLabelsV1;
 
@@ -149,13 +156,7 @@ pub fn emit_genesis_entry_v1<
 ) -> Result<(), MemberRecordError> {
     let labels = schema.labels();
     consume_record_budget(context, counters.remaining_records, labels.records_limit)?;
-    let record = write_member_record_v1(
-        descriptor,
-        WorldFieldRecordKindV1::Entry,
-        key,
-        payload,
-        context,
-    )?;
+    let record = write_member_record_v1(descriptor, schema.record_kind(), key, payload, context)?;
     crate::incremental_field_write::emit(record.field_key, record.value_root, context, sink)?;
     *counters.emitted_entries = counters
         .emitted_entries
@@ -213,8 +214,7 @@ pub fn read_authenticated_entry_v1<
         .lookup(&metadata)?
         .ok_or(ValueTreeError::Invalid(schema.labels().missing_metadata))?;
     context.records().presence(&root, &metadata, 0)?;
-    let (encoded_key, semantic_bytes) =
-        context.key(descriptor, WorldFieldRecordKindV1::Entry, key.key)?;
+    let (encoded_key, semantic_bytes) = context.key(descriptor, schema.record_kind(), key.key)?;
     let Some(root) = context.lookup(&encoded_key)? else {
         return Ok(None);
     };
@@ -242,11 +242,13 @@ pub fn read_overlay_entry_v1<
     ) -> Result<T, ValueTreeError>,
 ) -> Result<Option<T>, WorldFieldOverlayErrorV1> {
     let labels = schema.labels();
+    let record_kind = schema.record_kind();
     read_ordinary_overlay(context, labels.overlay_pool, |tx, records, err| {
         key.validation?;
         let descriptor = schema.descriptor()?;
-        let (encoded_key, semantic_bytes, root) = lookup_metadata_backed_entry(
+        let (encoded_key, semantic_bytes, root) = lookup_metadata_backed_record(
             descriptor,
+            record_kind,
             labels.missing_metadata,
             key.key,
             tx,
@@ -288,6 +290,7 @@ pub fn mutate_overlay_entry_v1<
     ) -> Result<SparseOverlayMutationPlanV1<'a>, WorldFieldOverlayErrorV1>,
 ) -> Result<bool, WorldFieldOverlayErrorV1> {
     let labels = schema.labels();
+    let record_kind = schema.record_kind();
     let cancelled = &mut context.cancelled;
     let error = &mut context.take_state_error;
     context.transaction.contribute(|transaction| {
@@ -311,8 +314,9 @@ pub fn mutate_overlay_entry_v1<
                 record_bytes: context.record_bytes,
                 cancelled: &mut cancel_dyn,
             };
-            let (encoded_key, semantic_bytes, root) = lookup_metadata_backed_entry(
+            let (encoded_key, semantic_bytes, root) = lookup_metadata_backed_record(
                 descriptor,
+                record_kind,
                 labels.missing_metadata,
                 key.key,
                 transaction,
@@ -329,9 +333,10 @@ pub fn mutate_overlay_entry_v1<
             }
             SparseOverlayMutationPlanV1::Write(payload) => {
                 let entry = payload.map(|payload| (descriptor, payload));
-                finish_single_overlay_write(
+                finish_single_overlay_record_write(
                     transaction,
                     schema.namespace(),
+                    record_kind,
                     key.key,
                     entry,
                     (&encoded_key, labels.writer_key),

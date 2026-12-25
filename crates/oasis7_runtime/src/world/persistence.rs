@@ -444,6 +444,7 @@ impl World {
             capability_authorization_root: self.capability_authorization_root.clone(),
             capability_budget_accounts: self.capability_budget_accounts.clone(),
             capability_effect_receipt_links: self.capability_effect_receipt_links.clone(),
+            durable_effect_outbox: self.durable_effect_outbox.clone(),
             policies: self.policies.clone(),
             proposals: self.proposals.clone(),
             scheduler_cursor: self.scheduler_cursor.clone(),
@@ -974,6 +975,8 @@ impl World {
         world.capability_authorization_root = snapshot.capability_authorization_root;
         world.capability_budget_accounts = snapshot.capability_budget_accounts;
         world.capability_effect_receipt_links = snapshot.capability_effect_receipt_links;
+        Self::validate_snapshot_durable_effect_outbox(&snapshot.durable_effect_outbox)?;
+        world.durable_effect_outbox = snapshot.durable_effect_outbox;
         if world.capability_authorization_root.is_empty() {
             let has_v2_authorization_state = !world.capability_grants_v2.is_empty()
                 || world.capability_revocation_state != CapabilityRevocationState::default()

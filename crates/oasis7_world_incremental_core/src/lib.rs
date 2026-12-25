@@ -30,6 +30,8 @@ pub mod incremental_cognition_read;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_delivery_cursor;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod incremental_durable_effect_outbox;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_effect_intent_cbor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_event_fields;

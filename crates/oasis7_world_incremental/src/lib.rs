@@ -73,6 +73,8 @@ pub use oasis7_world_incremental_core::incremental_cognition_read;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_core::incremental_delivery_cursor;
 #[cfg(not(target_arch = "wasm32"))]
+pub use oasis7_world_incremental_core::incremental_durable_effect_outbox;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_world_incremental_runtime::incremental_container_and_closed_scalars;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_diplomacy;
@@ -209,6 +211,8 @@ pub use oasis7_world_incremental_core::incremental_runtime_module_authorization;
 pub use oasis7_world_incremental_core::incremental_scheduler_fields;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_core::incremental_semantic_key;
+#[cfg(not(target_arch = "wasm32"))]
+pub use oasis7_world_incremental_core::incremental_sparse_table;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_runtime::incremental_runtime_scheduler_controls;
 #[cfg(all(test, not(target_arch = "wasm32")))]
