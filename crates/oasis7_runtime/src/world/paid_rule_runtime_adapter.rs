@@ -191,7 +191,7 @@ impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
     }
 }
 
-impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, '_, B> {
+impl<'a, 'b, B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'a, 'b, B> {
     type Charge = MemoryReservation;
 
     #[cfg(any(test, feature = "test-support"))]
@@ -200,7 +200,10 @@ impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, 
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    fn reserve_frame(&self, bytes: usize) -> Result<impl Sized + use<B>, CanonicalCborStreamError> {
+    fn reserve_frame(
+        &self,
+        bytes: usize,
+    ) -> Result<impl Sized + use<'a, 'b, B>, CanonicalCborStreamError> {
         host::meter_frame(|| self.reserve(bytes))
     }
 
