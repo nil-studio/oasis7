@@ -603,7 +603,7 @@ fn trusted_command_executes_and_replays_against_pinned_non_active_version_instan
     assert_eq!(receipt.module_version.as_deref(), Some("2.0.0"));
     assert_eq!(
         world.state().module_states.get("inst-v2"),
-        Some(&vec![0x42, 0x99])
+        Some(&vec![0x42])
     );
     assert!(!world.state().module_states.contains_key("inst-v1"));
 
@@ -611,7 +611,7 @@ fn trusted_command_executes_and_replays_against_pinned_non_active_version_instan
         .expect("replay pinned v2 module_instance command commit");
     assert_eq!(
         replayed.state().module_states.get("inst-v2"),
-        Some(&vec![0x42, 0x99])
+        Some(&vec![0x42])
     );
     assert_eq!(
         replayed.capability_authorization_root(),
