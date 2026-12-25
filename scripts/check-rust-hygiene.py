@@ -837,6 +837,112 @@ def check_layering_guardrails(repo_root: Path) -> list[str]:
     return violations
 
 
+TEST_TIER_FULL_HEAVY_MODULE_MIN_LOC = 300
+TEST_TIER_FULL_HEAVY_MODULE_RATCHET: dict[str, int] = {
+    "oasis7_runtime": 5,
+    "oasis7_chain_runtime": 8,
+    "oasis7_legacy_viewer_host": 0,
+    "oasis7_world_state": 0,
+    "oasis7_runtime_host": 0,
+    "oasis7_world_service": 0,
+}
+_PRIVATE_EXT_MOD_RE = re.compile(r"^\s*mod\s+(\w+)\s*;$")
+_PATH_LINE_RE = re.compile(r'^#\[path\s*=\s*"([^"]+)"\]$')
+_RUST_TEST_ATTR_RE = re.compile(r"#\[(?:tokio::)?test\b")
+_RUST_PUB_ITEM_RE = re.compile(
+    r"^\s*pub(?:\([^)]*\))?\s+(?:fn|struct|enum|const|static|type|mod|use)\b",
+    re.MULTILINE,
+)
+
+
+def check_test_tier_full_ratchet(repo_root: Path) -> list[str]:
+    """Enforce monotonic ceiling on ungated heavy (>= 300 LOC) private external test modules.
+
+    Prevents silent PR-CI compile/runtime regressions across crates that already
+    implement `test_tier_full` tiering (`oasis7_runtime`, `oasis7_chain_runtime`,
+    `oasis7_legacy_viewer_host`, `oasis7_world_state`, `oasis7_runtime_host`,
+    `oasis7_world_service`). Ceilings may only be lowered over time.
+    """
+    violations: list[str] = []
+    root_resolved = repo_root.resolve()
+    for crate_name, max_allowed in TEST_TIER_FULL_HEAVY_MODULE_RATCHET.items():
+        src_dir = repo_root / "crates" / crate_name / "src"
+        if not src_dir.is_dir():
+            continue
+        ungated: list[tuple[int, str, str]] = []
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            if rs_file.is_symlink():
+                continue
+            txt = rs_file.read_text(encoding="utf-8", errors="ignore")
+            lines = txt.splitlines()
+            for idx, line in enumerate(lines):
+                match = _PRIVATE_EXT_MOD_RE.match(line)
+                if not match:
+                    continue
+                mod_name = match.group(1)
+                cfg_idx: int | None = None
+                path_val: str | None = None
+                skip = False
+                for back in range(idx - 1, max(-1, idx - 5), -1):
+                    prev = lines[back].strip()
+                    if prev == "#[cfg(test)]":
+                        cfg_idx = back
+                        break
+                    pm = _PATH_LINE_RE.match(prev)
+                    if pm:
+                        path_val = pm.group(1)
+                        continue
+                    if prev.startswith("#[allow(") or prev == "":
+                        continue
+                    skip = True
+                    break
+                if skip or cfg_idx is None:
+                    continue
+                if path_val is not None:
+                    target = rs_file.parent / path_val
+                else:
+                    stem = rs_file.stem
+                    target = (
+                        (rs_file.parent / f"{mod_name}.rs")
+                        if stem in ("mod", "lib")
+                        else (rs_file.parent / stem / f"{mod_name}.rs")
+                    )
+                    if not target.exists():
+                        target = rs_file.parent / f"{mod_name}.rs"
+                if target.is_symlink() or not target.is_file():
+                    continue
+                resolved_target = target.resolve()
+                if not resolved_target.is_relative_to(root_resolved):
+                    continue
+                target_txt = resolved_target.read_text(encoding="utf-8", errors="ignore")
+                loc = len(target_txt.splitlines())
+                if loc < TEST_TIER_FULL_HEAVY_MODULE_MIN_LOC:
+                    continue
+                if not _RUST_TEST_ATTR_RE.search(target_txt):
+                    continue
+                if _RUST_PUB_ITEM_RE.search(target_txt):
+                    continue
+                if re.search(rf"\b{re.escape(mod_name)}::", txt):
+                    continue
+                ungated.append(
+                    (
+                        loc,
+                        rs_file.resolve().relative_to(root_resolved).as_posix(),
+                        resolved_target.relative_to(root_resolved).as_posix(),
+                    )
+                )
+        if len(ungated) > max_allowed:
+            ungated.sort(reverse=True)
+            sample = ", ".join(f"{t} ({loc} LOC)" for loc, _, t in ungated[:5])
+            violations.append(
+                f"crates/{crate_name}/src:1 | RUST_TEST_TIER_FULL_RATCHET | "
+                f"found {len(ungated)} ungated private external test module(s) >= {TEST_TIER_FULL_HEAVY_MODULE_MIN_LOC} LOC "
+                f"(ceiling <= {max_allowed}): {sample}. "
+                "Gate heavy test modules behind `#[cfg(all(test, feature = \"test_tier_full\"))]`."
+            )
+    return violations
+
+
 def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = None) -> int:
     env = os.environ if environ is None else environ
     parser = argparse.ArgumentParser(description="Check Rust workspace hygiene.")
@@ -870,6 +976,7 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
     token = env.get("GITHUB_TOKEN") or env.get("GH_TOKEN")
     orphans = check_orphan_rust_files(repo_root)
     layering_violations = check_layering_guardrails(repo_root)
+    test_tier_violations = check_test_tier_full_ratchet(repo_root)
     violations: list[str] = []
     deleted_doc_violations: list[str] = []
     if args.base and args.head:
@@ -939,6 +1046,10 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
         print("check-rust-hygiene: FAIL: architecture layering guardrail violation(s):", file=sys.stderr)
         for item in layering_violations:
             print(f"  - {item}", file=sys.stderr)
+    if test_tier_violations:
+        print("check-rust-hygiene: FAIL: test_tier_full heavy-module ratchet violation(s):", file=sys.stderr)
+        for item in test_tier_violations:
+            print(f"  - {item}", file=sys.stderr)
     if violations:
         print("check-rust-hygiene: FAIL: allow(dead_code) addition(s) failed `#<issue>` hygiene check:", file=sys.stderr)
         for item in violations:
@@ -947,7 +1058,7 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
         print("check-rust-hygiene: FAIL: deleted repository path(s) still referenced in active documentation:", file=sys.stderr)
         for item in deleted_doc_violations:
             print(f"  - {item}", file=sys.stderr)
-    if orphans or layering_violations or violations or deleted_doc_violations:
+    if orphans or layering_violations or test_tier_violations or violations or deleted_doc_violations:
         return 1
 
     print("check-rust-hygiene: OK (0 orphaned src/*.rs files)")

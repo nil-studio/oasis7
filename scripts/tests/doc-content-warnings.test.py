@@ -261,4 +261,47 @@ class WarningTests(unittest.TestCase):
         warn_sys = self.invoke('system-design-traceability-check.py', '--full-corpus', '--warn-only')
         self.assertEqual(warn_sys.returncode, 0, warn_sys.stdout + warn_sys.stderr)
 
+    def test_doc_governance_performance_and_parallelism_guardrails(self):
+        import product_doc_markdown as pdm
+
+        # Cache ceiling must stay comfortably above the tracked Markdown corpus (~900+ docs)
+        # so full-corpus scans never thrash the CommonMark parse cache.
+        for fn in (pdm._parse_markdown, pdm.parse_markdown_links, pdm.markdown_anchor_ids):
+            self.assertGreaterEqual(fn.cache_info().maxsize, 2048, fn.__name__)
+
+        # markdown_anchor_ids must reuse the _parse_markdown snapshot with 0 extra MarkdownIt.parse calls.
+        sample = '# Guardrail Heading\n\nSee [anchor](#guardrail-heading) and <a id="explicit-id"></a>.\n'
+        pdm._parse_markdown.cache_clear()
+        pdm.parse_markdown_links.cache_clear()
+        pdm.markdown_anchor_ids.cache_clear()
+        orig_parse = pdm._MARKDOWN.parse
+        parse_calls = 0
+
+        def counting_parse(*args, **kwargs):
+            nonlocal parse_calls
+            parse_calls += 1
+            return orig_parse(*args, **kwargs)
+
+        with patch.object(pdm._MARKDOWN, 'parse', side_effect=counting_parse):
+            links = pdm.parse_markdown_links(sample)
+            anchors = pdm.markdown_anchor_ids(sample)
+        self.assertEqual(parse_calls, 1, 'markdown_anchor_ids must not trigger a second CommonMark parse')
+        self.assertEqual([l.target for l in links], ['#guardrail-heading'])
+        self.assertIn('guardrail-heading', anchors)
+        self.assertIn('explicit-id', anchors)
+
+        # Hot checkers must reuse a module-level MarkdownIt instance rather than instantiating per call.
+        for script_name in ('system-design-traceability-check.py', 'doc-core-content-check.py'):
+            src = (HERE / script_name).read_text(encoding='utf-8')
+            self.assertIn('_MARKDOWN = MarkdownIt(', src, script_name)
+            self.assertEqual(src.count("MarkdownIt("), 1, f'{script_name} must instantiate MarkdownIt only once')
+
+        # doc-governance-check.sh must retain two-phase bounded ThreadPoolExecutor + binary passthrough.
+        runner = (HERE / 'doc-governance-check.sh').read_text(encoding='utf-8')
+        self.assertIn('ThreadPoolExecutor', runner)
+        self.assertIn('sys.stdout.buffer.write(out)', runner)
+        self.assertIn('sys.stderr.buffer.write(err)', runner)
+        self.assertIn('min(os.cpu_count() or 1, 4)', runner)
+
+
 if __name__=='__main__': unittest.main()

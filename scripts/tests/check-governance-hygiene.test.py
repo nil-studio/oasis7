@@ -1002,6 +1002,33 @@ class RustHygieneGitHubIssueTests(unittest.TestCase):
         repo_root = SCRIPTS_DIR.parent
         self.assertEqual(rust_hygiene.check_layering_guardrails(repo_root), [])
 
+    def test_test_tier_full_ratchet_blocks_new_heavy_ungated_module(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws_src = root / "crates/oasis7_world_service/src"
+            ws_src.mkdir(parents=True)
+            heavy_body = "#[test]\nfn heavy_case() {}\n" + ("// filler\n" * 305)
+            (ws_src / "heavy_tests.rs").write_text(heavy_body, encoding="utf-8")
+            (ws_src / "lib.rs").write_text(
+                "#[cfg(test)]\nmod heavy_tests;\n",
+                encoding="utf-8",
+            )
+            bad = rust_hygiene.check_test_tier_full_ratchet(root)
+            self.assertEqual(len(bad), 1, bad)
+            self.assertIn("RUST_TEST_TIER_FULL_RATCHET", bad[0])
+            self.assertIn("heavy_tests.rs", bad[0])
+
+            # Gating behind test_tier_full clears the ratchet violation.
+            (ws_src / "lib.rs").write_text(
+                '#[cfg(all(test, feature = "test_tier_full"))]\nmod heavy_tests;\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(rust_hygiene.check_test_tier_full_ratchet(root), [])
+
+    def test_real_workspace_passes_test_tier_full_ratchet(self) -> None:
+        repo_root = SCRIPTS_DIR.parent
+        self.assertEqual(rust_hygiene.check_test_tier_full_ratchet(repo_root), [])
+
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     suite = unittest.TestSuite(tests)
