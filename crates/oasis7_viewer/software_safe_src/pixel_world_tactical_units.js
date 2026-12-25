@@ -546,7 +546,9 @@ function resolveStageSafeBounds(width, height) {
   return { left, top, right, bottom, focusActive, focusDrawerOpen, worldFeedOpen, routeOverlayOpen };
 }
 
-export function computeOffscreenTargetWayfinders(renderState, width, height, cameraState, isZh) {
+export function computeOffscreenTargetWayfinders(renderState, width, height, cameraState, isZh, options = {}) {
+  const maxBeacons = Number.isFinite(options.maxBeacons) ? Math.max(0, options.maxBeacons) : 3;
+  const onlySelected = options.onlySelected === true;
   const bounds = renderState?.world_bounds;
   if (!bounds || width < 480 || height < 300) return [];
   const safe = resolveStageSafeBounds(width, height);
@@ -622,19 +624,22 @@ export function computeOffscreenTargetWayfinders(renderState, width, height, cam
   const beacons = [];
   const rightDrawerOccluding = safe.focusDrawerOpen || safe.worldFeedOpen || safe.routeOverlayOpen;
 
+  const hiZoom = (Number(cameraState?.zoom) || 1) >= 1.55;
+  const obsPadX = hiZoom ? 188 : 152;
+  const obsPadY = hiZoom ? 74 : 48;
   const visibleObstacles = [];
   for (const loc of renderState.locations || []) {
     const lpt = toCanvasPoint(loc?.pos, bounds, width, height, cameraState);
     if (lpt && lpt.x <= safe.right + 115) {
-      visibleObstacles.push({ x: lpt.x, y: lpt.y + 12, padX: 152, padY: 50 });
-      visibleObstacles.push({ x: lpt.x, y: lpt.y - 68, padX: 148, padY: 36 });
+      visibleObstacles.push({ x: lpt.x, y: lpt.y + 14, padX: obsPadX, padY: obsPadY });
+      visibleObstacles.push({ x: lpt.x, y: lpt.y - 68, padX: obsPadX, padY: 38 });
     }
   }
   for (const ag of renderState.agents || []) {
     const apt = toCanvasPoint(ag?.pos, bounds, width, height, cameraState);
     if (apt && apt.x <= safe.right + 115) {
-      visibleObstacles.push({ x: apt.x, y: apt.y + 16, padX: 152, padY: 48 });
-      visibleObstacles.push({ x: apt.x, y: apt.y - 32, padX: 152, padY: 36 });
+      visibleObstacles.push({ x: apt.x, y: apt.y + 16, padX: obsPadX, padY: obsPadY });
+      visibleObstacles.push({ x: apt.x, y: apt.y - 38, padX: obsPadX, padY: obsPadY - 12 });
     }
   }
   for (const mod of renderState.module_visual_entities || []) {
@@ -651,7 +656,8 @@ export function computeOffscreenTargetWayfinders(renderState, width, height, cam
   }
 
   for (const cand of candidates) {
-    if (beacons.length >= 3) break;
+    if (beacons.length >= maxBeacons) break;
+    if (onlySelected && cand.priority < 95) continue;
     const pt = toCanvasPoint(cand.pos, bounds, width, height, cameraState);
     if (!pt) continue;
     const occludedRightDrawer = rightDrawerOccluding
@@ -743,9 +749,10 @@ export function drawOffscreenTargetWayfinders(
   isZh,
   hoverSelection,
   drawPillLabelFn,
+  options = {},
 ) {
   if (typeof drawPillLabelFn !== "function") return [];
-  const beacons = computeOffscreenTargetWayfinders(renderState, width, height, cameraState, isZh);
+  const beacons = computeOffscreenTargetWayfinders(renderState, width, height, cameraState, isZh, options);
   for (const b of beacons) {
     const isHovered = hoverSelection?.kind === "wayfinder" && hoverSelection?.id === b.id;
     const pal = WAYFINDER_PALETTES[b.tone] || WAYFINDER_PALETTES.location;
