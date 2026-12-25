@@ -682,8 +682,9 @@ fn action_preview_profiles_match_frozen_state_clone_and_original_gate_order() {
     let (world, proposal) = profile_world();
     let mut cases = 0;
     for action in profile_actions(proposal) {
+        let base_data = serde_json::to_value(&action).unwrap();
         for case in 0..6 {
-            let mut data = serde_json::to_value(&action).unwrap();
+            let mut data = base_data.clone();
             let fields = data.get_mut("data").unwrap();
             match case {
                 0 => {}

@@ -267,12 +267,16 @@ pub(crate) fn industrial_fifo(
                 .as_object_mut()
                 .unwrap()
                 .insert("allow_implicit_conversion".into(), serde_json::json!(true));
-            assert!(serde_json::from_value::<SubstitutionExecutionAuthorityV1>(unknown).is_err());
+            assert_recipe_substitution_lifecycle_err(
+                &serde_json::from_value::<SubstitutionExecutionAuthorityV1>(unknown),
+                "serde_json::from_value::<SubstitutionExecutionAuthorityV1>(unknown)",
+            );
             for required in ["risks", "next_recheck", "valuation"] {
                 let mut missing = serde_json::to_value(&a).unwrap();
                 missing.as_object_mut().unwrap().remove(required);
-                assert!(
-                    serde_json::from_value::<SubstitutionExecutionAuthorityV1>(missing).is_err()
+                assert_recipe_substitution_lifecycle_err(
+                    &serde_json::from_value::<SubstitutionExecutionAuthorityV1>(missing),
+                    "serde_json::from_value::<SubstitutionExecutionAuthorityV1>(missing)",
                 );
             }
             let mut oversized = state.clone();
@@ -311,7 +315,10 @@ pub(crate) fn industrial_fifo(
                 authority_refs: vec![],
             };
             let before = serde_json::to_vec(&oversized).unwrap();
-            assert!(preview_substitution(&oversized, "owner", &cap_request, world, 1).is_err());
+            assert_recipe_substitution_lifecycle_err(
+                &preview_substitution(&oversized, "owner", &cap_request, world, 1),
+                "preview_substitution(&oversized, \"owner\", &cap_request, world, 1)",
+            );
             assert_eq!(before, serde_json::to_vec(&oversized).unwrap());
         }
         let manifest =
@@ -547,18 +554,18 @@ pub(crate) fn industrial_fifo(
                 .decision_ref
                 .clone();
             let before = serde_json::to_vec(&fork).unwrap();
-            assert!(
-                PreparedWorldRule::prepare(
+            assert_recipe_substitution_lifecycle_err(
+                &PreparedWorldRule::prepare(
                     &fork,
                     &sub_event(
                         "unauthorized-conversion",
                         RecipeSubstitutionCommandV1::Convert {
-                            decision_ref: only_ref
-                        }
+                            decision_ref: only_ref,
+                        },
                     ),
-                    2
-                )
-                .is_err()
+                    2,
+                ),
+                "PreparedWorldRule::prepare( &fork, &sub_event( \"unauthorized-conversi...",
             );
             assert_eq!(before, serde_json::to_vec(&fork).unwrap());
         }
@@ -665,4 +672,20 @@ pub(crate) fn industrial_fifo(
             .values()
             .all(|s| s.consumed)
     );
+}
+
+fn assert_recipe_substitution_lifecycle_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -676,7 +676,7 @@ fn artifact_roots_and_typed_member_read_survive_raw_and_zstd_reopen_case(
             64,
             &mut &mut output[..],
         );
-        assert!(mismatched_record.is_err(), "child binding cannot be reused");
+        assert_runtime_artifact_resources_err(&mismatched_record, "child binding cannot be reused");
     }
 }
 
@@ -846,8 +846,24 @@ fn material_ledger_orphan_and_same_count_substitution_remain_distinct() {
         RuntimeArtifactFieldV1::ChainResourceManifest,
     )
     .unwrap();
-    assert!(
-        record_root_result(&store, &memory, &substituted_parent, &expected).is_err(),
-        "a same-count child bound to another MaterialLedgerId is invalid"
+    assert_runtime_artifact_resources_err(
+        &record_root_result(&store, &memory, &substituted_parent, &expected),
+        "a same-count child bound to another MaterialLedgerId is invalid",
     );
+}
+
+fn assert_runtime_artifact_resources_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

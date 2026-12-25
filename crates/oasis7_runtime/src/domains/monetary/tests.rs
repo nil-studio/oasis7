@@ -392,7 +392,7 @@ fn staged_root_transaction_composes_rule_fee_and_cognition_lease_with_nested_sav
                 .stage_in_root(tx)
                 .map(|_| ())
         });
-        assert!(nested_err.is_err());
+        assert_monetary_domain_err(&nested_err, "nested_err");
         assert_eq!(root.staged_count(), 2);
 
         root.stage_nested(|tx| {
@@ -452,7 +452,10 @@ fn staged_monetary_publication_matches_live_transfer_and_rolls_back_without_doub
     });
     let (before, before_journal) = (staged.snapshot(), staged.journal().clone());
     staged.fail_next_append_after_publication_prepare_for_test();
-    assert!(staged.append_event(transfer.clone(), None).is_err());
+    assert_monetary_domain_err(
+        &staged.append_event(transfer.clone(), None),
+        "staged.append_event(transfer.clone(), None)",
+    );
     assert_eq!(
         (staged.snapshot(), staged.journal()),
         (before, &before_journal)
@@ -596,4 +599,20 @@ fn staged_root_composes_module_runtime_charge_and_bootstrap_catalog_with_rollbac
     assert!(world.material_profile("iron_ore").is_some());
     assert!(world.product_profile("iron_ingot").is_some());
     assert!(world.recipe_profile("recipe.smelter.iron_ingot").is_some());
+}
+
+fn assert_monetary_domain_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

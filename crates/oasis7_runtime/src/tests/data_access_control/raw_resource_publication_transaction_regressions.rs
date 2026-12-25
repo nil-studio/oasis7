@@ -394,12 +394,13 @@ fn authenticated_and_access_compatibility_preserves_nonce_permissions_and_routin
 fn legacy_material_forms_are_preserved_on_failure_and_normalized_on_retry() {
     let world_key = MaterialLedgerId::world();
     let unrelated_key = MaterialLedgerId::site("unrelated-40a");
+    let mut base_state = two_agents().state().clone();
+    base_state.materials.insert("legacy".into(), 7);
+    base_state
+        .material_ledgers
+        .insert(unrelated_key.clone(), [("ore".into(), 9)].into());
     for mode in 0..3 {
-        let mut state = two_agents().state().clone();
-        state.materials.insert("legacy".into(), 7);
-        state
-            .material_ledgers
-            .insert(unrelated_key.clone(), [("ore".into(), 9)].into());
+        let mut state = base_state.clone();
         match mode {
             0 => {
                 state.material_ledgers.remove(&world_key);

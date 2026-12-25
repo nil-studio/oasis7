@@ -50,8 +50,9 @@ fn existing_provider_history_and_selected_catalog_errors_are_not_absence() {
     let context = source
         .install_test_provider_capability_fixture("agent")
         .unwrap();
+    let base_world = world();
     for other_history in [false, true] {
-        let mut world = world();
+        let mut world = base_world.clone();
         let mut existing = context.clone();
         if other_history {
             existing.audience.branch_id = "another-branch".into();
