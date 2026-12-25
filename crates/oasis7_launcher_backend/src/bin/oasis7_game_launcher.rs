@@ -34,8 +34,6 @@ mod hosted_player_session;
 mod hosted_strong_auth;
 #[path = "oasis7_game_launcher/local_stack.rs"]
 mod local_stack;
-// dark: #11004
-#[allow(dead_code)]
 #[path = "oasis7_game_launcher/ops_log_download/mod.rs"]
 mod ops_log_download;
 #[path = "oasis7_game_launcher/runtime_paths.rs"]
@@ -158,6 +156,7 @@ struct CliOptions {
     major_world_event_visibility: MajorWorldEventVisibilityPermission,
     chain_node_id: Option<String>,
     chain_world_id: Option<String>,
+    log_download: ops_log_download::LogDownloadCliConfig,
 }
 
 impl Default for CliOptions {
@@ -191,6 +190,7 @@ impl Default for CliOptions {
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             chain_node_id: None,
             chain_world_id: None,
+            log_download: ops_log_download::LogDownloadCliConfig::default(),
         }
     }
 }
@@ -290,13 +290,21 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         }
     }
 
+    let ops_log_download = ops_log_download::OpsLogDownloadService::from_cli_and_env(
+        &options.log_download,
+        env::var(ops_log_download::LOG_DOWNLOAD_TOKEN_SHA256_ENV)
+            .ok()
+            .as_deref(),
+        trace_session_id.to_string(),
+    )?
+    .map(Arc::new);
     let viewer_static_dir = resolve_viewer_static_dir(options.viewer_static_dir.as_str())?;
     let mut world_child = spawn_service_gateway(
         &runtime_paths::resolve_service_gateway_binary()?,
         options,
         trace_session_id,
     )?;
-    let mut server = match start_static_http_server(
+    let mut server = match start_static_http_server_with_ops_logs(
         viewer_deployment_mode_from_options(options),
         options.live_bind.as_str(),
         options.web_bind.as_str(),
@@ -304,6 +312,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         options.viewer_port,
         viewer_static_dir.as_path(),
         None,
+        ops_log_download,
     ) {
         Ok(server) => server,
         Err(err) => {
@@ -401,6 +410,7 @@ fn hosted_session_for_deployment(
     }
 }
 
+#[cfg(test)]
 fn start_static_http_server(
     deployment_mode: DeploymentMode,
     live_bind: &str,
@@ -410,10 +420,37 @@ fn start_static_http_server(
     root_dir: &Path,
     default_viewer_player_id: Option<&str>,
 ) -> Result<StaticHttpServer, String> {
-    let runtime_config = Arc::new(static_http::StaticHttpRuntimeConfig::new(
+    start_static_http_server_with_ops_logs(
         deployment_mode,
         live_bind,
         web_bind,
+        host,
+        port,
+        root_dir,
+        default_viewer_player_id,
+        None,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Stable protocol and runtime seam keeps independently validated inputs explicit."
+)]
+fn start_static_http_server_with_ops_logs(
+    deployment_mode: DeploymentMode,
+    live_bind: &str,
+    web_bind: &str,
+    host: &str,
+    port: u16,
+    root_dir: &Path,
+    default_viewer_player_id: Option<&str>,
+    ops_log_download: Option<Arc<ops_log_download::OpsLogDownloadService>>,
+) -> Result<StaticHttpServer, String> {
+    let runtime_config = Arc::new(static_http::StaticHttpRuntimeConfig::with_ops_log_download(
+        deployment_mode,
+        live_bind,
+        web_bind,
+        ops_log_download,
     )?);
     let listener = TcpListener::bind((host, port))
         .map_err(|err| format!("failed to bind static HTTP server at {host}:{port}: {err}"))?;
@@ -866,3 +903,7 @@ mod oasis7_game_launcher_tests;
 #[cfg(test)]
 #[path = "oasis7_game_launcher/environment_contract_tests.rs"]
 mod environment_contract_tests;
+
+#[cfg(test)]
+#[path = "oasis7_game_launcher/ops_log_download_http_tests.rs"]
+mod ops_log_download_http_tests;

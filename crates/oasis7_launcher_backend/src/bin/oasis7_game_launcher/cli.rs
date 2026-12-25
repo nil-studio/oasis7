@@ -143,6 +143,45 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
                 options.major_world_event_visibility =
                     MajorWorldEventVisibilityPermission::parse_cli_flag(&value)?;
             }
+            "--enable-log-download" => {
+                options.log_download.enabled = true;
+            }
+            "--log-download-config" => {
+                let raw = parse_required_value(&mut iter, "--log-download-config")?;
+                options.log_download.config_path = Some(PathBuf::from(raw));
+            }
+            "--log-download-rate-per-10m" => {
+                let raw = parse_required_value(&mut iter, "--log-download-rate-per-10m")?;
+                let parsed = raw.parse::<u32>().map_err(|_| {
+                    format!(
+                        "--log-download-rate-per-10m must be an integer in 1..={}, got `{raw}`",
+                        ops_log_download::MAX_RATE_PER_10M
+                    )
+                })?;
+                if !(1..=ops_log_download::MAX_RATE_PER_10M).contains(&parsed) {
+                    return Err(format!(
+                        "--log-download-rate-per-10m must be in 1..={}",
+                        ops_log_download::MAX_RATE_PER_10M
+                    ));
+                }
+                options.log_download.rate_per_10m = parsed;
+            }
+            "--log-download-max-raw-mib" => {
+                let raw = parse_required_value(&mut iter, "--log-download-max-raw-mib")?;
+                let parsed = raw.parse::<u32>().map_err(|_| {
+                    format!(
+                        "--log-download-max-raw-mib must be an integer in 1..={}, got `{raw}`",
+                        ops_log_download::MAX_BUNDLE_RAW_MIB
+                    )
+                })?;
+                if !(1..=ops_log_download::MAX_BUNDLE_RAW_MIB).contains(&parsed) {
+                    return Err(format!(
+                        "--log-download-max-raw-mib must be in 1..={}",
+                        ops_log_download::MAX_BUNDLE_RAW_MIB
+                    ));
+                }
+                options.log_download.max_raw_mib = parsed;
+            }
             retired
                 if retired.starts_with("--chain-")
                     || retired.starts_with("--local-test-provider-")
@@ -375,8 +414,18 @@ Options:\n\
   --agent-execution-lane <mode>\n\
                                execution lane: player_parity|headless_agent (default: headless_agent)\n\
   --no-open-browser            do not auto open browser\n\
+  --enable-log-download        enable authenticated diagnostic log export routes (/api/ops/logs/*)\n\
+  --log-download-config <path> optional JSON source binding override for diagnostic log export\n\
+  --log-download-rate-per-10m <n>\n\
+                               max authenticated log downloads per 10m (default: {log_rate})\n\
+  --log-download-max-raw-mib <mib>\n\
+                               max raw uncompressed log MiB per bundle (default: {log_mib})\n\
   -h, --help                   show help\n\n\
 Env:\n\
-  OASIS7_GAME_STATIC_DIR              override default viewer static dir when --viewer-static-dir is omitted",
+  OASIS7_GAME_STATIC_DIR              override default viewer static dir when --viewer-static-dir is omitted\n\
+  {log_env}   64-hex SHA-256 of operator Bearer token (required with --enable-log-download)",
+        log_rate = ops_log_download::DEFAULT_RATE_PER_10M,
+        log_mib = ops_log_download::DEFAULT_MAX_RAW_MIB,
+        log_env = ops_log_download::LOG_DOWNLOAD_TOKEN_SHA256_ENV,
     );
 }

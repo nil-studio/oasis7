@@ -470,9 +470,25 @@ fn redactor_and_tar_gz_archive_strip_secrets_and_extract_cleanly() {
         Instant::now(),
     );
     let gz_bytes = match resp {
-        OpsLogHttpResponse::GzipArchive { filename, bytes } => {
+        OpsLogHttpResponse::GzipArchive {
+            filename,
+            bytes,
+            permit,
+        } => {
             assert!(filename.starts_with("oasis7-ecs-logs-"));
             assert!(filename.ends_with(".tar.gz"));
+            let concurrent = svc.handle_request(
+                "GET",
+                "/api/ops/logs/download?sources=chain",
+                &req,
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                Instant::now() + Duration::from_secs(10),
+            );
+            assert!(
+                matches!(concurrent, OpsLogHttpResponse::Json { status: 429, .. }),
+                "bulkhead permit must remain engaged until GzipArchive streaming completes"
+            );
+            drop(permit);
             bytes
         }
         other => panic!("expected GzipArchive, got {other:?}"),

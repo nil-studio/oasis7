@@ -41,6 +41,7 @@ pub(super) fn build_gateway_command(
     command.env_remove("OASIS7_HOSTED_IDENTITY_EMAIL_KEY");
     command.env_remove("OASIS7_HOSTED_LOGIN_SMTP_PASSWORD");
     command.env_remove(oasis7_client_api::viewer_auth::HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY_ENV);
+    command.env_remove(ops_log_download::LOG_DOWNLOAD_TOKEN_SHA256_ENV);
     if viewer_deployment_mode_from_options(options) == DeploymentMode::HostedPublicJoin {
         if super::hosted_identity::identity_v2_effectively_enabled_in_env().unwrap_or(true) {
             command.env(
