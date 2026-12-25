@@ -83,6 +83,8 @@ pub mod incremental_domain_event_proof;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_core::incremental_effect_intent_cbor;
 #[cfg(not(target_arch = "wasm32"))]
+pub use oasis7_world_incremental_core::incremental_escrow_holds;
+#[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_core::incremental_event_fields;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_world_incremental_core::incremental_expected_bytes;
