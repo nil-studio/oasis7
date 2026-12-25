@@ -123,21 +123,6 @@ pub use oasis7_proto::player_auth::{VIEWER_PLAYER_AUTH_SIGNATURE_V1_PREFIX, Veri
 const VIEWER_HOSTED_STRONG_AUTH_GRANT_PAYLOAD_VERSION: u8 = 1;
 pub const VIEWER_HOSTED_STRONG_AUTH_GRANT_SIGNATURE_V1_PREFIX: &str = "awhostedgrant:v1:";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum PromptFieldMode {
-    Unchanged,
-    Clear,
-    Set,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-struct PromptFieldPatch<'a> {
-    mode: PromptFieldMode,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    value: Option<&'a str>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum PromptFieldPatchV1 {
@@ -180,32 +165,6 @@ struct PromptControlEnhancedSigningPayload<'a> {
     short_term_goal: PromptFieldPatchV1,
     long_term_goal: PromptFieldPatchV1,
     rollback_target: Option<u64>,
-    updated_by: Option<&'a str>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-struct PromptControlApplySigningPayload<'a> {
-    operation: &'static str,
-    agent_id: &'a str,
-    player_id: &'a str,
-    public_key: &'a str,
-    nonce: u64,
-    expected_version: Option<u64>,
-    updated_by: Option<&'a str>,
-    system_prompt_override: PromptFieldPatch<'a>,
-    short_term_goal_override: PromptFieldPatch<'a>,
-    long_term_goal_override: PromptFieldPatch<'a>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-struct PromptControlRollbackSigningPayload<'a> {
-    operation: &'static str,
-    agent_id: &'a str,
-    player_id: &'a str,
-    public_key: &'a str,
-    nonce: u64,
-    to_version: u64,
-    expected_version: Option<u64>,
     updated_by: Option<&'a str>,
 }
 
@@ -491,63 +450,48 @@ fn build_prompt_control_apply_signing_payload(
     public_key: &str,
     nonce: u64,
 ) -> Result<Vec<u8>, String> {
-    if has_enhanced_prompt_identity_apply(request) {
-        let request_id = normalize_required_field(
-            request
-                .request_id
-                .as_deref()
-                .ok_or_else(|| "prompt_control request_id is required".to_string())?,
-            "prompt_control request_id",
-        )?;
-        if request_id.len() > 128 {
-            return Err("prompt_control request_id exceeds 128 UTF-8 bytes".to_string());
-        }
-        let identity = normalize_prompt_control_operation_identity(
-            prompt_control_intent_operation(intent),
-            matches!(intent, PromptControlAuthIntent::Preview),
-            request.agent_id.as_str(),
-            player_id,
-            request.session_epoch,
-            request.binding_epoch,
-            request.expected_authority_epoch.as_deref(),
-            request.expected_version,
-            &request.system_prompt_override,
-            &request.short_term_goal_override,
-            &request.long_term_goal_override,
-            None,
-            request.updated_by.as_deref(),
-        )?;
-        let payload = PromptControlEnhancedSigningPayload {
-            operation: prompt_control_intent_operation(intent),
-            preview: matches!(intent, PromptControlAuthIntent::Preview),
-            request_id: request_id.as_str(),
-            agent_id: identity.agent_id.as_str(),
-            player_id: identity.player_id.as_str(),
-            public_key,
-            nonce,
-            session_epoch: identity.session_epoch,
-            binding_epoch: identity.binding_epoch,
-            expected_authority_epoch: identity.expected_authority_epoch.as_str(),
-            expected_version: identity.expected_version,
-            system_prompt: identity.system_prompt,
-            short_term_goal: identity.short_term_goal,
-            long_term_goal: identity.long_term_goal,
-            rollback_target: identity.rollback_target,
-            updated_by: identity.updated_by.as_deref(),
-        };
-        return encode_signing_payload(payload);
+    let request_id = normalize_required_field(
+        request
+            .request_id
+            .as_deref()
+            .ok_or_else(|| "prompt_control request_id is required".to_string())?,
+        "prompt_control request_id",
+    )?;
+    if request_id.len() > 128 {
+        return Err("prompt_control request_id exceeds 128 UTF-8 bytes".to_string());
     }
-    let payload = PromptControlApplySigningPayload {
-        operation: prompt_control_intent_operation(intent),
-        agent_id: request.agent_id.as_str(),
+    let identity = normalize_prompt_control_operation_identity(
+        prompt_control_intent_operation(intent),
+        matches!(intent, PromptControlAuthIntent::Preview),
+        request.agent_id.as_str(),
         player_id,
+        request.session_epoch,
+        request.binding_epoch,
+        request.expected_authority_epoch.as_deref(),
+        request.expected_version,
+        &request.system_prompt_override,
+        &request.short_term_goal_override,
+        &request.long_term_goal_override,
+        None,
+        request.updated_by.as_deref(),
+    )?;
+    let payload = PromptControlEnhancedSigningPayload {
+        operation: prompt_control_intent_operation(intent),
+        preview: matches!(intent, PromptControlAuthIntent::Preview),
+        request_id: request_id.as_str(),
+        agent_id: identity.agent_id.as_str(),
+        player_id: identity.player_id.as_str(),
         public_key,
         nonce,
-        expected_version: request.expected_version,
-        updated_by: request.updated_by.as_deref(),
-        system_prompt_override: prompt_field_patch(&request.system_prompt_override),
-        short_term_goal_override: prompt_field_patch(&request.short_term_goal_override),
-        long_term_goal_override: prompt_field_patch(&request.long_term_goal_override),
+        session_epoch: identity.session_epoch,
+        binding_epoch: identity.binding_epoch,
+        expected_authority_epoch: identity.expected_authority_epoch.as_str(),
+        expected_version: identity.expected_version,
+        system_prompt: identity.system_prompt,
+        short_term_goal: identity.short_term_goal,
+        long_term_goal: identity.long_term_goal,
+        rollback_target: identity.rollback_target,
+        updated_by: identity.updated_by.as_deref(),
     };
     encode_signing_payload(payload)
 }
@@ -558,61 +502,48 @@ fn build_prompt_control_rollback_signing_payload(
     public_key: &str,
     nonce: u64,
 ) -> Result<Vec<u8>, String> {
-    if has_enhanced_prompt_identity_rollback(request) {
-        let request_id = normalize_required_field(
-            request
-                .request_id
-                .as_deref()
-                .ok_or_else(|| "prompt_control request_id is required".to_string())?,
-            "prompt_control request_id",
-        )?;
-        if request_id.len() > 128 {
-            return Err("prompt_control request_id exceeds 128 UTF-8 bytes".to_string());
-        }
-        let identity = normalize_prompt_control_operation_identity(
-            "rollback",
-            false,
-            request.agent_id.as_str(),
-            player_id,
-            request.session_epoch,
-            request.binding_epoch,
-            request.expected_authority_epoch.as_deref(),
-            request.expected_version,
-            &None,
-            &None,
-            &None,
-            Some(request.to_version),
-            request.updated_by.as_deref(),
-        )?;
-        let payload = PromptControlEnhancedSigningPayload {
-            operation: "prompt_control_rollback",
-            preview: false,
-            request_id: request_id.as_str(),
-            agent_id: identity.agent_id.as_str(),
-            player_id: identity.player_id.as_str(),
-            public_key,
-            nonce,
-            session_epoch: identity.session_epoch,
-            binding_epoch: identity.binding_epoch,
-            expected_authority_epoch: identity.expected_authority_epoch.as_str(),
-            expected_version: identity.expected_version,
-            system_prompt: identity.system_prompt,
-            short_term_goal: identity.short_term_goal,
-            long_term_goal: identity.long_term_goal,
-            rollback_target: identity.rollback_target,
-            updated_by: identity.updated_by.as_deref(),
-        };
-        return encode_signing_payload(payload);
+    let request_id = normalize_required_field(
+        request
+            .request_id
+            .as_deref()
+            .ok_or_else(|| "prompt_control request_id is required".to_string())?,
+        "prompt_control request_id",
+    )?;
+    if request_id.len() > 128 {
+        return Err("prompt_control request_id exceeds 128 UTF-8 bytes".to_string());
     }
-    let payload = PromptControlRollbackSigningPayload {
-        operation: "prompt_control_rollback",
-        agent_id: request.agent_id.as_str(),
+    let identity = normalize_prompt_control_operation_identity(
+        "rollback",
+        false,
+        request.agent_id.as_str(),
         player_id,
+        request.session_epoch,
+        request.binding_epoch,
+        request.expected_authority_epoch.as_deref(),
+        request.expected_version,
+        &None,
+        &None,
+        &None,
+        Some(request.to_version),
+        request.updated_by.as_deref(),
+    )?;
+    let payload = PromptControlEnhancedSigningPayload {
+        operation: "prompt_control_rollback",
+        preview: false,
+        request_id: request_id.as_str(),
+        agent_id: identity.agent_id.as_str(),
+        player_id: identity.player_id.as_str(),
         public_key,
         nonce,
-        to_version: request.to_version,
-        expected_version: request.expected_version,
-        updated_by: request.updated_by.as_deref(),
+        session_epoch: identity.session_epoch,
+        binding_epoch: identity.binding_epoch,
+        expected_authority_epoch: identity.expected_authority_epoch.as_str(),
+        expected_version: identity.expected_version,
+        system_prompt: identity.system_prompt,
+        short_term_goal: identity.short_term_goal,
+        long_term_goal: identity.long_term_goal,
+        rollback_target: identity.rollback_target,
+        updated_by: identity.updated_by.as_deref(),
     };
     encode_signing_payload(payload)
 }
@@ -681,23 +612,6 @@ fn prompt_control_intent_operation(intent: PromptControlAuthIntent) -> &'static 
     }
 }
 
-fn prompt_field_patch(value: &Option<Option<String>>) -> PromptFieldPatch<'_> {
-    match value {
-        None => PromptFieldPatch {
-            mode: PromptFieldMode::Unchanged,
-            value: None,
-        },
-        Some(None) => PromptFieldPatch {
-            mode: PromptFieldMode::Clear,
-            value: None,
-        },
-        Some(Some(next)) => PromptFieldPatch {
-            mode: PromptFieldMode::Set,
-            value: Some(next.as_str()),
-        },
-    }
-}
-
 fn prompt_field_patch_v1(value: &Option<Option<String>>) -> PromptFieldPatchV1 {
     match value {
         None => PromptFieldPatchV1::Unchanged,
@@ -711,20 +625,6 @@ fn prompt_field_patch_v1(value: &Option<Option<String>>) -> PromptFieldPatchV1 {
             }
         }
     }
-}
-
-pub fn has_enhanced_prompt_identity_apply(request: &PromptControlApplyRequest) -> bool {
-    request.request_id.is_some()
-        || request.session_epoch.is_some()
-        || request.binding_epoch.is_some()
-        || request.expected_authority_epoch.is_some()
-}
-
-pub fn has_enhanced_prompt_identity_rollback(request: &PromptControlRollbackRequest) -> bool {
-    request.request_id.is_some()
-        || request.session_epoch.is_some()
-        || request.binding_epoch.is_some()
-        || request.expected_authority_epoch.is_some()
 }
 
 #[expect(

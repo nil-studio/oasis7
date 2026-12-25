@@ -33,7 +33,13 @@ fn legacy_preview_and_negotiated_writes_preserve_receipts_and_mutation_order() {
         ..Default::default()
     };
     let preview = signed_prompt_control_apply_request(
-        patch.clone(),
+        PromptControlApplyRequest {
+            request_id: Some("cutover-unnegotiated-preview".into()),
+            session_epoch: registration.session_epoch,
+            binding_epoch: registration.binding_epoch,
+            expected_authority_epoch: Some(authority.clone()),
+            ..patch.clone()
+        },
         PromptControlAuthIntent::Preview,
         2,
         &public,
@@ -233,7 +239,25 @@ fn preview_dispatch_correlates_only_negotiated_receipts_without_write_feedback()
             &private,
         )
     };
-    let legacy = dispatch(&mut server, &mut session, sign(patch.clone(), 2));
+    let legacy = dispatch(
+        &mut server,
+        &mut session,
+        PromptControlApplyRequest {
+            public_key: Some(public.clone()),
+            auth: Some(crate::viewer::PlayerAuthProof {
+                scheme: crate::viewer::PlayerAuthScheme::Ed25519,
+                player_id: player.into(),
+                public_key: public.clone(),
+                nonce: 2,
+                signature: format!(
+                    "{}{}",
+                    crate::viewer::VIEWER_PLAYER_AUTH_SIGNATURE_V1_PREFIX,
+                    "00".repeat(64)
+                ),
+            }),
+            ..patch.clone()
+        },
+    );
     assert_eq!(
         legacy["error"]["code"],
         "prompt_control_capability_required"
