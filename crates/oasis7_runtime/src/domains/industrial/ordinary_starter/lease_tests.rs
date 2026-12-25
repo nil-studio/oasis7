@@ -229,17 +229,24 @@ fn ordinary_starter_runtime_escrow_blocks_prebuild_exports_and_reclaims_after_30
         4
     );
 
-    world
+    let mut revoked_world = world.clone();
+    revoked_world
         .install_capability_agent_identity(&rec_a.agent_id, &rec_a.owner_binding, 2)
         .unwrap();
-    world
+    revoked_world
         .state
         .gameplay_policy
         .blocked_agents
         .push(rec_a.agent_id.clone());
     for _ in 0..=ORDINARY_STARTER_PIONEER_LEASE_TICKS {
+        revoked_world.step().unwrap();
         world.step().unwrap();
     }
+    assert_eq!(
+        revoked_world.ordinary_starter_status(None).offers[ORDINARY_STARTER_PROFILE_ID]
+            .available_slots,
+        vec!["slot-rt-1".to_string()]
+    );
     let pub_st = world.ordinary_starter_status(None);
     assert_eq!(
         pub_st.offers[ORDINARY_STARTER_PROFILE_ID].available_slots,
@@ -258,10 +265,6 @@ fn ordinary_starter_runtime_escrow_blocks_prebuild_exports_and_reclaims_after_30
         total_sup_pwr / 2
     );
 
-    world
-        .install_capability_agent_identity(&rec_a.agent_id, &rec_a.owner_binding, 1)
-        .unwrap();
-    world.state.gameplay_policy.blocked_agents.clear();
     let status_a = world.ordinary_starter_status(Some(&rec_a.agent_id));
     assert!(status_a.claim.is_none() && status_a.eligible);
     assert!(
