@@ -42,6 +42,7 @@ fn candidate_read_proof_binds_exact_context_and_new_grant_generation() {
     proof
         .verify_for(&body, &body.validator_public_key_hex)
         .unwrap();
+    let base_body_json = serde_json::to_value(&body).unwrap();
     for field in [
         "activation_digest",
         "target_digest",
@@ -50,7 +51,7 @@ fn candidate_read_proof_binds_exact_context_and_new_grant_generation() {
         "header_id",
         "validator_public_key_hex",
     ] {
-        let mut wrong = serde_json::to_value(&body).unwrap();
+        let mut wrong = base_body_json.clone();
         wrong[field] = serde_json::Value::String(h(99));
         let wrong: BftCandidateReadBodyV3 = serde_json::from_value(wrong).unwrap();
         assert_candidate_read_v3_err(

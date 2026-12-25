@@ -77,7 +77,10 @@ fn retained_job_descriptor_rejects_leaf_symlink_replacement() {
     let actual = scratch.path().join("actual");
     fs::create_dir(&actual).unwrap();
     std::os::unix::fs::symlink(actual, scratch.path().join("job-01")).unwrap();
-    assert!(directory.child("job-01", false).is_err());
+    assert_local_fs_candidate_err(
+        &directory.child("job-01", false),
+        "directory.child(\"job-01\", false)",
+    );
 }
 
 #[test]
@@ -88,12 +91,21 @@ fn identity_rejects_symlink_and_non_directory_paths() {
     fs::create_dir(real.join("leaf")).unwrap();
     let alias = scratch.path().join("alias");
     std::os::unix::fs::symlink(&real, &alias).unwrap();
-    assert!(directory_identity_inner(&alias, false).is_err());
-    assert!(directory_identity_inner(&alias.join("leaf"), false).is_err());
+    assert_local_fs_candidate_err(
+        &directory_identity_inner(&alias, false),
+        "directory_identity_inner(&alias, false)",
+    );
+    assert_local_fs_candidate_err(
+        &directory_identity_inner(&alias.join("leaf"), false),
+        "directory_identity_inner(&alias.join(\"leaf\"), false)",
+    );
     let file = scratch.path().join("file");
     fs::write(&file, b"fixture").unwrap();
-    assert!(directory_identity_inner(&file, false).is_err());
-    assert!(directory_identity(&real).is_err()); // non-root fixture denied
+    assert_local_fs_candidate_err(
+        &directory_identity_inner(&file, false),
+        "directory_identity_inner(&file, false)",
+    );
+    assert_local_fs_candidate_err(&directory_identity(&real), "directory_identity(&real)"); // non-root fixture denied
 }
 
 #[cfg(target_os = "macos")]
@@ -125,7 +137,7 @@ fn search_descriptor_rejects_extended_directory_acl() {
             .unwrap()
             .success()
     );
-    assert!(reject_extended_acl(&file).is_err());
+    assert_local_fs_candidate_err(&reject_extended_acl(&file), "reject_extended_acl(&file)");
 }
 
 #[cfg(target_os = "macos")]
@@ -159,14 +171,23 @@ fn darwin_extended_acl_on_disposable_file_is_rejected() {
         .status()
         .unwrap();
     assert!(status.success());
-    assert!(reject_extended_acl(&file).is_err());
-    assert!(reject_path_extended_acl(&path).is_err());
+    assert_local_fs_candidate_err(&reject_extended_acl(&file), "reject_extended_acl(&file)");
+    assert_local_fs_candidate_err(
+        &reject_path_extended_acl(&path),
+        "reject_path_extended_acl(&path)",
+    );
 }
 
 #[test]
 fn system_sudo_metadata_cannot_validate_alternate_executables() {
-    assert!(validate_system_sudo_metadata(Path::new("/bin/sh")).is_err());
-    assert!(validate_system_sudo_metadata(Path::new("/usr/bin/../bin/sudo")).is_err());
+    assert_local_fs_candidate_err(
+        &validate_system_sudo_metadata(Path::new("/bin/sh")),
+        "validate_system_sudo_metadata(Path::new(\"/bin/sh\"))",
+    );
+    assert_local_fs_candidate_err(
+        &validate_system_sudo_metadata(Path::new("/usr/bin/../bin/sudo")),
+        "validate_system_sudo_metadata(Path::new(\"/usr/bin/../bin/sudo\"))",
+    );
 }
 
 #[test]
@@ -180,13 +201,22 @@ fn candidate_open_rejects_symlink_components_and_oversized_files() {
 
     let parent_link = scratch.path().join("parent-link");
     std::os::unix::fs::symlink(&actual_dir, &parent_link).expect("create parent symlink");
-    assert!(read_candidate_bytes(&parent_link.join("candidate.json"), uid, 64).is_err());
+    assert_local_fs_candidate_err(
+        &read_candidate_bytes(&parent_link.join("candidate.json"), uid, 64),
+        "read_candidate_bytes(&parent_link.join(\"candidate.json\"), uid, 64)",
+    );
 
     let final_link = scratch.path().join("final-link");
     std::os::unix::fs::symlink(&actual, &final_link).expect("create final symlink");
-    assert!(read_candidate_bytes(&final_link, uid, 64).is_err());
+    assert_local_fs_candidate_err(
+        &read_candidate_bytes(&final_link, uid, 64),
+        "read_candidate_bytes(&final_link, uid, 64)",
+    );
 
-    assert!(read_candidate_bytes(&actual, uid, 4).is_err());
+    assert_local_fs_candidate_err(
+        &read_candidate_bytes(&actual, uid, 4),
+        "read_candidate_bytes(&actual, uid, 4)",
+    );
 }
 
 #[test]
@@ -197,9 +227,15 @@ fn candidate_open_checks_owner_and_group_or_other_write_bits() {
     let uid = owner_uid(&path);
     let other_uid = if uid == 0 { 1 } else { 0 };
 
-    assert!(read_candidate_bytes(&path, other_uid, 64).is_err());
+    assert_local_fs_candidate_err(
+        &read_candidate_bytes(&path, other_uid, 64),
+        "read_candidate_bytes(&path, other_uid, 64)",
+    );
     fs::set_permissions(&path, fs::Permissions::from_mode(0o620)).expect("set group writable mode");
-    assert!(read_candidate_bytes(&path, uid, 64).is_err());
+    assert_local_fs_candidate_err(
+        &read_candidate_bytes(&path, uid, 64),
+        "read_candidate_bytes(&path, uid, 64)",
+    );
 }
 
 #[test]
@@ -262,4 +298,20 @@ fn candidate_open_rejects_fifo_without_blocking() {
 
     assert!(returned_promptly, "candidate FIFO open blocked");
     assert!(matches!(final_result, Err(SignerError::InvalidInput(_))));
+}
+
+fn assert_local_fs_candidate_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

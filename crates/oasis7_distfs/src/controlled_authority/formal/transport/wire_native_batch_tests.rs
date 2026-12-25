@@ -31,5 +31,24 @@ fn native_stage_decoder_rejects_oversized_declared_batch_before_chunk_values() {
         position..position + 1,
         [0x9b, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
     );
-    assert!(serde_cbor::from_slice::<Command>(&hostile).is_err());
+    assert_wire_native_batch_err(
+        &serde_cbor::from_slice::<Command>(&hostile),
+        "serde_cbor::from_slice::<Command>(&hostile)",
+    );
+}
+
+fn assert_wire_native_batch_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

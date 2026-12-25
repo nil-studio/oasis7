@@ -368,7 +368,7 @@ fn paid_server_pinned_identity_preserves_original_order_and_releases_workspace()
                 _ => candidate.instance_digest = h(98),
             }
             let original = verify_pinned_request(&candidate, definition, instance, None);
-            assert!(original.is_err());
+            assert_server_request_auth_err(&original, "original");
             assert_eq!(
                 verify_pinned_request(
                     &candidate,
@@ -433,5 +433,21 @@ fn paid_server_pinned_identity_preserves_original_order_and_releases_workspace()
         );
         assert_eq!(memory.used(), 0);
         assert!(!work.is_child_active());
+    }
+}
+
+fn assert_server_request_auth_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

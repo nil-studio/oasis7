@@ -37,14 +37,14 @@ fn canonical_empty_business_path_requires_prepaid_sentinel_workspace() {
             FormalArchiveReadWorkV1::new(1, 128 << 20).unwrap(),
             FormalArchiveReadWorkV1::new(2_000_000, 128).unwrap(),
         ] {
-            assert!(
-                paid_business_index_path(
+            assert_rpc_business_path_paid_err(
+                &paid_business_index_path(
                     &endpoint.store,
                     &root,
                     &key,
                     &mut RpcReadBudget::new(&exact, &short_work, &mut || false),
-                )
-                .is_err()
+                ),
+                "paid_business_index_path( &endpoint.store, &root, &key, &mut RpcReadB...",
             );
             assert_eq!(exact.used(), 0);
         }
@@ -172,15 +172,31 @@ fn physically_owned_paid_index_path_preserves_exact_root_and_caller_fees() {
         assert_eq!(memory.used(), 0);
 
         let mut cancelled = || true;
-        assert!(
-            paid_business_index_path(
+        assert_rpc_business_path_paid_err(
+            &paid_business_index_path(
                 &endpoint.store,
                 &root,
                 &key,
                 &mut RpcReadBudget::new(&memory, &work, &mut cancelled),
-            )
-            .is_err()
+            ),
+            "paid_business_index_path( &endpoint.store, &root, &key, &mut RpcReadB...",
         );
         assert_eq!(memory.used(), 0);
     });
+}
+
+fn assert_rpc_business_path_paid_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

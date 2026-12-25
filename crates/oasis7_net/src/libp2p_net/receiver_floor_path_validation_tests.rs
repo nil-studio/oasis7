@@ -16,29 +16,48 @@ fn only_relay_addrs_allow_immediate_relay_hops_and_owner_destination() {
         .is_ok()
     );
     assert!(validate_record_path(&format!("{relay_prefix}/p2p-circuit"), owner, true).is_ok());
-    assert!(
-        validate_record_path(
+    assert_receiver_floor_path_err(
+        &validate_record_path(
             &format!("{relay_prefix}/p2p-circuit/p2p/{wrong_owner}"),
             owner,
             true,
-        )
-        .is_err()
+        ),
+        "validate_record_path( &format!(\"{relay_prefix}/p2p-circuit/p2p/{wrong...",
     );
-    assert!(validate_record_path(&format!("{relay_prefix}/udp/443"), owner, true,).is_err());
-    assert!(
-        validate_record_path(
+    assert_receiver_floor_path_err(
+        &validate_record_path(&format!("{relay_prefix}/udp/443"), owner, true),
+        "validate_record_path(&format!(\"{relay_prefix}/udp/443\"), owner, true,)",
+    );
+    assert_receiver_floor_path_err(
+        &validate_record_path(
             &format!("/ip4/192.0.2.1/tcp/443/p2p/{wrong_owner}"),
             owner,
             false,
-        )
-        .is_err()
+        ),
+        "validate_record_path( &format!(\"/ip4/192.0.2.1/tcp/443/p2p/{wrong_own...",
     );
-    assert!(
-        validate_record_path(
+    assert_receiver_floor_path_err(
+        &validate_record_path(
             &format!("{relay_prefix}/p2p-circuit/p2p/{owner}"),
             owner,
             false,
-        )
-        .is_err()
+        ),
+        "validate_record_path( &format!(\"{relay_prefix}/p2p-circuit/p2p/{owner...",
     );
+}
+
+fn assert_receiver_floor_path_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

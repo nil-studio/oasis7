@@ -5,7 +5,10 @@ fn corrupted_memo_content_cannot_replace_authenticated_cas_bytes() {
     let bytes = b"authenticated checkpoint object";
     let id = blake3::hash(bytes).to_hex().to_string();
     let mut memo = RestoreMemo::default();
-    assert!(memo.insert(&id, b"different object").is_err());
+    assert_client_native_memo_err(
+        &memo.insert(&id, b"different object"),
+        "memo.insert(&id, b\"different object\")",
+    );
     assert!(memo.objects.is_empty());
     memo.insert(&id, bytes).unwrap();
     memo.objects.get_mut(&id).unwrap()[0] ^= 1;
@@ -54,4 +57,20 @@ fn memo_byte_limit_accepts_exact_boundary_and_does_not_cache_overflow() {
     memo.insert(&id, &bytes).unwrap();
     assert_eq!(memo.objects.len(), 1);
     assert_eq!(memo.bytes, MAX_RESTORE_MEMO_BYTES);
+}
+
+fn assert_client_native_memo_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

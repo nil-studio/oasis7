@@ -146,13 +146,29 @@ pub(super) async fn observe_dcutr_budget_refusal(
         if let SwarmEvent::Behaviour(BehaviourEvent::Dcutr(event)) = event
             && event.remote_peer_id == expected
         {
-            assert!(event.result.is_err());
+            assert_connection_budget_relay_io_err(&event.result, "event.result");
             assert_eq!(
                 budget.0.diagnostics.latest().0,
                 Some(ResourceBudgetRejection::PerPeer)
             );
             assert_eq!(occupancy(budget, expected), (2, [0, 0], 1));
             return;
+        }
+    }
+}
+
+fn assert_connection_budget_relay_io_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

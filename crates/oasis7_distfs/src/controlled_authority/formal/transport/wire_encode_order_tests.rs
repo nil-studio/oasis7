@@ -83,9 +83,9 @@ fn formal_rpc_connected_encoding_can_exhaust_peer_first_read() {
     })();
     let peer = server.join().unwrap();
     peer.unwrap();
-    assert!(
-        client.is_err(),
-        "a connected encoder must observe the peer's closed exchange"
+    assert_wire_encode_order_err(
+        &client,
+        "a connected encoder must observe the peer's closed exchange",
     );
 }
 
@@ -242,4 +242,20 @@ fn formal_rpc_request_expired_during_encoding_has_no_connection() {
         FormalError::Io("formal RPC frame deadline expired".into()),
     );
     assert_eq!(entered.load(Ordering::SeqCst), 1);
+}
+
+fn assert_wire_encode_order_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
