@@ -361,8 +361,8 @@ world-state registry 的有效 membership/stake/signer 经[确定高度的集合
   - AC-10: 发行门禁分布式质量指标（S9/S10）具备“阈值 + 数据源 + 阻断策略 + 责任归属”映射，并与 `release-gate` 脚本参数一致。
   - AC-11: runtime/game/web/client launcher/scripts 的 PoS control-plane 参数与 status 接口口径由 `doc/world-runtime/runtime/chain-pos-control-plane.prd.md` 承载；历史任务链 `TASK-P2P-010` 只作追溯。
   - AC-12: 残留语义项完成收敛：`world-rule` 时间模型、launcher `chain_node_tick_ms` 校验文案、`/v1/chain/status` 轮询字段命名、viewer/manual/site 与 `oasis7_viewer_live` 实际 CLI 能力保持一致。
-  - AC-13: `oasis7_chain_runtime/oasis7_game_launcher/oasis7_web_launcher/oasis7_client_launcher` 默认 `slot_duration_ms` 与文档基线一致；`oasis7_web_launcher` 校验文案明确 `chain_node_tick_ms` 为 poll interval 语义。
-  - AC-14: `oasis7_chain_runtime/oasis7_game_launcher/oasis7_web_launcher/oasis7_client_launcher/oasis7_viewer_live/p2p-longrun/s10` 默认 `slot_duration_ms/ticks_per_slot/proposal_tick_phase` 与 `config/chain-pos-defaults.env` 基线一致，相关默认值断言与手册同步更新。
+  - AC-13: `oasis7_chain_runtime/oasis7_game_launcher/oasis7_web_launcher`（历史 `oasis7_client_launcher` 已在 `#7419` 退役移除）默认 `slot_duration_ms` 与文档基线一致；`oasis7_web_launcher` 校验文案明确 `chain_node_tick_ms` 为 poll interval 语义。
+  - AC-14: `oasis7_chain_runtime/oasis7_game_launcher/oasis7_web_launcher/oasis7_viewer_live/p2p-longrun/s10`（历史 `oasis7_client_launcher` 已在 `#7419` 退役移除）默认 `slot_duration_ms/ticks_per_slot/proposal_tick_phase` 与 `config/chain-pos-defaults.env` 基线一致，相关默认值断言与手册同步更新。
   - AC-15: `oasis7_viewer_live` 解析层移除 `--release-config` 与 `--node-*` 参数能力；定向测试覆盖“误传 legacy 参数 -> 启动失败 + 替代提示”路径。
   - AC-16: `oasis7_viewer_live` 进一步移除 `--runtime-world` 兼容别名与旧 split CLI 路径，定向测试覆盖 `--release-config/--runtime-world/--node-*` 拒绝行为。
   - AC-17: 历史文档中 `oasis7_viewer_live` 子目录旧路径完成迁移（对齐 `oasis7_viewer_live.rs` 与 `oasis7_chain_runtime/*` 现行布局），文档门禁通过。
