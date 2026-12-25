@@ -19,7 +19,7 @@
 | **兼容适配单** | `[Slice: Adapter]` | `<= 3000` 行 | 投影、服务、客户端或 Harness 的类型转换与双路径读取兼容，保持主干旧链路 100% 可用。 | 核对边界转换与兼容性 Fixture |
 | **状态机切换单** | `[Slice: Cutover]` | `<= 600` 行 | 将已合入 `main` 的暗代码接线至 `actions_resolution`、运行时路由或 Viewer 入口并清理旧开关。**严禁夹带新业务逻辑或无关重构。** | 深度审查规则与安全边界 |
 
-*(注：独立小修补与纯文档/维护分别使用 `[Slice: Bugfix]` `<= 2000` 行、`[Slice: Docs]` / `[Slice: Chore]` `<= 4800` 行。`Docs` 禁止修改 `crates/*`、`tools/*`、`scripts/*`、`.github/workflows/*`、`.github/actions/*`、`docker/*`、`.codex/*`、构建/锁清单及代码/可执行脚本文件，放行说明文档、Issue/PR 模板与文档静态资源；`Chore` 仅用于不改变产品业务语义的机械或工具维护，不得将新业务/宿主实现或跨层切换伪装为 `Chore`。所有类型均须遵守第 3 节 Crate/架构环边界。)*
+*(注：独立小修补与纯文档/维护分别使用 `[Slice: Bugfix]` `<= 2000` 行、`[Slice: Docs]` / `[Slice: Chore]` `<= 4800` 行。除自动依赖更新机器人外，所有 PR 标题须携带合法 `[Slice: <Type>]` 且非空正文须显式声明一致的 `Slice-Type: <Type>`；`[Slice: Bugfix]` 仅限缺陷修复，门禁拒绝 `feat:` / `feat(...):` / `feat!:` 约定式特性标题借道合入（新增特性须走 `Dark` / `Adapter` / `Cutover` 并声明 `Trace-Refs`）。`Docs` 禁止修改 `crates/*`、`tools/*`、`scripts/*`、`.github/workflows/*`、`.github/actions/*`、`docker/*`、`.codex/*`、构建/锁清单及代码/可执行脚本文件，放行说明文档、Issue/PR 模板与文档静态资源；`Chore` 仅用于不改变产品业务语义的机械或工具维护，不得将新业务/宿主实现或跨层切换伪装为 `Chore`。所有类型均须遵守第 3 节 Crate/架构环边界。)*
 
 <a id="transitional-code-and-cutover-retirement"></a>
 **过渡实现标记与 `Cutover` 退役收口：** 先行合入的 `[Slice: Dark]` 未接线实现、`[Slice: Adapter]` 过渡分支及非测试源码中的过渡态 `#[allow(dead_code)]`，须在同行或紧邻前一行注释中关联开放的 `#<issue>`（如 `// dark: #7863`）；跨 FFI/JS 桥接契约、`--no-default-features` 桩模块或仅二进制入口消费等永久结构性保留项，须标注 `// keep(dead_code): <结构性原因>`。`[Slice: Cutover]` 生效时须同步清理已替代的旧开关/桥接、过期活跃文档、废弃配置及旧兼容测试；若拆除超出单片上限，在同一计划内紧接按 `L3 -> L2 -> L1 -> L0` 自顶向下（先调用方、后下层定义）安排清理切片。
@@ -37,7 +37,7 @@ PR 爆炸半径按根 workspace 成员（`crates/*` 及 `Cargo.toml` 声明的 `
 
 1. 实际修改的每个根 workspace 成员必须落在 `Allowed-Crates` 白名单内（纯文档/脚本填 `none`）；`third_party/` 只读，无豁免禁止修改。前置锁边界切片严禁编码途中私自扩权。
 2. 单 PR 最多触碰 **6 个** workspace 成员，且最多跨越 **3 个相邻架构环**（`max_ring - min_ring <= 2`，允许 `L0–L2` 或 `L1–L3`，严禁 `L0 + L3` 跨层穿透）。
-3. 例外豁免：全仓机械重命名、底层公共依赖升级或受控 `third_party/` 更新，须由人类维护者添加 `pr-boundary-override` 标签放行（`dependabot[bot]` 默认豁免）；Agent 严禁自行添加该标签或绕过门禁。
+3. 例外豁免与拆包单调同步免豁免：全仓机械重命名、底层公共依赖升级、受控 `third_party/` 更新或边界/控制面门禁自身演进，须经维护者授权添加 `pr-boundary-override` 标签放行（`dependabot[bot]` / `renovate[bot]` 默认豁免），但 `pr-boundary-override` **不豁免** `Merge-Hold` 暂停令、英文 PR 标题及非空标题/正文 `Slice-Type` 合法性与一致性校验。常规 `[Slice: Chore]` 净室拆包与架构单调收紧（向 `scripts/cargo-dev-architecture.json` 既有规则单调追加 `forbidden` 禁止边、为当次新增 workspace 包追加 `exceptions: []` 零例外隔离规则、在 `scripts/ci-tests.sh` 增补新包列表及在 `scripts/check-pr-boundaries.sh` 的 `crate_to_ring_static()` 纯增量登记新包环号）由确定性双写同步校验器直接放行，无需申请 `pr-boundary-override`。
 
 ## 4. 自动熔断阈值与“只读拆骨”止损协议（Salvage Protocol）
 

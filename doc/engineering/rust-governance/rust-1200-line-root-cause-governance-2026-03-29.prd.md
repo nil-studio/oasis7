@@ -27,7 +27,7 @@ Trace ID: O7-REQ-3069d725-18c3-49e7-8241-5a107cc09cd6
 - 系统设计依据：[扫描范围与反序号切片判定](rust-1200-line-root-cause-governance-2026-03-29.design.md#file-size-and-structural-slice-scanner)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-rust-file-size.sh`](../../../scripts/check-rust-file-size.sh)、[`scripts/tests/check-rust-file-size.test.sh`](../../../scripts/tests/check-rust-file-size.test.sh)
-- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@68d2f503e059a7f279686f07f1d8d476b1b04f82`（`#10598` 切片 `#10600`、`#10627`、`#10647`、`#10680`、`#10688`、`#10709` 已将全仓首方 Workspace 非豁免 `include!` 清退归零，PR `#10730` 已升级词法级首方 `include!` 零容忍阻断门禁，并对齐 `#10728`/`#10747`/`#10856`/`#10883` `ci-tests.sh` 拆包与全语料治理门禁及 `#10895`/`#10900`/`#10908` 近上限模块解耦演进复核）；环境：Hosted Linux CI（`rust_baseline` 门禁）与本地 `check-rust-file-size.test.sh` 契约单测套件；验收范围：`crates/**/*.rs` 与 `tools/**/*.rs` 生产/测试单文件 1200 行硬上限、机械序号切片文件名禁令及首方非豁免 `include!` 词法级阻断四零门禁校验（见 `AC-RUST-008`）
+- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@a7a7dc4ed442d3fc0f1cf2cbcd0aa3609d451ccc`（`#10598` 切片 `#10600`、`#10627`、`#10647`、`#10680`、`#10688`、`#10709` 已将全仓首方 Workspace 非豁免 `include!` 清退归零，PR `#10730` 已升级词法级首方 `include!` 零容忍阻断门禁，并对齐 `#10897`/`#10923`/`#10929`/`#10934`/`#10949` `ci-tests.sh` 拆包退役列表同步与近上限模块解耦复核）；环境：Hosted Linux CI（`rust_baseline` 门禁）与本地 `check-rust-file-size.test.sh` 契约单测套件；验收范围：`crates/**/*.rs` 与 `tools/**/*.rs` 生产/测试单文件 1200 行硬上限、机械序号切片文件名禁令及首方非豁免 `include!` 词法级阻断四零门禁校验（见 `AC-RUST-008`）
 - 剩余范围：无（随日常功能演进对接近 1200 行上限的热点文件按常规开发流程做前瞻性语义拆分）
 
 <a id="ac-rust-008"></a>
