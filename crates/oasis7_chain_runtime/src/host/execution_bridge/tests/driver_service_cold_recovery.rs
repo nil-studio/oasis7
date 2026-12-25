@@ -336,9 +336,9 @@ fn service_cold_bootstrap_does_not_overwrite_foreign_future_or_missing_material(
     }
     let latest_pointer = records.join("latest.json");
     let original_pointer = fs::read(&latest_pointer).unwrap();
+    let base_pointer: serde_json::Value = serde_json::from_slice(&fixture.latest_record).unwrap();
     for (height, conflict) in [(133, false), (132, true), (131, true)] {
-        let mut pointer: serde_json::Value =
-            serde_json::from_slice(&fixture.latest_record).unwrap();
+        let mut pointer = base_pointer.clone();
         pointer["height"] = serde_json::json!(height);
         if conflict {
             pointer["execution_block_hash"] = serde_json::json!("foreign-pointer");

@@ -173,11 +173,20 @@ fn consistent_backup_includes_wal_and_epoch_advance_requires_verified_maintenanc
     drop(restored);
     let (ns, mut rp) = config();
     rp.identity_instance_epoch = 2;
-    assert!(IdentityStore::advance_instance_epoch(&backup, &ns, &rp, true, false).is_err());
-    assert!(IdentityStore::advance_instance_epoch(&backup, &ns, &rp, false, true).is_err());
+    assert_identity_store_err(
+        &IdentityStore::advance_instance_epoch(&backup, &ns, &rp, true, false),
+        "IdentityStore::advance_instance_epoch(&backup, &ns, &rp, true, false)",
+    );
+    assert_identity_store_err(
+        &IdentityStore::advance_instance_epoch(&backup, &ns, &rp, false, true),
+        "IdentityStore::advance_instance_epoch(&backup, &ns, &rp, false, true)",
+    );
     IdentityStore::advance_instance_epoch(&backup, &ns, &rp, true, true).unwrap();
     let (old_ns, old_rp) = config();
-    assert!(IdentityStore::open(&backup, old_ns, old_rp).is_err());
+    assert_identity_store_err(
+        &IdentityStore::open(&backup, old_ns, old_rp),
+        "IdentityStore::open(&backup, old_ns, old_rp)",
+    );
     assert!(IdentityStore::open(&backup, ns, rp).is_ok());
 }
 #[test]
@@ -218,4 +227,20 @@ fn expiry_cleanup_is_bounded_and_retains_accounts_and_credential_tombstones() {
             .unwrap()
             .is_some()
     );
+}
+
+fn assert_identity_store_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

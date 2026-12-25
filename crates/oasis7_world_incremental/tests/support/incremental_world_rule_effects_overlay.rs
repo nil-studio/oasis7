@@ -364,13 +364,16 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                     &live,
                 )
             };
-            assert!(result.is_err(), "case {case}");
+            assert_world_rule_effects_overlay_err(&result, format!("case {case}"));
             if case == 11 {
                 assert!(put.get());
             }
             drop(read);
             let guard = tx.guard();
-            assert!(tx.seal(&guard, &live, 1).is_err(), "case {case}");
+            assert_world_rule_effects_overlay_err(
+                &tx.seal(&guard, &live, 1),
+                format!("case {case}"),
+            );
         }
         // None stays None: a child setter cannot initialize only part of a parent.
         let absent = make_parent(&StateRootV1::from_canonical_bytes(&roots[1]).unwrap());
@@ -415,7 +418,7 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                 &absent_live,
             );
             if create {
-                assert!(result.is_err());
+                assert_world_rule_effects_overlay_err(&result, "result");
             } else {
                 assert!(!result.unwrap());
             }
@@ -423,7 +426,7 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
             let guard = tx.guard();
             let sealed = tx.seal(&guard, &absent_live, 1);
             if create {
-                assert!(sealed.is_err());
+                assert_world_rule_effects_overlay_err(&sealed, "sealed");
             } else {
                 let sealed = sealed.unwrap();
                 assert_eq!(sealed.record.reads.len(), 3);
@@ -476,6 +479,22 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                 expected
             );
             assert_eq!(output, text.as_bytes());
+        }
+    }
+}
+
+fn assert_world_rule_effects_overlay_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

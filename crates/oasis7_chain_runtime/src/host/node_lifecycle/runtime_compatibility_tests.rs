@@ -38,7 +38,10 @@ fn compatibility_probe_rejects_malformed_higher_record_name() {
     fs::write(dir.join("00000000000000000001.json"), b"{}").expect("write low record");
     fs::write(dir.join("00000000000000000002x.json"), b"{}").expect("write malformed high record");
 
-    assert!(highest_declared_record_height(&dir).is_err());
+    assert_runtime_compatibility_err(
+        &highest_declared_record_height(&dir),
+        "highest_declared_record_height(&dir)",
+    );
     fs::remove_dir_all(dir).expect("remove records fixture");
 }
 
@@ -47,7 +50,10 @@ fn compatibility_probe_rejects_noncanonical_numbered_record_name() {
     let dir = records_dir("noncanonical-name");
     fs::write(dir.join("2.json"), b"{}").expect("write noncanonical record");
 
-    assert!(highest_declared_record_height(&dir).is_err());
+    assert_runtime_compatibility_err(
+        &highest_declared_record_height(&dir),
+        "highest_declared_record_height(&dir)",
+    );
     fs::remove_dir_all(dir).expect("remove records fixture");
 }
 
@@ -99,18 +105,34 @@ fn runtime_compatibility_minimum_cut_requires_exact_canonical_bytes() {
 
     let substituted = serde_json::to_vec_pretty(&minimum_cut(8, 8)).unwrap();
     fs::write(&path, substituted).expect("replace minimum cut");
-    assert!(
-        read_minimum_cut(Some(&path), Some(&digest)).is_err(),
-        "a changed cut cannot reuse the immutable stage digest"
+    assert_runtime_compatibility_err(
+        &read_minimum_cut(Some(&path), Some(&digest)),
+        "a changed cut cannot reuse the immutable stage digest",
     );
 
     let mut noncanonical = canonical;
     noncanonical.push(b'\n');
     let noncanonical_digest = hex::encode(Sha256::digest(&noncanonical));
     fs::write(&path, &noncanonical).expect("write noncanonical cut");
-    assert!(
-        read_minimum_cut(Some(&path), Some(&noncanonical_digest)).is_err(),
-        "the cut must remain in canonical JSON even with its recomputed digest"
+    assert_runtime_compatibility_err(
+        &read_minimum_cut(Some(&path), Some(&noncanonical_digest)),
+        "the cut must remain in canonical JSON even with its recomputed digest",
     );
     fs::remove_dir_all(dir).expect("remove minimum-cut fixture");
+}
+
+fn assert_runtime_compatibility_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -44,8 +44,9 @@ fn same_uid_policy_is_rejected() {
 
 #[test]
 fn model_cannot_supply_identity_or_secret_paths() {
+    let base_request = serde_json::json!({"profile":"dev-test-accounts-v1", "audience":"oasis7-dev-test-tools", "method":"capabilities"});
     for extra in ["caller_id", "credential", "config_path", "url"] {
-        let mut request = serde_json::json!({"profile":"dev-test-accounts-v1", "audience":"oasis7-dev-test-tools", "method":"capabilities"});
+        let mut request = base_request.clone();
         request
             .as_object_mut()
             .unwrap()

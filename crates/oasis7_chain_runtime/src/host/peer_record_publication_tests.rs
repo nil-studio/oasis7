@@ -183,7 +183,10 @@ fn durable_peer_record_publication_is_opt_in_and_bound_to_runtime_root() {
         private_key_hex: hex::encode(test_key.to_bytes()),
         public_key_hex: hex::encode(test_key.verifying_key().to_bytes()),
     };
-    assert!(create_default_replication_network(&start_options, &test_keypair, &paths).is_err());
+    assert_peer_record_publication_err(
+        &create_default_replication_network(&start_options, &test_keypair, &paths),
+        "create_default_replication_network(&start_options, &test_keypair, &pa...",
+    );
     assert!(
         !expected.exists(),
         "normal startup must not create publisher state"
@@ -198,9 +201,9 @@ fn durable_peer_record_publication_is_opt_in_and_bound_to_runtime_root() {
         !paths.execution_world_dir.exists(),
         "initialization must exit before creating or starting a world"
     );
-    assert!(
-        super::run_chain_runtime(options.clone()).is_err(),
-        "repeated initialization must reject existing state"
+    assert_peer_record_publication_err(
+        &super::run_chain_runtime(options.clone()),
+        "repeated initialization must reject existing state",
     );
     let keypair =
         node_keypair_config::ensure_node_keypair_in_config(Path::new(options.config_path.as_str()))
@@ -492,7 +495,26 @@ fn durable_peer_record_publication_setup_failure_is_returned_from_node_adapter()
         ..CliOptions::default()
     };
     let paths = super::resolve_runtime_paths(&options);
-    assert!(create_default_replication_network(&options, &keypair, &paths).is_err());
+    assert_peer_record_publication_err(
+        &create_default_replication_network(&options, &keypair, &paths),
+        "create_default_replication_network(&options, &keypair, &paths)",
+    );
 
     std::fs::remove_dir_all(scratch).expect("remove test scratch directory");
+}
+
+fn assert_peer_record_publication_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

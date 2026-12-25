@@ -648,7 +648,10 @@ fn module_output_wire_truncated_lengths_remain_malformed_without_poison() {
                 value.extend(0x1_0000_0000u64.to_be_bytes());
                 value.extend(payload);
                 let raw = map(&[("output_bytes", vec![0]), ("unknown", value)], false);
-                assert!(serde_cbor::from_slice::<ModuleOutput>(&raw).is_err());
+                assert_module_output_wire_err(
+                    &serde_cbor::from_slice::<ModuleOutput>(&raw),
+                    "serde_cbor::from_slice::<ModuleOutput>(&raw)",
+                );
                 let memory = MemoryBudget::new(8 << 20, 0).unwrap();
                 let mut io = no_io();
                 let mut ctx =
@@ -689,7 +692,10 @@ fn module_output_wire_internal_content_rejects_i128_recursively_like_serde() {
                     &[("output_bytes", vec![0]), ("tick_lifecycle", lifecycle)],
                     false,
                 );
-                assert!(serde_cbor::from_slice::<ModuleOutput>(&raw).is_err());
+                assert_module_output_wire_err(
+                    &serde_cbor::from_slice::<ModuleOutput>(&raw),
+                    "serde_cbor::from_slice::<ModuleOutput>(&raw)",
+                );
                 let memory = MemoryBudget::new(8 << 20, 0).unwrap();
                 let mut io = no_io();
                 let mut ctx =
@@ -718,7 +724,10 @@ fn module_output_wire_internal_content_rejects_i128_recursively_like_serde() {
             &[("output_bytes", vec![0]), ("tick_lifecycle", lifecycle)],
             false,
         );
-        assert!(serde_cbor::from_slice::<ModuleOutput>(&raw).is_err());
+        assert_module_output_wire_err(
+            &serde_cbor::from_slice::<ModuleOutput>(&raw),
+            "serde_cbor::from_slice::<ModuleOutput>(&raw)",
+        );
         let memory = MemoryBudget::new(8 << 20, 0).unwrap();
         let mut io = no_io();
         let mut ctx =
@@ -744,4 +753,20 @@ fn module_output_wire_internal_content_rejects_i128_recursively_like_serde() {
     );
     drop(ctx);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_module_output_wire_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

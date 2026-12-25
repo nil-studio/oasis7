@@ -663,11 +663,13 @@ fn native_upload_reply_full_binding_closed_shapes_and_strict_keys() {
 #[test]
 fn native_upload_borrowed_trust_and_certificate_bounds_precede_network() {
     let (r, cert, _) = fixture(false);
+    let base_world = world();
+    let base_service_pk = hex::encode(key(9).verifying_key().to_bytes());
     for mode in 0..6 {
         let mut config = UploadConfig {
             endpoint: "http://127.0.0.1:1".into(),
-            world: world(),
-            service_public_key: hex::encode(key(9).verifying_key().to_bytes()),
+            world: base_world.clone(),
+            service_public_key: base_service_pk.clone(),
             timeout: Duration::from_secs(1),
         };
         let mut certificate = cert.clone();
@@ -733,8 +735,9 @@ fn native_upload_transport_ticket_timeout_is_independent_of_operation_timeout() 
             &hex::encode(key(9).to_bytes()),
         )
         .unwrap();
+    let base_ticket = ticket();
     for mode in 0..4 {
-        let mut t = ticket();
+        let mut t = base_ticket.clone();
         match mode {
             0 => t.token = [0; 32],
             1 => t.generation = [0; 32],
