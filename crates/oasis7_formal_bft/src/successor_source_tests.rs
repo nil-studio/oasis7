@@ -44,6 +44,7 @@ fn successor_source_preserves_original_canonical_identity_and_domain() {
 fn successor_source_binds_every_original_identity_component() {
     let original = source();
     let digest = original.origin_digest().unwrap();
+    let base_value = serde_json::to_value(&original).unwrap();
     let mut values = Vec::new();
     for field in [
         "binding_digest",
@@ -53,16 +54,16 @@ fn successor_source_binds_every_original_identity_component() {
         "activation_digest",
         "material_identity",
     ] {
-        let mut value = serde_json::to_value(&original).unwrap();
+        let mut value = base_value.clone();
         value[field] = serde_json::json!(h(30));
         values.push(value);
     }
     for field in ["world_id", "chain_id", "genesis_hash"] {
-        let mut value = serde_json::to_value(&original).unwrap();
+        let mut value = base_value.clone();
         value["scope"][field] = serde_json::json!(h(30));
         values.push(value);
     }
-    let mut value = serde_json::to_value(&original).unwrap();
+    let mut value = base_value;
     value["handoff_position"] = serde_json::json!(3);
     values.push(value);
     for value in values {
@@ -91,13 +92,14 @@ fn successor_source_retains_strict_hash_and_height_bounds() {
 
 #[test]
 fn successor_source_retains_identity_bounds_and_rejects_unknown_fields() {
+    let base_source = source();
     for invalid_identity in [
         "".to_string(),
         " world".into(),
         "world ".into(),
         "x".repeat(257),
     ] {
-        let mut changed = source();
+        let mut changed = base_source.clone();
         changed.scope.world_id = invalid_identity;
         assert_successor_source_err(&changed.origin_digest(), "changed.origin_digest()");
     }

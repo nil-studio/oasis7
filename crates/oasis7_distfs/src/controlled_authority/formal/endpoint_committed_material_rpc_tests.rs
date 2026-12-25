@@ -214,8 +214,27 @@ fn delegated_historical_material_rpc_reads_below_native_minimum_without_rewindin
             .join(&initial_envelope.delta.node_writes[0].digest),
     )
     .unwrap();
-    assert!(client.restore_committed_historical_cut(&cut).is_err());
+    assert_committed_material_rpc_err(
+        &client.restore_committed_historical_cut(&cut),
+        "client.restore_committed_historical_cut(&cut)",
+    );
     stop.store(true, std::sync::atomic::Ordering::Release);
     let _ = TcpStream::connect(address);
     server.join().unwrap();
+}
+
+fn assert_committed_material_rpc_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
