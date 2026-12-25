@@ -107,7 +107,6 @@ mod gameplay_snapshot_lane;
 mod gameplay_validation_preview;
 mod generated_world_writer;
 mod governance_vote_quote;
-mod governance_vote_quote_debug;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "runtime_live/llm_sidecar_feedback_recovery.rs"]
 mod llm_sidecar_feedback_recovery;
@@ -296,7 +295,6 @@ pub struct ViewerRuntimeLiveServer {
     hosted_local_mock_test_lane_active: bool,
     authoritative_recovery_write_fence: Option<String>,
     smelter_affordability_debug_agent_id: Option<String>,
-    governance_vote_quote_debug_agent_id: Option<String>,
     owner_acknowledged_event_seq: BTreeMap<(String, u64, String, String), u64>,
     #[cfg(test)]
     recovery_fault_injection: Option<recovery::RuntimeRecoveryFaultInjection>,
@@ -546,7 +544,6 @@ impl ViewerRuntimeLiveServer {
             hosted_local_mock_test_lane_active,
             authoritative_recovery_write_fence: None,
             smelter_affordability_debug_agent_id: None,
-            governance_vote_quote_debug_agent_id: None,
             owner_acknowledged_event_seq: BTreeMap::new(),
             #[cfg(test)]
             recovery_fault_injection: None,

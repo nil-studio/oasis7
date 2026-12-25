@@ -51,8 +51,6 @@ mod fine_grain_translation;
 mod flywheel_counterfactual_and_storm;
 #[cfg(feature = "test_tier_full")]
 mod governance_vote_quote;
-#[cfg(feature = "test_tier_full")]
-mod governance_vote_quote_debug;
 mod industrial_progression;
 #[cfg(feature = "test_tier_full")]
 mod industrial_progression_grind;

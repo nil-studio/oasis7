@@ -47,14 +47,12 @@ struct CliOptions {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DebugScenario {
     SmelterAffordability,
-    GovernanceVoteQuote,
 }
 
 impl DebugScenario {
     fn as_str(self) -> &'static str {
         match self {
             Self::SmelterAffordability => "smelter_affordability",
-            Self::GovernanceVoteQuote => "governance_vote_quote",
         }
     }
 }
@@ -198,10 +196,6 @@ fn initialize_viewer_server(
             ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
                 .with_world_id("live-runtime-smelter-affordability")
         }
-        Some(DebugScenario::GovernanceVoteQuote) => {
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_world_id("live-runtime-governance-vote-quote")
-        }
         None => match options.scenario {
             Some(scenario) => ViewerRuntimeLiveServerConfig::new(scenario),
             None => ViewerRuntimeLiveServerConfig::formal_release_default(),
@@ -248,18 +242,10 @@ fn initialize_viewer_server(
     if super::VIEWER_BUILD.hosted_only() {
         return Ok((server, game_read_client));
     }
-    match options.debug_scenario {
-        Some(DebugScenario::SmelterAffordability) => server
+    if let Some(DebugScenario::SmelterAffordability) = options.debug_scenario {
+        server
             .seed_smelter_affordability_debug_scenario()
-            .map_err(|err| format!("failed to seed smelter affordability debug scenario: {err}"))?,
-        Some(DebugScenario::GovernanceVoteQuote) => {
-            server
-                .seed_governance_vote_quote_debug_scenario()
-                .map_err(|err| {
-                    format!("failed to seed governance vote quote debug scenario: {err}")
-                })?;
-        }
-        None => {}
+            .map_err(|err| format!("failed to seed smelter affordability debug scenario: {err}"))?;
     }
     Ok((server, game_read_client))
 }
@@ -318,9 +304,6 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
             if arg == "smelter_affordability" {
                 options.scenario = None;
                 options.debug_scenario = Some(DebugScenario::SmelterAffordability);
-            } else if arg == "governance_vote_quote" {
-                options.scenario = None;
-                options.debug_scenario = Some(DebugScenario::GovernanceVoteQuote);
             } else {
                 options.scenario = Some(parse_world_scenario(arg)?);
             }
@@ -535,7 +518,7 @@ Options:\n\
   --deployment-mode <mode>  trusted_local_only|hosted_public_join (default: {DEFAULT_DEPLOYMENT_MODE})\n\
   --auto-play               display synchronized service progress automatically (offline debug may advance locally)\n\
   --no-auto-play            pause automatic playback (does not pause canonical service execution)\n\
-  --allow-debug-scenario    allow seeded debug scenarios such as llm_bootstrap, smelter_affordability, governance_vote_quote\n\
+  --allow-debug-scenario    allow seeded debug scenarios such as llm_bootstrap, smelter_affordability\n\
   --agent-chat-echo         accept provider-backed local QA chat with an echo event\n\
   --major-world-event-visibility <policy> explicit audience policy: unknown|public|restricted|denied (default: unknown)\n\
   --generated-world-dir <dir> initialize viewer from generated-world/generated-scenario-world and provenance\n\
@@ -987,7 +970,6 @@ mod tests {
         for (raw_scenario, expected_err) in [
             ("llm_bootstrap", "seeded debug scenario"),
             ("smelter_affordability", "smelter_affordability"),
-            ("governance_vote_quote", "governance_vote_quote"),
         ] {
             let err = parse_options([raw_scenario].into_iter())
                 .expect_err("debug scenario requires an explicit opt-in");
@@ -1011,23 +993,18 @@ mod tests {
     }
 
     #[test]
-    fn governance_vote_quote_debug_scenario_opens_one_deterministic_unvoted_proposal() {
-        let options = parse_options(
-            [
-                "governance_vote_quote",
-                "--allow-debug-scenario",
-                "--no-web-bind",
-                "--no-auto-play",
-            ]
-            .into_iter(),
-        )
-        .expect("debug scenario opt-in");
-        assert_eq!(
-            options.debug_scenario,
-            Some(DebugScenario::GovernanceVoteQuote)
-        );
-
-        initialize_viewer_server(&options).expect("initialize debug viewer");
+    fn parse_options_rejects_retired_governance_vote_quote_debug_scenario() {
+        for args in [
+            &["governance_vote_quote"][..],
+            &["governance_vote_quote", "--allow-debug-scenario"][..],
+        ] {
+            let err = parse_options(args.iter().copied())
+                .expect_err("retired governance_vote_quote debug scenario must be rejected");
+            assert!(
+                err.contains("unknown scenario `governance_vote_quote`"),
+                "{err}"
+            );
+        }
     }
 
     #[test]
