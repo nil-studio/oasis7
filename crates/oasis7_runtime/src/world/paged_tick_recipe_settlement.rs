@@ -360,7 +360,10 @@ where
             )?;
             pay_lookup(changes.claims.len(), key, ctx)?;
             let claim = changes.claims.get(key).copied().unwrap_or(claim);
-            if claim.agent_id != job.requester_agent_id || claim.factory_id != job.factory_id {
+            if claim.reclaimed_at.is_some()
+                || claim.agent_id != job.requester_agent_id
+                || claim.factory_id != job.factory_id
+            {
                 continue;
             }
             input.pay(&(key, claim), ctx)?;

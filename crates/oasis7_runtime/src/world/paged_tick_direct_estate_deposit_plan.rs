@@ -158,6 +158,7 @@ where
             .with_settlement_alliances(alliances.as_ref().map_or(&[], |r| r.settlement_edits()))
             .with_staged(&views.availability)
             .with_staged_activity(&views.activity)
+            .with_staged_recovery(&views.recovery)
             .with_staged_governance(&views.governance)
             .with_latest_material_edits(edits);
         let jobs = &self.factories.recipes;

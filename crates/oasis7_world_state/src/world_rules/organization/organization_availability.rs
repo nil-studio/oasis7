@@ -39,6 +39,7 @@ pub struct OrganizationAvailabilityRead<'a> {
     staged: &'a [&'a OrganizationAvailabilityDelta],
     registrations: &'a [&'a OrganizationRegistrationDelta],
     pub(super) activity: &'a [OrganizationActivityStage<'a>],
+    pub(super) recovery: &'a [&'a SupplyRecovery],
     proposals: &'a [(&'a str, &'a crate::GovernanceProposalState)],
     pub(super) settlement_alliances: &'a [(&'a str, Option<&'a crate::AllianceState>)],
     pub(super) blocked: &'a [String],

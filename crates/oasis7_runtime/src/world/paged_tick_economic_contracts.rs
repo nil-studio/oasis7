@@ -298,6 +298,8 @@ pub(super) struct ContractSource<'a, 'base, 'c, 'tx, C> {
     policy: &'a crate::GameplayPolicyState,
     permissions: &'a super::data_permissions::PermissionRows<'base>,
     actors: &'a AgentRows<'base>,
+    factories: &'a super::factories::FactoryRows<'base>,
+    organization: &'a super::organization::OrganizationRows<'base>,
     stage: Option<ContractStage<'a, 'base>>,
     ctx: &'c mut ControlPageContext<'tx, C>,
 }
@@ -321,6 +323,10 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
     }
     fn agent_exists(&mut self, id: &str) -> Result<bool> {
         self.actors.build_actor_exists(id, self.ctx)
+    }
+    fn pioneer_escrow(&mut self, id: &str) -> Result<bool> {
+        self.organization
+            .actor_has_unbuilt_pioneer_lease(id, self.factories, self.ctx)
     }
     fn contract(&mut self, id: &str) -> Result<Option<ContractView<'a>>> {
         self.contracts.current(id, self.ctx)
@@ -679,6 +685,8 @@ where
                 policy: self.latest_gameplay_policy(ctx)?,
                 permissions: &self.data_permissions,
                 actors: &self.agents,
+                factories: &self.factories,
+                organization: &self.organization,
                 stage: None,
                 ctx,
             };
@@ -810,6 +818,8 @@ where
                 policy: self.latest_gameplay_policy(ctx)?,
                 permissions: &self.data_permissions,
                 actors: &self.agents,
+                factories: &self.factories,
+                organization: &self.organization,
                 stage,
                 ctx,
             };
@@ -1041,6 +1051,8 @@ where
                 policy: self.latest_gameplay_policy(ctx)?,
                 permissions: &self.data_permissions,
                 actors: &self.agents,
+                factories: &self.factories,
+                organization: &self.organization,
                 stage: None,
                 ctx,
             };

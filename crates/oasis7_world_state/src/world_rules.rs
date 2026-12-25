@@ -235,6 +235,11 @@ impl PreparedWorldRule {
             return Ok(next);
         }
         validate_manufactured_world_scope(state, actor_id, world_binding.as_deref())?;
+        if *action_id != 0 && state.has_unbuilt_pioneer_lease(actor_id) {
+            return Err(invalid(
+                "pioneer_lease_escrow_requires_starter_factory_built",
+            ));
+        }
         if serde_json::to_vec(command)?.len() > 65_536 {
             return Err(invalid("world_rule_command_too_large"));
         }
@@ -263,7 +268,8 @@ impl PreparedWorldRule {
                 event,
                 DomainEvent::WorldRuleCommitted {
                     action_id: 0,
-                    command: WorldRuleCommandV1::OpenOrganizationProtection { .. },
+                    command: WorldRuleCommandV1::OpenOrganizationProtection { .. }
+                        | WorldRuleCommandV1::OrdinaryStarter { .. },
                     ..
                 }
             )

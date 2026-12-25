@@ -300,6 +300,26 @@ where
                 time: now,
                 ..Default::default()
             };
+            if let Some((actor, _)) = action
+                && let Some((owner_key, claim)) =
+                    self.organization.actor_active_pioneer_claim(actor, m.2)?
+            {
+                if let Some(fr) = self.factories.read(&claim.factory_id, m.2)? {
+                    let f = fr.factory();
+                    m.pay(f)?;
+                    cand.factories.insert(claim.factory_id.clone(), f.clone());
+                } else if self.factories.service_retired(&claim.factory_id, m.2)? {
+                    m.more(claim.factory_id.len() + 128)?;
+                    cand.retired_factory_ids.insert(claim.factory_id.clone());
+                }
+                m.pay(claim)?;
+                m.more(owner_key.len() + 64)?;
+                let mut wr = oasis7_world_state::world_rules::WorldRulesStateV1::default();
+                wr.ordinary_starter
+                    .claims
+                    .insert(owner_key.to_owned(), claim.clone());
+                cand.world_rules = Some(wr);
+            }
             if !mod_bytes.is_empty() {
                 cand.module_states
                     .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), mod_bytes.to_vec());

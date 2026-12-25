@@ -189,6 +189,12 @@ where
         macro_rules! reject {($($msg:tt)*)=>{return deny(id,format_args!($($msg)*),maximum,ctx)}}
         macro_rules! require {
             ($kind:expr,$cost:expr) => {{
+                if self
+                    .organization
+                    .actor_has_unbuilt_pioneer_lease(actor, &self.factories, ctx)?
+                {
+                    reject!("pioneer_lease_escrow_requires_starter_factory_built");
+                }
                 let kind = $kind;
                 let requested = $cost;
                 let available = payer_row.amount(&self.agents, actor, kind, ctx)?;

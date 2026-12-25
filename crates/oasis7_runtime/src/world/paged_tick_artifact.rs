@@ -294,6 +294,20 @@ where
                 ));
             }
         }
+        if self
+            .organization
+            .actor_has_unbuilt_pioneer_lease(publisher, &self.factories, ctx)?
+        {
+            return Ok((
+                denied(
+                    id,
+                    "pioneer_lease_escrow_requires_starter_factory_built",
+                    maximum,
+                    ctx,
+                )?,
+                None,
+            ));
+        }
         let kind = ResourceKind::Electricity;
         let available = payer.amount(&self.agents, publisher, kind, ctx)?;
         if available < requested {

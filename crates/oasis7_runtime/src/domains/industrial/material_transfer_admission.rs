@@ -99,6 +99,12 @@ pub(crate) trait TransferRead<'s> {
         now: WorldTime,
     ) -> Result<i64, Self::Error>;
     fn pending_count(&mut self) -> Result<usize, Self::Error>;
+    fn has_unbuilt_pioneer_escrow(
+        &mut self,
+        actor: &str,
+        from: &MaterialLedgerId,
+        to: &MaterialLedgerId,
+    ) -> Result<bool, Self::Error>;
 }
 
 pub(crate) struct TransferPlan<'a, 's> {
@@ -456,6 +462,11 @@ pub(crate) fn decide<'a, 's, R: TransferRead<'s>>(
             "internal capability or output-buffer ledger cannot be targeted by TransferMaterial",
         )));
     }
+    if read.has_unbuilt_pioneer_escrow(request.actor, input.from, input.to)? {
+        return Ok(Err(Rule(
+            "pioneer_lease_escrow_requires_starter_factory_built",
+        )));
+    }
     read.charge(1, input.kind.len() as u64)?;
     if input.kind.trim().is_empty() {
         return Ok(Err(Rule("material kind cannot be empty")));
@@ -658,6 +669,17 @@ impl<'s> TransferRead<'s> for Hot<'s> {
     }
     fn pending_count(&mut self) -> Result<usize, Infallible> {
         Ok(self.0.state.pending_material_transits.len())
+    }
+    fn has_unbuilt_pioneer_escrow(
+        &mut self,
+        actor: &str,
+        from: &MaterialLedgerId,
+        to: &MaterialLedgerId,
+    ) -> Result<bool, Infallible> {
+        Ok(self
+            .0
+            .state
+            .has_unbuilt_pioneer_escrow_touching_transfer(actor, from, to))
     }
 }
 

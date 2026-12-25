@@ -425,6 +425,10 @@ impl<'a, C: FnMut() -> bool> ServiceRead<'a> for ServiceView<'a, '_, '_, '_, C> 
     fn actor_exists(&mut self, actor: &str) -> Result<bool> {
         self.actors.build_actor_exists(actor, self.ctx)
     }
+    fn has_unbuilt_pioneer_lease(&mut self, actor: &str) -> Result<bool> {
+        self.organization
+            .actor_has_unbuilt_pioneer_lease(actor, self.factories, self.ctx)
+    }
     fn factory(&mut self, id: &str) -> Result<Option<ServiceFactory<'a>>> {
         let Some(factory) = self.factories.read(id, self.ctx)? else {
             return Ok(None);

@@ -542,6 +542,8 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
                         permissions: &frame.data_permissions,
                         policy: frame.latest_gameplay_policy(ctx)?,
                         actors: &frame.agents,
+                        factories: &frame.factories,
+                        organization: &frame.organization,
                         stage: None,
                         ctx,
                     };

@@ -492,6 +492,20 @@ impl World {
                     return Ok(true);
                 }
 
+                if self.state.has_unbuilt_pioneer_lease(buyer_agent_id) {
+                    self.append_event(
+                        WorldEventBody::Domain(DomainEvent::ActionRejected {
+                            action_id,
+                            reason: RejectReason::RuleDenied {
+                                notes: vec![
+                                    "pioneer_lease_escrow_requires_starter_factory_built".into(),
+                                ],
+                            },
+                        }),
+                        Some(CausedBy::Action(action_id)),
+                    )?;
+                    return Ok(true);
+                }
                 let available = self
                     .state
                     .agents
@@ -709,6 +723,20 @@ impl World {
                                     "place module artifact bid rejected: bidder {} already owns {}",
                                     bidder_agent_id, wasm_hash
                                 )],
+                            },
+                        }),
+                        Some(CausedBy::Action(action_id)),
+                    )?;
+                    return Ok(true);
+                }
+                if self.state.has_unbuilt_pioneer_lease(bidder_agent_id) {
+                    self.append_event(
+                        WorldEventBody::Domain(DomainEvent::ActionRejected {
+                            action_id,
+                            reason: RejectReason::RuleDenied {
+                                notes: vec![
+                                    "pioneer_lease_escrow_requires_starter_factory_built".into(),
+                                ],
                             },
                         }),
                         Some(CausedBy::Action(action_id)),

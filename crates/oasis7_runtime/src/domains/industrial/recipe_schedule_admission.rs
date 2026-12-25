@@ -86,6 +86,10 @@ pub(crate) trait RecipeRead<'a>: RecipePathSource<'a> {
         self.charge_work(visits, bytes)
     }
     fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
+    fn has_unbuilt_pioneer_lease(&mut self, id: &str) -> Result<bool, Self::Error> {
+        let _ = id;
+        Ok(false)
+    }
     fn factory(&mut self, id: &str) -> Result<Option<RecipeFactory<'a>>, Self::Error>;
     fn factory_profile(&mut self, id: &str) -> Result<Option<&'a FactoryProfileV1>, Self::Error>;
     fn pending_jobs(&mut self, id: &str) -> Result<usize, Self::Error>;
@@ -120,6 +124,7 @@ pub(crate) trait RecipeRead<'a>: RecipePathSource<'a> {
 
 pub(crate) enum GateRejection<'a> {
     MissingActor,
+    PioneerLeaseEscrow,
     MissingFactory,
     DifferentBuilder(&'a str),
     DurabilityExhausted,
@@ -191,6 +196,9 @@ impl std::fmt::Display for GateNote<'_, '_, '_> {
         use GateRejection::*;
         let (reason, request) = (self.0, self.1);
         match reason {
+            PioneerLeaseEscrow => {
+                out.write_str("pioneer_lease_escrow_requires_starter_factory_built")
+            }
             DifferentBuilder(builder) => write!(
                 out,
                 "schedule recipe requester is not factory builder: factory_id={} requester={} builder={builder}",
@@ -284,6 +292,9 @@ pub(crate) fn gate<'a, R: RecipeRead<'a>>(
     let plan = request.plan;
     if !read.actor_exists(request.actor)? {
         return Ok(Err(MissingActor));
+    }
+    if read.has_unbuilt_pioneer_lease(request.actor)? {
+        return Ok(Err(PioneerLeaseEscrow));
     }
     let Some(factory) = read.factory(request.factory)? else {
         return Ok(Err(MissingFactory));
@@ -646,6 +657,9 @@ impl<'a> RecipePathSource<'a> for Hot<'a> {
 impl<'a> RecipeRead<'a> for Hot<'a> {
     fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error> {
         Ok(self.0.state.agents.contains_key(id))
+    }
+    fn has_unbuilt_pioneer_lease(&mut self, id: &str) -> Result<bool, Self::Error> {
+        Ok(self.0.state.has_unbuilt_pioneer_lease(id))
     }
     fn factory(&mut self, id: &str) -> Result<Option<RecipeFactory<'a>>, Self::Error> {
         Ok(self.0.state.factories.get(id).map(|factory| RecipeFactory {

@@ -215,6 +215,8 @@ where
             };
             let mut business_read = PagedCollectDataBusinessRead {
                 agents: &self.agents,
+                factories: &self.factories,
+                organization: &self.organization,
                 stocks,
                 ctx,
                 retained: None,
@@ -225,6 +227,17 @@ where
                 business_request,
             )? {
                 Ok(validated) => validated,
+                Err(CollectDataBusinessRejection::PioneerLeaseEscrow) => {
+                    return Ok((
+                        collect_data_denied(
+                            id,
+                            format_args!("pioneer_lease_escrow_requires_starter_factory_built"),
+                            maximum,
+                            ctx,
+                        )?,
+                        None,
+                    ));
+                }
                 Err(rejected) => {
                     let reason = match rejected {
                         CollectDataBusinessRejection::AgentNotFound(agent_id) => {
@@ -243,6 +256,7 @@ where
                             requested,
                             available,
                         },
+                        CollectDataBusinessRejection::PioneerLeaseEscrow => unreachable!(),
                     };
                     return Ok((rejection(id, reason, maximum, ctx)?, None));
                 }
@@ -448,6 +462,8 @@ impl<C: FnMut() -> bool> CollectDataAuthRead for PagedCollectDataAuthRead<'_, '_
 
 struct PagedCollectDataBusinessRead<'s, 'frame, 'stocks, 'ctx, 'c, C> {
     agents: &'s super::agents::AgentRows<'frame>,
+    factories: &'s super::factories::FactoryRows<'frame>,
+    organization: &'s super::organization::OrganizationRows<'frame>,
     stocks: &'stocks std::collections::BTreeMap<String, crate::state::CommandAgentResourceUpdate>,
     ctx: &'ctx mut ControlPageContext<'c, C>,
     retained: Option<&'s oasis7_agent_api::world_resource::ResourceStock>,
@@ -467,6 +483,14 @@ where
         };
         self.retained = Some(retained);
         Ok(true)
+    }
+
+    fn has_unbuilt_pioneer_lease(&mut self, collector_agent_id: &str) -> Result<bool, Self::Error> {
+        self.organization.actor_has_unbuilt_pioneer_lease(
+            collector_agent_id,
+            self.factories,
+            self.ctx,
+        )
     }
 
     fn available_electricity(&mut self, collector_agent_id: &str) -> Result<i64, Self::Error> {

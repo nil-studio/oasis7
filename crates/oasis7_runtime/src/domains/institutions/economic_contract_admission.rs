@@ -50,6 +50,7 @@ pub(crate) trait ContractRead<'a> {
 
     fn work(&mut self, visits: u64, bytes: usize) -> Result<(), Self::Error>;
     fn agent_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
+    fn pioneer_escrow(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn contract(&mut self, id: &str) -> Result<Option<ContractView<'a>>, Self::Error>;
     fn blocked(&mut self, creator: &str, counterparty: &str) -> Result<bool, Self::Error>;
     fn active_count(&mut self, creator: &str) -> Result<usize, Self::Error>;
@@ -146,6 +147,9 @@ fn open<'a, R: ContractRead<'a>>(
             return Ok(Decision::Reject(Denial::MissingAgent(id)));
         }
     }
+    if read.pioneer_escrow(input.creator)? {
+        return Ok(Rule::Fixed("pioneer_lease_escrow_requires_starter_factory_built").into());
+    }
     read.work(1, input.creator.len())?;
     if input.creator == input.counterparty {
         return Ok(Rule::Fixed("economic contract requires distinct parties").into());
@@ -212,6 +216,9 @@ fn accept<'a, R: ContractRead<'a>>(
         Ok(value) => value,
         Err(e) => return Ok(e),
     };
+    if read.pioneer_escrow(accepter)? {
+        return Ok(Rule::Fixed("pioneer_lease_escrow_requires_starter_factory_built").into());
+    }
     if contract.status != EconomicContractStatus::Open {
         return Ok(Rule::NotOpen(id).into());
     }
@@ -252,6 +259,9 @@ fn settle<'a, R: ContractRead<'a>>(
     read.work(2, operator.len().saturating_mul(2))?;
     if operator != creator && operator != counterparty {
         return Ok(Rule::Fixed("settlement operator must belong to contract parties").into());
+    }
+    if read.pioneer_escrow(creator)? || read.pioneer_escrow(operator)? {
+        return Ok(Rule::Fixed("pioneer_lease_escrow_requires_starter_factory_built").into());
     }
     read.work(1, notes.len())?;
     let notes = notes.trim();
@@ -356,6 +366,9 @@ impl<'a> ContractRead<'a> for HotContractRead<'a> {
     }
     fn agent_exists(&mut self, id: &str) -> Result<bool, Self::Error> {
         Ok(self.0.agents.contains_key(id))
+    }
+    fn pioneer_escrow(&mut self, id: &str) -> Result<bool, Self::Error> {
+        Ok(self.0.has_unbuilt_pioneer_lease(id))
     }
     fn contract(&mut self, id: &str) -> Result<Option<ContractView<'a>>, Self::Error> {
         Ok(self.0.economic_contracts.get(id).map(|terms| ContractView {
