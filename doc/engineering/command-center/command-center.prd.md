@@ -682,10 +682,10 @@ dot 负责在既有授权的 Sites 内容维护流程内持续核对来源变化
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-CC-018](command-center.design.md#DES-CC-018)；[架构与来源](engineering-architecture.design.md#DES-CC-ARCH-001)、[适用规范](engineering-architecture.design.md#DES-CC-ARCH-002)、[交互](engineering-architecture.design.md#DES-CC-ARCH-003)、[dot 维护](engineering-architecture.design.md#DES-CC-ARCH-004)、[版本与恢复](engineering-architecture.design.md#DES-CC-ARCH-005)。
-- 实现状态：未核实
-- 实现与验证依据：[当前差距](engineering-architecture.design.md#cc-architecture-baseline)；[AC-CC-018](#AC-CC-018)。
-- 已有实现证据范围：既有文档阅读、来源及摘要能力可复用，尚无本条整体工程图、规范关联与持续维护的完整验收证据。
-- 核对日期与基线：2026-10-25（局部仓库基线，Site 环境与验收未刷新）。
+- 实现状态：未实现
+- 实现与验证依据：[当前差距](engineering-architecture.design.md#cc-architecture-baseline)；[AC-CC-018](#AC-CC-018)（配对系统设计仍处于 `draft` 目标合同态，云端“工程架构”视图、受控工程清单提取投影器与 `sites-content-review` 架构增量维护接入均尚未实施）。
+- 已有实现证据范围：仅 `REQ-CC-016` / `REQ-CC-017` 的文档快照阅读、来源缓存及个人空间底座可复用，本条自身的工程架构图、规范绑定、引导导览与差异投影代码均未开发。
+- 核对日期与基线：2026-12-24 主干 `b976cae5376a` 对照配对设计、`tools/oasis7-command-center` 与维护任务清单复核（保留原 2026-10-25 `0433a7c4ca2a` 合同审读基线）。
 - 剩余范围：云端模块、工程元数据允许范围、投影/回读接口、既有维护任务接入、真实浏览器与更新恢复验收。
 
 <a id="cc-product-states"></a>

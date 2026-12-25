@@ -242,18 +242,18 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 - `FragmentsReplenished` 作为运行期恢复事件时，玩家侧应能读取 `resource_replenishment_quote` / `fragment_refill_preview`，把资源余量、预计补种数量、等待成本和当前工业目标关联转成上述选择。
 - 若动作或策略推荐等待补种，但缺少可用的 `next_replenish_tick`、`estimated_replenished_frag_count`、`next_industrial_goal_relevance` 或 `recommended_resource_action`，仍属于 `resource_replenishment_quote_missing`；未知数据不能用占位数值满足该合同。
 
-> **`REQ-FRFR-1..5` 共同基线与承接边界：** 各条系统设计依据均会同配对设计 §2.1 / §11.1 精确分配（设计覆盖不等于业务验收通过），分别承接产品[既有补充决策切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)（`REQ-FRFR-5` 承接[补充后复查切片](../../product/world-rules-core-gameplay/prd.md#source-replenishment-effect-recheck)），原专业算法与后端条件不变；实现与验证依据统一对位配对设计[候选验证映射](chunked-fragment-generation.design.md#111-验证映射表)（定位真实源码与断言，本次未运行）；核对日期与基线统一为 `2026-10-15`（`6ac8637a3e32a9b1870f88da6f808e73f4622454`）；剩余范围统一为执行结果、真实网络/浏览器及当条排除的入口能力未由本文证明，原文所列 profile 和边界保留。
+> **`REQ-FRFR-1..5` 共同基线与承接边界：** 各条系统设计依据均会同配对设计 §2.1 / §11.1 精确分配（设计覆盖不等于跨端业务验收闭环），分别承接产品[既有补充决策切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)（`REQ-FRFR-5` 承接[补充后复查切片](../../product/world-rules-core-gameplay/prd.md#source-replenishment-effect-recheck)）；`2026-12-24` 基于主干 `nil-studio/oasis7@b976cae5376ae7d9c49846c254f53664d7c69bfa` 复核确认 `WorldKernel` 补种预览报价、本地 `runtime_live` 鉴权禁用/未知投影分流与 Web `viewer` 预览卡片/失效状态机均已入仓并具备单测覆盖，但 `oasis7_world_service` 远端权威碎片预算投影、live 运行期补种执行与联网浏览器实机游玩闭环尚未落地（保留原 `2026-10-15` `6ac8637a3e32` 初始合同审读记录）。
 
 <a id="req-frfr-1"></a>
 ##### REQ-FRFR-1 执行能力一致
 
 - 系统设计状态：已覆盖
-- 实现状态：未核实
+- 实现状态：部分实现
 - 系统设计依据：[#des-frfr-capability](chunked-fragment-generation.design.md#des-frfr-capability)
 - 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
-- 实现与验证依据：[§11.1](chunked-fragment-generation.design.md#111-验证映射表)（未运行）。
-- 核对日期与基线：2026-10-15（基线同上共同说明）。
-- 剩余范围：同上共同说明。
+- 实现与验证依据：[`runtime_live/fragment_refill_preview.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/fragment_refill_preview.rs)、[`auth_actions_fragment_replenishment.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_fragment_replenishment.rs)（验证本地无补种执行能力时返回 `replenishment_enabled: false`、服务投影未知时返回 `fragment_refill_preview_projection_failed` 不误判为全服禁用）及[配对验证映射](chunked-fragment-generation.design.md#111-验证映射表)。
+- 核对日期与基线：2026-12-24；基线 `nil-studio/oasis7@b976cae5376a`（保留原 2026-10-15 `6ac8637a3e32` 审读记录）。
+- 剩余范围：`oasis7_world_service` 远端权威碎片预算投影、live 运行期补种执行能力及真实网络/浏览器端到端验收尚未实现。
 
 - **REQ-FRFR-1 执行能力一致**：预览必须根据当前后端的实际补种能力与有效配置确定 `replenishment_enabled`。已知不执行补种时显示 disabled，无下一补种 tick，不推荐 `wait_current_chunk`；玩家可以检查现有资源后移动或切换材料路线。无法确认服务能力与当前资源来源时返回 unavailable，不能据此把整个远程世界宣告为禁用。临时只读 kernel、启动模型或周期配置均不能证明 live 会执行补种。验收：[AC-FRFR-1](#ac-frfr-1)。
 
@@ -261,12 +261,12 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 ##### REQ-FRFR-2 启动与资源来源
 
 - 系统设计状态：已覆盖
-- 实现状态：未核实
+- 实现状态：部分实现
 - 系统设计依据：[#des-frfr-source](chunked-fragment-generation.design.md#des-frfr-source)
 - 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
-- 实现与验证依据：[§11.1](chunked-fragment-generation.design.md#111-验证映射表)（未运行）。
-- 核对日期与基线：2026-10-15（基线同上共同说明）。
-- 剩余范围：同上共同说明。
+- 实现与验证依据：[`runtime_live/fragment_refill_preview.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/fragment_refill_preview.rs)、[`snapshot_generated_world.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_generated_world.rs) 与 [`auth_actions_fragment_replenishment.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_fragment_replenishment.rs)（`named`/`generated` 本地入口明确返回 `disabled` 且不将启动 seed 冒充推进后预算）。
+- 核对日期与基线：2026-12-24；基线 `nil-studio/oasis7@b976cae5376a`（保留原 2026-10-15 `6ac8637a3e32` 审读记录）。
+- 剩余范围：`named scenario` 初始快照完整资源模型投影保留与 `oasis7_world_service` 实时权威资源预算来源尚未落地。
 
 - **REQ-FRFR-2 启动与资源来源**：named scenario 与 generated-world 的预览必须保留可用的 chunk、fragment 和预算来源，或明确说明该入口不支持相应预览；不能把模型缺失伪装成世界中没有资源。启动模型只能证明初始化状态，不能在世界推进后冒充当前预算。当前两个本地入口均不执行运行期补种，预览标明 disabled 且当前资源余量 unavailable；named scenario 初始快照的模型保留属于独立入口投影边界，不能由本预览修正推导已经完成。验收：[AC-FRFR-2](#ac-frfr-2)。
 
@@ -274,12 +274,12 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 ##### REQ-FRFR-3 下一机会时间
 
 - 系统设计状态：已覆盖
-- 实现状态：未核实
+- 实现状态：部分实现
 - 系统设计依据：[#des-frfr-time](chunked-fragment-generation.design.md#des-frfr-time)
 - 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
-- 实现与验证依据：[§11.1](chunked-fragment-generation.design.md#111-验证映射表)（未运行）。
-- 核对日期与基线：2026-10-15（基线同上共同说明）。
-- 剩余范围：同上共同说明。
+- 实现与验证依据：[`kernel/fragment_refill_quote.rs`](../../../crates/oasis7_simulator/src/kernel/fragment_refill_quote.rs)（`WorldKernel::quote_fragment_refill_preview`）与 [`tests/fragment_replenishment_quote.rs`](../../../crates/oasis7_simulator/src/tests/fragment_replenishment_quote.rs)（`fragment_refill_preview_tracks_real_step_replenishment_and_restored_boundaries` 覆盖严格未来 `next_replenish_tick` 与快照恢复边界，`fragment_refill_preview_rejects_unrepresentable_future_tick` 覆盖时间溢出拒绝）。
+- 核对日期与基线：2026-12-24；基线 `nil-studio/oasis7@b976cae5376a`（保留原 2026-10-15 `6ac8637a3e32` 审读记录）。
+- 剩余范围：仅在 `WorldKernel` 单机内核完成验证；远端 live 服务补种周期推进与联网浏览器会话恢复验收尚未落地。
 
 - **REQ-FRFR-3 下一机会时间**：对处理完成的 tick，`next_replenish_tick` 必须严格晚于当前世界时间；周期边界已经处理时不得再次展示现已到期或零等待。从处理完成的 snapshot 与 journal 恢复后遵循同一语义。本合同只接受正常完成边界，不增加持久字段或对任意手工构造中间快照的完成状态推断。验收：[AC-FRFR-3](#ac-frfr-3)。
 
@@ -287,12 +287,12 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 ##### REQ-FRFR-4 下一机会数量
 
 - 系统设计状态：已覆盖
-- 实现状态：未核实
+- 实现状态：部分实现
 - 系统设计依据：[#des-frfr-estimate](chunked-fragment-generation.design.md#des-frfr-estimate)
 - 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
-- 实现与验证依据：[§11.1](chunked-fragment-generation.design.md#111-验证映射表)（未运行）。
-- 核对日期与基线：2026-10-15（基线同上共同说明）。
-- 剩余范围：同上共同说明。
+- 实现与验证依据：[`kernel/fragment_refill_quote.rs`](../../../crates/oasis7_simulator/src/kernel/fragment_refill_quote.rs)、[`tests/fragment_replenishment_quote.rs`](../../../crates/oasis7_simulator/src/tests/fragment_replenishment_quote.rs)（覆盖非到期缺口估算、满 chunk 已知零不建议等待与缺预算拒绝报价）及 [`fragment_refill_preview_card.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/fragment_refill_preview_card.test.jsx)。
+- 核对日期与基线：2026-12-24；基线 `nil-studio/oasis7@b976cae5376a`（保留原 2026-10-15 `6ac8637a3e32` 审读记录）。
+- 剩余范围：Web `viewer` 对接真实可补种 live `oasis7_world_service` 后端的正向报价链路与实机试玩尚未实现。
 
 - **REQ-FRFR-4 下一机会数量**：启用且有当前完整模型时，预览按当前缺口、现有比例和上限估计下一次补种目标量，不能仅因尚未到周期就填 `0`。已知目标量为零与输入未知必须区别显示；缺失 chunk 预算或无法表达严格未来 tick 时拒绝报价，不用成功零值代替未知。估计不保证实际落点、材料或接纳数量；满 chunk 或已知零目标量不推荐等待补料。验收：[AC-FRFR-4](#ac-frfr-4)。
 
@@ -300,12 +300,12 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 ##### REQ-FRFR-5 只读与复查
 
 - 系统设计状态：已覆盖
-- 实现状态：未核实
+- 实现状态：部分实现
 - 系统设计依据：[#des-frfr-readonly](chunked-fragment-generation.design.md#des-frfr-readonly)
 - 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-replenishment-effect-recheck)
-- 实现与验证依据：[§11.1](chunked-fragment-generation.design.md#111-验证映射表)（未运行）。
-- 核对日期与基线：2026-10-15（基线同上共同说明）。
-- 剩余范围：同上共同说明。
+- 实现与验证依据：[`kernel/fragment_refill_quote.rs`](../../../crates/oasis7_simulator/src/kernel/fragment_refill_quote.rs)、[`tests/fragment_replenishment_quote.rs`](../../../crates/oasis7_simulator/src/tests/fragment_replenishment_quote.rs)（`fragment_refill_preview_is_deterministic_and_does_not_mutate_kernel_state` 验证重复预览零状态变更）及 [`fragment_refill_preview_state.test.js`](../../../crates/oasis7_viewer/software_safe_src/fragment_refill_preview_state.test.js)、[`fragment_refill_preview_card.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/fragment_refill_preview_card.test.jsx)（错误/pending/坐标切换时撤下旧建议）。
+- 核对日期与基线：2026-12-24；基线 `nil-studio/oasis7@b976cae5376a`（保留原 2026-10-15 `6ac8637a3e32` 审读记录）。
+- 剩余范围：真实网络重连、远端 live 补种事件跨周期对账与浏览器实机游玩复查闭环尚未验证。
 
 - **REQ-FRFR-5 只读与复查**：预览和重复请求不得生成 frag、扣改资源、推进 tick、消费世界动作 nonce 或产生补种回执。收到新世界快照、请求失败、重新连接或更换 chunk 后，旧预览不能继续作为当前等待建议；复查以执行后端的实际事件与快照为准。周期尝试未接受任何候选时允许没有补种增量，预览不能凭空产生增量。验收：[AC-FRFR-5](#ac-frfr-5)。
 

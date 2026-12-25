@@ -151,9 +151,9 @@ Trace ID: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f
 - 系统设计状态：已覆盖
 - 系统设计依据：[具体服务范围与个体终止](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-profile-policy)、[逐对象通知及退出窗口](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-exit-policy)和[独立副本完整交接](../../readme/governance/player-support-and-service-lifecycle.design.md#support-storage-copy-handoff)区分新政策、旧约、正常及紧急停止、读取中断和未结责任；[运营容量与成本](../../readme/governance/player-support-and-service-lifecycle.design.md#support-capacity-cost)对接窗口顺延与持续责任（基础身份、世界历史及原请求不受便利窗口截止支配）。
 - 设计验证方法：[原退出 EX01–EX06][r10]、[既有表面 EX07–EX13](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-existing-service-surfaces)与[新政策 EX14–EX24][r9]共同核逐对象时点、个体取消、完整材料集合、原权限、通知/读取失败、紧急停止和未接手责任。
-- 实现状态：未核实
-- 实现与验证依据：已有[退出核对与演练手册][r10]（`EX01–EX24` 桌面核对）及[DevLocal 身份快照导出运维手册](../../testing/manual/identity-snapshot-export.manual.md)；但本条不声明任何可选商业/便利服务已销售或上线，也不把 DevLocal 运维工具当作玩家自助导出，证据库尚未取得实际上线服务清单、退出条款发布与停服结算执行记录。
-- 核对日期与基线：2026-11-05 设计 `B-4912` / 2026-11-04 实现 `B-f4f8`（[同本节共同基线](#free-entry-shared-baselines)，静态审读环境，未执行验收）；2026-12-20 主干 [`b94d76d8`](https://github.com/nil-studio/oasis7/blob/b94d76d8868f4be7e390ebebd1fb10088dd46986/Cargo.toml) 对照手册与证据库复核。
+- 实现状态：未实现
+- 实现与验证依据：仅备齐[退出核对与演练手册][r10]（`EX01–EX24` 桌面核对）及 [DevLocal 身份快照导出运维手册](../../testing/manual/identity-snapshot-export.manual.md)；当前项目尚未上线或销售任何可选商业 hosting/storage/support 便利服务（DevLocal 运维导出亦非玩家自助服务导出），玩家侧服务退出通知、履行窗口与停服交接流程均尚未进入实施。
+- 核对日期与基线：2026-11-05 设计 `B-4912` / 2026-11-04 实现 `B-f4f8`（[同本节共同基线](#free-entry-shared-baselines)，静态审读环境，未执行验收）；2026-12-24 主干 `b976cae5376a` 对照源码、手册与证据库复核。
 - 剩余范围：真实提供者采用、受影响服务/用户、已公布条款和旧义务须按实际对象核实；提供服务前及实际缩减/结束时验证通知送达、原权限读取/完整交接、未结责任承接、账务/数据处置、联系可达性、人员和成本并留证；已退役额度桥原订单/款项责任保持（不授权新开发、付款、退款或迁移）。
 - 验收：[AC-ENTRY-SERVICE-EXIT-001](#ac-entry-service-exit-001)。
 
