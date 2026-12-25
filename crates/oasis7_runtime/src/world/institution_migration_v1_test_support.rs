@@ -725,13 +725,11 @@ pub(super) fn build_institution_migration_v1_report()
     };
     broke_h
         .world
-        .install_capability_budget_account(CapabilityBudgetAccount {
-            subject: ag.subject.clone(),
-            grant_id: ag.grant_id.clone(),
-            remaining_units: 0,
-            reserved_units: 0,
-            spent_units: 0,
-        })
+        .set_agent_resource_balance("carol", ResourceKind::Electricity, 0)
+        .unwrap();
+    broke_h
+        .world
+        .set_agent_resource_balance("carol", ResourceKind::Data, 0)
         .unwrap();
     let q_ins = broke_h.quote_for(&ag, "owner-alice", 256, None);
     assert_eq!(

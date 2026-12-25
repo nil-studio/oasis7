@@ -611,7 +611,7 @@ impl World {
             budget_before,
             budget_before_spent,
             reservation_units,
-        }) = self.validate_trusted_command_inputs(&grant, &catalog, &response, None, &mut |w| {
+        }) = self.validate_institution_command_inputs(&grant, &catalog, &response, &mut |w| {
             w.verify_capability_authorization_root()
         })?
         else {
@@ -797,7 +797,7 @@ impl World {
             reservation_units,
             capability_actual_units(response.envelope.payload.len(), &output)?,
         )?;
-        self.verify_live_authorization_before_commit(
+        self.verify_institution_live_authorization_before_commit(
             crate::world::paged_actions::commands::authorization::input::CommandLiveInputs {
                 grant: &grant,
                 catalog: &catalog,
@@ -931,7 +931,7 @@ impl World {
             return Err(deny("institution effect cap_slot binding mismatch"));
         }
         if self.capability_grants_v2.keys().any(|gid| {
-            self.verify_trusted_effect_grant(gid, manifest, response, effect)
+            self.verify_institution_effect_grant(gid, manifest, response, effect)
                 .is_ok()
         }) {
             Ok(())
