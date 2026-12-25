@@ -710,7 +710,7 @@ fn owner_bound_budget_quote_verifies_four_states_and_three_ledger_isolation_acro
         .install_capability_invocation_context(CapabilityInvocationContext {
             grant_id: "system-identity-seed-grant".to_string(),
             subject: oasis7_wasm_abi::CapabilitySubject::System {
-                system_id: "system.settlement".to_string(),
+                system_id: "system-weather".to_string(),
                 epoch: 2,
             },
             presenter: CapabilityPresenter {
@@ -753,7 +753,7 @@ fn owner_bound_budget_quote_verifies_four_states_and_three_ledger_isolation_acro
     })));
     let system_grant = signed_grant(grant_json(json!({
         "grant_nonce": "sc32-verify-002-system",
-        "subject": { "kind": "system", "system_id": "system.settlement", "epoch": 2 },
+        "subject": { "kind": "system", "system_id": "system-weather", "epoch": 2 },
         "audience": inst_audience
     })));
 
@@ -777,7 +777,7 @@ fn owner_bound_budget_quote_verifies_four_states_and_three_ledger_isolation_acro
     for (label, grant, expected_owner) in [
         ("agent", &agent_grant, expected_owner_for_agent.as_str()),
         ("module", &module_grant, expected_owner_for_agent.as_str()),
-        ("system", &system_grant, "system:system.settlement"),
+        ("system", &system_grant, "system:system-weather"),
     ] {
         let affordable = world
             .derive_owner_budget_quote(quote_req(
@@ -924,7 +924,7 @@ fn owner_bound_budget_quote_verifies_four_states_and_three_ledger_isolation_acro
     let unknown_system = world
         .derive_owner_budget_quote(quote_req(
             oasis7_wasm_abi::CapabilitySubject::System {
-                system_id: "system.settlement".to_string(),
+                system_id: "system-weather".to_string(),
                 epoch: 99,
             },
             &system_grant.grant_id,
