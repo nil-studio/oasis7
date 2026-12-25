@@ -434,6 +434,7 @@ fn measure_power_scenario(
 
     BenchScenarioJson {
         wear_progress: None,
+        graph_progress: None,
         scenario_id,
         workload_shape: topology.label().into(),
         mode: mode.label().into(),
@@ -555,6 +556,7 @@ fn measure_factory_wear_scenario(
 
     BenchScenarioJson {
         wear_progress: None,
+        graph_progress: None,
         scenario_id,
         workload_shape,
         mode: if wasm_enabled {

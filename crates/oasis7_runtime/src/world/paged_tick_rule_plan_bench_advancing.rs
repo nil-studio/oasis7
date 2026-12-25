@@ -8,7 +8,6 @@
 //! advances `simulation_tick` and `RootSetV1::height`, and runs mark-and-sweep
 //! page GC at `#8604` checkpoints (`1,000` ticks).
 
-use super::host;
 use super::{
     BENCH_MAX_OWNED, BenchPages, BenchRssSampleJson, BenchScenarioJson, FactoryDepreciationRoute,
     GovernedFactoryWearBenchWorld, GovernedPowerBenchWorld, IndexedCommandControl,
@@ -18,6 +17,7 @@ use super::{
     bootstrap_bench_owner, deterministic_power_rows, eval_native_power_row, pay_lookup,
     power_summary_event, support::STATE_PROGRESSION_ADVANCING_COMMITTED_STATE,
 };
+use super::{host, support::AdvancingProgress};
 use crate::{
     Action, MaterialLedgerId,
     world::{
@@ -49,6 +49,25 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
     time::Instant,
 };
+
+fn progress_for(
+    owner: &PagedActionWorld<BenchPages>,
+    route: &'static str,
+    steady_ticks: u64,
+) -> AdvancingProgress {
+    AdvancingProgress {
+        route,
+        requested_ticks: steady_ticks,
+        first_height: owner.roots().height,
+        last_height: owner.roots().height,
+        first_tick: owner.roots().simulation_tick,
+        last_tick: owner.roots().simulation_tick,
+        active_rows: Vec::with_capacity(steady_ticks as usize),
+        submit_ns: Vec::with_capacity(steady_ticks as usize),
+        gc_ns: Vec::with_capacity(steady_ticks as usize),
+        end_to_end_ns: Vec::with_capacity(steady_ticks as usize),
+    }
+}
 
 fn submit_and_install_one_action(
     owner: &mut PagedActionWorld<BenchPages>,
@@ -628,12 +647,16 @@ pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy>(
     let mut samples_ns = Vec::with_capacity(steady_ticks as usize);
     let mut rss_checkpoints_1000_kib = Vec::new();
     let mut host_ticks = Vec::with_capacity(steady_ticks as usize);
+    // Only the boundary comparison asks for the additional whole-round clock.
+    let mut graph_progress = std::env::var_os("OASIS7_BENCH_ADVANCING_BOUNDARY")
+        .map(|_| progress_for(&owner, mode.label(), steady_ticks));
     let wall_start = Instant::now();
     for tick_idx in 1..=steady_ticks {
         let mover_idx = (tick_idx - 1) % MOVER_POOL;
         let base_x = 10_000 + i64::try_from(mover_idx).unwrap_or(0) * 100;
         let next_x =
             base_x + i64::try_from(((tick_idx - 1) / MOVER_POOL) % 2).unwrap_or(0) * 10 + 10;
+        let start = graph_progress.as_ref().map(|_| Instant::now());
         submit_and_install_one_action(
             &mut owner,
             &p,
@@ -647,6 +670,7 @@ pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy>(
                 },
             },
         );
+        let submission = start.map(|t| (t, Instant::now()));
         let capture = host::Capture::for_graph();
         let t0 = Instant::now();
         let (root, backlog_after) = run_one_advancing_power_tick(
@@ -658,7 +682,29 @@ pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy>(
             wasm_enabled,
             &rows,
         );
-        let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let tick_end = Instant::now();
+        let dt = u64::try_from(tick_end.duration_since(t0).as_nanos()).unwrap_or(u64::MAX);
+        let gc_due = tick_idx % 64 == 0 || tick_idx % 1_000 == 0;
+        if gc_due && submission.is_some() {
+            p.gc_to_roots(owner.roots());
+        }
+        if let (Some(progress), Some((start, submitted))) = (&mut graph_progress, submission) {
+            let finish = Instant::now();
+            let ns = |from: Instant, to: Instant| {
+                u64::try_from(to.duration_since(from).as_nanos()).unwrap()
+            };
+            progress.active_rows.push(row_count as u64);
+            progress.submit_ns.push(ns(start, submitted));
+            progress
+                .gc_ns
+                .push(if gc_due { ns(tick_end, finish) } else { 0 });
+            progress.end_to_end_ns.push(ns(start, finish));
+            progress.last_height = owner.roots().height;
+            progress.last_tick = owner.roots().simulation_tick;
+            assert_eq!(progress.last_tick, progress.first_tick + tick_idx);
+            assert_eq!(progress.last_height, progress.first_height + 2 * tick_idx);
+            assert_eq!(backlog_after, 0);
+        }
         samples_ns.push(dt.max(1));
         if let Some(capture) = capture {
             capture.finish_into(&mut host_ticks, &root);
@@ -666,7 +712,7 @@ pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy>(
         worker_trace.record(obs_guard.delta());
         last_root = root;
         last_backlog_after = backlog_after;
-        if tick_idx % 64 == 0 || tick_idx % 1_000 == 0 {
+        if gc_due && submission.is_none() {
             p.gc_to_roots(owner.roots());
         }
         if tick_idx % 1_000 == 0 {
@@ -690,6 +736,7 @@ pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy>(
 
     BenchScenarioJson {
         wear_progress: None,
+        graph_progress,
         scenario_id,
         workload_shape: PowerBenchTopology::DiamondFanin.label().into(),
         mode: mode.label().into(),
@@ -782,22 +829,15 @@ pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy>
     let mut worker_trace = super::support::WorkerTrace::new(steady_ticks);
     let mut samples_ns = Vec::with_capacity(steady_ticks as usize);
     let mut rss_checkpoints_1000_kib = Vec::new();
-    let mut progress = super::support::WearProgress {
-        route: if wasm_enabled {
+    let mut progress = progress_for(
+        &owner,
+        if wasm_enabled {
             "paged_governed"
         } else {
             "native_shadow"
         },
-        requested_ticks: steady_ticks,
-        first_height: owner.roots().height,
-        last_height: owner.roots().height,
-        first_tick: owner.roots().simulation_tick,
-        last_tick: owner.roots().simulation_tick,
-        active_rows: Vec::with_capacity(steady_ticks as usize),
-        submit_ns: Vec::with_capacity(steady_ticks as usize),
-        gc_ns: Vec::with_capacity(steady_ticks as usize),
-        end_to_end_ns: Vec::with_capacity(steady_ticks as usize),
-    };
+        steady_ticks,
+    );
     let mut host_ticks = Vec::with_capacity(steady_ticks as usize);
     let wall_start = Instant::now();
     let active_wear_factories = factory_count.min(8);
@@ -895,6 +935,7 @@ pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy>
 
     BenchScenarioJson {
         wear_progress: Some(progress),
+        graph_progress: None,
         scenario_id,
         workload_shape: "factory_wear_v1_f8_candidate".into(),
         mode: if wasm_enabled {

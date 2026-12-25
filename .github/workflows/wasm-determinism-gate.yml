@@ -323,7 +323,7 @@ jobs:
             exit 1
           fi
           if [[ "$BOUNDARY" == true && ( "$SIGNAL" != true || "$ADAPTER" == true || "$RESERVE" == true ) ]]; then
-            echo "::error::Advancing boundary requires signal comparisons and view vs direct charge"
+            echo "::error::Advancing boundary requires signal comparisons without adapter or reserve variants"
             exit 1
           fi
           if [[ "$ADAPTER" == true && ( "$CHARGE" != true || "$SIGNAL" != true || "$RESERVE" == true ) ]]; then
@@ -338,8 +338,8 @@ jobs:
             echo "::error::Dispatch and reservation comparisons require [compare-protected-charge]"
             exit 1
           fi
-          if [[ "$CHARGE" == true && ( "$CATALOG" != true || "$SIZING" == true ) ]]; then
-            echo "::error::Compare protected debits with the catalog and ordinary stream sizing"
+          if [[ "$CHARGE" == true && ( "$CATALOG" != true || ( "$SIZING" == true && "$BOUNDARY" != true ) ) ]]; then
+            echo "::error::Combined sizing and charge require the pinned advancing boundary comparison"
             exit 1
           fi
           if [[ "$SIZING" == true && "$CATALOG" != true ]]; then
@@ -416,9 +416,14 @@ jobs:
           fi
           echo "BENCH_WORKER=$worker" >> "$GITHUB_ENV"
           if [[ "$SIZING" == true ]]; then
-            cargo test --locked --release -p oasis7_wasm_abi --lib request_sizing_tests
-          elif [[ "$CHARGE" == true ]]; then
-            cargo test --locked --release -p oasis7_world_state_control --lib protected_charge_
+            cargo test --locked --release -p oasis7_wasm_abi --lib request_sizing_tests -- --color never \
+              | tee output/rule-plan/sizing-tests.txt
+            grep -Fq 'first_failure_and_full_order_match_at_every_callback ... ok' output/rule-plan/sizing-tests.txt
+          fi
+          if [[ "$CHARGE" == true ]]; then
+            cargo test --locked --release -p oasis7_world_state_control --lib protected_charge_ -- --color never \
+              | tee output/rule-plan/charge-tests.txt
+            grep -Eq 'test result: ok. [1-9][0-9]* passed; 0 failed' output/rule-plan/charge-tests.txt
           fi
           if [[ "$ADAPTER" == true ]]; then
             cargo test --locked --release -p oasis7_runtime --lib --features wasmtime preparation_adapter_preserves_first_error_and_stop_boundaries -- --color never \
@@ -543,24 +548,24 @@ jobs:
           measure() {
             local name=$1 binary=$2 output=$3 log=$4
             shift 4
-            local arm=stream reserve=split adapter=scoped
+            local arm=stream debit=view reserve=split adapter=scoped
             if [[ "$SIZING" == true ]]; then
               if [[ "$name" == candidate* ]]; then arm=fast; fi
               set -- "$@" "--setenv=OASIS7_BENCH_REQUEST_SIZING=$arm"
-            elif [[ "$CHARGE" == true ]]; then
-              arm=view
-              if [[ "$name" == candidate* ]]; then arm=direct; fi
+            fi
+            if [[ "$CHARGE" == true ]]; then
+              if [[ "$SIZING" == true || "$name" == candidate* ]]; then debit=direct; fi
               if [[ "$RESERVE" == true ]]; then
-                arm=direct
+                debit=direct
                 if [[ "$name" == candidate* ]]; then reserve=paired; fi
                 set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_RESERVE=$reserve"
               fi
               if [[ "$ADAPTER" == true ]]; then
-                arm=direct
+                debit=direct
                 if [[ "$name" == candidate* ]]; then adapter=inline; fi
                 set -- "$@" "--setenv=OASIS7_BENCH_PREPARATION_ADAPTER=$adapter"
               fi
-              set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=$arm"
+              set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=$debit"
             fi
             if [[ "$BOUND_SOURCE" == true ]]; then
               # Keep the ordinary streaming meter and its shadow checks on both sides.
@@ -604,7 +609,7 @@ jobs:
             fi
             if [[ "$ADAPTER" == true ]]; then grep -Fx "preparation-adapter=$adapter" "$log"; fi
             if [[ "$RESERVE" == true ]]; then grep -Fx "protected-reserve=$reserve" "$log"; fi
-            if [[ "$CHARGE" == true ]]; then grep -Fx "protected-charge=$arm" "$log"; fi
+            if [[ "$CHARGE" == true ]]; then grep -Fx "protected-charge=$debit" "$log"; fi
             if [[ "$BOUND_SOURCE" == true ]]; then grep -Fx "request-sizing=stream" "$log"; fi
             if [[ "$SIZING" == true ]]; then grep -Fx "request-sizing=$arm" "$log"; fi
           }
@@ -888,7 +893,7 @@ jobs:
                               assert len(a["evidence_digest"]) == 32
                           if "direct_charge" in a or "direct_charge" in b:
                               assert os.environ.get("CHARGE") == "true", k
-                              assert a["direct_charge"] is any(os.environ.get(f) == "true" for f in ("RESERVE","ADAPTER")), k
+                              assert a["direct_charge"] is any(os.environ.get(f) == "true" for f in ("RESERVE","ADAPTER","SIZING")), k
                               assert b["direct_charge"] is True, k
                           if "paired_reserve" in a or "paired_reserve" in b:
                               assert os.environ.get("RESERVE") == "true", k
@@ -896,7 +901,7 @@ jobs:
                           if "inline_adapter" in a or "inline_adapter" in b:
                               assert os.environ.get("ADAPTER") == "true", k
                               assert a["inline_adapter"] is False and b["inline_adapter"] is True, k
-                          arms = ("direct_charge","paired_reserve","inline_adapter")
+                          arms = ("direct_charge","paired_reserve","inline_adapter","fast_sizing")
                           assert {f:v for f,v in a.items() if not f.endswith("_ns") and f not in arms} == {
                               f:v for f,v in b.items() if not f.endswith("_ns") and f not in arms}, k
                   else:
@@ -1030,6 +1035,13 @@ jobs:
           reserve = os.environ.get("RESERVE") == "true"
           bound = os.environ.get("BOUND_SOURCE") == "true"
           pinned = sizing or charge or bound
+          direct_sizing = sizing and charge
+
+          def check_sizing_arm(h, candidate, key):
+              if direct_sizing and h["batches"]:
+                  require(h.get("direct_charge") is True and h.get("fast_sizing") is candidate, key)
+              else:
+                  require("fast_sizing" not in h, key)
 
           def check_graph(row, baseline, trace, prepared):
               key = row["scenario_id"]
@@ -1135,8 +1147,9 @@ jobs:
                               require(h[f] == b[f], (key,f))
                           require(h["prefix_root"] and h["batches"] + fanout == w["calls"], key)
                           if charge and h["batches"]:
-                              require(h.get("direct_charge") is (reserve or adapter or prefix == "candidate"), key)
+                              require(h.get("direct_charge") is (reserve or adapter or direct_sizing or prefix == "candidate"), key)
                           check_adapter(h, prefix, key)
+                          check_sizing_arm(h, prefix == "candidate", key)
                           if reserve:
                               count = h.get("indexed_reservations", 0)
                               require(count == b.get("indexed_reservations", 0), key)
@@ -1186,6 +1199,11 @@ jobs:
                                      a["mean_ns"]["backoff"], a["mean_ns"]["outside"]])
                       print(f"| {k} | " + " | ".join(f"{x/1e6:.3f}" for x in values) + " |", file=output)
 
+          def round_field(row):
+              fields = [k for k in ("wear_progress","graph_progress") if k in row]
+              require(len(fields) <= 1, "ambiguous round clock")
+              return fields[0] if fields else None
+
           def check_dispatch(row, ref, trace, cross_arm=False):
               k = row["scenario_id"]
               check_graph(row, ref, trace, True)
@@ -1199,34 +1217,35 @@ jobs:
                   for h, b in zip(row["host_ticks"], ref["host_ticks"], strict=True):
                       def counters(tick):
                           return {f:v for f,v in tick.items() if not f.endswith("_ns")
-                                      and not (cross_arm and f == "direct_charge")}
+                                      and not (cross_arm and f == ("fast_sizing" if direct_sizing else "direct_charge"))}
                       require(counters(h) == counters(b), k)
                       check_artifact(h, k, row["node_count"])
-              require(("wear_progress" in row) == ("wear_progress" in ref), k)
-              if "wear_progress" in ref:
+              field = round_field(ref)
+              require(round_field(row) == field, k)
+              if field:
                   for f in ("route","first_height","last_height","first_tick","last_tick","active_rows"):
-                      require(row["wear_progress"][f] == ref["wear_progress"][f], (k,f))
+                      require(row[field][f] == ref[field][f], (k,f))
                   for f in ("submit_ns","gc_ns","end_to_end_ns"):
-                      require(len(row["wear_progress"][f]) == 64, (k,f))
+                      require(len(row[field][f]) == 64, (k,f))
 
           def paired_rounds(group, key):
               # A Tick can exclude submission and collection. Keep both clocks
               # explicit and compute quantiles from aligned whole samples.
               ref = group["base"][key]
-              complete = "wear_progress" in ref
+              field = round_field(ref)
               def samples(name):
                   row = group[name][key]
-                  require("host_ticks" not in row and ("wear_progress" in row) == complete, key)
+                  require("host_ticks" not in row and round_field(row) == field, key)
                   for f in ("state_root_after","fuel_used_total","pending_fifo_backlog_before",
                             "pending_fifo_backlog_after","steady_state_ticks"):
                       require(row[f] == ref[f], (key,f))
                   tick = row["samples_ns"]
                   require(len(tick) == ref["steady_state_ticks"] and all(type(t) is int and t > 0 for t in tick), key)
-                  if not complete:
+                  if field is None:
                       return row
-                  progress = row["wear_progress"]
+                  progress = row[field]
                   for f in ("route","first_height","last_height","first_tick","last_tick","active_rows"):
-                      require(progress[f] == ref["wear_progress"][f], (key,f))
+                      require(progress[f] == ref[field][f], (key,f))
                   end = progress["end_to_end_ns"]
                   for dt, submit, gc, elapsed in zip(tick,progress["submit_ns"],progress["gc_ns"],end,strict=True):
                       require(all(type(t) is int and t >= 0 for t in (submit,gc,elapsed)), key)
@@ -1237,10 +1256,10 @@ jobs:
               base, candidate = arm("base","12"), arm("candidate","12")
               pairs = [arm("candidate",i)["p95_ns"]/arm("base",i)["p95_ns"]-1 for i in "12"]
               delta = candidate["p95_ns"]/base["p95_ns"]-1
-              return dict(interval="end_to_end" if complete else "tick", base=base, candidate=candidate,
+              return dict(interval="end_to_end" if field else "tick", base=base, candidate=candidate,
                           pair_p95=pairs, p95=delta, screen_pass=delta <= -0.05 and max(pairs) < 0)
 
-          def check_boundary(row, size, nodes, complete, direct):
+          def check_boundary(row, size, nodes, wear, candidate):
               k = row["scenario_id"]
               require(row["row_count"] == size and row["batch_rows"] == 256, k)
               require(row["node_count"] == nodes and row["subscriber_fanout"] == 0, k)
@@ -1250,34 +1269,42 @@ jobs:
               expected = nodes * ((size + 255) // 256)
               require(len(row["worker_ticks"]) == 64 and
                       all(t["calls"] == t["spawns"] == expected for t in row["worker_ticks"]), k)
-              require(("wear_progress" in row) == complete, k)
-              if complete:
-                  p = row["wear_progress"]
-                  require(p["route"] == ("paged_governed" if nodes else "native_shadow"), k)
-                  require(p["requested_ticks"] == p["last_tick"] - p["first_tick"] == 64, k)
-                  require(p["last_height"] - p["first_height"] == 128, k)
-                  require(len(p["active_rows"]) == 64 and min(p["active_rows"]) > 0, k)
-                  for i,(dt,sub,gc,end) in enumerate(zip(row["samples_ns"],p["submit_ns"],
-                                                          p["gc_ns"],p["end_to_end_ns"],strict=True),1):
-                      require(all(type(t) is int for t in (dt,sub,gc,end)), k)
-                      require(dt > 0 and sub > 0 and gc >= 0 and (gc > 0) == (i % 32 == 0), k)
-                      require(dt + sub + gc <= end, k)
+              field = round_field(row)
+              require(field == ("wear_progress" if wear else "graph_progress"), k)
+              p = row[field]
+              route = ("paged_governed" if nodes else "native_shadow") if wear else row["mode"]
+              require(p["route"] == route and p["active_rows"] == [8 if wear else size]*64, k)
+              require(p["requested_ticks"] == p["last_tick"] - p["first_tick"] == 64, k)
+              require(p["last_height"] - p["first_height"] == 128, k)
+              period = 32 if wear else 64
+              for i,(dt,sub,gc,end) in enumerate(zip(row["samples_ns"],p["submit_ns"],
+                                                    p["gc_ns"],p["end_to_end_ns"],strict=True),1):
+                  require(all(type(t) is int for t in (dt,sub,gc,end)), k)
+                  require(dt > 0 and sub > 0 and gc >= 0 and (gc > 0) == (i % period == 0), k)
+                  require(dt + sub + gc <= end, k)
               if "host_ticks" in row:
                   for h,w in zip(row["host_ticks"],row["worker_ticks"],strict=True):
                       require(h["prefix_root"] and h["checked_batches"] == h["batches"] == w["calls"], k)
                       require(h["canonical_request_bytes"] == w["request_bytes"], k)
                       if nodes:
-                          require(h.get("direct_charge") is direct and len(h["evidence_digest"]) == 32, k)
+                          require(h.get("direct_charge") is (candidate or direct_sizing) and len(h["evidence_digest"]) == 32, k)
+                      check_sizing_arm(h, candidate, k)
 
           def boundary_report(env, groups, keys):
               cases = {k.replace("_r256_", "_r257_"):k for k in keys}
               require(len(cases) == 4 and cases.keys().isdisjoint(keys), "boundary cases")
               result = {}
+              # Validate the original 256-row controls as strictly as the extra runs.
+              for group in groups.values():
+                  for name, rows in group.items():
+                      for k in keys:
+                          check_boundary(rows[k],256,int(not k.endswith("_native_v0")),
+                                         "wear_progress" in groups["pointer"]["base"][k],
+                                         not name.startswith("base"))
               baseline = {}
               for kind in ("local","shared"):
                   group = {}
                   for name in ("base","base1","candidate1","candidate2","base2","measurements"):
-                      ref = groups[kind][name]
                       doc = json.loads(Path(f"{name}.edge_{kind}.json").read_text())
                       require(doc["schema"] == f"oasis7.rule_plan.advancing_edge_{kind}.v1", name)
                       require(doc["environment"] == env, name)
@@ -1287,11 +1314,10 @@ jobs:
                       if not baseline:
                           baseline = rows
                       for k, old in cases.items():
-                          complete = "wear_progress" in groups["pointer"]["base"][old]
+                          wear = "wear_progress" in groups["pointer"]["base"][old]
                           nodes = int(not old.endswith("_native_v0"))
-                          direct = not name.startswith("base")
-                          check_boundary(ref[old],256,nodes,complete,direct)
-                          check_boundary(rows[k],257,nodes,complete,direct)
+                          candidate = not name.startswith("base")
+                          check_boundary(rows[k],257,nodes,wear,candidate)
                           check_dispatch(rows[k],baseline[k],name in ("base","measurements"),cross_arm=True)
                           if nodes:
                               native = k.split("_wasm_")[0] + "_native_v0"
@@ -1410,7 +1436,7 @@ jobs:
                                    warning=(delta if s["mode"] == "native_v0" else tail) > 0.05,
                                    traced_jit=work["base"][k], traced_aot=work["measurements"][k])
                   if pinned:
-                      left, right = ("view","direct") if charge else ("stream","fast")
+                      left, right = ("stream","fast") if sizing else ("view","direct")
                       if adapter:
                           left, right = "scoped", "inline"
                       if reserve:
@@ -1429,6 +1455,8 @@ jobs:
                   label = "Request sizing, stream vs fast with pinned AOT" if sizing else "Rule plan catalog"
                   if charge:
                       label = "Protected charge, view vs direct with pinned AOT"
+                  if direct_sizing:
+                      label = "Stream vs artifact sizing, direct charge and pinned AOT"
                   if adapter:
                       label = "Preparation adapter, scoped vs inline with direct debits and pinned AOT"
                   if reserve:

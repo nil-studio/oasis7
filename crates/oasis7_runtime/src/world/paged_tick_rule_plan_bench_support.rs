@@ -464,7 +464,7 @@ pub(super) const STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK: &str = "fixed_sna
 pub(super) const STATE_PROGRESSION_ADVANCING_COMMITTED_STATE: &str = "advancing_committed_state";
 
 #[derive(Debug, Clone, serde::Serialize)]
-pub(super) struct WearProgress {
+pub(super) struct AdvancingProgress {
     pub(super) route: &'static str,
     pub(super) requested_ticks: u64,
     pub(super) first_height: u64,
@@ -549,7 +549,9 @@ pub(super) struct BenchScenarioJson {
     pub(super) host_ticks: Vec<super::host::HostTick>,
     pub(super) worker_ticks: Vec<WorkerTick>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) wear_progress: Option<WearProgress>,
+    pub(super) wear_progress: Option<AdvancingProgress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) graph_progress: Option<AdvancingProgress>,
     pub(super) scenario_id: String,
     pub(super) workload_shape: String,
     pub(super) mode: String,
