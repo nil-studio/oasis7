@@ -89,10 +89,7 @@ impl CliConfig {
                     let raw = args
                         .next()
                         .ok_or_else(|| "--amount requires a value".to_string())?;
-                    amount = Some(
-                        raw.parse::<u64>()
-                            .map_err(|_| format!("invalid --amount value `{raw}`"))?,
-                    );
+                    amount = Some(parse_oc_amount_adapter(raw.as_str())?);
                     continue;
                 }
                 "--nonce" => {
@@ -143,6 +140,53 @@ impl CliConfig {
             timeout_ms,
         })
     }
+}
+
+const MAIN_TOKEN_OC_DECIMALS: u32 = 9;
+const MAIN_TOKEN_OC_ATOMIC_SCALE: u128 = 1_000_000_000;
+
+fn parse_oc_amount_u128(raw: &str) -> Result<u128, String> {
+    let trimmed = raw.trim();
+    if let Some(human) = trimmed
+        .strip_suffix("OC")
+        .or_else(|| trimmed.strip_suffix("oc"))
+    {
+        let human = human.trim();
+        if human.is_empty() {
+            return Err(format!("invalid --amount value `{raw}`"));
+        }
+        let (whole_str, frac_str) = match human.split_once('.') {
+            Some((w, f)) => (w, f),
+            None => (human, ""),
+        };
+        if whole_str.is_empty()
+            || !whole_str.bytes().all(|b| b.is_ascii_digit())
+            || !frac_str.bytes().all(|b| b.is_ascii_digit())
+            || frac_str.len() > MAIN_TOKEN_OC_DECIMALS as usize
+        {
+            return Err(format!("invalid --amount value `{raw}`"));
+        }
+        let whole = whole_str
+            .parse::<u128>()
+            .map_err(|_| format!("invalid --amount value `{raw}`"))?;
+        let mut frac = 0_u128;
+        for b in frac_str.bytes() {
+            frac = frac * 10 + u128::from(b - b'0');
+        }
+        let pad = 10_u128.pow(MAIN_TOKEN_OC_DECIMALS - frac_str.len() as u32);
+        return whole
+            .checked_mul(MAIN_TOKEN_OC_ATOMIC_SCALE)
+            .and_then(|v| v.checked_add(frac * pad))
+            .ok_or_else(|| format!("invalid --amount value `{raw}`"));
+    }
+    trimmed
+        .parse::<u128>()
+        .map_err(|_| format!("invalid --amount value `{raw}`"))
+}
+
+fn parse_oc_amount_adapter(raw: &str) -> Result<u64, String> {
+    let atomic = parse_oc_amount_u128(raw)?;
+    u64::try_from(atomic).map_err(|_| format!("invalid --amount value `{raw}`"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -534,5 +578,21 @@ mod tests {
         .expect("config");
         assert_eq!(config.timeout_ms, 1);
         assert_eq!(config.memo.as_deref(), Some("bridge:deposit:route-000001"));
+    }
+}
+
+#[cfg(test)]
+mod oc_amount_cli_tests {
+    use super::parse_oc_amount_u128;
+
+    #[test]
+    fn parses_atomic_and_decimal_oc_cli_amounts() {
+        assert_eq!(parse_oc_amount_u128("25000000000").unwrap(), 25_000_000_000);
+        assert_eq!(parse_oc_amount_u128("25OC").unwrap(), 25_000_000_000);
+        assert_eq!(parse_oc_amount_u128("0.1oc").unwrap(), 100_000_000);
+        assert_eq!(
+            parse_oc_amount_u128("10000000000oc").unwrap(),
+            10_000_000_000_000_000_000_u128
+        );
     }
 }

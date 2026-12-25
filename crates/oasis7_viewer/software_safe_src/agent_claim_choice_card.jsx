@@ -1,4 +1,5 @@
 import { For, Show } from "solid-js";
+import { claimMoney, parseOcAtomicBigInt, resolveOcDecimals } from "./viewer_claim_formatters.js";
 
 export function AgentClaimChoiceCard(props) {
   const publishedCandidates = () => props.publishedCandidates?.() || [];
@@ -16,8 +17,16 @@ export function AgentClaimChoiceCard(props) {
     const numeric = Number(value);
     return Number.isFinite(numeric) ? numeric : null;
   };
-  const upfrontAmount = () => numberField(quote()?.total_upfront_amount, quote()?.totalUpfrontAmount);
-  const eligibleBalance = () => numberField(quote()?.eligible_claim_balance, quote()?.eligibleClaimBalance);
+  const rawUpfront = () => quote()?.total_upfront_amount ?? quote()?.totalUpfrontAmount ?? null;
+  const rawEligible = () => quote()?.eligible_claim_balance ?? quote()?.eligibleClaimBalance ?? null;
+  const upfrontAtomic = () => parseOcAtomicBigInt(rawUpfront());
+  const eligibleAtomic = () => parseOcAtomicBigInt(rawEligible());
+  const upfrontAmount = () => {
+    const raw = rawUpfront();
+    if (raw === null || raw === undefined || raw === "") return null;
+    const decimals = resolveOcDecimals(quote(), [raw, rawEligible()]);
+    return claimMoney(raw, { decimals, symbol: "" });
+  };
   const upkeepRunway = () => numberField(
     quote()?.upkeep_runway_epochs,
     quote()?.upkeepRunwayEpochs,
@@ -26,7 +35,8 @@ export function AgentClaimChoiceCard(props) {
   );
   const isRationaleMissingDefer = () => fallbackReason() === "candidate_rationale_missing"
     && choiceClass() === "wait_or_fund_first"
-    && eligibleBalance() === upfrontAmount()
+    && eligibleAtomic() !== null
+    && eligibleAtomic() === upfrontAtomic()
     && upkeepRunway() === 0;
   const fallbackLabel = () => fallbackReason() === "candidate_rationale_missing"
     ? tr("候选路线理由尚未发布", "Candidate route rationale is not published")

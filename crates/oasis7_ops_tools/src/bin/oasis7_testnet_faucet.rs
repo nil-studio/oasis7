@@ -215,7 +215,7 @@ fn parse_serve_args(args: &[String]) -> Result<ServeOptions, String> {
                 faucet_private_key = Some(read_trimmed_file(path.as_str())?);
             }
             "--amount" => {
-                amount = Some(parse_u64(
+                amount = Some(parse_oc_amount_adapter(
                     parse_required_value(args, &mut index, "--amount")?.as_str(),
                     "--amount",
                 )?);
@@ -1056,6 +1056,56 @@ fn parse_required_value(args: &[String], index: &mut usize, label: &str) -> Resu
     Ok(value)
 }
 
+const MAIN_TOKEN_OC_DECIMALS: u32 = 9;
+const MAIN_TOKEN_OC_ATOMIC_SCALE: u128 = 1_000_000_000;
+
+fn parse_oc_amount_u128(raw: &str, label: &str) -> Result<u128, String> {
+    let trimmed = raw.trim();
+    if let Some(human) = trimmed
+        .strip_suffix("OC")
+        .or_else(|| trimmed.strip_suffix("oc"))
+    {
+        let human = human.trim();
+        if human.is_empty() {
+            return Err(format!("parse {label} failed: empty OC amount"));
+        }
+        let (whole_str, frac_str) = match human.split_once('.') {
+            Some((w, f)) => (w, f),
+            None => (human, ""),
+        };
+        if whole_str.is_empty()
+            || !whole_str.bytes().all(|b| b.is_ascii_digit())
+            || !frac_str.bytes().all(|b| b.is_ascii_digit())
+            || frac_str.len() > MAIN_TOKEN_OC_DECIMALS as usize
+        {
+            return Err(format!(
+                "parse {label} failed: invalid decimal OC amount `{raw}`"
+            ));
+        }
+        let whole = whole_str
+            .parse::<u128>()
+            .map_err(|err| format!("parse {label} failed: {err}"))?;
+        let mut frac = 0_u128;
+        for b in frac_str.bytes() {
+            frac = frac * 10 + u128::from(b - b'0');
+        }
+        let pad = 10_u128.pow(MAIN_TOKEN_OC_DECIMALS - frac_str.len() as u32);
+        return whole
+            .checked_mul(MAIN_TOKEN_OC_ATOMIC_SCALE)
+            .and_then(|v| v.checked_add(frac * pad))
+            .ok_or_else(|| format!("parse {label} failed: u128 overflow"));
+    }
+    trimmed
+        .parse::<u128>()
+        .map_err(|err| format!("parse {label} failed: {err}"))
+}
+
+fn parse_oc_amount_adapter(raw: &str, label: &str) -> Result<u64, String> {
+    let atomic = parse_oc_amount_u128(raw, label)?;
+    u64::try_from(atomic)
+        .map_err(|_| format!("parse {label} failed: exceeds current u64 wire limit"))
+}
+
 fn parse_u64(raw: &str, label: &str) -> Result<u64, String> {
     raw.parse::<u64>()
         .map_err(|err| format!("parse {label} failed: {err}"))
@@ -1101,3 +1151,33 @@ fn print_help() {
 #[cfg(test)]
 #[path = "oasis7_testnet_faucet/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod oc_amount_parse_tests {
+    use super::{parse_oc_amount_adapter, parse_oc_amount_u128};
+
+    #[test]
+    fn parses_atomic_u128_and_human_decimal_oc_amounts() {
+        assert_eq!(
+            parse_oc_amount_u128("100000000", "--amount").unwrap(),
+            100_000_000
+        );
+        assert_eq!(
+            parse_oc_amount_u128("0.1oc", "--amount").unwrap(),
+            100_000_000
+        );
+        assert_eq!(
+            parse_oc_amount_u128("325 OC", "--amount").unwrap(),
+            325_000_000_000
+        );
+        assert_eq!(
+            parse_oc_amount_u128("10000000000oc", "--amount").unwrap(),
+            10_000_000_000_000_000_000_u128
+        );
+        assert_eq!(
+            parse_oc_amount_adapter("0.1oc", "--amount").unwrap(),
+            100_000_000
+        );
+        assert!(parse_oc_amount_u128("0.1234567891oc", "--amount").is_err());
+    }
+}
