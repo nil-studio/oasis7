@@ -20,10 +20,16 @@ fn economy_module_call_uses_outer_transaction() {
         economy_call.contains("execute_module_call_with_manifest_and_state_key("),
         "already-staged economy evaluation must use the current-world inner call path"
     );
-    assert!(
-        !economy_call.contains("execute_module_call("),
-        "economy evaluation must not re-enter the public clone-and-publish boundary"
-    );
+    for boundary in [
+        "execute_module_call(",
+        "execute_module_instance_call(",
+        "execute_resolved_module_call(",
+    ] {
+        assert!(
+            !economy_call.contains(boundary),
+            "economy evaluation must not re-enter the staging boundary: {boundary}"
+        );
+    }
 
     let publication_source = include_str!("../world/module_runtime_publication.rs");
     for (signature, target_resolution) in [
@@ -50,8 +56,7 @@ fn economy_module_call_uses_outer_transaction() {
         );
     }
 
-    let resolved_call =
-        function_body(publication_source, "    fn execute_resolved_module_call(");
+    let resolved_call = function_body(publication_source, "    fn execute_resolved_module_call(");
     assert!(
         !resolved_call.contains("self.clone()"),
         "the shared staging boundary must not clone the full World"
