@@ -588,7 +588,10 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token treasury funder_account_id cannot be empty",
             ));
         }
-        if oasis7_world_state_records::parse_main_token_treasury_recipient(funder).is_some() {
+        if oasis7_world_state_records::parse_main_token_treasury_recipient(funder)
+            .map_err(invalid)?
+            .is_some()
+        {
             return Err(invalid(format!(
                 "main token treasury funder_account_id cannot be a direct treasury recipient: {funder}"
             )));
@@ -641,11 +644,14 @@ impl PreparedMainTokenMonetaryEvent {
         }
         source.liquid_balance -= amount;
         supply.circulating_supply -= amount;
-        let next_treasury = (read.treasury)(bucket).checked_add(amount).ok_or_else(|| {
-            invalid(format!(
-                "main token treasury balance overflow: bucket={bucket} amount={amount}"
-            ))
-        })?;
+        let next_treasury = (read.treasury)(bucket)
+            .unwrap_or(0)
+            .checked_add(amount)
+            .ok_or_else(|| {
+                invalid(format!(
+                    "main token treasury balance overflow: bucket={bucket} amount={amount}"
+                ))
+            })?;
         self.balances.insert(funder.to_string(), source);
         self.treasury_balances
             .insert(bucket.to_string(), next_treasury);
