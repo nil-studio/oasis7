@@ -12,10 +12,13 @@ use oasis7_agent_api::world_quote::{
 use oasis7_world_service::ordinary_starter::{LOCATION_ID, parcel_facility_id as pf};
 use oasis7_world_state::state::industry_transition::batch_durability::build_world_paced_builtin_recipe_plan as paced_plan;
 
-fn wait_until(secs: u64, ready: impl Fn() -> bool) {
+fn wait_until(stage: &'static str, secs: u64, ready: impl Fn() -> bool) {
     let until = Instant::now() + Duration::from_secs(secs);
     while !ready() {
-        assert!(Instant::now() < until);
+        assert!(
+            Instant::now() < until,
+            "starter flywheel wait timed out: stage={stage}, budget_secs={secs}"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -121,7 +124,9 @@ pub(super) fn run(
     let smelt = paced_plan(w().state(), &sel.factory_id, ORDINARY_STARTER_RECIPE_ID, 4).unwrap();
     let r_smelt = ORDINARY_STARTER_RECIPE_ID;
     ops.recipe("fw-smelt", &sel.factory_id, r_smelt, smelt);
-    wait_until(20, || w().ledger_material_balance(&sl, "iron_ingot") >= 15);
+    wait_until("smelt_output", 20, || {
+        w().ledger_material_balance(&sl, "iron_ingot") >= 15
+    });
     let pwr = || w().agent_resource_balance(actor, Electricity).unwrap();
     assert_eq!(pwr(), 0);
 
@@ -146,10 +151,12 @@ pub(super) fn run(
     assert_eq!(pwr(), 0);
     let (rad, min) = (pf("rad-power", idx), pf("miner", idx));
     ops.build("fw-rad", RAD_KIND, &rad, 1);
-    wait_until(20, || pwr() >= 12);
+    wait_until("power_replenished", 20, || pwr() >= 12);
 
     ops.build("fw-miner", MINER_KIND, &min, 4);
-    wait_until(15, || w().state().factories.contains_key(&min));
+    wait_until("mine_factory_present", 15, || {
+        w().state().factories.contains_key(&min)
+    });
     let built = w();
     assert_eq!(built.ledger_material_balance(&al, "iron_ingot"), 1);
     let loop_proj = built.state().owner_energy_loop_projection(actor);
@@ -157,7 +164,9 @@ pub(super) fn run(
 
     let mp = paced_plan(built.state(), &min, MINE_IRON, 1).unwrap();
     ops.recipe("fw-mine", &min, MINE_IRON, mp);
-    wait_until(15, || w().ledger_material_balance(&sl, "iron_ore") > 0);
+    wait_until("mine_output", 15, || {
+        w().ledger_material_balance(&sl, "iron_ore") > 0
+    });
     let mined = w();
     assert_eq!(mined.ledger_material_balance(&sl, IRON_VEIN), 236);
     assert_eq!(mined.ledger_material_balance(&sl, "iron_ore"), 12);
