@@ -181,6 +181,26 @@ export function StandingPolicyDilemmaSurface(props) {
           </article>
         )}
       </For>
+      <Show when={(inbox()?.total_suppressed_count || 0) > 0 || (inbox()?.suppressed_fleet_dilemma_digest || []).length > 0}>
+        <footer class="dilemma-fleet-digest" data-fleet-dilemma-digest aria-label={zh() ? "其余车队待裁决摘要" : "Suppressed fleet dilemma digest"}>
+          <span class="badge" data-fleet-suppressed-count={inbox()?.total_suppressed_count ?? (inbox()?.suppressed_fleet_dilemma_digest || []).reduce((acc, item) => acc + Number(item?.count || 0), 0)}>
+            {zh()
+              ? `其余 ${inbox()?.total_suppressed_count ?? (inbox()?.suppressed_fleet_dilemma_digest || []).reduce((acc, item) => acc + Number(item?.count || 0), 0)} 项已折叠`
+              : `${inbox()?.total_suppressed_count ?? (inbox()?.suppressed_fleet_dilemma_digest || []).reduce((acc, item) => acc + Number(item?.count || 0), 0)} more suppressed`}
+          </span>
+          <For each={inbox()?.suppressed_fleet_dilemma_digest || []}>
+            {(item) => (
+              <span
+                class={item.near_idle_reclaim ? "badge badge--warn" : "badge"}
+                data-fleet-digest-item={item.agent_id}
+                data-near-idle-reclaim={item.near_idle_reclaim ? "1" : "0"}
+              >
+                {`${item.display_callsign_or_id || item.agent_id}×${item.count}${item.near_idle_reclaim ? (zh() ? "（闲置回收预警）" : " (idle reclaim)") : ""}`}
+              </span>
+            )}
+          </For>
+        </footer>
+      </Show>
       <For each={pausedPolicies()}>
         {(pol) => (
           <div class="dilemma-paused-bar" data-paused-standing-policy={pol.policy_id}>

@@ -22,6 +22,9 @@ use oasis7_world_state::{
 };
 use std::collections::BTreeMap;
 
+#[path = "flywheel_fleet_projection.rs"]
+mod flywheel_fleet_projection;
+
 const DEFAULT_PREFLIGHT_GUARDRAILS: PolicyHardGuardrails = PolicyHardGuardrails {
     electricity_floor: 10,
     max_batch_per_job: 4,
@@ -223,7 +226,7 @@ impl ViewerRuntimeLiveServer {
             }
         };
         let ack_seq = harvest_ack_seq.unwrap_or(0);
-        let dilemma_inbox = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
+        let base_dilemma_inbox = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
             state: runtime_state,
             retained_domain_events: &f.retained_domain_events,
             journal_evicted_count: f.journal_evicted_count,
@@ -237,6 +240,50 @@ impl ViewerRuntimeLiveServer {
             delegation_authorizations: &f.delegation_authorizations,
             committed_receipts: &receipts,
             receipt_refs: &f.receipt_refs,
+        });
+        let owned_fleet_ids =
+            flywheel_fleet_projection::owned_fleet_agent_ids(runtime_state, player_id, agent_id);
+        let fleet_candidates: Vec<_> = base_dilemma_inbox
+            .cards
+            .iter()
+            .cloned()
+            .map(|card| {
+                let idle_epochs_elapsed =
+                    runtime_state
+                        .agent_claims
+                        .get(&card.agent_id)
+                        .map_or(0, |claim| {
+                            if claim.idle_warning_emitted_at_epoch.is_some() {
+                                u32::try_from(claim.idle_warning_epochs).unwrap_or(u32::MAX)
+                            } else {
+                                0
+                            }
+                        });
+                let display_callsign_or_id = card.agent_id.clone();
+                oasis7_world_projection::fleet_coordination::FleetDilemmaCandidateV1 {
+                    card,
+                    display_callsign_or_id,
+                    idle_epochs_elapsed,
+                }
+            })
+            .collect();
+        let dilemma_inbox = flywheel_fleet_projection::apply_fleet_dilemma_priority(
+            base_dilemma_inbox,
+            player_id,
+            &owned_fleet_ids,
+            fleet_candidates,
+        );
+        let _active_fleet_role = agent_id.map(|aid| {
+            let stationed_factory = f
+                .standing_policies
+                .iter()
+                .find(|p| p.agent_id == aid)
+                .map(|p| p.target_scope.object_id.as_str());
+            flywheel_fleet_projection::derive_agent_fleet_role(
+                runtime_state,
+                aid,
+                stationed_factory,
+            )
         });
         let starter_cognitive_folding =
             build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
