@@ -56,13 +56,9 @@ fn sample_outbox_record(ordinal: u64, payload: &[u8]) -> DurableEffectOutboxReco
 fn durable_effect_outbox_sparse_table_genesis_point_read_and_overlay_conflict_freeze() {
     let dir = SuiteDirectory::new("durable-effect-outbox");
     let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
-    let store = IncrementalPageStore::open(
-        &dir.0,
-        memory.clone(),
-        PageCompression::Raw,
-        MemoryClass::Ordinary,
-    )
-    .unwrap();
+    let store =
+        IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw)
+            .unwrap();
 
     let r0 = sample_outbox_record(0, b"{\"notice\":\"opened\"}");
     let k0 = r0.key();
@@ -212,9 +208,9 @@ fn durable_effect_outbox_sparse_table_genesis_point_read_and_overlay_conflict_fr
     {
         let value_reader = store.value_session(physical_io());
         let mut value_writer = store.value_session(physical_io());
-        let guard = tx.guard();
 
         let mut apply = |key, change| {
+            let guard = tx.guard();
             let mut r_io = logical_io();
             let mut r_kw = SemanticKeyBudget {
                 bytes_remaining: 64 << 10,
