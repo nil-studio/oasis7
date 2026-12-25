@@ -877,6 +877,33 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertEqual(compare(group,"k")["interval"], "tick")
         self.assertEqual(compare(group,"k")["candidate"]["p95_ns"], 9)
 
+    def test_advancing_boundary_checks_batches_debits_and_whole_rounds(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("[compare-advancing-boundary]", job)
+        self.assertIn('--setenv=OASIS7_BENCH_ADVANCING_BOUNDARY=1', job)
+        check = self.load_probe(job)["check_boundary"]
+        progress = dict(route="paged_governed", requested_ticks=64, first_height=7, last_height=135,
+                        first_tick=2, last_tick=66, active_rows=[8]*64, submit_ns=[1]*64,
+                        gc_ns=([0]*31+[2])*2, end_to_end_ns=[13]*64)
+        tick = dict(calls=2, spawns=2, request_bytes=42)
+        h = dict(prefix_root="root", batches=2, checked_batches=2, direct_charge=True,
+                 canonical_request_bytes=42, evidence_digest=[0]*32)
+        row = dict(scenario_id="edge", row_count=257, batch_rows=256, node_count=1, subscriber_fanout=0,
+                   mode="wasm_synonymous_1mod", state_progression="advancing_committed_state",
+                   pending_fifo_backlog_before=1, pending_fifo_backlog_after=0, samples_ns=[10]*64,
+                   wear_progress=progress, worker_ticks=[tick]*64, host_ticks=[h]*64)
+        check(row,257,1,True,True)
+        for bad in (dict(row_count=256), dict(batch_rows=257), dict(pending_fifo_backlog_after=1),
+                    dict(worker_ticks=[tick]*63+[dict(tick,calls=1,spawns=1)]),
+                    dict(host_ticks=[h]*63+[dict(h,direct_charge=False)]),
+                    dict(host_ticks=[dict(h,checked_batches=1)]*64),
+                    dict(wear_progress=dict(progress,gc_ns=[0]*64)),
+                    dict(wear_progress=dict(progress,submit_ns=[0]*64)),
+                    dict(wear_progress=dict(progress,last_height=134)),
+                    dict(wear_progress=dict(progress,end_to_end_ns=[11]*64))):
+            with self.assertRaises(ValueError):
+                check(dict(row,**bad),257,1,True,True)
+
     def test_preparation_adapter_requires_direct_debits_and_observed_arm(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         scope = self.load_probe(job)

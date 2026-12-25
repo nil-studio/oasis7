@@ -749,6 +749,12 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
     // between paired runs so each callback sees both positions.
     let order = std::env::var_os("OASIS7_BENCH_CHARGE_DISPATCH");
     let signals = std::env::var_os("OASIS7_BENCH_CHARGE_SIGNAL").is_some();
+    let boundary = std::env::var_os("OASIS7_BENCH_ADVANCING_BOUNDARY").is_some();
+    if boundary
+        && (!signals || order.is_none() || cfg.batch_rows != 256 || !cfg.row_scales.contains(&256))
+    {
+        return Err("advancing boundary needs signal dispatch and 256-row batches".into());
+    }
     let extras = |digests: &BTreeMap<String, String>, first: bool| -> Result<(), String> {
         let report = |arm: &str, rows: Vec<BenchScenarioJson>, digests| {
             write_bench_report_json(
@@ -770,17 +776,17 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
             report("concrete", rows, hashes)
         };
         // Stage S1 local control does not capture the worker's stop flag.
-        let local = || {
+        let local = |config, arm| {
             let worker = advancing::AdvancingWorker {
                 sealed_worker,
                 cancel: || false,
                 shared_stop: None,
             };
-            let (rows, hashes) = advancing::measure_extra(worker, cfg, digests);
-            report("local", rows, hashes)
+            let (rows, hashes) = advancing::measure_extra(worker, config, digests);
+            report(arm, rows, hashes)
         };
         // Stress a captured atomic load without cancelling timed work.
-        let shared = || {
+        let shared = |config, arm| {
             let stop = AtomicBool::new(false);
             let flag = std::hint::black_box(&stop);
             let worker = advancing::AdvancingWorker {
@@ -788,19 +794,37 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
                 cancel: move || flag.load(Ordering::Acquire),
                 shared_stop: Some(flag),
             };
-            let (rows, hashes) = advancing::measure_extra(worker, cfg, digests);
-            report("shared", rows, hashes)
+            let (rows, hashes) = advancing::measure_extra(worker, config, digests);
+            report(arm, rows, hashes)
+        };
+        // Only the extra signal runs cross the boundary. Reverse both
+        // callback and row order, keeping the ordinary matrix unchanged.
+        let edge = RulePlanBenchRunConfig {
+            row_scales: &[257],
+            ..cfg
         };
         if first {
             concrete()?;
             if signals {
-                shared()?;
-                local()?;
+                if boundary {
+                    shared(edge, "edge_shared")?;
+                }
+                shared(cfg, "shared")?;
+                if boundary {
+                    local(edge, "edge_local")?;
+                }
+                local(cfg, "local")?;
             }
         } else {
             if signals {
-                local()?;
-                shared()?;
+                local(cfg, "local")?;
+                if boundary {
+                    local(edge, "edge_local")?;
+                }
+                shared(cfg, "shared")?;
+                if boundary {
+                    shared(edge, "edge_shared")?;
+                }
             }
             concrete()?;
         }
