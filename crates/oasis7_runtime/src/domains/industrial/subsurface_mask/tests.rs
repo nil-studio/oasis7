@@ -102,3 +102,54 @@ fn legacy_zero_events_and_active_mining_or_survey_reveal_replays_identically() {
         w.state.module_states.get(key)
     );
 }
+
+#[test]
+fn phase3_active_decrements_sensor_pack_and_settles_regional_charter() {
+    use SubsurfaceDiscoveryOutcomeV1 as Out;
+    use SubsurfaceDiscoveryTriggerKindV1::SensorPackSurvey as Survey;
+    assert!(!World::phase3_comparative_advantage_recipes_catalog().is_empty());
+    let mut w = World::new();
+    assert_eq!(
+        w.phase3_midgame_rule_mode(),
+        Phase3MidgameRuleModeV1::LegacyDisabled
+    );
+    add_miner(&mut w, "f.b", "s.b");
+    w.bind_site_fragment_environment(bind("s.b", Mat::Silicate, 1))
+        .unwrap();
+    w.enable_deterministic_subsurface_discovery(7, 1).unwrap();
+    let slot = w
+        .enable_phase3_midgame_regional_charter(b"seed", "r.west", 1, 100, 1)
+        .unwrap();
+    assert_eq!(
+        w.phase3_midgame_rule_mode(),
+        Phase3MidgameRuleModeV1::ActiveV1
+    );
+    let mut bp = w.state.capability_backpressure_registry().unwrap();
+    let sp = serde_json::from_value(json!({"slot_id":"sp1","owner_id":"a1","host_target":{"target_kind":"site","site_id":"s.b"},"kind":"sensor_pack","remaining_service_units":4,"commissioned_at_tick":0,"source_receipt_id":"r1"})).unwrap();
+    bp.mounted_slots.insert("sp1".into(), sp);
+    w.put_mod(
+        M4_CAPABILITY_BACKPRESSURE_STATE_KEY,
+        "m-sp1".into(),
+        bp.encode_bytes(),
+    )
+    .unwrap();
+    let rs = w
+        .settle_subsurface_reveal_journaled("s.b", "f.b", "a1", Survey)
+        .unwrap();
+    assert!(matches!(rs, Out::Revealed(_)));
+    let bp_after = w.state.capability_backpressure_registry().unwrap();
+    assert_eq!(bp_after.mounted_slots["sp1"].remaining_service_units, 3);
+    let mut inv = BTreeMap::from([(slot.demanded_material.clone(), slot.target_qty + 2)]);
+    let rec = w
+        .fulfill_regional_charter_journaled(
+            "req-c1",
+            &slot.charter_id,
+            "a1",
+            "s.b",
+            &mut inv,
+            slot.target_qty,
+        )
+        .unwrap();
+    assert_eq!(rec.accepted_qty, slot.target_qty);
+    assert_eq!(inv[&slot.demanded_material], 2);
+}

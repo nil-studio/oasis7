@@ -54,7 +54,32 @@ export function SubsurfaceDiscoverySurface(props) {
     });
   });
 
-  const hasContent = () => summary().revealedCount > 0 || summary().maskedSiteIds.length > 0;
+  const sensorUnits = createMemo(() => {
+    const raw = props.sensorPackRemainingUnits ?? gp()?.sensor_pack_remaining_service_units;
+    if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0 || raw >= 0xffffffff) {
+      return null;
+    }
+    return Math.floor(raw);
+  });
+  const charter = createMemo(() => {
+    const raw = props.regionalCharter ?? gp()?.regional_charter;
+    if (!raw || typeof raw !== "object") return null;
+    const material = String(raw.material_kind || raw.demanded_material || "").trim();
+    const target = Number(raw.target_qty);
+    if (!material || !Number.isFinite(target) || target <= 0) return null;
+    const delivered = Number(raw.delivered_qty ?? raw.matched_qty ?? 0);
+    return {
+      charterId: String(raw.charter_id || ""),
+      material,
+      delivered: Number.isFinite(delivered) ? Math.max(0, Math.floor(delivered)) : 0,
+      target: Math.floor(target),
+      expiresAtTick: raw.expires_at_tick ?? null,
+    };
+  });
+  const hasContent = () => summary().revealedCount > 0
+    || summary().maskedSiteIds.length > 0
+    || sensorUnits() !== null
+    || charter() !== null;
 
   const handleLocateSite = (siteId) => {
     if (!siteId) return;
@@ -121,6 +146,29 @@ export function SubsurfaceDiscoverySurface(props) {
             <span class="badge" data-subsurface-masked-count>
               {zh() ? `待勘探 ${summary().maskedSiteIds.length}` : `Unsurveyed ${summary().maskedSiteIds.length}`}
             </span>
+          </Show>
+          <Show when={sensorUnits() !== null}>
+            <span class="badge" data-subsurface-sensor-durability={String(sensorUnits())}>
+              {zh() ? `勘探包耐久 ${sensorUnits()}` : `SensorPack ${sensorUnits()} uses`}
+            </span>
+          </Show>
+          <Show when={charter()}>
+            {(c) => (
+              <span class="badge badge--accent" data-regional-charter-chip={c().charterId || c().material}>
+                {`${c().material} ${c().delivered}/${c().target}`}
+                {c().expiresAtTick !== null ? ` · ≤t${c().expiresAtTick}` : ""}
+                <Show when={typeof props.onFulfillCharter === "function"}>
+                  <button
+                    type="button"
+                    class="subsurface-action-btn"
+                    data-regional-charter-fulfill-btn
+                    onClick={() => props.onFulfillCharter(c())}
+                  >
+                    {zh() ? "履约" : "Fulfill"}
+                  </button>
+                </Show>
+              </span>
+            )}
           </Show>
         </div>
 

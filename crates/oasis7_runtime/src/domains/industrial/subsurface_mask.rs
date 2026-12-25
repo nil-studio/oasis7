@@ -1,8 +1,21 @@
 //! Anti-oracle subsurface discovery quote & reveal helpers for `World`.
 
+use std::collections::BTreeMap;
+
+use oasis7_agent_api::phase3_midgame_economy::{
+    Phase3MidgameRuleModeV1, Phase3RecipeSpecV1, consume_sensor_pack_survey_unit,
+    phase3_comparative_advantage_recipes,
+};
 use oasis7_agent_api::spatial_beacon::FragmentMaterialKind;
-use oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY;
+use oasis7_agent_api::world_action::{
+    CapabilityItemKind, M4_CAPABILITY_BACKPRESSURE_STATE_KEY, MountedCapabilityStatus,
+};
 use oasis7_wasm_abi::ModuleStateUpdate;
+pub use oasis7_world_state::regional_charter_sink::{
+    M4_REGIONAL_CHARTER_SINK_STATE_KEY, RegionalCharterDemandSlotV1,
+    RegionalCharterFulfillmentReceiptV1, RegionalCharterLedgerStateV1,
+    derive_regional_charter_slot_v1,
+};
 use serde::{Deserialize, Serialize};
 
 use super::{NativeBuiltinRecipeQuote, World, WorldError};
@@ -208,8 +221,111 @@ impl World {
                 let k = M4_SUBSURFACE_DISCOVERY_STATE_KEY;
                 self.put_mod(k, format!("subsurface-reveal-{site}-{t}"), reg)?;
             }
+            if trig == SubsurfaceDiscoveryTriggerKindV1::SensorPackSurvey
+                && self.phase3_midgame_rule_mode().is_active()
+                && let Ok(mut bp) = p.capability_backpressure_registry()
+                && let Some(slot) = bp.mounted_slots.values_mut().find(|s| {
+                    s.kind == CapabilityItemKind::SensorPack && s.owner_id == op && s.is_active()
+                })
+                && let Ok((next, retired)) = consume_sensor_pack_survey_unit(
+                    slot.remaining_service_units,
+                    Phase3MidgameRuleModeV1::ActiveV1,
+                )
+            {
+                slot.remaining_service_units = next;
+                if retired {
+                    slot.status = MountedCapabilityStatus::Retired {
+                        retired_at_tick: t,
+                        reason: "sensor_pack_service_units_exhausted".into(),
+                    };
+                }
+                self.put_mod(
+                    bp_key,
+                    format!("subsurface-wear-{site}-{t}"),
+                    bp.encode_bytes(),
+                )?;
+            }
         }
         Ok(out)
+    }
+
+    /// Exposes the rule-gated Phase-3 comparative-advantage recipe catalog.
+    pub const fn phase3_comparative_advantage_recipes_catalog() -> &'static [Phase3RecipeSpecV1] {
+        phase3_comparative_advantage_recipes()
+    }
+
+    /// Reads the active Phase-3 midgame rule mode (defaults to `LegacyDisabled`).
+    pub fn phase3_midgame_rule_mode(&self) -> Phase3MidgameRuleModeV1 {
+        self.regional_charter_ledger()
+            .map(|l| l.mode)
+            .unwrap_or_default()
+    }
+
+    /// Loads the regional charter sink ledger or returns the empty legacy default.
+    pub fn regional_charter_ledger(&self) -> Result<RegionalCharterLedgerStateV1, WorldError> {
+        let Some(raw) = self
+            .state
+            .module_states
+            .get(M4_REGIONAL_CHARTER_SINK_STATE_KEY)
+        else {
+            return Ok(RegionalCharterLedgerStateV1::default());
+        };
+        serde_json::from_slice(raw).map_err(dist_err)
+    }
+
+    /// Activates Phase-3 midgame rules and registers a deterministic regional charter slot.
+    pub fn enable_phase3_midgame_regional_charter(
+        &mut self,
+        world_seed: &[u8],
+        region_id: &str,
+        charter_epoch: u64,
+        epoch_duration_ticks: u64,
+        rule_version: u32,
+    ) -> Result<RegionalCharterDemandSlotV1, WorldError> {
+        let mut ledger = self.regional_charter_ledger()?;
+        ledger.mode = Phase3MidgameRuleModeV1::ActiveV1;
+        let slot = derive_regional_charter_slot_v1(
+            world_seed,
+            region_id,
+            charter_epoch,
+            self.state.time,
+            epoch_duration_ticks,
+            rule_version,
+        );
+        ledger.register_slot(slot.clone());
+        let bytes = serde_json::to_vec(&ledger).map_err(dist_err)?;
+        let tr = format!("phase3-charter-{region_id}-e{charter_epoch}-v{rule_version}");
+        self.put_mod(M4_REGIONAL_CHARTER_SINK_STATE_KEY, tr, bytes)?;
+        Ok(slot)
+    }
+
+    /// Settles an explicit colocated regional charter fulfillment request and journals the ledger.
+    pub fn fulfill_regional_charter_journaled(
+        &mut self,
+        request_id: &str,
+        charter_id: &str,
+        owner_id: &str,
+        site_id: &str,
+        site_inventory: &mut BTreeMap<String, u64>,
+        deliver_qty: u64,
+    ) -> Result<RegionalCharterFulfillmentReceiptV1, WorldError> {
+        let mut ledger = self.regional_charter_ledger()?;
+        let receipt = ledger
+            .fulfill_regional_charter_v1(
+                request_id,
+                charter_id,
+                owner_id,
+                site_id,
+                site_inventory,
+                true,
+                deliver_qty,
+                self.state.time,
+            )
+            .map_err(dist_err)?;
+        let bytes = serde_json::to_vec(&ledger).map_err(dist_err)?;
+        let tr = format!("phase3-charter-fulfill-{request_id}");
+        self.put_mod(M4_REGIONAL_CHARTER_SINK_STATE_KEY, tr, bytes)?;
+        Ok(receipt)
     }
 }
 
