@@ -159,21 +159,18 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
         .subsurface_discovery_registry()
         .map_err(|e| format!("starter subsurface registry: {e:?}"))?;
     let subsurface_rv = match subsurface.rule_version {
-        active @ SubsurfaceDiscoveryRuleVersionV1::DeterministicSubsurfaceV1 { .. } => active,
-        SubsurfaceDiscoveryRuleVersionV1::LegacyDisabled => {
+        active @ SubsurfaceDiscoveryRuleVersionV1::DeterministicSubsurfaceV1 { .. } => Some(active),
+        SubsurfaceDiscoveryRuleVersionV1::LegacyDisabled if MANIFEST_VER >= 2 => Some(
             SubsurfaceDiscoveryRuleVersionV1::DeterministicSubsurfaceV1 {
                 rule_manifest_version: MANIFEST_VER,
-            }
-        }
+            },
+        ),
+        SubsurfaceDiscoveryRuleVersionV1::LegacyDisabled => None,
     };
-    let subsurface_ver = subsurface_rv
-        .active_manifest_version()
-        .unwrap_or(MANIFEST_VER);
-    subsurface.rule_version = subsurface_rv;
-    let site_seed = |site_id: &str| {
+    let site_seed = |site_id: &str, ver: u32| {
         let mut h = blake3::Hasher::new();
         h.update(b"oasis7.m4.subsurface_discovery.site_seed.v1:");
-        h.update(&subsurface_ver.to_le_bytes());
+        h.update(&ver.to_le_bytes());
         h.update(site_id.as_bytes());
         u64::from_le_bytes(h.finalize().as_bytes()[..8].try_into().unwrap_or_default())
     };
@@ -223,12 +220,18 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
                 manifest_version: MANIFEST_VER,
             },
         );
-        if let Some(sub_slot) = derive_subsurface_discovery_slot(
-            site_seed(&input.site_id),
-            &input.site_id,
-            material,
-            subsurface_rv,
-        ) {
+        if let Some(rv) = subsurface_rv
+            && !subsurface.slots.contains_key(&input.site_id)
+            && let Some(sub_slot) = derive_subsurface_discovery_slot(
+                site_seed(
+                    &input.site_id,
+                    rv.active_manifest_version().unwrap_or(MANIFEST_VER),
+                ),
+                &input.site_id,
+                material,
+                rv,
+            )
+        {
             subsurface.slots.insert(input.site_id.clone(), sub_slot);
         }
         let ledger = snap
@@ -269,15 +272,23 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
         slots.push(input);
     }
     let _ = snap.state.store_spatial_beacon_registry(&spatial);
-    snap.state.module_states.insert(
-        M4_SUBSURFACE_DISCOVERY_STATE_KEY.into(),
-        subsurface.encode_bytes(),
-    );
-    *world = World::from_snapshot_with_release_security_policy(
-        snap,
-        world.journal().clone(),
-        world.release_security_policy().clone(),
-    )
+    if let Some(rv) = subsurface_rv {
+        subsurface.rule_version = rv;
+        snap.state.module_states.insert(
+            M4_SUBSURFACE_DISCOVERY_STATE_KEY.into(),
+            subsurface.encode_bytes(),
+        );
+    }
+    let journal = world.journal().clone();
+    *world = if let Some(auth) = world.devlocal_participant_authority().cloned() {
+        World::from_snapshot_with_devlocal_participant_authority(snap, journal, auth)
+    } else {
+        World::from_snapshot_with_release_security_policy(
+            snap,
+            journal,
+            world.release_security_policy().clone(),
+        )
+    }
     .map_err(|error| format!("starter genesis batch snapshot: {error:?}"))?;
     world
         .bind_site_fragment_environment(SiteFragmentEnvironmentBindingV1 {

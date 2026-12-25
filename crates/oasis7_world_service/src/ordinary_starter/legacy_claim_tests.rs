@@ -54,8 +54,22 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
     }
     assert_eq!(biomes.len(), 3);
     assert_eq!(reg.site_environments.len(), SLOT_COUNT + 1);
+    assert!(
+        !world
+            .state()
+            .module_states
+            .contains_key(M4_SUBSURFACE_DISCOVERY_STATE_KEY)
+    );
+    assert!(world.journal().len() < 32);
+    assert!(World::from_snapshot(world.snapshot(), world.journal().clone()).is_ok());
+
+    let mut active_subsurface = World::new();
+    active_subsurface
+        .enable_deterministic_subsurface_discovery(7, 2)
+        .unwrap();
+    initialize(&mut active_subsurface).unwrap();
     assert_eq!(
-        world
+        active_subsurface
             .state()
             .subsurface_discovery_registry()
             .unwrap()
@@ -63,8 +77,6 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
             .len(),
         SLOT_COUNT + 1
     );
-    assert!(world.journal().len() < 32);
-    assert!(World::from_snapshot(world.snapshot(), world.journal().clone()).is_ok());
     for (idx, expected_iv) in [(1, 240), (34, 300), (67, 360), (100, 420)] {
         let (_, _, veins) = parcel_biome(idx);
         assert_eq!(veins[0], (IV, expected_iv));
