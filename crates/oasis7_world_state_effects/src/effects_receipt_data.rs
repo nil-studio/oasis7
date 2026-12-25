@@ -134,6 +134,6 @@ pub fn read_indexed_effect_original<
     })
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "effects_receipt_data_tests.rs"]
 mod tests;

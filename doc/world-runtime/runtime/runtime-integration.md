@@ -192,7 +192,7 @@ LLM observation/decision/provider/context/memory/goal 依赖原 cognition/harnes
 <a id="rule-plan-factory-recovery"></a>
 ##### Stage S1 逐帧交接与恢复（目标）
 
-[Factory 的提交与恢复](../../../crates/oasis7_runtime/src/world/paged_tick_stage_s1_host.rs)共用同一次帧执行入口。恢复时的 `profile()` 没有位置参数，只能提供运行配置。[原件元数据](../../../crates/oasis7_world_state/src/stage_s1_original_record.rs)中的父账本与[签名 Frozen](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/frozen.rs)中的正式前驱分别属于两条历史。当前没有可据此授予规则执行权的逐帧映射。
+[Factory 的提交与恢复](../../../crates/oasis7_runtime/src/world/paged_tick_stage_s1_host.rs)共用同一次帧执行入口。恢复时的 `profile()` 没有位置参数，只能提供运行配置。[原件元数据](../../../crates/oasis7_world_state_effects/src/stage_s1_original_record.rs)中的父账本与[签名 Frozen](../../../crates/oasis7_formal_protocol/src/controlled_authority/formal/frozen.rs)中的正式前驱分别属于两条历史。当前没有可据此授予规则执行权的逐帧映射。
 
 1. **确定位置。** 在线提交从[独占写者的尖端](../../../crates/oasis7_local_wal/src/stage_s1/anchored_writer.rs)确定世界与创世范围、下一提交序号、写者任期和父账本。执行前根取自同一 Runtime，核对写者绑定和前帧后根，首帧核对创世根。恢复从已验证的连续帧、前帧和已重建状态取得同一组事实。每个提交帧递增一次序号，纯注册、撤销或全过期批次也占一帧，混合批次不按条目数递增。禁止按回调次数、模拟时间或相等的高度推算正式位置。
 2. **证明对应关系。** 由 Chain Host 核对获准版本下受原决定保护的对应依据，唯一绑定该帧及输入、正式世界与分支、前驱、位置、冻结原件和执行版本。分别验证两侧的任期与执行前态。规则版本、计划、实例、工件和计量表须在该切点共同有效。缺失、歧义、跨分支或无法核验时拒绝该能力，不能用当前配置补写历史。

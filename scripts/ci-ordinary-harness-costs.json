@@ -1163,6 +1163,15 @@
         "elapsed_ms": 4000
       },
       {
+        "package": "oasis7_world_state_effects",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_state_effects",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8000
+      },
+      {
         "package": "oasis7_world_state_records",
         "target_kind": "lib",
         "target_name": "oasis7_world_state_records",

@@ -252,8 +252,8 @@ jobs:
           env -u RUSTC_WRAPPER cargo test --locked -p pixel_world_bridge --lib --no-run
           env -u RUSTC_WRAPPER cargo check --locked -p pixel_world_bridge --target wasm32-unknown-unknown
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_game_client --lib
-          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state -p oasis7_world_state_records --lib
-          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state -p oasis7_world_state_records --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_records --lib
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_records --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --features test_tier_full --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_incremental -p oasis7_world_incremental_core -p oasis7_world_incremental_runtime --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_incremental -p oasis7_world_incremental_core -p oasis7_world_incremental_runtime --tests
@@ -275,7 +275,7 @@ jobs:
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core -p oasis7_net_core --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core -p oasis7_net_core --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core --target wasm32-unknown-unknown --lib
-          env -u RUSTC_WRAPPER cargo check --locked --target wasm32-unknown-unknown --lib -p oasis7_agent_harness -p oasis7_world_state -p oasis7_world_state_records -p oasis7_viewer_codec -p oasis7_viewer_runtime -p oasis7_world_incremental -p oasis7_world_incremental_core -p oasis7_world_incremental_runtime -p oasis7_net_core
+          env -u RUSTC_WRAPPER cargo check --locked --target wasm32-unknown-unknown --lib -p oasis7_agent_harness -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_records -p oasis7_viewer_codec -p oasis7_viewer_runtime -p oasis7_world_incremental -p oasis7_world_incremental_core -p oasis7_world_incremental_runtime -p oasis7_net_core
 
   rust-image-component-cache:
     cache-mode: write

@@ -765,18 +765,18 @@ impl std::ops::Deref for IndexedActionSnapshot {
     }
 }
 /// Cold output charge only; remaining Hot DTO allocations keep their old contract.
-pub struct PagedActionSnapshot {
+pub struct GenericPagedActionSnapshot<S> {
     root: [u8; 32],
-    snapshot: crate::snapshot::Snapshot,
+    snapshot: S,
     _actions: MemoryReservation,
 }
-impl std::ops::Deref for PagedActionSnapshot {
-    type Target = crate::snapshot::Snapshot;
+impl<S> std::ops::Deref for GenericPagedActionSnapshot<S> {
+    type Target = S;
     fn deref(&self) -> &Self::Target {
         &self.snapshot
     }
 }
-impl PagedActionSnapshot {
+impl<S: PagedSnapshotTarget> GenericPagedActionSnapshot<S> {
     /// Pair only DATA projected from the exact same RootSet. Both values and
     /// their backing allocations remain owned until the combined DTO dies.
     pub fn with_effects(mut self, effects: IndexedEffectSnapshot) -> Result<Self> {
@@ -794,10 +794,13 @@ impl IndexedActionSnapshot {
     pub fn reserved_control_bytes(&self) -> usize {
         self.fee.bytes()
     }
-    pub fn into_snapshot(self, mut snapshot: crate::snapshot::Snapshot) -> PagedActionSnapshot {
+    pub fn into_snapshot<S: PagedSnapshotTarget>(
+        self,
+        mut snapshot: S,
+    ) -> GenericPagedActionSnapshot<S> {
         let Self { root, actions, fee } = self;
-        snapshot.pending_actions = actions;
-        PagedActionSnapshot {
+        snapshot.set_pending_actions(actions);
+        GenericPagedActionSnapshot {
             root,
             snapshot,
             _actions: fee,
@@ -934,6 +937,6 @@ pub fn indexed_action_count<M: MerkleNodeReader, R: ValueNodeReader, C: FnMut() 
     tx.contribute(|tx| ctx.run(|ctx| Ok(schema(tx, source, ctx)?.4)))
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "indexed_actions_tests.rs"]
 mod tests;

@@ -107,11 +107,6 @@ macro_rules! field_value {
     };
 }
 #[cfg(test)]
-#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
-pub(super) fn each_world_event_body_fixture(f: impl FnMut(crate::world_event::WorldEventBody)) {
-    <crate::world_event::WorldEventBody as Fixture>::each(f);
-}
-#[cfg(test)]
 trait Fixture: Sized {
     fn fixture() -> Self;
     fn each(mut f: impl FnMut(Self)) {
@@ -480,6 +475,15 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     {
         self.run(|ctx| decode_typed_owned(bytes, ctx, usize::MAX).map(PaidAction::retain))
     }
+
+    #[doc(hidden)]
+    pub fn decode_world_manifest_original(
+        &mut self,
+        bytes: &[u8],
+        maximum: usize,
+    ) -> super::Result<ReservedValue<crate::manifest::Manifest>> {
+        self.run(|ctx| decode_world_manifest_owned(bytes, ctx, maximum).map(PaidAction::retain))
+    }
 }
 
 fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
@@ -504,7 +508,7 @@ fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
 
 #[cfg(test)]
 mod tests;
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod world_event_tests;
 
 /// Host uses these generated field readers inside its paid Bootstrap root.

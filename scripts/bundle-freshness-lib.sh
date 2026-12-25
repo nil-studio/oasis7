@@ -60,6 +60,8 @@ base_scope = [
     "crates/oasis7_world_state/src",
     "crates/oasis7_world_state_control/Cargo.toml",
     "crates/oasis7_world_state_control/src",
+    "crates/oasis7_world_state_effects/Cargo.toml",
+    "crates/oasis7_world_state_effects/src",
     "crates/oasis7_world_state_records/Cargo.toml",
     "crates/oasis7_world_state_records/src",
     "crates/oasis7_world_incremental/Cargo.toml",
