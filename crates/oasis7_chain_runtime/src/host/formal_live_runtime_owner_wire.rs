@@ -118,7 +118,7 @@ impl Write for DeadlineStream<'_> {
     }
 }
 
-pub(super) fn bounded_reason(error: &str) -> String {
+pub(crate) fn bounded_reason(error: &str) -> String {
     error
         .chars()
         .filter(|character| !character.is_control())

@@ -18,7 +18,6 @@ use oasis7_world_service::consensus_action_payload::{
     ConsensusActionPayloadBody, decode_consensus_action_payload,
 };
 use std::io::Read;
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -31,29 +30,9 @@ fn gameplay_submit_test_guard() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn tcp_stream_pair() -> (TcpStream, TcpStream) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
-    let bind = listener.local_addr().expect("read local addr");
-    let client = TcpStream::connect(bind).expect("connect loopback client");
-    let (server, _) = listener.accept().expect("accept loopback connection");
-    (server, client)
-}
-
-#[derive(Debug)]
-struct NoopExecutionHook;
-
-impl NodeExecutionHook for NoopExecutionHook {
-    fn on_commit(
-        &mut self,
-        context: NodeExecutionCommitContext,
-    ) -> Result<NodeExecutionCommitResult, String> {
-        Ok(NodeExecutionCommitResult {
-            execution_height: context.height,
-            execution_block_hash: format!("noop-block-{}", context.height),
-            execution_state_root: format!("noop-root-{}", context.height),
-        })
-    }
-}
+use crate::submit_api_test_support::{
+    NoopExecutionHook, decode_http_json_response, tcp_stream_pair,
+};
 
 #[derive(Debug)]
 struct CapturingExecutionHook {
@@ -76,22 +55,6 @@ impl NodeExecutionHook for CapturingExecutionHook {
             execution_state_root: format!("capture-root-{height}"),
         })
     }
-}
-
-fn decode_http_json_response<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> (u16, T) {
-    let boundary = bytes
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .expect("response must include HTTP body separator");
-    let header = std::str::from_utf8(&bytes[..boundary]).expect("response header utf-8");
-    let status = header
-        .split_whitespace()
-        .nth(1)
-        .and_then(|token| token.parse::<u16>().ok())
-        .expect("response status code");
-    let payload =
-        serde_json::from_slice::<T>(&bytes[(boundary + 4)..]).expect("response json payload");
-    (status, payload)
 }
 
 fn gameplay_test_signer(seed: u8) -> (String, String) {

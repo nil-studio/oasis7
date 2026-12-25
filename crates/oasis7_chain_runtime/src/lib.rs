@@ -31,6 +31,9 @@ mod balances_api;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/cli.rs"]
 mod cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/submit_api_test_support.rs"]
+mod submit_api_test_support;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub(crate) use oasis7_chain_node_ops::cognition_authority_diagnostic;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]

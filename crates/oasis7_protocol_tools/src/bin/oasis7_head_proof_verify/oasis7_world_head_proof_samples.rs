@@ -71,7 +71,7 @@ pub(crate) fn sample_world_head_proof_at(height: u64, prev_block_hash: &str) -> 
             validator_count: 3,
             vote_count: 2,
             approver_ids: vec!["validator-a".to_string(), "validator-b".to_string()],
-            evidence_hash: "consensus-evidence-42".to_string(),
+            evidence_hash: format!("consensus-evidence-{height}"),
         },
         execution: ExecutionBindingEvidenceV1 {
             execution_height: height,

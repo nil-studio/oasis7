@@ -25,7 +25,8 @@ mod fixed_trust;
 use attempt::{read_owner_record, write_owner_record};
 #[path = "formal_live_runtime_owner_wire.rs"]
 mod control_wire;
-use control_wire::{bounded_reason, read_message, write_message};
+pub(crate) use control_wire::bounded_reason;
+use control_wire::{read_message, write_message};
 #[path = "formal_live_runtime_owner_control.rs"]
 mod control;
 #[path = "formal_live_runtime_owner_original_pending.rs"]
