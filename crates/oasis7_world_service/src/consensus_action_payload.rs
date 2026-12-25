@@ -1,6 +1,6 @@
 use oasis7_runtime as runtime;
 use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 use serde::Serialize;
 
 pub use oasis7_client_api::{
@@ -99,11 +99,11 @@ pub fn decode_consensus_action_payload(
     decode_consensus_action_payload_envelope(payload_cbor).map(|envelope| envelope.body)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "consensus_action_payload_origin_tests.rs"]
 mod origin_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "consensus_action_payload_scheduler_tests.rs"]
 mod scheduler_tests;
 

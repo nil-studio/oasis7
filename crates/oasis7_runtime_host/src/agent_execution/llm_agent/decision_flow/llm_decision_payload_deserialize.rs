@@ -731,6 +731,6 @@ impl<'de> Deserialize<'de> for LlmDecisionPayload {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "llm_decision_payload_deserialize_tests.rs"]
 mod tests;

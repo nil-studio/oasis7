@@ -601,6 +601,6 @@ pub(crate) fn to_wire_inclusion(inclusion: ProjectionInclusionV1) -> FormalProje
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "formal_bft_read_service_tests.rs"]
 mod tests;
