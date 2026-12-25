@@ -7,8 +7,8 @@ use std::path::Path;
 
 use oasis7_world_state::{
     CapabilityAuthorizationEvent, DurableEffectDispatchStateV1, DurableEffectExternalAckReceiptV1,
-    DurableEffectOutboxError, DurableEffectOutboxKeyV1, DurableEffectOutboxRecordV1,
-    DurableEffectOutboxSpecV1, DurableEffectReconcileDecisionV1,
+    DurableEffectOutboxError, DurableEffectOutboxJournalEventV1, DurableEffectOutboxKeyV1,
+    DurableEffectOutboxRecordV1, DurableEffectOutboxSpecV1, DurableEffectReconcileDecisionV1,
     MAX_DURABLE_OUTBOX_EFFECTS_PER_COMMAND, MAX_DURABLE_OUTBOX_RECORDS, WorldError, WorldEventBody,
     WorldTime,
 };
@@ -20,8 +20,7 @@ use super::persistence::{
     CommittedAuthoritativeRecoveryGeneration,
 };
 
-/// Prepared, validated delta for [`CapabilityAuthorizationEvent::DurableEffectOutboxCommitted`]
-/// and [`CapabilityAuthorizationEvent::DurableEffectOutboxTransitioned`].
+/// Prepared, validated delta for [`DurableEffectOutboxJournalEventV1`] mutations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PreparedDurableEffectOutboxEvent {
     expected_event: CapabilityAuthorizationEvent,
@@ -274,21 +273,43 @@ impl World {
         Ok(())
     }
 
+    fn append_durable_outbox_journal_event(
+        &mut self,
+        journal_event: DurableEffectOutboxJournalEventV1,
+    ) -> Result<(), WorldError> {
+        let auth_event = journal_event
+            .to_capability_authorization_event()
+            .map_err(DurableEffectOutboxError::into_world_error)?;
+        self.append_event(WorldEventBody::CapabilityAuthorization(auth_event), None)?;
+        Ok(())
+    }
+
     pub(crate) fn prepare_raw_durable_effect_outbox_event(
         &self,
         event: &CapabilityAuthorizationEvent,
         time: WorldTime,
     ) -> Result<PreparedDurableEffectOutboxEvent, WorldError> {
-        match event {
-            CapabilityAuthorizationEvent::DurableEffectOutboxCommitted { records } => {
+        let parsed =
+            DurableEffectOutboxJournalEventV1::try_from_capability_authorization_event(event)
+                .ok_or_else(|| WorldError::DistributedValidationFailed {
+                    reason: "expected durable effect outbox capability authorization event"
+                        .to_string(),
+                })?
+                .map_err(DurableEffectOutboxError::into_world_error)?;
+
+        match parsed {
+            DurableEffectOutboxJournalEventV1::Committed { records } => {
                 if records.is_empty() {
                     return Err(WorldError::DistributedValidationFailed {
                         reason: "DurableEffectOutboxCommitted requires at least one record"
                             .to_string(),
                     });
                 }
-                match plan_commit_records_against_ledger(&self.durable_effect_outbox, records, time)
-                {
+                match plan_commit_records_against_ledger(
+                    &self.durable_effect_outbox,
+                    &records,
+                    time,
+                ) {
                     Ok((updates, _)) => Ok(PreparedDurableEffectOutboxEvent {
                         expected_event: event.clone(),
                         updates,
@@ -296,7 +317,7 @@ impl World {
                     Err((_, err)) => Err(err.into_world_error()),
                 }
             }
-            CapabilityAuthorizationEvent::DurableEffectOutboxTransitioned { record } => {
+            DurableEffectOutboxJournalEventV1::Transitioned { record } => {
                 record
                     .validate()
                     .map_err(DurableEffectOutboxError::into_world_error)?;
@@ -309,7 +330,7 @@ impl World {
                         ),
                     }
                 })?;
-                if !existing.payload_identity_matches(record) {
+                if !existing.payload_identity_matches(&record) {
                     return Err(DurableEffectOutboxError::EffectIdConflict {
                         key,
                         detail:
@@ -353,15 +374,12 @@ impl World {
                     .into_world_error());
                 }
                 let mut updates = BTreeMap::new();
-                updates.insert(key, (**record).clone());
+                updates.insert(key, (*record).clone());
                 Ok(PreparedDurableEffectOutboxEvent {
                     expected_event: event.clone(),
                     updates,
                 })
             }
-            _ => Err(WorldError::DistributedValidationFailed {
-                reason: "expected durable effect outbox capability authorization event".to_string(),
-            }),
         }
     }
 
@@ -394,11 +412,8 @@ impl World {
                 }
                 let inserted_keys: Vec<_> = staged_inserts.keys().cloned().collect();
                 let records: Vec<_> = staged_inserts.into_values().collect();
-                self.append_event(
-                    WorldEventBody::CapabilityAuthorization(
-                        CapabilityAuthorizationEvent::DurableEffectOutboxCommitted { records },
-                    ),
-                    None,
+                self.append_durable_outbox_journal_event(
+                    DurableEffectOutboxJournalEventV1::Committed { records },
                 )?;
                 Ok(DurableOutboxSubmitOutcomeV1::Committed {
                     inserted_keys,
@@ -407,13 +422,10 @@ impl World {
             }
             Err((freeze_updates, err)) => {
                 for (_, frozen_record) in freeze_updates {
-                    self.append_event(
-                        WorldEventBody::CapabilityAuthorization(
-                            CapabilityAuthorizationEvent::DurableEffectOutboxTransitioned {
-                                record: Box::new(frozen_record),
-                            },
-                        ),
-                        None,
+                    self.append_durable_outbox_journal_event(
+                        DurableEffectOutboxJournalEventV1::Transitioned {
+                            record: Box::new(frozen_record),
+                        },
                     )?;
                 }
                 Err(err.into_world_error())
@@ -455,13 +467,10 @@ impl World {
                 let next = record
                     .mark_dispatched()
                     .map_err(DurableEffectOutboxError::into_world_error)?;
-                self.append_event(
-                    WorldEventBody::CapabilityAuthorization(
-                        CapabilityAuthorizationEvent::DurableEffectOutboxTransitioned {
-                            record: Box::new(next.clone()),
-                        },
-                    ),
-                    None,
+                self.append_durable_outbox_journal_event(
+                    DurableEffectOutboxJournalEventV1::Transitioned {
+                        record: Box::new(next.clone()),
+                    },
                 )?;
                 next
             } else {
@@ -524,26 +533,20 @@ impl World {
         {
             Ok(next) => {
                 if next != current {
-                    self.append_event(
-                        WorldEventBody::CapabilityAuthorization(
-                            CapabilityAuthorizationEvent::DurableEffectOutboxTransitioned {
-                                record: Box::new(next.clone()),
-                            },
-                        ),
-                        None,
+                    self.append_durable_outbox_journal_event(
+                        DurableEffectOutboxJournalEventV1::Transitioned {
+                            record: Box::new(next.clone()),
+                        },
                     )?;
                 }
                 Ok(next)
             }
             Err((frozen, conflict_err)) => {
                 if frozen != current {
-                    self.append_event(
-                        WorldEventBody::CapabilityAuthorization(
-                            CapabilityAuthorizationEvent::DurableEffectOutboxTransitioned {
-                                record: Box::new(frozen),
-                            },
-                        ),
-                        None,
+                    self.append_durable_outbox_journal_event(
+                        DurableEffectOutboxJournalEventV1::Transitioned {
+                            record: Box::new(frozen),
+                        },
                     )?;
                 }
                 Err(conflict_err.into_world_error())
@@ -1138,9 +1141,11 @@ mod tests {
             .freeze_with_conflict(&digest_hex(0xdd), &digest_hex(0xee), &digest_hex(0xff), 9)
             .unwrap();
         forged.external_ack_receipt = None;
-        let forged_event = CapabilityAuthorizationEvent::DurableEffectOutboxTransitioned {
+        let forged_event = DurableEffectOutboxJournalEventV1::Transitioned {
             record: Box::new(forged),
-        };
+        }
+        .to_capability_authorization_event()
+        .unwrap();
         let err = world
             .prepare_raw_durable_effect_outbox_event(&forged_event, 9)
             .expect_err(

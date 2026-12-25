@@ -278,9 +278,12 @@ impl<'a> TrustedCommandStage<'a> {
         >,
         records: Vec<super::super::DurableEffectOutboxRecordV1>,
     ) -> Result<(), WorldError> {
-        self.append_event(WorldEventBody::CapabilityAuthorization(
-            CapabilityAuthorizationEvent::DurableEffectOutboxCommitted { records },
-        ))?;
+        let auth_event = super::super::DurableEffectOutboxJournalEventV1::Committed { records }
+            .to_capability_authorization_event()
+            .map_err(|err| WorldError::DistributedValidationFailed {
+                reason: err.to_string(),
+            })?;
+        self.append_event(WorldEventBody::CapabilityAuthorization(auth_event))?;
         for (key, record) in inserts {
             self.durable_effect_outbox_updates.insert(key, record);
         }
@@ -344,16 +347,14 @@ impl<'a> TrustedCommandStage<'a> {
 
     pub(super) fn has_recognized_command_effect(&self) -> bool {
         !self.durable_effect_outbox_updates.is_empty()
-            || self.events.iter().any(|event| {
-                matches!(
-                    event.body,
-                    WorldEventBody::EffectQueued(_)
-                        | WorldEventBody::ModuleStateUpdated(_)
-                        | WorldEventBody::ModuleEmitted(_)
-                        | WorldEventBody::CapabilityAuthorization(
-                            CapabilityAuthorizationEvent::DurableEffectOutboxCommitted { .. },
-                        )
-                )
+            || self.events.iter().any(|event| match &event.body {
+                WorldEventBody::EffectQueued(_)
+                | WorldEventBody::ModuleStateUpdated(_)
+                | WorldEventBody::ModuleEmitted(_) => true,
+                WorldEventBody::CapabilityAuthorization(
+                    CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. },
+                ) => key == super::super::DURABLE_EFFECT_OUTBOX_JOURNAL_COMMITTED_KEY_V1,
+                _ => false,
             })
     }
 
@@ -738,10 +739,11 @@ impl<'a> TrustedCommandStage<'a> {
             WorldEventBody::CapabilityAuthorization(
                 CapabilityAuthorizationEvent::CommandCommitted { .. }
                 | CapabilityAuthorizationEvent::InvocationContextInstalled { .. }
-                | CapabilityAuthorizationEvent::EffectReceiptCommitted { .. }
-                | CapabilityAuthorizationEvent::DurableEffectOutboxCommitted { .. }
-                | CapabilityAuthorizationEvent::DurableEffectOutboxTransitioned { .. },
+                | CapabilityAuthorizationEvent::EffectReceiptCommitted { .. },
             ) => {}
+            WorldEventBody::CapabilityAuthorization(
+                CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. },
+            ) if super::super::is_durable_outbox_journal_key(key) => {}
             WorldEventBody::ReceiptAppended(_) => {}
             WorldEventBody::PolicyDecisionRecorded(_) => {}
             WorldEventBody::ModuleEmitted(event) => {

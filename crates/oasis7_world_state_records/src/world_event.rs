@@ -198,12 +198,6 @@ pub enum CapabilityAuthorizationEvent {
         authorization_receipt_id: String,
         effect_receipt_id: String,
     },
-    DurableEffectOutboxCommitted {
-        records: Vec<super::durable_effect_outbox::DurableEffectOutboxRecordV1>,
-    },
-    DurableEffectOutboxTransitioned {
-        record: Box<super::durable_effect_outbox::DurableEffectOutboxRecordV1>,
-    },
     /// Original, private V1 authorization evidence for one participant at one
     /// Host position. A serialized event confers no permission to install it.
     ParticipantControlCommittedV1 {

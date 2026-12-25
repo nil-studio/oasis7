@@ -16,6 +16,23 @@ pub const DURABLE_EFFECT_ID_DOMAIN_V1: &str = "o7.sc32.outbox.effect.v1";
 /// Canonical string framing prefix for serialized [`DurableEffectOutboxKeyV1`] map keys.
 pub const DURABLE_EFFECT_KEY_PREFIX_V1: &str = "o7outbox1";
 
+/// Reserved non-hex journal key prefix encoding durable outbox mutations inside
+/// [`super::world_event::CapabilityAuthorizationEvent::WorldServiceIntentRecorded`].
+pub const DURABLE_EFFECT_OUTBOX_JOURNAL_KEY_PREFIX_V1: &str = "o7.sc32.durable_effect_outbox.v1:";
+
+/// Journal key for committed durable outbox record batches.
+pub const DURABLE_EFFECT_OUTBOX_JOURNAL_COMMITTED_KEY_V1: &str =
+    "o7.sc32.durable_effect_outbox.v1:committed";
+
+/// Journal key for single-record durable outbox lifecycle transitions (`Dispatched`, `Acked`, `ConflictFrozen`).
+pub const DURABLE_EFFECT_OUTBOX_JOURNAL_TRANSITIONED_KEY_V1: &str =
+    "o7.sc32.durable_effect_outbox.v1:transitioned";
+
+/// Return `true` iff `key` belongs to the reserved durable outbox journal namespace.
+pub fn is_durable_outbox_journal_key(key: &str) -> bool {
+    key.starts_with(DURABLE_EFFECT_OUTBOX_JOURNAL_KEY_PREFIX_V1)
+}
+
 /// Hard upper bound on UTF-8 identifier fields (`world_id`, `execution_receipt_id`, `effect_kind`, `ack_id`).
 pub const MAX_DURABLE_OUTBOX_IDENTIFIER_BYTES: usize = 256;
 
@@ -859,6 +876,89 @@ impl DurableEffectOutboxRecordV1 {
             });
         }
         Ok(record)
+    }
+}
+
+/// Typed journal mutation payload carried inside
+/// [`super::world_event::CapabilityAuthorizationEvent::WorldServiceIntentRecorded`] under the
+/// reserved [`DURABLE_EFFECT_OUTBOX_JOURNAL_KEY_PREFIX_V1`] namespace so `world_event.rs`
+/// declarations remain untouched for `action_seed_codegen`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DurableEffectOutboxJournalEventV1 {
+    Committed {
+        records: Vec<DurableEffectOutboxRecordV1>,
+    },
+    Transitioned {
+        record: Box<DurableEffectOutboxRecordV1>,
+    },
+}
+
+impl DurableEffectOutboxJournalEventV1 {
+    pub fn to_capability_authorization_event(
+        &self,
+    ) -> Result<super::world_event::CapabilityAuthorizationEvent, DurableEffectOutboxError> {
+        let (key, record) = match self {
+            Self::Committed { records } => (
+                DURABLE_EFFECT_OUTBOX_JOURNAL_COMMITTED_KEY_V1.to_string(),
+                serde_json::to_value(records).map_err(|err| DurableEffectOutboxError::Codec {
+                    detail: format!("failed to serialize outbox committed journal payload: {err}"),
+                })?,
+            ),
+            Self::Transitioned { record } => (
+                DURABLE_EFFECT_OUTBOX_JOURNAL_TRANSITIONED_KEY_V1.to_string(),
+                serde_json::to_value(record).map_err(|err| DurableEffectOutboxError::Codec {
+                    detail: format!(
+                        "failed to serialize outbox transitioned journal payload: {err}"
+                    ),
+                })?,
+            ),
+        };
+        Ok(
+            super::world_event::CapabilityAuthorizationEvent::WorldServiceIntentRecorded {
+                key,
+                record,
+            },
+        )
+    }
+
+    pub fn try_from_capability_authorization_event(
+        event: &super::world_event::CapabilityAuthorizationEvent,
+    ) -> Option<Result<Self, DurableEffectOutboxError>> {
+        let super::world_event::CapabilityAuthorizationEvent::WorldServiceIntentRecorded {
+            key,
+            record,
+        } = event
+        else {
+            return None;
+        };
+        if !is_durable_outbox_journal_key(key) {
+            return None;
+        }
+        if key == DURABLE_EFFECT_OUTBOX_JOURNAL_COMMITTED_KEY_V1 {
+            Some(
+                serde_json::from_value::<Vec<DurableEffectOutboxRecordV1>>(record.clone())
+                    .map(|records| Self::Committed { records })
+                    .map_err(|err| DurableEffectOutboxError::Codec {
+                        detail: format!("failed to decode outbox committed journal payload: {err}"),
+                    }),
+            )
+        } else if key == DURABLE_EFFECT_OUTBOX_JOURNAL_TRANSITIONED_KEY_V1 {
+            Some(
+                serde_json::from_value::<DurableEffectOutboxRecordV1>(record.clone())
+                    .map(|rec| Self::Transitioned {
+                        record: Box::new(rec),
+                    })
+                    .map_err(|err| DurableEffectOutboxError::Codec {
+                        detail: format!(
+                            "failed to decode outbox transitioned journal payload: {err}"
+                        ),
+                    }),
+            )
+        } else {
+            Some(Err(DurableEffectOutboxError::Codec {
+                detail: format!("unknown durable outbox journal key '{key}'"),
+            }))
+        }
     }
 }
 

@@ -61,13 +61,17 @@ pub mod consensus {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod durable_effect_outbox {
     pub use oasis7_world_state_records::durable_effect_outbox::{
-        DURABLE_EFFECT_ID_DOMAIN_V1, DURABLE_EFFECT_KEY_PREFIX_V1, DurableEffectConflictAlertV1,
+        DURABLE_EFFECT_ID_DOMAIN_V1, DURABLE_EFFECT_KEY_PREFIX_V1,
+        DURABLE_EFFECT_OUTBOX_JOURNAL_COMMITTED_KEY_V1,
+        DURABLE_EFFECT_OUTBOX_JOURNAL_KEY_PREFIX_V1,
+        DURABLE_EFFECT_OUTBOX_JOURNAL_TRANSITIONED_KEY_V1, DurableEffectConflictAlertV1,
         DurableEffectDispatchStateV1, DurableEffectExternalAckReceiptV1, DurableEffectOutboxError,
-        DurableEffectOutboxKeyV1, DurableEffectOutboxRecordV1, DurableEffectOutboxSpecV1,
-        DurableEffectReconcileDecisionV1, MAX_DURABLE_OUTBOX_EFFECTS_PER_COMMAND,
-        MAX_DURABLE_OUTBOX_IDENTIFIER_BYTES, MAX_DURABLE_OUTBOX_PAYLOAD_BYTES,
-        MAX_DURABLE_OUTBOX_RECORDS, REASON_EFFECT_ID_CONFLICT, REASON_OUTBOX_CAPACITY_EXCEEDED,
-        canonical_payload_blake3_hex, derive_durable_effect_id_v1, validate_hex_digest_64,
+        DurableEffectOutboxJournalEventV1, DurableEffectOutboxKeyV1, DurableEffectOutboxRecordV1,
+        DurableEffectOutboxSpecV1, DurableEffectReconcileDecisionV1,
+        MAX_DURABLE_OUTBOX_EFFECTS_PER_COMMAND, MAX_DURABLE_OUTBOX_IDENTIFIER_BYTES,
+        MAX_DURABLE_OUTBOX_PAYLOAD_BYTES, MAX_DURABLE_OUTBOX_RECORDS, REASON_EFFECT_ID_CONFLICT,
+        REASON_OUTBOX_CAPACITY_EXCEEDED, canonical_payload_blake3_hex, derive_durable_effect_id_v1,
+        is_durable_outbox_journal_key, validate_hex_digest_64,
     };
 }
 #[cfg(not(target_arch = "wasm32"))]

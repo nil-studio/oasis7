@@ -497,6 +497,13 @@ impl World {
                 ));
             }
             WorldEventBody::CapabilityAuthorization(
+                event @ CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. },
+            ) if crate::durable_effect_outbox::is_durable_outbox_journal_key(key) => {
+                Some(PreparedEventStateDelta::DurableEffectOutbox(
+                    self.prepare_raw_durable_effect_outbox_event(event, self.state.time)?,
+                ))
+            }
+            WorldEventBody::CapabilityAuthorization(
                 event @ (CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
                 | CapabilityAuthorizationEvent::SessionDelegationRevoked { .. }
                 | CapabilityAuthorizationEvent::DevLocalParticipantPolicyInstalled { .. } | CapabilityAuthorizationEvent::ParticipantPolicyInstalled { .. }
@@ -524,12 +531,6 @@ impl World {
                 event @ CapabilityAuthorizationEvent::EffectReceiptCommitted { .. },
             ) => Some(PreparedEventStateDelta::CapabilityEffectReceipt(
                 self.prepare_raw_effect_receipt_commit(event)?,
-            )),
-            WorldEventBody::CapabilityAuthorization(
-                event @ (CapabilityAuthorizationEvent::DurableEffectOutboxCommitted { .. }
-                | CapabilityAuthorizationEvent::DurableEffectOutboxTransitioned { .. }),
-            ) => Some(PreparedEventStateDelta::DurableEffectOutbox(
-                self.prepare_raw_durable_effect_outbox_event(event, self.state.time)?,
             )),
             _ => prepared_governance_events::prepare(self, &body)?
                 .or_else(|| PreparedEventStateDelta::for_body(self, &body)),
