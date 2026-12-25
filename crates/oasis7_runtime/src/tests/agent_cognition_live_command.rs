@@ -541,10 +541,14 @@ fn unified_zero_debit_free_gate_covers_direct_trusted_and_governed_entrypoints()
             &mut effect_sandbox,
         )
         .expect("direct idempotent retry");
+    assert_eq!(committed_receipt.decision, "accepted");
+    // A retry returns the original audit receipt with only its decision projected.
+    let mut expected_retry_receipt = committed_receipt.clone();
+    expected_retry_receipt.decision = "idempotent".to_owned();
     assert_eq!(
         retry_direct,
         TrustedCommandFreeGateOutcome::Idempotent {
-            receipt: committed_receipt.clone()
+            receipt: expected_retry_receipt
         }
     );
     let retry_governed = execute(
