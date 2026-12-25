@@ -132,16 +132,14 @@ impl Write for BoundedByteWriter {
 
 fn decode_outbox_record_bytes<R: ValueNodeReader>(
     expected_key: &DurableEffectOutboxKeyV1,
-    root: &[u8; 32],
-    encoded_key: &WorldFieldKeyV1,
-    semantic_bytes: u64,
+    (root, encoded_key, semantic_bytes): (&[u8; 32], &WorldFieldKeyV1, u64),
     values: &mut ValueReadContext<'_, R>,
-    semantic_limit: u64,
-    record_limit: u64,
-    max_record_cbor_bytes: u64,
+    limits: MemberRecordLimitsV1,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<DurableEffectOutboxRecordV1, ValueTreeError> {
-    let capped_max = max_record_cbor_bytes.min(MAX_DURABLE_OUTBOX_RECORD_CBOR_BYTES);
+    let capped_max = limits
+        .payload_bytes
+        .min(MAX_DURABLE_OUTBOX_RECORD_CBOR_BYTES);
     let max_usize = usize::try_from(capped_max)
         .map_err(|_| ValueTreeError::Invalid("durable effect outbox payload bound"))?;
     let _charge = values.memory.reserve(max_usize, values.class)?;
@@ -154,9 +152,9 @@ fn decode_outbox_record_bytes<R: ValueNodeReader>(
             codec: MemberPayloadCodecV1::Bytes,
             semantic_bytes,
             limits: MemberRecordLimitsV1 {
-                semantic_bytes: semantic_limit,
+                semantic_bytes: limits.semantic_bytes,
                 payload_bytes: capped_max,
-                record_bytes: record_limit,
+                record_bytes: limits.record_bytes,
             },
         },
         &mut io::sink(),
@@ -241,13 +239,13 @@ pub fn read_durable_effect_outbox_v1<
         |root, encoded_key, semantic_bytes, context| {
             decode_outbox_record_bytes(
                 key,
-                root,
-                encoded_key,
-                semantic_bytes,
+                (root, encoded_key, semantic_bytes),
                 &mut context.values,
-                context.semantic_bytes,
-                context.record_bytes,
-                max_record_cbor_bytes,
+                MemberRecordLimitsV1 {
+                    semantic_bytes: context.semantic_bytes,
+                    payload_bytes: max_record_cbor_bytes,
+                    record_bytes: context.record_bytes,
+                },
                 &mut context.cancelled,
             )
         },
@@ -272,13 +270,13 @@ pub fn read_durable_effect_outbox_overlay_v1<
         |root, encoded_key, semantic_bytes, records| {
             decode_outbox_record_bytes(
                 key,
-                root,
-                encoded_key,
-                semantic_bytes,
+                (root, encoded_key, semantic_bytes),
                 records.values,
-                records.semantic_bytes,
-                records.record_bytes,
-                max_record_cbor_bytes,
+                MemberRecordLimitsV1 {
+                    semantic_bytes: records.semantic_bytes,
+                    payload_bytes: max_record_cbor_bytes,
+                    record_bytes: records.record_bytes,
+                },
                 records.cancelled,
             )
         },
@@ -352,13 +350,13 @@ pub fn change_durable_effect_outbox_overlay_v1<
                 .map(|root| {
                     decode_outbox_record_bytes(
                         key,
-                        &root,
-                        encoded_key,
-                        semantic_bytes,
+                        (&root, encoded_key, semantic_bytes),
                         records.values,
-                        records.semantic_bytes,
-                        records.record_bytes,
-                        max_record_cbor_bytes,
+                        MemberRecordLimitsV1 {
+                            semantic_bytes: records.semantic_bytes,
+                            payload_bytes: max_record_cbor_bytes,
+                            record_bytes: records.record_bytes,
+                        },
                         records.cancelled,
                     )
                 })

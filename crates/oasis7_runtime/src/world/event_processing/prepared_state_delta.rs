@@ -60,7 +60,7 @@ pub(in crate::world::event_processing) enum PreparedEventStateDelta {
         super::super::super::capability_authz::effect_receipt_projection::PreparedCapabilityEffectReceipt,
     ),
     DurableEffectOutbox(
-        super::super::durable_effect_outbox::PreparedDurableEffectOutboxEvent,
+        super::super::super::durable_effect_outbox::PreparedDurableEffectOutboxEvent,
     ),
     AgentIntent(super::super::super::agent_intent_publication::PreparedAgentIntent),
     EconomyData(super::super::super::economy_data_publication::PreparedEconomyDataEvent),

@@ -335,8 +335,7 @@ pub fn mutate_overlay_entry_v1<
                 let entry = payload.map(|payload| (descriptor, payload));
                 finish_single_overlay_record_write(
                     transaction,
-                    schema.namespace(),
-                    record_kind,
+                    (schema.namespace(), record_kind),
                     key.key,
                     entry,
                     (&encoded_key, labels.writer_key),

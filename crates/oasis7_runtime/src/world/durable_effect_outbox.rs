@@ -21,7 +21,7 @@ use super::persistence::{
 };
 
 /// Prepared, validated delta for [`DurableEffectOutboxJournalEventV1`] mutations.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PreparedDurableEffectOutboxEvent {
     expected_event: CapabilityAuthorizationEvent,
     updates: BTreeMap<DurableEffectOutboxKeyV1, DurableEffectOutboxRecordV1>,

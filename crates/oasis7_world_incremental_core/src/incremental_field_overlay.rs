@@ -311,8 +311,7 @@ pub fn finish_single_overlay_record_write<
     C: FnMut() -> bool,
 >(
     transaction: &mut ExecutionTransaction<'_, M>,
-    namespace: StateNamespaceV1,
-    record_kind: WorldFieldRecordKindV1,
+    (namespace, record_kind): (StateNamespaceV1, WorldFieldRecordKindV1),
     key: &K,
     entry: Option<(FieldDescriptor, MemberPayloadRefV1<'_>)>,
     (encoded, writer_key_error): (&WorldFieldKeyV1, &'static str),
@@ -364,8 +363,7 @@ pub fn finish_single_overlay_write<
 ) -> Result<bool, WorldFieldOverlayErrorV1> {
     finish_single_overlay_record_write(
         transaction,
-        namespace,
-        WorldFieldRecordKindV1::Entry,
+        (namespace, WorldFieldRecordKindV1::Entry),
         key,
         entry,
         encoded_and_error,
