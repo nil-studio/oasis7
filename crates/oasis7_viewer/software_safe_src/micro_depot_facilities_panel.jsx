@@ -190,9 +190,28 @@ export function MicroDepotFacilitiesPanel(props) {
                     <div class="badge-row badge-row--spaced" aria-label={tr(locale(), "可用微仓动作", "Available depot actions")}>
                       <For each={displayableStrings(facility.availableActions)}>
                         {(action) => (
-                          <span class="badge micro-depot-facilities__availability-badge" data-action-availability="published">
-                            {zh() ? ACTION_LABELS_ZH[action] || action : action}
-                          </span>
+                          <Show
+                            when={typeof props.onSubmitGameplayAction === "function"}
+                            fallback={(
+                              <span class="badge micro-depot-facilities__availability-badge" data-action-availability="published">
+                                {zh() ? ACTION_LABELS_ZH[action] || action : action}
+                              </span>
+                            )}
+                          >
+                            <button
+                              type="button"
+                              class="badge micro-depot-facilities__availability-badge"
+                              data-action-availability="interactive"
+                              data-micro-depot-action={action}
+                              onClick={() => props.onSubmitGameplayAction({
+                                action_id: `m4_micro_depot_service:${JSON.stringify({ kind: action, facility_id: facility.facilityId })}`,
+                                facility_id: facility.facilityId,
+                                action,
+                              })}
+                            >
+                              {zh() ? ACTION_LABELS_ZH[action] || action : action}
+                            </button>
+                          </Show>
                         )}
                       </For>
                     </div>

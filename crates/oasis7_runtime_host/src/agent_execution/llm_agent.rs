@@ -33,6 +33,7 @@ mod behavior_prompt_modules;
 mod behavior_runtime_helpers;
 mod config_helpers;
 mod decision_flow;
+pub use decision_flow::parse_site_beacon_runtime_action;
 mod execution_controls;
 mod recipe_coverage;
 use recipe_coverage::RecipeCoverageProgress;

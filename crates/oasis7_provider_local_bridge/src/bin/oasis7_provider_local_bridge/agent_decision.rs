@@ -188,6 +188,7 @@ pub(super) fn build_decision_prompt(
             "{{\"decision\":\"act\",\"action_ref\":\"speak_to_nearby\",\"args\":{{\"message\":\"<short text>\",\"target_agent_id\":\"<optional agent id>\"}}}}\n",
             "{{\"decision\":\"act\",\"action_ref\":\"inspect_target\",\"args\":{{\"target_kind\":\"agent|location|object\",\"target_id\":\"<id>\"}}}}\n",
             "{{\"decision\":\"act\",\"action_ref\":\"simple_interact\",\"args\":{{\"target_kind\":\"agent|location|object\",\"target_id\":\"<id>\",\"interaction\":\"<verb>\"}}}}\n",
+            "{{\"decision\":\"act\",\"action_ref\":\"post_site_beacon\",\"args\":{{\"op\":\"post_site_beacon|fulfill_site_beacon|cancel_site_beacon\",\"request_id\":\"<id>\",\"site_id\":\"<site_id>\",\"beacon_id\":\"<beacon_id>\"}}}}\n",
             "{{\"decision\":\"query\",\"action_ref\":\"quote_micro_depot_install\",\"args\":<serialized InstallMicroDepot action>}}\n",
             "{{\"decision\":\"module_command\",\"module_command\":{{\"module_id\":\"<module id>\",\"module_version\":\"<version>\",\"namespace\":\"<namespace>\",\"name\":\"<name>\",\"schema_version\":<u32>,\"schema_hash\":\"<sha256>\",\"payload\":<byte array>}}}}\n",
             "For a trusted module command, return decision=module_command with agent_command_response containing the exact response_nonce, subject, presenter, audience, catalog_snapshot_id, selected_entry and envelope from capability_invocation_context/catalog. Never include eligible_grant_ids in selected_entry.\n",
@@ -654,8 +655,45 @@ fn build_action_from_args(
             target_id: required_string(args, "target_id")?,
             interaction: required_string(args, "interaction")?,
         }),
-        other => Err(format!("unsupported action_ref `{other}`")),
+        other => {
+            if let Some(beacon_res) = try_build_site_beacon_runtime_action(agent_id, other, args) {
+                return match beacon_res {
+                    Ok(_) => Err(format!(
+                        "site escrow beacon `{other}` validated; submit as runtime body_action"
+                    )),
+                    Err(err) => Err(err),
+                };
+            }
+            Err(format!("unsupported action_ref `{other}`"))
+        }
     }
+}
+
+pub(super) fn try_build_site_beacon_runtime_action(
+    agent_id: &str,
+    action_ref: &str,
+    args: &Value,
+) -> Option<Result<oasis7_agent_api::world_action::Action, String>> {
+    use oasis7_agent_api::spatial_beacon::{
+        ACTION_CANCEL_SITE_BEACON, ACTION_FULFILL_SITE_BEACON, ACTION_POST_SITE_BEACON,
+        SiteBeaconCommandV1, encode_site_beacon_body_action,
+    };
+    let expected_op = match action_ref {
+        ACTION_POST_SITE_BEACON => ACTION_POST_SITE_BEACON,
+        ACTION_FULFILL_SITE_BEACON => ACTION_FULFILL_SITE_BEACON,
+        ACTION_CANCEL_SITE_BEACON => ACTION_CANCEL_SITE_BEACON,
+        _ => return None,
+    };
+    let mut payload = args.clone();
+    if let Some(obj) = payload.as_object_mut() {
+        obj.entry("op".to_string())
+            .or_insert_with(|| Value::String(expected_op.to_string()));
+    }
+    Some(
+        serde_json::from_value::<SiteBeaconCommandV1>(payload)
+            .map_err(|err| format!("{expected_op} invalid args: {err}"))
+            .map(|cmd| encode_site_beacon_body_action(agent_id, &cmd)),
+    )
 }
 
 pub(super) fn apply_profile_guardrails(

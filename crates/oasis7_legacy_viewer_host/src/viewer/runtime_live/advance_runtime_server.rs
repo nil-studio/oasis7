@@ -40,6 +40,8 @@ impl ViewerRuntimeLiveServer {
 
         for _ in 0..step_count.max(1) {
             let iteration_logical_time = self.world.state().time;
+            let world_seed = self.config.world_id.clone();
+            let _ = self.advance_spatial_storm_director_if_enabled(world_seed.as_bytes(), &[], 1);
             self.sync_runtime_wake_projection()?;
             if let Err(reason) = self
                 .llm_sidecar

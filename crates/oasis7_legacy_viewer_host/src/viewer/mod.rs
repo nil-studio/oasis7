@@ -7,6 +7,11 @@ mod protocol;
 mod runtime_live;
 #[cfg(not(target_arch = "wasm32"))]
 use oasis7_runtime_host::viewer::{world_view, world_view_authority};
+#[cfg(not(target_arch = "wasm32"))]
+pub use runtime_live::{
+    MICRO_DEPOT_SERVICE_ACTION_PREFIX, SectorPulseSummary, is_micro_depot_service_action_id,
+    project_peacetime_sector_pulse, try_build_micro_depot_service_action,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use auth::{

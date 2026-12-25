@@ -420,6 +420,28 @@ function WorldFeedPanel(props) {
             </Show>
           </div>
         </Show>
+        <Show when={(Array.isArray(feed().sector_supply_index) && feed().sector_supply_index.length > 0) || (Array.isArray(feed().corridor_depot_plaques) && feed().corridor_depot_plaques.length > 0)}>
+          <div class="badge-row world-feed__sector-pulse" data-testid="world-feed-sector-pulse">
+            <For each={Array.isArray(feed().sector_supply_index) ? feed().sector_supply_index : []}>
+              {(entry) => (
+                <span class={`badge ${entry.has_active_storm_emergency ? "badge--warn" : "badge--accent"}`}>
+                  {`${entry.region_id} · ${entry.material_kind} (${entry.open_supply_qty ?? 0}/${entry.open_demand_qty ?? 0})`}
+                </span>
+              )}
+            </For>
+            <For each={Array.isArray(feed().corridor_depot_plaques) ? feed().corridor_depot_plaques : []}>
+              {(plaque) => (
+                <span class="badge badge--good">
+                  {tr(
+                    locale(),
+                    `走廊铭牌 ${plaque.region_or_corridor_label} T${plaque.milestone_tier}`,
+                    `Plaque ${plaque.region_or_corridor_label} T${plaque.milestone_tier}`,
+                  )}
+                </span>
+              )}
+            </For>
+          </div>
+        </Show>
         <AsyncReliefEchoList echoes={typeof props.reliefEchoes === "function" ? props.reliefEchoes() : props.reliefEchoes} locale={locale()} onPanToSite={(siteId) => props.onPanStageToEntity?.({ kind: "location", id: siteId })} />
       </div>
     </details>
