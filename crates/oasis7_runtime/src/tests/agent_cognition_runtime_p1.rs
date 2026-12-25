@@ -193,9 +193,9 @@ fn cognition_journal_is_dense_chained_and_hashed_sparse_entries_are_rejected() {
     ));
     write_snapshot(&dir, &snapshot);
     fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON restore");
-    assert!(
-        World::load_from_dir(&dir).is_err(),
-        "a correctly rehashed but malformed dense event must fail closed"
+    assert_cognition_runtime_p1_err(
+        &World::load_from_dir(&dir),
+        "a correctly rehashed but malformed dense event must fail closed",
     );
     let _ = fs::remove_dir_all(dir);
 }
@@ -845,7 +845,7 @@ fn rehashed_event_with_forged_payload_digest_is_rejected_on_restore() {
     ));
     write_snapshot(&dir, &snapshot);
     fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON restore");
-    assert!(World::load_from_dir(&dir).is_err());
+    assert_cognition_runtime_p1_err(&World::load_from_dir(&dir), "World::load_from_dir(&dir)");
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -916,5 +916,21 @@ fn continuous_request_for_envelope(
             reorg_epoch: binding.reorg_epoch,
             runtime_manifest_hash: binding.runtime_manifest_hash.to_string(),
         },
+    }
+}
+
+fn assert_cognition_runtime_p1_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

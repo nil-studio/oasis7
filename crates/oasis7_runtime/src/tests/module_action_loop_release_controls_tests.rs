@@ -26,10 +26,11 @@ fn module_release_shadow_rejects_missing_or_unsigned_artifact_identity() {
         ),
     ];
 
+    let mut base_world = World::new();
+    register_agent(&mut base_world, "publisher-1");
+    register_agent(&mut base_world, "operator-1");
     for (wasm_seed, module_id, mutate_manifest, expected_note) in cases {
-        let mut world = World::new();
-        register_agent(&mut world, "publisher-1");
-        register_agent(&mut world, "operator-1");
+        let mut world = base_world.clone();
 
         let wasm_bytes = wasm_seed.to_vec();
         let wasm_hash = util::sha256_hex(&wasm_bytes);

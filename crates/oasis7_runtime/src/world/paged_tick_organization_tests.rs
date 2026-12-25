@@ -951,12 +951,14 @@ fn selected_registered_membership_preserves_the_hot_interval_and_controller_bind
             let mut foreign_ctx =
                 ControlPageContext::new(&foreign, &mut foreign_quota, work(), CAP as u64, || false)
                     .unwrap();
-            assert!(projected.lend_members(CAP, &mut foreign_ctx).is_err());
+            assert_paged_tick_organization_err(
+                &projected.lend_members(CAP, &mut foreign_ctx),
+                "projected.lend_members(CAP, &mut foreign_ctx)",
+            );
             let different_base = frame.base.state.clone();
-            assert!(
-                frame
-                    .contribute(|ctx| projected.pay_serialization(&different_base, ctx))
-                    .is_err()
+            assert_paged_tick_organization_err(
+                &frame.contribute(|ctx| projected.pay_serialization(&different_base, ctx)),
+                "frame .contribute(|ctx| projected.pay_serialization(&different_base, ...",
             );
         },
     );
@@ -1052,5 +1054,21 @@ fn system_observations_skip_request_views_and_install_but_settlement_keeps_its_r
             world.state.world_rules.as_ref().unwrap().requests.get(&key),
             retained.then_some(&receipt)
         );
+    }
+}
+
+fn assert_paged_tick_organization_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

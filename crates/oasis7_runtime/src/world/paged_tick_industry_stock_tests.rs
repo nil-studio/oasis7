@@ -452,7 +452,7 @@ fn paid_industry_cancel_after_debit_preparation_keeps_the_previous_prefix() {
                 let result = frame.dispatch_settled_action(&front, &mut Some(settled), MAXIMUM);
                 armed.set(false);
                 if stop.is_some() {
-                    assert!(result.is_err());
+                    assert_paged_tick_industry_stock_err(&result, "result");
                     let stage = frame.commands.stage.as_ref().unwrap();
                     let (stock, treasury, journal) = stage.indexed_lifecycle_fields_for_test();
                     assert_eq!(stock[BUILDER].resources, stock_before);
@@ -473,9 +473,9 @@ fn paid_industry_cancel_after_debit_preparation_keeps_the_previous_prefix() {
                         ore
                     );
                     assert!(frame.control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
-                    assert!(
-                        frame.prefix_state_root(MAXIMUM).is_err(),
-                        "aborted prefix must not yield a new root"
+                    assert_paged_tick_industry_stock_err(
+                        &frame.prefix_state_root(MAXIMUM),
+                        "aborted prefix must not yield a new root",
                     );
                 } else {
                     assert!(result.unwrap().is_some());
@@ -573,4 +573,20 @@ fn completion_then_recipe_hashes_both_stage_transition_and_market_quote() {
             );
         },
     );
+}
+
+fn assert_paged_tick_industry_stock_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -269,9 +269,9 @@ fn staged_raw_order_aliases_and_claim_rows_use_the_native_distinct_cap_and_root_
                         ),
                         (3, 4, true)
                     );
-                    assert!(
-                        manufacturing_capacity_guard(&hot.state, OWNER, Some(TARGET), false)
-                            .is_err()
+                    assert_paged_tick_claim_acquisition_err(
+                        &manufacturing_capacity_guard(&hot.state, OWNER, Some(TARGET), false),
+                        "manufacturing_capacity_guard(&hot.state, OWNER, Some(TARGET), false)",
                     );
                     Ok(())
                 })
@@ -369,10 +369,9 @@ fn quote_uses_latest_account_and_inert_rejection_when_the_real_budget_is_short()
             let blocker = memory
                 .reserve(POOL_SIZE - before - 1023, MemoryClass::Ordinary)
                 .unwrap();
-            assert!(
-                frame
-                    .prepare_claim_acquisition(&front, AcquisitionStages::default(), MAX)
-                    .is_err()
+            assert_paged_tick_claim_acquisition_err(
+                &frame.prepare_claim_acquisition(&front, AcquisitionStages::default(), MAX),
+                "frame .prepare_claim_acquisition(&front, AcquisitionStages::default()...",
             );
             drop(blocker);
             assert_eq!(memory.used(), before);
@@ -638,4 +637,20 @@ fn exhausted_acquisition_sequence_rejects_without_touching_existing_money() {
                 .unwrap();
         },
     );
+}
+
+fn assert_paged_tick_claim_acquisition_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

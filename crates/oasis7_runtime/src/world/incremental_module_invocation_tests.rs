@@ -506,9 +506,12 @@ fn root_invocation_matches_old_world_selection_and_real_original_without_world_c
                 assert_eq!(original.calls, before);
             }
             Err(_) => {
-                assert!(result.is_err());
+                assert_incremental_module_invocation_err(&result, "result");
                 let guard = tx.guard();
-                assert!(tx.seal(&guard, &live, 0).is_err());
+                assert_incremental_module_invocation_err(
+                    &tx.seal(&guard, &live, 0),
+                    "tx.seal(&guard, &live, 0)",
+                );
                 assert_eq!(original.calls, before);
             }
         }
@@ -871,5 +874,21 @@ fn root_invocation_matches_old_world_selection_and_real_original_without_world_c
             tx.seal(&guard, &live, 0),
             Err(ExecutionError::Aborted)
         ));
+    }
+}
+
+fn assert_incremental_module_invocation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
