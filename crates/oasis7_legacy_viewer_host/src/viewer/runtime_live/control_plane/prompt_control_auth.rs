@@ -1,4 +1,4 @@
-//! Hosted grants shared by legacy Preview and the negotiated Prompt protocol.
+//! Hosted grants for the negotiated Prompt protocol.
 use super::*;
 use crate::viewer::{
     HostedStrongAuthGrant, verify_hosted_prompt_control_apply_strong_auth_grant,
