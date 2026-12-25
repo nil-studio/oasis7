@@ -3,7 +3,7 @@ use oasis7_agent_api::node_contribution::{
     DistFsChallengeFailureReason, DistFsChallengeProofHint, DistFsChallengeSampleSource,
     NodePointsRole,
 };
-use oasis7_node::{NodeRole, NodeSnapshot};
+use oasis7_node_types::{NodeRole, NodeSnapshot};
 use oasis7_runtime::NodePointsRuntimeObservation;
 use std::{fs, path::Path};
 pub fn node_points_observation_from_snapshot(
@@ -96,7 +96,7 @@ pub fn measure_directory_storage_bytes(path: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_node::NodeConsensusSnapshot;
+    use oasis7_node_types::NodeConsensusSnapshot;
     fn temp_dir(prefix: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
             "{prefix}-{}-{}",

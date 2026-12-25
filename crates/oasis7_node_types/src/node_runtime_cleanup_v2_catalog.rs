@@ -1,6 +1,6 @@
 //! Closed new catalog with unchanged legacy raw-runtime fallback.
 use super::*;
-pub(super) fn decode_local_consensus_action_payload_envelope(
+pub fn decode_local_consensus_action_payload_envelope(
     payload_cbor: &[u8],
 ) -> Result<LocalConsensusActionPayloadEnvelope, String> {
     gameplay_origin::validate_metadata_presence(payload_cbor)?;

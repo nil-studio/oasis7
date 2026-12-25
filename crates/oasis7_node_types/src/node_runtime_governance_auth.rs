@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 
-pub(super) fn payload_nonce(payload: &[u8]) -> Result<Option<(String, u64)>, NodeError> {
+pub fn payload_nonce(payload: &[u8]) -> Result<Option<(String, u64)>, NodeError> {
     let envelope = decode_local_consensus_action_payload_envelope(payload)
         .map_err(|reason| NodeError::Consensus { reason })?;
     validated_governance_nonce(&envelope)
@@ -37,7 +37,7 @@ fn validated_governance_nonce(
 /// Apply the proposal-time governance rule shared by PoS and BFT selectors.
 /// Callers must supply actions in canonical action-id order so controller
 /// nonce high-water selection is deterministic across runtimes.
-pub(crate) fn retain_for_proposal(
+pub fn retain_for_proposal(
     action: &NodeConsensusAction,
     hook: Option<&dyn NodeExecutionHook>,
     highwater: &mut std::collections::BTreeMap<String, u64>,
@@ -64,7 +64,7 @@ pub(crate) fn retain_for_proposal(
 /// Discard only locally decidable stale/malformed input. This deliberately
 /// does not invoke an execution hook: failures reading/verifying the current
 /// World or storage remain fatal in the V3 batch-validation path.
-pub(crate) fn retain_for_bft_v3_parent(
+pub fn retain_for_bft_v3_parent(
     action: &NodeConsensusAction,
     context: &crate::NodeBftExecutionContextV3,
     highwater: &mut std::collections::BTreeMap<String, u64>,
@@ -108,7 +108,7 @@ pub(crate) fn retain_for_bft_v3_parent(
 }
 
 /// Return true when governance validation fully handles the payload.
-pub(super) fn validate(envelope: &LocalConsensusActionPayloadEnvelope) -> Result<bool, NodeError> {
+pub fn validate(envelope: &LocalConsensusActionPayloadEnvelope) -> Result<bool, NodeError> {
     let governance_proof = match envelope.auth.as_ref() {
         Some(LocalConsensusActionAuthEnvelope::GovernanceAction(proof)) => Some(proof),
         _ => None,
@@ -161,7 +161,7 @@ pub(super) fn validate(envelope: &LocalConsensusActionPayloadEnvelope) -> Result
     Ok(false)
 }
 
-pub(crate) fn validate_consensus_action_payload_auth(
+pub fn validate_consensus_action_payload_auth(
     config: &NodeConfig,
     payload_cbor: &[u8],
 ) -> Result<(), NodeError> {
@@ -170,7 +170,7 @@ pub(crate) fn validate_consensus_action_payload_auth(
 
 /// Keep one decoded envelope through the existing auth and preflight phases.
 /// The original payload remains the input to execution-hook authentication.
-pub(super) fn decode_authenticated_payload(
+pub fn decode_authenticated_payload(
     config: &NodeConfig,
     payload_cbor: &[u8],
 ) -> Result<LocalConsensusActionPayloadEnvelope, NodeError> {
@@ -231,15 +231,7 @@ fn authenticate_envelope(
 }
 
 /// Structural admission checks alone never establish authority to enter consensus.
-pub(super) fn preflight(
-    runtime: &NodeRuntime,
-    payload_cbor: &[u8],
-    envelope: &LocalConsensusActionPayloadEnvelope,
-) -> Result<(), NodeError> {
-    preflight_with_hook(&runtime.execution_hook, payload_cbor, envelope)
-}
-
-fn preflight_with_hook(
+pub fn preflight_with_hook(
     execution_hook: &Option<Arc<Mutex<Box<dyn NodeExecutionHook>>>>,
     payload_cbor: &[u8],
     envelope: &LocalConsensusActionPayloadEnvelope,
@@ -261,7 +253,7 @@ fn preflight_with_hook(
     validate_governance_preflight(&**hook, payload_cbor, envelope)
 }
 
-pub(super) fn preflight_with_execution_hook(
+pub fn preflight_with_execution_hook(
     hook: &dyn NodeExecutionHook,
     payload_cbor: &[u8],
     envelope: &LocalConsensusActionPayloadEnvelope,

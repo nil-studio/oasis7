@@ -425,6 +425,15 @@
         "elapsed_ms": 15000
       },
       {
+        "package": "oasis7_node_types",
+        "target_kind": "lib",
+        "target_name": "oasis7_node_types",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 5000
+      },
+      {
         "package": "oasis7_observability",
         "target_kind": "lib",
         "target_name": "oasis7_observability",

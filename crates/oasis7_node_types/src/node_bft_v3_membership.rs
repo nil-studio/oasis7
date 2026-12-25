@@ -1,41 +1,46 @@
 //! Local installation is separate from globally verified schedule activation.
-use super::{SelectedNodeBftConfigV3, error};
 use crate::{NodeBftExecutionCommitResultV3, NodeError};
 use oasis7_consensus::tendermint_v3::*;
 use oasis7_protected_bft::protected_bft_v3::{
-    BftLocalInstallEvidenceV3, BftSignerCheckpointV3, BftSignerLeaseV3,
+    BftLocalInstallEvidenceV3, BftSignerBindingV3, BftSignerCheckpointV3, BftSignerLeaseV3,
     BftTransitionInstallPreparationV3,
 };
 
-pub(super) fn active_key(
-    selected: &SelectedNodeBftConfigV3,
+fn error(reason: impl Into<String>) -> NodeError {
+    NodeError::Consensus {
+        reason: reason.into(),
+    }
+}
+
+pub fn active_key(
+    binding: &BftSignerBindingV3,
     schedule: &BftHeaderHeightScheduleV3,
 ) -> Option<String> {
     let member = schedule
         .active_set()
-        .validator(&selected.binding.local_validator_id)?;
-    selected
-        .binding
+        .validator(&binding.local_validator_id)?;
+    binding
         .provisioned_signing_keys
         .iter()
         .find(|key| {
-            key.validator_id == selected.binding.local_validator_id
+            key.validator_id == binding.local_validator_id
                 && key.public_key_hex == member.public_key_hex
         })
         .map(|key| key.public_key_hex.clone())
 }
 
-pub(super) fn install(
-    selected: &SelectedNodeBftConfigV3,
+pub fn install(
+    membership_enabled: bool,
+    binding: &BftSignerBindingV3,
     schedule: &BftHeaderHeightScheduleV3,
     result: &NodeBftExecutionCommitResultV3,
     lease: &mut dyn BftSignerLeaseV3,
     checkpoint: &mut BftSignerCheckpointV3,
 ) -> Result<(), NodeError> {
-    if !selected.membership_enabled || schedule.last_activation_height() == 0 {
+    if !membership_enabled || schedule.last_activation_height() == 0 {
         return Ok(());
     }
-    let Some(key) = active_key(selected, schedule) else {
+    let Some(key) = active_key(binding, schedule) else {
         return Ok(());
     };
     let (confirmation, reference) = checkpoint
@@ -72,8 +77,7 @@ pub(super) fn install(
     let request_id = blake3::hash(
         format!(
             "oasis7.node.wire3.install/v1:{}:{}:{}:{}",
-            selected
-                .binding
+            binding
                 .digest()
                 .map_err(|_| error("wire-3 binding digest"))?,
             source_height,
@@ -95,8 +99,8 @@ pub(super) fn install(
     // second installation merely to obtain the Node's preferred request ID.
     if membership.receipts.iter().any(|r| {
         r.body.binding_digest == checkpoint.state.binding_digest
-            && r.body.runtime_instance_id == selected.binding.operator_instance_id
-            && r.body.local_validator_id == selected.binding.local_validator_id
+            && r.body.runtime_instance_id == binding.operator_instance_id
+            && r.body.local_validator_id == binding.local_validator_id
             && r.body.source_height == source_height
             && r.body.confirmation_height == confirmation.execution_commitment.height
             && r.body.activation_height == schedule.last_activation_height()
@@ -126,7 +130,7 @@ pub(super) fn install(
             &digest,
             request_id.clone(),
             source_height,
-            selected.binding.operator_instance_id.clone(),
+            binding.operator_instance_id.clone(),
         )
         .map_err(|_| error("wire-3 installation preparation rejected"))?;
     let old_history = checkpoint.state.history.clone();
@@ -157,20 +161,20 @@ pub(super) fn install(
                 .map_err(error)?;
             let evidence = BftLocalInstallEvidenceV3 {
                 schema_version: 3,
-                runtime_instance_id: selected.binding.operator_instance_id.clone(),
+                runtime_instance_id: binding.operator_instance_id.clone(),
                 installed_head_height: result.height,
                 installed_head_commit_ref: result.header_id.clone(),
                 installed_state_root: result.state_root.clone(),
                 installed_manifest_hash: result.post_manifest_hash.clone(),
                 installed_active_set_hash: schedule.active_set().set_hash().into(),
                 installed_authority_epoch: schedule.authority_epoch(),
-                local_validator_id: selected.binding.local_validator_id.clone(),
+                local_validator_id: binding.local_validator_id.clone(),
                 local_signing_public_key: key.clone(),
                 wal_install_digest: wal,
                 driver_install_digest: result.driver_install_digest.clone(),
             };
             evidence
-                .validate_for(&intent, &selected.binding)
+                .validate_for(&intent, binding)
                 .map_err(|_| error("wire-3 install evidence mismatch"))?;
             let installed = lease
                 .complete_transition_install(intent, evidence)

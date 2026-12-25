@@ -4,9 +4,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
-use oasis7_bft_protocol::{
-    BftCommitCertificateV1, BftHistoryRequestV1, BftMessageV1, BftProposalV1,
-};
+use oasis7_bft_protocol::{BftHistoryRequestV1, BftMessageV1};
 use oasis7_consensus::tendermint_v1::{
     BftConsensusActionV1, BftConsensusMachineV1, BftHeightProposerScheduleV1, BftStepV1,
     BftValidatorSetV1, VerifiedBftCommitCertificateV1, verify_commit_certificate_token_v1,
@@ -26,8 +24,7 @@ mod commit;
 mod events;
 #[path = "node_bft_worker_signing.rs"]
 mod signing;
-#[path = "node_bft_transport_capacity.rs"]
-mod transport;
+pub(super) use oasis7_node_types::node_bft_transport_capacity as transport;
 
 pub(super) struct WorkerSetup {
     pub config: NodeConfig,

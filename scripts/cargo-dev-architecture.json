@@ -2390,23 +2390,6 @@
           "internal-no-default",
           "oasis7_chain_node_ops",
           "crates/oasis7_chain_node_ops/Cargo.toml",
-          "oasis7_node",
-          "crates/oasis7_node/Cargo.toml",
-          "normal",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_node"
-        ],
-        "state": "active",
-        "reason": "Preserve default-features = false on oasis7_node when extracting L3 oasis7_chain_node_ops (#10646).",
-        "owner_role": "repository_health_engineer",
-        "issue": 10646,
-        "exit_condition": "Consume in #10646 when crates/oasis7_chain_node_ops is created."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_chain_node_ops",
-          "crates/oasis7_chain_node_ops/Cargo.toml",
           "oasis7_runtime",
           "crates/oasis7_runtime/Cargo.toml",
           "normal",
@@ -3571,7 +3554,7 @@
     },
     {
       "key": "world-state",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state",
@@ -3740,7 +3723,7 @@
     },
     {
       "key": "world-projection",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_projection",
@@ -3874,7 +3857,7 @@
     },
     {
       "key": "runtime",
-      "upstream": "doc/world-runtime/design.md#实现边界与共享值所有权",
+      "upstream": "doc/world-runtime/design.md#\u5b9e\u73b0\u8fb9\u754c\u4e0e\u5171\u4eab\u503c\u6240\u6709\u6743",
       "roots": [
         {
           "name": "oasis7_runtime",
@@ -3954,6 +3937,9 @@
         },
         {
           "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -4035,7 +4021,7 @@
     },
     {
       "key": "launcher-backend",
-      "upstream": "doc/world-runtime/design.md#1-设计定位",
+      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
       "roots": [
         {
           "name": "oasis7_launcher_backend",
@@ -4133,7 +4119,7 @@
     },
     {
       "key": "protocol-tools",
-      "upstream": "doc/world-runtime/design.md#1-设计定位",
+      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
       "roots": [
         {
           "name": "oasis7_protocol_tools",
@@ -4219,7 +4205,7 @@
           "default_features": false,
           "features": [],
           "purpose": "signed Runtime interoperability",
-          "upstream": "doc/world-runtime/design.md#1-设计定位",
+          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -4242,7 +4228,7 @@
           "default_features": false,
           "features": [],
           "purpose": "native consensus payload signature interoperability",
-          "upstream": "doc/world-runtime/design.md#1-设计定位",
+          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -4593,6 +4579,9 @@
         },
         {
           "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -4878,6 +4867,9 @@
         },
         {
           "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -5163,6 +5155,9 @@
         },
         {
           "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -5466,6 +5461,9 @@
         },
         {
           "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -5882,6 +5880,9 @@
         },
         {
           "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -6139,6 +6140,9 @@
         },
         {
           "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -6470,6 +6474,9 @@
         },
         {
           "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -7059,6 +7066,11 @@
           "name": "oasis7_net_core",
           "source": null,
           "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_node_types",
+          "source": null,
+          "version": "0.1.0"
         }
       ],
       "forbidden": [
@@ -7189,6 +7201,11 @@
           "name": "oasis7_node_replication",
           "source": null,
           "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_node_types",
+          "source": null,
+          "version": "0.1.0"
         }
       ],
       "forbidden": [
@@ -7281,7 +7298,7 @@
     },
     {
       "key": "world-state-control",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state_control",
@@ -7474,6 +7491,9 @@
         },
         {
           "name": "oasis7_ops_tools"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -7614,6 +7634,9 @@
         },
         {
           "name": "cap-fs-ext"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -7709,6 +7732,9 @@
         },
         {
           "name": "oasis7_client_cli"
+        },
+        {
+          "name": "oasis7_node"
         }
       ],
       "kinds": [
@@ -7913,7 +7939,7 @@
     },
     {
       "key": "world-state-records",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state_records",
@@ -8385,6 +8411,9 @@
         },
         {
           "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "allows": [
@@ -8440,6 +8469,15 @@
       "forbidden": [
         {
           "name": "libp2p"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_net"
         }
       ],
       "allows": [
@@ -8533,6 +8571,9 @@
         },
         {
           "name": "cap-fs-ext"
+        },
+        {
+          "name": "oasis7_node_types"
         }
       ],
       "kinds": [
@@ -8848,6 +8889,161 @@
         "lightweight",
         "wasm32",
         "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "node-types-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_node_types",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "default_test",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_net"
+        },
+        {
+          "name": "libp2p"
+        },
+        {
+          "name": "prost"
+        },
+        {
+          "name": "reqwest"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_control"
+        },
+        {
+          "name": "oasis7_world_state_effects"
+        },
+        {
+          "name": "oasis7_world_state_records"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_incremental_core"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
+          "name": "oasis7_runtime_paged_plan"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_formal_fixture_source"
+        },
+        {
+          "name": "oasis7_formal_fixture_support"
+        },
+        {
+          "name": "oasis7"
+        }
+      ],
+      "allows": [
+        "Zero-feature L2 oasis7_node_types owns transport-free node types, BFT v3 successor rotation machine, transport capacity, wire-3 membership install, and consensus action payload authentication with zero oasis7_node, oasis7_node_network, oasis7_net, libp2p, or L3/L4 edges (#10940)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "default_test"
       ],
       "test_kinds": [
         "normal",

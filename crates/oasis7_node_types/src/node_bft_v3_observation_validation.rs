@@ -3,7 +3,7 @@
 //! This is a dark diagnostics contract, not current BFT qualification.
 //! Worker-observed lease generation, historical H and applied receipts do not
 //! establish protected owner fencing, current membership or signing authority.
-use crate::node_bft_v3_runtime::NodeBftObservationV1;
+use crate::NodeBftObservationV1;
 
 const MAX_WINDOW_HEIGHTS: u64 = 64;
 

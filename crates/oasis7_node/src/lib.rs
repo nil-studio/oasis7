@@ -40,19 +40,19 @@ pub use node_bft_v3_peer_transport::NodeBftLibp2pPeerTransportV3;
 pub use node_bft_v3_peer_transport::{NodeBftPeerTransportV3, NodeBftReceivedPublicV3};
 pub use oasis7_node_network::node_bft_v3_peer_transport;
 pub use oasis7_node_replication::node_bft_v2_transport;
-mod node_bft_v3_observation_validation;
+pub use oasis7_node_types::node_bft_v3_observation_validation;
 mod node_bft_v3_runtime;
 pub use oasis7_node_replication::node_bft_wal;
 mod node_engine_core;
 use node_engine_core::{PendingProposal, PosDecision};
 mod node_engine_execution;
-mod node_engine_gap_sync_outcome;
+use oasis7_node_types::node_engine_gap_sync_outcome;
 mod node_engine_guarded_local;
 mod node_engine_local_bootstrap;
 mod node_engine_network;
 mod node_engine_network_hash;
 mod node_engine_network_observations;
-mod node_engine_peer_types;
+use oasis7_node_types::node_engine_peer_types;
 mod node_engine_proposal_reservation;
 mod node_engine_replicated_input;
 mod node_engine_replication;
@@ -65,9 +65,8 @@ mod node_engine_replication_pending_checkpoint_receipt;
 mod node_engine_replication_provider_route;
 mod node_engine_slashing;
 mod node_engine_storage_challenge;
-mod node_engine_transfer_filter;
 pub use oasis7_node_replication::node_runtime_batch_retention;
-mod node_runtime_committed_batches;
+use oasis7_node_types::node_engine_transfer_filter;
 mod node_runtime_core;
 #[cfg(not(target_arch = "wasm32"))]
 pub use node_runtime_core::{SignedAgentRefusal, verify_signed_agent_fields_v1};
@@ -237,10 +236,7 @@ pub struct NodeRuntime {
     fail_next_observer_worker_spawn: bool,
 }
 
-#[derive(Clone)]
-pub struct NodeCommittedActionBatchesHandle {
-    state: Arc<(Mutex<Vec<NodeCommittedActionBatch>>, Condvar)>,
-}
+pub use oasis7_node_types::NodeCommittedActionBatchesHandle;
 
 impl NodeRuntime {
     fn start_pos(&mut self) -> Result<(), NodeError> {

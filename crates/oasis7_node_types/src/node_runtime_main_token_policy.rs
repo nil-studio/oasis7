@@ -7,20 +7,12 @@ use super::{
 use crate::{NodeMainTokenControllerBindingConfig, NodeMainTokenControllerSignerPolicy};
 use oasis7_agent_api::world_action::Action;
 
-// Native strict proof/policy qualification is not yet the live queue admission.
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "node_runtime_main_token_admission.rs"]
-// dark: #8598 — connect this fixed qualification to the actual Stage S1 paid ingress.
-#[allow(dead_code)]
-mod paid_admission;
 use oasis7_client_api::{
     MainTokenActionAuthProof, MainTokenActionAuthScheme, VerifiedMainTokenActionAuth,
     runtime_action_auth::PaidVerifiedMainTokenActionAuthV1,
 };
-#[cfg(not(target_arch = "wasm32"))]
-pub use paid_admission::{SignedAgentRefusal, verify_signed_agent_fields_v1};
 
-pub(super) fn validate_local_main_token_action_account_binding(
+pub fn validate_local_main_token_action_account_binding(
     action: &JsonValue,
     account_id: &str,
     public_key: Option<&str>,
@@ -213,7 +205,7 @@ fn validate_controller_slot(
     Ok(())
 }
 
-pub(super) fn enforce_local_controller_signer_policy(
+pub fn enforce_local_controller_signer_policy(
     action: &JsonValue,
     account_id: &str,
     controller_binding: &NodeMainTokenControllerBindingConfig,
@@ -394,7 +386,7 @@ fn validate_typed_controller_policy(
 // Action/proof and its paid verification result, never a bare verdict.
 // dark: #8598 — policy work/heap admission and Stage S1 queue cutover follow.
 #[allow(dead_code)]
-pub(super) fn validate_paid_controller_policy<C>(
+pub fn validate_paid_controller_policy<C>(
     action: &Action,
     proof: &MainTokenActionAuthProof,
     verified: &PaidVerifiedMainTokenActionAuthV1<C>,

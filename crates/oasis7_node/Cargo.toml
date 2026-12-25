@@ -16,6 +16,7 @@ test-hooks = []
 oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
 oasis7_node_network = { version = "0.1.0", path = "../oasis7_node_network", default-features = false }
 oasis7_node_replication = { version = "0.1.0", path = "../oasis7_node_replication" }
+oasis7_node_types = { version = "0.1.0", path = "../oasis7_node_types" }
 oasis7_net = { version = "0.1.0", path = "../oasis7_net", default-features = false }
 oasis7_consensus = { version = "0.1.0", path = "../oasis7_consensus" }
 oasis7_cas = { version = "0.1.0", path = "../oasis7_cas" }

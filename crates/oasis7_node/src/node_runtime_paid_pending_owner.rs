@@ -241,7 +241,7 @@ impl PaidPendingOwnerV1 {
         work: &mut CanonicalCborWorkV1,
         cancelled: &mut dyn FnMut() -> bool,
     ) -> Result<bool, WorkError> {
-        use super::super::super::bft_action_validation::{QueueIdStatus, classify_queue_id};
+        use crate::node_runtime_core::bft_action_validation::{QueueIdStatus, classify_queue_id};
         let entry = candidate
             .as_ref()
             .ok_or(WorkError::Invalid("missing Node pending owner"))?;

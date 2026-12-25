@@ -10,18 +10,46 @@ pub use actions::NodeBftPaidProposalV3;
 pub(crate) use actions::assert_retained_window_selection;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use actions::prefix_layout_by;
-use oasis7_node_network::node_bft_v3_completions as completions;
 pub(crate) use oasis7_node_network::node_bft_v3_private_exchange as private_exchange;
+use oasis7_node_types::node_bft_v3_completions as completions;
 pub(super) fn validate_single_action(action: &crate::NodeConsensusAction) -> Result<(), NodeError> {
     actions::validate_single_action(action)
 }
-#[path = "node_bft_v3_membership.rs"]
-mod membership;
+mod membership {
+    use super::SelectedNodeBftConfigV3;
+    use crate::{NodeBftExecutionCommitResultV3, NodeError};
+    use oasis7_consensus::tendermint_v3::BftHeaderHeightScheduleV3;
+    use oasis7_protected_bft::protected_bft_v3::{BftSignerCheckpointV3, BftSignerLeaseV3};
+
+    pub(super) fn active_key(
+        selected: &SelectedNodeBftConfigV3,
+        schedule: &BftHeaderHeightScheduleV3,
+    ) -> Option<String> {
+        oasis7_node_types::node_bft_v3_membership::active_key(&selected.binding, schedule)
+    }
+
+    pub(super) fn install(
+        selected: &SelectedNodeBftConfigV3,
+        schedule: &BftHeaderHeightScheduleV3,
+        result: &NodeBftExecutionCommitResultV3,
+        lease: &mut dyn BftSignerLeaseV3,
+        checkpoint: &mut BftSignerCheckpointV3,
+    ) -> Result<(), NodeError> {
+        oasis7_node_types::node_bft_v3_membership::install(
+            selected.membership_enabled,
+            &selected.binding,
+            schedule,
+            result,
+            lease,
+            checkpoint,
+        )
+    }
+}
 #[path = "node_bft_v3_rotation.rs"]
 mod rotation;
 #[path = "node_bft_v3_startup.rs"]
 mod startup;
-pub(crate) use oasis7_node_network::node_bft_v3_successor_rotation as successor_rotation;
+pub(crate) use oasis7_node_types::node_bft_v3_successor_rotation as successor_rotation;
 #[path = "node_bft_v3_worker.rs"]
 mod worker;
 pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
@@ -113,29 +141,7 @@ fn stage_trace_keeps_recent_entries_without_misattributing_evicted_exits() {
     );
     assert_eq!(record.elapsed_ms, Some(15));
 }
-/// Bounded diagnostic facts from the worker's verified checkpoint and opaque schedule.
-/// No private journal, payload, credential or raw provider error is exposed.
-/// A reader must not interpret these historical facts as signing permission.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct NodeBftObservationV1 {
-    pub observed_at_unix_ms: i64,
-    pub world_id: String,
-    pub chain_id: String,
-    pub operator_instance_id: String,
-    pub authority_epoch: u64,
-    pub height: u64,
-    pub round: u64,
-    pub active_set_hash: String,
-    pub pending_set_hash: Option<String>,
-    pub binding_digest: String,
-    pub checkpoint_revision: u64,
-    pub observed_lease_generation: u64,
-    pub window_start_height: u64,
-    pub committed_window_heights: usize,
-    pub pending_driver_apply: bool,
-    pub last_applied_height: Option<u64>,
-    pub last_applied_header_id: Option<String>,
-}
+pub use oasis7_node_types::NodeBftObservationV1;
 pub(super) fn error(reason: impl Into<String>) -> NodeError {
     NodeError::Consensus {
         reason: reason.into(),

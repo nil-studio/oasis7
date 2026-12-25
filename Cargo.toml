@@ -71,6 +71,7 @@ members = [
     "crates/oasis7_node",
     "crates/oasis7_node_network",
     "crates/oasis7_node_replication",
+    "crates/oasis7_node_types",
     "crates/pixel_world_bridge",
     "crates/oasis7_bft_protocol",
     "crates/oasis7_protected_bft",
