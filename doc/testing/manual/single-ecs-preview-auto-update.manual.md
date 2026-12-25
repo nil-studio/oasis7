@@ -286,7 +286,7 @@ DevLocal participant 的 prepare、身份快照、finalize、原 genesis 绑定�
 
 ## 打包与缓存诊断
 
-ECS 包保留同 source 的四个运行程序、Web、Skill、BUILDINFO、manifest、兼容输入证明和完整校验和，不包含世界、身份密钥或自动初始化操作。Actions artifact 作为构建诊断及来源证据保留，不再作为日常人工转包入口。`native_build_jobs=1/2` 与受控测量仅用于同 SHA 构建诊断，测量任务不推进频道。`ecs-native-timings` 记录 Cargo timing、耗时、CPU、RSS、主机/cgroup 内存及缓存观测；缺失指标保持未知，不能把最大单进程 RSS 当总内存峰值。
+ECS 包保留同 source 的四个运行程序、Web、Skill、BUILDINFO、manifest、兼容输入证明和完整校验和，不包含世界、身份密钥或自动初始化操作。Actions artifact 作为构建诊断及来源证据保留，不再作为日常人工转包入口。`native_build_jobs=1/2/4`（默认 `4`）与受控测量仅用于同 SHA 构建诊断，测量任务不推进频道。`ecs-native-timings` 记录 Cargo timing、耗时、CPU、RSS、主机/cgroup 内存及缓存观测；缺失指标保持未知，不能把最大单进程 RSS 当总内存峰值。
 
 Retain actual trusted main native producer and compatible consumer run/job links, requested/restored keys, cache-hit, Cargo unit Fresh/rebuilt, transfer durations, and raw/compressed bytes. Inspect cache reports in `ecs-native-timings`; a cache miss or rejection must still perform the full native build. Exercise added, removed and renamed source inputs for conservative invalidation. Limits are 6 GiB logical staging, 6 GiB remote main family and two compatible generations; inventory failures or exhausted limits skip saving.
 

@@ -840,6 +840,88 @@ class RealCargoArchiveTests(unittest.TestCase):
             ecs._prune_closed_custom_build_observers(checkout, pm_state, pm_tracker)
             self.assertEqual(pm_state['input_owners']['base/Cargo.toml'], ['base/build.rs'])
 
+    def test_fixed_rustc_gate_and_profile_config_preserve_freshness_across_job_counts_and_probe(self):
+        pkg_spec = importlib.util.spec_from_file_location('package_ecs', ROOT / 'scripts/package-ecs.py')
+        package_ecs = importlib.util.module_from_spec(pkg_spec)
+        pkg_spec.loader.exec_module(package_ecs)
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            checkout, target, cache = base / 'checkout', base / 'checkout/target', base / 'cache'
+            runner_temp = base / 'runner-temp'
+            runner_temp.mkdir()
+            sources = {
+                'Cargo.toml': '[workspace]\nmembers=["oasis7_runtime_kernel", "oasis7_game_client"]\nresolver="2"\n'
+                              '[profile.ecs]\ninherits="release"\nopt-level=3\nlto=false\ncodegen-units=16\n',
+                'oasis7_runtime_kernel/Cargo.toml': '[package]\nname="oasis7_runtime_kernel"\nversion="0.1.0"\nedition="2021"\n',
+                'oasis7_runtime_kernel/src/lib.rs': 'pub fn hot() -> u32 { 42 }\n',
+                'oasis7_game_client/Cargo.toml': (
+                    '[package]\nname="oasis7_game_client"\nversion="0.1.0"\nedition="2021"\n'
+                    '[dependencies]\noasis7_runtime_kernel={path="../oasis7_runtime_kernel"}\n'
+                ),
+                'oasis7_game_client/src/lib.rs': 'pub fn run() -> u32 { oasis7_runtime_kernel::hot() }\n',
+                'oasis7_game_client/src/bin/oasis7_game_client.rs': 'fn main() { println!("{}", oasis7_game_client::run()); }\n',
+                'oasis7_game_client/examples/cold_entry_probe.rs': 'fn main() { assert_eq!(oasis7_game_client::run(), 42); }\n',
+            }
+            for name, content in sources.items():
+                path = checkout / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            toolchain = tomllib.loads((ROOT / 'rust-toolchain.toml').read_text())['toolchain']['channel']
+            raw_env = dict(os.environ, CARGO_INCREMENTAL='0', RUSTUP_TOOLCHAIN=toolchain, RUNNER_TEMP=str(runner_temp))
+            raw_env.pop('CARGO_TARGET_DIR', None)
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=checkout,
+                           env=raw_env, check=True, capture_output=True)
+
+            cfg = package_ecs.ecs_cargo_config_args('speed')
+            main_cmd = ['cargo', 'build', '--offline', '--locked', '--profile', 'ecs', *cfg,
+                        '-p', 'oasis7_game_client', '--bin', 'oasis7_game_client', '--target-dir', str(target)]
+            probe_cmd = ['cargo', 'build', '--offline', '--locked', '--profile', 'ecs', *cfg,
+                         '-p', 'oasis7_game_client', '--example', 'cold_entry_probe', '--target-dir', str(target)]
+
+            with patch.object(ecs, 'ROOT', checkout):
+                env4 = dict(package_ecs.prepare_compiler_environment(raw_env, root=checkout), CARGO_BUILD_JOBS='4')
+                producer_state = base / 'producer/state.json'
+                import contextlib, io as _io
+                captured = _io.StringIO()
+                with contextlib.redirect_stdout(captured):
+                    ecs.build(main_cmd, env4, producer_state)
+                self.assertNotIn('jobserver', captured.getvalue())
+                producer = json.loads(producer_state.with_name('ecs-units.json').read_text())
+                self.assertEqual((producer['fresh'], producer['rebuilt']), (0, 3))
+                units_by_name = {u['target']['name']: u for u in producer['units']}
+                self.assertEqual(units_by_name['oasis7_runtime_kernel']['profile']['opt_level'], '3')
+                self.assertEqual(units_by_name['oasis7_game_client']['profile']['opt_level'], '2')
+
+                # Probe with identical config + fixed wrapper reuses 100% of library units without rebuilding.
+                probe_state = base / 'probe/state.json'
+                ecs.build(probe_cmd, env4, probe_state)
+                probe_units = {
+                    (u['target']['name'], tuple(u['target']['kind'])): u['fresh']
+                    for u in json.loads(probe_state.with_name('ecs-units.json').read_text())['units']
+                }
+                self.assertTrue(probe_units[('oasis7_runtime_kernel', ('lib',))])
+                self.assertTrue(probe_units[('oasis7_game_client', ('lib',))])
+
+                # Stage archive, wipe target + gate dir, restore, and build under jobs=2 and jobs=1 -> 100% Fresh.
+                with patch.object(ecs, 'identity', return_value={'key': KEY}), \
+                     patch.object(ecs, 'api_client', return_value=(maintenance, capacity_api())):
+                    staged = {'save': False}
+                    ecs.stage_cache(SimpleNamespace(cache=cache, state=producer_state, preview=True),
+                                    10_000_000_000, staged)
+                self.assertIs(staged.get('would_save'), True, staged)
+                shutil.rmtree(target)
+                shutil.rmtree(runner_temp / 'oasis7-ecs-rustc-gate', ignore_errors=True)
+                restored = {}
+                ecs.restore_cache(SimpleNamespace(cache=cache, requested_key=KEY,
+                                                  matched_key=KEY, cache_hit='true'), restored)
+                self.assertTrue(restored['restored'], restored)
+                for jobs in ('2', '1'):
+                    env_j = dict(package_ecs.prepare_compiler_environment(raw_env, root=checkout), CARGO_BUILD_JOBS=jobs)
+                    c_state = base / f'consumer-{jobs}/state.json'
+                    ecs.build(main_cmd, env_j, c_state)
+                    c_doc = json.loads(c_state.with_name('ecs-units.json').read_text())
+                    self.assertEqual((c_doc['fresh'], c_doc['rebuilt']), (3, 0), (jobs, c_doc))
+
 
 if __name__ == '__main__':
     unittest.main()
