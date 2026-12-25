@@ -95,6 +95,10 @@ fn collect_foreground_materials(
         .collect()
 }
 
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
+}
+
 fn build_secondary_metrics(
     input: &StarterCognitiveFoldingInputV1<'_>,
     owner_id: Option<&str>,
@@ -103,15 +107,15 @@ fn build_secondary_metrics(
     let account_balance = agent_id
         .and_then(|aid| input.state.main_token_balances.get(aid))
         .or_else(|| owner_id.and_then(|oid| input.state.main_token_balances.get(oid)));
-    let restricted_claim_balance = account_balance
-        .map(|b| b.restricted_starter_claim_balance)
+    let restricted_claim_balance: u128 = account_balance
+        .map(|b| into_u128(b.restricted_starter_claim_balance))
         .or_else(|| {
             agent_id
                 .and_then(|aid| input.state.starter_oc_claims.get(aid))
-                .map(|claim| claim.amount)
+                .map(|claim| into_u128(claim.amount))
         })
         .unwrap_or(0);
-    let liquid_oc_balance = account_balance.map_or(0, |b| b.liquid_balance);
+    let liquid_oc_balance: u128 = account_balance.map_or(0, |b| into_u128(b.liquid_balance));
     let consumes_claim = input
         .selected_candidate_consumes
         .contains(&SecondaryMetricKindV1::RestrictedSlot1Claim);
@@ -238,7 +242,7 @@ fn build_secondary_metrics(
             SecondaryMetricKindV1::RestrictedSlot1Claim,
             "restricted_slot_1_claim",
             "Restricted Slot-1 Claim",
-            restricted_claim_balance,
+            u64::try_from(restricted_claim_balance).unwrap_or(u64::MAX),
             None,
             claim_elevated,
             claim_reason,
@@ -247,7 +251,7 @@ fn build_secondary_metrics(
             SecondaryMetricKindV1::LiquidOc,
             "liquid_oc",
             "Liquid OC",
-            liquid_oc_balance,
+            u64::try_from(liquid_oc_balance).unwrap_or(u64::MAX),
             None,
             liquid_elevated,
             liquid_reason,
