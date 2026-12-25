@@ -995,5 +995,314 @@ class ThreeTierGovernanceReportTests(unittest.TestCase):
             self.assertEqual(rep_ok["layer2_design_and_trace"]["professional_to_layer2_coverage_pct"], 100.0)
 
 
+    def test_ci_tests_sh_pure_package_list_addition_is_low_signal_while_shell_logic_edit_is_high_signal(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            _write_minimal_boundary_script(root)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/oasis7_node"]\n', encoding="utf-8")
+            cdir = root / "crates/oasis7_node/src"
+            cdir.mkdir(parents=True)
+            (root / "crates/oasis7_node/Cargo.toml").write_text(
+                '[package]\nname = "oasis7_node"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            (cdir / "lib.rs").write_text("pub fn node_ok() {}\n", encoding="utf-8")
+
+            scripts_dir = root / "scripts"
+            scripts_dir.mkdir(parents=True, exist_ok=True)
+            ci_tests_path = scripts_dir / "ci-tests.sh"
+            ci_tests_path.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n\n"
+                "run_oasis7_workspace_support_crate_tests() {\n"
+                "  cargo test --workspace \\\n"
+                "    -p oasis7_node \\\n"
+                "    --lib\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "seed ci-tests baseline"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            eng_dir = root / "doc/engineering/workflow"
+            eng_dir.mkdir(parents=True)
+            (eng_dir / "ci.prd.md").write_text(
+                "# CI PRD\n\n"
+                "### REQ-CI-TESTS-001\n"
+                f"Trace ID: {ID_PROD_1}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：已验证\n"
+                "- 实现与验证依据：[`scripts/ci-tests.sh`](../../../scripts/ci-tests.sh)\n"
+                f"- 核对日期与基线：`2026-12-24`；基线 `nil-studio/oasis7@{base_sha}`；环境 CI；验收 通过\n",
+                encoding="utf-8",
+            )
+            (eng_dir / "ci.design.md").write_text(
+                f"# CI Design\nTrace refs: {ID_PROD_1}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "add verified ci-tests card"], cwd=root, check=True)
+
+            # 1) Pure support-crate package list addition inside run_oasis7_workspace_support_crate_tests() -> low_signal
+            ci_tests_path.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n\n"
+                "run_oasis7_workspace_support_crate_tests() {\n"
+                "  cargo test --workspace \\\n"
+                "    -p oasis7_node \\\n"
+                "    -p oasis7_split_helper \\\n"
+                "    --lib\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "scripts/ci-tests.sh"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "register split crate in ci-tests"], cwd=root, check=True)
+
+            rep_low = three_tier.build_three_tier_report(root)
+            vs_low = rep_low["verification_and_signoff"]
+            self.assertEqual(vs_low["verified_stale_cards_count"], 1)
+            self.assertEqual(vs_low["verified_low_signal_drift_cards_count"], 1)
+            self.assertEqual(vs_low["verified_high_signal_stale_cards_count"], 0)
+            self.assertEqual(
+                vs_low["verified_stale_cards"][0]["staleness_signal"],
+                "low_signal_registry_or_test_only",
+            )
+
+            # 2) Modifying shell logic in ci-tests.sh escalates to high_signal
+            ci_tests_path.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n\n"
+                "run_oasis7_workspace_support_crate_tests() {\n"
+                "  cargo test --workspace --locked \\\n"
+                "    -p oasis7_node \\\n"
+                "    -p oasis7_split_helper \\\n"
+                "    --lib\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "scripts/ci-tests.sh"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "change cargo flags in ci-tests"], cwd=root, check=True)
+
+            rep_high = three_tier.build_three_tier_report(root)
+            vs_high = rep_high["verification_and_signoff"]
+            self.assertEqual(vs_high["verified_high_signal_stale_cards_count"], 1)
+            self.assertEqual(vs_high["verified_low_signal_drift_cards_count"], 0)
+            self.assertEqual(vs_high["verified_stale_cards"][0]["staleness_signal"], "high_signal")
+
+    def test_active_code_epic_defers_unlogged_card_until_code_closeout_and_audits_open_pr_slice_drift(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            _write_minimal_boundary_script(root)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/oasis7_node"]\n', encoding="utf-8")
+            cdir = root / "crates/oasis7_node/src"
+            cdir.mkdir(parents=True)
+            (root / "crates/oasis7_node/Cargo.toml").write_text(
+                '[package]\nname = "oasis7_node"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            (cdir / "lib.rs").write_text("pub fn wave0() {}\n", encoding="utf-8")
+
+            prod_dir = root / "doc/product/demo"
+            prod_dir.mkdir(parents=True)
+            (prod_dir / "leaf.prd.md").write_text(
+                "# Leaf PRD\n\n"
+                "### REQ-EPIC-ACTIVE-001\n"
+                f"Trace ID: {ID_PROD_1}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：部分实现\n"
+                "- 实现与验证依据：早期基础实现\n"
+                "- 核对日期与基线：2026-12-20\n"
+                "- 剩余范围：待 Wave 2 合入\n\n"
+                "### REQ-EPIC-HANDOFF-002\n"
+                f"Trace ID: {ID_PROD_2}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：部分实现\n"
+                "- 实现与验证依据：早期基础实现\n"
+                "- 核对日期与基线：2026-12-20\n"
+                "- 剩余范围：待真机试玩验收\n",
+                encoding="utf-8",
+            )
+            design_dir = root / "doc/world-runtime"
+            design_dir.mkdir(parents=True)
+            (design_dir / "leaf.design.md").write_text(
+                f"# Design\nTrace refs: {ID_PROD_1}, {ID_PROD_2}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init epic leaf docs"], cwd=root, check=True)
+
+            # Merged business PR #501 under active code Epic #700
+            (cdir / "lib.rs").write_text("pub fn wave1() {}\n", encoding="utf-8")
+            subprocess.run(["git", "add", "crates/oasis7_node/src/lib.rs"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "feat: dark slice wave 1 (#501)"], cwd=root, check=True)
+            sha_501 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            # Merged business PR #502 referencing playtest-only issue #701 (type:test -> must NOT defer card sync)
+            (cdir / "lib.rs").write_text("pub fn wave2() {}\n", encoding="utf-8")
+            subprocess.run(["git", "add", "crates/oasis7_node/src/lib.rs"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "feat: cutover slice (#502)"], cwd=root, check=True)
+            sha_502 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            issues_path = root / "issues.json"
+            open_prs_path = root / "open_prs.json"
+            merged_prs_path = root / "merged_prs.json"
+            issues_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "number": 700,
+                            "state": "OPEN",
+                            "title": "[Epic] Active multi-wave implementation",
+                            "labels": [{"name": "type:code"}, {"name": "implementation:active"}],
+                        },
+                        {
+                            "number": 701,
+                            "state": "OPEN",
+                            "title": "[Playtest] Code complete, awaiting L4B verification",
+                            "labels": [{"name": "type:test"}],
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            open_prs_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "number": 601,
+                            "title": "chore(ci): [Slice: Chore] missing body slice metadata",
+                            "isDraft": False,
+                            "user": {"login": "alice"},
+                            "labels": [{"name": "pr-boundary-override"}],
+                            "body": "## Summary\nMissing Slice-Type field in body.\n",
+                        },
+                        {
+                            "number": 602,
+                            "title": "[Slice: Bugfix] feat(viewer): smuggle feature under bugfix slice",
+                            "isDraft": False,
+                            "user": {"login": "bob"},
+                            "labels": [],
+                            "body": "- Slice-Type: Bugfix\n- Allowed-Crates: oasis7_viewer\n",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            merged_prs_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "number": 501,
+                            "title": "feat(node): [Slice: Dark] land wave 1 (#700)",
+                            "merged_at": "2026-12-24T01:00:00Z",
+                            "merge_commit_sha": sha_501,
+                            "base": {"ref": "main"},
+                            "body": f"- Slice-Type: Dark\n- Related-Issue: #700\n- Trace-Refs: {ID_PROD_1}\n",
+                        },
+                        {
+                            "number": 502,
+                            "title": "feat(node): [Slice: Cutover] land final cutover",
+                            "merged_at": "2026-12-24T02:00:00Z",
+                            "merge_commit_sha": sha_502,
+                            "base": {"ref": "main"},
+                            "body": f"- Slice-Type: Cutover\n- Refs #701\n- Trace-Refs: {ID_PROD_2}\n",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            out_json = io.StringIO()
+            with redirect_stdout(out_json):
+                rc = three_tier.main(
+                    [
+                        "--repo-root",
+                        str(root),
+                        "--format",
+                        "json",
+                        "--github-issues-json",
+                        str(issues_path),
+                        "--github-prs-json",
+                        str(open_prs_path),
+                        "--github-merged-prs-json",
+                        str(merged_prs_path),
+                        "--strict",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            rep = json.loads(out_json.getvalue())
+            gh = rep["layer3_execution_and_code"]["github_governance"]
+            self.assertEqual(gh["open_prs_missing_body_slice_type"], [601])
+            self.assertEqual(gh["open_prs_feat_on_bugfix_slice"], [602])
+
+            vs = rep["verification_and_signoff"]
+            self.assertEqual(vs["recent_business_in_progress_epic_cards_count"], 1)
+            self.assertEqual(
+                vs["recent_business_in_progress_epic_cards"][0]["card_title"],
+                "REQ-EPIC-ACTIVE-001",
+            )
+            self.assertEqual(
+                vs["recent_business_in_progress_epic_cards"][0]["unlogged_prs"][0]["active_epic_issues"],
+                [700],
+            )
+            self.assertEqual(vs["recent_business_unlogged_cards_count"], 1)
+            self.assertEqual(
+                vs["recent_business_unlogged_cards"][0]["card_title"],
+                "REQ-EPIC-HANDOFF-002",
+            )
+
+            out_txt = io.StringIO()
+            with redirect_stdout(out_txt):
+                rc_txt = three_tier.main(
+                    [
+                        "--repo-root",
+                        str(root),
+                        "--signoff-candidates",
+                        "--github-issues-json",
+                        str(issues_path),
+                        "--github-prs-json",
+                        str(open_prs_path),
+                        "--github-merged-prs-json",
+                        str(merged_prs_path),
+                    ]
+                )
+            self.assertEqual(rc_txt, 0)
+            rendered_txt = out_txt.getvalue()
+            self.assertIn("missing-body-slice=1, feat-on-bugfix=1", rendered_txt)
+            self.assertIn("unlogged-cards=1, in-progress-epic-cards=1", rendered_txt)
+            self.assertIn("In-Progress Epic Business PR Cards (deferred until code closeout):", rendered_txt)
+            self.assertIn("[IN_PROGRESS_EPIC:", rendered_txt)
+
+            # Once Epic #700 closes, PR #501 immediately surfaces in recent_business_unlogged_cards.
+            issues_path.write_text("[]", encoding="utf-8")
+            out_closed = io.StringIO()
+            with redirect_stdout(out_closed):
+                three_tier.main(
+                    [
+                        "--repo-root",
+                        str(root),
+                        "--format",
+                        "json",
+                        "--github-issues-json",
+                        str(issues_path),
+                        "--github-prs-json",
+                        str(open_prs_path),
+                        "--github-merged-prs-json",
+                        str(merged_prs_path),
+                    ]
+                )
+            rep_closed = json.loads(out_closed.getvalue())
+            vs_closed = rep_closed["verification_and_signoff"]
+            self.assertEqual(vs_closed["recent_business_in_progress_epic_cards_count"], 0)
+            self.assertEqual(vs_closed["recent_business_unlogged_cards_count"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

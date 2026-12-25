@@ -144,6 +144,7 @@ def classify_ci_control_plane_surface(
     *,
     dynamic_only_policy_change: bool = False,
     surface4_sync_only_change: bool = False,
+    surface5_ring_sync_only_change: bool = False,
 ) -> str:
     """Classify a repo-relative path into one of the 5 CI control-plane lock surfaces (or '' if unlocked)."""
     norm = path.strip("/")
@@ -171,6 +172,8 @@ def classify_ci_control_plane_surface(
         or norm.startswith(_SURFACE_4_FROZEN_PREFIXES)
     ):
         return "surface-4:frozen-ci-engine-entrypoints"
+    if norm == "scripts/check-pr-boundaries.sh" and (surface4_sync_only_change or surface5_ring_sync_only_change):
+        return ""
     if norm in _SURFACE_5_BOUNDARY_SELF:
         return "surface-5:boundary-gate-self"
     if (
@@ -185,7 +188,14 @@ _MAX_SURFACE4_BLOB_BYTES = 4_194_304
 _HEX64_PIN_RE = re.compile(r"^[0-9a-f]{64}$")
 _CRATE_DIR_RE = re.compile(r"^crates/[a-z0-9_]+$")
 _PKG_NAME_RE = re.compile(r"^[a-z0-9_]+$")
+_DEP_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 _CI_TESTS_PKG_LINE_RE = re.compile(r"^    -p ([a-z0-9_]+) \\$")
+_CRATE_RING_FN_RE = re.compile(r"^crate_to_ring_static\(\)\s*\{([\s\S]*?)^\}", re.MULTILINE)
+_CRATE_RING_BODY_LINE_RE = re.compile(
+    r'^(?:case\s+"\$1"\s+in|esac|;;|echo\s+(?:[0-3]|-1)'
+    r'|(?:\*|[A-Za-z0-9_*.-]+(?:\s*\|\s*[A-Za-z0-9_*.-]+)*)\)(?:\s*echo\s+(?:[0-3]|-1)\s*;;)?)$'
+)
+_CRATE_RING_ARM_RE = re.compile(r"(?:^|;;|\bin)\s*([^()\n;]+?)\)\s*echo\s+([0-3])\s*;;", re.MULTILINE)
 
 
 def _reject_nonfinite_json(_token: str) -> Any:
@@ -454,7 +464,12 @@ def is_surface4_dual_write_sync_only_change(
     if slice_type not in ("Dark", "Adapter", "Cutover", "Bugfix", "Chore"):
         return False
     norm = path.strip("/")
-    if norm not in ("scripts/ci-required-scope.json", "scripts/cargo-dev-architecture.json", "scripts/ci-tests.sh"):
+    if norm not in (
+        "scripts/ci-required-scope.json",
+        "scripts/cargo-dev-architecture.json",
+        "scripts/ci-tests.sh",
+        "scripts/check-pr-boundaries.sh",
+    ):
         return False
     eff_changed = changed_paths if changed_paths is not None else set(_changed_paths_between(repo_root, base_sha, head_sha))
     eff_new_pkgs = new_pkgs if new_pkgs is not None else _newly_added_workspace_pkgs_between(repo_root, base_sha, head_sha)
@@ -605,11 +620,12 @@ def is_surface4_dual_write_sync_only_change(
             norm_head["feature_policy"] = copy.deepcopy(b_fp)
             synced = True
 
-        if eff_new_pkgs:
-            b_rules = norm_base.get("rules")
-            h_rules = norm_head.get("rules")
-            if type(b_rules) is list and type(h_rules) is list and len(b_rules) == len(h_rules):
-                for b_rule, h_rule in zip(b_rules, h_rules):
+        b_rules = norm_base.get("rules")
+        h_rules = norm_head.get("rules")
+        allow_monotonic_forb = (slice_type == "Chore")
+        if type(b_rules) is list and type(h_rules) is list and len(h_rules) >= len(b_rules):
+            if allow_monotonic_forb or eff_new_pkgs:
+                for b_rule, h_rule in zip(b_rules, h_rules[: len(b_rules)]):
                     if type(b_rule) is dict and type(h_rule) is dict:
                         b_forb = b_rule.get("forbidden")
                         h_forb = h_rule.get("forbidden")
@@ -617,13 +633,60 @@ def is_surface4_dual_write_sync_only_change(
                             ok_sub, did_add = _is_additive_subsequence(
                                 b_forb,
                                 h_forb,
-                                lambda item: type(item) is dict and item.keys() == {"name"} and type(item.get("name")) is str and item["name"] in eff_new_pkgs,
+                                lambda item: (
+                                    type(item) is dict
+                                    and item.keys() == {"name"}
+                                    and type(item.get("name")) is str
+                                    and (
+                                        (allow_monotonic_forb and _DEP_NAME_RE.fullmatch(item["name"]) is not None)
+                                        or item["name"] in eff_new_pkgs
+                                    )
+                                ),
                             )
                             if not ok_sub:
                                 return False
                             if did_add:
                                 h_rule["forbidden"] = copy.deepcopy(b_forb)
                                 synced = True
+            if len(h_rules) > len(b_rules):
+                if not eff_new_pkgs:
+                    return False
+                existing_keys = {
+                    r.get("key") for r in b_rules if type(r) is dict and type(r.get("key")) is str
+                }
+                for new_rule in h_rules[len(b_rules) :]:
+                    if (
+                        type(new_rule) is not dict
+                        or type(new_rule.get("key")) is not str
+                        or not new_rule["key"].strip()
+                        or new_rule["key"] in existing_keys
+                        or type(new_rule.get("roots")) is not list
+                        or not new_rule["roots"]
+                        or not all(
+                            type(rt) is dict
+                            and type(rt.get("name")) is str
+                            and rt["name"] in eff_new_pkgs
+                            and rt.get("source") is None
+                            for rt in new_rule["roots"]
+                        )
+                        or type(new_rule.get("exceptions")) is not list
+                        or len(new_rule["exceptions"]) != 0
+                        or type(new_rule.get("kinds")) is not list
+                        or "normal" not in new_rule["kinds"]
+                        or type(new_rule.get("forbidden")) is not list
+                        or not new_rule["forbidden"]
+                        or not all(
+                            type(x) is dict
+                            and x.keys() == {"name"}
+                            and type(x.get("name")) is str
+                            and _DEP_NAME_RE.fullmatch(x["name"]) is not None
+                            for x in new_rule["forbidden"]
+                        )
+                    ):
+                        return False
+                    existing_keys.add(new_rule["key"])
+                norm_head["rules"] = norm_head["rules"][: len(b_rules)]
+                synced = True
 
         return synced and _json_exact_equal(norm_base, norm_head)
 
@@ -667,6 +730,72 @@ def is_surface4_dual_write_sync_only_change(
                     return False
                 added += 1
         return bi == len(b_lines) and added > 0
+
+    if norm == "scripts/check-pr-boundaries.sh":
+        if not eff_new_pkgs:
+            return False
+        b_raw = _git_blob_bytes(
+            repo_root, base_sha, norm, allowed_modes=("100755", "100644"), max_bytes=_MAX_SURFACE4_BLOB_BYTES
+        )
+        h_raw = _git_blob_bytes(
+            repo_root, head_sha, norm, allowed_modes=("100755",), max_bytes=_MAX_SURFACE4_BLOB_BYTES
+        )
+        if b_raw is None or h_raw is None:
+            return False
+        try:
+            base_txt = b_raw.decode("utf-8", errors="strict")
+            head_txt = h_raw.decode("utf-8", errors="strict")
+        except UnicodeDecodeError:
+            return False
+        b_matches = list(_CRATE_RING_FN_RE.finditer(base_txt))
+        h_matches = list(_CRATE_RING_FN_RE.finditer(head_txt))
+        if len(b_matches) != 1 or len(h_matches) != 1:
+            return False
+        if _CRATE_RING_FN_RE.sub("__CRATE_TO_RING_STATIC__", base_txt) != _CRATE_RING_FN_RE.sub("__CRATE_TO_RING_STATIC__", head_txt):
+            return False
+
+        def _parse_arms(fn_body: str) -> list[tuple[int, list[str]]] | None:
+            joined = re.sub(r"\\\r?\n\s*", "", fn_body)
+            for raw_line in joined.splitlines():
+                stripped = raw_line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if not _CRATE_RING_BODY_LINE_RE.match(stripped):
+                    return None
+            arms: list[tuple[int, list[str]]] = []
+            for arm in _CRATE_RING_ARM_RE.finditer(joined):
+                raw_pats = arm.group(1).strip()
+                if raw_pats == "*":
+                    continue
+                pats = [pt.strip() for pt in raw_pats.split("|") if pt.strip()]
+                if not pats:
+                    return None
+                arms.append((int(arm.group(2)), pats))
+            return arms if [r for r, _ in arms] == [0, 1, 2, 3] else None
+
+        b_arms = _parse_arms(b_matches[0].group(1))
+        h_arms = _parse_arms(h_matches[0].group(1))
+        if b_arms is None or h_arms is None:
+            return False
+        all_head_pats = [pt for _, pats in h_arms for pt in pats]
+        if len(all_head_pats) != len(set(all_head_pats)):
+            return False
+        added_any = False
+        for (b_ring, b_pats), (h_ring, h_pats) in zip(b_arms, h_arms):
+            if b_ring != h_ring:
+                return False
+            if b_pats == h_pats:
+                continue
+            ok_sub, did_add = _is_additive_subsequence(
+                b_pats,
+                h_pats,
+                lambda pat: _PKG_NAME_RE.fullmatch(pat) is not None and pat in eff_new_pkgs,
+            )
+            if not ok_sub:
+                return False
+            if did_add:
+                added_any = True
+        return added_any
 
     return False
 

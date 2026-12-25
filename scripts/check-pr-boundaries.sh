@@ -423,7 +423,7 @@ is_surface4_dual_write_sync_only_change() {
     *) return 1 ;;
   esac
   case "$target_path" in
-    scripts/ci-required-scope.json|scripts/cargo-dev-architecture.json|scripts/ci-tests.sh) ;;
+    scripts/ci-required-scope.json|scripts/cargo-dev-architecture.json|scripts/ci-tests.sh|scripts/check-pr-boundaries.sh) ;;
     *) return 1 ;;
   esac
   command -v python3 >/dev/null 2>&1 || return 1
@@ -444,7 +444,14 @@ MAX_BLOB_BYTES = 4_194_304
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 CRATE_DIR_RE = re.compile(r"^crates/[a-z0-9_]+$")
 PKG_NAME_RE = re.compile(r"^[a-z0-9_]+$")
+DEP_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 CI_TESTS_PKG_LINE_RE = re.compile(r"^    -p ([a-z0-9_]+) \\$")
+CRATE_RING_FN_RE = re.compile(r"^crate_to_ring_static\(\)\s*\{([\s\S]*?)^\}", re.MULTILINE)
+CRATE_RING_BODY_LINE_RE = re.compile(
+    r"^(?:case\s+\x22\$1\x22\s+in|esac|;;|echo\s+(?:[0-3]|-1)"
+    r"|(?:\*|[A-Za-z0-9_*.-]+(?:\s*\|\s*[A-Za-z0-9_*.-]+)*)\)(?:\s*echo\s+(?:[0-3]|-1)\s*;;)?)$"
+)
+CRATE_RING_ARM_RE = re.compile(r"(?:^|;;|\bin)\s*([^()\n;]+?)\)\s*echo\s+([0-3])\s*;;", re.MULTILINE)
 
 
 def _reject_nonfinite(_token: str):
@@ -788,7 +795,49 @@ def _verify_feature_policy_sync(b_fp, h_fp, changed_set: set[str]) -> bool:
     return did_transition
 
 
-def _verify_arch_json(base_rev: str, head_rev: str) -> bool:
+def _is_valid_appended_new_pkg_arch_rule(rule, new_pkgs: set[str], existing_keys: set[str]) -> bool:
+    if type(rule) is not dict:
+        return False
+    rkey = rule.get("key")
+    if type(rkey) is not str or not rkey.strip() or rkey in existing_keys:
+        return False
+    roots = rule.get("roots")
+    if (
+        type(roots) is not list
+        or not roots
+        or not all(
+            type(rt) is dict
+            and type(rt.get("name")) is str
+            and rt["name"] in new_pkgs
+            and rt.get("source") is None
+            for rt in roots
+        )
+    ):
+        return False
+    exceptions = rule.get("exceptions")
+    if type(exceptions) is not list or len(exceptions) != 0:
+        return False
+    kinds = rule.get("kinds")
+    if type(kinds) is not list or "normal" not in kinds:
+        return False
+    forb = rule.get("forbidden")
+    if (
+        type(forb) is not list
+        or not forb
+        or not all(
+            type(item) is dict
+            and item.keys() == {"name"}
+            and type(item.get("name")) is str
+            and DEP_NAME_RE.fullmatch(item["name"]) is not None
+            for item in forb
+        )
+    ):
+        return False
+    existing_keys.add(rkey)
+    return True
+
+
+def _verify_arch_json(base_rev: str, head_rev: str, slice_type: str) -> bool:
     new_pkgs = _newly_added_workspace_pkgs(base_rev, head_rev)
     changed_set = set(_changed_paths(base_rev, head_rev))
     base_doc = _load_json_dict(base_rev, "scripts/cargo-dev-architecture.json")
@@ -807,11 +856,12 @@ def _verify_arch_json(base_rev: str, head_rev: str) -> bool:
         norm_head["feature_policy"] = copy.deepcopy(b_fp)
         synced = True
 
-    if new_pkgs:
-        b_rules = norm_base.get("rules")
-        h_rules = norm_head.get("rules")
-        if type(b_rules) is list and type(h_rules) is list and len(b_rules) == len(h_rules):
-            for b_rule, h_rule in zip(b_rules, h_rules):
+    b_rules = norm_base.get("rules")
+    h_rules = norm_head.get("rules")
+    allow_monotonic_forb = (slice_type == "Chore")
+    if type(b_rules) is list and type(h_rules) is list and len(h_rules) >= len(b_rules):
+        if allow_monotonic_forb or new_pkgs:
+            for b_rule, h_rule in zip(b_rules, h_rules[: len(b_rules)]):
                 if type(b_rule) is dict and type(h_rule) is dict:
                     b_forb = b_rule.get("forbidden")
                     h_forb = h_rule.get("forbidden")
@@ -819,13 +869,32 @@ def _verify_arch_json(base_rev: str, head_rev: str) -> bool:
                         ok_sub, did_add = _is_additive_subsequence(
                             b_forb,
                             h_forb,
-                            lambda item: type(item) is dict and item.keys() == {"name"} and type(item.get("name")) is str and item["name"] in new_pkgs,
+                            lambda item: (
+                                type(item) is dict
+                                and item.keys() == {"name"}
+                                and type(item.get("name")) is str
+                                and (
+                                    (allow_monotonic_forb and DEP_NAME_RE.fullmatch(item["name"]) is not None)
+                                    or item["name"] in new_pkgs
+                                )
+                            ),
                         )
                         if not ok_sub:
                             return False
                         if did_add:
                             h_rule["forbidden"] = copy.deepcopy(b_forb)
                             synced = True
+        if len(h_rules) > len(b_rules):
+            if not new_pkgs:
+                return False
+            existing_keys = {
+                r.get("key") for r in b_rules if type(r) is dict and type(r.get("key")) is str
+            }
+            for new_rule in h_rules[len(b_rules) :]:
+                if not _is_valid_appended_new_pkg_arch_rule(new_rule, new_pkgs, existing_keys):
+                    return False
+            norm_head["rules"] = norm_head["rules"][: len(b_rules)]
+            synced = True
 
     return synced and _json_exact_equal(norm_base, norm_head)
 
@@ -862,15 +931,76 @@ def _verify_ci_tests_sh(base_rev: str, head_rev: str) -> bool:
     return bi == len(b_lines) and added > 0
 
 
+def _parse_static_ring_arms(fn_body: str):
+    joined = re.sub(r"\\\r?\n\s*", "", fn_body)
+    for raw_line in joined.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not CRATE_RING_BODY_LINE_RE.match(stripped):
+            return None
+    arms = []
+    for arm in CRATE_RING_ARM_RE.finditer(joined):
+        raw_pats = arm.group(1).strip()
+        if raw_pats == "*":
+            continue
+        pats = [pt.strip() for pt in raw_pats.split("|") if pt.strip()]
+        if not pats:
+            return None
+        arms.append((int(arm.group(2)), pats))
+    if [r for r, _ in arms] != [0, 1, 2, 3]:
+        return None
+    return arms
+
+
+def _verify_boundary_ring_table_sh(base_rev: str, head_rev: str) -> bool:
+    new_pkgs = _newly_added_workspace_pkgs(base_rev, head_rev)
+    if not new_pkgs:
+        return False
+    base_txt = _load_blob_bytes(base_rev, "scripts/check-pr-boundaries.sh", ("100755", "100644")).decode("utf-8", errors="strict")
+    head_txt = _load_blob_bytes(head_rev, "scripts/check-pr-boundaries.sh", ("100755",)).decode("utf-8", errors="strict")
+    b_matches = list(CRATE_RING_FN_RE.finditer(base_txt))
+    h_matches = list(CRATE_RING_FN_RE.finditer(head_txt))
+    if len(b_matches) != 1 or len(h_matches) != 1:
+        return False
+    if CRATE_RING_FN_RE.sub("__CRATE_TO_RING_STATIC__", base_txt) != CRATE_RING_FN_RE.sub("__CRATE_TO_RING_STATIC__", head_txt):
+        return False
+    b_arms = _parse_static_ring_arms(b_matches[0].group(1))
+    h_arms = _parse_static_ring_arms(h_matches[0].group(1))
+    if b_arms is None or h_arms is None:
+        return False
+    all_head_pats = [pt for _, pats in h_arms for pt in pats]
+    if len(all_head_pats) != len(set(all_head_pats)):
+        return False
+    added_any = False
+    for (b_ring, b_pats), (h_ring, h_pats) in zip(b_arms, h_arms):
+        if b_ring != h_ring:
+            return False
+        if b_pats == h_pats:
+            continue
+        ok_sub, did_add = _is_additive_subsequence(
+            b_pats,
+            h_pats,
+            lambda pat: PKG_NAME_RE.fullmatch(pat) is not None and pat in new_pkgs,
+        )
+        if not ok_sub:
+            return False
+        if did_add:
+            added_any = True
+    return added_any
+
+
 try:
     target, sl, b_rev, h_rev = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
     ok = False
     if target == "scripts/ci-required-scope.json":
         ok = _verify_scope_json(b_rev, h_rev, sl)
     elif target == "scripts/cargo-dev-architecture.json":
-        ok = _verify_arch_json(b_rev, h_rev)
+        ok = _verify_arch_json(b_rev, h_rev, sl)
     elif target == "scripts/ci-tests.sh":
         ok = _verify_ci_tests_sh(b_rev, h_rev)
+    elif target == "scripts/check-pr-boundaries.sh":
+        ok = _verify_boundary_ring_table_sh(b_rev, h_rev)
     sys.exit(0 if ok else 1)
 except Exception:
     sys.exit(1)
@@ -922,7 +1052,13 @@ classify_ci_control_plane_surface() {
     scripts/governance/ci_baseline/v0_manifest.py)
       echo "surface-4:frozen-ci-engine-entrypoints"
       ;;
-    scripts/check-pr-boundaries.sh|\
+    scripts/check-pr-boundaries.sh)
+      if is_surface4_dual_write_sync_only_change "$path" "$slice_type" "$MERGE_BASE" "$HEAD_REF"; then
+        echo ""
+      else
+        echo "surface-5:boundary-gate-self"
+      fi
+      ;;
     scripts/governance/pr-boundary-limits.sh|\
     .github/workflows/pr-boundary-gate.yml)
       echo "surface-5:boundary-gate-self"
@@ -1103,7 +1239,7 @@ if has_active_merge_hold_in_body; then
   exit 1
 fi
 
-# 1. Human Escape Hatch & Bot Exemption
+# 1. Automated Dependency Bot Exemption
 case "${PR_AUTHOR:-}" in
   "dependabot[bot]"|"app/dependabot"|"renovate[bot]"|"app/renovate")
     echo "[PASS] Exempting automated dependency PR from ${PR_AUTHOR}."
@@ -1111,45 +1247,18 @@ case "${PR_AUTHOR:-}" in
     ;;
 esac
 
+HAS_BOUNDARY_OVERRIDE=0
 if [[ ",${PR_LABELS}," == *",pr-boundary-override,"* ]]; then
-  echo "[WARN] Label 'pr-boundary-override' detected. Bypassing boundary checks by maintainer override."
-  exit 0
+  HAS_BOUNDARY_OVERRIDE=1
 fi
 
-if ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
-  if git rev-parse --verify "main^{commit}" >/dev/null 2>&1; then
-    BASE_REF="main"
-  else
-    echo "[ERROR] Cannot resolve base reference '$BASE_REF' or 'main'. Fetch main first." >&2
-    exit 1
-  fi
-fi
-
-if ! git rev-parse --verify "${HEAD_REF}^{commit}" >/dev/null 2>&1; then
-  echo "[ERROR] Cannot resolve head reference '$HEAD_REF'." >&2
-  exit 1
-fi
-
-MERGE_BASE="$(git merge-base -- "$BASE_REF" "$HEAD_REF")"
-
-# 1.5 English-Only PR Title & Commit Messages (stripping standard attribution trailers)
+# 1.5a English-Only PR Title (never bypassed by pr-boundary-override)
 if [[ -n "$PR_TITLE" ]] && contains_cjk "$PR_TITLE"; then
   echo "[FAIL] PR title must be written in English (CJK characters detected): ${PR_TITLE}" >&2
   exit 1
 fi
 
-while IFS= read -r commit_sha; do
-  [[ -z "$commit_sha" ]] && continue
-  commit_body_filtered="$(git show -s --format=%B "$commit_sha" | strip_commit_trailers)"
-  if contains_cjk "$commit_body_filtered"; then
-    short_sha="$(git rev-parse --short "$commit_sha")"
-    commit_subject="$(git show -s --format=%s "$commit_sha")"
-    echo "[FAIL] Commit ${short_sha} message must be written in English (CJK characters detected): ${commit_subject}" >&2
-    exit 1
-  fi
-done < <(git rev-list --reverse "${MERGE_BASE}..${HEAD_REF}")
-
-# 2. Parse Slice-Type & Allowed-Crates Contract
+# 2. Parse & Validate PR Title / Body Slice-Type Contract (never bypassed by pr-boundary-override when metadata is supplied)
 RAW_TITLE_SLICE=""
 TITLE_SLICE=""
 if [[ -n "${PR_TITLE:-}" ]]; then
@@ -1207,14 +1316,68 @@ if [[ -z "$CLI_SLICE" && -n "$TITLE_SLICE" && -n "$BODY_SLICE" && "$TITLE_SLICE"
   exit 1
 fi
 
-if [[ -z "$CLI_SLICE" && -n "${GITHUB_ACTIONS:-}" && -z "$TITLE_SLICE" ]]; then
-  if [[ -n "$BODY_SLICE" ]]; then
-    echo "[FAIL] Missing Slice Type in PR title! Non-bot PR titles must include '[Slice: ${BODY_SLICE}]' matching PR body 'Slice-Type: ${BODY_SLICE}'." >&2
+if [[ -z "$CLI_SLICE" && -n "${GITHUB_ACTIONS:-}" ]]; then
+  if (( HAS_BOUNDARY_OVERRIDE == 0 )); then
+    if [[ -z "$TITLE_SLICE" ]]; then
+      if [[ -n "$BODY_SLICE" ]]; then
+        echo "[FAIL] Missing Slice Type in PR title! Non-bot PR titles must include '[Slice: ${BODY_SLICE}]' matching PR body 'Slice-Type: ${BODY_SLICE}'." >&2
+      else
+        echo "[FAIL] Missing Slice Type in PR title! Add '[Slice: Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release]' to PR title and 'Slice-Type: <Type>' in PR body." >&2
+      fi
+      exit 1
+    fi
+    if [[ -n "${PR_BODY//[[:space:]]/}" && -z "$BODY_SLICE" ]]; then
+      echo "[FAIL] Missing 'Slice-Type:' in PR body! Non-bot PR body must declare '- Slice-Type: ${TITLE_SLICE}' matching PR title '[Slice: ${TITLE_SLICE}]'." >&2
+      exit 1
+    fi
   else
-    echo "[FAIL] Missing Slice Type in PR title! Add '[Slice: Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release]' to PR title and 'Slice-Type: <Type>' in PR body." >&2
+    if [[ -n "${PR_TITLE//[[:space:]]/}" && -z "$TITLE_SLICE" ]]; then
+      if [[ -n "$BODY_SLICE" ]]; then
+        echo "[FAIL] Missing Slice Type in PR title! Even with 'pr-boundary-override', non-bot PR titles must include '[Slice: ${BODY_SLICE}]' matching PR body 'Slice-Type: ${BODY_SLICE}'." >&2
+      else
+        echo "[FAIL] Missing Slice Type in PR title! Even with 'pr-boundary-override', non-bot PR titles must include '[Slice: Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release]'." >&2
+      fi
+      exit 1
+    fi
+    if [[ -n "${PR_BODY//[[:space:]]/}" && -z "$BODY_SLICE" ]]; then
+      echo "[FAIL] Missing 'Slice-Type:' in PR body! Even with 'pr-boundary-override', non-bot PR body must declare '- Slice-Type: ${TITLE_SLICE:-<Type>}'." >&2
+      exit 1
+    fi
   fi
+fi
+
+if (( HAS_BOUNDARY_OVERRIDE == 1 )); then
+  echo "[WARN] Label 'pr-boundary-override' detected. Bypassing boundary checks by maintainer override."
+  exit 0
+fi
+
+if ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+  if git rev-parse --verify "main^{commit}" >/dev/null 2>&1; then
+    BASE_REF="main"
+  else
+    echo "[ERROR] Cannot resolve base reference '$BASE_REF' or 'main'. Fetch main first." >&2
+    exit 1
+  fi
+fi
+
+if ! git rev-parse --verify "${HEAD_REF}^{commit}" >/dev/null 2>&1; then
+  echo "[ERROR] Cannot resolve head reference '$HEAD_REF'." >&2
   exit 1
 fi
+
+MERGE_BASE="$(git merge-base -- "$BASE_REF" "$HEAD_REF")"
+
+# 1.5b English-Only Commit Messages (stripping standard attribution trailers)
+while IFS= read -r commit_sha; do
+  [[ -z "$commit_sha" ]] && continue
+  commit_body_filtered="$(git show -s --format=%B "$commit_sha" | strip_commit_trailers)"
+  if contains_cjk "$commit_body_filtered"; then
+    short_sha="$(git rev-parse --short "$commit_sha")"
+    commit_subject="$(git show -s --format=%s "$commit_sha")"
+    echo "[FAIL] Commit ${short_sha} message must be written in English (CJK characters detected): ${commit_subject}" >&2
+    exit 1
+  fi
+done < <(git rev-list --reverse "${MERGE_BASE}..${HEAD_REF}")
 
 SLICE_TYPE=""
 if [[ -n "$CLI_SLICE" ]]; then
@@ -1235,6 +1398,23 @@ case "$SLICE_TYPE" in
     exit 1
     ;;
 esac
+
+if [[ -z "$CLI_SLICE" && "$SLICE_TYPE" == "Bugfix" && -n "${PR_TITLE:-}" ]]; then
+  if printf '%s\n' "$PR_TITLE" | awk '
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      sub(/^[[:space:]]*(\[[Ss][Ll][Ii][Cc][Ee]:[[:space:]]*[^]]+\][[:space:]]*)*/, "", line)
+      if (tolower(line) ~ /^feat(\([^)]*\))?!?:[[:space:]]*/) {
+        exit 0
+      }
+      exit 1
+    }
+  '; then
+    echo "[FAIL] Semantic slice mismatch: '[Slice: Bugfix]' cannot be used with a 'feat' PR title ('${PR_TITLE}'). Use '[Slice: Dark|Adapter|Cutover]' (with 'Trace-Refs:') for feature additions, or 'fix(...):' for genuine bug fixes." >&2
+    exit 1
+  fi
+fi
 
 ALLOWED_CRATES_RAW="$CLI_ALLOWED_CRATES"
 if [[ -z "$ALLOWED_CRATES_RAW" && -n "$PR_BODY" ]]; then
