@@ -297,6 +297,28 @@ impl<'a> TrustedCommandStage<'a> {
             .collect()
     }
 
+    pub(super) fn has_recognized_command_effect(&self) -> bool {
+        self.events.iter().any(|event| {
+            matches!(
+                event.body,
+                WorldEventBody::EffectQueued(_)
+                    | WorldEventBody::ModuleStateUpdated(_)
+                    | WorldEventBody::ModuleEmitted(_)
+            )
+        })
+    }
+
+    pub(super) fn staged_effect_count(&self) -> u64 {
+        self.events
+            .iter()
+            .filter(|event| matches!(event.body, WorldEventBody::EffectQueued(_)))
+            .count() as u64
+    }
+
+    pub(super) fn staged_event_count(&self) -> u64 {
+        self.events.len() as u64
+    }
+
     #[cfg(test)]
     #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn pending_effects(&self) -> &VecDeque<EffectIntent> {

@@ -49,6 +49,8 @@ pub mod world_cognition;
 
 pub mod world_context;
 
+pub mod owner_budget_quote;
+
 pub mod world_quote;
 
 pub mod intent_summary;

@@ -350,3 +350,260 @@ fn governed_typed_command_rejects_binding_and_provider_accounting_tamper_before_
         },
     );
 }
+
+#[test]
+fn unified_zero_debit_free_gate_covers_direct_trusted_and_governed_entrypoints() {
+    use oasis7_agent_api::world_action::ResourceKind;
+
+    let effect_grant = signed_effect_grant();
+    let mut world = fixture_world_with_revocations_and_budget_and_effect_grant(
+        BTreeSet::new(),
+        128,
+        effect_grant.clone(),
+    );
+    let wasm_hash = world
+        .active_module_manifest(MODULE_ID)
+        .expect("active weather manifest")
+        .wasm_hash
+        .clone();
+    world
+        .state
+        .module_artifact_owners
+        .insert(wasm_hash, "agent-7".to_string());
+    let payer = world.state.agents.get_mut("agent-7").unwrap();
+    payer
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 200)
+        .unwrap();
+    payer.state.resources.set(ResourceKind::Data, 200).unwrap();
+
+    let (mut world, grant, catalog, response) = prepared_world(world);
+    let baseline_snapshot = world.snapshot();
+    let baseline_journal = world.journal().clone();
+    let baseline_state_root = world.current_state_root_hash().unwrap();
+
+    // Direct `preview` succeeds with zero mutation and fails closed on insufficient runtime resource stock.
+    let preview_ok = world
+        .preview_trusted_module_command(&grant, &catalog, &response)
+        .expect("direct trusted preview succeeds");
+    assert!(matches!(
+        preview_ok,
+        TrustedCommandFreeGateOutcome::Preview {
+            remaining_budget_units: 128,
+            ..
+        }
+    ));
+    assert_eq!(world.snapshot(), baseline_snapshot);
+    assert_eq!(world.journal(), &baseline_journal);
+
+    let mut poor_world = world.clone();
+    poor_world
+        .state
+        .agents
+        .get_mut("agent-7")
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 0)
+        .unwrap();
+    poor_world
+        .preview_trusted_module_command(&grant, &catalog, &response)
+        .expect_err("direct preview must reject insufficient runtime resource upper bound");
+    let governed_poor_preview = poor_world
+        .preview_governed_module_command_readonly(
+            &grant,
+            &catalog,
+            &response,
+            &turn_context("response-1"),
+            cost_quote("response-1"),
+        )
+        .expect("governed readonly preview returns deterministic rejection");
+    assert_eq!(governed_poor_preview["disposition"], "rejected");
+    assert_zero_side_effects(&governed_poor_preview);
+
+    // Direct `no_effect` discards borrowed-base `TrustedCommandStage` with zero ledger or nonce mutation.
+    let mut empty_sandbox = no_effect_sandbox();
+    let no_effect_direct = world
+        .execute_trusted_module_command_zero_debit(
+            grant.clone(),
+            catalog.clone(),
+            response.clone(),
+            &mut (),
+            &mut empty_sandbox,
+        )
+        .expect("direct zero-debit no_effect");
+    assert_eq!(no_effect_direct, TrustedCommandFreeGateOutcome::NoEffect);
+    assert_eq!(empty_sandbox.calls, 1);
+    assert_eq!(world.snapshot(), baseline_snapshot);
+    assert_eq!(world.journal(), &baseline_journal);
+    assert_eq!(
+        world.current_state_root_hash().unwrap(),
+        baseline_state_root
+    );
+    assert!(world.capability_nonce_records().is_empty());
+    assert!(world.capability_authorization_receipts().is_empty());
+
+    // Post-prepare failpoint on governed AND direct zero-debit entrypoints leaves zero mutation on `self`.
+    let mut effect_sandbox = ConfiguredSandbox {
+        calls: 0,
+        output: ModuleOutput {
+            new_state: Some(vec![0x77]),
+            effects: vec![ModuleEffectIntent {
+                kind: "weather.publish".to_string(),
+                params: json!({"station": "station-1"}),
+                cap_ref: effect_grant.grant_id,
+                cap_slot: None,
+            }],
+            emits: Vec::new(),
+            tick_lifecycle: None,
+            output_bytes: 8,
+        },
+    };
+    world.fail_next_append_after_publication_prepare_for_test();
+    let failpoint_governed = execute(
+        &mut world,
+        grant.clone(),
+        catalog.clone(),
+        response.clone(),
+        turn_context("response-1"),
+        cost_quote("response-1"),
+        &mut effect_sandbox,
+    );
+    assert_eq!(failpoint_governed["disposition"], "rejected");
+    assert_zero_side_effects(&failpoint_governed);
+    assert_eq!(world.snapshot(), baseline_snapshot);
+    assert_eq!(world.journal(), &baseline_journal);
+
+    world.fail_next_append_after_publication_prepare_for_test();
+    world
+        .execute_trusted_module_command_zero_debit(
+            grant.clone(),
+            catalog.clone(),
+            response.clone(),
+            &mut (),
+            &mut effect_sandbox,
+        )
+        .expect_err("direct zero-debit failpoint aborts publication");
+    assert_eq!(world.snapshot(), baseline_snapshot);
+    assert_eq!(world.journal(), &baseline_journal);
+
+    // Single atomic commit debits budget and runtime fee exactly once.
+    effect_sandbox.calls = 0;
+    let committed = world
+        .execute_trusted_module_command_zero_debit(
+            grant.clone(),
+            catalog.clone(),
+            response.clone(),
+            &mut (),
+            &mut effect_sandbox,
+        )
+        .expect("direct zero-debit commit succeeds");
+    let TrustedCommandFreeGateOutcome::Committed {
+        receipt: committed_receipt,
+        effect_count,
+        debit_count,
+        world_receipt_linked_count,
+        ..
+    } = committed
+    else {
+        panic!("expected Committed, got {committed:?}");
+    };
+    assert_eq!(
+        (effect_count, debit_count, world_receipt_linked_count),
+        (1, 1, 1)
+    );
+    assert_eq!(effect_sandbox.calls, 1);
+    let post_commit_snapshot = world.snapshot();
+    let post_commit_journal = world.journal().clone();
+    let post_commit_state_root = world.current_state_root_hash().unwrap();
+    let post_commit_budget = world
+        .capability_budget_accounts()
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    assert!(post_commit_budget.remaining_units < 128 && post_commit_budget.spent_units > 0);
+    let payer_stock = &world.state.agents["agent-7"].state.resources;
+    let (post_elec, post_data) = (
+        payer_stock.get(ResourceKind::Electricity),
+        payer_stock.get(ResourceKind::Data),
+    );
+    assert!(post_elec < 200 || post_data < 200);
+
+    // Idempotent retry on direct trusted AND governed entrypoints: zero second debit, zero replay credit!
+    let retry_direct = world
+        .execute_trusted_module_command_zero_debit(
+            grant.clone(),
+            catalog.clone(),
+            response.clone(),
+            &mut (),
+            &mut effect_sandbox,
+        )
+        .expect("direct idempotent retry");
+    assert_eq!(
+        retry_direct,
+        TrustedCommandFreeGateOutcome::Idempotent {
+            receipt: committed_receipt.clone()
+        }
+    );
+    let retry_governed = execute(
+        &mut world,
+        grant.clone(),
+        catalog.clone(),
+        response.clone(),
+        turn_context("response-1"),
+        cost_quote("response-1"),
+        &mut effect_sandbox,
+    );
+    assert_eq!(retry_governed["disposition"], "idempotent");
+    assert_eq!(
+        retry_governed["receipt_id"].as_str(),
+        Some(committed_receipt.receipt_id.as_str())
+    );
+    assert_eq!(effect_sandbox.calls, 1);
+    assert_eq!(world.snapshot(), post_commit_snapshot);
+    assert_eq!(world.journal(), &post_commit_journal);
+
+    // Same operation nonce with different payload fails closed with CapabilityNonceConflict.
+    let mut conflicting_response = response;
+    conflicting_response.envelope.payload = vec![0xa1, 0x61, 0x78, 0x02];
+    let conflict_err = world
+        .execute_trusted_module_command_zero_debit(
+            grant,
+            catalog,
+            conflicting_response,
+            &mut (),
+            &mut effect_sandbox,
+        )
+        .expect_err("same nonce with mutated payload must fail closed");
+    assert!(matches!(
+        conflict_err,
+        WorldError::CapabilityNonceConflict { .. }
+    ));
+    assert_eq!(world.snapshot(), post_commit_snapshot);
+
+    // Snapshot restore + canonical journal replay reproduces identical state_root, budget, and resource stock.
+    let replayed = World::from_snapshot(baseline_snapshot, post_commit_journal)
+        .expect("replay committed zero-debit command journal");
+    assert_eq!(
+        replayed.current_state_root_hash().unwrap(),
+        post_commit_state_root
+    );
+    assert_eq!(
+        replayed
+            .capability_budget_accounts()
+            .values()
+            .next()
+            .unwrap(),
+        &post_commit_budget
+    );
+    let replayed_stock = &replayed.state().agents["agent-7"].state.resources;
+    assert_eq!(
+        (
+            replayed_stock.get(ResourceKind::Electricity),
+            replayed_stock.get(ResourceKind::Data),
+        ),
+        (post_elec, post_data)
+    );
+}
