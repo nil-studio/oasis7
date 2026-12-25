@@ -1,3 +1,4 @@
+use oasis7_client_api::{MainTokenWireAmount, decimal_u128_wire};
 use oasis7_runtime::{
     Action, CausedBy, DomainEvent, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
     MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL, RejectReason,
@@ -23,7 +24,7 @@ struct IssueCommand {
     world_dir: PathBuf,
     issuer_account_id: String,
     beneficiary_account_id: String,
-    amount: u64,
+    amount: MainTokenWireAmount,
     issuance_reason: String,
     expires_at_epoch: u64,
     dry_run: bool,
@@ -61,7 +62,8 @@ struct GrantSnapshot {
     issuance_reason: String,
     source_treasury_bucket_id: String,
     spend_scope: String,
-    issued_amount: u64,
+    #[serde(with = "decimal_u128_wire")]
+    issued_amount: u128,
     issued_at_epoch: u64,
     expires_at_epoch: u64,
     status: String,
@@ -73,15 +75,18 @@ struct GrantSnapshot {
 struct StatusReport {
     world_dir: String,
     current_tick: u64,
-    ecosystem_treasury_balance: u64,
-    restricted_claim_liveops_treasury_balance: u64,
+    #[serde(with = "decimal_u128_wire")]
+    ecosystem_treasury_balance: u128,
+    #[serde(with = "decimal_u128_wire")]
+    restricted_claim_liveops_treasury_balance: u128,
     admin_registry_configured: bool,
     admin_account_ids: Vec<String>,
     issuer_account_id: String,
     issuer_is_allowlisted_admin: bool,
     issuer_has_signer_policy: bool,
     beneficiary_account_id: Option<String>,
-    beneficiary_restricted_balance: Option<u64>,
+    #[serde(with = "decimal_u128_wire::option")]
+    beneficiary_restricted_balance: Option<u128>,
     beneficiary_grant: Option<GrantSnapshot>,
 }
 
@@ -93,12 +98,16 @@ struct IssueReport {
     persisted: bool,
     issuer_account_id: String,
     beneficiary_account_id: String,
-    amount: u64,
+    #[serde(with = "decimal_u128_wire")]
+    amount: u128,
     issuance_reason: String,
     expires_at_epoch: u64,
-    ecosystem_treasury_balance_after: u64,
-    restricted_claim_liveops_treasury_balance_after: u64,
-    beneficiary_restricted_balance_after: u64,
+    #[serde(with = "decimal_u128_wire")]
+    ecosystem_treasury_balance_after: u128,
+    #[serde(with = "decimal_u128_wire")]
+    restricted_claim_liveops_treasury_balance_after: u128,
+    #[serde(with = "decimal_u128_wire")]
+    beneficiary_restricted_balance_after: u128,
     beneficiary_grant: Option<GrantSnapshot>,
     action_events: Vec<ActionEventSummary>,
     rejection: Option<String>,
@@ -113,9 +122,12 @@ struct RevokeReport {
     issuer_account_id: String,
     beneficiary_account_id: String,
     revoke_reason: String,
-    ecosystem_treasury_balance_after: u64,
-    restricted_claim_liveops_treasury_balance_after: u64,
-    beneficiary_restricted_balance_after: u64,
+    #[serde(with = "decimal_u128_wire")]
+    ecosystem_treasury_balance_after: u128,
+    #[serde(with = "decimal_u128_wire")]
+    restricted_claim_liveops_treasury_balance_after: u128,
+    #[serde(with = "decimal_u128_wire")]
+    beneficiary_restricted_balance_after: u128,
     beneficiary_grant: Option<GrantSnapshot>,
     action_events: Vec<ActionEventSummary>,
     rejection: Option<String>,
@@ -198,7 +210,7 @@ fn parse_issue_command<'a>(args: impl Iterator<Item = &'a str>) -> Result<IssueC
     let mut world_dir: Option<PathBuf> = None;
     let mut issuer_account_id = DEFAULT_ISSUER_ID.to_string();
     let mut beneficiary_account_id: Option<String> = None;
-    let mut amount: Option<u64> = None;
+    let mut amount: Option<MainTokenWireAmount> = None;
     let mut issuance_reason: Option<String> = None;
     let mut expires_at_epoch: Option<u64> = None;
     let mut dry_run = false;
@@ -221,7 +233,7 @@ fn parse_issue_command<'a>(args: impl Iterator<Item = &'a str>) -> Result<IssueC
                     Some(parse_required_value(&mut iter, "--beneficiary-account-id")?);
             }
             "--amount" => {
-                amount = Some(parse_positive_u64(&mut iter, "--amount")?);
+                amount = Some(parse_positive_wire_amount(&mut iter, "--amount")?);
             }
             "--issuance-reason" => {
                 issuance_reason = Some(parse_required_value(&mut iter, "--issuance-reason")?);
@@ -350,6 +362,51 @@ fn parse_positive_u64<'a>(
         .ok_or_else(|| format!("{flag} requires a positive integer"))
 }
 
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
+}
+
+fn parse_positive_wire_amount<'a>(
+    iter: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
+    flag: &str,
+) -> Result<MainTokenWireAmount, String> {
+    let raw = parse_required_value(iter, flag)?;
+    let trimmed = raw.trim();
+    let atomic: u128 = if let Some(human) = trimmed
+        .strip_suffix("OC")
+        .or_else(|| trimmed.strip_suffix("oc"))
+    {
+        let human = human.trim();
+        let (w, f) = human.split_once('.').unwrap_or((human, ""));
+        if w.is_empty()
+            || !w.bytes().all(|b| b.is_ascii_digit())
+            || !f.bytes().all(|b| b.is_ascii_digit())
+            || f.len() > 9
+        {
+            return Err(format!("{flag} requires a positive OC amount"));
+        }
+        let whole = w
+            .parse::<u128>()
+            .map_err(|_| format!("{flag} requires a positive OC amount"))?;
+        let mut frac = 0_u128;
+        for b in f.bytes() {
+            frac = frac * 10 + u128::from(b - b'0');
+        }
+        whole
+            .checked_mul(1_000_000_000)
+            .and_then(|v| v.checked_add(frac * 10_u128.pow(9 - f.len() as u32)))
+            .ok_or_else(|| format!("{flag} amount overflow"))?
+    } else {
+        trimmed
+            .parse::<u128>()
+            .map_err(|_| format!("{flag} requires a positive integer"))?
+    };
+    if atomic == 0 {
+        return Err(format!("{flag} requires a positive integer"));
+    }
+    MainTokenWireAmount::try_from(atomic).map_err(|_| format!("{flag} exceeds current wire limit"))
+}
+
 fn command_json(command: &CliCommand) -> bool {
     match command {
         CliCommand::Issue(command) => command.json,
@@ -394,16 +451,22 @@ fn execute_issue(command: &IssueCommand) -> Result<IssueReport, String> {
         persisted,
         issuer_account_id: command.issuer_account_id.clone(),
         beneficiary_account_id: command.beneficiary_account_id.clone(),
-        amount: command.amount,
+        amount: into_u128(command.amount),
         issuance_reason: command.issuance_reason.clone(),
         expires_at_epoch: command.expires_at_epoch,
-        ecosystem_treasury_balance_after: world
-            .main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
-        restricted_claim_liveops_treasury_balance_after: world.main_token_treasury_balance(
-            MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
+        ecosystem_treasury_balance_after: into_u128(
+            world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
         ),
-        beneficiary_restricted_balance_after: world
-            .main_token_restricted_starter_claim_balance(command.beneficiary_account_id.as_str()),
+        restricted_claim_liveops_treasury_balance_after: into_u128(
+            world.main_token_treasury_balance(
+                MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
+            ),
+        ),
+        beneficiary_restricted_balance_after: into_u128(
+            world.main_token_restricted_starter_claim_balance(
+                command.beneficiary_account_id.as_str(),
+            ),
+        ),
         beneficiary_grant: world
             .restricted_starter_claim_grant(command.beneficiary_account_id.as_str())
             .map(grant_snapshot_from_state),
@@ -439,13 +502,19 @@ fn execute_revoke(command: &RevokeCommand) -> Result<RevokeReport, String> {
         issuer_account_id: command.issuer_account_id.clone(),
         beneficiary_account_id: command.beneficiary_account_id.clone(),
         revoke_reason: command.revoke_reason.clone(),
-        ecosystem_treasury_balance_after: world
-            .main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
-        restricted_claim_liveops_treasury_balance_after: world.main_token_treasury_balance(
-            MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
+        ecosystem_treasury_balance_after: into_u128(
+            world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
         ),
-        beneficiary_restricted_balance_after: world
-            .main_token_restricted_starter_claim_balance(command.beneficiary_account_id.as_str()),
+        restricted_claim_liveops_treasury_balance_after: into_u128(
+            world.main_token_treasury_balance(
+                MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
+            ),
+        ),
+        beneficiary_restricted_balance_after: into_u128(
+            world.main_token_restricted_starter_claim_balance(
+                command.beneficiary_account_id.as_str(),
+            ),
+        ),
         beneficiary_grant: world
             .restricted_starter_claim_grant(command.beneficiary_account_id.as_str())
             .map(grant_snapshot_from_state),
@@ -476,10 +545,10 @@ fn execute_status(command: &StatusCommand) -> Result<StatusReport, String> {
             .controller_signer_policies
             .contains_key(command.issuer_account_id.as_str())
     });
-    let beneficiary_restricted_balance = command
-        .beneficiary_account_id
-        .as_ref()
-        .map(|account_id| world.main_token_restricted_starter_claim_balance(account_id.as_str()));
+    let beneficiary_restricted_balance =
+        command.beneficiary_account_id.as_ref().map(|account_id| {
+            into_u128(world.main_token_restricted_starter_claim_balance(account_id.as_str()))
+        });
     let beneficiary_grant = command
         .beneficiary_account_id
         .as_ref()
@@ -488,11 +557,12 @@ fn execute_status(command: &StatusCommand) -> Result<StatusReport, String> {
     Ok(StatusReport {
         world_dir: command.world_dir.display().to_string(),
         current_tick: world.state().time,
-        ecosystem_treasury_balance: world
-            .main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
-        restricted_claim_liveops_treasury_balance: world.main_token_treasury_balance(
-            MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
+        ecosystem_treasury_balance: into_u128(
+            world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
         ),
+        restricted_claim_liveops_treasury_balance: into_u128(world.main_token_treasury_balance(
+            MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
+        )),
         admin_registry_configured: registry.is_some(),
         admin_account_ids,
         issuer_account_id: command.issuer_account_id.clone(),
@@ -588,7 +658,7 @@ fn grant_snapshot_from_state(grant: &RestrictedStarterClaimGrantState) -> GrantS
         issuance_reason: grant.issuance_reason.clone(),
         source_treasury_bucket_id: grant.source_treasury_bucket_id.clone(),
         spend_scope: grant.spend_scope.clone(),
-        issued_amount: grant.issued_amount,
+        issued_amount: into_u128(grant.issued_amount),
         issued_at_epoch: grant.issued_at_epoch,
         expires_at_epoch: grant.expires_at_epoch,
         status: grant_status_label(&grant.status).to_string(),

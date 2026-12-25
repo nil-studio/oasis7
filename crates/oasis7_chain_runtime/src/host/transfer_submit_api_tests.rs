@@ -17,6 +17,7 @@ use super::{
 use crate::transfer_submit_api::preflight_validate_transfer_request;
 use ed25519_dalek::SigningKey;
 use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_client_api::MainTokenWireAmount;
 use oasis7_node::{
     NodeConfig, NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExecutionHook, NodeRole,
     NodeRuntime,
@@ -129,7 +130,7 @@ fn transfer_test_signer(seed: u8) -> (String, String) {
 fn build_signed_transfer_request_with_accounts(
     from_account_id: String,
     to_account_id: String,
-    amount: u64,
+    amount: MainTokenWireAmount,
     nonce: u64,
     public_key: String,
     private_key: String,
@@ -185,7 +186,7 @@ fn build_signed_transfer_request_with_accounts(
 fn build_signed_transfer_request(
     seed: u8,
     to_seed: u8,
-    amount: u64,
+    amount: MainTokenWireAmount,
     nonce: u64,
 ) -> ChainTransferSubmitRequest {
     let (public_key, private_key) = transfer_test_signer(seed);

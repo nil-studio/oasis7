@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::net::TcpStream;
 use std::path::Path;
 
+use oasis7_client_api::MainTokenWireAmount;
 use oasis7_node::NodeCommittedActionBatch;
 
 use super::transfer_submit_api::{
@@ -51,7 +52,8 @@ pub(super) struct ExplorerTxItem {
     pub(super) action_id: u64,
     pub(super) from_account_id: String,
     pub(super) to_account_id: String,
-    pub(super) amount: u64,
+    #[serde(with = "oasis7_client_api::chain_transfer_wire::main_token_wire_amount")]
+    pub(super) amount: MainTokenWireAmount,
     pub(super) nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) asset_id: Option<String>,
@@ -67,8 +69,12 @@ pub(super) struct ExplorerTxItem {
     pub(super) tx_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) valid_until_unix_ms: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) max_fee: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "oasis7_client_api::chain_transfer_wire::main_token_wire_amount::option"
+    )]
+    pub(super) max_fee: Option<MainTokenWireAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) fee_asset_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

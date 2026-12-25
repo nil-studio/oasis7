@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use oasis7_client_api::{
     ChainTransferSubmitRequest, ChainTransferSubmitResponse, MainTokenTransfer,
-    sign_main_token_transfer,
+    MainTokenWireAmount, sign_main_token_transfer,
 };
 #[cfg(test)]
 use oasis7_runtime::Action;
@@ -54,7 +54,7 @@ struct CliConfig {
     keys_file: PathBuf,
     persona: String,
     to_account_id: String,
-    amount: u64,
+    amount: MainTokenWireAmount,
     nonce: u64,
     memo: Option<String>,
     chain_base_url: Option<String>,
@@ -184,9 +184,9 @@ fn parse_oc_amount_u128(raw: &str) -> Result<u128, String> {
         .map_err(|_| format!("invalid --amount value `{raw}`"))
 }
 
-fn parse_oc_amount_adapter(raw: &str) -> Result<u64, String> {
+fn parse_oc_amount_adapter(raw: &str) -> Result<MainTokenWireAmount, String> {
     let atomic = parse_oc_amount_u128(raw)?;
-    u64::try_from(atomic).map_err(|_| format!("invalid --amount value `{raw}`"))
+    MainTokenWireAmount::try_from(atomic).map_err(|_| format!("invalid --amount value `{raw}`"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

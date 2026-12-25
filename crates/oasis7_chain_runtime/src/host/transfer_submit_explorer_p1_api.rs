@@ -21,7 +21,7 @@ pub(super) struct ExplorerTransferTxItem {
     pub(super) action_id: u64,
     pub(super) from_account_id: String,
     pub(super) to_account_id: String,
-    pub(super) amount: u64,
+    pub(super) amount: super::MainTokenWireAmount,
     pub(super) nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) asset_id: Option<String>,
@@ -38,7 +38,7 @@ pub(super) struct ExplorerTransferTxItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) valid_until_unix_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) max_fee: Option<u64>,
+    pub(super) max_fee: Option<super::MainTokenWireAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) fee_asset_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -60,9 +60,12 @@ pub(super) struct ExplorerAddressResponse {
     pub(super) observed_at_unix_ms: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) account_id: Option<String>,
-    pub(super) liquid_balance: u64,
-    pub(super) vested_balance: u64,
-    pub(super) restricted_starter_claim_balance: u64,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) liquid_balance: u128,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) vested_balance: u128,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) restricted_starter_claim_balance: u128,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) last_transfer_nonce: Option<u64>,
     pub(super) next_nonce_hint: u64,
@@ -128,10 +131,14 @@ pub(super) struct ExplorerContractResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct ExplorerAssetHolderItem {
     pub(super) account_id: String,
-    pub(super) liquid_balance: u64,
-    pub(super) vested_balance: u64,
-    pub(super) restricted_starter_claim_balance: u64,
-    pub(super) total_balance: u64,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) liquid_balance: u128,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) vested_balance: u128,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) restricted_starter_claim_balance: u128,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) total_balance: u128,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) last_transfer_nonce: Option<u64>,
     pub(super) next_nonce_hint: u64,
@@ -143,10 +150,14 @@ pub(super) struct ExplorerAssetsResponse {
     pub(super) observed_at_unix_ms: i64,
     pub(super) token_symbol: String,
     pub(super) token_decimals: u8,
-    pub(super) total_supply: u64,
-    pub(super) circulating_supply: u64,
-    pub(super) total_issued: u64,
-    pub(super) total_burned: u64,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) total_supply: u128,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) circulating_supply: u128,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) total_issued: u128,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) total_burned: u128,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) account_filter: Option<String>,
     pub(super) limit: usize,
@@ -384,9 +395,9 @@ fn handle_explorer_address(
         ok: true,
         observed_at_unix_ms: super::super::now_unix_ms(),
         account_id: Some(account_id),
-        liquid_balance: balance.liquid_balance,
-        vested_balance: balance.vested_balance,
-        restricted_starter_claim_balance: balance.restricted_starter_claim_balance,
+        liquid_balance: into_u128(balance.liquid_balance),
+        vested_balance: into_u128(balance.vested_balance),
+        restricted_starter_claim_balance: into_u128(balance.restricted_starter_claim_balance),
         last_transfer_nonce: last_nonce,
         next_nonce_hint: last_nonce.unwrap_or(0).saturating_add(1),
         limit,
@@ -657,12 +668,13 @@ fn handle_explorer_assets(
             let last_nonce = world.main_token_last_transfer_nonce(balance.account_id.as_str());
             ExplorerAssetHolderItem {
                 account_id: balance.account_id,
-                liquid_balance: balance.liquid_balance,
-                vested_balance: balance.vested_balance,
-                restricted_starter_claim_balance: balance.restricted_starter_claim_balance,
-                total_balance: balance
-                    .liquid_balance
-                    .saturating_add(balance.vested_balance),
+                liquid_balance: into_u128(balance.liquid_balance),
+                vested_balance: into_u128(balance.vested_balance),
+                restricted_starter_claim_balance: into_u128(
+                    balance.restricted_starter_claim_balance,
+                ),
+                total_balance: into_u128(balance.liquid_balance)
+                    .saturating_add(into_u128(balance.vested_balance)),
                 last_transfer_nonce: last_nonce,
                 next_nonce_hint: last_nonce.unwrap_or(0).saturating_add(1),
             }
@@ -683,10 +695,10 @@ fn handle_explorer_assets(
         observed_at_unix_ms: super::super::now_unix_ms(),
         token_symbol: config.symbol.clone(),
         token_decimals: config.decimals,
-        total_supply: supply.total_supply,
-        circulating_supply: supply.circulating_supply,
-        total_issued: supply.total_issued,
-        total_burned: supply.total_burned,
+        total_supply: into_u128(supply.total_supply),
+        circulating_supply: into_u128(supply.circulating_supply),
+        total_issued: into_u128(supply.total_issued),
+        total_burned: into_u128(supply.total_burned),
         account_filter,
         limit,
         cursor,
@@ -921,7 +933,7 @@ fn build_tx_hash(
     action_id: u64,
     from_account_id: &str,
     to_account_id: &str,
-    amount: u64,
+    amount: super::MainTokenWireAmount,
     nonce: u64,
 ) -> String {
     let mut hasher = Sha256::new();
@@ -943,4 +955,8 @@ impl MempoolStatusFilter {
             Self::Pending => "pending",
         }
     }
+}
+
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
 }

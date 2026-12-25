@@ -7,9 +7,13 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use oasis7_client_api::chain_transfer_wire::{
-    ChainTransferAccountEntry, ChainTransferAccountsResponse, ChainTransferSubmitRequest,
-    ChainTransferSubmitResponse,
+use oasis7_client_api::{
+    MainTokenTransfer, MainTokenWireAmount,
+    chain_transfer_wire::{
+        ChainTransferAccountEntry, ChainTransferAccountsResponse, ChainTransferSubmitRequest,
+        ChainTransferSubmitResponse,
+    },
+    sign_main_token_transfer,
 };
 use oasis7_runtime::{
     Action, MainTokenGenesisAllocationPlan, main_token_account_id_from_node_public_key,
@@ -50,7 +54,7 @@ struct ServeOptions {
     upstream: String,
     faucet_public_key: String,
     faucet_private_key: String,
-    amount: u64,
+    amount: MainTokenWireAmount,
     cooldown_secs: u64,
     request_timeout_secs: u64,
 }
@@ -111,7 +115,7 @@ struct FaucetClaimRequest {
 struct FaucetClaimResponse {
     ok: bool,
     faucet_account_id: String,
-    amount: u64,
+    amount: MainTokenWireAmount,
     cooldown_secs: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     action_id: Option<u64>,
@@ -127,7 +131,7 @@ struct FaucetClaimResponse {
 struct FaucetInfoResponse {
     ok: bool,
     faucet_account_id: String,
-    amount: u64,
+    amount: MainTokenWireAmount,
     cooldown_secs: u64,
     claim_path: String,
 }
@@ -719,7 +723,7 @@ impl FaucetService {
                 ));
             }
         };
-        if snapshot.liquid_balance < self.options.amount {
+        if snapshot.liquid_balance < u128::from(self.options.amount) {
             return Ok(self.claim_error_response(
                 "insufficient_balance",
                 format!(
@@ -884,12 +888,12 @@ impl FaucetService {
 fn build_signed_transfer_request(
     from_account_id: &str,
     to_account_id: &str,
-    amount: u64,
+    amount: MainTokenWireAmount,
     nonce: u64,
     public_key: &str,
     private_key: &str,
 ) -> Result<ChainTransferSubmitRequest, String> {
-    let action = Action::TransferMainToken {
+    let transfer = MainTokenTransfer {
         from_account_id: from_account_id.to_string(),
         to_account_id: to_account_id.to_string(),
         amount,
@@ -906,9 +910,8 @@ fn build_signed_transfer_request(
         application_payload_hash: None,
         client_request_id: None,
     };
-    let proof =
-        sign_main_token_runtime_action_auth(&action, from_account_id, public_key, private_key)
-            .map_err(|err| format!("sign transfer request failed: {err}"))?;
+    let proof = sign_main_token_transfer(&transfer, from_account_id, public_key, private_key)
+        .map_err(|err| format!("sign transfer request failed: {err}"))?;
     Ok(ChainTransferSubmitRequest::new_signed(
         from_account_id,
         to_account_id,
@@ -1100,10 +1103,10 @@ fn parse_oc_amount_u128(raw: &str, label: &str) -> Result<u128, String> {
         .map_err(|err| format!("parse {label} failed: {err}"))
 }
 
-fn parse_oc_amount_adapter(raw: &str, label: &str) -> Result<u64, String> {
+fn parse_oc_amount_adapter(raw: &str, label: &str) -> Result<MainTokenWireAmount, String> {
     let atomic = parse_oc_amount_u128(raw, label)?;
-    u64::try_from(atomic)
-        .map_err(|_| format!("parse {label} failed: exceeds current u64 wire limit"))
+    MainTokenWireAmount::try_from(atomic)
+        .map_err(|_| format!("parse {label} failed: exceeds current wire limit"))
 }
 
 fn parse_u64(raw: &str, label: &str) -> Result<u64, String> {

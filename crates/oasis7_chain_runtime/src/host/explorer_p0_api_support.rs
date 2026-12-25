@@ -8,7 +8,7 @@ pub(super) fn build_tx_hash(
     action_id: u64,
     from_account_id: &str,
     to_account_id: &str,
-    amount: u64,
+    amount: oasis7_client_api::MainTokenWireAmount,
     nonce: u64,
 ) -> String {
     let mut hasher = Sha256::new();
