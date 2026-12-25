@@ -53,4 +53,37 @@ describe("StandingPolicyDilemmaSurface & sendAgencyControl", () => {
     setGp({ ...gp(), starter_cognitive_folding: { ...gp().starter_cognitive_folding, owner_electricity: 39 } });
     expect(document.activeElement).toBe(chatInput);
   });
+
+  it("renders suppressed fleet dilemma digest footer only when present and highlights near_idle_reclaim without exceeding 2 cards", () => {
+    const [gp, setGp] = createSignal({
+      dilemma_inbox: {
+        window_completeness: "complete",
+        total_pending_dilemmas: 1,
+        cards: [{ card_id: "c1", escalation_cause: { priority_class: "guardrail_breached", summary: "Card 1" }, settled_progress_summary: { settled_output_stacks: [] }, verified_options: [] }],
+      },
+    });
+    const core = { get state() { return { logicalTime: 10, snapshot: { player_gameplay: gp() } }; } };
+    const { container } = render(() => <StandingPolicyDilemmaSurface core={core} agentId="agent-1" locale="en" />);
+    expect(container.querySelector("[data-fleet-dilemma-digest]")).toBeNull();
+    setGp({
+      dilemma_inbox: {
+        window_completeness: "complete",
+        total_pending_dilemmas: 4,
+        total_suppressed_count: 2,
+        cards: [
+          { card_id: "c1", escalation_cause: { priority_class: "prior_outcome_unknown", summary: "Card 1" }, settled_progress_summary: { settled_output_stacks: [] }, verified_options: [] },
+          { card_id: "c2", escalation_cause: { priority_class: "guardrail_breached", summary: "Card 2" }, settled_progress_summary: { settled_output_stacks: [] }, verified_options: [] },
+          { card_id: "c3", escalation_cause: { priority_class: "guardrail_breached", summary: "Card 3" }, settled_progress_summary: { settled_output_stacks: [] }, verified_options: [] },
+        ],
+        suppressed_fleet_dilemma_digest: [
+          { agent_id: "agent-2", display_callsign_or_id: "R2", priority_class: "guardrail_breached", count: 1, near_idle_reclaim: true },
+          { agent_id: "agent-3", display_callsign_or_id: "R3", priority_class: "guardrail_breached", count: 1, near_idle_reclaim: false },
+        ],
+      },
+    });
+    expect(container.querySelectorAll("[data-dilemma-card]").length).toBe(2);
+    expect(container.querySelector("[data-fleet-suppressed-count]")?.getAttribute("data-fleet-suppressed-count")).toBe("2");
+    expect(container.querySelector("[data-fleet-digest-item='agent-2']")?.getAttribute("data-near-idle-reclaim")).toBe("1");
+    expect(container.querySelector("[data-fleet-digest-item='agent-3']")?.getAttribute("data-near-idle-reclaim")).toBe("0");
+  });
 });

@@ -9,6 +9,7 @@ use crate::{
 };
 use oasis7_world_state::{
     control_page_cbor::ControlPageError,
+    regional_charter_sink::{M4_REGIONAL_CHARTER_SINK_STATE_KEY, RegionalCharterLedgerStateV1},
     world_rules::industrial_claim_read::{
         ClaimAcquisitionMeter, ClaimAcquisitionRead, ClaimAcquisitionStages, ClaimOccupancy,
     },
@@ -181,12 +182,7 @@ impl AcquisitionRead for HotRead<'_> {
         )
     }
     fn reputation(&mut self, id: &str) -> Result<i64, Self::Error> {
-        Ok(self
-            .0
-            .reputation_scores
-            .get(id)
-            .copied()
-            .unwrap_or_default())
+        Ok(resolve_agent_acquisition_reputation(self.0, id))
     }
     fn funding(&mut self, id: &str) -> Result<ClaimFunding, Self::Error> {
         let account = self.0.main_token_balances.get(id);
@@ -299,4 +295,44 @@ pub(super) fn hot_claim(
             notes: vec![reason],
         },
     }))
+}
+
+/// Prefer verified contextual `agent_acquisition` credit from the regional charter
+/// sink ledger when present; otherwise fall back identically to legacy `reputation_scores`.
+pub(super) fn resolve_agent_acquisition_reputation(state: &WorldState, agent_id: &str) -> i64 {
+    if let Some(bytes) = state.module_states.get(M4_REGIONAL_CHARTER_SINK_STATE_KEY)
+        && let Ok(ledger) = serde_json::from_slice::<RegionalCharterLedgerStateV1>(bytes)
+        && let Some(credit) = ledger.reputation_credit_by_owner.get(agent_id)
+    {
+        return i64::try_from(*credit).unwrap_or(i64::MAX);
+    }
+    state
+        .reputation_scores
+        .get(agent_id)
+        .copied()
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod contextual_reputation_tests {
+    use super::*;
+
+    #[test]
+    fn contextual_charter_credit_overrides_legacy_and_absent_falls_back() {
+        let mut state = WorldState::default();
+        state.reputation_scores.insert("agent-a".into(), 12);
+        assert_eq!(resolve_agent_acquisition_reputation(&state, "agent-a"), 12);
+        assert_eq!(resolve_agent_acquisition_reputation(&state, "agent-b"), 0);
+
+        let mut ledger = RegionalCharterLedgerStateV1::default();
+        ledger
+            .reputation_credit_by_owner
+            .insert("agent-a".into(), 28);
+        state.module_states.insert(
+            M4_REGIONAL_CHARTER_SINK_STATE_KEY.into(),
+            serde_json::to_vec(&ledger).unwrap(),
+        );
+        assert_eq!(resolve_agent_acquisition_reputation(&state, "agent-a"), 28);
+        assert_eq!(resolve_agent_acquisition_reputation(&state, "agent-b"), 0);
+    }
 }

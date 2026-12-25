@@ -117,7 +117,39 @@ export function drawSlagSubgradeSleepers(context, fromPt, toPt, associated, degr
   context.stroke();
 }
 
+function resolveSlotBackedFleetRole(agent) {
+  const explicit = String(agent?.derived_fleet_role || "").trim().toLowerCase();
+  if (explicit === "scout" || explicit === "hauler" || explicit === "operator" || explicit === "command") {
+    return explicit;
+  }
+  const slots = Array.isArray(agent?.mounted_capability_slots)
+    ? agent.mounted_capability_slots
+    : (Array.isArray(agent?.capability_slots) ? agent.capability_slots : []);
+  if (!slots.length) return null;
+  const activeKinds = new Set(
+    slots
+      .filter((s) => s && s.active !== false)
+      .map((s) => String(s.kind || s.capability_kind || "").toLowerCase()),
+  );
+  if (activeKinds.has("sensor_pack") || activeKinds.has("sensorpack")) return "scout";
+  if (activeKinds.has("logistics_drone") || activeKinds.has("logisticsdrone")) return "hauler";
+  if (activeKinds.has("module_rack") || activeKinds.has("modulerack")) return "operator";
+  return null;
+}
+
+export function resolveAgentSlotServiceUnitsBadge(agent) {
+  const raw = agent?.remaining_service_units ?? agent?.slot_health_badge?.remaining_service_units;
+  if (raw == null) return null;
+  const units = Number(raw);
+  if (!Number.isFinite(units) || units < 0 || units >= 0xffffffff) return null;
+  return Math.floor(units);
+}
+
 export function classifyAgentChassisRole(agent, renderState) {
+  const slotRole = resolveSlotBackedFleetRole(agent);
+  if (slotRole) {
+    return slotRole;
+  }
   const haystack = `${agent?.id || ""} ${agent?.name || ""} ${agent?.label || ""} ${agent?.role || ""}`.toLowerCase();
   if (/货运|重装|运输|hauler|freight|carrier|cargo|truck/.test(haystack)) {
     return "hauler";
@@ -137,6 +169,9 @@ export function formatAgentChassisRoleLabel(role, isZh, isActiveCommand = false)
   }
   if (role === "scout") {
     return isZh ? "勘探侦察车" : "Recon Scout";
+  }
+  if (role === "operator") {
+    return isZh ? "产线操作机" : "Line Operator";
   }
   const star = isActiveCommand ? "★ " : "";
   return isZh ? `${star}指挥履带车` : `${star}Command Rover`;

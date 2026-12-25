@@ -399,9 +399,10 @@ pub use state::{
 
 // World
 pub use world::agent_delegation::standing_policy_runtime::{
-    StandingPolicyControlDispositionV1, StandingPolicyControlErrorV1, StandingPolicyControlStageV1,
-    StandingPolicyPersistedOutcomeV1, StandingPolicyReplayMatchV1,
-    StandingPolicyRuntimeControlResultV1,
+    FleetRelayPriorityDecisionV1, SiblingFleetReserveV1, StandingPolicyControlDispositionV1,
+    StandingPolicyControlErrorV1, StandingPolicyControlStageV1, StandingPolicyPersistedOutcomeV1,
+    StandingPolicyReplayMatchV1, StandingPolicyRuntimeControlResultV1,
+    evaluate_fleet_relay_priority,
 };
 pub use world::agent_delegation::{
     AgentCausalReceiptV1, AgentDecisionCausalContextV1, AgentDelegationAuthorizationV1,

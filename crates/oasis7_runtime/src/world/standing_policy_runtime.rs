@@ -6,6 +6,9 @@ use super::{AgentDelegationDelta, Ledger, World, denied};
 use crate::world::OwnerControlHostAuthority;
 use crate::world::transition::{DurableCommitConfirmation, PreparedStagedCommit, TransitionReject};
 use crate::{MaterialLedgerId, WorldError};
+use oasis7_agent_api::standing_policy::{
+    StandingPolicyFleetExtensionV1, validate_fleet_priority_tier,
+};
 use oasis7_proto::agency_control::AGENCY_CONTROL_REQUEST_TYPE;
 use oasis7_proto::player_auth::verify_agency_control_auth_proof;
 use oasis7_world_state::standing_policy::{
@@ -772,3 +775,141 @@ impl World {
 
 #[path = "standing_policy_submission.rs"]
 mod submission;
+
+/// Active higher-priority sibling standing policy electricity floor reserve.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiblingFleetReserveV1 {
+    pub policy_id: String,
+    pub fleet_priority_tier: u8,
+    pub electricity_floor: u64,
+}
+
+/// Deterministic decision for threshold-triggered relay transfer and shared-pool yield.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "decision", rename_all = "snake_case")]
+pub enum FleetRelayPriorityDecisionV1 {
+    Admitted {
+        transfer_units: u64,
+        remaining_pool_after: u64,
+    },
+    BelowRelayThreshold {
+        available_output: u64,
+        min_batch: u64,
+    },
+    YieldedToHigherFleetPriority {
+        blocker_policy_id: String,
+        blocker_tier: u8,
+        required_floor: u64,
+    },
+    ElectricityFloorBreached {
+        required_floor: u64,
+        pool_if_executed: u64,
+    },
+}
+
+/// Evaluate a standing policy's `fleet_extension` against shared owner electricity,
+/// higher-tier sibling policy floors, and optional downstream relay edge batch threshold.
+pub fn evaluate_fleet_relay_priority(
+    fleet_extension: &StandingPolicyFleetExtensionV1,
+    policy_guardrails: &PolicyHardGuardrails,
+    shared_owner_electricity: u64,
+    electricity_cost: u64,
+    available_output: u64,
+    sibling_reserves: &[SiblingFleetReserveV1],
+) -> Result<FleetRelayPriorityDecisionV1, &'static str> {
+    fleet_extension.validate()?;
+    if let Some(edge) = &fleet_extension.relay_edge
+        && available_output < edge.min_batch
+    {
+        return Ok(FleetRelayPriorityDecisionV1::BelowRelayThreshold {
+            available_output,
+            min_batch: edge.min_batch,
+        });
+    }
+    let pool_if_executed = shared_owner_electricity.saturating_sub(electricity_cost);
+    if shared_owner_electricity < electricity_cost
+        || pool_if_executed < policy_guardrails.electricity_floor
+    {
+        return Ok(FleetRelayPriorityDecisionV1::ElectricityFloorBreached {
+            required_floor: policy_guardrails.electricity_floor,
+            pool_if_executed,
+        });
+    }
+    let mut best_blocker: Option<&SiblingFleetReserveV1> = None;
+    for sibling in sibling_reserves {
+        if !validate_fleet_priority_tier(sibling.fleet_priority_tier) {
+            return Err("sibling fleet_priority_tier must be 0, 1, or 2");
+        }
+        if sibling.fleet_priority_tier < fleet_extension.fleet_priority_tier
+            && pool_if_executed < sibling.electricity_floor
+            && best_blocker.is_none_or(|cur| {
+                (sibling.fleet_priority_tier, sibling.policy_id.as_str())
+                    < (cur.fleet_priority_tier, cur.policy_id.as_str())
+            })
+        {
+            best_blocker = Some(sibling);
+        }
+    }
+    if let Some(blocker) = best_blocker {
+        return Ok(FleetRelayPriorityDecisionV1::YieldedToHigherFleetPriority {
+            blocker_policy_id: blocker.policy_id.clone(),
+            blocker_tier: blocker.fleet_priority_tier,
+            required_floor: blocker.electricity_floor,
+        });
+    }
+    Ok(FleetRelayPriorityDecisionV1::Admitted {
+        transfer_units: available_output,
+        remaining_pool_after: pool_if_executed,
+    })
+}
+
+#[cfg(test)]
+mod fleet_relay_priority_tests {
+    use super::*;
+    use oasis7_agent_api::standing_policy::{
+        FLEET_PRIORITY_TIER_CRITICAL_POWER_RELIEF as TIER_CRIT,
+        FLEET_PRIORITY_TIER_EXTRACTION_HAUL_CLEANUP as TIER_HAUL, StandingPolicyRelayEdgeV1,
+    };
+
+    #[test]
+    fn relay_holds_below_min_batch_and_yields_to_higher_tier_floor() {
+        let ext = StandingPolicyFleetExtensionV1 {
+            relay_edge: Some(StandingPolicyRelayEdgeV1 {
+                destination_site_id: "site-smelter".into(),
+                material_kind: "iron_ore".into(),
+                min_batch: 6,
+                max_transit_loss_bps: 500,
+            }),
+            fleet_priority_tier: TIER_HAUL,
+        };
+        let g = PolicyHardGuardrails {
+            electricity_floor: 10,
+            max_batch_per_job: 10,
+            max_transit_loss_bps: 500,
+            min_durability_ppm: 200_000,
+        };
+        assert!(matches!(
+            evaluate_fleet_relay_priority(&ext, &g, 50, 10, 4, &[]).unwrap(),
+            FleetRelayPriorityDecisionV1::BelowRelayThreshold {
+                available_output: 4,
+                min_batch: 6
+            }
+        ));
+        let sib = [SiblingFleetReserveV1 {
+            policy_id: "pol-power".into(),
+            fleet_priority_tier: TIER_CRIT,
+            electricity_floor: 45,
+        }];
+        assert!(matches!(
+            evaluate_fleet_relay_priority(&ext, &g, 50, 10, 8, &sib).unwrap(),
+            FleetRelayPriorityDecisionV1::YieldedToHigherFleetPriority { .. }
+        ));
+        assert_eq!(
+            evaluate_fleet_relay_priority(&ext, &g, 60, 10, 8, &[]).unwrap(),
+            FleetRelayPriorityDecisionV1::Admitted {
+                transfer_units: 8,
+                remaining_pool_after: 50
+            }
+        );
+    }
+}
