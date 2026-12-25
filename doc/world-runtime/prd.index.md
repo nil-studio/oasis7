@@ -80,6 +80,7 @@
 | 合作前如何查看有情境的履约事实并纠错 | [情境声誉证据与复核](runtime/contextual-reputation-evidence-and-review.design.md) | 两个个人合同 profile 的来源/主体/时效/更正/恢复；原分数、一般社会声明和资格消费者不混入 |
 | 如何按原组织事项与接替任期查询托管返还履历 | [组织与岗位履历咨询](runtime/organization-custody-role-reputation.design.md) | 两条合法返还路径、组织/原任期、当前受众、有界派生和客观更正；原任命及资产处分另核 |
 | 研究开始前如何约定归因、保留 Agent provenance 并转让收益份额 | [R&D 章程、来源与转让](runtime/rd-charter-provenance-and-share-transfer.design.md) | 同版同意、预工作时序、固定分配交接、独立有限归因程序和原槽转让；不移动个人 credential 或改写累计收益 |
+| 开放制度模块如何经单一纵向样板闭合 SC-32 与 `institution-migration-v1` | [SC-32 开放制度 WASM 纵向样板](runtime/sc32-institution-wasm-vertical-exemplar.design.md) | 四类制度互斥冻结、`(world_id, module_id, instance_id)` 双实例隔离、Owner-Bound 四态预算与免费门、通用托管守恒适配器、Durable Outbox 幂等及 `P3-1`～`P3-4` 拆解；不越权预选唯一 pilot |
 
 ## governance 子域阅读边界
 - `doc/world-runtime/governance/README.md` 是治理子域的唯一首读入口：它把当前模块规格、执行台账、按需设计分册与已完成专题追溯分开，避免根 README / 文件索引重复平铺。
