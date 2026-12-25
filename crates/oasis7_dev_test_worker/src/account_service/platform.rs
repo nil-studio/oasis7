@@ -1,17 +1,42 @@
 use super::{
-    config::Config,
+    config::{Config, key as hex_key},
+    dynamic::CredentialSource,
     state::{Request as AccountRequest, State},
 };
 use crate::{protocol, store};
 use serde_json::{Value, json};
-use wasm_bindgen::JsValue;
+use wasm_bindgen::prelude::*;
 use worker::{Env, Method, Request, Response};
-fn now() -> u64 {
+
+pub(super) mod js_admin {
+    use wasm_bindgen::prelude::*;
+    #[wasm_bindgen(module = "/platform/account_admin.mjs")]
+    extern "C" {
+        #[allow(dead_code)] // dark: #10857
+        #[wasm_bindgen(js_name = verifyAccessJws)]
+        pub async fn verify_jws(jwk_json: &str, input: &[u8], sig: &[u8]) -> JsValue;
+        #[allow(dead_code)] // dark: #10857
+        #[wasm_bindgen(catch, js_name = sealAccountCredential)]
+        pub async fn seal_cred(kek: &str, aad: &str, raw: &str) -> Result<String, JsValue>;
+        #[wasm_bindgen(js_name = verifyAccountCredential)]
+        pub async fn verify_cred(state: &JsValue, kek: &str, key: &str, aad: &str) -> JsValue;
+    }
+}
+
+pub(super) fn now() -> u64 {
     (js_sys::Date::now() / 1000.0) as u64
 }
-fn secret(env: &Env, name: &str) -> Option<String> {
+pub(super) fn secret(env: &Env, name: &str) -> Option<String> {
     env.secret(name).ok().map(|v| v.to_string())
 }
+pub(super) fn kek_hex(env: &Env, config: &Config) -> Option<String> {
+    secret(
+        env,
+        config.admin.as_ref()?.credential_kek_secret.as_deref()?,
+    )
+    .filter(|k| hex_key(k))
+}
+
 pub async fn handle(raw: &JsValue, env: &Env, request: Request) -> Result<Response, &'static str> {
     let policy =
         secret(env, "ACCOUNT_SERVICE_POLICY").ok_or("account_configuration_unavailable")?;
@@ -106,17 +131,34 @@ pub async fn handle(raw: &JsValue, env: &Env, request: Request) -> Result<Respon
                 session_ref: body.session_ref,
                 expires_at_unix: body.expires_at_unix,
             };
+            let (ts, mut ok_sealed) = (now(), None);
+            if body.operation.is_none()
+                && req.method == "open"
+                && let Some(gref) = req.grant_ref.as_deref()
+                && let Some((CredentialSource::SealedVault { record_id }, ver, acct)) =
+                    state.open_credential_target(&config, caller, gref, ts)
+                && let Some(kek) = kek_hex(env, &config)
+            {
+                let rk = CredentialSource::sealed_record_key(&record_id);
+                let sid = state.service_id_for(&config);
+                let aad = CredentialSource::sealed_aad(sid, &acct, ver, &record_id);
+                if js_admin::verify_cred(raw, &kek, &rk, &aad).await.as_bool() == Some(true) {
+                    ok_sealed = Some((record_id, ver, acct));
+                }
+            }
             let result = if body.operation.is_some() {
                 Err("invalid_arguments")
             } else {
-                state.dispatch(
-                    &config,
-                    caller,
-                    &req,
-                    now(),
-                    &crate::native::nonce()?,
-                    |n| secret(env, n).is_some_and(|s| !s.is_empty() && s.len() <= 5120),
-                )
+                let nonce = crate::native::nonce()?;
+                state.dispatch_with_credential(&config, caller, &req, ts, &nonce, |c, v, a| match c
+                {
+                    CredentialSource::WorkerSecret { secret_name } => {
+                        secret(env, secret_name).is_some_and(|s| !s.is_empty() && s.len() <= 5120)
+                    }
+                    CredentialSource::SealedVault { record_id } => ok_sealed
+                        .as_ref()
+                        .is_some_and(|(id, pv, pa)| id == record_id && *pv == v && pa == a),
+                })
             };
             let value = match result {
                 Ok(v) => json!({"status":"ok","value":v}),
