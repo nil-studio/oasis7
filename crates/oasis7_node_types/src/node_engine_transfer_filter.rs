@@ -4,7 +4,7 @@ use serde_json::Value as JsonValue;
 
 use crate::{NodeConsensusAction, NodeError};
 
-pub(super) fn should_drop_transfer_action_before_proposal(
+pub fn should_drop_transfer_action_before_proposal(
     action: &NodeConsensusAction,
     now_ms: i64,
 ) -> Result<bool, NodeError> {

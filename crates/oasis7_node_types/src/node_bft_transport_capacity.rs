@@ -1,15 +1,21 @@
 //! Admission bound for the engineering UDP transport. The unsigned sizing
 //! envelope never establishes a verified certificate or releases signatures.
-use super::*;
+use crate::NodeError;
+use crate::gossip_udp::GossipMessage;
+use oasis7_bft_protocol::{BftCommitCertificateV1, BftMessageV1, BftProposalV1};
+use oasis7_consensus::tendermint_v1::BftValidatorSetV1;
+
+fn error(reason: impl Into<String>) -> NodeError {
+    NodeError::Consensus {
+        reason: reason.into(),
+    }
+}
 use oasis7_bft_protocol::{
     BFT_PROTOCOL_VERSION_V1, BftBlockV1, BftProposalHeaderV1, BftValidRoundEvidenceV1,
     BftVotePhaseV1, BftVoteV1, BftVoteValueV1,
 };
 
-pub(super) fn validate_capacity(
-    block: &BftBlockV1,
-    set: &BftValidatorSetV1,
-) -> Result<(), NodeError> {
+pub fn validate_capacity(block: &BftBlockV1, set: &BftValidatorSetV1) -> Result<(), NodeError> {
     let candidates = set
         .validators()
         .values()
@@ -80,7 +86,7 @@ pub(super) fn validate_capacity(
     Ok(())
 }
 
-pub(super) fn validate_configuration(
+pub fn validate_configuration(
     set: &BftValidatorSetV1,
     authority_epoch: u64,
 ) -> Result<(), NodeError> {

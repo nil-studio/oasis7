@@ -5820,8 +5820,8 @@ dependencies = [
  "oasis7_hosted_access",
  "oasis7_net",
  "oasis7_net_core",
- "oasis7_node",
  "oasis7_node_network",
+ "oasis7_node_types",
  "oasis7_observability",
  "oasis7_protected_bft",
  "oasis7_proto",
@@ -6558,6 +6558,7 @@ dependencies = [
  "oasis7_net",
  "oasis7_node_network",
  "oasis7_node_replication",
+ "oasis7_node_types",
  "oasis7_protected_bft",
  "oasis7_proto",
  "oasis7_wasm_abi",
@@ -6586,6 +6587,7 @@ dependencies = [
  "oasis7_net",
  "oasis7_net_core",
  "oasis7_node_replication",
+ "oasis7_node_types",
  "oasis7_protected_bft",
  "oasis7_proto",
  "serde",
@@ -6607,6 +6609,27 @@ dependencies = [
  "oasis7_client_api",
  "oasis7_consensus",
  "oasis7_distfs_feedback",
+ "oasis7_protected_bft",
+ "oasis7_proto",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "oasis7_node_types"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "hex",
+ "oasis7_agent_api",
+ "oasis7_bft_protocol",
+ "oasis7_client_api",
+ "oasis7_consensus",
+ "oasis7_node_replication",
  "oasis7_protected_bft",
  "oasis7_proto",
  "serde",

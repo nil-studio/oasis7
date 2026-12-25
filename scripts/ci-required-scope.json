@@ -1106,6 +1106,7 @@
     "oasis7_node",
     "oasis7_node_network",
     "oasis7_node_replication",
+    "oasis7_node_types",
     "oasis7_net_core",
     "oasis7_custody_core"
   ],
@@ -3239,6 +3240,9 @@
     },
     "oasis7_node_replication": {
       "ordinary_package": true
+    },
+    "oasis7_node_types": {
+      "ordinary_package": true
     }
   },
   "package_groups": {
@@ -3523,6 +3527,10 @@
       "formal_process"
     ],
     "oasis7_node_replication": [
+      "oasis7_required",
+      "formal_process"
+    ],
+    "oasis7_node_types": [
       "oasis7_required",
       "formal_process"
     ]

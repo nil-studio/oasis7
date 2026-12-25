@@ -1,16 +1,10 @@
 use super::*;
 #[path = "replication_local_recovery.rs"]
 mod local_recovery;
-pub use oasis7_node_replication::replication_commit_payload::{
-    ReplicationCommitPayload, ReplicationCommitPayloadView, parse_replication_commit_payload,
-    parse_replication_commit_payload_view,
+pub use oasis7_node_types::replication_commit_types::{
+    NodeEngineTickResult, ReplicationCommitPayload, ReplicationCommitPayloadView,
+    parse_replication_commit_payload, parse_replication_commit_payload_view,
 };
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct NodeEngineTickResult {
-    pub(super) consensus_snapshot: NodeConsensusSnapshot,
-    pub(super) committed_action_batch: Option<NodeCommittedActionBatch>,
-}
 
 pub(super) fn reconcile_engine_with_persisted_replication(
     engine: &mut PosNodeEngine,

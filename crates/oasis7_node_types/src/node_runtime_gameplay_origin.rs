@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn recognized_metadata(bytes: &[u8]) -> bool {
+pub fn recognized_metadata(bytes: &[u8]) -> bool {
     serde_cbor::from_slice::<serde_cbor::Value>(bytes)
         .ok()
         .is_some_and(|value| match value {
@@ -14,7 +14,7 @@ pub(super) fn recognized_metadata(bytes: &[u8]) -> bool {
         })
 }
 
-pub(super) fn validate_metadata_presence(bytes: &[u8]) -> Result<(), String> {
+pub fn validate_metadata_presence(bytes: &[u8]) -> Result<(), String> {
     if serde_cbor::from_slice::<serde_cbor::Value>(bytes)
         .ok()
         .is_some_and(|value| match value {
@@ -31,9 +31,7 @@ pub(super) fn validate_metadata_presence(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn validate_envelope(
-    envelope: &LocalConsensusActionPayloadEnvelope,
-) -> Result<(), String> {
+pub fn validate_envelope(envelope: &LocalConsensusActionPayloadEnvelope) -> Result<(), String> {
     match (
         envelope.version,
         envelope.gameplay_submission_origin.as_ref(),

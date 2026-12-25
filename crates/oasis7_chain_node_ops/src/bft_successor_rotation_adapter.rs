@@ -1,6 +1,6 @@
 //! Compatibility-only bridge from a qualified original H to the dormant Node
 //! successor rotation candidate. Never grants signing, install, or live admission.
-use oasis7_node::{BftSuccessorRotationMachineV1, BftWindowHeadPinV1, NodeConsensusAction};
+use oasis7_node_types::{BftSuccessorRotationMachineV1, BftWindowHeadPinV1, NodeConsensusAction};
 use oasis7_protected_bft::protected_bft_v3::{
     BftSignerBindingV3, BftSuccessorWindowSourceV1, successor_source_from_binding_v3,
 };

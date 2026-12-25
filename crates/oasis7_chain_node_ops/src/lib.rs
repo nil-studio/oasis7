@@ -24,9 +24,9 @@ pub use oasis7_executable_image as executable_image;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_net_core::Libp2pTrafficMetricsSnapshot;
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_node::{
+pub use oasis7_node_types::{
     NodeConfig, NodeConsensusSlashingReceiptSnapshot, NodeNetworkPolicy, NodePosConfig,
-    NodeReplicationConfig, NodeRole, NodeRuntime, PosConsensusStatus, PosValidator,
+    NodeReplicationConfig, NodeRole, PosConsensusStatus, PosValidator,
 };
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]

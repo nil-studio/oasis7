@@ -1,5 +1,5 @@
 use oasis7_net_core::{Libp2pTrafficMetricsSnapshot, TrafficMetricsSource};
-use oasis7_node::GossipTrafficMetricsSnapshot;
+use oasis7_node_types::GossipTrafficMetricsSnapshot;
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]

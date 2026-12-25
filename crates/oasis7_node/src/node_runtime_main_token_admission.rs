@@ -1,7 +1,6 @@
 //! Native qualification only: exact canonical raw owner, typed proof, and
 //! Node controller policy under one continuing caller budget. No queue write,
 //! consensus decision, execution admission or durable receipt is produced.
-use super::validate_paid_controller_policy;
 use crate::{NodeMainTokenControllerBindingConfig, NodeRuntime};
 use oasis7_agent_api::world_action::Action;
 use oasis7_client_api::{
@@ -13,6 +12,7 @@ use oasis7_client_api::{
         PaidMainTokenAuthErrorV1, verify_main_token_runtime_action_auth_with_work_v1,
     },
 };
+use oasis7_node_types::consensus_action_payload::validate_paid_controller_policy;
 use oasis7_proto::{
     budgeted_cbor::DecodeError,
     memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue},

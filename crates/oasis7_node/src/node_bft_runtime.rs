@@ -1,41 +1,8 @@
 use ed25519_dalek::SigningKey;
-use oasis7_bft_protocol::BftScopeV1;
-use oasis7_consensus::tendermint_v1::{BftTimeoutsV1, BftValidatorSetV1, BftValidatorV1};
 
 use crate::{NodeError, NodeRuntime};
 
-/// Explicit local configuration for the fixed-set engineering BFT runtime.
-/// This is operator configuration, not a governance or validator-set proof.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodeBftConfigV1 {
-    pub scope: BftScopeV1,
-    pub authority_epoch: u64,
-    pub validators: Vec<BftValidatorV1>,
-    pub local_validator_id: String,
-    pub timeouts: BftTimeoutsV1,
-}
-
-/// Engineering process status, separate from a formal authority/profile proof.
-#[derive(Debug, Clone, Default, serde::Serialize)]
-pub struct NodeBftStatusV1 {
-    pub running: bool,
-    pub height: u64,
-    pub round: u64,
-    pub step: String,
-    pub committed_height: u64,
-    pub validator_set_hash: String,
-    pub locked_block_id: Option<String>,
-    pub locked_round: Option<u64>,
-    pub valid_block_id: Option<String>,
-    pub valid_round: Option<u64>,
-    pub durable_event_count: usize,
-    pub rejected_inbound_messages: u64,
-    pub last_inbound_rejection: Option<String>,
-    pub rejected_local_actions: u64,
-    pub last_local_action_rejection: Option<String>,
-    pub last_transport_error: Option<String>,
-    pub blocked_reason: Option<String>,
-}
+pub use oasis7_node_types::{NodeBftConfigV1, NodeBftStatusV1};
 
 impl NodeRuntime {
     /// Explicitly select the fixed-validator engineering BFT path. This does
@@ -145,21 +112,6 @@ fn validate_voter_role(config: &crate::NodeConfig) -> Result<(), NodeError> {
     Ok(())
 }
 
-impl NodeBftConfigV1 {
-    pub fn validate(&self, world_id: &str) -> Result<BftValidatorSetV1, String> {
-        if self.scope.world_id != world_id {
-            return Err("BFT scope world does not match NodeRuntime world".into());
-        }
-        self.scope.validate()?;
-        self.timeouts.validate()?;
-        let set = BftValidatorSetV1::new(self.scope.clone(), self.validators.clone())?;
-        if set.validator(&self.local_validator_id).is_none() {
-            return Err("local BFT validator is not in the configured fixed set".into());
-        }
-        Ok(set)
-    }
-}
-
 #[path = "node_bft_startup.rs"]
 mod startup;
 #[path = "node_bft_worker.rs"]
@@ -198,6 +150,8 @@ fn local_signing_key(
 #[cfg(test)]
 mod tests {
     use ed25519_dalek::SigningKey;
+    use oasis7_bft_protocol::BftScopeV1;
+    use oasis7_consensus::tendermint_v1::{BftTimeoutsV1, BftValidatorV1};
 
     use super::*;
 

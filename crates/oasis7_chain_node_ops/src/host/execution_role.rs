@@ -1,4 +1,4 @@
-use oasis7_node::NodeRole;
+use oasis7_node_types::NodeRole;
 
 pub fn node_role_requires_execution_commit(role: NodeRole) -> bool {
     matches!(role, NodeRole::Sequencer)
