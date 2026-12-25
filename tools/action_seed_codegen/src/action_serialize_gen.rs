@@ -117,6 +117,7 @@ const LOCKED_ACTION_TAGS: &[(u32, &str)] = &[
     (89, "GovernFactoryProfile"),
     (90, "RotateGovernanceValidatorFinalityKeyV1"),
     (91, "RotateGovernanceBootstrapFinalityKeyV1"),
+    (92, "FundMainTokenTreasury"),
 ];
 
 #[derive(Debug)]

@@ -538,6 +538,14 @@ body:oasis7_agent_api::world_action::BootstrapFinalityKeyRotationBodyV1,
 old_key_proof:oasis7_agent_api::world_action::BootstrapFinalityKeyRotationProofV1,
 new_key_proof:oasis7_agent_api::world_action::BootstrapFinalityKeyRotationProofV1,
 },
+FundMainTokenTreasury{
+funding_id:String,
+funder_account_id:String,
+target_bucket_id:String,
+amount:u64,
+nonce:u64,
+memo:Option<String>,
+},
 });
 
 // Source: crates/oasis7_world_state_records/src/rules.rs :: ActionOverrideRecord

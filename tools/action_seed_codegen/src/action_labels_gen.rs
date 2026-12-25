@@ -319,6 +319,11 @@ const LOCKED_ACTION_KIND_LABELS: &[(u32, &str, &str)] = &[
         "RotateGovernanceBootstrapFinalityKeyV1",
         "action.governance.rotate_bootstrap_finality_key_v1",
     ),
+    (
+        92,
+        "FundMainTokenTreasury",
+        "action.main_token.fund_treasury",
+    ),
 ];
 
 fn find_action_enum(source: &str) -> Result<ItemEnum, String> {

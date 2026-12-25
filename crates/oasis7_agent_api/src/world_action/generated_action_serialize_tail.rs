@@ -702,6 +702,25 @@ where
                 new_key_proof,
             },
         ),
+        Action::FundMainTokenTreasury {
+            funding_id,
+            funder_account_id,
+            target_bucket_id,
+            amount,
+            nonce,
+            memo,
+        } => serialize_action_envelope(
+            serializer,
+            ACTION_TAGS[92],
+            payloads::FundMainTokenTreasuryPayload {
+                funding_id,
+                funder_account_id,
+                target_bucket_id,
+                amount,
+                nonce,
+                memo,
+            },
+        ),
         _ => Err(S::Error::custom(
             "Action dispatched to wrong generated tail serializer",
         )),

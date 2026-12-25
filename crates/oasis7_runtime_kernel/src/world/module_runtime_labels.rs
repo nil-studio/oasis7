@@ -298,6 +298,7 @@ mod legacy_action_abi_tests {
         ("EmitResourceTransfer", "action.emit_resource_transfer"),
         ("ExpandBodyInterface", "action.expand_body_interface"),
         ("FormAlliance", "action.gameplay.form_alliance"),
+        ("FundMainTokenTreasury", "action.main_token.fund_treasury"),
         (
             "GovernFactoryProfile",
             "action.economy.govern_factory_profile",

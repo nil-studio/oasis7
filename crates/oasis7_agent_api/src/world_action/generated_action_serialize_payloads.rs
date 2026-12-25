@@ -828,3 +828,15 @@ pub(super) struct RotateGovernanceBootstrapFinalityKeyV1Payload<'a> {
     pub(super) old_key_proof: &'a BootstrapFinalityKeyRotationProofV1,
     pub(super) new_key_proof: &'a BootstrapFinalityKeyRotationProofV1,
 }
+
+#[derive(Serialize)]
+#[serde(rename = "FundMainTokenTreasury")]
+pub(super) struct FundMainTokenTreasuryPayload<'a> {
+    pub(super) funding_id: &'a String,
+    pub(super) funder_account_id: &'a String,
+    pub(super) target_bucket_id: &'a String,
+    pub(super) amount: &'a u64,
+    pub(super) nonce: &'a u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) memo: &'a Option<String>,
+}

@@ -27,6 +27,7 @@ pub fn main_token_action_auth_required(action: &Action) -> bool {
     matches!(
         action,
         Action::TransferMainToken { .. }
+            | Action::FundMainTokenTreasury { .. }
             | Action::ClaimMainTokenVesting { .. }
             | Action::InitializeMainTokenGenesis { .. }
             | Action::DistributeMainTokenTreasury { .. }

@@ -538,6 +538,14 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
     old_key_proof:("old_key_proof",oasis7_agent_api::world_action::BootstrapFinalityKeyRotationProofV1,required,required),
     new_key_proof:("new_key_proof",oasis7_agent_api::world_action::BootstrapFinalityKeyRotationProofV1,required,required),
 },
+"FundMainTokenTreasury"=>FundMainTokenTreasury{
+    funding_id:("funding_id",String,required,required),
+    funder_account_id:("funder_account_id",String,required,required),
+    target_bucket_id:("target_bucket_id",String,required,required),
+    amount:("amount",u64,required,required),
+    nonce:("nonce",u64,required,required),
+    memo:("memo",Option<String>,default,default),
+},
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: BodyKernelView
@@ -889,11 +897,4 @@ json_enum!(oasis7_agent_api::world_action::IndustrialWorkCommandV1,"IndustrialWo
 "release_lot"=>ReleaseLot{
     lot_ref:("lot_ref",oasis7_agent_api::world_action::IndustrialRefV1,required,required),
 },
-});
-
-// Source: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenBurnPolicy
-json_struct!(oasis7_agent_api::world_action::MainTokenBurnPolicy, "MainTokenBurnPolicy", false {
-    gas_base_fee_burn_bps:("gas_base_fee_burn_bps",u32,required,required),
-    slash_burn_bps:("slash_burn_bps",u32,required,required),
-    module_fee_burn_bps:("module_fee_burn_bps",u32,required,required),
 });

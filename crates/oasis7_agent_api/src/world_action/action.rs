@@ -592,6 +592,15 @@ pub enum Action {
         old_key_proof: BootstrapFinalityKeyRotationProofV1,
         new_key_proof: BootstrapFinalityKeyRotationProofV1,
     },
+    FundMainTokenTreasury {
+        funding_id: String,
+        funder_account_id: String,
+        target_bucket_id: String,
+        amount: u64,
+        nonce: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        memo: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -745,6 +754,9 @@ impl Action {
             Action::TransferMainToken {
                 from_account_id, ..
             } => Some(from_account_id.as_str()),
+            Action::FundMainTokenTreasury {
+                funder_account_id, ..
+            } => Some(funder_account_id.as_str()),
             Action::ApplyMainTokenEpochIssuance { .. }
             | Action::SettleMainTokenFee { .. }
             | Action::UpdateMainTokenPolicy { .. }

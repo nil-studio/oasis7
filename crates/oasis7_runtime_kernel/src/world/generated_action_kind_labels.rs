@@ -222,6 +222,7 @@ pub(super) const ACTION_KIND_LABELS: &[(&str, &str)] = &[
         "RotateGovernanceBootstrapFinalityKeyV1",
         "action.governance.rotate_bootstrap_finality_key_v1",
     ),
+    ("FundMainTokenTreasury", "action.main_token.fund_treasury"),
 ];
 
 pub(super) fn action_kind_label_generated(action: &Action) -> &'static str {
@@ -354,5 +355,6 @@ pub(super) fn action_kind_label_generated(action: &Action) -> &'static str {
         Action::RotateGovernanceBootstrapFinalityKeyV1 { .. } => {
             "action.governance.rotate_bootstrap_finality_key_v1"
         }
+        Action::FundMainTokenTreasury { .. } => "action.main_token.fund_treasury",
     }
 }

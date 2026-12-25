@@ -17,6 +17,7 @@ const MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION: u8 = 1;
 const MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX: &str = "occlaimauth:v1:";
 const MAIN_TOKEN_GENESIS_AUTH_SIGNATURE_V1_PREFIX: &str = "ocgenesisauth:v1:";
 const MAIN_TOKEN_TREASURY_AUTH_SIGNATURE_V1_PREFIX: &str = "octreasuryauth:v1:";
+const MAIN_TOKEN_TREASURY_FUND_AUTH_SIGNATURE_V1_PREFIX: &str = "octreasuryfundauth:v1:";
 const MAIN_TOKEN_RESTRICTED_CLAIM_LIVEOPS_POOL_TOP_UP_AUTH_SIGNATURE_V1_PREFIX: &str =
     "ocrestrictedclaimliveopspoolauth:v1:";
 const MAIN_TOKEN_RESTRICTED_GRANT_ADMIN_REGISTRY_AUTH_SIGNATURE_V1_PREFIX: &str =
@@ -62,6 +63,7 @@ enum MainTokenActionSigningPayload<'a> {
     UpdateRestrictedStarterClaimAdminRegistry(
         UpdateRestrictedStarterClaimAdminRegistrySigningData<'a>,
     ),
+    FundMainTokenTreasury(FundMainTokenTreasurySigningData<'a>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -95,6 +97,17 @@ struct TopUpRestrictedStarterClaimLiveopsPoolSigningData<'a> {
 struct UpdateRestrictedStarterClaimAdminRegistrySigningData<'a> {
     controller_account_id: &'a str,
     next_admin_account_ids: &'a [String],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct FundMainTokenTreasurySigningData<'a> {
+    funding_id: &'a str,
+    funder_account_id: &'a str,
+    target_bucket_id: &'a str,
+    amount: u64,
+    nonce: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    memo: Option<&'a str>,
 }
 
 pub use oasis7_agent_api::world_action::main_token_action_auth_required;
@@ -478,6 +491,23 @@ fn build_main_token_action_signing_action(
                 },
             ),
         ),
+        runtime::Action::FundMainTokenTreasury {
+            funding_id,
+            funder_account_id,
+            target_bucket_id,
+            amount,
+            nonce,
+            memo,
+        } => Ok(MainTokenActionSigningPayload::FundMainTokenTreasury(
+            FundMainTokenTreasurySigningData {
+                funding_id: funding_id.as_str(),
+                funder_account_id: funder_account_id.as_str(),
+                target_bucket_id: target_bucket_id.as_str(),
+                amount: *amount,
+                nonce: *nonce,
+                memo: memo.as_deref(),
+            },
+        )),
         _ => Err(MainTokenActionAuthError::UnsupportedAction(format!(
             "main token auth is not supported for action {action:?}"
         ))),
@@ -557,6 +587,30 @@ fn validate_main_token_action_account_binding(
                 )));
             }
         }
+        runtime::Action::FundMainTokenTreasury {
+            funder_account_id, ..
+        } => {
+            if account_id != funder_account_id.trim() {
+                return Err(MainTokenActionAuthError::AccountMismatch(format!(
+                    "main token auth account_id does not match treasury funding funder_account_id: expected={} actual={account_id}",
+                    funder_account_id.trim()
+                )));
+            }
+            if funder_account_id.trim().starts_with("oc:pk:") {
+                let public_key = public_key.ok_or_else(|| {
+                    MainTokenActionAuthError::InvalidRequest(
+                        "main token auth public key is required for oc:pk treasury funding binding"
+                            .to_string(),
+                    )
+                })?;
+                let expected = main_token_account_id_from_node_public_key(public_key);
+                if account_id != expected {
+                    return Err(MainTokenActionAuthError::AccountMismatch(format!(
+                        "main token auth account_id does not match signer public key: expected={expected} actual={account_id}"
+                    )));
+                }
+            }
+        }
         _ => {
             return Err(MainTokenActionAuthError::UnsupportedAction(format!(
                 "main token auth is not supported for action {action:?}"
@@ -608,6 +662,7 @@ fn main_token_action_operation(
         runtime::Action::UpdateRestrictedStarterClaimAdminRegistry { .. } => {
             Ok("update_restricted_starter_claim_admin_registry")
         }
+        runtime::Action::FundMainTokenTreasury { .. } => Ok("fund_main_token_treasury"),
         _ => Err(MainTokenActionAuthError::UnsupportedAction(format!(
             "main token auth is not supported for action {action:?}"
         ))),
@@ -637,6 +692,9 @@ fn main_token_action_signature_prefix(
         }
         runtime::Action::UpdateRestrictedStarterClaimAdminRegistry { .. } => {
             Ok(MAIN_TOKEN_RESTRICTED_GRANT_ADMIN_REGISTRY_AUTH_SIGNATURE_V1_PREFIX)
+        }
+        runtime::Action::FundMainTokenTreasury { .. } => {
+            Ok(MAIN_TOKEN_TREASURY_FUND_AUTH_SIGNATURE_V1_PREFIX)
         }
         _ => Err(MainTokenActionAuthError::UnsupportedAction(format!(
             "main token auth is not supported for action {action:?}"
@@ -865,5 +923,37 @@ mod compatibility_tests {
             MainTokenActionAuthError::InvalidRequest(message)
                 if message == "main token auth public key is required for transfer binding"
         ));
+    }
+
+    #[test]
+    fn fund_treasury_auth_enforces_oc_pk_ed25519_and_supports_controller_threshold() {
+        let oc_pk = format!("oc:pk:{V2_PUBLIC_KEY}");
+        let personal = runtime::Action::FundMainTokenTreasury {
+            funding_id: "fund-ocpk".into(),
+            funder_account_id: oc_pk.clone(),
+            target_bucket_id: "ecosystem_pool".into(),
+            amount: 50,
+            nonce: 1,
+            memo: None,
+        };
+        let proof =
+            sign_main_token_runtime_action_auth(&personal, &oc_pk, V2_PUBLIC_KEY, V2_PRIVATE_KEY)
+                .unwrap();
+        assert_eq!(
+            verify_main_token_runtime_action_auth(&personal, &proof)
+                .unwrap()
+                .account_id,
+            oc_pk
+        );
+        assert!(
+            sign_threshold_main_token_runtime_action_auth(
+                &personal,
+                &oc_pk,
+                1,
+                &[(V2_PUBLIC_KEY, V2_PRIVATE_KEY)],
+            )
+            .and_then(|p| verify_main_token_runtime_action_auth(&personal, &p))
+            .is_err()
+        );
     }
 }

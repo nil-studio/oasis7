@@ -88,6 +88,9 @@ fn binding_text(action: &runtime::Action) -> &str {
         runtime::Action::TransferMainToken {
             from_account_id, ..
         } => from_account_id,
+        runtime::Action::FundMainTokenTreasury {
+            funder_account_id, ..
+        } => funder_account_id,
         runtime::Action::ClaimMainTokenVesting { beneficiary, .. } => beneficiary,
         runtime::Action::TopUpRestrictedStarterClaimLiveopsPool {
             controller_account_id,

@@ -623,6 +623,14 @@ decode_enum!(oasis7_agent_api::world_action::Action, roundtrip_action, adjacent,
             required
         ),
     },
+    "FundMainTokenTreasury" => FundMainTokenTreasury {
+        funding_id: ("funding_id", String, required),
+        funder_account_id: ("funder_account_id", String, required),
+        target_bucket_id: ("target_bucket_id", String, required),
+        amount: ("amount", u64, required),
+        nonce: ("nonce", u64, required),
+        memo: ("memo", Option<String>, default),
+    },
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/action.rs :: MainTokenFeeKind

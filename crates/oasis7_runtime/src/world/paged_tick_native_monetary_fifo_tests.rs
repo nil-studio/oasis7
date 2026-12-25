@@ -279,3 +279,49 @@ fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_page
         );
     });
 }
+
+#[test]
+fn fund_treasury_debits_liquid_and_circulating_and_keeps_hot_paged_parity() {
+    let mut source = world();
+    let fund = |id: &str, bucket: &str, amount: u64, nonce: u64| Action::FundMainTokenTreasury {
+        funding_id: id.into(),
+        funder_account_id: " alice ".into(),
+        target_bucket_id: bucket.into(),
+        amount,
+        nonce,
+        memo: Some(" seed ".into()),
+    };
+    for action in [
+        genesis(),
+        vest(),
+        fund("f-1", "ecosystem_pool", 300, 1),
+        fund("f-replay", "ecosystem_pool", 10, 1),
+        fund("f-bad-bucket", "gas_fee_treasury", 10, 2),
+        fund("f-over", "ecosystem_pool", 2_000_000, 2),
+    ] {
+        source.submit_action(action);
+    }
+    let last = source.submit_action(fund("f-2", "restricted_starter_claim_liveops_pool", 200, 2));
+    compare(source, last, |prefix, events| {
+        let state = &prefix.state;
+        assert_eq!(state.main_token_balances["alice"].liquid_balance, 999_500);
+        assert_eq!(state.main_token_supply.circulating_supply, 999_500);
+        assert_eq!(state.main_token_supply.total_supply, 1_000_000);
+        assert_eq!(state.main_token_treasury_balances["ecosystem_pool"], 300);
+        assert_eq!(
+            state.main_token_treasury_balances["restricted_starter_claim_liveops_pool"],
+            200
+        );
+        assert_eq!(state.main_token_transfer_nonces["alice"], 2);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(
+                    e.body,
+                    WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                ))
+                .count(),
+            3
+        );
+    });
+}

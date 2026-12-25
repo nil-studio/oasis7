@@ -46,6 +46,7 @@ pub(crate) fn action_agent(action: &Action) -> Option<&str> {
         | Action::ApplyNodePointsSettlementSigned { .. }
         | Action::ClaimMainTokenVesting { .. }
         | Action::TransferMainToken { .. }
+        | Action::FundMainTokenTreasury { .. }
         | Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
         | Action::IssueRestrictedStarterClaimGrant { .. }
         | Action::RevokeRestrictedStarterClaimGrant { .. }

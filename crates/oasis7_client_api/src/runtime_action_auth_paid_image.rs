@@ -277,6 +277,14 @@ mod tests {
                 controller_account_id: "source".into(),
                 next_admin_account_ids: vec!["a".into(), "b".into()],
             },
+            runtime::Action::FundMainTokenTreasury {
+                funding_id: "fund-1".into(),
+                funder_account_id: "source".into(),
+                target_bucket_id: "ecosystem_pool".into(),
+                amount: 25,
+                nonce: 1,
+                memo: Some("bootstrap-topup".into()),
+            },
         ]
     }
 
@@ -388,7 +396,11 @@ mod tests {
             };
             let proof =
                 sign_main_token_runtime_action_auth(&action, &account, &public, &private).unwrap();
-            if matches!(&action, runtime::Action::InitializeMainTokenGenesis { .. }) {
+            if matches!(
+                &action,
+                runtime::Action::InitializeMainTokenGenesis { .. }
+                    | runtime::Action::FundMainTokenTreasury { .. }
+            ) {
                 let threshold = sign_threshold_main_token_runtime_action_auth(
                     &action,
                     &account,

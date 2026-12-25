@@ -264,6 +264,22 @@ impl MonetaryEvaluator<'_> {
                 asset_id.as_deref(),
                 memo.as_deref(),
             )),
+            Action::FundMainTokenTreasury {
+                funding_id,
+                funder_account_id,
+                target_bucket_id,
+                amount,
+                nonce,
+                memo,
+            } => Some(self.evaluate_fund_main_token_treasury_action(
+                action_id,
+                funding_id.as_str(),
+                funder_account_id.as_str(),
+                target_bucket_id.as_str(),
+                *amount,
+                *nonce,
+                memo.as_deref(),
+            )),
             Action::ApplyMainTokenEpochIssuance {
                 epoch_index,
                 actual_stake_ratio_bps,
@@ -888,6 +904,83 @@ impl MonetaryEvaluator<'_> {
                 action_id,
                 reason: RejectReason::RuleDenied {
                     notes: vec![format!("main token transfer rejected: {err:?}")],
+                },
+            };
+        }
+        event
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Main-token treasury funding validation keeps the signed action fields explicit and ordered."
+    )]
+    fn evaluate_fund_main_token_treasury_action(
+        &mut self,
+        action_id: ActionId,
+        funding_id: &str,
+        funder_account_id: &str,
+        target_bucket_id: &str,
+        amount: u64,
+        nonce: u64,
+        memo: Option<&str>,
+    ) -> DomainEvent {
+        let funding_id = funding_id.trim();
+        let funder_account_id = funder_account_id.trim();
+        let target_bucket_id = target_bucket_id.trim();
+        let memo = memo.map(str::trim).filter(|value| !value.is_empty());
+        if funding_id.is_empty() {
+            return DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::RuleDenied {
+                    notes: vec!["funding_id cannot be empty".to_string()],
+                },
+            };
+        }
+        if funder_account_id.is_empty() {
+            return DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::RuleDenied {
+                    notes: vec!["funder_account_id cannot be empty".to_string()],
+                },
+            };
+        }
+        if target_bucket_id.is_empty() {
+            return DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::RuleDenied {
+                    notes: vec!["target_bucket_id cannot be empty".to_string()],
+                },
+            };
+        }
+        if amount == 0 {
+            return DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::RuleDenied {
+                    notes: vec!["amount must be > 0".to_string()],
+                },
+            };
+        }
+        if nonce == 0 {
+            return DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::RuleDenied {
+                    notes: vec!["nonce must be > 0".to_string()],
+                },
+            };
+        }
+        let event = DomainEvent::MainTokenTreasuryFunded {
+            funding_id: funding_id.to_string(),
+            funder_account_id: funder_account_id.to_string(),
+            target_bucket_id: target_bucket_id.to_string(),
+            amount,
+            nonce,
+            memo: memo.map(ToOwned::to_owned),
+        };
+        if let Err(err) = self.validate(&event) {
+            return DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::RuleDenied {
+                    notes: vec![format!("main token treasury funding rejected: {err:?}")],
                 },
             };
         }
