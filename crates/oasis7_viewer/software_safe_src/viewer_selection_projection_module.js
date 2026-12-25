@@ -1,3 +1,4 @@
+import { isTerminalSiteBeacon, isTerminalSpatialCrisis } from "./pixel_world_beacons_crises.js";
 export function createViewerSelectionProjectionModule({
   state,
   STARTER_AGENT_ID,
@@ -39,14 +40,14 @@ export function createViewerSelectionProjectionModule({
   }
 
   function normalizeOverlayBeacon(entry) {
-    if (!entry || typeof entry !== "object") return null;
+    if (!entry || typeof entry !== "object" || isTerminalSiteBeacon(entry)) return null;
     const id = String(entry.beacon_id || entry.id || "").trim();
     if (!id) return null;
     return { ...entry, id, pos: entry.pos || entry.position || null };
   }
 
   function normalizeOverlayCrisis(entry) {
-    if (!entry || typeof entry !== "object") return null;
+    if (!entry || typeof entry !== "object" || isTerminalSpatialCrisis(entry)) return null;
     const id = String(entry.crisis_id || entry.id || "").trim();
     if (!id) return null;
     return { ...entry, id, pos: entry.pos || entry.position || null };
@@ -56,10 +57,10 @@ export function createViewerSelectionProjectionModule({
     const model = state.snapshot?.model || {};
     const pg = state.snapshot?.player_gameplay || {};
     const overlay = globalThis.__OASIS7_BEACONS_CRISES_OVERLAY__ || {};
-    const rawBeacons = Array.isArray(pg.readable_site_beacons) && pg.readable_site_beacons.length > 0
+    const rawBeacons = Array.isArray(pg.readable_site_beacons)
       ? pg.readable_site_beacons
       : (Array.isArray(overlay.siteBeacons) ? overlay.siteBeacons : []);
-    const rawCrises = Array.isArray(pg.visible_spatial_crises) && pg.visible_spatial_crises.length > 0
+    const rawCrises = Array.isArray(pg.visible_spatial_crises)
       ? pg.visible_spatial_crises
       : (Array.isArray(overlay.spatialCrises) ? overlay.spatialCrises : []);
     return {
@@ -182,6 +183,16 @@ export function createViewerSelectionProjectionModule({
     }
   }
 
+  function clearSelection() {
+    if (!state.selectedKind && !state.selectedId && !state.selectedObject) return null;
+    state.selectedKind = null;
+    state.selectedId = null;
+    state.selectedObject = null;
+    syncAgentInteractionDrafts(true);
+    render();
+    return null;
+  }
+
   function applySelection(selection, options = {}) {
     if (!selection) return null;
     const kind = String(selection.kind || "").toLowerCase();
@@ -238,6 +249,6 @@ export function createViewerSelectionProjectionModule({
     agentBindingForId, isAgentVisibleToCurrentSession, currentBoundAgentControlError,
     selectedAgentId, selectedAgentPromptProfile, selectedAgentBindingInfo,
     selectedAgentExecutionDebugContext, syncAgentInteractionDrafts,
-    applySelection, select, focus, parseStepCount,
+    applySelection, clearSelection, select, focus, parseStepCount,
   };
 }

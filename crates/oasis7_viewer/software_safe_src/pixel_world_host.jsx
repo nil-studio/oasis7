@@ -29,20 +29,17 @@ import { PixelWorldFocusMinimapCard, PixelWorldFocusRail, PixelWorldTacticalRada
 import { createPixelWorldHostRuntimeController } from "./pixel_world_host_runtime.js";
 import { settledLandmarkSummaryFromStage } from "./pixel_world_settled_landmark_stamps.js";
 import { PixelWorldObjectiveProgressMeter } from "./pixel_world_objective_vitals.jsx";
+import { filterNonRedundantVisualHotspots, isSelectionStaleAgainstWorld } from "./pixel_world_redundancy_hygiene.js";
 export { pixelWorldSelectedBlockerVisualFixture };
 function pixelWorldAgentIdentity(agent, fallbackId = "", isLocaleZh = false) {
   return pixelWorldReadableAgentLabel(agent, fallbackId, isLocaleZh) || "Agent";
 }
 const PIXEL_WORLD_RUNTIME_CANVAS_ID = "pixel-world-embedded-runtime-canvas"; const PIXEL_WORLD_RENDERER_UNAVAILABLE_MESSAGE_ID = "pixel-world-renderer-unavailable-message";
-const pixelWorldFocusUiSessionState = {
-  focusMode: false,
-  commandDrawerOpen: false,
-  diagnosticsDrawerOpen: false,
-  maximized: false,
-};
+const pixelWorldFocusUiSessionState = { focusMode: false, commandDrawerOpen: false, diagnosticsDrawerOpen: false, maximized: false };
 function PixelWorldHostHotspotLayer(props) {
   const visualState = () => pixelWorldVisualState(props.renderState());
-  return <Index each={visualState().visualHotspots.slice(0, 8)}>{(hotspot, index) => (
+  const activeHotspots = () => filterNonRedundantVisualHotspots(props.renderState()).slice(0, 8);
+  return <Index each={activeHotspots()}>{(hotspot, index) => (
     <PixelWorldHotspot locale={props.locale()} hotspot={hotspot()}
       style={pixelWorldHotspotStyle(hotspot(), visualState().worldBounds, index, props.cameraState?.(), props.stageSize?.())}
       rendererProjection={props.rendererProjection?.()}
@@ -109,8 +106,9 @@ export function PixelWorldCanvasRenderer(props) {
     }
     return hoverDismissed() ? null : props.hoveredHotspot?.() || null;
   };
-  const selectedEntityLabel = () => pixelWorldSelectedEntityLabel(visualState(), visualState().selection, core.isLocaleZh(props.locale()));
-  const selectedSpatialTag = () => formatPixelWorldEntitySpatialTag(visualState(), visualState().selection, core.isLocaleZh(props.locale()));
+  const activeSelection = () => { const sel = visualState().selection; return (sel && (sel.kind === "site_beacon" || sel.kind === "spatial_crisis") && isSelectionStaleAgainstWorld(sel, props.renderState?.())) ? null : sel; };
+  const selectedEntityLabel = () => pixelWorldSelectedEntityLabel(visualState(), activeSelection(), core.isLocaleZh(props.locale()));
+  const selectedSpatialTag = () => formatPixelWorldEntitySpatialTag(visualState(), activeSelection(), core.isLocaleZh(props.locale()));
   const cyclableTargets = () => {
     const vs = visualState();
     return [
@@ -165,6 +163,9 @@ export function PixelWorldCanvasRenderer(props) {
     } else if ((event.key === "f" || event.key === "F") && props.onFitWorld) {
       event.preventDefault();
       props.onFitWorld();
+    } else if (event.key === "Escape" && !activeHotspot() && activeSelection() && props.onClearSelection) {
+      event.preventDefault();
+      props.onClearSelection();
     }
   };
   onMount(() => onCleanup(installPixelWorldMobileSelectionSafeArea(() => canvasRef?.closest(".pixel-world-canvas"))));
@@ -266,7 +267,7 @@ export function PixelWorldCanvasRenderer(props) {
             />
         </Show>
       </div>
-      <Show when={visualState().selection || props.selectionStatus?.()}>
+      <Show when={activeSelection() || props.selectionStatus?.()}>
         <div class="pixel-world-canvas__selection"
           data-world-feedback-intent={props.selectionFeedback?.()?.intent_generation}
           data-world-feedback-kind={props.selectionFeedback?.()?.ref.kind}
@@ -274,7 +275,7 @@ export function PixelWorldCanvasRenderer(props) {
           data-world-feedback-world={props.selectionFeedback?.()?.world_id}
           data-world-feedback-scope={props.selectionFeedback?.()?.scope_generation}
           data-world-feedback-phase={props.selectionFeedback?.()?.phase}>
-          <Show when={visualState().selection}>
+          <Show when={activeSelection()}>
             <span>{`${tr(props.locale(), "已选中", "Selected")}: ${selectedEntityLabel()}`}</span>
             <Show when={selectedSpatialTag()}>
               <span class="pixel-world-canvas__selection-spatial" data-testid="pixel-world-selection-spatial">{selectedSpatialTag()}</span>
@@ -287,11 +288,14 @@ export function PixelWorldCanvasRenderer(props) {
               </span>
             </Show>
             <Show when={!props.selectionStatus?.() && props.onCenterSelection}>
-              <button type="button" class="pixel-world-canvas__selection-locate" data-testid="pixel-world-selection-center" title={tr(props.locale(), "将世界视角居中至当前选中目标", "Center camera on selected target")} onClick={() => props.onCenterSelection(visualState().selection)}>{tr(props.locale(), "⊕ 定位", "⊕ Center")}</button>
-              <Show when={props.onZoomInspectSelection}><button type="button" class="pixel-world-canvas__selection-locate pixel-world-canvas__selection-zoom" data-testid="pixel-world-selection-zoom-inspect" title={tr(props.locale(), "居中并阶梯放大检视目标 (详查 2× / 蓝图 2.8×)", "Center and step zoom on selected target (2× / 2.8×)")} onClick={() => props.onZoomInspectSelection(visualState().selection)}>{tr(props.locale(), "🔍 详查", "🔍 Zoom")}</button></Show>
+              <button type="button" class="pixel-world-canvas__selection-locate" data-testid="pixel-world-selection-center" title={tr(props.locale(), "将世界视角居中至当前选中目标", "Center camera on selected target")} onClick={() => props.onCenterSelection(activeSelection())}>{tr(props.locale(), "⊕ 定位", "⊕ Center")}</button>
+              <Show when={props.onZoomInspectSelection}><button type="button" class="pixel-world-canvas__selection-locate pixel-world-canvas__selection-zoom" data-testid="pixel-world-selection-zoom-inspect" title={tr(props.locale(), "居中并阶梯放大检视目标 (详查 2× / 蓝图 2.8×)", "Center and step zoom on selected target (2× / 2.8×)")} onClick={() => props.onZoomInspectSelection(activeSelection())}>{tr(props.locale(), "🔍 详查", "🔍 Zoom")}</button></Show>
             </Show>
             <Show when={!props.selectionStatus?.() && props.onInspectSelection}>
-              <button type="button" class="pixel-world-canvas__selection-action" data-testid="pixel-world-selection-open-command" onClick={() => props.onInspectSelection(visualState().selection)}>{tr(props.locale(), "指令 →", "Command →")}</button>
+              <button type="button" class="pixel-world-canvas__selection-action" data-testid="pixel-world-selection-open-command" onClick={() => props.onInspectSelection(activeSelection())}>{tr(props.locale(), "指令 →", "Command →")}</button>
+            </Show>
+            <Show when={!props.selectionStatus?.() && props.onClearSelection}>
+              <button type="button" class="pixel-world-canvas__selection-clear" data-testid="pixel-world-selection-clear" title={tr(props.locale(), "取消选中 (Esc)", "Clear selection (Esc)")} aria-label={tr(props.locale(), "取消当前选中目标", "Clear selected target")} onClick={() => props.onClearSelection()}>×</button>
             </Show>
           </Show>
           <Show when={props.selectionStatus?.()}>
@@ -318,7 +322,7 @@ export function PixelWorldCanvasRenderer(props) {
         )}
       </Show>
       <Show when={props.rendererStatus?.() === "ready" && !props.maximized?.()}>
-        <PixelWorldTacticalRadar locale={props.locale} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} onPanToRatio={props.onPanToRatio} onSetZoom={props.onSetZoom} onSelect={props.onSelect} />
+        <PixelWorldTacticalRadar locale={props.locale} focusMode={props.focusMode} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} onPanToRatio={props.onPanToRatio} onSetZoom={props.onSetZoom} onSelect={props.onSelect} />
       </Show>
       <Show when={props.rendererStatus?.() === "ready" && props.onZoomIn && props.onZoomOut && props.onResetCamera}>
         <div
@@ -573,7 +577,7 @@ function PixelWorldCommercialHud(props) {
                 ? tr(props.locale(), "打开玩法明细", "Open Gameplay Details")
               : tr(props.locale(), "去指挥面板", "Go to Command")}
           </a>
-          <Show when={nextMovePending() || surface().action_receipt?.present}>
+          <Show when={nextMovePending() || (props.focusMode?.() && surface().action_receipt?.present)}>
             <div class="pixel-world-command-cell__feedback" data-primary-action-feedback="true" aria-live="polite">
               {nextMovePending()
                 ? tr(props.locale(), "动作已提交，等待世界确认。", "Action submitted; waiting for world confirmation.")
@@ -600,7 +604,7 @@ function PixelWorldCommercialHud(props) {
           <Show when={surface().world_read.tick !== null && surface().world_read.tick !== undefined}>
             <span class="badge badge--accent" data-world-tick={String(surface().world_read.tick)}>{core.isLocaleZh(props.locale()) ? `世界 Tick ${surface().world_read.tick}` : `tick=${surface().world_read.tick}`}</span>
           </Show>
-          <span class="badge badge--accent">{core.isLocaleZh(props.locale()) ? `行动体 ${surface().world_read.agents}` : `agents=${surface().world_read.agents}`}</span>
+          <span class={surface().world_read.agents !== (props.renderState().agents?.length ?? -1) ? "badge badge--accent" : "sr-only"}>{core.isLocaleZh(props.locale()) ? `总行动体 ${surface().world_read.agents}` : `agents=${surface().world_read.agents}`}</span>
         </div>
         <PixelWorldSparseSceneGuidance locale={props.locale} renderState={props.renderState} />
         <PixelWorldCanvasLegend locale={props.locale} renderState={props.renderState} />
@@ -944,12 +948,15 @@ export function PixelWorldHost(props) {
     runtimeController.mountRuntimeLifecycle(onCleanup);
     const onPanToEntity = (ev) => {
       const detail = ev?.detail;
+      if (!detail) return;
+      if (!detail.pos && detail.kind && detail.id) {
+        lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().centerOnSelection(detail);
+        return;
+      }
       const bounds = renderState()?.world_bounds;
-      if (!detail?.pos || !bounds) return;
-      const bw = Math.max(1, Number(bounds.width_cm ?? bounds.widthCm) || 1);
-      const bd = Math.max(1, Number(bounds.depth_cm ?? bounds.depthCm) || 1);
-      lockBaselineBeforeManualCamera();
-      spatial.pauseFollow();
+      if (!detail.pos || !bounds) return;
+      const bw = Math.max(1, Number(bounds.width_cm ?? bounds.widthCm) || 1), bd = Math.max(1, Number(bounds.depth_cm ?? bounds.depthCm) || 1);
+      lockBaselineBeforeManualCamera(); spatial.pauseFollow();
       adapter().panToRatio(Math.min(1, Math.max(0, Number(detail.pos.x_cm) / bw)), Math.min(1, Math.max(0, Number(detail.pos.y_cm) / bd)));
       if (detail.ref?.kind && detail.ref?.id) adapter().simulateSelect(detail.ref);
     };
@@ -982,6 +989,8 @@ export function PixelWorldHost(props) {
     document.body.classList.remove("pixel-world-focus-maximized");
     runtimeController.dispose();
   });
+  const handleClearSelection = () => { setHoverSelection(null); spatial.clearSelection?.(); core.clearSelection?.(); setCoreRevision((n) => n + 1); setWorldRevision((n) => n + 1); };
+  createEffect(() => { const rs = renderState(), sel = rs?.selection; if (rs && sel && (sel.kind === "site_beacon" || sel.kind === "spatial_crisis") && selectedEntity()?.kind === sel.kind && selectedEntity()?.id === sel.id && isSelectionStaleAgainstWorld(sel, rs)) untrack(handleClearSelection); });
   createEffect(() => {
     worldViewState(); navigation(); spatial.selection();
     untrack(() => runtimeController.scheduleIfMountedReady());
@@ -1101,6 +1110,7 @@ export function PixelWorldHost(props) {
           onHover={(selection) => adapter().simulateHover(selection)}
           hoveredHotspot={hoveredHotspot}
           onFatal={(message) => adapter().simulateFatal(message)}
+          onClearSelection={handleClearSelection}
           onInspectSelection={() => focusMode() ? focusController.openCommandDrawer() : focusViewerPanel("viewer-details-panel")}
           onCanvasMount={handleCanvasMount}
         />

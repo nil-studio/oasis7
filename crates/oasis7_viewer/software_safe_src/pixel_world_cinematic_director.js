@@ -15,6 +15,7 @@
 //    and a diegetic Cinema Scope / Pure Theater lens watermark.
 
 import { resolveEffectiveSpatialCrises } from "./pixel_world_beacons_crises.js";
+import { filterNonRedundantVisualHotspots, formatNonRedundantCinemaSlateLabel } from "./pixel_world_redundancy_hygiene.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import {
   isDepotDegraded,
@@ -109,7 +110,7 @@ export function resolveCinematicCrisisOrGoalTarget(renderState, hero = null) {
     };
   }
 
-  const hotspots = renderState?.visual_hotspots || [];
+  const hotspots = filterNonRedundantVisualHotspots(renderState);
   const blockerHs = hotspots.find((h) => h?.kind === "blocker" && h?.pos);
   if (blockerHs) {
     return { kind: "hotspot", id: blockerHs.id, pos: blockerHs.pos, isCrisis: true };
@@ -531,12 +532,8 @@ export function drawCinematicAnamorphicScopeOverlay(
   // 3. Diegetic Cinema Scope / Pure Theater Lens Slate (docks cleanly below Vernier Scale HUD,
   //    replacing Normal View's utilitarian `Locked X, Y` CAD coordinate box!)
   if (!shouldShowEngineeringAxesInView(renderState, pointerPoint, hoverSelection) && typeof context.fillText === "function" && typeof context.fillRect === "function") {
-    const zoom = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
-    const lensStr = `${zoom.toFixed(2).replace(/0$/, "")}×`;
-    const stName = stageInfo?.upperLabel || (isZh ? "星际剧场" : "ORBITAL");
-    const slateLabel = pureTheater
-      ? (isZh ? `● 纯净剧场 · ${stName} · 镜头 ${lensStr}` : `● PURE THEATER · ${stName} · LENS ${lensStr}`)
-      : (isZh ? `● 电影画幅 · ${stName} · 焦点叙事` : `● CINEMA SCOPE · ${stName} · HERO FOCUS`);
+    const anchors = resolveCinematicDramaAnchors(renderState, width, height, cameraState);
+    const slateLabel = formatNonRedundantCinemaSlateLabel(renderState, pureTheater, isZh, anchors?.hero, anchors?.target);
 
     context.font = "700 9.8px 'JetBrains Mono', 'Noto Sans SC', system-ui, monospace";
     const tw = typeof context.measureText === "function" ? context.measureText(slateLabel).width : slateLabel.length * 6;

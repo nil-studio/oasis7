@@ -14,6 +14,8 @@ import {
 import { pixelWorldHotspotKindLabel } from "./pixel_world_hotspot.jsx";
 import { classifyFacilityVisualRole, describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
 import { isDepotDegraded } from "./pixel_world_tactical_units.js";
+import { isCinematicFocusModeActive } from "./pixel_world_cinematic_director.js";
+import { computeRadarViewportFovLabel, computeUnifiedActiveAlertCount, filterNonRedundantVisualHotspots } from "./pixel_world_redundancy_hygiene.js";
 import { resolveSubsurfaceDiscoverySummary } from "./outcome_dispatch_model.js";
 import {
   describeSubsurfaceHoverBadge,
@@ -443,7 +445,7 @@ export function PixelWorldRadarSvg(props) {
   const links = () => rs().links || [];
   const fragments = () => rs().fragment_terrain || rs().fragmentTerrain || [];
   const modules = () => rs().module_visual_entities || rs().moduleVisualEntities || [];
-  const hotspots = () => rs().visual_hotspots || rs().visualHotspots || [];
+  const hotspots = () => filterNonRedundantVisualHotspots(rs());
   const depots = () => rs().micro_depot_facilities || rs().microDepotFacilities || [];
   const selection = () => props.selection?.() || rs().selection;
   const depotForLoc = (loc) => {
@@ -844,9 +846,9 @@ export function PixelWorldRadarSvg(props) {
                 stroke-width="0.95"
                 opacity="0.78"
               />
-              <rect x="156" y="5" width="38" height="13" rx="3" fill="rgba(5, 13, 20, 0.9)" stroke={stroke()} stroke-width="0.8" />
-              <text x="175" y="14" text-anchor="middle" fill="#f8fafc" font-size="7.6" font-weight="700">
-                {box().zoomLabel}
+              <rect x="136" y="5" width="58" height="13" rx="3" fill="rgba(5, 13, 20, 0.92)" stroke={stroke()} stroke-width="0.8" />
+              <text x="165" y="14" text-anchor="middle" fill="#f8fafc" font-size="7.1" font-weight="700" data-testid="radar-viewport-fov-label">
+                {computeRadarViewportFovLabel(props.cameraState?.(), bounds(), isZh())}
               </text>
             </g>
           );
@@ -874,7 +876,7 @@ export function PixelWorldTacticalRadar(props) {
     });
   });
   const hasEntities = () => Boolean((rs()?.locations?.length || 0) + (rs()?.agents?.length || 0) > 0);
-  const alertCount = () => (rs()?.visual_hotspots?.length || rs()?.visualHotspots?.length || 0);
+  const alertCount = () => computeUnifiedActiveAlertCount(rs());
   return (
     <Show when={rs() && hasEntities()}>
       <aside
@@ -936,9 +938,9 @@ export function PixelWorldTacticalRadar(props) {
                 </span>
               );
             })()}
-            <span>{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
-            <span>{tr(props.locale(), `${rs().agents?.length || 0} 行动体`, `${rs().agents?.length || 0} agents`)}</span>
-            <span>{tr(props.locale(), `${rs().links?.length || 0} 路线`, `${rs().links?.length || 0} routes`)}</span>
+            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
+            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{tr(props.locale(), `${rs().agents?.length || 0} 行动体`, `${rs().agents?.length || 0} agents`)}</span>
+            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{tr(props.locale(), `${rs().links?.length || 0} 路线`, `${rs().links?.length || 0} routes`)}</span>
             <span>{tr(props.locale(), `${rs().fragment_terrain?.length || 0} 矿脉`, `${rs().fragment_terrain?.length || 0} ores`)}</span>
           </div>
         </Show>

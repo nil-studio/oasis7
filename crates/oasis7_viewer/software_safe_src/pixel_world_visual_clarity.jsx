@@ -1,6 +1,7 @@
 import { tr } from "./viewer_i18n.js";
 import { For, Index, Show, createSignal } from "solid-js";
 import { resolveEffectiveSiteBeacons, resolveEffectiveSpatialCrises } from "./pixel_world_beacons_crises.js";
+import { filterNonRedundantVisualHotspots } from "./pixel_world_redundancy_hygiene.js";
 import * as core from "./legacy_core.js";
 import { pixelWorldEntityMarkerCode, pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel } from "./pixel_world_identity.js";
 import { pixelWorldSparseScenePresentation } from "./pixel_world_presentation.js";
@@ -178,8 +179,8 @@ export function PixelWorldCanvasLegend(props) {
     if (layer === "agent") return (rs.agents || []).length;
     if (layer === "facility") return (rs.module_visual_entities || []).length;
     if (layer === "route") return (rs.links || []).length;
-    if (layer === "goal") return (rs.visual_hotspots || []).filter((h) => h?.kind !== "blocker").length;
-    if (layer === "blocker") return (rs.visual_hotspots || []).filter((h) => h?.kind === "blocker").length + resolveEffectiveSpatialCrises(rs).length;
+    if (layer === "goal") return filterNonRedundantVisualHotspots(rs).filter((h) => h?.kind !== "blocker").length;
+    if (layer === "blocker") return filterNonRedundantVisualHotspots(rs).filter((h) => h?.kind === "blocker").length + resolveEffectiveSpatialCrises(rs).length;
     if (layer === "beacon") return resolveEffectiveSiteBeacons(rs).length;
     if (layer === "resource") return (rs.fragment_terrain || []).length;
     return null;

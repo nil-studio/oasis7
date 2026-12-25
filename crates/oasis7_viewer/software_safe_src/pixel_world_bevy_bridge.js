@@ -4,6 +4,7 @@ import { drawIndustrialExtractionAndPowerFlows } from "./pixel_world_industrial_
 import { computeAnchoredZoomCamera, drawCloseUpSubGridAndInspectionPlates, resolveSemanticZoomProfile, resolveSmartDoubleClickZoom, resolveVisibleStageCenter, seedDomHudPillObstacles } from "./pixel_world_zoom_lod.js";
 import { drawSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
 import { collectBeaconAndCrisisHitRegions, drawSiteExchangeBeacons, drawSpatialCrisisOverlays, resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
+import { filterNonRedundantVisualHotspots } from "./pixel_world_redundancy_hygiene.js";
 import { drawSelectedBeaconFulfillmentRing, drawStormExposureTethers, drawSupplyConvoyPackets } from "./pixel_world_convoy_exposure.js";
 import { resolveDeconflictedPillSlot, truncateCanvasPillText } from "./pixel_world_bilingual_labels.js";
 import { drawBeveledTelemetryPill, drawPlanetaryAtmosphereAndContours, drawSegmentedDepotCapacityRing, drawSelectedEntityFocalReticle, seedSpriteBodyObstacles } from "./pixel_world_atmosphere_telemetry.js";
@@ -294,7 +295,7 @@ function drawModulesAndStamps(context, renderState, width, height, cameraState, 
 function drawHotspotBeacons(context, renderState, width, height, cameraState, animationMs, isZh, hoverSelection, spotlightFilter = null) {
   const bounds = renderState.world_bounds;
   if (!bounds || typeof context.fill !== "function") return;
-  for (const [idx, hs] of (renderState.visual_hotspots || []).slice(0, 12).entries()) {
+  for (const [idx, hs] of filterNonRedundantVisualHotspots(renderState).slice(0, 12).entries()) {
     const pt = toCanvasPoint(hs.pos, bounds, width, height, cameraState);
     if (!pt) continue;
     const isBlocker = hs.kind === "blocker";
@@ -388,22 +389,10 @@ function drawBridgeFrame(
   }
 
   context.globalAlpha = alphaFor("location");
-  drawStageAwareMicroDepotHalos(
-    context,
-    renderState,
-    width,
-    height,
-    cameraState,
-    animationMs,
-    isZh,
-    activeFrameZoomProfile,
-    activeFrameDensityBudget,
-    drawPillLabel,
-    hoverSelection,
-  );
+  drawStageAwareMicroDepotHalos(context, renderState, width, height, cameraState, animationMs, isZh, activeFrameZoomProfile, activeFrameDensityBudget, drawPillLabel, hoverSelection);
 
   context.globalAlpha = alphaFor("location");
-  drawBlueprintHubApronHolodeck(context, renderState, width, height, cameraState, animationMs, isZh);
+  drawBlueprintHubApronHolodeck(context, renderState, width, height, cameraState, animationMs, isZh, activeFramePillRects);
 
   context.globalAlpha = alphaFor("blocker");
   drawCrisisHazardZones(context, renderState, width, height, cameraState, animationMs);
@@ -422,19 +411,7 @@ function drawBridgeFrame(
   drawTerrainFragments(context, renderState, width, height, cameraState, hoverSelection, isZh, spotlightFilter);
 
   context.globalAlpha = alphaFor("route");
-  drawStageAwareSupplyRoutes(
-    context,
-    renderState,
-    width,
-    height,
-    cameraState,
-    animationMs,
-    hoverSelection,
-    isZh,
-    activeFrameZoomProfile,
-    activeFrameDensityBudget,
-    drawPillLabel,
-  );
+  drawStageAwareSupplyRoutes(context, renderState, width, height, cameraState, animationMs, hoverSelection, isZh, activeFrameZoomProfile, activeFrameDensityBudget, drawPillLabel);
   drawSupplyConvoyPackets(context, renderState, width, height, cameraState, animationMs);
 
   context.globalAlpha = alphaFor("agent");
@@ -703,7 +680,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     }
 
     nextRegions.push(...collectBeaconAndCrisisHitRegions(renderState, width, height, cameraState));
-    for (const hs of (renderState.visual_hotspots || []).slice(0, 12)) {
+    for (const hs of filterNonRedundantVisualHotspots(renderState).slice(0, 12)) {
       const point = toCanvasPoint(hs.pos, renderState.world_bounds, width, height, cameraState);
       if (!point) continue;
       nextRegions.push({

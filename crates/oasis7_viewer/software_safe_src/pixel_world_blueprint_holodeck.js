@@ -81,6 +81,7 @@ export function drawBlueprintHubApronHolodeck(
   cameraState,
   animationMs = 0,
   isZh = false,
+  pillRects = null,
 ) {
   const bounds = renderState?.world_bounds;
   const locations = renderState?.locations || [];
@@ -178,7 +179,7 @@ export function drawBlueprintHubApronHolodeck(
     const obstaclePts = [];
     for (const ag of renderState?.agents || []) {
       const apt = toCanvasPoint(ag?.pos, bounds, width, height, cameraState);
-      if (apt) obstaclePts.push(apt);
+      if (apt) obstaclePts.push(apt, { x: apt.x, y: apt.y - 46 }, { x: apt.x - 48, y: apt.y - 46 });
     }
     for (const mod of renderState?.module_visual_entities || []) {
       const mpt = toCanvasPoint(mod?.pos || mod?.anchor?.data?.pos, bounds, width, height, cameraState);
@@ -201,7 +202,7 @@ export function drawBlueprintHubApronHolodeck(
     const padLabel = isZh
       ? `机坪-${padNum} · Ø ${diamKm} km`
       : `PAD-${padNum} · Ø ${diamKm} km`;
-    const candidateAngles = [-0.15, -Math.PI * 0.48, Math.PI * 0.06, -Math.PI * 0.24];
+    const candidateAngles = [-0.15, Math.PI * 0.14, -Math.PI * 0.56, Math.PI * 0.06, -Math.PI * 0.36];
     let calAngle = candidateAngles[0];
     let bestClearance = -2;
     for (const cand of candidateAngles) {
@@ -247,6 +248,7 @@ export function drawBlueprintHubApronHolodeck(
         context.textAlign = "left";
         context.textBaseline = "middle";
         context.fillText(padLabel, bx + 6, by + 7.8);
+        if (Array.isArray(pillRects)) pillRects.push({ x: bx - 4, y: by - 3, w: bw + 8, h: 21 });
       }
     }
 

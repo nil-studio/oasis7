@@ -178,7 +178,7 @@ describe("Round 33 Cinematic View vs Normal View visual, density, and director c
     expect(
       drawCinematicAnamorphicScopeOverlay(ctxEn, world, 1440, 900, cam, { upperLabel: "INDUSTRIAL" }, false),
     ).toBe(true);
-    expect(ctxEn.texts.some((t) => t.text === "● CINEMA SCOPE · INDUSTRIAL · HERO FOCUS")).toBe(true);
+    expect(ctxEn.texts.some((t) => t.text.startsWith("● CINEMA SCOPE · ") && t.text.includes("→") && !t.text.includes("INDUSTRIAL"))).toBe(true);
 
     const pureWorld = { ...world, cinematic_maximized: true, spatial_crises: [], fragment_terrain: [{ id: "f-1", pos: { x_cm: 5_500_000, y_cm: 2_700_000, z_cm: 0 } }] };
     expect(isCinematicPureTheaterActive(pureWorld)).toBe(true);
@@ -186,7 +186,7 @@ describe("Round 33 Cinematic View vs Normal View visual, density, and director c
     drawCinematicNarrativeCommandArc(ctxZh, pureWorld, 1440, 900, { zoom: 2.49, pan_x_px: 0, pan_y_px: 0 }, 400, true);
     drawCinematicAnamorphicScopeOverlay(ctxZh, pureWorld, 1440, 900, { zoom: 2.49, pan_x_px: 0, pan_y_px: 0 }, { upperLabel: "开拓初期" }, true);
     expect(ctxZh.texts.some((t) => t.text.includes("★ 采掘航向"))).toBe(true);
-    expect(ctxZh.texts.some((t) => t.text === "● 纯净剧场 · 开拓初期 · 镜头 2.49×")).toBe(true);
+    expect(ctxZh.texts.some((t) => t.text.startsWith("● 纯净剧场 · ") && t.text.includes("→") && !t.text.includes("开拓初期"))).toBe(true);
   });
 
   it("exposes Cinematic Director Shot controls only in Cinematic View, resolves module.name labels, and safely handles blocker:null in Focus surfaces", () => {

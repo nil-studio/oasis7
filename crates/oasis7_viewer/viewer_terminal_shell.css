@@ -1171,3 +1171,20 @@
 .targets-depot-overview__grid .targets-depot-overview__card { display: grid; min-width: 0; width: 100%; overflow: hidden; }
 .targets-depot-overview__card .targets-depot-overview__top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; width: 100%; }
 .targets-depot-overview__card .targets-depot-overview__name { flex: 1 1 0%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Round 34: De-redundancy, idle Reset 0 quieting, Selection clear button & Focus drawer receipt clearance */
+.pixel-world-canvas__camera-controls[data-camera-modified="false"] .pixel-world-canvas__camera-reset { opacity: 0.56; border-color: rgba(148, 163, 184, 0.2); background: rgba(15, 23, 42, 0.42); color: #94a3b8; }
+.pixel-world-canvas__camera-controls[data-camera-modified="false"] .pixel-world-canvas__camera-reset .pixel-world-canvas__camera-kbd { border-color: rgba(148, 163, 184, 0.24); background: rgba(30, 41, 59, 0.54); color: #94a3b8; box-shadow: none; }
+.pixel-world-canvas__camera-controls[data-camera-modified="false"] .pixel-world-canvas__camera-reset:hover, .pixel-world-canvas__camera-controls[data-camera-modified="false"] .pixel-world-canvas__camera-reset:focus-visible { opacity: 0.92; border-color: rgba(148, 163, 184, 0.46); color: #e2e8f0; }
+.pixel-world-canvas__selection-clear { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.32); background: rgba(15, 23, 42, 0.72); color: #cbd5e1; font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer; flex-shrink: 0; }
+.pixel-world-canvas__selection-clear:hover, .pixel-world-canvas__selection-clear:focus-visible { border-color: rgba(248, 113, 113, 0.75); background: rgba(127, 29, 29, 0.58); color: #fee2e2; }
+#viewer-details-panel .command-facility-tactical-card + .viewer-module-details { margin-top: 4px; padding: 7px 10px; opacity: 0.88; font-size: 11.5px; }
+#viewer-details-panel .command-facility-tactical-card + .viewer-module-details > .badge-row { display: none; }
+@media (min-width: 641px) {
+  [data-viewer-overlay="world-hud"].pixel-world-host:has([data-renderer-projection="true"]) > .pixel-world-decision-area > .pixel-world-readout { flex-wrap: wrap; gap: 4px 5px; min-width: 0; }
+  [data-viewer-overlay="world-hud"].pixel-world-host:has([data-renderer-projection="true"]) > .pixel-world-decision-area > .pixel-world-readout .badge { padding: 3px 7px; font-size: 11px; }
+  .pixel-world-host--focus:has(#viewer-focus-command-drawer[open]) .pixel-world-focus-receipt, .pixel-world-host--focus:has(#viewer-focus-diagnostics-drawer[open]) .pixel-world-focus-receipt { bottom: 66px; }
+}
+@media (min-width: 1360px) {
+  [data-viewer-overlay="world-hud"].pixel-world-host:has([data-renderer-projection="true"]) > .pixel-world-decision-area { width: min(856px, calc(100% - 32px)); }
+  [data-viewer-overlay="world-hud"].pixel-world-host:has([data-renderer-projection="true"]) > .pixel-world-decision-area > .pixel-world-canvas__legend { max-width: 536px; }
+}

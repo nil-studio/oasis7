@@ -298,7 +298,7 @@ const {
   agentBindingForId, isAgentVisibleToCurrentSession, currentBoundAgentControlError,
   selectedAgentId, selectedAgentPromptProfile, selectedAgentBindingInfo,
   selectedAgentExecutionDebugContext, syncAgentInteractionDrafts,
-  applySelection, select, focus, parseStepCount,
+  applySelection, clearSelection, select, focus, parseStepCount,
 } = createViewerSelectionProjectionModule({
   state,
   STARTER_AGENT_ID,
@@ -1101,7 +1101,7 @@ window.addEventListener("unhandledrejection", (event) => {
 });
 
 export {
-  applySelection,
+  applySelection, clearSelection,
   buildAuthSurfaceModel,
   buildGameplaySummary,
   buildHostedActionMatrixView,
