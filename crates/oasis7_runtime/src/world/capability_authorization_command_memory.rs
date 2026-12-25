@@ -226,6 +226,8 @@ impl<'a> TrustedCommandStage<'a> {
             resource_updates: BTreeMap::new(),
             control: CommandControl::indexed(backend),
             durable_effect_outbox_updates: BTreeMap::new(),
+            escrow_holds_updates: BTreeMap::new(),
+            institution_execution_receipt_updates: BTreeMap::new(),
             next_event_id: base.next_event_id,
             next_event_id_era: base.next_event_id_era,
             next_intent_id: base.next_intent_id,

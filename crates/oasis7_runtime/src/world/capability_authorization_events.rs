@@ -362,6 +362,13 @@ impl World {
                     .install_infallible(self);
                 return Ok(false);
             }
+            event @ CapabilityAuthorizationEvent::WorldServiceIntentRecorded { key, .. }
+                if crate::institution_escrow::is_institution_migration_journal_key(key) =>
+            {
+                self.prepare_raw_institution_migration_event(event, time)?
+                    .install_infallible(self);
+                return Ok(false);
+            }
             event @ (CapabilityAuthorizationEvent::TaskTerminalRecordedV2 { .. }
             | CapabilityAuthorizationEvent::AgentSignerDelegationInstalled { .. }
             | CapabilityAuthorizationEvent::WorldServiceIntentRecorded { .. }

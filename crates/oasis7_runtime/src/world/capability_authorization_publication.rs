@@ -510,6 +510,11 @@ impl World {
                         "durable effect outbox journal event requires DurableEffectOutbox state delta",
                     ));
                 }
+                if crate::institution_escrow::is_institution_migration_journal_key(key) {
+                    return Err(super::capability_authorization::deny(
+                        "institution migration journal event requires InstitutionMigration state delta",
+                    ));
+                }
                 super::world_service::validate_receipt(
                     self,
                     capability_revocation_state,

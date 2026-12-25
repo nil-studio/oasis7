@@ -14,11 +14,11 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 pub(super) const MODULE_ID: &str = "module.weather";
 pub(super) const MODULE_VERSION: &str = "1.0.0";
-pub(super) const WORLD_ID: &str = "world.test";
-pub(super) const BRANCH_ID: &str = "branch-1";
+pub(crate) const WORLD_ID: &str = "world.test";
+pub(crate) const BRANCH_ID: &str = "branch-1";
 pub(super) const SUBJECT_ID: &str = "agent-7";
-pub(super) const PRESENTER_ID: &str = "provider-1";
-pub(super) const ISSUER_ID: &str = "governance-1";
+pub(crate) const PRESENTER_ID: &str = "provider-1";
+pub(crate) const ISSUER_ID: &str = "governance-1";
 pub(super) const FINALITY_SIGNER_2: &str = "governance-finality-2";
 pub(super) const SCHEMA_HASH: &str =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -64,7 +64,7 @@ impl ModuleSandbox for ConfiguredSandbox {
         Ok(self.output.clone())
     }
 }
-pub(super) fn grant_json(overrides: Value) -> Value {
+pub(crate) fn grant_json(overrides: Value) -> Value {
     let mut grant = json!({
         "grant_id": "grant-weather-1",
         "grant_version": 2,
@@ -134,7 +134,7 @@ pub(super) fn capability_finality_signing_key_2() -> SigningKey {
         .expect("capability finality signing seed is 32 bytes");
     SigningKey::from_bytes(&private_key_bytes)
 }
-pub(super) fn signed_grant(value: Value) -> CapabilityGrantV2 {
+pub(crate) fn signed_grant(value: Value) -> CapabilityGrantV2 {
     let mut grant: CapabilityGrantV2 = typed(value);
     let body_hash = grant
         .canonical_body_hash()
@@ -340,7 +340,7 @@ pub(super) fn prepared_response(
     clippy::too_many_arguments,
     reason = "Capability authority test fixture keeps independently varied protocol fields explicit."
 )]
-pub(super) fn install_test_capability_authority_with_metadata(
+pub(crate) fn install_test_capability_authority_with_metadata(
     world: &mut World,
     revoked_grant_ids: BTreeSet<String>,
     finalized_receipt_id: &str,

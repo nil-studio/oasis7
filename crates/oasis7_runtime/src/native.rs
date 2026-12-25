@@ -116,7 +116,9 @@ pub use capability_authorization::{
 pub use oasis7_agent_api::owner_budget_quote::{
     BudgetAffordabilityV1, OWNER_BUDGET_QUOTE_SCHEMA_V1, OwnerBudgetQuoteViewV1,
 };
-pub use oasis7_world_incremental::{incremental_durable_effect_outbox, incremental_sparse_table};
+pub use oasis7_world_incremental::{
+    incremental_durable_effect_outbox, incremental_escrow_holds, incremental_sparse_table,
+};
 pub use oasis7_world_state::durable_effect_outbox;
 pub use oasis7_world_state::durable_effect_outbox::{
     DURABLE_EFFECT_ID_DOMAIN_V1, DURABLE_EFFECT_KEY_PREFIX_V1,
@@ -130,9 +132,32 @@ pub use oasis7_world_state::durable_effect_outbox::{
     REASON_OUTBOX_CAPACITY_EXCEEDED, canonical_payload_blake3_hex, derive_durable_effect_id_v1,
     is_durable_outbox_journal_key, validate_hex_digest_64,
 };
+pub use oasis7_world_state::institution_escrow;
+pub use oasis7_world_state::institution_escrow::{
+    AgentEscrowResourceDeltaV1, COMMAND_OPERATION_KEY_PREFIX_V1, CommandOperationKeyV1,
+    ESCROW_HOLD_KEY_PREFIX_V1, EscrowAccountEndpointV1, EscrowHoldEffectIntentV1, EscrowHoldKeyV1,
+    EscrowLegV1, EscrowOperationKindV1, EscrowSlotRecordV1, GovernedSc32PilotActivationV1,
+    INSTITUTION_ESCROW_DIGEST_DOMAIN_V1, INSTITUTION_EXECUTION_RECEIPT_DOMAIN_V1,
+    INSTITUTION_MIGRATION_CONTRACT_ID_V1, INSTITUTION_MIGRATION_JOURNAL_COMMAND_SETTLED_KEY_V1,
+    INSTITUTION_MIGRATION_JOURNAL_KEY_PREFIX_V1,
+    INSTITUTION_MIGRATION_JOURNAL_PILOT_ACTIVATED_KEY_V1,
+    INSTITUTION_MIGRATION_JOURNAL_PILOT_FREEZE_UPDATED_KEY_V1, InstitutionEscrowError,
+    InstitutionExecutionReceiptV1, InstitutionJournalEventV1, InstitutionMigrationReportV1,
+    MAX_ESCROW_AUTHORIZED_PARTIES, MAX_ESCROW_HOLDS_RECORDS, MAX_ESCROW_IDENTIFIER_BYTES,
+    MAX_ESCROW_INTENTS_PER_COMMAND, MAX_ESCROW_LEGS_PER_INTENT, MAX_INSTITUTION_EXECUTION_RECEIPTS,
+    ModuleInstanceCommandTargetV1, REASON_ARTIFACT_OR_EPOCH_MISMATCH,
+    REASON_ESCROW_CAPACITY_EXCEEDED, REASON_ESCROW_CONSERVATION_VIOLATION,
+    REASON_ESCROW_INSUFFICIENT_BALANCE, REASON_ESCROW_UNAUTHORIZED_PARTY,
+    REASON_IDEMPOTENCY_CONFLICT, REASON_PILOT_ADMISSION_FROZEN, REASON_PILOT_EXCLUSIVITY_VIOLATION,
+    REASON_PILOT_NOT_ACTIVATED, REASON_TARGET_INSTANCE_MISMATCH, REASON_TARGET_INSTANCE_MISSING,
+    Sc32ClassificationDispositionV1, Sc32InstitutionClassV1, Sc32PilotKindV1,
+    derive_escrow_updates_digest_v1, derive_institution_execution_receipt_id_v1,
+    is_institution_migration_journal_key, sc32_authoritative_disposition,
+};
 pub use world::{
     DurableOutboxDispatchReportV1, DurableOutboxGenerationRecoveryOutcomeV1,
-    DurableOutboxSubmitOutcomeV1, TrustedCommandFreeGateOutcome, WorldOwnerBudgetQuoteRequestV1,
+    DurableOutboxSubmitOutcomeV1, InstitutionCommandOutcomeV1, TrustedCommandFreeGateOutcome,
+    WorldOwnerBudgetQuoteRequestV1,
 };
 
 // Effect system

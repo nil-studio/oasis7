@@ -133,6 +133,18 @@ pub struct Snapshot {
         crate::durable_effect_outbox::DurableEffectOutboxKeyV1,
         crate::durable_effect_outbox::DurableEffectOutboxRecordV1,
     >,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub escrow_holds: BTreeMap<
+        crate::institution_escrow::EscrowHoldKeyV1,
+        crate::institution_escrow::EscrowSlotRecordV1,
+    >,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sc32_pilot_activation: Option<crate::institution_escrow::GovernedSc32PilotActivationV1>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub institution_execution_receipts: BTreeMap<
+        crate::institution_escrow::CommandOperationKeyV1,
+        crate::institution_escrow::InstitutionExecutionReceiptV1,
+    >,
     pub policies: PolicySet,
     #[serde(deserialize_with = "deserialize_btreemap_u64_keys")]
     pub proposals: BTreeMap<ProposalId, Proposal>,

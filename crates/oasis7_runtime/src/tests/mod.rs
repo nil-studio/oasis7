@@ -138,7 +138,7 @@ pub(crate) mod capability_command_raw_publication_transaction_regressions;
 #[cfg(feature = "test_tier_full")]
 mod capability_effect_receipt_raw_publication_transaction_regressions;
 mod capability_effect_receipt_service_result;
-mod capability_grant_v2;
+pub(crate) mod capability_grant_v2;
 pub(super) fn register_manifest_requirement(world: &mut crate::World) -> String {
     use capability_grant_v2::*;
     install_test_capability_authority_with_metadata(

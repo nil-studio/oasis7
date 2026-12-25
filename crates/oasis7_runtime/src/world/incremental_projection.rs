@@ -268,6 +268,38 @@ macro_rules! field_visit {
         }
         $sink.end($field).map_err(ProjectionError::Sink)
     }};
+    ($this:expr, $sink:expr, $field:expr, $name:ident, escrow_holds) => {{
+        $sink
+            .begin($field, Some($this.escrow_holds.len()))
+            .map_err(ProjectionError::Sink)?;
+        for (key, record) in &$this.escrow_holds {
+            key.validate()
+                .map_err(|_| ProjectionError::Invalid("escrow holds key"))?;
+            let cbor = record
+                .encode_canonical_cbor()
+                .map_err(|_| ProjectionError::Invalid("escrow holds CBOR"))?;
+            $sink
+                .bytes($field, key, &cbor)
+                .map_err(ProjectionError::Sink)?;
+        }
+        $sink.end($field).map_err(ProjectionError::Sink)
+    }};
+    ($this:expr, $sink:expr, $field:expr, $name:ident, institution_receipts) => {{
+        $sink
+            .begin($field, Some($this.institution_execution_receipts.len()))
+            .map_err(ProjectionError::Sink)?;
+        for (key, record) in &$this.institution_execution_receipts {
+            key.validate()
+                .map_err(|_| ProjectionError::Invalid("institution receipt key"))?;
+            let cbor = record
+                .encode_canonical_cbor()
+                .map_err(|_| ProjectionError::Invalid("institution receipt CBOR"))?;
+            $sink
+                .bytes($field, key, &cbor)
+                .map_err(ProjectionError::Sink)?;
+        }
+        $sink.end($field).map_err(ProjectionError::Sink)
+    }};
     ($this:expr, $sink:expr, $field:expr, $name:ident, limits) => {
         visit_limits(&$this.runtime_memory_limits, $sink)
     };
@@ -331,6 +363,9 @@ fields! {
     capability_budget_accounts => map, Map, FieldDestination::State(Namespace::Authorization);
     capability_effect_receipt_links => map, Map, FieldDestination::State(Namespace::Effects);
     durable_effect_outbox => durable_outbox, ByteMap, FieldDestination::State(Namespace::Effects);
+    escrow_holds => escrow_holds, ByteMap, FieldDestination::State(Namespace::Business);
+    sc32_pilot_activation => value, Value, FieldDestination::State(Namespace::Authorization);
+    institution_execution_receipts => institution_receipts, ByteMap, FieldDestination::State(Namespace::Authorization);
     policies => policies, Children, FieldDestination::Children;
     proposals => map, Map, FieldDestination::State(Namespace::Authorization);
     scheduler_cursor => value, Value, FieldDestination::State(Namespace::Scheduler);
