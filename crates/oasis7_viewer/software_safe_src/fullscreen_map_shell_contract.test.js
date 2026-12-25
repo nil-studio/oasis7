@@ -318,7 +318,7 @@ describe("fullscreen map shell contract", () => {
       /\[data-viewer-overlay=["']world-hud["']\]\s+\.pixel-world-canvas__selection\s*$/,
     );
     expect(readoutRule).not.toBeNull();
-    expect(hasDeclaration(readoutRule, "right", /280px/)).toBe(true);
+    expect(hasDeclaration(readoutRule, "right", /308px/)).toBe(true);
 
     const focusHudRule = findRule(terminalShellCss, /\.pixel-world-host--focus\s+\.pixel-world-focus-hud/);
     expect(focusHudRule).not.toBeNull();
