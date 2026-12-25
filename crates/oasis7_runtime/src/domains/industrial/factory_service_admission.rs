@@ -72,6 +72,10 @@ pub(crate) trait ServiceRead<'a> {
     fn charge(&mut self, visits: u64, bytes: usize) -> Result<()>;
     fn reserve(&mut self, bytes: usize) -> Result<Self::Fee>;
     fn actor_exists(&mut self, actor: &str) -> Result<bool>;
+    fn has_unbuilt_pioneer_lease(&mut self, actor: &str) -> Result<bool> {
+        let _ = actor;
+        Ok(false)
+    }
     fn factory(&mut self, id: &str) -> Result<Option<ServiceFactory<'a>>>;
     fn active_jobs(&mut self, id: &str) -> Result<usize>;
     fn reserved(&mut self, id: &str) -> Result<bool>;
@@ -95,6 +99,7 @@ pub(crate) enum Denied<'a> {
 }
 
 pub(crate) enum Rule<'a> {
+    PioneerLeaseEscrow,
     Owner(&'static str, &'static str, &'a str, &'a str),
     Full(&'a str),
     Ineffectual(&'a str),
@@ -105,6 +110,9 @@ pub(crate) enum Rule<'a> {
 impl fmt::Display for Rule<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::PioneerLeaseEscrow => {
+                f.write_str("pioneer_lease_escrow_requires_starter_factory_built")
+            }
             Self::Owner(action, role, actor, owner) => write!(
                 f,
                 "{action} factory denied: {role} {actor} is not builder {owner}"
@@ -163,6 +171,9 @@ pub(crate) fn decide<'a, R: ServiceRead<'a>>(
     }
     if !read.actor_exists(actor)? {
         return Ok(Err(Denied::Actor(actor)));
+    }
+    if read.has_unbuilt_pioneer_lease(actor)? {
+        return Ok(Err(Denied::Rule(Rule::PioneerLeaseEscrow)));
     }
     let Some(factory) = read.factory(id)? else {
         return Ok(Err(Denied::Factory(id)));
@@ -289,6 +300,9 @@ impl<'a> ServiceRead<'a> for Hot<'a> {
     }
     fn actor_exists(&mut self, actor: &str) -> Result<bool> {
         Ok(self.0.state.agents.contains_key(actor))
+    }
+    fn has_unbuilt_pioneer_lease(&mut self, actor: &str) -> Result<bool> {
+        Ok(self.0.state.has_unbuilt_pioneer_lease(actor))
     }
     fn factory(&mut self, id: &str) -> Result<Option<ServiceFactory<'a>>> {
         Ok(self.0.state.factories.get(id).map(|row| ServiceFactory {

@@ -347,6 +347,61 @@ impl<'r, C: FnMut() -> bool> TransferRead<'r> for TransferView<'r, '_, '_, '_, C
             .checked_add(self.logistics.pending.len())
             .ok_or_else(invalid)
     }
+
+    fn has_unbuilt_pioneer_escrow(
+        &mut self,
+        actor: &str,
+        from: &MaterialLedgerId,
+        to: &MaterialLedgerId,
+    ) -> Result<bool> {
+        let base_claims = self
+            .logistics
+            .base
+            .world_rules
+            .as_ref()
+            .map(|r| &r.ordinary_starter.claims);
+        let debits = match self.organization {
+            Some((org, max)) => Some(org.project_debits(&self.factories.recipes, max, self.ctx)?),
+            None => None,
+        };
+        let staged_claims = debits.as_ref().map(|d| &d.recovery.claims);
+        let total = base_claims.map_or(0, BTreeMap::len) + staged_claims.map_or(0, BTreeMap::len);
+        if total == 0 {
+            return Ok(false);
+        }
+        let mut merged = BTreeMap::new();
+        if let Some(claims) = base_claims {
+            for (k, v) in claims {
+                self.ctx.charge_work(1, k.len() as u64)?;
+                merged.insert(k.as_str(), v);
+            }
+        }
+        if let Some(claims) = staged_claims {
+            for (&k, &v) in claims {
+                self.ctx.charge_work(1, k.len() as u64)?;
+                merged.insert(k, v);
+            }
+        }
+        for claim in merged.values() {
+            if claim.reclaimed_at.is_some() || claim.lease_until_tick.is_none() {
+                continue;
+            }
+            let touches = claim.agent_id == actor
+                || matches!(from, MaterialLedgerId::Agent(a) if a == &claim.agent_id)
+                || matches!(to, MaterialLedgerId::Agent(a) if a == &claim.agent_id)
+                || matches!(from, MaterialLedgerId::Site(s) if s == &claim.site_id)
+                || matches!(to, MaterialLedgerId::Site(s) if s == &claim.site_id);
+            if touches
+                && self.factories.read(&claim.factory_id, self.ctx)?.is_none()
+                && !self
+                    .factories
+                    .service_retired(&claim.factory_id, self.ctx)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 fn pay_id_lookup<C: FnMut() -> bool>(

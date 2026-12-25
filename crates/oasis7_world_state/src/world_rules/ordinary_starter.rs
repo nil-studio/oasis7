@@ -18,6 +18,122 @@ pub fn ordinary_starter_offer_digest(offer: &OrdinaryStarterOfferV1) -> Result<S
     crate::util::hash_json(&("ordinary-starter-offer-v1", offer))
 }
 
+pub fn is_active_ordinary_starter_claim(claim: &OrdinaryStarterClaimV1) -> bool {
+    claim.reclaimed_at.is_none()
+}
+
+pub fn is_pioneer_claim_tenure_confirmed(
+    state: &WorldState,
+    claim: &OrdinaryStarterClaimV1,
+) -> bool {
+    state.factories.contains_key(&claim.factory_id)
+        || state.retired_factory_ids.contains(&claim.factory_id)
+}
+
+pub fn is_pioneer_claim_factory_built_or_pending(
+    state: &WorldState,
+    claim: &OrdinaryStarterClaimV1,
+) -> bool {
+    is_pioneer_claim_tenure_confirmed(state, claim)
+        || state
+            .pending_factory_builds
+            .values()
+            .any(|build| build.spec.factory_id == claim.factory_id)
+}
+
+pub fn is_pioneer_claim_in_unbuilt_escrow(
+    state: &WorldState,
+    claim: &OrdinaryStarterClaimV1,
+) -> bool {
+    is_active_ordinary_starter_claim(claim)
+        && claim.lease_until_tick.is_some()
+        && !is_pioneer_claim_tenure_confirmed(state, claim)
+}
+
+pub fn is_pioneer_claim_expired_unbuilt(
+    state: &WorldState,
+    claim: &OrdinaryStarterClaimV1,
+    now: WorldTime,
+) -> bool {
+    is_active_ordinary_starter_claim(claim)
+        && claim.lease_until_tick.is_some_and(|until| now > until)
+        && !is_pioneer_claim_factory_built_or_pending(state, claim)
+}
+
+fn canonical_slot_sort_key(slot_id: &str) -> (u8, u64, &str) {
+    if let Some((_, suffix)) = slot_id.rsplit_once('-')
+        && !suffix.is_empty()
+        && suffix.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(index) = suffix.parse::<u64>()
+    {
+        return (0, index, slot_id);
+    }
+    (1, 0, slot_id)
+}
+
+pub fn ordinary_starter_slot_rings(offer: &OrdinaryStarterOfferV1) -> (u32, BTreeMap<String, u32>) {
+    let total_rings = u32::try_from(
+        offer
+            .slots
+            .len()
+            .div_ceil(ORDINARY_STARTER_RING_SLOTS)
+            .max(1),
+    )
+    .unwrap_or(1);
+    let mut ordered = offer.slots.keys().map(String::as_str).collect::<Vec<_>>();
+    ordered.sort_by_key(|slot_id| canonical_slot_sort_key(slot_id));
+    let rings = ordered
+        .into_iter()
+        .enumerate()
+        .map(|(rank, slot_id)| {
+            let ring = u32::try_from(rank / ORDINARY_STARTER_RING_SLOTS + 1).unwrap_or(1);
+            (slot_id.to_owned(), ring)
+        })
+        .collect();
+    (total_rings, rings)
+}
+
+pub fn compute_unlocked_ring(
+    state: &WorldState,
+    offer: &OrdinaryStarterOfferV1,
+    total_rings: u32,
+    rings: &BTreeMap<String, u32>,
+    is_claimed: impl Fn(&OrdinaryStarterSlotV1) -> bool,
+    is_ready: impl Fn(&OrdinaryStarterSlotV1) -> bool,
+) -> u32 {
+    let mut unlocked = 1_u32;
+    for slot in offer.slots.values() {
+        let ring = rings.get(&slot.slot_id).copied().unwrap_or(1);
+        let built_or_pending = state.retired_factory_ids.contains(&slot.factory_id)
+            || state
+                .factories
+                .values()
+                .any(|f| f.factory_id == slot.factory_id || f.site_id == slot.site_id)
+            || state
+                .pending_factory_builds
+                .values()
+                .any(|b| b.spec.factory_id == slot.factory_id || b.site_id == slot.site_id);
+        if is_claimed(slot) || built_or_pending {
+            unlocked = unlocked.max(ring);
+        }
+    }
+    while unlocked < total_rings {
+        let available_in_unlocked = offer
+            .slots
+            .values()
+            .filter(|slot| {
+                rings.get(&slot.slot_id).copied().unwrap_or(1) <= unlocked && is_ready(slot)
+            })
+            .count();
+        if available_in_unlocked < ORDINARY_STARTER_UNLOCK_THRESHOLD {
+            unlocked += 1;
+        } else {
+            break;
+        }
+    }
+    unlocked
+}
+
 fn package_for_batches(
     state: &WorldState,
     input_batches: u32,
@@ -75,6 +191,60 @@ fn package_for_batches(
 }
 
 impl WorldState {
+    pub fn active_unbuilt_pioneer_claim_for_actor<'a>(
+        &'a self,
+        actor: &str,
+    ) -> Option<&'a OrdinaryStarterClaimV1> {
+        let rules = self.world_rules.as_ref()?;
+        rules.ordinary_starter.claims.values().find(|claim| {
+            claim.agent_id == actor && is_pioneer_claim_in_unbuilt_escrow(self, claim)
+        })
+    }
+
+    pub fn has_unbuilt_pioneer_lease(&self, actor: &str) -> bool {
+        self.active_unbuilt_pioneer_claim_for_actor(actor).is_some()
+    }
+
+    pub fn has_unbuilt_pioneer_lease_with<E>(
+        &self,
+        actor: &str,
+        charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        let Some(rules) = self.world_rules.as_ref() else {
+            return Ok(false);
+        };
+        let claims = &rules.ordinary_starter.claims;
+        charge(claims.len().saturating_add(1) as u64, 0)?;
+        for claim in claims.values() {
+            charge(1, actor.len().saturating_add(claim.agent_id.len()) as u64)?;
+            if claim.agent_id == actor && is_pioneer_claim_in_unbuilt_escrow(self, claim) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn has_unbuilt_pioneer_escrow_touching_transfer(
+        &self,
+        actor: &str,
+        from: &MaterialLedgerId,
+        to: &MaterialLedgerId,
+    ) -> bool {
+        let Some(rules) = self.world_rules.as_ref() else {
+            return false;
+        };
+        rules.ordinary_starter.claims.values().any(|claim| {
+            if !is_pioneer_claim_in_unbuilt_escrow(self, claim) {
+                return false;
+            }
+            claim.agent_id == actor
+                || matches!(from, MaterialLedgerId::Agent(a) if a == &claim.agent_id)
+                || matches!(to, MaterialLedgerId::Agent(a) if a == &claim.agent_id)
+                || matches!(from, MaterialLedgerId::Site(s) if s == &claim.site_id)
+                || matches!(to, MaterialLedgerId::Site(s) if s == &claim.site_id)
+        })
+    }
+
     /// Published public inventory is permanently reserved from personal Agent acquisition.
     pub fn is_ordinary_starter_supplier(&self, agent_id: &str) -> bool {
         self.is_ordinary_starter_supplier_with(agent_id, &mut |_, _| {
@@ -143,7 +313,11 @@ impl WorldState {
         validate_id(offer_id)?;
         validate_id(supplier)?;
         let valid_b = (1..=ORDINARY_STARTER_MAX_INPUT_BATCHES).contains(&input_batches);
-        if world_binding.is_empty() || slots.is_empty() || slots.len() > 32 || !valid_b {
+        if world_binding.is_empty()
+            || slots.is_empty()
+            || slots.len() > ORDINARY_STARTER_MAX_SLOTS
+            || !valid_b
+        {
             return Err(invalid("ordinary_starter_configuration_invalid"));
         }
         let (materials, recipe_electricity, dependency_digest) =
@@ -207,16 +381,22 @@ fn validate_slot(
     offer: &OrdinaryStarterOfferV1,
     slot: &OrdinaryStarterSlotV1,
     now: WorldTime,
+    exact_site_revision: bool,
 ) -> Result<(), WorldError> {
     let site = state
         .factory_site_authorities
         .get(&slot.site_id)
         .ok_or_else(|| invalid("ordinary_starter_site_missing"))?;
+    let site_rev_invalid = if exact_site_revision {
+        site.authority_revision != slot.site_authority_revision
+    } else {
+        site.authority_revision < slot.site_authority_revision
+    };
     if site.site_id != slot.site_id
         || site.location_id != slot.location_id
         || !site.active
         || !site.chunk_ready
-        || site.authority_revision != slot.site_authority_revision
+        || site_rev_invalid
         || site.owner_agent_id != offer.supplier_agent_id
         || site.registered_at > now
         || site.authorized_agent_ids != [offer.supplier_agent_id.clone()]
@@ -225,10 +405,11 @@ fn validate_slot(
     {
         return Err(invalid("ordinary_starter_site_authority_changed"));
     }
-    if state
-        .factories
-        .values()
-        .any(|factory| factory.factory_id == slot.factory_id || factory.site_id == slot.site_id)
+    if state.retired_factory_ids.contains(&slot.factory_id)
+        || state
+            .factories
+            .values()
+            .any(|factory| factory.factory_id == slot.factory_id || factory.site_id == slot.site_id)
         || state
             .pending_factory_builds
             .values()
@@ -271,7 +452,7 @@ fn validate_offer(
     if offer.revision != 1
         || offer.world_binding.is_empty()
         || offer.slots.is_empty()
-        || offer.slots.len() > 32
+        || offer.slots.len() > ORDINARY_STARTER_MAX_SLOTS
         || offer.profile_id != ORDINARY_STARTER_PROFILE_ID
         || offer.profile_revision != ORDINARY_STARTER_PROFILE_REVISION
         || offer.factory_kind != ORDINARY_STARTER_FACTORY_KIND
@@ -304,7 +485,7 @@ fn validate_offer(
         {
             return Err(invalid("ordinary_starter_duplicate_slot"));
         }
-        validate_slot(state, offer, slot, now)?;
+        validate_slot(state, offer, slot, now, true)?;
         total_power = total_power
             .checked_add(slot.construction_electricity)
             .and_then(|value| value.checked_add(electricity))
@@ -353,6 +534,22 @@ pub(super) struct StarterAccount<'a> {
     pub existing: &'a OrdinaryStarterStateV1,
     pub earlier: &'a [&'a SupplyRecovery],
 }
+
+pub(in crate::world_rules) fn effective_starter_claims<'a>(
+    existing: Option<&'a OrdinaryStarterStateV1>,
+    earlier: &[&'a SupplyRecovery],
+) -> BTreeMap<&'a str, &'a OrdinaryStarterClaimV1> {
+    let mut merged = existing
+        .into_iter()
+        .flat_map(|s| s.claims.iter())
+        .map(|(k, v)| (k.as_str(), v))
+        .collect::<BTreeMap<_, _>>();
+    for grant in earlier.iter().filter_map(|r| r.starter.as_deref()) {
+        merged.insert(grant.owner.as_str(), &grant.claim);
+    }
+    merged
+}
+
 impl PreparedWorldRule {
     pub(super) fn ordinary_starter_command(
         &mut self,
@@ -417,10 +614,9 @@ impl PreparedWorldRule {
                 owner_binding,
                 owner_generation,
             } => {
-                if system
-                    || owner_binding.is_empty()
+                if owner_binding.is_empty()
                     || *owner_generation == 0
-                    || (account.is_none() && state.is_manufactured_agent(actor))
+                    || (!system && account.is_none() && state.is_manufactured_agent(actor))
                 {
                     return Err(invalid("ordinary_starter_participant_required"));
                 }
@@ -428,7 +624,7 @@ impl PreparedWorldRule {
                     .as_ref()
                     .map_or(&self.rules.ordinary_starter, |a| a.existing);
                 let earlier = account.as_ref().map_or(&[][..], |a| a.earlier);
-                let claims = || earlier.iter().filter_map(|r| r.starter.as_deref());
+                let merged_claims = effective_starter_claims(Some(rules), earlier);
                 let offer = rules
                     .offers
                     .get(offer_id)
@@ -444,21 +640,147 @@ impl PreparedWorldRule {
                     return Err(invalid("ordinary_starter_supplier_cannot_claim"));
                 }
                 let owner_key = ordinary_starter_owner_key(&offer.world_binding, owner_binding)?;
-                if rules.claims.contains_key(&owner_key) || claims().any(|c| c.owner == owner_key) {
-                    return Err(invalid("ordinary_starter_owner_already_claimed"));
-                }
                 let slot = offer
                     .slots
                     .get(slot_id)
                     .ok_or_else(|| invalid("ordinary_starter_slot_missing"))?;
-                if rules
-                    .claims
-                    .values()
-                    .chain(claims().map(|c| &c.claim))
-                    .any(|claim| {
-                        claim.site_id == slot.site_id || claim.factory_id == slot.factory_id
-                    })
+                if system {
+                    let existing_claim = merged_claims
+                        .get(owner_key.as_str())
+                        .copied()
+                        .filter(|c| is_active_ordinary_starter_claim(c))
+                        .cloned()
+                        .ok_or_else(|| invalid("ordinary_starter_reclaim_claim_missing"))?;
+                    if existing_claim.agent_id != actor
+                        || existing_claim.offer_id != *offer_id
+                        || existing_claim.offer_revision != *offer_revision
+                        || existing_claim.slot_id != *slot_id
+                        || existing_claim.offer_digest != *offer_digest
+                        || existing_claim.owner_binding != *owner_binding
+                        || existing_claim.owner_generation != *owner_generation
+                        || !is_pioneer_claim_expired_unbuilt(state, &existing_claim, now)
+                    {
+                        return Err(invalid("ordinary_starter_reclaim_not_eligible"));
+                    }
+                    let mut site = state
+                        .factory_site_authorities
+                        .get(&slot.site_id)
+                        .cloned()
+                        .ok_or_else(|| invalid("ordinary_starter_site_missing"))?;
+                    if site.owner_agent_id != actor {
+                        return Err(invalid("ordinary_starter_site_authority_changed"));
+                    }
+                    self.debit(
+                        state,
+                        &MaterialLedgerId::agent(actor),
+                        &existing_claim.materials,
+                    )?;
+                    for (kind, amount) in &existing_claim.materials {
+                        self.credit(
+                            state,
+                            &MaterialLedgerId::agent(&offer.supplier_agent_id),
+                            kind,
+                            *amount,
+                        )?;
+                    }
+                    let electricity = existing_claim.electricity;
+                    if let Some(account) = account {
+                        use oasis7_agent_api::world_resource::{
+                            checked_resource_add_v1, checked_resource_remove_v1,
+                        };
+                        let recipient = account
+                            .recipient
+                            .ok_or_else(|| invalid("ordinary_starter_participant_missing"))?;
+                        account.recipient = Some(
+                            checked_resource_remove_v1(
+                                ResourceKind::Electricity,
+                                recipient,
+                                electricity,
+                            )
+                            .map_err(|_| invalid("ordinary_starter_reclaim_power_insufficient"))?,
+                        );
+                        let supplier = account
+                            .supplier
+                            .ok_or_else(|| invalid("ordinary_starter_supplier_missing"))?;
+                        account.supplier = Some(
+                            checked_resource_add_v1(
+                                ResourceKind::Electricity,
+                                supplier,
+                                electricity,
+                            )
+                            .map_err(|_| invalid("ordinary_starter_supplier_power_overflow"))?,
+                        );
+                    } else {
+                        let mut supplier = state
+                            .agents
+                            .get(&offer.supplier_agent_id)
+                            .cloned()
+                            .ok_or_else(|| invalid("ordinary_starter_supplier_missing"))?;
+                        let recipient = self
+                            .agents
+                            .get_mut(actor)
+                            .ok_or_else(|| invalid("ordinary_starter_participant_missing"))?;
+                        recipient
+                            .state
+                            .resources
+                            .remove(ResourceKind::Electricity, electricity)
+                            .map_err(|_| invalid("ordinary_starter_reclaim_power_insufficient"))?;
+                        supplier
+                            .state
+                            .resources
+                            .add(ResourceKind::Electricity, electricity)
+                            .map_err(|_| invalid("ordinary_starter_supplier_power_overflow"))?;
+                        self.agents
+                            .insert(offer.supplier_agent_id.clone(), supplier);
+                    }
+                    let location_revision = state
+                        .agent_location_authorities
+                        .get(actor)
+                        .map_or(Some(1), |authority| {
+                            authority.authority_revision.checked_add(1)
+                        })
+                        .ok_or_else(|| invalid("ordinary_starter_location_revision_overflow"))?;
+                    self.locations.insert(
+                        actor.into(),
+                        crate::AgentLocationAuthorityV1 {
+                            agent_id: actor.into(),
+                            location_id: slot.location_id.clone(),
+                            active: false,
+                            authority_revision: location_revision,
+                            effective_at: now,
+                        },
+                    );
+                    site.owner_agent_id = offer.supplier_agent_id.clone();
+                    site.authorized_agent_ids = vec![offer.supplier_agent_id.clone()];
+                    site.authority_revision = site
+                        .authority_revision
+                        .checked_add(1)
+                        .ok_or_else(|| invalid("ordinary_starter_site_revision_overflow"))?;
+                    site.registered_at = now;
+                    self.sites.insert(slot.site_id.clone(), site);
+                    let mut reclaimed = existing_claim.clone();
+                    reclaimed.reclaimed_at = Some(now);
+                    self.rules
+                        .ordinary_starter
+                        .claims
+                        .insert(owner_key.clone(), reclaimed);
+                    return Ok(owner_key);
+                }
+                if merged_claims
+                    .get(owner_key.as_str())
+                    .copied()
+                    .is_some_and(is_active_ordinary_starter_claim)
                 {
+                    return Err(invalid("ordinary_starter_owner_already_claimed"));
+                }
+                let is_slot_claimed = |candidate: &OrdinaryStarterSlotV1| {
+                    merged_claims.values().any(|claim| {
+                        is_active_ordinary_starter_claim(claim)
+                            && (claim.site_id == candidate.site_id
+                                || claim.factory_id == candidate.factory_id)
+                    })
+                };
+                if is_slot_claimed(slot) {
                     return Err(invalid("ordinary_starter_slot_claimed"));
                 }
                 let (materials, electricity, dependency_digest) =
@@ -469,7 +791,7 @@ impl PreparedWorldRule {
                 {
                     return Err(invalid("ordinary_starter_recipe_obligation_changed"));
                 }
-                validate_slot(state, &offer, slot, now)?;
+                validate_slot(state, &offer, slot, now, false)?;
                 let electricity = electricity
                     .checked_add(slot.construction_electricity)
                     .ok_or_else(|| invalid("ordinary_starter_power_overflow"))?;
@@ -578,6 +900,8 @@ impl PreparedWorldRule {
                             command: command.clone(),
                             committed_at: now,
                         },
+                        lease_until_tick: None,
+                        reclaimed_at: None,
                         first_production: None,
                     },
                 );
@@ -624,26 +948,31 @@ pub fn ordinary_starter_public_offers(
                     .is_none()
                     .then(|| "ordinary_starter_recipe_obligation_changed".into());
             }
+            let is_claimed = |slot: &OrdinaryStarterSlotV1| {
+                rules.ordinary_starter.claims.values().any(|claim| {
+                    is_active_ordinary_starter_claim(claim)
+                        && (claim.site_id == slot.site_id || claim.factory_id == slot.factory_id)
+                })
+            };
+            let is_structurally_available = |slot: &OrdinaryStarterSlotV1| {
+                validate_slot(state, offer, slot, now, false).is_ok() && !is_claimed(slot)
+            };
+            let is_ready = |slot: &OrdinaryStarterSlotV1| {
+                blocker.is_none()
+                    && is_structurally_available(slot)
+                    && offer
+                        .recipe_electricity
+                        .checked_add(slot.construction_electricity)
+                        .is_some_and(|amount| electricity >= amount)
+                    && offer
+                        .materials
+                        .iter()
+                        .all(|(kind, amount)| stock.get(kind).copied().unwrap_or(0) >= *amount)
+            };
             let available_slots = offer
                 .slots
                 .iter()
-                .filter(|(_, slot)| {
-                    blocker.is_none()
-                        && validate_slot(state, offer, slot, now).is_ok()
-                        && !rules
-                            .ordinary_starter
-                            .claims
-                            .values()
-                            .any(|claim| claim.site_id == slot.site_id)
-                        && offer
-                            .recipe_electricity
-                            .checked_add(slot.construction_electricity)
-                            .is_some_and(|amount| electricity >= amount)
-                        && offer
-                            .materials
-                            .iter()
-                            .all(|(kind, amount)| stock.get(kind).copied().unwrap_or(0) >= *amount)
-                })
+                .filter(|(_, slot)| is_ready(slot))
                 .map(|(id, _)| id.clone())
                 .collect::<Vec<_>>();
             if blocker.is_none() && available_slots.is_empty() {
@@ -658,6 +987,9 @@ pub fn ordinary_starter_public_offers(
                     supplier_materials: stock,
                     supplier_electricity: electricity,
                     blocker,
+                    unlocked_ring: 0,
+                    total_rings: 0,
+                    pioneer_lease_ticks: 0,
                 },
             )
         })
@@ -673,7 +1005,8 @@ pub fn ordinary_starter_completion(
 ) -> Option<WorldRulesStateV1> {
     let rules = state.world_rules.as_ref()?;
     let (key, claim) = rules.ordinary_starter.claims.iter().find(|(_, claim)| {
-        claim.agent_id == pending.requester_agent_id
+        is_active_ordinary_starter_claim(claim)
+            && claim.agent_id == pending.requester_agent_id
             && claim.factory_id == pending.factory_id
             && claim.first_production.is_none()
             && claim.recipe_id == pending.recipe_id

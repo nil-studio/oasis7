@@ -23,6 +23,48 @@ pub trait FactoryBuildStartSource {
         kind: &str,
     ) -> Result<i64, Self::Error>;
     fn electricity(&mut self, builder: &str) -> Result<i64, Self::Error>;
+    fn site_authority<'a>(
+        &mut self,
+        authority: &'a WorldState,
+        site_id: &str,
+    ) -> Result<Option<std::borrow::Cow<'a, FactorySiteAuthorityV1>>, Self::Error> {
+        let visits = (usize::BITS
+            - authority
+                .factory_site_authorities
+                .len()
+                .max(1)
+                .leading_zeros()) as u64
+            * 24;
+        self.charge_work(
+            visits,
+            visits.saturating_mul((site_id.len() as u64).saturating_add(1)),
+        )?;
+        Ok(authority
+            .factory_site_authorities
+            .get(site_id)
+            .map(std::borrow::Cow::Borrowed))
+    }
+    fn location_authority<'a>(
+        &mut self,
+        authority: &'a WorldState,
+        builder: &str,
+    ) -> Result<Option<std::borrow::Cow<'a, AgentLocationAuthorityV1>>, Self::Error> {
+        let visits = (usize::BITS
+            - authority
+                .agent_location_authorities
+                .len()
+                .max(1)
+                .leading_zeros()) as u64
+            * 24;
+        self.charge_work(
+            visits,
+            visits.saturating_mul((builder.len() as u64).saturating_add(1)),
+        )?;
+        Ok(authority
+            .agent_location_authorities
+            .get(builder)
+            .map(std::borrow::Cow::Borrowed))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -448,16 +490,16 @@ fn validate_authority<'a, S: FactoryBuildStartSource>(
     let site_location = site_location_id.ok_or(R::Static(
         "factory build power obligation requires site location",
     ))?;
-    charge_lookup(source, authority.factory_site_authorities.len(), site_id)?;
-    let site = authority
-        .factory_site_authorities
-        .get(site_id)
+    let site_cow = source
+        .site_authority(authority, site_id)
+        .map_err(Source)?
         .ok_or(R::SiteMissing(site_id))?;
-    charge_lookup(source, authority.agent_location_authorities.len(), builder)?;
-    let location = authority
-        .agent_location_authorities
-        .get(builder)
+    let site: &FactorySiteAuthorityV1 = &site_cow;
+    let location_cow = source
+        .location_authority(authority, builder)
+        .map_err(Source)?
         .ok_or(R::LocationMissing(builder))?;
+    let location: &AgentLocationAuthorityV1 = &location_cow;
     let anchor_matches = if let Some(revision) = location_anchor_revision {
         charge_lookup(source, authority.location_anchors.len(), site_location)?;
         if let Some(anchor) = authority.location_anchors.get(site_location) {

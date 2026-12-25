@@ -57,6 +57,16 @@ impl World {
                         },
                     }));
                 };
+                if self.state.has_unbuilt_pioneer_lease(from_agent_id) {
+                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+                        action_id,
+                        reason: RejectReason::RuleDenied {
+                            notes: vec![
+                                "pioneer_lease_escrow_requires_starter_factory_built".into(),
+                            ],
+                        },
+                    }));
+                }
                 let distance_cm = space_distance_cm(from_cell.state.pos, to_cell.state.pos);
                 if distance_cm > 0 {
                     return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {

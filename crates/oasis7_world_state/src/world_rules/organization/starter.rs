@@ -46,10 +46,10 @@ impl Transition<'_> {
         };
         let actor = self.input.actor;
         let state = self.read.world;
-        if self.input.action_id == 0
-            || owner_binding.is_empty()
+        let system = self.input.action_id == 0;
+        if owner_binding.is_empty()
             || *owner_generation == 0
-            || state.is_manufactured_agent_with(actor, &mut meter.work)?
+            || (!system && state.is_manufactured_agent_with(actor, &mut meter.work)?)
         {
             return Err(invalid("ordinary_starter_participant_required").into());
         }
@@ -158,7 +158,7 @@ impl Transition<'_> {
                 key: &change.receipt.0,
                 now: change.receipt.1.committed_at,
                 world_binding: self.input.world_binding,
-                system: false,
+                system,
             },
             Some(&mut account),
         )?;

@@ -48,6 +48,7 @@ impl<'a> OrganizationAvailabilityRead<'a> {
             staged: &[],
             registrations: &[],
             activity: &[],
+            recovery: &[],
             proposals: &[],
             blocked: &world.gameplay_policy.blocked_agents,
             material_edits: None,
@@ -87,6 +88,12 @@ impl<'a> OrganizationAvailabilityRead<'a> {
     // dark: #8600
     pub fn with_staged_activity(mut self, activity: &'a [OrganizationActivityStage<'a>]) -> Self {
         self.activity = activity;
+        self
+    }
+
+    /// Borrow accepted supply/starter recovery grants in application order.
+    pub fn with_staged_recovery(mut self, recovery: &'a [&'a SupplyRecovery]) -> Self {
+        self.recovery = recovery;
         self
     }
 

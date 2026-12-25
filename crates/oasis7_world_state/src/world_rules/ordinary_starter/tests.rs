@@ -808,6 +808,216 @@ fn ordinary_starter_five_batch_survival_package_and_32_slot_completion_math() {
     );
 }
 
+#[test]
+fn ordinary_starter_rolling_frontier_rings_helper_computes_threshold_progression() {
+    let (mut state, offer) = fixture_with_batches(ORDINARY_STARTER_MAX_SLOTS, 5);
+    let mut overflow = offer
+        .slots
+        .values()
+        .map(|s| OrdinaryStarterSlotInputV1 {
+            slot_id: s.slot_id.clone(),
+            site_id: s.site_id.clone(),
+            factory_id: s.factory_id.clone(),
+        })
+        .collect::<Vec<_>>();
+    overflow.push(OrdinaryStarterSlotInputV1 {
+        slot_id: "slot-128".into(),
+        site_id: "site-0".into(),
+        factory_id: "smelter-0".into(),
+    });
+    assert_ordinary_starter_err(
+        &state.ordinary_starter_offer_with_batches("overflow", SUPPLIER, WORLD, &overflow, 5, 0),
+        "129 slots must reject",
+    );
+    publish(&mut state, &offer);
+    let (total_rings, rings) = ordinary_starter_slot_rings(&offer);
+    assert_eq!(total_rings, 4);
+    assert_eq!(rings["slot-0"], 1);
+    assert_eq!(rings["slot-31"], 1);
+    assert_eq!(rings["slot-32"], 2);
+    assert_eq!(rings["slot-127"], 4);
+
+    let eval_unlocked = |st: &WorldState| {
+        let claims = &st.world_rules.as_ref().unwrap().ordinary_starter.claims;
+        let is_claimed = |slot: &OrdinaryStarterSlotV1| {
+            claims.values().any(|claim| {
+                is_active_ordinary_starter_claim(claim)
+                    && (claim.site_id == slot.site_id || claim.factory_id == slot.factory_id)
+            })
+        };
+        compute_unlocked_ring(st, &offer, total_rings, &rings, is_claimed, |slot| {
+            validate_slot(st, &offer, slot, 3, false).is_ok() && !is_claimed(slot)
+        })
+    };
+    assert_eq!(eval_unlocked(&state), 1);
+
+    for i in 0..28 {
+        let actor = format!("pioneer-{i}");
+        let owner = format!("owner-pioneer-{i}");
+        state.agents.insert(
+            actor.clone(),
+            AgentCell::new(AgentState::new(&actor, GeoPos::new(0, 0, 0)), 0),
+        );
+        apply(
+            &mut state,
+            &claim(&offer, &actor, &owner, i, &format!("c-{i}")),
+            2,
+        );
+    }
+    assert_eq!(eval_unlocked(&state), 1);
+
+    // 29th claim leaves 3 (< 4) in Ring 1 -> compute_unlocked_ring advances to Ring 2.
+    apply(
+        &mut state,
+        &claim(&offer, "alice", "owner-alice", 28, "c-28"),
+        3,
+    );
+    assert_eq!(eval_unlocked(&state), 2);
+}
+
+#[test]
+fn ordinary_starter_dark_pioneer_lease_escrow_and_system_reclamation_conserve_stock() {
+    let (mut state, offer) = fixture_with_batches(2, 5);
+    publish(&mut state, &offer);
+    let initial_supplier_mat = state.material_ledgers[&MaterialLedgerId::agent(SUPPLIER)].clone();
+    let initial_supplier_pwr = state.agents[SUPPLIER]
+        .state
+        .resources
+        .get(ResourceKind::Electricity);
+    let initial_digest = ordinary_starter_offer_digest(&offer).unwrap();
+
+    apply(
+        &mut state,
+        &claim(&offer, "alice", "owner-alice", 0, "claim-0"),
+        10,
+    );
+    let key = ordinary_starter_owner_key(WORLD, "owner-alice").unwrap();
+    // Dark slice invariant: live !system Claim still writes lease_until_tick = None until PR 3/5 Cutover.
+    assert_eq!(
+        state.world_rules.as_ref().unwrap().ordinary_starter.claims[&key].lease_until_tick,
+        None
+    );
+    assert!(!state.has_unbuilt_pioneer_lease("alice"));
+
+    // Opt into pioneer lease directly on state to verify dark escrow guards + system reclamation reducer.
+    state
+        .world_rules
+        .as_mut()
+        .unwrap()
+        .ordinary_starter
+        .claims
+        .get_mut(&key)
+        .unwrap()
+        .lease_until_tick = Some(10 + ORDINARY_STARTER_PIONEER_LEASE_TICKS);
+    assert!(state.has_unbuilt_pioneer_lease("alice"));
+
+    // Non-system WorldRule and SiteBeacon are blocked while starter Smelter is unbuilt.
+    let estate_ev = DomainEvent::WorldRuleCommitted {
+        action_id: 101,
+        actor_id: "alice".into(),
+        request_id: "estate-drain".into(),
+        command: WorldRuleCommandV1::DepositOrganizationEstate {
+            organization_id: "org-1".into(),
+            material: "iron_ore".into(),
+            amount: 1,
+            held_in_trust: false,
+        },
+        governance_epoch: 0,
+        world_binding: Some(WORLD.into()),
+    };
+    assert_ordinary_starter_err(
+        &PreparedWorldRule::prepare(&state, &estate_ev, 11),
+        "escrow world_rule",
+    );
+    let beacon_cmd = oasis7_agent_api::spatial_beacon::SiteBeaconCommandV1::PostSiteBeacon {
+        request_id: "b-req".into(),
+        beacon_id: "b-1".into(),
+        site_id: "site-0".into(),
+        maker_material_ledger: MaterialLedgerId::agent("alice"),
+        side: oasis7_agent_api::spatial_beacon::EscrowBeaconSide::SellMaterial,
+        material_kind: "iron_ore".into(),
+        qty: 4,
+        settlement_currency:
+            oasis7_agent_api::spatial_beacon::EscrowSettlementCurrency::Electricity,
+        unit_price_electricity_or_oc: 1,
+        expires_at_tick: 100,
+    };
+    assert_ordinary_starter_err(
+        &state
+            .clone()
+            .execute_site_beacon_command(102, "alice", &beacon_cmd, 11),
+        "escrow site_beacon",
+    );
+
+    let reclaim_ev = event(
+        "alice",
+        "starter-reclaim:alice:311",
+        OrdinaryStarterCommandV1::Claim {
+            offer_id: offer.offer_id.clone(),
+            offer_revision: offer.revision,
+            slot_id: "slot-0".into(),
+            offer_digest: initial_digest.clone(),
+            owner_binding: "owner-alice".into(),
+            owner_generation: 1,
+        },
+        true,
+    );
+    // Boundary tick 310 (now == lease_until_tick) is not expired yet.
+    assert_ordinary_starter_err(
+        &PreparedWorldRule::prepare(&state, &reclaim_ev, 310),
+        "not expired at boundary tick",
+    );
+
+    // At tick 311 (now > lease_until_tick), 100% conserved reclamation succeeds.
+    apply(&mut state, &reclaim_ev, 311);
+    assert!(!state.has_unbuilt_pioneer_lease("alice"));
+    assert_eq!(
+        state.material_ledgers[&MaterialLedgerId::agent(SUPPLIER)],
+        initial_supplier_mat
+    );
+    assert_eq!(
+        state.agents[SUPPLIER]
+            .state
+            .resources
+            .get(ResourceKind::Electricity),
+        initial_supplier_pwr
+    );
+    assert_eq!(
+        state.agents["alice"]
+            .state
+            .resources
+            .get(ResourceKind::Electricity),
+        0
+    );
+    assert_eq!(
+        state.factory_site_authorities["site-0"].owner_agent_id,
+        SUPPLIER
+    );
+    assert_eq!(
+        state.factory_site_authorities["site-0"].authority_revision,
+        3
+    );
+    assert!(!state.agent_location_authorities["alice"].active);
+    let reclaimed = &state.world_rules.as_ref().unwrap().ordinary_starter.claims[&key];
+    assert_eq!(reclaimed.reclaimed_at, Some(311));
+
+    let pub_after = &ordinary_starter_public_offers(&state, Some(WORLD), 311)["starter-v1"];
+    assert_eq!(pub_after.offer_digest, initial_digest);
+    assert_eq!(pub_after.available_slots, ["slot-0", "slot-1"]);
+
+    // Returning owner-alice can claim again, and bob can claim the reclaimed slot-0.
+    apply(
+        &mut state,
+        &claim(&offer, "bob", "owner-bob", 0, "bob-claim-reclaimed"),
+        312,
+    );
+    apply(
+        &mut state,
+        &claim(&offer, "alice", "owner-alice", 1, "alice-reclaim-fresh"),
+        312,
+    );
+}
+
 fn assert_ordinary_starter_err<T, E: std::fmt::Debug>(
     result: &std::result::Result<T, E>,
     context: impl std::fmt::Display,

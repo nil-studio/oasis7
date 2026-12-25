@@ -43,6 +43,7 @@ pub(in crate::world) trait CollectDataBusinessRead {
     type Error;
 
     fn collector_exists(&mut self, collector_agent_id: &str) -> Result<bool, Self::Error>;
+    fn has_unbuilt_pioneer_lease(&mut self, collector_agent_id: &str) -> Result<bool, Self::Error>;
     fn available_electricity(&mut self, collector_agent_id: &str) -> Result<i64, Self::Error>;
 }
 
@@ -51,6 +52,7 @@ pub(in crate::world) trait CollectDataBusinessRead {
 pub(in crate::world) enum CollectDataBusinessRejection<'a> {
     AgentNotFound(&'a str),
     InvalidAmount(i64),
+    PioneerLeaseEscrow,
     InsufficientElectricity {
         agent_id: &'a str,
         requested: i64,
@@ -72,6 +74,13 @@ impl CollectDataBusinessRead for HotCollectDataBusinessRead<'_> {
         };
         self.collector_electricity = Some(collector.state.resources.get(ResourceKind::Electricity));
         Ok(true)
+    }
+
+    fn has_unbuilt_pioneer_lease(&mut self, collector_agent_id: &str) -> Result<bool, Self::Error> {
+        Ok(self
+            .world
+            .state
+            .has_unbuilt_pioneer_lease(collector_agent_id))
     }
 
     fn available_electricity(&mut self, _collector_agent_id: &str) -> Result<i64, Self::Error> {
@@ -98,6 +107,9 @@ impl<'a> ValidatedCollectDataCommand<'a> {
             CollectDataBusinessRejection::InvalidAmount(amount) => {
                 RejectReason::InvalidAmount { amount }
             }
+            CollectDataBusinessRejection::PioneerLeaseEscrow => RejectReason::RuleDenied {
+                notes: vec!["pioneer_lease_escrow_requires_starter_factory_built".into()],
+            },
             CollectDataBusinessRejection::InsufficientElectricity {
                 agent_id,
                 requested,
@@ -129,6 +141,9 @@ impl<'a> ValidatedCollectDataCommand<'a> {
             return Ok(Err(CollectDataBusinessRejection::InvalidAmount(
                 request.data_amount,
             )));
+        }
+        if read.has_unbuilt_pioneer_lease(request.collector_agent_id)? {
+            return Ok(Err(CollectDataBusinessRejection::PioneerLeaseEscrow));
         }
         let available = read.available_electricity(request.collector_agent_id)?;
         if available < request.electricity_cost {

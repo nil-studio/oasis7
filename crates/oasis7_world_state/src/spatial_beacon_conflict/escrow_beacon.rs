@@ -217,6 +217,16 @@ impl WorldState {
         command: &SiteBeaconCommandV1,
         now: WorldTime,
     ) -> Result<SiteBeaconCommandResultV1, WorldError> {
+        if matches!(
+            command,
+            SiteBeaconCommandV1::PostSiteBeacon { .. }
+                | SiteBeaconCommandV1::FulfillSiteBeacon { .. }
+        ) && self.has_unbuilt_pioneer_lease(actor_agent_id)
+        {
+            return Err(invalid_state(
+                "pioneer_lease_escrow_requires_starter_factory_built",
+            ));
+        }
         match command {
             SiteBeaconCommandV1::PostSiteBeacon {
                 request_id,

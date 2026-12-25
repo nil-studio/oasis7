@@ -370,6 +370,20 @@ where
                 None,
             ));
         }
+        if self
+            .organization
+            .actor_has_unbuilt_pioneer_lease(from, &self.factories, ctx)?
+        {
+            return Ok((
+                denied(
+                    id,
+                    "pioneer_lease_escrow_requires_starter_factory_built",
+                    maximum,
+                    ctx,
+                )?,
+                None,
+            ));
+        }
         ctx.charge_work(
             24,
             (2 * size_of::<oasis7_agent_api::world_action::GeoPos>()) as u64,

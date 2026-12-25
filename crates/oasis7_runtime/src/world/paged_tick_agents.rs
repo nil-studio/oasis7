@@ -1052,6 +1052,10 @@ impl AgentRows<'_> {
                     .and_then(|f| f.last_active);
             } else {
                 update.value.electricity = Some(g.recipient_power);
+                if g.claim.reclaimed_at.is_some() {
+                    update.value.last_active =
+                        self.build_fields(actor, ctx)?.and_then(|f| f.last_active);
+                }
             }
         }
         Ok(batch)

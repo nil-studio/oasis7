@@ -46,11 +46,58 @@ pub(crate) trait PaidBuildAdmissionRead<C: FnMut() -> bool> {
         kind: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> PaidResult<i64>;
+    fn factory_tenure_confirmed(
+        &self,
+        state: &WorldState,
+        factory_id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> PaidResult<bool> {
+        Ok(state.factories.contains_key(factory_id) || self.factory_retired(factory_id, ctx)?)
+    }
+    fn active_pioneer_claim<'s>(
+        &'s self,
+        state: &'s WorldState,
+        builder: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> PaidResult<Option<&'s oasis7_agent_api::world_action::OrdinaryStarterClaimV1>> {
+        let Some(rules) = state.world_rules.as_ref() else {
+            return Ok(None);
+        };
+        for claim in rules.ordinary_starter.claims.values() {
+            ctx.charge_work(
+                1,
+                u64::try_from(add(claim.agent_id.len(), builder.len())?).map_err(|_| invalid())?,
+            )?;
+            if claim.reclaimed_at.is_none()
+                && claim.lease_until_tick.is_some()
+                && claim.agent_id == builder
+            {
+                return Ok(Some(claim));
+            }
+        }
+        Ok(None)
+    }
+    fn staged_site_authority<'s>(
+        &'s self,
+        site_id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> PaidResult<Option<&'s crate::FactorySiteAuthorityV1>> {
+        let _ = (site_id, ctx);
+        Ok(None)
+    }
+    fn staged_location_authority<'s>(
+        &'s self,
+        builder: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> PaidResult<Option<&'s crate::AgentLocationAuthorityV1>> {
+        let _ = (builder, ctx);
+        Ok(None)
+    }
 }
 
 type PaidResult<T> = Result<T, PagedActionError>;
 
-trait AdmissionRead {
+trait AdmissionRead<'a> {
     type Hold;
 
     fn charge(&mut self, visits: u64, bytes: usize) -> PaidResult<()>;
@@ -58,6 +105,19 @@ trait AdmissionRead {
     fn builder_exists(&mut self, builder: &str) -> PaidResult<bool>;
     fn factory_retired(&mut self, factory_id: &str) -> PaidResult<bool>;
     fn factory_occupied(&mut self, factory_id: &str) -> PaidResult<bool>;
+    fn factory_tenure_confirmed(&mut self, factory_id: &str) -> PaidResult<bool>;
+    fn active_pioneer_claim(
+        &mut self,
+        builder: &str,
+    ) -> PaidResult<Option<&'a oasis7_agent_api::world_action::OrdinaryStarterClaimV1>>;
+    fn staged_site_authority(
+        &mut self,
+        site_id: &str,
+    ) -> PaidResult<Option<&'a crate::FactorySiteAuthorityV1>>;
+    fn staged_location_authority(
+        &mut self,
+        builder: &str,
+    ) -> PaidResult<Option<&'a crate::AgentLocationAuthorityV1>>;
     fn starter_blocker(&mut self, now: WorldTime) -> PaidResult<Option<RuleNote<Self::Hold>>>;
     fn progression_blocker(
         &mut self,
@@ -173,7 +233,7 @@ fn mul(left: usize, right: usize) -> PaidResult<usize> {
     left.checked_mul(right).ok_or_else(invalid)
 }
 
-fn lookup(read: &mut impl AdmissionRead, rows: usize, key: &str) -> PaidResult<()> {
+fn lookup<'a>(read: &mut impl AdmissionRead<'a>, rows: usize, key: &str) -> PaidResult<()> {
     let depth = (usize::BITS - rows.max(1).leading_zeros()) as usize;
     let comparisons = mul(depth, 12)?;
     read.charge(comparisons as u64, mul(comparisons, add(key.len(), 1)?)?)
@@ -181,7 +241,7 @@ fn lookup(read: &mut impl AdmissionRead, rows: usize, key: &str) -> PaidResult<(
 
 const DIAGNOSTIC_ALLOCATION: &str = "factory build admission capacity";
 
-fn format_note<R: AdmissionRead>(
+fn format_note<'a, R: AdmissionRead<'a>>(
     read: &mut R,
     args: fmt::Arguments<'_>,
 ) -> PaidResult<RuleNote<R::Hold>> {
@@ -240,7 +300,7 @@ fn normalized_tags(tags: &[String]) -> BTreeSet<String> {
     normalized
 }
 
-fn profile_mismatch<R: AdmissionRead>(
+fn profile_mismatch<'a, R: AdmissionRead<'a>>(
     read: &mut R,
     profile: &crate::FactoryProfileV1,
     spec: &FactoryModuleSpec,
@@ -320,7 +380,7 @@ fn profile_mismatch<R: AdmissionRead>(
     .map(Some)
 }
 
-fn decide<'a, R: AdmissionRead>(
+fn decide<'a, R: AdmissionRead<'a>>(
     state: &'a WorldState,
     now: WorldTime,
     request: BuildRequest<'a>,
@@ -353,6 +413,32 @@ fn decide<'a, R: AdmissionRead>(
     }
     if read.factory_occupied(id)? {
         deny!("factory already exists: {id}");
+    }
+    if let Some(claim) = read.active_pioneer_claim(builder)? {
+        let starter_built_or_pending =
+            read.factory_occupied(&claim.factory_id)? || read.factory_retired(&claim.factory_id)?;
+        if !starter_built_or_pending {
+            if let Some(until) = claim.lease_until_tick
+                && now > until
+            {
+                deny!(
+                    "pioneer_lease_expired: starter factory {} lease expired at tick {until}",
+                    claim.factory_id
+                );
+            }
+            if id != claim.factory_id || site != claim.site_id {
+                deny!(
+                    "pioneer_lease_escrow_requires_starter_factory_built: build {} on {} first",
+                    claim.factory_id,
+                    claim.site_id
+                );
+            }
+        } else if id != claim.factory_id && !read.factory_tenure_confirmed(&claim.factory_id)? {
+            deny!(
+                "pioneer_lease_escrow_requires_starter_factory_built: wait for {} completion",
+                claim.factory_id
+            );
+        }
     }
     if id == crate::STARTER_ASSEMBLER_FACTORY_ID
         && let Some(reason) = read.starter_blocker(now)?
@@ -396,13 +482,25 @@ fn decide<'a, R: AdmissionRead>(
     if let Some(note) = profile_mismatch(read, profile, spec)? {
         return Ok(Err(Rejected::Rule(note)));
     }
-    lookup(read, state.factory_site_authorities.len(), site)?;
-    let Some(site_row) = state.factory_site_authorities.get(site) else {
-        deny!("site_unknown: site is not registered: {site}");
+    let site_row = match read.staged_site_authority(site)? {
+        Some(row) => row,
+        None => {
+            lookup(read, state.factory_site_authorities.len(), site)?;
+            let Some(row) = state.factory_site_authorities.get(site) else {
+                deny!("site_unknown: site is not registered: {site}");
+            };
+            row
+        }
     };
-    lookup(read, state.agent_location_authorities.len(), builder)?;
-    let Some(location) = state.agent_location_authorities.get(builder) else {
-        deny!("builder location authority is unknown: builder_agent_id={builder}");
+    let location = match read.staged_location_authority(builder)? {
+        Some(row) => row,
+        None => {
+            lookup(read, state.agent_location_authorities.len(), builder)?;
+            let Some(row) = state.agent_location_authorities.get(builder) else {
+                deny!("builder location authority is unknown: builder_agent_id={builder}");
+            };
+            row
+        }
     };
 
     let location_id = site_row.location_id.as_str();
@@ -575,7 +673,7 @@ fn decide<'a, R: AdmissionRead>(
 
 struct HotAdmission<'a>(&'a super::World);
 
-impl AdmissionRead for HotAdmission<'_> {
+impl<'a> AdmissionRead<'a> for HotAdmission<'a> {
     type Hold = ();
 
     fn charge(&mut self, _: u64, _: usize) -> PaidResult<()> {
@@ -601,6 +699,39 @@ impl AdmissionRead for HotAdmission<'_> {
                 .pending_factory_builds
                 .values()
                 .any(|job| job.spec.factory_id == factory_id))
+    }
+
+    fn factory_tenure_confirmed(&mut self, factory_id: &str) -> PaidResult<bool> {
+        Ok(self.0.state.factories.contains_key(factory_id)
+            || self.0.state.retired_factory_ids.contains(factory_id))
+    }
+
+    fn active_pioneer_claim(
+        &mut self,
+        builder: &str,
+    ) -> PaidResult<Option<&'a oasis7_agent_api::world_action::OrdinaryStarterClaimV1>> {
+        let Some(rules) = self.0.state.world_rules.as_ref() else {
+            return Ok(None);
+        };
+        Ok(rules.ordinary_starter.claims.values().find(|claim| {
+            claim.reclaimed_at.is_none()
+                && claim.lease_until_tick.is_some()
+                && claim.agent_id == builder
+        }))
+    }
+
+    fn staged_site_authority(
+        &mut self,
+        _: &str,
+    ) -> PaidResult<Option<&'a crate::FactorySiteAuthorityV1>> {
+        Ok(None)
+    }
+
+    fn staged_location_authority(
+        &mut self,
+        _: &str,
+    ) -> PaidResult<Option<&'a crate::AgentLocationAuthorityV1>> {
+        Ok(None)
     }
 
     fn starter_blocker(&mut self, _: WorldTime) -> PaidResult<Option<RuleNote<()>>> {
@@ -694,8 +825,8 @@ struct PaidAdmission<'r, 'c, 'ctx, R, C> {
     maximum: usize,
 }
 
-impl<C: FnMut() -> bool, R: PaidBuildAdmissionRead<C>> AdmissionRead
-    for PaidAdmission<'_, '_, '_, R, C>
+impl<'r, C: FnMut() -> bool, R: PaidBuildAdmissionRead<C>> AdmissionRead<'r>
+    for PaidAdmission<'r, '_, '_, R, C>
 {
     type Hold = MemoryReservation;
 
@@ -725,6 +856,33 @@ impl<C: FnMut() -> bool, R: PaidBuildAdmissionRead<C>> AdmissionRead
 
     fn factory_occupied(&mut self, factory_id: &str) -> PaidResult<bool> {
         self.view.factory_occupied(factory_id, self.ctx)
+    }
+
+    fn factory_tenure_confirmed(&mut self, factory_id: &str) -> PaidResult<bool> {
+        self.view
+            .factory_tenure_confirmed(self.state, factory_id, self.ctx)
+    }
+
+    fn active_pioneer_claim(
+        &mut self,
+        builder: &str,
+    ) -> PaidResult<Option<&'r oasis7_agent_api::world_action::OrdinaryStarterClaimV1>> {
+        self.view
+            .active_pioneer_claim(self.state, builder, self.ctx)
+    }
+
+    fn staged_site_authority(
+        &mut self,
+        site_id: &str,
+    ) -> PaidResult<Option<&'r crate::FactorySiteAuthorityV1>> {
+        self.view.staged_site_authority(site_id, self.ctx)
+    }
+
+    fn staged_location_authority(
+        &mut self,
+        builder: &str,
+    ) -> PaidResult<Option<&'r crate::AgentLocationAuthorityV1>> {
+        self.view.staged_location_authority(builder, self.ctx)
     }
 
     fn starter_blocker(

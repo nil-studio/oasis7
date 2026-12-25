@@ -112,6 +112,18 @@ impl World {
         if fee_amount <= 0 {
             return Ok(true);
         }
+        if self.state.has_unbuilt_pioneer_lease(agent_id) {
+            self.append_event(
+                WorldEventBody::Domain(DomainEvent::ActionRejected {
+                    action_id,
+                    reason: RejectReason::RuleDenied {
+                        notes: vec!["pioneer_lease_escrow_requires_starter_factory_built".into()],
+                    },
+                }),
+                Some(CausedBy::Action(action_id)),
+            )?;
+            return Ok(false);
+        }
         let available = self
             .state
             .agents

@@ -305,6 +305,7 @@ struct BuildRead<'a, 'base> {
     industry: &'a oasis7_world_state::state::TickIndustryEdits,
     agents: &'a AgentRows<'base>,
     factories: &'a FactoryRows<'base>,
+    organization: &'a super::organization::OrganizationRows<'base>,
     materials: &'a MaterialRows<'base>,
     pending: &'a PendingBuildRows<'base>,
     environment: Option<&'a ReservedValue<BuildEnvironment<'a>>>,
@@ -354,6 +355,40 @@ impl<C: FnMut() -> bool> PaidBuildAdmissionRead<C> for BuildRead<'_, '_> {
             }
         }
         Ok(false)
+    }
+    fn factory_tenure_confirmed(
+        &self,
+        _: &WorldState,
+        factory_id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        Ok(self.factories.read(factory_id, ctx)?.is_some()
+            || self.factories.service_retired(factory_id, ctx)?)
+    }
+    fn active_pioneer_claim<'s>(
+        &'s self,
+        _: &'s WorldState,
+        builder: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&'s oasis7_agent_api::world_action::OrdinaryStarterClaimV1>> {
+        Ok(self
+            .organization
+            .actor_active_pioneer_claim(builder, ctx)?
+            .map(|(_, claim)| claim))
+    }
+    fn staged_site_authority<'s>(
+        &'s self,
+        site_id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&'s crate::FactorySiteAuthorityV1>> {
+        self.organization.staged_site_authority(site_id, ctx)
+    }
+    fn staged_location_authority<'s>(
+        &'s self,
+        builder: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&'s crate::AgentLocationAuthorityV1>> {
+        self.organization.staged_location_authority(builder, ctx)
     }
     fn electricity(&self, builder: &str, ctx: &mut ControlPageContext<'_, C>) -> Result<i64> {
         if let Some(environment) = self.environment {
@@ -424,6 +459,70 @@ impl<C: FnMut() -> bool> FactoryBuildStartSource for BuildReplayRead<'_, '_, '_,
     }
     fn electricity(&mut self, id: &str) -> Result<i64> {
         self.latest.electricity(id, self.ctx)
+    }
+    fn site_authority<'s>(
+        &mut self,
+        authority: &'s WorldState,
+        site_id: &str,
+    ) -> Result<Option<std::borrow::Cow<'s, crate::FactorySiteAuthorityV1>>> {
+        if let Some(staged) = self
+            .latest
+            .organization
+            .staged_site_authority(site_id, self.ctx)?
+        {
+            let _fee = self.ctx.memory_budget().reserve(
+                size_of::<crate::FactorySiteAuthorityV1>(),
+                MemoryClass::Ordinary,
+            )?;
+            return Ok(Some(std::borrow::Cow::Owned(staged.clone())));
+        }
+        let visits = (usize::BITS
+            - authority
+                .factory_site_authorities
+                .len()
+                .max(1)
+                .leading_zeros()) as u64
+            * 24;
+        self.charge_work(
+            visits,
+            visits.saturating_mul((site_id.len() as u64).saturating_add(1)),
+        )?;
+        Ok(authority
+            .factory_site_authorities
+            .get(site_id)
+            .map(std::borrow::Cow::Borrowed))
+    }
+    fn location_authority<'s>(
+        &mut self,
+        authority: &'s WorldState,
+        builder: &str,
+    ) -> Result<Option<std::borrow::Cow<'s, crate::AgentLocationAuthorityV1>>> {
+        if let Some(staged) = self
+            .latest
+            .organization
+            .staged_location_authority(builder, self.ctx)?
+        {
+            let _fee = self.ctx.memory_budget().reserve(
+                size_of::<crate::AgentLocationAuthorityV1>(),
+                MemoryClass::Ordinary,
+            )?;
+            return Ok(Some(std::borrow::Cow::Owned(staged.clone())));
+        }
+        let visits = (usize::BITS
+            - authority
+                .agent_location_authorities
+                .len()
+                .max(1)
+                .leading_zeros()) as u64
+            * 24;
+        self.charge_work(
+            visits,
+            visits.saturating_mul((builder.len() as u64).saturating_add(1)),
+        )?;
+        Ok(authority
+            .agent_location_authorities
+            .get(builder)
+            .map(std::borrow::Cow::Borrowed))
     }
 }
 
@@ -576,6 +675,7 @@ where
                 industry: &self.transit.industry,
                 agents: &self.agents,
                 factories: &self.factories,
+                organization: &self.organization,
                 materials: &self.materials,
                 pending: &self.pending_builds,
                 environment: environment.as_ref(),
@@ -615,6 +715,7 @@ where
             industry: &self.transit.industry,
             agents: &self.agents,
             factories: &self.factories,
+            organization: &self.organization,
             materials: &self.materials,
             pending: &self.pending_builds,
             environment,

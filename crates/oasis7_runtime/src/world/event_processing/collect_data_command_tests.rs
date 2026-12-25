@@ -419,6 +419,13 @@ impl CollectDataBusinessRead for RecordingCollectDataBusinessRead {
         Ok(self.exists)
     }
 
+    fn has_unbuilt_pioneer_lease(
+        &mut self,
+        _collector_agent_id: &str,
+    ) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
+
     fn available_electricity(&mut self, _collector_agent_id: &str) -> Result<i64, Self::Error> {
         self.balance_calls += 1;
         if self.fail_on_balance {

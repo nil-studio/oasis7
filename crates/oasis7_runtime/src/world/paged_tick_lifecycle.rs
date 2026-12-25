@@ -409,6 +409,12 @@ where
         if rollback {
             freeze!(module);
         }
+        if self
+            .organization
+            .actor_has_unbuilt_pioneer_lease(actor, &self.factories, ctx)?
+        {
+            reject!("pioneer_lease_escrow_requires_starter_factory_built");
+        }
         let fee_kind = ResourceKind::Electricity;
         let fee_amount = World::module_install_fee_amount(module);
         let available = account.amount(&self.agents, actor, fee_kind, ctx)?;

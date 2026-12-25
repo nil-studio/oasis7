@@ -475,7 +475,8 @@ impl<'a> OrganizationRows<'a> {
         let views = self.views(None, &[], maximum, ctx)?;
         let read = OrganizationAvailabilityRead::from_world(&self.base.state)
             .with_staged(&views.availability)
-            .with_staged_activity(&views.activity);
+            .with_staged_activity(&views.activity)
+            .with_staged_recovery(&views.recovery);
         for id in alliances {
             if ctx.paid_organization_risk_frozen(read, id)? {
                 return Ok(true);
@@ -553,6 +554,7 @@ impl<'a> OrganizationRows<'a> {
             let read = OrganizationAvailabilityRead::from_world(&self.base.state)
                 .with_staged(&views.availability)
                 .with_staged_activity(&views.activity)
+                .with_staged_recovery(&views.recovery)
                 .with_staged_governance(&views.governance);
             let read = material_edits.map_or(read, |edits| read.with_latest_material_edits(edits));
             if let Some(rejection) = self.check_authority(event, read, &views.receipts, ctx)? {
@@ -761,5 +763,131 @@ impl<'a> OrganizationRows<'a> {
                 _backing: backing,
             })
         })
+    }
+
+    pub(in super::super) fn actor_active_pioneer_claim<'r, C: FnMut() -> bool>(
+        &'r self,
+        actor: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<
+        Option<(
+            &'r str,
+            &'r oasis7_agent_api::world_action::OrdinaryStarterClaimV1,
+        )>,
+    > {
+        let base_claims = self
+            .base
+            .state
+            .world_rules
+            .as_ref()
+            .map(|r| &r.ordinary_starter.claims);
+        let base_len = base_claims.map_or(0, std::collections::BTreeMap::len);
+        let mut staged_len = 0usize;
+        if !self.entries.is_empty() {
+            for entry in &self.entries {
+                ctx.charge_work(1, 0)?;
+                if let Entry::Effect(effect, _) = entry
+                    && let OrganizationEffect::Recovery(row) = &effect.delta
+                    && row.starter.is_some()
+                {
+                    staged_len = staged_len.checked_add(1).ok_or_else(invalid)?;
+                }
+            }
+        }
+        let total = base_len.checked_add(staged_len).ok_or_else(invalid)?;
+        if total == 0 {
+            return Ok(None);
+        }
+        let btree_bytes = oasis7_proto::memory_budget::requested_btree_bytes::<
+            &str,
+            &oasis7_agent_api::world_action::OrdinaryStarterClaimV1,
+        >(total)
+        .ok_or_else(invalid)?;
+        let _scratch = ctx
+            .memory_budget()
+            .reserve(btree_bytes, MemoryClass::Ordinary)?;
+        let mut merged = std::collections::BTreeMap::new();
+        if let Some(claims) = base_claims {
+            for (k, v) in claims {
+                ctx.charge_work(1, k.len() as u64)?;
+                merged.insert(k.as_str(), v);
+            }
+        }
+        if staged_len > 0 {
+            for entry in &self.entries {
+                if let Entry::Effect(effect, _) = entry
+                    && let OrganizationEffect::Recovery(row) = &effect.delta
+                    && let Some(grant) = row.starter.as_deref()
+                {
+                    ctx.charge_work(1, grant.owner.len() as u64)?;
+                    merged.insert(grant.owner.as_str(), &grant.claim);
+                }
+            }
+        }
+        for (&owner_key, &claim) in &merged {
+            ctx.charge_work(1, (actor.len() + claim.agent_id.len()) as u64)?;
+            if claim.reclaimed_at.is_none()
+                && claim.lease_until_tick.is_some()
+                && claim.agent_id == actor
+            {
+                return Ok(Some((owner_key, claim)));
+            }
+        }
+        Ok(None)
+    }
+
+    pub(in super::super) fn actor_has_unbuilt_pioneer_lease<C: FnMut() -> bool>(
+        &self,
+        actor: &str,
+        factories: &super::super::factories::FactoryRows<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        let Some((_, claim)) = self.actor_active_pioneer_claim(actor, ctx)? else {
+            return Ok(false);
+        };
+        Ok(factories.read(&claim.factory_id, ctx)?.is_none()
+            && !factories.service_retired(&claim.factory_id, ctx)?)
+    }
+
+    pub(in super::super) fn staged_site_authority<'r, C: FnMut() -> bool>(
+        &'r self,
+        site_id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&'r crate::FactorySiteAuthorityV1>> {
+        if self.entries.is_empty() {
+            return Ok(None);
+        }
+        for entry in self.entries.iter().rev() {
+            ctx.charge_work(1, site_id.len() as u64)?;
+            if let Entry::Effect(effect, _) = entry
+                && let OrganizationEffect::Recovery(row) = &effect.delta
+                && let Some(grant) = row.starter.as_deref()
+                && grant.site.0 == site_id
+            {
+                return Ok(Some(&grant.site.1));
+            }
+        }
+        Ok(None)
+    }
+
+    pub(in super::super) fn staged_location_authority<'r, C: FnMut() -> bool>(
+        &'r self,
+        builder: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&'r crate::AgentLocationAuthorityV1>> {
+        if self.entries.is_empty() {
+            return Ok(None);
+        }
+        for entry in self.entries.iter().rev() {
+            ctx.charge_work(1, builder.len() as u64)?;
+            if let Entry::Effect(effect, _) = entry
+                && let OrganizationEffect::Recovery(row) = &effect.delta
+                && let Some(grant) = row.starter.as_deref()
+                && grant.location.0 == builder
+            {
+                return Ok(Some(&grant.location.1));
+            }
+        }
+        Ok(None)
     }
 }

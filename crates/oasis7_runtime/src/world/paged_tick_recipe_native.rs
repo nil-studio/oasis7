@@ -14,6 +14,11 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
         self.payer_exists(id)
     }
 
+    fn has_unbuilt_pioneer_lease(&mut self, id: &str) -> Result<bool> {
+        self.organization
+            .actor_has_unbuilt_pioneer_lease(id, self.factories, self.ctx)
+    }
+
     fn factory(&mut self, id: &str) -> Result<Option<RecipeFactory<'rows>>> {
         Ok(self.factories.read(id, self.ctx)?.map(|read| {
             let row = read.factory();

@@ -476,7 +476,8 @@ where
         let Some(mut plan) = planned else {
             return Ok(None);
         };
-        if let Some(Update::Recovery(row)) = &plan.delta
+        if front.original.id != 0
+            && let Some(Update::Recovery(row)) = &plan.delta
             && let Some(grant) = &row.change().starter
             && let Some(reason) = self.starter_denial(&grant.claim, maximum)?
         {

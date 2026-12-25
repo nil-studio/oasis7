@@ -8,6 +8,10 @@ pub const ORDINARY_STARTER_PROFILE_ID: &str = "ordinary-industrial-starter-v1";
 pub const ORDINARY_STARTER_PROFILE_REVISION: u64 = 1;
 pub const ORDINARY_STARTER_FACTORY_KIND: &str = "factory.smelter.mk1";
 pub const ORDINARY_STARTER_RECIPE_ID: &str = "recipe.smelter.iron_ingot";
+pub const ORDINARY_STARTER_MAX_SLOTS: usize = 128;
+pub const ORDINARY_STARTER_RING_SLOTS: usize = 32;
+pub const ORDINARY_STARTER_UNLOCK_THRESHOLD: usize = 4;
+pub const ORDINARY_STARTER_PIONEER_LEASE_TICKS: u64 = 300;
 
 /// Initialization selects existing authorities; a player cannot create a slot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +129,10 @@ pub struct OrdinaryStarterClaimV1 {
     pub electricity: i64,
     pub receipt: OrdinaryStarterClaimReceiptV1,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease_until_tick: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reclaimed_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_production: Option<OrdinaryStarterFirstProductionV1>,
 }
 
@@ -143,6 +151,12 @@ pub struct OrdinaryStarterOfferStatusV1 {
     pub supplier_materials: BTreeMap<String, i64>,
     pub supplier_electricity: i64,
     pub blocker: Option<String>,
+    #[serde(default)]
+    pub unlocked_ring: u32,
+    #[serde(default)]
+    pub total_rings: u32,
+    #[serde(default)]
+    pub pioneer_lease_ticks: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

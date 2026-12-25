@@ -214,6 +214,36 @@ pub(in super::super) fn prepare_rule_commit(
     if scope.is_some_and(|binding| binding != event.world_binding) {
         return Err(invalid("manufactured_actor_world_binding_mismatch").into());
     }
+    if event.action_id != 0 {
+        let base_starter = read.rules.map(|r| &r.ordinary_starter);
+        let total_claims = base_starter.map_or(0, |s| s.claims.len()) + read.recovery.len();
+        if total_claims > 0 {
+            let btree_bytes = oasis7_proto::memory_budget::requested_btree_bytes::<
+                &str,
+                &oasis7_agent_api::world_action::OrdinaryStarterClaimV1,
+            >(total_claims)
+            .ok_or_else(allocation_limit)?;
+            let _scratch = meter.reserve(btree_bytes)?;
+            meter.charge(
+                total_claims.saturating_add(1),
+                total_claims.saturating_mul(event.actor.len().saturating_add(64)),
+            )?;
+            let merged = crate::world_rules::ordinary_starter::effective_starter_claims(
+                base_starter,
+                read.recovery,
+            );
+            for claim in merged.values() {
+                meter.charge(1, event.actor.len().saturating_add(claim.agent_id.len()))?;
+                if claim.agent_id == event.actor
+                    && crate::world_rules::is_pioneer_claim_in_unbuilt_escrow(read.world, claim)
+                {
+                    return Err(
+                        invalid("pioneer_lease_escrow_requires_starter_factory_built").into(),
+                    );
+                }
+            }
+        }
+    }
     if measure_json_with_work_v1(event.command, meter.work)? > 65_536 {
         return Err(invalid("world_rule_command_too_large").into());
     }
@@ -256,6 +286,7 @@ pub(in super::super) fn prepare_rule_commit(
     }
     let system = event.action_id == 0;
     let observation = event.command.is_runtime_observation();
+    let starter_reclaim = matches!(event.command, WorldRuleCommandV1::OrdinaryStarter { .. });
     let case_lifecycle = matches!(
         event.command,
         WorldRuleCommandV1::OrganizationContinuity {
@@ -264,7 +295,7 @@ pub(in super::super) fn prepare_rule_commit(
                 | Command::AdvancePhase { .. }
         }
     );
-    if !(system && (observation || case_lifecycle)
+    if !(system && (observation || case_lifecycle || starter_reclaim)
         || matches!(
             event.command,
             WorldRuleCommandV1::CloseSupply { .. } | WorldRuleCommandV1::SettleSupply { .. }
