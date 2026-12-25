@@ -474,6 +474,16 @@ mod legacy_action_abi_tests {
         for sample in rotations["samples"].as_array().unwrap() {
             samples.push(serde_json::from_str(sample["wire_json"].as_str().unwrap()).unwrap());
         }
+        samples.push(json!({
+            "type": "FundMainTokenTreasury",
+            "data": {
+                "funding_id": "fund-001",
+                "funder_account_id": "oc:pk:funder",
+                "target_bucket_id": "ecosystem_pool",
+                "amount": 500,
+                "nonce": 1
+            }
+        }));
 
         let expected = BTreeMap::from(LABELS);
         let mut observed = BTreeSet::new();
