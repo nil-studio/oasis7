@@ -72,6 +72,8 @@ pub mod dev_test_service;
 mod dev_test_service_cli;
 
 #[cfg(unix)]
+pub mod account_service_identity;
+#[cfg(unix)]
 pub mod dev_test_catalog;
 #[cfg(unix)]
 pub mod dev_test_private_config;
