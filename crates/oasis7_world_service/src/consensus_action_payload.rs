@@ -1,6 +1,6 @@
 use oasis7_runtime as runtime;
 use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 use serde::Serialize;
 
 pub use oasis7_client_api::{
