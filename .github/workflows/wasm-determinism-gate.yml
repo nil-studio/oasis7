@@ -287,6 +287,7 @@ jobs:
       DISPATCH: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-charge-dispatch]') }}
       SIGNAL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-charge-signal]') }}
       CHARGE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-charge]') }}
+      BOUNDARY: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-advancing-boundary]') }}
       ADAPTER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-adapter]') }}
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       SIZING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sizing]') }}
@@ -319,6 +320,10 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
+            exit 1
+          fi
+          if [[ "$BOUNDARY" == true && ( "$SIGNAL" != true || "$ADAPTER" == true || "$RESERVE" == true ) ]]; then
+            echo "::error::Advancing boundary requires signal comparisons and view vs direct charge"
             exit 1
           fi
           if [[ "$ADAPTER" == true && ( "$CHARGE" != true || "$SIGNAL" != true || "$RESERVE" == true ) ]]; then
@@ -572,6 +577,9 @@ jobs:
               set -- "$@" "--setenv=OASIS7_BENCH_CHARGE_DISPATCH=$position"
               if [[ "$SIGNAL" == true ]]; then
                 set -- "$@" "--setenv=OASIS7_BENCH_CHARGE_SIGNAL=1"
+                if [[ "$BOUNDARY" == true ]]; then
+                  set -- "$@" "--setenv=OASIS7_BENCH_ADVANCING_BOUNDARY=1"
+                fi
               fi
             fi
             local unit="rule-plan-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$name.service"
@@ -588,6 +596,10 @@ jobs:
               local expected="8 0"
               if [[ "$position" == first ]]; then expected="0 8"; fi
               if [[ "$SIGNAL" == true ]]; then expected="$expected $expected"; fi
+              if [[ "$BOUNDARY" == true ]]; then
+                expected="8 0 0 8 8 0"
+                if [[ "$position" == first ]]; then expected="0 8 8 0 0 8"; fi
+              fi
               test "$(sed -n 's/^charge-callback-bytes=//p' "$log" | paste -sd ' ' -)" = "$expected"
             fi
             if [[ "$ADAPTER" == true ]]; then grep -Fx "preparation-adapter=$adapter" "$log"; fi
@@ -1174,7 +1186,7 @@ jobs:
                                      a["mean_ns"]["backoff"], a["mean_ns"]["outside"]])
                       print(f"| {k} | " + " | ".join(f"{x/1e6:.3f}" for x in values) + " |", file=output)
 
-          def check_dispatch(row, ref, trace):
+          def check_dispatch(row, ref, trace, cross_arm=False):
               k = row["scenario_id"]
               check_graph(row, ref, trace, True)
               require(row["steady_state_ticks"] == ref["steady_state_ticks"] == 64, k)
@@ -1186,7 +1198,8 @@ jobs:
                   require(len(row["host_ticks"]) == 64, k)
                   for h, b in zip(row["host_ticks"], ref["host_ticks"], strict=True):
                       def counters(tick):
-                          return {f:v for f,v in tick.items() if not f.endswith("_ns")}
+                          return {f:v for f,v in tick.items() if not f.endswith("_ns")
+                                      and not (cross_arm and f == "direct_charge")}
                       require(counters(h) == counters(b), k)
                       check_artifact(h, k, row["node_count"])
               require(("wear_progress" in row) == ("wear_progress" in ref), k)
@@ -1227,6 +1240,85 @@ jobs:
               return dict(interval="end_to_end" if complete else "tick", base=base, candidate=candidate,
                           pair_p95=pairs, p95=delta, screen_pass=delta <= -0.05 and max(pairs) < 0)
 
+          def check_boundary(row, size, nodes, complete, direct):
+              k = row["scenario_id"]
+              require(row["row_count"] == size and row["batch_rows"] == 256, k)
+              require(row["node_count"] == nodes and row["subscriber_fanout"] == 0, k)
+              require(row["mode"] == ("wasm_synonymous_1mod" if nodes else "native_v0"), k)
+              require(row["state_progression"] == "advancing_committed_state", k)
+              require(row["pending_fifo_backlog_before"] == 1 and row["pending_fifo_backlog_after"] == 0, k)
+              expected = nodes * ((size + 255) // 256)
+              require(len(row["worker_ticks"]) == 64 and
+                      all(t["calls"] == t["spawns"] == expected for t in row["worker_ticks"]), k)
+              require(("wear_progress" in row) == complete, k)
+              if complete:
+                  p = row["wear_progress"]
+                  require(p["route"] == ("paged_governed" if nodes else "native_shadow"), k)
+                  require(p["requested_ticks"] == p["last_tick"] - p["first_tick"] == 64, k)
+                  require(p["last_height"] - p["first_height"] == 128, k)
+                  require(len(p["active_rows"]) == 64 and min(p["active_rows"]) > 0, k)
+                  for i,(dt,sub,gc,end) in enumerate(zip(row["samples_ns"],p["submit_ns"],
+                                                          p["gc_ns"],p["end_to_end_ns"],strict=True),1):
+                      require(all(type(t) is int for t in (dt,sub,gc,end)), k)
+                      require(dt > 0 and sub > 0 and gc >= 0 and (gc > 0) == (i % 32 == 0), k)
+                      require(dt + sub + gc <= end, k)
+              if "host_ticks" in row:
+                  for h,w in zip(row["host_ticks"],row["worker_ticks"],strict=True):
+                      require(h["prefix_root"] and h["checked_batches"] == h["batches"] == w["calls"], k)
+                      require(h["canonical_request_bytes"] == w["request_bytes"], k)
+                      if nodes:
+                          require(h.get("direct_charge") is direct and len(h["evidence_digest"]) == 32, k)
+
+          def boundary_report(env, groups, keys):
+              cases = {k.replace("_r256_", "_r257_"):k for k in keys}
+              require(len(cases) == 4 and cases.keys().isdisjoint(keys), "boundary cases")
+              result = {}
+              baseline = {}
+              for kind in ("local","shared"):
+                  group = {}
+                  for name in ("base","base1","candidate1","candidate2","base2","measurements"):
+                      ref = groups[kind][name]
+                      doc = json.loads(Path(f"{name}.edge_{kind}.json").read_text())
+                      require(doc["schema"] == f"oasis7.rule_plan.advancing_edge_{kind}.v1", name)
+                      require(doc["environment"] == env, name)
+                      rows = {s["scenario_id"]:s for s in doc["scenarios"]}
+                      require(len(doc["scenarios"]) == 4 and rows.keys() == cases.keys(), name)
+                      group[name] = rows
+                      if not baseline:
+                          baseline = rows
+                      for k, old in cases.items():
+                          complete = "wear_progress" in groups["pointer"]["base"][old]
+                          nodes = int(not old.endswith("_native_v0"))
+                          direct = not name.startswith("base")
+                          check_boundary(ref[old],256,nodes,complete,direct)
+                          check_boundary(rows[k],257,nodes,complete,direct)
+                          check_dispatch(rows[k],baseline[k],name in ("base","measurements"),cross_arm=True)
+                          if nodes:
+                              native = k.split("_wasm_")[0] + "_native_v0"
+                              require(rows[k]["state_root_after"] == rows[native]["state_root_after"], k)
+                  for k,old in cases.items():
+                      before,after = paired_rounds(groups[kind],old), paired_rounds(group,k)
+                      require(before["interval"] == after["interval"], k)
+                      costs = {}
+                      for arm,name in (("base","base"),("candidate","measurements")):
+                          def diff(field):
+                              return statistics.mean(b[field] - a[field] for a,b in zip(
+                                  groups[kind][name][old]["host_ticks"],group[name][k]["host_ticks"],strict=True))
+                          costs[arm] = {f: diff(f) for f in ("batches","preparation_work_calls",
+                              "artifact_work_calls","request_artifact_ns","request_sizing_ns")}
+                      result.setdefault(k,{})[kind] = dict(at_limit=before,over_limit=after,traced_delta=costs)
+              Path("boundary.json").write_text(json.dumps(result,indent=2))
+              with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as output:
+                  print("### Advancing across 256 rows (untraced p95 change)",file=output)
+                  print("| Case | Callback | Interval | 256 | 257 | Pair 1 at 257 | Pair 2 at 257 |",file=output)
+                  print("|---|---|---|---:|---:|---:|---:|",file=output)
+                  for k, entries in result.items():
+                      for kind, r in entries.items():
+                          after = r["over_limit"]
+                          values = [r["at_limit"]["p95"],after["p95"],*after["pair_p95"]]
+                          print(f"| {k} | {kind} | {after['interval']} | " +
+                                " | ".join(f"{x:+.2%}" for x in values) + " |",file=output)
+
           def dispatch_report(env, runs):
               groups = {"pointer": runs}
               kinds = ["concrete"]
@@ -1253,6 +1345,8 @@ jobs:
               require(sum("wear_progress" in runs["base"][k] for k in keys) == 2, "missing end-to-end pair")
               rounds = {k:{name:paired_rounds(group,k) for name,group in groups.items()} for k in sorted(keys)}
               Path("rounds.json").write_text(json.dumps(rounds, indent=2))
+              if os.environ.get("BOUNDARY") == "true":
+                  boundary_report(env, groups, keys)
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
                   print("### Advancing rounds (untraced, p95 change)", file=output)
                   print("| Case | Callback | Interval | Pooled | Pair 1 | Pair 2 |", file=output)
