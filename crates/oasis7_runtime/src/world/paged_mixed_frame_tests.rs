@@ -42,12 +42,36 @@ fn output(state: Vec<u8>) -> ModuleOutput {
     value.output_bytes = serde_cbor::to_vec(&value).unwrap().len() as u64;
     value
 }
+// Keep the Hot oracle independent of the production command target resolver.
+fn unique_active_state_key<'a>(world: &'a World, module_id: &str) -> &'a str {
+    let mut active = world
+        .state
+        .module_instances
+        .values()
+        .filter(|instance| instance.module_id == module_id && instance.active);
+    let instance = active
+        .next()
+        .expect("fixture installs an active module instance");
+    assert!(
+        active.next().is_none(),
+        "fixture must have one active instance"
+    );
+    assert_ne!(instance.instance_id.as_str(), module_id);
+    instance.instance_id.as_str()
+}
 fn sandbox(
     world: &World,
     response: &AgentCommandResponse,
     output: ModuleOutput,
     _context_event: bool,
 ) -> StateSandbox {
+    sandbox_at_state_key(
+        world,
+        unique_active_state_key(world, &response.selected_entry.module_id),
+        output,
+    )
+}
+fn sandbox_at_state_key(world: &World, state_key: &str, output: ModuleOutput) -> StateSandbox {
     StateSandbox {
         // The original command input always carries Some, including an empty
         // initial module state; later prefixes still compare exact bytes.
@@ -55,7 +79,7 @@ fn sandbox(
             world
                 .state
                 .module_states
-                .get(&response.selected_entry.module_id)
+                .get(state_key)
                 .cloned()
                 .unwrap_or_default(),
         ),
@@ -395,7 +419,16 @@ fn mixed_frame_cache_a_c_a_matches_three_original_hot_field_commits() {
         );
         let (catalog2, response2, context2) =
             next_invocation(&hot, &c, &template, "cache-second-c");
-        let mut hot2 = sandbox(&hot, &response2, output(vec![2]), true);
+        // The cache-C fixture activates a manifest but never installs an
+        // instance. Exercise the manifest-only legacy slot explicitly.
+        assert_eq!(response2.selected_entry.module_id, c.scope.module_id);
+        assert!(
+            hot.state
+                .module_instances
+                .values()
+                .all(|instance| instance.module_id != c.scope.module_id)
+        );
+        let mut hot2 = sandbox_at_state_key(&hot, &c.scope.module_id, output(vec![2]));
         let state2 = hot2.state.clone();
         let height2 = hot2.height;
         let expected2 = hot_command(
@@ -640,8 +673,9 @@ mod linux_raw {
             ));
             let mut cold = owner(hot.clone(), &p);
             let mut oracle = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
+            let state_key = unique_active_state_key(&hot, &grant.scope.module_id).to_owned();
             let expected1 = hot_command(&mut hot, &grant, &catalog1, &response1, &mut oracle, None);
-            assert_eq!(hot.state.module_states[&grant.scope.module_id], marker);
+            assert_eq!(hot.state.module_states[&state_key], marker);
             let (catalog2, response2, context2) =
                 next_invocation(&hot, &grant, &response1, "linux-raw-second-nonce");
             let expected2 = hot_command(
@@ -653,7 +687,7 @@ mod linux_raw {
                 Some(&context2),
             );
             assert_eq!(
-                hot.state.module_states[&grant.scope.module_id],
+                hot.state.module_states[&state_key],
                 [113, 127],
                 "the real second reduction must detect the first SDK state"
             );

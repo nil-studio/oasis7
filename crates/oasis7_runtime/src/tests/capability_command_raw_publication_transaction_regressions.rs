@@ -508,7 +508,7 @@ pub(crate) fn indexed_dual_instance_pinned_version_fixture() -> (
     world.register_capability_grant_v2(grant_b.clone()).unwrap();
     super::capability_grant_v2::install_budget_for_grant(&mut world, &grant_b, 128);
     let presenter = oasis7_wasm_abi::CapabilityPresenter {
-        presenter_id: "provider-openai".into(),
+        presenter_id: super::capability_grant_v2::PRESENTER_ID.into(),
         presenter_kind: "provider".into(),
         session_id: Some("provider-session-1".into()),
         attestation_ref: None,
