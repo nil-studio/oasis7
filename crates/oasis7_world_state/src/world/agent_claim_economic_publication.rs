@@ -20,7 +20,7 @@ use super::agent_claim_monetary_replay::{ClaimMonetaryRead, prepare_agent_claim_
 use super::agent_claim_nonterminal_replay::{
     ClaimUpkeepRead, ClaimUpkeepReplayError, prepare_claim_upkeep_replay,
 };
-use super::economy_data_publication::SparseMapProjection;
+use super::economy_data_publication::serialize_sparse_map;
 
 #[derive(Debug)]
 pub struct PreparedAgentClaimEconomic {
@@ -384,14 +384,7 @@ impl PreparedAgentClaimEconomic {
         if let Some((id, cell)) = &self.manufactured {
             u.insert(id.clone(), cell.clone());
         }
-        out.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &u,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agents", &state.agents, &u)
     }
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
@@ -400,14 +393,7 @@ impl PreparedAgentClaimEconomic {
     ) -> Result<(), S::Error> {
         out.serialize_field("materials", &self.materials)?;
         let u = BTreeMap::from([(MaterialLedgerId::world(), self.materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &u,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &u)
     }
     pub fn serialize_claims<S: SerializeStruct>(
         &self,
@@ -415,14 +401,7 @@ impl PreparedAgentClaimEconomic {
         out: &mut S,
     ) -> Result<(), S::Error> {
         let u = BTreeMap::from([(self.claim.target_agent_id.clone(), self.claim.clone())]);
-        out.serialize_field(
-            "agent_claims",
-            &SparseMapProjection {
-                base: &state.agent_claims,
-                updates: &u,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agent_claims", &state.agent_claims, &u)
     }
     pub fn has_acquisition_sequence_update(&self) -> bool {
         self.acquisition_sequence_update.is_some()
@@ -434,13 +413,11 @@ impl PreparedAgentClaimEconomic {
     ) -> Result<(), S::Error> {
         if let Some((target, sequence)) = &self.acquisition_sequence_update {
             let updates = BTreeMap::from([(target.clone(), *sequence)]);
-            out.serialize_field(
+            serialize_sparse_map(
+                out,
                 "agent_claim_acquisition_sequences",
-                &SparseMapProjection {
-                    base: &state.agent_claim_acquisition_sequences,
-                    updates: &updates,
-                    deletion: None,
-                },
+                &state.agent_claim_acquisition_sequences,
+                &updates,
             )
         } else if !state.agent_claim_acquisition_sequences.is_empty() {
             out.serialize_field(
@@ -461,27 +438,18 @@ impl PreparedAgentClaimEconomic {
     ) -> Result<(), S::Error> {
         out.serialize_field("main_token_supply", &self.supply)?;
         let u = BTreeMap::from([(self.actor.clone(), self.account.clone())]);
-        out.serialize_field(
-            "main_token_balances",
-            &SparseMapProjection {
-                base: &state.main_token_balances,
-                updates: &u,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "main_token_balances", &state.main_token_balances, &u)
     }
     pub fn serialize_treasury<S: SerializeStruct>(
         &self,
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_treasury_balances",
-            &SparseMapProjection {
-                base: &state.main_token_treasury_balances,
-                updates: &self.treasury,
-                deletion: None,
-            },
+            &state.main_token_treasury_balances,
+            &self.treasury,
         )
     }
 }

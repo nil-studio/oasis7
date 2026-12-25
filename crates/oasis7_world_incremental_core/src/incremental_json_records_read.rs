@@ -78,15 +78,16 @@ impl JsonSubtreeQualificationV1 {
         self.exact.then_some(self.nodes)
     }
 }
-const READ_LABELS: RecordReadLabelsV1 = RecordReadLabelsV1 {
-    utf8: "effect JSON UTF8",
-    ledger_utf8: "effect JSON unused ledger",
-    ledger_frame: "effect JSON unused ledger frame",
-    boolean: "effect JSON bool",
-    fixed: "effect JSON fixed",
-    profile: "effect JSON profile",
-    integer: "effect JSON integer",
-};
+const READ_LABELS: RecordReadLabelsV1 = crate::record_read_labels_v1!(
+    "effect JSON",
+    utf8: "UTF8",
+    ledger_utf8: "unused ledger",
+    ledger_frame: "unused ledger frame",
+    boolean: "bool",
+    fixed: "fixed",
+    profile: "profile",
+    integer: "integer",
+);
 pub(super) fn value<R: ValueNodeReader, C: FnMut() -> bool>(
     id: &[u8; 32],
     key: &(WorldFieldKeyV1, u64),

@@ -9,7 +9,7 @@ use crate::{
 };
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueTreeError};
 use std::io::{self, Write};
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordReadLabelsV1 {
     pub utf8: &'static str,
     pub ledger_utf8: &'static str,
@@ -18,6 +18,63 @@ pub struct RecordReadLabelsV1 {
     pub fixed: &'static str,
     pub profile: &'static str,
     pub integer: &'static str,
+}
+
+impl RecordReadLabelsV1 {
+    pub const fn new(
+        utf8: &'static str,
+        ledger_utf8: &'static str,
+        ledger_frame: &'static str,
+        boolean: &'static str,
+        fixed: &'static str,
+        profile: &'static str,
+        integer: &'static str,
+    ) -> Self {
+        Self {
+            utf8,
+            ledger_utf8,
+            ledger_frame,
+            boolean,
+            fixed,
+            profile,
+            integer,
+        }
+    }
+}
+
+#[macro_export]
+macro_rules! record_read_labels_v1 {
+    ($domain:literal) => {
+        $crate::incremental_record_value_read::RecordReadLabelsV1::new(
+            concat!($domain, " text UTF-8"),
+            concat!($domain, " ledger UTF-8"),
+            concat!($domain, " ledger frame"),
+            concat!($domain, " bool"),
+            concat!($domain, " fixed codec"),
+            concat!($domain, " expected profile"),
+            concat!($domain, " integer range"),
+        )
+    };
+    (
+        $domain:literal,
+        utf8: $utf8:literal,
+        ledger_utf8: $ledger_utf8:literal,
+        ledger_frame: $ledger_frame:literal,
+        boolean: $boolean:literal,
+        fixed: $fixed:literal,
+        profile: $profile:literal,
+        integer: $integer:literal $(,)?
+    ) => {
+        $crate::incremental_record_value_read::RecordReadLabelsV1::new(
+            concat!($domain, " ", $utf8),
+            concat!($domain, " ", $ledger_utf8),
+            concat!($domain, " ", $ledger_frame),
+            concat!($domain, " ", $boolean),
+            concat!($domain, " ", $fixed),
+            concat!($domain, " ", $profile),
+            concat!($domain, " ", $integer),
+        )
+    };
 }
 #[derive(Clone, Copy)]
 pub struct RecordReadProfileV1 {
@@ -183,6 +240,34 @@ pub struct RecordRootEdgeSpecV1 {
     pub framing_error: &'static str,
     pub outer_key_error: &'static str,
     pub binding_error: &'static str,
+}
+
+impl RecordRootEdgeSpecV1 {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Const edge specification binds all four distinct validation error labels explicitly."
+    )]
+    pub const fn new(
+        descriptor: FieldDescriptor,
+        namespace: oasis7_formal_protocol::incremental_state::StateNamespaceV1,
+        schema: [u8; 32],
+        key_kind: Option<crate::incremental_record_key_read::OriginalKeyKind>,
+        global_key_error: &'static str,
+        framing_error: &'static str,
+        outer_key_error: &'static str,
+        binding_error: &'static str,
+    ) -> Self {
+        Self {
+            descriptor,
+            namespace,
+            schema,
+            key_kind,
+            global_key_error,
+            framing_error,
+            outer_key_error,
+            binding_error,
+        }
+    }
 }
 
 pub struct RecordRootInspectLabelsV1 {

@@ -108,7 +108,7 @@ impl FormalBftReadPublicationV3 {
         current_auth: Option<&World>,
     ) -> FormalReadResult<FormalBftReadResponseV3<WorldServiceProjection>> {
         let request = &signed_request.request;
-        let (projection, view) = self.core.verify_signed_read_and_project(
+        self.core.read_verified_response(
             FORMAL_BFT_READ_PATH_V3,
             signed_request,
             FormalBftReadRequestV3::validate,
@@ -122,26 +122,23 @@ impl FormalBftReadPublicationV3 {
                 scope_id: &request.scope_id,
             },
             current_auth,
-        )?;
-        let response = FormalBftReadResponseV3 {
-            schema_version: 3,
-            contract_version: 3,
-            profile: FormalBftReadProfileV3::bft_v1(),
-            world: self.core.world_identity.clone(),
-            scope_id: request.scope_id.clone(),
-            observation_nonce: request.observation_nonce.clone(),
-            handoff_anchor: self.core.handoff_anchor.clone(),
-            target_config_digest: self.core.target_config_digest.clone(),
-            activation_digest: self.core.activation_digest.clone(),
-            exact_target: self.exact_target.clone(),
-            head: self.head.clone(),
-            certified_prefix_cbor_hex: self.prefix_cbor_hex.clone(),
-            projection,
-            view,
-        };
-        response
-            .validate_structure(request)
-            .map_err(|error| FormalReadError::Integrity(error.to_string()))?;
-        Ok(response)
+            |core, req, projection, view| FormalBftReadResponseV3 {
+                schema_version: 3,
+                contract_version: 3,
+                profile: FormalBftReadProfileV3::bft_v1(),
+                world: core.world_identity.clone(),
+                scope_id: req.scope_id.clone(),
+                observation_nonce: req.observation_nonce.clone(),
+                handoff_anchor: core.handoff_anchor.clone(),
+                target_config_digest: core.target_config_digest.clone(),
+                activation_digest: core.activation_digest.clone(),
+                exact_target: self.exact_target.clone(),
+                head: self.head.clone(),
+                certified_prefix_cbor_hex: self.prefix_cbor_hex.clone(),
+                projection,
+                view,
+            },
+            FormalBftReadResponseV3::validate_structure,
+        )
     }
 }

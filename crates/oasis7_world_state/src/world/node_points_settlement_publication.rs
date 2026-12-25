@@ -9,7 +9,7 @@ use super::super::{
     MainTokenNodePointsBridgeEpochRecord, MaterialLedgerId, NodeAssetBalance,
     SystemOrderPoolBudget, WorldError, WorldState,
 };
-use super::economy_data_publication::SparseMapProjection;
+use super::economy_data_publication::serialize_sparse_map;
 
 #[derive(Debug)]
 pub struct PreparedNodePointsSettlement {
@@ -464,14 +464,7 @@ impl PreparedNodePointsSettlement {
     ) -> Result<(), S::Error> {
         out.serialize_field("materials", &self.world_materials)?;
         let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
     }
 
     pub fn serialize_main_token_accounts<S: SerializeStruct>(
@@ -480,13 +473,11 @@ impl PreparedNodePointsSettlement {
         out: &mut S,
     ) -> Result<(), S::Error> {
         out.serialize_field("main_token_supply", &self.supply)?;
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_balances",
-            &SparseMapProjection {
-                base: &state.main_token_balances,
-                updates: &self.account_balances,
-                deletion: None,
-            },
+            &state.main_token_balances,
+            &self.account_balances,
         )
     }
 
@@ -495,13 +486,11 @@ impl PreparedNodePointsSettlement {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_treasury_balances",
-            &SparseMapProjection {
-                base: &state.main_token_treasury_balances,
-                updates: &self.treasury_balances,
-                deletion: None,
-            },
+            &state.main_token_treasury_balances,
+            &self.treasury_balances,
         )?;
         Ok(())
     }
@@ -512,13 +501,11 @@ impl PreparedNodePointsSettlement {
         out: &mut S,
     ) -> Result<(), S::Error> {
         let records = BTreeMap::from([(self.bridge_record.0, self.bridge_record.1.clone())]);
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_node_points_bridge_records",
-            &SparseMapProjection {
-                base: &state.main_token_node_points_bridge_records,
-                updates: &records,
-                deletion: None,
-            },
+            &state.main_token_node_points_bridge_records,
+            &records,
         )
     }
 
@@ -527,13 +514,11 @@ impl PreparedNodePointsSettlement {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "node_asset_balances",
-            &SparseMapProjection {
-                base: &state.node_asset_balances,
-                updates: &self.node_balances,
-                deletion: None,
-            },
+            &state.node_asset_balances,
+            &self.node_balances,
         )
     }
 
@@ -551,13 +536,11 @@ impl PreparedNodePointsSettlement {
             .as_ref()
             .map(|(epoch, value)| BTreeMap::from([(*epoch, value.clone())]))
             .unwrap_or_default();
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "system_order_pool_budgets",
-            &SparseMapProjection {
-                base: &state.system_order_pool_budgets,
-                updates: &budgets,
-                deletion: None,
-            },
+            &state.system_order_pool_budgets,
+            &budgets,
         )
     }
 }

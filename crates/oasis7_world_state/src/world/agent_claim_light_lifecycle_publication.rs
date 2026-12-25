@@ -4,7 +4,7 @@ use serde::ser::SerializeStruct;
 use std::{collections::BTreeMap, fmt};
 
 use super::super::{AgentCell, DomainEvent, MaterialLedgerId, WorldError, WorldState, WorldTime};
-use super::economy_data_publication::SparseMapProjection;
+use super::economy_data_publication::serialize_sparse_map;
 use crate::gameplay_state::AgentClaimState;
 
 /// Borrowed rejection from the native light claim replay.
@@ -215,14 +215,7 @@ impl PreparedAgentClaimLightLifecycle {
             .unwrap_or_else(|| state.agents[&self.claimer_agent_id].clone());
         agent.mailbox.push_back(self.event.clone());
         let updates = BTreeMap::from([(self.claimer_agent_id.clone(), agent)]);
-        out.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agents", &state.agents, &updates)
     }
 
     pub fn serialize_materials<S: SerializeStruct>(
@@ -232,14 +225,7 @@ impl PreparedAgentClaimLightLifecycle {
     ) -> Result<(), S::Error> {
         out.serialize_field("materials", &self.world_materials)?;
         let updates = BTreeMap::from([(MaterialLedgerId::world(), self.world_materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
     }
 
     pub fn serialize_claims<S: SerializeStruct>(
@@ -248,14 +234,7 @@ impl PreparedAgentClaimLightLifecycle {
         out: &mut S,
     ) -> Result<(), S::Error> {
         let updates = BTreeMap::from([(self.claim.target_agent_id.clone(), self.claim.clone())]);
-        out.serialize_field(
-            "agent_claims",
-            &SparseMapProjection {
-                base: &state.agent_claims,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agent_claims", &state.agent_claims, &updates)
     }
 }
 

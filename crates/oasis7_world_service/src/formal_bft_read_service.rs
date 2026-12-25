@@ -126,34 +126,40 @@ impl VerifiedBftPrefixPublicationCore {
         })
     }
 
-    pub(crate) fn verify_signed_read_and_project<Req, Target, E>(
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Internal BFT read response builder couples request validation, envelope binding, projection, and structure checks."
+    )]
+    pub(crate) fn read_verified_response<Req, Resp, Target, EReq, EResp>(
         &self,
         path: &str,
         signed_request: &SignedReadRequest<Req>,
-        validate_request: fn(&Req) -> Result<(), E>,
+        validate_request: fn(&Req) -> Result<(), EReq>,
         envelope: BftReadEnvelopeCheck<'_, Target>,
         current_auth: Option<&World>,
-    ) -> FormalReadResult<(FormalProjectionInclusionV1, WorldServiceProjection)>
+        build_response: impl FnOnce(
+            &Self,
+            &Req,
+            FormalProjectionInclusionV1,
+            WorldServiceProjection,
+        ) -> Resp,
+        validate_response: fn(&Resp, &Req) -> Result<(), EResp>,
+    ) -> FormalReadResult<Resp>
     where
         Req: serde::Serialize,
         Target: PartialEq,
-        E: std::fmt::Display,
+        EReq: std::fmt::Display,
+        EResp: std::fmt::Display,
     {
-        authority::verify_read_request(path, signed_request)
-            .map_err(FormalReadError::RequestRejected)?;
-        validate_request(&signed_request.request)
-            .map_err(|error| FormalReadError::RequestRejected(error.to_string()))?;
-        if envelope.world != &self.world_identity
-            || envelope.handoff_anchor != &self.handoff_anchor
-            || envelope.target_config_digest != self.target_config_digest
-            || envelope.activation_digest != self.activation_digest
-            || envelope.request_target != envelope.expected_target
-        {
-            return Err(FormalReadError::RequestRejected(
-                "formal BFT request differs from exact publication".into(),
-            ));
-        }
-        authorize_and_project_committed_world(
+        let (projection, view) = verify_signed_bft_envelope_and_project(
+            path,
+            signed_request,
+            validate_request,
+            &self.world_identity,
+            &self.handoff_anchor,
+            &self.target_config_digest,
+            &self.activation_digest,
+            envelope,
             CommittedWorldProjectionContext {
                 committed_world: &self.committed_world,
                 world_identity: &self.world_identity,
@@ -161,11 +167,56 @@ impl VerifiedBftPrefixPublicationCore {
                 projection_tree: &self.projection_tree,
                 projection_root: &self.projection_root,
             },
-            envelope.scope_id,
-            &signed_request.subject_public_key,
             current_auth,
-        )
+        )?;
+        let response = build_response(self, &signed_request.request, projection, view);
+        validate_response(&response, &signed_request.request)
+            .map_err(|error| FormalReadError::Integrity(error.to_string()))?;
+        Ok(response)
     }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Internal BFT read envelope verification binds the exact publication digests and projection context across V2/V3/V4 routes."
+)]
+fn verify_signed_bft_envelope_and_project<Req, Target, E>(
+    path: &str,
+    signed_request: &SignedReadRequest<Req>,
+    validate_request: fn(&Req) -> Result<(), E>,
+    expected_world: &WorldIdentity,
+    expected_handoff_anchor: &FormalReadAnchorRefV1,
+    expected_target_config_digest: &str,
+    expected_activation_digest: &str,
+    envelope: BftReadEnvelopeCheck<'_, Target>,
+    projection_ctx: CommittedWorldProjectionContext<'_>,
+    current_auth: Option<&World>,
+) -> FormalReadResult<(FormalProjectionInclusionV1, WorldServiceProjection)>
+where
+    Req: serde::Serialize,
+    Target: PartialEq,
+    E: std::fmt::Display,
+{
+    authority::verify_read_request(path, signed_request)
+        .map_err(FormalReadError::RequestRejected)?;
+    validate_request(&signed_request.request)
+        .map_err(|error| FormalReadError::RequestRejected(error.to_string()))?;
+    if envelope.world != expected_world
+        || envelope.handoff_anchor != expected_handoff_anchor
+        || envelope.target_config_digest != expected_target_config_digest
+        || envelope.activation_digest != expected_activation_digest
+        || envelope.request_target != envelope.expected_target
+    {
+        return Err(FormalReadError::RequestRejected(
+            "formal BFT request differs from exact publication".into(),
+        ));
+    }
+    authorize_and_project_committed_world(
+        projection_ctx,
+        envelope.scope_id,
+        &signed_request.subject_public_key,
+        current_auth,
+    )
 }
 
 pub(crate) fn authorize_and_project_committed_world(
@@ -374,24 +425,24 @@ impl FormalBftReadPublicationV2 {
         signed_request: &SignedReadRequest<FormalBftReadRequestV2>,
         current_auth: Option<&World>,
     ) -> FormalReadResult<FormalBftReadResponseV2<WorldServiceProjection>> {
-        authority::verify_read_request(FORMAL_BFT_READ_PATH_V2, signed_request)
-            .map_err(FormalReadError::RequestRejected)?;
         let request = &signed_request.request;
-        request
-            .validate()
-            .map_err(|error| FormalReadError::RequestRejected(error.to_string()))?;
-        if request.world != self.world_identity
-            || request.handoff_anchor != self.handoff_anchor
-            || request.target_config_digest != self.target_config_digest
-            || request.activation_digest != self.activation_digest
-            || request.exact_target != self.exact_target
-        {
-            return Err(FormalReadError::RequestRejected(
-                "formal BFT request differs from exact publication".into(),
-            ));
-        }
-
-        let (projection, view) = authorize_and_project_committed_world(
+        let (projection, view) = verify_signed_bft_envelope_and_project(
+            FORMAL_BFT_READ_PATH_V2,
+            signed_request,
+            FormalBftReadRequestV2::validate,
+            &self.world_identity,
+            &self.handoff_anchor,
+            &self.target_config_digest,
+            &self.activation_digest,
+            BftReadEnvelopeCheck {
+                world: &request.world,
+                handoff_anchor: &request.handoff_anchor,
+                target_config_digest: &request.target_config_digest,
+                activation_digest: &request.activation_digest,
+                request_target: &request.exact_target,
+                expected_target: &self.exact_target,
+                scope_id: &request.scope_id,
+            },
             CommittedWorldProjectionContext {
                 committed_world: &self.committed_world,
                 world_identity: &self.world_identity,
@@ -399,8 +450,6 @@ impl FormalBftReadPublicationV2 {
                 projection_tree: &self.projection_tree,
                 projection_root: &self.head.projection_root,
             },
-            &request.scope_id,
-            &signed_request.subject_public_key,
             current_auth,
         )?;
         let response = FormalBftReadResponseV2 {

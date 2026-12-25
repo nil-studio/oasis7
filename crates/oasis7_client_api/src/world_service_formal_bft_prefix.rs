@@ -1,4 +1,11 @@
 //! Explicit bounded multiheight read contract. Existing V1/V2 signing domains remain unchanged.
+#[cfg(test)]
+use super::formal_bft_common::JsonByteBudget;
+use super::formal_bft_common::{
+    BftRequestEnvelopeRef, BftResponseEchoCheck, enforce_streaming_json_budget, valid_hex_bytes,
+    validate_bft_head_digests, validate_bft_request_envelope, validate_exact_cut_pin,
+    validate_h_anchored_prefix_distance,
+};
 use super::{ContractError, FormalProjectionInclusionV1, FormalReadAnchorRefV1, WorldIdentity};
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +18,6 @@ pub const MAX_FORMAL_BFT_READ_RESPONSE_BYTES_V3: usize = 40 * 1024 * 1024;
 
 /// An independently pinned historical cut within the complete H-anchored
 /// prefix capacity. This is never a freshness floor or provider-selected head.
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FormalBftReadTargetV3 {
@@ -20,10 +26,7 @@ pub struct FormalBftReadTargetV3 {
 }
 impl FormalBftReadTargetV3 {
     pub fn validate(&self) -> Result<(), ContractError> {
-        if self.height == 0 || !is_digest(&self.block_id) {
-            return Err(ContractError("formal BFT exact cut pin"));
-        }
-        Ok(())
+        validate_exact_cut_pin(self.height, &self.block_id)
     }
 }
 
@@ -67,34 +70,24 @@ pub struct FormalBftReadRequestV3 {
 }
 impl FormalBftReadRequestV3 {
     pub fn validate(&self) -> Result<(), ContractError> {
-        if self.schema_version != FORMAL_BFT_READ_SCHEMA_VERSION_V3
-            || self.contract_version != FORMAL_BFT_READ_CONTRACT_VERSION_V3
-            || self.observation_nonce.len() != 64
-            || !is_digest(&self.observation_nonce)
-            || !is_digest(&self.target_config_digest)
-            || !is_digest(&self.activation_digest)
-            || self.scope_id != "public"
-                && !self
-                    .scope_id
-                    .strip_prefix("agent:")
-                    .is_some_and(|id| !id.trim().is_empty() && id.len() <= 256)
-        {
-            return Err(ContractError("formal BFT read request schema/binding"));
-        }
-        self.world.validate()?;
-        self.handoff_anchor.validate()?;
+        validate_bft_request_envelope(BftRequestEnvelopeRef {
+            schema_version: self.schema_version,
+            expected_schema_version: FORMAL_BFT_READ_SCHEMA_VERSION_V3,
+            contract_version: self.contract_version,
+            expected_contract_version: FORMAL_BFT_READ_CONTRACT_VERSION_V3,
+            world: &self.world,
+            scope_id: &self.scope_id,
+            observation_nonce: &self.observation_nonce,
+            handoff_anchor: &self.handoff_anchor,
+            target_config_digest: &self.target_config_digest,
+            activation_digest: &self.activation_digest,
+        })?;
         self.exact_target.validate()?;
-        let distance = self
-            .exact_target
-            .height
-            .checked_sub(self.handoff_anchor.position)
-            .ok_or(ContractError("formal BFT prefix target precedes H"))?;
-        if distance == 0 || distance > MAX_FORMAL_BFT_PREFIX_HEIGHTS_V3 {
-            return Err(ContractError(
-                "formal BFT prefix target exceeds H-anchored capacity",
-            ));
-        }
-        Ok(())
+        validate_h_anchored_prefix_distance(
+            self.exact_target.height,
+            self.handoff_anchor.position,
+            MAX_FORMAL_BFT_PREFIX_HEIGHTS_V3,
+        )
     }
 }
 
@@ -113,16 +106,14 @@ pub struct FormalBftReadHeadV3 {
 }
 impl FormalBftReadHeadV3 {
     pub fn validate(&self) -> Result<(), ContractError> {
-        if self.height == 0
-            || !is_digest(&self.block_id)
-            || !is_digest(&self.execution_block_hash)
-            || !is_digest(&self.state_root)
-            || !is_digest(&self.post_manifest_hash)
-            || !is_digest(&self.projection_root)
-        {
-            return Err(ContractError("formal BFT read head"));
-        }
-        Ok(())
+        validate_bft_head_digests(
+            self.height,
+            &self.block_id,
+            &self.execution_block_hash,
+            &self.state_root,
+            &self.post_manifest_hash,
+            &self.projection_root,
+        )
     }
 }
 
@@ -157,63 +148,47 @@ impl<T: Serialize> FormalBftReadResponseV3<T> {
         self.handoff_anchor.validate()?;
         self.exact_target.validate()?;
         self.head.validate()?;
-        if self.schema_version != FORMAL_BFT_READ_SCHEMA_VERSION_V3
-            || self.contract_version != FORMAL_BFT_READ_CONTRACT_VERSION_V3
-            || self.world != request.world
-            || self.scope_id != request.scope_id
-            || self.observation_nonce != request.observation_nonce
-            || self.handoff_anchor != request.handoff_anchor
-            || self.target_config_digest != request.target_config_digest
-            || self.activation_digest != request.activation_digest
-            || self.exact_target != request.exact_target
-            || self.head.height != self.exact_target.height
-            || self.head.block_id != self.exact_target.block_id
+        let echo = BftResponseEchoCheck {
+            schema_version: self.schema_version,
+            expected_schema_version: FORMAL_BFT_READ_SCHEMA_VERSION_V3,
+            contract_version: self.contract_version,
+            expected_contract_version: FORMAL_BFT_READ_CONTRACT_VERSION_V3,
+            world: &self.world,
+            request_world: &request.world,
+            scope_id: &self.scope_id,
+            request_scope_id: &request.scope_id,
+            observation_nonce: &self.observation_nonce,
+            request_observation_nonce: &request.observation_nonce,
+            handoff_anchor: &self.handoff_anchor,
+            request_handoff_anchor: &request.handoff_anchor,
+            target_config_digest: &self.target_config_digest,
+            request_target_config_digest: &request.target_config_digest,
+            activation_digest: &self.activation_digest,
+            request_activation_digest: &request.activation_digest,
+            exact_target: &self.exact_target,
+            request_exact_target: &request.exact_target,
+            head_height: self.head.height,
+            target_height: self.exact_target.height,
+            head_id: &self.head.block_id,
+            target_id: &self.exact_target.block_id,
+            projection_schema_version: self.projection.schema_version,
+        };
+        if !echo.matches()
             || !valid_hex_bytes(
                 &self.certified_prefix_cbor_hex,
                 MAX_FORMAL_BFT_PREFIX_BYTES_V3,
             )
-            || self.projection.schema_version != 1
         {
             return Err(ContractError("formal BFT prefix response binding/bounds"));
         }
-        let mut counter = JsonByteBudget(MAX_FORMAL_BFT_READ_RESPONSE_BYTES_V3);
-        serde_json::to_writer(&mut counter, self)
-            .map_err(|_| ContractError("formal BFT prefix response encoding/byte bound"))?;
-        Ok(())
+        enforce_streaming_json_budget(
+            self,
+            MAX_FORMAL_BFT_READ_RESPONSE_BYTES_V3,
+            "formal BFT prefix response encoding/byte bound",
+        )
     }
 }
 
-/// Count encoded bytes without constructing another potentially oversized
-/// response allocation. serde_json stops as soon as this budget is exhausted.
-struct JsonByteBudget(usize);
-impl std::io::Write for JsonByteBudget {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0 = self
-            .0
-            .checked_sub(bytes.len())
-            .ok_or_else(|| std::io::Error::other("formal BFT prefix JSON byte capacity"))?;
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-fn valid_hex_bytes(value: &str, maximum: usize) -> bool {
-    !value.is_empty()
-        && value.len().is_multiple_of(2)
-        && value.len() <= maximum.saturating_mul(2)
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn is_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
 #[cfg(test)]
 mod tests {
     use super::*;

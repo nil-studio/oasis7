@@ -10,7 +10,7 @@ use super::super::{
 use super::agent_claim_terminal_replay::{
     AgentClaimTerminalEvent, AgentClaimTerminalReplayError, ClaimTerminalRead,
 };
-use super::economy_data_publication::SparseMapProjection;
+use super::economy_data_publication::{serialize_sparse_map, serialize_sparse_map_with_deletion};
 
 #[derive(Debug)]
 pub struct PreparedAgentClaimTerminal {
@@ -120,14 +120,7 @@ impl PreparedAgentClaimTerminal {
         let mut agent = self.agent.clone();
         agent.mailbox.push_back(self.event.clone());
         let updates = BTreeMap::from([(self.actor.clone(), agent)]);
-        out.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agents", &state.agents, &updates)
     }
 
     pub fn serialize_materials<S: SerializeStruct>(
@@ -137,14 +130,7 @@ impl PreparedAgentClaimTerminal {
     ) -> Result<(), S::Error> {
         out.serialize_field("materials", &self.materials)?;
         let updates = BTreeMap::from([(MaterialLedgerId::world(), self.materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
     }
 
     pub fn serialize_claims<S: SerializeStruct>(
@@ -153,13 +139,12 @@ impl PreparedAgentClaimTerminal {
         out: &mut S,
     ) -> Result<(), S::Error> {
         let updates: BTreeMap<String, super::super::AgentClaimState> = BTreeMap::new();
-        out.serialize_field(
+        serialize_sparse_map_with_deletion(
+            out,
             "agent_claims",
-            &SparseMapProjection {
-                base: &state.agent_claims,
-                updates: &updates,
-                deletion: Some(&self.target),
-            },
+            &state.agent_claims,
+            &updates,
+            Some(&self.target),
         )
     }
 
@@ -178,13 +163,11 @@ impl PreparedAgentClaimTerminal {
             .clone()
             .map(|account| BTreeMap::from([(self.actor.clone(), account)]))
             .unwrap_or_default();
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_balances",
-            &SparseMapProjection {
-                base: &state.main_token_balances,
-                updates: &updates,
-                deletion: None,
-            },
+            &state.main_token_balances,
+            &updates,
         )
     }
 
@@ -193,13 +176,11 @@ impl PreparedAgentClaimTerminal {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "main_token_treasury_balances",
-            &SparseMapProjection {
-                base: &state.main_token_treasury_balances,
-                updates: &self.treasury,
-                deletion: None,
-            },
+            &state.main_token_treasury_balances,
+            &self.treasury,
         )
     }
 }

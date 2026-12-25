@@ -11,7 +11,7 @@ use super::super::{
     AgentCell, AllianceState, DomainEvent, MaterialLedgerId, WarParticipantOutcome, WarState,
     WorldError, WorldState, WorldTime,
 };
-use super::economy_data_publication::SparseMapProjection;
+use super::economy_data_publication::{serialize_sparse_map, serialize_sparse_map_with_deletion};
 
 const MIN_MEMBERS: usize = 2;
 
@@ -507,14 +507,7 @@ impl PreparedAllianceWarEvent {
         {
             cell.mailbox.push_back(self.event.clone());
         }
-        out.serialize_field(
-            "agents",
-            &SparseMapProjection {
-                base: &state.agents,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "agents", &state.agents, &updates)
     }
     pub fn serialize_materials<S: SerializeStruct>(
         &self,
@@ -523,27 +516,19 @@ impl PreparedAllianceWarEvent {
     ) -> Result<(), S::Error> {
         out.serialize_field("materials", &self.materials)?;
         let updates = BTreeMap::from([(MaterialLedgerId::world(), self.materials.clone())]);
-        out.serialize_field(
-            "material_ledgers",
-            &SparseMapProjection {
-                base: &state.material_ledgers,
-                updates: &updates,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "material_ledgers", &state.material_ledgers, &updates)
     }
     pub fn serialize_alliances<S: SerializeStruct>(
         &self,
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map_with_deletion(
+            out,
             "alliances",
-            &SparseMapProjection {
-                base: &state.alliances,
-                updates: &self.alliances,
-                deletion: self.alliance_deletion.as_ref(),
-            },
+            &state.alliances,
+            &self.alliances,
+            self.alliance_deletion.as_ref(),
         )
     }
     pub fn serialize_reputation<S: SerializeStruct>(
@@ -551,13 +536,11 @@ impl PreparedAllianceWarEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
+        serialize_sparse_map(
+            out,
             "reputation_scores",
-            &SparseMapProjection {
-                base: &state.reputation_scores,
-                updates: &self.reputation,
-                deletion: None,
-            },
+            &state.reputation_scores,
+            &self.reputation,
         )
     }
 
@@ -566,14 +549,7 @@ impl PreparedAllianceWarEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
-            "wars",
-            &SparseMapProjection {
-                base: &state.wars,
-                updates: &self.wars,
-                deletion: None,
-            },
-        )
+        serialize_sparse_map(out, "wars", &state.wars, &self.wars)
     }
 }
 
