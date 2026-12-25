@@ -2162,8 +2162,253 @@ if slice_type == "Cutover" and clean_body.strip():
                         f"({gpath}:{glno}); schedule a follow-up Chore cleanup before closing the issue."
                     )
 
+# 4) Final [Slice: Cutover] issue-closing upper-layer backfill check
+trace_mode = sys.argv[6] if len(sys.argv) > 6 else "blocking"
+CLOSING_ISSUE_RE = re.compile(
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+"
+    r"(?:https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/(\d+)|(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#(\d+))\b",
+    re.IGNORECASE,
+)
+FOLLOWUP_ISSUE_REF_RE = re.compile(
+    r"(?:https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/(\d+)|(?<![A-Za-z0-9_])#(\d+))\b",
+    re.IGNORECASE,
+)
+ID_BODY_BF = r"O7-REQ-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+VALID_TRACE_BF_RE = re.compile(r"^" + ID_BODY_BF + r"$")
+CANDIDATE_TRACE_BF_RE = re.compile(r"(?<![A-Za-z0-9-])O7-REQ-[A-Za-z0-9][A-Za-z0-9-]*")
+EXAMPLE_TRACE_BF_ID = "O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16"
+EXAMPLE_HEADING_BF_RE = re.compile(r"示例|模板|样例|代码样本|\b(?:examples?|templates?|samples?)\b", re.I)
+TRACE_ID_FIELD_BF_RE = re.compile(r"Trace ID\s*[:：]\s*")
+EXCLUDED_DOC_BF_DIRS = {
+    ".git", "node_modules", "target", ".venv", "venv", "third_party",
+    "__pycache__", "vendor", "archive", "evidence", "templates", "examples", "fixtures",
+}
+
+def strip_fenced_blocks(md_text: str) -> str:
+    out_lines: list[str] = []
+    fence: str | None = None
+    for raw in md_text.splitlines():
+        m_f = re.match(r"^ {0,3}(`{3,}|~{3,})", raw)
+        if fence is not None:
+            if m_f and m_f.group(1)[0] == fence[0] and len(m_f.group(1)) >= len(fence) and not raw[m_f.end():].strip():
+                fence = None
+            continue
+        if m_f:
+            fence = m_f.group(1)
+            continue
+        out_lines.append(raw)
+    return "\n".join(out_lines)
+
+def strip_inline_code_spans(md_text: str) -> str:
+    return re.sub(r"(`+)[^`\n]*?\1", " ", md_text)
+
+def doc_declared_ids_for_backfill(text: str, rel_path: str, targets: set[str]) -> set[str]:
+    found: set[str] = set()
+    parts = rel_path.split("/")
+    if not parts or parts[0] != "doc" or not parts[-1].lower().endswith(".md"):
+        return found
+    if any(part.lower() in EXCLUDED_DOC_BF_DIRS for part in parts[:-1]):
+        return found
+    if parts[-1].lower() in ("pull_request_template.md", "issue_template.md"):
+        return found
+    text = re.sub(r"<!--.*?(?:-->|\Z)", lambda m: "\n" * m.group().count("\n"), text, flags=re.S)
+    lines, fence = [], None
+    for raw in text.splitlines():
+        m_f = re.match(r"^ {0,3}(`{3,}|~{3,})", raw)
+        if fence:
+            if m_f and m_f[1][0] == fence[0] and len(m_f[1]) >= len(fence) and not raw[m_f.end():].strip():
+                fence = None
+            lines.append("")
+        elif m_f:
+            fence = m_f[1]
+            lines.append("")
+        elif raw.startswith(("    ", "\t")):
+            lines.append("")
+        else:
+            lines.append(raw)
+    headings = []
+    table_id_cols = None
+    for idx_line, line in enumerate(lines):
+        h = re.match(r"^ {0,3}(#{1,6})\s+(.+?)\s*#*$", line)
+        if h:
+            lvl, title = len(h[1]), h[2]
+            while headings and headings[-1][0] >= lvl:
+                headings.pop()
+            headings.append((lvl, title))
+            table_id_cols = None
+        excluded = any(
+            EXAMPLE_HEADING_BF_RE.search(title)
+            and (lvl > 1 or re.fullmatch(r"(?:examples?|templates?|samples?|示例|模板|样例)(?:\s*[:：].*)?", title, re.I))
+            for lvl, title in headings
+        )
+        if excluded or not line.strip() or line.lstrip().startswith(">"):
+            if not line.strip():
+                table_id_cols = None
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if "|" in line else None
+        payloads = []
+        if cells and idx_line + 1 < len(lines) and re.match(r"^\s*\|?\s*:?-{3,}", lines[idx_line + 1]):
+            table_id_cols = [
+                j for j, c in enumerate(cells)
+                if re.fullmatch(r"Trace ID\s*[:：]?", c.strip("`* "))
+            ]
+            continue
+        if cells and all(re.fullmatch(r":?-+:?", c) for c in cells):
+            continue
+        if table_id_cols and cells:
+            for j in table_id_cols:
+                if j < len(cells):
+                    payloads.append(cells[j])
+        candidates = cells if cells else [re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?", "", line)]
+        for cand in candidates:
+            cand = re.sub(r"^`(Trace (?:ID|refs)\s*[:：])`\s*", r"\1 ", cand)
+            m_field = TRACE_ID_FIELD_BF_RE.match(cand)
+            if m_field:
+                payloads.append(cand[m_field.end():])
+        for payload in payloads:
+            payload = re.sub(r"\[(" + ID_BODY_BF + r")\]\([^)]*\)", r"\1", payload).strip()
+            ids = []
+            rem = payload
+            while rem:
+                m_id = re.match(r"`?(" + ID_BODY_BF + r")`?(?![\w-])", rem)
+                if not m_id:
+                    break
+                ids.append(m_id[1])
+                rem = rem[m_id.end():]
+                sep = re.match(r"\s*[,;，；、]\s*|\s+(?=`?O7-REQ-)", rem)
+                if not sep:
+                    break
+                rem = rem[sep.end():]
+            if len(ids) == 1 and ids[0] in targets:
+                found.add(ids[0])
+    return found
+
+if slice_type == "Cutover" and trace_mode != "off" and clean_body.strip():
+    unfeathered_body = strip_fenced_blocks(clean_body)
+    is_interm_cutover = False
+    for ps_val in extract_md_fields(unfeathered_body, ("planned-slice", "planned slice")):
+        m_ps = PLANNED_RATIO_RE.search(ps_val)
+        if m_ps and int(m_ps.group(1)) < int(m_ps.group(2)):
+            is_interm_cutover = True
+            break
+    prose_without_code = strip_inline_code_spans(unfeathered_body)
+    closing_nums = sorted({
+        (m.group(1) or m.group(2))
+        for m in CLOSING_ISSUE_RE.finditer(prose_without_code)
+        if (m.group(1) or m.group(2))
+    })
+    if closing_nums and not is_interm_cutover:
+        closing_set = set(closing_nums)
+        followup_raw = extract_md_fields(unfeathered_body, ("docs-followup-issue", "docs followup issue"))
+        followup_nums: list[str] = []
+        for fv in followup_raw:
+            for mf in FOLLOWUP_ISSUE_REF_RE.finditer(fv):
+                fn = mf.group(1) or mf.group(2)
+                if fn and fn not in followup_nums:
+                    followup_nums.append(fn)
+        self_ref_nums = [fn for fn in followup_nums if fn in closing_set]
+        valid_followup_nums = [fn for fn in followup_nums if fn not in closing_set]
+        if followup_raw and not followup_nums:
+            msg_bf = (
+                "Docs-Followup-Issue is declared without a valid `#<issue>` reference; "
+                "cite an open `type:document` tracking issue (e.g. `- Docs-Followup-Issue: #12345`)."
+            )
+            if trace_mode == "blocking":
+                print(f"[FAIL][CUTOVER-BACKFILL] {msg_bf}", file=sys.stderr)
+                failed = True
+            else:
+                print(f"[ADVISORY][CUTOVER-BACKFILL] {msg_bf}")
+        elif self_ref_nums:
+            closed_list = ", ".join(f"#{n}" for n in self_ref_nums)
+            msg_bf = (
+                f"Docs-Followup-Issue ({closed_list}) cannot reference the same issue being closed by this Cutover PR; "
+                "either update the owning requirement status card in this PR or cite a separate `type:document` follow-up issue."
+            )
+            if trace_mode == "blocking":
+                print(f"[FAIL][CUTOVER-BACKFILL] {msg_bf}", file=sys.stderr)
+                failed = True
+            else:
+                print(f"[ADVISORY][CUTOVER-BACKFILL] {msg_bf}")
+        elif not valid_followup_nums:
+            pr_trace_ids: list[str] = []
+            trace_field_vals = extract_md_fields(unfeathered_body, ("trace refs", "trace-refs", "requirement trace"))
+            trace_scan_sources = trace_field_vals if trace_field_vals else [unfeathered_body]
+            for src_chunk in trace_scan_sources:
+                for m_tr in CANDIDATE_TRACE_BF_RE.finditer(src_chunk):
+                    tok = m_tr.group(0)
+                    if VALID_TRACE_BF_RE.fullmatch(tok) and tok != EXAMPLE_TRACE_BF_ID and tok not in pr_trace_ids:
+                        pr_trace_ids.append(tok)
+            if not pr_trace_ids and trace_field_vals:
+                for m_tr in CANDIDATE_TRACE_BF_RE.finditer(unfeathered_body):
+                    tok = m_tr.group(0)
+                    if VALID_TRACE_BF_RE.fullmatch(tok) and tok != EXAMPLE_TRACE_BF_ID and tok not in pr_trace_ids:
+                        pr_trace_ids.append(tok)
+            if pr_trace_ids:
+                target_set = set(pr_trace_ids)
+                owning_docs: dict[str, set[str]] = {tid: set() for tid in pr_trace_ids}
+                cmd_gp = ["git", "-c", "core.quotePath=false", "grep", "-l", "-F"]
+                for tid in pr_trace_ids:
+                    cmd_gp.extend(["-e", tid])
+                cmd_gp.extend([head_ref, "--", "doc"])
+                gp_bf = subprocess.run(cmd_gp, capture_output=True, text=True, check=False)
+                if gp_bf.returncode == 0:
+                    for entry in gp_bf.stdout.splitlines():
+                        parts = entry.split(":", 1)
+                        if len(parts) != 2 or not parts[1].lower().endswith(".md"):
+                            continue
+                        rel_doc = parts[1]
+                        sp_bf = subprocess.run(
+                            ["git", "show", f"{head_ref}:{rel_doc}"],
+                            capture_output=True,
+                            text=True,
+                            errors="replace",
+                            check=False,
+                        )
+                        if sp_bf.returncode == 0:
+                            for hit_id in doc_declared_ids_for_backfill(sp_bf.stdout, rel_doc, target_set):
+                                owning_docs[hit_id].add(rel_doc)
+                diff_docs_proc = subprocess.run(
+                    [
+                        "git",
+                        "-c",
+                        "core.quotePath=false",
+                        "diff",
+                        "--name-only",
+                        "--diff-filter=ACMR",
+                        f"{merge_base}...{head_ref}",
+                        "--",
+                        "doc",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                changed_docs = {
+                    ln.strip()
+                    for ln in diff_docs_proc.stdout.splitlines()
+                    if ln.strip().lower().endswith(".md")
+                }
+                unupdated: list[tuple[str, list[str]]] = []
+                for tid in pr_trace_ids:
+                    owners = sorted(owning_docs.get(tid, set()))
+                    if owners and not (set(owners) & changed_docs):
+                        unupdated.append((tid, owners))
+                if unupdated:
+                    closing_str = ", ".join(f"#{n}" for n in closing_nums)
+                    details = "; ".join(tid + " (" + ", ".join(paths) + ")" for tid, paths in unupdated)
+                    msg_bf = (
+                        f"Final [Slice: Cutover] closing {closing_str} did not update owning requirement status/contract doc(s) "
+                        f"for Trace-Refs [{details}]. Update the owning status card in this PR or declare "
+                        "`- Docs-Followup-Issue: #<open-doc-issue>` in PR body."
+                    )
+                    if trace_mode == "blocking":
+                        print(f"[FAIL][CUTOVER-BACKFILL] {msg_bf}", file=sys.stderr)
+                        failed = True
+                    else:
+                        print(f"[ADVISORY][CUTOVER-BACKFILL] {msg_bf}")
+
 sys.exit(1 if failed else 0)
-' "$SLICE_TYPE" "$MERGE_BASE" "$HEAD_REF" "$TOUCHED_CSV" "$PR_BODY")"
+' "$SLICE_TYPE" "$MERGE_BASE" "$HEAD_REF" "$TOUCHED_CSV" "$PR_BODY" "$TRACE_REFS_MODE")"
   GATE_EXTRA_RC=$?
   set -e
   if [[ -n "$GATE_EXTRA_OUT" ]]; then
