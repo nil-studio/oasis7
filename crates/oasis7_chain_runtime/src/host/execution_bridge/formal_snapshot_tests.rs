@@ -130,9 +130,9 @@ fn checkpoint_transition_keeps_the_original_closed_capture_budget() {
     assert_eq!(bytes(&transition).unwrap(), raw);
     let encoded = to_cbor(&transition).unwrap();
     assert!(encoded.len() > 8 * 1024 * 1024);
-    assert!(
-        capture::validate_package_budget(&encoded).is_err(),
-        "earlier checkpoints must not relax the existing closed capture budget"
+    assert_formal_snapshot_err(
+        &capture::validate_package_budget(&encoded),
+        "earlier checkpoints must not relax the existing closed capture budget",
     );
 }
 #[test]
@@ -154,7 +154,10 @@ fn snapshot_closure_rejects_wrong_prestate_missing_base_and_declared_edge_mismat
         .unwrap(),
         root
     );
-    assert!(inherit(&mut BTreeMap::new(), &frozen, &to_cbor(&after).unwrap()).is_err());
+    assert_formal_snapshot_err(
+        &inherit(&mut BTreeMap::new(), &frozen, &to_cbor(&after).unwrap()),
+        "inherit(&mut BTreeMap::new(), &frozen, &to_cbor(&after).unwrap())",
+    );
     let artifact = SnapshotArtifactV1::new(
         root.clone(),
         1,
@@ -167,7 +170,7 @@ fn snapshot_closure_rejects_wrong_prestate_missing_base_and_declared_edge_mismat
     assert_eq!(complete.snapshot_bytes().unwrap(), to_cbor(&after).unwrap());
     let mut bad = complete.clone();
     bad.objects.retain(|object| object.content_hash != root);
-    assert!(bad.snapshot_bytes().is_err());
+    assert_formal_snapshot_err(&bad.snapshot_bytes(), "bad.snapshot_bytes()");
     let mut bad = complete;
     bad.objects
         .iter_mut()
@@ -175,5 +178,21 @@ fn snapshot_closure_rejects_wrong_prestate_missing_base_and_declared_edge_mismat
         .unwrap()
         .references
         .clear();
-    assert!(bad.snapshot_bytes().is_err());
+    assert_formal_snapshot_err(&bad.snapshot_bytes(), "bad.snapshot_bytes()");
+}
+
+fn assert_formal_snapshot_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

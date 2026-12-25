@@ -88,34 +88,32 @@ fn verify_live_task_evidence_retention(
     }
     // Reuse must still reject a parseable shard with the wrong semantic set.
     std::fs::write(&shard, br#"{"pins":[]}"#).unwrap();
-    assert!(
-        checkpoint::refresh_live_task_read_evidence(
+    assert_private_task_context_err(
+        &checkpoint::refresh_live_task_read_evidence(
             &dir.join("records"),
             &cas,
             &driver.execution_world,
             2,
-        )
-        .is_err()
+        ),
+        "checkpoint::refresh_live_task_read_evidence( &dir.join(\"records\"), &c...",
     );
     let latest_record_path = checkpoint::execution_bridge_record_path(&dir.join("records"), tip);
     let latest_record =
         checkpoint::load_execution_bridge_record(latest_record_path.as_path()).unwrap();
-    assert!(
-        checkpoint::run_execution_bridge_incremental_retention_maintenance(
+    assert_private_task_context_err(
+        &checkpoint::run_execution_bridge_incremental_retention_maintenance(
             &dir.join("records"),
             &cas,
             &latest_record,
             2,
             32,
             3,
-        )
-        .is_err(),
-        "standalone incremental maintenance must revalidate a corrupt task-pin shard"
+        ),
+        "standalone incremental maintenance must revalidate a corrupt task-pin shard",
     );
-    assert!(
-        checkpoint::run_execution_bridge_retention_maintenance(&dir.join("records"), &cas, 2,)
-            .is_err(),
-        "full reconciliation must revalidate a corrupt task-pin shard"
+    assert_private_task_context_err(
+        &checkpoint::run_execution_bridge_retention_maintenance(&dir.join("records"), &cas, 2),
+        "full reconciliation must revalidate a corrupt task-pin shard",
     );
     std::fs::write(&shard, &retained_bytes).unwrap();
     let validated = checkpoint::refresh_live_task_read_evidence(
@@ -127,8 +125,8 @@ fn verify_live_task_evidence_retention(
     .unwrap();
     let mut replacement_record = latest_record.clone();
     replacement_record.node_block_hash = Some("replacement-head-hash".into());
-    assert!(
-        checkpoint::run_execution_bridge_incremental_retention_maintenance_after_task_refresh(
+    assert_private_task_context_err(
+        &checkpoint::run_execution_bridge_incremental_retention_maintenance_after_task_refresh(
             &dir.join("records"),
             &cas,
             &replacement_record,
@@ -136,9 +134,8 @@ fn verify_live_task_evidence_retention(
             2,
             32,
             3,
-        )
-        .is_err(),
-        "validated task-pin set must not be reused for a replaced same-height record"
+        ),
+        "validated task-pin set must not be reused for a replaced same-height record",
     );
     checkpoint::run_execution_bridge_retention_maintenance(&dir.join("records"), &cas, 2).unwrap();
     assert!(
@@ -457,4 +454,20 @@ fn complete_context_scenario_at_age(
         age,
         create,
     });
+}
+
+fn assert_private_task_context_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

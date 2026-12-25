@@ -163,6 +163,7 @@ fn generated_grant_json_panic_destroys_partial_values_before_refunding_the_phase
 
 #[test]
 fn generated_grant_json_rejects_wrong_types_and_releases_partial_graphs() {
+    let base_value = grant(subjects()[0].clone());
     for (field, invalid) in [
         ("issuance_signature", json!(false)),
         ("grant_version", json!(u64::MAX)),
@@ -170,7 +171,7 @@ fn generated_grant_json_rejects_wrong_types_and_releases_partial_graphs() {
         ("issued_at_tick", json!(1.0)),
         ("subject", json!({"kind":"unknown"})),
     ] {
-        let mut value = grant(subjects()[0].clone());
+        let mut value = base_value.clone();
         value[field] = invalid;
         assert_grant_json_reader_err(
             &serde_json::from_value::<CapabilityGrantV2>(value.clone()),

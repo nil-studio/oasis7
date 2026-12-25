@@ -336,13 +336,9 @@ fn read_case() {
             .is_some(),
         "the real nonempty action is visible in the authorized public projection"
     );
+    let response_value = serde_json::to_value(&response).unwrap();
     for field in ["actions_cbor", "payload_cbor", "snapshot"] {
-        assert!(
-            serde_json::to_value(&response)
-                .unwrap()
-                .get(field)
-                .is_none()
-        );
+        assert!(response_value.get(field).is_none());
     }
     let mut forged = response.clone();
     forged.observation_nonce = "cd".repeat(32);

@@ -168,14 +168,13 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
     };
     let raw = sign(90);
     let certificate = cert.encode();
-    assert!(
-        authority
-            .authorize_resume_original(&sign(91), &certificate)
-            .is_err()
+    assert_paid_group_tail_err(
+        &authority.authorize_resume_original(&sign(91), &certificate),
+        "authority .authorize_resume_original(&sign(91), &certificate)",
     );
     let authorized = authority.authorize_resume_original(&raw, &certificate);
     if cert.allowed_scope_mask == SCOPE_GAMEPLAY {
-        assert!(authorized.is_err());
+        assert_paid_group_tail_err(&authorized, "authorized");
         assert!(matches!(
             host.resume_records(&query, &active, work, limits, ctx),
             Err(HostAdmissionError::Unauthorized("paid resume session"))
@@ -214,9 +213,9 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         )
         .unwrap();
     let frames = work.frames;
-    assert!(
-        host.signed_resume_response(&authorized, &public, &secret, work, limits, ctx)
-            .is_err()
+    assert_paid_group_tail_err(
+        &host.signed_resume_response(&authorized, &public, &secret, work, limits, ctx),
+        "host.signed_resume_response(&authorized, &public, &secret, work, limi...",
     );
     assert_eq!(work.frames, frames);
     drop(pressure);
@@ -373,7 +372,10 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
     };
     let mut different = raw.clone();
     different.push(b' ');
-    assert!(verify_response(&expected(&different), &response).is_err());
+    assert_paid_group_tail_err(
+        &verify_response(&expected(&different), &response),
+        "verify_response(&expected(&different), &response)",
+    );
     let verified = verify_response(&expected(&raw), &response)
         .unwrap()
         .into_resume(cert.actor_id, cert.session_epoch)
@@ -579,4 +581,20 @@ pub(super) fn assert_each_build_paid_once(
         .unwrap()
         .unwrap();
     assert_eq!(authority.cumulative_quota_spend, spend);
+}
+
+fn assert_paid_group_tail_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

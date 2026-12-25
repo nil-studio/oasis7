@@ -401,7 +401,7 @@ fn stage_s1_authority_history_reads_exact_old_originals_from_one_physical_owner(
         LIMITS,
         &mut ctx,
     );
-    assert!(denied.is_err());
+    assert_intent_authority_history_err(&denied, "denied");
     assert!(!host.owner.writer.is_poisoned());
     assert_eq!(host.committed_files(), originals);
 }
@@ -432,16 +432,16 @@ fn stage_s1_authority_history_never_releases_a_match_after_late_failure() {
         polls.set(polls.get() + 1);
         polls.get() == last
     });
-    assert!(cancelled.is_err());
+    assert_intent_authority_history_err(&cancelled, "cancelled");
     assert_eq!(polls.get(), last, "stop on the final post-scan poll");
     assert!(!host.owner.writer.is_poisoned());
     assert_eq!(host.memory.used(), baseline);
     assert_eq!(host.committed_files(), originals);
 
     // An exact early match cannot escape a later unpaid physical frame.
-    assert!(
-        host.read(SessionAuthorityOriginal::Register(&register), 1, no_stop)
-            .is_err()
+    assert_intent_authority_history_err(
+        &host.read(SessionAuthorityOriginal::Register(&register), 1, no_stop),
+        "host.read(SessionAuthorityOriginal::Register(&register), 1, no_stop)",
     );
     assert_eq!(host.memory.used(), baseline);
     assert_eq!(host.committed_files(), originals);
@@ -450,7 +450,10 @@ fn stage_s1_authority_history_never_releases_a_match_after_late_failure() {
     // valid replay even when its bytes, native event and guard are intact.
     host.append(query);
     let duplicate = host.committed_files();
-    assert!(host.read(query, 3, no_stop).is_err());
+    assert_intent_authority_history_err(
+        &host.read(query, 3, no_stop),
+        "host.read(query, 3, no_stop)",
+    );
     assert!(host.owner.writer.is_poisoned());
     assert_eq!(host.memory.used(), baseline);
     assert_eq!(host.committed_files(), duplicate);
@@ -569,6 +572,22 @@ fn resume_distinguishes_direct_rotation_from_incomplete_or_forged_history() {
                 matches!(result, Err(HostAdmissionError::Persistence(ref e)) if e.kind()==io::ErrorKind::InvalidData),
                 "{case}"
             ),
+        }
+    }
+}
+
+fn assert_intent_authority_history_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

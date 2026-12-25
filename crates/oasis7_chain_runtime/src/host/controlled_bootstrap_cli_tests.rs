@@ -86,8 +86,9 @@ fn offline_bootstrap_process_success_and_failures_preserve_original_inputs() {
     std::fs::write(&config_path, &config).unwrap();
     std::fs::write(&proof_path, &proof).unwrap();
     let mut cases = Vec::new();
+    let base_value: serde_json::Value = serde_json::from_slice(&config).unwrap();
     for case in 0..8 {
-        let mut value: serde_json::Value = serde_json::from_slice(&config).unwrap();
+        let mut value = base_value.clone();
         match case {
             0 => value["unknown"] = true.into(),
             1 => value["release_security_policy"]["unknown"] = true.into(),
