@@ -2917,11 +2917,8 @@ def split_ordinary_candidate_variants(variants, candidate_shard, *, layout=None)
                 or any(a.startswith('--test=') for a in args)
             )
             rebalanced_to_runtime = (
-                not runtime_heavy
-                and (
-                    variant == 'default-production-viewer'
-                    or variant.startswith('required-isolated-')
-                )
+                variant.startswith('required-isolated-')
+                or (not runtime_heavy and variant == 'default-production-viewer')
             )
             owner_shard = 'runtime' if (owns_rt_target or rebalanced_to_runtime) else 'workspace'
             if candidate_shard == owner_shard:
