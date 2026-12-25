@@ -142,6 +142,8 @@ export function TargetsPanel(props) {
     document.getElementById("entity-search")?.focus();
   };
   const [activeCategory, setActiveCategory] = createSignal("all");
+  const [callsignEditorOpen, setCallsignEditorOpen] = createSignal(false);
+  const [showAllDepots, setShowAllDepots] = createSignal(false);
 
   const allModules = () => {
     props.observeViewerStateRevision();
@@ -321,12 +323,15 @@ export function TargetsPanel(props) {
                   locale={locale()}
                 />
                 <Show when={isMyAgentSelected()}>
-                  <AgentCallsignEditor
-                    core={core}
-                    agentId={core.state.selectedId}
-                    currentCallsign={core.state.snapshot?.player_gameplay?.agent_service_record?.visible_custom_callsign || ""}
-                    locale={locale()}
-                  />
+                  <button
+                    type="button"
+                    class="route-handoff-btn targets-callsign-toggle-btn"
+                    data-testid="targets-toggle-callsign-editor"
+                    aria-expanded={callsignEditorOpen() ? "true" : "false"}
+                    onClick={() => setCallsignEditorOpen((v) => !v)}
+                  >
+                    {callsignEditorOpen() ? tr(locale(), "收起代号", "Hide Callsign") : tr(locale(), "✎ 代号", "✎ Callsign")}
+                  </button>
                 </Show>
               </Show>
             </div>
@@ -345,14 +350,6 @@ export function TargetsPanel(props) {
               </button>
               <button
                 type="button"
-                class="route-handoff-btn"
-                data-testid="viewer-targets-view-map"
-                onClick={() => focusViewerPanel("viewer-stage-panel")}
-              >
-                {tr(locale(), "查看地图", "View Map")}
-              </button>
-              <button
-                type="button"
                 class="route-handoff-btn route-handoff-btn--primary"
                 data-testid="viewer-targets-open-command"
                 onClick={() => focusViewerPanel("viewer-details-panel")}
@@ -360,6 +357,16 @@ export function TargetsPanel(props) {
                 {tr(locale(), "进入指令 →", "Open Command →")}
               </button>
             </div>
+            <Show when={core.state.selectedKind === "agent" && isMyAgentSelected() && callsignEditorOpen()}>
+              <div class="target-lock-bar__callsign-drawer">
+                <AgentCallsignEditor
+                  core={core}
+                  agentId={core.state.selectedId}
+                  currentCallsign={core.state.snapshot?.player_gameplay?.agent_service_record?.visible_custom_callsign || ""}
+                  locale={locale()}
+                />
+              </div>
+            </Show>
           </div>
         )}
       </Show>
@@ -532,17 +539,32 @@ export function TargetsPanel(props) {
           const unpaid = (d.upkeep_paid ?? d.upkeepPaid) === false;
           const degraded = isDepotDegradedRecord(d);
           return { id: loc.id, name: loc.name || loc.label || loc.id, pct, unpaid, degraded };
-        }).filter(Boolean);
+        }).filter(Boolean).sort((a, b) => (Number(b.degraded) - Number(a.degraded)) || (Number(b.unpaid) - Number(a.unpaid)) || (a.pct - b.pct));
         return items.length > 0 ? items : null;
       })()}>
-        {(depots) => (
+        {(depots) => {
+          const cap = () => (activeCategory() === "all" && !showAllDepots() ? 4 : depots().length);
+          const visibleDepots = () => depots().slice(0, cap());
+          const hiddenCount = () => Math.max(0, depots().length - visibleDepots().length);
+          return (
           <div class="targets-depot-overview" data-testid="targets-depot-overview-strip" role="group" aria-label={tr(locale(), "微仓吞吐态势快览", "Micro-depot throughput overview")}>
             <div class="targets-depot-overview__header">
-              <span class="targets-depot-overview__eyebrow">{tr(locale(), "微仓吞吐态势", "Micro-Depot Load")}</span>
-              <span class="targets-depot-overview__hint">{tr(locale(), "点击锁定站点并居中", "Click to lock & center")}</span>
+              <span class="targets-depot-overview__eyebrow">{tr(locale(), "微仓吞吐重点", "Priority Depot Load")}</span>
+              <Show when={activeCategory() === "all" && depots().length > 4} fallback={<span class="targets-depot-overview__hint">{tr(locale(), "点击锁定并居中", "Click to lock & center")}</span>}>
+                <button
+                  type="button"
+                  class="targets-depot-overview__more-btn"
+                  data-testid="targets-depot-overview-expand"
+                  onClick={() => setShowAllDepots((v) => !v)}
+                >
+                  {showAllDepots()
+                    ? tr(locale(), "收起正常站点", "Collapse healthy")
+                    : tr(locale(), `+${hiddenCount()} 正常站点`, `+${hiddenCount()} healthy`)}
+                </button>
+              </Show>
             </div>
             <div class="targets-depot-overview__grid">
-              <For each={depots()}>
+              <For each={visibleDepots()}>
                 {(item) => (
                   <button
                     type="button"
@@ -572,7 +594,8 @@ export function TargetsPanel(props) {
               </For>
             </div>
           </div>
-        )}
+          );
+        }}
       </Show>
       <TargetsBeaconsCrisesSection
         locale={locale}
@@ -626,6 +649,7 @@ export function TargetsPanel(props) {
                       data-selected={isSelectedTarget("agent", agent().id)}
                       aria-pressed={isSelectedTarget("agent", agent().id) ? "true" : "false"}
                       onClick={() => core.applySelection({ kind: "agent", id: agent().id })}
+                      onDblClick={() => { core.applySelection({ kind: "agent", id: agent().id }); focusViewerPanel("viewer-details-panel"); }}
                     >
                       <div class="list-item__header">
                         <div class="list-item__title">{displayName()}</div>
@@ -635,11 +659,12 @@ export function TargetsPanel(props) {
                           </Show>
                           <Show when={isSelectedTarget("agent", agent().id)}>
                             <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
+                            <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "指令 →", "Command →")}</span>
                           </Show>
                         </div>
                       </div>
                       <div class="badge-row">
-                        <span class="entity-id">{agent().id}</span>
+                        <span class={displayName() !== agent().id ? "entity-id sr-only" : "entity-id"}>{agent().id}</span>
                         {(() => {
                           const activeId = gameplaySummary()?.activeAgentId || core.state.auth?.boundAgentId || null;
                           const role = classifyAgentChassisRole(agent(), { commercial_surface: { active_agent_id: activeId } });
@@ -665,7 +690,7 @@ export function TargetsPanel(props) {
                         {`${tr(locale(), "地点", "Location")}: ${resolveLocationLabel(agent().location_id)} · ${tr(locale(), "资源", "Resources")}: ${formatReadableCardResources(agent().resources, locale(), props.renderResourceSummary)}`}
                       </div>
                       <AgentActivitySurface activity={agent().activity} locale={locale()} />
-                      <div class="list-item__meta">{status().detail}</div>
+                      <Show when={status().kind !== "bound_current" && status().detail}><div class="list-item__meta">{status().detail}</div></Show>
                     </button>
                   );
                 }}
@@ -729,6 +754,7 @@ export function TargetsPanel(props) {
                       data-selected={isSelectedTarget("location", location().id)}
                       aria-pressed={isSelectedTarget("location", location().id) ? "true" : "false"}
                       onClick={() => core.applySelection({ kind: "location", id: location().id })}
+                      onDblClick={() => { core.applySelection({ kind: "location", id: location().id }); focusViewerPanel("viewer-details-panel"); }}
                     >
                       <div class="list-item__header">
                         <div class="list-item__title">{location().name || location().id}</div>
@@ -738,11 +764,12 @@ export function TargetsPanel(props) {
                           </Show>
                           <Show when={isSelectedTarget("location", location().id)}>
                             <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
+                            <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "核查 →", "Inspect →")}</span>
                           </Show>
                         </div>
                       </div>
                       <div class="badge-row">
-                        <span class="entity-id">{location().id}</span>
+                        <span class={(location().name && location().name !== location().id) ? "entity-id sr-only" : "entity-id"}>{location().id}</span>
                         <Show when={stationed() > 0}>
                           <Badge class="badge badge--accent">
                             {tr(locale(), `驻留 ${stationed()} 行动体`, `${stationed()} stationed`)}
@@ -777,7 +804,7 @@ export function TargetsPanel(props) {
                       </Show>
                       <div class="list-item__meta">
                         {`${tr(locale(), "半径", "Radius")}: ${
-                          core.formatPhysicalDistanceCm(location().profile?.radius_cm, locale()) || "-"
+                          core.formatPhysicalDistanceCm(location().profile?.radius_cm ?? depot()?.service_radius_cm ?? depot()?.serviceRadiusCm, locale()) || "-"
                         } · ${tr(locale(), "资源", "Resources")}: ${formatReadableCardResources(location().resources, locale(), props.renderResourceSummary)}`}
                       </div>
                     </button>
@@ -847,6 +874,7 @@ export function TargetsPanel(props) {
                       data-selected={isSelectedTarget("module_visual", mod.id)}
                       aria-pressed={isSelectedTarget("module_visual", mod.id) ? "true" : "false"}
                       onClick={() => core.applySelection({ kind: "module_visual", id: mod.id })}
+                      onDblClick={() => { core.applySelection({ kind: "module_visual", id: mod.id }); focusViewerPanel("viewer-details-panel"); }}
                     >
                       <div class="list-item__header">
                         <div class="list-item__title">{readableName()}</div>
@@ -856,11 +884,12 @@ export function TargetsPanel(props) {
                           </Show>
                           <Show when={isSelectedTarget("module_visual", mod.id)}>
                             <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
+                            <span role="link" tabIndex={0} class="list-item__quick-command" data-testid="target-card-open-command" onClick={(e) => { e.stopPropagation(); focusViewerPanel("viewer-details-panel"); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); focusViewerPanel("viewer-details-panel"); } }}>{tr(locale(), "核查 →", "Inspect →")}</span>
                           </Show>
                         </div>
                       </div>
                       <div class="badge-row">
-                        <span class="entity-id">{mod.id}</span>
+                        <span class={readableName() !== mod.id ? "entity-id sr-only" : "entity-id"}>{mod.id}</span>
                         <Badge class="badge badge--accent">{kindCopy()}</Badge>
                         <Show when={isSmelter()}>
                           <Badge class="badge badge--good">{tr(locale(), "🔥 热态冶炼中", "Active Smelter")}</Badge>

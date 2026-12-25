@@ -1,4 +1,5 @@
 import { Show, createSignal } from "solid-js";
+import { tr } from "./viewer_i18n.js";
 import { PreFlightIntentEchoCard } from "./preflight_intent_echo_card.jsx";
 import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.jsx";
 import { CanonicalAgentGoal } from "./canonical_agent_goal.jsx";
@@ -39,7 +40,19 @@ export function AgentChatOwnerControls(props) {
     <Show when={!harvestFirst()}><HarvestUnpackHeader view={harvestView()} locale={props.locale} /></Show>
     <OutcomeDispatchCard view={dispatchView()} serviceRecord={serviceRecordView()} locale={props.locale} />
     <Show when={props.agentId && (!gp()?.agent_service_record?.agent_id || gp()?.agent_service_record?.agent_id === props.agentId)}>
-      <AgentCallsignEditor core={props.core} agentId={props.agentId} currentCallsign={gp()?.agent_service_record?.visible_custom_callsign || ""} locale={props.locale} />
+      <Show
+        when={props.compactCallsign}
+        fallback={<AgentCallsignEditor core={props.core} agentId={props.agentId} currentCallsign={gp()?.agent_service_record?.visible_custom_callsign || ""} locale={props.locale} />}
+      >
+        <details class="diagnostic command-callsign-disclosure">
+          <summary>
+            {gp()?.agent_service_record?.visible_custom_callsign
+              ? tr(props.locale, `★ 专属代号 · 「${gp().agent_service_record.visible_custom_callsign}」`, `★ Custom Callsign · "${gp().agent_service_record.visible_custom_callsign}"`)
+              : tr(props.locale, "★ 设置行动体专属代号", "★ Set Custom Rover Callsign")}
+          </summary>
+          <AgentCallsignEditor core={props.core} agentId={props.agentId} currentCallsign={gp()?.agent_service_record?.visible_custom_callsign || ""} locale={props.locale} />
+        </details>
+      </Show>
     </Show>
     <SafeAlternativePanel core={props.core} locale={props.locale} />
     <CanonicalAgentGoal state={props.core.state} agentId={props.agentId} locale={props.locale} />

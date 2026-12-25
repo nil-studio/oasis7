@@ -1168,3 +1168,22 @@
   background: rgba(15, 36, 54, 0.62);
   color: #e0f2fe;
 }
+/* Round 35: Targets & Command panel information hierarchy & interaction convergence */
+.target-lock-bar__callsign-drawer { flex: 1 1 100%; margin-top: 4px; }
+.targets-callsign-toggle-btn { padding: 3px 9px; font-size: 11.5px; min-height: 26px; }
+.targets-depot-overview__more-btn { appearance: none; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(94, 234, 212, 0.35); background: rgba(13, 33, 40, 0.72); color: #99f6e4; font-size: 11px; font-weight: 600; cursor: pointer; }
+.targets-depot-overview__more-btn:hover { border-color: rgba(94, 234, 212, 0.7); background: rgba(15, 52, 58, 0.9); }
+.list-item__quick-command { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(251, 191, 36, 0.55); background: rgba(120, 53, 15, 0.48); color: #fef3c7; font-size: 11px; font-weight: 700; cursor: pointer; }
+.list-item__quick-command:hover { background: rgba(180, 83, 9, 0.68); border-color: #fbbf24; }
+.list-item .agent-activity[data-agent-activity-state="unavailable"] { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; margin-top: 2px; border-radius: 6px; background: rgba(15, 23, 30, 0.45); font-size: 11px; opacity: 0.74; }
+.list-item .agent-activity[data-agent-activity-state="unavailable"] .agent-activity__heading { margin: 0; font-size: 10.5px; }
+.list-item .agent-activity[data-agent-activity-state="unavailable"] .agent-activity__state { font-size: 11px; font-weight: 500; }
+.command-surface__session-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.command-chat-empty-hint { padding: 4px 2px; color: #94a3b8; font-size: 12px; }
+.command-callsign-disclosure { margin-top: 4px; }
+.command-surface--non-agent .agent-context-lite[data-agent-context-compact="true"] { padding: 8px 10px; gap: 4px; opacity: 0.76; }
+.command-surface--non-agent .agent-context-lite[data-agent-context-compact="true"] .empty { padding: 6px 8px; font-size: 11.5px; }
+.command-location-tactical-card__header { flex-wrap: wrap; row-gap: 6px; }
+.command-location-tactical-card__eyebrow { white-space: nowrap; }
+.command-location-tactical-card__header .command-tactical-card__header-actions { gap: 5px; }
+.command-location-tactical-card__header .route-handoff-btn { min-height: 24px; padding: 2px 8px; font-size: 11px; }
