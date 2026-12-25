@@ -12,10 +12,8 @@ pub(super) mod js_admin {
     use wasm_bindgen::prelude::*;
     #[wasm_bindgen(module = "/platform/account_admin.mjs")]
     extern "C" {
-        #[allow(dead_code)] // dark: #10857
         #[wasm_bindgen(js_name = verifyAccessJws)]
         pub async fn verify_jws(jwk_json: &str, input: &[u8], sig: &[u8]) -> JsValue;
-        #[allow(dead_code)] // dark: #10857
         #[wasm_bindgen(catch, js_name = sealAccountCredential)]
         pub async fn seal_cred(kek: &str, aad: &str, raw: &str) -> Result<String, JsValue>;
         #[wasm_bindgen(js_name = verifyAccountCredential)]
@@ -42,6 +40,9 @@ pub async fn handle(raw: &JsValue, env: &Env, request: Request) -> Result<Respon
         secret(env, "ACCOUNT_SERVICE_POLICY").ok_or("account_configuration_unavailable")?;
     let config = Config::parse(&policy)?;
     let url = request.url().map_err(|_| "request_denied")?;
+    if url.path().starts_with("/accounts/admin") {
+        return super::admin_http::handle(raw, env, &policy, &config, &url, request).await;
+    }
     if url.origin().ascii_serialization() != config.origin
         || url.path() != "/accounts/mcp"
         || url.query().is_some()

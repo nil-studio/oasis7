@@ -41,8 +41,6 @@ impl State {
         Ok(())
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub(in crate::account_service) fn directory_snapshot(&self, c: &Config) -> DirectorySnapshot {
         match &self.dynamic {
             Some(dir) => dir.snapshot(self.generation),
@@ -50,8 +48,6 @@ impl State {
         }
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub(in crate::account_service) fn non_secret_grants(
         &self,
         c: &Config,
@@ -63,8 +59,6 @@ impl State {
         grants.iter().map(NonSecretGrantEntry::from).collect()
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub(in crate::account_service) fn public_audit_receipts(
         &self,
     ) -> Vec<crate::account_service::dynamic::AuditReceipt> {
@@ -74,8 +68,6 @@ impl State {
         }
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub(in crate::account_service) fn export_non_secret_manifest(
         &self,
         c: &Config,
@@ -128,8 +120,6 @@ impl State {
         })
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub fn lookup_receipt(&self, operation_id: &str) -> Result<ReceiptLookup, &'static str> {
         if !valid_operation_id(operation_id) {
             return Err("invalid_arguments");
@@ -147,8 +137,6 @@ impl State {
         })
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub(in crate::account_service) fn resolve_environment<'a>(
         c: &'a Config,
         worker_env: Option<&'a str>,
@@ -168,8 +156,6 @@ impl State {
         }
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub fn apply_admin(
         &mut self,
         c: &Config,
