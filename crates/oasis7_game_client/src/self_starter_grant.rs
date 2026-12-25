@@ -192,7 +192,7 @@ pub fn extract_public_micro_depots(site_environments: Option<&Value>) -> Vec<Val
         .iter()
         .filter(|(_, entry)| entry.get("is_micro_depot").and_then(Value::as_bool) == Some(true))
         .collect::<Vec<_>>();
-    entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+    entries.sort_by_key(|(a, _)| *a);
     entries
         .into_iter()
         .map(|(key, entry)| {
