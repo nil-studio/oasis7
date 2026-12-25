@@ -10,9 +10,9 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use crate::cache_archive_tar::{
-    TAR_BLOCKSIZE, TAR_RECORDSIZE, build_ustar_entry_header, read_checked_tar_padding,
-    read_exact_or_truncated, read_next_ustar_member, validate_zstd_single_frame, write_tar_padding,
-    write_tar_record_termination,
+    MAX_PAX_PATH_BYTES, TAR_BLOCKSIZE, TAR_RECORDSIZE, read_checked_tar_padding,
+    read_exact_or_truncated, read_next_ustar_member, validate_zstd_single_frame,
+    write_delivery_entry_headers, write_tar_padding, write_tar_record_termination,
 };
 use crate::json_lite::{JsonValue, jput, jput_str, parse_json_strict};
 use crate::sha256::sha256_hex;
@@ -368,9 +368,9 @@ fn stream_ustar_archive<W: Write>(
     let (mut consumed, mut raw_bytes) = (0u64, 0u64);
     for (mname, mbytes) in metadata_files {
         let size = mbytes.len() as u64;
-        let hdr = build_ustar_entry_header(mname, size, 0o644, None)?;
-        writer.write_all(&hdr).and_then(|()| writer.write_all(mbytes)).map_err(|e| format!("tar write error: {e}"))?;
-        consumed += (TAR_BLOCKSIZE as u64) + size + write_tar_padding(writer, size)?;
+        let hdr_bytes = write_delivery_entry_headers(writer, mname, size, 0o644, None)?;
+        writer.write_all(mbytes).map_err(|e| format!("tar write error: {e}"))?;
+        consumed += hdr_bytes + size + write_tar_padding(writer, size)?;
         raw_bytes += size;
     }
 
@@ -379,21 +379,16 @@ fn stream_ustar_archive<W: Write>(
     for (item, (_, pre_stat)) in payload_files.iter().zip(verified.iter()) {
         raw_bytes += item.bytes;
         let ident = (item.sha256.clone(), item.mode);
-        if let Some(canon_name) = seen_identities.get(&ident)
-            && canon_name.len() <= 100
-        {
+        if let Some(canon_name) = seen_identities.get(&ident) {
             let cur_meta = fs::symlink_metadata(&item.disk_path)
                 .map_err(|e| format!("cannot stat '{}': {e}", item.disk_path.display()))?;
             if cur_meta.file_type().is_symlink() || !cur_meta.is_file() || file_stat_snapshot(&cur_meta) != *pre_stat {
                 return Err(format!("bundle file '{}' failed sha256 check while packing", item.rel_path));
             }
-            let hdr = build_ustar_entry_header(&item.rel_path, 0, item.mode, Some(canon_name))?;
-            writer.write_all(&hdr).map_err(|e| format!("tar write error: {e}"))?;
-            consumed += TAR_BLOCKSIZE as u64;
+            consumed += write_delivery_entry_headers(writer, &item.rel_path, 0, item.mode, Some(canon_name))?;
             continue;
         }
-        let hdr = build_ustar_entry_header(&item.rel_path, item.bytes, item.mode, None)?;
-        writer.write_all(&hdr).map_err(|e| format!("tar write error: {e}"))?;
+        let hdr_bytes = write_delivery_entry_headers(writer, &item.rel_path, item.bytes, item.mode, None)?;
         let mut f = File::open(&item.disk_path).map_err(|e| format!("cannot open '{}': {e}", item.disk_path.display()))?;
         let open_meta = f.metadata().map_err(|e| format!("cannot stat '{}': {e}", item.disk_path.display()))?;
         if file_stat_snapshot(&open_meta) != *pre_stat {
@@ -418,10 +413,10 @@ fn stream_ustar_archive<W: Write>(
         if grew || copied != item.bytes || file_stat_snapshot(&post_meta) != *pre_stat {
             return Err(format!("bundle file '{}' failed sha256 or size check while packing", item.rel_path));
         }
-        if item.rel_path.len() <= 100 {
+        if item.rel_path.len() <= MAX_PAX_PATH_BYTES {
             seen_identities.insert(ident, item.rel_path.clone());
         }
-        consumed += (TAR_BLOCKSIZE as u64) + item.bytes + write_tar_padding(writer, item.bytes)?;
+        consumed += hdr_bytes + item.bytes + write_tar_padding(writer, item.bytes)?;
     }
     write_tar_record_termination(writer, consumed)?;
     Ok(raw_bytes)

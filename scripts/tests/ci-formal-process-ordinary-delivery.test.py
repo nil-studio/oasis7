@@ -653,6 +653,138 @@ class CasePartitionArtifactDelivery(_ArtifactDeliveryFixture, unittest.TestCase)
             )
             self.assertTrue((unpacked / 'bin/required-full-fast-0-runtime-tests').is_file())
 
+    def test_explicit_full_supplement_exceeding_100_byte_ustar_leaf_packs_and_unpacks_with_native_and_legacy_fallback(self):
+        long_logical = (
+            'required-full-fast-0-required-test-'
+            'oasis7_world_incremental_runtime-lib-oasis7_world_incremental_runtime'
+        )
+        long_rel = 'bin/' + long_logical
+        self.assertEqual(len(long_rel), 108)
+        self.assertFalse(artifacts._fits_ustar_path(long_rel))
+        self.assertTrue(artifacts._fits_ustar_path('a' * 90 + '/' + 'b' * 95))
+
+        raw_costs = json.loads((HERE / 'ci-ordinary-harness-costs.json').read_text())['ordinary_harness_costs']
+        self.plan.update(
+            execution_profile='periodic-full',
+            scope='explicit-full',
+            groups=['baseline', 'rust_baseline', 'oasis7_required'],
+            ordinary_artifact_partition_version=2,
+            ordinary_artifact_delivery_version=2,
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_universal_sharding_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_harness_costs=raw_costs,
+            ordinary_partitions=['native-0', 'native-1', 'native-2', 'native-3'],
+            full_fast_test_inventory_version=1,
+            ordinary_full_fast_targets=[
+                dict(
+                    package='oasis7_world_incremental_runtime',
+                    target_kind='lib',
+                    target_name='oasis7_world_incremental_runtime',
+                    default_features=False,
+                    features=[],
+                    cases=['inc_case_a', 'inc_case_b'],
+                ),
+            ],
+        )
+        self.manifest['execution_plan'] = self.plan
+        self.manifest['binaries'].pop('supplement', None)
+        self.manifest['binaries'][long_logical] = dict(
+            package='oasis7_world_incremental_runtime',
+            target='oasis7_world_incremental_runtime',
+            target_kind=['lib'],
+            variant='required-full-fast-0',
+            default_features=False,
+            requested_features=[],
+            features=[],
+            ordinary=True,
+            test=True,
+            tests=['inc_case_a', 'inc_case_b'],
+            ignored_tests=[],
+            path=long_rel,
+            cwd='.',
+            libraries=[],
+            original_executable=str(self.root / 'target/debug' / long_logical),
+        )
+        text = ('#!' + sys.executable + '\nimport sys\n'
+                'if "--ignored" not in sys.argv:\n'
+                '    print("inc_case_a: test")\n    print("inc_case_b: test")\n')
+        self.file(long_rel, text.encode(), executable=True)
+        self.manifest['binaries'][long_logical]['sha256'] = artifacts.digest(self.bundle / long_rel)
+        self.manifest['included_binaries'] = sorted(
+            artifacts.dependency_closure(self.manifest, artifacts.formal_configuration(), 'ordinary')
+        )
+        self.manifest['selection'] = {'suite': 'ordinary'}
+        self.write_parent()
+
+        with patch.object(artifacts, 'ordinary_full_fast_targets', return_value=self.plan['ordinary_full_fast_targets']):
+            layout, _ = artifacts.ordinary_delivery_layout(self.manifest, self.plan)
+            owners = [o for o in artifacts.native_ordinary_partitions(self.plan) if long_logical in layout[o]]
+            self.assertEqual(len(owners), 1)
+            owner = owners[0]
+
+            # Path A: Newly built tools/oasis7-ci binary natively handles PAX long leaf without fallback
+            fresh_bin_dir = self.root / 'fresh-ci-bin'
+            subprocess.run(
+                ['cargo', 'build', '--locked', '--offline',
+                 '--manifest-path', str(artifacts._SCRIPT_REPO_ROOT / 'tools/oasis7-ci/Cargo.toml'),
+                 '--target-dir', str(fresh_bin_dir)],
+                check=True,
+            )
+            fresh_bin = fresh_bin_dir / 'debug/oasis7-ci'
+            with patch.dict(os.environ, {'OASIS7_CI_BIN': str(fresh_bin)}):
+                artifacts._TEST_BUNDLE_BIN_CACHE.clear()
+                native_archives = self.root / 'archives-native-pax'
+                rep_native = artifacts.pack_ordinary_delivery(self.bundle, native_archives, self.plan)
+                self.assertEqual(rep_native['schema_version'], 1)
+                unpacked_native = self.root / 'unpacked-native-pax'
+                artifacts.unpack_ordinary_delivery(
+                    native_archives / 'common.tar.gz',
+                    native_archives / (owner + '.tar.gz'),
+                    unpacked_native,
+                    self.plan,
+                    owner,
+                )
+                self.assertTrue((unpacked_native / long_rel).is_file())
+
+            # Path B: Pre-baked 1.6.0 container binary lacking PAX gracefully falls back to verified Python PAX delivery
+            real_exec = artifacts._exec_test_bundle_json
+
+            def simulate_prebaked_160(subcmd, extra_args, **kwargs):
+                if subcmd == 'pack-delivery':
+                    raise ValueError(f"USTAR member path exceeds length bounds: '{long_rel}'")
+                if subcmd == 'unpack-delivery':
+                    raise ValueError("archive refuses symlinks and special member type 'x'")
+                return real_exec(subcmd, extra_args, **kwargs)
+
+            with patch.object(artifacts, '_exec_test_bundle_json', side_effect=simulate_prebaked_160):
+                fallback_archives = self.root / 'archives-fallback-pax'
+                rep_fb = artifacts.pack_ordinary_delivery(self.bundle, fallback_archives, self.plan)
+                self.assertEqual(rep_fb['schema_version'], 1)
+                unpacked_fb = self.root / 'unpacked-fallback-pax'
+                artifacts.unpack_ordinary_delivery(
+                    fallback_archives / 'common.tar.gz',
+                    fallback_archives / (owner + '.tar.gz'),
+                    unpacked_fb,
+                    self.plan,
+                    owner,
+                )
+                self.assertTrue((unpacked_fb / long_rel).is_file())
+
+            # Cross-compatibility: Rust fresh_bin unpacks Python PAX archive cleanly
+            with patch.dict(os.environ, {'OASIS7_CI_BIN': str(fresh_bin)}):
+                artifacts._TEST_BUNDLE_BIN_CACHE.clear()
+                unpacked_cross = self.root / 'unpacked-cross-pax'
+                artifacts.unpack_ordinary_delivery(
+                    fallback_archives / 'common.tar.gz',
+                    fallback_archives / (owner + '.tar.gz'),
+                    unpacked_cross,
+                    self.plan,
+                    owner,
+                )
+                self.assertTrue((unpacked_cross / long_rel).is_file())
+
 
 class RestoreCargoExecutablesTests(unittest.TestCase):
     def test_local_server_restore_prefers_companion_and_accepts_batched_viewer(self):

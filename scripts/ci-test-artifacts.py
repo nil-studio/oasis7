@@ -4567,16 +4567,26 @@ def _open_fast_gzip_writer(destination):
     return proc.stdin, close_proc
 
 
+def _fits_ustar_path(path: str) -> bool:
+    raw = path.encode('utf-8')
+    if not raw or b'\x00' in raw:
+        return False
+    return len(raw) <= 100 or any(1 <= i <= 155 and 1 <= len(raw) - i - 1 <= 100 for i, b in enumerate(raw) if b == 47)
+
+
 def write_artifact_archive(bundle, archive_path, metadata_files, files):
     if set(metadata_files).intersection(name for name, _ in files):
         raise ValueError('artifact payload overlaps metadata')
     checked = [(name, sha, checked_file(bundle, name, sha)) for name, sha in files]
     archive_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
+    tar_fmt = (tarfile.USTAR_FORMAT
+               if all(_fits_ustar_path(n) for n in (*metadata_files, *(f for f, _ in files)))
+               else tarfile.PAX_FORMAT)
     with archive_path.open('wb') as destination:
         compressed, close_compressed = _open_fast_gzip_writer(destination)
         try:
-            with tarfile.open(fileobj=compressed, mode='w|', format=tarfile.USTAR_FORMAT, dereference=True) as archive:
+            with tarfile.open(fileobj=compressed, mode='w|', format=tar_fmt, dereference=True) as archive:
                 for name, data in metadata_files.items():
                     metadata = tarfile.TarInfo(name)
                     metadata.size, metadata.mode = len(data), 0o644
@@ -4586,6 +4596,8 @@ def write_artifact_archive(bundle, archive_path, metadata_files, files):
                     if not stat.S_ISREG(path.lstat().st_mode):
                         raise ValueError('artifact payload must be a regular file')
                     metadata = archive.gettarinfo(str(path), arcname=name)
+                    if tar_fmt == tarfile.PAX_FORMAT:
+                        metadata.mtime, metadata.uid, metadata.gid, metadata.uname, metadata.gname = int(metadata.mtime), 0, 0, '', ''
                     identity = (sha, metadata.mode)
                     if identity in seen:
                         metadata.type, metadata.linkname, metadata.size = tarfile.LNKTYPE, seen[identity], 0
@@ -4823,9 +4835,11 @@ def pack_ordinary_delivery(bundle, directory, plan, *, diagnostic=False):
     parent = (json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode()
     directory.mkdir(parents=True, exist_ok=True)
     workers = min(len(layout), max(1, native_cpu_budget()))
-    if (write_artifact_archive is _DEFAULT_WRITE_ARTIFACT_ARCHIVE
-            and ordinary_artifact_entries is _DEFAULT_ORDINARY_ARTIFACT_ENTRIES
-            and ('snapshot_regressions' in manifest or not snapshot_regressions(manifest))):
+    native_ok = (write_artifact_archive is _DEFAULT_WRITE_ARTIFACT_ARCHIVE
+                 and ordinary_artifact_entries is _DEFAULT_ORDINARY_ARTIFACT_ENTRIES
+                 and ('snapshot_regressions' in manifest or not snapshot_regressions(manifest)))
+    report = None
+    if native_ok:
         scratch_base = directory.parent if directory.parent.is_dir() and os.access(directory.parent, os.W_OK) else None
         scratch = Path(_REAL_TEMPFILE_MKDTEMP(prefix='o7-pack-deliv-', dir=str(scratch_base) if scratch_base else None))
         try:
@@ -4839,21 +4853,27 @@ def pack_ordinary_delivery(bundle, directory, plan, *, diagnostic=False):
                     os.link(src_p, dst_p)
                 except OSError:
                     shutil.copy2(src_p, dst_p)
-            report = _exec_test_bundle_json(
-                'pack-delivery', ['--bundle', str(staged_bundle), '--out-dir', str(staged_out), '--jobs', str(workers), *(['--diagnostic'] if diagnostic else [])],
-                plan=plan, policy=_build_test_bundle_policy(plan, manifest=manifest, include_slow=True, extra={'partitions': list(native_ordinary_partitions(plan))}),
-            )
-            for item in staged_out.iterdir():
-                shutil.move(str(item), str(directory / item.name))
+            try:
+                report = _exec_test_bundle_json(
+                    'pack-delivery', ['--bundle', str(staged_bundle), '--out-dir', str(staged_out), '--jobs', str(workers), *(['--diagnostic'] if diagnostic else [])],
+                    plan=plan, policy=_build_test_bundle_policy(plan, manifest=manifest, include_slow=True, extra={'partitions': list(native_ordinary_partitions(plan))}),
+                )
+            except ValueError as err:
+                if 'USTAR member path exceeds length bounds:' not in str(err) or all(_fits_ustar_path(rel) for rel, _ in original_files):
+                    raise
+            else:
+                for item in staged_out.iterdir():
+                    shutil.move(str(item), str(directory / item.name))
         finally:
             _REAL_SHUTIL_RMTREE(scratch, True)
-        report.pop('codec', None)
-        report['archives'] = {
-            owner: {**{k: v for k, v in report['archives'][owner].items() if k != 'codec'},
-                    'binaries': artifact_binary_sizes(bundle, manifest, layout[owner])}
-            for owner in layout
-        }
-    else:
+        if report is not None:
+            report.pop('codec', None)
+            report['archives'] = {
+                owner: {**{k: v for k, v in report['archives'][owner].items() if k != 'codec'},
+                        'binaries': artifact_binary_sizes(bundle, manifest, layout[owner])}
+                for owner in layout
+            }
+    if report is None:
         def pack_one(owner):
             names, rcpt = layout[owner], delivery_receipt(parent, owner, layout[owner], diagnostic)
             metadata = ({'manifest.json': parent} if owner == 'common' else {})
@@ -4993,16 +5013,24 @@ def unpack_ordinary_delivery(common, payload, bundle, plan, partition, *, diagno
                           and b.get('ignored_tests', []) == sorted(set(b.get('ignored_tests', [])) & set(b.get('tests', [])))
                           for b in peek_manifest.get('binaries', {}).values()))
     try:
+        unpacked_native = False
         if use_native:
-            _exec_test_bundle_json(
-                'unpack-delivery',
-                ['--common', str(common), '--payload', str(payload), '--bundle', str(bundle),
-                 '--partition', partition, *(['--diagnostic'] if diagnostic else [])],
-                plan=plan, policy=_build_test_bundle_policy(plan, manifest=peek_manifest, include_slow=(plan.get('ordinary_artifact_partition_version') == 2), extra={'partitions': list(native_ordinary_partitions(plan))}),
-            )
-            raw = (bundle / 'manifest.json').read_bytes()
-            manifest = json.loads(raw)
-        else:
+            try:
+                _exec_test_bundle_json(
+                    'unpack-delivery',
+                    ['--common', str(common), '--payload', str(payload), '--bundle', str(bundle),
+                     '--partition', partition, *(['--diagnostic'] if diagnostic else [])],
+                    plan=plan, policy=_build_test_bundle_policy(plan, manifest=peek_manifest, include_slow=(plan.get('ordinary_artifact_partition_version') == 2), extra={'partitions': list(native_ordinary_partitions(plan))}),
+                )
+                raw = (bundle / 'manifest.json').read_bytes()
+                manifest = json.loads(raw)
+                unpacked_native = True
+            except ValueError as err:
+                if "special member type 'x'" not in str(err) or all(_fits_ustar_path(p) for p in (*files['common'], *files[partition])):
+                    raise
+                if bundle.exists() or bundle.is_symlink():
+                    shutil.rmtree(bundle, ignore_errors=True)
+        if not unpacked_native:
             bundle.mkdir(parents=True, exist_ok=False)
             with tarfile.open(common, mode='r|gz') as archive:
                 raw = read_archive_metadata(archive, 'manifest.json')
