@@ -353,7 +353,7 @@ impl PreAuthIpLimiter {
 pub(super) struct LogDownloadBulkhead(Arc<AtomicUsize>);
 
 #[derive(Debug)]
-pub(super) struct BulkheadPermit(Arc<AtomicUsize>);
+pub(crate) struct BulkheadPermit(Arc<AtomicUsize>);
 
 impl LogDownloadBulkhead {
     pub(super) fn new() -> Self {

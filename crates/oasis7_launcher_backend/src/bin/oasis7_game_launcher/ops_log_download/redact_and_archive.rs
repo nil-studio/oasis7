@@ -14,6 +14,9 @@ const SENSITIVE_FIELD_NAMES: &[&str] = &[
     "access_token",
     "bearer_token",
     "api_key",
+    "authorization",
+    "cookie",
+    "set_cookie",
 ];
 
 const SENSITIVE_QUERY_KEYS: &[&str] = &[

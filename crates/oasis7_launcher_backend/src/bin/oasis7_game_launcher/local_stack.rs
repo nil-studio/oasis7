@@ -81,6 +81,7 @@ fn compatible_local_options(options: &CliOptions) -> bool {
         && options.scenario.is_empty()
         && options.generated_world_dir.is_empty()
         && options.provider_lineage_store.is_empty()
+        && !options.log_download.enabled
 }
 
 fn check_options(options: &CliOptions) -> Result<(), String> {

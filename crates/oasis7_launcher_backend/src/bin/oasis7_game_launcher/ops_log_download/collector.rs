@@ -623,7 +623,8 @@ pub(super) fn collect_journal_unit(
         .and_then(Result::ok)
         .unwrap_or_default();
     let exit_status = status.map_err(|err| format!("wait journalctl failed: {err}"))?;
-    if !exit_status.success() {
+    let hit_byte_cap = out_bytes.len() > max_bytes;
+    if !exit_status.success() && !hit_byte_cap {
         let detail = String::from_utf8_lossy(&err_bytes).trim().to_string();
         return Err(if detail.is_empty() {
             format!("journalctl exited with {exit_status}")
@@ -633,7 +634,7 @@ pub(super) fn collect_journal_unit(
     }
 
     let mut truncated = false;
-    if out_bytes.len() > max_bytes {
+    if hit_byte_cap {
         out_bytes.truncate(max_bytes);
         truncated = true;
     }

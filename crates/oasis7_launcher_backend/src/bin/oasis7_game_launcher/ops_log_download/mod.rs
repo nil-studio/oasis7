@@ -14,7 +14,7 @@ mod redact_and_archive;
 mod tests;
 
 use auth_and_limits::{
-    LogDownloadBulkhead, MAX_RAW_BYTES_PER_10M, PostAuthQuota, PreAuthBlockReason,
+    BulkheadPermit, LogDownloadBulkhead, MAX_RAW_BYTES_PER_10M, PostAuthQuota, PreAuthBlockReason,
     PreAuthIpLimiter, QuotaRejectReason, reject_query_credentials, resolve_client_ip,
     verify_bearer_token,
 };
@@ -71,6 +71,7 @@ pub(super) enum OpsLogHttpResponse {
     GzipArchive {
         filename: String,
         bytes: Vec<u8>,
+        permit: BulkheadPermit,
     },
 }
 
@@ -341,7 +342,7 @@ impl OpsLogDownloadService {
             }
         };
 
-        let Some(_permit) = self.bulkhead.try_acquire() else {
+        let Some(permit) = self.bulkhead.try_acquire() else {
             tracing::warn!(
                 event = "ops_log_download",
                 %client_ip,
@@ -480,6 +481,7 @@ impl OpsLogDownloadService {
         OpsLogHttpResponse::GzipArchive {
             filename,
             bytes: gz_bytes,
+            permit,
         }
     }
 }
@@ -526,7 +528,11 @@ pub(super) fn write_ops_http_response(
                 .and_then(|()| stream.flush())
                 .map_err(|err| format!("write ops JSON response failed: {err}"))
         }
-        OpsLogHttpResponse::GzipArchive { filename, bytes } => {
+        OpsLogHttpResponse::GzipArchive {
+            filename,
+            bytes,
+            permit,
+        } => {
             let _ = stream.set_write_timeout(Some(HTTP_EXPORT_CHUNK_WRITE_TIMEOUT));
             let deadline = Instant::now() + HTTP_EXPORT_WRITE_DEADLINE;
             let headers = format!(
@@ -544,9 +550,11 @@ pub(super) fn write_ops_http_response(
                     .write_all(chunk)
                     .map_err(|err| format!("write ops archive chunk failed: {err}"))?;
             }
-            stream
+            let res = stream
                 .flush()
-                .map_err(|err| format!("flush ops archive stream failed: {err}"))
+                .map_err(|err| format!("flush ops archive stream failed: {err}"));
+            drop(permit);
+            res
         }
     }
 }

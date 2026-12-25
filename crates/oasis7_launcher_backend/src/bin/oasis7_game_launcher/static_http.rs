@@ -79,13 +79,24 @@ pub(super) struct StaticHttpRuntimeConfig {
     pub(super) live_bind: String,
     viewer_runtime_config_json: String,
     pub(super) identity: Arc<Mutex<Option<super::hosted_identity::IdentityService>>>,
+    pub(super) ops_log_download: Option<Arc<super::ops_log_download::OpsLogDownloadService>>,
 }
 
 impl StaticHttpRuntimeConfig {
+    #[cfg(test)]
     pub(super) fn new(
         deployment_mode: DeploymentMode,
         live_bind: &str,
         web_bind: &str,
+    ) -> Result<Self, String> {
+        Self::with_ops_log_download(deployment_mode, live_bind, web_bind, None)
+    }
+
+    pub(super) fn with_ops_log_download(
+        deployment_mode: DeploymentMode,
+        live_bind: &str,
+        web_bind: &str,
+        ops_log_download: Option<Arc<super::ops_log_download::OpsLogDownloadService>>,
     ) -> Result<Self, String> {
         let identity = if deployment_mode == DeploymentMode::HostedPublicJoin {
             super::hosted_identity::IdentityConfig::from_env()?
@@ -101,6 +112,7 @@ impl StaticHttpRuntimeConfig {
             live_bind: live_bind.to_string(),
             viewer_runtime_config_json: viewer_runtime_config_json(deployment_mode, web_bind)?,
             identity: Arc::new(Mutex::new(identity)),
+            ops_log_download,
         })
     }
 }
@@ -155,6 +167,20 @@ pub(super) fn handle_http_connection(
             }
         };
         write_identity_response(&mut stream, &reply)?;
+        return Ok(());
+    }
+    if super::ops_log_download::is_ops_log_route(path_only) {
+        if let Some(ref ops_logs) = runtime_config.ops_log_download {
+            let peer_ip = stream
+                .peer_addr()
+                .map(|addr| addr.ip())
+                .map_err(|_| "ops log peer address unavailable".to_string())?;
+            let response =
+                ops_logs.handle_request(method, target, request, peer_ip, Instant::now());
+            return super::ops_log_download::write_ops_http_response(&mut stream, response);
+        }
+        write_http_response(&mut stream, 404, "text/plain", b"Not Found", head_only)
+            .map_err(|err| format!("failed to write 404 response: {err}"))?;
         return Ok(());
     }
     let qa_route_allowed = qa_enabled
