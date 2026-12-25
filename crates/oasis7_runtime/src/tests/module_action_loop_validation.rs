@@ -56,7 +56,10 @@ fn destroy_module_artifact_removes_owner_and_artifact_bytes() {
             .module_artifact_listings
             .contains_key(&wasm_hash)
     );
-    assert!(world.load_module(&wasm_hash).is_err());
+    assert_module_action_loop_validation_err(
+        &world.load_module(&wasm_hash),
+        "world.load_module(&wasm_hash)",
+    );
     let after_electricity = world
         .agent_resource_balance("owner-1", ResourceKind::Electricity)
         .expect("owner electricity after destroy");
@@ -317,4 +320,20 @@ fn module_artifact_bid_match_prefers_earlier_order_for_equal_price() {
     };
     assert_eq!(buyer_agent_id, "buyer-first");
     assert_eq!(*bid_order_id, Some(first_bid_order_id));
+}
+
+fn assert_module_action_loop_validation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

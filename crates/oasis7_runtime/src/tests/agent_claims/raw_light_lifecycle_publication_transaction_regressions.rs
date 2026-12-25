@@ -220,15 +220,22 @@ fn set_ids(event: &mut DomainEvent, owner: &str, target: Option<&str>) {
 fn success_has_no_monetary_side_effects_routes_owner_only_and_matches_action() {
     let world_key = MaterialLedgerId::world();
     let unrelated = MaterialLedgerId::site("claim-light-unrelated");
-    let base_fixtures = fixtures();
-    for material_mode in 0..3 {
-        for (world, event) in base_fixtures.clone() {
+    let base_states: Vec<_> = fixtures()
+        .into_iter()
+        .map(|(world, event)| {
             let mut state = world.state().clone();
             state.time += 7;
             state.materials.insert("legacy".into(), 7);
             state
                 .material_ledgers
                 .insert(unrelated.clone(), [("ore".into(), 9)].into());
+            (state, event)
+        })
+        .collect();
+    for material_mode in 0..3 {
+        for (base_state, event) in &base_states {
+            let mut state = base_state.clone();
+            let event = event.clone();
             match material_mode {
                 0 => {
                     state.material_ledgers.remove(&world_key);

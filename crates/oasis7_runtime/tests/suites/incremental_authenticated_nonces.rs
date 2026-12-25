@@ -597,7 +597,10 @@ fn player_and_key_nonce_identity_and_presence_survive_cold_roots_case(
                     }
                 }
                 let guard = transaction.guard();
-                assert!(transaction.seal(&guard, &live, 1).is_err());
+                assert_authenticated_nonces_err(
+                    &transaction.seal(&guard, &live, 1),
+                    "transaction.seal(&guard, &live, 1)",
+                );
             }
             verified
                 .record
@@ -685,6 +688,22 @@ fn player_and_key_nonce_identity_and_presence_survive_cold_roots_case(
                     );
                 }
             }
+        }
+    }
+}
+
+fn assert_authenticated_nonces_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

@@ -599,7 +599,7 @@ fn exercise_factory_record_root_binding_and_child_closure(compressions: &[PageCo
             8 << 20,
             &mut io::sink(),
         );
-        assert!(result.is_err());
+        assert_factory_record_closure_err(&result, "result");
         assert!(!matches!(result, Ok(FactoryCellReadV1::RecordAbsent)));
     }
 }
@@ -896,4 +896,20 @@ fn scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_size_zstd() {
     fixture::scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_size(&[
         PageCompression::Zstd,
     ]);
+}
+
+fn assert_factory_record_closure_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

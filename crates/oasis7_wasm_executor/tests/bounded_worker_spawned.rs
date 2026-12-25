@@ -91,7 +91,10 @@ fn sealed_fixture<'a>(allocator: &Allocator<'a>) -> (File, Charge<'a>) {
     assert_eq!(std::io::copy(&mut source, &mut file).unwrap(), length);
     // SAFETY: apply all four memfd seals before executing.
     assert_eq!(unsafe { fcntl(file.as_raw_fd(), 1033, 15) }, 0);
-    assert!(file.write_all(b"cannot mutate").is_err());
+    assert_bounded_worker_spawned_err(
+        &file.write_all(b"cannot mutate"),
+        "file.write_all(b\"cannot mutate\")",
+    );
     (file, charge)
 }
 
@@ -542,4 +545,20 @@ fn replay_mismatch_trap_long_vm_detail_saturation_and_tempdir_cleanup() {
         .collect();
     assert!(leaked.is_empty(), "leaked worker tempdirs: {leaked:?}");
     assert_eq!(pool.used.load(Ordering::Acquire), baseline);
+}
+
+fn assert_bounded_worker_spawned_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -301,16 +301,14 @@ fn completed_recipe_path_authority_roundtrips_after_partial_consumption_and_lega
         .expect("legacy completed path authority");
     assert_eq!(legacy_authority.settled_amount, 0);
     assert_eq!(legacy_authority.remaining_recipe_amount, 0);
-    assert!(
-        legacy
-            .allocate_recipe_path_amounts(
-                &MaterialLedgerId::site("site-1"),
-                &[],
-                std::slice::from_ref(&path_id),
-                &[MaterialStack::new("iron_ingot", 1)],
-            )
-            .is_err(),
-        "legacy omitted quantity fields must fail closed for recipe binding"
+    assert_recipe_path_authority_err(
+        &legacy.allocate_recipe_path_amounts(
+            &MaterialLedgerId::site("site-1"),
+            &[],
+            std::slice::from_ref(&path_id),
+            &[MaterialStack::new("iron_ingot", 1)],
+        ),
+        "legacy omitted quantity fields must fail closed for recipe binding",
     );
 }
 
@@ -533,4 +531,20 @@ fn recipe_binding_rejects_path_and_route_from_different_completed_authorities() 
             )),
         "path/route authority mismatch must not start a recipe"
     );
+}
+
+fn assert_recipe_path_authority_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

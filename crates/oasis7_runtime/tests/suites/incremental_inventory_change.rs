@@ -465,7 +465,7 @@ fn cancellation_after_group_output_stops_before_member_encoding_and_no_success_e
         &no,
         &no,
     );
-    assert!(result.is_err());
+    assert_incremental_inventory_change_err(&result, "result");
     assert_eq!(failed.rows.borrow().len(), 1);
     assert_eq!(
         quantity(&root, &store, &memory, 3),
@@ -475,3 +475,19 @@ fn cancellation_after_group_output_stops_before_member_encoding_and_no_success_e
 
 #[path = "../support/incremental_inventory_transaction.rs"]
 mod transaction;
+
+fn assert_incremental_inventory_change_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

@@ -683,9 +683,9 @@ fn industrial_integrity_invalid_or_overflow_material_transit_completion_fails_cl
             reroute_count: pending.reroute_count,
         };
 
-        assert!(
-            replay.apply_domain_event(&event, replay.time).is_err(),
-            "{mode} transit completion must be rejected"
+        assert_priority_logistics_net_err(
+            &replay.apply_domain_event(&event, replay.time),
+            format!("{mode} transit completion must be rejected"),
         );
         assert_eq!(
             serde_json::to_vec(&replay).expect("serialize state after rejected completion"),
@@ -1067,4 +1067,20 @@ fn logistics_network_path_and_reservation_identity_survive_serde_replay() {
         .next()
         .expect("restored pending path job");
     assert_eq!(restored_job, job);
+}
+
+fn assert_priority_logistics_net_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

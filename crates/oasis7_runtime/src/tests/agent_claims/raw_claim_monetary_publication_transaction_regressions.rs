@@ -296,13 +296,20 @@ fn upkeep_late_treasury_failure_is_nonmutating() {
 fn success_preserves_material_precedence_routes_owner_and_matches_action_or_tick() {
     let world_key = MaterialLedgerId::world();
     let unrelated = MaterialLedgerId::site("claim-money-unrelated");
-    for mode in 0..3 {
-        for (base, event) in fixtures() {
+    let base_states: Vec<_> = fixtures()
+        .into_iter()
+        .map(|(base, event)| {
             let mut state = base.state().clone();
             state.materials.insert("legacy".into(), 7);
             state
                 .material_ledgers
                 .insert(unrelated.clone(), [("ore".into(), 9)].into());
+            (state, event)
+        })
+        .collect();
+    for mode in 0..3 {
+        for (base_state, event) in &base_states {
+            let mut state = base_state.clone();
             match mode {
                 0 => {
                     state.material_ledgers.remove(&world_key);
