@@ -1,20 +1,21 @@
 // Pure Canvas2D Development-Stage-Aware (Pioneer / Industrial / Metropolis)
 // & Post-Zoom Progressive Information Density Governor:
 // - Classifies the live world footprint into 3 deterministic civilization stages:
-//   1. "pioneer" (early frontier: <= 2 hubs, <= 2 rovers, sparse footprint)
-//   2. "industrial" (midgame regional network: 3-5 hubs / 3-7 rovers)
+//   1. "pioneer" (early landing frontier: <= 1 hub, <= 2 rovers, 0 inter-hub routes)
+//   2. "industrial" (midgame regional network: 2-5 hubs / regional supply routes)
 //   3. "metropolis" (late-game planetary grid: >= 6 hubs, >= 8 rovers, or dense score)
-// - Early Pioneer Auto-Enrichment: promotes Unified 2-Row Instrument Plaques and
-//   depot service-range graduations down to 85% Default Tactical Zoom so spacious
-//   starter frontiers surface reserves, geode prompts, battery/cargo, and extraction
-//   tether distances without requiring manual zoom-in.
-// - Late Metropolis Salience Quota, Garrison Squadron Folding & Progressive Zoom
-//   Unpacking: folds co-located non-selected rovers at <155% zoom into crisp
-//   squadron badges (+N 编队 / +N Fleet) + orbital wingman pips, integrates nominal
-//   depot percentages into hub pills, dims secondary feeder routes behind primary
-//   arterial trunks, and progressively unpacks squadrons into Lead 2-Row Plaques +
-//   Compact 1-Line Wingman Micro-Tags at 155%-289% Close-Up/Blueprint zoom (expanding
-//   all wingmen to full 2-row plaques at >=290% ultra-close Blueprint zoom).
+// - Round 31 Stage-Calibrated Post-Zoom Density & Orbital Constellation Craft:
+//   - Pioneer (>= 85% zoom): Auto-enriches Unified 2-Row Avionics Plaques + Polar
+//     Recon Rangefinder Rose while replacing redundant healthy top halo boxes with
+//     diegetic perimeter range arc badges.
+//   - Industrial (118%-154% upper-Tactical zoom): Activates Focal Spotlight Avionics,
+//     promoting the Selected/Hovered target and Active Command Rover to 2-Row
+//     Glassmorphic Avionics Plaques while keeping surrounding hubs clean 1-line capsules.
+//   - Metropolis (< 82% Orbital Macro zoom): Activates Orbital Constellation Tiering,
+//     dissolving overlapping healthy dashed depot halos, condensing unselected healthy
+//     satellite stations into Orbital Vital Micro-Chips ("94%"), streamlining solo
+//     satellite patrol rovers into silent directional vectors, and illuminating
+//     primary arterial trunks with 3-layer optical light-pipe filaments.
 
 import {
   drawDualRailCorridorGuide,
@@ -31,6 +32,10 @@ import {
   resolveCanvasRightSafeLimit,
   resolveCorridorEndpointHealth,
 } from "./pixel_world_tactical_units.js";
+import {
+  drawDiegeticPerimeterRangeArcBadge,
+  drawLuminousArterialFilament,
+} from "./pixel_world_visual_craft.js";
 import {
   computeWorldProjectedRadiusPx,
   drawDepotRangeGraduations,
@@ -141,18 +146,27 @@ export function resolveStageAwareDensityPlan(
   const mode = normalizeDensityMode(densityMode);
   const isAuto = mode === "auto";
   const isPioneer = stageInfo.stage === "pioneer" && (stageInfo.hubCount + stageInfo.agentCount) > 0;
+  const isIndustrial = stageInfo.stage === "industrial";
   const isMetropolis = stageInfo.stage === "metropolis";
 
-  // Early Pioneer Auto-Enrichment: spacious 1-2 outpost frontier promotes 2-row
-  // telemetry plaques & range graduations right at default Tactical zoom (>= 85%)!
   const pioneerAutoEnriched = isAuto && isPioneer && profile.zoom >= 0.85;
   const useUnifiedPlaques = base.useUnifiedPlaques || pioneerAutoEnriched;
 
-  // Late Metropolis Tactical/Macro Salience Calming (< 155% zoom in Auto/Clean):
-  // - Integrates nominal depot percentages directly into hub pills (keeping degraded halo alerts!)
-  // - Folds co-located non-selected rovers into squadron lead badges (+N 编队 / +N Fleet)
-  // - Calms unselected background mineral/facility text pills until hovered, spotlighted, or zoomed >= 155%
-  // - Applies arterial vs. feeder route hierarchy & suppresses nominal feeder distance boxes
+  // Midgame Industrial Focal Spotlight (118% - 154% upper-Tactical transition):
+  // Smoothly promotes ONLY the Selected/Hovered entity and Active Command Rover
+  // to 2-row avionics plaques before the full 155% Close-Up cluster expansion.
+  const industrialFocalSpotlight = isAuto
+    && isIndustrial
+    && !useUnifiedPlaques
+    && profile.zoom >= 1.18
+    && profile.zoom < 1.55;
+
+  // Late Metropolis Orbital Constellation (< 82% Macro zoom in Auto mode):
+  // Condenses unselected healthy satellite hubs into Vital Micro-Chips ("94%"),
+  // dissolves healthy overlapping dashed depot circles, and streamlines solo
+  // healthy satellite patrol rovers into silent directional vectors.
+  const macroConstellationMode = isAuto && isMetropolis && profile.isMacro;
+
   const metropolisOverview = isMetropolis && !profile.isCloseUp && !base.isRich;
   const integrateMacroHubVitals = base.integrateMacroHubVitals || (isAuto && metropolisOverview);
   const showNominalDepotCapPills = base.showNominalDepotCapPills && !(isAuto && metropolisOverview);
@@ -166,6 +180,9 @@ export function resolveStageAwareDensityPlan(
     stage: stageInfo.stage,
     stageInfo,
     pioneerAutoEnriched,
+    showPioneerPolarSurveyRose: isPioneer && profile.zoom >= 0.85,
+    industrialFocalSpotlight,
+    macroConstellationMode,
     useUnifiedPlaques,
     integrateMacroHubVitals,
     showNominalDepotCapPills,
@@ -179,6 +196,57 @@ export function resolveStageAwareDensityPlan(
       ? 1
       : (isAuto && metropolisOverview ? 2 : base.maxOffscreenWayfinders),
   };
+}
+
+export function isEntityInFocalSpotlight(
+  kind,
+  id,
+  renderState,
+  hoverSelection = null,
+  stagePlan = null,
+) {
+  if (!stagePlan?.industrialFocalSpotlight || !id) return false;
+  const sel = renderState?.selection;
+  if (sel?.kind === kind && sel?.id === id) return true;
+  if (hoverSelection?.kind === kind && hoverSelection?.id === id) return true;
+  if (kind === "agent") {
+    const activeId = renderState?.commercial_surface?.active_agent_id;
+    if (activeId && activeId === id) return true;
+  }
+  return false;
+}
+
+export function shouldCondenseMacroSatelliteHub(
+  location,
+  renderState,
+  hoverSelection,
+  stagePlan,
+  depotInfo = null,
+) {
+  if (!stagePlan?.macroConstellationMode || !location) return false;
+  const sel = renderState?.selection;
+  if (sel?.kind === "location" && sel?.id === location.id) return false;
+  if (hoverSelection?.kind === "location" && hoverSelection?.id === location.id) return false;
+  if (location.marker_role === "primary_hub") return false;
+  if (depotInfo?.degraded) return false;
+  return depotInfo?.pct !== null && Number.isFinite(depotInfo?.pct);
+}
+
+export function shouldSilenceMacroSatellitePatrolPill(
+  agent,
+  sqEntry,
+  renderState,
+  hoverSelection,
+  stagePlan,
+) {
+  if (!stagePlan?.macroConstellationMode || !agent) return false;
+  const sel = renderState?.selection;
+  if (sel?.kind === "agent" && sel?.id === agent.id) return false;
+  if (hoverSelection?.kind === "agent" && hoverSelection?.id === agent.id) return false;
+  if ((sqEntry?.wingmanCount || 0) > 0) return false;
+  const health = resolveAgentOperationalHealth(agent, renderState);
+  if (health.isActiveCommand || health.atDegradedDepot) return false;
+  return true;
 }
 
 function scoreAgentSquadronLeadPriority(agent, index, renderState, hoverSelection) {
@@ -231,7 +299,6 @@ export function computeMetropolisAgentSquadrons(
     priority: scoreAgentSquadronLeadPriority(agent, index, renderState, hoverSelection),
   }));
 
-  // 1. Tactical/Macro Squadron Folding (< 155% zoom)
   if (foldActive) {
     const sorted = [...projected].sort((a, b) => b.priority - a.priority);
     const assigned = new Set();
@@ -303,10 +370,6 @@ export function computeMetropolisAgentSquadrons(
     return { byAgentId, squadronCount, foldedWingmanCount, compactWingmanCount: 0 };
   }
 
-  // 2. Close-Up / Blueprint Progressive Squadron Unpacking (155% - 289% zoom):
-  //    All rovers unpack their full hardware sprites, while tight >=3-rover hub
-  //    aprons keep full 2-row plaques on the Lead / Focused rover and render
-  //    sleek 1-line Wingman Micro-Tags on co-located wingmen!
   let compactWingmanCount = 0;
   if (compactWingmanActive) {
     const apronRadiusPx = 195;
@@ -385,7 +448,6 @@ export function drawFoldedSquadronWingmanPip(
   const role = classifyAgentChassisRole(agent, renderState);
   const health = resolveAgentOperationalHealth(agent, renderState);
 
-  // Subtle formation tether back to the squadron lead rover
   if (
     leadPoint
     && typeof context.moveTo === "function"
@@ -406,7 +468,6 @@ export function drawFoldedSquadronWingmanPip(
     }
   }
 
-  // Crisp tactical wingman diamond/chassis micro-emblem (no cluttering text box!)
   const r = 5.2;
   const fill = health.atDegradedDepot
     ? "#fb923c"
@@ -448,6 +509,7 @@ export function drawStageAwareMicroDepotHalos(
   zoomProfile,
   stagePlan,
   drawPillLabelFn,
+  hoverSelection = null,
 ) {
   const bounds = renderState?.world_bounds;
   if (!bounds || typeof context.arc !== "function") return;
@@ -456,6 +518,7 @@ export function drawStageAwareMicroDepotHalos(
   const gradProfile = stagePlan?.showTacticalDepotGraduations
     ? { ...zoomProfile, isCloseUp: true }
     : zoomProfile;
+  const sel = renderState?.selection;
 
   for (const [idx, depot] of (renderState.micro_depot_facilities || []).entries()) {
     const pt = toCanvasPoint(depot.pos, bounds, width, height, cameraState);
@@ -469,8 +532,20 @@ export function drawStageAwareMicroDepotHalos(
       : null;
     const unpaid = (depot.upkeep_paid ?? depot.upkeepPaid) === false;
     const degraded = String(depot.status || "").toLowerCase() === "degraded" || unpaid || (pct !== null && pct < 30);
+    const locId = depot.location_id || depot.locationId || null;
+    const isHubSelected = Boolean(locId && sel?.kind === "location" && sel?.id === locId);
 
-    // Subtle calming of healthy overlapping depot rings in dense 8-hub Metropolis overview
+    // Orbital Constellation Mode (< 82% Macro in Metropolis):
+    // Dissolve healthy non-selected overlapping dashed depot rings into soft territory glow pools,
+    // keeping crisp dashed perimeter rings ONLY on degraded crisis hubs and the selected hub!
+    if (stagePlan?.macroConstellationMode && !degraded && !isHubSelected) {
+      context.beginPath();
+      context.arc(pt.x, pt.y, radiusPx, 0, Math.PI * 2);
+      context.fillStyle = "rgba(52, 211, 153, 0.024)";
+      if (typeof context.fill === "function") context.fill();
+      continue;
+    }
+
     const calmHealthyHalo = stagePlan?.stage === "metropolis" && !zoomProfile.isCloseUp && !degraded;
 
     if (typeof context.save === "function") context.save();
@@ -479,12 +554,12 @@ export function drawStageAwareMicroDepotHalos(
     context.arc(pt.x, pt.y, radiusPx, 0, Math.PI * 2);
     context.fillStyle = degraded
       ? "rgba(245, 158, 11, 0.068)"
-      : (calmHealthyHalo ? "rgba(52, 211, 153, 0.028)" : "rgba(52, 211, 153, 0.055)");
+      : (calmHealthyHalo ? "rgba(52, 211, 153, 0.028)" : "rgba(52, 211, 153, 0.052)");
     if (typeof context.fill === "function") context.fill();
     context.strokeStyle = degraded
       ? "rgba(251, 146, 60, 0.5)"
-      : (calmHealthyHalo ? "rgba(110, 231, 183, 0.22)" : "rgba(110, 231, 183, 0.36)");
-    context.lineWidth = degraded ? 1.4 : (calmHealthyHalo ? 1.0 : 1.3);
+      : (calmHealthyHalo ? "rgba(110, 231, 183, 0.22)" : "rgba(110, 231, 183, 0.34)");
+    context.lineWidth = degraded ? 1.4 : (calmHealthyHalo ? 1.0 : 1.25);
     context.stroke();
     if (typeof context.restore === "function") context.restore();
 
@@ -495,8 +570,8 @@ export function drawStageAwareMicroDepotHalos(
     context.arc(pt.x, pt.y, radiusPx, sweepAngle, sweepAngle + 0.52);
     context.strokeStyle = degraded
       ? "rgba(251, 191, 36, 0.76)"
-      : (calmHealthyHalo ? "rgba(110, 231, 183, 0.42)" : "rgba(110, 231, 183, 0.68)");
-    context.lineWidth = degraded ? 2.2 : (calmHealthyHalo ? 1.6 : 2.1);
+      : (calmHealthyHalo ? "rgba(110, 231, 183, 0.42)" : "rgba(110, 231, 183, 0.66)");
+    context.lineWidth = degraded ? 2.2 : (calmHealthyHalo ? 1.6 : 2.0);
     context.stroke();
 
     const rightLimit = resolveCanvasRightSafeLimit(width);
@@ -509,8 +584,26 @@ export function drawStageAwareMicroDepotHalos(
       focusActive ? 132 : 104,
     );
 
-    // In Metropolis Tactical overview, degraded/unpaid depots STILL surface their high-contrast
-    // orange warning halo badge while healthy depot percentages fold into hub pills!
+    const hubAlreadyShowsTwoRowPlaque = Boolean(
+      locId && (
+        stagePlan?.useUnifiedPlaques
+        || isEntityInFocalSpotlight("location", locId, renderState, hoverSelection, stagePlan)
+      ),
+    );
+
+    // When a healthy hub already displays a 2-Row Avionics Plaque (which includes 94% + 15/16 u + LED meter),
+    // replace the redundant heavy top `Cap 94% · R 8.6 km` box with a whisper-clean diegetic perimeter range arc badge!
+    if (
+      !zoomProfile.isMacro
+      && !degraded
+      && hubAlreadyShowsTwoRowPlaque
+      && gaugeAnchor
+      && isCanvasEntityWithinVisibleStage(pt, width, height, rightLimit)
+    ) {
+      drawDiegeticPerimeterRangeArcBadge(context, gaugeAnchor, radiusCm, isZh);
+      continue;
+    }
+
     const showHaloCapPill = !zoomProfile.isMacro && (
       degraded
       || (!stagePlan?.integrateMacroHubVitals && stagePlan?.showNominalDepotCapPills)
@@ -593,7 +686,17 @@ export function drawStageAwareSupplyRoutes(
     const isArterial = !arterialHierarchy || isPrimaryArterialRoute(link, renderState, blocked, degraded) || isRouteHovered;
     const isSecondaryFeeder = arterialHierarchy && !isArterial;
 
-    if (endpointHealth.slagSubgrade && !isSecondaryFeeder) {
+    if (isArterial) {
+      drawLuminousArterialFilament(context, fromPt, toPt, {
+        blocked,
+        degraded,
+        associated,
+        isMacroConstellation: stagePlan?.macroConstellationMode === true,
+        animationMs,
+      });
+    }
+
+    if (endpointHealth.slagSubgrade && !isSecondaryFeeder && !zoomProfile.isMacro) {
       drawSlagSubgradeSleepers(context, fromPt, toPt, associated, degraded, blocked);
     }
     if (!isSecondaryFeeder || zoomProfile.isCloseUp) {
@@ -606,7 +709,6 @@ export function drawStageAwareSupplyRoutes(
       });
     }
 
-    // Soft corridor glow (arterial trunks stand out cleanly above secondary feeders)
     context.beginPath();
     context.moveTo(fromPt.x, fromPt.y);
     context.lineTo(toPt.x, toPt.y);
@@ -615,18 +717,18 @@ export function drawStageAwareSupplyRoutes(
       : degraded
         ? "rgba(251, 146, 60, 0.24)"
         : isSecondaryFeeder
-          ? (associated ? "rgba(94, 234, 212, 0.14)" : "rgba(110, 231, 183, 0.08)")
+          ? (associated ? "rgba(94, 234, 212, 0.13)" : "rgba(110, 231, 183, 0.07)")
           : (associated ? "rgba(244, 193, 93, 0.24)" : "rgba(110, 231, 183, 0.15)");
     context.lineWidth = blocked || degraded
       ? 6.5
       : isSecondaryFeeder
-        ? 2.8
+        ? 2.6
         : (associated ? 6.2 : 4.2);
     context.stroke();
 
     if (typeof context.save === "function") context.save();
     if (typeof context.setLineDash === "function") {
-      context.setLineDash(blocked ? [4, 5] : isSecondaryFeeder ? [5, 6] : [7, 5]);
+      context.setLineDash(blocked ? [4, 5] : isSecondaryFeeder ? [4, 6] : [7, 5]);
       if (!blocked && typeof context.lineDashOffset === "number") {
         context.lineDashOffset = -((animationMs / (degraded ? 95 : isSecondaryFeeder ? 80 : 55)) % 12);
       }
@@ -639,13 +741,13 @@ export function drawStageAwareSupplyRoutes(
       : degraded
         ? "rgba(251, 146, 60, 0.92)"
         : isSecondaryFeeder
-          ? (associated ? "rgba(110, 231, 183, 0.56)" : "rgba(110, 231, 183, 0.4)")
-          : (associated ? "rgba(250, 204, 21, 0.9)" : "rgba(110, 231, 183, 0.72)");
+          ? (associated ? "rgba(110, 231, 183, 0.52)" : "rgba(110, 231, 183, 0.36)")
+          : (associated ? "rgba(250, 204, 21, 0.92)" : "rgba(110, 231, 183, 0.76)");
     context.lineWidth = blocked || degraded
-      ? 2.2
+      ? 2.25
       : isSecondaryFeeder
-        ? 1.25
-        : (associated ? 2.2 : 1.7);
+        ? 1.15
+        : (associated ? 2.25 : 1.75);
     context.stroke();
     if (typeof context.restore === "function") context.restore();
 
@@ -654,31 +756,27 @@ export function drawStageAwareSupplyRoutes(
     const angle = Math.atan2(toPt.y - fromPt.y, toPt.x - fromPt.x);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
-    const size = isSecondaryFeeder ? 4.6 : 6;
+    const size = isSecondaryFeeder ? 4.4 : 6;
     context.strokeStyle = blocked
       ? "#fecaca"
       : degraded
         ? "#fed7aa"
         : isSecondaryFeeder
-          ? "rgba(167, 243, 208, 0.72)"
+          ? "rgba(167, 243, 208, 0.68)"
           : (associated ? "#fef08a" : "#a7f3d0");
-    context.lineWidth = isSecondaryFeeder ? 1.5 : 2;
+    context.lineWidth = isSecondaryFeeder ? 1.4 : 2;
     context.beginPath();
     context.moveTo(midX - cos * size - sin * (size * 0.7), midY - sin * size + cos * (size * 0.7));
     context.lineTo(midX + cos * 2, midY + sin * 2);
     context.lineTo(midX - cos * size + sin * (size * 0.7), midY - sin * size - cos * (size * 0.7));
     context.stroke();
 
-    // Route haul distance & throughput status callout:
-    // In dense 8-route Metropolis networks, suppress nominal radial distance boxes
-    // (14.7 km / 15.9 km / 16.6 km / 23.9 km) on healthy feeder routes unless the
-    // route itself is degraded/blocked or directly hovered!
     const routeCount = (renderState.links || []).length;
     const showNominalCorridorPill = stagePlan?.showNominalCorridorPills
       && routeCount <= 4
       && Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y) >= 135;
     const allowAssociatedNominalPill = stagePlan?.showNominalCorridorPills
-      && (isRouteHovered || (!arterialHierarchy && associated));
+      && (isRouteHovered || (!arterialHierarchy && associated && !stagePlan?.industrialFocalSpotlight));
 
     if (
       typeof drawPillLabelFn === "function"

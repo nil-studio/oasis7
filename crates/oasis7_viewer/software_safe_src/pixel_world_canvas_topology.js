@@ -1,5 +1,6 @@
 import { resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
+import { drawMacroOrbitalMineralFacet } from "./pixel_world_visual_craft.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, withSpriteZoomTransform } from "./pixel_world_zoom_lod.js";
 import { drawFacilityBlueprintMicroDetail, drawMacroStrategicFacilityNode, drawMineralBlueprintMicroDetail } from "./pixel_world_zoom_blueprint.js";
@@ -586,6 +587,10 @@ export function drawCrystallineOreFragment(
   const rgb = Array.isArray(patch.color) && patch.color.length >= 3
     ? patch.color
     : (TOPOLOGY_COMPOUND_PALETTE[patch.dominant_compound] || TOPOLOGY_COMPOUND_PALETTE.unknown);
+  if (zoom < 0.82 && !isHovered && !showCompoundTag) {
+    drawMacroOrbitalMineralFacet(context, pt, rgb, false);
+    return;
+  }
   const baseSize = clamp((Number(patch.footprint_cm) || 320000) / 18000, 15, 34) * Math.sqrt(zoom);
   const half = baseSize / 2;
 
