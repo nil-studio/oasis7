@@ -60,8 +60,9 @@ fn copy_cache_tree(from: &Path, to: &Path) {
     }
 }
 fn full_node_restart(stale_cache: bool) {
-    use oasis7_legacy_viewer_host::viewer::{
-        CollectDataCommand, CollectDataRequest, sign_collect_data_auth_proof,
+    use oasis7_client_api::{
+        viewer_auth::sign_collect_data_auth_proof,
+        viewer_protocol::{CollectDataCommand, CollectDataRequest},
     };
     let mut fixture = Fixture::with_controlled_commits(true);
     let root = fixture.root.clone();

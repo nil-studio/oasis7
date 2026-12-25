@@ -4,8 +4,9 @@ use super::*;
 pub(super) fn legacy_seed(
     commit: bool,
 ) -> (Fixture, SubmitIntentRequest<WorldServicePayloadV1>, String) {
-    use oasis7_legacy_viewer_host::viewer::{
-        CollectDataCommand, CollectDataRequest, sign_collect_data_auth_proof,
+    use oasis7_client_api::{
+        viewer_auth::sign_collect_data_auth_proof,
+        viewer_protocol::{CollectDataCommand, CollectDataRequest},
     };
     let fixture = Fixture::with_controlled_commits(true);
     let public = sign_read_request("owner", (), &fixture.owner)

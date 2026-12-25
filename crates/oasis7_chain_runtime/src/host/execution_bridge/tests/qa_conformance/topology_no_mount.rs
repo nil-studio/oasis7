@@ -302,8 +302,9 @@ fn no_mount_application_acceptance() {
     );
     send(&mut stream, serde_json::json!({"type":"request_snapshot"}));
     receive(&mut stream, "snapshot");
-    use oasis7_legacy_viewer_host::viewer::{
-        CollectDataCommand, CollectDataRequest, sign_collect_data_auth_proof,
+    use oasis7_client_api::{
+        viewer_auth::sign_collect_data_auth_proof,
+        viewer_protocol::{CollectDataCommand, CollectDataRequest},
     };
     let (owner, public) = register_owner_session(&mut stream);
     let mut command = CollectDataCommand::Submit {
@@ -485,16 +486,17 @@ fn register_owner_session(stream: &mut BufReader<TcpStream>) -> (String, String)
         .subject_public_key;
     // Establish the player's session through the shipped authenticated protocol,
     // exactly as a normal client does before submitting gameplay.
-    let mut registration = oasis7_legacy_viewer_host::viewer::AuthoritativeSessionRegisterRequest {
-        player_id: "owner-a".into(),
-        public_key: Some(public.clone()),
-        registration_grant: None,
-        auth: None,
-        requested_agent_id: Some("agent-a".into()),
-        force_rebind: false,
-    };
+    let mut registration =
+        oasis7_client_api::viewer_protocol::AuthoritativeSessionRegisterRequest {
+            player_id: "owner-a".into(),
+            public_key: Some(public.clone()),
+            registration_grant: None,
+            auth: None,
+            requested_agent_id: Some("agent-a".into()),
+            force_rebind: false,
+        };
     registration.auth = Some(
-        oasis7_legacy_viewer_host::viewer::sign_session_register_auth_proof(
+        oasis7_client_api::viewer_auth::sign_session_register_auth_proof(
             &registration,
             550,
             &public,

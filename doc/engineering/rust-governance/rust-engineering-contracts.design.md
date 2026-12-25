@@ -300,7 +300,7 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
   1. `oasis7_client_cli` 只使用 `viewer::*`，其 dev 依赖从 chain_runtime 改为新 crate，测试图不再包含整个 host。
   2. 三个 `oasis7_viewer_*` bin 仍留在 chain_runtime 包中，保持 `-p oasis7_chain_runtime --bin` 的约 30 个脚本与工作流入口，以及 `CARGO_BIN_EXE_oasis7_viewer_live` 不变；bin 是否迁移另行评估，不在本试点范围内。
   3. 第 2 片退役 chain_runtime 中重导出 `viewer`、`native_viewer_codec` 的兼容路径。需要改写的有 41 个 host 测试文件、`tests/viewer_{live,offline}_integration.rs`、`tests/local_server_process.rs` 与 3 个 bin 的导入，规模在子 Issue 中估算；同时更新 [world-runtime 设计](../../world-runtime/design.md)中 Legacy Viewer Host 归属和 node/libp2p 转发的现状描述。
-- **测试夹具复用。** `oasis7_chain_runtime` 测试构建经既有 `[dev-dependencies]` 的 `oasis7_legacy_viewer_host/test_tier_required` 边直接复用 `oasis7_legacy_viewer_host::formal_read_fixtures`（生产构建不编译该模块，亦不新增跨 crate 依赖或 feature 令牌）。
+- **测试夹具归属。** `oasis7_chain_runtime` 测试构建通过 crate 私有的 `host/formal_read_fixtures_test_support.rs` 直接组合 `oasis7_runtime::formal_read_fixtures` 与 `oasis7_world_service` 投影根夹具，不再跨 crate 依赖 `oasis7_legacy_viewer_host::formal_read_fixtures`（后者已收敛为 `oasis7_legacy_viewer_host` 内部 `#[cfg(all(test, feature = "test_tier_full"))]` 私有模块）。
 - **不变项。** Viewer HTTP/WebSocket 行为、`ExclusiveDirectoryProcessLock`、存档 codec 字节和授权证明全部不变。
 
 **第二个试点边界：`oasis7_bft_protocol`。**

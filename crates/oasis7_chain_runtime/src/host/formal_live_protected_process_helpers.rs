@@ -197,7 +197,7 @@ pub(super) fn request_for_first_agent(
     world: &WorldIdentity,
 ) -> Result<SubmitIntentRequest<WorldServicePayloadV1>, String> {
     let public_key = hex::encode(owner.verifying_key().to_bytes());
-    let mut action = oasis7_legacy_viewer_host::viewer::GameplayActionRequest {
+    let mut action = oasis7_client_api::viewer_protocol::GameplayActionRequest {
         action_id: oasis7_runtime_world_host::gameplay_actions::ACTION_CLAIM_FIRST_AGENT.into(),
         target_agent_id:
             oasis7_runtime_world_host::gameplay_actions::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
@@ -207,7 +207,7 @@ pub(super) fn request_for_first_agent(
         auth: None,
     };
     action.auth = Some(
-        oasis7_legacy_viewer_host::viewer::sign_gameplay_action_auth_proof(
+        oasis7_client_api::viewer_auth::sign_gameplay_action_auth_proof(
             &action,
             1,
             &public_key,

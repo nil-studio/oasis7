@@ -261,8 +261,9 @@ fn run_inner() {
         })
         .unwrap();
     // A real signed gameplay mutation crosses the same isolated application boundary.
-    use oasis7_legacy_viewer_host::viewer::{
-        CollectDataCommand, CollectDataRequest, sign_collect_data_auth_proof,
+    use oasis7_client_api::{
+        viewer_auth::sign_collect_data_auth_proof,
+        viewer_protocol::{CollectDataCommand, CollectDataRequest},
     };
     let public = sign_read_request("owner", (), &env("PRE2_APP_OWNER"))
         .unwrap()
