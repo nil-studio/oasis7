@@ -449,6 +449,34 @@ fn trusted_and_governed_commands_isolate_dual_instances_and_reject_cross_instanc
     );
 }
 
+fn install_instance_context_bound(
+    world: &mut World,
+    mut catalog: oasis7_wasm_abi::CapabilityCatalogSnapshot,
+    mut ctx: CapabilityInvocationContext,
+) -> oasis7_wasm_abi::CapabilityCatalogSnapshot {
+    let mut probe = world.clone();
+    probe
+        .install_capability_invocation_context(ctx.clone())
+        .expect("probe install instance invocation context");
+    let expected_head = probe
+        .journal()
+        .events
+        .last()
+        .map(|event| event.id)
+        .unwrap_or(0);
+    if catalog.world_head != expected_head {
+        catalog.world_head = expected_head;
+        catalog.snapshot_id = catalog
+            .canonical_hash()
+            .expect("recompute head-bound catalog snapshot hash");
+        ctx.catalog_snapshot_id = catalog.snapshot_id.clone();
+    }
+    world
+        .install_capability_invocation_context(ctx)
+        .expect("install head-bound instance invocation context");
+    catalog
+}
+
 #[test]
 fn trusted_command_executes_and_replays_against_pinned_non_active_version_instance() {
     let mut world = fixture_world();
@@ -535,6 +563,8 @@ fn trusted_command_executes_and_replays_against_pinned_non_active_version_instan
         .expect("register grant for pinned v2 instance");
     install_budget_for_grant(&mut world, &grant_v2, 64);
 
+    let baseline = world.snapshot();
+
     let presenter = CapabilityPresenter {
         presenter_id: PRESENTER_ID.to_string(),
         presenter_kind: "provider".to_string(),
@@ -549,7 +579,7 @@ fn trusted_command_executes_and_replays_against_pinned_non_active_version_instan
             "nonce-pinned-v2",
         )
         .expect("derive context for pinned v2 instance");
-    let baseline = world.snapshot();
+    let catalog_v2 = install_instance_context_bound(&mut world, catalog_v2, ctx_v2);
 
     let response_v2 = prepared_response(
         response_json(json!({
@@ -562,14 +592,7 @@ fn trusted_command_executes_and_replays_against_pinned_non_active_version_instan
     );
     let mut sandbox = RecordingSandbox::default();
     let receipt = world
-        .execute_trusted_module_command_with_context(
-            grant_v2,
-            catalog_v2,
-            response_v2,
-            ctx_v2,
-            &mut (),
-            &mut sandbox,
-        )
+        .execute_trusted_module_command(grant_v2, catalog_v2, response_v2, &mut (), &mut sandbox)
         .expect("execute trusted command on pinned non-active v2 instance");
     assert_eq!(receipt.decision, "accepted");
     assert_eq!(receipt.module_version.as_deref(), Some("2.0.0"));
