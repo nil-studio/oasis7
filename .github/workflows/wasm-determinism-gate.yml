@@ -1159,11 +1159,44 @@ jobs:
                       def counters(tick):
                           return {f:v for f,v in tick.items() if not f.endswith("_ns")}
                       require(counters(h) == counters(b), k)
+                      check_artifact(h, k, row["node_count"])
+              require(("wear_progress" in row) == ("wear_progress" in ref), k)
               if "wear_progress" in ref:
                   for f in ("route","first_height","last_height","first_tick","last_tick","active_rows"):
                       require(row["wear_progress"][f] == ref["wear_progress"][f], (k,f))
                   for f in ("submit_ns","gc_ns","end_to_end_ns"):
                       require(len(row["wear_progress"][f]) == 64, (k,f))
+
+          def paired_rounds(group, key):
+              # A Tick can exclude submission and collection. Keep both clocks
+              # explicit and compute quantiles from aligned whole samples.
+              ref = group["base"][key]
+              complete = "wear_progress" in ref
+              def samples(name):
+                  row = group[name][key]
+                  require("host_ticks" not in row and ("wear_progress" in row) == complete, key)
+                  for f in ("state_root_after","fuel_used_total","pending_fifo_backlog_before",
+                            "pending_fifo_backlog_after","steady_state_ticks"):
+                      require(row[f] == ref[f], (key,f))
+                  tick = row["samples_ns"]
+                  require(len(tick) == ref["steady_state_ticks"] and all(type(t) is int and t > 0 for t in tick), key)
+                  if not complete:
+                      return row
+                  progress = row["wear_progress"]
+                  for f in ("route","first_height","last_height","first_tick","last_tick","active_rows"):
+                      require(progress[f] == ref["wear_progress"][f], (key,f))
+                  end = progress["end_to_end_ns"]
+                  for dt, submit, gc, elapsed in zip(tick,progress["submit_ns"],progress["gc_ns"],end,strict=True):
+                      require(all(type(t) is int and t >= 0 for t in (submit,gc,elapsed)), key)
+                      require(submit + dt + gc <= elapsed, key)
+                  return dict(row, samples_ns=end)
+              def arm(prefix, indices):
+                  return metrics([samples(prefix+i) for i in indices])
+              base, candidate = arm("base","12"), arm("candidate","12")
+              pairs = [arm("candidate",i)["p95_ns"]/arm("base",i)["p95_ns"]-1 for i in "12"]
+              delta = candidate["p95_ns"]/base["p95_ns"]-1
+              return dict(interval="end_to_end" if complete else "tick", base=base, candidate=candidate,
+                          pair_p95=pairs, p95=delta, screen_pass=delta <= -0.05 and max(pairs) < 0)
 
           def dispatch_report(env, runs):
               groups = {"pointer": runs}
@@ -1188,6 +1221,17 @@ jobs:
                                       for arm in ("base","candidate")}
                             for dispatch, group in groups.items()}
               Path("dispatch.json").write_text(json.dumps(out, indent=2))
+              require(sum("wear_progress" in runs["base"][k] for k in keys) == 2, "missing end-to-end pair")
+              rounds = {k:{name:paired_rounds(group,k) for name,group in groups.items()} for k in sorted(keys)}
+              Path("rounds.json").write_text(json.dumps(rounds, indent=2))
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+                  print("### Advancing rounds (untraced, p95 change)", file=output)
+                  print("| Case | Callback | Interval | Pooled | Pair 1 | Pair 2 |", file=output)
+                  print("|---|---|---|---:|---:|---:|", file=output)
+                  for k, entries in rounds.items():
+                      for name, r in entries.items():
+                          values = " | ".join(f"{x:+.2%}" for x in [r["p95"], *r["pair_p95"]])
+                          print(f"| {k} | {name} | {r['interval']} | {values} |", file=output)
 
           def check_transport(runs):
               report = {}

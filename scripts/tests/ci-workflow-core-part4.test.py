@@ -842,6 +842,41 @@ class RulePlanShortTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(tick(1, 0), False)
 
+    def test_advancing_rounds_pair_untraced_totals_and_reject_mixed_intervals(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        compare = self.load_probe(job)["paired_rounds"]
+        def sample(tick, end):
+            progress = dict(route="route", first_height=1, last_height=2, first_tick=1, last_tick=2,
+                            active_rows=2, submit_ns=[1,1], gc_ns=[0,2], end_to_end_ns=[end,end])
+            return dict(samples_ns=[tick,tick], total_wall_ns=2*end, steady_state_ticks=2,
+                        wear_progress=progress, state_root_after="root", fuel_used_total=1,
+                        pending_fifo_backlog_before=1, pending_fifo_backlog_after=1)
+        group = {arm:{"k":sample(10,20)} for arm in ("base","base1","base2")}
+        group.update(candidate1={"k":sample(8,16)}, candidate2={"k":sample(9,18)})
+        result = compare(group,"k")
+        self.assertEqual(result["interval"], "end_to_end")
+        self.assertEqual(result["candidate"]["p95_ns"], 18)
+        self.assertEqual(result["pair_p95"], [16/20-1,18/20-1])
+        self.assertTrue(result["screen_pass"])
+        group["candidate2"]["k"] = sample(9,21)
+        self.assertFalse(compare(group,"k")["screen_pass"])
+        row = group["candidate1"]["k"]
+        for bad in (dict(host_ticks=[]), dict(state_root_after="other"), dict(samples_ns=[8]),
+                    dict(wear_progress=dict(row["wear_progress"], gc_ns=[0])),
+                    dict(wear_progress=dict(row["wear_progress"], end_to_end_ns=[16,10])),
+                    dict(wear_progress=dict(row["wear_progress"], submit_ns=[-1,1]))):
+            group["candidate1"]["k"] = dict(row, **bad)
+            with self.assertRaises(ValueError):
+                compare(group,"k")
+        group["candidate1"]["k"] = row
+        del row["wear_progress"]
+        with self.assertRaises(ValueError):
+            compare(group,"k")
+        for arm in group.values():
+            arm["k"].pop("wear_progress", None)
+        self.assertEqual(compare(group,"k")["interval"], "tick")
+        self.assertEqual(compare(group,"k")["candidate"]["p95_ns"], 9)
+
     def test_artifact_counts_and_nested_intervals_fail_closed(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         check = self.load_probe(job)["check_artifact"]

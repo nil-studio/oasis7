@@ -118,20 +118,26 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         if floor.ordinary_bytes != 0 {
             return self.with_protected_work(*floor, |view| view.charge_work(visits, bytes));
         }
-        // The only inner operation is a debit. Propagate its first error or
-        // panic to the outer poison boundary. Return the guard through the
-        // last poll just like run_protected, including on late cancellation.
-        self.run(|ctx| {
-            floor.check_floor(ctx)?;
-            let held = ctx.memory.borrow_ordinary_zero()?;
-            ctx.check()?;
-            floor.check_work(ctx, visits, bytes)?;
-            let work = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
-            Self::debit_work(work, visits, bytes, 0)?;
-            ctx.check()?;
-            Ok(held)
-        })
-        .map(drop)
+        // Only this debit has access to the page. The cancellation callback
+        // receives no view. Arm the poison latch before its first invocation
+        // so errors and unwinds leave it set without a catch/resume boundary.
+        let unhealthy = self.is_poisoned();
+        self.poisoned = true;
+        if unhealthy {
+            return Err(ControlPageError::Poisoned);
+        }
+        self.poll_cancelled()?;
+        floor.check_floor(self)?;
+        let _held = self.memory.borrow_ordinary_zero()?;
+        self.poll_cancelled()?;
+        floor.check_work(self, visits, bytes)?;
+        let work = self.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+        Self::debit_work(work, visits, bytes, 0)?;
+        // The inner and outer exit polls both see the guard and a spent debit.
+        self.poll_cancelled()?;
+        self.poll_cancelled()?;
+        self.poisoned = false;
+        Ok(())
     }
 
     /// Pay one host allocation and reserve it on the same control page.

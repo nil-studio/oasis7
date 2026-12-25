@@ -471,6 +471,61 @@ fn protected_charge_matches_view_at_each_cancel_and_unwind_boundary() {
 }
 
 #[test]
+fn protected_charge_latches_missing_work_even_if_restored() {
+    let pool = MemoryBudget::new(65536, 4096).unwrap();
+    let mut q = io();
+    let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || panic!("polled")).unwrap();
+    let bound = floor(&ctx, 0);
+    let original = ctx.work.take();
+    assert!(matches!(
+        ctx.charge_protected_work(&bound, 0, 0),
+        Err(ControlPageError::Poisoned)
+    ));
+    ctx.work = original;
+    assert!(matches!(
+        ctx.charge_protected_work(&bound, 0, 0),
+        Err(ControlPageError::Poisoned)
+    ));
+}
+
+#[test]
+fn protected_charge_keeps_earlier_debits_and_latches_a_late_cancel() {
+    for direct in [false, true] {
+        let pool = MemoryBudget::new(65536, 4096).unwrap();
+        let mut q = io();
+        let polls = Cell::new(0);
+        let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || {
+            polls.set(polls.get() + 1);
+            polls.get() == 12
+        })
+        .unwrap();
+        let before = pool.used();
+        let mut bound = floor(&ctx, 0);
+        bound.visits -= 3;
+        bound.work_bytes -= 6;
+        let mut debit = || {
+            if direct {
+                ctx.charge_protected_work(&bound, 1, 2)
+            } else {
+                ctx.with_protected_work(bound, |r| r.charge_work(1, 2))
+            }
+        };
+        debit().unwrap();
+        debit().unwrap();
+        assert!(matches!(
+            debit(),
+            Err(ControlPageError::Value(ValueTreeError::Cancelled))
+        ));
+        assert!(matches!(debit(), Err(ControlPageError::Poisoned)));
+        let left = ctx.work.as_ref().unwrap();
+        assert_eq!(left.visits_remaining, bound.visits);
+        assert_eq!(left.bytes_remaining, bound.work_bytes);
+        assert_eq!(polls.get(), 12);
+        assert_eq!(pool.used(), before);
+    }
+}
+
+#[test]
 fn protected_charge_matches_view_for_exhaustion_and_recovery_pressure() {
     for mode in 0..=12 {
         let run = |direct: bool| {
