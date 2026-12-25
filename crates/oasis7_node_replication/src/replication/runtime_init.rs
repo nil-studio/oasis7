@@ -13,6 +13,7 @@ impl ReplicationRuntime {
 
     #[doc(hidden)]
     pub fn from_config(config: &NodeReplicationConfig, node_id: &str) -> Result<Self, NodeError> {
+        let writer_state_path = config.checked_writer_state_path(node_id)?;
         fs::create_dir_all(&config.root_dir).map_err(|err| NodeError::Replication {
             reason: format!(
                 "create replication root {} failed: {}",
@@ -29,7 +30,7 @@ impl ReplicationRuntime {
         )?;
         let signer = config.signing_keypair()?;
         let mut writer_state =
-            load_json_or_default::<LocalWriterState>(config.writer_state_path(node_id).as_path())?;
+            load_json_or_default::<LocalWriterState>(writer_state_path.as_path())?;
         if writer_state.writer_epoch == 0 {
             writer_state.writer_epoch = DEFAULT_WRITER_EPOCH;
         }

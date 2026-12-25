@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -387,16 +386,8 @@ impl FileMembershipRevocationAlertDeadLetterStore {
 impl MembershipRevocationAlertDeadLetterStore for FileMembershipRevocationAlertDeadLetterStore {
     fn append(&self, record: &MembershipRevocationAlertDeadLetterRecord) -> Result<(), WorldError> {
         let path = self.dead_letter_path(&record.world_id, &record.node_id)?;
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
-
         let line = serde_json::to_string(record)?;
-        let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
-        file.write_all(line.as_bytes())?;
-        file.write_all(b"\n")?;
+        tiered_file_log::append_jsonl_line(path.as_path(), line.as_str())?;
         let archive_path = self.dead_letter_archive_path(&record.world_id, &record.node_id)?;
         self.compact_jsonl_with_archive(
             path.as_path(),
@@ -444,19 +435,11 @@ impl MembershipRevocationAlertDeadLetterStore for FileMembershipRevocationAlertD
         metrics: &MembershipRevocationAlertDeliveryMetrics,
     ) -> Result<(), WorldError> {
         let path = self.delivery_metrics_path(world_id, node_id)?;
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
-
         let line = serde_json::to_string(&FileMembershipRevocationAlertDeliveryMetricsLine {
             exported_at_ms,
             metrics: metrics.clone(),
         })?;
-        let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
-        file.write_all(line.as_bytes())?;
-        file.write_all(b"\n")?;
+        tiered_file_log::append_jsonl_line(path.as_path(), line.as_str())?;
         let archive_path = self.delivery_metrics_archive_path(world_id, node_id)?;
         self.compact_jsonl_with_archive(
             path.as_path(),

@@ -1,5 +1,22 @@
 use super::*;
 
+pub(crate) fn validate_replication_node_id_path_component(
+    node_id: &str,
+) -> Result<&str, NodeError> {
+    if node_id.is_empty()
+        || node_id == "."
+        || node_id == ".."
+        || node_id
+            .chars()
+            .any(|ch| ch == '/' || ch == '\\' || ch == '\0' || ch.is_control())
+    {
+        return Err(NodeError::Replication {
+            reason: format!("invalid replication node_id path component: {node_id:?}"),
+        });
+    }
+    Ok(node_id)
+}
+
 pub fn signing_key_from_hex(private_key_hex: &str) -> Result<SigningKey, NodeError> {
     let private_key = decode_hex_array::<32>(private_key_hex, "replication private key")?;
     Ok(SigningKey::from_bytes(&private_key))
