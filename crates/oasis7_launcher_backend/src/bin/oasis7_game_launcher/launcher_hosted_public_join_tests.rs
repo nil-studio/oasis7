@@ -93,14 +93,9 @@ fn build_gateway_command_wires_provider_backed_env_into_spawn_path() {
 
 #[test]
 fn gateway_does_not_inherit_launcher_credentials_in_any_mode() {
-    for (deployment, diagnostic) in [
-        ("trusted_local_only", false),
-        ("trusted_local_only", true),
-        ("hosted_public_join", false),
-    ] {
+    for deployment in ["trusted_local_only", "hosted_public_join"] {
         let options = CliOptions {
             deployment_mode: deployment.into(),
-            allow_debug_scenario: diagnostic,
             ..CliOptions::default()
         };
         let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);

@@ -309,11 +309,15 @@ jobs:
           server="$RUNNER_TEMP/ecs-native/oasis7_service_gateway"
           "$server" connect --help | grep -F 'ECS hosted Viewer requires authenticated World Service'
           status=0
-          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" diagnose \
-            minimal --allow-debug-scenario --no-web-bind --bind 127.0.0.1:0 \
-            2>"$RUNNER_TEMP/viewer-error" || status=$?
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" connect \
+            --no-web-bind --bind 127.0.0.1:0 >"$RUNNER_TEMP/viewer-error" 2>&1 || status=$?
           test "$status" -eq 1
-          grep -qF 'hosted Viewer requires authenticated world service' "$RUNNER_TEMP/viewer-error"
+          grep -qF 'formal Viewer requires authenticated world service configuration' "$RUNNER_TEMP/viewer-error"
+          status=0
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" diagnose \
+            2>"$RUNNER_TEMP/diagnose-error" || status=$?
+          test "$status" -eq 64
+          grep -qF 'ECS hosted Viewer cannot start a local world' "$RUNNER_TEMP/diagnose-error"
           for profile in implicit explicit; do
             args=()
             if [[ "$profile" == explicit ]]; then args+=(--profile=local); fi

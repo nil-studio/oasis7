@@ -110,7 +110,7 @@ while [[ $# -gt 0 ]]; do
       echo "error: ${1%%=*} was retired; configure an external World Service" >&2
       exit 2
       ;;
-    --scenario*|--generated-world-dir*|--allow-debug-scenario)
+    --scenario*|--generated-world-dir*)
       echo "error: ${1%%=*} is incompatible with active-LLM retention evidence" >&2
       exit 2
       ;;

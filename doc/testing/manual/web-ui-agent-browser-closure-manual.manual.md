@@ -90,16 +90,16 @@ W3 测试世界，核对真实高度 3 提交和重启后高度 4 推进。资�
 
 ## 底层 Viewer Debug 闭环
 
-只在独立调试进程中运行。启动前使用干净的调试环境，不继承 World Service 凭据、managed 路径或正式会话。此入口只用于页面、协议和诊断采样。
+只在独立调试进程中运行。启动前先加载已授权的本地或测试 World Service 环境配置，不复用正式生产会话。此入口只用于页面、协议和诊断采样。
 
 ### 1. 启动 live server
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- diagnose llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- connect --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 无 LLM 场景：
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- diagnose llm_bootstrap --allow-debug-scenario --no-llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- connect --no-llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 ### 2. 启动 Web Viewer

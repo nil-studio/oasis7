@@ -56,20 +56,19 @@ fn route_options(
         if options.chain_node_id.is_some() || options.chain_world_id.is_some() {
             return Err("node and world pins require a provisioned managed local world".into());
         }
-        let offline = options.allow_debug_scenario || !options.generated_world_dir.is_empty();
         if external_service {
-            if offline || !options.scenario.is_empty() {
+            if !options.generated_world_dir.is_empty() || !options.scenario.is_empty() {
                 return Err(
-                    "offline diagnostics require a launch without World Service configuration"
+                    "external World Service rejects local scenario and generated world options"
                         .into(),
                 );
             }
         } else if viewer_deployment_mode_from_options(&options) != DeploymentMode::TrustedLocalOnly
         {
             return Err("hosted launch requires authenticated World Service configuration".into());
-        } else if !options.allow_debug_scenario {
+        } else {
             return Err(format!(
-                "standalone local launch requires an initialized managed world; set {ROOT} and {CONFIG}. For isolated offline diagnostics, use --allow-debug-scenario"
+                "standalone local launch requires an initialized managed world; set {ROOT} and {CONFIG}"
             ));
         }
     }
@@ -79,7 +78,6 @@ fn route_options(
 fn compatible_local_options(options: &CliOptions) -> bool {
     !options.disable_managed_local
         && viewer_deployment_mode_from_options(options) == DeploymentMode::TrustedLocalOnly
-        && !options.allow_debug_scenario
         && options.scenario.is_empty()
         && options.generated_world_dir.is_empty()
         && options.provider_lineage_store.is_empty()
@@ -287,7 +285,7 @@ mod tests {
             vec!["--deployment-mode".into(), "hosted_public_join".into()],
             vec!["--chain-disable".into()],
             vec!["--web-bind".into(), "0.0.0.0:5011".into()],
-            vec!["--allow-debug-scenario".into()],
+            vec!["--scenario".into(), "minimal".into()],
         ] {
             assert!(route_options(&conflict, true, node.clone(), false).is_err());
         }
@@ -297,7 +295,7 @@ mod tests {
             ..local()
         }));
         assert!(!compatible_local_options(&CliOptions {
-            allow_debug_scenario: true,
+            scenario: "minimal".into(),
             ..local()
         }));
     }
@@ -323,24 +321,16 @@ mod tests {
         let external = route_options(&external, false, None, true).unwrap();
         assert!(!external.managed_local);
         assert_eq!(external.provider_lineage_store, "lineage.json");
-        let offline: Vec<_> = args
+        let with_scenario: Vec<_> = args
             .into_iter()
-            .chain(["--allow-debug-scenario".into()])
+            .chain(["--scenario".into(), "minimal".into()])
             .collect();
-        assert!(route_options(&offline, false, None, true).is_err());
-        let options = route_options(&offline, false, None, false).unwrap();
-        assert!(!options.managed_local);
+        assert!(route_options(&with_scenario, false, None, true).is_err());
+        assert!(route_options(&with_scenario, false, None, false).is_err());
         let binary = Path::new("oasis7_service_gateway");
-        let command = build_gateway_command(binary, &options, false, false);
+        let command = build_gateway_command(binary, &external, false, false);
         assert_eq!(command.get_program(), binary.as_os_str());
-        assert_eq!(command.get_args().next().unwrap(), "diagnose");
-        let command = build_gateway_command(binary, &CliOptions::default(), false, false);
         assert_eq!(command.get_args().next().unwrap(), "connect");
-        assert!(
-            !command
-                .get_args()
-                .any(|arg| arg == "--allow-debug-scenario")
-        );
     }
 
     #[test]
@@ -353,7 +343,7 @@ mod tests {
                 ..local()
             },
             CliOptions {
-                allow_debug_scenario: true,
+                scenario: "minimal".into(),
                 ..local()
             },
             CliOptions {

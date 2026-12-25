@@ -70,7 +70,6 @@ fn parse_options_defaults() {
     assert_eq!(options.deployment_mode, DEFAULT_DEPLOYMENT_MODE);
     assert!(options.with_llm);
     assert!(options.auto_play);
-    assert!(!options.allow_debug_scenario);
     assert_eq!(options.generated_world_dir, "");
     assert_eq!(options.provider_lineage_store, "");
     assert_eq!(
@@ -149,7 +148,7 @@ fn parse_options_rejects_generated_world_dir_with_scenario() {
 }
 
 #[test]
-fn parse_options_rejects_llm_bootstrap_without_debug_opt_in() {
+fn parse_options_rejects_llm_bootstrap_and_retired_debug_flag() {
     for scenario in [
         "llm_bootstrap",
         "llm-bootstrap",
@@ -158,26 +157,12 @@ fn parse_options_rejects_llm_bootstrap_without_debug_opt_in() {
         "\tLlM\n",
     ] {
         let err = parse_options(["--scenario", scenario].into_iter())
-            .expect_err("every debug scenario alias should require opt-in");
+            .expect_err("every debug scenario alias must be rejected");
         assert!(err.contains("seeded debug/LLM scenario"));
-        assert!(err.contains("--allow-debug-scenario"));
     }
-}
-
-#[test]
-fn parse_options_accepts_llm_bootstrap_with_debug_opt_in() {
-    for scenario in [
-        "llm_bootstrap",
-        "llm-bootstrap",
-        "llm",
-        " LLM-BOOTSTRAP ",
-        "\tLlM\n",
-    ] {
-        let options = parse_options(["--scenario", scenario, "--allow-debug-scenario"].into_iter())
-            .expect("debug scenario opt-in");
-        assert_eq!(options.scenario, scenario.trim());
-        assert!(options.allow_debug_scenario);
-    }
+    let err = parse_options(["--allow-debug-scenario"].into_iter())
+        .expect_err("retired debug scenario flag must be rejected");
+    assert_eq!(err, "unknown option: --allow-debug-scenario");
 }
 
 #[test]
@@ -401,27 +386,6 @@ fn build_gateway_command_wires_auto_play_flags() {
     let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
     assert!(command.get_args().any(|arg| arg == "--no-auto-play"));
     assert!(!command.get_args().any(|arg| arg == "--auto-play"));
-}
-
-#[test]
-#[expect(
-    clippy::field_reassign_with_default,
-    reason = "Test fixture construction intentionally starts from canonical defaults before overriding scenario-specific fields."
-)]
-fn build_gateway_command_wires_debug_scenario_opt_in() {
-    if !crate::hosted_test_env::with_issuer(None) {
-        return;
-    }
-    let mut options = CliOptions::default();
-    options.scenario = "llm_bootstrap".to_string();
-    options.allow_debug_scenario = true;
-    let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
-    let args: Vec<String> = command
-        .get_args()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect();
-    assert!(args.iter().any(|arg| arg == "llm_bootstrap"));
-    assert!(args.iter().any(|arg| arg == "--allow-debug-scenario"));
 }
 
 #[test]

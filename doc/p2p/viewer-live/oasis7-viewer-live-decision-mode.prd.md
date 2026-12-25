@@ -7,7 +7,7 @@
 
 ## 目标
 
-`oasis7_service_gateway` 默认启用 LLM 决策；`--llm` 是等价的显式开启，`--no-llm` 明确切换到 Script 决策。`connect` 只连接认证 World Service 并拒绝场景参数。`diagnose` 是显式离线诊断，要求 `--allow-debug-scenario`、回环 IP、无 World Service 配置或签名凭据，且禁用 Game API 读取。两者均只提供 Viewer 会话，链节点、release 和 runtime 控制面由 `oasis7_chain_runtime`（通常经 `oasis7_game_launcher`）拥有。
+`oasis7_service_gateway` 默认启用 LLM 决策；`--llm` 是等价的显式开启，`--no-llm` 明确切换到 Script 决策。该网关仅保留 `connect` 子命令，只连接已认证的 World Service 并拒绝本地场景或生成世界目录参数（原离线诊断子命令与调试场景放行开关已下线）。网关只提供 Viewer 会话，链节点、release 和 runtime 控制面由 `oasis7_chain_runtime`（通常经 `oasis7_game_launcher`）拥有。
 
 ## 范围
 

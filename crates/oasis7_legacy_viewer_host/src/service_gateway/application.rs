@@ -35,7 +35,6 @@ struct CliOptions {
     llm_mode: bool,
     deployment_mode: String,
     auto_play: bool,
-    allow_debug_scenario: bool,
     agent_chat_echo: bool,
     major_world_event_visibility: MajorWorldEventVisibilityPermission,
     generated_world_dir: Option<PathBuf>,
@@ -53,7 +52,6 @@ impl Default for CliOptions {
             llm_mode: true,
             deployment_mode: DEFAULT_DEPLOYMENT_MODE.to_string(),
             auto_play: true,
-            allow_debug_scenario: false,
             agent_chat_echo: crate::viewer::runtime_agent_chat_echo_enabled_from_env(),
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             generated_world_dir: None,
@@ -63,7 +61,7 @@ impl Default for CliOptions {
     }
 }
 
-pub(super) fn run_cli(raw_args: &[String], command: &str, diagnostic: bool) {
+pub(super) fn run_cli(raw_args: &[String], command: &str) {
     init_tracing("oasis7_service_gateway");
     if raw_args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print_help(command);
@@ -79,7 +77,7 @@ pub(super) fn run_cli(raw_args: &[String], command: &str, diagnostic: bool) {
         }
     };
 
-    if let Err(reason) = validate_mode(&options, diagnostic) {
+    if let Err(reason) = validate_mode(&options) {
         eprintln!("{reason}");
         process::exit(64);
     }
@@ -89,40 +87,27 @@ pub(super) fn run_cli(raw_args: &[String], command: &str, diagnostic: bool) {
     }
 }
 
-fn validate_mode(options: &CliOptions, diagnostic: bool) -> Result<(), String> {
-    validate_access(options, diagnostic, super::VIEWER_BUILD)
+fn validate_mode(options: &CliOptions) -> Result<(), String> {
+    validate_access(options, super::VIEWER_BUILD)
 }
 
-fn validate_access(
-    options: &CliOptions,
-    diagnostic: bool,
-    build: super::ViewerBuild,
-) -> Result<(), String> {
+fn validate_access(options: &CliOptions, build: super::ViewerBuild) -> Result<(), String> {
     let hosted = options.deployment_mode == "hosted_public_join";
-    if build.hosted_only() && (diagnostic || !hosted) {
+    if build.hosted_only() && !hosted {
         return Err("hosted builds require hosted_public_join service sessions".into());
     }
-    if diagnostic {
-        if !options.allow_debug_scenario || options.game_api_read {
-            return Err("diagnose requires --allow-debug-scenario without Game API access".into());
-        }
-    } else {
-        if options.allow_debug_scenario
-            || options.scenario.is_some()
-            || options.generated_world_dir.is_some()
-        {
-            return Err("connect accepts only an authenticated World Service".into());
-        }
-        if hosted {
-            return Ok(());
-        }
+    if options.scenario.is_some() || options.generated_world_dir.is_some() {
+        return Err("connect accepts only an authenticated World Service".into());
+    }
+    if hosted {
+        return Ok(());
     }
     for addr in std::iter::once(&options.bind_addr).chain(options.web_bind_addr.iter()) {
         if !parse_socket_addr(addr, "local listener")?
             .ip()
             .is_loopback()
         {
-            return Err("diagnostics and trusted_local_only require loopback IP listeners".into());
+            return Err("trusted_local_only requires loopback IP listeners".into());
         }
     }
     Ok(())
@@ -137,7 +122,6 @@ fn run_viewer(options: CliOptions) -> Result<(), GatewayStartError> {
         llm_mode = options.llm_mode,
         deployment_mode = %options.deployment_mode,
         auto_play = options.auto_play,
-        allow_debug_scenario = options.allow_debug_scenario,
         agent_chat_echo = options.agent_chat_echo,
         major_world_event_visibility = ?options.major_world_event_visibility,
         generated_world_dir = ?options.generated_world_dir,
@@ -200,14 +184,10 @@ fn initialize_viewer_server(
         config
     };
     let service = ServiceOptions {
-        allow_debug_scenario: options.allow_debug_scenario,
         generated_world: config.generated_world_dir.is_some(),
         game_api_read: options.game_api_read,
     }
     .load()?;
-    if options.allow_debug_scenario && service.is_some() {
-        return Err("isolated diagnostics reject World Service configuration".into());
-    }
     let (config, game_read_client) = bind_viewer_service(config, service);
     let config = load_provider_bootstrap_authorities(
         config,
@@ -301,9 +281,6 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
             }
             "--no-auto-play" => {
                 options.auto_play = false;
-            }
-            "--allow-debug-scenario" => {
-                options.allow_debug_scenario = true;
             }
             "--agent-chat-echo" => {
                 options.agent_chat_echo = true;
@@ -403,12 +380,10 @@ fn validate_generated_world_options(options: &CliOptions) -> Result<(), String> 
 }
 
 fn validate_debug_scenario_guardrail(options: &CliOptions) -> Result<(), String> {
-    if matches!(options.scenario, Some(WorldScenario::LlmBootstrap))
-        && !options.allow_debug_scenario
-    {
+    if matches!(options.scenario, Some(WorldScenario::LlmBootstrap)) {
         return Err(
             "`llm_bootstrap` is a seeded debug scenario, not a normal playtest or testnet entry; \
-rerun with `--allow-debug-scenario` only for targeted diagnostics, or omit the scenario for the formal release default world"
+omit the scenario and connect to an authenticated World Service"
                 .to_string(),
         );
     }
@@ -458,15 +433,14 @@ fn parse_world_scenario(raw: &str) -> Result<WorldScenario, String> {
 
 fn print_help(command: &str) {
     let offline_help = if super::VIEWER_BUILD.hosted_only() {
-        "ECS hosted Viewer requires authenticated World Service. Offline diagnostics and local worlds are unavailable."
+        "ECS hosted Viewer requires authenticated World Service. Local worlds are unavailable."
     } else {
-        "Isolated offline diagnostics require --allow-debug-scenario."
+        "Connects exclusively to an authenticated World Service (offline diagnostics retired)."
     };
     println!(
-        "Usage: {command} [scenario] [options]\n\n\
-Starts a service session (connect) or an isolated loopback scenario (diagnose).\n\n\
+        "Usage: {command} [options]\n\n\
+Starts an authenticated World Service session (connect).\n\n\
 Options:\n\
-  [scenario]                world scenario (optional; default: {DEFAULT_SCENARIO_LABEL})\n\
   --bind <host:port>        viewer live server bind (default: {DEFAULT_BIND})\n\
   --web-bind <host:port>    direct WebSocket listener bind (default: {DEFAULT_WEB_BIND})\n\
   --no-web-bind             disable direct WebSocket listener\n\
@@ -474,9 +448,8 @@ Options:\n\
   --llm                     enable llm mode (default; required for gameplay)\n\
   --no-llm                  disable llm mode (observer/debug only; gameplay blocked)\n\
   --deployment-mode <mode>  trusted_local_only|hosted_public_join (default: {DEFAULT_DEPLOYMENT_MODE})\n\
-  --auto-play               display synchronized service progress automatically (offline debug may advance locally)\n\
+  --auto-play               display synchronized service progress automatically\n\
   --no-auto-play            pause automatic playback (does not pause canonical service execution)\n\
-  --allow-debug-scenario    allow seeded debug scenarios such as llm_bootstrap\n\
   --agent-chat-echo         accept provider-backed local QA chat with an echo event\n\
   --major-world-event-visibility <policy> explicit audience policy: unknown|public|restricted|denied (default: unknown)\n\
   --generated-world-dir <dir> initialize viewer from generated-world/generated-scenario-world and provenance\n\
@@ -589,16 +562,10 @@ mod tests {
         let path = dir.join("provider-authority.json");
         std::fs::write(&path, serde_json::to_vec(&authority).unwrap()).unwrap();
 
-        let offline = ServiceOptions {
-            allow_debug_scenario: true,
-            ..Default::default()
-        }
-        .configure(None, None)
-        .unwrap();
         let (config, reader) = bind_viewer_service(
             ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
                 .with_world_id("offline-world"),
-            offline,
+            None,
         );
         assert!(reader.is_none());
         assert_eq!(config.world_id, "offline-world");
@@ -634,39 +601,35 @@ mod tests {
     }
 
     #[test]
-    fn gateway_modes_are_disjoint_and_diagnostics_are_loopback_only() {
+    fn connect_rejects_local_world_inputs_and_enforces_loopback_for_trusted_local() {
         let plain = CliOptions::default();
-        validate_mode(&plain, false).unwrap();
-        assert!(validate_mode(&plain, true).is_err());
-        let mut offline = CliOptions {
-            allow_debug_scenario: true,
-            ..plain
+        validate_mode(&plain).unwrap();
+        let with_scenario = CliOptions {
+            scenario: Some(WorldScenario::Minimal),
+            ..plain.clone()
         };
-        assert!(validate_mode(&offline, false).is_err());
-        validate_mode(&offline, true).unwrap();
-        offline.web_bind_addr = Some("[::]:8000".into());
-        assert!(validate_mode(&offline, true).is_err());
-        offline.web_bind_addr = None;
-        offline.bind_addr = "0.0.0.0:9000".into();
-        assert!(validate_mode(&offline, true).is_err());
+        assert!(validate_mode(&with_scenario).is_err());
+        let mut public_bind = plain;
+        public_bind.web_bind_addr = Some("[::]:8000".into());
+        assert!(validate_mode(&public_bind).is_err());
+        public_bind.web_bind_addr = None;
+        public_bind.bind_addr = "0.0.0.0:9000".into();
+        assert!(validate_mode(&public_bind).is_err());
     }
 
     #[test]
     fn only_hosted_service_sessions_can_bind_public_listeners() {
         use super::super::ViewerBuild;
         let mut options = CliOptions::default();
-        assert!(validate_access(&options, false, ViewerBuild::HostedOnly).is_err());
+        assert!(validate_access(&options, ViewerBuild::HostedOnly).is_err());
         options.web_bind_addr = Some("[::]:8000".into());
-        assert!(validate_mode(&options, false).is_err());
+        assert!(validate_mode(&options).is_err());
         options.web_bind_addr = None;
         options.bind_addr = "0.0.0.0:9000".into();
-        assert!(validate_mode(&options, false).is_err());
+        assert!(validate_mode(&options).is_err());
         options.deployment_mode = "hosted_public_join".into();
-        validate_mode(&options, false).unwrap();
-        validate_access(&options, false, ViewerBuild::HostedOnly).unwrap();
-        options.allow_debug_scenario = true;
-        assert!(validate_mode(&options, true).is_err());
-        assert!(validate_access(&options, true, ViewerBuild::HostedOnly).is_err());
+        validate_mode(&options).unwrap();
+        validate_access(&options, ViewerBuild::HostedOnly).unwrap();
     }
 
     #[test]
@@ -682,7 +645,6 @@ mod tests {
             MajorWorldEventVisibilityPermission::Unknown
         );
         assert!(options.auto_play);
-        assert!(!options.allow_debug_scenario);
         assert_eq!(options.generated_world_dir, None);
         assert_eq!(options.provider_lineage_store, None);
         assert!(options.provider_backed_bootstrap_authority_paths.is_empty());
@@ -699,7 +661,6 @@ mod tests {
                 "127.0.0.1:6300",
                 "--llm",
                 "--auto-play",
-                "--allow-debug-scenario",
                 "--agent-chat-echo",
                 "--deployment-mode",
                 "hosted_public_join",
@@ -720,7 +681,6 @@ mod tests {
         assert!(options.llm_mode);
         assert_eq!(options.deployment_mode, "hosted_public_join");
         assert!(options.auto_play);
-        assert!(options.allow_debug_scenario);
         assert!(options.agent_chat_echo);
         assert_eq!(
             options.major_world_event_visibility,
@@ -884,7 +844,7 @@ mod tests {
             "--chain-status-bind",
             "--chain-execution-world-dir",
         ] {
-            let err = parse_options(["--allow-debug-scenario", flag, "127.0.0.1:7123"].into_iter())
+            let err = parse_options([flag, "127.0.0.1:7123"].into_iter())
                 .expect_err("node source must not be accepted");
             assert!(err.contains(flag));
         }
@@ -924,29 +884,24 @@ mod tests {
     }
 
     #[test]
-    fn parse_options_enforces_explicit_opt_in_for_debug_scenarios() {
+    fn parse_options_rejects_debug_scenarios_and_retired_debug_flag() {
         let err = parse_options(["llm_bootstrap"].into_iter())
-            .expect_err("debug scenario requires an explicit opt-in");
+            .expect_err("debug scenario must be rejected");
         assert!(err.contains("seeded debug scenario"), "{err}");
-        assert!(err.contains("--allow-debug-scenario"), "{err}");
-
-        let llm = parse_options(["llm_bootstrap", "--allow-debug-scenario"].into_iter())
-            .expect("llm_bootstrap debug scenario opt-in");
-        assert_eq!(llm.scenario, Some(WorldScenario::LlmBootstrap));
-        assert!(llm.allow_debug_scenario);
+        let flag_err = parse_options(["--allow-debug-scenario"].into_iter())
+            .expect_err("retired debug scenario flag must be rejected");
+        assert_eq!(flag_err, "unknown option: --allow-debug-scenario");
     }
 
     #[test]
     fn parse_options_rejects_retired_seeded_debug_scenarios() {
         for retired in ["governance_vote_quote", "smelter_affordability"] {
-            for args in [&[retired][..], &[retired, "--allow-debug-scenario"][..]] {
-                let err = parse_options(args.iter().copied())
-                    .expect_err("retired seeded debug scenario must be rejected");
-                assert!(
-                    err.contains(&format!("unknown scenario `{retired}`")),
-                    "{err}"
-                );
-            }
+            let err = parse_options([retired].into_iter())
+                .expect_err("retired seeded debug scenario must be rejected");
+            assert!(
+                err.contains(&format!("unknown scenario `{retired}`")),
+                "{err}"
+            );
         }
     }
 
