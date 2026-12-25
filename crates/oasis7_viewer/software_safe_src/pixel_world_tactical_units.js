@@ -552,7 +552,8 @@ export function drawTacticalAgentUnit(
         : (health.atDegradedDepot ? "rgba(42, 20, 10, 0.92)" : "rgba(10, 18, 28, 0.9)"),
     });
     const privateCallsign = resolveOwnerRoverCallsign(agent?.id);
-    if (privateCallsign && zoomProfile.showCallsignPills) {
+    const hasFoldedSquadronTag = String(readableLabel || "").includes(" · +");
+    if (privateCallsign && zoomProfile.showCallsignPills && !hasFoldedSquadronTag) {
       drawPillLabelFn(context, formatCallsignDisplay(privateCallsign, isZh), point.x, Math.round(point.y + (h / 2 + 12) * s), {
         borderColor: "rgba(251, 191, 36, 0.76)",
         textColor: "#fde68a",

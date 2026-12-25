@@ -358,7 +358,7 @@ export function PixelWorldCanvasRenderer(props) {
           >
             +
           </button>
-          <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} onSetZoom={props.onSetZoom} onFitWorld={props.onFitWorld} />
+          <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} renderState={props.renderState} onSetZoom={props.onSetZoom} onFitWorld={props.onFitWorld} />
           <button
             type="button"
             class="pixel-world-canvas__camera-reset"

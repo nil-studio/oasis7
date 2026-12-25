@@ -1,4 +1,5 @@
 import { resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
+import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, withSpriteZoomTransform } from "./pixel_world_zoom_lod.js";
 import { drawFacilityBlueprintMicroDetail, drawMacroStrategicFacilityNode, drawMineralBlueprintMicroDetail } from "./pixel_world_zoom_blueprint.js";
@@ -845,6 +846,30 @@ export function drawTacticalScaleRuler(
   context.fillStyle = "#7dd3fc";
   context.textAlign = "center";
   context.fillText(magText, magLeft + (magW - 4) / 2, top + boxH / 2 + 0.5);
+
+  // Development stage telemetry chip docked right beside the Vernier scale ruler
+  const hasStageEntities = ((renderState?.locations?.length || 0) + (renderState?.agents?.length || 0)) > 0;
+  if (hasStageEntities) {
+    const stageInfo = resolveWorldDevelopmentStage(renderState, isZh);
+    const stageText = `⬡ ${stageInfo.upperLabel}`;
+    context.font = "700 9.8px 'JetBrains Mono', 'Noto Sans SC', system-ui, sans-serif";
+    const stageTextW = typeof context.measureText === "function"
+      ? context.measureText(stageText).width
+      : stageText.length * 6.5;
+    const stageBoxW = Math.ceil(stageTextW + 14);
+    const stageLeft = left + boxW + 5;
+    context.fillStyle = stageInfo.chipBg;
+    context.fillRect(stageLeft, top, stageBoxW, boxH);
+    if (typeof context.strokeRect === "function") {
+      context.strokeStyle = stageInfo.chipBorder;
+      context.lineWidth = 1;
+      context.strokeRect(stageLeft + 0.5, top + 0.5, stageBoxW - 1, boxH - 1);
+    }
+    context.fillStyle = stageInfo.chipText;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(stageText, stageLeft + stageBoxW / 2, top + boxH / 2 + 0.5);
+  }
 
   const survey = resolveSurveyTarget(renderState, width, height, cameraState, pointerPoint, hoverSelection);
   if (survey && width >= 640 && height >= 420) {
