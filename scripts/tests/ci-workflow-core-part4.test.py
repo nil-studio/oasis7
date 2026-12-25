@@ -893,6 +893,15 @@ class RulePlanShortTests(unittest.TestCase):
                    pending_fifo_backlog_before=1, pending_fifo_backlog_after=0, samples_ns=[10]*64,
                    wear_progress=progress, worker_ticks=[tick]*64, host_ticks=[h]*64)
         check(row,257,1,True,True)
+        graph = dict(row)
+        del graph["wear_progress"]
+        clock = dict(progress,route=row["mode"],active_rows=[257]*64,gc_ns=[0]*63+[2])
+        graph["graph_progress"] = clock
+        check(graph,257,1,False,True)
+        for bad in (row,dict(graph,wear_progress=progress),dict(graph,graph_progress=dict(clock,active_rows=[256]*64)),
+                    dict(graph,graph_progress=dict(clock,gc_ns=progress["gc_ns"]))):
+            with self.assertRaises(ValueError):
+                check(bad,257,1,False,True)
         for bad in (dict(row_count=256), dict(batch_rows=257), dict(pending_fifo_backlog_after=1),
                     dict(worker_ticks=[tick]*63+[dict(tick,calls=1,spawns=1)]),
                     dict(host_ticks=[h]*63+[dict(h,direct_charge=False)]),
@@ -903,6 +912,36 @@ class RulePlanShortTests(unittest.TestCase):
                     dict(wear_progress=dict(progress,end_to_end_ns=[11]*64))):
             with self.assertRaises(ValueError):
                 check(dict(row,**bad),257,1,True,True)
+
+    def test_direct_sizing_keeps_debits_fixed_and_checks_the_measured_arm(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        scope = self.load_probe(job)
+        check = scope["check_sizing_arm"]
+        scope["direct_sizing"] = True
+        for candidate in (False, True):
+            h = dict(batches=2, direct_charge=True, fast_sizing=candidate)
+            check(h,candidate,"ok")
+            for bad in (dict(h,direct_charge=False),dict(h,fast_sizing=not candidate),
+                        dict(h,batches=0),dict(batches=1,direct_charge=True)):
+                with self.assertRaises(ValueError):
+                    check(bad,candidate,"bad")
+        scope["direct_sizing"] = False
+        with self.assertRaises(ValueError):
+            check(h,True,"unexpected")
+        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        for sizing,charge in (("true","true"),("true","false"),("false","true")):
+            for name in ("base","base1","candidate1","candidate2","base2","candidate"):
+                flags = subprocess.check_output(["bash","-c",
+                    'measure() { local name=$1; shift\n' + block + '\n printf "%s\\n" "$@"; }\nmeasure "$1"',"_",name],
+                    text=True,env=dict(os.environ,SIZING=sizing,CHARGE=charge,RESERVE="false",ADAPTER="false")).splitlines()
+                expected = []
+                if sizing == "true":
+                    expected.append("--setenv=OASIS7_BENCH_REQUEST_SIZING=" +
+                                    ("fast" if name.startswith("candidate") else "stream"))
+                if charge == "true":
+                    expected.append("--setenv=OASIS7_BENCH_PROTECTED_CHARGE=" +
+                                    ("direct" if sizing == "true" or name.startswith("candidate") else "view"))
+                self.assertEqual(flags,expected)
 
     def test_preparation_adapter_requires_direct_debits_and_observed_arm(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
@@ -1015,7 +1054,7 @@ class RulePlanShortTests(unittest.TestCase):
                 self.assertEqual(binary == 'original', not name.startswith('floor-'))
                 self.assertEqual('--setenv=OASIS7_BENCH_WEAR_AOT=1' in flags, 'candidate' in name)
 
-        for sizing, charge in [('false','false'), ('true','false'), ('false','true')]:
+        for sizing, charge in itertools.product(("true","false"), repeat=2):
             env = {**os.environ, 'HOST_FLOOR': 'false', 'CATALOG': 'true', 'SIZING': sizing, 'CHARGE': charge}
             result = subprocess.run(['bash', '-c', mock + block], text=True, capture_output=True, env=env, check=True)
             lines = result.stdout.splitlines()

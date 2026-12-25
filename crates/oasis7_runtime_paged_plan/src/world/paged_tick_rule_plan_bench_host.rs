@@ -53,6 +53,8 @@ pub struct HostTick {
     #[serde(skip_serializing_if = "Option::is_none")]
     direct_charge: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    fast_sizing: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     inline_adapter: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     paired_reserve: Option<bool>,
@@ -90,17 +92,22 @@ pub fn configure_sizing() -> SizingArm {
     }
     if let Some(arm) = std::env::var_os("OASIS7_BENCH_PROTECTED_CHARGE") {
         assert!(arm == "direct" || arm == "view");
-        assert!(SIZING.get().is_none());
+        if SIZING.get().is_some() {
+            assert_eq!(arm, "direct");
+            assert!(std::env::var_os("OASIS7_BENCH_ADVANCING_BOUNDARY").is_some());
+        }
         assert!(CHARGE.replace(Some(arm == "direct")).is_none());
         eprintln!("protected-charge={}", arm.to_string_lossy());
     }
     if let Some(arm) = std::env::var_os("OASIS7_BENCH_PROTECTED_RESERVE") {
+        assert!(SIZING.get().is_none());
         assert!(arm == "split" || arm == "paired");
         assert_eq!(CHARGE.get(), Some(true));
         assert!(RESERVE.replace(Some(arm == "paired")).is_none());
         eprintln!("protected-reserve={}", arm.to_string_lossy());
     }
     if let Some(arm) = std::env::var_os("OASIS7_BENCH_PREPARATION_ADAPTER") {
+        assert!(SIZING.get().is_none());
         assert!(arm == "scoped" || arm == "inline");
         assert_eq!(CHARGE.get(), Some(true));
         assert!(RESERVE.get().is_none());
@@ -151,7 +158,16 @@ pub fn record_reserve_arm(paired: bool) {
 }
 
 pub fn fast_sizing() -> bool {
-    SIZING.get() == Some(true)
+    let fast = SIZING.get() == Some(true);
+    // Mark the sizing decision at each actual request, not at configuration.
+    if SIZING.get().is_some() && CHARGE.get().is_some() {
+        ACTIVE.with_borrow_mut(|slot| {
+            if let Some(tick) = slot {
+                assert_eq!(*tick.fast_sizing.get_or_insert(fast), fast);
+            }
+        });
+    }
+    fast
 }
 
 #[derive(Clone, Debug)]
@@ -373,6 +389,23 @@ mod tests {
         assert_eq!(ticks[0].evidence_digest, Some([7; 32]));
         assert_eq!(ticks[0].prefix_root, "root");
         assert!(Capture::begin().finish().evidence_digest.is_none());
+    }
+
+    #[test]
+    fn combined_sizing_only_marks_observed_requests() {
+        let _arm = SizingArm(PhantomData);
+        CHARGE.set(Some(true));
+        for fast in [true, false] {
+            SIZING.set(Some(fast));
+            assert_eq!(Capture::begin().finish().fast_sizing, None);
+            let capture = Capture::begin();
+            assert!(direct_charge());
+            assert_eq!(fast_sizing(), fast);
+            assert_eq!(fast_sizing(), fast);
+            let tick = capture.finish();
+            assert_eq!(tick.direct_charge, Some(true));
+            assert_eq!(tick.fast_sizing, Some(fast));
+        }
     }
 
     #[test]
