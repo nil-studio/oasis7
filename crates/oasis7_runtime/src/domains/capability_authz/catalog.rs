@@ -201,15 +201,15 @@ impl World {
             {
                 continue;
             }
-            self.verify_issuer(&grant)?;
-            self.verify_live_revocation(&grant)?;
-            self.verify_parent_chain(&grant)?;
-            self.verify_capability_catalog_audience(&grant)?;
             if grant.scope.object_kind != "command"
                 || !matches!(grant.scope.operation.as_str(), "execute" | "invoke")
             {
                 continue;
             }
+            self.verify_issuer(&grant)?;
+            self.verify_live_revocation(&grant)?;
+            self.verify_parent_chain(&grant)?;
+            self.verify_capability_catalog_audience(&grant)?;
             grants.push(grant);
         }
         if grants.is_empty() {

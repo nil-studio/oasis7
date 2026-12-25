@@ -513,7 +513,7 @@ pub(crate) fn indexed_dual_instance_pinned_version_fixture() -> (
         session_id: Some("provider-session-1".into()),
         attestation_ref: None,
     };
-    let (catalog_b, ctx_b) = world
+    let (mut catalog_b, mut ctx_b) = world
         .capability_context_for_agent_on_instance(
             "agent-7",
             "inst-b",
@@ -521,13 +521,28 @@ pub(crate) fn indexed_dual_instance_pinned_version_fixture() -> (
             "nonce-paged-inst-b",
         )
         .unwrap();
+    let mut probe = world.clone();
+    probe
+        .install_capability_invocation_context(ctx_b.clone())
+        .unwrap();
+    let expected_head = probe
+        .journal()
+        .events
+        .last()
+        .map(|event| event.id)
+        .unwrap_or(0);
+    if catalog_b.world_head != expected_head {
+        catalog_b.world_head = expected_head;
+        catalog_b.snapshot_id = catalog_b.canonical_hash().unwrap();
+        ctx_b.catalog_snapshot_id = catalog_b.snapshot_id.clone();
+    }
     world.install_capability_invocation_context(ctx_b).unwrap();
     let response_b = super::capability_grant_v2::prepared_response(
         super::capability_grant_v2::response_json(json!({
             "response_nonce": "nonce-paged-inst-b",
+            "presenter": { "session_id": "provider-session-1" },
             "audience": { "target_kind": "module_instance", "target_id": "inst-b" },
-            "selected_entry": { "module_version": "2.0.0" },
-            "command": { "module_version": "2.0.0" }
+            "selected_entry": { "module_version": "2.0.0" }
         })),
         &catalog_b,
     );

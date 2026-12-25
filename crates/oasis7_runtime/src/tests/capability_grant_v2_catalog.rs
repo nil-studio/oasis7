@@ -189,15 +189,76 @@ fn trusted_and_governed_commands_isolate_dual_instances_and_reject_cross_instanc
         attestation_ref: None,
     };
 
+    fn install_instance_context_bound(
+        world: &mut World,
+        mut catalog: oasis7_wasm_abi::CapabilityCatalogSnapshot,
+        mut ctx: CapabilityInvocationContext,
+    ) -> oasis7_wasm_abi::CapabilityCatalogSnapshot {
+        let mut probe = world.clone();
+        probe
+            .install_capability_invocation_context(ctx.clone())
+            .expect("probe install instance invocation context");
+        let expected_head = probe
+            .journal()
+            .events
+            .last()
+            .map(|event| event.id)
+            .unwrap_or(0);
+        if catalog.world_head != expected_head {
+            catalog.world_head = expected_head;
+            catalog.snapshot_id = catalog
+                .canonical_hash()
+                .expect("recompute head-bound catalog snapshot hash");
+            ctx.catalog_snapshot_id = catalog.snapshot_id.clone();
+        }
+        world
+            .install_capability_invocation_context(ctx)
+            .expect("install head-bound instance invocation context");
+        catalog
+    }
+
     // Multi-instance projection enumerates both audiences deterministically.
     let projected = world
         .capability_contexts_for_agent(SUBJECT_ID, presenter.clone(), "dual-turn")
         .expect("project per-instance capability catalogs for dual-instance agent");
     assert_eq!(projected.len(), 2);
     assert_eq!(projected[0].0.audience.target_id.as_deref(), Some("inst-a"));
+    assert_eq!(projected[0].1.response_nonce, "dual-turn:instance:inst-a");
     assert_eq!(projected[1].0.audience.target_id.as_deref(), Some("inst-b"));
+    assert_eq!(projected[1].1.response_nonce, "dual-turn:instance:inst-b");
 
-    // Derive and install explicit per-instance contexts for inst-a (turn 1) and inst-b (turn 1).
+    // World-scoped grant is rejected as ambiguous when two active instances exist.
+    let mut never_called = RecordingSandbox::default();
+    {
+        let mut world_ambig = world.clone();
+        let world_grant = signed_grant(grant_json(json!({
+            "grant_nonce": "ambiguous-world-grant"
+        })));
+        install_budget_for_grant(&mut world_ambig, &world_grant, 128);
+        let (world_cat, world_resp) = prepared_invocation(
+            &world_ambig,
+            &world_grant,
+            catalog_json(json!({})),
+            response_json(json!({ "response_nonce": "nonce-world-ambiguous" })),
+        );
+        install_invocation_context(&mut world_ambig, &world_grant, &world_cat, &world_resp);
+        assert!(
+            world_ambig
+                .execute_trusted_module_command(
+                    world_grant,
+                    world_cat,
+                    world_resp,
+                    &mut (),
+                    &mut never_called,
+                )
+                .is_err()
+        );
+        assert_eq!(never_called.calls, 0);
+    }
+
+    let baseline_snapshot = world.snapshot();
+
+    // Derive and install explicit per-instance context for inst-a (turn 1).
     let (cat_a1, ctx_a1) = world
         .capability_context_for_agent_on_instance(
             SUBJECT_ID,
@@ -206,9 +267,7 @@ fn trusted_and_governed_commands_isolate_dual_instances_and_reject_cross_instanc
             "nonce-inst-a-1",
         )
         .expect("derive context for inst-a");
-    world
-        .install_capability_invocation_context(ctx_a1.clone())
-        .expect("install context for inst-a");
+    let cat_a1 = install_instance_context_bound(&mut world, cat_a1, ctx_a1);
     let resp_a1 = prepared_response(
         response_json(json!({
             "response_nonce": "nonce-inst-a-1",
@@ -221,7 +280,6 @@ fn trusted_and_governed_commands_isolate_dual_instances_and_reject_cross_instanc
     // Cross-instance audience mismatch (grant_a presented for inst-b response) fails closed before sandbox.
     let mut mismatched_resp = resp_a1.clone();
     mismatched_resp.audience.target_id = Some("inst-b".to_string());
-    let mut never_called = RecordingSandbox::default();
     assert!(
         world
             .execute_trusted_module_command(
@@ -234,33 +292,6 @@ fn trusted_and_governed_commands_isolate_dual_instances_and_reject_cross_instanc
             .is_err()
     );
     assert_eq!(never_called.calls, 0);
-
-    // World-scoped grant is rejected as ambiguous when two active instances exist.
-    let world_grant = signed_grant(grant_json(json!({
-        "grant_nonce": "ambiguous-world-grant"
-    })));
-    install_budget_for_grant(&mut world, &world_grant, 128);
-    let (world_cat, world_resp) = prepared_invocation(
-        &world,
-        &world_grant,
-        catalog_json(json!({})),
-        response_json(json!({ "response_nonce": "nonce-world-ambiguous" })),
-    );
-    install_invocation_context(&mut world, &world_grant, &world_cat, &world_resp);
-    assert!(
-        world
-            .execute_trusted_module_command(
-                world_grant,
-                world_cat,
-                world_resp,
-                &mut (),
-                &mut never_called,
-            )
-            .is_err()
-    );
-    assert_eq!(never_called.calls, 0);
-
-    let baseline_snapshot = world.snapshot();
 
     // Execute inst-a -> b"a-state-1", then inst-b -> b"b-state-1", then inst-a (via governed lane) -> b"a-state-2".
     let mut sandbox = StatefulCaptureSandbox {
@@ -284,9 +315,7 @@ fn trusted_and_governed_commands_isolate_dual_instances_and_reject_cross_instanc
             "nonce-inst-b-1",
         )
         .expect("derive context for inst-b");
-    world
-        .install_capability_invocation_context(ctx_b1)
-        .expect("install context for inst-b");
+    let cat_b1 = install_instance_context_bound(&mut world, cat_b1, ctx_b1);
     let resp_b1 = prepared_response(
         response_json(json!({
             "response_nonce": "nonce-inst-b-1",
@@ -305,9 +334,7 @@ fn trusted_and_governed_commands_isolate_dual_instances_and_reject_cross_instanc
     let (cat_a2, ctx_a2) = world
         .capability_context_for_agent_on_instance(SUBJECT_ID, "inst-a", presenter, "nonce-inst-a-2")
         .expect("derive second context for inst-a");
-    world
-        .install_capability_invocation_context(ctx_a2)
-        .expect("install second context for inst-a");
+    let cat_a2 = install_instance_context_bound(&mut world, cat_a2, ctx_a2);
     let resp_a2 = prepared_response(
         response_json(json!({
             "response_nonce": "nonce-inst-a-2",
@@ -550,9 +577,6 @@ fn trusted_command_executes_and_replays_against_pinned_non_active_version_instan
             "nonce-pinned-v2",
         )
         .expect("derive context for pinned v2 instance");
-    world
-        .install_capability_invocation_context(ctx_v2)
-        .expect("install context for pinned v2 instance");
     let baseline = world.snapshot();
 
     let response_v2 = prepared_response(
@@ -560,14 +584,20 @@ fn trusted_command_executes_and_replays_against_pinned_non_active_version_instan
             "response_nonce": "nonce-pinned-v2",
             "presenter": { "session_id": "provider-session-v2" },
             "audience": { "target_kind": "module_instance", "target_id": "inst-v2" },
-            "selected_entry": { "module_version": "2.0.0" },
-            "command": { "module_version": "2.0.0" }
+            "selected_entry": { "module_version": "2.0.0" }
         })),
         &catalog_v2,
     );
     let mut sandbox = RecordingSandbox::default();
     let receipt = world
-        .execute_trusted_module_command(grant_v2, catalog_v2, response_v2, &mut (), &mut sandbox)
+        .execute_trusted_module_command_with_context(
+            grant_v2,
+            catalog_v2,
+            response_v2,
+            ctx_v2,
+            &mut (),
+            &mut sandbox,
+        )
         .expect("execute trusted command on pinned non-active v2 instance");
     assert_eq!(receipt.decision, "accepted");
     assert_eq!(receipt.module_version.as_deref(), Some("2.0.0"));
