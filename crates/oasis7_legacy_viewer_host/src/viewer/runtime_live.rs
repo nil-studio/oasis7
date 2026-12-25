@@ -144,8 +144,6 @@ mod runtime_script;
 mod safe_alternative;
 mod schedule_recipe_quote;
 mod session_policy;
-#[path = "runtime_live/smelter_affordability_debug.rs"]
-mod smelter_affordability_debug;
 mod snapshot_privacy;
 #[path = "runtime_live/social_quote.rs"]
 mod social_quote;
@@ -294,7 +292,6 @@ pub struct ViewerRuntimeLiveServer {
     prompt_control_authority: PromptControlRuntimeAuthority,
     hosted_local_mock_test_lane_active: bool,
     authoritative_recovery_write_fence: Option<String>,
-    smelter_affordability_debug_agent_id: Option<String>,
     owner_acknowledged_event_seq: BTreeMap<(String, u64, String, String), u64>,
     #[cfg(test)]
     recovery_fault_injection: Option<recovery::RuntimeRecoveryFaultInjection>,
@@ -543,7 +540,6 @@ impl ViewerRuntimeLiveServer {
             prompt_control_authority,
             hosted_local_mock_test_lane_active,
             authoritative_recovery_write_fence: None,
-            smelter_affordability_debug_agent_id: None,
             owner_acknowledged_event_seq: BTreeMap::new(),
             #[cfg(test)]
             recovery_fault_injection: None,

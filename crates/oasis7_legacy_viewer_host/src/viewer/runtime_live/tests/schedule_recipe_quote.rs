@@ -1,5 +1,70 @@
 use super::*;
 
+fn seed_test_smelter_factory(server: &mut ViewerRuntimeLiveServer) -> Result<(), String> {
+    let agent_id = server
+        .world
+        .state()
+        .agents
+        .keys()
+        .next()
+        .cloned()
+        .ok_or_else(|| "test smelter fixture requires a seeded runtime agent".to_string())?;
+    server
+        .world
+        .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, 100)
+        .map_err(|err| format!("seed smelter electricity failed: {err:?}"))?;
+    server
+        .world
+        .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, 100)
+        .map_err(|err| format!("seed smelter data failed: {err:?}"))?;
+    let build = crate::viewer::gameplay_actions::runtime_factory_build_action(
+        agent_id.as_str(),
+        "site-smelter",
+        crate::viewer::FACTORY_SMELTER_MK1,
+        crate::viewer::FACTORY_SMELTER_MK1,
+    )
+    .ok_or_else(|| "test smelter fixture could not construct smelter build action".to_string())?;
+    server.world.submit_action(build);
+    server
+        .world
+        .step()
+        .map_err(|err| format!("test smelter build failed: {err:?}"))?;
+    if !server.world.has_factory(crate::viewer::FACTORY_SMELTER_MK1) {
+        server
+            .world
+            .step()
+            .map_err(|err| format!("test smelter build settlement failed: {err:?}"))?;
+    }
+    if !server.world.has_factory(crate::viewer::FACTORY_SMELTER_MK1) {
+        return Err("test smelter fixture did not build the smelter".to_string());
+    }
+    let smelter_ledger = crate::runtime::MaterialLedgerId::site("site-smelter");
+    for (material, amount) in [("iron_ore", 8), ("carbon_fuel", 2)] {
+        server
+            .world
+            .set_ledger_material_balance(smelter_ledger.clone(), material, amount)
+            .map_err(|err| format!("seed smelter recipe material failed: {err:?}"))?;
+    }
+    server.world.submit_action(RuntimeAction::ClaimStarterOc {
+        agent_id: agent_id.clone(),
+        player_id: "test-smelter-fixture-player".to_string(),
+        public_key: None,
+    });
+    server
+        .world
+        .step()
+        .map_err(|err| format!("seed starter OC failed: {err:?}"))?;
+    server
+        .world
+        .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Electricity, 0)
+        .map_err(|err| format!("drain fixture electricity failed: {err:?}"))?;
+    server
+        .world
+        .set_agent_resource_balance(agent_id.as_str(), ResourceKind::Data, 0)
+        .map_err(|err| format!("drain fixture data failed: {err:?}"))?;
+    Ok(())
+}
+
 fn signed_schedule_recipe_quote_request(
     factory_id: &str,
     recipe_id: &str,
@@ -55,9 +120,7 @@ fn runtime_schedule_recipe_quote_is_authenticated_read_only_and_exposes_player_p
         public_key.as_str(),
         private_key.as_str(),
     );
-    server
-        .seed_smelter_affordability_debug_scenario()
-        .expect("seed smelter factory");
+    seed_test_smelter_factory(&mut server).expect("seed smelter factory");
     server
         .world
         .set_agent_resource_balance(
@@ -246,9 +309,7 @@ fn runtime_schedule_recipe_quote_uses_factory_site_materials_not_global_stock() 
         public_key.as_str(),
         private_key.as_str(),
     );
-    server
-        .seed_smelter_affordability_debug_scenario()
-        .expect("seed smelter factory");
+    seed_test_smelter_factory(&mut server).expect("seed smelter factory");
     server
         .world
         .set_agent_resource_balance(
@@ -370,9 +431,7 @@ fn runtime_schedule_recipe_quote_enforces_owner_power_auth_alias_and_material_ga
         public_key.as_str(),
         private_key.as_str(),
     );
-    server
-        .seed_smelter_affordability_debug_scenario()
-        .expect("seed smelter factory");
+    seed_test_smelter_factory(&mut server).expect("seed smelter factory");
 
     // 1. Auth proof, invalid signature, and non-canonical recipe alias gates leave world state untouched.
     server
@@ -621,9 +680,7 @@ fn runtime_schedule_recipe_quote_rejects_foreign_factory_ownership() {
     .expect("runtime server");
     let agent_ids: Vec<_> = server.world.state().agents.keys().cloned().collect();
     assert!(agent_ids.len() >= 2, "two_bases must seed two agents");
-    server
-        .seed_smelter_affordability_debug_scenario()
-        .expect("seed factory owned by the first agent");
+    seed_test_smelter_factory(&mut server).expect("seed factory owned by the first agent");
     let foreign_owner = &agent_ids[1];
     let (public_key, private_key) = test_signer(253);
     register_runtime_session(
@@ -671,7 +728,7 @@ fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_
         &pub_k,
         &priv_k,
     );
-    server.seed_smelter_affordability_debug_scenario().unwrap();
+    seed_test_smelter_factory(&mut server).unwrap();
     use oasis7_agent_api::world_action::ResourceKind::Electricity;
     server
         .world
@@ -761,4 +818,27 @@ fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_
         .handle_schedule_recipe_liquidity_quote(req0)
         .unwrap_err();
     assert!(err.message.contains("FactoryDurabilityExhausted"));
+}
+
+#[test]
+fn default_runtime_session_registration_does_not_auto_bind_local_test_player() {
+    let mut server = lock_shared_script_minimal_server();
+    let (public_key, private_key) = test_signer(83);
+
+    let ack = register_runtime_session(
+        &mut server,
+        "local-test-player-default",
+        None,
+        82,
+        public_key.as_str(),
+        private_key.as_str(),
+    );
+
+    assert_eq!(ack.agent_id, None);
+    assert_eq!(
+        server
+            .llm_sidecar
+            .bound_agent_for_player("local-test-player-default"),
+        None
+    );
 }

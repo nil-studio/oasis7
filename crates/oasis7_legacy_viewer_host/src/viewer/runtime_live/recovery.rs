@@ -740,17 +740,12 @@ impl ViewerRuntimeLiveServer {
                 .bound_agent_for_player(&verified.player_id)
                 .map(ToOwned::to_owned)
         };
-        let requested_agent_id = self
-            .smelter_affordability_debug_agent_for_local_test_player(verified.player_id.as_str())
-            .map(ToOwned::to_owned)
-            .or_else(|| {
-                request
-                    .requested_agent_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(ToOwned::to_owned)
-            });
+        let requested_agent_id = request
+            .requested_agent_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned);
         let (bound_agent_id, binding_plan) = if self.config.uses_world_service() {
             if requested_agent_id
                 .as_ref()

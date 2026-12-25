@@ -92,8 +92,6 @@ mod runtime_live_core;
 mod runtime_live_server_config;
 mod schedule_recipe_quote;
 #[cfg(feature = "test_tier_full")]
-mod smelter_affordability_debug;
-#[cfg(feature = "test_tier_full")]
 mod snapshot_fallback;
 #[cfg(feature = "test_tier_full")]
 mod snapshot_first_chat_unlock_preview;

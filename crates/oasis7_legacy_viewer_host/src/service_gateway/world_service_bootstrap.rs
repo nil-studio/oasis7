@@ -14,7 +14,6 @@ pub struct Service {
 pub struct ServiceOptions {
     pub allow_debug_scenario: bool,
     pub generated_world: bool,
-    pub seeded_debug: bool,
     pub game_api_read: bool,
 }
 
@@ -62,9 +61,6 @@ impl ServiceOptions {
         // listener. The live host builds its own verifier from the same settings.
         let reader = GameReader::new(service.clone())
             .map_err(|error| format!("invalid world service configuration: {error}"))?;
-        if self.seeded_debug {
-            return Err("seeded debug scenarios require isolated offline mode".into());
-        }
         Ok(Some(Service {
             config: service,
             agent_signer,
@@ -199,10 +195,6 @@ pub(super) mod tests {
         };
         assert!(offline.configure(None, Some(signer)).is_err());
         offline.generated_world = true;
-        assert!(offline.configure(None, None).unwrap().is_none());
-        assert!(offline.configure(Some(service()), None).is_err());
-        offline.generated_world = false;
-        offline.seeded_debug = true;
         assert!(offline.configure(None, None).unwrap().is_none());
         assert!(offline.configure(Some(service()), None).is_err());
     }

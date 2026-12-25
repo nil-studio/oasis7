@@ -29,7 +29,6 @@ const RUNTIME_ALIAS_REMOVAL_HINT: &str = "`--runtime-world` was removed; oasis7_
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CliOptions {
     scenario: Option<WorldScenario>,
-    debug_scenario: Option<DebugScenario>,
     bind_addr: String,
     web_bind_addr: Option<String>,
     game_api_read: bool,
@@ -44,24 +43,10 @@ struct CliOptions {
     provider_backed_bootstrap_authority_paths: Vec<PathBuf>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DebugScenario {
-    SmelterAffordability,
-}
-
-impl DebugScenario {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::SmelterAffordability => "smelter_affordability",
-        }
-    }
-}
-
 impl Default for CliOptions {
     fn default() -> Self {
         Self {
             scenario: None,
-            debug_scenario: None,
             bind_addr: DEFAULT_BIND.to_string(),
             web_bind_addr: Some(DEFAULT_WEB_BIND.to_string()),
             game_api_read: false,
@@ -125,7 +110,6 @@ fn validate_access(
         if options.allow_debug_scenario
             || options.scenario.is_some()
             || options.generated_world_dir.is_some()
-            || options.debug_scenario.is_some()
         {
             return Err("connect accepts only an authenticated World Service".into());
         }
@@ -163,7 +147,6 @@ fn run_viewer(options: CliOptions) -> Result<(), GatewayStartError> {
             .scenario
             .map(|value| value.as_str().to_string())
             .unwrap_or_else(|| DEFAULT_SCENARIO_LABEL.to_string()),
-        debug_scenario = ?options.debug_scenario,
         "starting viewer live runtime"
     );
     let (server, game_read_client) = initialize_viewer_server(&options)?;
@@ -191,15 +174,9 @@ fn viewer_start_error(error: ViewerRuntimeLiveServerError) -> GatewayStartError 
 fn initialize_viewer_server(
     options: &CliOptions,
 ) -> Result<(ViewerRuntimeLiveServer, Option<GameReader>), GatewayStartError> {
-    let base_config = match options.debug_scenario {
-        Some(DebugScenario::SmelterAffordability) => {
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_world_id("live-runtime-smelter-affordability")
-        }
-        None => match options.scenario {
-            Some(scenario) => ViewerRuntimeLiveServerConfig::new(scenario),
-            None => ViewerRuntimeLiveServerConfig::formal_release_default(),
-        },
+    let base_config = match options.scenario {
+        Some(scenario) => ViewerRuntimeLiveServerConfig::new(scenario),
+        None => ViewerRuntimeLiveServerConfig::formal_release_default(),
     };
     let config = base_config
         .with_bind_addr(options.bind_addr.clone())
@@ -225,7 +202,6 @@ fn initialize_viewer_server(
     let service = ServiceOptions {
         allow_debug_scenario: options.allow_debug_scenario,
         generated_world: config.generated_world_dir.is_some(),
-        seeded_debug: options.debug_scenario.is_some(),
         game_api_read: options.game_api_read,
     }
     .load()?;
@@ -237,16 +213,7 @@ fn initialize_viewer_server(
         config,
         &options.provider_backed_bootstrap_authority_paths,
     )?;
-    let mut server = ViewerRuntimeLiveServer::new(config).map_err(viewer_start_error)?;
-    // A service connection already excluded seeded scenarios above.
-    if super::VIEWER_BUILD.hosted_only() {
-        return Ok((server, game_read_client));
-    }
-    if let Some(DebugScenario::SmelterAffordability) = options.debug_scenario {
-        server
-            .seed_smelter_affordability_debug_scenario()
-            .map_err(|err| format!("failed to seed smelter affordability debug scenario: {err}"))?;
-    }
+    let server = ViewerRuntimeLiveServer::new(config).map_err(viewer_start_error)?;
     Ok((server, game_read_client))
 }
 
@@ -301,12 +268,7 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
             if scenario_set {
                 return Err(format!("unexpected positional argument `{arg}`"));
             }
-            if arg == "smelter_affordability" {
-                options.scenario = None;
-                options.debug_scenario = Some(DebugScenario::SmelterAffordability);
-            } else {
-                options.scenario = Some(parse_world_scenario(arg)?);
-            }
+            options.scenario = Some(parse_world_scenario(arg)?);
             scenario_set = true;
             continue;
         }
@@ -441,18 +403,14 @@ fn validate_generated_world_options(options: &CliOptions) -> Result<(), String> 
 }
 
 fn validate_debug_scenario_guardrail(options: &CliOptions) -> Result<(), String> {
-    if (matches!(options.scenario, Some(WorldScenario::LlmBootstrap))
-        || options.debug_scenario.is_some())
+    if matches!(options.scenario, Some(WorldScenario::LlmBootstrap))
         && !options.allow_debug_scenario
     {
-        let scenario = options
-            .debug_scenario
-            .map(DebugScenario::as_str)
-            .unwrap_or("llm_bootstrap");
-        return Err(format!(
-            "`{scenario}` is a seeded debug scenario, not a normal playtest or testnet entry; \
+        return Err(
+            "`llm_bootstrap` is a seeded debug scenario, not a normal playtest or testnet entry; \
 rerun with `--allow-debug-scenario` only for targeted diagnostics, or omit the scenario for the formal release default world"
-        ));
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -518,7 +476,7 @@ Options:\n\
   --deployment-mode <mode>  trusted_local_only|hosted_public_join (default: {DEFAULT_DEPLOYMENT_MODE})\n\
   --auto-play               display synchronized service progress automatically (offline debug may advance locally)\n\
   --no-auto-play            pause automatic playback (does not pause canonical service execution)\n\
-  --allow-debug-scenario    allow seeded debug scenarios such as llm_bootstrap, smelter_affordability\n\
+  --allow-debug-scenario    allow seeded debug scenarios such as llm_bootstrap\n\
   --agent-chat-echo         accept provider-backed local QA chat with an echo event\n\
   --major-world-event-visibility <policy> explicit audience policy: unknown|public|restricted|denied (default: unknown)\n\
   --generated-world-dir <dir> initialize viewer from generated-world/generated-scenario-world and provenance\n\
@@ -967,24 +925,10 @@ mod tests {
 
     #[test]
     fn parse_options_enforces_explicit_opt_in_for_debug_scenarios() {
-        for (raw_scenario, expected_err) in [
-            ("llm_bootstrap", "seeded debug scenario"),
-            ("smelter_affordability", "smelter_affordability"),
-        ] {
-            let err = parse_options([raw_scenario].into_iter())
-                .expect_err("debug scenario requires an explicit opt-in");
-            assert!(err.contains(expected_err), "{err}");
-            assert!(err.contains("--allow-debug-scenario"), "{err}");
-        }
-
-        let smelter =
-            parse_options(["smelter_affordability", "--allow-debug-scenario"].into_iter())
-                .expect("smelter debug scenario opt-in");
-        assert_eq!(
-            smelter.debug_scenario,
-            Some(DebugScenario::SmelterAffordability)
-        );
-        assert!(smelter.allow_debug_scenario);
+        let err = parse_options(["llm_bootstrap"].into_iter())
+            .expect_err("debug scenario requires an explicit opt-in");
+        assert!(err.contains("seeded debug scenario"), "{err}");
+        assert!(err.contains("--allow-debug-scenario"), "{err}");
 
         let llm = parse_options(["llm_bootstrap", "--allow-debug-scenario"].into_iter())
             .expect("llm_bootstrap debug scenario opt-in");
@@ -993,17 +937,16 @@ mod tests {
     }
 
     #[test]
-    fn parse_options_rejects_retired_governance_vote_quote_debug_scenario() {
-        for args in [
-            &["governance_vote_quote"][..],
-            &["governance_vote_quote", "--allow-debug-scenario"][..],
-        ] {
-            let err = parse_options(args.iter().copied())
-                .expect_err("retired governance_vote_quote debug scenario must be rejected");
-            assert!(
-                err.contains("unknown scenario `governance_vote_quote`"),
-                "{err}"
-            );
+    fn parse_options_rejects_retired_seeded_debug_scenarios() {
+        for retired in ["governance_vote_quote", "smelter_affordability"] {
+            for args in [&[retired][..], &[retired, "--allow-debug-scenario"][..]] {
+                let err = parse_options(args.iter().copied())
+                    .expect_err("retired seeded debug scenario must be rejected");
+                assert!(
+                    err.contains(&format!("unknown scenario `{retired}`")),
+                    "{err}"
+                );
+            }
         }
     }
 
