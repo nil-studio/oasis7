@@ -31,6 +31,7 @@ import {
   resolveCanvasRightSafeLimit,
   resolveLocationDepotRecord,
 } from "./pixel_world_tactical_units.js";
+import { resolveHubDurabilityPct } from "./pixel_world_blueprint_holodeck.js";
 import {
   drawCadOrthogonalLeaderLine,
   drawGlassmorphicPlaqueSurface,
@@ -238,6 +239,7 @@ function drawTwoRowInstrumentPlaque(
     meterColor = "#34d399",
     secondaryMeterPct = null,
     secondaryMeterColor = "#fbbf24",
+    subMaxChars = 48,
   },
   placedRects,
   width,
@@ -248,7 +250,7 @@ function drawTwoRowInstrumentPlaque(
 
   const cleanTitle = truncateCanvasPillText(title, 34);
   const cleanBadge = badge ? truncateCanvasPillText(badge, 18) : "";
-  const cleanSub = subLine ? truncateCanvasPillText(subLine, 46) : "";
+  const cleanSub = subLine ? truncateCanvasPillText(subLine, subMaxChars) : "";
 
   context.font = "700 11.5px 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif";
   const titleW = typeof context.measureText === "function"
@@ -497,13 +499,16 @@ export function drawUnifiedEntityTelemetryPlaques(
       badgeBg = degraded ? "rgba(249, 115, 22, 0.24)" : "rgba(16, 185, 129, 0.2)";
     }
 
-    const resTokens = formatCompactResourceTokens(loc.resources, isZh, 3, false);
+    const isUltraBlueprint = profile.zoom >= 2.85 && !budget.isClean;
+    const resTokens = formatCompactResourceTokens(loc.resources, isZh, isUltraBlueprint ? 4 : 3, false);
     const depotToken = depot && Number.isFinite(depot.rem) && Number.isFinite(depot.lim)
       ? (isZh
         ? `吞吐 ${depot.rem}/${depot.lim}${depot.unpaid ? "·欠费" : ""}`
         : `${depot.rem}/${depot.lim} u${depot.unpaid ? "·unpaid" : ""}`)
       : null;
-    const subLine = [...resTokens, depotToken].filter(Boolean).join(" · ");
+    const durPct = isUltraBlueprint ? resolveHubDurabilityPct(loc) : null;
+    const durToken = durPct !== null ? (isZh ? `耐久 ${durPct}%` : `Dur ${durPct}%`) : null;
+    const subLine = [...resTokens, depotToken, durToken].filter(Boolean).join(" · ");
 
     drawTwoRowInstrumentPlaque(
       context,
@@ -516,6 +521,7 @@ export function drawUnifiedEntityTelemetryPlaques(
         badgeColor,
         badgeBg,
         subLine,
+        subMaxChars: isUltraBlueprint ? 64 : 48,
         accentColor: isSelected ? "#fbbf24" : degraded ? "#fb923c" : "#34d399",
         borderColor: isSelected
           ? "rgba(251, 191, 36, 0.88)"

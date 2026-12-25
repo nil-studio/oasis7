@@ -347,8 +347,11 @@ export function drawPioneerPolarSurveyRose(
     }
     context.textAlign = "center";
     context.fillStyle = "rgba(94, 234, 212, 0.5)";
-    if (pt.y - rOuter - 16 > 72) {
-      context.fillText("000° N", Math.round(pt.x), Math.round(pt.y - rOuter - 11));
+    const northLabelY = Math.round(pt.y - rOuter - 11);
+    if (northLabelY > 118) {
+      context.fillText("000° N", Math.round(pt.x), northLabelY);
+    } else if (pt.y - rOuter + 15 > 92) {
+      context.fillText("000° N", Math.round(pt.x + 36), Math.round(pt.y - rOuter + 14));
     }
     if (pt.x + rOuter + 32 < rightSafe) {
       context.fillText("090° E", Math.round(pt.x + rOuter + 22), Math.round(pt.y));

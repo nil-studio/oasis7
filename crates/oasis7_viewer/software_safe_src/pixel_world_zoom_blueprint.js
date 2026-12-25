@@ -8,6 +8,7 @@
 
 import { classifyFacilityVisualRole } from "./pixel_world_facility_hazards.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { resolveCanvasRightSafeLimit } from "./pixel_world_tactical_units.js";
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -326,7 +327,12 @@ export function drawRoverBlueprintMicroDetail(
 
   // Numerical LiDAR azimuth bearing readout on deep blueprint zoom
   const bounds = renderState?.world_bounds;
-  if (isBlueprint && bounds && agent?.location_id && typeof context.fillText === "function") {
+  const rightSafe = resolveCanvasRightSafeLimit(width || 1600);
+  const inSafeViewport = point.x >= 44
+    && point.x <= rightSafe - 24
+    && point.y >= 112
+    && (!height || point.y <= height - 76);
+  if (isBlueprint && inSafeViewport && bounds && agent?.location_id && typeof context.fillText === "function") {
     const hub = (renderState?.locations || []).find((l) => l?.id === agent.location_id);
     const hubPt = hub?.pos ? toCanvasPoint(hub.pos, bounds, width, height, cameraState) : null;
     if (hubPt && Math.hypot(hubPt.x - point.x, hubPt.y - point.y) >= 26) {

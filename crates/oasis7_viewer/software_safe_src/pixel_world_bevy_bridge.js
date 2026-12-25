@@ -21,6 +21,12 @@ import {
   shouldSilenceMacroSatellitePatrolPill,
 } from "./pixel_world_stage_density.js";
 import {
+  drawBlueprintHubApronHolodeck,
+  drawLuminousResourceAndPowerConduits,
+  drawSquadronFormationHalo,
+  drawStormIsobarShockwaveField,
+} from "./pixel_world_blueprint_holodeck.js";
+import {
   drawOrbitalSatelliteVitalChip,
   drawPioneerPolarSurveyRose,
 } from "./pixel_world_visual_craft.js";
@@ -387,12 +393,19 @@ function drawBridgeFrame(
     hoverSelection,
   );
 
+  context.globalAlpha = alphaFor("location");
+  drawBlueprintHubApronHolodeck(context, renderState, width, height, cameraState, animationMs, isZh);
+
   context.globalAlpha = alphaFor("blocker");
   drawCrisisHazardZones(context, renderState, width, height, cameraState, animationMs);
+  drawStormIsobarShockwaveField(context, renderState, width, height, cameraState, animationMs);
   drawSpatialCrisisOverlays(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs, drawPillLabel, drawCornerBrackets);
-  drawStormExposureTethers(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs, drawPillLabel);
+  drawStormExposureTethers(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs, drawPillLabel, {
+    suppressUnselectedMidpointPills: activeFrameDensityBudget.calmStormExposureMidpointPills,
+  });
 
   context.globalAlpha = spotlightFilter ? 0.32 : 1;
+  drawLuminousResourceAndPowerConduits(context, renderState, width, height, cameraState, animationMs, hoverSelection);
   drawMineralAndFacilityTethers(context, renderState, width, height, cameraState, hoverSelection, animationMs, drawPillLabel);
   drawIndustrialExtractionAndPowerFlows(context, renderState, width, height, cameraState, animationMs);
 
@@ -430,11 +443,14 @@ function drawBridgeFrame(
     if (!point) continue;
     const isSelected = renderState.selection?.kind === "location" && renderState.selection?.id === location.id;
     const isHovered = hoverSelection?.kind === "location" && hoverSelection?.id === location.id;
+    const depotRec = resolveLocationDepotRecord(location, renderState);
     const baseLocLabel = pixelWorldReadableLocationLabel(location, location.id, isZh);
-    const locLabel = activeFrameDensityBudget.integrateMacroHubVitals
+    const haloAlreadyDisplaysDegradedCap = Boolean(
+      depotRec?.degraded && !activeFrameZoomProfile.isMacro && !activeFrameDensityBudget.isClean,
+    );
+    const locLabel = (activeFrameDensityBudget.integrateMacroHubVitals && !haloAlreadyDisplaysDegradedCap)
       ? formatMacroIntegratedHubLabel(location, baseLocLabel, renderState, isZh)
       : baseLocLabel;
-    const depotRec = resolveLocationDepotRecord(location, renderState);
     const isHubFocal = isEntityInFocalSpotlight("location", location.id, renderState, hoverSelection, activeFrameDensityBudget);
     const condenseSatelliteChip = shouldCondenseMacroSatelliteHub(location, renderState, hoverSelection, activeFrameDensityBudget, depotRec);
     const hideCalmStrataPill = activeFrameDensityBudget.calmUnselectedSecondaryPills && !isHovered;
@@ -476,6 +492,9 @@ function drawBridgeFrame(
     }
     const isSelected = renderState.selection?.kind === "agent" && renderState.selection?.id === agent.id;
     const isHovered = hoverSelection?.kind === "agent" && hoverSelection?.id === agent.id;
+    if ((sqEntry?.wingmanCount || 0) > 0) {
+      drawSquadronFormationHalo(context, agent, point, sqEntry.wingmanCount, renderState, isSelected || isHovered, animationMs);
+    }
     const isAgentFocal = isEntityInFocalSpotlight("agent", agent.id, renderState, hoverSelection, activeFrameDensityBudget);
     const silenceMacroPatrol = shouldSilenceMacroSatellitePatrolPill(agent, sqEntry, renderState, hoverSelection, activeFrameDensityBudget);
     const baseAgentLabel = pixelWorldReadableAgentLabel(agent, agent.id, isZh);

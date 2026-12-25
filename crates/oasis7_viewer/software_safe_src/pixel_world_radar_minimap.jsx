@@ -375,9 +375,70 @@ function computeRadarCameraViewport(camera, w = 200, h = 106) {
   };
 }
 
+function radarHexPoints(cx, cy, r) {
+  const pts = [];
+  for (let i = 0; i < 6; i += 1) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 3;
+    pts.push(`${(cx + Math.cos(a) * r).toFixed(1)},${(cy + Math.sin(a) * r).toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+function computeRadarSquadronLayout(agentList, worldBounds, activeAgentId, sel) {
+  const items = (agentList || []).slice(0, 20).map((ag, idx) => ({
+    ag,
+    idx,
+    pt: radarCoord(ag?.pos, worldBounds),
+  }));
+  const map = new Map();
+  const used = new Set();
+  const score = (it) => {
+    if (sel?.kind === "agent" && sel?.id === it.ag?.id) return 1000 - it.idx;
+    if (activeAgentId && activeAgentId === it.ag?.id) return 600 - it.idx;
+    return 100 - it.idx;
+  };
+  const sorted = [...items].sort((a, b) => score(b) - score(a));
+  for (const lead of sorted) {
+    if (!lead.pt || used.has(lead.ag.id)) continue;
+    used.add(lead.ag.id);
+    const wingmen = [];
+    for (const cand of sorted) {
+      if (!cand.pt || used.has(cand.ag.id)) continue;
+      if (sel?.kind === "agent" && sel?.id === cand.ag.id) continue;
+      const sameHub = Boolean(lead.ag.location_id && cand.ag.location_id && lead.ag.location_id === cand.ag.location_id);
+      const d = Math.hypot(cand.pt.x - lead.pt.x, cand.pt.y - lead.pt.y);
+      if (d <= (sameHub ? 11.5 : 7.5)) {
+        used.add(cand.ag.id);
+        wingmen.push(cand);
+      }
+    }
+    map.set(lead.ag.id, {
+      x: lead.pt.x,
+      y: lead.pt.y,
+      isWingman: false,
+      wingmanCount: wingmen.length,
+    });
+    wingmen.forEach((w, wIdx) => {
+      const d = Math.hypot(w.pt.x - lead.pt.x, w.pt.y - lead.pt.y);
+      const angle = d >= 3.2
+        ? Math.atan2(w.pt.y - lead.pt.y, w.pt.x - lead.pt.x)
+        : (-Math.PI * 0.35 + (wIdx * Math.PI * 2) / Math.max(2, wingmen.length));
+      const rOrbit = Math.max(4.8, Math.min(6.4, d));
+      map.set(w.ag.id, {
+        x: clamp(lead.pt.x + Math.cos(angle) * rOrbit, 8, 192),
+        y: clamp(lead.pt.y + Math.sin(angle) * rOrbit, 8, 98),
+        isWingman: true,
+        wingmanCount: 0,
+      });
+    });
+  }
+  return map;
+}
+
 export function PixelWorldRadarSvg(props) {
   const rs = () => props.renderState?.() || {};
   const isZh = () => core.isLocaleZh(props.locale());
+  const stageInfo = () => resolveWorldDevelopmentStage(rs(), isZh());
   const bounds = () => rs().world_bounds || rs().worldBounds || { width_cm: 10000000, depth_cm: 5000000 };
   const locations = () => rs().locations || [];
   const agents = () => rs().agents || [];
@@ -438,21 +499,40 @@ export function PixelWorldRadarSvg(props) {
       onWheel={handleRadarWheel}
       onMouseLeave={() => { radarDragging = false; props.onHoverNode?.(null); }}
     >
-      <rect x="1" y="1" width="198" height="104" rx="6" fill="rgba(5, 13, 20, 0.92)" stroke="rgba(110, 231, 183, 0.3)" stroke-width="1" />
+      <rect x="1" y="1" width="198" height="104" rx="6" fill="rgba(5, 13, 20, 0.94)" stroke="rgba(110, 231, 183, 0.32)" stroke-width="1" />
+      <path d="M 6 13 L 6 6 L 13 6 M 187 6 L 194 6 L 194 13 M 6 93 L 6 100 L 13 100 M 187 100 L 194 100 L 194 93" fill="none" stroke="rgba(94, 234, 212, 0.36)" stroke-width="1" />
       <circle cx="100" cy="53" r="21" fill="none" stroke="rgba(94, 234, 212, 0.11)" stroke-width="0.8" stroke-dasharray="2 2.5" />
       <circle cx="100" cy="53" r="40" fill="none" stroke="rgba(56, 189, 248, 0.1)" stroke-width="0.8" stroke-dasharray="3 3" />
       <line x1="100" y1="6" x2="100" y2="100" stroke="rgba(99, 179, 255, 0.14)" stroke-dasharray="2 3" />
       <line x1="8" y1="53" x2="192" y2="53" stroke="rgba(99, 179, 255, 0.14)" stroke-dasharray="2 3" />
+      <Show when={stageInfo().stage === "pioneer" && locations()[0]?.pos}>
+        {(_) => {
+          const hubPt = () => radarCoord(locations()[0]?.pos, bounds());
+          const bw = () => Math.max(1, Number(bounds().width_cm ?? bounds().widthCm) || 10_000_000);
+          const reconR = () => clamp((1_150_000 / bw()) * 176, 16, 42);
+          return hubPt() ? (
+            <g pointer-events="none" data-testid="radar-pioneer-recon-ring">
+              <circle cx={hubPt().x} cy={hubPt().y} r={reconR() * 0.45} fill="none" stroke="rgba(56, 189, 248, 0.2)" stroke-width="0.75" stroke-dasharray="1.5 2.5" />
+              <circle cx={hubPt().x} cy={hubPt().y} r={reconR()} fill="rgba(56, 189, 248, 0.04)" stroke="rgba(94, 234, 212, 0.34)" stroke-width="0.9" stroke-dasharray="3 2.5" />
+            </g>
+          ) : null;
+        }}
+      </Show>
       <For each={fragments().slice(0, 24)}>
         {(patch) => {
           const pt = radarCoord(patch.pos, bounds());
           const rgb = Array.isArray(patch.color) && patch.color.length >= 3 ? patch.color : [148, 163, 184];
           return pt ? (
-            <rect x={pt.x - 3} y={pt.y - 3} width="6" height="6" rx="1" fill={`rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.56)`} />
+            <polygon
+              points={`${pt.x},${pt.y - 2.9} ${pt.x + 2.9},${pt.y} ${pt.x},${pt.y + 2.9} ${pt.x - 2.9},${pt.y}`}
+              fill={`rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.48)`}
+              stroke={`rgba(${Math.min(255, rgb[0] + 55)}, ${Math.min(255, rgb[1] + 55)}, ${Math.min(255, rgb[2] + 55)}, 0.8)`}
+              stroke-width="0.65"
+            />
           ) : null;
         }}
       </For>
-      <For each={links().slice(0, 12)}>
+      <For each={links().slice(0, 16)}>
         {(link) => {
           const from = radarCoord(link.from, bounds());
           const to = radarCoord(link.to, bounds());
@@ -460,13 +540,38 @@ export function PixelWorldRadarSvg(props) {
           const srcLoc = locations().find((l) => l.id === link.source_location_id);
           const dstLoc = locations().find((l) => l.id === (link.target_location_id || link.location_id));
           const endpointDeg = isDepotDegraded(depotForLoc(srcLoc)) || isDepotDegraded(depotForLoc(dstLoc));
-          const stroke = status === "blocked"
-            ? "rgba(248, 113, 113, 0.88)"
+          const isHazard = status === "blocked" || status === "degraded" || endpointDeg;
+          const isArterial = stageInfo().stage !== "metropolis"
+            || isHazard
+            || (Number(link.emphasis) || 0) >= 0.84
+            || (srcLoc?.marker_role === "primary_hub" && dstLoc?.marker_role === "primary_hub");
+          const glowStroke = status === "blocked"
+            ? "rgba(248, 113, 113, 0.24)"
             : (status === "degraded" || endpointDeg)
-              ? "rgba(251, 146, 60, 0.9)"
-              : "rgba(110, 231, 183, 0.72)";
+              ? "rgba(251, 146, 60, 0.26)"
+              : "rgba(56, 189, 248, 0.2)";
+          const stroke = status === "blocked"
+            ? "rgba(248, 113, 113, 0.9)"
+            : (status === "degraded" || endpointDeg)
+              ? "rgba(251, 146, 60, 0.92)"
+              : isArterial
+                ? "rgba(110, 231, 183, 0.82)"
+                : "rgba(110, 231, 183, 0.36)";
           return from && to ? (
-            <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={stroke} stroke-width={endpointDeg || status === "degraded" ? "1.8" : "1.5"} stroke-dasharray="3 2" />
+            <g data-radar-route-tier={isArterial ? "arterial" : "feeder"}>
+              <Show when={isArterial}>
+                <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={glowStroke} stroke-width="3.2" />
+              </Show>
+              <line
+                x1={from.x}
+                y1={from.y}
+                x2={to.x}
+                y2={to.y}
+                stroke={stroke}
+                stroke-width={isHazard ? "1.8" : isArterial ? "1.5" : "0.95"}
+                stroke-dasharray={isArterial ? "3 2" : "1.8 2.6"}
+              />
+            </g>
           ) : null;
         }}
       </For>
@@ -544,11 +649,35 @@ export function PixelWorldRadarSvg(props) {
                 <circle cx={pt.x} cy={pt.y} r="8" fill="rgba(56, 189, 248, 0.14)" stroke="#38bdf8" stroke-width="1.05" stroke-dasharray="2.5 1.8" />
               </Show>
               <Show when={isDeg()}>
-                <circle cx={pt.x} cy={pt.y} r="7" fill="rgba(251, 146, 60, 0.18)" stroke="rgba(251, 146, 60, 0.65)" stroke-width="0.9" />
+                <circle cx={pt.x} cy={pt.y} r="7.2" fill="rgba(251, 146, 60, 0.2)" stroke="rgba(251, 146, 60, 0.7)" stroke-width="0.95" />
               </Show>
-              <rect x={pt.x - 4} y={pt.y - 4} width="8" height="8" fill={isSel() ? "#fbbf24" : (isDeg() ? "#fb923c" : "#34d399")} stroke="#071318" stroke-width="1" />
+              <Show
+                when={loc.marker_role === "primary_hub" || locations().length === 1}
+                fallback={
+                  <rect
+                    data-radar-hub-tier="satellite"
+                    x={pt.x - 3.1}
+                    y={pt.y - 3.1}
+                    width="6.2"
+                    height="6.2"
+                    rx="1.2"
+                    fill={isSel() ? "#fbbf24" : (isDeg() ? "#fb923c" : "#34d399")}
+                    stroke="#071318"
+                    stroke-width="0.95"
+                  />
+                }
+              >
+                <polygon
+                  data-radar-hub-tier="primary"
+                  points={radarHexPoints(pt.x, pt.y, 5.4)}
+                  fill={isSel() ? "#fbbf24" : (isDeg() ? "#fb923c" : "#10b981")}
+                  stroke="#ecfdf5"
+                  stroke-width="1.05"
+                />
+                <circle cx={pt.x} cy={pt.y} r="1.45" fill="#fef3c7" />
+              </Show>
               <Show when={isSel()}>
-                <circle cx={pt.x} cy={pt.y} r="8" fill="none" stroke="#fde68a" stroke-width="1.3" />
+                <circle cx={pt.x} cy={pt.y} r="8.4" fill="none" stroke="#fde68a" stroke-width="1.3" />
               </Show>
             </g>
           ) : null;
@@ -628,14 +757,26 @@ export function PixelWorldRadarSvg(props) {
       </For>
       <For each={agents().slice(0, 20)}>
         {(agent) => {
-          const pt = radarCoord(agent.pos, bounds());
+          const sqMap = () => computeRadarSquadronLayout(
+            agents(),
+            bounds(),
+            rs().commercial_surface?.active_agent_id,
+            selection(),
+          );
+          const sq = () => sqMap().get(agent.id);
+          const pt = () => sq() || radarCoord(agent.pos, bounds());
           const isSel = () => selection()?.kind === "agent" && selection()?.id === agent.id;
-          return pt ? (
+          const isWingman = () => Boolean(sq()?.isWingman) && !isSel();
+          const wingCount = () => Number(sq()?.wingmanCount) || 0;
+          return pt() ? (
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`agent:${agent.id}`}
+              data-radar-squadron-size={wingCount() > 0 ? String(1 + wingCount()) : undefined}
               onMouseOver={() => props.onHoverNode?.({
-                badge: tr(props.locale(), "行动体", "Agent"),
+                badge: wingCount() > 0
+                  ? tr(props.locale(), `编队 ×${1 + wingCount()}`, `Fleet ×${1 + wingCount()}`)
+                  : tr(props.locale(), "行动体", "Agent"),
                 label: pixelWorldReadableAgentLabel(agent, agent.id, isZh()),
                 tone: "accent",
               })}
@@ -644,9 +785,27 @@ export function PixelWorldRadarSvg(props) {
                 props.onSelect?.({ kind: "agent", id: agent.id });
               }}
             >
-              <circle cx={pt.x} cy={pt.y} r={isSel() ? "4" : "3.2"} fill={isSel() ? "#f59e0b" : "#60a5fa"} stroke="#fffbeb" stroke-width="0.9" />
+              <Show when={wingCount() > 0}>
+                <circle
+                  cx={pt().x}
+                  cy={pt().y}
+                  r="6.8"
+                  fill="rgba(56, 189, 248, 0.1)"
+                  stroke="rgba(56, 189, 248, 0.72)"
+                  stroke-width="0.95"
+                  stroke-dasharray="2.8 1.6"
+                />
+              </Show>
+              <circle
+                cx={pt().x}
+                cy={pt().y}
+                r={isSel() ? "4" : isWingman() ? "1.95" : "3.1"}
+                fill={isSel() ? "#f59e0b" : isWingman() ? "#38bdf8" : "#60a5fa"}
+                stroke="#fffbeb"
+                stroke-width={isWingman() ? "0.65" : "0.9"}
+              />
               <Show when={isSel()}>
-                <circle cx={pt.x} cy={pt.y} r="8.5" fill="none" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="3 2" />
+                <circle cx={pt().x} cy={pt().y} r="8.5" fill="none" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="3 2" />
               </Show>
             </g>
           ) : null;
@@ -678,6 +837,14 @@ export function PixelWorldRadarSvg(props) {
                 fill="none"
                 stroke={stroke()}
                 stroke-width="1.7"
+              />
+              <path
+                data-testid="radar-viewport-crosshair"
+                d={`M ${(x0() + x1()) / 2 - 2.6} ${(y0() + y1()) / 2} L ${(x0() + x1()) / 2 + 2.6} ${(y0() + y1()) / 2} M ${(x0() + x1()) / 2} ${(y0() + y1()) / 2 - 2.6} L ${(x0() + x1()) / 2} ${(y0() + y1()) / 2 + 2.6}`}
+                fill="none"
+                stroke={stroke()}
+                stroke-width="0.95"
+                opacity="0.78"
               />
               <rect x="156" y="5" width="38" height="13" rx="3" fill="rgba(5, 13, 20, 0.9)" stroke={stroke()} stroke-width="0.8" />
               <text x="175" y="14" text-anchor="middle" fill="#f8fafc" font-size="7.6" font-weight="700">
