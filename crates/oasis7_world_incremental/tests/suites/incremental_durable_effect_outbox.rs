@@ -5,7 +5,9 @@ use oasis7_distfs_incremental::incremental_page_store::{
 };
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionTransaction, TransactionLimits},
-    incremental_state::{StateDeltaV1, StateNamespaceV1, StateRootV1, StateWriteV1},
+    incremental_state::{
+        StateDeltaV1, StateNamespaceV1, StatePageWriter, StateRootV1, StateWriteV1,
+    },
     incremental_value::{ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
