@@ -873,7 +873,6 @@ REAL_STACK_RUN_ARGS=(
   --allow-stale-bundle
   --skip-llm-provider-preflight
   --chain-disable
-  --allow-debug-scenario
   --deployment-mode trusted_local_only
   --allow-trusted-local-playtest
   --viewer-static-dir "$ROOT_DIR/web"
@@ -913,7 +912,7 @@ while True:
             missing = required - values.keys()
             if missing:
                 raise AssertionError(f"session.meta missing keys: {sorted(missing)}")
-            assert values["WORLD_SERVICE_MODE"] == "offline", values
+            assert values["WORLD_SERVICE_MODE"] == "external", values
             assert not {"CHAIN_ENABLED", "CHAIN_NODE_ID", "CHAIN_STATUS_BIND_ADDR"} & values.keys(), values
             if values["STACK_READY"] == "0":
                 meta_zero.touch()
@@ -944,7 +943,7 @@ while True:
                 assert payload["viewer_port"] > 0, payload
                 assert payload["meta_file"] == str(meta_path), payload
                 assert payload["output_dir"] == str(meta_path.parent), payload
-                assert payload["world_service_mode"] == "offline", payload
+                assert payload["world_service_mode"] == "external", payload
                 assert payload["launch_mode"] == "bundle", payload
                 json_ready.touch()
         if meta_ready.exists() and json_ready.exists():
@@ -959,6 +958,7 @@ OASIS7_HARNESS_TEST_METADATA_PATH="$REAL_STACK_META" \
   OASIS7_HARNESS_TEST_METADATA_ZERO_ACK="$REAL_STACK_META_ZERO_ACK" \
   OASIS7_HARNESS_TEST_LATE_DESCENDANT_PID_FILE="$REAL_STACK_LATE_CHILD_PID_FILE" \
   OASIS7_HARNESS_TEST_STOP_LEADER="$REAL_STACK_STOP_LEADER" \
+  OASIS7_WORLD_SERVICE_ENDPOINT="http://127.0.0.1:1" \
   ./scripts/run-launcher-stack.sh "${REAL_STACK_RUN_ARGS[@]}" >"$REAL_STACK_JSON" 2>"$REAL_STACK_LOG" &
 REAL_STACK_PID=$!
 for _ in $(seq 1 120); do
@@ -1008,7 +1008,7 @@ required_json = {
     "meta_file",
 }
 assert required_json <= payload.keys(), payload
-assert payload["world_service_mode"] == values["WORLD_SERVICE_MODE"] == "offline", payload
+assert payload["world_service_mode"] == values["WORLD_SERVICE_MODE"] == "external", payload
 assert not {"chain_enabled", "chain_node_id", "chain_status_bind_addr"} & payload.keys(), payload
 assert not {"software_safe_compat_viewer_url_zh", "software_safe_compat_viewer_url_en"} & payload.keys(), payload
 assert not {"SOFTWARE_SAFE_VIEWER_URL_ZH", "SOFTWARE_SAFE_VIEWER_URL_EN"} & values.keys(), values

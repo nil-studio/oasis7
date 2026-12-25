@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Disposable loopback runtime + real HTTP/WebAuthn adapter contract evidence.
-// Virtual authenticators and the debug minimal world do not certify gameplay.
+// Disposable loopback World Service + connected runtime + real HTTP/WebAuthn adapter contract evidence.
+// Virtual authenticators and the isolated preview world do not certify gameplay.
 import assert from 'node:assert/strict';
 import { browserExecutablePath, fullBrowserLaunchOptions, loadPlaywright } from './playwright-module-loader.mjs';
-import { mkdtempSync, writeFileSync, readFileSync, openSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, openSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { generateKeyPairSync, randomBytes, sign, createHash } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import net from 'node:net';
@@ -14,9 +14,14 @@ const arg = (name, fallback) => {
   return i < 0 ? fallback : process.argv[i + 1];
 };
 const runtimeBin = arg('--runtime-bin'),
-  fixtureBin = arg('--fixture-bin');
+  fixtureBin = arg('--fixture-bin'),
+  chainBin = arg('--chain-bin', runtimeBin ? join(dirname(runtimeBin), 'oasis7_chain_runtime') : undefined),
+  localServerBin = arg('--local-server-bin', runtimeBin ? join(dirname(runtimeBin), 'oasis7_local_server') : undefined);
 const url = arg('--url', 'https://localhost:8449/');
-assert.ok(runtimeBin && fixtureBin, '--runtime-bin and --fixture-bin required');
+assert.ok(
+  runtimeBin && fixtureBin && chainBin && localServerBin,
+  '--runtime-bin and --fixture-bin required (with sibling or explicit --chain-bin and --local-server-bin)'
+);
 assert.equal(new URL(url).origin, 'https://localhost:8449');
 const scratch = mkdtempSync(join(tmpdir(), 'oasis7-world-auth-smoke-'));
 chmodSync(scratch, 0o700);
@@ -46,7 +51,9 @@ const evidence = {
   checks: {},
   binary_sha256: {
     runtime: createHash('sha256').update(readFileSync(runtimeBin)).digest('hex'),
-    fixture: createHash('sha256').update(readFileSync(fixtureBin)).digest('hex')
+    fixture: createHash('sha256').update(readFileSync(fixtureBin)).digest('hex'),
+    chain: createHash('sha256').update(readFileSync(chainBin)).digest('hex'),
+    local_server: createHash('sha256').update(readFileSync(localServerBin)).digest('hex')
   }
 };
 const children = [];
@@ -58,6 +65,103 @@ async function free(port) {
     s.once('error', reject);
     s.listen(port, '127.0.0.1', () => s.close(resolve));
   });
+}
+async function reservePort() {
+  return await new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(err => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+function parseEnvFile(filePath) {
+  const out = {};
+  for (const rawLine of readFileSync(filePath, 'utf8').split('\n')) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const body = trimmed.startsWith('export ') ? trimmed.slice(7).trim() : trimmed;
+    const eq = body.indexOf('=');
+    if (eq < 0) continue;
+    const key = body.slice(0, eq).trim();
+    let val = body.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    out[key] = val;
+  }
+  return out;
+}
+async function startLocalWorldService() {
+  const keysDir = join(scratch, 'node-keys'),
+    worldDir = join(scratch, 'preview');
+  mkdirSync(keysDir, { mode: 0o700 });
+  const chainStatusPort = await reservePort();
+  const baseEnv = { PATH: process.env.PATH };
+  execFileSync('rtk', [
+    'proxy', chainBin, 'provision-identity',
+    '--config-dir', keysDir,
+    '--node-id', 'live-runtime-minimal'
+  ], { env: baseEnv });
+  execFileSync('rtk', [
+    'proxy', chainBin, 'initialize-preview-world',
+    '--root', worldDir,
+    '--key-dir', keysDir,
+    '--world-id', 'live-runtime-minimal',
+    '--node-id', 'live-runtime-minimal',
+    '--genesis-nonce', randomBytes(32).toString('hex'),
+    '--status-bind', `127.0.0.1:${chainStatusPort}`
+  ], { env: baseEnv });
+  const viewerEnv = parseEnvFile(join(worldDir, 'private', 'viewer.env'));
+  const errFd = openSync(join(scratch, 'local-server.log'), 'w', 0o600);
+  const p = spawn('rtk', [
+    'proxy', localServerBin,
+    '--profile=node',
+    '--world-dir', worldDir,
+    '--world-id', 'live-runtime-minimal',
+    '--node-id', 'live-runtime-minimal',
+    '--node-config', join(keysDir, 'node-keypair.toml')
+  ], {
+    env: baseEnv,
+    stdio: ['pipe', 'pipe', errFd],
+    detached: true
+  });
+  children.push(p);
+  const ready = await new Promise((resolve, reject) => {
+    let buf = '';
+    const timer = setTimeout(() => reject(new Error('local world service ready timeout')), 30_000);
+    p.once('error', err => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    p.once('exit', code => {
+      clearTimeout(timer);
+      reject(new Error(`local world service exited early (${code})`));
+    });
+    p.stdout.on('data', chunk => {
+      buf += chunk.toString('utf8');
+      const nl = buf.indexOf('\n');
+      if (nl >= 0) {
+        clearTimeout(timer);
+        try {
+          resolve(JSON.parse(buf.slice(0, nl)));
+        } catch (err) {
+          reject(err);
+        }
+      }
+    });
+  });
+  assert.equal(ready.type, 'LocalServerReadyFrame');
+  assert.equal(ready.world_id, 'live-runtime-minimal');
+  return {
+    ...viewerEnv,
+    OASIS7_WORLD_SERVICE_ENDPOINT: ready.endpoint,
+    OASIS7_WORLD_SERVICE_PUBLIC_KEY: ready.service_public_key,
+    OASIS7_WORLD_SERVICE_WORLD_ID: ready.world.world_id,
+    OASIS7_WORLD_SERVICE_GENESIS_DIGEST: ready.world.genesis_digest,
+    OASIS7_WORLD_SERVICE_SCOPE: 'public'
+  };
 }
 function launch(bin, args, env, name) {
   const fd = openSync(join(scratch, name + '.log'), 'w', 0o600);
@@ -117,13 +221,13 @@ function rpc(command) {
 async function waitRuntime() {
   for (let i = 0; i < 100; i++) {
     try {
-      await rpc({
+      const r = await rpc({
         mode: 'reconnect_sync',
         request: {
           player_id: 'smoke_readiness'
         }
       });
-      return;
+      if (r.type === 'authoritative_recovery_ack') return;
     } catch {}
     await sleep(100);
   }
@@ -139,7 +243,9 @@ async function waitFixture() {
 try {
   await free(5023);
   await free(4179);
-  launch(runtimeBin, ['diagnose', 'minimal', '--allow-debug-scenario', '--no-llm', '--no-auto-play', '--bind', '127.0.0.1:5023', '--no-web-bind', '--deployment-mode', 'hosted_public_join'], {
+  const worldServiceEnv = await startLocalWorldService();
+  launch(runtimeBin, ['connect', '--no-llm', '--no-auto-play', '--bind', '127.0.0.1:5023', '--no-web-bind', '--deployment-mode', 'hosted_public_join'], {
+    ...worldServiceEnv,
     OASIS7_HOSTED_IDENTITY_V2_ENABLED: '1',
     OASIS7_HOSTED_AUTHORIZATION_ISSUER_PUBLIC_KEY: issuer.public,
     OASIS7_HOSTED_IDENTITY_NAMESPACE: '15:virtual-fixture:test',
@@ -424,6 +530,7 @@ try {
       console.error(JSON.stringify({ cleanup: 'fixture_stop_file_failed' }));
     }
     for (const p of children) {
+      try { p.stdin?.end(); } catch {}
       if (p.exitCode !== null || p.signalCode !== null) continue;
       try { process.kill(-p.pid, 'SIGTERM'); } catch {}
     }

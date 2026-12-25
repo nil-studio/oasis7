@@ -193,31 +193,31 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         .unwrap();
         // Same native archive fixture marker as runtime_host's canonical loader test.
         std::fs::write(world.join("world-generation-provenance.json"), "{}").unwrap();
-        // A second reader must authenticate through the live service without
-        // opening the writer's directory, even when a local archive exists.
+        // A second reader and connected service gateway must authenticate
+        // through the live World Service without opening the writer's directory.
         reader_for_ready(&ready)
             .describe()
             .expect("concurrent signed observer read");
-        let (mut diagnostic, _) = start_diagnostic(&world);
-        assert_eq!(
-            wait_exit(&mut diagnostic.0, PROCESS_START_TIMEOUT).code(),
-            Some(75)
+        let endpoint = ready["endpoint"].as_str().unwrap();
+        let (gateway, address) = start_connected_gateway(
+            endpoint,
+            &pins.service_public_key,
+            &pins.world.world_id,
+            &pins.world.genesis_digest,
         );
+        assert_eq!(gateway_hello(&address, &gateway), "local-process");
         client
             .describe()
-            .expect("diagnostic rejection leaves the live local world readable");
+            .expect("connected gateway leaves the live local world readable");
+        drop(gateway);
     }
     orderly_stop(process);
     #[cfg(feature = "test_tier_required")]
     {
-        let (diagnostic, address) = start_diagnostic(&world);
-        let original = diagnostic_hello(&address, &diagnostic);
-        let (mut second_viewer, _) = start_diagnostic(&world);
-        assert_eq!(
-            wait_exit(&mut second_viewer.0, PROCESS_START_TIMEOUT).code(),
-            Some(75)
-        );
-        assert_eq!(diagnostic_hello(&address, &diagnostic), original);
+        let (ungraceful, ungraceful_ready) = spawn(&world, &key);
+        reader_for_ready(&ungraceful_ready)
+            .describe()
+            .expect("reopened local world serves signed reads");
         let mut rejected = Running(
             local_command(&world, &key)
                 .stdin(Stdio::null())
@@ -230,11 +230,10 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
             wait_exit(&mut rejected.0, PROCESS_START_TIMEOUT).code(),
             Some(75)
         );
-        assert_eq!(diagnostic_hello(&address, &diagnostic), original);
-        drop(diagnostic); // Kill/wait exercises recovery of the real process-owned guard.
-        let (again, address) = start_diagnostic(&world);
-        assert_eq!(diagnostic_hello(&address, &again), original);
-        drop(again);
+        reader_for_ready(&ungraceful_ready)
+            .describe()
+            .expect("rejected duplicate writer leaves active local world readable");
+        drop(ungraceful); // Kill/wait exercises recovery of the real process-owned guard.
     }
     let (resumed, after) = spawn(&world, &key);
     reader_for_ready(&after)
@@ -245,13 +244,16 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
 }
 
 #[cfg(feature = "test_tier_required")]
-fn start_diagnostic(root: &Path) -> (Running, String) {
+fn start_connected_gateway(
+    endpoint: &str,
+    service_public_key: &str,
+    world_id: &str,
+    genesis_digest: &str,
+) -> (Running, String) {
     let reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = reservation.local_addr().unwrap().to_string();
     drop(reservation);
-    let mut command = diagnostic_command(root, &address);
-    // Both entry points must exercise the offline writer without inheriting
-    // a developer's World Service endpoint, read credentials or Agent signer.
+    let mut command = gateway_command(&address);
     for (name, _) in std::env::vars_os() {
         if name
             .as_encoded_bytes()
@@ -260,6 +262,13 @@ fn start_diagnostic(root: &Path) -> (Running, String) {
             command.env_remove(name);
         }
     }
+    command
+        .env("OASIS7_WORLD_SERVICE_ENDPOINT", endpoint)
+        .env("OASIS7_WORLD_SERVICE_PUBLIC_KEY", service_public_key)
+        .env("OASIS7_WORLD_SERVICE_WORLD_ID", world_id)
+        .env("OASIS7_WORLD_SERVICE_GENESIS_DIGEST", genesis_digest)
+        .env("OASIS7_WORLD_SERVICE_SCOPE", "public")
+        .env("OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY", "03".repeat(32));
     let process = Running(
         command
             .stdin(Stdio::null())
@@ -271,7 +280,7 @@ fn start_diagnostic(root: &Path) -> (Running, String) {
     (process, address)
 }
 #[cfg(feature = "test_tier_required")]
-fn diagnostic_hello(address: &str, _holder: &Running) -> Value {
+fn gateway_hello(address: &str, _holder: &Running) -> Value {
     use std::io::Write;
     let deadline = std::time::Instant::now() + PROCESS_START_TIMEOUT;
     let mut stream = loop {
@@ -280,7 +289,7 @@ fn diagnostic_hello(address: &str, _holder: &Running) -> Value {
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "bounded diagnostic listener readiness"
+            "bounded connected gateway listener readiness"
         );
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -291,7 +300,7 @@ fn diagnostic_hello(address: &str, _holder: &Running) -> Value {
         .set_write_timeout(Some(Duration::from_secs(3)))
         .unwrap();
     let request = oasis7_client_api::viewer_protocol::ViewerRequest::HelloV2 {
-        client: "cross-profile-writer-test".into(),
+        client: "connected-gateway-process-test".into(),
         version: oasis7_client_api::viewer_protocol::VIEWER_PROTOCOL_VERSION,
         capabilities: Vec::new(),
     };
@@ -305,7 +314,7 @@ fn diagnostic_hello(address: &str, _holder: &Running) -> Value {
 }
 
 #[cfg(feature = "test_tier_required")]
-fn diagnostic_command(root: &Path, address: &str) -> Command {
+fn gateway_command(address: &str) -> Command {
     // Full supplies the shipped gateway binary. Cargo's CARGO_BIN_EXE only
     // resolves same-package tools, so direct host_api runs use a separate
     // process invoking the very same gateway entry point.
@@ -313,29 +322,25 @@ fn diagnostic_command(root: &Path, address: &str) -> Command {
         && Path::new(&path).file_stem() == Some(std::ffi::OsStr::new("oasis7_service_gateway"))
     {
         let mut command = Command::new(path);
-        command.args(diagnostic_args(root, address));
+        command.args(gateway_args(address));
         return command;
     }
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
-        .args(["--exact", "local_server_process::diagnostic_process_entry"])
-        .env("O7_TEST_DIAGNOSTIC_ROOT", root)
-        .env("O7_TEST_DIAGNOSTIC_ADDR", address);
+        .args(["--exact", "local_server_process::gateway_process_entry"])
+        .env("O7_TEST_GATEWAY_ADDR", address);
     command
 }
 
 #[cfg(feature = "test_tier_required")]
-fn diagnostic_args(root: &Path, address: &str) -> Vec<String> {
+fn gateway_args(address: &str) -> Vec<String> {
     [
-        "diagnose",
-        "--generated-world-dir",
-        root.to_str().unwrap(),
+        "connect",
         "--bind",
         address,
         "--no-web-bind",
         "--no-llm",
         "--no-auto-play",
-        "--allow-debug-scenario",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -344,12 +349,11 @@ fn diagnostic_args(root: &Path, address: &str) -> Vec<String> {
 
 #[cfg(feature = "test_tier_required")]
 #[test]
-fn diagnostic_process_entry() {
-    let Some(root) = std::env::var_os("O7_TEST_DIAGNOSTIC_ROOT") else {
+fn gateway_process_entry() {
+    let Some(address) = std::env::var_os("O7_TEST_GATEWAY_ADDR") else {
         return;
     };
-    let address = std::env::var("O7_TEST_DIAGNOSTIC_ADDR").unwrap();
-    oasis7_legacy_viewer_host::service_gateway::run(&diagnostic_args(Path::new(&root), &address));
+    oasis7_legacy_viewer_host::service_gateway::run(&gateway_args(address.to_str().unwrap()));
 }
 
 #[test]
