@@ -217,7 +217,7 @@ impl Sc32TestHarness {
                 .set_agent_resource_balance(id, ResourceKind::Data, data)
                 .unwrap();
             world
-                .install_capability_agent_identity(id, &format!("owner-{id}"), 1)
+                .install_capability_agent_identity(id, format!("owner-{id}"), 1)
                 .unwrap();
         }
         install_test_capability_authority_with_metadata(
