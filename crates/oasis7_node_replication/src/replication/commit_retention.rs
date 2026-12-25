@@ -428,7 +428,6 @@ pub(super) fn write_commit_message_pack_entry(
     let mut file = OpenOptions::new()
         .create(true)
         .read(true)
-        .write(true)
         .append(true)
         .open(&path)
         .map_err(|err| NodeError::Replication {

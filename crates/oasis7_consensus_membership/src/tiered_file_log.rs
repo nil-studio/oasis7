@@ -341,11 +341,7 @@ fn append_jsonl_lines(path: &Path, lines: &[String]) -> Result<(), WorldError> {
     {
         fs::create_dir_all(parent)?;
     }
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(true)
-        .open(path)?;
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
     let prior_len = match file.seek(SeekFrom::End(0)) {
         Ok(len) => len,
         Err(err) => {
