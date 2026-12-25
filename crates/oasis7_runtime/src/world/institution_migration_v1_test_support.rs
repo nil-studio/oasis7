@@ -153,8 +153,8 @@ fn sc32_exemplar_manifest() -> ModuleManifest {
         required_caps: vec!["escrow.hold.v1".into(), "outbox.notice.v1".into()],
         abi_contract: ModuleAbiContract {
             abi_version: Some(1),
-            input_kind: Some("cbor".into()),
-            output_kind: Some("cbor".into()),
+            input_schema: Some("cbor".into()),
+            output_schema: Some("cbor".into()),
             cap_slots: BTreeMap::from([
                 ("escrow_hold_slot".into(), "escrow.hold.v1".into()),
                 ("outbox_notice_slot".into(), "outbox.notice.v1".into()),
@@ -196,6 +196,9 @@ impl Sc32TestHarness {
     pub(super) fn bootstrap() -> Self {
         let mut world = World::new();
         world.set_policy(PolicySet::allow_all());
+        for cap in ["escrow.hold.v1", "outbox.notice.v1"] {
+            world.add_capability(crate::CapabilityGrant::allow_all(cap));
+        }
         for (id, elec, data) in [
             ("alice", 500, 300),
             ("bob", 400, 350),
@@ -375,11 +378,7 @@ impl Sc32TestHarness {
         let selected_entry = catalog
             .entries
             .iter()
-            .find(|e| {
-                e.module_id == MODULE_ID
-                    && e.instance_id.as_deref() == Some(inst)
-                    && e.command == cmd
-            })
+            .find(|e| e.module_id == MODULE_ID && e.command == cmd)
             .cloned()
             .unwrap();
         let response = AgentCommandResponse {
@@ -396,7 +395,7 @@ impl Sc32TestHarness {
                 schema_hash: SCHEMA_HASH.into(),
                 payload: serde_json::to_vec(&payload).unwrap(),
             },
-            provider_id: PRESENTER_ID.into(),
+            provider_id: Some(PRESENTER_ID.into()),
             trace_id: Some(format!("trace-{nonce}")),
         };
         TrustedInstitutionCommandInputV1 {
@@ -486,7 +485,7 @@ impl Sc32TestHarness {
         &self,
         grant: &CapabilityGrantV2,
         owner: &str,
-        bytes_hint: u64,
+        bytes_hint: usize,
         degraded: Option<&str>,
     ) -> OwnerBudgetQuoteViewV1 {
         self.world
@@ -655,7 +654,8 @@ pub(super) fn assert_free_gate_and_fault_aborts(h: &mut Sc32TestHarness, sb: &mu
     );
     let valid_propose = h.prepare_call(("alice", INST_A), ("propose_terms", "n-mp"), p_main);
     let r_fault = h.full_root();
-    h.world.fail_next_append_after_publication_prepare.set(true);
+    h.world
+        .fail_next_append_after_publication_prepare_for_test();
     assert!(
         h.world
             .execute_trusted_institution_command(valid_propose, sb)

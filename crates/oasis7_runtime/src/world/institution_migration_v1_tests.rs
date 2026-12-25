@@ -13,7 +13,7 @@ use oasis7_world_state::{
 };
 use serde_json::json;
 
-use super::institution_exemplar::InstitutionCommandOutcomeV1;
+use super::InstitutionCommandOutcomeV1;
 use super::institution_migration_v1_test_support::{
     INST_A, INST_B, MODULE_ID, Sc32TestHarness, assert_err_has, assert_free_gate_and_fault_aborts,
     deal_json, propose_json, sc32_wasm_sandbox,
