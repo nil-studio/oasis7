@@ -55,7 +55,7 @@ fn staged_root_transaction_enforces_nested_savepoint_and_fences_status_unknown()
             reason: "nested validation failed".to_string(),
         }))
     });
-    assert!(nested_err.is_err());
+    assert_module_lifecycle_domain_err(&nested_err, "nested_err");
     assert_eq!(root_tx.staged_count(), 1);
 
     let prepared = root_tx.finish_prepare();
@@ -190,4 +190,20 @@ fn staged_marketplace_order_transition_prepares_on_borrowed_view_and_fences_stat
             .module_artifact_listings
             .contains_key(&wasm_hash)
     );
+}
+
+fn assert_module_lifecycle_domain_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

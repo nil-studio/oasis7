@@ -362,10 +362,9 @@ fn movement_settlement_adding_only_format_marker_does_not_repair_historical_posi
         "agents": {"a": {"pos": pos(100_000, 0), "level": 4}}});
     let mut restored = restore_with_historical_storage(world, drifted);
     let before = restored.snapshot();
-    assert!(
-        restored
-            .install_m1_power_bootstrap_modules("bootstrap")
-            .is_err()
+    assert_power_movement_settlement_err(
+        &restored.install_m1_power_bootstrap_modules("bootstrap"),
+        "restored .install_m1_power_bootstrap_modules(\"bootstrap\")",
     );
     assert_eq!(restored.snapshot(), before);
 }
@@ -537,4 +536,20 @@ fn movement_settlement_insufficient_general_attempt_fee_does_not_charge_distance
     assert_eq!(recovered.resource_balance(ResourceKind::Data), 0);
     assert_eq!(recovered.state().agents["a"].state.pos, pos(-100_000, 0));
     assert_eq!(battery(&recovered), battery(&world));
+}
+
+fn assert_power_movement_settlement_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

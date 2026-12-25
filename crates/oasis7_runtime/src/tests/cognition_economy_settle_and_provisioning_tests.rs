@@ -239,9 +239,9 @@ fn reserve_journal_requires_current_linkage_but_accepts_truly_legacy_prefix() {
 
     let mut missing_receipt = economy.clone();
     missing_receipt.receipts.remove(&reserve_receipt_id);
-    assert!(
-        missing_receipt.validate().is_err(),
-        "reserve event cannot outlive its receipt"
+    assert_cognition_economy_settle_err(
+        &missing_receipt.validate(),
+        "reserve event cannot outlive its receipt",
     );
 
     let mut legacy = economy;
@@ -543,4 +543,20 @@ fn provisioning_persists_across_restart_without_legacy_implicit_seed() {
 
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&legacy_dir);
+}
+
+fn assert_cognition_economy_settle_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -277,10 +277,9 @@ fn settled_registered_exchange_is_closed_after_gameplay_and_raw_underpayment_is_
         creator_reputation_delta: 0,
         counterparty_reputation_delta: 0,
     };
-    assert!(
-        underpaid
-            .append_event_for_test(WorldEventBody::Domain(foreign), None)
-            .is_err()
+    assert_org_continuity_activity_err(
+        &underpaid.append_event_for_test(WorldEventBody::Domain(foreign), None),
+        "underpaid .append_event_for_test(WorldEventBody::Domain(foreign), None)",
     );
     let partial = DomainEvent::EconomicContractSettled {
         operator_agent_id: "owner".into(),
@@ -560,4 +559,20 @@ fn inactivity_baseline_at_unknown_tick_starts_only_from_later_certified_time() {
         0,
         "unknown ticks contribute no continuity time"
     );
+}
+
+fn assert_org_continuity_activity_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

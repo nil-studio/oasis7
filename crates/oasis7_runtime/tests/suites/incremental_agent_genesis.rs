@@ -116,7 +116,7 @@ fn actual_agent_genesis_keeps_original_mailbox_occurrences_and_provisional_failu
         );
         assert_eq!(world.state(), &before);
         if failure != 0 {
-            assert!(result.is_err());
+            assert_incremental_agent_genesis_err(&result, "result");
             continue;
         }
         assert_eq!(result.unwrap() as usize, fields.len());
@@ -245,4 +245,20 @@ fn large_summary_streams_and_small_status_update_reopens_independently() {
         AgentScalarRefV1::from_canonical_bytes(&bytes, AgentFieldV1::IntentStatus).unwrap(),
         AgentScalarRefV1::Text("committed")
     );
+}
+
+fn assert_incremental_agent_genesis_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -109,7 +109,10 @@ fn reversed_wake_conditions_are_rejected() {
     let mut conditions = ["receipt_linked", "state_predicate"].map(|kind| condition(valid(kind)));
     conditions.sort_by_key(WakeConditionValidator::canonical_bytes);
     conditions.reverse();
-    assert!(WakeConditionValidator::validate(&conditions).is_err());
+    assert_cognition_wake_conditions_err(
+        &WakeConditionValidator::validate(&conditions),
+        "WakeConditionValidator::validate(&conditions)",
+    );
 }
 
 #[test]
@@ -397,4 +400,20 @@ fn runtime_admits_proposals_and_allocates_continuation_identity() {
     admitted
         .validate_authoritative()
         .expect("admitted continuation is authoritative");
+}
+
+fn assert_cognition_wake_conditions_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

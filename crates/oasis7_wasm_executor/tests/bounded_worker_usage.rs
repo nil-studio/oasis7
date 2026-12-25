@@ -103,7 +103,10 @@ fn sealed_fixture<'a>(allocator: &Allocator<'a>) -> (File, Charge<'a>) {
     assert_eq!(std::io::copy(&mut source, &mut file).unwrap(), length);
     // SAFETY: owned FD; require all four seals.
     assert_eq!(unsafe { fcntl(file.as_raw_fd(), 1033, 15) }, 0);
-    assert!(file.write_all(b"cannot mutate").is_err());
+    assert_bounded_worker_usage_err(
+        &file.write_all(b"cannot mutate"),
+        "file.write_all(b\"cannot mutate\")",
+    );
     (file, charge)
 }
 
@@ -979,6 +982,22 @@ mod native_replay_precheck {
                 };
                 assert_eq!(result, Err(error), "{mode} at {at}");
             }
+        }
+    }
+}
+
+fn assert_bounded_worker_usage_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

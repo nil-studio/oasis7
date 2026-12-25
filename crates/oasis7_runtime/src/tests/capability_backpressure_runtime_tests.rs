@@ -648,18 +648,17 @@ fn output_container_backpressure_zero_sink_rejection_shrunk_buffer_dual_clearanc
 
     // Ordinary TransferMaterial / transfer quotes must never withdraw from internal output-buffer ledgers.
     let buffer_ledger = crate::WorldState::factory_output_buffer_ledger(SMELTER_ID);
-    assert!(
-        world
-            .logistics_transfer_quote(
-                INTRUDER,
-                &buffer_ledger,
-                &MaterialLedgerId::agent(INTRUDER),
-                "iron_ingot",
-                1,
-                0,
-                None,
-            )
-            .is_err()
+    assert_capability_backpressure_err(
+        &world.logistics_transfer_quote(
+            INTRUDER,
+            &buffer_ledger,
+            &MaterialLedgerId::agent(INTRUDER),
+            "iron_ingot",
+            1,
+            0,
+            None,
+        ),
+        "world .logistics_transfer_quote( INTRUDER, &buffer_ledger, &MaterialL...",
     );
     for distance_km in [0, 100] {
         world.submit_action(Action::TransferMaterial {
@@ -946,4 +945,20 @@ fn concurrent_module_rack_completions_after_container_shrink_auto_drain_fitting_
         world.ledger_material_balance(&smelter_site, "iron_ingot"),
         6
     );
+}
+
+fn assert_capability_backpressure_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

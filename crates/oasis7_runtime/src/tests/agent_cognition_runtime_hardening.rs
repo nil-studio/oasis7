@@ -493,10 +493,9 @@ fn continuous_commit_api_rejects_response_outer_lineage_mismatch() {
     }))
     .expect("runtime action");
 
-    assert!(
-        world
-            .commit_cognition_action(request, action, artifact)
-            .is_err()
+    assert_cognition_runtime_hardening_err(
+        &world.commit_cognition_action(request, action, artifact),
+        "world .commit_cognition_action(request, action, artifact)",
     );
     assert_eq!(world.state().time, 0);
     assert_eq!(world.cognition(), &cognition_before);
@@ -685,3 +684,19 @@ fn stale_delayed_response_is_durable_rejection_and_idempotent_replay() {
 
 #[path = "agent_cognition_runtime_hardening_commit_and_quota_tests.rs"]
 mod commit_and_quota_tests;
+
+fn assert_cognition_runtime_hardening_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

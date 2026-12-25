@@ -45,7 +45,10 @@ fn assert_readonly(world: &World, selection: &Selection) -> crate::NativeResourc
 fn assert_blocked(world: &World, selection: &Selection) {
     let before = serde_json::to_value(world.snapshot()).unwrap();
     let journal = world.journal().clone();
-    assert!(world.native_resource_basis(AGENT_ID, selection).is_err());
+    assert_delegation_resource_basis_err(
+        &world.native_resource_basis(AGENT_ID, selection),
+        "world.native_resource_basis(AGENT_ID, selection)",
+    );
     assert_eq!(serde_json::to_value(world.snapshot()).unwrap(), before);
     assert_eq!(world.journal(), &journal);
 }
@@ -374,4 +377,20 @@ fn native_resource_basis_route_quote_cannot_exceed_real_grant_allowance() {
         denied.native_resource_basis(AGENT_ID, &selection),
         Err(Blocked::AdmissionUnavailable)
     );
+}
+
+fn assert_delegation_resource_basis_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -238,7 +238,10 @@ fn indexed_sidecar_generation_does_not_load_newer_top_level_module_state() {
         restored_older_artifact.bytes,
         b"generation-older-module".to_vec().into()
     );
-    assert!(restored.load_module(&newer_wasm_hash).is_err());
+    assert_persistence_generation_err(
+        &restored.load_module(&newer_wasm_hash),
+        "restored.load_module(&newer_wasm_hash)",
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -289,4 +292,20 @@ fn verify_tick_consensus_archive_uses_selected_indexed_generation() {
         .expect("verify selected generation archive from CAS");
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+fn assert_persistence_generation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

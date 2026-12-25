@@ -229,11 +229,18 @@ fn settlement_recipient_overflow_is_nonmutating() {
 #[test]
 fn success_routes_exact_parties_preserves_materials_and_replays() {
     let key = MaterialLedgerId::world();
-    let base_fixtures = fixtures();
-    for mode in 0..3 {
-        for (base, event) in base_fixtures.clone() {
+    let base_states: Vec<_> = fixtures()
+        .into_iter()
+        .map(|(base, event)| {
             let mut state = base.state().clone();
             state.materials.insert("legacy".into(), 7);
+            (state, event)
+        })
+        .collect();
+    for mode in 0..3 {
+        for (base_state, event) in &base_states {
+            let mut state = base_state.clone();
+            let event = event.clone();
             match mode {
                 0 => {
                     state.material_ledgers.remove(&key);

@@ -147,8 +147,8 @@ fn exercise_family_bound_lifecycle_and_original_columns(compressions: &[PageComp
                 cancelled: || false,
             };
             let guard = rejected.transaction.guard();
-            assert!(
-                open_factory_authority_body_overlay_v1(
+            assert_factory_authority_points_err(
+                &open_factory_authority_body_overlay_v1(
                     keys[0],
                     &family,
                     &state,
@@ -158,8 +158,8 @@ fn exercise_family_bound_lifecycle_and_original_columns(compressions: &[PageComp
                     1024,
                     &guard,
                     &live,
-                )
-                .is_err()
+                ),
+                "open_factory_authority_body_overlay_v1( keys[0], &family, &state, &mu...",
             );
         }
         let mut tx = ExecutionTransaction::begin(
@@ -558,6 +558,22 @@ fn exercise_family_bound_lifecycle_and_original_columns(compressions: &[PageComp
                 value
             );
             assert_eq!(output, text.as_bytes());
+        }
+    }
+}
+
+fn assert_factory_authority_points_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

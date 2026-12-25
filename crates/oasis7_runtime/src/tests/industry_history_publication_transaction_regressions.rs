@@ -192,7 +192,10 @@ fn public_industrial_authority_stages_rejection_failure_and_recovery() {
     let journal = world.journal().clone();
     let root = world.current_state_root_hash().unwrap();
 
-    assert!(world.set_location_anchor(anchor(3)).is_err());
+    assert_industry_history_pub_err(
+        &world.set_location_anchor(anchor(3)),
+        "world.set_location_anchor(anchor(3))",
+    );
     assert_eq!(world.snapshot(), checkpoint);
     assert_eq!(world.journal(), &journal);
     assert_eq!(world.current_state_root_hash().unwrap(), root);
@@ -220,4 +223,20 @@ fn public_industrial_authority_stages_rejection_failure_and_recovery() {
         restored.current_state_root_hash().unwrap(),
         world.current_state_root_hash().unwrap()
     );
+}
+
+fn assert_industry_history_pub_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
