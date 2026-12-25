@@ -86,6 +86,20 @@ SLICE_BODY_RE = re.compile(
     re.IGNORECASE,
 )
 SLICE_TITLE_RE = re.compile(r"\[\s*Slice\s*:\s*([A-Za-z][A-Za-z0-9_-]*)\s*\]", re.IGNORECASE)
+FEAT_PREFIX_AFTER_SLICE_RE = re.compile(
+    r"^\s*(?:\[\s*Slice\s*:[^]]+\]\s*)*feat(?:\([^)]*\))?!?:\s*",
+    re.IGNORECASE,
+)
+CI_TESTS_PKG_LINE_RE = re.compile(r"^    -p ([a-z0-9_]+) \\$")
+RELATED_ISSUE_LINE_RE = re.compile(
+    r"^\s*(?:[-+*]\s+)?Related[- ]Issue\s*[:：]\s*(.+)$",
+    re.IGNORECASE | re.MULTILINE,
+)
+BODY_ISSUE_KEYWORD_RE = re.compile(
+    r"\b(?:Closes|Fixes|Resolves|Refs|Part\s+of)\s+#(\d+)\b",
+    re.IGNORECASE,
+)
+TITLE_ISSUE_REF_RE = re.compile(r"\(#(\d+)\)")
 DARK_MARKER_RE = re.compile(r"//\s*dark:")
 ALLOW_DEAD_CODE_RE = re.compile(r"#!?\[\s*(?:cfg_attr\([^]]*,\s*)?allow\([^]]*\bdead_code\b")
 
@@ -553,6 +567,42 @@ def _list_changed_paths_since_baseline(
     )
 
 
+def _is_pure_ci_tests_pkg_list_change(
+    repo_root: Path, baseline_oid: str, cache: dict[str, bool]
+) -> bool:
+    cache_key = f"ci_tests:{baseline_oid}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    base_blob = _read_git_blob_text(repo_root, baseline_oid, "scripts/ci-tests.sh")
+    head_blob = _read_git_blob_text(repo_root, "HEAD", "scripts/ci-tests.sh")
+    if base_blob is None or head_blob is None:
+        cache[cache_key] = False
+        return False
+    if base_blob == head_blob:
+        cache[cache_key] = True
+        return True
+    marker = "run_oasis7_workspace_support_crate_tests() {\n"
+    if base_blob.count(marker) != 1 or head_blob.count(marker) != 1:
+        cache[cache_key] = False
+        return False
+    b_pre, b_rest = base_blob.split(marker, 1)
+    h_pre, h_rest = head_blob.split(marker, 1)
+    if b_pre != h_pre or "\n}\n" not in b_rest or "\n}\n" not in h_rest:
+        cache[cache_key] = False
+        return False
+    b_body, b_post = b_rest.split("\n}\n", 1)
+    h_body, h_post = h_rest.split("\n}\n", 1)
+    if b_post != h_post:
+        cache[cache_key] = False
+        return False
+    b_non_pkg = [ln for ln in b_body.splitlines() if not CI_TESTS_PKG_LINE_RE.fullmatch(ln)]
+    h_non_pkg = [ln for ln in h_body.splitlines() if not CI_TESTS_PKG_LINE_RE.fullmatch(ln)]
+    ok = b_non_pkg == h_non_pkg
+    cache[cache_key] = ok
+    return ok
+
+
 def _classify_verified_card_staleness(
     repo_root: Path,
     baseline_oid: str,
@@ -569,6 +619,10 @@ def _classify_verified_card_staleness(
     high_paths: list[str] = []
     for p in changed_paths:
         if p == "scripts/check-pr-boundaries.sh" and _is_pure_crate_ring_table_change(
+            repo_root, baseline_oid, ring_diff_cache
+        ):
+            continue
+        if p == "scripts/ci-tests.sh" and _is_pure_ci_tests_pkg_list_change(
             repo_root, baseline_oid, ring_diff_cache
         ):
             continue
@@ -1328,6 +1382,41 @@ def _card_lines_modified_since_merge(
     return any(not (r_end < start_line or r_start > end_line) for r_start, r_end in ranges)
 
 
+def _extract_active_code_open_issue_numbers(
+    open_issues: list[dict[str, Any]] | None,
+) -> set[int]:
+    active_nums: set[int] = set()
+    for iss in open_issues or ():
+        if not isinstance(iss, dict) or "pull_request" in iss:
+            continue
+        state = str(iss.get("state") or "OPEN").upper()
+        if state == "CLOSED":
+            continue
+        num = int(iss.get("number", 0))
+        if num <= 0:
+            continue
+        lbls = {lbl.lower() for lbl in _extract_label_names(iss)}
+        if "type:test" in lbls:
+            continue
+        if "type:code" in lbls or "implementation:active" in lbls:
+            active_nums.add(num)
+    return active_nums
+
+
+def _extract_pr_referenced_issue_numbers(pr_num: int, title: str, visible_body: str) -> list[int]:
+    found: set[int] = set()
+    for m_rel in RELATED_ISSUE_LINE_RE.finditer(visible_body):
+        for n_str in re.findall(r"#(\d+)\b", m_rel.group(1)):
+            found.add(int(n_str))
+    for n_str in BODY_ISSUE_KEYWORD_RE.findall(visible_body):
+        found.add(int(n_str))
+    for n_str in TITLE_ISSUE_REF_RE.findall(title):
+        found.add(int(n_str))
+    found.discard(pr_num)
+    found.discard(0)
+    return sorted(found)
+
+
 def audit_recent_business_pr_card_sync(
     repo_root: Path,
     merged_prs: list[dict[str, Any]],
@@ -1336,10 +1425,13 @@ def audit_recent_business_pr_card_sync(
     *,
     mode: str,
     has_git_head: bool,
+    open_issues: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     audited_prs = 0
     unlogged_by_card: dict[tuple[str, int], dict[str, Any]] = {}
+    in_progress_by_card: dict[tuple[str, int], dict[str, Any]] = {}
     diff_cache: dict[tuple[str, str], list[tuple[int, int]]] = {}
+    active_code_open_issues = _extract_active_code_open_issue_numbers(open_issues)
 
     for pr in merged_prs:
         if not isinstance(pr, dict):
@@ -1426,8 +1518,11 @@ def audit_recent_business_pr_card_sync(
                 ):
                     continue
 
+                ref_issues = _extract_pr_referenced_issue_numbers(num, title, visible_body)
+                active_epic_issues = [n for n in ref_issues if n in active_code_open_issues]
+                target_map = in_progress_by_card if active_epic_issues else unlogged_by_card
                 key = (card["path"], card["line"])
-                entry = unlogged_by_card.get(key)
+                entry = target_map.get(key)
                 if entry is None:
                     entry = {
                         "card_title": card["card_title"],
@@ -1438,19 +1533,24 @@ def audit_recent_business_pr_card_sync(
                         "baseline_sha": card_base_sha,
                         "unlogged_prs": [],
                     }
-                    unlogged_by_card[key] = entry
+                    target_map[key] = entry
                 if not any(p["number"] == num for p in entry["unlogged_prs"]):
-                    entry["unlogged_prs"].append(
-                        {
-                            "number": num,
-                            "slice_type": slice_type,
-                            "merge_commit_sha": merge_oid or raw_merge_sha,
-                            "title": title,
-                        }
-                    )
+                    pr_record: dict[str, Any] = {
+                        "number": num,
+                        "slice_type": slice_type,
+                        "merge_commit_sha": merge_oid or raw_merge_sha,
+                        "title": title,
+                    }
+                    if active_epic_issues:
+                        pr_record["active_epic_issues"] = active_epic_issues
+                    entry["unlogged_prs"].append(pr_record)
 
     unlogged_list = sorted(unlogged_by_card.values(), key=lambda c: (c["path"], c["line"]))
     for item in unlogged_list:
+        item["unlogged_prs"].sort(key=lambda p: p["number"], reverse=True)
+
+    in_progress_list = sorted(in_progress_by_card.values(), key=lambda c: (c["path"], c["line"]))
+    for item in in_progress_list:
         item["unlogged_prs"].sort(key=lambda p: p["number"], reverse=True)
 
     return {
@@ -1458,6 +1558,8 @@ def audit_recent_business_pr_card_sync(
         "recent_merged_business_prs_audited": audited_prs,
         "recent_business_unlogged_cards_count": len(unlogged_list),
         "recent_business_unlogged_cards": unlogged_list,
+        "recent_business_in_progress_epic_cards_count": len(in_progress_list),
+        "recent_business_in_progress_epic_cards": in_progress_list,
     }
 
 
@@ -1500,6 +1602,8 @@ def audit_github_governance(
     undeclared_pr_refs: list[dict[str, Any]] = []
     exempt_dep_bot_count = 0
     missing_title_slice: list[int] = []
+    missing_body_slice: list[int] = []
+    feat_on_bugfix_slice: list[int] = []
     title_body_slice_mismatch: list[dict[str, Any]] = []
 
     for pr in prs:
@@ -1518,6 +1622,10 @@ def audit_github_governance(
         if _is_dependency_bot_pr(pr, labels_lower, has_body_slice=(body_slice is not None)):
             exempt_dep_bot_count += 1
         else:
+            if body_slice is None or body_slice.lower() not in CANONICAL_SLICE_TYPES:
+                missing_body_slice.append(num)
+            if slice_type.lower() == "bugfix" and FEAT_PREFIX_AFTER_SLICE_RE.match(title):
+                feat_on_bugfix_slice.append(num)
             if title_slice is None:
                 missing_title_slice.append(num)
             elif (
@@ -1581,6 +1689,8 @@ def audit_github_governance(
         ),
         "open_prs_exempt_dependency_bot": exempt_dep_bot_count,
         "open_prs_missing_title_slice_tag": sorted(missing_title_slice),
+        "open_prs_missing_body_slice_type": sorted(missing_body_slice),
+        "open_prs_feat_on_bugfix_slice": sorted(feat_on_bugfix_slice),
         "open_prs_title_body_slice_mismatch": sorted(
             title_body_slice_mismatch, key=lambda x: x["number"]
         ),
@@ -1742,6 +1852,7 @@ def build_three_tier_report(
             seen_v.add(key)
             hygiene_violations.append(v)
 
+    snap_issues: list[dict[str, Any]] | None = None
     if github_repo:
         live_issues, live_prs = fetch_live_github_items(github_repo, env)
         gh_gov = audit_github_governance(live_issues, live_prs, declared_all, mode="live_gh")
@@ -1754,6 +1865,7 @@ def build_three_tier_report(
                 declared_all,
                 mode="live_gh",
                 has_git_head=(head_oid is not None),
+                open_issues=live_issues,
             )
         )
     elif github_issues_json is not None and github_prs_json is not None:
@@ -1778,6 +1890,7 @@ def build_three_tier_report(
                     declared_all,
                     mode="snapshot",
                     has_git_head=(head_oid is not None),
+                    open_issues=snap_issues,
                 )
             )
         else:
@@ -1787,6 +1900,8 @@ def build_three_tier_report(
                     "recent_merged_business_prs_audited": 0,
                     "recent_business_unlogged_cards_count": 0,
                     "recent_business_unlogged_cards": [],
+                    "recent_business_in_progress_epic_cards_count": 0,
+                    "recent_business_in_progress_epic_cards": [],
                 }
             )
 
@@ -1966,9 +2081,17 @@ def render_text_report(
             f"override-business={gh['open_business_prs_override']}, "
             f"non-business={gh['open_non_business_prs_total']}, "
             f"missing-title-slice={len(gh['open_prs_missing_title_slice_tag'])}, "
+            f"missing-body-slice={len(gh['open_prs_missing_body_slice_type'])}, "
+            f"feat-on-bugfix={len(gh['open_prs_feat_on_bugfix_slice'])}, "
             f"exempt-dep-bot={gh['open_prs_exempt_dependency_bot']}, "
             f"undeclared-pr-trace={len(gh['open_prs_undeclared_trace_ids'])})"
         )
+        if vs.get("recent_business_card_sync_mode") != "offline_skipped":
+            lines.append(
+                f"  Recent Biz PR Card Sync  : audited={vs['recent_merged_business_prs_audited']}, "
+                f"unlogged-cards={vs['recent_business_unlogged_cards_count']}, "
+                f"in-progress-epic-cards={vs.get('recent_business_in_progress_epic_cards_count', 0)}"
+            )
 
     if show_signoff_candidates:
         lines.append("")
@@ -1997,6 +2120,17 @@ def render_text_report(
                 pr_tags = ", ".join(f"#{p['number']}[{p['slice_type']}]" for p in uc["unlogged_prs"])
                 lines.append(
                     f"  - [UNLOGGED:{uc['impl_status']}] {uc['path']}:{uc['line']} :: {uc['card_title']} "
+                    f"(prs={pr_tags})"
+                )
+        if vs.get("recent_business_in_progress_epic_cards"):
+            lines.append("  In-Progress Epic Business PR Cards (deferred until code closeout):")
+            for ic in vs["recent_business_in_progress_epic_cards"]:
+                pr_tags = ", ".join(
+                    f"#{p['number']}[{p['slice_type']}->issues:{','.join('#' + str(i) for i in p.get('active_epic_issues', ())) }]"
+                    for p in ic["unlogged_prs"]
+                )
+                lines.append(
+                    f"  - [IN_PROGRESS_EPIC:{ic['impl_status']}] {ic['path']}:{ic['line']} :: {ic['card_title']} "
                     f"(prs={pr_tags})"
                 )
     return "\n".join(lines)
