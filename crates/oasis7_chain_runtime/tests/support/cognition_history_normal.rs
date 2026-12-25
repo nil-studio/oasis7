@@ -242,19 +242,19 @@ pub(super) fn continue_view(
                 .finish(|| false)
                 .unwrap(),
         ];
-        assert!(
-            bind_cognition_head_caches_v1(
+        assert_cognition_history_normal_err(
+            &bind_cognition_head_caches_v1(
                 bad,
                 parent.1,
                 current_binding.unwrap(),
                 memory,
                 &mut CognitionHeadHashWorkV1 {
                     input_bytes_remaining: 0,
-                    hash_nodes_remaining: 1024
+                    hash_nodes_remaining: 1024,
                 },
-                || false
-            )
-            .is_err()
+                || false,
+            ),
+            "bind_cognition_head_caches_v1( bad, parent.1, current_binding.unwrap(...",
         );
     }
     let execution_parent = ExecutionParent {
@@ -604,8 +604,8 @@ pub(super) fn continue_view(
             },
             cancelled: || false,
         };
-        assert!(
-            verify_cognition_response_index_successor_v1(
+        assert_cognition_history_normal_err(
+            &verify_cognition_response_index_successor_v1(
                 parent.1,
                 &selected,
                 index.unwrap(),
@@ -614,11 +614,10 @@ pub(super) fn continue_view(
                 &mut write,
                 &mut CognitionHistoryIndexWorkV1 {
                     cells_remaining: 8,
-                    max_pending_node_bytes: 1 << 20
-                }
-            )
-            .is_err(),
-            "Recovery original join must be rejected by Ordinary successor"
+                    max_pending_node_bytes: 1 << 20,
+                },
+            ),
+            "Recovery original join must be rejected by Ordinary successor",
         );
         let replay = verify_cognition_response_index_successor_v1(
             parent.1,
@@ -634,8 +633,8 @@ pub(super) fn continue_view(
         )
         .unwrap();
         assert_eq!(replay.root(), after_index.root());
-        assert!(
-            verify_cognition_response_index_successor_v1(
+        assert_cognition_history_normal_err(
+            &verify_cognition_response_index_successor_v1(
                 &selected,
                 &selected,
                 index.unwrap(),
@@ -644,10 +643,10 @@ pub(super) fn continue_view(
                 &mut write,
                 &mut CognitionHistoryIndexWorkV1 {
                     cells_remaining: 8,
-                    max_pending_node_bytes: 1 << 20
-                }
-            )
-            .is_err()
+                    max_pending_node_bytes: 1 << 20,
+                },
+            ),
+            "verify_cognition_response_index_successor_v1( &selected, &selected, i...",
         );
     }
 
@@ -713,9 +712,9 @@ pub(super) fn continue_view(
                 &mut oasis7_world_incremental::incremental_cognition_lifecycle_index_v2::CognitionLifecycleWorkV2{key_bytes_remaining:0,cells_remaining:0,max_pending_node_bytes:1<<20},
                 &mut CognitionHistoryIndexWorkV1{cells_remaining:0,max_pending_node_bytes:1<<20});
             if s.alternate_parent.is_some() {
-                assert!(
-                    continued.is_err(),
-                    "unrelated accepted parent must not inherit lifecycle qualification"
+                assert_cognition_history_normal_err(
+                    &continued,
+                    "unrelated accepted parent must not inherit lifecycle qualification",
                 );
                 return (accepted, sealed.record.after.clone(), manifest_id.unwrap());
             }
@@ -770,4 +769,20 @@ pub(super) fn continue_view(
         }
     }
     (accepted, sealed.record.after.clone(), manifest_id.unwrap())
+}
+
+fn assert_cognition_history_normal_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

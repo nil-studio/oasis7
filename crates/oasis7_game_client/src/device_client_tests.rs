@@ -94,7 +94,7 @@ mod action_tests {
         let original = transfer();
         assert!(validate_action_identity(&original, &original).is_ok());
         for field in 0..10 {
-            let mut changed = transfer();
+            let mut changed = original.clone();
             let crate_action::Action::TransferMaterial {
                 requester_agent_id,
                 from_ledger,

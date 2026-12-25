@@ -493,7 +493,10 @@ fn rule_value_multiple_invalid_fields_preserve_precise_original_error_order() {
         r#"{"action_id":false,"verdict":false,"cost":false,"notes":false}"#,
         r#"{"action_id":7,"verdict":"allow","override_action":{"type":"MoveAgent","data":{"agent_id":"a","to":{"x_cm":"bad","y_cm":false}}}}"#,
     ] {
-        assert!(paired(raw, serde_json::from_str(raw).unwrap()).is_err());
+        assert_rule_json_contract_err(
+            &paired(raw, serde_json::from_str(raw).unwrap()),
+            "paired(raw, serde_json::from_str(raw).unwrap())",
+        );
     }
     for source in [
         Value::Null,
@@ -505,7 +508,10 @@ fn rule_value_multiple_invalid_fields_preserve_precise_original_error_order() {
         json!({"action_id":7}),
         json!({"verdict":"allow"}),
     ] {
-        assert!(paired("root-shape-or-missing", source).is_err());
+        assert_rule_json_contract_err(
+            &paired("root-shape-or-missing", source),
+            "paired(\"root-shape-or-missing\", source)",
+        );
     }
 }
 
@@ -617,7 +623,10 @@ fn rule_value_governance_custom_signature_limit_and_unknown_field_order() {
     ] {
         let mut action = original.clone();
         action["data"]["body"]["authorization"]["signatures"] = invalid;
-        assert!(paired("signature-custom-value", decision(action)).is_err());
+        assert_rule_json_contract_err(
+            &paired("signature-custom-value", decision(action)),
+            "paired(\"signature-custom-value\", decision(action))",
+        );
     }
     for unknown in ["!unknown", "zz_unknown"] {
         let mut action = original.clone();
@@ -626,7 +635,10 @@ fn rule_value_governance_custom_signature_limit_and_unknown_field_order() {
             .unwrap();
         fields.insert(unknown.into(), json!({"ignored_if_allowed":[false]}));
         fields.insert("nonce".into(), json!(false));
-        assert!(paired("deny-unknown-versus-bad-known", decision(action)).is_err());
+        assert_rule_json_contract_err(
+            &paired("deny-unknown-versus-bad-known", decision(action)),
+            "paired(\"deny-unknown-versus-bad-known\", decision(action))",
+        );
     }
 }
 
@@ -855,6 +867,22 @@ fn rule_value_world_rule_adjacent_deny_unknown_outer_keys_and_error_order() {
                 let err = paired(&label, source).expect_err(&label);
                 assert!(!err.is_empty(), "empty error diagnostic for {label}");
             }
+        }
+    }
+}
+
+fn assert_rule_json_contract_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

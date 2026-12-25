@@ -86,7 +86,10 @@ fn owner_login_material_and_originals_are_separate_and_fail_closed() {
     let login = IdentityClient::initialize(&c.identity, PASSWORD).unwrap();
     let owner = ParticipantClient::initialize_owner(&c, PASSWORD).unwrap();
     assert_ne!(login, owner);
-    assert!(ParticipantClient::initialize_owner(&c, PASSWORD).is_err());
+    assert_participant_client_err(
+        &ParticipantClient::initialize_owner(&c, PASSWORD),
+        "ParticipantClient::initialize_owner(&c, PASSWORD)",
+    );
     let client = ParticipantClient::new(c.clone(), PASSWORD).unwrap();
     assert_eq!(client.status("op").unwrap().state, "not_started");
     assert!(
@@ -96,9 +99,15 @@ fn owner_login_material_and_originals_are_separate_and_fail_closed() {
             .contains("fresh identity login")
     );
     drop(client);
-    assert!(ParticipantClient::new(c.clone(), b"wrong synthetic password").is_err());
+    assert_participant_client_err(
+        &ParticipantClient::new(c.clone(), b"wrong synthetic password"),
+        "ParticipantClient::new(c.clone(), b\"wrong synthetic password\")",
+    );
     std::fs::remove_file(c.owner_state_directory.join("owner-control.encrypted-v1")).unwrap();
-    assert!(ParticipantClient::new(c.clone(), PASSWORD).is_err());
+    assert_participant_client_err(
+        &ParticipantClient::new(c.clone(), PASSWORD),
+        "ParticipantClient::new(c.clone(), PASSWORD)",
+    );
     assert_eq!(
         IdentityClient::new(c.identity, PASSWORD)
             .unwrap()
@@ -306,7 +315,10 @@ fn lost_commit_reply_restarts_with_same_business_original_and_fresh_admission() 
         assert_eq!(owner_views, 3);
         assert_eq!(lookup_count, 2);
     });
-    assert!(client.register("original-op", "login").is_err());
+    assert_participant_client_err(
+        &client.register("original-op", "login"),
+        "client.register(\"original-op\", \"login\")",
+    );
     assert_eq!(client.status("original-op").unwrap().state, "unknown");
     drop(client);
     let mut advanced = c;
@@ -613,4 +625,20 @@ fn participant_nonsettled_progress_preserves_existing_pending_unknown_and_reject
         assert!(progress.agent_id.is_none());
     }
     assert_eq!(client.status("original").unwrap().state, "not_started");
+}
+
+fn assert_participant_client_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

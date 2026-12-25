@@ -242,18 +242,17 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
         verify_history(&bad_pin, &history).unwrap_err(),
         "external published anchor content hash mismatch"
     );
+    let base_switched = capture::decode_snapshot(&cached_original).unwrap();
+    let published_decoded = capture::decode_snapshot(&published_snapshot).unwrap();
     for mutation in 0..6 {
-        let mut switched = capture::decode_snapshot(&cached_original).unwrap();
+        let mut switched = base_switched.clone();
         match mutation {
             0 => {
-                switched.chain_resource_manifest = capture::decode_snapshot(&published_snapshot)
-                    .unwrap()
-                    .chain_resource_manifest
+                switched.chain_resource_manifest = published_decoded.chain_resource_manifest.clone()
             }
             1 => {
-                switched.latest_chain_resource_delta = capture::decode_snapshot(&published_snapshot)
-                    .unwrap()
-                    .latest_chain_resource_delta
+                switched.latest_chain_resource_delta =
+                    published_decoded.latest_chain_resource_delta.clone()
             }
             2 => switched.latest_chain_resource_delta.as_mut().unwrap().tick += 1,
             3 => switched.chain_resource_manifest.world_id = "foreign-world".into(),
@@ -355,9 +354,10 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
     .unwrap();
     let next = capture::materialize_preparation(next_package, &next_manifest).unwrap();
     capture::validate_continuity(previous, &previous_manifest, &next).unwrap();
+    let base_before_snapshot = capture::decode_snapshot(&next.before_snapshot).unwrap();
     for field in 0..5 {
         let mut changed = next.clone();
-        let mut snapshot = capture::decode_snapshot(&changed.before_snapshot).unwrap();
+        let mut snapshot = base_before_snapshot.clone();
         match field {
             0 => snapshot
                 .chain_resource_manifest

@@ -549,7 +549,10 @@ fn registration_budget_short_midstream_cancel_and_wrong_pool_are_atomic() {
             assert_eq!(delta.reserved_owned_bytes(), exact);
             let foreign = MemoryBudget::new(LIMIT, 0).unwrap();
             let mut reservation = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
-            assert!(delta.transfer_into(&mut reservation).is_err());
+            assert_organization_registration_err(
+                &delta.transfer_into(&mut reservation),
+                "delta.transfer_into(&mut reservation)",
+            );
             assert_eq!(foreign.used(), 0);
         } else {
             assert!(matches!(
@@ -689,11 +692,11 @@ fn tick_membership_serializes_the_same_native_world_rules() {
     );
     let mut absent = base.clone();
     absent.world_rules = None;
-    assert!(
-        serde_cbor::to_vec(
-            &WorldStateProjection::borrowed(&absent).with_tick_organization_membership(&projection)
-        )
-        .is_err()
+    assert_organization_registration_err(
+        &serde_cbor::to_vec(
+            &WorldStateProjection::borrowed(&absent).with_tick_organization_membership(&projection),
+        ),
+        "serde_cbor::to_vec( &WorldStateProjection::borrowed(&absent).with_tic...",
     );
     let empty = TickOrganizationMembership::new(&[]);
     assert_eq!(
@@ -709,7 +712,10 @@ fn tick_membership_serializes_the_same_native_world_rules() {
         members: &members,
     }];
     let projection = TickOrganizationMembership::new(&invalid);
-    assert!(serde_cbor::to_vec(&projection.project(base_rules)).is_err());
+    assert_organization_registration_err(
+        &serde_cbor::to_vec(&projection.project(base_rules)),
+        "serde_cbor::to_vec(&projection.project(base_rules))",
+    );
 
     let duplicate = [
         TickMembershipMember {
@@ -728,5 +734,24 @@ fn tick_membership_serializes_the_same_native_world_rules() {
         members: &duplicate,
     }];
     let projection = TickOrganizationMembership::new(&invalid);
-    assert!(serde_cbor::to_vec(&projection.project(base_rules)).is_err());
+    assert_organization_registration_err(
+        &serde_cbor::to_vec(&projection.project(base_rules)),
+        "serde_cbor::to_vec(&projection.project(base_rules))",
+    );
+}
+
+fn assert_organization_registration_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

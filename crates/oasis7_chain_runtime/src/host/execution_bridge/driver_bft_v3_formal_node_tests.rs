@@ -445,7 +445,10 @@ fn wire3_actual_driver_refunds_validation_scratch_before_same_parent_retry() {
                 .validate_local_proposal(schedule, &actions, &pool)
                 .unwrap();
             assert_eq!(pool.used(), 0);
-            assert!(driver.build_paid_local(&expected, &invalid, &pool).is_err());
+            assert_bft_v3_formal_node_err(
+                &driver.build_paid_local(&expected, &invalid, &pool),
+                "driver.build_paid_local(&expected, &invalid, &pool)",
+            );
             assert_eq!(pool.used(), 0);
             let output = driver.build_paid_local(&expected, &actions, &pool).unwrap();
             assert_eq!(pool.used(), size);
@@ -455,16 +458,19 @@ fn wire3_actual_driver_refunds_validation_scratch_before_same_parent_retry() {
             let bound = || output.public_value.validate_binding().unwrap();
             ValidatedBftPrivatePayloadV3::verify_originals(bound(), &output.actions_cbor, &actions)
                 .unwrap();
-            assert!(
-                ValidatedBftPrivatePayloadV3::verify_originals(
+            assert_bft_v3_formal_node_err(
+                &ValidatedBftPrivatePayloadV3::verify_originals(
                     bound(),
                     &output.actions_cbor,
-                    &invalid
-                )
-                .is_err()
+                    &invalid,
+                ),
+                "ValidatedBftPrivatePayloadV3::verify_originals( bound(), &output.acti...",
             );
             assert_eq!(pool.used(), size);
-            assert!(pool.reserve(1, MemoryClass::Ordinary).is_err());
+            assert_bft_v3_formal_node_err(
+                &pool.reserve(1, MemoryClass::Ordinary),
+                "pool.reserve(1, MemoryClass::Ordinary)",
+            );
             driver
                 .validate_bound_local_batch(schedule, &output)
                 .unwrap();
@@ -653,7 +659,10 @@ fn node_case() {
         .put_bytes(b"actual-node-unretained-gc-canary")
         .unwrap();
     assert!(store.prune_orphan_blobs().unwrap() > 0);
-    assert!(store.get_verified(&garbage).is_err());
+    assert_bft_v3_formal_node_err(
+        &store.get_verified(&garbage),
+        "store.get_verified(&garbage)",
+    );
     // New driver, service, remote client and Node objects reuse only the
     // retained software ledger and explicit test backend snapshot. An empty
     // external source proves the original private H closure is sufficient.
@@ -822,3 +831,19 @@ mod node_network_tests;
 #[cfg(all(test, unix, not(target_arch = "wasm32")))]
 #[allow(unused_imports)] // The same execution module also has an independent test mount.
 pub(crate) use node_cli_tests::wire3_shipping_node_process_output_failure;
+
+fn assert_bft_v3_formal_node_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}
