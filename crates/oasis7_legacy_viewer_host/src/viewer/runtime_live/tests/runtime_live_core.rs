@@ -941,10 +941,15 @@ fn assert_unnegotiated_prompt_writes_do_not_change_state(
         )
         .unwrap()
     };
+    let authority_epoch = server.prompt_control_authority.authority_epoch.clone();
     let mut apply = signed_prompt_control_apply_request(
         PromptControlApplyRequest {
             agent_id: agent_id.clone(),
             player_id: player_id.into(),
+            request_id: Some("unnegotiated-apply".into()),
+            session_epoch: registration.session_epoch,
+            binding_epoch: registration.binding_epoch,
+            expected_authority_epoch: Some(authority_epoch.clone()),
             expected_version: Some(0),
             system_prompt_override: Some(Some("must not apply".into())),
             ..Default::default()
@@ -959,6 +964,10 @@ fn assert_unnegotiated_prompt_writes_do_not_change_state(
         agent_id: agent_id.clone(),
         player_id: player_id.into(),
         public_key: Some(player_public_key.clone()),
+        request_id: Some("unnegotiated-rollback".into()),
+        session_epoch: registration.session_epoch,
+        binding_epoch: registration.binding_epoch,
+        expected_authority_epoch: Some(authority_epoch),
         expected_version: Some(0),
         to_version: 0,
         ..Default::default()

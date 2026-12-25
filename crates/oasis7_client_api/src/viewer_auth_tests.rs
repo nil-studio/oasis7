@@ -92,6 +92,10 @@ fn prompt_control_apply_auth_sign_and_verify_roundtrip() {
     let request = PromptControlApplyRequest {
         agent_id: "agent-0".to_string(),
         player_id: "player-a".to_string(),
+        request_id: Some("request-roundtrip".to_string()),
+        session_epoch: Some(1),
+        binding_epoch: Some(1),
+        expected_authority_epoch: Some("authority-roundtrip".to_string()),
         public_key: Some(public_key.clone()),
         auth: None,
         strong_auth_grant: None,
@@ -100,7 +104,6 @@ fn prompt_control_apply_auth_sign_and_verify_roundtrip() {
         system_prompt_override: Some(Some("system".to_string())),
         short_term_goal_override: Some(None),
         long_term_goal_override: None,
-        ..Default::default()
     };
     let proof = sign_prompt_control_apply_auth_proof(
         PromptControlAuthIntent::Apply,
@@ -124,6 +127,10 @@ fn prompt_control_apply_auth_verify_rejects_tamper() {
     let request = PromptControlApplyRequest {
         agent_id: "agent-0".to_string(),
         player_id: "player-a".to_string(),
+        request_id: Some("request-tamper".to_string()),
+        session_epoch: Some(1),
+        binding_epoch: Some(1),
+        expected_authority_epoch: Some("authority-tamper".to_string()),
         public_key: Some(public_key.clone()),
         auth: None,
         strong_auth_grant: None,
@@ -132,7 +139,6 @@ fn prompt_control_apply_auth_verify_rejects_tamper() {
         system_prompt_override: Some(Some("system".to_string())),
         short_term_goal_override: None,
         long_term_goal_override: None,
-        ..Default::default()
     };
     let proof = sign_prompt_control_apply_auth_proof(
         PromptControlAuthIntent::Apply,
@@ -149,6 +155,45 @@ fn prompt_control_apply_auth_verify_rejects_tamper() {
         verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof)
             .expect_err("tampered payload must fail");
     assert!(err.contains("verify auth signature failed"));
+}
+
+#[test]
+fn prompt_control_auth_signing_rejects_missing_enhanced_identity_fields() {
+    let (public_key, private_key) = test_signer();
+    let legacy_apply = PromptControlApplyRequest {
+        agent_id: "agent-0".to_string(),
+        player_id: "player-a".to_string(),
+        public_key: Some(public_key.clone()),
+        expected_version: Some(3),
+        system_prompt_override: Some(Some("system".to_string())),
+        ..Default::default()
+    };
+    let err = sign_prompt_control_apply_auth_proof(
+        PromptControlAuthIntent::Apply,
+        &legacy_apply,
+        13,
+        public_key.as_str(),
+        private_key.as_str(),
+    )
+    .expect_err("legacy epoch-less apply payload must fail");
+    assert!(err.contains("prompt_control request_id is required"));
+
+    let legacy_rollback = PromptControlRollbackRequest {
+        agent_id: "agent-0".to_string(),
+        player_id: "player-a".to_string(),
+        public_key: Some(public_key.clone()),
+        to_version: 1,
+        expected_version: Some(3),
+        ..Default::default()
+    };
+    let err = sign_prompt_control_rollback_auth_proof(
+        &legacy_rollback,
+        14,
+        public_key.as_str(),
+        private_key.as_str(),
+    )
+    .expect_err("legacy epoch-less rollback payload must fail");
+    assert!(err.contains("prompt_control request_id is required"));
 }
 
 #[test]

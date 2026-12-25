@@ -167,20 +167,26 @@ fn runtime_prompt_control_selected_capability_rejects_legacy_shaped_requests() {
         version: crate::viewer::VIEWER_PROTOCOL_VERSION,
         capabilities: vec![crate::viewer::protocol::PROMPT_CONTROL_RESULT_CAPABILITY.to_string()],
     };
-    let legacy_shaped = signed_prompt_control_apply_request(
-        crate::viewer::PromptControlApplyRequest {
-            agent_id: agent_id.clone(),
+    let legacy_shaped = crate::viewer::PromptControlApplyRequest {
+        agent_id: agent_id.clone(),
+        player_id: "player-shape".to_string(),
+        public_key: Some(public_key.clone()),
+        auth: Some(crate::viewer::PlayerAuthProof {
+            scheme: crate::viewer::PlayerAuthScheme::Ed25519,
             player_id: "player-shape".to_string(),
-            expected_version: Some(0),
-            updated_by: Some("player-shape".to_string()),
-            system_prompt_override: Some(Some("must not apply".to_string())),
-            ..Default::default()
-        },
-        crate::viewer::PromptControlAuthIntent::Apply,
-        2,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
+            public_key,
+            nonce: 2,
+            signature: format!(
+                "{}{}",
+                crate::viewer::VIEWER_PLAYER_AUTH_SIGNATURE_V1_PREFIX,
+                "00".repeat(64)
+            ),
+        }),
+        expected_version: Some(0),
+        updated_by: Some("player-shape".to_string()),
+        system_prompt_override: Some(Some("must not apply".to_string())),
+        ..Default::default()
+    };
     let error = server
         .handle_prompt_control_for_protocol(
             crate::viewer::PromptControlCommand::Apply {
