@@ -79,23 +79,38 @@ pub enum DurableOutboxGenerationRecoveryOutcomeV1 {
     },
 }
 
+type DurableOutboxLedgerMap = BTreeMap<DurableEffectOutboxKeyV1, DurableEffectOutboxRecordV1>;
+
+struct PlannedOutboxBatch {
+    staged_inserts: DurableOutboxLedgerMap,
+    deduplicated_keys: Vec<DurableEffectOutboxKeyV1>,
+}
+
+struct PlannedOutboxBatchFailure {
+    freeze_updates: DurableOutboxLedgerMap,
+    err: DurableEffectOutboxError,
+}
+
+impl PlannedOutboxBatchFailure {
+    fn boxed(freeze_updates: DurableOutboxLedgerMap, err: DurableEffectOutboxError) -> Box<Self> {
+        Box::new(Self {
+            freeze_updates,
+            err,
+        })
+    }
+
+    fn without_freeze(err: DurableEffectOutboxError) -> Box<Self> {
+        Self::boxed(BTreeMap::new(), err)
+    }
+}
+
 fn plan_commit_records_against_ledger(
-    existing_ledger: &BTreeMap<DurableEffectOutboxKeyV1, DurableEffectOutboxRecordV1>,
+    existing_ledger: &DurableOutboxLedgerMap,
     records: &[DurableEffectOutboxRecordV1],
     now: WorldTime,
-) -> Result<
-    (
-        BTreeMap<DurableEffectOutboxKeyV1, DurableEffectOutboxRecordV1>,
-        Vec<DurableEffectOutboxKeyV1>,
-    ),
-    (
-        BTreeMap<DurableEffectOutboxKeyV1, DurableEffectOutboxRecordV1>,
-        DurableEffectOutboxError,
-    ),
-> {
+) -> Result<PlannedOutboxBatch, Box<PlannedOutboxBatchFailure>> {
     if records.len() > MAX_DURABLE_OUTBOX_EFFECTS_PER_COMMAND {
-        return Err((
-            BTreeMap::new(),
+        return Err(PlannedOutboxBatchFailure::without_freeze(
             DurableEffectOutboxError::OutboxCapacityExceeded {
                 detail: format!(
                     "batch length {} exceeds MAX_DURABLE_OUTBOX_EFFECTS_PER_COMMAND ({MAX_DURABLE_OUTBOX_EFFECTS_PER_COMMAND})",
@@ -105,14 +120,13 @@ fn plan_commit_records_against_ledger(
         ));
     }
 
-    let mut staged_inserts: BTreeMap<DurableEffectOutboxKeyV1, DurableEffectOutboxRecordV1> =
-        BTreeMap::new();
+    let mut staged_inserts: DurableOutboxLedgerMap = BTreeMap::new();
     let mut deduplicated_keys = Vec::new();
     let mut seen_dedup = BTreeSet::new();
 
     for candidate in records {
         if let Err(err) = candidate.validate_candidate_envelope() {
-            return Err((BTreeMap::new(), err));
+            return Err(PlannedOutboxBatchFailure::without_freeze(err));
         }
         let key = candidate.key();
         if let Some(existing) = existing_ledger.get(&key) {
@@ -130,9 +144,9 @@ fn plan_commit_records_against_ledger(
                     if existing != frozen_record.as_ref() {
                         freeze_updates.insert(key, *frozen_record);
                     }
-                    return Err((freeze_updates, error));
+                    return Err(PlannedOutboxBatchFailure::boxed(freeze_updates, error));
                 }
-                Err(err) => return Err((BTreeMap::new(), err)),
+                Err(err) => return Err(PlannedOutboxBatchFailure::without_freeze(err)),
             }
             continue;
         }
@@ -145,19 +159,18 @@ fn plan_commit_records_against_ledger(
                     }
                 }
                 Ok(DurableEffectReconcileDecisionV1::ConflictFreeze { error, .. }) => {
-                    return Err((BTreeMap::new(), error));
+                    return Err(PlannedOutboxBatchFailure::without_freeze(error));
                 }
-                Err(err) => return Err((BTreeMap::new(), err)),
+                Err(err) => return Err(PlannedOutboxBatchFailure::without_freeze(err)),
             }
             continue;
         }
 
         if let Err(err) = candidate.validate() {
-            return Err((BTreeMap::new(), err));
+            return Err(PlannedOutboxBatchFailure::without_freeze(err));
         }
         if candidate.dispatch_state != DurableEffectDispatchStateV1::Queued {
-            return Err((
-                BTreeMap::new(),
+            return Err(PlannedOutboxBatchFailure::without_freeze(
                 DurableEffectOutboxError::InvalidField {
                     field: "dispatch_state",
                     reason: "newly committed outbox records must start in `Queued` state"
@@ -170,8 +183,7 @@ fn plan_commit_records_against_ledger(
             .saturating_add(staged_inserts.len())
             .saturating_add(1);
         if projected_total > MAX_DURABLE_OUTBOX_RECORDS {
-            return Err((
-                BTreeMap::new(),
+            return Err(PlannedOutboxBatchFailure::without_freeze(
                 DurableEffectOutboxError::OutboxCapacityExceeded {
                     detail: format!(
                         "durable outbox total records {projected_total} exceeds MAX_DURABLE_OUTBOX_RECORDS ({MAX_DURABLE_OUTBOX_RECORDS})"
@@ -182,7 +194,10 @@ fn plan_commit_records_against_ledger(
         staged_inserts.insert(key, candidate.clone());
     }
 
-    Ok((staged_inserts, deduplicated_keys))
+    Ok(PlannedOutboxBatch {
+        staged_inserts,
+        deduplicated_keys,
+    })
 }
 
 impl World {
@@ -310,11 +325,13 @@ impl World {
                     &records,
                     time,
                 ) {
-                    Ok((updates, _)) => Ok(PreparedDurableEffectOutboxEvent {
-                        expected_event: event.clone(),
-                        updates,
-                    }),
-                    Err((_, err)) => Err(err.into_world_error()),
+                    Ok(PlannedOutboxBatch { staged_inserts, .. }) => {
+                        Ok(PreparedDurableEffectOutboxEvent {
+                            expected_event: event.clone(),
+                            updates: staged_inserts,
+                        })
+                    }
+                    Err(failure) => Err(failure.err.into_world_error()),
                 }
             }
             DurableEffectOutboxJournalEventV1::Transitioned { record } => {
@@ -404,7 +421,10 @@ impl World {
             candidates,
             self.state.time,
         ) {
-            Ok((staged_inserts, deduplicated_keys)) => {
+            Ok(PlannedOutboxBatch {
+                staged_inserts,
+                deduplicated_keys,
+            }) => {
                 if staged_inserts.is_empty() {
                     return Ok(DurableOutboxSubmitOutcomeV1::AllIdempotentDedup {
                         deduplicated_keys,
@@ -420,15 +440,15 @@ impl World {
                     deduplicated_keys,
                 })
             }
-            Err((freeze_updates, err)) => {
-                for (_, frozen_record) in freeze_updates {
+            Err(failure) => {
+                for (_, frozen_record) in failure.freeze_updates {
                     self.append_durable_outbox_journal_event(
                         DurableEffectOutboxJournalEventV1::Transitioned {
                             record: Box::new(frozen_record),
                         },
                     )?;
                 }
-                Err(err.into_world_error())
+                Err(failure.err.into_world_error())
             }
         }
     }
@@ -686,9 +706,9 @@ impl TrustedCommandStage<'_> {
         for (k, v) in self.staged_durable_effect_outbox_updates() {
             effective_ledger.insert(k.clone(), v.clone());
         }
-        let (staged_inserts, _) =
+        let PlannedOutboxBatch { staged_inserts, .. } =
             plan_commit_records_against_ledger(&effective_ledger, &records, self.state_time())
-                .map_err(|(_, err)| err.into_world_error())?;
+                .map_err(|failure| failure.err.into_world_error())?;
         if !staged_inserts.is_empty() {
             let committed_vec: Vec<_> = staged_inserts.values().cloned().collect();
             self.record_staged_durable_effect_outbox_commit(staged_inserts, committed_vec)?;
@@ -1152,8 +1172,8 @@ mod tests {
                 "forged ConflictFrozen transition stripping external_ack_receipt must fail",
             );
         assert!(
-            err.to_string().contains("invalid_outbox_transition"),
-            "unexpected error: {err}"
+            format!("{err:?}").contains("invalid_outbox_transition"),
+            "unexpected error: {err:?}"
         );
     }
 
