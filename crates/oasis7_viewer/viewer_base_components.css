@@ -1178,3 +1178,10 @@ html[lang^="en"] .agent-callsign-editor::before { content: "★ Callsign"; }
 .pixel-world-stage-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; border: 1px solid rgba(52, 211, 153, 0.48); background: rgba(8, 38, 30, 0.88); color: #a7f3d0; white-space: nowrap; }
 .pixel-world-stage-badge--pioneer { border-color: rgba(56, 189, 248, 0.56); background: rgba(10, 38, 58, 0.9); color: #bae6fd; }
 .pixel-world-stage-badge--metropolis { border-color: rgba(192, 132, 252, 0.58); background: rgba(59, 24, 92, 0.9); color: #f3e8ff; }
+.pixel-world-director-sep { display: inline-block; width: 1px; height: 15px; margin: 0 2px; background: rgba(250, 204, 21, 0.34); }
+.pixel-world-director-btn { border-color: rgba(250, 204, 21, 0.48); background: linear-gradient(180deg, rgba(48, 34, 12, 0.9), rgba(14, 22, 30, 0.92)); color: #fef3c7; }
+.pixel-world-director-btn:hover { border-color: rgba(253, 224, 71, 0.86); color: #fffbeb; }
+.pixel-world-director-btn--crisis { border-color: rgba(251, 146, 60, 0.54); background: linear-gradient(180deg, rgba(52, 22, 12, 0.9), rgba(16, 18, 26, 0.92)); color: #fed7aa; }
+.pixel-world-director-btn--pure-active { border-color: rgba(56, 189, 248, 0.82); background: rgba(10, 40, 58, 0.94); color: #e0f2fe; box-shadow: 0 0 10px rgba(56, 189, 248, 0.32); }
+body.pixel-world-focus-maximized .pixel-world-focus-receipt { max-width: 470px; opacity: 0.92; }
+body.pixel-world-focus-maximized .pixel-world-focus-receipt .pixel-world-action-receipt { padding: 7px 12px; background: rgba(6, 13, 20, 0.76); border-color: rgba(94, 234, 212, 0.26); backdrop-filter: blur(10px); }

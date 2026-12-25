@@ -358,7 +358,7 @@ export function PixelWorldCanvasRenderer(props) {
           >
             +
           </button>
-          <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} renderState={props.renderState} onSetZoom={props.onSetZoom} onFitWorld={props.onFitWorld} />
+          <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} renderState={props.renderState} focusMode={props.focusMode} maximized={props.maximized} onSetZoom={props.onSetZoom} onFitWorld={props.onFitWorld} onDirectorShot={props.onDirectorShot} onTogglePureTheater={props.onTogglePureTheater} />
           <button
             type="button"
             class="pixel-world-canvas__camera-reset"
@@ -651,11 +651,11 @@ function PixelWorldFocusHud(props) {
         </Show>
         <div
           class="pixel-world-focus-hud__cell pixel-world-focus-hud__cell--blocker"
-          data-blocker-present={surface().blocker.label ? "true" : "false"}
-          data-hud-priority={surface().blocker.label ? "critical" : "clear"}
+          data-blocker-present={surface().blocker?.label ? "true" : "false"}
+          data-hud-priority={surface().blocker?.label ? "critical" : "clear"}
         >
           <span>{tr(props.locale(), "阻塞", "Blocker")}</span>
-          <strong>{surface().blocker.label || tr(props.locale(), "暂无阻塞", "No blocker")}</strong>
+          <strong>{surface().blocker?.label || tr(props.locale(), "暂无阻塞", "No blocker")}</strong>
         </div>
         <div class="pixel-world-focus-controls" aria-label={tr(props.locale(), "电影视图控制", "Cinematic controls")}>
           <button
@@ -714,8 +714,8 @@ function PixelWorldFocusCinematicBanner(props) {
         </div>
         <div class="badge-row">
           <span class="badge badge--accent">{surface().objective.title}</span>
-          <Show when={surface().blocker.label}>
-            <span class="badge badge--warn">{surface().blocker.label}</span>
+          <Show when={surface().blocker?.label}>
+            <span class="badge badge--warn">{surface().blocker?.label}</span>
           </Show>
         </div>
       </div>
@@ -971,8 +971,11 @@ export function PixelWorldHost(props) {
     onCleanup(() => props.onAdmissionSurface(null));
   }
   createEffect(() => {
-    document.body.classList.toggle("pixel-world-focus-active", focusMode());
-    document.body.classList.toggle("pixel-world-focus-maximized", focusMode() && maximized());
+    const active = focusMode();
+    const pure = active && maximized();
+    document.body.classList.toggle("pixel-world-focus-active", active);
+    document.body.classList.toggle("pixel-world-focus-maximized", pure);
+    window.dispatchEvent(new CustomEvent("oasis7:pixel-world-cinematic-state", { detail: { active, maximized: pure } }));
   });
   onCleanup(() => {
     document.body.classList.remove("pixel-world-focus-active");
@@ -1075,7 +1078,10 @@ export function PixelWorldHost(props) {
           rendererProjection={() => runtimeSource() === 'wasm_bindgen_runtime' && cameraState() !== null}
           cameraState={cameraState}
           cameraModified={cameraModified}
+          focusMode={focusMode}
           maximized={() => focusMode() && maximized()}
+          onTogglePureTheater={toggleMaximized}
+          onDirectorShot={(kind) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().frameCinematicShot?.(kind); }}
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
           onResetCamera={handleResetCamera}

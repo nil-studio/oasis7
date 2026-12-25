@@ -1,3 +1,4 @@
+import { shouldShowEngineeringAxesInView } from "./pixel_world_cinematic_director.js";
 import { resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
 import { drawMacroOrbitalMineralFacet } from "./pixel_world_visual_craft.js";
@@ -237,6 +238,7 @@ export function drawTacticalCoordinateAxes(
   hoverSelection = null,
   placedPillRects = null,
 ) {
+  if (!shouldShowEngineeringAxesInView(renderState, pointerPoint, hoverSelection)) return;
   const focusActive = isFocusModeActive();
   const focusDrawerOpen = isFocusDrawerOpen();
   const model = computeCoordinateAxisTicks(renderState?.world_bounds, width, height, cameraState, {
@@ -788,6 +790,7 @@ export function drawTacticalScaleRuler(
   isZh,
   pointerPoint = null,
   hoverSelection = null,
+  options = {},
 ) {
   if (width < 340 || height < 220 || typeof context.fillText !== "function") return;
   const model = computeTacticalScaleModel(renderState?.world_bounds, width, cameraState, isZh);
@@ -876,7 +879,8 @@ export function drawTacticalScaleRuler(
     context.fillText(stageText, stageLeft + stageBoxW / 2, top + boxH / 2 + 0.5);
   }
 
-  const survey = resolveSurveyTarget(renderState, width, height, cameraState, pointerPoint, hoverSelection);
+  const showCoordBox = options.suppressLockedCoord !== true;
+  const survey = showCoordBox ? resolveSurveyTarget(renderState, width, height, cameraState, pointerPoint, hoverSelection) : null;
   if (survey && width >= 640 && height >= 420) {
     const isCursor = survey.mode === "cursor";
     const prefix = isCursor ? (isZh ? "十字光标" : "Cursor") : (isZh ? "锁定坐标" : "Locked");

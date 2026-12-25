@@ -64,7 +64,7 @@ export function pixelWorldEntityMarkerCode(entity, fallbackId = "", kind = "agen
 
 export function pixelWorldReadableModuleLabel(module, fallbackId = "", isLocaleZh = false) {
   const id = String(module?.id || module?.entity_id || fallbackId || "").trim();
-  const explicitLabel = String(module?.label || "").trim();
+  const explicitLabel = String(module?.name || module?.label || "").trim();
   if (explicitLabel && explicitLabel !== id) return explicitLabel;
   const kind = String(module?.kind || "artifact").trim() || "artifact";
   return isLocaleZh ? `模块 ${kind}:${id}` : `${kind}:${id}`;
