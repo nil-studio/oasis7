@@ -920,3 +920,36 @@ fn runtime_bridge_civic_hotspot_preset_seeds_followup_handles() {
         "preset crisis id should exist"
     );
 }
+
+#[test]
+fn write_report_json_atomically_replaces_and_removes_temp_on_failure() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("oasis7-llm-demo-report-{unique}"));
+    let target = dir.join("run_report.json");
+    let mut first = DemoRunReport::new("llm_bootstrap".to_string(), 2);
+    first.active_ticks = 1;
+    write_report_json(target.to_str().expect("utf8 path"), &first).expect("first write");
+
+    let mut second = DemoRunReport::new("llm_bootstrap".to_string(), 5);
+    second.active_ticks = 5;
+    write_report_json(target.to_str().expect("utf8 path"), &second).expect("atomic overwrite");
+
+    let raw = std::fs::read_to_string(&target).expect("read report");
+    let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
+    assert_eq!(parsed["ticks_requested"], 5);
+    assert_eq!(parsed["active_ticks"], 5);
+
+    let colliding_dir = dir.join("colliding_report.json");
+    std::fs::create_dir_all(&colliding_dir).expect("create colliding dir");
+    assert!(write_report_json(colliding_dir.to_str().expect("utf8 path"), &second).is_err());
+    let leaked = std::fs::read_dir(&dir)
+        .expect("read dir")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+        .count();
+    assert_eq!(leaked, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

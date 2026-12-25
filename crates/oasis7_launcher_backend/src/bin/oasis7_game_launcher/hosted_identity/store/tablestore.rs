@@ -462,6 +462,9 @@ impl RemoteTransaction {
         self.delete_row(&format!("r:{key}"))
     }
     fn range(&self, start: &str, end: &str, limit: usize) -> Result<Vec<StoredRecord>, StoreError> {
+        let Some(initial_limit) = checked_range_page_limit(limit, 0)? else {
+            return Ok(Vec::new());
+        };
         let mut request: pb::GetRangeRequest =
             GetRangeRequest::new(&self.store.transport.config.table)
                 .start_primary_key_column_string("namespace", &self.store.namespace)
@@ -469,11 +472,15 @@ impl RemoteTransaction {
                 .end_primary_key_column_string("namespace", &self.store.namespace)
                 .end_primary_key_column_string("record_key", end)
                 .transaction_id(&self.id)
-                .limit(limit as i32)
+                .limit(initial_limit)
                 .into();
         let mut records = Vec::new();
         loop {
-            request.limit = Some((limit - records.len()) as i32);
+            let Some(page_limit) = checked_range_page_limit(limit, records.len())? else {
+                records.truncate(limit);
+                return Ok(records);
+            };
+            request.limit = Some(page_limit);
             let response: pb::GetRangeResponse =
                 self.store
                     .transport
@@ -489,6 +496,7 @@ impl RemoteTransaction {
                     .collect::<Result<Vec<_>, StoreError>>()?,
             );
             if records.len() >= limit || next.is_none() {
+                records.truncate(limit);
                 return Ok(records);
             }
             let next = next.ok_or_else(protocol_error)?;
@@ -567,6 +575,16 @@ impl Drop for RemoteTransaction {
         }
     }
 }
+fn checked_range_page_limit(limit: usize, collected: usize) -> Result<Option<i32>, StoreError> {
+    let remaining = limit.saturating_sub(collected);
+    if remaining == 0 {
+        return Ok(None);
+    }
+    i32::try_from(remaining)
+        .map(Some)
+        .map_err(|_| protocol_error())
+}
+
 fn decode_record(row: Row) -> Result<StoredRecord, StoreError> {
     let payload = match row.get_column_value("record") {
         Some(ColumnValue::Blob(b)) => b,

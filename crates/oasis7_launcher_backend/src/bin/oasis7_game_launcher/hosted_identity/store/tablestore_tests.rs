@@ -355,3 +355,21 @@ fn request_signature_matches_official_python_primitive() {
         "t6w4jfDj1KiTnYwpLIvQ9meEOms="
     );
 }
+
+#[test]
+fn checked_range_page_limit_guards_zero_underflow_and_i32_overflow() {
+    assert_eq!(checked_range_page_limit(0, 0).unwrap(), None);
+    assert_eq!(checked_range_page_limit(5, 5).unwrap(), None);
+    assert_eq!(checked_range_page_limit(5, 9).unwrap(), None);
+    assert_eq!(checked_range_page_limit(10, 3).unwrap(), Some(7));
+    assert_eq!(
+        checked_range_page_limit(i32::MAX as usize, 0).unwrap(),
+        Some(i32::MAX)
+    );
+    #[cfg(target_pointer_width = "64")]
+    {
+        let overflow_err = checked_range_page_limit((i32::MAX as usize) + 1, 0)
+            .expect_err("limit above i32::MAX must fail cleanly");
+        assert!(matches!(overflow_err, StoreError::Unavailable(_)));
+    }
+}

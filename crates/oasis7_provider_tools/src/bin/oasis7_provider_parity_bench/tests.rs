@@ -535,3 +535,27 @@ fn recovery_ledger_with_error_and_resolution(resolution_count: usize) -> Recover
 
 #[path = "parity_summary_and_cli_tests.rs"]
 mod parity_summary_and_cli_tests;
+
+#[test]
+fn write_jsonl_and_write_json_replace_atomically_without_leaking_temp_files() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("oasis7-parity-bench-io-{unique}"));
+    let jsonl_path = dir.join("trace.jsonl");
+    write_jsonl(&jsonl_path, &[]).expect("initial empty jsonl");
+    assert_eq!(std::fs::read(&jsonl_path).expect("read jsonl"), b"");
+
+    let dir_collision = dir.join("collide.jsonl");
+    std::fs::create_dir_all(&dir_collision).expect("create colliding dir");
+    assert!(write_jsonl(&dir_collision, &[]).is_err());
+
+    let leaked = std::fs::read_dir(&dir)
+        .expect("read dir")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+        .count();
+    assert_eq!(leaked, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

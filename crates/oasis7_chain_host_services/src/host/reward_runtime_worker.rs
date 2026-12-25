@@ -292,6 +292,7 @@ fn reward_runtime_loop(
                 return Err("reward runtime failed to read node snapshot: lock poisoned".into());
             }
         };
+        let mut iter_error: Option<String> = None;
         let observed_at_unix_ms = super::now_unix_ms();
         let effective_storage_bytes =
             measure_directory_storage_bytes(config.storage_root.as_path());
@@ -322,6 +323,7 @@ fn reward_runtime_loop(
                 }
                 Err(err) => {
                     update_metrics_error(metrics.as_ref(), err.as_str());
+                    iter_error = Some(err);
                 }
             }
         }
@@ -338,12 +340,14 @@ fn reward_runtime_loop(
             persist_reward_runtime_collector_state(config.state_path.as_path(), &collector)
         {
             update_metrics_error(metrics.as_ref(), err.as_str());
+            iter_error = Some(err);
         }
         if let Err(err) = persist_reward_runtime_distfs_probe_state(
             config.distfs_probe_state_path.as_path(),
             &distfs_probe_state,
         ) {
             update_metrics_error(metrics.as_ref(), err.as_str());
+            iter_error = Some(err);
         }
 
         if let Some(report) = maybe_report {
@@ -381,10 +385,9 @@ fn reward_runtime_loop(
                 if let Err(err) = reward_world.step() {
                     settlement_apply_failures_total =
                         settlement_apply_failures_total.saturating_add(1);
-                    update_metrics_error(
-                        metrics.as_ref(),
-                        format!("reward runtime apply settlement failed: {err:?}").as_str(),
-                    );
+                    let err_msg = format!("reward runtime apply settlement failed: {err:?}");
+                    update_metrics_error(metrics.as_ref(), err_msg.as_str());
+                    iter_error = Some(err_msg);
                 } else if config.reward_runtime_auto_redeem {
                     auto_redeem_runtime_rewards(
                         &mut reward_world,
@@ -395,7 +398,6 @@ fn reward_runtime_loop(
                 }
             }
 
-            report_count = report_count.saturating_add(1);
             let payload = serde_json::json!({
                 "observed_at_unix_ms": observed_at_unix_ms,
                 "world_id": config.world_id,
@@ -431,11 +433,18 @@ fn reward_runtime_loop(
                     }
                 }
             });
-            let report_path = config
-                .report_dir
-                .join(format!("epoch-{}.json", latest_epoch_index));
-            if let Ok(bytes) = serde_json::to_vec_pretty(&payload) {
-                let _ = fs::write(report_path, bytes);
+            match persist_epoch_settlement_report(
+                config.report_dir.as_path(),
+                latest_epoch_index,
+                &payload,
+            ) {
+                Ok(_) => {
+                    report_count = report_count.saturating_add(1);
+                }
+                Err(err) => {
+                    update_metrics_error(metrics.as_ref(), err.as_str());
+                    iter_error = Some(err);
+                }
             }
         }
 
@@ -454,6 +463,9 @@ fn reward_runtime_loop(
             settlement_apply_failures_total,
             invariant_ok,
         );
+        if let Some(err) = iter_error {
+            update_metrics_error(metrics.as_ref(), err.as_str());
+        }
     }
 
     Ok(())
@@ -551,6 +563,23 @@ fn load_reward_runtime_collector_snapshot(
     Ok(Some(snapshot))
 }
 
+fn persist_epoch_settlement_report(
+    report_dir: &Path,
+    epoch_index: u64,
+    payload: &serde_json::Value,
+) -> Result<PathBuf, String> {
+    let report_path = report_dir.join(format!("epoch-{epoch_index}.json"));
+    let mut bytes = serde_json::to_vec_pretty(payload).map_err(|err| {
+        format!(
+            "serialize epoch report {} failed: {err}",
+            report_path.display()
+        )
+    })?;
+    bytes.push(b'\n');
+    super::write_bytes_atomic(report_path.as_path(), bytes.as_slice())?;
+    Ok(report_path)
+}
+
 fn persist_reward_runtime_collector_state(
     path: &Path,
     collector: &NodePointsRuntimeCollector,
@@ -585,7 +614,7 @@ fn ensure_distfs_probe_seed_blob(
 
 #[cfg(test)]
 mod tests {
-    use super::ensure_distfs_probe_seed_blob;
+    use super::{ensure_distfs_probe_seed_blob, persist_epoch_settlement_report};
     use oasis7_runtime::LocalCasStore;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -612,6 +641,44 @@ mod tests {
         let hashes_after_second = store.list_blob_hashes().expect("list after second");
         assert_eq!(hashes_after_second.len(), 1);
 
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn persist_epoch_settlement_report_replaces_existing_file_without_temp_leak() {
+        let dir = temp_dir("epoch-report");
+        let first = serde_json::json!({"epoch": 7, "points": 10});
+        let report_path =
+            persist_epoch_settlement_report(dir.as_path(), 7, &first).expect("write first report");
+        let second = serde_json::json!({"epoch": 7, "points": 42});
+        persist_epoch_settlement_report(dir.as_path(), 7, &second).expect("overwrite report");
+
+        let parsed: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&report_path).expect("read report"))
+                .expect("valid json");
+        assert_eq!(parsed["points"], 42);
+        let entries: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["epoch-7.json".to_string()]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn persist_epoch_settlement_report_surfaces_error_when_target_is_directory() {
+        let dir = temp_dir("epoch-report-dir-collision");
+        std::fs::create_dir_all(dir.join("epoch-3.json")).expect("collide with directory");
+        let err =
+            persist_epoch_settlement_report(dir.as_path(), 3, &serde_json::json!({"epoch": 3}))
+                .expect_err("directory collision must fail");
+        assert!(!err.is_empty());
+        let leaked_temps = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp."))
+            .count();
+        assert_eq!(leaked_temps, 0);
         let _ = std::fs::remove_dir_all(dir);
     }
 }
