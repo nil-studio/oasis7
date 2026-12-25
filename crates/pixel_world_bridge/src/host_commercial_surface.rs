@@ -6,8 +6,7 @@ use super::action_receipt_support::{
     rejected_receipt_detail,
 };
 use super::{
-    contains_cjk, is_zh_locale, normalize_gameplay_token, obj, str_key, string_key, tr,
-    zh_or_published,
+    matches_locale_script, normalize_gameplay_token, obj, str_key, string_key, tr, zh_or_published,
 };
 
 fn pick_known_agent_id(candidate_ids: Vec<Option<String>>, agents: &[Value]) -> Option<String> {
@@ -266,16 +265,27 @@ fn localized_next_action_label(locale: &str, gameplay: &Value) -> String {
     let published = str_key(recommended_action, "label")
         .or_else(|| str_key(gameplay, "nextStepHint"))
         .or_else(|| str_key(gameplay, "narrativeNextStep"));
-    if is_zh_locale(locale) && published.map(contains_cjk).unwrap_or(false) {
-        return published.unwrap_or_default().to_string();
-    }
-    if !is_zh_locale(locale)
-        && let Some(published) = published
+    if let Some(published) = published
+        && matches_locale_script(locale, published)
     {
         return published.to_string();
     }
-    let action_id = normalize_gameplay_token(str_key(recommended_action, "actionId"));
+    let action_id = normalize_gameplay_token(
+        str_key(recommended_action, "actionId")
+            .or_else(|| str_key(recommended_action, "protocolAction")),
+    );
     let label_token = normalize_gameplay_token(str_key(recommended_action, "label"));
+    match action_id.as_str() {
+        "claimfirstagent" => return tr(locale, "认领第一个 Agent", "Claim first Agent"),
+        "claimstarteroc" => return tr(locale, "领取第一笔启动 OC", "Claim starter OC"),
+        "advancestep" | "livecontrolstep" => {
+            return tr(locale, "推进世界一步", "Advance 1 step");
+        }
+        "requestsnapshot" => return tr(locale, "刷新世界快照", "Refresh world snapshot"),
+        "resumeplay" | "livecontrolplay" => return tr(locale, "继续运行世界", "Resume live play"),
+        "pauseplay" | "livecontrolpause" => return tr(locale, "暂停世界运行", "Pause live play"),
+        _ => {}
+    }
     if action_id == "buildfactorysmeltermk1" || label_token.contains("smeltermk1") {
         return tr(
             locale,
@@ -310,7 +320,7 @@ pub(super) fn localized_blocker_label(locale: &str, gameplay: &Value) -> Option<
         return Some(tr(locale, "认领第一个 Agent", "Claim the first Agent"));
     }
     if let Some(published) = str_key(gameplay, "blockerLabel")
-        && (!is_zh_locale(locale) || contains_cjk(published))
+        && matches_locale_script(locale, published)
     {
         return Some(published.to_string());
     }
@@ -319,6 +329,7 @@ pub(super) fn localized_blocker_label(locale: &str, gameplay: &Value) -> Option<
         Some("power_shortage") => Some(tr(locale, "供电不足", "Power Shortage")),
         Some("governance_gate") => Some(tr(locale, "治理门槛", "Governance Gate")),
         Some("llm_required") => Some(tr(locale, "需要 LLM", "LLM Required")),
+        Some("starter_oc_required") => Some(tr(locale, "需领取启动 OC", "Starter OC Required")),
         Some(kind) => Some(kind.to_string()),
         None => None,
     }
@@ -326,7 +337,7 @@ pub(super) fn localized_blocker_label(locale: &str, gameplay: &Value) -> Option<
 
 fn localized_optional_detail(locale: &str, published: Option<&str>) -> Option<String> {
     let published = published?;
-    if !is_zh_locale(locale) || contains_cjk(published) {
+    if matches_locale_script(locale, published) {
         return Some(published.to_string());
     }
     let token = normalize_gameplay_token(Some(published));
@@ -334,13 +345,47 @@ fn localized_optional_detail(locale: &str, published: Option<&str>) -> Option<St
         || token.contains("advance1step")
         || token.contains("inspectthenewdelta")
     {
-        return Some("先请求一次快照，推进 1 步，再检查新的世界变化和事件。".to_string());
+        return Some(tr(
+            locale,
+            "先请求一次快照，推进 1 步，再检查新的世界变化和事件。",
+            "Request a snapshot, advance 1 step, then inspect the new delta and events.",
+        ));
+    }
+    if token.contains("claimfirstagent") || token.contains("emptynewuserworld") {
+        return Some(tr(
+            locale,
+            "当前是新用户空世界，请先认领第一个 Agent 开启引导流程。",
+            "Empty new-user world; claim the first Agent to start onboarding.",
+        ));
+    }
+    if token.contains("runningwithllm") {
+        return Some(tr(
+            locale,
+            "玩法动作需要运行时以 --llm 模式启动。",
+            "Gameplay requires runtime live server running with --llm.",
+        ));
     }
     Some(tr(
         locale,
         "查看当前回执和阻塞原因，再决定下一步。",
         "Read the current receipt and blocker before choosing the next move.",
     ))
+}
+
+fn localized_execution_state_label(locale: &str, gameplay: &Value) -> String {
+    if let Some(published) = str_key(gameplay, "executionStateLabel")
+        && matches_locale_script(locale, published)
+    {
+        return published.to_string();
+    }
+    match str_key(gameplay, "executionState") {
+        Some("executing") => tr(locale, "执行中", "Executing"),
+        Some("blocked") => tr(locale, "受阻", "Blocked"),
+        Some("rejected") => tr(locale, "已拒绝", "Rejected"),
+        Some("accepted" | "sent" | "submitted") => tr(locale, "已受理", "Accepted"),
+        Some("completed" | "applied") => tr(locale, "已完成", "Completed"),
+        _ => tr(locale, "等待玩家意图", "Waiting for Intent"),
+    }
 }
 
 pub(super) fn build_commercial_surface(
@@ -372,6 +417,7 @@ pub(super) fn build_commercial_surface(
     );
     let leverage_summary = str_key(gameplay, "acceptedIntentSummary")
         .or_else(|| str_key(gameplay, "lastWorldChange"))
+        .filter(|text| matches_locale_script(locale, text))
         .map(ToString::to_string)
         .unwrap_or_else(|| {
             tr(
@@ -384,6 +430,7 @@ pub(super) fn build_commercial_surface(
         .or_else(|| str_key(gameplay, "executionCauseDetail"))
         .or_else(|| str_key(gameplay, "acceptedIntentDetail"))
         .or_else(|| str_key(gameplay, "progressDetail"))
+        .filter(|text| matches_locale_script(locale, text))
         .map(ToString::to_string);
     let action_receipt = build_action_receipt(locale, gameplay);
     let blocker_label = localized_blocker_label(locale, gameplay);
@@ -407,9 +454,7 @@ pub(super) fn build_commercial_surface(
         "active_agent_id": active_agent_id,
         "player_leverage": {
             "state": str_key(gameplay, "executionState").unwrap_or("waiting_for_intent"),
-            "label": str_key(gameplay, "executionStateLabel")
-                .map(ToString::to_string)
-                .unwrap_or_else(|| tr(locale, "等待玩家意图", "Waiting for Intent")),
+            "label": localized_execution_state_label(locale, gameplay),
             "summary": leverage_summary,
             "detail": leverage_detail,
         },
@@ -417,7 +462,8 @@ pub(super) fn build_commercial_surface(
         "blocker": {
             "label": blocker_label,
             "detail": string_key(gameplay, "narrativeBlockerDetail")
-                .or_else(|| string_key(gameplay, "blockerDetail")),
+                .or_else(|| string_key(gameplay, "blockerDetail"))
+                .filter(|text| matches_locale_script(locale, text)),
         },
         "world_read": {
             "agents": agents.len(),
