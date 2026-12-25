@@ -888,8 +888,9 @@ impl World {
             self.verify_institution_effect_capability(manifest, response, effect)?;
             match effect.kind.as_str() {
                 EFFECT_KIND_ESCROW_HOLD_V1 => {
-                    let parsed: EscrowHoldEffectIntentV1 =
-                        serde_json::from_value(effect.params.clone()).map_err(|e| {
+                    let normalized = normalize_escrow_intent_params(&effect.params);
+                    let parsed: EscrowHoldEffectIntentV1 = serde_json::from_value(normalized)
+                        .map_err(|e| {
                             InstitutionEscrowError::codec(format!("escrow intent: {e}"))
                                 .into_world_error()
                         })?;
@@ -1058,6 +1059,22 @@ impl World {
             capability_authorization_root,
         })
     }
+}
+
+fn normalize_escrow_intent_params(params: &JsonValue) -> JsonValue {
+    let mut normalized = params.clone();
+    if let Some(legs) = normalized.get_mut("legs").and_then(JsonValue::as_array_mut) {
+        for leg in legs {
+            if let Some(kind) = leg.get_mut("resource_kind") {
+                match kind.as_str() {
+                    Some("Electricity") => *kind = JsonValue::String("electricity".to_string()),
+                    Some("Data") => *kind = JsonValue::String("data".to_string()),
+                    _ => {}
+                }
+            }
+        }
+    }
+    normalized
 }
 
 type OutboxNoticePayload = (String, Vec<u8>);
