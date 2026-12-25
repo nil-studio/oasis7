@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn rejects_variant_drift_for_action_kind_labels() {
         let base = live_action_enum();
-        assert_eq!(validate_action_labels(&base).unwrap().len(), 92);
+        assert_eq!(validate_action_labels(&base).unwrap().len(), 93);
 
         let mut added = base.clone();
         let extra: ItemEnum =

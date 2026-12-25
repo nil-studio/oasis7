@@ -127,7 +127,7 @@ fn snapshot_data_reader_runs_every_action_variant_without_a_second_persistence_s
         v.id = records.len() as u64 + 1;
         records.push_back(v)
     });
-    assert_eq!(records.len(), 92);
+    assert_eq!(records.len(), 93);
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();
     let snapshot = view(records.clone(), &memory);
     let mut io = pages::io();

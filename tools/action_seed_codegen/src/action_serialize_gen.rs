@@ -473,7 +473,7 @@ mod tests {
     #[test]
     fn rejects_variant_drift_and_unreviewed_serde_attributes() {
         let base = live_action_enum();
-        assert_eq!(extract_variants(&base).unwrap().len(), 92);
+        assert_eq!(extract_variants(&base).unwrap().len(), 93);
 
         let mut added = base.clone();
         let extra: ItemEnum =

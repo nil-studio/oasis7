@@ -732,8 +732,8 @@ fn generated_action_serialize_matches_all_92_variants_and_traces() {
     let tags = super::generated_action_serialize::ACTION_TAGS;
     assert_eq!(
         tags.len(),
-        92,
-        "generated ACTION_TAGS must cover all 92 variants"
+        93,
+        "generated ACTION_TAGS must cover all 93 variants"
     );
     for (pos, tag) in tags.iter().enumerate() {
         assert_eq!(tag.index, pos as u32, "stable tag index at position {pos}");
