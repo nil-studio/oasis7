@@ -187,6 +187,22 @@ export function seedDomHudPillObstacles(placedRects, canvas, width, height) {
   const canvasRect = canvas.getBoundingClientRect?.();
   if (!canvasRect || !(canvasRect.width > 80 && canvasRect.height > 80)) return placedRects;
 
+  // Guard the top-left Canvas2D Vernier Scale Ruler + Stage Badge + Survey Readout HUD
+  // so zoomed-in 2-row telemetry plaques never slide underneath the scale bar.
+  if (width >= 640 && height >= 420) {
+    const focusActive = document.body?.classList?.contains?.("pixel-world-focus-active") === true;
+    const scaleTop = focusActive ? 96 : 60;
+    const scaleBox = {
+      isSpriteBody: true,
+      left: 16,
+      top: scaleTop,
+      right: 332,
+      bottom: scaleTop + 68,
+    };
+    placedRects.push(scaleBox);
+    activeDomHudObstacleRects.push(scaleBox);
+  }
+
   const selectors = [
     ".pixel-world-tactical-radar",
     ".pixel-world-canvas__camera-controls",

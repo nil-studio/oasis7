@@ -1,4 +1,5 @@
 import { cycleDensityMode, describeDensityModeBadge, normalizeDensityMode } from "./pixel_world_info_density.js";
+import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
 import { describeZoomTierBadge, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { PixelWorldRadarVitalStrip } from "./pixel_world_objective_vitals.jsx";
@@ -758,6 +759,18 @@ export function PixelWorldTacticalRadar(props) {
           </Show>
           <PixelWorldRadarVitalStrip locale={props.locale} renderState={props.renderState} />
           <div class="pixel-world-tactical-radar__meta">
+            {(() => {
+              const st = () => resolveWorldDevelopmentStage(rs(), core.isLocaleZh(props.locale()));
+              return (
+                <span
+                  class={`pixel-world-stage-badge pixel-world-stage-badge--${st().stage}`}
+                  data-testid="pixel-world-stage-badge"
+                  data-world-stage={st().stage}
+                >
+                  {st().label}
+                </span>
+              );
+            })()}
             <span>{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
             <span>{tr(props.locale(), `${rs().agents?.length || 0} 行动体`, `${rs().agents?.length || 0} agents`)}</span>
             <span>{tr(props.locale(), `${rs().links?.length || 0} 路线`, `${rs().links?.length || 0} routes`)}</span>
@@ -871,7 +884,8 @@ export function PixelWorldZoomTierControls(props) {
   const isZh = () => core.isLocaleZh(props.locale?.());
   const profile = () => resolveSemanticZoomProfile(props.cameraState?.());
   const badge = () => describeZoomTierBadge(props.cameraState?.(), isZh());
-  const densityBadge = () => describeDensityModeBadge(densityMode(), isZh());
+  const stageInfo = () => props.renderState?.() ? resolveWorldDevelopmentStage(props.renderState(), isZh()) : null;
+  const densityBadge = () => describeDensityModeBadge(densityMode(), isZh(), stageInfo());
   const handleCycleDensity = () => {
     const next = cycleDensityMode(densityMode());
     setLocalDensity(next);

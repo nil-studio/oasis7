@@ -1174,3 +1174,7 @@ html[lang^="en"] .agent-callsign-editor::before { content: "★ Callsign"; }
 .pixel-world-zoom-preset-btn--density { border-color: rgba(148, 163, 184, 0.36); color: #e2e8f0; }
 .pixel-world-zoom-preset-btn--density-clean { border-color: rgba(52, 211, 153, 0.58); background: rgba(6, 38, 30, 0.9); color: #a7f3d0; }
 .pixel-world-zoom-preset-btn--density-rich { border-color: rgba(251, 191, 36, 0.62); background: rgba(44, 28, 8, 0.9); color: #fde68a; }
+.pixel-world-tactical-radar__meta { flex-wrap: wrap; row-gap: 4px; }
+.pixel-world-stage-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; border: 1px solid rgba(52, 211, 153, 0.48); background: rgba(8, 38, 30, 0.88); color: #a7f3d0; white-space: nowrap; }
+.pixel-world-stage-badge--pioneer { border-color: rgba(56, 189, 248, 0.56); background: rgba(10, 38, 58, 0.9); color: #bae6fd; }
+.pixel-world-stage-badge--metropolis { border-color: rgba(192, 132, 252, 0.58); background: rgba(59, 24, 92, 0.9); color: #f3e8ff; }

@@ -3,11 +3,12 @@
 // - Consolidates fragmented 3-pill Close-Up/Blueprint stacks (title + strata/callsign
 //   + resource/conduit sub-plate) into a single aligned 2-row tactical instrument
 //   plaque with zero truncation and >55% fewer floating boxes.
-// - Integrates Macro (<82%) hub throughput vitals directly into hub pills to
-//   eliminate duplicate macro depot alert stacks, and computes the Orbital Sector
-//   vital summary strip.
-// - Supports 3 interactive density modes: "auto" (calibrated 4-tier curve),
-//   "clean" (low-clutter reconnaissance), and "rich" (full 2-row telemetry audit).
+// - Supports Stage-Adaptive Progressive Unpacking: in dense Metropolis aprons at
+//   155%-289% zoom, renders full 2-Row Plaques on the Squadron Lead & Selected/Hovered
+//   units while rendering sleek 1-Line Compact Wingman Micro-Tags on co-located wingmen
+//   (expanding all wingmen to full 2-row plaques above 290% zoom or in Rich mode).
+// - Integrates Macro (<82%) and Metropolis Tactical (<155%) hub throughput vitals
+//   directly into hub pills and computes the Orbital Sector vital summary strip.
 
 import {
   formatCallsignDisplay,
@@ -67,15 +68,18 @@ export function cycleDensityMode(mode) {
   return "auto";
 }
 
-export function describeDensityModeBadge(mode, isZh) {
+export function describeDensityModeBadge(mode, isZh, stageInfo = null) {
   const m = normalizeDensityMode(mode);
+  const stageSuffix = stageInfo?.label
+    ? (isZh ? ` · 当前阶段：${stageInfo.label}` : ` · Stage: ${stageInfo.label}`)
+    : "";
   if (m === "clean") {
     return {
       mode: m,
       label: isZh ? "密度·精简" : "Density·Clean",
       title: isZh
-        ? "当前：精简侦察密度（仅显示核心枢纽、告警与选中目标；点击切换至详尽密度）"
-        : "Current: Clean recon density (hubs, alerts & selected target only; click for Rich)",
+        ? `当前：精简侦察密度${stageSuffix}（仅显示核心枢纽、告警与选中目标；点击切换至详尽密度）`
+        : `Current: Clean recon density${stageSuffix} (hubs, alerts & selected target only; click for Rich)`,
     };
   }
   if (m === "rich") {
@@ -83,16 +87,16 @@ export function describeDensityModeBadge(mode, isZh) {
       mode: m,
       label: isZh ? "密度·详尽" : "Density·Rich",
       title: isZh
-        ? "当前：详尽审计密度（全层级展开双行仪器铭牌；点击切换回自动密度）"
-        : "Current: Rich audit density (full 2-row instrument plaques across zoom; click for Auto)",
+        ? `当前：详尽审计密度${stageSuffix}（全层级展开双行仪器铭牌；点击切换回自动密度）`
+        : `Current: Rich audit density${stageSuffix} (full 2-row instrument plaques across zoom; click for Auto)`,
     };
   }
   return {
     mode: "auto",
     label: isZh ? "密度·自动" : "Density·Auto",
     title: isZh
-      ? "当前：自动语义密度（随缩放自适应整合双行仪器铭牌与战略摘要；点击切换至精简）"
-      : "Current: Auto semantic density (adapts plaques & vitals to zoom level; click for Clean)",
+      ? `当前：自动语义密度${stageSuffix}（随发展阶段与缩放自适应整合双行铭牌与编队摘要；点击切换至精简）`
+      : `Current: Auto stage-adaptive density${stageSuffix} (adapts plaques & fleet badges to stage & zoom; click for Clean)`,
   };
 }
 
@@ -285,7 +289,6 @@ function drawTwoRowInstrumentPlaque(
     ? resolveDeconflictedPillSlot(safeCenterX, topY, boxW, boxH, placedRects, width, height, rightSafe)
     : { centerX: safeCenterX, left: Math.round(safeCenterX - boxW / 2), top: Math.round(topY) };
 
-  // Subtle leader hairline linking displaced plaque back to its parent sprite
   if (
     anchorPt
     && typeof context.moveTo === "function"
@@ -325,11 +328,9 @@ function drawTwoRowInstrumentPlaque(
     }
   }
 
-  // Left vertical status accent spine
   context.fillStyle = accentColor;
   context.fillRect(slot.left + 2.5, slot.top + 4, 2.5, boxH - 8);
 
-  // Row 1: Entity title + right-aligned semantic chip
   const contentLeft = slot.left + 9.5;
   const row1Y = hasRow2 ? slot.top + 10.5 : slot.top + boxH / 2 + 0.5;
   context.font = "700 11.5px 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif";
@@ -349,9 +350,7 @@ function drawTwoRowInstrumentPlaque(
     context.fillText(cleanBadge, bx + badgeW / 2, row1Y + 0.3);
   }
 
-  // Row 2: Consolidated telemetry ledger
   if (hasRow2) {
-    // Subtle divider hairline
     context.fillStyle = "rgba(148, 163, 184, 0.14)";
     context.fillRect(contentLeft, slot.top + 18, boxW - 16, 0.8);
 
@@ -362,7 +361,6 @@ function drawTwoRowInstrumentPlaque(
     context.fillText(cleanSub, contentLeft, slot.top + 25.5);
   }
 
-  // Embedded bottom micro-meter bar
   if (hasMeter) {
     const barW = boxW - 16;
     const barX = contentLeft;
@@ -389,6 +387,104 @@ function drawTwoRowInstrumentPlaque(
   return slot;
 }
 
+function drawCompactWingmanMicroTag(
+  context,
+  {
+    anchorPt,
+    centerX,
+    topY,
+    text,
+    accentColor = "#38bdf8",
+    borderColor = "rgba(56, 189, 248, 0.56)",
+    textColor = "#e0f2fe",
+    bgColor = "rgba(6, 16, 26, 0.91)",
+    meterPct = null,
+    meterColor = "#38bdf8",
+  },
+  placedRects,
+  width,
+  height,
+  rightSafe,
+) {
+  if (!text || typeof context.fillText !== "function") return null;
+  const cleanText = truncateCanvasPillText(text, 38);
+  context.font = "600 10.2px 'JetBrains Mono', 'Noto Sans SC', system-ui, sans-serif";
+  const textW = typeof context.measureText === "function"
+    ? context.measureText(cleanText).width
+    : cleanText.length * 6.3;
+  const boxW = Math.ceil(textW + 17);
+  const boxH = 20;
+
+  const safeCenterX = clamp(
+    centerX,
+    Math.ceil(boxW / 2) + 8,
+    Math.max(Math.ceil(boxW / 2) + 8, rightSafe - Math.ceil(boxW / 2) - 4),
+  );
+  const slot = Array.isArray(placedRects)
+    ? resolveDeconflictedPillSlot(safeCenterX, topY, boxW, boxH, placedRects, width, height, rightSafe)
+    : { centerX: safeCenterX, left: Math.round(safeCenterX - boxW / 2), top: Math.round(topY) };
+
+  if (
+    anchorPt
+    && typeof context.moveTo === "function"
+    && typeof context.lineTo === "function"
+    && typeof context.stroke === "function"
+  ) {
+    const attachY = slot.top >= anchorPt.y ? slot.top : slot.top + boxH;
+    const dist = Math.hypot(slot.centerX - anchorPt.x, attachY - anchorPt.y);
+    if (dist >= 10 && dist <= 78) {
+      context.strokeStyle = borderColor;
+      context.lineWidth = 0.95;
+      context.beginPath();
+      context.moveTo(anchorPt.x, anchorPt.y + (slot.top >= anchorPt.y ? 7 : -7));
+      context.lineTo(slot.centerX, attachY);
+      context.stroke();
+    }
+  }
+
+  const canPoly = traceChamferBox(context, slot.left, slot.top, boxW, boxH, 3)
+    && typeof context.fill === "function";
+  if (canPoly) {
+    context.fillStyle = bgColor;
+    context.fill();
+    context.strokeStyle = borderColor;
+    context.lineWidth = 1.05;
+    context.stroke();
+  } else {
+    context.fillStyle = bgColor;
+    context.fillRect(slot.left, slot.top, boxW, boxH);
+    if (typeof context.strokeRect === "function") {
+      context.strokeStyle = borderColor;
+      context.lineWidth = 1;
+      context.strokeRect(slot.left + 0.5, slot.top + 0.5, boxW - 1, boxH - 1);
+    }
+  }
+
+  context.fillStyle = accentColor;
+  context.fillRect(slot.left + 2, slot.top + 3.5, 2.2, boxH - 7);
+
+  context.font = "600 10.2px 'JetBrains Mono', 'Noto Sans SC', system-ui, sans-serif";
+  context.fillStyle = textColor;
+  context.textAlign = "left";
+  context.textBaseline = "middle";
+  context.fillText(cleanText, slot.left + 8, slot.top + (meterPct !== null ? 9.2 : 10.2));
+
+  if (meterPct !== null && Number.isFinite(meterPct)) {
+    const barW = boxW - 13;
+    context.fillStyle = "rgba(15, 23, 42, 0.9)";
+    context.fillRect(slot.left + 8, slot.top + boxH - 3.2, barW, 1.6);
+    context.fillStyle = meterColor;
+    context.fillRect(
+      slot.left + 8,
+      slot.top + boxH - 3.2,
+      Math.max(2, Math.round((barW * clamp(meterPct, 0, 100)) / 100)),
+      1.6,
+    );
+  }
+
+  return slot;
+}
+
 export function drawUnifiedEntityTelemetryPlaques(
   context,
   renderState,
@@ -399,12 +495,15 @@ export function drawUnifiedEntityTelemetryPlaques(
   isZh,
   placedRects = null,
   densityMode = "auto",
+  options = {},
 ) {
   const bounds = renderState?.world_bounds;
   if (!bounds) return { hubPlaques: 0, roverPlaques: 0, facilityPlaques: 0, mineralPlaques: 0 };
 
   const profile = resolveSemanticZoomProfile(cameraState);
-  const budget = resolveZoomInformationDensityBudget(cameraState, densityMode);
+  const budget = options.stagePlan || resolveZoomInformationDensityBudget(cameraState, densityMode);
+  const squadrons = options.squadrons || null;
+  const alphaFor = typeof options.alphaFor === "function" ? options.alphaFor : null;
   const s = profile.spriteScale;
   const rightSafe = resolveCanvasRightSafeLimit(width);
   const locations = renderState?.locations || [];
@@ -419,6 +518,7 @@ export function drawUnifiedEntityTelemetryPlaques(
   let mineralPlaques = 0;
 
   // 1. Hub Station 2-Row Plaques (merges hub title + subsurface geode tag + stock/throughput sub-plate)
+  if (alphaFor) context.globalAlpha = alphaFor("location");
   for (const loc of locations) {
     if (!budget.useUnifiedPlaques && !(budget.isClean && isTargetFocused("location", loc.id))) continue;
     const pt = toCanvasPoint(loc.pos, bounds, width, height, cameraState);
@@ -487,9 +587,13 @@ export function drawUnifiedEntityTelemetryPlaques(
     hubPlaques += 1;
   }
 
-  // 2. Rover Cockpit 2-Row Plaques (merges rover name + custom callsign + power/cargo telemetry)
+  // 2. Rover Cockpit 2-Row Plaques (or Compact 1-Line Wingman Micro-Tags in dense Metropolis aprons)
+  if (alphaFor) context.globalAlpha = alphaFor("agent");
   for (const agent of renderState?.agents || []) {
     if (!budget.useUnifiedPlaques && !(budget.isClean && isTargetFocused("agent", agent.id))) continue;
+    const sqEntry = squadrons?.byAgentId?.get?.(agent.id) || null;
+    if (sqEntry?.isFoldedWingman) continue;
+
     const pt = toCanvasPoint(agent.pos, bounds, width, height, cameraState);
     if (!isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe, 18)) continue;
 
@@ -502,6 +606,38 @@ export function drawUnifiedEntityTelemetryPlaques(
 
     const res = agent.resources || {};
     const pwr = Math.max(0, Math.round(Number(res.electricity ?? res.power ?? 0) || 0));
+
+    if (sqEntry?.isCompactWingman && !isSelected) {
+      const topCargo = formatCompactResourceTokens(res, isZh, 1, true)[0] || null;
+      const microText = [
+        agentName,
+        pwr > 0 ? `⚡${pwr}` : null,
+        topCargo,
+      ].filter(Boolean).join(" · ");
+      drawCompactWingmanMicroTag(
+        context,
+        {
+          anchorPt: pt,
+          centerX: pt.x,
+          topY: Math.round(pt.y - (role === "hauler" ? 13 : 14) * 0.5 * s - 26),
+          text: microText,
+          accentColor: health.atDegradedDepot ? "#fb923c" : "#38bdf8",
+          borderColor: health.atDegradedDepot
+            ? "rgba(251, 146, 60, 0.72)"
+            : "rgba(56, 189, 248, 0.56)",
+          textColor: metrics.lowPower ? "#fed7aa" : "#e0f2fe",
+          meterPct: Math.round(metrics.powerRatio * 100),
+          meterColor: metrics.lowPower ? "#fb923c" : "#38bdf8",
+        },
+        placedRects,
+        width,
+        height,
+        rightSafe,
+      );
+      roverPlaques += 1;
+      continue;
+    }
+
     const cargoTokens = formatCompactResourceTokens(res, isZh, 2, true);
     const subLine = [pwr > 0 ? `⚡${pwr}` : null, ...cargoTokens].filter(Boolean).join(" · ");
 
@@ -539,6 +675,7 @@ export function drawUnifiedEntityTelemetryPlaques(
   }
 
   // 3. Industrial Facility 2-Row Plaques (merges facility title + hub link + conduit distance)
+  if (alphaFor) context.globalAlpha = alphaFor("facility");
   for (const mod of (renderState?.module_visual_entities || []).slice(0, 20)) {
     if (!budget.useUnifiedPlaques && !(budget.isClean && isTargetFocused("module_visual", mod.id))) continue;
     const modPos = mod.pos || mod.anchor?.data?.pos;
@@ -598,6 +735,7 @@ export function drawUnifiedEntityTelemetryPlaques(
   }
 
   // 4. Mineral Vein 2-Row Assay Plaques (merges compound name + deposit diameter + tether distance)
+  if (alphaFor) context.globalAlpha = alphaFor("resource");
   for (const patch of (renderState?.fragment_terrain || []).slice(0, 20)) {
     if (!budget.useUnifiedPlaques && !(budget.isClean && hoverSelection?.kind === "fragment" && hoverSelection?.id === patch.id)) {
       continue;
@@ -640,5 +778,6 @@ export function drawUnifiedEntityTelemetryPlaques(
     mineralPlaques += 1;
   }
 
+  if (alphaFor) context.globalAlpha = 1;
   return { hubPlaques, roverPlaques, facilityPlaques, mineralPlaques };
 }
