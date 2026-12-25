@@ -1068,3 +1068,85 @@ fn direct_treasury_genesis_rejects_invalid_bucket_nonzero_vesting_and_vesting_cl
         other => panic!("expected ActionRejected, got {other:?}"),
     }
 }
+
+#[test]
+fn main_token_treasury_funded_event_debits_liquid_circulating_credits_treasury_and_enforces_nonce()
+{
+    let mut world = World::new();
+    world.set_main_token_supply(MainTokenSupplyState {
+        total_supply: 1_000,
+        circulating_supply: 600,
+        total_issued: 0,
+        total_burned: 0,
+    });
+    world
+        .set_main_token_account_balance("funder-1", 600, 400)
+        .expect("seed funder balance");
+
+    world
+        .append_event_for_test(
+            WorldEventBody::Domain(DomainEvent::MainTokenTreasuryFunded {
+                funding_id: "fund-day1-liveops".to_string(),
+                funder_account_id: "funder-1".to_string(),
+                target_bucket_id: MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
+                    .to_string(),
+                amount: 250,
+                nonce: 1,
+                memo: Some("seed liveops pool".to_string()),
+            }),
+            None,
+        )
+        .expect("apply MainTokenTreasuryFunded");
+
+    assert_eq!(world.main_token_liquid_balance("funder-1"), 350);
+    assert_eq!(
+        world
+            .main_token_account_balance("funder-1")
+            .expect("funder account")
+            .vested_balance,
+        400
+    );
+    assert_eq!(world.main_token_supply().total_supply, 1_000);
+    assert_eq!(world.main_token_supply().circulating_supply, 350);
+    assert_eq!(
+        world.main_token_treasury_balance(
+            MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
+        ),
+        250
+    );
+
+    // Replay with same nonce must fail closed without mutating state.
+    assert!(
+        world
+            .append_event_for_test(
+                WorldEventBody::Domain(DomainEvent::MainTokenTreasuryFunded {
+                    funding_id: "fund-replay".to_string(),
+                    funder_account_id: "funder-1".to_string(),
+                    target_bucket_id: MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.to_string(),
+                    amount: 50,
+                    nonce: 1,
+                    memo: None,
+                }),
+                None,
+            )
+            .is_err()
+    );
+    // Disallowed treasury bucket must fail closed.
+    assert!(
+        world
+            .append_event_for_test(
+                WorldEventBody::Domain(DomainEvent::MainTokenTreasuryFunded {
+                    funding_id: "fund-disallowed".to_string(),
+                    funder_account_id: "funder-1".to_string(),
+                    target_bucket_id: MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE.to_string(),
+                    amount: 50,
+                    nonce: 2,
+                    memo: None,
+                }),
+                None,
+            )
+            .is_err()
+    );
+    assert_eq!(world.main_token_liquid_balance("funder-1"), 350);
+    assert_eq!(world.main_token_supply().circulating_supply, 350);
+}

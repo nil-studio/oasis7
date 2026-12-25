@@ -328,6 +328,7 @@ impl Domain {
                         | crate::DomainEvent::MainTokenFeeSettled { .. }
                         | crate::DomainEvent::MainTokenPolicyUpdateScheduled { .. }
                         | crate::DomainEvent::MainTokenTreasuryDistributed { .. }
+                        | crate::DomainEvent::MainTokenTreasuryFunded { .. }
                 )
             ),
             Self::StarterClaim(_) => matches!(

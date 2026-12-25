@@ -78,6 +78,7 @@ impl<'a> From<&'a DomainEvent> for DomainEventView<'a> {
             | DomainEvent::MainTokenGenesisInitialized { .. }
             | DomainEvent::MainTokenVestingClaimed { .. }
             | DomainEvent::MainTokenTransferred { .. }
+            | DomainEvent::MainTokenTreasuryFunded { .. }
             | DomainEvent::MainTokenEpochIssued { .. }
             | DomainEvent::MainTokenFeeSettled { .. }
             | DomainEvent::MainTokenPolicyUpdateScheduled { .. }

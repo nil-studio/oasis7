@@ -951,6 +951,14 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         instance_id: ("instance_id", String, required),
         next_tick: ("next_tick", Option<u64>, default),
     },
+    "MainTokenTreasuryFunded" => MainTokenTreasuryFunded {
+        funding_id: ("funding_id", String, required),
+        funder_account_id: ("funder_account_id", String, required),
+        target_bucket_id: ("target_bucket_id", String, required),
+        amount: ("amount", u64, required),
+        nonce: ("nonce", u64, required),
+        memo: ("memo", Option<String>, default),
+    },
 });
 
 // Source: crates/oasis7_world_state_records/src/effect.rs :: EffectIntent
@@ -1073,21 +1081,6 @@ decode_struct!(
         instance_epoch: (
             "instance_epoch",
             oasis7_agent_api::game::DecimalU64,
-            required
-        ),
-    }
-);
-
-// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameOwnStopReferenceV2
-decode_struct!(
-    oasis7_agent_api::game::GameOwnStopReferenceV2,
-    roundtrip_game_own_stop_reference_v2 {
-        operation_id: ("operation_id", String, required),
-        original_digest: ("original_digest", String, required),
-        canonical_result_digest: ("canonical_result_digest", String, required),
-        post_fence: (
-            "post_fence",
-            oasis7_agent_api::game::GameTaskFenceV1,
             required
         ),
     }

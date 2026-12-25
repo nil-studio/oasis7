@@ -393,7 +393,8 @@ impl World {
                 | DomainEvent::MainTokenVestingClaimed { .. }
                 | DomainEvent::MainTokenTransferred { .. }
                 | DomainEvent::MainTokenEpochIssued { .. }
-                | DomainEvent::MainTokenFeeSettled { .. })) => {
+                | DomainEvent::MainTokenFeeSettled { .. }
+                | DomainEvent::MainTokenTreasuryFunded { .. })) => {
                 Some(PreparedEventStateDelta::MainTokenMonetary(
                     super::super::main_token_monetary_publication::PreparedMainTokenMonetaryEvent::prepare(&self.state, event, self.state.time)?,
                 ))

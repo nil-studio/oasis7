@@ -41,6 +41,18 @@ struct MainTokenTransferredPayload<'a> {
 }
 
 #[derive(serde::Serialize)]
+#[serde(rename = "MainTokenTreasuryFunded")]
+struct MainTokenTreasuryFundedPayload<'a> {
+    funding_id: &'a String,
+    funder_account_id: &'a String,
+    target_bucket_id: &'a String,
+    amount: &'a u64,
+    nonce: &'a u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    memo: &'a Option<String>,
+}
+
+#[derive(serde::Serialize)]
 #[serde(rename = "MainTokenEpochIssued")]
 struct MainTokenEpochIssuedPayload<'a> {
     epoch_index: &'a u64,
@@ -316,6 +328,25 @@ pub(super) fn serialize<S: serde::Serializer>(
                 amount,
                 nonce,
                 asset_id,
+                memo,
+            },
+        ),
+        DomainEvent::MainTokenTreasuryFunded {
+            funding_id,
+            funder_account_id,
+            target_bucket_id,
+            amount,
+            nonce,
+            memo,
+        } => serialize_adjacent(
+            serializer,
+            Tag::MAIN_TOKEN_TREASURY_FUNDED,
+            &MainTokenTreasuryFundedPayload {
+                funding_id,
+                funder_account_id,
+                target_bucket_id,
+                amount,
+                nonce,
                 memo,
             },
         ),

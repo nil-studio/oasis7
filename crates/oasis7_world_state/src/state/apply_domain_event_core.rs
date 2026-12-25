@@ -61,6 +61,7 @@ impl WorldState {
             | event @ DomainEvent::MainTokenGenesisInitialized { .. }
             | event @ DomainEvent::MainTokenVestingClaimed { .. }
             | event @ DomainEvent::MainTokenTransferred { .. }
+            | event @ DomainEvent::MainTokenTreasuryFunded { .. }
             | event @ DomainEvent::MainTokenEpochIssued { .. }
             | event @ DomainEvent::MainTokenFeeSettled { .. }
             | event @ DomainEvent::MainTokenPolicyUpdateScheduled { .. }

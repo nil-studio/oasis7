@@ -64,7 +64,10 @@ impl<'a> StagedMonetaryPublication<'a> {
                 | DomainEvent::MainTokenVestingClaimed { .. }
                 | DomainEvent::MainTokenTransferred { .. }
                 | DomainEvent::MainTokenEpochIssued { .. }
-                | DomainEvent::MainTokenFeeSettled { .. } => Some(Self::MainTokenMonetary(event)),
+                | DomainEvent::MainTokenFeeSettled { .. }
+                | DomainEvent::MainTokenTreasuryFunded { .. } => {
+                    Some(Self::MainTokenMonetary(event))
+                }
                 DomainEvent::MainTokenPolicyUpdateScheduled { .. }
                 | DomainEvent::MainTokenTreasuryDistributed { .. } => {
                     Some(Self::MainTokenGovernanceMonetary(event))

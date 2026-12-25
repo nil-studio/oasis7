@@ -1004,6 +1004,7 @@ impl WorldState {
             DomainEvent::MainTokenGenesisInitialized { .. }
             | DomainEvent::MainTokenVestingClaimed { .. }
             | DomainEvent::MainTokenTransferred { .. }
+            | DomainEvent::MainTokenTreasuryFunded { .. }
             | DomainEvent::MainTokenEpochIssued { .. }
             | DomainEvent::MainTokenFeeSettled { .. }
             | DomainEvent::MainTokenPolicyUpdateScheduled { .. }

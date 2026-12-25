@@ -958,6 +958,16 @@ pub enum DomainEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next_tick: Option<WorldTime>,
     },
+    // dark: #10864
+    MainTokenTreasuryFunded {
+        funding_id: String,
+        funder_account_id: String,
+        target_bucket_id: String,
+        amount: u64,
+        nonce: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        memo: Option<String>,
+    },
 }
 
 #[path = "domain_event_rejections.rs"]
