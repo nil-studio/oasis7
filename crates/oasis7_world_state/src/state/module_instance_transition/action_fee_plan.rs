@@ -293,6 +293,6 @@ pub(super) fn apply_hot_module_action_fee_plan(
     Ok((cell, treasury))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "action_fee_plan_tests.rs"]
 mod tests;

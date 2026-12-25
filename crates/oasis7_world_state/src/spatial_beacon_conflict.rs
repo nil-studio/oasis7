@@ -1005,5 +1005,5 @@ pub fn settle_due_war_in_conflict_registry(
     reg.instances.insert(war_id.to_string(), inst.clone());
     Ok(Some((res, inst)))
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests;

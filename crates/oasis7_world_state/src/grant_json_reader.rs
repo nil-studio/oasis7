@@ -288,6 +288,6 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "grant_json_reader_tests.rs"]
 mod tests;

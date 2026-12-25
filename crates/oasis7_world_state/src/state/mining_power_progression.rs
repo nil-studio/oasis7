@@ -754,6 +754,6 @@ impl WorldState {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "mining_power_progression_tests.rs"]
 mod tests;

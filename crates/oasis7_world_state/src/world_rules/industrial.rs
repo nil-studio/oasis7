@@ -19,7 +19,7 @@ pub use industrial_profile_generated::{
 pub const AGENT_MANUFACTURING_WORK_TICKS: u32 = 12;
 pub const AGENT_MANUFACTURING_POWER: i64 = 48;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "industrial_paid_tests.rs"]
 mod paid_tests;
 

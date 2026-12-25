@@ -503,7 +503,7 @@ fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod world_event_tests;
 
 /// Host uses these generated field readers inside its paid Bootstrap root.

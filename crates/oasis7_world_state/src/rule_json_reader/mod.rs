@@ -1064,9 +1064,9 @@ macro_rules! json_enum {
     };
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod contract_tests;
 mod generated;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod paid_tests;
 mod safe_alternative;

@@ -238,6 +238,6 @@ fn select_target(
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "organization_activity_close_producer_tests.rs"]
 mod tests;

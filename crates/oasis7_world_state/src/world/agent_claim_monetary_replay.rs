@@ -432,6 +432,6 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "agent_claim_monetary_replay_tests.rs"]
 mod tests;

@@ -418,6 +418,6 @@ pub fn prepare_claim_grace_or_warning<'a>(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "agent_claim_nonterminal_replay_tests.rs"]
 mod tests;

@@ -532,6 +532,6 @@ fn charge<C: FnMut() -> bool>(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "effects_prefix_tests.rs"]
 mod tests;

@@ -35,6 +35,6 @@ use std::collections::BTreeMap;
 #[path = "governance_finality_rotation_tests.rs"]
 pub(crate) mod finality_rotation_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "governance_bootstrap_finality_rotation_tests.rs"]
 mod bootstrap_finality_rotation_tests;

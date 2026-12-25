@@ -154,6 +154,6 @@ pub fn evaluate_world_downstream_affordability(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "batch_durability_tests.rs"]
 mod tests;

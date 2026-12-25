@@ -664,6 +664,6 @@ impl FactoryBuildStartSource for HotFactoryBuildSource<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "factory_build_start_tests.rs"]
 mod tests;

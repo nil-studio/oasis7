@@ -12,7 +12,7 @@ pub use action_fee_plan::{
 pub use instance_plan::{
     ModuleInstancePlan, ModuleInstancePlanFailure, ModuleInstancePlanView, ModuleInstanceRequest,
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod instance_plan_tests;
 
 #[derive(Debug)]

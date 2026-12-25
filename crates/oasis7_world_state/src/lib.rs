@@ -498,5 +498,5 @@ pub mod session_delegation {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod control_page_cbor;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_output_wire_tests;
