@@ -52,8 +52,14 @@ fn escrow_holds_sparse_table_isolates_dual_instances_and_seals_overlay_settlemen
         IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw)
             .unwrap();
 
-    let (slot_a, slot_b) = (slot("inst-a", "deal-1", 40, 0), slot("inst-b", "deal-1", 0, 75));
-    let (d1, d2) = (slot("inst:a:1", "slot:x", 10, 20), slot("inst:a", "1:slot:x", 30, 40));
+    let (slot_a, slot_b) = (
+        slot("inst-a", "deal-1", 40, 0),
+        slot("inst-b", "deal-1", 0, 75),
+    );
+    let (d1, d2) = (
+        slot("inst:a:1", "slot:x", 10, 20),
+        slot("inst:a", "1:slot:x", 30, 40),
+    );
     let genesis_map: BTreeMap<_, _> = [&slot_a, &slot_b, &d1, &d2]
         .into_iter()
         .map(|r| (r.key(), r.clone()))
@@ -68,7 +74,9 @@ fn escrow_holds_sparse_table_isolates_dual_instances_and_seals_overlay_settlemen
     let mut genesis_writes = Vec::new();
     {
         let (mut values, mut io) = (store.value_session(physical_io()), logical_io());
-        let mut key_work = SemanticKeyBudget { bytes_remaining: 1 << 20 };
+        let mut key_work = SemanticKeyBudget {
+            bytes_remaining: 1 << 20,
+        };
         let mut ctx = MemberRecordWriteContext {
             sink: &mut values,
             memory: &memory,
@@ -97,7 +105,9 @@ fn escrow_holds_sparse_table_isolates_dual_instances_and_seals_overlay_settlemen
     }
     genesis_writes.sort_by(|a, b| a.key.cmp(&b.key));
     let business_root = {
-        let src = store.state_session(physical_io(), MemoryClass::Ordinary).unwrap();
+        let src = store
+            .state_session(physical_io(), MemoryClass::Ordinary)
+            .unwrap();
         let charge = memory.reserve(4 << 20, MemoryClass::Ordinary).unwrap();
         let delta = charge.retain(
             StateDeltaV1::build(
@@ -108,14 +118,21 @@ fn escrow_holds_sparse_table_isolates_dual_instances_and_seals_overlay_settlemen
             )
             .unwrap(),
         );
-        store.value_session(physical_io()).put_state_pages(&delta, &memory).unwrap();
+        store
+            .value_session(physical_io())
+            .put_state_pages(&delta, &memory)
+            .unwrap();
         delta.after.clone()
     };
 
     {
-        let state_session = store.state_session(physical_io(), MemoryClass::Ordinary).unwrap();
+        let state_session = store
+            .state_session(physical_io(), MemoryClass::Ordinary)
+            .unwrap();
         let (value_session, mut io) = (store.value_session(physical_io()), logical_io());
-        let mut key_work = SemanticKeyBudget { bytes_remaining: 64 << 10 };
+        let mut key_work = SemanticKeyBudget {
+            bytes_remaining: 64 << 10,
+        };
         let mut read_ctx = WorldFieldReadContextV1 {
             root: &business_root,
             state: &state_session,
@@ -138,9 +155,13 @@ fn escrow_holds_sparse_table_isolates_dual_instances_and_seals_overlay_settlemen
         };
         for expected in [&slot_a, &slot_b, &d1, &d2] {
             assert_eq!(
-                read_escrow_hold_v1(&expected.key(), &mut read_ctx, MAX_ESCROW_SLOT_RECORD_CBOR_BYTES)
-                    .unwrap()
-                    .as_ref(),
+                read_escrow_hold_v1(
+                    &expected.key(),
+                    &mut read_ctx,
+                    MAX_ESCROW_SLOT_RECORD_CBOR_BYTES
+                )
+                .unwrap()
+                .as_ref(),
                 Some(expected)
             );
         }
@@ -154,7 +175,9 @@ fn escrow_holds_sparse_table_isolates_dual_instances_and_seals_overlay_settlemen
 
     let parent = make_parent_with_roots("world-sc32-p3-4", [business_root]);
     let live = parent.fence().unwrap();
-    let state_reader = store.state_session(physical_io(), MemoryClass::Ordinary).unwrap();
+    let state_reader = store
+        .state_session(physical_io(), MemoryClass::Ordinary)
+        .unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent.clone(),
         [6; 32],
@@ -170,20 +193,28 @@ fn escrow_holds_sparse_table_isolates_dual_instances_and_seals_overlay_settlemen
     .unwrap();
 
     let mut settled_a = slot_a.clone();
-    settled_a.locked_resources.insert(ResourceKind::Electricity, 0);
+    settled_a
+        .locked_resources
+        .insert(ResourceKind::Electricity, 0);
     settled_a.updated_at_tick = 9;
     settled_a.settled_operation_count = 2;
     assert!(settled_a.is_drained());
     let new_a2 = slot("inst-a", "deal-2", 55, 15);
 
     {
-        let (value_reader, mut value_writer) =
-            (store.value_session(physical_io()), store.value_session(physical_io()));
+        let (value_reader, mut value_writer) = (
+            store.value_session(physical_io()),
+            store.value_session(physical_io()),
+        );
         let mut apply = |key: &EscrowHoldKeyV1, cand: EscrowSlotRecordV1| {
             let guard = tx.guard();
             let (mut r_io, mut w_io) = (logical_io(), logical_io());
-            let mut r_kw = SemanticKeyBudget { bytes_remaining: 64 << 10 };
-            let mut w_kw = SemanticKeyBudget { bytes_remaining: 64 << 10 };
+            let mut r_kw = SemanticKeyBudget {
+                bytes_remaining: 64 << 10,
+            };
+            let mut w_kw = SemanticKeyBudget {
+                bytes_remaining: 64 << 10,
+            };
             let mut o_ctx = WorldFieldOverlayContextV1 {
                 transaction: &mut tx,
                 values: ValueReadContext {
@@ -217,12 +248,23 @@ fn escrow_holds_sparse_table_isolates_dual_instances_and_seals_overlay_settlemen
             )
             .unwrap()
         };
-        assert!(matches!(apply(&slot_b.key(), slot_b.clone()), EscrowHoldOverlayOutcomeV1::IdempotentNoOp(_)));
-        assert!(matches!(apply(&settled_a.key(), settled_a.clone()), EscrowHoldOverlayOutcomeV1::Updated(_)));
-        assert!(matches!(apply(&new_a2.key(), new_a2.clone()), EscrowHoldOverlayOutcomeV1::Inserted(_)));
+        assert!(matches!(
+            apply(&slot_b.key(), slot_b.clone()),
+            EscrowHoldOverlayOutcomeV1::IdempotentNoOp(_)
+        ));
+        assert!(matches!(
+            apply(&settled_a.key(), settled_a.clone()),
+            EscrowHoldOverlayOutcomeV1::Updated(_)
+        ));
+        assert!(matches!(
+            apply(&new_a2.key(), new_a2.clone()),
+            EscrowHoldOverlayOutcomeV1::Inserted(_)
+        ));
 
         let mut r_io = logical_io();
-        let mut r_kw = SemanticKeyBudget { bytes_remaining: 64 << 10 };
+        let mut r_kw = SemanticKeyBudget {
+            bytes_remaining: 64 << 10,
+        };
         let mut o_read = WorldFieldOverlayContextV1 {
             transaction: &mut tx,
             values: ValueReadContext {
