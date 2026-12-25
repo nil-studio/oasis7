@@ -2137,5 +2137,31 @@ class RustLabelNoopCleanupWorkflowContractTests(unittest.TestCase):
         self.assertNotIn('${{', run_block, 'run script must pass all Actions expressions strictly via env:')
 
 
+class CiPerformanceAntiRegressionGuardrailTests(unittest.TestCase):
+    def test_oasis7_ci_arch_check_preserves_same_package_dedup_and_r3_isolation(self):
+        arch = (ROOT / 'tools/oasis7-ci/src/arch_check.rs').read_text(encoding='utf-8')
+        helpers = (ROOT / 'tools/oasis7-ci/src/arch_check_helpers.rs').read_text(encoding='utf-8')
+        self.assertIn('canonical_build_dedup_key', arch)
+        self.assertIn('canonical_build_dedup_key', helpers)
+        self.assertIn('architecture-exact-command-dedup', arch)
+        # R3 single-package isolation: never batch multiple -p packages into one cargo check.
+        self.assertNotIn('batch_arch_check_packages', arch)
+
+    def test_oasis7_ci_delivery_preserves_sha256sum_fast_path_and_bounded_pigz(self):
+        delivery = (ROOT / 'tools/oasis7-ci/src/test_bundle_delivery.rs').read_text(encoding='utf-8')
+        target_fs = (ROOT / 'tools/oasis7-ci/src/cargo_target_fs.rs').read_text(encoding='utf-8')
+        self.assertIn('batch_sha256_regular_files', delivery)
+        self.assertIn('sha256sum', target_fs)
+        self.assertIn('"-z"', target_fs)
+        self.assertIn('pigz', delivery)
+        self.assertIn('raw_bytes', delivery)
+
+    def test_stage3_candidate_preserves_oom_jobs_cap_and_isolated_runtime_rebalance(self):
+        artifacts_src = (ROOT / 'scripts/ci-test-artifacts.py').read_text(encoding='utf-8')
+        self.assertIn("min(2, int(raw_jobs))", artifacts_src)
+        self.assertIn("jobs = '2'", artifacts_src)
+        self.assertIn("variant.startswith('required-isolated-')", artifacts_src)
+
+
 if __name__ == '__main__':
     unittest.main()
