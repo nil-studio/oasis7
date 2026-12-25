@@ -7,9 +7,9 @@ pub(super) fn first_agent_effect(
     let WorldServicePayloadV1::GameplayJson(bytes) = &request.signed_payload else {
         return Err("first-agent fixture needs actual GameplayJson execution".into());
     };
-    let action: oasis7_legacy_viewer_host::viewer::GameplayActionRequest =
+    let action: oasis7_client_api::viewer_protocol::GameplayActionRequest =
         serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    let verified = oasis7_legacy_viewer_host::viewer::verify_gameplay_action_auth_proof(
+    let verified = oasis7_client_api::viewer_auth::verify_gameplay_action_auth_proof(
         &action,
         action
             .auth
@@ -31,8 +31,10 @@ pub(super) fn first_agent_effect(
         .get(&action.target_agent_id)
         .ok_or("original first agent absent")?;
     let oasis7_runtime::Action::RegisterAgent { agent_id, pos } =
-        oasis7_legacy_viewer_host::viewer::build_runtime_action_from_gameplay_request(&action)
-            .map_err(|e| e.message)?
+        oasis7_runtime_world_host::gameplay_actions::build_runtime_action_from_gameplay_request(
+            &action,
+        )
+        .map_err(|e| e.message)?
     else {
         return Err("first-agent request did not produce RegisterAgent".into());
     };

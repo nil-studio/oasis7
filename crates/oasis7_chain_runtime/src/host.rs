@@ -6,9 +6,6 @@ use crate::{
     runtime_status_util, startup_execution, startup_reconcile, storage_metrics, world_writer_lock,
 };
 
-#[cfg(test)]
-pub(crate) use oasis7_legacy_viewer_host::formal_read_fixtures;
-
 pub(crate) use std::collections::BTreeMap;
 pub(crate) use std::io::{Read, Write};
 pub(crate) use std::net::{TcpListener, TcpStream, UdpSocket};

@@ -3,7 +3,7 @@
 //! production provider, deploy endpoints or prove physical fault independence.
 use oasis7_distfs::controlled_authority::formal::*;
 use oasis7_runtime::World;
-pub use oasis7_runtime::formal_read_fixtures::{h, key, public, qualified_proof, roots, sign};
+pub(crate) use oasis7_runtime::formal_read_fixtures::{h, public};
 use oasis7_world_service::{authority, projection::WorldServiceProjection};
 
 fn world_service_projection_root(world: &World) -> String {
@@ -13,18 +13,7 @@ fn world_service_projection_root(world: &World) -> String {
         .unwrap()
 }
 
-pub fn actual_world_initial_fixture() -> (
-    World,
-    InitialActivationTrustV1,
-    VerifiedFormalReadAnchorV1,
-    FormalQualifiedCommitProofV1,
-) {
-    actual_world_initial_fixture_with_execution_policy(h(50))
-}
-
-pub fn actual_world_initial_fixture_with_execution_policy(
-    execution_policy_digest: String,
-) -> (
+pub(crate) fn actual_world_initial_fixture() -> (
     World,
     InitialActivationTrustV1,
     VerifiedFormalReadAnchorV1,
@@ -32,46 +21,16 @@ pub fn actual_world_initial_fixture_with_execution_policy(
 ) {
     oasis7_runtime::formal_read_fixtures::actual_world_initial_fixture_from_world_with_projection_root(
         oasis7_runtime::formal_read_fixtures::default_bound_fixture_world(),
-        execution_policy_digest,
+        h(50),
         world_service_projection_root,
     )
 }
 
-pub fn projection(world: &World) -> WorldServiceProjection {
+pub(crate) fn projection(world: &World) -> WorldServiceProjection {
     oasis7_world_service::projection::from_formal_committed_world(world, None, "").unwrap()
 }
 
-/// Actual restored World cuts with test-authority light envelopes. This helper
-/// does not exercise the production executor or certify endpoint key custody.
-pub fn actual_world_successor_fixture(
-    parent: &VerifiedFormalReadAnchorV1,
-    world: World,
-) -> (
-    World,
-    VerifiedFormalReadAnchorV1,
-    FormalQualifiedCommitProofV1,
-) {
-    actual_world_successor_fixture_with_handoff(parent, world, None)
-}
-
-pub fn actual_world_successor_fixture_with_handoff(
-    parent: &VerifiedFormalReadAnchorV1,
-    world: World,
-    handoff: Option<ProfileHandoffV1>,
-) -> (
-    World,
-    VerifiedFormalReadAnchorV1,
-    FormalQualifiedCommitProofV1,
-) {
-    oasis7_runtime::formal_read_fixtures::actual_world_successor_fixture_with_projection_root(
-        parent,
-        world,
-        handoff,
-        world_service_projection_root,
-    )
-}
-
-pub fn commit_ref(
+pub(crate) fn commit_ref(
     anchor: &VerifiedFormalReadAnchorV1,
     projection: &WorldServiceProjection,
 ) -> oasis7_client_api::world_service::CommitRef {

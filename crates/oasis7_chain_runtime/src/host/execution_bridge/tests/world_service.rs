@@ -374,7 +374,7 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     let public = sign_read_request("owner", (), &private)
         .unwrap()
         .subject_public_key;
-    let mut gameplay = oasis7_legacy_viewer_host::viewer::GameplayActionRequest {
+    let mut gameplay = oasis7_client_api::viewer_protocol::GameplayActionRequest {
         action_id: oasis7_runtime_world_host::gameplay_actions::ACTION_SCHEDULE_SMELTER_IRON_INGOT
             .into(),
         target_agent_id: "builder-a".into(),
@@ -384,7 +384,7 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
         auth: None,
     };
     gameplay.auth = Some(
-        oasis7_legacy_viewer_host::viewer::sign_gameplay_action_auth_proof(
+        oasis7_client_api::viewer_auth::sign_gameplay_action_auth_proof(
             &gameplay, 7, &public, &private,
         )
         .unwrap(),
@@ -402,7 +402,7 @@ fn service_recipe_preserves_authenticated_origin_consensus_context_and_replay() 
     let mut followup = gameplay.clone();
     followup.auth = None;
     followup.auth = Some(
-        oasis7_legacy_viewer_host::viewer::sign_gameplay_action_auth_proof(
+        oasis7_client_api::viewer_auth::sign_gameplay_action_auth_proof(
             &followup, 8, &public, &private,
         )
         .unwrap(),

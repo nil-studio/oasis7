@@ -5,9 +5,9 @@ use super::{
     parse_gameplay_submit_request, reset_gameplay_submit_state_for_tests,
 };
 use ed25519_dalek::SigningKey;
-use oasis7_legacy_viewer_host::viewer::{
-    CollectDataCommand, CollectDataRequest, GameplayActionRequest, sign_collect_data_auth_proof,
-    sign_gameplay_action_auth_proof,
+use oasis7_client_api::{
+    viewer_auth::{sign_collect_data_auth_proof, sign_gameplay_action_auth_proof},
+    viewer_protocol::{CollectDataCommand, CollectDataRequest, GameplayActionRequest},
 };
 use oasis7_node::{
     NodeConfig, NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExecutionHook, NodeRole,
