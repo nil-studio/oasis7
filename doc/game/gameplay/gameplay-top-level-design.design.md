@@ -202,7 +202,7 @@ Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1; O7-REQ-bacdddac-0615-44
 
 以下数值审读按配置分别取值，固定源码 `2d9e32263d3dbc22595ff33b194b1da59165cf1f`，与 §7.7.1 的历史目录算例分开。它是源码及静态算术，不是游戏运行结果、当前线上初态或新的默认系数表。现行值仍由 recipe/factory/product 与执行 authority 唯一决定；本节的候选均未采纳、未部署。
 
-[bootstrap 产品维护定义](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/bootstrap_economy.rs#L423-L467)与[执行合并 helper](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/state/apply_domain_event_industry_helpers.rs#L121-L133)仅在已显式安装 M4 默认 product profile 且走该执行路径的世界，使下列额外材料按产物数量在启动消费中生效。[安装入口](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/bootstrap_economy.rs#L175-L180)不是 World::new 的默认行为；本地 starter 的空 product profile 初态不能与此表混拼。这不是时间流逝维护费，也不是完整上游 BOM；读取已合并的 effective quote 时不可再加一次。
+[bootstrap 产品维护定义](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/bootstrap_economy.rs#L423-L467)与[执行合并 helper](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/state/apply_domain_event_industry_helpers.rs#L121-L133)仅在已显式安装 M4 默认 product profile 且走该执行路径的世界，使下列额外材料按产物数量在启动消费中生效。[安装入口](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/bootstrap_economy.rs#L175-L180)（现行领域落点：[`oasis7_runtime/src/domains/industrial/bootstrap_economy.rs`](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs)）不是 World::new 的默认行为；本地 starter 的空 product profile 初态不能与此表混拼。这不是时间流逝维护费，也不是完整上游 BOM；读取已合并的 effective quote 时不可再加一次。
 
 | 每单位产物 | 目录之外的直接附加输入 |
 | --- | --- |
@@ -338,7 +338,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 #### 7.7.12 路线运输的损耗、时间与拆单代价
 
-同版本 [logistics authority](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/logistics.rs)区分路线运输与direct handoff。已审路线参数为100km/tick、最大10000km、全局pending transit上限2、最多8hops；无profile按Low，Low/Medium/High分别为5/10/20 bps/km。以下固定已安装M4默认铁矿High profile、单条100km路线，损失=floor(发送量×km×bps/km÷10000)，再夹至[0,发送量]，不是对到货量向下取整。
+同版本 [logistics authority](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/logistics.rs)（现行领域落点：[`oasis7_runtime/src/domains/industrial/logistics.rs`](../../../crates/oasis7_runtime/src/domains/industrial/logistics.rs)）区分路线运输与direct handoff。已审路线参数为100km/tick、最大10000km、全局pending transit上限2、最多8hops；无profile按Low，Low/Medium/High分别为5/10/20 bps/km。以下固定已安装M4默认铁矿High profile、单条100km路线，损失=floor(发送量×km×bps/km÷10000)，再夹至[0,发送量]，不是对到货量向下取整。
 
 | 发送铁矿 | 损失 | 到货 | 解释 |
 | --- | --- | --- | --- |
@@ -355,7 +355,7 @@ core 的11 hardware=3个chip×1+2个sensor×1+1个rack×2+core×4。core总配�
 
 #### 7.7.13 同量拆分的维护压力：按真实时序取样
 
-[折旧公式](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/economy.rs#L714-L782)在额外manufacturing workload为0、维护参数M=1的recipe-only比较中可简化为base_decay=1000M ppm；util=min(10000,floor(active_pending_jobs×10000/max(slots,1)))；本折旧tick扣floor(base_decay×(10000+util)/10000)。完整实现先加入manufacturing workload，并对base_decay与最终decay分别钳至耐久基数1000000；非零额外负载不能套用下表。M是公式输入系数，不是额外材料/电力扣款；建成当tick不折旧。
+[折旧公式](https://github.com/nil-studio/oasis7/blob/2d9e32263d3dbc22595ff33b194b1da59165cf1f/crates/oasis7_runtime/src/world/economy.rs#L714-L782)（现行领域落点：[`oasis7_runtime/src/domains/industrial/economy.rs`](../../../crates/oasis7_runtime/src/domains/industrial/economy.rs)）在额外manufacturing workload为0、维护参数M=1的recipe-only比较中可简化为base_decay=1000M ppm；util=min(10000,floor(active_pending_jobs×10000/max(slots,1)))；本折旧tick扣floor(base_decay×(10000+util)/10000)。完整实现先加入manufacturing workload，并对base_decay与最终decay分别钳至耐久基数1000000；非零额外负载不能套用下表。M是公式输入系数，不是额外材料/电力扣款；建成当tick不折旧。
 
 | M=1、slots=2，折旧时观察到的pending jobs | 当次扣耐久ppm | 满耐久1000000无修复固定该负载时归零的算术tick |
 | --- | --- | --- |

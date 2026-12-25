@@ -147,7 +147,7 @@ Trace ID: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：2026-10-19 设计核对：[宪制合取](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#constitutional-conjunction)、[提交边界][r7]、[恢复][r8]。
-- 实现与验证依据：当前普通票局及技术 manifest 治理均未实现本条独立宪制合取程序（票局只记结果，技术 timelock/finality 不具受影响主体独立确认、宪制申诉及连续 receipt 语义）：[native 票局按期限/quorum/最高选项阈值结算](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L376-L427)、[技术 manifest 提案执行条件/timelock/finality](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_publication.rs#L50-L132)；其余见[共同负向闭合链 `B-8bbce`][r4]。
+- 实现与验证依据：当前普通票局及技术 manifest 治理均未实现本条独立宪制合取程序（票局只记结果，技术 timelock/finality 不具受影响主体独立确认、宪制申诉及连续 receipt 语义）：[native 票局按期限/quorum/最高选项阈值结算](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L376-L427)、[技术 manifest 提案执行条件/timelock/finality](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_publication.rs#L50-L132)（现行落点：[`oasis7_runtime/src/domains/institutions/governance_publication.rs`](../../../crates/oasis7_runtime/src/domains/institutions/governance_publication.rs)）；其余见[共同负向闭合链 `B-8bbce`][r4]。
 - 核对日期与基线：2026-10-17（`B-8bbce`）。
 - 剩余范围：实现宪制影响说明、延迟/复核、独立确认、审计、申诉/receipt 及当前授权合取闸门；缺任一待决/过期/原子拒绝并显示缺项，不产生部分规则或资产效果（跟踪 [Refs #4855][r2]）。
 
