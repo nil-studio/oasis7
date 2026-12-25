@@ -151,6 +151,11 @@ mod snapshot_privacy;
 mod social_quote;
 #[path = "runtime_live/spatial_beacon_host.rs"]
 mod spatial_beacon_host;
+pub use spatial_beacon_host::{
+    MICRO_DEPOT_SERVICE_ACTION_PREFIX, is_micro_depot_service_action_id,
+    try_build_micro_depot_service_action,
+};
+pub use world_feed::{SectorPulseSummary, project_peacetime_sector_pulse};
 mod starter_industrial_outcome;
 mod support;
 #[cfg(test)]

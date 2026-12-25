@@ -10,6 +10,7 @@ mod action_parsers;
 mod llm_decision_payload_deserialize;
 
 use action_parsers::parse_market_or_social_action;
+pub use action_parsers::parse_site_beacon_runtime_action;
 
 pub(super) fn parse_limit_arg(
     value: Option<&serde_json::Value>,

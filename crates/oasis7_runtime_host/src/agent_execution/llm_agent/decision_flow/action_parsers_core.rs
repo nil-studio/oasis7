@@ -980,8 +980,7 @@ fn parse_open_economic_contract(
     })
 }
 
-#[allow(dead_code)]
-pub(in super::super) fn parse_site_beacon_runtime_action(
+pub fn parse_site_beacon_runtime_action(
     decision: &str,
     args: &serde_json::Value,
     agent_id: &str,

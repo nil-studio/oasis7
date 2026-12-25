@@ -9,15 +9,13 @@ use serde_json::json;
 
 const GAMEPLAY_ACTION_PROTOCOL: &str = "gameplay_action.submit";
 
-pub(in crate::viewer::runtime_live) const MICRO_DEPOT_SERVICE_ACTION_PREFIX: &str =
-    "m4_micro_depot_service:";
+pub const MICRO_DEPOT_SERVICE_ACTION_PREFIX: &str = "m4_micro_depot_service:";
 
 pub(in crate::viewer::runtime_live) fn is_spatial_beacon_action_id(id: &str) -> bool {
     id.trim().starts_with("m4_site_escrow_beacon:")
 }
 
-#[allow(dead_code)]
-pub(in crate::viewer::runtime_live) fn is_micro_depot_service_action_id(id: &str) -> bool {
+pub fn is_micro_depot_service_action_id(id: &str) -> bool {
     id.trim().starts_with(MICRO_DEPOT_SERVICE_ACTION_PREFIX)
 }
 
@@ -40,8 +38,7 @@ pub(super) fn try_build_spatial_beacon_runtime_action(
     Ok(Some(encode_site_beacon_body_action(aid, &cmd)))
 }
 
-#[allow(dead_code)]
-pub(super) fn try_build_micro_depot_service_action(
+pub fn try_build_micro_depot_service_action(
     req: &GameplayActionRequest,
 ) -> Result<Option<crate::simulator::Action>, GameplayActionError> {
     let (aid, id) = (req.target_agent_id.trim(), req.action_id.trim());

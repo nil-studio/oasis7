@@ -10,7 +10,6 @@ impl ViewerRuntimeLiveServer {
                 .provider_cognition_lease_in_flight(&self.world)
     }
 
-    #[allow(dead_code)]
     pub(super) fn advance_spatial_storm_director_if_enabled(
         &mut self,
         world_seed: &[u8],

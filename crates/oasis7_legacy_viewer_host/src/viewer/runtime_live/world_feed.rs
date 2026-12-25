@@ -429,17 +429,15 @@ fn decode_cursor(value: &str) -> Result<Cursor, ()> {
     serde_json::from_slice(&bytes).map_err(|_| ())
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct SectorPulseSummary {
+pub struct SectorPulseSummary {
     pub sector_supply_index:
         Vec<oasis7_world_projection::peacetime_sector_pulse::SectorSupplyIndexEntryV1>,
     pub corridor_depot_plaques:
         Vec<oasis7_world_projection::peacetime_sector_pulse::CorridorDepotMilestonePlaqueV1>,
 }
 
-#[allow(dead_code)]
-pub(super) fn project_peacetime_sector_pulse(
+pub fn project_peacetime_sector_pulse(
     beacons: &[oasis7_agent_api::spatial_beacon::EscrowBeaconSlot],
     current_tick: u64,
     site_to_region: &BTreeMap<String, String>,

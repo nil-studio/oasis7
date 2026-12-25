@@ -655,11 +655,20 @@ fn build_action_from_args(
             target_id: required_string(args, "target_id")?,
             interaction: required_string(args, "interaction")?,
         }),
-        other => Err(format!("unsupported action_ref `{other}`")),
+        other => {
+            if let Some(beacon_res) = try_build_site_beacon_runtime_action(agent_id, other, args) {
+                return match beacon_res {
+                    Ok(_) => Err(format!(
+                        "site escrow beacon `{other}` validated; submit as runtime body_action"
+                    )),
+                    Err(err) => Err(err),
+                };
+            }
+            Err(format!("unsupported action_ref `{other}`"))
+        }
     }
 }
 
-#[allow(dead_code)]
 pub(super) fn try_build_site_beacon_runtime_action(
     agent_id: &str,
     action_ref: &str,
