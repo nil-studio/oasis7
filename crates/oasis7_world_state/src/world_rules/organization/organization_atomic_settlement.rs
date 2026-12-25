@@ -470,6 +470,6 @@ fn source_valid(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "organization_atomic_settlement_tests.rs"]
 mod tests;

@@ -890,7 +890,7 @@ impl<'a, S: serde::Serializer> serde::Serializer for StripSerializer<'a, S> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "effects_authorization_tests.rs"]
 mod tests;
 

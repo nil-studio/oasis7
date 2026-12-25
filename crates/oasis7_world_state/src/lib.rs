@@ -417,6 +417,7 @@ pub mod segmentation;
 #[cfg(not(target_arch = "wasm32"))]
 mod task_terminal_v2 {
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
     pub(crate) use oasis7_world_state_records::task_terminal_v2::terminal_work_fixture;
     pub use oasis7_world_state_records::task_terminal_v2::{
         TaskTerminalIndexV2, TaskTerminalRecordV2, TaskTerminalValidationError,
@@ -498,5 +499,5 @@ pub mod session_delegation {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod control_page_cbor;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_output_wire_tests;

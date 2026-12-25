@@ -148,7 +148,7 @@ pub use queue::*;
 mod action_reader;
 pub use action_reader::BootstrapFieldV1;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "action_reader/cross_crate_pilot.rs"]
 mod cross_crate_pilot;
 #[path = "world_event_reader.rs"]

@@ -71,7 +71,7 @@ impl<V: Serialize + ?Sized> Serialize for Rows<'_, V> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "tick_modules_tests.rs"]
 mod tests;
 

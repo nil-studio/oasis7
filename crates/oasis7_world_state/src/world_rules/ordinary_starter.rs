@@ -4,7 +4,7 @@ use oasis7_agent_api::world_action::*;
 use oasis7_agent_api::world_quote::{builtin_factory_spec, builtin_recipe_plan};
 use std::collections::BTreeSet;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests;
 
 pub const ORDINARY_STARTER_DEFAULT_INPUT_BATCHES: u32 = 2;

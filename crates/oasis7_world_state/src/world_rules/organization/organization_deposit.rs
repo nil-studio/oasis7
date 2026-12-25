@@ -722,6 +722,6 @@ pub(super) fn hot_error(error: Failure) -> WorldError {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "organization_deposit_tests.rs"]
 mod tests;

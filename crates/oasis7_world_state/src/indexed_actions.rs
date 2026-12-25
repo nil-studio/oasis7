@@ -934,6 +934,6 @@ pub fn indexed_action_count<M: MerkleNodeReader, R: ValueNodeReader, C: FnMut() 
     tx.contribute(|tx| ctx.run(|ctx| Ok(schema(tx, source, ctx)?.4)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "indexed_actions_tests.rs"]
 mod tests;

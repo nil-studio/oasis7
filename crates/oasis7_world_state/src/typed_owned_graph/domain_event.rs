@@ -109,6 +109,6 @@ fn wrap_tick_domain_event_inner<C: FnMut() -> bool>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "domain_event_tests.rs"]
 mod tests;

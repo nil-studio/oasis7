@@ -444,6 +444,6 @@ fn metadata_error(error: ControlPageError) -> ControlPageError {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "effects_snapshot_output_tests.rs"]
 mod tests;

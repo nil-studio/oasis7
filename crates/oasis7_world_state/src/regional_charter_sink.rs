@@ -378,5 +378,5 @@ impl RegionalCharterLedgerStateV1 {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests;

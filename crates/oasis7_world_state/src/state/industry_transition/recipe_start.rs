@@ -590,6 +590,6 @@ impl<'a> RecipeStartSource<'a> for HotRecipeSource<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "recipe_start_tests.rs"]
 mod tests;

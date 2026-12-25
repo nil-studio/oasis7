@@ -582,6 +582,6 @@ pub(super) fn write_material_balance(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "material_replay_tests.rs"]
 mod tests;

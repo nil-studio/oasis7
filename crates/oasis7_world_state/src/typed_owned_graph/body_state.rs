@@ -257,6 +257,6 @@ fn refund_after_drop(fee: &mut MemoryReservation, bytes: usize) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "body_state_tests.rs"]
 mod tests;

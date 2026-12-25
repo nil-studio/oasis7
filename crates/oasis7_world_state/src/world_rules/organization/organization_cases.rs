@@ -616,10 +616,10 @@ mod tests;
 #[path = "organization_successor_tests.rs"]
 pub(super) mod successor_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "organization_remedy_tests.rs"]
 mod remedy_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "organization_estate_tests.rs"]
 mod estate_tests;

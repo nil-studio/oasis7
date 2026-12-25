@@ -1003,7 +1003,7 @@ impl<'de> Deserialize<'de> for WorldState {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "world_state_deserialize_tests.rs"]
 mod tests;
 

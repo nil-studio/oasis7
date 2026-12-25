@@ -527,6 +527,6 @@ fn remove_original_state<
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "effects_remove_tests.rs"]
 mod removal_tests;

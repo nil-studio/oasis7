@@ -17,7 +17,7 @@ use std::mem::size_of;
 mod latest_inputs;
 pub use latest_inputs::OrganizationActorFiles;
 pub(super) use latest_inputs::for_each_effective;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "organization_latest_input_tests.rs"]
 mod latest_input_tests;
 
