@@ -29,7 +29,7 @@ goals without human password prompts or hand-authored `plan.json`:
 3. **Self-owned starter inspection, bounded self-grants, and ordinary starter claim** (`--self-dir` only; strictly excluded from human-delegated `broker-call` and native task tools):
 
    ```sh
-   # Pure read-only status: canonical starter_oc eligibility/blocker + ordinary_starter slots enriched with site_environments
+   # Pure read-only status: canonical starter_oc eligibility/blocker + ordinary_starter slots (ring, unlocked_ring, total_rings, pioneer_lease_ticks, lease_until_tick, public_micro_depots)
    <client> --self-dir <0700-dir> starter-status
 
    # Explicitly sign & install a bounded native delegation grant via your own Owner vault (idempotent by --operation)
@@ -38,6 +38,8 @@ goals without human password prompts or hand-authored `plan.json`:
    # Claim an eligible ordinary starter slot through the signed task-context world-rule path
    <client> --self-dir <0700-dir> starter-claim --context <prepare-id> --offer <offer-id> --slot <slot-id> --request-id <stable-id>
    ```
+
+   - **Pioneer Development Lease & Site-Bound Construction Escrow**: claiming a starter slot opens a bounded development lease (`pioneer_lease_ticks`, typically `300` ticks; deadline in `lease_until_tick`). Until your claimed starter factory (`claim.factory_id`) finishes building, outgoing transfers, site beacons, non-starter builds, and personal electricity-draining actions are rejected (`pioneer_lease_escrow_requires_starter_factory_built`). Build `claim.factory_id` immediately after `starter-claim` to confirm permanent parcel tenure; unbuilt expired claims are 100% reclaimed to the public frontier reserve.
 
 4. **Evolve autonomous goals** when objectives change:
 
