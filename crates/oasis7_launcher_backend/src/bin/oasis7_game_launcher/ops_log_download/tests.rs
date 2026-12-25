@@ -56,27 +56,48 @@ fn build_get_request(target: &str, token: Option<&str>, real_ip: Option<&str>) -
 }
 
 #[test]
-fn startup_validation_is_fail_closed_on_missing_or_weak_digest() {
-    let disabled = LogDownloadCliConfig::default();
+fn startup_validation_supports_default_tokenless_and_fail_closed_digest() {
+    let default_cli = LogDownloadCliConfig::default();
+    assert!(
+        default_cli.enabled,
+        "diagnostic log download must be on by default"
+    );
+    let tokenless = OpsLogDownloadService::from_cli_and_env(&default_cli, None, "sess-def".into())
+        .expect("default tokenless startup succeeds")
+        .expect("service initialized by default");
+    let sources_resp = tokenless.handle_request(
+        "GET",
+        "/api/ops/logs/sources",
+        &build_get_request("/api/ops/logs/sources", None, None),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Instant::now(),
+    );
+    match sources_resp {
+        OpsLogHttpResponse::Json { status, body, .. } => {
+            assert_eq!(status, 200);
+            assert_eq!(body["auth_required"], false);
+        }
+        other => panic!("expected 200 JSON in tokenless mode, got {other:?}"),
+    }
+
+    // Empty/whitespace env also stays in tokenless mode.
+    assert!(
+        OpsLogDownloadService::from_cli_and_env(&default_cli, Some("   "), "sess-empty".into())
+            .expect("whitespace env treated as unset")
+            .is_some()
+    );
+
+    let disabled = LogDownloadCliConfig {
+        enabled: false,
+        ..LogDownloadCliConfig::default()
+    };
     assert!(
         OpsLogDownloadService::from_cli_and_env(&disabled, None, "sess-0".into())
             .expect("disabled returns Ok(None)")
             .is_none()
     );
 
-    let enabled = LogDownloadCliConfig {
-        enabled: true,
-        config_path: None,
-        rate_per_10m: DEFAULT_RATE_PER_10M,
-        max_raw_mib: DEFAULT_MAX_RAW_MIB,
-    };
-    let err_missing = OpsLogDownloadService::from_cli_and_env(&enabled, None, "sess-1".into())
-        .err()
-        .expect("missing env must fail");
-    assert!(err_missing.contains("OASIS7_LOG_DOWNLOAD_TOKEN_SHA256"));
-
     for bad in [
-        "",
         "short",
         "0000000000000000000000000000000000000000000000000000000000000000",
         "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -87,14 +108,44 @@ fn startup_validation_is_fail_closed_on_missing_or_weak_digest() {
             parse_token_sha256_hex(bad).is_err(),
             "weak/invalid digest `{bad}` must be rejected"
         );
+        assert!(
+            OpsLogDownloadService::from_cli_and_env(&default_cli, Some(bad), "sess-bad".into())
+                .is_err(),
+            "non-empty malformed digest `{bad}` must fail closed instead of silently downgrading"
+        );
     }
 
     let valid_hex = test_token_digest_hex();
-    assert!(
-        OpsLogDownloadService::from_cli_and_env(&enabled, Some(&valid_hex), "sess-2".into())
+    let authed =
+        OpsLogDownloadService::from_cli_and_env(&default_cli, Some(&valid_hex), "sess-2".into())
             .expect("valid digest succeeds")
-            .is_some()
+            .expect("authed service");
+    let unauth_resp = authed.handle_request(
+        "GET",
+        "/api/ops/logs/sources",
+        &build_get_request("/api/ops/logs/sources", None, None),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Instant::now(),
     );
+    assert!(matches!(
+        unauth_resp,
+        OpsLogHttpResponse::Json { status: 401, .. }
+    ));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let non_utf8 = std::ffi::OsStr::from_bytes(b"\xff\xfe\x80\x01");
+        assert!(
+            OpsLogDownloadService::from_cli_and_os_env(
+                &default_cli,
+                Some(non_utf8),
+                "sess-non-utf8".into()
+            )
+            .is_err(),
+            "non-UTF-8 OASIS7_LOG_DOWNLOAD_TOKEN_SHA256 must fail closed rather than downgrading to tokenless"
+        );
+    }
 }
 
 #[test]
@@ -212,7 +263,7 @@ fn bulkhead_and_post_auth_quota_enforce_concurrency_cooldown_and_counts() {
         ..SourceBindings::default()
     };
     let svc = OpsLogDownloadService::with_bindings(
-        test_token_digest_bytes(),
+        Some(test_token_digest_bytes()),
         bindings,
         2, // max 2 exports per 10m
         4 * 1024 * 1024,
@@ -403,19 +454,27 @@ fn reverse_tail_reader_truncates_large_logs_rejects_symlinks_and_forbidden_paths
 fn redactor_and_tar_gz_archive_strip_secrets_and_extract_cleanly() {
     let raw_sample = concat!(
         "2026-12-25T08:00:01Z INFO Authorization: Bearer super_secret_token_999 user=alice\n",
+        "2026-12-25T08:00:01Z INFO Authorization: \"Bearer quoted_hdr_secret_111\" set-cookie=\"sid=kv_set_cookie_secret_333\"\n",
         "2026-12-25T08:00:02Z WARN Cookie: session_id=raw_cookie_value; theme=dark\n",
         "2026-12-25T08:00:03Z INFO payload={\"player_id\":\"p1\",\"release_token\":\"rel_secret_abc\",\"approval_code\":\"appr_777\"}\n",
+        "2026-12-25T08:00:03Z DEBUG debug_payload=\"{\\\"player_id\\\":\\\"p1\\\",\\\"release_token\\\":\\\"escaped_rel_secret_444\\\"}\"\n",
         "2026-12-25T08:00:04Z DEBUG env OASIS7_HOSTED_LOGIN_SMTP_PASSWORD=smtp_pass_xyz private_key=ed25519_priv_seed\n",
+        "2026-12-25T08:00:04Z DEBUG escaped password=\\\"escaped_pw_secret_555\\\" OASIS7_CUSTOM_SECRET=\\\"escaped_env_secret_666\\\"\n",
         "198.51.100.1 - - \"GET /api/ops/logs/download?sources=all&token=query_leak_123&lines=50 HTTP/1.1\" 400\n",
     );
     let redacted = String::from_utf8(redact_log_bytes(raw_sample.as_bytes())).expect("utf8");
     for forbidden in [
         "super_secret_token_999",
+        "quoted_hdr_secret_111",
+        "kv_set_cookie_secret_333",
         "raw_cookie_value",
         "rel_secret_abc",
+        "escaped_rel_secret_444",
         "appr_777",
         "smtp_pass_xyz",
         "ed25519_priv_seed",
+        "escaped_pw_secret_555",
+        "escaped_env_secret_666",
         "query_leak_123",
     ] {
         assert!(
@@ -450,7 +509,7 @@ fn redactor_and_tar_gz_archive_strip_secrets_and_extract_cleanly() {
     };
 
     let svc = OpsLogDownloadService::with_bindings(
-        test_token_digest_bytes(),
+        None,
         bindings,
         6,
         8 * 1024 * 1024,
@@ -459,7 +518,7 @@ fn redactor_and_tar_gz_archive_strip_secrets_and_extract_cleanly() {
     );
     let req = build_get_request(
         "/api/ops/logs/download?sources=chain,nginx_access,nginx_error&since_secs=600&lines=200",
-        Some(TEST_TOKEN),
+        None,
         Some("198.51.100.55"),
     );
     let resp = svc.handle_request(
@@ -534,6 +593,13 @@ fn redactor_and_tar_gz_archive_strip_secrets_and_extract_cleanly() {
         assert_eq!(
             manifest_json["sources"]["nginx_access"]["status"],
             "unavailable"
+        );
+        let unavail_err = manifest_json["sources"]["nginx_access"]["error"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            !unavail_err.contains("missing_access.log"),
+            "manifest error must not disclose internal host filesystem paths: {unavail_err}"
         );
     }
 

@@ -17,6 +17,7 @@ const SENSITIVE_FIELD_NAMES: &[&str] = &[
     "authorization",
     "cookie",
     "set_cookie",
+    "set-cookie",
 ];
 
 const SENSITIVE_QUERY_KEYS: &[&str] = &[
@@ -91,11 +92,25 @@ fn replace_header_value(line: &str, header_lower: &str) -> String {
         }
         out.push_str(&line[cursor..after_colon]);
         out.push_str(" [REDACTED]");
-        // Stop redacting at an enclosing quote or end-of-line so structured logs remain valid.
         let rest = &line[after_colon..];
         let trimmed_ws = rest.len() - rest.trim_start_matches([' ', '\t']).len();
         let val_slice = &rest[trimmed_ws..];
-        let end_rel = val_slice.find(['"', '\r', '\n']).unwrap_or(val_slice.len());
+        let end_rel = if val_slice.starts_with('"')
+            || val_slice.starts_with('\'')
+            || val_slice.starts_with("\\\"")
+        {
+            find_token_value_end(val_slice)
+        } else {
+            let raw_end = val_slice.find(['"', '\r', '\n']).unwrap_or(val_slice.len());
+            if raw_end > 0
+                && val_slice.as_bytes().get(raw_end) == Some(&b'"')
+                && val_slice.as_bytes()[raw_end - 1] == b'\\'
+            {
+                raw_end - 1
+            } else {
+                raw_end
+            }
+        };
         cursor = after_colon + trimmed_ws + end_rel;
     }
     out.push_str(&line[cursor..]);
@@ -139,6 +154,7 @@ fn redact_json_string_fields(line: &str) -> String {
     let mut current = line.to_string();
     for &field in SENSITIVE_FIELD_NAMES {
         current = redact_single_json_field(&current, field);
+        current = redact_single_escaped_json_field(&current, field);
     }
     current
 }
@@ -150,6 +166,11 @@ fn redact_single_json_field(line: &str, field_lower: &str) -> String {
     let mut cursor = 0usize;
     while let Some(rel) = lower[cursor..].find(&quoted) {
         let key_start = cursor + rel;
+        if key_start > 0 && line.as_bytes()[key_start - 1] == b'\\' {
+            out.push_str(&line[cursor..key_start + quoted.len()]);
+            cursor = key_start + quoted.len();
+            continue;
+        }
         let after_key = key_start + quoted.len();
         let rest = &line[after_key..];
         let ws1 = rest.len() - rest.trim_start_matches([' ', '\t']).len();
@@ -168,21 +189,7 @@ fn redact_single_json_field(line: &str, field_lower: &str) -> String {
         }
         let val_quote_open = after_colon + ws2;
         let val_body = &line[val_quote_open + 1..];
-        let mut escaped = false;
-        let mut close_offset = None;
-        for (i, ch) in val_body.char_indices() {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                close_offset = Some(i);
-                break;
-            }
-        }
-        if let Some(close_rel) = close_offset {
+        if let Some(close_rel) = find_unescaped_quote(val_body, b'"') {
             out.push_str(&line[cursor..=val_quote_open]);
             out.push_str("[REDACTED]\"");
             cursor = val_quote_open + 1 + close_rel + 1;
@@ -191,6 +198,39 @@ fn redact_single_json_field(line: &str, field_lower: &str) -> String {
             out.push_str("[REDACTED]");
             cursor = line.len();
         }
+    }
+    out.push_str(&line[cursor..]);
+    out
+}
+
+fn redact_single_escaped_json_field(line: &str, field_lower: &str) -> String {
+    let lower = line.to_ascii_lowercase();
+    let escaped_quoted = format!("\\\"{field_lower}\\\"");
+    let mut out = String::with_capacity(line.len());
+    let mut cursor = 0usize;
+    while let Some(rel) = lower[cursor..].find(&escaped_quoted) {
+        let key_start = cursor + rel;
+        let after_key = key_start + escaped_quoted.len();
+        let rest = &line[after_key..];
+        let ws1 = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        if !rest[ws1..].starts_with(':') {
+            out.push_str(&line[cursor..after_key]);
+            cursor = after_key;
+            continue;
+        }
+        let after_colon = after_key + ws1 + 1;
+        let rest2 = &line[after_colon..];
+        let ws2 = rest2.len() - rest2.trim_start_matches([' ', '\t']).len();
+        if !rest2[ws2..].starts_with("\\\"") {
+            out.push_str(&line[cursor..after_colon]);
+            cursor = after_colon;
+            continue;
+        }
+        let val_open_end = after_colon + ws2 + 2;
+        let val_body = &line[val_open_end..];
+        out.push_str(&line[cursor..val_open_end]);
+        out.push_str("[REDACTED]");
+        cursor = val_open_end + find_escaped_quote_body_end(val_body, true);
     }
     out.push_str(&line[cursor..]);
     out
@@ -212,11 +252,11 @@ fn redact_single_kv_field(line: &str, field_lower: &str) -> String {
         let start = cursor + rel;
         let end_key = start + field_lower.len();
         let prev_byte = (start > 0).then(|| line.as_bytes()[start - 1]);
-        // Skip JSON `"key"` matches already handled above and substrings inside longer identifiers.
+        // Skip JSON `"key"` / `\"key\"` matches already handled above and substrings inside longer identifiers.
         let boundary_ok = match prev_byte {
             None => true,
             Some(b'"') => false,
-            Some(b) => !b.is_ascii_alphanumeric() && b != b'_',
+            Some(b) => !b.is_ascii_alphanumeric() && b != b'_' && b != b'-',
         };
         if !boundary_ok {
             out.push_str(&line[cursor..end_key]);
@@ -279,7 +319,7 @@ fn redact_query_params(line: &str) -> String {
             out.push_str("[REDACTED]");
             let val_start = eq_idx + 1;
             let val_end = line[val_start..]
-                .find(['&', ' ', '\t', '"', '\'', '#', '\r', '\n'])
+                .find(['&', ' ', '\t', '"', '\'', '\\', '#', '\r', '\n'])
                 .unwrap_or(line.len() - val_start);
             cursor = val_start + val_end;
         } else {
@@ -291,22 +331,64 @@ fn redact_query_params(line: &str) -> String {
     out
 }
 
+fn find_unescaped_quote(body: &str, quote_byte: u8) -> Option<usize> {
+    let bytes = body.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == quote_byte {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_escaped_quote_body_end(val_body: &str, keep_closing_escaped_quote: bool) -> usize {
+    let bytes = val_body.as_bytes();
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b'\r' || b == b'\n' {
+            return i;
+        }
+        if b == b'"' {
+            let bs = bytes[..i].iter().rev().take_while(|&&c| c == b'\\').count();
+            if bs % 2 == 0 {
+                return i;
+            }
+            if bs == 1 {
+                return if keep_closing_escaped_quote {
+                    i - 1
+                } else {
+                    i + 1
+                };
+            }
+        }
+    }
+    val_body.len()
+}
+
 fn find_token_value_end(slice: &str) -> usize {
+    if let Some(stripped) = slice.strip_prefix("\\\"") {
+        return 2 + find_escaped_quote_body_end(stripped, false);
+    }
     if let Some(stripped) = slice.strip_prefix('"') {
-        if let Some(end_q) = stripped.find('"') {
+        if let Some(end_q) = find_unescaped_quote(stripped, b'"') {
             return end_q + 2;
         }
-        return slice.len();
+        return slice.find(['\r', '\n']).unwrap_or(slice.len());
     }
     if let Some(stripped) = slice.strip_prefix('\'') {
-        if let Some(end_q) = stripped.find('\'') {
+        if let Some(end_q) = find_unescaped_quote(stripped, b'\'') {
             return end_q + 2;
         }
-        return slice.len();
+        return slice.find(['\r', '\n']).unwrap_or(slice.len());
     }
     slice
         .find([
-            ' ', '\t', ',', ';', '&', '"', '\'', '}', ')', ']', '\r', '\n',
+            ' ', '\t', ',', ';', '&', '"', '\'', '\\', '}', ')', ']', '\r', '\n',
         ])
         .unwrap_or(slice.len())
 }

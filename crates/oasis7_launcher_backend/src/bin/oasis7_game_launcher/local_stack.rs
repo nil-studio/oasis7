@@ -81,7 +81,7 @@ fn compatible_local_options(options: &CliOptions) -> bool {
         && options.scenario.is_empty()
         && options.generated_world_dir.is_empty()
         && options.provider_lineage_store.is_empty()
-        && !options.log_download.enabled
+        && options.log_download.config_path.is_none()
 }
 
 fn check_options(options: &CliOptions) -> Result<(), String> {
@@ -287,6 +287,10 @@ mod tests {
             vec!["--chain-disable".into()],
             vec!["--web-bind".into(), "0.0.0.0:5011".into()],
             vec!["--scenario".into(), "minimal".into()],
+            vec![
+                "--log-download-config".into(),
+                "/etc/oasis7-preview/log-download.json".into(),
+            ],
         ] {
             assert!(route_options(&conflict, true, node.clone(), false).is_err());
         }
