@@ -4,7 +4,7 @@ use oasis7_agent_api::world_action::*;
 use oasis7_agent_api::world_quote::{builtin_factory_spec, builtin_recipe_plan};
 use std::collections::BTreeSet;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests;
 
 pub const ORDINARY_STARTER_DEFAULT_INPUT_BATCHES: u32 = 2;
@@ -93,7 +93,7 @@ pub fn ordinary_starter_slot_rings(offer: &OrdinaryStarterOfferV1) -> (u32, BTre
     (total_rings, rings)
 }
 
-fn compute_unlocked_ring(
+pub fn compute_unlocked_ring(
     state: &WorldState,
     offer: &OrdinaryStarterOfferV1,
     total_rings: u32,
