@@ -88,7 +88,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         std::fs::write(path, manifest).map_err(|e| e.to_string())?;
     }
     save_generated(
-        &root.join("crates/oasis7_world_state/src/module_output_wire_generated.rs"),
+        &root.join("crates/oasis7_world_state_effects/src/module_output_wire_generated.rs"),
         &source,
         check,
     )

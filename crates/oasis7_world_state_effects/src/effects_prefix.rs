@@ -18,7 +18,7 @@ mod snapshot;
 pub(super) use snapshot::SnapshotOrder;
 #[path = "effects_snapshot_output.rs"]
 mod output;
-pub use output::IndexedEffectSnapshot;
+pub use output::{IndexedEffectSnapshot, PagedSnapshotTarget};
 
 struct Delta {
     key: Vec<u8>,
@@ -532,6 +532,6 @@ fn charge<C: FnMut() -> bool>(
     Ok(())
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "effects_prefix_tests.rs"]
 mod tests;

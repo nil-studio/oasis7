@@ -1,5 +1,5 @@
 // Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1
-// INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: 03ccc794dabbbe9559ffd0958d5c863f1a249d16773d353792de6a4dcd59e4e4
+// INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: 9f758bdd667aedfdebdbc608d4077019e40a1b43e1398158faf47012b42b7dbc
 use super::*;
 #[derive(serde::Serialize)]
 pub struct AgentManufacturingQuoteDigestView<'a> {

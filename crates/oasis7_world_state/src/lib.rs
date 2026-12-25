@@ -416,9 +416,6 @@ pub mod segmentation;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod task_terminal_v2 {
-    #[cfg(test)]
-    #[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
-    pub(crate) use oasis7_world_state_records::task_terminal_v2::terminal_work_fixture;
     pub use oasis7_world_state_records::task_terminal_v2::{
         TaskTerminalIndexV2, TaskTerminalRecordV2, TaskTerminalValidationError,
     };
@@ -430,24 +427,34 @@ pub use task_terminal_v2::{
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod snapshot_view {
-    use crate::control_page_cbor::{ControlPageContext, ControlPageError};
+    use crate::{
+        commitment_envelope::AuthorizationRootCommitmentView,
+        control_page_cbor::{
+            ControlFamilyV1, ControlPageContext, ControlPageData, ControlPageError,
+            ControlQueueCursor, ControlQueueInfo, ControlQueueLocator, ControlQueuePage,
+            ControlRecordDataCompletion, IndexedActionSnapshot, IndexedEffectSnapshot,
+        },
+        effect::EffectIntent,
+        events::ActionEnvelope,
+    };
     use oasis7_formal_protocol::{
         incremental_execution::{ExecutionError, RootSetV1},
         incremental_state::MerkleNodeReader,
         incremental_value::ValueNodeReader,
     };
     use oasis7_proto::memory_budget::ReservedValue;
-    use oasis7_world_state_control::snapshot_view::SnapshotView as InnerSnapshotView;
-    pub use oasis7_world_state_control::snapshot_view::{
+    use oasis7_world_state_effects::snapshot_view::SnapshotView as EffectsSnapshotView;
+    pub use oasis7_world_state_effects::snapshot_view::{
         CheckpointNamespacePrefix, CheckpointNamespacePrefixWork,
     };
     use std::{
+        io::Write,
         ops::{Deref, DerefMut},
         sync::Arc,
     };
 
     #[repr(transparent)]
-    pub struct SnapshotView<R>(#[doc(hidden)] pub InnerSnapshotView<R>);
+    pub struct SnapshotView<R>(#[doc(hidden)] pub EffectsSnapshotView<R>);
 
     impl<R> Clone for SnapshotView<R> {
         fn clone(&self) -> Self {
@@ -456,7 +463,7 @@ pub mod snapshot_view {
     }
 
     impl<R> Deref for SnapshotView<R> {
-        type Target = InnerSnapshotView<R>;
+        type Target = EffectsSnapshotView<R>;
         fn deref(&self) -> &Self::Target {
             &self.0
         }
@@ -470,7 +477,7 @@ pub mod snapshot_view {
 
     impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
         pub fn new(roots: Arc<RootSetV1>, source: Arc<R>) -> Result<Self, ExecutionError> {
-            InnerSnapshotView::new(roots, source).map(Self)
+            EffectsSnapshotView::new(roots, source).map(Self)
         }
 
         pub fn new_bounded<C: FnMut() -> bool>(
@@ -478,7 +485,118 @@ pub mod snapshot_view {
             source: Arc<R>,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<Self, ControlPageError> {
-            InnerSnapshotView::new_bounded(roots, source, &mut ctx.0).map(Self)
+            EffectsSnapshotView::new_bounded(roots, source, &mut ctx.0).map(Self)
+        }
+
+        pub fn read_control_page<C: FnMut() -> bool>(
+            &self,
+            family: ControlFamilyV1,
+            index: u64,
+            ctx: &mut ControlPageContext<'_, C>,
+        ) -> Result<ReservedValue<ControlPageData>, ControlPageError> {
+            self.0.read_control_page(family, index, &mut ctx.0)
+        }
+
+        pub fn read_action_original<C: FnMut() -> bool>(
+            &self,
+            page: &ReservedValue<ControlPageData>,
+            slot: usize,
+            max_original_bytes: usize,
+            ctx: &mut ControlPageContext<'_, C>,
+        ) -> Result<ReservedValue<ActionEnvelope>, ControlPageError> {
+            self.0
+                .read_action_original(page, slot, max_original_bytes, &mut ctx.0)
+        }
+
+        pub fn read_effect_original<C: FnMut() -> bool>(
+            &self,
+            page: &ReservedValue<ControlPageData>,
+            slot: usize,
+            max_original_bytes: usize,
+            ctx: &mut ControlPageContext<'_, C>,
+        ) -> Result<ReservedValue<EffectIntent>, ControlPageError> {
+            self.0
+                .read_effect_original(page, slot, max_original_bytes, &mut ctx.0)
+        }
+
+        pub fn stream_control_record<C: FnMut() -> bool>(
+            &self,
+            page: &ReservedValue<ControlPageData>,
+            slot: usize,
+            ctx: &mut ControlPageContext<'_, C>,
+            out: &mut impl Write,
+        ) -> Result<ControlRecordDataCompletion, ControlPageError> {
+            self.0.stream_control_record(page, slot, &mut ctx.0, out)
+        }
+
+        pub fn control_queue_info<C: FnMut() -> bool>(
+            &self,
+            f: ControlFamilyV1,
+            ctx: &mut ControlPageContext<'_, C>,
+        ) -> Result<ControlQueueInfo, ControlPageError> {
+            self.0.control_queue_info(f, &mut ctx.0)
+        }
+
+        pub fn read_control_queue_page<C: FnMut() -> bool>(
+            &self,
+            f: ControlFamilyV1,
+            page: u64,
+            ctx: &mut ControlPageContext<'_, C>,
+        ) -> Result<ReservedValue<ControlQueuePage>, ControlPageError> {
+            self.0.read_control_queue_page(f, page, &mut ctx.0)
+        }
+
+        pub fn stream_control_queue_record<C: FnMut() -> bool>(
+            &self,
+            page: &ReservedValue<ControlQueuePage>,
+            locator: &ControlQueueLocator,
+            ctx: &mut ControlPageContext<'_, C>,
+            out: &mut impl Write,
+        ) -> Result<ControlRecordDataCompletion, ControlPageError> {
+            self.0
+                .stream_control_queue_record(page, locator, &mut ctx.0, out)
+        }
+
+        pub fn open_control_queue<C: FnMut() -> bool>(
+            &self,
+            f: ControlFamilyV1,
+            ctx: &mut ControlPageContext<'_, C>,
+        ) -> Result<ControlQueueCursor, ControlPageError> {
+            self.0.open_control_queue(f, &mut ctx.0)
+        }
+
+        pub fn next_control_queue_page<C: FnMut() -> bool>(
+            &self,
+            cursor: &mut ControlQueueCursor,
+            ctx: &mut ControlPageContext<'_, C>,
+        ) -> Result<Option<ReservedValue<ControlQueuePage>>, ControlPageError> {
+            self.0.next_control_queue_page(cursor, &mut ctx.0)
+        }
+
+        pub fn indexed_effect_snapshot<C: FnMut() -> bool>(
+            &self,
+            ctx: &mut ControlPageContext<'_, C>,
+            maximum: usize,
+        ) -> Result<IndexedEffectSnapshot, ControlPageError> {
+            self.0.indexed_effect_snapshot(&mut ctx.0, maximum)
+        }
+
+        pub fn effect_authorization_root_data<C: FnMut() -> bool>(
+            &self,
+            view: &AuthorizationRootCommitmentView<'_>,
+            ctx: &mut ControlPageContext<'_, C>,
+            maximum: usize,
+        ) -> Result<[u8; 32], ControlPageError> {
+            self.0
+                .effect_authorization_root_data(view, &mut ctx.0, maximum)
+        }
+
+        pub fn indexed_action_snapshot<C: FnMut() -> bool>(
+            &self,
+            ctx: &mut ControlPageContext<'_, C>,
+            max_output_bytes: usize,
+        ) -> Result<IndexedActionSnapshot, ControlPageError> {
+            self.0.indexed_action_snapshot(&mut ctx.0, max_output_bytes)
         }
     }
 }
@@ -498,6 +616,3 @@ pub mod session_delegation {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod control_page_cbor;
-
-#[cfg(all(test, feature = "test_tier_full"))]
-mod module_output_wire_tests;

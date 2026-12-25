@@ -29,7 +29,156 @@ fn action_reader_body_fixtures_rebuild_as_paid_event_parts() {
 
     let memory = MemoryBudget::new(32 << 20, 0).unwrap();
     let mut count = 0;
-    action_reader::each_world_event_body_fixture(|body| {
+    let fixtures = [
+        crate::world_event::WorldEventBody::Domain(crate::events::DomainEvent::AgentMoved {
+            agent_id: "fixture".into(),
+            from: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+            to: oasis7_agent_api::world_action::GeoPos::new(1, 0, 0),
+        }),
+        crate::world_event::WorldEventBody::EffectQueued(crate::effect::EffectIntent {
+            birth_era: None,
+            intent_id: "fixture".into(),
+            kind: "fixture".into(),
+            params: Value::Null,
+            cap_ref: "fixture".into(),
+            origin: crate::effect::EffectOrigin::System,
+        }),
+        crate::world_event::WorldEventBody::ReceiptAppended(
+            oasis7_world_state_records::effect::EffectReceipt {
+                birth_era: None,
+                world: None,
+                intent_payload_digest: None,
+                intent_id: "fixture".into(),
+                status: "fixture".into(),
+                payload: Value::Null,
+                cost_cents: None,
+                signature: None,
+            },
+        ),
+        crate::world_event::WorldEventBody::CapabilityAuthorization(
+            crate::world_event::CapabilityAuthorizationEvent::SystemIdentityInstalled {
+                system_id: "fixture".into(),
+                epoch: 1,
+            },
+        ),
+        crate::world_event::WorldEventBody::PolicyDecisionRecorded(
+            crate::policy::PolicyDecisionRecord {
+                intent_id: "fixture".into(),
+                decision: crate::policy::PolicyDecision::Allow,
+                effect_kind: "fixture".into(),
+                cap_ref: "fixture".into(),
+                origin_kind: crate::effect::OriginKind::System,
+            },
+        ),
+        crate::world_event::WorldEventBody::RuleDecisionRecorded(
+            crate::rules::RuleDecisionRecord {
+                action_id: 1,
+                module_id: "fixture".into(),
+                stage: crate::modules::ModuleSubscriptionStage::PreAction,
+                verdict: crate::rules::RuleVerdict::Allow,
+                override_action: None,
+                cost: crate::rules::ResourceDelta::default(),
+                notes: Vec::new(),
+            },
+        ),
+        crate::world_event::WorldEventBody::ActionOverridden(crate::rules::ActionOverrideRecord {
+            action_id: 1,
+            original_action: crate::events::Action::MoveAgent {
+                agent_id: "fixture".into(),
+                to: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+            },
+            override_action: crate::events::Action::MoveAgent {
+                agent_id: "fixture".into(),
+                to: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+            },
+        }),
+        crate::world_event::WorldEventBody::Governance(
+            crate::governance::GovernanceEvent::FinalityEpochSnapshotRemoved {
+                epoch_id: 1,
+                snapshot: crate::governance::GovernanceFinalityEpochSnapshot {
+                    epoch_id: 1,
+                    threshold_bps: 1,
+                    min_unique_signers: 1,
+                    validator_set_hash: "fixture".into(),
+                    stake_root: "fixture".into(),
+                    threshold: 1,
+                    signer_node_ids: Vec::new(),
+                    validator_stakes: std::collections::BTreeMap::new(),
+                },
+            },
+        ),
+        crate::world_event::WorldEventBody::ModuleEvent(oasis7_wasm_abi::ModuleEvent {
+            proposal_id: 1,
+            kind: oasis7_wasm_abi::ModuleEventKind::ActivateModule {
+                module_id: "fixture".into(),
+                version: "fixture".into(),
+                activated_by: "fixture".into(),
+            },
+        }),
+        crate::world_event::WorldEventBody::ModuleCallFailed(oasis7_wasm_abi::ModuleCallFailure {
+            module_id: "fixture".into(),
+            trace_id: "fixture".into(),
+            code: oasis7_wasm_abi::ModuleCallErrorCode::Trap,
+            detail: "fixture".into(),
+        }),
+        crate::world_event::WorldEventBody::ModuleEmitted(oasis7_wasm_abi::ModuleEmitEvent {
+            module_id: "fixture".into(),
+            trace_id: "fixture".into(),
+            kind: "fixture".into(),
+            payload: Value::Null,
+        }),
+        crate::world_event::WorldEventBody::ModuleStateUpdated(
+            oasis7_wasm_abi::ModuleStateUpdate {
+                module_id: "fixture".into(),
+                trace_id: "fixture".into(),
+                state: Vec::new(),
+            },
+        ),
+        crate::world_event::WorldEventBody::ModuleRuntimeCharged(
+            crate::world_event::ModuleRuntimeChargeEvent {
+                module_id: "fixture".into(),
+                trace_id: "fixture".into(),
+                payer_agent_id: "fixture".into(),
+                compute_fee_kind: oasis7_agent_api::world_action::ResourceKind::Electricity,
+                compute_fee_amount: 1,
+                electricity_fee_kind: oasis7_agent_api::world_action::ResourceKind::Electricity,
+                electricity_fee_amount: 1,
+                input_bytes: 1,
+                output_bytes: 1,
+                effect_count: 1,
+                emit_count: 1,
+            },
+        ),
+        crate::world_event::WorldEventBody::ProductValidationDeliveryCursorUpdated(
+            crate::state::ProductValidationDeliveryCursor {
+                routed_through_event_id: 1,
+                event_id_era: 1,
+            },
+        ),
+        crate::world_event::WorldEventBody::SnapshotCreated(crate::snapshot::SnapshotMeta {
+            journal_len: 1,
+        }),
+        crate::world_event::WorldEventBody::ManifestUpdated(crate::manifest::ManifestUpdate {
+            manifest: crate::manifest::Manifest {
+                version: 1,
+                content: Value::Null,
+            },
+            manifest_hash: "fixture".into(),
+        }),
+        crate::world_event::WorldEventBody::RollbackApplied(crate::snapshot::RollbackEvent {
+            snapshot_hash: "fixture".into(),
+            snapshot_journal_len: 1,
+            prior_journal_len: 1,
+            reason: "fixture".into(),
+            rollback_ticket: "fixture".into(),
+            on_call_approver: "fixture".into(),
+            governance_approver: "fixture".into(),
+            on_call_authority_id: "fixture".into(),
+            governance_authority_id: "fixture".into(),
+            authorization_nonce: "fixture".into(),
+        }),
+    ];
+    fixtures.into_iter().for_each(|body| {
         let expected = WorldEvent {
             id: 77,
             time: 91,

@@ -1,9 +1,21 @@
 //! Explicit paid Effects DATA projection. Other Hot fields keep their contract.
 use super::super::{identity, owner_bootstrap};
 use super::*;
+use crate::capability_authorization::CapabilityEffectReceiptLink;
 use crate::commitment_envelope::AuthorizationRootCommitmentView;
 use crate::snapshot_view::SnapshotView;
-use crate::{capability_authorization::CapabilityEffectReceiptLink, snapshot::Snapshot};
+
+#[doc(hidden)]
+pub trait PagedSnapshotTarget {
+    fn set_pending_actions(&mut self, actions: Vec<ActionEnvelope>);
+    fn install_effect_fields(
+        &mut self,
+        pending: Vec<EffectIntent>,
+        inflight: BTreeMap<String, EffectIntent>,
+        links: BTreeMap<String, CapabilityEffectReceiptLink>,
+        metadata: EffectOwnerMetadata,
+    );
+}
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::mem::size_of;
@@ -34,24 +46,19 @@ impl IndexedEffectSnapshot {
     pub(in super::super::super) fn root_digest(&self) -> [u8; 32] {
         self.root
     }
-    pub(in super::super::super) fn install_into(
+    pub(in super::super::super) fn install_into<S: PagedSnapshotTarget>(
         mut self,
-        snapshot: &mut Snapshot,
+        snapshot: &mut S,
         fee: &mut MemoryReservation,
     ) -> Result<()> {
         fee.merge(&mut self.fee)
             .map_err(ControlPageError::Invalid)?;
-        snapshot.pending_effects = std::mem::take(&mut self.pending);
-        snapshot.inflight_effects = std::mem::take(&mut self.inflight);
-        snapshot.capability_effect_receipt_links = std::mem::take(&mut self.links);
-        snapshot.next_intent_id = self.metadata.next_id;
-        snapshot.intent_id_era = self.metadata.era;
-        snapshot.runtime_backpressure_stats.pending_effects_evicted = self.metadata.pending_evicted;
-        snapshot.runtime_backpressure_stats.inflight_effects_evicted =
-            self.metadata.inflight_evicted;
-        snapshot
-            .runtime_backpressure_stats
-            .inflight_effect_dispatch_blocked = self.metadata.dispatch_blocked;
+        snapshot.install_effect_fields(
+            std::mem::take(&mut self.pending),
+            std::mem::take(&mut self.inflight),
+            std::mem::take(&mut self.links),
+            self.metadata,
+        );
         // Journal/event fields come from the actual event owner, never inferred
         // from the batch DATA counters retained in metadata().
         Ok(())
@@ -444,6 +451,6 @@ fn metadata_error(error: ControlPageError) -> ControlPageError {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "effects_snapshot_output_tests.rs"]
 mod tests;

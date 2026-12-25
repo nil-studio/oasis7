@@ -936,12 +936,14 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 // This port has one concrete caller: the Rule reader supplies both the original
 // deserializer and its borrowed source. It is not a generic allocation witness.
-pub(crate) struct RuleJsonValue {
+#[doc(hidden)]
+pub struct RuleJsonValue {
     value: serde_json::Value,
     fee: MemoryReservation,
 }
 impl RuleJsonValue {
-    pub(crate) fn append_to(
+    #[doc(hidden)]
+    pub fn append_to(
         mut self,
         target: &mut MemoryReservation,
     ) -> std::result::Result<serde_json::Value, RuleJsonValueFailure> {
@@ -951,14 +953,16 @@ impl RuleJsonValue {
         Ok(self.value)
     }
 }
-pub(crate) enum RuleJsonValueFailure {
+#[doc(hidden)]
+pub enum RuleJsonValueFailure {
     Invalid {
         error: serde_json::Error,
         fee: MemoryReservation,
     },
     Control(ControlPageError),
 }
-pub(crate) fn read_rule_json_value<'de, D, C>(
+#[doc(hidden)]
+pub fn read_rule_json_value<'de, D, C>(
     ctx: &mut ControlPageContext<'_, C>,
     input: D,
     diagnostic_source: &serde_json::Value,
@@ -969,7 +973,7 @@ where
     D: de::Deserializer<'de, Error = serde_json::Error>,
     C: FnMut() -> bool,
 {
-    let diagnostic = crate::rules::prepare_rule_json_diagnostic(diagnostic_source, ctx, depth)
+    let diagnostic = crate::rule_json_diagnostics::prepare_at_depth(diagnostic_source, ctx, depth)
         .map_err(RuleJsonValueFailure::Control)?;
     let fee = ctx
         .memory

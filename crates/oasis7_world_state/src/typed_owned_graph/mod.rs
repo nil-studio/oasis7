@@ -1,5 +1,5 @@
 //! Borrowed graph measurement for pre-admission accounting.
-use super::{ControlPageContext, ControlPageError, Result, action_reader};
+use super::{ControlPageContext, ControlPageError, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
     mem::size_of,

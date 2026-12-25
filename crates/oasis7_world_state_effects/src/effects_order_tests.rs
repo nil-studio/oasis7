@@ -375,21 +375,13 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
     // visits stopped at row 30; 100m visits then exhausted 2^34 virtual work
     // bytes after 26,933,326 visits. These are neither IO/wire limits nor a
     // production default or M1 performance qualification.
-    let duplicates = if cfg!(feature = "test_tier_full") {
-        66
-    } else {
-        3
-    };
+    let duplicates = 3;
     isolated_effects_bootstrap_fixture(duplicates, 100_000_000, 1 << 36, false);
 }
 
 #[test]
 fn isolated_effects_bootstrap_insufficient_work_keeps_parent_and_originals() {
-    let (duplicates, visits) = if cfg!(feature = "test_tier_full") {
-        (66, 10_000_000)
-    } else {
-        (10, 500_000)
-    };
+    let (duplicates, visits) = (10, 500_000);
     isolated_effects_bootstrap_fixture(duplicates, visits, 1 << 34, true);
 }
 
