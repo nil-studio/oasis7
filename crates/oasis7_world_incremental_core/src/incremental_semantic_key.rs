@@ -93,6 +93,23 @@ impl sealed::Key for oasis7_world_state::DurableEffectOutboxKeyV1 {
             .encode(output, depth)
     }
 }
+impl sealed::Key for oasis7_world_state::EscrowHoldKeyV1 {
+    fn encode<W: Write>(&self, output: &mut W, depth: usize) -> io::Result<()> {
+        (self.instance_id.as_str(), self.escrow_slot_id.as_str()).encode(output, depth)
+    }
+}
+impl sealed::Key for oasis7_world_state::CommandOperationKeyV1 {
+    fn encode<W: Write>(&self, output: &mut W, depth: usize) -> io::Result<()> {
+        (
+            (
+                (self.world_id.as_str(), self.instance_id.as_str()),
+                (self.subject_id.as_str(), self.grant_id.as_str()),
+            ),
+            self.operation_nonce.as_str(),
+        )
+            .encode(output, depth)
+    }
+}
 
 /// Borrowed view of an already encoded semantic-key-v1 value. This is useful
 /// when a fixed, bounded buffer is the only place a dynamically resolved

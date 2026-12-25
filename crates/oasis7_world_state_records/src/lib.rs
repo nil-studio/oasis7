@@ -42,6 +42,8 @@ pub mod governance;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod industry_records;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod institution_escrow;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod main_token;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod manifest;
@@ -126,6 +128,8 @@ pub use gameplay_state::*;
 pub use governance::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use industry_records::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use institution_escrow::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use main_token::*;
 #[cfg(not(target_arch = "wasm32"))]

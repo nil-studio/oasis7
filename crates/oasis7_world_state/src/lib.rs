@@ -75,6 +75,10 @@ pub mod durable_effect_outbox {
     };
 }
 #[cfg(not(target_arch = "wasm32"))]
+pub mod institution_escrow {
+    pub use oasis7_world_state_records::institution_escrow::*;
+}
+#[cfg(not(target_arch = "wasm32"))]
 pub mod effect {
     pub use oasis7_world_state_records::effect::{
         CapabilityGrant, EffectIntent, EffectOrigin, EffectReceipt, OriginKind,
@@ -387,6 +391,8 @@ pub use formal_retained_history::*;
 pub use gameplay_state::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use governance::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use institution_escrow::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use main_token::*;
 #[cfg(not(target_arch = "wasm32"))]
