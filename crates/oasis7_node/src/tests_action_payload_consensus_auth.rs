@@ -644,3 +644,39 @@ fn submit_consensus_action_payload_rejects_restricted_grant_admin_registry_actio
             .contains("restricted claim admin registry controller slot")
     );
 }
+
+#[test]
+fn local_main_token_wire_amount_verifies_decimal_u128_strings_above_u64_max() {
+    use crate::node_runtime_core::LocalMainTokenWireAmount;
+    use serde_json::json;
+
+    let ten_billion_oc = json!("10000000000000000000");
+    let max_u128 = json!("340282366920938463463374607431768211455");
+    let parsed_10b = LocalMainTokenWireAmount::from_json_value(&ten_billion_oc).expect("10^19");
+    let parsed_max = LocalMainTokenWireAmount::from_json_value(&max_u128).expect("u128::MAX");
+    assert_eq!(
+        serde_json::to_value(parsed_10b).expect("re-serialize 10^19"),
+        ten_billion_oc
+    );
+    assert_eq!(
+        serde_json::to_value(parsed_max).expect("re-serialize u128::MAX"),
+        max_u128
+    );
+
+    let legacy_num = json!(325);
+    let parsed_legacy = LocalMainTokenWireAmount::from_json_value(&legacy_num).expect("u64 num");
+    assert_eq!(
+        serde_json::to_value(parsed_legacy).expect("re-serialize u64"),
+        legacy_num
+    );
+
+    for invalid in [
+        json!(""),
+        json!("00"),
+        json!("01"),
+        json!("-1"),
+        json!("340282366920938463463374607431768211456"),
+    ] {
+        assert!(LocalMainTokenWireAmount::from_json_value(&invalid).is_none());
+    }
+}

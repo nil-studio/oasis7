@@ -130,7 +130,7 @@ enum TestMainTokenActionSigningPayload<'a> {
 struct TestTransferMainTokenSigningData<'a> {
     from_account_id: &'a str,
     to_account_id: &'a str,
-    amount: u64,
+    amount: crate::node_runtime_core::LocalMainTokenWireAmount,
     nonce: u64,
 }
 
@@ -173,7 +173,7 @@ struct TestMainTokenGenesisAllocationPlan {
 #[derive(Serialize, Deserialize)]
 struct TestMainTokenTreasuryDistribution {
     account_id: String,
-    amount: u64,
+    amount: crate::node_runtime_core::LocalMainTokenWireAmount,
 }
 
 fn test_main_token_action_signature_prefix(action_kind: &str) -> &'static str {
@@ -225,7 +225,7 @@ fn test_main_token_signing_action(action: &JsonValue) -> TestMainTokenActionSign
                     .expect("transfer to_account_id"),
                 amount: data
                     .get("amount")
-                    .and_then(JsonValue::as_u64)
+                    .and_then(crate::node_runtime_core::LocalMainTokenWireAmount::from_json_value)
                     .expect("transfer amount"),
                 nonce: data
                     .get("nonce")
