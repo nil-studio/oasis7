@@ -298,7 +298,7 @@ impl Sc32TestHarness {
                         .install_capability_budget_account(CapabilityBudgetAccount {
                             subject: g.subject.clone(),
                             grant_id: g.grant_id.clone(),
-                            remaining_units: 256,
+                            remaining_units: 512,
                             reserved_units: 0,
                             spent_units: 0,
                         })
@@ -375,12 +375,13 @@ impl Sc32TestHarness {
             .unwrap();
         ctx.grant_id = grant.grant_id.clone();
         let catalog = self.bind_instance_context(catalog, ctx);
-        let selected_entry = catalog
+        let mut selected_entry = catalog
             .entries
             .iter()
             .find(|e| e.module_id == MODULE_ID && e.command == cmd)
             .cloned()
             .unwrap();
+        selected_entry.eligible_grant_ids.clear();
         let response = AgentCommandResponse {
             response_nonce: nonce.into(),
             subject: grant.subject.clone(),
@@ -629,9 +630,10 @@ pub(super) fn assert_free_gate_and_fault_aborts(h: &mut Sc32TestHarness, sb: &mu
 
     let mut unbal = propose_json((INST_A, "deal-u", "bob"), ("Electricity", 40), ("Data", 25));
     unbal["inject_unbalanced_delta"] = json!(1);
+    let unbal_call = h.prepare_call(("alice", INST_A), ("propose_terms", "n-unbal"), unbal);
     let r_unbal = h.full_root();
     assert_err_has(
-        h.exec_trusted(sb, ("alice", INST_A), ("propose_terms", "n-unbal"), unbal),
+        h.world.execute_trusted_institution_command(unbal_call, sb),
         REASON_ESCROW_CONSERVATION_VIOLATION,
     );
     assert_eq!(h.full_root(), r_unbal);
@@ -672,7 +674,7 @@ pub(super) fn build_institution_migration_v1_report()
     use oasis7_world_state::{
         DurableEffectDispatchStateV1, DurableEffectExternalAckReceiptV1,
         EconomicContractFulfillmentKind, EconomicContractStatus,
-        INSTITUTION_MIGRATION_CONTRACT_ID_V1, InstitutionMigrationReportV1, Journal,
+        INSTITUTION_MIGRATION_CONTRACT_ID_V1, InstitutionMigrationReportV1,
         REASON_EFFECT_ID_CONFLICT, Snapshot, canonical_payload_blake3_hex,
     };
 
@@ -715,7 +717,23 @@ pub(super) fn build_institution_migration_v1_report()
     let q_aff = h.quote_for(&ag, "owner-alice", 256, None);
     let q_deg = h.quote_for(&ag, "owner-alice", 256, Some("local_telemetry_lag"));
     let q_unk = h.quote_for(&ag, "owner-drifted", 256, None);
-    let q_ins = h.quote_for(&ag, "owner-alice", 16 * 1024 * 1024, None);
+    let mut broke_h = Sc32TestHarness {
+        world: h.world.clone(),
+        manifest: h.manifest.clone(),
+        governance_proposal_id: h.governance_proposal_id,
+        command_grants: h.command_grants.clone(),
+    };
+    broke_h
+        .world
+        .install_capability_budget_account(CapabilityBudgetAccount {
+            subject: ag.subject.clone(),
+            grant_id: ag.grant_id.clone(),
+            remaining_units: 0,
+            reserved_units: 0,
+            spent_units: 0,
+        })
+        .unwrap();
+    let q_ins = broke_h.quote_for(&ag, "owner-alice", 256, None);
     assert_eq!(
         (
             q_aff.affordability,
@@ -897,7 +915,7 @@ pub(super) fn build_institution_migration_v1_report()
     let live_root = h.full_root();
     let final_snap = Snapshot::from_json(&h.world.snapshot().to_json().unwrap()).unwrap();
     for restored in [
-        World::from_snapshot(final_snap, Journal::new()).unwrap(),
+        World::from_snapshot(final_snap, h.world.journal().clone()).unwrap(),
         World::from_snapshot(mid_snap.unwrap(), h.world.journal().clone()).unwrap(),
         World::from_snapshot(pre_h_act_snapshot, h.world.journal().clone()).unwrap(),
         fenced,

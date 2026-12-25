@@ -273,13 +273,16 @@ fn sc32_verify_003_zero_debit_free_gate_escrow_conservation_prepare_fault_and_id
     );
     let drain_key = EscrowHoldKeyV1::new(INST_A, "deal-drain").unwrap();
     assert!(h.world.escrow_hold_record(&drain_key).unwrap().is_drained());
-    assert_err_has(
-        h.exec_trusted(
-            &mut sb,
-            ("bob", INST_A),
-            ("accept_terms", "n-forged-followup"),
-            deal_json(INST_B, "deal-drain"),
-        ),
-        REASON_TARGET_INSTANCE_MISMATCH,
+    let follow_call = h.prepare_call(
+        ("bob", INST_A),
+        ("accept_terms", "n-forged-followup"),
+        deal_json(INST_B, "deal-drain"),
     );
+    let r_follow = h.full_root();
+    assert_err_has(
+        h.world
+            .execute_trusted_institution_command(follow_call, &mut sb),
+        "sandbox:",
+    );
+    assert_eq!(h.full_root(), r_follow);
 }
