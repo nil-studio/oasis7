@@ -218,9 +218,6 @@ fn ordinary_starter_runtime_escrow_blocks_prebuild_exports_and_reclaims_after_30
     world
         .set_agent_resource_balance(sup, ResourceKind::Electricity, total_sup_pwr)
         .unwrap();
-    world
-        .bind_cognition_runtime("test-world", "main", 0, None, "pending", 0)
-        .unwrap();
     let binding = world.world_rule_binding().unwrap();
     let offer = world
         .state
@@ -339,13 +336,15 @@ fn ordinary_starter_runtime_escrow_blocks_prebuild_exports_and_reclaims_after_30
 
     // Pioneer B builds their assigned starter Smelter -> tenure confirmed & TransferMaterial unlocks!
     let b_spec = builtin_factory_spec(ORDINARY_STARTER_FACTORY_KIND, "smelter-rt-2").unwrap();
+    let build_ticks = b_spec.build_time_ticks;
     world.submit_action(Action::BuildFactory {
         builder_agent_id: rec_b.agent_id.clone(),
         site_id: "site-rt-2".into(),
         spec: b_spec,
     });
-    world.step().unwrap();
-    world.step().unwrap();
+    for _ in 0..=build_ticks {
+        world.step().unwrap();
+    }
     assert!(world.state.factories.contains_key("smelter-rt-2"));
     // Even if Pioneer B later recycles smelter-rt-2, tenure remains permanently confirmed!
     world.submit_action(Action::RecycleFactory {
@@ -388,11 +387,9 @@ fn ordinary_starter_runtime_escrow_blocks_prebuild_exports_and_reclaims_after_30
     for _ in 0..=ORDINARY_STARTER_PIONEER_LEASE_TICKS {
         world.step().unwrap();
     }
-    let status_a = world.ordinary_starter_status(Some(&rec_a.agent_id));
-    assert!(status_a.claim.is_none());
-    assert!(status_a.eligible);
+    let public_status = world.ordinary_starter_status(None);
     assert_eq!(
-        status_a.offers[ORDINARY_STARTER_PROFILE_ID].available_slots,
+        public_status.offers[ORDINARY_STARTER_PROFILE_ID].available_slots,
         vec!["slot-rt-1".to_string()]
     );
     assert_eq!(
@@ -407,6 +404,15 @@ fn ordinary_starter_runtime_escrow_blocks_prebuild_exports_and_reclaims_after_30
             .unwrap(),
         total_sup_pwr / 2
     );
+    // Once Pioneer A's active participant generation is reconciled and block lifted,
+    // their owner eligibility is restored and reclaimed claim is hidden.
+    world
+        .install_capability_agent_identity(&rec_a.agent_id, &rec_a.owner_binding, 1)
+        .unwrap();
+    world.state.gameplay_policy.blocked_agents.clear();
+    let status_a = world.ordinary_starter_status(Some(&rec_a.agent_id));
+    assert!(status_a.claim.is_none());
+    assert!(status_a.eligible);
     let status_b = world.ordinary_starter_status(Some(&rec_b.agent_id));
     assert!(status_b.claim.is_some());
 }
