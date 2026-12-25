@@ -41,14 +41,44 @@ const CRISIS_KIND_ZH = {
   corridor_blockade: "走廊封锁",
 };
 
+const TERMINAL_BEACON_STATES = new Set(["resolved", "expired", "cancelled", "canceled", "closed", "fulfilled"]);
+const TERMINAL_CRISIS_STATES = new Set(["resolved", "expired", "cancelled", "canceled", "closed"]);
+
+export function isTerminalSiteBeacon(beacon) {
+  if (!beacon || typeof beacon !== "object") return true;
+  const st = String(beacon.status || beacon.phase || "").trim().toLowerCase();
+  if (st && TERMINAL_BEACON_STATES.has(st)) return true;
+  if (beacon.remaining_ttl_ticks !== undefined && beacon.remaining_ttl_ticks !== null && Number(beacon.remaining_ttl_ticks) <= 0) {
+    return true;
+  }
+  const rawQty = beacon.remaining_qty !== undefined && beacon.remaining_qty !== null
+    ? beacon.remaining_qty
+    : beacon.quantity;
+  if (rawQty !== undefined && rawQty !== null && Number(rawQty) <= 0) {
+    return true;
+  }
+  return false;
+}
+
+export function isTerminalSpatialCrisis(crisis) {
+  if (!crisis || typeof crisis !== "object") return true;
+  const st = String(crisis.phase || crisis.status || "").trim().toLowerCase();
+  if (st && TERMINAL_CRISIS_STATES.has(st)) return true;
+  return false;
+}
+
 export function syncGameplayBeaconsCrisesCallsign({
   siteBeacons = null,
   spatialCrises = null,
   ownerAgentId = "",
   ownerCustomCallsign = "",
 } = {}) {
-  OVERLAY_STATE.siteBeacons = Array.isArray(siteBeacons) ? siteBeacons : [];
-  OVERLAY_STATE.spatialCrises = Array.isArray(spatialCrises) ? spatialCrises : [];
+  OVERLAY_STATE.siteBeacons = Array.isArray(siteBeacons)
+    ? siteBeacons.filter((row) => !isTerminalSiteBeacon(row))
+    : [];
+  OVERLAY_STATE.spatialCrises = Array.isArray(spatialCrises)
+    ? spatialCrises.filter((row) => !isTerminalSpatialCrisis(row))
+    : [];
   OVERLAY_STATE.ownerAgentId = String(ownerAgentId || "").trim();
   OVERLAY_STATE.ownerCustomCallsign = String(ownerCustomCallsign || "").trim();
 }
@@ -72,6 +102,7 @@ export function resolveEffectiveSiteBeacons(renderState) {
     const id = String(row.id || row.beacon_id || "").trim();
     if (!id || seen.has(id)) continue;
     seen.add(id);
+    if (isTerminalSiteBeacon(row)) continue;
     merged.push({ ...row, id, pos: row.pos || row.position || null });
   }
   return merged;
@@ -88,6 +119,7 @@ export function resolveEffectiveSpatialCrises(renderState) {
     const id = String(row.id || row.crisis_id || "").trim();
     if (!id || seen.has(id)) continue;
     seen.add(id);
+    if (isTerminalSpatialCrisis(row)) continue;
     merged.push({ ...row, id, pos: row.pos || row.position || null });
   }
   return merged;

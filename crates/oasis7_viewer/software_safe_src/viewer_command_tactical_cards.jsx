@@ -140,7 +140,8 @@ function lookupDepotForLocation(locationId) {
     : null;
   const unpaid = (matched.upkeep_paid ?? matched.upkeepPaid) === false;
   const degraded = String(matched.status || "").toLowerCase() === "degraded" || unpaid || (pct !== null && pct < 30);
-  return { rem, lim, pct, unpaid, degraded };
+  const serviceRadiusCm = Number(matched.service_radius_cm ?? matched.serviceRadiusCm) || null;
+  return { rem, lim, pct, unpaid, degraded, serviceRadiusCm };
 }
 
 export function buildFacilityTacticalModel(moduleEntity, locale, renderState = null) {
@@ -644,12 +645,13 @@ export function FocusLocationTacticalCard(props) {
     if (!locationObj) return null;
     const zh = core.isLocaleZh(locale());
     const coords = formatEntity2dCoords(locationObj.pos, locale());
-    const radius = core.formatPhysicalDistanceCm?.(locationObj.profile?.radius_cm, locale()) || "-";
+    const depot = lookupDepotForLocation(locationObj.id);
+    const rawRadiusCm = locationObj.profile?.radius_cm ?? depot?.serviceRadiusCm;
+    const radius = core.formatPhysicalDistanceCm?.(rawRadiusCm, locale()) || formatAxisDistanceCm(rawRadiusCm) || "-";
     const resItems = formatResourceList(locationObj.resources, locale());
     const resources = resItems.length > 0
       ? resItems.map((r) => r.label).join(" · ")
       : tr(locale(), "暂无库存", "Empty stockpile");
-    const depot = lookupDepotForLocation(locationObj.id);
     const depotSummary = depot && depot.pct !== null
       ? tr(
         locale(),

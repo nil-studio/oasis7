@@ -1,4 +1,5 @@
 import { tr } from "./viewer_i18n.js";
+import { describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
 import { createSignal, For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
@@ -286,7 +287,7 @@ export function PixelWorldFocusCommandSurface(props) {
                 <div class="badge-row">
                   <span class="badge badge--accent">{tr(locale(), "当前核查目标", "Current Inspect Target")}</span>
                   <span class="badge">{pixelWorldReadableModuleLabel(selectedFocusModule(), selectedFocusModule().id, core.isLocaleZh(locale()))}</span>
-                  <span class="badge">{selectedFocusModule().id}</span>
+                  <span class="badge">{describeFacilityRoleChip(selectedFocusModule(), core.isLocaleZh(locale())).chip}</span>
                 </div>
                 <FacilityTacticalCard
                   module={selectedFocusModule}
@@ -303,7 +304,7 @@ export function PixelWorldFocusCommandSurface(props) {
                   <div class="badge-row">
                     <span class="badge badge--accent">{tr(locale(), "当前核查目标", "Current Inspect Target")}</span>
                     <span class="badge">{pixelWorldReadableLocationLabel(selectedFocusLocation(), selectedFocusLocation().id, core.isLocaleZh(locale()))}</span>
-                    <span class="badge">{selectedFocusLocation().id}</span>
+                    <span class="badge">{selectedFocusLocation().marker_role === "primary_hub" ? tr(locale(), "核心枢纽", "Primary Hub") : tr(locale(), "前哨锚点", "Outpost Hub")}</span>
                   </div>
                   <FocusLocationTacticalCard
                     locationObj={selectedFocusLocation}
@@ -338,7 +339,6 @@ export function PixelWorldFocusCommandSurface(props) {
       >
         <div class="badge-row">
           <span class="badge badge--accent">{tr(locale(), "当前交互目标", "Current Target")}</span>
-          <span class="badge">{agentName()}</span>
           <Show when={bindingBadgeLabel()}>
             <span class="badge" title={binding()?.playerId ? `boundPlayer=${binding().playerId}` : undefined}>{bindingBadgeLabel()}</span>
           </Show>

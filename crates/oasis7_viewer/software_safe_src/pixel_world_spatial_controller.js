@@ -345,6 +345,19 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       navigate('stop');command += 1;setNavigation({request_id:nextNavigationId(),mode:'fit_bounds',bounds,target:null});
       return query({bounds,detail_level:aggregate.drilldown.detail_level});
     },
+    clearSelection() {
+      if (disposed) return null;
+      cancelQuery();
+      cancelPending();
+      cancelOverview(null,true);
+      command += 1;
+      setOverlaySelectionPresent(false);
+      setSpatialSelection(null);
+      setSelectionFeedback(null);
+      core.clearSelection?.();
+      selectedCoreKey = coreKey();
+      return null;
+    },
     query,select,navigate,
     eventFeed(event) {
       if (pixelWorldScope(core.state) !== scope) return false;
