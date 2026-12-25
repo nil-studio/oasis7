@@ -264,9 +264,9 @@ Trace ID: O7-REQ-9bd3819f-e0fa-489c-9f36-6dd2f415f9ef
 - 要求：反馈按 `Blocking / Opportunity / Idea` 分类，并记录 owner、处置结论与下一步。可复现的 blocking 信号必须使同一候选重新进入受影响专业域与 QA gate，旧 gate pass 不能代签；分类和处置记录不形成逐条人工答复或响应时限承诺。
 - 系统设计状态：已覆盖
 - 系统设计依据：[分流、处置与复核](../../readme/governance/player-support-and-service-lifecycle.design.md#support-triage-review)承接真实分类、职责、处置理由、下一步和新证据复核；不新增自动工单协议或第六种 Issue 类型。
-- 实现状态：未核实
-- 实现与验证依据：已有[渠道升级方法](../../readme/governance/readme-moltbook-liveops-runbook.md#8-升级矩阵)与[分流与复核核对手册][r15]（含 `sample-candidate-A` 桌面推演），且[内测候选门禁历史证据](../../testing/evidence/closed-beta-candidate-release-gate-2026-03-22.md)体现了 QA 门禁阻断纪律；但证据库尚未取得真实外部 preview 轮次的 `Blocking / Opportunity / Idea` 分流台账、owner 处置与重验结果记录，不能由方法或桌面案例存在推定闭环已执行。
-- 核对日期与基线：2026-12-20 主干 [`b94d76d8`][d4] 对照手册与证据库复核（保留原 2026-11-03 [`B-d210`][d2] 基线）。
+- 实现状态：未实现
+- 实现与验证依据：仅备齐[渠道升级方法](../../readme/governance/readme-moltbook-liveops-runbook.md#8-升级矩阵)、[分流与复核核对手册][r15]（含 `sample-candidate-A` 桌面推演）及[内测候选门禁历史证据](../../testing/evidence/closed-beta-candidate-release-gate-2026-03-22.md)的 QA 门禁阻断规范；当前尚未开展真实外部受控 preview 轮次的 `Blocking / Opportunity / Idea` 信号分流台账、owner 处置与同候选重验执行闭环，不将桌面推演手册高估为已实现。
+- 核对日期与基线：2026-12-24 主干 `b976cae5376a` 对照手册与证据库复核（保留原 2026-11-03 [`B-d210`][d2] 与 2026-12-20 [`b94d76d8`][d4] 基线）。
 - 剩余范围：当前候选的有效信号分流、owner 接收、受影响 gate 重验及实际处置结果须分别留证；其他渠道不能由单一渠道记录代签。
 - 验收：[AC-ENTRY-PREVIEW-FEEDBACK-002][r26]。
 
@@ -321,9 +321,9 @@ Trace ID: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544
 - 要求：发布说明应能定位实际渠道、支持平台/语言、可进入范围、受众限制、品牌和素材权利，以及适用的内容分级、使用协议和数据告知材料。未选择的渠道不能默认为已支持；无法确认受众、地区或适用材料时，受影响发布范围保持待核，不用仓库许可证、免费进入目标或其他渠道结论代签。内容或数据使用变化时重核对应材料及公开 claim。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[发行材料与适用性](../../readme/governance/player-support-and-service-lifecycle.design.md#support-release-materials)承接内容输入、责任和缺项判定；实际商店/地区及相关专业执行尚须分别核实。
-- 实现状态：未核实
-- 实现与验证依据：已有 README、官网、[发行材料核对手册][r12]（`RM01–RM05` 桌面核对）及[public-testnet 公开声明边界复核](../../testing/evidence/public-testnet-claims-boundary-review-2026-07-06.md)；但现有证据仅覆盖 `public_testnet` 技术声明边界，尚无具体商店/地区的年龄分级、服务协议、素材权利核验包与受众签收记录，仓库内容可访问不证明全球发行许可。
-- 核对日期与基线：2026-12-20 主干 [`b94d76d8`][d4] 对照手册与证据库复核（保留原 2026-11-04 [基线 `B-f4f8`][d3]）。
+- 实现状态：部分实现
+- 实现与验证依据：当前受限技术预览入口已落地[根 README][r1]、[官网候选版本与平台校验和门禁](../../../site/assets/release-candidate.js)、[首页公开口径守卫](../../../scripts/site-homepage-claim-check.sh)、[发行材料核对手册][r12]（`RM01–RM05` 桌面核对）及 [public-testnet 公开声明边界复核](../../testing/evidence/public-testnet-claims-boundary-review-2026-07-06.md)；但现有实现与证据仅覆盖受限技术预览与 `public_testnet` 声明边界，尚无具体商店/地区的年龄分级、服务协议、素材权利核验包与受众签收记录，仓库内容可访问不证明全球发行许可。
+- 核对日期与基线：2026-12-24 主干 `b976cae5376a` 对照官网门禁、手册与证据库复核（保留原 2026-11-04 [基线 `B-f4f8`][d3] 与 2026-12-20 [`b94d76d8`][d4]）。
 - 剩余范围：具体候选的渠道/地区/受众选择、适用材料实际准备和核定、当前对外入口采用与验收。
 - 验收：[AC-ENTRY-RELEASE-MATERIALS-001][r24]。
 
@@ -348,9 +348,9 @@ Trace ID: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79
 - 系统设计依据：[社区行为、处置与复核](../../readme/governance/player-support-and-service-lifecycle.design.md#support-community-rules)已定义行为分类、受理与最小处置、紧急保护、真实动作结果、限制范围与复核条件（含锁定后复核可达性、利益冲突与缺独立复核者处理路径），不改变世界权利或业务结果。
 - 关联专业依赖：[原反馈分流][r13]、[敏感材料与数据边界][r6]及[运营责任与容量](../../readme/governance/player-support-and-service-lifecycle.design.md#support-capacity-cost)保留各自职责。
 - 设计验证方法：[CM01–07][r7]分别核对批评、重复内容、规则内损失与独立骚扰、敏感误传、证据不足、利益冲突及复核不可达。
-- 实现状态：未核实
-- 实现与验证依据：已有公开 Issue、渠道回流方法及[社区处置核对手册][r7]（`CM01–CM07` 桌面推演样例）；尚未取得各外部渠道正式采纳社区行为规则、版主权限名册或真实处罚通知与利益冲突回避复核的执行留档。
-- 核对日期与基线：2026-12-20 主干 [`b94d76d8`][d4] 对照手册与证据库复核（保留原 [`B-4c80` / `B-f4f8`][d3] 基线）。
+- 实现状态：未实现
+- 实现与验证依据：仅备齐公开 Issue 渠道回流方法与[社区处置核对手册][r7]（`CM01–CM07` 桌面推演样例）；各受管外部社区渠道尚未正式采纳并发布公开社区行为规则、版主权限名册、敏感报告安全受理入口或利益冲突回避复核执行流程。
+- 核对日期与基线：2026-12-24 主干 `b976cae5376a` 对照手册与证据库复核（保留原 [`B-4c80` / `B-f4f8`][d3] 与 [`b94d76d8`][d4] 基线）。
 - 剩余范围：公开规则采用、实际管理和复核人员、可用权限、敏感报告的安全受理能力及真实案例验证；不承诺逐条答复或统一响应时限。
 - 验收：[AC-ENTRY-COMMUNITY-001][r33]。
 
@@ -375,9 +375,9 @@ Trace ID: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9
 - 系统设计依据：[保留与数据请求](../../readme/governance/player-support-and-service-lifecycle.design.md#support-retention-requests)已定义最小用途、字段、存储和访问边界，临时副本、处置摘要与保留例外的期限、复核和逾期处理，以及请求关联核对、逐对象处置和分类回告（原专业证据、不可控副本与世界历史不套用运营副本规则）。
 - 关联专业依赖：[实际反馈数据路径与误传处置][r6]区分 Launcher 本地包、GitHub、DistFS 原件/公开视图和复制记录，不产生新的身份或世界权限。
 - 设计验证方法：[DR01–07][r8]核对到期、目的提前完成、有效例外、正文/历史/备份差异、请求者无权及逾期未处置。
-- 实现状态：未核实
-- 实现与验证依据：现有 Launcher 本地反馈、GitHub 和 DistFS 路径能力不同（拆包后底层边界见 [`oasis7_distfs_feedback/feedback.rs`](https://github.com/nil-studio/oasis7/blob/b94d76d8868f4be7e390ebebd1fb10088dd46986/crates/oasis7_distfs_feedback/src/feedback.rs) 追加式墓碑与 [`oasis7_chain_runtime/feedback_submit_api.rs`](https://github.com/nil-studio/oasis7/blob/b94d76d8868f4be7e390ebebd1fb10088dd46986/crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs) 7 天签名 TTL），且已有[保留与数据请求核对手册][r8]（`DR01–DR07` 桌面演练）与[数据与误传核对][r17]；但本条未新增私密入口、自动删除或全网擦除实现，当前技术边界见[原反馈数据合同][r6]，尚未取得生产运营副本到期清理或用户数据请求的真实处置记录。
-- 核对日期与基线：2026-12-20 主干 [`b94d76d8`][d4] 拆包源码与手册/证据库复核（保留原 [`B-4c80` / `B-f4f8`][d3] 基线）。
+- 实现状态：部分实现
+- 实现与验证依据：底层技术路径已落地 [DistFS 反馈追加式墓碑边界](../../../crates/oasis7_distfs_feedback/src/feedback.rs)（区分公开视图撤回与不可控复制历史）、[Runtime 7 天签名 TTL 反馈提交校验](../../../crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs) 与[缺陷模板最小披露提示](../../../.github/ISSUE_TEMPLATE/defect.yml)，并配有[保留与数据请求核对手册][r8]（`DR01–DR07` 桌面演练）与[数据与误传核对][r17]；但本条未新增私密入口、自动到期删除或全网擦除实现，当前技术边界见[原反馈数据合同][r6]，尚未取得生产运营副本到期清理、渠道政策告知采用或用户数据请求的真实处置记录。
+- 核对日期与基线：2026-12-24 主干 `b976cae5376a` 拆包源码与手册/证据库复核（保留原 [`B-4c80` / `B-f4f8`][d3] 与 [`b94d76d8`][d4] 基线）。
 - 剩余范围：当前持有资料、访问权限、政策告知采用、各渠道实际请求与处置验证；未知平台/地区的法定义务须按实际范围核定，不能由本条代签。
 - 验收：[AC-ENTRY-SUPPORT-DATA-001][r30]。
 
