@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import * as core from "./legacy_core.js";
-import { claimField } from "./viewer_claim_formatters.js";
+import { claimField, parseOcAtomicBigInt } from "./viewer_claim_formatters.js";
 import { gameplayActionDisabledReason } from "./viewer_gameplay_action_helpers.js";
 
 function uiLocale() {
@@ -126,8 +126,10 @@ export function starterOcCreditVisibleForCurrentAgent() {
     || snapshot.main_token_balances?.[agentId]
     || snapshot.mainTokenBalances?.[agentId]
     || null;
-  const liquidBalance = Number(claimField(balance, "liquid_balance", "liquidBalance", "liquid", "balance") || 0);
-  return Number.isFinite(liquidBalance) && liquidBalance > 0;
+  const liquidBalance = parseOcAtomicBigInt(
+    claimField(balance, "liquid_balance", "liquidBalance", "liquid", "balance"),
+  );
+  return liquidBalance !== null && liquidBalance > 0n;
 }
 
 export function rawStarterOcActionAvailable() {

@@ -13,16 +13,102 @@ export function compactValue(value) {
   if (typeof value === "boolean") return value ? "true" : "false";
   return String(value);
 }
-export function claimMoney(value) {
-  const amount = claimField(value, "amount", "tokens", "balance", "value");
-  const symbol = claimField(value, "symbol", "denom", "currency");
-  if (amount !== null) {
-    return symbol ? `${amount} ${symbol}` : compactValue(amount);
+export const MAIN_TOKEN_OC_DECIMALS = 9;
+export const MAIN_TOKEN_OC_ATOMIC_SCALE = 1_000_000_000n;
+const LEGACY_UNSCALED_ATOMIC_HINT_THRESHOLD = 10_000_000n;
+
+export function parseOcAtomicBigInt(value) {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "number") {
+    return Number.isFinite(value) && Number.isInteger(value) ? BigInt(value) : null;
   }
-  return compactValue(value);
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (/^-?[0-9]+$/.test(trimmed)) {
+      return BigInt(trimmed);
+    }
+  }
+  return null;
 }
+
+export function formatOcAtomic(value, decimals = MAIN_TOKEN_OC_DECIMALS, symbol = "OC") {
+  const atomic = parseOcAtomicBigInt(value);
+  if (atomic === null) return compactValue(value);
+  const resolvedDecimals = Number.isInteger(decimals) && decimals >= 0 ? decimals : MAIN_TOKEN_OC_DECIMALS;
+  const negative = atomic < 0n;
+  const abs = negative ? -atomic : atomic;
+  let formatted;
+  if (resolvedDecimals === 0) {
+    formatted = `${negative ? "-" : ""}${abs.toString()}`;
+  } else {
+    const scale = resolvedDecimals === MAIN_TOKEN_OC_DECIMALS
+      ? MAIN_TOKEN_OC_ATOMIC_SCALE
+      : 10n ** BigInt(resolvedDecimals);
+    const whole = abs / scale;
+    const rem = abs % scale;
+    const frac = rem === 0n ? "" : rem.toString().padStart(resolvedDecimals, "0").replace(/0+$/, "");
+    formatted = `${negative ? "-" : ""}${whole.toString()}${frac ? `.${frac}` : ""}`;
+  }
+  return symbol ? `${formatted} ${symbol}` : formatted;
+}
+
+export function resolveOcDecimals(container, candidateFields = []) {
+  const explicit = claimField(
+    container,
+    "decimals",
+    "token_decimals",
+    "main_token_decimals",
+    "tokenDecimals",
+    "mainTokenDecimals",
+  );
+  if (explicit !== null) {
+    const parsed = Number(explicit);
+    if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 18) {
+      return parsed;
+    }
+  }
+  for (const fieldValue of candidateFields) {
+    if (typeof fieldValue === "bigint") return MAIN_TOKEN_OC_DECIMALS;
+    if (typeof fieldValue === "string" && /^-?[0-9]+$/.test(fieldValue.trim())) {
+      return MAIN_TOKEN_OC_DECIMALS;
+    }
+    const atomic = parseOcAtomicBigInt(fieldValue);
+    if (atomic !== null && (atomic >= LEGACY_UNSCALED_ATOMIC_HINT_THRESHOLD || atomic <= -LEGACY_UNSCALED_ATOMIC_HINT_THRESHOLD)) {
+      return MAIN_TOKEN_OC_DECIMALS;
+    }
+  }
+  return 0;
+}
+
+export function claimMoney(value, options = {}) {
+  if (value === null || value === undefined || value === "") return compactValue(value);
+  if (typeof value === "object") {
+    const amount = claimField(value, "amount", "tokens", "balance", "value");
+    const symbol = claimField(value, "symbol", "denom", "currency");
+    if (amount !== null) {
+      const decimals = options.decimals ?? resolveOcDecimals(value, [amount]);
+      const resolvedSymbol = options.symbol !== undefined ? options.symbol : (symbol || (decimals > 0 ? "OC" : ""));
+      return formatOcAtomic(amount, decimals, resolvedSymbol);
+    }
+    return compactValue(value);
+  }
+  const decimals = options.decimals ?? resolveOcDecimals(null, [value]);
+  const symbol = options.symbol !== undefined ? options.symbol : (decimals > 0 ? "OC" : "");
+  return formatOcAtomic(value, decimals, symbol);
+}
+
 export function claimQuoteRows(quote) {
   if (!quote || typeof quote !== "object") return [];
+  const totalUpfront = claimField(quote, "total_upfront_amount", "total_upfront", "totalUpfront", "upfront_total", "upfrontTotal");
+  const activationFee = claimField(quote, "activation_fee_amount", "activation_fee", "activationFee");
+  const bond = claimField(quote, "claim_bond_amount", "bond", "locked_bond", "lockedBond");
+  const upkeep = claimField(quote, "upkeep_per_epoch", "upkeepPerEpoch", "upkeep");
+  const eligible = claimField(quote, "eligible_claim_balance", "eligible_balance", "eligibleBalance");
+  const liquid = claimField(quote, "transferable_liquid_balance", "liquid_balance", "liquidBalance");
+  const restricted = claimField(quote, "restricted_starter_claim_balance", "restricted_starter_balance", "restrictedStarterBalance");
+  const autoStarter = claimField(quote, "auto_restricted_starter_claim_amount", "auto_starter_amount", "autoStarterAmount");
+  const decimals = resolveOcDecimals(quote, [totalUpfront, activationFee, bond, upkeep, eligible, liquid, restricted, autoStarter]);
+  const moneyOpts = { decimals, symbol: decimals > 0 ? "OC" : "" };
   return [
     ["Slot", claimField(quote, "slot_index", "slot", "slot_id", "slotId", "claim_slot")],
     ["Reputation tier", claimField(quote, "reputation_tier", "reputationTier", "tier")],
@@ -30,14 +116,14 @@ export function claimQuoteRows(quote) {
       claimField(quote, "owned_claim_count", "owned", "owned_count", "ownedCount"),
       claimField(quote, "cap", "claim_cap", "claimCap"),
     ].filter((part) => part !== null && part !== undefined).join(" / ")],
-    ["Total upfront", claimMoney(claimField(quote, "total_upfront_amount", "total_upfront", "totalUpfront", "upfront_total", "upfrontTotal"))],
-    ["Activation fee", claimMoney(claimField(quote, "activation_fee_amount", "activation_fee", "activationFee"))],
-    ["Bond", claimMoney(claimField(quote, "claim_bond_amount", "bond", "locked_bond", "lockedBond"))],
-    ["Upkeep / epoch", claimMoney(claimField(quote, "upkeep_per_epoch", "upkeepPerEpoch", "upkeep"))],
-    ["Eligible balance", claimMoney(claimField(quote, "eligible_claim_balance", "eligible_balance", "eligibleBalance"))],
-    ["Liquid balance", claimMoney(claimField(quote, "transferable_liquid_balance", "liquid_balance", "liquidBalance"))],
-    ["Restricted starter", claimMoney(claimField(quote, "restricted_starter_claim_balance", "restricted_starter_balance", "restrictedStarterBalance"))],
-    ["Auto starter", claimMoney(claimField(quote, "auto_restricted_starter_claim_amount", "auto_starter_amount", "autoStarterAmount"))],
+    ["Total upfront", totalUpfront !== null ? claimMoney(totalUpfront, moneyOpts) : null],
+    ["Activation fee", activationFee !== null ? claimMoney(activationFee, moneyOpts) : null],
+    ["Bond", bond !== null ? claimMoney(bond, moneyOpts) : null],
+    ["Upkeep / epoch", upkeep !== null ? claimMoney(upkeep, moneyOpts) : null],
+    ["Eligible balance", eligible !== null ? claimMoney(eligible, moneyOpts) : null],
+    ["Liquid balance", liquid !== null ? claimMoney(liquid, moneyOpts) : null],
+    ["Restricted starter", restricted !== null ? claimMoney(restricted, moneyOpts) : null],
+    ["Auto starter", autoStarter !== null ? claimMoney(autoStarter, moneyOpts) : null],
     ["Cooldown", claimField(quote, "release_cooldown_epochs", "cooldown_epochs", "cooldownEpochs", "cooldown")],
     ["Grace", claimField(quote, "grace_epochs", "graceEpochs", "grace")],
     ["Idle warning", claimField(quote, "idle_warning_epochs", "idleWarningEpochs")],
@@ -80,14 +166,17 @@ export function claimOwnedDetail(claim) {
   const liquidBond = claimField(claim, "claim_bond_locked_liquid_amount", "lockedBondLiquid");
   const restrictedSpent = claimField(claim, "upfront_restricted_spent_amount", "upfrontRestrictedSpent");
   const liquidSpent = claimField(claim, "upfront_liquid_spent_amount", "upfrontLiquidSpent");
+  const decimals = resolveOcDecimals(claim, [restrictedBond, liquidBond, restrictedSpent, liquidSpent]);
+  const moneyOpts = { decimals, symbol: decimals > 0 ? "OC" : "" };
+  const fmt = (val) => (val === null || val === undefined ? "-" : claimMoney(val, moneyOpts));
   return [
     claimField(claim, "idle_warning", "idleWarning"),
     claimField(claim, "locked_bond_split", "lockedBondSplit"),
     restrictedBond !== null || liquidBond !== null
-      ? `bond restricted=${compactValue(restrictedBond)} liquid=${compactValue(liquidBond)}`
+      ? `bond restricted=${fmt(restrictedBond)} liquid=${fmt(liquidBond)}`
       : null,
     restrictedSpent !== null || liquidSpent !== null
-      ? `upfront restricted=${compactValue(restrictedSpent)} liquid=${compactValue(liquidSpent)}`
+      ? `upfront restricted=${fmt(restrictedSpent)} liquid=${fmt(liquidSpent)}`
       : null,
   ].filter(Boolean).join(" · ");
 }
