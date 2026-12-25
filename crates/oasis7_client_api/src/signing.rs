@@ -1,3 +1,4 @@
+use crate::chain_transfer_wire::MainTokenWireAmount;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +12,7 @@ pub const TRANSFER_TX_TYPE_ASSET_TRANSFER: &str = "asset_transfer";
 pub struct MainTokenTransfer {
     pub from_account_id: String,
     pub to_account_id: String,
-    pub amount: u64,
+    pub amount: MainTokenWireAmount,
     pub nonce: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_id: Option<String>,
@@ -28,7 +29,7 @@ pub struct MainTokenTransfer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_until_unix_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_fee: Option<u64>,
+    pub max_fee: Option<MainTokenWireAmount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee_asset_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,7 +45,7 @@ impl MainTokenTransfer {
     pub fn new(
         from_account_id: impl Into<String>,
         to_account_id: impl Into<String>,
-        amount: u64,
+        amount: MainTokenWireAmount,
         nonce: u64,
     ) -> Self {
         Self {
@@ -155,7 +156,7 @@ enum MainTokenTransferAction<'a> {
 pub(super) struct MainTokenTransferSigningData<'a> {
     from_account_id: &'a str,
     to_account_id: &'a str,
-    amount: u64,
+    amount: MainTokenWireAmount,
     nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     asset_id: Option<&'a str>,
@@ -172,7 +173,7 @@ pub(super) struct MainTokenTransferSigningData<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     valid_until_unix_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    max_fee: Option<u64>,
+    max_fee: Option<MainTokenWireAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fee_asset_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]

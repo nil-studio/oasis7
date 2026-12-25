@@ -310,9 +310,14 @@ fn provider_and_ordinary_starter_combined_preview_funds_ecosystem_pool_and_verif
     let (rec, st) = (o.root.join("records"), o.root.join("store"));
     let mut pinned = bridge::world_service_read::pin(&rec, &st, &r.world, None).unwrap();
     let w = &mut pinned.world;
-    let (slots, claim_amt) = (ordinary_starter::SLOT_COUNT as u64, STARTER_OC_CLAIM_AMOUNT);
-    assert_eq!(w.main_token_liquid_balance(&inp.agent_id), claim_amt);
-    assert_eq!(w.main_token_treasury_balance(ECO), slots * claim_amt);
+    let (slots, claim_amt) = (
+        ordinary_starter::SLOT_COUNT as u128,
+        u128::from(STARTER_OC_CLAIM_AMOUNT),
+    );
+    let initial_liquid: u128 = w.main_token_liquid_balance(&inp.agent_id).into();
+    let initial_eco: u128 = w.main_token_treasury_balance(ECO).into();
+    assert_eq!(initial_liquid, claim_amt);
+    assert_eq!(initial_eco, slots * claim_amt);
     let offered = &w.ordinary_starter_status(None).offers["ordinary-industrial-starter-v1"];
     assert_eq!(offered.available_slots.len(), ordinary_starter::SLOT_COUNT);
     assert_eq!(offered.offer.input_batches, ordinary_starter::INPUT_BATCHES);
@@ -329,8 +334,10 @@ fn provider_and_ordinary_starter_combined_preview_funds_ecosystem_pool_and_verif
         public_key: Some(hex::encode(vk.to_bytes())),
     });
     w.step().unwrap();
-    assert_eq!(w.main_token_liquid_balance("joiner-1"), claim_amt);
-    assert_eq!(w.main_token_treasury_balance(ECO), (slots - 1) * claim_amt);
+    let joiner_liquid: u128 = w.main_token_liquid_balance("joiner-1").into();
+    let next_eco: u128 = w.main_token_treasury_balance(ECO).into();
+    assert_eq!(joiner_liquid, claim_amt);
+    assert_eq!(next_eco, (slots - 1) * claim_amt);
 }
 
 fn assert_preview_provider_err<T, E: std::fmt::Debug>(

@@ -44,7 +44,7 @@ pub(super) fn build_chain_balances_payload_from_world(
         .map(|value| value.to_string());
     let node_main_token_liquid_balance = node_main_token_account
         .as_deref()
-        .map(|account_id| world.main_token_liquid_balance(account_id))
+        .map(|account_id| into_u128(world.main_token_liquid_balance(account_id)))
         .unwrap_or(0);
 
     let all_records = world.reward_mint_records();
@@ -70,4 +70,8 @@ pub(super) fn build_chain_balances_payload_from_world(
         reward_mint_record_count: record_count,
         recent_reward_mint_records,
     }
+}
+
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
 }

@@ -51,7 +51,7 @@ pub(super) struct ExplorerTxItem {
     pub(super) action_id: u64,
     pub(super) from_account_id: String,
     pub(super) to_account_id: String,
-    pub(super) amount: u64,
+    pub(super) amount: MainTokenWireAmount,
     pub(super) nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) asset_id: Option<String>,
@@ -68,7 +68,7 @@ pub(super) struct ExplorerTxItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) valid_until_unix_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) max_fee: Option<u64>,
+    pub(super) max_fee: Option<MainTokenWireAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) fee_asset_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

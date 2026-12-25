@@ -1,6 +1,6 @@
 pub(crate) use oasis7_client_api::chain_transfer_wire::{
     ChainTransferAccountEntry, ChainTransferAccountsResponse, ChainTransferSubmitRequest,
-    ChainTransferSubmitResponse, TransferLifecycleStatus,
+    ChainTransferSubmitResponse, MainTokenWireAmount, TransferLifecycleStatus,
 };
 use serde::{Deserialize, Serialize};
 
@@ -9,7 +9,7 @@ pub(crate) struct ChainTransferRecord {
     pub(crate) action_id: u64,
     pub(crate) from_account_id: String,
     pub(crate) to_account_id: String,
-    pub(crate) amount: u64,
+    pub(crate) amount: MainTokenWireAmount,
     pub(crate) nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) asset_id: Option<String>,
@@ -26,7 +26,7 @@ pub(crate) struct ChainTransferRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) valid_until_unix_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) max_fee: Option<u64>,
+    pub(crate) max_fee: Option<MainTokenWireAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) fee_asset_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

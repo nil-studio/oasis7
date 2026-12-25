@@ -59,7 +59,8 @@ pub(super) struct ChainBalancesResponse {
     pub(super) node_asset_balance: Option<NodeAssetBalance>,
     pub(super) node_power_credit_balance: u64,
     pub(super) node_main_token_account: Option<String>,
-    pub(super) node_main_token_liquid_balance: u64,
+    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
+    pub(super) node_main_token_liquid_balance: u128,
     pub(super) reward_mint_record_count: usize,
     pub(super) recent_reward_mint_records: Vec<NodeRewardMintRecord>,
 }

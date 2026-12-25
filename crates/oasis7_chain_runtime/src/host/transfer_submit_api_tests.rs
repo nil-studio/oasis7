@@ -129,7 +129,7 @@ fn transfer_test_signer(seed: u8) -> (String, String) {
 fn build_signed_transfer_request_with_accounts(
     from_account_id: String,
     to_account_id: String,
-    amount: u64,
+    amount: MainTokenWireAmount,
     nonce: u64,
     public_key: String,
     private_key: String,
@@ -185,7 +185,7 @@ fn build_signed_transfer_request_with_accounts(
 fn build_signed_transfer_request(
     seed: u8,
     to_seed: u8,
-    amount: u64,
+    amount: MainTokenWireAmount,
     nonce: u64,
 ) -> ChainTransferSubmitRequest {
     let (public_key, private_key) = transfer_test_signer(seed);

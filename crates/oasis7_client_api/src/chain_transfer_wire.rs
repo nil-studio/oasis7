@@ -4,6 +4,96 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+/// Transitional alias for `Action::TransferMainToken` wire amounts, widened
+/// from `u64` to `u128` alongside `Action` in #10866.
+pub type MainTokenWireAmount = u64;
+
+pub mod decimal_u128_wire {
+    use serde::{
+        Deserialize, Deserializer, Serialize, Serializer,
+        de::{self, Visitor},
+    };
+    use std::fmt;
+
+    #[inline]
+    fn format_u128(mut value: u128, buf: &mut [u8; 39]) -> &str {
+        let mut start = buf.len();
+        loop {
+            start -= 1;
+            buf[start] = b'0' + (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                break;
+            }
+        }
+        std::str::from_utf8(&buf[start..]).expect("decimal u128 ascii")
+    }
+
+    pub fn serialize<S: Serializer>(value: &u128, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut buf = [0u8; 39];
+        serializer.serialize_str(format_u128(*value, &mut buf))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u128, D::Error> {
+        struct U128WireVisitor;
+        impl Visitor<'_> for U128WireVisitor {
+            type Value = u128;
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a canonical decimal u128 string or non-negative integer")
+            }
+            fn visit_u64<E: de::Error>(self, value: u64) -> Result<Self::Value, E> {
+                Ok(u128::from(value))
+            }
+            fn visit_u128<E: de::Error>(self, value: u128) -> Result<Self::Value, E> {
+                Ok(value)
+            }
+            fn visit_i64<E: de::Error>(self, value: i64) -> Result<Self::Value, E> {
+                u128::try_from(value)
+                    .map_err(|_| E::custom("negative integer is not valid for u128 amount"))
+            }
+            fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                if value.is_empty()
+                    || !value.bytes().all(|b| b.is_ascii_digit())
+                    || (value.len() > 1 && value.starts_with('0'))
+                {
+                    return Err(E::custom("expected canonical decimal u128 string"));
+                }
+                value
+                    .parse::<u128>()
+                    .map_err(|_| E::custom("decimal u128 overflow"))
+            }
+        }
+        deserializer.deserialize_any(U128WireVisitor)
+    }
+
+    pub mod option {
+        use super::*;
+
+        #[derive(Deserialize)]
+        #[serde(transparent)]
+        struct Wrapped(#[serde(with = "super")] u128);
+
+        pub fn serialize<S: Serializer>(
+            value: &Option<u128>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match value {
+                Some(v) => {
+                    let mut buf = [0u8; 39];
+                    serializer.serialize_some(format_u128(*v, &mut buf))
+                }
+                None => Option::<&str>::None.serialize(serializer),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<u128>, D::Error> {
+            Option::<Wrapped>::deserialize(deserializer).map(|opt| opt.map(|w| w.0))
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TransferLifecycleStatus {
@@ -52,7 +142,7 @@ impl fmt::Display for TransferLifecycleStatus {
 pub struct ChainTransferSubmitRequest {
     pub from_account_id: String,
     pub to_account_id: String,
-    pub amount: u64,
+    pub amount: MainTokenWireAmount,
     pub nonce: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_id: Option<String>,
@@ -69,7 +159,7 @@ pub struct ChainTransferSubmitRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_until_unix_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_fee: Option<u64>,
+    pub max_fee: Option<MainTokenWireAmount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee_asset_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,7 +174,7 @@ impl ChainTransferSubmitRequest {
     pub fn new_signed(
         from_account_id: impl Into<String>,
         to_account_id: impl Into<String>,
-        amount: u64,
+        amount: MainTokenWireAmount,
         nonce: u64,
         public_key: impl Into<String>,
         signature: impl Into<String>,
@@ -153,9 +243,12 @@ impl ChainTransferSubmitResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainTransferAccountEntry {
     pub account_id: String,
-    pub liquid_balance: u64,
-    pub vested_balance: u64,
-    pub restricted_starter_claim_balance: u64,
+    #[serde(with = "decimal_u128_wire")]
+    pub liquid_balance: u128,
+    #[serde(with = "decimal_u128_wire")]
+    pub vested_balance: u128,
+    #[serde(with = "decimal_u128_wire")]
+    pub restricted_starter_claim_balance: u128,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_transfer_nonce: Option<u64>,
     pub next_nonce_hint: u64,

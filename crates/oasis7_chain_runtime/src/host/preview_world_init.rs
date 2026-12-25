@@ -393,15 +393,15 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
             .checked_mul(STARTER_OC_CLAIM_AMOUNT)
             .ok_or("starter ecosystem pool total overflow")?;
         world.set_main_token_supply(oasis7_runtime::MainTokenSupplyState {
-            total_supply: ecosystem_pool_budget,
+            total_supply: widen_token_amount(ecosystem_pool_budget),
             circulating_supply: 0,
-            total_issued: ecosystem_pool_budget,
+            total_issued: widen_token_amount(ecosystem_pool_budget),
             total_burned: 0,
         });
         world
             .set_main_token_treasury_balance(
                 oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
-                ecosystem_pool_budget,
+                widen_token_amount(ecosystem_pool_budget),
             )
             .map_err(|error| format!("preview ecosystem pool funding: {error:?}"))?;
         Some(ordinary_starter::initialize(&mut world)?)
@@ -791,3 +791,7 @@ fn verify_at(
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 #[path = "preview_world_init_tests.rs"]
 mod tests;
+
+fn widen_token_amount<T: From<u64>>(value: u64) -> T {
+    T::from(value)
+}

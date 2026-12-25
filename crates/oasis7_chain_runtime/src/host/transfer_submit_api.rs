@@ -22,7 +22,8 @@ pub(super) use self::types::{
     ChainExplorerOverviewResponse, ChainTransferAccountEntry, ChainTransferAccountsResponse,
     ChainTransferHistoryResponse, ChainTransferLatencySummaryStatus, ChainTransferMetricsStatus,
     ChainTransferRecord, ChainTransferStatusResponse, ChainTransferSubmitRequest,
-    ChainTransferSubmitResponse, TransferLifecycleCounters, TransferLifecycleStatus,
+    ChainTransferSubmitResponse, MainTokenWireAmount, TransferLifecycleCounters,
+    TransferLifecycleStatus,
 };
 
 const TRANSFER_SUBMIT_PATH: &str = "/v1/chain/transfer/submit";
@@ -448,9 +449,11 @@ fn build_transfer_accounts_response(
             let next_nonce_hint = last_nonce.unwrap_or(0).saturating_add(1);
             ChainTransferAccountEntry {
                 account_id: balance.account_id,
-                liquid_balance: balance.liquid_balance,
-                vested_balance: balance.vested_balance,
-                restricted_starter_claim_balance: balance.restricted_starter_claim_balance,
+                liquid_balance: into_u128(balance.liquid_balance),
+                vested_balance: into_u128(balance.vested_balance),
+                restricted_starter_claim_balance: into_u128(
+                    balance.restricted_starter_claim_balance,
+                ),
                 last_transfer_nonce: last_nonce,
                 next_nonce_hint,
             }
@@ -469,9 +472,11 @@ fn build_transfer_accounts_response(
             let last_nonce = world.main_token_last_transfer_nonce(node_account);
             accounts.push(ChainTransferAccountEntry {
                 account_id: node_account.to_string(),
-                liquid_balance: balance.liquid_balance,
-                vested_balance: balance.vested_balance,
-                restricted_starter_claim_balance: balance.restricted_starter_claim_balance,
+                liquid_balance: into_u128(balance.liquid_balance),
+                vested_balance: into_u128(balance.vested_balance),
+                restricted_starter_claim_balance: into_u128(
+                    balance.restricted_starter_claim_balance,
+                ),
                 last_transfer_nonce: last_nonce,
                 next_nonce_hint: last_nonce.unwrap_or(0).saturating_add(1),
             });
@@ -518,7 +523,7 @@ fn preflight_validate_transfer_request(
     };
 
     if let Some(from_account) = world.main_token_account_balance(request.from_account_id.as_str())
-        && from_account.liquid_balance < request.amount
+        && into_u128(from_account.liquid_balance) < into_u128(request.amount)
     {
         return Err((
             "insufficient_balance".to_string(),
@@ -700,3 +705,7 @@ pub(super) use transfer_submit_api_support::{
 #[cfg(test)]
 #[path = "transfer_submit_api_tests.rs"]
 mod tests;
+
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
+}
