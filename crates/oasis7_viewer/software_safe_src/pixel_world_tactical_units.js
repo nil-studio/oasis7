@@ -501,7 +501,8 @@ export function drawTacticalAgentUnit(
   }
 
   const rightSafe = resolveCanvasRightSafeLimit(width);
-  if (typeof drawPillLabelFn === "function" && isCanvasEntityWithinVisibleStage(point, width, height, rightSafe)) {
+  const showAgentLabel = isSelected || isHovered || health.isActiveCommand || zoomProfile.showSecondaryAgentPills;
+  if (showAgentLabel && typeof drawPillLabelFn === "function" && isCanvasEntityWithinVisibleStage(point, width, height, rightSafe)) {
     drawPillLabelFn(context, readableLabel, point.x, Math.round(point.y - (h / 2 + 6) * s - zoomProfile.pillBoxH), {
       borderColor: isSelected
         ? "rgba(251, 191, 36, 0.88)"

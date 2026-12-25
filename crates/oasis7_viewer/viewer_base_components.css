@@ -1169,3 +1169,5 @@ html[lang^="en"] .agent-callsign-editor::before { content: "★ Callsign"; }
 .pixel-world-zoom-preset-btn { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 7px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(10, 20, 30, 0.84); color: #cbd5e1; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
 .pixel-world-zoom-preset-btn:hover { border-color: rgba(125, 211, 252, 0.62); color: #f8fafc; }
 .pixel-world-zoom-preset-btn--active { border-color: rgba(56, 189, 248, 0.78); background: rgba(12, 42, 62, 0.92); color: #e0f2fe; box-shadow: 0 0 8px rgba(56, 189, 248, 0.28); }
+.pixel-world-zoom-preset-btn--fit { border-color: rgba(94, 234, 212, 0.44); color: #99f6e4; }
+.pixel-world-canvas__selection-zoom { border-color: rgba(56, 189, 248, 0.48); color: #bae6fd; }

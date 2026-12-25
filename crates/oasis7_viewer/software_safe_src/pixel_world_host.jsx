@@ -162,6 +162,9 @@ export function PixelWorldCanvasRenderer(props) {
     } else if (event.key === "0" && props.onResetCamera) {
       event.preventDefault();
       props.onResetCamera();
+    } else if ((event.key === "f" || event.key === "F") && props.onFitWorld) {
+      event.preventDefault();
+      props.onFitWorld();
     }
   };
   onMount(() => onCleanup(installPixelWorldMobileSelectionSafeArea(() => canvasRef?.closest(".pixel-world-canvas"))));
@@ -196,7 +199,7 @@ export function PixelWorldCanvasRenderer(props) {
         class="pixel-world-canvas__surface"
         tabIndex="0"
         role="img"
-        aria-keyshortcuts="+ = - _ 0"
+        aria-keyshortcuts="+ = - _ 0 f F"
         onKeyDown={handleCanvasKeyDown}
         aria-label={tr(props.locale(), "世界 Canvas 概览", "World canvas overview")}
         aria-describedby="pixel-world-canvas-accessible-summary"
@@ -285,6 +288,7 @@ export function PixelWorldCanvasRenderer(props) {
             </Show>
             <Show when={!props.selectionStatus?.() && props.onCenterSelection}>
               <button type="button" class="pixel-world-canvas__selection-locate" data-testid="pixel-world-selection-center" title={tr(props.locale(), "将世界视角居中至当前选中目标", "Center camera on selected target")} onClick={() => props.onCenterSelection(visualState().selection)}>{tr(props.locale(), "⊕ 定位", "⊕ Center")}</button>
+              <Show when={props.onZoomInspectSelection}><button type="button" class="pixel-world-canvas__selection-locate pixel-world-canvas__selection-zoom" data-testid="pixel-world-selection-zoom-inspect" title={tr(props.locale(), "居中并阶梯放大检视目标 (详查 2× / 蓝图 2.8×)", "Center and step zoom on selected target (2× / 2.8×)")} onClick={() => props.onZoomInspectSelection(visualState().selection)}>{tr(props.locale(), "🔍 详查", "🔍 Zoom")}</button></Show>
             </Show>
             <Show when={!props.selectionStatus?.() && props.onInspectSelection}>
               <button type="button" class="pixel-world-canvas__selection-action" data-testid="pixel-world-selection-open-command" onClick={() => props.onInspectSelection(visualState().selection)}>{tr(props.locale(), "指令 →", "Command →")}</button>
@@ -354,7 +358,7 @@ export function PixelWorldCanvasRenderer(props) {
           >
             +
           </button>
-          <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} onSetZoom={props.onSetZoom} />
+          <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} onSetZoom={props.onSetZoom} onFitWorld={props.onFitWorld} />
           <button
             type="button"
             class="pixel-world-canvas__camera-reset"
@@ -1076,8 +1080,10 @@ export function PixelWorldHost(props) {
           onZoomOut={handleZoomOut}
           onResetCamera={handleResetCamera}
           onSetZoom={(z) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().setZoom(z); }}
+          onFitWorld={() => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().fitWorldBounds(); }}
           onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }}
           onCenterSelection={(selection) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().centerOnSelection(selection); }}
+          onZoomInspectSelection={(selection) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().zoomInspectSelection(selection); }}
           renderInput={renderInput}
           renderState={renderState}
           selection={selectedEntity}

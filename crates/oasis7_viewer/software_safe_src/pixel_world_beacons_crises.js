@@ -179,9 +179,12 @@ export function drawSpatialCrisisOverlays(
     const isSel = renderState?.selection?.kind === "spatial_crisis" && renderState?.selection?.id === crisis.id;
     const isHov = hoverSelection?.kind === "spatial_crisis" && hoverSelection?.id === crisis.id;
     const meta = describeSpatialCrisisSummary(crisis, isZh);
-    const s = resolveSemanticZoomProfile(cameraState).spriteScale;
+    const zoomProfile = resolveSemanticZoomProfile(cameraState);
+    const s = zoomProfile.spriteScale;
     const pulse = 1 + 0.045 * Math.sin((animationMs / 430) + idx);
-    const r = (isSel || isHov ? 36 : 32) * pulse * s;
+    const r = zoomProfile.isMacro
+      ? (isSel || isHov ? 22 : 18) * pulse
+      : (isSel || isHov ? 36 : 32) * pulse * s;
 
     if (typeof context.save === "function") context.save();
     if (typeof context.createRadialGradient === "function" && typeof context.arc === "function") {
@@ -229,7 +232,15 @@ export function drawSpatialCrisisOverlays(
       drawCornerBracketsFn(context, pt.x, pt.y, 16, 4.5, isSel ? "#fde047" : "#7dd3fc", 2);
     }
     if (isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe) && typeof drawPillLabelFn === "function") {
-      const pillText = `${meta.chip} · ${meta.name}`;
+      const lead = Number(crisis?.remaining_lead_ticks);
+      const macroCrisisChip = meta.isForecast
+        ? (Number.isFinite(lead) && lead > 0
+          ? (isZh ? `⏱ 预警 T-${lead}` : `⏱ Forecast T-${lead}`)
+          : (isZh ? "⏱ 灾害预警" : "⏱ Forecast"))
+        : meta.chip;
+      const pillText = zoomProfile.isMacro && !isSel && !isHov
+        ? macroCrisisChip
+        : `${meta.chip} · ${meta.name}`;
       const halfW = Math.ceil(pillText.length * (isZh ? 5.6 : 4.1) + 12);
       const safeX = clamp(pt.x, halfW + 8, Math.max(halfW + 8, rightSafe - halfW - 4));
       drawPillLabelFn(context, pillText, safeX, pt.y + 16, {
@@ -283,7 +294,8 @@ export function drawSiteExchangeBeacons(
       if (typeof context.restore === "function") context.restore();
     }
 
-    const s = resolveSemanticZoomProfile(cameraState).spriteScale;
+    const zoomProfile = resolveSemanticZoomProfile(cameraState);
+    const s = zoomProfile.spriteScale;
     withSpriteZoomTransform(context, pt, s, () => {
       const bob = Math.sin((animationMs / 380) + idx) * 1.4;
       context.fillStyle = "rgba(4, 12, 20, 0.86)";
@@ -301,7 +313,7 @@ export function drawSiteExchangeBeacons(
     if ((isSel || isHov) && typeof drawCornerBracketsFn === "function") {
       drawCornerBracketsFn(context, pt.x, pt.y, 15, 4.5, isSel ? "#fde047" : "#7dd3fc", 2);
     }
-    if (isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe) && typeof drawPillLabelFn === "function") {
+    if ((isSel || isHov || zoomProfile.showSecondaryBeaconPills) && isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe) && typeof drawPillLabelFn === "function") {
       const halfW = Math.ceil(summary.chip.length * (isZh ? 5.6 : 4.1) + 12);
       const safeX = clamp(pt.x, halfW + 8, Math.max(halfW + 8, rightSafe - halfW - 4));
       drawPillLabelFn(context, summary.chip, safeX, Math.round(pt.y + 12 * s), {

@@ -201,6 +201,8 @@ export function createPixelWorldHostAdapter({ onSelectEntity, onHoverEntity, onF
     resetCamera() { bridge?.resetCamera?.(); },
     panToRatio(rx, ry) { bridge?.panToRatio?.(rx, ry); },
     centerOnSelection(selection) { return bridge?.centerOnSelection?.(selection) ?? false; },
+    zoomInspectSelection(selection) { return bridge?.zoomInspectSelection?.(selection) ?? false; },
+    fitWorldBounds() { return bridge?.fitWorldBounds?.() ?? false; },
     simulateSelect(selection) {
       if (!selection?.kind || !selection?.id) {
         return;

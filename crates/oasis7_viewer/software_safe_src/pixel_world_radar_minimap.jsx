@@ -904,6 +904,18 @@ export function PixelWorldZoomTierControls(props) {
       >
         3×
       </button>
+      <Show when={typeof props.onFitWorld === "function"}>
+        <button
+          type="button"
+          class="pixel-world-zoom-preset-btn pixel-world-zoom-preset-btn--fit"
+          data-testid="pixel-world-zoom-fit-all"
+          aria-keyshortcuts="f F"
+          title={isZh() ? "自动缩放适配全部场上目标 (F)" : "Auto-fit all world entities into view (F)"}
+          onClick={() => props.onFitWorld()}
+        >
+          {isZh() ? "全景" : "Fit"}
+        </button>
+      </Show>
     </Show>
   );
 }

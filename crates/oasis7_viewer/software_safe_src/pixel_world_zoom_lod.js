@@ -50,6 +50,9 @@ export function resolveSemanticZoomProfile(cameraState) {
     showNominalCorridorPills: tier !== "macro",
     showStormExposureMidpointPills: tier !== "macro",
     showGoalHotspotCallout: tier !== "macro",
+    showSecondaryFacilityPills: tier !== "macro",
+    showSecondaryAgentPills: tier !== "macro",
+    showSecondaryBeaconPills: tier !== "macro",
   };
 }
 
@@ -200,6 +203,8 @@ export function seedDomHudPillObstacles(placedRects, canvas, width, height) {
     ".pixel-world-command-strip",
     ".pixel-world-action-receipt",
     ".pixel-world-canvas__camera-controls",
+    ".pixel-world-canvas__selection",
+    "#viewer-world-feed",
   ]);
   for (const sel of selectors) {
     for (const el of document.querySelectorAll(sel)) {
