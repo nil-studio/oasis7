@@ -939,7 +939,7 @@ fn write_report_json_atomically_replaces_and_removes_temp_on_failure() {
 
     let raw = std::fs::read_to_string(&target).expect("read report");
     let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
-    assert_eq!(parsed["requested_ticks"], 5);
+    assert_eq!(parsed["ticks_requested"], 5);
     assert_eq!(parsed["active_ticks"], 5);
 
     let colliding_dir = dir.join("colliding_report.json");
