@@ -675,11 +675,8 @@ fn paged_command_matches_hot_dual_instance_pinned_version_isolation() {
         seen: Option<Option<Vec<u8>>>,
         next: Vec<u8>,
     }
-    impl ModuleSandbox for StateIncrementSandbox {
-        fn call(
-            &mut self,
-            request: &ModuleCallRequest,
-        ) -> std::result::Result<ModuleOutput, ModuleCallFailure> {
+    impl oasis7_wasm_abi::ModuleSandbox for StateIncrementSandbox {
+        fn call(&mut self, request: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
             let input: oasis7_wasm_abi::ModuleCallInput =
                 serde_cbor::from_slice(&request.input).unwrap();
             self.seen = Some(input.state);
