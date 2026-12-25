@@ -1,5 +1,5 @@
 name: ECS Server Package
-run-name: ECS Server Package (${{ inputs.package_profile }}, ${{ inputs.native_optimization || 'speed' }}, jobs=${{ inputs.native_build_jobs || '2' }}, ${{ github.ref_name }})
+run-name: ECS Server Package (${{ inputs.package_profile }}, ${{ inputs.native_optimization || 'speed' }}, jobs=${{ inputs.native_build_jobs || '4' }}, ${{ github.ref_name }})
 
 on:
   workflow_dispatch:
@@ -47,11 +47,11 @@ on:
         type: boolean
         default: false
       native_build_jobs:
-        description: Native Cargo jobs (1 for comparison)
+        description: Native Cargo jobs (1/2/4 for comparison)
         type: choice
         required: true
-        default: '2'
-        options: ['1', '2']
+        default: '4'
+        options: ['1', '2', '4']
       native_optimization:
         description: Native builds (size reduces download size, may lower throughput, download only)
         type: choice
@@ -186,6 +186,7 @@ jobs:
       RUST_ECS_NATIVE_IMAGE: *ecs-native-trusted-image
       ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-d66d6261b78fdbc612671a7c4960ca49093938993a06267b3e5f9c81b22db6fb
       OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
+      CARGO_PROFILE_ECS_LTO: 'off'
     steps: &native-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -281,8 +282,8 @@ jobs:
       - name: Compile ECS service and game client binaries
         shell: bash
         env:
-          # Keep this step-local so jobs=1/2 restore the same Rust cache.
-          CARGO_BUILD_JOBS: ${{ inputs.native_build_jobs || '2' }}
+          # Keep this step-local so jobs=1/2/4 restore the same Rust cache.
+          CARGO_BUILD_JOBS: ${{ inputs.native_build_jobs || '4' }}
         run: |
           resource_dir="$RUNNER_TEMP/ecs-reports"
           mkdir -p "$resource_dir"
@@ -334,17 +335,11 @@ jobs:
         if: needs.plan.outputs.smoke == 'true'
         id: cold-entry-probe
         env:
-          CARGO_BUILD_JOBS: ${{ inputs.native_build_jobs || '2' }}
+          CARGO_BUILD_JOBS: ${{ inputs.native_build_jobs || '4' }}
         run: |
-          config=()
-          if [[ "$ECS_OPTIMIZATION" == size ]]; then
-            config+=(--config 'profile.ecs.opt-level="s"' --config 'profile.ecs.package."*".opt-level=3')
-          fi
-          env -u RUSTC_WRAPPER cargo build --locked --profile ecs \
-            -p oasis7_chain_runtime -p oasis7_launcher_backend -p oasis7_legacy_viewer_host -p oasis7_game_client \
-            --example cold_entry_probe "${config[@]}"
-          mkdir -p "$RUNNER_TEMP/ecs-cold-entry-probe"
-          cp target/ecs/examples/cold_entry_probe "$RUNNER_TEMP/ecs-cold-entry-probe/cold_entry_probe"
+          rm -rf "$RUNNER_TEMP/ecs-cold-entry-probe"
+          python3 scripts/package-ecs.py cold-entry-probe --native-optimization "$ECS_OPTIMIZATION" \
+            --out "$RUNNER_TEMP/ecs-cold-entry-probe/cold_entry_probe"
           printf 'binary=%s/ecs-cold-entry-probe/cold_entry_probe\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
       - name: Stage separate cold entry probe
         if: needs.plan.outputs.smoke == 'true'
