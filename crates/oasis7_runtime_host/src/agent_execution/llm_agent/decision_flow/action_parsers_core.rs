@@ -979,3 +979,41 @@ fn parse_open_economic_contract(
         description,
     })
 }
+
+#[allow(dead_code)]
+pub(in super::super) fn parse_site_beacon_runtime_action(
+    decision: &str,
+    args: &serde_json::Value,
+    agent_id: &str,
+) -> Option<Result<oasis7_agent_api::world_action::Action, String>> {
+    use oasis7_agent_api::spatial_beacon::{
+        ACTION_CANCEL_SITE_BEACON, ACTION_FULFILL_SITE_BEACON, ACTION_POST_SITE_BEACON,
+        SiteBeaconCommandV1, encode_site_beacon_body_action,
+    };
+    let expected_op = match decision {
+        ACTION_POST_SITE_BEACON => ACTION_POST_SITE_BEACON,
+        ACTION_FULFILL_SITE_BEACON => ACTION_FULFILL_SITE_BEACON,
+        ACTION_CANCEL_SITE_BEACON => ACTION_CANCEL_SITE_BEACON,
+        _ => return None,
+    };
+    let mut payload = args.clone();
+    if let Some(obj) = payload.as_object_mut() {
+        obj.entry("op".to_string())
+            .or_insert_with(|| serde_json::Value::String(expected_op.to_string()));
+    }
+    let parsed = serde_json::from_value::<SiteBeaconCommandV1>(payload)
+        .map_err(|err| format!("{expected_op} invalid payload: {err}"));
+    Some(parsed.and_then(|cmd| {
+        let actual_op = match &cmd {
+            SiteBeaconCommandV1::PostSiteBeacon { .. } => ACTION_POST_SITE_BEACON,
+            SiteBeaconCommandV1::FulfillSiteBeacon { .. } => ACTION_FULFILL_SITE_BEACON,
+            SiteBeaconCommandV1::CancelSiteBeacon { .. } => ACTION_CANCEL_SITE_BEACON,
+        };
+        if actual_op != expected_op {
+            return Err(format!(
+                "{expected_op} op mismatch: expected `{expected_op}`, got `{actual_op}`"
+            ));
+        }
+        Ok(encode_site_beacon_body_action(agent_id, &cmd))
+    }))
+}

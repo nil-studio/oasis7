@@ -9,4 +9,6 @@ mod core;
 mod support;
 
 pub(super) use core::parse_market_or_social_action;
+#[allow(unused_imports)]
+pub(super) use core::parse_site_beacon_runtime_action;
 use support::*;

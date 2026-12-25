@@ -103,4 +103,27 @@ describe("MicroDepotFacilitiesPanel", () => {
     expect(within(depotPanel).getByText("The current snapshot publishes no available depot actions.")).toBeInTheDocument();
     expect(within(depotPanel).queryByText("data")).not.toBeInTheDocument();
   });
+
+  it("dispatches interactive MicroDepot service actions when onSubmitGameplayAction is provided", () => {
+    const submitted = [];
+    render(() => (
+      <MicroDepotFacilitiesPanel
+        locale={() => "en"}
+        tr={tr}
+        onSubmitGameplayAction={(payload) => submitted.push(payload)}
+        facilities={[{
+          facilityId: "depot-svc",
+          status: "active",
+          availableActions: ["service_micro_depot_repair", "pay_micro_depot_upkeep"],
+        }]}
+      />
+    ));
+
+    const facility = screen.getByTestId("micro-depot-facility-depot-svc");
+    const repairBtn = within(facility).getByRole("button", { name: "service_micro_depot_repair" });
+    fireEvent.click(repairBtn);
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0].facility_id).toBe("depot-svc");
+    expect(submitted[0].action_id).toContain("m4_micro_depot_service:");
+  });
 });

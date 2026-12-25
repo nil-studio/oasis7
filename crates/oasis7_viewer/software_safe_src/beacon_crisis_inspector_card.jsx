@@ -301,6 +301,28 @@ export function BeaconCrisisInspectorCard(props) {
                 </div>
               </div>
 
+              <Show when={crisis().post_storm_outcrop || crisis().in_emergency_window != null}>
+                <div class="beacon-crisis-rover-bar" data-testid="crisis-upside-summary">
+                  <Show when={crisis().in_emergency_window != null}>
+                    <span class={crisis().in_emergency_window ? "badge badge--good" : "badge"}>
+                      {crisis().in_emergency_window
+                        ? tr("⚡ 紧急救援窗口开启", "⚡ Emergency Relief Open")
+                        : tr("救援窗口已关闭", "Relief Closed")}
+                    </span>
+                  </Show>
+                  <Show when={crisis().post_storm_outcrop}>
+                    {(outcrop) => (
+                      <span class="badge badge--accent">
+                        {tr(
+                          `暴后矿脉 ${outcrop().bonus_material} ×${outcrop().bonus_qty} (截止 T${outcrop().expires_at_tick})`,
+                          `Outcrop ${outcrop().bonus_material} ×${outcrop().bonus_qty} (exp T${outcrop().expires_at_tick})`,
+                        )}
+                      </span>
+                    )}
+                  </Show>
+                </div>
+              </Show>
+
               <Show when={exposedRovers().length > 0}>
                 <div class="beacon-crisis-rover-bar beacon-crisis-rover-bar--warn" data-crisis-exposed-rovers>
                   <span>{tr("⚠ 锋面暴露行动体：", "⚠ Exposed rovers:")}</span>

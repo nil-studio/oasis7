@@ -429,6 +429,37 @@ fn decode_cursor(value: &str) -> Result<Cursor, ()> {
     serde_json::from_slice(&bytes).map_err(|_| ())
 }
 
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct SectorPulseSummary {
+    pub sector_supply_index:
+        Vec<oasis7_world_projection::peacetime_sector_pulse::SectorSupplyIndexEntryV1>,
+    pub corridor_depot_plaques:
+        Vec<oasis7_world_projection::peacetime_sector_pulse::CorridorDepotMilestonePlaqueV1>,
+}
+
+#[allow(dead_code)]
+pub(super) fn project_peacetime_sector_pulse(
+    beacons: &[oasis7_agent_api::spatial_beacon::EscrowBeaconSlot],
+    current_tick: u64,
+    site_to_region: &BTreeMap<String, String>,
+    active_emergency_regions: &std::collections::BTreeSet<String>,
+    transit_events: &[oasis7_world_projection::peacetime_sector_pulse::CorridorDepotTransitEventV1],
+) -> SectorPulseSummary {
+    use oasis7_world_projection::peacetime_sector_pulse::{
+        aggregate_sector_supply_index_v1, derive_corridor_depot_milestone_plaques_v1,
+    };
+    SectorPulseSummary {
+        sector_supply_index: aggregate_sector_supply_index_v1(
+            beacons,
+            current_tick,
+            site_to_region,
+            active_emergency_regions,
+        ),
+        corridor_depot_plaques: derive_corridor_depot_milestone_plaques_v1(transit_events),
+    }
+}
+
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "world_feed_tests.rs"]
 mod tests;
