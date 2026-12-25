@@ -12,6 +12,7 @@ mod cognition;
 mod memory_correction;
 pub use memory_correction::MemoryCorrectionV1;
 pub mod conflict_logistics;
+pub mod decimal_u128_wire;
 pub mod dilemma_projection;
 pub mod game;
 pub mod identity;

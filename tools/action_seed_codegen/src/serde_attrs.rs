@@ -9,6 +9,7 @@ pub(super) struct Attrs {
     pub(super) rename_all: Option<String>,
     pub(super) default: Option<Option<String>>,
     pub(super) custom: Option<String>,
+    pub(super) with_mod: Option<String>,
     pub(super) try_from: Option<String>,
     pub(super) into: Option<String>,
     pub(super) predicate: Option<String>,
@@ -106,6 +107,22 @@ fn attrs_with_predicate(
                     })
                 }
                 "deserialize_with" => out.custom = Some(m.value()?.parse::<syn::LitStr>()?.value()),
+                "with" => {
+                    let value = m.value()?.parse::<syn::LitStr>()?.value();
+                    if ![
+                        "decimal_u128_wire",
+                        "crate::decimal_u128_wire",
+                        "oasis7_agent_api::decimal_u128_wire",
+                        "option_decimal_u128_wire",
+                        "crate::decimal_u128_wire::option",
+                        "oasis7_agent_api::decimal_u128_wire::option",
+                    ]
+                    .contains(&value.as_str())
+                    {
+                        return Err(m.error(format!("unreviewed serde(with) module {value}")));
+                    }
+                    out.with_mod = Some(value);
+                }
                 "try_from" => out.try_from = Some(m.value()?.parse::<syn::LitStr>()?.value()),
                 "into" => {
                     let value = m.value()?.parse::<syn::LitStr>()?.value();
@@ -177,6 +194,7 @@ fn check_site(a: Attrs, site: Site<'_>) -> Result<Attrs, String> {
                 || a.rename_all.is_some()
                 || a.default.is_some()
                 || a.custom.is_some()
+                || a.with_mod.is_some()
                 || converted
                 || a.predicate.is_some()
         }
@@ -197,6 +215,7 @@ fn check_site(a: Attrs, site: Site<'_>) -> Result<Attrs, String> {
             a.rename.is_some()
                 || a.default.is_some()
                 || a.custom.is_some()
+                || a.with_mod.is_some()
                 || a.predicate.is_some()
                 || (a.content.is_some() && a.tag.is_none())
                 || (converted && (a.tag.is_some() || a.content.is_some() || a.rename_all.is_some()))
@@ -207,6 +226,7 @@ fn check_site(a: Attrs, site: Site<'_>) -> Result<Attrs, String> {
                 || a.rename_all.is_some()
                 || a.default.is_some()
                 || a.custom.is_some()
+                || a.with_mod.is_some()
                 || converted
                 || a.predicate.is_some()
                 || a.deny_unknown
