@@ -21,8 +21,13 @@ impl ReplicationRuntime {
             .join(format!("replication_local_commit_{node_id}.json"))
     }
 
+    fn checked_local_commit_original_path(&self, node_id: &str) -> Result<PathBuf, NodeError> {
+        let validated = support::validate_replication_node_id_path_component(node_id)?;
+        Ok(self.local_commit_original_path(validated))
+    }
+
     pub fn recover_local_commit(&mut self, node_id: &str) -> Result<(), NodeError> {
-        let path = self.local_commit_original_path(node_id);
+        let path = self.checked_local_commit_original_path(node_id)?;
         if path.exists() {
             let bytes = fs::read(&path).map_err(|e| invalid(&format!("read original: {e}")))?;
             let original: LocalOriginal = serde_json::from_slice(&bytes)
@@ -39,9 +44,10 @@ impl ReplicationRuntime {
         node_id: &str,
         message: &GossipReplicationMessage,
     ) -> Result<(), NodeError> {
+        let original_path = self.checked_local_commit_original_path(node_id)?;
         self.validate_local_original(node_id, message)?;
         write_json_compact(
-            self.local_commit_original_path(node_id).as_path(),
+            original_path.as_path(),
             &LocalOriginal {
                 complete: false,
                 recovered: false,
@@ -55,6 +61,7 @@ impl ReplicationRuntime {
         node_id: &str,
         message: &GossipReplicationMessage,
     ) -> Result<(), NodeError> {
+        support::validate_replication_node_id_path_component(node_id)?;
         if self.signer.is_none() {
             return Err(invalid("special recovery requires a local signer"));
         }
@@ -66,10 +73,10 @@ impl ReplicationRuntime {
         node_id: &str,
         message: &GossipReplicationMessage,
     ) -> Result<bool, NodeError> {
+        let path = self.checked_local_commit_original_path(node_id)?;
         if self.signer.is_none() {
             return Ok(false);
         }
-        let path = self.local_commit_original_path(node_id);
         if !path.exists() {
             return Ok(false);
         }
@@ -155,6 +162,8 @@ impl ReplicationRuntime {
         m: &GossipReplicationMessage,
         recovered: bool,
     ) -> Result<(), NodeError> {
+        let original_path = self.checked_local_commit_original_path(node_id)?;
+        let writer_state_path = self.config.checked_writer_state_path(node_id)?;
         let p = self.validate_local_original(node_id, m)?;
         if let Some(existing) =
             load_commit_message_record_from_root(&self.config.root_dir, p.height)?
@@ -216,7 +225,7 @@ impl ReplicationRuntime {
                 && self.writer_state.last_replicated_height == 0
                 && m.record.sequence == 1
                 && !self.config.guard_state_path().exists()
-                && !self.config.writer_state_path(node_id).exists()
+                && !writer_state_path.exists()
             {
                 self.writer_state.writer_epoch = m.record.writer_epoch;
             }
@@ -237,7 +246,7 @@ impl ReplicationRuntime {
         self.writer_state.last_replicated_height = p.height;
         self.persist_state(node_id)?;
         write_json_compact(
-            self.local_commit_original_path(node_id).as_path(),
+            original_path.as_path(),
             &LocalOriginal {
                 complete: true,
                 recovered,
@@ -247,6 +256,7 @@ impl ReplicationRuntime {
     }
 
     fn recover_legacy_local_commit(&mut self, node_id: &str) -> Result<(), NodeError> {
+        support::validate_replication_node_id_path_component(node_id)?;
         let height = self.writer_state.last_replicated_height;
         if height == 0 {
             return Ok(());

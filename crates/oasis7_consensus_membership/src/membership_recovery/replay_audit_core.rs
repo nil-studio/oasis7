@@ -1,6 +1,6 @@
 pub(super) use std::collections::BTreeMap;
 pub(super) use std::fs::{self, OpenOptions};
-pub(super) use std::io::{BufRead, BufReader, Write};
+pub(super) use std::io::{BufRead, BufReader};
 pub(super) use std::path::{Path, PathBuf};
 pub(super) use std::sync::{Arc, Mutex};
 
@@ -295,16 +295,8 @@ impl MembershipRevocationDeadLetterReplayPolicyAuditStore
         record: &MembershipRevocationDeadLetterReplayPolicyAdoptionAuditRecord,
     ) -> Result<(), WorldError> {
         let path = self.audit_path(world_id, node_id)?;
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
         let line = serde_json::to_string(record)?;
-        let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-        file.write_all(line.as_bytes())?;
-        file.write_all(b"\n")?;
-        Ok(())
+        crate::tiered_file_log::append_jsonl_line(path.as_path(), line.as_str())
     }
 
     fn list(
@@ -613,16 +605,8 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceAuditStore
         record: &MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRecord,
     ) -> Result<(), WorldError> {
         let path = self.audit_path(world_id, node_id)?;
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
         let line = serde_json::to_string(record)?;
-        let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-        file.write_all(line.as_bytes())?;
-        file.write_all(b"\n")?;
-        Ok(())
+        crate::tiered_file_log::append_jsonl_line(path.as_path(), line.as_str())
     }
 
     fn list(

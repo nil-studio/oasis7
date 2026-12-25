@@ -20,7 +20,7 @@ use super::{GossipReplicationMessage, ReplicatedCommitPayload};
 
 const COMMIT_MESSAGE_PACK_HEIGHT_SPAN: u64 = 256;
 const COMMIT_MESSAGE_PACK_ENTRY_LEN_BYTES: u64 = 8;
-const MAX_COMMIT_MESSAGE_PACK_ENTRY_BYTES: u64 = 256 * 1024;
+pub(super) const MAX_COMMIT_MESSAGE_PACK_ENTRY_BYTES: u64 = 256 * 1024;
 const LATEST_COMMIT_HEAD_INDEX_SCHEMA: u8 = 1;
 const LATEST_COMMIT_HEAD_INDEX_DIR: &str = "replication_commit_heads";
 
@@ -360,6 +360,41 @@ pub(super) fn write_commit_message_cold_index_to_root(
     )
 }
 
+fn sync_parent_dir_best_effort(path: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+        && let Ok(dir) = fs::File::open(parent)
+    {
+        let _ = dir.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+pub(super) fn rollback_pack_segment_write(
+    file: Option<fs::File>,
+    path: &Path,
+    offset: u64,
+    existed: bool,
+) {
+    if existed || offset > 0 {
+        if let Some(file) = file {
+            let _ = file.set_len(offset);
+            let _ = file.sync_all();
+        } else if let Ok(reopened) = OpenOptions::new().write(true).open(path) {
+            let _ = reopened.set_len(offset);
+            let _ = reopened.sync_all();
+        }
+    } else {
+        drop(file);
+        if path.is_file() {
+            let _ = fs::remove_file(path);
+            sync_parent_dir_best_effort(path);
+        }
+    }
+}
+
 pub(super) fn write_commit_message_pack_entry(
     root_dir: &Path,
     height: u64,
@@ -368,11 +403,6 @@ pub(super) fn write_commit_message_pack_entry(
 ) -> Result<CommitMessagePackRef, NodeError> {
     let segment_id = commit_message_pack_segment_id(height);
     let path = commit_message_pack_segment_path_from_root(root_dir, segment_id.as_str());
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|err| NodeError::Replication {
-            reason: format!("create dir {} failed: {}", parent.display(), err),
-        })?;
-    }
     let entry_len = u64::try_from(bytes.len()).map_err(|_| NodeError::Replication {
         reason: format!(
             "commit message pack entry length {} exceeds u64 capacity",
@@ -389,6 +419,12 @@ pub(super) fn write_commit_message_pack_entry(
             ),
         });
     }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|err| NodeError::Replication {
+            reason: format!("create dir {} failed: {}", parent.display(), err),
+        })?;
+    }
+    let existed = path.exists();
     let mut file = OpenOptions::new()
         .create(true)
         .read(true)
@@ -397,23 +433,43 @@ pub(super) fn write_commit_message_pack_entry(
         .map_err(|err| NodeError::Replication {
             reason: format!("open {} failed: {}", path.display(), err),
         })?;
-    let offset = file
-        .seek(SeekFrom::End(0))
-        .map_err(|err| NodeError::Replication {
-            reason: format!("seek {} to end failed: {}", path.display(), err),
+    let offset = match file.seek(SeekFrom::End(0)) {
+        Ok(offset) => offset,
+        Err(err) => {
+            rollback_pack_segment_write(Some(file), &path, 0, existed);
+            return Err(NodeError::Replication {
+                reason: format!("seek {} to end failed: {}", path.display(), err),
+            });
+        }
+    };
+    let append_res = (|| -> Result<(), NodeError> {
+        file.write_all(&entry_len.to_le_bytes())
+            .map_err(|err| NodeError::Replication {
+                reason: format!("write {} length prefix failed: {}", path.display(), err),
+            })?;
+        file.write_all(bytes)
+            .map_err(|err| NodeError::Replication {
+                reason: format!("append {} failed: {}", path.display(), err),
+            })?;
+        file.flush().map_err(|err| NodeError::Replication {
+            reason: format!("flush {} failed: {}", path.display(), err),
         })?;
-    file.write_all(&(bytes.len() as u64).to_le_bytes())
-        .map_err(|err| NodeError::Replication {
-            reason: format!("write {} length prefix failed: {}", path.display(), err),
+        file.sync_all().map_err(|err| NodeError::Replication {
+            reason: format!("sync {} failed: {}", path.display(), err),
         })?;
-    file.write_all(bytes)
-        .map_err(|err| NodeError::Replication {
-            reason: format!("append {} failed: {}", path.display(), err),
-        })?;
+        Ok(())
+    })();
+    if let Err(err) = append_res {
+        rollback_pack_segment_write(Some(file), &path, offset, existed);
+        return Err(err);
+    }
+    if !existed {
+        sync_parent_dir_best_effort(&path);
+    }
     Ok(CommitMessagePackRef {
         segment_id,
         offset,
-        len: bytes.len() as u64,
+        len: entry_len,
         content_hash: content_hash.to_string(),
     })
 }
@@ -785,7 +841,10 @@ fn is_valid_commit_message_pack_segment_id(segment_id: &str) -> bool {
     true
 }
 
-fn commit_message_pack_segment_path_from_root(root_dir: &Path, segment_id: &str) -> PathBuf {
+pub(super) fn commit_message_pack_segment_path_from_root(
+    root_dir: &Path,
+    segment_id: &str,
+) -> PathBuf {
     commit_message_cold_index_segments_dir(root_dir).join(format!("{segment_id}.pack"))
 }
 
