@@ -151,8 +151,103 @@ pub fn match_cached_starter_claim_action(
     }
 }
 
+fn canonical_slot_sort_key(slot_id: &str) -> (u8, u64, &str) {
+    if let Some((_, suffix)) = slot_id.rsplit_once('-')
+        && !suffix.is_empty()
+        && suffix.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(index) = suffix.parse::<u64>()
+    {
+        return (0, index, slot_id);
+    }
+    (1, 0, slot_id)
+}
+
+fn slot_rings(
+    offer: &oasis7_agent_api::world_action::OrdinaryStarterOfferV1,
+) -> BTreeMap<String, u32> {
+    use oasis7_agent_api::world_action::ORDINARY_STARTER_RING_SLOTS;
+    let mut ordered = offer.slots.keys().map(String::as_str).collect::<Vec<_>>();
+    ordered.sort_by_key(|slot_id| canonical_slot_sort_key(slot_id));
+    ordered
+        .into_iter()
+        .enumerate()
+        .map(|(rank, slot_id)| {
+            let ring = u32::try_from(rank / ORDINARY_STARTER_RING_SLOTS + 1).unwrap_or(1);
+            (slot_id.to_owned(), ring)
+        })
+        .collect()
+}
+
+/// Extracts public micro-depot sites (`is_micro_depot == true`) from `site_environments`,
+/// sorted deterministically by `site_id` so newly arrived pioneers can locate Ring-0 trade hubs.
+pub fn extract_public_micro_depots(site_environments: Option<&Value>) -> Vec<Value> {
+    let Some(env_items) = site_environments
+        .and_then(extract_site_environments)
+        .and_then(|v| v.get("items"))
+        .and_then(Value::as_object)
+    else {
+        return Vec::new();
+    };
+    let mut entries = env_items
+        .iter()
+        .filter(|(_, entry)| entry.get("is_micro_depot").and_then(Value::as_bool) == Some(true))
+        .collect::<Vec<_>>();
+    entries.sort_by_key(|(a, _)| *a);
+    entries
+        .into_iter()
+        .map(|(key, entry)| {
+            let site_id = entry
+                .get("site_id")
+                .and_then(Value::as_str)
+                .unwrap_or(key.as_str());
+            json!({
+                "site_id": site_id,
+                "location_id": entry.get("location_id").cloned().unwrap_or(Value::Null),
+                "material": entry.get("material").cloned().unwrap_or(Value::Null),
+                "chunk_coord": entry.get("chunk_coord").cloned().unwrap_or(Value::Null),
+                "pos_cm": entry.get("pos_cm").cloned().unwrap_or(Value::Null),
+                "is_micro_depot": true,
+            })
+        })
+        .collect()
+}
+
+/// Builds the `ordinary_starter` projection block for `starter-status`, surfacing
+/// rolling frontier ring progress, 300-tick pioneer lease metadata, and public micro-depots.
+pub fn build_ordinary_starter_projection(
+    status: &OrdinaryStarterStatusV1,
+    site_environments: Option<&Value>,
+) -> Value {
+    let available_slots = enrich_ordinary_starter_slots(status, site_environments);
+    let public_micro_depots = extract_public_micro_depots(site_environments);
+    let active_offer = status
+        .offers
+        .values()
+        .find(|o| o.blocker.is_none())
+        .or_else(|| status.offers.values().next());
+    let unlocked_ring = active_offer.map_or(0, |o| o.unlocked_ring);
+    let total_rings = active_offer.map_or(0, |o| o.total_rings);
+    let pioneer_lease_ticks = active_offer.map_or(0, |o| o.pioneer_lease_ticks);
+    let lease_until_tick = status.claim.as_ref().and_then(|c| c.lease_until_tick);
+    json!({
+        "world_binding": status.world_binding,
+        "eligible": status.eligible,
+        "blocker": status.blocker,
+        "owner_binding": status.owner_binding,
+        "owner_generation": status.owner_generation,
+        "unlocked_ring": unlocked_ring,
+        "total_rings": total_rings,
+        "pioneer_lease_ticks": pioneer_lease_ticks,
+        "lease_until_tick": lease_until_tick,
+        "claim": status.claim,
+        "available_slots": available_slots,
+        "public_micro_depots": public_micro_depots,
+        "offers": status.offers,
+    })
+}
+
 /// Enriches available ordinary starter slots with `site_environments` biome
-/// (`material`), `chunk_coord`, and derived `pos_cm` from `industry` when present.
+/// (`material`), `chunk_coord`, derived `pos_cm`, and frontier `ring` metadata.
 pub fn enrich_ordinary_starter_slots(
     status: &OrdinaryStarterStatusV1,
     site_environments: Option<&Value>,
@@ -166,10 +261,12 @@ pub fn enrich_ordinary_starter_slots(
         if offered.blocker.is_some() {
             continue;
         }
+        let rings = slot_rings(&offered.offer);
         for slot_id in &offered.available_slots {
             let Some(slot) = offered.offer.slots.get(slot_id) else {
                 continue;
             };
+            let ring = rings.get(slot_id).copied().unwrap_or(1);
             let site_env = env_items.and_then(|items| items.get(&slot.site_id));
             let biome_material = site_env.and_then(|e| e.get("material")).cloned();
             let chunk_coord = site_env.and_then(|e| e.get("chunk_coord")).cloned();
@@ -178,6 +275,10 @@ pub fn enrich_ordinary_starter_slots(
                 "offer_id": offer_id,
                 "offer_revision": offered.offer.revision,
                 "slot_id": slot.slot_id,
+                "ring": ring,
+                "unlocked_ring": offered.unlocked_ring,
+                "total_rings": offered.total_rings,
+                "pioneer_lease_ticks": offered.pioneer_lease_ticks,
                 "site_id": slot.site_id,
                 "factory_id": slot.factory_id,
                 "factory_kind": offered.offer.factory_kind,
@@ -234,8 +335,10 @@ fn self_starter_status_inner(state_dir: &Path, test_loopback: bool) -> Result<Va
             .or_else(|| ind.get("site_environments"))
             .cloned()
     });
-    let available_slots =
-        enrich_ordinary_starter_slots(&owner_industry.ordinary_starter, site_environments.as_ref());
+    let ordinary_starter = build_ordinary_starter_projection(
+        &owner_industry.ordinary_starter,
+        site_environments.as_ref(),
+    );
     Ok(json!({
         "api_revision": 1,
         "agent_id": owner_industry.owner.agent_id,
@@ -246,16 +349,7 @@ fn self_starter_status_inner(state_dir: &Path, test_loopback: bool) -> Result<Va
             "eligibility": starter_oc["eligibility"],
             "commit": starter_oc["commit"],
         },
-        "ordinary_starter": {
-            "world_binding": owner_industry.ordinary_starter.world_binding,
-            "eligible": owner_industry.ordinary_starter.eligible,
-            "blocker": owner_industry.ordinary_starter.blocker,
-            "owner_binding": owner_industry.ordinary_starter.owner_binding,
-            "owner_generation": owner_industry.ordinary_starter.owner_generation,
-            "claim": owner_industry.ordinary_starter.claim,
-            "available_slots": available_slots,
-            "offers": owner_industry.ordinary_starter.offers,
-        },
+        "ordinary_starter": ordinary_starter,
     }))
 }
 
@@ -713,6 +807,107 @@ mod tests {
         assert_eq!(unenriched.len(), 1);
         assert!(unenriched[0]["material"].is_null());
         assert!(unenriched[0]["pos_cm"].is_null());
+        assert_eq!(unenriched[0]["ring"], 1);
+    }
+
+    #[test]
+    fn ordinary_starter_projection_surfaces_frontier_rings_lease_and_public_micro_depots() {
+        let mut status = sample_starter_status();
+        {
+            let offered = status.offers.get_mut("offer.1").unwrap();
+            offered.unlocked_ring = 2;
+            offered.total_rings = 4;
+            offered.pioneer_lease_ticks = 300;
+            let tmpl = offered.offer.slots["slot.1"].clone();
+            offered.offer.slots.clear();
+            for idx in 1..=33 {
+                let mut slot = tmpl.clone();
+                slot.slot_id = format!("ordinary-starter-slot-{idx}");
+                slot.site_id = format!("ordinary-starter-site-{idx}");
+                slot.factory_id = format!("ordinary-starter-smelter-{idx}");
+                offered.offer.slots.insert(slot.slot_id.clone(), slot);
+            }
+            offered.available_slots = vec![
+                "ordinary-starter-slot-32".into(),
+                "ordinary-starter-slot-33".into(),
+            ];
+        }
+        status.claim = Some(
+            serde_json::from_value(json!({
+                "world_binding": "bound-world",
+                "owner_binding": "owner-1",
+                "owner_generation": 7,
+                "agent_id": "agent-1",
+                "offer_id": "offer.1",
+                "offer_revision": 2,
+                "offer_digest": "observed-digest-1",
+                "slot_id": "ordinary-starter-slot-1",
+                "site_id": "ordinary-starter-site-1",
+                "factory_id": "ordinary-starter-smelter-1",
+                "location_id": "yard.1",
+                "profile_id": "ordinary-industrial-starter-v1",
+                "profile_revision": 1,
+                "recipe_id": "recipe.smelter.iron_ingot",
+                "materials": { "iron_ore": 8 },
+                "electricity": 26,
+                "receipt": {
+                    "receipt_key": "rk-1",
+                    "request_id": "req-1",
+                    "actor_id": "agent-1",
+                    "command": {
+                        "kind": "Claim",
+                        "data": {
+                            "offer_id": "offer.1",
+                            "offer_revision": 2,
+                            "slot_id": "ordinary-starter-slot-1",
+                            "offer_digest": "observed-digest-1",
+                            "owner_binding": "owner-1",
+                            "owner_generation": 7
+                        }
+                    },
+                    "committed_at": 15
+                },
+                "lease_until_tick": 315
+            }))
+            .unwrap(),
+        );
+        let site_envs = json!({
+            "industry": {
+                "site_environments": {
+                    "items": {
+                        "civic-micro-depot-0": {
+                            "site_id": "civic-micro-depot-0",
+                            "location_id": "yard.1",
+                            "material": "metal",
+                            "chunk_coord": { "x": 0, "y": 0, "z": 0 },
+                            "pos_cm": { "x_cm": 500, "y_cm": 500, "z_cm": 0 },
+                            "is_micro_depot": true
+                        },
+                        "ordinary-starter-site-33": {
+                            "site_id": "ordinary-starter-site-33",
+                            "location_id": "yard.1",
+                            "material": "carbon",
+                            "chunk_coord": { "x": 1, "y": 11, "z": 0 },
+                            "is_micro_depot": false
+                        }
+                    }
+                }
+            }
+        });
+        let proj = build_ordinary_starter_projection(&status, Some(&site_envs));
+        assert_eq!(proj["unlocked_ring"], 2);
+        assert_eq!(proj["total_rings"], 4);
+        assert_eq!(proj["pioneer_lease_ticks"], 300);
+        assert_eq!(proj["lease_until_tick"], 315);
+        assert_eq!(proj["available_slots"][0]["ring"], 1);
+        assert_eq!(proj["available_slots"][1]["ring"], 2);
+        assert_eq!(proj["available_slots"][1]["material"], "carbon");
+        assert_eq!(proj["public_micro_depots"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            proj["public_micro_depots"][0]["site_id"],
+            "civic-micro-depot-0"
+        );
+        assert_eq!(proj["public_micro_depots"][0]["is_micro_depot"], true);
     }
 
     #[test]
