@@ -60,7 +60,24 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
             .module_states
             .contains_key(M4_SUBSURFACE_DISCOVERY_STATE_KEY)
     );
-    assert!(world.journal().len() < 32);
+    assert_eq!(
+        world
+            .journal()
+            .events
+            .iter()
+            .filter(|ev| matches!(
+                &ev.body,
+                WorldEventBody::ModuleStateUpdated(u) if u.module_id == M4_SPATIAL_BEACON_STATE_KEY
+            ))
+            .count(),
+        1
+    );
+    assert!(
+        oasis7_world_state::codec::journal_cbor(world.journal())
+            .unwrap()
+            .len()
+            < 256 * 1024
+    );
     assert!(World::from_snapshot(world.snapshot(), world.journal().clone()).is_ok());
 
     let mut active_subsurface = World::new();

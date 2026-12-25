@@ -2,7 +2,7 @@
 use oasis7_agent_api::spatial_beacon::{
     FRAGMENT_MATERIAL_TABLE_MANIFEST_VERSION as MANIFEST_VER,
     FragmentMaterialKind::{self, Carbon, Metal, Silicate},
-    SiteFragmentEnvironmentBindingV1,
+    M4_SPATIAL_BEACON_STATE_KEY, SiteFragmentEnvironmentBindingV1,
 };
 use oasis7_agent_api::world_action::{
     Action, GeoPos, MaterialLedgerId, ORDINARY_STARTER_FACTORY_KIND as SMELTER_KIND,
@@ -17,10 +17,12 @@ use oasis7_agent_api::world_quote::{
     progression_factory_construction_electricity_cost as pwr_cost,
 };
 use oasis7_runtime::{
-    FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1, FactoryProfileV1,
+    DomainEvent, FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1, FactoryProfileV1,
     FactorySiteAuthorityV1, LocationAnchorV1, STARTER_ASSEMBLER_FACTORY_ID as ASSEMBLER_KIND,
-    World, default_progression_mining_recipe_profiles, default_progression_vein_material_profiles,
+    World, WorldEvent, WorldEventBody, default_progression_mining_recipe_profiles,
+    default_progression_vein_material_profiles,
 };
+use oasis7_wasm_abi::ModuleStateUpdate;
 use oasis7_world_state::subsurface_discovery::{
     M4_SUBSURFACE_DISCOVERY_STATE_KEY, SubsurfaceDiscoveryRuleVersionV1,
     derive_subsurface_discovery_slot,
@@ -118,14 +120,6 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
     world
         .step()
         .map_err(|error| format!("starter supplier registration: {error:?}"))?;
-    world
-        .set_location_anchor(LocationAnchorV1 {
-            location_id: LOCATION_ID.into(),
-            active: true,
-            authority_revision: 1,
-            effective_at: world.state().time,
-        })
-        .map_err(|error| format!("starter public location: {error:?}"))?;
     for p in default_progression_vein_material_profiles() {
         if !world.state().material_profiles.contains_key(&p.kind) {
             world
@@ -148,8 +142,82 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
         ("thermal-power", THERMAL_KIND, cost(THERMAL_KIND)?),
         ("assembler", ASSEMBLER_KIND, CONSTRUCTION_POWER),
     ];
-    let mut snap = world.snapshot();
+    let mut slots = Vec::with_capacity(SLOT_COUNT);
+    for index in 1..=SLOT_COUNT {
+        let input = OrdinaryStarterSlotInputV1 {
+            slot_id: format!("ordinary-starter-slot-{index}"),
+            site_id: format!("ordinary-starter-site-{index}"),
+            factory_id: format!("ordinary-starter-smelter-{index}"),
+        };
+        let (_, _, veins) = parcel_biome(index);
+        let site_l = MaterialLedgerId::site(&input.site_id);
+        for (vk, amt) in veins {
+            world
+                .set_ledger_material_balance(site_l.clone(), vk, amt)
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        for (role, kind, _) in facilities {
+            let factory_id = parcel_facility_id(role, index);
+            let spec = builtin_or_progression_factory_spec(kind, &factory_id)
+                .ok_or("starter canonical factory unavailable")?;
+            world
+                .upsert_factory_profile(FactoryProfileV1 {
+                    factory_id,
+                    tier: spec.tier,
+                    recipe_slots: spec.recipe_slots,
+                    tags: spec.tags,
+                })
+                .map_err(|error| format!("starter factory profile: {error:?}"))?;
+        }
+        slots.push(input);
+    }
+    let (materials, recipe_electricity, _) = world
+        .state()
+        .ordinary_starter_package_for_batches(INPUT_BATCHES)
+        .map_err(|error| format!("starter complete recipe inputs: {error:?}"))?;
+    let count = i64::try_from(SLOT_COUNT).map_err(|_| "starter slot count overflow")?;
+    let mut supplier_materials = BTreeMap::new();
+    for (material, per_claim) in materials {
+        let total = per_claim
+            .checked_mul(count)
+            .ok_or("starter material total overflow")?;
+        world
+            .set_ledger_material_balance(MaterialLedgerId::agent(SUPPLIER_ID), &material, total)
+            .map_err(|error| format!("starter supplier material: {error:?}"))?;
+        supplier_materials.insert(material, total);
+    }
+    let supplier_electricity = recipe_electricity
+        .checked_add(CONSTRUCTION_POWER)
+        .and_then(|per_claim| per_claim.checked_mul(count))
+        .ok_or("starter electricity total overflow")?;
+    world
+        .set_agent_resource_balance(SUPPLIER_ID, ResourceKind::Electricity, supplier_electricity)
+        .map_err(|error| format!("starter supplier electricity: {error:?}"))?;
+    world
+        .set_location_anchor(LocationAnchorV1 {
+            location_id: LOCATION_ID.into(),
+            active: true,
+            authority_revision: 1,
+            effective_at: world.state().time,
+        })
+        .map_err(|error| format!("starter public location: {error:?}"))?;
+
+    let snap = world.snapshot();
     let now = snap.state.time;
+    let mut journal = world.journal().clone();
+    let mut next_id = snap.last_event_id;
+    let mut push_tail = |body: WorldEventBody| -> Result<(), String> {
+        next_id = next_id
+            .checked_add(1)
+            .ok_or("starter genesis event id overflow")?;
+        journal.events.push(WorldEvent {
+            id: next_id,
+            time: now,
+            caused_by: None,
+            body,
+        });
+        Ok(())
+    };
     let mut spatial = snap
         .state
         .spatial_beacon_registry()
@@ -174,30 +242,10 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
         h.update(site_id.as_bytes());
         u64::from_le_bytes(h.finalize().as_bytes()[..8].try_into().unwrap_or_default())
     };
-    snap.state.factory_site_authorities.insert(
-        CIVIC_MICRO_DEPOT_SITE_ID.into(),
-        FactorySiteAuthorityV1 {
-            site_id: CIVIC_MICRO_DEPOT_SITE_ID.into(),
-            location_id: LOCATION_ID.into(),
-            owner_agent_id: SUPPLIER_ID.into(),
-            authorized_agent_ids: vec![SUPPLIER_ID.into()],
-            chunk_ready: true,
-            active: true,
-            authority_revision: 1,
-            registered_at: now,
-        },
-    );
-    let mut slots = Vec::with_capacity(SLOT_COUNT);
-    for index in 1..=SLOT_COUNT {
-        let input = OrdinaryStarterSlotInputV1 {
-            slot_id: format!("ordinary-starter-slot-{index}"),
-            site_id: format!("ordinary-starter-site-{index}"),
-            factory_id: format!("ordinary-starter-smelter-{index}"),
-        };
-        snap.state.factory_site_authorities.insert(
-            input.site_id.clone(),
-            FactorySiteAuthorityV1 {
-                site_id: input.site_id.clone(),
+    push_tail(WorldEventBody::Domain(
+        DomainEvent::FactorySiteAuthorityUpdated {
+            authority: FactorySiteAuthorityV1 {
+                site_id: CIVIC_MICRO_DEPOT_SITE_ID.into(),
                 location_id: LOCATION_ID.into(),
                 owner_agent_id: SUPPLIER_ID.into(),
                 authorized_agent_ids: vec![SUPPLIER_ID.into()],
@@ -206,14 +254,59 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
                 authority_revision: 1,
                 registered_at: now,
             },
-        );
-        let (material, chunk_coord, veins) = parcel_biome(index);
+        },
+    ))?;
+    spatial.site_environments.insert(
+        CIVIC_MICRO_DEPOT_SITE_ID.into(),
+        SiteFragmentEnvironmentBindingV1 {
+            site_id: CIVIC_MICRO_DEPOT_SITE_ID.into(),
+            location_id: LOCATION_ID.into(),
+            fragment_id: Some("civic-micro-depot-fragment-0".into()),
+            material: Metal,
+            chunk_coord: ChunkCoord { x: 0, y: 0, z: 0 },
+            is_micro_depot: true,
+            manifest_version: MANIFEST_VER,
+        },
+    );
+    if let Some(rv) = subsurface_rv
+        && !subsurface.slots.contains_key(CIVIC_MICRO_DEPOT_SITE_ID)
+        && let Some(sub_slot) = derive_subsurface_discovery_slot(
+            site_seed(
+                CIVIC_MICRO_DEPOT_SITE_ID,
+                rv.active_manifest_version().unwrap_or(MANIFEST_VER),
+            ),
+            CIVIC_MICRO_DEPOT_SITE_ID,
+            Metal,
+            rv,
+        )
+    {
+        subsurface
+            .slots
+            .insert(CIVIC_MICRO_DEPOT_SITE_ID.into(), sub_slot);
+    }
+    for (index, input) in slots.iter().enumerate() {
+        let parcel_idx = index + 1;
+        push_tail(WorldEventBody::Domain(
+            DomainEvent::FactorySiteAuthorityUpdated {
+                authority: FactorySiteAuthorityV1 {
+                    site_id: input.site_id.clone(),
+                    location_id: LOCATION_ID.into(),
+                    owner_agent_id: SUPPLIER_ID.into(),
+                    authorized_agent_ids: vec![SUPPLIER_ID.into()],
+                    chunk_ready: true,
+                    active: true,
+                    authority_revision: 1,
+                    registered_at: now,
+                },
+            },
+        ))?;
+        let (material, chunk_coord, _) = parcel_biome(parcel_idx);
         spatial.site_environments.insert(
             input.site_id.clone(),
             SiteFragmentEnvironmentBindingV1 {
                 site_id: input.site_id.clone(),
                 location_id: LOCATION_ID.into(),
-                fragment_id: Some(format!("ordinary-starter-fragment-{index}")),
+                fragment_id: Some(format!("ordinary-starter-fragment-{parcel_idx}")),
                 material,
                 chunk_coord,
                 is_micro_depot: false,
@@ -234,31 +327,11 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
         {
             subsurface.slots.insert(input.site_id.clone(), sub_slot);
         }
-        let ledger = snap
-            .state
-            .material_ledgers
-            .entry(MaterialLedgerId::site(&input.site_id))
-            .or_default();
-        for (vk, amt) in veins {
-            ledger.insert(vk.into(), amt);
-        }
         for (role, kind, electricity_amount) in facilities {
-            let factory_id = parcel_facility_id(role, index);
-            let spec = builtin_or_progression_factory_spec(kind, &factory_id)
-                .ok_or("starter canonical factory unavailable")?;
-            snap.state.factory_profiles.insert(
-                factory_id.clone(),
-                FactoryProfileV1 {
-                    factory_id: factory_id.clone(),
-                    tier: spec.tier,
-                    recipe_slots: spec.recipe_slots,
-                    tags: spec.tags,
-                },
-            );
-            snap.state
-                .apply_factory_construction_power_profile_updated(
-                    &FactoryConstructionPowerProfileV1 {
-                        factory_id,
+            push_tail(WorldEventBody::Domain(
+                DomainEvent::FactoryConstructionPowerProfileUpdated {
+                    profile: FactoryConstructionPowerProfileV1 {
+                        factory_id: parcel_facility_id(role, parcel_idx),
                         factory_kind: kind.into(),
                         source_module_id: None,
                         electricity_amount,
@@ -266,20 +339,25 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
                         authority_revision: 1,
                         active: true,
                     },
-                )
-                .map_err(|error| format!("starter construction power: {error:?}"))?;
+                },
+            ))?;
         }
-        slots.push(input);
     }
-    let _ = snap.state.store_spatial_beacon_registry(&spatial);
+    let mut spatial_scratch = snap.state.clone();
+    let spatial_bytes = spatial_scratch.store_spatial_beacon_registry(&spatial);
+    push_tail(WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+        module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
+        trace_id: format!("bind-site-fragment-env-frontier-batch-{now}"),
+        state: spatial_bytes,
+    }))?;
     if let Some(rv) = subsurface_rv {
         subsurface.rule_version = rv;
-        snap.state.module_states.insert(
-            M4_SUBSURFACE_DISCOVERY_STATE_KEY.into(),
-            subsurface.encode_bytes(),
-        );
+        push_tail(WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+            module_id: M4_SUBSURFACE_DISCOVERY_STATE_KEY.into(),
+            trace_id: format!("subsurface-seed-frontier-batch-{now}"),
+            state: subsurface.encode_bytes(),
+        }))?;
     }
-    let journal = world.journal().clone();
     *world = if let Some(auth) = world.devlocal_participant_authority().cloned() {
         World::from_snapshot_with_devlocal_participant_authority(snap, journal, auth)
     } else {
@@ -289,40 +367,7 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
             world.release_security_policy().clone(),
         )
     }
-    .map_err(|error| format!("starter genesis batch snapshot: {error:?}"))?;
-    world
-        .bind_site_fragment_environment(SiteFragmentEnvironmentBindingV1 {
-            site_id: CIVIC_MICRO_DEPOT_SITE_ID.into(),
-            location_id: LOCATION_ID.into(),
-            fragment_id: Some("civic-micro-depot-fragment-0".into()),
-            material: Metal,
-            chunk_coord: ChunkCoord { x: 0, y: 0, z: 0 },
-            is_micro_depot: true,
-            manifest_version: MANIFEST_VER,
-        })
-        .map_err(|e| format!("starter civic micro-depot environment: {e:?}"))?;
-    let (materials, recipe_electricity, _) = world
-        .state()
-        .ordinary_starter_package_for_batches(INPUT_BATCHES)
-        .map_err(|error| format!("starter complete recipe inputs: {error:?}"))?;
-    let count = i64::try_from(SLOT_COUNT).map_err(|_| "starter slot count overflow")?;
-    let mut supplier_materials = BTreeMap::new();
-    for (material, per_claim) in materials {
-        let total = per_claim
-            .checked_mul(count)
-            .ok_or("starter material total overflow")?;
-        world
-            .set_ledger_material_balance(MaterialLedgerId::agent(SUPPLIER_ID), &material, total)
-            .map_err(|error| format!("starter supplier material: {error:?}"))?;
-        supplier_materials.insert(material, total);
-    }
-    let supplier_electricity = recipe_electricity
-        .checked_add(CONSTRUCTION_POWER)
-        .and_then(|per_claim| per_claim.checked_mul(count))
-        .ok_or("starter electricity total overflow")?;
-    world
-        .set_agent_resource_balance(SUPPLIER_ID, ResourceKind::Electricity, supplier_electricity)
-        .map_err(|error| format!("starter supplier electricity: {error:?}"))?;
+    .map_err(|error| format!("starter genesis batch replay: {error:?}"))?;
     world
         .step()
         .map_err(|error| format!("starter inventory boundary: {error:?}"))?;
