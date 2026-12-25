@@ -18,7 +18,7 @@ use crate::cache_archive_tar::{
     verify_tar_record_termination, write_tar_padding, write_tar_record_termination,
 };
 use crate::cargo_target_fs::{batch_sha256_regular_files, file_stat_snapshot};
-use crate::sha256::{Sha256, digest_to_hex, sha256_hex};
+use crate::sha256::sha256_hex;
 use crate::json_lite::{JsonValue, parse_json_strict};
 use crate::workspace_cache::to_python_sorted_json;
 use crate::workspace_cache_units::validate_cache_rel_path;
@@ -703,6 +703,8 @@ pub(crate) fn unpack_workspace_archive_verified(
         let mut verified_files: BTreeMap<String, cargo_target_restore::VerifiedFileMeta> =
             BTreeMap::new();
         let mut releaser = linux_page_cache::LaggedPageCacheReleaser::new();
+        let mut pending_verify: Vec<cache_archive_fadvise::PendingCompactVerify> = Vec::new();
+        let mut pending_verify_bytes: u64 = 0;
 
         for (index, (name, expected)) in parsed.files.iter().enumerate() {
             let out_p = safe_target_child(&target_root, name)?;
@@ -733,7 +735,6 @@ pub(crate) fn unpack_workspace_archive_verified(
                     "workspace archive member differs from the bounded manifest size".to_string(),
                 );
             }
-            let mut hasher = compact.then(Sha256::new);
             let out_f = {
                 let out_f = OpenOptions::new()
                     .write(true)
@@ -748,9 +749,6 @@ pub(crate) fn unpack_workspace_archive_verified(
                     let chunk =
                         usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
                     read_exact_or_truncated(&mut stdout, &mut buf[..chunk])?;
-                    if let Some(ref mut h) = hasher {
-                        h.update(&buf[..chunk]);
-                    }
                     writer
                         .write_all(&buf[..chunk])
                         .map_err(|e| format!("write error: {e}"))?;
@@ -760,13 +758,9 @@ pub(crate) fn unpack_workspace_archive_verified(
                     .into_inner()
                     .map_err(|e| format!("write flush error: {}", e.error()))?
             };
-            if let Some(h) = hasher {
-                let actual_sha = digest_to_hex(&h.finalize());
-                if Some(actual_sha.as_str()) != expected.sha256.as_deref() {
-                    return Err("compact archive payload checksum mismatch".to_string());
-                }
+            if !compact {
+                apply_mode(&out_p, expected.mode)?;
             }
-            apply_mode(&out_p, expected.mode)?;
             set_handle_mtime(
                 &out_p,
                 &out_f,
@@ -784,11 +778,37 @@ pub(crate) fn unpack_workspace_archive_verified(
                     mode: expected.mode,
                 },
             );
-            releaser.record_written(out_p, &out_f, hdr_size);
+            if compact {
+                linux_page_cache::LaggedPageCacheReleaser::kick_writeback(&out_f, hdr_size);
+                drop(out_f);
+                pending_verify.push((
+                    out_p,
+                    expected.sha256.clone(),
+                    meta.dev(),
+                    meta.ino(),
+                    hdr_size,
+                    expected.mode,
+                ));
+                pending_verify_bytes = pending_verify_bytes.saturating_add(hdr_size);
+                if pending_verify_bytes >= cache_archive_fadvise::COMPACT_VERIFY_BATCH_BYTES {
+                    cache_archive_fadvise::flush_compact_verify_batch(
+                        &mut pending_verify,
+                        &mut pending_verify_bytes,
+                        &releaser,
+                    )?;
+                }
+            } else {
+                releaser.record_written(out_p, &out_f, hdr_size);
+            }
             let pad = read_checked_tar_padding(&mut stdout, hdr_size)?;
             consumed += (TAR_BLOCKSIZE as u64) + hdr_size + pad;
         }
 
+        cache_archive_fadvise::flush_compact_verify_batch(
+            &mut pending_verify,
+            &mut pending_verify_bytes,
+            &releaser,
+        )?;
         verify_tar_record_termination(&mut stdout, consumed)?;
         releaser.finish();
 
