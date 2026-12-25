@@ -298,11 +298,16 @@ Viewer、pure API 和适用 Agent 可以采用不同呈现，但必须对目标�
 
 本节将 §6 的公共方案收敛为首版实施合同，承接原 [REQ-FIRST-INDUSTRIAL-001](first-session-and-continuation.prd.md#req-first-industrial-001) 至 [REQ-FIRST-INDUSTRIAL-008](first-session-and-continuation.prd.md#req-first-industrial-008)；它不声明下面的接口已经交付。实现、受测版本和仍未满足的条件由消费 PR 与 #6042 记录。
 
-### 10.1 一个有限公共方案
+### 10.1 统一创世的有限边疆储备与滚动扩环
 
-首版采用世界初始化发布的 `ordinary-industrial-starter-v1` 方案。世界须先发布固定的场地清单、有效 location anchor、建设类型和公开供应账户，并向供应账户一次性投入有来源的有限库存；没有这些事实的世界返回未提供该方案。普通请求只消费已发布库存，不能触发补货或为申请者调用 bootstrap setter。
+Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502；O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51；O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636；O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2。
 
-首个支持的初始化是显式 DevLocal 技术试玩世界：`initialize-preview-world --ordinary-starter ordinary-industrial-starter-v1`（可独立运行，也可与显式 `--profile devlocal-provider-v1` 组合于同一技术预览世界，并可配有限 `ecosystem_pool` 预算支撑 `ClaimStarterOc`；两者分属公开有限供应账户与预分配演示主体，账本与资格完全隔离）。基础固定池支持 8–32 个编号拓荒地块（parcel/slot），每个地块绑定独立的 `SiteFragmentEnvironment`（权威 `chunk_coord` 及派生只读空间坐标，按近环 `metal` 铁脊、中环 `carbon` 碳盆、外环 `silicate` 硅铜哨站三类互补矿脉生态位分布有限 `fragment_*_vein` 矿脉）与归属该 slot 的独立设施实例档案族（首期 `Smelter MK1` 及受个人首产物里程碑解锁的 `Radiation Power MK1`、`Miner MK1`、`Carbon Thermal Power MK1`、`Assembler MK1` 建造电力与工厂 profile）。每座 Smelter 建设电力为 10（`StartOnlySink`）；紧凑可玩生存配比按同一版本真实建设义务与 **5 批** canonical 铁锭配方（产出 `15 iron_ingot`，总计 `10 + 5 × 8 = 50` 电力）核足——玩家炼完 5 批后须利用 `Radiation Power MK1` 的 `0` 建设电耗特性（`6 iron_ingot`）先手恢复持续电力（`+12/tick`），再投入 `8 iron_ingot + 4 电力` 建成 `Miner MK1` 达成 `positive_net_self_sustaining` 自循环（保留既有 2 批最小首产单测 fixture 的兼容能力）。供应账户总库存恰等于已发布槽位数乘以单份完整义务。有限库存与固定初始化方案进入 genesis artifact；genesis identity 确定后，初始化器绑定世界并发布 offer，之后才开放服务。重复启动只验原结果，不能补货。普通主体入场仍须既有正式 participant policy/identity 配置，供给初始化不授予该权限，也不创建玩家账号或预置个人资产；采用范围不扩张到未经声明的其他正式部署。
+多人持续世界不存在单机式的“是否开启新手池”可选项：世界采用创世一次性封印并发布的 `ordinary-industrial-starter-v1` **World Frontier Reserve（世界边疆储备）**。世界须在创世时固定场地清单、有效 location anchor、Ring-0 公共微仓、建设类型和公开供应账户，并向供应账户与 `ecosystem_pool` 一次性投入有来源的有限储备；没有这些事实的合成测试 fixture 仍返回未提供该方案，普通请求只消费已发布库存，不能触发印钞补货或为申请者调用 bootstrap setter。
+
+显式 DevLocal 技术试玩与多人预览世界初始化入口 `initialize-preview-world` **无条件**初始化统一的多人边疆拓扑（移除 `--ordinary-starter` 可选模式分裂；默认 hardened public-read 入口与显式 `--profile devlocal-provider-v1` 均包含同一有限公共边疆储备与 `(SLOT_COUNT + provider) × 100_000_000` 原子单位的有限 `ecosystem_pool` starter OC 预算，公开有限供应账户与预分配演示主体的账本和资格完全隔离）：
+1. **Ring-0 公共微仓（`civic-micro-depot-0`）**：锚定于 `(0, 0, 0)`（`is_micro_depot = true`），由系统供应主体持有公共站点标识，供各环玩家与 Agent 同址投递或成交 `SiteBeacon` 区域订单。
+2. **四环同心滚动边疆（`4` Rings × `32` Parcels = `128` 编号拓荒地块）**：单份公开方案支持上限 `128` 个编号拓荒地块（按编号顺序每 `32` 槽划分为 `Ring 1..=4`；保留既有 `1..=32` 槽单测样本兼容）。每个地块绑定独立的 `SiteFragmentEnvironment`（权威径向 `chunk_coord` 及派生只读空间坐标，按 `metal` 铁脊、`carbon` 碳盆、`silicate` 硅铜哨站三类互补矿脉生态位分布有限 `fragment_*_vein` 矿脉，且 `Ring 1..=4` 矿脉储量按 `1.00x / 1.25x / 1.50x / 1.75x` 逐环递增以形成外环富矿采掘与内环深加工的自然比较优势贸易）与归属该 slot 的独立五类设施实例档案族（首期 `Smelter MK1` 及受个人首产物里程碑解锁的 `Radiation Power MK1`、`Miner MK1`、`Carbon Thermal Power MK1`、`Assembler MK1` 建造电力与工厂 profile）。
+3. **平等独立首厂立足与相邻滚动扩环**：无论第 1 名还是第 33+ 名新入场主体，均享有完全相同的 `1-per-owner` 独立首厂生存配比——每座 Smelter 建设电力为 `10`（`StartOnlySink`），按同一版本真实建设义务与 **5 批** canonical 铁锭配方（产出 `15 iron_ingot`，总计 `10 + 5 × 8 = 50` 电力）核足；玩家炼完 5 批后利用 `Radiation Power MK1` 的 `0` 建设电耗特性（`6 iron_ingot`）先手恢复持续电力（`+12/tick`），再投入 `8 iron_ingot + 4 电力` 建成 `Miner MK1` 达成 `positive_net_self_sustaining` 自循环（保留既有 2 批最小首产单测 fixture 的兼容能力）。创世默认仅开放最靠近中心的 **`Ring 1`**（`slots 1..=32`）以保持早期人口空间聚拢；当当前已解锁环的剩余可用槽位数（计入已按 §10.2 守恒回收的过期未建厂槽位后）**`< 4`** 且仍有未解锁储备环时，权威状态读取与 `Claim` 准入确定性自动解锁下一相邻外环（`Ring 2` → `Ring 3` → `Ring 4`），禁止跳过尚未达到饱和阈值的内环提前挑拣外环富矿地块。供应账户创世总库存恰等于储备总槽位数（`128`）乘以单份完整义务，全生命周期满足 `创世总储备 == 供应账户当前余量 + 活跃已领及在途已转化消耗` 的严格守恒。有限库存与固定初始化方案进入 genesis artifact；genesis identity 确定后，初始化器绑定世界并发布 offer，之后才开放服务。重复启动只验原结果，不能补货。普通主体入场仍须既有正式 participant policy/identity 配置，供给初始化不授予该权限，也不创建玩家账号或预置个人资产；采用范围不扩张到未经声明的其他正式部署。
 
 已发布方案的世界绑定必须在后续真实提交和重启中保持，即使该世界尚未启用 participant 管理。执行器只从已核验的持久世界恢复原 genesis/chain 身份；缺失或与方案不一致时拒绝启动，不重新绑定方案或授予入场权限。
 
@@ -310,19 +315,23 @@ Viewer、pure API 和适用 Agent 可以采用不同呈现，但必须对目标�
 
 供应方使用独立系统主体的材料账本与真实电力余额。方案提供 canonical Smelter 的全部建材、已声明批次（默认紧凑自循环为 5 批，最小首产样本为 2 批）canonical 铁锭配方的原料，以及明确发布的建设和生产电力额度。每个 slot 的实际 factory ID 预先绑定与 kind 相符的有效 factory profile 和 construction power profile，其 revision 纳入方案；建设电力不能由 `base_power_draw` 推算。包内容按该版本的真实建设义务及已声明批次生产的完整 `effective_consume` / 电力义务核足，适用 product profile 的 maintenance sink 计入实际投入。条件或供给不足时不发布正向可达承诺。建材、输入与电力的数量、来源和当前余量是同一版本方案的权威内容；显示、扣账和测试使用这份内容，不由 Viewer 重算另一个礼包。材料先进入领取者的合法消费账本；进入厂址输入账本的转移另有正式动作与回执。首版不发放铁锭、已建成工厂或首产物里程碑。
 
-领取采用一次性配额：同一世界创生身份下，每个稳定 owner binding 至多成功领取一份。该限制不随 request、Task、执行端或凭据代数改变而重置，也不因更换 Agent 获得第二份。资格来自正式 participant 登记和当前 owner 证明，不能要求旧 starter OC 领取记录，也不能把可制造 Agent 当作新的普通账号资格。方案不自动给予动作代办授权。
+领取采用一次性活跃配额：同一世界创生身份下，每个稳定 owner binding 至多持有一份活跃（未被过期回收）的拓荒领取。该限制不随 request、Task、执行端或凭据代数改变而重置，也不因更换 Agent 获得第二份。资格来自正式 participant 登记和当前 owner 证明，不能要求旧 starter OC 领取记录，也不能把可制造 Agent 当作新的普通账号资格。方案不自动给予动作代办授权。
 
-首版使用当前世界已有的 site/location 使用授权和独立建设许可。它不出售永久土地，也不承诺当前 authority 未实现的租期；许可当前有效、失效后的限制及已提交义务均按原专业合同处理。每个已领取 slot 绑定实际 site 与归属该地块的独立 factory 实例族，工厂类型沿 canonical / progression catalog，实例不能使用全世界共享的固定 ID。
+首版将限时拓荒开发优先机会（[REQ-WR-FI-002](frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-002)）与建成首厂后的独立地点使用权（tenure）清晰切割：领取仅授予绑定具体场地与首厂实例的**限时拓荒建设租约**，首厂建成后才确认为长期有效的站点建设与生产使用权。每个已领取 slot 绑定实际 site 与归属该地块的独立 factory 实例族，工厂类型沿 canonical / progression catalog，实例不能使用全世界共享的固定 ID。
 
-### 10.2 领取、恢复与结果隔离
+### 10.2 领取、场地建设托管、限时租约回收与结果隔离
 
-公开读取至少包含方案/世界/规则版本、slot、供应主体、领取资格与限制、确切投入与到账目标、当前主要 blocker，以及可执行领取入口。读取没有预留或发放效果。领取携带所确认的方案与 slot 版本、当前普通主体及原请求身份；owner 证明来自正式验签，不能相信客户端填写的 owner 字段。
+公开读取至少包含方案/世界/规则版本、当前已解锁环（`unlocked_ring` / `total_rings`）、拓荒建设租约时长（`pioneer_lease_ticks`）、当前已解锁环内可用 slot、供应主体、领取资格与限制、确切投入与到账目标、当前主要 blocker，以及可执行领取入口。读取没有预留或发放效果。领取携带所确认的方案与 slot 版本、当前普通主体及原请求身份；owner 证明来自正式验签，不能相信客户端填写的 owner 字段。
 
-一次领取在同一权威提交中完成供应扣账、个人到账、slot 占用、地点/建设授权和稳定 owner 的领取记录；任一条件失败则全部拒绝。请求准备投影、真实安装、增量持久化和 journal replay 必须给出相同状态根。供应不足、竞争失去 slot、资格变化、旧版本或锚点失效不能留下部分到账或部分授权。
+一次领取在同一权威提交中完成供应扣账、个人到账、slot 占用、地点/建设授权、稳定 owner 的领取记录以及 **`lease_until_tick = committed_at + 300`**（`ORDINARY_STARTER_PIONEER_LEASE_TICKS = 300`）的拓荒建设租约登记；任一条件失败则全部拒绝。请求准备投影、真实安装、增量持久化和 journal replay 必须给出相同状态根。供应不足、请求未解锁外环、竞争失去 slot、资格变化、旧版本或锚点失效不能留下部分到账或部分授权。
 
-相同 actor/request 和内容回读同一结果；相同请求改内容返回冲突。换 request 不能绕过成功领取记录；重启不能补发。收到提交接受还不等于领取、建厂或生产已完成，原件未知时只查询原身份。领取不锁定后续建厂/生产成功：它们仍分别重验权限、材料、电力和当前条件。
+为同时防范批量建号套现（Sybil liquidation）与死号永久圈地（zombie squatting），未建成首厂的拓荒租约执行**场地绑定建设托管（Site-Bound Construction Escrow）与确定性守恒回收**：
+1. **首厂建成前的建设托管锁**：在领取记录绑定的首厂 `claim.factory_id`（`Smelter MK1`）尚未建成（`!factories.contains_key(&claim.factory_id)`）且无该首厂的在途建造（`pending_factory_builds`）期间，该领取处于未确认 tenure 的建设托管态——Runtime 准入严格拒绝涉及该主体或托管站点账本的 `TransferMaterial`、`SiteBeacon` 挂单/吃单、非 `(claim.site_id, claim.factory_id)` 的其他 `BuildFactory` 以及非系统 `WorldRule` 资源扣减（`MoveAgent` 零电耗零物料不受影响）；若当前 tick 已超过 `lease_until_tick`（`now > lease_until_tick`），逾期的首厂 `BuildFactory` 亦立即拒绝（`pioneer_lease_expired`），确保建设启动窗口与逾期回收窗口严格互斥。一旦首厂 `claim.factory_id` 在租期内启动并建成，建设托管锁立即解除，地点使用权（tenure）独立确立，后续逾期不再追溯收回，主体可自由搬料、排产、扩建与参与信标贸易。
+2. **`300` Tick 逾期未建厂确定性守恒回收**：若 `now > lease_until_tick` 且 `claim.factory_id` 既未建成也无在途建造，建设托管不变量保证 `100%` 的 `claim.materials` 仍在 `agent:<claimer>` 账本、`100%` 的 `claim.electricity` 仍在领取者电力余额中。Hot 与 Paged 自治世界规则生命周期（`action_id == 0`）在同一权威事务中将该份 `claim.materials` 与 `claim.electricity` 全额原路退回公开供应主体 `SUPPLIER_ID`、将 `site.owner_agent_id` 与授权列表重置回 `SUPPLIER_ID`（单调递增 `site.authority_revision` 以使旧缓存/租约失效，且不篡改原已发布 `offer_digest`）、停用该主体的过期 location 授权，并在原领取记录写入 `reclaimed_at = Some(now)`。回收完成后，该地块立即回归对应环的可用池供新入场主体申领；同时因原 owner 净留存资源为零，其活跃领取视为空，日后回流时仍可在当前开放环重新申领一份可用拓荒地块（不因曾超时掉线而永久丧失游戏开局资格）。
 
-后续首产物沿原 `starter-industrial-smelter-to-assembler-v1` / `production_only` 完成边界，按[工业内容的实例适用分支](../../game/gameplay/industrial-native-content-delivery.design.md#starter-and-initial-state-applicability)由普通方案记录显式绑定 owner、真实 factory 实例、配方、profile/revision 和结算原件。旧固定实例的历史样例保留其原有范围；全局里程碑或另一玩家的工厂、产物不能成为本人的完成事实。Assembler 仅为真实后继候选，首版不需要先建成它。
+相同 actor/request 和内容回读同一结果；相同请求改内容返回冲突。换 request 不能绕过活跃已领取记录；重启不能补发。收到提交接受还不等于领取、建厂或生产已完成，原件未知时只查询原身份。领取不锁定后续建厂/生产成功：它们仍分别重验权限、材料、电力、租期和当前条件。
+
+后续首产物沿原 `starter-industrial-smelter-to-assembler-v1` / `production_only` 完成边界，按[工业内容的实例适用分支](../../game/gameplay/industrial-native-content-delivery.design.md#starter-and-initial-state-applicability)由活跃（未回收）普通方案记录显式绑定 owner、真实 factory 实例、配方、profile/revision 和结算原件。旧固定实例的历史样例保留其原有范围；全局里程碑或另一玩家的工厂、产物不能成为本人的完成事实。Assembler 仅为真实后继候选，首版不需要先建成它。
 
 ### 10.3 同一普通主体贯通正式消费者
 

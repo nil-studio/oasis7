@@ -501,11 +501,11 @@ loopback endpoint 与 genesis 初始化 nonce；nonce 不选择模拟世界 seed
 
 创世摘要使用版本化域分离编码，绑定真实保留的初始状态/日志字节、初始化参数和节点派生
 服务公钥。初始化使用现有 canonical Runtime preset、实际 step 与原 NodeRuntime/execution
-driver，生成可验证 CAS、提交记录和 world proof；不写入测试能力、虚构资金、占位提交或
+driver，无条件封印并发布有限公共边疆储备（[World Frontier Reserve](../product/world-rules-core-gameplay/ordinary-account-first-factory-bootstrap.design.md#ordinary-starter-v1-contract)：`4 × 32 = 128` 个多生态位滚动边疆地块、Ring-0 公共微仓 `civic-micro-depot-0`、对应 `128` 份 5 批生存供应库存与 `(SLOT_COUNT + provider) × 100_000_000` 的有限 `ecosystem_pool` starter OC 预算，不设 `--ordinary-starter` 可选世界开关分裂），生成可验证 CAS、提交记录和 world proof；不写入测试能力、无上限印钞、占位提交或
 人为 finality。cognition 的 pending binding 和本地提交只证明该预览的初始化材料。
 
 Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39。显式
-`devlocal-provider-v1` 预览 profile 在同一个全新 staging 世界内，先安装操作员指定的
+`devlocal-provider-v1` 预览 profile 在同一个全新 staging 世界内，与上述无条件公共边疆储备并存（公开供应主体与预分配演示主体账本、资格完全隔离），先安装操作员指定的
 真实 local-test-provider WASM 与构建材料，再绑定 Runtime，走现有 DevLocal
 proof-bearing authority admission，形成有限 grant、allowance 和 provider invocation。
 仅该显式 fresh profile 在创建时选择已有 DevLocal release security policy；默认 public
@@ -514,11 +514,11 @@ preset 的 hardened policy、现有根与 Runtime 的 production 拒绝条件保
 owner 通过正常签名与 Runtime 验证安装 executor delegation。该 profile 不叠加 W3 的
 pristine-ledger funding，不使用测试 fixture 或直接编辑 snapshot/context。
 
-profile、WASM/build 摘要、Agent/owner、allowance、显式本地 finality marker 及生成的
+公共边疆储备承诺、可选 provider profile、WASM/build 摘要、Agent/owner、allowance、显式本地 finality marker 及生成的
 owner/executor 公钥全部进入创世与签名 receipt；本地 marker 不证明正式 BFT finality。
 首次真实 NodeRuntime commit 后才发布根目录。owner/executor 私钥、authority bundle 和
-Agent-scope consumer 环境只写入 0600 私有文件。默认入口仍只生成 public-read 材料。
-已存在根只能按原 profile/输入只读重验，不能补装 provider、自动续 grant 或重新签 receipt；
+Agent-scope consumer 环境只写入 0600 私有文件。默认入口仍只生成 public-read 消费材料（不预置个人玩家账号或委托密钥）。
+已存在根只能按原 profile/输入只读重验，不能补货、补装 provider、自动续 grant 或重新签 receipt；
 initializer source commitment 变化仍按原合同拒绝旧版本重跑，不能伪造旧 hash。
 
 输出在同文件系统的 0700 sibling staging 构建，文件和目录同步后通过 OS 原子 no-replace
