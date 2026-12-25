@@ -386,6 +386,10 @@ pub(super) const ACTION_TAGS: &[GeneratedActionTag] = &[
         index: 91,
         name: "RotateGovernanceBootstrapFinalityKeyV1",
     },
+    GeneratedActionTag {
+        index: 92,
+        name: "FundMainTokenTreasury",
+    },
 ];
 
 impl serde::Serialize for GeneratedActionTag {
@@ -514,7 +518,8 @@ fn action_serialize_bucket(action: &Action) -> ActionSerializeBucket {
         | Action::GovernRecipeProfile { .. }
         | Action::GovernFactoryProfile { .. }
         | Action::RotateGovernanceValidatorFinalityKeyV1 { .. }
-        | Action::RotateGovernanceBootstrapFinalityKeyV1 { .. } => ActionSerializeBucket::Tail,
+        | Action::RotateGovernanceBootstrapFinalityKeyV1 { .. }
+        | Action::FundMainTokenTreasury { .. } => ActionSerializeBucket::Tail,
     }
 }
 

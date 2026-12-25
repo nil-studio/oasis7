@@ -117,6 +117,7 @@ const LOCKED_ACTION_TAGS: &[(u32, &str)] = &[
     (89, "GovernFactoryProfile"),
     (90, "RotateGovernanceValidatorFinalityKeyV1"),
     (91, "RotateGovernanceBootstrapFinalityKeyV1"),
+    (92, "FundMainTokenTreasury"),
 ];
 
 #[derive(Debug)]
@@ -472,7 +473,7 @@ mod tests {
     #[test]
     fn rejects_variant_drift_and_unreviewed_serde_attributes() {
         let base = live_action_enum();
-        assert_eq!(extract_variants(&base).unwrap().len(), 92);
+        assert_eq!(extract_variants(&base).unwrap().len(), 93);
 
         let mut added = base.clone();
         let extra: ItemEnum =

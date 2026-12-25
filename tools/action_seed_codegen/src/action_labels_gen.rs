@@ -319,6 +319,11 @@ const LOCKED_ACTION_KIND_LABELS: &[(u32, &str, &str)] = &[
         "RotateGovernanceBootstrapFinalityKeyV1",
         "action.governance.rotate_bootstrap_finality_key_v1",
     ),
+    (
+        92,
+        "FundMainTokenTreasury",
+        "action.main_token.fund_treasury",
+    ),
 ];
 
 fn find_action_enum(source: &str) -> Result<ItemEnum, String> {
@@ -451,7 +456,7 @@ mod tests {
     #[test]
     fn rejects_variant_drift_for_action_kind_labels() {
         let base = live_action_enum();
-        assert_eq!(validate_action_labels(&base).unwrap().len(), 92);
+        assert_eq!(validate_action_labels(&base).unwrap().len(), 93);
 
         let mut added = base.clone();
         let extra: ItemEnum =

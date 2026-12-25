@@ -54,7 +54,7 @@ fn every_shared_action_roundtrips_inside_a_complete_runtime_envelope() {
         roundtrip(&RuntimePayloadProjectionV1::from_runtime_action(action));
         count += 1;
     });
-    assert_eq!(count, 92);
+    assert_eq!(count, 93);
 }
 
 #[test]

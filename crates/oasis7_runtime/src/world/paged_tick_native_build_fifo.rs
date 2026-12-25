@@ -188,6 +188,7 @@ where
                     | Action::InitializeMainTokenGenesis { .. }
                     | Action::ClaimMainTokenVesting { .. }
                     | Action::TransferMainToken { .. }
+                    | Action::FundMainTokenTreasury { .. }
                     | Action::ApplyMainTokenEpochIssuance { .. }
                     | Action::SettleMainTokenFee { .. }
                     | Action::BuyModuleArtifact { .. }

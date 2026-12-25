@@ -29,7 +29,7 @@ const SCALAR_TEXT_BYTES: usize = 1024;
 
 // Both ceilings are checked for every generated or local schema declaration
 // by the reader macros. A future schema expansion cannot silently exceed them.
-pub(super) const RULE_SCHEMA_BYTES: usize = 12_602;
+pub(super) const RULE_SCHEMA_BYTES: usize = 12732;
 pub(super) const SAFE_ALTERNATIVE_SCHEMA_BYTES: usize = 932;
 
 pub(super) const fn schema_words(names: &[&str]) -> usize {

@@ -239,7 +239,7 @@ mod legacy_action_abi_tests {
     use serde_json::{Value, json};
     use std::collections::{BTreeMap, BTreeSet};
 
-    const LABELS: [(&str, &str); 92] = [
+    const LABELS: [(&str, &str); 93] = [
         (
             "AcceptEconomicContract",
             "action.gameplay.accept_economic_contract",
@@ -298,6 +298,7 @@ mod legacy_action_abi_tests {
         ("EmitResourceTransfer", "action.emit_resource_transfer"),
         ("ExpandBodyInterface", "action.expand_body_interface"),
         ("FormAlliance", "action.gameplay.form_alliance"),
+        ("FundMainTokenTreasury", "action.main_token.fund_treasury"),
         (
             "GovernFactoryProfile",
             "action.economy.govern_factory_profile",
@@ -473,6 +474,16 @@ mod legacy_action_abi_tests {
         for sample in rotations["samples"].as_array().unwrap() {
             samples.push(serde_json::from_str(sample["wire_json"].as_str().unwrap()).unwrap());
         }
+        samples.push(json!({
+            "type": "FundMainTokenTreasury",
+            "data": {
+                "funding_id": "fund-001",
+                "funder_account_id": "oc:pk:funder",
+                "target_bucket_id": "ecosystem_pool",
+                "amount": 500,
+                "nonce": 1
+            }
+        }));
 
         let expected = BTreeMap::from(LABELS);
         let mut observed = BTreeSet::new();
@@ -529,7 +540,7 @@ mod legacy_action_abi_tests {
                 &wrong,
             ));
         }
-        assert_eq!(observed.len(), 92);
+        assert_eq!(observed.len(), 93);
     }
 
     #[test]
@@ -612,10 +623,18 @@ mod legacy_action_abi_tests {
             let wire = sample["wire_json"].as_str().unwrap();
             actions.push(serde_json::from_str(wire).unwrap());
         }
-        assert_eq!(actions.len(), 92);
+        actions.push(Action::FundMainTokenTreasury {
+            funding_id: "fund-001".into(),
+            funder_account_id: "oc:pk:funder".into(),
+            target_bucket_id: "ecosystem_pool".into(),
+            amount: 500,
+            nonce: 1,
+            memo: None,
+        });
+        assert_eq!(actions.len(), 93);
         assert_eq!(
             super::generated_action_kind_labels::ACTION_KIND_LABELS.len(),
-            92
+            93
         );
 
         let mut seen = std::collections::BTreeSet::new();
@@ -629,6 +648,6 @@ mod legacy_action_abi_tests {
                 "duplicate action label: {generated}"
             );
         }
-        assert_eq!(seen.len(), 92);
+        assert_eq!(seen.len(), 93);
     }
 }

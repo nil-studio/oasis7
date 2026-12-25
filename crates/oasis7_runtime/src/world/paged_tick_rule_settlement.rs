@@ -351,6 +351,7 @@ where
             | Action::InitializeMainTokenGenesis { .. }
             | Action::ClaimMainTokenVesting { .. }
             | Action::TransferMainToken { .. }
+            | Action::FundMainTokenTreasury { .. }
             | Action::ApplyMainTokenEpochIssuance { .. }
             | Action::SettleMainTokenFee { .. } => {
                 self.publish_monetary(front, settled, maximum)?

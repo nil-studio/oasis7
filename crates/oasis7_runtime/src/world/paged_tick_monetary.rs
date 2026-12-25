@@ -129,6 +129,29 @@ impl StarterRows<'_> {
                 pay_lookup(updates.transfers.len(), from, ctx)?;
                 pay_lookup(base.main_token_transfer_nonces.len(), from, ctx)?;
             }
+            Action::FundMainTokenTreasury {
+                funding_id,
+                funder_account_id: funder,
+                target_bucket_id: bucket,
+                memo,
+                ..
+            } => {
+                text = plus(
+                    plus(funding_id.len(), funder.len())?,
+                    plus(bucket.len(), memo.as_ref().map_or(0, String::len))?,
+                )?;
+                longest = longest
+                    .max(funding_id.trim().len())
+                    .max(funder.trim().len())
+                    .max(bucket.trim().len());
+                ctx.charge_work(4, text as u64)?;
+                ids[0] = Some(funder.trim());
+                pay_lookup(updates.transfers.len(), funder, ctx)?;
+                pay_lookup(base.main_token_transfer_nonces.len(), funder, ctx)?;
+                self.accepted_terminal_treasury(bucket.trim(), ctx)?;
+                pay_lookup(base.main_token_treasury_balances.len(), bucket, ctx)?;
+                pay_lookup(self.other_treasury.rows.len(), bucket, ctx)?;
+            }
             Action::ClaimMainTokenVesting {
                 beneficiary,
                 bucket_id,
