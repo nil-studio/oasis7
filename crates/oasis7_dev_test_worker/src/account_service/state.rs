@@ -180,28 +180,20 @@ impl State {
         Ok(raw)
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub fn is_dynamic(&self) -> bool {
         self.dynamic.is_some()
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub fn platform_generation(&self) -> u64 {
         self.dynamic
             .as_ref()
             .map_or(self.generation, |dir| dir.platform_generation)
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub fn ensure_csrf_key(&mut self, nonce: &str) -> Result<&str, &'static str> {
         if self.admin_csrf_key.is_none() {
             if !key(nonce) {
@@ -552,14 +544,10 @@ impl State {
         self.effective_service_id(c)
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub(super) fn limits_for(&self, c: &Config) -> (u64, u64) {
         (self.effective_expires(c), self.effective_max_calls(c))
     }
 
-    // dark: #10857
-    #[allow(dead_code)]
     pub(super) fn account_credential(&self, account_ref: &str) -> Option<(&CredentialSource, u64)> {
         let a = self.dynamic.as_ref()?.accounts.get(account_ref)?;
         Some((&a.credential, a.credential_version))

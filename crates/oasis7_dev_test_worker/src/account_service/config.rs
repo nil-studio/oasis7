@@ -9,8 +9,6 @@ pub struct Config {
     pub service_id: String,
     pub origin: String,
     #[serde(default)]
-    // dark: #10857
-    #[allow(dead_code)]
     pub environment: Option<String>,
     pub expires_at_unix: u64,
     pub max_calls: u64,
@@ -18,8 +16,6 @@ pub struct Config {
     pub accounts: BTreeMap<String, Account>,
     pub grants: Vec<Grant>,
     #[serde(default)]
-    // dark: #10857
-    #[allow(dead_code)]
     pub admin: Option<AdminTrust>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -128,15 +124,11 @@ pub(super) fn secret_name(s: &str) -> bool {
             .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
 }
 impl AdminJwk {
-    // dark: #10857
-    #[allow(dead_code)]
     pub fn kid(&self) -> &str {
         match self {
             Self::Ec { kid, .. } | Self::Rsa { kid, .. } => kid,
         }
     }
-    // dark: #10857
-    #[allow(dead_code)]
     pub fn alg(&self) -> &str {
         match self {
             Self::Ec { alg, .. } | Self::Rsa { alg, .. } => alg,

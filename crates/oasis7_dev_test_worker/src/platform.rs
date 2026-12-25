@@ -25,19 +25,19 @@ async fn main(request: Request, env: Env, _ctx: Context) -> Result<Response> {
     if let Some(response) = crate::skill_page::serve(&request, &env)? {
         return Ok(response);
     }
-    if !["/mcp", "/accounts/mcp"].contains(&url.path())
-        || url.query().is_some()
-        || request.method() != Method::Post
-    {
-        return Response::error("not found", 404);
-    }
+    let actor = match (url.path(), request.method(), url.query()) {
+        ("/mcp", Method::Post, None) => "dev-test-accounts-v1",
+        ("/accounts/mcp", Method::Post, None)
+        | ("/accounts/admin", Method::Post, None)
+        | ("/accounts/admin/export", Method::Get, None) => "account-service-v1",
+        ("/accounts/admin", Method::Get, q) if q.is_none_or(|s| s.len() <= 256) => {
+            "account-service-v1"
+        }
+        _ => return Response::error("not found", 404),
+    };
     let namespace = env.durable_object("DEV_TEST_ACCOUNTS")?;
     namespace
-        .id_from_name(if url.path() == "/accounts/mcp" {
-            "account-service-v1"
-        } else {
-            "dev-test-accounts-v1"
-        })?
+        .id_from_name(actor)?
         .get_stub()?
         .fetch_with_request(request)
         .await
@@ -74,9 +74,11 @@ impl DurableObject for DevTestAccounts {
             Ok(r) => Ok(r),
             Err(code) => {
                 let status = match code {
-                    "unauthorized" => 401,
-                    "origin_denied" => 403,
-                    "request_denied" | "request_bound_or_deadline" => 400,
+                    "unauthorized" | "admin_unauthorized" => 401,
+                    "origin_denied" | "csrf_denied" | "admin_forbidden" | "admin_unconfigured" => {
+                        403
+                    }
+                    "request_denied" | "request_bound_or_deadline" | "invalid_arguments" => 400,
                     _ => 503,
                 };
                 Response::from_json(&json!({"status":"unavailable","code":code}))
@@ -96,7 +98,12 @@ impl DevTestAccounts {
         self.env.secret(name).ok().map(|s| s.to_string())
     }
     async fn handle(&self, request: Request) -> std::result::Result<Response, &'static str> {
-        if request.url().map_err(|_| "request_denied")?.path() == "/accounts/mcp" {
+        if request
+            .url()
+            .map_err(|_| "request_denied")?
+            .path()
+            .starts_with("/accounts/")
+        {
             return crate::account_service::platform::handle(&self.raw, &self.env, request).await;
         }
         let raw = crate::policy_bindings::load(|name| {
