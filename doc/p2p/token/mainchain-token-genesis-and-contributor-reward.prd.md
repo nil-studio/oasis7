@@ -76,7 +76,7 @@
   - AC-5: 创世液态流通不得超过总量 `500 bps`；按 `10,000,000,000 OC` 口径，创世液态流通理论硬上限为 `500,000,000 OC`，但当前 `TIGR-1` 参数表全部 bucket 仍必须保持 `genesis_liquid=0`；首 12 个月非团队外部释放目标为总量 `100~200 bps`（即 `100,000,000~200,000,000 OC`），硬上限 `500 bps`（即 `500,000,000 OC`）。
   - AC-6: 早期奖励的候选资格、可计分贡献类型、证据准入、评分 / 建议档位及 review taxonomy 以 canonical [reward pack PRD](../../readme/governance/readme-limited-preview-contributor-reward-pack.prd.md) 和 [reward ledger PRD](../../readme/governance/readme-limited-preview-contributor-reward-ledger.prd.md) 为准；reserve 发放仅允许使用 ledger 中明确 `approved`、已完成 distribution 前 actual-value review、已确认最终实际金额且带有审批与贡献证据引用的记录，禁止按登录、注册、在线时长或单纯“试玩”自动发放。
   - AC-7: 早期奖励不要求产品级 invite-only 机制；产品准入状态本身不构成 reward eligibility、批准或链上准入门槛。实际资格与审核流程按 canonical README reward pack / ledger 执行，reserve 发放仍须消费其中明确批准的记录。
-  - AC-8: 分配表必须能映射到现有 runtime 能力：创世分配走 `InitializeMainTokenGenesis`，锁仓释放走 `ClaimMainTokenVesting`；`TIGR-1` 输出的 `protocol:*` recipient 当前表示 custody account，而不是直接初始化 `main_token_treasury_balances`。
+  - AC-8: 分配表必须能映射到现有 runtime 能力：创世分配走 `InitializeMainTokenGenesis`，锁仓释放走 `ClaimMainTokenVesting`，已解锁余额回充金库走 `FundMainTokenTreasury`；`TIGR-1` 输出的 `protocol:*` recipient 表示 custody account（进入 `vested_balance`），而显式 `treasury:<bucket_id>`（须 `cliff_epochs == 0 && linear_unlock_epochs == 0`）直接初始化受控运行时 `main_token_treasury_balances[bucket_id]` 且保持 `circulating_supply = 0`。
   - AC-9: `TIGR-1` 必须产出 7 条创世 bucket 参数草案，明确 `recipient/start_epoch/cliff_epochs/linear_unlock_epochs/genesis_liquid/claim_policy`，并把 `node_service/staking/ecosystem/security` 的创世 custody 账户与 post-genesis treasury bucket 语义分开。
   - AC-10: `TIGR-4` 必须冻结当前执行路径为“`early_contributor_reward_reserve` 在 limited preview 期间保持 `protocol:early-contributor-reward` 多签治理执行，且只根据已完成 distribution 前 actual-value review、已确认最终金额的 canonical README reward ledger 批准记录发放；不并入 `ecosystem_pool`”；只有在真实奖励轮次、审计台账与治理成熟度都跑出来后，才允许另开专题重审是否合并。
   - AC-11: `TIGR-5` 必须输出正式执行清单，至少包含 `recipient_slot_id/controller_slot_id/signer_policy/runtime_target/allocated_amount_rule/freeze_status` 六类字段，并明确当前哪些 slot 仍待真实地址绑定。
@@ -94,7 +94,7 @@
 - Evaluation Strategy: 不适用。
 
 ## 4. Technical Specifications
-- Architecture Overview: 使用现有 `main_token` runtime 的创世分配、锁仓领取、增发与治理绑定 treasury 分发能力承接该口径。创世时先把总量按 bucket 写入 recipient 账户的 `vested_balance`，而不是直接写入 `main_token_treasury_balances`；后续释放严格区分“团队/项目战略控制”“协议奖励池”“外部可流通”三层，不把 custody account 误当作 treasury bucket 或个人库存。limited preview contributor reward 的资格与 review taxonomy 由 canonical README reward pack / ledger 定义，P2P reserve 发行仅消费其中已批准、完成 distribution 前 actual-value review 且已确认最终金额的可追溯 reward record。
+- Architecture Overview: 使用现有 `main_token` runtime 的创世分配、锁仓领取、受控金库回充（`FundMainTokenTreasury`）、增发与治理绑定 treasury 分发能力承接该口径。`TIGR-1` 七桶中的 `protocol:*` 托管账户在创世时写入 recipient 账户 `vested_balance`；需要首日直通运行时金库桶的协议/生态启动预算则通过显式 `treasury:<bucket_id>`（`cliff_epochs == 0 && linear_unlock_epochs == 0`）直入 `main_token_treasury_balances`（不增加 `liquid_balance` 或 `circulating_supply`）；后续释放严格区分“团队/项目战略控制”“协议奖励池”“外部可流通”三层，不把 custody account 误当作 treasury bucket 或个人库存。limited preview contributor reward 的资格与 review taxonomy 由 canonical README reward pack / ledger 定义，P2P reserve 发行仅消费其中已批准、完成 distribution 前 actual-value review 且已确认最终金额的可追溯 reward record。
 - Integration Points:
   - `doc/p2p/token/mainchain-token-allocation-mechanism.prd.md`
   - `doc/p2p/token/mainchain-token-allocation-mechanism.prd.md`

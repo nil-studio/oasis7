@@ -19,13 +19,15 @@ Trace refs: O7-REQ-585609e7-ee93-4315-b9c7-fe58857164b4, O7-REQ-1bd30efb-22b7-40
 - token 发行模型
 - 分配对象与比例
 - `World::node_main_token_account` / `World::bind_node_main_token_account`
+- `Action::InitializeMainTokenGenesis`（支持托管账户 `vested_balance` 与规范 `treasury:<bucket_id>` 零锁仓直通金库桶）
+- `Action::FundMainTokenTreasury` 与 `DomainEvent::MainTokenTreasuryFunded`（`octreasuryfundauth:v1:` 签名鉴权与 `main_token_transfer_nonces` 防重放）
 - `Action::DistributeMainTokenTreasury` 与 `DomainEvent::MainTokenTreasuryDistributed`
 - `main_token_treasury_distribution_records` 分配审计记录
 
 ## 4. 约束与边界
 - 总量与分配比例必须可追溯、可审计。
 - 分配执行不得绕过治理约束；策略更新与 treasury 分发均要求已批准或已应用 proposal。
-- distribution 会改变 recipient liquid balance 与 circulating supply，但不改变 total supply。
+- distribution 会改变 recipient liquid balance 与 circulating supply，但不改变 total supply；反向 `FundMainTokenTreasury` 扣减出资方 `liquid_balance` 与 `circulating_supply` 并贷记受控运行时金库桶，同样保持 `total_supply` 守恒。
 - 地址绑定是 runtime 内部字符串模型，不扩展为外部钱包/跨链协议，也不改变经济参数。
 
 ## 5. 设计演进计划
