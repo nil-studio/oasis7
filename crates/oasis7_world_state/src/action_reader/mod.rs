@@ -107,6 +107,7 @@ macro_rules! field_value {
     };
 }
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn each_world_event_body_fixture(f: impl FnMut(crate::world_event::WorldEventBody)) {
     <crate::world_event::WorldEventBody as Fixture>::each(f);
 }
