@@ -9,6 +9,7 @@ pub(crate) struct ChainTransferRecord {
     pub(crate) action_id: u64,
     pub(crate) from_account_id: String,
     pub(crate) to_account_id: String,
+    #[serde(with = "oasis7_client_api::chain_transfer_wire::main_token_wire_amount")]
     pub(crate) amount: MainTokenWireAmount,
     pub(crate) nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -25,7 +26,11 @@ pub(crate) struct ChainTransferRecord {
     pub(crate) tx_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) valid_until_unix_ms: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "oasis7_client_api::chain_transfer_wire::main_token_wire_amount::option"
+    )]
     pub(crate) max_fee: Option<MainTokenWireAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) fee_asset_id: Option<String>,

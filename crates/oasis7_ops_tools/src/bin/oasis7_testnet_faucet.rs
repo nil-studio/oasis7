@@ -7,9 +7,13 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use oasis7_client_api::chain_transfer_wire::{
-    ChainTransferAccountEntry, ChainTransferAccountsResponse, ChainTransferSubmitRequest,
-    ChainTransferSubmitResponse, MainTokenTransfer, MainTokenWireAmount, sign_main_token_transfer,
+use oasis7_client_api::{
+    MainTokenTransfer, MainTokenWireAmount,
+    chain_transfer_wire::{
+        ChainTransferAccountEntry, ChainTransferAccountsResponse, ChainTransferSubmitRequest,
+        ChainTransferSubmitResponse,
+    },
+    sign_main_token_transfer,
 };
 use oasis7_runtime::{
     Action, MainTokenGenesisAllocationPlan, main_token_account_id_from_node_public_key,

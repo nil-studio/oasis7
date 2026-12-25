@@ -94,6 +94,83 @@ pub mod decimal_u128_wire {
     }
 }
 
+pub mod main_token_wire_amount {
+    use serde::{Deserializer, Serializer, de};
+
+    pub trait WireAmount: Sized + Copy {
+        fn serialize_wire<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error>;
+        fn deserialize_wire<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error>;
+    }
+
+    impl WireAmount for u64 {
+        fn serialize_wire<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.serialize_u64(*self)
+        }
+
+        fn deserialize_wire<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            let wide = super::decimal_u128_wire::deserialize(deserializer)?;
+            u64::try_from(wide).map_err(|_| de::Error::custom("u64 wire amount overflow"))
+        }
+    }
+
+    impl WireAmount for u128 {
+        fn serialize_wire<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            super::decimal_u128_wire::serialize(self, serializer)
+        }
+
+        fn deserialize_wire<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            super::decimal_u128_wire::deserialize(deserializer)
+        }
+    }
+
+    pub fn serialize<T: WireAmount, S: Serializer>(
+        value: &T,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize_wire(serializer)
+    }
+
+    pub fn deserialize<'de, T: WireAmount, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<T, D::Error> {
+        T::deserialize_wire(deserializer)
+    }
+
+    pub mod option {
+        use super::WireAmount;
+        use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+        struct WrappedRef<'a, T: WireAmount>(&'a T);
+
+        impl<T: WireAmount> Serialize for WrappedRef<'_, T> {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                self.0.serialize_wire(serializer)
+            }
+        }
+
+        struct Wrapped<T: WireAmount>(T);
+
+        impl<'de, T: WireAmount> Deserialize<'de> for Wrapped<T> {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                T::deserialize_wire(deserializer).map(Self)
+            }
+        }
+
+        pub fn serialize<T: WireAmount, S: Serializer>(
+            value: &Option<T>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            value.as_ref().map(WrappedRef).serialize(serializer)
+        }
+
+        pub fn deserialize<'de, T: WireAmount, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<T>, D::Error> {
+            Option::<Wrapped<T>>::deserialize(deserializer).map(|opt| opt.map(|w| w.0))
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TransferLifecycleStatus {
@@ -142,6 +219,7 @@ impl fmt::Display for TransferLifecycleStatus {
 pub struct ChainTransferSubmitRequest {
     pub from_account_id: String,
     pub to_account_id: String,
+    #[serde(with = "main_token_wire_amount")]
     pub amount: MainTokenWireAmount,
     pub nonce: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -158,7 +236,11 @@ pub struct ChainTransferSubmitRequest {
     pub tx_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_until_unix_ms: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "main_token_wire_amount::option"
+    )]
     pub max_fee: Option<MainTokenWireAmount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee_asset_id: Option<String>,

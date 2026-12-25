@@ -12,6 +12,7 @@ pub const TRANSFER_TX_TYPE_ASSET_TRANSFER: &str = "asset_transfer";
 pub struct MainTokenTransfer {
     pub from_account_id: String,
     pub to_account_id: String,
+    #[serde(with = "crate::chain_transfer_wire::main_token_wire_amount")]
     pub amount: MainTokenWireAmount,
     pub nonce: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -28,7 +29,11 @@ pub struct MainTokenTransfer {
     pub tx_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_until_unix_ms: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::chain_transfer_wire::main_token_wire_amount::option"
+    )]
     pub max_fee: Option<MainTokenWireAmount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee_asset_id: Option<String>,
@@ -156,6 +161,7 @@ enum MainTokenTransferAction<'a> {
 pub(super) struct MainTokenTransferSigningData<'a> {
     from_account_id: &'a str,
     to_account_id: &'a str,
+    #[serde(with = "crate::chain_transfer_wire::main_token_wire_amount")]
     amount: MainTokenWireAmount,
     nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -172,7 +178,10 @@ pub(super) struct MainTokenTransferSigningData<'a> {
     tx_type: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     valid_until_unix_ms: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "crate::chain_transfer_wire::main_token_wire_amount::option"
+    )]
     max_fee: Option<MainTokenWireAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fee_asset_id: Option<&'a str>,
