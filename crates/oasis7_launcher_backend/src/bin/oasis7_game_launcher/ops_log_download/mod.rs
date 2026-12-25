@@ -48,7 +48,7 @@ pub(super) struct LogDownloadCliConfig {
 impl Default for LogDownloadCliConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             config_path: None,
             rate_per_10m: DEFAULT_RATE_PER_10M,
             max_raw_mib: DEFAULT_MAX_RAW_MIB,
@@ -124,7 +124,7 @@ struct ManifestQuerySummary {
 }
 
 pub(super) struct OpsLogDownloadService {
-    expected_token_sha256: [u8; 32],
+    expected_token_sha256: Option<[u8; 32]>,
     bindings: SourceBindings,
     max_bundle_raw_bytes: usize,
     trace_session_id: String,
@@ -134,6 +134,25 @@ pub(super) struct OpsLogDownloadService {
 }
 
 impl OpsLogDownloadService {
+    pub(super) fn from_cli_and_os_env(
+        cli: &LogDownloadCliConfig,
+        raw_digest_env: Option<&std::ffi::OsStr>,
+        trace_session_id: String,
+    ) -> Result<Option<Self>, String> {
+        if !cli.enabled {
+            return Ok(None);
+        }
+        let utf8_digest = match raw_digest_env {
+            Some(os_val) => Some(os_val.to_str().ok_or_else(|| {
+                format!(
+                    "`{LOG_DOWNLOAD_TOKEN_SHA256_ENV}` must be valid UTF-8 64-character hex SHA-256"
+                )
+            })?),
+            None => None,
+        };
+        Self::from_cli_and_env(cli, utf8_digest, trace_session_id)
+    }
+
     pub(super) fn from_cli_and_env(
         cli: &LogDownloadCliConfig,
         raw_digest_env: Option<&str>,
@@ -154,12 +173,10 @@ impl OpsLogDownloadService {
                 cli.max_raw_mib
             ));
         }
-        let raw_digest = raw_digest_env.ok_or_else(|| {
-            format!(
-                "--enable-log-download requires `{LOG_DOWNLOAD_TOKEN_SHA256_ENV}` to be set in the service environment"
-            )
-        })?;
-        let expected_token_sha256 = auth_and_limits::parse_token_sha256_hex(raw_digest)?;
+        let expected_token_sha256 = match raw_digest_env.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw_digest) => Some(auth_and_limits::parse_token_sha256_hex(raw_digest)?),
+            None => None,
+        };
         let bindings = SourceBindings::from_optional_config_file(cli.config_path.as_deref())?;
 
         Ok(Some(Self::with_bindings(
@@ -173,7 +190,7 @@ impl OpsLogDownloadService {
     }
 
     fn with_bindings(
-        expected_token_sha256: [u8; 32],
+        expected_token_sha256: Option<[u8; 32]>,
         bindings: SourceBindings,
         rate_per_10m: u32,
         max_bundle_raw_bytes: usize,
@@ -257,7 +274,9 @@ impl OpsLogDownloadService {
             return OpsLogHttpResponse::json_error(400, "query_credentials_forbidden", msg);
         }
 
-        if let Err(auth_err) = verify_bearer_token(raw_request, &self.expected_token_sha256) {
+        if let Some(ref expected_digest) = self.expected_token_sha256
+            && let Err(auth_err) = verify_bearer_token(raw_request, expected_digest)
+        {
             let locked_secs = self
                 .pre_auth
                 .lock()
@@ -302,6 +321,7 @@ impl OpsLogDownloadService {
             event = "ops_log_sources",
             %client_ip,
             outcome = "ok",
+            auth_required = self.expected_token_sha256.is_some(),
             remaining_exports = snap.remaining_exports_in_window,
             "queried ops log sources and quota"
         );
@@ -311,6 +331,7 @@ impl OpsLogDownloadService {
             allow_get_only: false,
             body: serde_json::json!({
                 "ok": true,
+                "auth_required": self.expected_token_sha256.is_some(),
                 "sources": LogSourceId::ALL.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
                 "in_flight": self.bulkhead.in_flight(),
                 "limits": {

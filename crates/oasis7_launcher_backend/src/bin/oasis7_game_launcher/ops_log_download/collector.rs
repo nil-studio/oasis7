@@ -362,13 +362,10 @@ pub(super) fn validate_safe_log_file_path(path: &Path, field: &str) -> Result<()
 }
 
 fn open_regular_nofollow(path: &Path) -> Result<File, String> {
-    let sym_meta = fs::symlink_metadata(path)
-        .map_err(|err| format!("stat `{}` failed: {err}", path.display()))?;
+    let sym_meta =
+        fs::symlink_metadata(path).map_err(|err| format!("stat log source failed: {err}"))?;
     if sym_meta.file_type().is_symlink() || !sym_meta.file_type().is_file() {
-        return Err(format!(
-            "`{}` is not a regular non-symlink file",
-            path.display()
-        ));
+        return Err("target is not a regular non-symlink file".to_string());
     }
     let mut opts = OpenOptions::new();
     opts.read(true);
@@ -379,12 +376,12 @@ fn open_regular_nofollow(path: &Path) -> Result<File, String> {
     }
     let file = opts
         .open(path)
-        .map_err(|err| format!("open `{}` failed: {err}", path.display()))?;
+        .map_err(|err| format!("open log source failed: {err}"))?;
     let meta = file
         .metadata()
-        .map_err(|err| format!("fstat `{}` failed: {err}", path.display()))?;
+        .map_err(|err| format!("fstat log source failed: {err}"))?;
     if !meta.is_file() {
-        return Err(format!("`{}` is not a regular file", path.display()));
+        return Err("target is not a regular file".to_string());
     }
     Ok(file)
 }
@@ -395,12 +392,9 @@ fn read_small_regular_file(path: &Path, max_bytes: usize) -> Result<Vec<u8>, Str
     let read = (&mut file)
         .take((max_bytes as u64).saturating_add(1))
         .read_to_end(&mut buf)
-        .map_err(|err| format!("read `{}` failed: {err}", path.display()))?;
+        .map_err(|err| format!("read file failed: {err}"))?;
     if read > max_bytes {
-        return Err(format!(
-            "`{}` exceeds max size of {max_bytes} bytes",
-            path.display()
-        ));
+        return Err(format!("file exceeds max size of {max_bytes} bytes"));
     }
     Ok(buf)
 }
@@ -435,7 +429,7 @@ pub(super) fn read_regular_file_tail(
     let mut file = open_regular_nofollow(path)?;
     let file_len = file
         .metadata()
-        .map_err(|err| format!("fstat `{}` failed: {err}", path.display()))?
+        .map_err(|err| format!("fstat log source failed: {err}"))?
         .len();
     if file_len == 0 {
         return Ok((Vec::new(), 0, false));
@@ -457,10 +451,10 @@ pub(super) fn read_regular_file_tail(
         }
         let next_pos = pos - step as u64;
         file.seek(SeekFrom::Start(next_pos))
-            .map_err(|err| format!("seek `{}` failed: {err}", path.display()))?;
+            .map_err(|err| format!("seek log source failed: {err}"))?;
         let mut block = vec![0u8; step];
         file.read_exact(&mut block)
-            .map_err(|err| format!("read `{}` failed: {err}", path.display()))?;
+            .map_err(|err| format!("read log source failed: {err}"))?;
 
         if total_bytes == 0 && block.last() == Some(&b'\n') {
             trailing_non_newline = false;
@@ -626,11 +620,15 @@ pub(super) fn collect_journal_unit(
     let hit_byte_cap = out_bytes.len() > max_bytes;
     if !exit_status.success() && !hit_byte_cap {
         let detail = String::from_utf8_lossy(&err_bytes).trim().to_string();
-        return Err(if detail.is_empty() {
-            format!("journalctl exited with {exit_status}")
-        } else {
-            format!("journalctl exited with {exit_status}: {detail}")
-        });
+        if !detail.is_empty() {
+            tracing::warn!(
+                event = "ops_log_journalctl_failed",
+                unit = %unit,
+                status = %exit_status,
+                "journalctl returned non-zero status"
+            );
+        }
+        return Err(format!("journalctl exited with {exit_status}"));
     }
 
     let mut truncated = false;
