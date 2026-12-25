@@ -149,6 +149,9 @@ fn charge(source: &Work<'_>, visits: usize, bytes: usize) -> Result<(), WorkErro
 fn account_or_bucket(action: &Action) -> &str {
     match action {
         Action::DistributeMainTokenTreasury { bucket_id, .. } => bucket_id,
+        Action::FundMainTokenTreasury {
+            funder_account_id, ..
+        } => funder_account_id,
         Action::TopUpRestrictedStarterClaimLiveopsPool {
             controller_account_id,
             ..

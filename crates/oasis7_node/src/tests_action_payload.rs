@@ -124,6 +124,7 @@ enum TestMainTokenActionSigningPayload<'a> {
     UpdateRestrictedStarterClaimAdminRegistry(
         TestUpdateRestrictedStarterClaimAdminRegistrySigningData,
     ),
+    FundMainTokenTreasury(TestFundMainTokenTreasurySigningData<'a>),
 }
 
 #[derive(Serialize)]
@@ -160,6 +161,17 @@ struct TestUpdateRestrictedStarterClaimAdminRegistrySigningData {
     next_admin_account_ids: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct TestFundMainTokenTreasurySigningData<'a> {
+    funding_id: &'a str,
+    funder_account_id: &'a str,
+    target_bucket_id: &'a str,
+    amount: crate::node_runtime_core::LocalMainTokenWireAmount,
+    nonce: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    memo: Option<&'a str>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct TestMainTokenGenesisAllocationPlan {
     bucket_id: String,
@@ -179,6 +191,7 @@ struct TestMainTokenTreasuryDistribution {
 fn test_main_token_action_signature_prefix(action_kind: &str) -> &'static str {
     match action_kind {
         "TransferMainToken" => MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX,
+        "FundMainTokenTreasury" => "octreasuryfundauth:v1:",
         "ClaimMainTokenVesting" => MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX,
         "InitializeMainTokenGenesis" => MAIN_TOKEN_GENESIS_AUTH_SIGNATURE_V1_PREFIX,
         "DistributeMainTokenTreasury" => MAIN_TOKEN_TREASURY_AUTH_SIGNATURE_V1_PREFIX,
@@ -192,6 +205,7 @@ fn test_main_token_action_signature_prefix(action_kind: &str) -> &'static str {
 fn test_main_token_action_operation(action_kind: &str) -> &'static str {
     match action_kind {
         "TransferMainToken" => "transfer_main_token",
+        "FundMainTokenTreasury" => "fund_main_token_treasury",
         "ClaimMainTokenVesting" => "claim_main_token_vesting",
         "InitializeMainTokenGenesis" => "initialize_main_token_genesis",
         "DistributeMainTokenTreasury" => "distribute_main_token_treasury",
@@ -233,6 +247,31 @@ fn test_main_token_signing_action(action: &JsonValue) -> TestMainTokenActionSign
                     .expect("transfer nonce"),
             })
         }
+        "FundMainTokenTreasury" => TestMainTokenActionSigningPayload::FundMainTokenTreasury(
+            TestFundMainTokenTreasurySigningData {
+                funding_id: data
+                    .get("funding_id")
+                    .and_then(JsonValue::as_str)
+                    .expect("funding_id"),
+                funder_account_id: data
+                    .get("funder_account_id")
+                    .and_then(JsonValue::as_str)
+                    .expect("funder_account_id"),
+                target_bucket_id: data
+                    .get("target_bucket_id")
+                    .and_then(JsonValue::as_str)
+                    .expect("target_bucket_id"),
+                amount: data
+                    .get("amount")
+                    .and_then(crate::node_runtime_core::LocalMainTokenWireAmount::from_json_value)
+                    .expect("amount"),
+                nonce: data
+                    .get("nonce")
+                    .and_then(JsonValue::as_u64)
+                    .expect("nonce"),
+                memo: data.get("memo").and_then(JsonValue::as_str),
+            },
+        ),
         "ClaimMainTokenVesting" => TestMainTokenActionSigningPayload::ClaimMainTokenVesting(
             TestClaimMainTokenVestingSigningData {
                 bucket_id: data

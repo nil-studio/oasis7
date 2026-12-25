@@ -521,3 +521,86 @@ fn runtime_committed_batches_respect_hot_window_limit() {
         .collect::<Vec<_>>();
     assert_eq!(retained_action_ids, vec![4, 5]);
 }
+
+#[test]
+fn fund_treasury_payload_accepts_personal_oc_pk_and_allowlisted_threshold_controller() {
+    let binding = configured_controller_binding(2, &[11, 12, 13], 2, &[21, 22, 23]);
+    let config = NodeConfig::new("node-fund", "world-fund", NodeRole::Observer)
+        .expect("config")
+        .with_main_token_controller_binding(binding)
+        .expect("controller binding");
+    let runtime = NodeRuntime::new(config);
+
+    let (personal_pk, _) = token_auth_test_signer(41);
+    let personal_account = main_token_account_id_from_public_key(personal_pk.as_str());
+    let personal_action = json!({
+        "type": "FundMainTokenTreasury",
+        "data": {
+            "funding_id": "fund-personal-1",
+            "funder_account_id": personal_account,
+            "target_bucket_id": "ecosystem_pool",
+            "amount": "500000000000",
+            "nonce": 1_u64,
+            "memo": "community-topup"
+        }
+    });
+    let personal_payload = encode_signed_main_token_runtime_payload(
+        personal_action.clone(),
+        personal_account.as_str(),
+        41,
+    );
+    runtime
+        .submit_consensus_action_payload(1, personal_payload)
+        .expect("personal oc:pk FundMainTokenTreasury should pass");
+    assert!(
+        runtime
+            .submit_consensus_action_payload(2, encode_unsigned_runtime_payload(personal_action),)
+            .is_err(),
+        "unsigned FundMainTokenTreasury must be rejected"
+    );
+
+    let controller_action = json!({
+        "type": "FundMainTokenTreasury",
+        "data": {
+            "funding_id": "fund-ctrl-1",
+            "funder_account_id": DEFAULT_ECOSYSTEM_TREASURY_CONTROLLER_SLOT,
+            "target_bucket_id": "restricted_starter_claim_liveops_pool",
+            "amount": 250_u64,
+            "nonce": 1_u64
+        }
+    });
+    let controller_payload = encode_threshold_signed_main_token_runtime_payload(
+        controller_action.clone(),
+        DEFAULT_ECOSYSTEM_TREASURY_CONTROLLER_SLOT,
+        2,
+        &[21, 23],
+    );
+    runtime
+        .submit_consensus_action_payload(3, controller_payload)
+        .expect("allowlisted controller threshold FundMainTokenTreasury should pass");
+
+    let unconfigured_action = json!({
+        "type": "FundMainTokenTreasury",
+        "data": {
+            "funding_id": "fund-unconfigured",
+            "funder_account_id": "protocol:unconfigured-funder",
+            "target_bucket_id": "ecosystem_pool",
+            "amount": 100_u64,
+            "nonce": 1_u64
+        }
+    });
+    assert!(
+        runtime
+            .submit_consensus_action_payload(
+                4,
+                encode_threshold_signed_main_token_runtime_payload(
+                    unconfigured_action,
+                    "protocol:unconfigured-funder",
+                    1,
+                    &[21],
+                ),
+            )
+            .is_err(),
+        "non-oc:pk funder without controller_signer_policies must be rejected"
+    );
+}
