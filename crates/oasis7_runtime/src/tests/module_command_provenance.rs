@@ -487,8 +487,8 @@ fn direct_module_instance_commands_isolate_dual_instances_and_reject_legacy_ambi
         Some(&b"beta-v1".to_vec())
     );
     assert_eq!(
-        replayed.consensus_state_root_hash().unwrap(),
-        world.consensus_state_root_hash().unwrap()
+        replayed.current_state_root_hash().unwrap(),
+        world.current_state_root_hash().unwrap()
     );
 
     // Deactivating inst-beta resolves legacy module_id uniquely to sole active inst-alpha;

@@ -265,7 +265,7 @@ fn trusted_and_governed_commands_isolate_dual_instances_and_reject_cross_instanc
     // Execute inst-a -> b"a-state-1", then inst-b -> b"b-state-1", then inst-a (via governed lane) -> b"a-state-2".
     let mut sandbox = StatefulCaptureSandbox {
         inputs: Vec::new(),
-        outputs: Vec::from([
+        outputs: std::collections::VecDeque::from([
             b"a-state-1".to_vec(),
             b"b-state-1".to_vec(),
             b"a-state-2".to_vec(),
@@ -445,8 +445,8 @@ fn trusted_and_governed_commands_isolate_dual_instances_and_reject_cross_instanc
         world.capability_authorization_root()
     );
     assert_eq!(
-        replayed.consensus_state_root_hash().unwrap(),
-        world.consensus_state_root_hash().unwrap()
+        replayed.current_state_root_hash().unwrap(),
+        world.current_state_root_hash().unwrap()
     );
 }
 
