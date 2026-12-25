@@ -4,7 +4,6 @@ mod bootstrap_finality_key_rotation;
 pub mod capability_backpressure;
 mod colocated_handoff;
 mod finality_key_rotation;
-mod finality_key_rotation_common;
 mod governance_authorization;
 mod main_token;
 mod ordinary_starter;
