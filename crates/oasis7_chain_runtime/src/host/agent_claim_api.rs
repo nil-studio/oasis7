@@ -32,10 +32,18 @@ pub(super) struct ChainAgentClaimActionPreview {
     pub(super) slot_index: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) reputation_tier: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) requested_total_upfront_amount: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) auto_issued_restricted_amount: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "oasis7_client_api::decimal_u128_wire::option"
+    )]
+    pub(super) requested_total_upfront_amount: Option<u128>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "oasis7_client_api::decimal_u128_wire::option"
+    )]
+    pub(super) auto_issued_restricted_amount: Option<u128>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,12 +218,12 @@ fn extract_agent_claim_preview(
                     slot_index: Some(*slot_index),
                     reputation_tier: Some(*reputation_tier),
                     requested_total_upfront_amount: Some(
-                        activation_fee_amount
-                            .saturating_add(*claim_bond_amount)
-                            .saturating_add(*upkeep_per_epoch),
+                        into_u128(*activation_fee_amount)
+                            .saturating_add(into_u128(*claim_bond_amount))
+                            .saturating_add(into_u128(*upkeep_per_epoch)),
                     ),
-                    auto_issued_restricted_amount: (*auto_issued_restricted_amount > 0)
-                        .then_some(*auto_issued_restricted_amount),
+                    auto_issued_restricted_amount: (into_u128(*auto_issued_restricted_amount) > 0)
+                        .then_some(into_u128(*auto_issued_restricted_amount)),
                 });
             }
             _ => {}
@@ -366,3 +374,7 @@ pub(super) fn reset_agent_claim_api_state_for_tests() {
 #[cfg(all(test, feature = "test_tier_full"))]
 #[path = "agent_claim_api_tests.rs"]
 mod tests;
+
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
+}

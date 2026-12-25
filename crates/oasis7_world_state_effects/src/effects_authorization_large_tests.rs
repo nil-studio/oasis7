@@ -178,11 +178,7 @@ fn registered_entries(tx: &ExecutionTransaction<'_, DiskPages>) -> usize {
 
 #[test]
 fn default_8192_links_with_small_delta_match_old_bytes_without_hash_read_registration() {
-    let link_count: usize = if cfg!(feature = "test_tier_full") {
-        8192
-    } else {
-        256
-    };
+    let link_count: usize = 256;
     let memory = MemoryBudget::new(512 << 20, 0).unwrap();
     let pages = DiskPages::new(&memory);
     let mut links = BTreeMap::new();

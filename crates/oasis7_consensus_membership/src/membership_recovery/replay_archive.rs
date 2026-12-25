@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -190,29 +190,11 @@ impl FileMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionSto
         records: &[MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRecord],
     ) -> Result<(), WorldError> {
         let path = self.audit_path(world_id, node_id)?;
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
-        if records.is_empty() {
-            if path.exists() {
-                fs::remove_file(path)?;
-            }
-            return Ok(());
-        }
-
-        let mut file = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(path)?;
+        let mut lines = Vec::with_capacity(records.len());
         for record in records {
-            let line = serde_json::to_string(record)?;
-            file.write_all(line.as_bytes())?;
-            file.write_all(b"\n")?;
+            lines.push(serde_json::to_string(record)?);
         }
-        Ok(())
+        crate::tiered_file_log::write_jsonl_lines(path.as_path(), lines.as_slice())
     }
 }
 
@@ -226,16 +208,8 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore
         record: &MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRecord,
     ) -> Result<(), WorldError> {
         let path = self.audit_path(world_id, node_id)?;
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
         let line = serde_json::to_string(record)?;
-        let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-        file.write_all(line.as_bytes())?;
-        file.write_all(b"\n")?;
-        Ok(())
+        crate::tiered_file_log::append_jsonl_line(path.as_path(), line.as_str())
     }
 
     fn list(

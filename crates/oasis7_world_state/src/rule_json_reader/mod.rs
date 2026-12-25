@@ -109,7 +109,6 @@ fn leaf<T: for<'de> Deserialize<'de>>(input: Input<'_>) -> Result<T> {
 mod allocation;
 mod diagnostics;
 use diagnostics::RULE_SCHEMA_BYTES as SCHEMA_DIAGNOSTIC_BYTES;
-pub(crate) use diagnostics::prepare_at_depth as prepare_rule_json_diagnostic;
 mod paid;
 pub use paid::{OwnedRuleJsonError, OwnedTickRuleDecision, TickRuleDecodeFailure};
 pub use safe_alternative::OwnedTickSafeAlternativeCommand;

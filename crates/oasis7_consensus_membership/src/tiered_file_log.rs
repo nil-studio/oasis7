@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Cursor, Write};
+use std::io::{BufRead, BufReader, Cursor, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -222,13 +222,16 @@ pub(crate) fn replace_jsonl_with_cas_offload(
         cleanup_temp_file(Some(staged_cold.as_path()));
         return Err(err.into());
     }
+    sync_parent_dir_best_effort(hot_path);
     if staged_cold.exists() {
         if let Err(err) = fs::rename(&staged_cold, cold_refs_path) {
             cleanup_temp_file(Some(staged_cold.as_path()));
             return Err(err.into());
         }
+        sync_parent_dir_best_effort(cold_refs_path);
     } else if cold_refs_path.exists() {
         fs::remove_file(cold_refs_path)?;
+        sync_parent_dir_best_effort(cold_refs_path);
     }
     Ok(())
 }
@@ -237,6 +240,7 @@ pub(crate) fn write_jsonl_lines(path: &Path, lines: &[String]) -> Result<(), Wor
     if lines.is_empty() {
         if path.exists() {
             fs::remove_file(path)?;
+            sync_parent_dir_best_effort(path);
         }
         return Ok(());
     }
@@ -290,7 +294,40 @@ fn write_jsonl_temp_file(path: &Path, lines: &[String]) -> Result<PathBuf, World
     Ok(tmp_path)
 }
 
-fn append_jsonl_line(path: &Path, line: &str) -> Result<(), WorldError> {
+fn sync_parent_dir_best_effort(path: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+        && let Ok(dir) = fs::File::open(parent)
+    {
+        let _ = dir.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+fn rollback_appended_file(file: Option<fs::File>, path: &Path, prior_len: Option<u64>) {
+    match prior_len {
+        Some(len) => {
+            if let Some(file) = file {
+                let _ = file.set_len(len);
+                let _ = file.sync_all();
+            } else if let Ok(reopened) = OpenOptions::new().write(true).open(path) {
+                let _ = reopened.set_len(len);
+                let _ = reopened.sync_all();
+            }
+        }
+        None => {
+            drop(file);
+            if path.is_file() {
+                let _ = fs::remove_file(path);
+                sync_parent_dir_best_effort(path);
+            }
+        }
+    }
+}
+
+pub(crate) fn append_jsonl_line(path: &Path, line: &str) -> Result<(), WorldError> {
     append_jsonl_lines(path, &[line.to_string()])
 }
 
@@ -298,17 +335,41 @@ fn append_jsonl_lines(path: &Path, lines: &[String]) -> Result<(), WorldError> {
     if lines.is_empty() {
         return Ok(());
     }
+    let prior_existing_len = inspect_existing_regular_file_len(path)?;
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
         fs::create_dir_all(parent)?;
     }
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    for line in lines {
-        file.write_all(line.as_bytes())?;
-        file.write_all(b"\n")?;
+    let prior_len = match file.seek(SeekFrom::End(0)) {
+        Ok(len) => len,
+        Err(err) => {
+            rollback_appended_file(Some(file), path, prior_existing_len);
+            return Err(err.into());
+        }
+    };
+    let rollback_target = if prior_existing_len.is_some() {
+        Some(prior_len)
+    } else {
+        None
+    };
+    let write_res = (|| -> Result<(), WorldError> {
+        for line in lines {
+            file.write_all(line.as_bytes())?;
+            file.write_all(b"\n")?;
+        }
+        file.flush()?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        rollback_appended_file(Some(file), path, rollback_target);
+        return Err(err);
     }
-    file.flush()?;
+    if prior_existing_len.is_none() {
+        sync_parent_dir_best_effort(path);
+    }
     Ok(())
 }
 
@@ -352,18 +413,7 @@ fn inspect_existing_regular_file_len(path: &Path) -> Result<Option<u64>, WorldEr
 }
 
 fn rollback_cold_refs(cold_refs_path: &Path, prior_cold_len: Option<u64>) {
-    match prior_cold_len {
-        Some(len) => {
-            if let Ok(file) = OpenOptions::new().write(true).open(cold_refs_path) {
-                let _ = file.set_len(len);
-            }
-        }
-        None => {
-            if cold_refs_path.is_file() {
-                let _ = fs::remove_file(cold_refs_path);
-            }
-        }
-    }
+    rollback_appended_file(None, cold_refs_path, prior_cold_len);
 }
 
 fn cleanup_temp_file(path: Option<&Path>) {
@@ -549,6 +599,42 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
             .collect();
         assert!(leaked_tmps.is_empty(), "must not leak sibling temp files");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn durable_append_jsonl_line_rolls_back_torn_tail_and_rejects_directory_targets() {
+        let root = unique_temp_dir("durable_append_rollback");
+        let log_path = root.join("audit.jsonl");
+        append_jsonl_line(&log_path, "{\"seq\":1}").expect("append first");
+        append_jsonl_line(&log_path, "{\"seq\":2}").expect("append second");
+        let valid_len = fs::metadata(&log_path).expect("meta").len();
+
+        {
+            let mut torn = OpenOptions::new()
+                .append(true)
+                .open(&log_path)
+                .expect("open torn");
+            torn.write_all(b"{\"seq\":3_incomplete")
+                .expect("write torn");
+        }
+        assert!(fs::metadata(&log_path).expect("meta").len() > valid_len);
+        rollback_appended_file(None, &log_path, Some(valid_len));
+        assert_eq!(fs::metadata(&log_path).expect("meta").len(), valid_len);
+        assert_eq!(
+            read_jsonl_lines(&log_path).expect("read after rollback"),
+            vec!["{\"seq\":1}".to_string(), "{\"seq\":2}".to_string()]
+        );
+
+        let dir_obstacle = root.join("dir_as_jsonl");
+        fs::create_dir_all(&dir_obstacle).expect("mkdir obstacle");
+        assert!(append_jsonl_line(&dir_obstacle, "{\"seq\":9}").is_err());
+
+        let fresh_path = root.join("fresh_aborted.jsonl");
+        fs::write(&fresh_path, b"partial").expect("seed partial");
+        rollback_appended_file(None, &fresh_path, None);
+        assert!(!fresh_path.exists());
 
         let _ = fs::remove_dir_all(&root);
     }

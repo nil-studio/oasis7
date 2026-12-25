@@ -18,6 +18,7 @@ members = [
     "crates/oasis7_runtime_world_host",
     "crates/oasis7_world_state",
     "crates/oasis7_world_state_control",
+    "crates/oasis7_world_state_effects",
     "crates/oasis7_world_state_records",
     "crates/oasis7_world_incremental",
     "crates/oasis7_world_incremental_core",

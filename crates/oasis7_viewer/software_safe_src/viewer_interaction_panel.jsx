@@ -4,7 +4,8 @@ import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
 import { AgentContextLite } from "./agent_context_lite.jsx";
-import { AgentTacticalLoadoutCard, StationTopologyLinks } from "./viewer_command_tactical_cards.jsx";
+import { AgentTacticalLoadoutCard, StationTopologyLinks, dispatchStagePanToTarget } from "./viewer_command_tactical_cards.jsx";
+import { formatBilingualResourceToken } from "./pixel_world_bilingual_labels.js";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
 import { buildAgentContextDisplayModel } from "./viewer_agent_context_display_model.js";
 import { InteractionAdvancedPanels } from "./viewer_interaction_advanced_panels.jsx";
@@ -61,12 +62,19 @@ function formatLocationCoords(pos) {
 function buildLocationTacticalModel(locationObj, locale) {
   if (!locationObj) return null;
   const isZh = core.isLocaleZh(locale);
+  const rawDepots = core.state.snapshot?.player_gameplay?.micro_depot_facilities || [];
+  const depot = rawDepots.find((d) => (d.location_id || d.locationId) === locationObj.id) || null;
   const coords = formatLocationCoords(locationObj.pos) || tr(locale, "待发布", "Pending");
-  const radius = core.formatPhysicalDistanceCm?.(locationObj.profile?.radius_cm, locale) || "-";
+  const rawRadiusCm = locationObj.profile?.radius_cm ?? depot?.service_radius_cm ?? depot?.serviceRadiusCm;
+  const radius = core.formatPhysicalDistanceCm?.(rawRadiusCm, locale) || formatWorldAxisDistance(rawRadiusCm) || "-";
   const resources = formatLocalizedTargetResources(
     locationObj.resources,
     locale,
-    (res) => core.resourceSummary?.(res) || "-",
+    (res) => {
+      const entries = res && typeof res === "object" ? Object.entries(res).filter(([, v]) => Number(v) > 0) : [];
+      if (!entries.length) return "Empty stockpile";
+      return entries.map(([k, v]) => formatBilingualResourceToken(k, v, false, false)).join(" · ");
+    },
   );
   const rawAgents = core.entityCollections?.().agents || Object.values(core.state.snapshot?.model?.agents || {});
   const stationedAgents = rawAgents
@@ -75,8 +83,6 @@ function buildLocationTacticalModel(locationObj, locale) {
       id: a.id,
       label: pixelWorldReadableAgentLabel(a, a.id, isZh),
     }));
-  const rawDepots = core.state.snapshot?.player_gameplay?.micro_depot_facilities || [];
-  const depot = rawDepots.find((d) => (d.location_id || d.locationId) === locationObj.id) || null;
   let depotSummary = tr(locale, "未部署区域微仓", "No micro-depot deployed");
   let depotPct = null;
   let depotDegraded = false;
@@ -90,7 +96,7 @@ function buildLocationTacticalModel(locationObj, locale) {
     depotDegraded = String(depot.status || "").toLowerCase() === "degraded" || unpaid || (depotPct !== null && depotPct < 30);
     depotSummary = isZh
       ? `${depotDegraded ? "降级受限" : "运行中"} · 周期吞吐 ${Number.isFinite(rem) ? rem : "-"}/${Number.isFinite(lim) ? lim : "-"}${depotPct !== null ? ` (${depotPct}%)` : ""}${unpaid ? " · 维护费未付" : ""}`
-      : `${depot.status || "active"} · ${Number.isFinite(rem) ? rem : "-"}/${Number.isFinite(lim) ? lim : "-"}${depotPct !== null ? ` (${depotPct}%)` : ""}`;
+      : `${depotDegraded ? "Degraded" : "Active"} · ${Number.isFinite(rem) ? rem : "-"}/${Number.isFinite(lim) ? lim : "-"}${depotPct !== null ? ` (${depotPct}%)` : ""}${unpaid ? " · unpaid" : ""}`;
   }
   const landmarks = [];
   if (locationObj.active_smelter_hearth) landmarks.push(tr(locale, "⌂ 热态精炼炉口", "⌂ Active Hearth"));
@@ -375,10 +381,18 @@ export function InteractionPanel(props) {
           ? (
             <div class="stack command-surface command-surface--non-agent" data-command-target-kind="location">
               <div class="badge-row command-surface__target-row" data-command-continuity="target">
-                <Badge class="badge badge--accent">{tr(locale(), "当前核查目标", "Current Inspect Target")}</Badge>
-                <Badge>{selectedTargetLabel()}</Badge>
-                <Show when={selectedTarget()?.id && selectedTargetLabel() !== selectedTarget()?.id}>
-                  <Badge class="command-surface__target-secondary">{selectedTarget()?.id}</Badge>
+                <span class="sr-only">{selectedTargetLabel()}</span>
+                <Badge class="badge badge--accent">
+                  {(core.state.snapshot?.model?.locations?.[selectedTarget()?.id]?.marker_role === "primary_hub")
+                    ? tr(locale(), "核心枢纽站点", "Primary Hub")
+                    : tr(locale(), "前哨工业锚点", "Outpost Anchor")}
+                </Badge>
+                <Show when={locationTacticalModel()?.depotPct !== null && locationTacticalModel()?.depotPct !== undefined}>
+                  <Badge class={locationTacticalModel()?.depotDegraded ? "badge badge--warn" : "badge badge--good"}>
+                    {locationTacticalModel()?.depotDegraded
+                      ? tr(locale(), `⚠ 微仓限流 ${locationTacticalModel().depotPct}%`, `! Depot ${locationTacticalModel().depotPct}%`)
+                      : tr(locale(), `● 微仓在线 ${locationTacticalModel().depotPct}%`, `● Depot ${locationTacticalModel().depotPct}%`)}
+                  </Badge>
                 </Show>
               </div>
               <Show when={locationTacticalModel()}>
@@ -394,6 +408,14 @@ export function InteractionPanel(props) {
                       </span>
                       <div class="command-tactical-card__header-actions">
                         <span class="target-card__coords-pill">{locInfo().coords}</span>
+                        <button
+                          type="button"
+                          class="route-handoff-btn command-tactical-card__pan-btn"
+                          data-testid="command-location-pan-stage"
+                          onClick={() => selectedTarget()?.id && dispatchStagePanToTarget({ kind: "location", id: selectedTarget().id })}
+                        >
+                          {tr(locale(), "⊕ 视野居中", "⊕ Center")}
+                        </button>
                         <button
                           type="button"
                           class="route-handoff-btn command-tactical-card__map-btn"
@@ -483,19 +505,38 @@ export function InteractionPanel(props) {
     >
       <div class="stack command-surface" data-command-agent={agentId()} data-command-chat-history={String(chatHistory().length)}>
         <div class="badge-row command-surface__target-row" data-command-continuity="target">
-          <Badge class="badge badge--accent command-surface__target-secondary">{tr(locale(), "当前交互目标", "Current Target")}</Badge>
-          <Badge>{selectedAgentLabel()}</Badge>
-          <Show when={selectedAgentLabel() !== agentId()}>
-            <Badge class="command-surface__target-secondary">{agentId()}</Badge>
-          </Show>
+          <span class="sr-only">{selectedAgentLabel()}</span>
           <Badge class={`${selectedAgentStatus().badgeClass} command-surface__target-secondary`}>{selectedAgentStatus().badge}</Badge>
           <Badge class={`${chatControlsEnabled() ? "badge badge--good" : "badge badge--warn"} command-surface__target-secondary`}>
             {chatControlsEnabled() ? tr(locale(), "聊天可用", "Chat Ready") : tr(locale(), "聊天受限", "Chat Limited")}
           </Badge>
-          <div class="command-surface__continuity-summary" data-command-continuity="summary" role="group" aria-label={tr(locale(), "指挥连续性摘要", "Command continuity summary")}>
-            <span><span class="metric__label">{tr(locale(), "状态", "Status")}</span> {selectedAgentContextModel().state?.label || tr(locale(), "不可用", "Unavailable")}</span>
-            <span><span class="metric__label">{tr(locale(), "新鲜度", "Freshness")}</span> {selectedAgentContextModel().freshness?.label || tr(locale(), "不可用", "Unavailable")}</span>
-            <span class="command-surface__continuity-objective"><span class="metric__label">{tr(locale(), "目标", "Objective")}</span> {selectedAgentContextModel().objective?.state === "published" && selectedAgentContextModel().objective.value ? selectedAgentContextModel().objective.value : tr(locale(), "目标不可用", "Objective unavailable")}</span>
+          <Show when={chatCapability().enabled && canControlSelectedAgent()}>
+            <span class="command-surface__session-inline" data-testid="command-auth-ready-badges">
+              <Badge class="badge badge--good">{tr(locale(), "玩家会话已就绪", "Player Session Ready")}</Badge>
+              <Badge>{localizedAuthSourceLabel(authSurface().source, locale())}</Badge>
+            </span>
+          </Show>
+          <div
+            class={
+              ((selectedAgentContextModel().state?.kind && selectedAgentContextModel().state.kind !== "unavailable")
+                || (selectedAgentContextModel().freshness?.kind && selectedAgentContextModel().freshness.kind !== "unavailable")
+                || (selectedAgentContextModel().objective?.state === "published" && Boolean(selectedAgentContextModel().objective.value)))
+                ? "command-surface__continuity-summary"
+                : "command-surface__continuity-summary sr-only"
+            }
+            data-command-continuity="summary"
+            role="group"
+            aria-label={tr(locale(), "指挥连续性摘要", "Command continuity summary")}
+          >
+            <Show when={selectedAgentContextModel().state?.kind && selectedAgentContextModel().state.kind !== "unavailable"}>
+              <span><span class="metric__label">{tr(locale(), "状态", "Status")}</span> {selectedAgentContextModel().state.label}</span>
+            </Show>
+            <Show when={selectedAgentContextModel().freshness?.kind && selectedAgentContextModel().freshness.kind !== "unavailable"}>
+              <span><span class="metric__label">{tr(locale(), "新鲜度", "Freshness")}</span> {selectedAgentContextModel().freshness.label}</span>
+            </Show>
+            <Show when={selectedAgentContextModel().objective?.state === "published" && selectedAgentContextModel().objective.value}>
+              <span class="command-surface__continuity-objective"><span class="metric__label">{tr(locale(), "目标", "Objective")}</span> {selectedAgentContextModel().objective.value}</span>
+            </Show>
           </div>
         </div>
         <AgentTacticalLoadoutCard agentId={agentId} locale={locale} />
@@ -517,19 +558,9 @@ export function InteractionPanel(props) {
           class="command-surface__chat-panel"
           title={tr(locale(), "行动体聊天", "Agent Chat")}
           eyebrow={tr(locale(), "指挥面板", "Command Surface")}
-          meta={tr(locale(), "向当前目标发消息并读回复。", "Message the current target and read replies.")}
+          meta={tr(locale(), "向当前目标下达指令并查看实时回传。", "Dispatch direct commands and read live replies.")}
         >
           <div class="field">
-            <AgentChatOwnerControls
-              core={core}
-              agentId={agentId()}
-              locale={locale()}
-              draftText={chatDraftMessage()}
-              onPostureChange={(next) => {
-                core.state.chatDraft.riskPosture = next.posture;
-                core.state.chatDraft.candidateGuardrails = next.guardrails || null;
-              }}
-            />
             <Show when={chatControlsEnabled()}>
               <div class="chat-quick-prompts" data-testid="agent-chat-quick-prompts" role="group" aria-label={tr(locale(), "快捷指令模板", "Quick command templates")}>
                 <For each={quickChatPrompts()}>
@@ -589,13 +620,16 @@ export function InteractionPanel(props) {
               {tr(locale(), "Ctrl / ⌘ + Enter 快速发送", "Ctrl / ⌘ + Enter to send")}
             </span>
           </div>
-          <Show when={chatFeedback()} fallback={<EmptyState>{tr(locale(), "还没有聊天反馈。", "No chat feedback yet.")}</EmptyState>}>
+          <Show when={chatFeedback()}>
             {(feedback) => <FeedbackCard feedback={feedback()} display={chatFeedbackDisplay()} recoveryAction={() => void core.refreshPromptControlBinding()} recoveryLabel={tr(locale(), "刷新权限与 Agent 绑定", "Refresh authority and Agent binding")} />}
           </Show>
-          <div>
-            <div class="panel__title panel__title--spaced">{tr(locale(), "消息流", "Message Flow")}</div>
-            <div class="event-list">
-              <Show when={chatHistory().length > 0} fallback={<EmptyState>{tr(locale(), "这个行动体还没有聊天历史。", "No chat history for this agent yet.")}</EmptyState>}>
+          <Show
+            when={chatHistory().length > 0}
+            fallback={<div class="feedback-detail command-chat-empty-hint">{tr(locale(), "暂无对话记录 · 可点击上方快捷指令一键下达。", "No chat history for this agent yet · pick a quick template or send a command.")}</div>}
+          >
+            <div>
+              <div class="panel__title panel__title--spaced">{tr(locale(), "消息流", "Message Flow")}</div>
+              <div class="event-list">
                 <For each={chatHistory()}>
                   {(entry) => (
                     <EventCard
@@ -609,23 +643,25 @@ export function InteractionPanel(props) {
                     </EventCard>
                   )}
                 </For>
-              </Show>
+              </div>
             </div>
-          </div>
+          </Show>
+          <AgentChatOwnerControls
+            core={core}
+            agentId={agentId()}
+            locale={locale()}
+            draftText={chatDraftMessage()}
+            compactCallsign={true}
+            onPostureChange={(next) => {
+              core.state.chatDraft.riskPosture = next.posture;
+              core.state.chatDraft.candidateGuardrails = next.guardrails || null;
+            }}
+          />
         </PanelSection>
-        <Show
-          when={chatCapability().enabled && canControlSelectedAgent()}
-          fallback={
-            <EmptyState class="command-surface__auth-boundary">
-              {commandBoundaryCopy()}
-            </EmptyState>
-          }
-        >
-          <div class="badge-row command-surface__auth-boundary" data-testid="command-auth-ready-badges">
-            <Badge class="badge badge--good">{tr(locale(), "玩家会话已就绪", "Player Session Ready")}</Badge>
-            <Badge>{localizedAuthSourceLabel(authSurface().source, locale())}</Badge>
-          </div>
-          <EmptyState class="command-surface__auth-boundary">{playerSessionReadyCopy()}</EmptyState>
+        <Show when={!(chatCapability().enabled && canControlSelectedAgent())}>
+          <EmptyState class="command-surface__auth-boundary">
+            {commandBoundaryCopy()}
+          </EmptyState>
         </Show>
         <details class="diagnostic command-surface__capability-details">
           <summary>{tr(locale(), "能力诊断", "Capability Diagnostics")}</summary>

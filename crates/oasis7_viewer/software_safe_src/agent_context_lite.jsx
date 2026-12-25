@@ -52,6 +52,7 @@ export function AgentContextLite(props) {
       role="region"
       aria-label={ariaLabel()}
       data-agent-context-kind={model().kind || "unknown"}
+      data-agent-context-compact={!isAgent() || (decisionUnavailable() && intent().kind === "unavailable") ? "true" : undefined}
       data-agent-context-intent={intent().kind || "unavailable"}
       data-agent-context-receipt={receipt().present ? "present" : receipt().state || "none"}
       data-agent-context-fixture={props.fixtureMetadata?.mode}

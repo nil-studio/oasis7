@@ -25,7 +25,7 @@ pub use bootstrap::{
 pub use chain_transfer_wire::{
     ChainFeedbackSubmitRequest, ChainFeedbackSubmitResponse, ChainTransferAccountEntry,
     ChainTransferAccountsResponse, ChainTransferSubmitRequest, ChainTransferSubmitResponse,
-    TransferLifecycleStatus,
+    MainTokenWireAmount, TransferLifecycleStatus, decimal_u128_wire,
 };
 pub use config::{
     AGENT_DECISION_SOURCE_PROVIDER_BACKED, AGENT_EXECUTION_LANE_HEADLESS_AGENT,

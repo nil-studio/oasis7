@@ -111,7 +111,7 @@ struct Fixture {
     automatic_commit_gate: Arc<AtomicBool>,
     abort_automatic_commit: Arc<AtomicBool>,
     preserve_root: bool,
-    writer_lock: oasis7_legacy_viewer_host::viewer::ExclusiveDirectoryProcessLock,
+    writer_lock: oasis7_hosted_access::auth_storage::ExclusiveDirectoryProcessLock,
     root: std::path::PathBuf,
     node: Arc<Mutex<NodeRuntime>>,
     halt: Arc<AtomicBool>,

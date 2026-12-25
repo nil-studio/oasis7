@@ -254,7 +254,7 @@ Cloudflare 默认允许活跃 DO 延迟采用新版本最多300秒，旧实例�
 
 <a id="account-service-online-management-design"></a>
 
-##### 在线账号管理目标（后续切片，尚未交付）
+##### 在线账号管理与正式身份适配（代码已合入，待获准环境部署验收）
 
 Trace refs: O7-REQ-56c3a553-8216-4e44-86dc-bd368f3b53cb、O7-REQ-8b95aab7-037d-45cc-8d02-e320d1ea4570、O7-REQ-9dfc3e3f-250d-4e90-a246-42a7fcdc2ef5；承接 [在线管理与正式身份接入](hosted-public-join-managed-identity-custody.prd.md#account-service-online-management)。
 

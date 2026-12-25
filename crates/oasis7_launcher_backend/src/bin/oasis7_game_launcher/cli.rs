@@ -143,6 +143,9 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
             "--enable-log-download" => {
                 options.log_download.enabled = true;
             }
+            "--disable-log-download" => {
+                options.log_download.enabled = false;
+            }
             "--log-download-config" => {
                 let raw = parse_required_value(&mut iter, "--log-download-config")?;
                 options.log_download.config_path = Some(PathBuf::from(raw));
@@ -410,16 +413,17 @@ Options:\n\
   --agent-execution-lane <mode>\n\
                                execution lane: player_parity|headless_agent (default: headless_agent)\n\
   --no-open-browser            do not auto open browser\n\
-  --enable-log-download        enable authenticated diagnostic log export routes (/api/ops/logs/*)\n\
+  --enable-log-download        enable diagnostic log export routes (/api/ops/logs/*; default: on)\n\
+  --disable-log-download       disable diagnostic log export routes (/api/ops/logs/* return 404)\n\
   --log-download-config <path> optional JSON source binding override for diagnostic log export\n\
   --log-download-rate-per-10m <n>\n\
-                               max authenticated log downloads per 10m (default: {log_rate})\n\
+                               max diagnostic log downloads per 10m (default: {log_rate})\n\
   --log-download-max-raw-mib <mib>\n\
                                max raw uncompressed log MiB per bundle (default: {log_mib})\n\
   -h, --help                   show help\n\n\
 Env:\n\
   OASIS7_GAME_STATIC_DIR              override default viewer static dir when --viewer-static-dir is omitted\n\
-  {log_env}   64-hex SHA-256 of operator Bearer token (required with --enable-log-download)",
+  {log_env}   optional 64-hex SHA-256 of operator Bearer token for /api/ops/logs/*",
         log_rate = ops_log_download::DEFAULT_RATE_PER_10M,
         log_mib = ops_log_download::DEFAULT_MAX_RAW_MIB,
         log_env = ops_log_download::LOG_DOWNLOAD_TOKEN_SHA256_ENV,

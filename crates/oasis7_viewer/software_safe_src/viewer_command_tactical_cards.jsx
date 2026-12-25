@@ -455,14 +455,16 @@ export function AgentTacticalLoadoutCard(props) {
               >
                 {tr(props.locale(), "⊕ 视野居中", "⊕ Center")}
               </button>
-              <button
-                type="button"
-                class="route-handoff-btn command-tactical-card__map-btn"
-                data-testid="command-agent-view-map"
-                onClick={() => (typeof props.onViewMap === "function" ? props.onViewMap() : focusViewerPanel("viewer-stage-panel"))}
-              >
-                {tr(props.locale(), "查看地图", "View Map")}
-              </button>
+              <Show when={typeof props.onViewMap === "function"}>
+                <button
+                  type="button"
+                  class="route-handoff-btn command-tactical-card__map-btn"
+                  data-testid="command-agent-view-map"
+                  onClick={() => props.onViewMap()}
+                >
+                  {tr(props.locale(), "查看地图", "View Map")}
+                </button>
+              </Show>
             </div>
           </div>
 

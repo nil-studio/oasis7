@@ -40,8 +40,8 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
         maximum: usize,
     ) -> Result<OwnedTickWorldManifest> {
         self.run(|ctx| {
-            let decoded = action_reader::decode_world_manifest_owned(bytes, ctx, maximum)?;
-            ctx.clone_tick_world_manifest_graph(decoded.value(), maximum)
+            let decoded = ctx.decode_world_manifest_original(bytes, maximum)?;
+            ctx.clone_tick_world_manifest_graph(&decoded, maximum)
         })
     }
 

@@ -417,3 +417,117 @@ fn assert_commit_recovery_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn rejects_unsafe_node_id_path_traversal_across_replication_paths() {
+    let (dir, config, expected) = fixture();
+    let runtime = ReplicationRuntime::from_config(&config, "node-a").unwrap();
+    for bad_node_id in [
+        "",
+        ".",
+        "..",
+        "../escape",
+        "nested/node",
+        "nested\\node",
+        "bad\0id",
+    ] {
+        assert!(ReplicationRuntime::from_config(&config, bad_node_id).is_err());
+        assert!(ReplicationRuntime::new(&config, bad_node_id).is_err());
+        assert!(
+            runtime
+                .stage_local_commit_original(bad_node_id, &expected)
+                .is_err()
+        );
+        assert!(
+            runtime
+                .validate_local_recovery_commit(bad_node_id, &expected)
+                .is_err()
+        );
+        assert!(
+            runtime
+                .recovered_publication_matches(bad_node_id, &expected)
+                .is_err()
+        );
+    }
+    let escaped = dir
+        .parent()
+        .unwrap()
+        .join("replication_writer_state_escape.json");
+    let escaped_commit = dir
+        .parent()
+        .unwrap()
+        .join("replication_local_commit_escape.json");
+    assert!(!escaped.exists());
+    assert!(!escaped_commit.exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn commit_message_pack_entry_roundtrip_and_rollback_preserve_segment_integrity() {
+    use std::io::Write as _;
+    let (dir, _, _) = fixture();
+    let pack_root = dir.join("pack_test_root");
+    let oversized =
+        vec![b'x'; (commit_retention::MAX_COMMIT_MESSAGE_PACK_ENTRY_BYTES as usize) + 1];
+    assert!(
+        commit_retention::write_commit_message_pack_entry(&pack_root, 1, &oversized, "oversized")
+            .is_err()
+    );
+    assert!(
+        !pack_root.exists(),
+        "oversized entry must fail before creating segment directory or file"
+    );
+
+    let payload_one = br#"{"height":1,"ok":true}"#;
+    let hash_one = blake3_hex(payload_one);
+    let ref_one = commit_retention::write_commit_message_pack_entry(
+        &pack_root,
+        1,
+        payload_one,
+        hash_one.as_str(),
+    )
+    .unwrap();
+    assert_eq!(ref_one.offset, 0);
+    assert_eq!(ref_one.len, payload_one.len() as u64);
+
+    let payload_two = br#"{"height":2,"ok":true}"#;
+    let hash_two = blake3_hex(payload_two);
+    let ref_two = commit_retention::write_commit_message_pack_entry(
+        &pack_root,
+        2,
+        payload_two,
+        hash_two.as_str(),
+    )
+    .unwrap();
+    assert_eq!(ref_two.offset, 8 + payload_one.len() as u64);
+
+    let segment_path = commit_retention::commit_message_pack_segment_path_from_root(
+        &pack_root,
+        ref_one.segment_id.as_str(),
+    );
+    let valid_len = fs::metadata(&segment_path).unwrap().len();
+    {
+        let mut torn = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&segment_path)
+            .unwrap();
+        torn.write_all(&[0xde, 0xad, 0xbe, 0xef]).unwrap();
+    }
+    assert_eq!(fs::metadata(&segment_path).unwrap().len(), valid_len + 4);
+    commit_retention::rollback_pack_segment_write(None, &segment_path, valid_len, true);
+    assert_eq!(fs::metadata(&segment_path).unwrap().len(), valid_len);
+    assert_eq!(
+        commit_retention::load_commit_message_pack_entry(&pack_root, &ref_one).unwrap(),
+        payload_one
+    );
+    assert_eq!(
+        commit_retention::load_commit_message_pack_entry(&pack_root, &ref_two).unwrap(),
+        payload_two
+    );
+
+    let new_segment = pack_root.join("fresh.pack");
+    fs::write(&new_segment, b"torn").unwrap();
+    commit_retention::rollback_pack_segment_write(None, &new_segment, 0, false);
+    assert!(!new_segment.exists());
+    fs::remove_dir_all(dir).unwrap();
+}

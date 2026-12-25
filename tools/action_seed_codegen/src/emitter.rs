@@ -532,7 +532,7 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
     }
     emit_shared_seed(root, &groups, header, check)?;
     let mut index = header.to_owned();
-    let directory = root.join("crates/oasis7_world_state/src/action_reader");
+    let directory = root.join("crates/oasis7_world_state_effects/src/action_reader");
     let mut outlets = BTreeSet::new();
     for (group, source) in groups {
         if matches!(
@@ -553,7 +553,7 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
     remove_obsolete_outlets(&directory, "generated_", &outlets, check)?;
     save_generated(&directory.join("generated.rs"), &index, check)?;
     save_generated(
-        &root.join("crates/oasis7_world_state/src/grant_json_generated.rs"),
+        &root.join("crates/oasis7_world_state_effects/src/grant_json_generated.rs"),
         &model.generate_grant_json()?,
         check,
     )?;
@@ -697,7 +697,7 @@ mod shard_tests {
             );
             let emitted = crate::shared_bridge::emit(&model).unwrap();
             let index = std::fs::read_to_string(
-                root.join("crates/oasis7_world_state/src/action_reader/generated.rs"),
+                root.join("crates/oasis7_world_state_effects/src/action_reader/generated.rs"),
             )
             .unwrap();
             assert!(

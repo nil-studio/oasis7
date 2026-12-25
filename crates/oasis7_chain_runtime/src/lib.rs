@@ -146,6 +146,9 @@ mod formal_live_status_observation;
     any(unix, feature = "test_tier_full")
 ))]
 pub(crate) use oasis7_chain_node_ops::formal_live_survivor_participant_policy;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/formal_read_fixtures_test_support.rs"]
+pub(crate) mod formal_read_fixtures;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/gameplay_submit_api.rs"]
 mod gameplay_submit_api;

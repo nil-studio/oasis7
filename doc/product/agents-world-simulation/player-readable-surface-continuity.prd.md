@@ -172,7 +172,7 @@ Trace ID: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4
 - 系统设计依据：[typed 错误保真](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#gameplay-error-code-preservation)、[H03 不能提交][r2]及 [H05 原结果核对](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-original-result)共同承接输入、身份/权限、世界条件、不支持、等待及结果未知的具体下一步；未知原因安全降级不反推世界效果。
 - 验证方法：控制面合法鉴权后的精确 builder code 矩阵，结合 [LH-REVIEW H03a/H05][surf-lh-rev]、[LH-OUTCOME O3][surf-lh-out]及 [LH-PLAYER](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-player)的真实原因/下一步独立对照；所有实际 surface 均按同候选取证。
 - 实现状态：部分实现
-- 实现与验证依据：[合法鉴权后builder错误码保真](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/gameplay_submit_api.rs#L275-L295)当前直接返回 `err.code`/`err.message`，不再把该分支统一改写为 `invalid_request`（属 HTTP adapter 切片，非所有失败类型的玩家恢复体验）；历史 [PR #2485 review](https://github.com/nil-studio/oasis7/pull/2485#discussion_r3614431998) 保留原问题语境。
+- 实现与验证依据：[合法鉴权后builder错误码保真](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/gameplay_submit_api.rs#L275-L295)（现行模块路径 `crates/oasis7_chain_runtime/src/host/gameplay_submit_api.rs`）当前直接返回 `err.code`/`err.message`，不再把该分支统一改写为 `invalid_request`（属 HTTP adapter 切片，非所有失败类型的玩家恢复体验）；历史 [PR #2485 review](https://github.com/nil-studio/oasis7/pull/2485#discussion_r3614431998) 保留原问题语境。
 - 基线：`B-4f6f` / `B-3c0a`（[共同基线][d1]）。
 - 剩余范围：仍须实施/核对各正式入口实际接线、权限下的可读内容、翻译/缺译表现及世界结果；既有 HTTP adapter 静态事实不代签全入口恢复或真实玩家理解。
 

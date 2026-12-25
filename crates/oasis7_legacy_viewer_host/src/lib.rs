@@ -60,10 +60,9 @@ pub mod native_viewer_codec {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod viewer;
 
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test_tier_required")))]
-#[doc(hidden)]
+#[cfg(all(test, not(target_arch = "wasm32"), feature = "test_tier_full"))]
 #[path = "viewer/runtime_live/world_service_link/formal_read_fixtures.rs"]
-pub mod formal_read_fixtures;
+pub(crate) mod formal_read_fixtures;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod game_read_api;

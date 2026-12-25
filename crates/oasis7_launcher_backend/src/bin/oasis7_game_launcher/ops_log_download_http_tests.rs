@@ -66,12 +66,20 @@ fn send_raw_http(
 #[test]
 fn cli_flags_gateway_env_stripping_and_public_endpoint_isolation_hold() {
     let default_opts = parse_options(std::iter::empty()).expect("default options");
-    assert!(!default_opts.log_download.enabled);
+    assert!(
+        default_opts.log_download.enabled,
+        "log download must be enabled by default"
+    );
     assert_eq!(default_opts.log_download.rate_per_10m, 6);
     assert_eq!(default_opts.log_download.max_raw_mib, 32);
 
+    let disabled_opts = parse_options(["--disable-log-download"].into_iter())
+        .expect("parse --disable-log-download");
+    assert!(!disabled_opts.log_download.enabled);
+
     let parsed = parse_options(
         [
+            "--disable-log-download",
             "--enable-log-download",
             "--log-download-config",
             "/etc/oasis7-preview/log-download.json",
@@ -120,7 +128,7 @@ fn cli_flags_gateway_env_stripping_and_public_endpoint_isolation_hold() {
 }
 
 #[test]
-fn static_http_enforces_default_404_bearer_auth_lockout_and_tar_gz_streaming() {
+fn static_http_enforces_disabled_404_tokenless_default_and_optional_bearer_auth() {
     let dir = make_e2e_temp_dir("http");
     fs::write(dir.join("index.html"), b"<html>viewer</html>").expect("write index.html");
     let access_log = dir.join("access.log");
@@ -144,7 +152,7 @@ fn static_http_enforces_default_404_bearer_auth_lockout_and_tar_gz_streaming() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind loopback listener");
     let issuer = Arc::new(Mutex::new(HostedPlayerSessionIssuer::default()));
 
-    // 1. Default disabled config returns 404 Not Found on both GET and POST.
+    // 1. Explicitly disabled (--disable-log-download -> None) returns 404 Not Found on GET and POST.
     let disabled_cfg = static_http::StaticHttpRuntimeConfig::new(
         DeploymentMode::TrustedLocalOnly,
         "127.0.0.1:5023",
@@ -170,14 +178,60 @@ fn static_http_enforces_default_404_bearer_auth_lockout_and_tar_gz_streaming() {
         );
     }
 
-    // 2. Enabled service enforces 405, 400 query guard, 401 -> 429 lockout, and 200 tar.gz stream.
-    let digest_hex = hex::encode(Sha256::digest(E2E_TOKEN.as_bytes()));
+    // 1b. Default tokenless mode (env unset) serves /sources and /download without Authorization header,
+    // while still rejecting ?token= in query string (400) and non-GET methods (405).
     let cli_cfg = LogDownloadCliConfig {
         enabled: true,
         config_path: Some(cfg_path),
         rate_per_10m: 6,
         max_raw_mib: 8,
     };
+    let tokenless_svc =
+        OpsLogDownloadService::from_cli_and_env(&cli_cfg, None, "tokenless-e2e".into())
+            .expect("build tokenless service")
+            .expect("enabled tokenless service");
+    let tokenless_cfg = static_http::StaticHttpRuntimeConfig::with_ops_log_download(
+        DeploymentMode::TrustedLocalOnly,
+        "127.0.0.1:5023",
+        "127.0.0.1:5011",
+        Some(Arc::new(tokenless_svc)),
+    )
+    .expect("tokenless runtime config");
+    let tokenless_sources = String::from_utf8(send_raw_http(
+        &listener,
+        &dir,
+        &tokenless_cfg,
+        &issuer,
+        &format!("GET {OPS_LOG_SOURCES_ROUTE} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"),
+    ))
+    .unwrap();
+    assert!(
+        tokenless_sources.starts_with("HTTP/1.1 200 OK"),
+        "{tokenless_sources}"
+    );
+    assert!(tokenless_sources.contains("\"auth_required\":false"));
+    let tokenless_query_tok = String::from_utf8(send_raw_http(
+        &listener,
+        &dir,
+        &tokenless_cfg,
+        &issuer,
+        &format!("GET {OPS_LOG_DOWNLOAD_ROUTE}?token=abc HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"),
+    ))
+    .unwrap();
+    assert!(tokenless_query_tok.starts_with("HTTP/1.1 400 Bad Request"));
+    let tokenless_dl = send_raw_http(
+        &listener,
+        &dir,
+        &tokenless_cfg,
+        &issuer,
+        &format!(
+            "GET {OPS_LOG_DOWNLOAD_ROUTE}?sources=nginx_access HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        ),
+    );
+    assert!(String::from_utf8_lossy(&tokenless_dl).starts_with("HTTP/1.1 200 OK"));
+
+    // 2. When OASIS7_LOG_DOWNLOAD_TOKEN_SHA256 IS configured, enforces 405, 400 query guard, 401 -> 429 lockout, and 200 tar.gz stream.
+    let digest_hex = hex::encode(Sha256::digest(E2E_TOKEN.as_bytes()));
     let svc =
         OpsLogDownloadService::from_cli_and_env(&cli_cfg, Some(&digest_hex), "e2e-trace".into())
             .expect("build service")

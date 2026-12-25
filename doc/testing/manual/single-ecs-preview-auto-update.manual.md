@@ -297,11 +297,21 @@ Candidate native jobs run archive/capacity preview with `save=false`. Confirm ac
 <a id="ecs-preview-log-download-manual"></a>
 ## 受控诊断日志下载配置
 
-本节落实 [受控诊断日志下载合同](../../engineering/workflow/package-source-security.md#ecs-preview-diagnostic-log-download)（Trace refs: O7-REQ-7107f503-1527-4287-b502-177296c42f7e；运行时代码与集成实现由 [#11004](https://github.com/nil-studio/oasis7/issues/11004) 推进）。日志下载默认关闭；仅在包含该能力的 release 部署后，由主机管理员显式配置 `0600` 摘要环境文件、`--enable-log-download` 启动参数及精确限流 Nginx 路由后才开放受鉴权导出。不要为日志下载扩大 ECS 实例只读 OSS RAM 角色或开放 `/api/` 泛代理。
+本节落实 [受控诊断日志下载合同](../../engineering/workflow/package-source-security.md#ecs-preview-diagnostic-log-download)（Trace refs: O7-REQ-7107f503-1527-4287-b502-177296c42f7e；运行时代码实现与默认开启演进见 [#11004](https://github.com/nil-studio/oasis7/issues/11004) 与 [#11046](https://github.com/nil-studio/oasis7/issues/11046)）。`oasis7_game_launcher` 默认开启诊断日志下载路由（无需修改原 `ExecStart` 启动参数，传入 `--disable-log-download` 可一键关闭）；未设置 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256` 时直接靠四层限流与自动脱敏保护支持免 Token 下载，设置后自动切换为 Bearer Token 强鉴权。主机侧只需补充只读日志组与精确限流 Nginx 路由即可对外可用；不要为日志下载扩大 ECS 实例只读 OSS RAM 角色或开放 `/api/` 泛代理。
 
-### 1. 生成高熵鉴权 Token 与摘要环境文件
+### 1. 配置最小只读日志组（及可选 Bearer Token 摘要文件）
 
-在受控运维终端生成至少 32 字节的高熵随机 Token，明文仅保存在运维密码库；ECS 上只写入其 64 位小写十六进制 SHA-256 摘要，不要将明文 Token 写入 systemd `ExecStart`、世界配置或日志：
+通过 systemd drop-in 为 `<player-service>`（示例 `oasis7-preview-player.service`）补充只读系统日志组 `systemd-journal` 与 `adm`，保持非 root 运行用户、`NoNewPrivileges=true` 与 `oasis7-preview-chain.service` 进程不变：
+
+```ini
+# /etc/systemd/system/oasis7-preview-player.service.d/log-download.conf
+[Service]
+SupplementaryGroups=systemd-journal adm
+# 可选：若需启用 Bearer Token 鉴权，取消下一行注释
+# EnvironmentFile=/etc/oasis7-preview/log-download.env
+```
+
+如需额外启用 Bearer Token 鉴权，在运维终端生成至少 32 字节的高熵随机 Token，仅将其 64 位小写十六进制 SHA-256 摘要写入 `0600` 环境文件（一旦设置了非空 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256` 但格式非法或为弱值，Launcher 会按 Fail-Closed 拒绝启动，不会静默回退为免鉴权）：
 
 ```bash
 TOKEN="$(openssl rand -hex 32)"
@@ -313,20 +323,9 @@ sudo install -m 0600 /dev/null /etc/oasis7-preview/log-download.env
 printf 'OASIS7_LOG_DOWNLOAD_TOKEN_SHA256=%s\n' "$DIGEST" | sudo tee /etc/oasis7-preview/log-download.env >/dev/null
 ```
 
-### 2. 配置 Launcher 启动参数与最小只读日志组
+若本机服务名或链 `runtime.log` 路径与默认单机 Preview 约定不同，可配置 root 所有的非符号链接普通文件 `/etc/oasis7-preview/log-download.json`（`0644` 或 `0600`）并通过 `--log-download-config /etc/oasis7-preview/log-download.json`（以及可选 `--log-download-rate-per-10m 6`、`--log-download-max-raw-mib 32`）覆盖白名单源绑定；配置只允许绑定 `chain`、`launcher`、`gateway`、`updater`、`nginx_access`、`nginx_error` 六类固定源，不能暴露 `*.env`、`*.key`、`node-keypair.toml` 或 `private/`。如需临时关闭日志下载，在 `ExecStart` 追加 `--disable-log-download` 并在维护锁内执行 `systemctl daemon-reload` 与重启 `<player-service>` 即可恢复 `404`。
 
-通过 systemd drop-in 为 `<player-service>`（示例 `oasis7-preview-player.service`）加载摘要环境文件、补充只读系统日志组 `systemd-journal` 与 `adm`，并在原 `ExecStart` 参数末尾追加 `--enable-log-download`（可选 `--log-download-config /etc/oasis7-preview/log-download.json`、`--log-download-rate-per-10m 6`、`--log-download-max-raw-mib 32`）。保持非 root 运行用户、`NoNewPrivileges=true` 与 `oasis7-preview-chain.service` 进程不变：
-
-```ini
-# /etc/systemd/system/oasis7-preview-player.service.d/log-download.conf
-[Service]
-EnvironmentFile=/etc/oasis7-preview/log-download.env
-SupplementaryGroups=systemd-journal adm
-```
-
-若本机服务名或链 `runtime.log` 路径与默认单机 Preview 约定不同，可配置 root 所有的非符号链接普通文件 `/etc/oasis7-preview/log-download.json`（`0644` 或 `0600`）覆盖白名单源绑定；配置只允许绑定 `chain`、`launcher`、`gateway`、`updater`、`nginx_access`、`nginx_error` 六类固定源，不能暴露 `*.env`、`*.key`、`node-keypair.toml` 或 `private/`。在维护锁内执行 `systemctl daemon-reload` 并重启 `<player-service>`；若缺失或写错 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256`，Launcher 会按 Fail-Closed 拒绝启动。
-
-### 3. 配置 Nginx 精确路由与边缘限流
+### 2. 配置 Nginx 精确路由与边缘限流
 
 在 Nginx `http` 层级定义专用请求速率与并发连接限流区，并在现有 HTTPS `server` 内仅添加以下两条精确 `location`（替换本机实际 Launcher 静态 HTTP 监听端口，示例 `4173`；保留 `/api/` 默认拒绝）：
 
@@ -371,28 +370,26 @@ location = /api/ops/logs/download {
 
 先备份站点配置，在同一维护锁内完成 `nginx -t` 与 reload，失败恢复原配置。
 
-### 4. 下载验证与关闭开关
+### 3. 下载验证与关闭开关
 
-仅使用 `Authorization: Bearer <token>` 请求头下载，严禁在 URL query 中拼接 `?token=`：
+默认免 Token 模式下可直接下载（若配置了 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256`，加上 `-H "Authorization: Bearer $OASIS7_OPS_LOG_TOKEN"`；严禁在 URL query 中拼接 `?token=`）：
 
 ```bash
 curl --fail --silent --show-error --max-time 15 \
-  -H "Authorization: Bearer $OASIS7_OPS_LOG_TOKEN" \
   "https://<public-host>/api/ops/logs/sources"
 
 curl --fail --show-error --max-time 30 \
-  -H "Authorization: Bearer $OASIS7_OPS_LOG_TOKEN" \
   "https://<public-host>/api/ops/logs/download?sources=all&since_secs=1800&lines=5000" \
   -o oasis7-ecs-logs.tar.gz
 ```
 
 | 检查项 | 预期结果 |
 | --- | --- |
-| 未开启 `--enable-log-download` 时 GET 任一 `/api/ops/logs/*` | `404` |
-| 开启后不带 `Authorization` 头或携带错误 Token | `401`；同一 IP 5 分钟内累计 5 次失败后转 `429`（封禁 15 分钟） |
-| URL query 携带 `?token=...` | `400` |
-| POST `/api/ops/logs/download` | `405` |
-| 携带有效 Bearer Token 正常下载 | `200`，`application/gzip`，解压含 `logs/*` 与末尾统计 `manifest.json`，敏感字段已替换为 `[REDACTED]` |
+| 默认未传 `--disable-log-download` 且未设 Token 环境变量时 GET `/api/ops/logs/download` | `200`，`application/gzip`，解压含 `logs/*` 与末尾 `manifest.json`，敏感字段已替换为 `[REDACTED]` |
+| 传入 `--disable-log-download` 关闭时 GET 任一 `/api/ops/logs/*` | `404` |
+| 配置了 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256` 但缺或错 `Authorization` 头 | `401`；同一 IP 5 分钟内累计 5 次失败后转 `429`（封禁 15 分钟） |
+| URL query 携带 `?token=...`（无论是否配 Token） | `400` |
+| POST `/api/ops/logs/download` 或超出限流配额 | 非 GET 返回 `405`；并发或配额超限返回 `429` 与 `Retry-After` |
 | 并发第 2 个下载或 `< 5s` 连续重复下载 | `429` 并返回 `Retry-After`，且 `/api/public/player-session/admission` 仍正常返回 `200` |
 
-排查结束后如需关闭诊断下载，移除 `ExecStart` 中的 `--enable-log-download`（或移除上述 drop-in）并在维护锁内重启 `<player-service>`，复核公网请求已恢复 `404`。
+排查结束后如需临时关闭诊断下载，在 `<player-service>` 的 `ExecStart` 追加 `--disable-log-download` 并在维护锁内重启 `<player-service>`，复核公网请求已恢复 `404`。

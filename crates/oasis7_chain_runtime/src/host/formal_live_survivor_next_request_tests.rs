@@ -12,17 +12,17 @@ pub(super) fn submit_after_recovery(
 ) -> Result<(), String> {
     let key = fixtures::key(71);
     let public_key = hex::encode(key.verifying_key().to_bytes());
-    let mut action = oasis7_legacy_viewer_host::viewer::GameplayActionRequest {
-        action_id: oasis7_legacy_viewer_host::viewer::ACTION_CLAIM_STARTER_OC.into(),
-        target_agent_id: oasis7_legacy_viewer_host::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID
-            .into(),
+    let mut action = oasis7_client_api::viewer_protocol::GameplayActionRequest {
+        action_id: oasis7_runtime_world_host::gameplay_actions::ACTION_CLAIM_STARTER_OC.into(),
+        target_agent_id:
+            oasis7_runtime_world_host::gameplay_actions::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
         actor_agent_id: None,
         player_id: "owner".into(),
         public_key: Some(public_key.clone()),
         auth: None,
     };
     action.auth = Some(
-        oasis7_legacy_viewer_host::viewer::sign_gameplay_action_auth_proof(
+        oasis7_client_api::viewer_auth::sign_gameplay_action_auth_proof(
             &action,
             2,
             &public_key,

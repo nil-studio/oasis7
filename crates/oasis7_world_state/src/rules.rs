@@ -7,7 +7,6 @@ pub use oasis7_world_state_records::rules::{
 
 #[path = "rule_json_reader/mod.rs"]
 mod json_reader;
-pub(crate) use json_reader::prepare_rule_json_diagnostic;
 pub use json_reader::{
     OwnedRuleJsonError, OwnedTickRuleDecision, OwnedTickSafeAlternativeCommand,
     TickRuleDecodeFailure,

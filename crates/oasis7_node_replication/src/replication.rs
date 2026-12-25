@@ -363,6 +363,10 @@ impl NodeReplicationConfig {
         self.root_dir
             .join(format!("replication_writer_state_{node_id}.json"))
     }
+    fn checked_writer_state_path(&self, node_id: &str) -> Result<PathBuf, NodeError> {
+        let validated = support::validate_replication_node_id_path_component(node_id)?;
+        Ok(self.writer_state_path(validated))
+    }
 
     #[doc(hidden)]
     pub fn commit_message_path(&self, height: u64) -> PathBuf {
@@ -709,12 +713,10 @@ impl ReplicationRuntime {
     }
 
     fn persist_state(&self, node_id: &str) -> Result<(), NodeError> {
+        let writer_state_path = self.config.checked_writer_state_path(node_id)?;
         write_json_pretty(self.config.guard_state_path().as_path(), &self.guard)?;
         self.persist_remote_guards()?;
-        write_json_pretty(
-            self.config.writer_state_path(node_id).as_path(),
-            &self.writer_state,
-        )
+        write_json_pretty(writer_state_path.as_path(), &self.writer_state)
     }
 
     fn persist_remote_guards(&self) -> Result<(), NodeError> {

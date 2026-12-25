@@ -288,11 +288,9 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         }
     }
 
-    let ops_log_download = ops_log_download::OpsLogDownloadService::from_cli_and_env(
+    let ops_log_download = ops_log_download::OpsLogDownloadService::from_cli_and_os_env(
         &options.log_download,
-        env::var(ops_log_download::LOG_DOWNLOAD_TOKEN_SHA256_ENV)
-            .ok()
-            .as_deref(),
+        env::var_os(ops_log_download::LOG_DOWNLOAD_TOKEN_SHA256_ENV).as_deref(),
         trace_session_id.to_string(),
     )?
     .map(Arc::new);
