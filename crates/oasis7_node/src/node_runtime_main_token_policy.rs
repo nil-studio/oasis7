@@ -50,6 +50,30 @@ pub(super) fn validate_local_main_token_action_account_binding(
                 ));
             }
         }
+        "FundMainTokenTreasury" => {
+            let funder_account_id = data
+                .get("funder_account_id")
+                .and_then(JsonValue::as_str)
+                .ok_or_else(|| "treasury funding action missing funder_account_id".to_string())?
+                .trim();
+            if account_id != funder_account_id {
+                return Err(format!(
+                    "main token auth account_id does not match treasury funding funder_account_id: expected={funder_account_id} actual={account_id}"
+                ));
+            }
+            if funder_account_id.starts_with("oc:pk:") {
+                let public_key = public_key.ok_or_else(|| {
+                    "main token auth public key is required for oc:pk treasury funding binding"
+                        .to_string()
+                })?;
+                let expected = main_token_account_id_from_public_key(public_key);
+                if account_id != expected {
+                    return Err(format!(
+                        "main token auth account_id does not match signer public key: expected={expected} actual={account_id}"
+                    ));
+                }
+            }
+        }
         "ClaimMainTokenVesting" => {
             let beneficiary = data
                 .get("beneficiary")
@@ -268,7 +292,20 @@ fn controller_signer_policy_for_kind<'a>(
                 })
                 .map(Some)
         }
-        Some("TransferMainToken") | Some("ClaimMainTokenVesting") => Ok(None),
+        Some("FundMainTokenTreasury") if !account_id.starts_with("oc:pk:") => {
+            controller_binding
+                .controller_signer_policies
+                .get(account_id)
+                .ok_or_else(|| {
+                    format!(
+                        "main token controller signer policy is not configured: controller_account_id={account_id}"
+                    )
+                })
+                .map(Some)
+        }
+        Some("TransferMainToken")
+        | Some("ClaimMainTokenVesting")
+        | Some("FundMainTokenTreasury") => Ok(None),
         Some(other) => Err(format!("main token auth is not supported for action {other}")),
         None => Err("runtime action missing type".to_string()),
     }
@@ -284,6 +321,35 @@ fn validate_typed_controller_policy(
     // typed proof kernel. Only the additional Node controller slots apply.
     let (kind, bucket, controller) = match action {
         Action::TransferMainToken { .. } | Action::ClaimMainTokenVesting { .. } => return Ok(()),
+        Action::FundMainTokenTreasury {
+            funder_account_id, ..
+        } => {
+            let funder = funder_account_id.trim();
+            if verified.account_id != funder {
+                return Err(format!(
+                    "main token auth account_id does not match treasury funding funder_account_id: expected={funder} actual={}",
+                    verified.account_id
+                ));
+            }
+            if funder.starts_with("oc:pk:") {
+                return Ok(());
+            }
+            let threshold = match proof.scheme {
+                MainTokenActionAuthScheme::Ed25519 => 1,
+                MainTokenActionAuthScheme::ThresholdEd25519 => {
+                    proof.threshold.ok_or_else(|| {
+                        "main token auth threshold is required for threshold_ed25519".to_string()
+                    })?
+                }
+            };
+            return enforce_controller_signer_policy(
+                Some("FundMainTokenTreasury"),
+                &verified.account_id,
+                config,
+                threshold,
+                verified.signer_public_keys.iter().map(String::as_str),
+            );
+        }
         Action::InitializeMainTokenGenesis { .. } => ("InitializeMainTokenGenesis", None, None),
         Action::DistributeMainTokenTreasury { bucket_id, .. } => (
             "DistributeMainTokenTreasury",

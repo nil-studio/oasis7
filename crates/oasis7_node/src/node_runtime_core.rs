@@ -48,6 +48,7 @@ const MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX: &str = "octransferauth:v2:";
 const MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX: &str = "occlaimauth:v1:";
 const MAIN_TOKEN_GENESIS_AUTH_SIGNATURE_V1_PREFIX: &str = "ocgenesisauth:v1:";
 const MAIN_TOKEN_TREASURY_AUTH_SIGNATURE_V1_PREFIX: &str = "octreasuryauth:v1:";
+const MAIN_TOKEN_TREASURY_FUND_AUTH_SIGNATURE_V1_PREFIX: &str = "octreasuryfundauth:v1:";
 const MAIN_TOKEN_RESTRICTED_CLAIM_LIVEOPS_POOL_TOP_UP_AUTH_SIGNATURE_V1_PREFIX: &str =
     "ocrestrictedclaimliveopspoolauth:v1:";
 const MAIN_TOKEN_RESTRICTED_GRANT_ADMIN_REGISTRY_AUTH_SIGNATURE_V1_PREFIX: &str =
@@ -136,6 +137,7 @@ enum LocalMainTokenActionSigningPayload<'a> {
     UpdateRestrictedStarterClaimAdminRegistry(
         LocalUpdateRestrictedStarterClaimAdminRegistrySigningData,
     ),
+    FundMainTokenTreasury(LocalFundMainTokenTreasurySigningData<'a>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,6 +251,17 @@ struct LocalTopUpRestrictedStarterClaimLiveopsPoolSigningData<'a> {
 struct LocalUpdateRestrictedStarterClaimAdminRegistrySigningData {
     controller_account_id: String,
     next_admin_account_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct LocalFundMainTokenTreasurySigningData<'a> {
+    funding_id: &'a str,
+    funder_account_id: &'a str,
+    target_bucket_id: &'a str,
+    amount: LocalMainTokenWireAmount,
+    nonce: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    memo: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -615,6 +628,7 @@ fn local_main_token_action_auth_required(action: &JsonValue) -> bool {
     matches!(
         local_runtime_action_kind(action),
         Some("TransferMainToken")
+            | Some("FundMainTokenTreasury")
             | Some("ClaimMainTokenVesting")
             | Some("InitializeMainTokenGenesis")
             | Some("DistributeMainTokenTreasury")
@@ -799,6 +813,31 @@ fn build_local_main_token_action_signing_action(
                 client_request_id: data.get("client_request_id").and_then(JsonValue::as_str),
             },
         )),
+        "FundMainTokenTreasury" => Ok(LocalMainTokenActionSigningPayload::FundMainTokenTreasury(
+            LocalFundMainTokenTreasurySigningData {
+                funding_id: data
+                    .get("funding_id")
+                    .and_then(JsonValue::as_str)
+                    .ok_or_else(|| "treasury funding action missing funding_id".to_string())?,
+                funder_account_id: data
+                    .get("funder_account_id")
+                    .and_then(JsonValue::as_str)
+                    .ok_or_else(|| "treasury funding action missing funder_account_id".to_string())?,
+                target_bucket_id: data
+                    .get("target_bucket_id")
+                    .and_then(JsonValue::as_str)
+                    .ok_or_else(|| "treasury funding action missing target_bucket_id".to_string())?,
+                amount: data
+                    .get("amount")
+                    .and_then(LocalMainTokenWireAmount::from_json_value)
+                    .ok_or_else(|| "treasury funding action missing amount".to_string())?,
+                nonce: data
+                    .get("nonce")
+                    .and_then(JsonValue::as_u64)
+                    .ok_or_else(|| "treasury funding action missing nonce".to_string())?,
+                memo: data.get("memo").and_then(JsonValue::as_str),
+            },
+        )),
         "ClaimMainTokenVesting" => Ok(LocalMainTokenActionSigningPayload::ClaimMainTokenVesting(
             LocalClaimMainTokenVestingSigningData {
                 bucket_id: data
@@ -935,6 +974,7 @@ fn verify_local_main_token_action_signature(
 fn local_main_token_action_operation(action: &JsonValue) -> Result<&'static str, String> {
     match local_runtime_action_kind(action) {
         Some("TransferMainToken") => Ok("transfer_main_token"),
+        Some("FundMainTokenTreasury") => Ok("fund_main_token_treasury"),
         Some("ClaimMainTokenVesting") => Ok("claim_main_token_vesting"),
         Some("InitializeMainTokenGenesis") => Ok("initialize_main_token_genesis"),
         Some("DistributeMainTokenTreasury") => Ok("distribute_main_token_treasury"),
@@ -971,6 +1011,7 @@ fn local_main_token_action_signature_prefix(action: &JsonValue) -> Result<&'stat
                 Ok(MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX)
             }
         }
+        Some("FundMainTokenTreasury") => Ok(MAIN_TOKEN_TREASURY_FUND_AUTH_SIGNATURE_V1_PREFIX),
         Some("ClaimMainTokenVesting") => Ok(MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX),
         Some("InitializeMainTokenGenesis") => Ok(MAIN_TOKEN_GENESIS_AUTH_SIGNATURE_V1_PREFIX),
         Some("DistributeMainTokenTreasury") => Ok(MAIN_TOKEN_TREASURY_AUTH_SIGNATURE_V1_PREFIX),
