@@ -795,7 +795,7 @@ fn budgeted_cbor_decodes_canonical_u128_and_rejects_noncanonical_tag2() {
             size_of::<DecimalU128>(),
             read_single_decimal_u128,
         );
-        assert!(res.is_err(), "expected error for {bad:02x?}");
+        assert_budgeted_cbor_decimal_err(&res, format!("expected error for {bad:02x?}"));
     }
 
     for bad_str in [
@@ -808,17 +808,32 @@ fn budgeted_cbor_decodes_canonical_u128_and_rejects_noncanonical_tag2() {
     ] {
         let wire = serde_cbor::to_vec(&bad_str).unwrap();
         let mut limits = work(4096, 256);
-        assert!(
-            decode_budgeted_cbor_root(
+        assert_budgeted_cbor_decimal_err(
+            &decode_budgeted_cbor_root(
                 &wire,
                 &budget,
                 &mut limits,
                 &mut || false,
                 size_of::<DecimalU128>(),
                 read_single_decimal_u128,
-            )
-            .is_err(),
-            "expected rejection for {bad_str:?}"
+            ),
+            format!("expected rejection for {bad_str:?}"),
         );
+    }
+}
+
+fn assert_budgeted_cbor_decimal_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

@@ -94,7 +94,10 @@ fn backup_rejects_corrupt_committed_record_and_incomplete_key_before_restore_wri
         let envelope =
             crate::key_envelope::seal("backup", &canonical_json(&changed).unwrap(), password)
                 .unwrap();
-        assert!(restore.restore_plan(&envelope, password).is_err());
+        assert_store_management_err(
+            &restore.restore_plan(&envelope, password),
+            "restore.restore_plan(&envelope, password)",
+        );
         assert!(!target.root.join("control/restore.json").exists());
         assert_eq!(fs::read_dir(target.root.join("keys")).unwrap().count(), 0);
     }
@@ -110,7 +113,10 @@ fn backup_rejects_corrupt_committed_record_and_incomplete_key_before_restore_wri
         .into();
     let envelope =
         crate::key_envelope::seal("backup", &canonical_json(&changed).unwrap(), password).unwrap();
-    assert!(restore.restore_plan(&envelope, password).is_err());
+    assert_store_management_err(
+        &restore.restore_plan(&envelope, password),
+        "restore.restore_plan(&envelope, password)",
+    );
 }
 
 #[test]
@@ -239,4 +245,20 @@ fn doctor_is_unready_for_each_inactive_lifecycle_and_disabled_purpose() {
     let response = doctor();
     assert!(!response.ready);
     assert_eq!(response.status_code, "DISABLED");
+}
+
+fn assert_store_management_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -97,11 +97,11 @@ fn inner_inbound_rejection_pops_listener_slot_without_shifting_next_connection()
         .build()
         .connection_id();
 
-    assert!(
-        gate.handle_pending_inbound(first_id, &addr, &addr, || {
+    assert_transport_admission_err(
+        &gate.handle_pending_inbound(first_id, &addr, &addr, || {
             Err(ConnectionDenied::new(io::Error::other("inner rejected")))
-        })
-        .is_err()
+        }),
+        "gate.handle_pending_inbound(first_id, &addr, &addr, || { Err(Connecti...",
     );
     assert!(slot_one.lock().unwrap().is_none());
     drop(slot_one);
@@ -177,9 +177,9 @@ fn explicit_opts_denial_and_conflicting_peer_addrs_never_pre_reserve_augmented_c
         .addresses(vec![denied_raw.clone()])
         .build()
         .connection_id();
-    assert!(
-        gate.handle_pending_outbound(id_denied, Some(peer), &[denied_raw], vec![aug_raw.clone()])
-            .is_err()
+    assert_transport_admission_err(
+        &gate.handle_pending_outbound(id_denied, Some(peer), &[denied_raw], vec![aug_raw.clone()]),
+        "gate.handle_pending_outbound(id_denied, Some(peer), &[denied_raw], ve...",
     );
     assert_eq!(live_permits.load(Ordering::SeqCst), 0);
     assert!(gate.0.lock().unwrap().outbound_session.is_none());
@@ -214,4 +214,20 @@ fn explicit_opts_denial_and_conflicting_peer_addrs_never_pre_reserve_augmented_c
     assert_eq!(live_permits.load(Ordering::SeqCst), 1);
     gate.clear_outbound_session();
     assert_eq!(live_permits.load(Ordering::SeqCst), 0);
+}
+
+fn assert_transport_admission_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

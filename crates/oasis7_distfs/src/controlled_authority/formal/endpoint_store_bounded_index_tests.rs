@@ -147,18 +147,20 @@ fn original_named_packed_legacy_and_indefinite_wires_are_preserved() {
         // Unlike enum dispatch at the root, String fields use parse_value;
         // serde_cbor_2 0.13.0 handle_tagged_value (default no tags feature)
         // recursively visits the underlying string for either tag below.
+        let mut tagged_prefix = vec![0xa1];
+        tagged_prefix.extend(serde_cbor::to_vec(&"Leaf").unwrap());
+        tagged_prefix.push(0xa2);
+        tagged_prefix.extend(serde_cbor::to_vec(&"request").unwrap());
+        let mut tagged_suffix = serde_cbor::to_vec(&request).unwrap();
+        tagged_suffix.extend(serde_cbor::to_vec(&"entry").unwrap());
+        tagged_suffix.extend(serde_cbor::to_vec(&entry).unwrap());
         for (label, tag) in [
             ("field-selfdescribe", vec![0xd9, 0xd9, 0xf7]),
             ("field-other-tag", vec![0xc1]),
         ] {
-            let mut bytes = vec![0xa1];
-            bytes.extend(serde_cbor::to_vec(&"Leaf").unwrap());
-            bytes.push(0xa2);
-            bytes.extend(serde_cbor::to_vec(&"request").unwrap());
+            let mut bytes = tagged_prefix.clone();
             bytes.extend(tag);
-            bytes.extend(serde_cbor::to_vec(&request).unwrap());
-            bytes.extend(serde_cbor::to_vec(&"entry").unwrap());
-            bytes.extend(serde_cbor::to_vec(&entry).unwrap());
+            bytes.extend_from_slice(&tagged_suffix);
             variants.push((label, bytes, true));
         }
         for (label, bytes, accepted) in variants {

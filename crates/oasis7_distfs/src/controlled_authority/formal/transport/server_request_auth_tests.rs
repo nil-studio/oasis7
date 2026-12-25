@@ -340,10 +340,11 @@ fn paid_server_pinned_identity_preserves_original_order_and_releases_workspace()
     let definition = authority.definition();
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
     let work = work();
+    let mut base_valid = body(Command::Query(h(5)));
+    base_valid.world = definition.world.clone();
+    base_valid.authority_id = definition.authority_id().unwrap();
     for instance in [&definition.primary.instance, &definition.replica.instance] {
-        let mut valid = body(Command::Query(h(5)));
-        valid.world = definition.world.clone();
-        valid.authority_id = definition.authority_id().unwrap();
+        let mut valid = base_valid.clone();
         valid.instance_digest = instance.digest().unwrap();
         let before = work.remaining_read_bytes();
         verify_pinned_request(

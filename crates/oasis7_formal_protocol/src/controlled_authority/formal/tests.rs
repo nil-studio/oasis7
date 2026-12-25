@@ -82,8 +82,9 @@ fn decision_quorum_is_not_dual_proof_complete_qualification() {
 #[test]
 fn signed_frozen_cannot_silently_change_input_governance_or_execution_policy() {
     let (_, authority, _, cut) = initial();
+    let base_frozen = fixtures::frozen(&authority, &cut, None);
     for change_policy in [false, true] {
-        let mut frozen = fixtures::frozen(&authority, &cut, None);
+        let mut frozen = base_frozen.clone();
         if change_policy {
             frozen.reservation.body.execution_policy_digest = h(90);
         } else {
@@ -91,8 +92,9 @@ fn signed_frozen_cannot_silently_change_input_governance_or_execution_policy() {
         }
         frozen.reservation.signature_hex =
             sign(frozen_signing_bytes(&frozen.reservation.body).unwrap(), 4);
+        let reservation_id = frozen.reservation.body.reservation_id().unwrap();
         for (receipt, signer) in [(&mut frozen.primary, 5), (&mut frozen.replica, 6)] {
-            receipt.body.reservation_id = frozen.reservation.body.reservation_id().unwrap();
+            receipt.body.reservation_id = reservation_id.clone();
             receipt.signature_hex =
                 sign(frozen_receipt_signing_bytes(&receipt.body).unwrap(), signer);
         }

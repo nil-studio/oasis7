@@ -466,10 +466,9 @@ fn state_data_empty_table_short_budget_and_work_stop_before_io() {
     }
     let other = MemoryBudget::new(64 << 20, 0).unwrap();
     let foreign = pages(&other);
-    assert!(
-        workspace
-            .get(&root, b"k", &foreign, &mut |_, _| Ok(()))
-            .is_err()
+    assert_incremental_state_data_err(
+        &workspace.get(&root, b"k", &foreign, &mut |_, _| Ok(())),
+        "workspace .get(&root, b\"k\", &foreign, &mut |_, _| Ok(()))",
     );
     assert_eq!(foreign.reads.get(), 0);
     drop(workspace);
@@ -619,8 +618,24 @@ fn state_data_delta_admits_moved_spare_capacity_and_refunds_late_error_or_panic(
             Ok(())
         })
     }));
-    assert!(result.is_err());
+    assert_incremental_state_data_err(&result, "result");
     assert_eq!(memory.used(), baseline);
     drop(workspace);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_incremental_state_data_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

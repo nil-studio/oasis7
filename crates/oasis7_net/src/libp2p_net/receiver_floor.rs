@@ -832,52 +832,8 @@ fn validate_record_path(raw: &str, peer: PeerId, allow_relay_hops: bool) -> Resu
 }
 
 #[cfg(test)]
-mod path_validation_tests {
-    use super::*;
-
-    #[test]
-    fn only_relay_addrs_allow_immediate_relay_hops_and_owner_destination() {
-        let owner = PeerId::random();
-        let relay = PeerId::random();
-        let wrong_owner = PeerId::random();
-        let relay_prefix = format!("/dns4/relay.example/tcp/443/p2p/{relay}");
-
-        assert!(
-            validate_record_path(
-                &format!("{relay_prefix}/p2p-circuit/p2p/{owner}"),
-                owner,
-                true,
-            )
-            .is_ok()
-        );
-        assert!(validate_record_path(&format!("{relay_prefix}/p2p-circuit"), owner, true).is_ok());
-        assert!(
-            validate_record_path(
-                &format!("{relay_prefix}/p2p-circuit/p2p/{wrong_owner}"),
-                owner,
-                true,
-            )
-            .is_err()
-        );
-        assert!(validate_record_path(&format!("{relay_prefix}/udp/443"), owner, true,).is_err());
-        assert!(
-            validate_record_path(
-                &format!("/ip4/192.0.2.1/tcp/443/p2p/{wrong_owner}"),
-                owner,
-                false,
-            )
-            .is_err()
-        );
-        assert!(
-            validate_record_path(
-                &format!("{relay_prefix}/p2p-circuit/p2p/{owner}"),
-                owner,
-                false,
-            )
-            .is_err()
-        );
-    }
-}
+#[path = "receiver_floor_path_validation_tests.rs"]
+mod path_validation_tests;
 
 impl ReceiverLeaseGuard {
     pub(super) fn validate(&self) -> Result<(), WorldError> {
