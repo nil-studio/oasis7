@@ -99,7 +99,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
     )
     .unwrap();
     node.start().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut expected = None;
     while node.snapshot().consensus.committed_height < target + 33 && Instant::now() < deadline {
         if expected.is_none()

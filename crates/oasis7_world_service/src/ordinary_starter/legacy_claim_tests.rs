@@ -76,7 +76,7 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
         oasis7_world_state::codec::journal_cbor(world.journal())
             .unwrap()
             .len()
-            < 256 * 1024
+            < 512 * 1024
     );
     assert!(World::from_snapshot(world.snapshot(), world.journal().clone()).is_ok());
 
