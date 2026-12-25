@@ -31,13 +31,10 @@ const SCHEMA: &str = "oasis7.devlocal.preview-world-init/v1";
 const GENESIS_DOMAIN: &str = "oasis7.devlocal.preview-genesis/v1";
 const CLAIM: &str =
     "fresh_devlocal_technical_preview_not_governed_activation_or_formal_network_finality";
-const LEGACY_RECEIPT_SCHEMA: &str = "v1:world_id,node_id,genesis_nonce,genesis_digest,service_public_key,reader_public_key,status_bind,initial_height,commit,artifact_hashes,relative_paths,source_hash,claim,node_scoped_signature";
-const PROVIDER_RECEIPT_SCHEMA: &str = "v1:preview-receipt-with-explicit-devlocal-provider-profile";
 const ORDINARY_STARTER_RECEIPT_SCHEMA: &str =
     "v1:preview-receipt-with-finite-public-ordinary-starter";
 const PROVIDER_AND_ORDINARY_STARTER_RECEIPT_SCHEMA: &str =
     "v1:preview-receipt-with-explicit-devlocal-provider-profile-and-finite-public-ordinary-starter";
-const RECEIPT_SCHEMA: &str = "v1:world_id,node_id,genesis_nonce,genesis_digest,service_public_key,reader_public_key,status_bind,initial_height,commit,artifact_hashes,initial_publication_proof_hash,relative_paths,source_hash,claim,node_scoped_signature";
 const SIGNATURE_DOMAIN: &[u8] = b"oasis7.devlocal.preview-init-receipt/v1\0";
 const STARTER_OC_CLAIM_AMOUNT: u64 = 100_000_000;
 fn source_hash() -> String {
@@ -65,7 +62,6 @@ struct Options {
     genesis_nonce: String,
     status_bind: SocketAddr,
     provider: Option<provider::Inputs>,
-    ordinary_starter: bool,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -95,15 +91,14 @@ struct Receipt {
     node_scoped_signature: String,
 }
 fn receipt_schema_matches(receipt: &Receipt) -> bool {
+    if receipt.ordinary_starter.is_none() {
+        return false;
+    }
     let h = |s: &str| receipt.receipt_schema_hash == blake3_hex(s.as_bytes());
-    if receipt.ordinary_starter.is_some() && receipt.provider.is_some() {
+    if receipt.provider.is_some() {
         h(PROVIDER_AND_ORDINARY_STARTER_RECEIPT_SCHEMA)
-    } else if receipt.ordinary_starter.is_some() {
-        h(ORDINARY_STARTER_RECEIPT_SCHEMA)
-    } else if receipt.provider.is_some() {
-        h(PROVIDER_RECEIPT_SCHEMA)
     } else {
-        h(RECEIPT_SCHEMA) || h(LEGACY_RECEIPT_SCHEMA)
+        h(ORDINARY_STARTER_RECEIPT_SCHEMA)
     }
 }
 fn receipt_payload(receipt: &Receipt) -> Result<Vec<u8>, String> {
@@ -142,7 +137,6 @@ fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Result<Options, String> {
             "--genesis-nonce",
             "--status-bind",
             "--profile",
-            "--ordinary-starter",
             "--provider-wasm",
             "--provider-metadata",
             "--provider-agent-id",
@@ -175,11 +169,6 @@ fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Result<Options, String> {
         node_id: required("--node-id")?.into(),
         genesis_nonce: required("--genesis-nonce")?.into(),
         provider: provider::parse(&values)?,
-        ordinary_starter: match values.get("--ordinary-starter").copied() {
-            None => false,
-            Some("ordinary-industrial-starter-v1") => true,
-            Some(_) => return Err("unsupported ordinary starter profile".into()),
-        },
         status_bind: required("--status-bind")?
             .parse()
             .map_err(|_| "invalid preview status bind")?,
@@ -212,7 +201,7 @@ fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Result<Options, String> {
     Ok(options)
 }
 fn help() -> &'static str {
-    "Usage: oasis7_chain_runtime initialize-preview-world --root <fresh-absolute-private-root> --world-id <exact-id> --node-id <exact-id> --key-dir <existing-0700-node-config> --genesis-nonce <64-lowercase-hex> --status-bind <loopback-ip:port>\nUses only genuine Runtime and NodeRuntime local commits; no formal activation/finality. Default profile is public-read only; explicit --profile devlocal-provider-v1 requires --provider-wasm, --provider-metadata, --provider-agent-id, --provider-owner-binding, --provider-finality-block-hash and --provider-allowance (1..128). Optional --ordinary-starter ordinary-industrial-starter-v1 publishes 32 finite multi-biome public homestead slots with canonical 5-batch survival materials, power, and finite ecosystem starter OC backing; participant admission must still be configured through its existing authority path, and it may be combined with --profile devlocal-provider-v1. Existing complete matching roots are verified read-only; partial or conflicting roots are rejected."
+    "Usage: oasis7_chain_runtime initialize-preview-world --root <fresh-absolute-private-root> --world-id <exact-id> --node-id <exact-id> --key-dir <existing-0700-node-config> --genesis-nonce <64-lowercase-hex> --status-bind <loopback-ip:port>\nUses only genuine Runtime and NodeRuntime local commits; no formal activation/finality. Every initialized preview world unconditionally seals the 128-parcel Rolling Frontier Reserve (4 x 32 radial multi-biome rings), Ring-0 Public Micro-Depot (civic-micro-depot-0), canonical 5-batch survival materials and power, and finite ecosystem starter OC backing; participant admission must still be configured through its existing authority path. Explicit --profile devlocal-provider-v1 requires --provider-wasm, --provider-metadata, --provider-agent-id, --provider-owner-binding, --provider-finality-block-hash and --provider-allowance (1..128). Existing complete matching roots are verified read-only; partial or conflicting roots are rejected."
 }
 fn canonical(value: Value) -> Value {
     match value {
@@ -385,29 +374,25 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
         files::private_dir(&stage.path.join(name))?;
     }
     let (mut world, config) = viewer_bootstrap_formal_release_runtime_world()?;
-    let starter_pool = if options.ordinary_starter {
-        let claim_slots =
-            u64::try_from(ordinary_starter::SLOT_COUNT + usize::from(options.provider.is_some()))
-                .map_err(|_| "starter ecosystem pool slot count overflow")?;
-        let ecosystem_pool_budget = claim_slots
-            .checked_mul(STARTER_OC_CLAIM_AMOUNT)
-            .ok_or("starter ecosystem pool total overflow")?;
-        world.set_main_token_supply(oasis7_runtime::MainTokenSupplyState {
-            total_supply: widen_token_amount(ecosystem_pool_budget),
-            circulating_supply: 0,
-            total_issued: widen_token_amount(ecosystem_pool_budget),
-            total_burned: 0,
-        });
-        world
-            .set_main_token_treasury_balance(
-                oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
-                widen_token_amount(ecosystem_pool_budget),
-            )
-            .map_err(|error| format!("preview ecosystem pool funding: {error:?}"))?;
-        Some(ordinary_starter::initialize(&mut world)?)
-    } else {
-        None
-    };
+    let claim_slots =
+        u64::try_from(ordinary_starter::SLOT_COUNT + usize::from(options.provider.is_some()))
+            .map_err(|_| "starter ecosystem pool slot count overflow")?;
+    let ecosystem_pool_budget = claim_slots
+        .checked_mul(STARTER_OC_CLAIM_AMOUNT)
+        .ok_or("starter ecosystem pool total overflow")?;
+    world.set_main_token_supply(oasis7_runtime::MainTokenSupplyState {
+        total_supply: widen_token_amount(ecosystem_pool_budget),
+        circulating_supply: 0,
+        total_issued: widen_token_amount(ecosystem_pool_budget),
+        total_burned: 0,
+    });
+    world
+        .set_main_token_treasury_balance(
+            oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
+            widen_token_amount(ecosystem_pool_budget),
+        )
+        .map_err(|error| format!("preview ecosystem pool funding: {error:?}"))?;
+    let starter_pool = ordinary_starter::initialize(&mut world)?;
     if options.provider.is_some() {
         // This explicit fresh profile selects the same DevLocal policy as
         // canonical W3 creation, before ordinary Runtime module admission.
@@ -423,12 +408,10 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
         "genesis_nonce":options.genesis_nonce,"service_public_key":service.public_key_hex,
         "preset":"formal_release_runtime_world","configuration":config,
         "initial_snapshot":world.snapshot(),"initial_journal":world.journal(),
+        "ordinary_starter":&starter_pool,
     });
     if let Some(prepared) = &prepared_provider {
         artifact_value["provider"] = json!(prepared.commitment);
-    }
-    if let Some(pool) = &starter_pool {
-        artifact_value["ordinary_starter"] = json!(pool);
     }
     let artifact = encode(artifact_value)?;
     let artifact_hash = blake3_hex(&artifact);
@@ -444,7 +427,7 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
             .bind_cognition_runtime(&options.world_id, "main", 0, None, "pending", 0)
             .map_err(|_| "preview Runtime binding failed")?;
     }
-    if let Some(pool) = &starter_pool {
+    {
         let height = world.state().time;
         let hash = world
             .current_manifest_hash()
@@ -473,7 +456,7 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
             restore_policy,
         )
         .map_err(|error| format!("ordinary starter bound genesis restore: {error:?}"))?;
-        ordinary_starter::publish(&mut world, pool)?;
+        ordinary_starter::publish(&mut world, &starter_pool)?;
     }
     let initial_height = world.state().time;
     let manifest_hash = world
@@ -588,7 +571,7 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
     files::write_new(&stage.path.join("private/viewer.env"), env.as_bytes())?;
     files::write_new(&stage.path.join("viewer.public.json"), &public_config)?;
     let mut receipt = Receipt {
-        ordinary_starter: starter_pool,
+        ordinary_starter: Some(starter_pool),
         provider: prepared_provider.map(|prepared| prepared.commitment),
         schema: SCHEMA.into(),
         claim: CLAIM.into(),
@@ -606,14 +589,10 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
         consumer_public_config_hash: blake3_hex(&public_config),
         initializer_source_hash: source_hash(),
         receipt_schema_hash: blake3_hex(
-            if options.ordinary_starter && options.provider.is_some() {
+            if options.provider.is_some() {
                 PROVIDER_AND_ORDINARY_STARTER_RECEIPT_SCHEMA
-            } else if options.ordinary_starter {
-                ORDINARY_STARTER_RECEIPT_SCHEMA
-            } else if options.provider.is_some() {
-                PROVIDER_RECEIPT_SCHEMA
             } else {
-                RECEIPT_SCHEMA
+                ORDINARY_STARTER_RECEIPT_SCHEMA
             }
             .as_bytes(),
         ),
@@ -662,7 +641,7 @@ fn verify_at(
         || receipt.status_bind != options.status_bind
         || receipt.service_public_key != service_public
         || !provider::matches_inputs(options.provider.as_ref(), receipt.provider.as_ref())?
-        || options.ordinary_starter != receipt.ordinary_starter.is_some()
+        || receipt.ordinary_starter.is_none()
         || (!receipt_schema_matches(&receipt))
     {
         return Err(

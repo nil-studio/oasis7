@@ -461,7 +461,7 @@ def wait_initial_resources(smoke, fixture, read_discovery):
                     raise RuntimeError("actual entry service not ready")
                 prepared = json.loads(Path(fixture["initial_prepared"]).read_text())
                 initial = prepared.get("resource_counts")
-                expected = {"agents": 1, "tasks": 0, "goals": 0, "grants": 0}
+                expected = {"agents": 2, "tasks": 0, "goals": 0, "grants": 0}
                 if (type(initial) is not dict or set(initial) != set(expected)
                         or any(type(initial[key]) is not int or initial[key] != value for key, value in expected.items())):
                     raise RuntimeError("actual prepared world must match seeded fixture baseline")

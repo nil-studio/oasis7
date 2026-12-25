@@ -38,7 +38,7 @@ fn provider_profile_requires_explicit_complete_bounded_inputs() {
     let o = root.options();
     files::write_new(&input.wasm, b"\0asm\x01\0\0\0").unwrap();
     files::write_new(&input.metadata, b"{}").unwrap();
-    let base = "--world-id w --node-id n --status-bind 127.0.0.1:5121 --ordinary-starter ordinary-industrial-starter-v1";
+    let base = "--world-id w --node-id n --status-bind 127.0.0.1:5121";
     let mut cli: Vec<&str> = base.split(' ').collect();
     cli.extend(["--root", o.root.to_str().unwrap()]);
     cli.extend(["--key-dir", o.key_dir.to_str().unwrap()]);
@@ -47,7 +47,7 @@ fn provider_profile_requires_explicit_complete_bounded_inputs() {
         cli.extend([*k, *v]);
     }
     let parsed = super::parse(cli.into_iter()).unwrap();
-    assert!(parsed.ordinary_starter && parsed.provider == Some(input.clone()));
+    assert_eq!(parsed.provider, Some(input.clone()));
     for invalid in ["0", "129", "18446744073709551616"] {
         values.insert("--provider-allowance", invalid);
         assert_preview_provider_err(&provider::parse(&values), "provider::parse(&values)");
@@ -293,7 +293,6 @@ fn provider_and_ordinary_starter_combined_preview_funds_ecosystem_pool_and_verif
         .unwrap()
         .into();
     o.provider = Some(inp.clone());
-    o.ordinary_starter = true;
 
     let r = initialize(&o).unwrap();
     assert!(r.provider.is_some());
@@ -319,7 +318,11 @@ fn provider_and_ordinary_starter_combined_preview_funds_ecosystem_pool_and_verif
     assert_eq!(initial_liquid, claim_amt);
     assert_eq!(initial_eco, slots * claim_amt);
     let offered = &w.ordinary_starter_status(None).offers["ordinary-industrial-starter-v1"];
-    assert_eq!(offered.available_slots.len(), ordinary_starter::SLOT_COUNT);
+    assert_eq!(offered.offer.slots.len(), ordinary_starter::SLOT_COUNT);
+    assert_eq!(
+        offered.available_slots.len(),
+        ordinary_starter::SLOTS_PER_RING
+    );
     assert_eq!(offered.offer.input_batches, ordinary_starter::INPUT_BATCHES);
 
     w.submit_action(Action::RegisterAgent {

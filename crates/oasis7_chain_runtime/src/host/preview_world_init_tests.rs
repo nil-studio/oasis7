@@ -40,7 +40,6 @@ impl Directory {
             genesis_nonce: "aa".repeat(32),
             status_bind: "127.0.0.1:5121".parse().unwrap(),
             provider: None,
-            ordinary_starter: false,
         }
     }
 }
@@ -65,8 +64,7 @@ fn canonical_artifacts_ignore_object_insertion_order_but_bind_scope() {
 #[test]
 fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() {
     let root = Directory::new();
-    let mut options = root.options();
-    options.ordinary_starter = true;
+    let options = root.options();
     let receipt = initialize(&options).unwrap();
     let pool = receipt.ordinary_starter.as_ref().unwrap();
     assert_eq!(pool.slots.len(), ordinary_starter::SLOT_COUNT);
@@ -85,7 +83,13 @@ fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() 
     assert!(status.owner_binding.is_none());
     let sc = ordinary_starter::SLOT_COUNT;
     let offered = &status.offers["ordinary-industrial-starter-v1"];
-    assert_eq!(offered.available_slots.len(), sc, "{status:?}");
+    assert_eq!(offered.offer.slots.len(), sc);
+    assert_eq!(
+        offered.available_slots.len(),
+        ordinary_starter::SLOTS_PER_RING,
+        "{status:?}"
+    );
+    assert_eq!([offered.unlocked_ring, offered.total_rings], [1, 4]);
     assert_eq!(offered.offer.input_batches, ordinary_starter::INPUT_BATCHES);
     assert_eq!(offered.offer.recipe_electricity, 40);
     assert_eq!(
@@ -102,7 +106,8 @@ fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() 
     let eco_bal: u128 = pinned.world.main_token_treasury_balance(eco).into();
     assert_eq!(eco_bal, u128::from((sc as u64) * STARTER_OC_CLAIM_AMOUNT));
     let reg = pinned.world.state().spatial_beacon_registry().unwrap();
-    assert_eq!(reg.site_environments.len(), sc);
+    assert_eq!(reg.site_environments.len(), sc + 1);
+    assert!(reg.site_environments[ordinary_starter::CIVIC_MICRO_DEPOT_SITE_ID].is_micro_depot);
     assert!(!status.eligible);
     assert!(status.claim.is_none());
     assert!(
@@ -165,10 +170,9 @@ fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() 
         original,
         fs::read(options.root.join("initialization-receipt.json")).unwrap()
     );
-    options.ordinary_starter = false;
     assert_err_contains(
-        initialize(&options),
-        "existing preview receipt does not match exact requested initialization",
+        parse(["--ordinary-starter", "ordinary-industrial-starter-v1"].into_iter()),
+        "unknown initialize-preview-world argument",
     );
 }
 #[cfg(feature = "test_tier_full")]
@@ -387,7 +391,6 @@ fn legacy_receipt_without_archive_fails_closed_without_rewriting_world() {
     let before = fs::read(&receipt_path).unwrap();
     let mut legacy: Receipt = serde_json::from_slice(&before).unwrap();
     legacy.initial_publication_proof_hash = None;
-    legacy.receipt_schema_hash = blake3_hex(LEGACY_RECEIPT_SCHEMA.as_bytes());
     legacy.initializer_source_hash = "older-initializer-source".into();
     legacy.relative_paths = json!({
         "world":"world",

@@ -568,8 +568,12 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
         assert!(offer_status.eligible);
         let offer = offer_status.offers.values().next().unwrap();
         assert_eq!(
-            offer.available_slots.len(),
+            offer.offer.slots.len(),
             oasis7_world_service::ordinary_starter::SLOT_COUNT
+        );
+        assert_eq!(
+            offer.available_slots.len(),
+            oasis7_world_service::ordinary_starter::SLOTS_PER_RING
         );
         let selected = offer.offer.slots[&offer.available_slots[0]].clone();
         let fence = configure_task(
@@ -646,7 +650,7 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
                 .unwrap()
                 .available_slots
                 .len(),
-            oasis7_world_service::ordinary_starter::SLOT_COUNT - 1
+            oasis7_world_service::ordinary_starter::SLOTS_PER_RING - 1
         );
         let read = owner_read(&endpoint, &root, &identity, &signer, &participant, &owner);
         assert_eq!(read.view.ordinary_starter.unwrap().claim.unwrap(), claimed);

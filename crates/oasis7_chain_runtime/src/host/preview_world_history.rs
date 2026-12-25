@@ -265,7 +265,7 @@ pub(super) fn reconstruct(
     } else {
         ReleaseSecurityPolicy::production_hardened()
     };
-    let restore = bridge::world_service_read::RestoreContext::new(policy, local)?;
+    let restore = bridge::world_service_read::RestoreContext::new(policy, local.clone())?;
     let observe_initial_restore = |error: &oasis7_runtime::WorldError| {
         if let Some(sink) = &budget.limits.diagnostic_sink {
             sink.record(
@@ -406,6 +406,9 @@ pub(super) fn reconstruct(
         32,
         4,
     );
+    driver.devlocal_participant.authority = local;
+    driver.pin_committed_starter_resource_identity()?;
+    driver.pin_devlocal_participant_resource_identity()?;
     for (commit, record, proof, effect) in closure {
         budget.check()?;
         if record["world_id"] != world

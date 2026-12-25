@@ -518,7 +518,7 @@ class PackageTests(unittest.TestCase):
 
     def test_initial_seeded_baseline_succeeds_only_after_ready_discovery(self):
         with tempfile.TemporaryDirectory() as d:
-            counts = {"agents": 1, "tasks": 0, "goals": 0, "grants": 0}
+            counts = {"agents": 2, "tasks": 0, "goals": 0, "grants": 0}
             m, smoke, fixture, ready = self.initial_resources_fixture(d, counts)
             unavailable = {**ready, "phase_capabilities": {}}
             reader = Mock(side_effect=[unavailable, ready])
@@ -528,16 +528,16 @@ class PackageTests(unittest.TestCase):
 
     def test_initial_bad_baseline_cannot_survive_later_discovery_failures(self):
         with tempfile.TemporaryDirectory() as d:
-            m, smoke, fixture, ready = self.initial_resources_fixture(d, {"agents": 2, "tasks": 0, "goals": 0, "grants": 0})
+            m, smoke, fixture, ready = self.initial_resources_fixture(d, {"agents": 3, "tasks": 0, "goals": 0, "grants": 0})
             reader = Mock(side_effect=[ready] + [{**ready, "phase_capabilities": {}}] * 59)
             with patch.object(m.time, "sleep"), self.assertRaises(RuntimeError):
                 m.wait_initial_resources(smoke, fixture, reader)
 
     def test_initial_seeded_baseline_rejects_wrong_counts_and_boolean_types(self):
-        good = {"agents": 1, "tasks": 0, "goals": 0, "grants": 0}
-        bad = [{}, {**good, "agents": 0}, {**good, "extra": 0}]
+        good = {"agents": 2, "tasks": 0, "goals": 0, "grants": 0}
+        bad = [{}, {**good, "agents": 0}, {**good, "agents": 1}, {**good, "extra": 0}]
         for key in good:
-            bad += [{**good, key: value} for value in (True, False, 0.0, "0", 2)]
+            bad += [{**good, key: value} for value in (True, False, 0.0, "0", 3)]
         with tempfile.TemporaryDirectory() as d:
             for counts in bad:
                 m, smoke, fixture, ready = self.initial_resources_fixture(d, counts)
@@ -546,7 +546,7 @@ class PackageTests(unittest.TestCase):
 
     def test_initial_discovery_requires_exact_phase_booleans_and_all_trust_pins(self):
         with tempfile.TemporaryDirectory() as d:
-            m, smoke, fixture, ready = self.initial_resources_fixture(d, {"agents": 1, "tasks": 0, "goals": 0, "grants": 0})
+            m, smoke, fixture, ready = self.initial_resources_fixture(d, {"agents": 2, "tasks": 0, "goals": 0, "grants": 0})
             bad = [{**ready, "world": {}}, {**ready, "world_service_public_key": "wrong"}, {**ready, "identity": {}}]
             for phase in ready["phase_capabilities"]:
                 bad += [{**ready, "phase_capabilities": {**ready["phase_capabilities"], phase: value}} for value in (False, 1, "true", None)]
@@ -556,7 +556,7 @@ class PackageTests(unittest.TestCase):
 
     def test_initial_server_exit_blocks_even_with_valid_seeded_baseline(self):
         with tempfile.TemporaryDirectory() as d:
-            m, smoke, fixture, ready = self.initial_resources_fixture(d, {"agents": 1, "tasks": 0, "goals": 0, "grants": 0})
+            m, smoke, fixture, ready = self.initial_resources_fixture(d, {"agents": 2, "tasks": 0, "goals": 0, "grants": 0})
             smoke.children[0].poll.return_value = 1
             with patch.object(m.time, "sleep"), self.assertRaisesRegex(RuntimeError, "server exited"):
                 m.wait_initial_resources(smoke, fixture, Mock(return_value=ready))
@@ -572,7 +572,7 @@ class PackageTests(unittest.TestCase):
 
     def test_initial_discovery_waits_for_first_policy_slot_within_bound(self):
         with tempfile.TemporaryDirectory() as d:
-            m, smoke, fixture, ready = self.initial_resources_fixture(d, {"agents": 1, "tasks": 0, "goals": 0, "grants": 0})
+            m, smoke, fixture, ready = self.initial_resources_fixture(d, {"agents": 2, "tasks": 0, "goals": 0, "grants": 0})
             for ready_at in (15, 999):
                 now = [0.0]; calls = [0]
                 def reader(*args):
@@ -580,7 +580,7 @@ class PackageTests(unittest.TestCase):
                     return ready if now[0] >= ready_at else {**ready, "phase_capabilities": {}}
                 with patch.object(m.time, "sleep", side_effect=lambda seconds: now.__setitem__(0, now[0] + seconds)):
                     if ready_at == 15:
-                        self.assertEqual(m.wait_initial_resources(smoke, fixture, reader)["agents"], 1)
+                        self.assertEqual(m.wait_initial_resources(smoke, fixture, reader)["agents"], 2)
                         self.assertEqual(now[0], 15)
                     else:
                         with self.assertRaises(RuntimeError):m.wait_initial_resources(smoke, fixture, reader)

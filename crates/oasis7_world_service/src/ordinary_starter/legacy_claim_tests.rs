@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 fn ordinary_starter_identity_constants_and_original_source_bytes_stay_available() {
     assert_eq!(SUPPLIER_ID, "ordinary-starter-supplier-v1");
     assert_eq!(LOCATION_ID, "ordinary-starter-yard-v1");
-    assert_eq!(SLOT_COUNT, 32);
+    assert_eq!(CIVIC_MICRO_DEPOT_SITE_ID, "civic-micro-depot-0");
+    assert_eq!(SLOT_COUNT, 128);
+    assert_eq!(SLOTS_PER_RING, 32);
     assert_eq!(INPUT_BATCHES, 5);
     assert!(initializer_source_bytes().starts_with(
         b"//! Explicit fresh-world finite public inventory; no participant receives assets here."
@@ -13,12 +15,18 @@ fn ordinary_starter_identity_constants_and_original_source_bytes_stay_available(
 }
 
 #[test]
-fn ordinary_starter_initialize_seeds_32_multi_biome_parcels_and_progression_profiles() {
+fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_depot() {
     let mut world = World::new();
     let pool = initialize(&mut world).unwrap();
-    assert_eq!((pool.slots.len(), pool.supplier_electricity), (32, 32 * 50));
+    assert_eq!(
+        (pool.slots.len(), pool.supplier_electricity),
+        (128, 128 * 50)
+    );
     let reg = world.state().spatial_beacon_registry().unwrap();
-    let (mut coords, mut biomes) = (BTreeSet::new(), BTreeSet::new());
+    let depot = &reg.site_environments[CIVIC_MICRO_DEPOT_SITE_ID];
+    assert!(depot.is_micro_depot);
+    assert_eq!(depot.chunk_coord, ChunkCoord { x: 0, y: 0, z: 0 });
+    let (mut coords, mut biomes) = (BTreeSet::from([(0, 0, 0)]), BTreeSet::new());
     let roles = [
         ("smelter", 10),
         ("rad-power", 0),
@@ -45,4 +53,49 @@ fn ordinary_starter_initialize_seeds_32_multi_biome_parcels_and_progression_prof
         }
     }
     assert_eq!(biomes.len(), 3);
+    assert_eq!(reg.site_environments.len(), SLOT_COUNT + 1);
+    assert!(
+        !world
+            .state()
+            .module_states
+            .contains_key(M4_SUBSURFACE_DISCOVERY_STATE_KEY)
+    );
+    assert_eq!(
+        world
+            .journal()
+            .events
+            .iter()
+            .filter(|ev| matches!(
+                &ev.body,
+                WorldEventBody::ModuleStateUpdated(u) if u.module_id == M4_SPATIAL_BEACON_STATE_KEY
+            ))
+            .count(),
+        1
+    );
+    assert!(
+        oasis7_world_state::codec::journal_cbor(world.journal())
+            .unwrap()
+            .len()
+            < 512 * 1024
+    );
+    assert!(World::from_snapshot(world.snapshot(), world.journal().clone()).is_ok());
+
+    let mut active_subsurface = World::new();
+    active_subsurface
+        .enable_deterministic_subsurface_discovery(7, 2)
+        .unwrap();
+    initialize(&mut active_subsurface).unwrap();
+    assert_eq!(
+        active_subsurface
+            .state()
+            .subsurface_discovery_registry()
+            .unwrap()
+            .slots
+            .len(),
+        SLOT_COUNT + 1
+    );
+    for (idx, expected_iv) in [(1, 240), (34, 300), (67, 360), (100, 420)] {
+        let (_, _, veins) = parcel_biome(idx);
+        assert_eq!(veins[0], (IV, expected_iv));
+    }
 }
