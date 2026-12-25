@@ -7,10 +7,7 @@ use super::collector::{
     validate_safe_log_file_path, validate_safe_unit_name,
 };
 use super::redact_and_archive::{UstarBuilder, redact_log_bytes};
-use super::{
-    DEFAULT_MAX_RAW_MIB, DEFAULT_RATE_PER_10M, LogDownloadCliConfig, OpsLogDownloadService,
-    OpsLogHttpResponse,
-};
+use super::{LogDownloadCliConfig, OpsLogDownloadService, OpsLogHttpResponse};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr};
