@@ -395,7 +395,7 @@ impl sealed::Sealed for oasis7_agent_api::game::DecimalU64 {
 }
 impl ActionSeedDecode for oasis7_agent_api::game::DecimalU128 {
     fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
-        d.decimal_u128(s, depth).map(|v| Self(v.get()))
+        d.decimal_u128(s, depth).map(Self)
     }
 }
 impl sealed::Sealed for oasis7_agent_api::game::DecimalU128 {

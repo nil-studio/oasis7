@@ -347,7 +347,7 @@ impl Fixture for oasis7_agent_api::game::DecimalU64 {
 }
 impl Decode for oasis7_agent_api::game::DecimalU128 {
     fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
-        d.decimal_u128(s, depth).map(|v| Self(v.get()))
+        d.decimal_u128(s, depth).map(Self)
     }
 }
 #[cfg(test)]
