@@ -441,7 +441,6 @@ impl Sc32TestHarness {
     }
 
     pub(super) fn to_governed(
-        &self,
         t: TrustedInstitutionCommandInputV1,
         valid_until_tick: u64,
     ) -> GovernedInstitutionCommandInputV1 {
@@ -576,7 +575,7 @@ pub(super) fn assert_free_gate_and_fault_aborts(h: &mut Sc32TestHarness, sb: &mu
         ("propose_terms", "n-prev"),
         p_prev.clone(),
     );
-    let gov_prev = h.to_governed(prev.clone(), 50);
+    let gov_prev = Sc32TestHarness::to_governed(prev.clone(), 50);
     let r0 = h.full_root();
     assert!(matches!(
         h.world.preview_trusted_institution_command(&prev).unwrap(),
@@ -591,7 +590,7 @@ pub(super) fn assert_free_gate_and_fault_aborts(h: &mut Sc32TestHarness, sb: &mu
     assert_eq!(h.full_root(), r0);
 
     h.world.step().unwrap();
-    let stale = h.to_governed(
+    let stale = Sc32TestHarness::to_governed(
         h.prepare_call(("alice", INST_A), ("propose_terms", "n-stale"), p_prev),
         0,
     );
@@ -615,7 +614,7 @@ pub(super) fn assert_free_gate_and_fault_aborts(h: &mut Sc32TestHarness, sb: &mu
         (r_nt, ev_nt)
     );
 
-    let noop_g = h.to_governed(
+    let noop_g = Sc32TestHarness::to_governed(
         h.prepare_call(("alice", INST_A), ("inspect_noop", "n-ng"), json!({})),
         100,
     );

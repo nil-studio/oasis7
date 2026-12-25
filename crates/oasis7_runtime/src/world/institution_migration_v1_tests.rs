@@ -163,7 +163,7 @@ fn sc32_verify_003_zero_debit_free_gate_escrow_conservation_prepare_fault_and_id
         h.world.current_state_root_hash().unwrap()
     );
 
-    let accept_gov = h.to_governed(
+    let accept_gov = Sc32TestHarness::to_governed(
         h.prepare_call(
             ("bob", INST_A),
             ("accept_terms", "n-ma"),
