@@ -682,3 +682,32 @@ fn rejects_missing_proof_mode_args() {
         "{err}"
     );
 }
+
+#[test]
+fn sample_proof_writers_replace_atomically_and_clean_up_temp_files_on_failure() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("oasis7-head-proof-atomic-{unique}"));
+    let head_out = dir.join("head.json");
+    fs::create_dir_all(&dir).expect("create dir");
+    fs::write(&head_out, b"stale").expect("seed stale bytes");
+    write_sample_head_json(&head_out).expect("atomic replace head sample");
+    let decoded: WorldHeadProofV1 =
+        serde_json::from_slice(&fs::read(&head_out).expect("read head")).expect("valid head json");
+    assert_eq!(decoded.height, 42);
+
+    let colliding_dir = dir.join("colliding_finality.json");
+    fs::create_dir_all(&colliding_dir).expect("create colliding dir");
+    assert!(write_sample_finality_json(&colliding_dir).is_err());
+    assert!(write_sample_state_receipt_json(&colliding_dir).is_err());
+
+    let leaked = fs::read_dir(&dir)
+        .expect("read dir")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+        .count();
+    assert_eq!(leaked, 0);
+    let _ = fs::remove_dir_all(&dir);
+}

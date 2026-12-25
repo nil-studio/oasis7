@@ -17,12 +17,13 @@ use serde_json::json;
 
 pub(crate) fn write_sample_state_receipt_json(path: &Path) -> Result<serde_json::Value, String> {
     let proof = sample_world_state_receipt_proof();
-    fs::write(
+    let bytes = serde_json::to_vec_pretty(&proof)
+        .map_err(|err| format!("encode sample state receipt proof json: {err}"))?;
+    super::oasis7_world_head_proof_samples::write_bytes_atomic_with_label(
         path,
-        serde_json::to_vec_pretty(&proof)
-            .map_err(|err| format!("encode sample state receipt proof json: {err}"))?,
-    )
-    .map_err(|err| format!("write sample state receipt proof {}: {err}", path.display()))?;
+        &bytes,
+        "sample state receipt proof",
+    )?;
     Ok(json!({
         "schema_version": "oasis7.world_state_receipt_proof_verifier_fixture.v1",
         "status": "sample_written",

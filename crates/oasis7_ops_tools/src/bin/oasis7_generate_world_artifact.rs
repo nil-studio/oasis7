@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 
 use oasis7_runtime_world_host::simulator_archive::kernel_host::initialize_kernel;
@@ -109,16 +109,67 @@ fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
-fn write_pretty_json<T: Serialize>(path: &PathBuf, value: &T) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|err| format!("create provenance dir {} failed: {err}", parent.display()))?;
+fn write_bytes_atomic_with_label(
+    path: &std::path::Path,
+    bytes: &[u8],
+    label: &str,
+) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    let parent = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => std::path::Path::new("."),
+    };
+    std::fs::create_dir_all(parent).map_err(|err| {
+        format!(
+            "create {label} parent dir {} failed: {err}",
+            parent.display()
+        )
+    })?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| format!("write {label} {} failed: missing file name", path.display()))?;
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = NEXT_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp_path = parent.join(format!(".{file_name}.tmp.{pid}.{nanos}.{seq}"));
+
+    let write_result = (|| -> std::io::Result<()> {
+        let mut temp_file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        temp_file.write_all(bytes)?;
+        temp_file.sync_all()?;
+        drop(temp_file);
+        std::fs::rename(&temp_path, path)?;
+        #[cfg(unix)]
+        if let Ok(dir) = std::fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+        Ok(())
+    })();
+
+    if let Err(err) = write_result {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("write {label} {} failed: {err}", path.display()));
     }
-    let payload = serde_json::to_vec_pretty(value)
+    Ok(())
+}
+
+fn write_pretty_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let mut payload = serde_json::to_vec_pretty(value)
         .map_err(|err| format!("encode provenance json failed: {err}"))?;
-    let mut payload = payload;
     payload.push(b'\n');
-    fs::write(path, payload).map_err(|err| format!("write {} failed: {err}", path.display()))
+    write_bytes_atomic_with_label(path, &payload, "provenance")
 }
 
 fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, String> {
@@ -176,4 +227,37 @@ fn print_help() {
         "Available scenarios: {}",
         WorldScenario::variants().join(", ")
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn write_pretty_json_atomically_replaces_and_cleans_up_temp_on_failure() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("oasis7-gen-world-artifact-{unique}"));
+        let out = dir.join("provenance.json");
+        write_pretty_json(&out, &serde_json::json!({"v": 1})).expect("initial write");
+        write_pretty_json(&out, &serde_json::json!({"v": 2})).expect("atomic overwrite");
+        let raw = fs::read_to_string(&out).expect("read provenance");
+        assert!(raw.ends_with('\n'));
+        let decoded: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
+        assert_eq!(decoded["v"], 2);
+
+        let dir_target = dir.join("colliding_dir.json");
+        fs::create_dir_all(&dir_target).expect("create colliding dir");
+        assert!(write_pretty_json(&dir_target, &serde_json::json!({"v": 3})).is_err());
+        let leaked = fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+            .count();
+        assert_eq!(leaked, 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

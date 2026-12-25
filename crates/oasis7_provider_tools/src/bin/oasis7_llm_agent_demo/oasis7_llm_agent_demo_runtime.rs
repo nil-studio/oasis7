@@ -448,27 +448,69 @@ fn resolve_provider_loopback_transport_timeout_ms(options: &CliOptions) -> u64 {
         .max(options.agent_provider_decision_timeout_ms)
 }
 
+fn write_bytes_atomic_with_label(
+    path: &std::path::Path,
+    bytes: &[u8],
+    label: &str,
+) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    let parent = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => std::path::Path::new("."),
+    };
+    fs::create_dir_all(parent).map_err(|err| {
+        format!(
+            "create {label} parent dir {} failed: {err}",
+            parent.display()
+        )
+    })?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| format!("write {label} {} failed: missing file name", path.display()))?;
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = NEXT_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp_path = parent.join(format!(".{file_name}.tmp.{pid}.{nanos}.{seq}"));
+
+    let write_result = (|| -> std::io::Result<()> {
+        let mut temp_file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        temp_file.write_all(bytes)?;
+        temp_file.sync_all()?;
+        drop(temp_file);
+        std::fs::rename(&temp_path, path)?;
+        #[cfg(unix)]
+        if let Ok(dir) = std::fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+        Ok(())
+    })();
+
+    if let Err(err) = write_result {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("write {label} {} failed: {err}", path.display()));
+    }
+    Ok(())
+}
+
 fn write_report_json(path: &str, run_report: &DemoRunReport) -> Result<(), String> {
     let report_path = Path::new(path);
-    if let Some(parent) = report_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(|err| {
-            format!(
-                "failed to create report directory {}: {err}",
-                parent.display()
-            )
-        })?;
-    }
-
-    let content = serde_json::to_string_pretty(run_report)
+    let mut payload = serde_json::to_vec_pretty(run_report)
         .map_err(|err| format!("failed to serialize report json: {err}"))?;
-    fs::write(report_path, format!("{content}\n")).map_err(|err| {
-        format!(
-            "failed to write report file {}: {err}",
-            report_path.display()
-        )
-    })
+    payload.push(b'\n');
+    write_bytes_atomic_with_label(report_path, &payload, "report file")
+        .map_err(|err| format!("failed to {err}"))
 }
 
 fn normalize_prompt_switches(

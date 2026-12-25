@@ -204,12 +204,13 @@ pub(crate) fn verify_finality_proof_path(
 
 pub(crate) fn write_sample_finality_json(path: &Path) -> Result<serde_json::Value, String> {
     let proof = sample_world_finality_proof();
-    fs::write(
+    let bytes = serde_json::to_vec_pretty(&proof)
+        .map_err(|err| format!("encode sample finality proof json: {err}"))?;
+    super::oasis7_world_head_proof_samples::write_bytes_atomic_with_label(
         path,
-        serde_json::to_vec_pretty(&proof)
-            .map_err(|err| format!("encode sample finality proof json: {err}"))?,
-    )
-    .map_err(|err| format!("write sample finality proof {}: {err}", path.display()))?;
+        &bytes,
+        "sample finality proof",
+    )?;
     Ok(json!({
         "schema_version": "oasis7.world_finality_proof_verifier_fixture.v1",
         "status": "sample_finality_written",

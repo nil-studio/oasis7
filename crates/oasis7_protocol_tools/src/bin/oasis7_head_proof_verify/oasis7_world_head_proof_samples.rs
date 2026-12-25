@@ -99,14 +99,67 @@ pub(crate) fn sample_world_head_proof_window() -> Vec<WorldHeadProofV1> {
     vec![first, second, third]
 }
 
+pub(crate) fn write_bytes_atomic_with_label(
+    path: &std::path::Path,
+    bytes: &[u8],
+    label: &str,
+) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    let parent = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => std::path::Path::new("."),
+    };
+    std::fs::create_dir_all(parent).map_err(|err| {
+        format!(
+            "create {label} parent dir {} failed: {err}",
+            parent.display()
+        )
+    })?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| format!("write {label} {} failed: missing file name", path.display()))?;
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = NEXT_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp_path = parent.join(format!(".{file_name}.tmp.{pid}.{nanos}.{seq}"));
+
+    let write_result = (|| -> std::io::Result<()> {
+        let mut temp_file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        temp_file.write_all(bytes)?;
+        temp_file.sync_all()?;
+        drop(temp_file);
+        std::fs::rename(&temp_path, path)?;
+        #[cfg(unix)]
+        if let Ok(dir) = std::fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+        Ok(())
+    })();
+
+    if let Err(err) = write_result {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("write {label} {} failed: {err}", path.display()));
+    }
+    Ok(())
+}
+
 pub(crate) fn write_sample_head_json(path: &Path) -> Result<serde_json::Value, String> {
     let proof = sample_world_head_proof();
-    fs::write(
-        path,
-        serde_json::to_vec_pretty(&proof)
-            .map_err(|err| format!("encode sample proof json: {err}"))?,
-    )
-    .map_err(|err| format!("write sample proof {}: {err}", path.display()))?;
+    let bytes = serde_json::to_vec_pretty(&proof)
+        .map_err(|err| format!("encode sample proof json: {err}"))?;
+    write_bytes_atomic_with_label(path, &bytes, "sample proof")?;
     Ok(json!({
         "schema_version": "oasis7.world_head_proof_verifier_fixture.v1",
         "status": "sample_written",
@@ -129,12 +182,9 @@ pub(crate) fn write_sample_window_json(dir: &Path) -> Result<serde_json::Value, 
     for (index, proof) in proofs.iter().enumerate() {
         let proof_file_name = format!("proof-{index}.json");
         let proof_path = dir.join(&proof_file_name);
-        fs::write(
-            &proof_path,
-            serde_json::to_vec_pretty(proof)
-                .map_err(|err| format!("encode sample window proof json: {err}"))?,
-        )
-        .map_err(|err| format!("write sample window proof {}: {err}", proof_path.display()))?;
+        let proof_bytes = serde_json::to_vec_pretty(proof)
+            .map_err(|err| format!("encode sample window proof json: {err}"))?;
+        write_bytes_atomic_with_label(&proof_path, &proof_bytes, "sample window proof")?;
         entries.push(json!({
             "proof": proof_file_name,
             "proof_ref": format!("sample-proof-ref-{}", proof.height),
@@ -163,17 +213,9 @@ pub(crate) fn write_sample_window_json(dir: &Path) -> Result<serde_json::Value, 
             "state_root": last.head.state_root
         }
     });
-    fs::write(
-        &window_path,
-        serde_json::to_vec_pretty(&manifest)
-            .map_err(|err| format!("encode sample window manifest json: {err}"))?,
-    )
-    .map_err(|err| {
-        format!(
-            "write sample window manifest {}: {err}",
-            window_path.display()
-        )
-    })?;
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+        .map_err(|err| format!("encode sample window manifest json: {err}"))?;
+    write_bytes_atomic_with_label(&window_path, &manifest_bytes, "sample window manifest")?;
     Ok(json!({
         "schema_version": "oasis7.world_head_proof_window_verifier_fixture.v1",
         "status": "sample_window_written",
