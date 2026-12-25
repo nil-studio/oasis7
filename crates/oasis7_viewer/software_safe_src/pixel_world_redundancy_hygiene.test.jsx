@@ -162,10 +162,10 @@ describe("Round 34: De-Redundancy & Anti-Staleness Hygiene across Normal View, C
         cameraState={() => ({ zoom: 1, pan_x_px: 0, pan_y_px: 0 })}
       />
     ));
-    const metaTextNormal = normalRadar.container.querySelector(".pixel-world-tactical-radar__meta")?.textContent || "";
-    expect(metaTextNormal).toContain("1 矿脉");
-    expect(metaTextNormal).not.toContain("1 地点");
-    expect(metaTextNormal).not.toContain("1 行动体");
+    const visibleMetaSpans = Array.from(normalRadar.container.querySelectorAll(".pixel-world-tactical-radar__meta > span:not(.sr-only)")).map((el) => el.textContent);
+    expect(visibleMetaSpans.some((t) => t?.includes("1 矿脉"))).toBe(true);
+    expect(visibleMetaSpans.some((t) => t?.includes("1 地点"))).toBe(false);
+    expect(visibleMetaSpans.some((t) => t?.includes("1 行动体"))).toBe(false);
   });
 
   it("exposes 1-click × Clear Selection button, Escape dismissal, stale-selection pruning, and clean Focus Command Drawer role badges", async () => {

@@ -106,7 +106,7 @@ export function PixelWorldCanvasRenderer(props) {
     }
     return hoverDismissed() ? null : props.hoveredHotspot?.() || null;
   };
-  const activeSelection = () => (isSelectionStaleAgainstWorld(visualState().selection, props.renderState?.()) ? null : visualState().selection);
+  const activeSelection = () => { const sel = visualState().selection; return (sel && (sel.kind === "site_beacon" || sel.kind === "spatial_crisis") && isSelectionStaleAgainstWorld(sel, props.renderState?.())) ? null : sel; };
   const selectedEntityLabel = () => pixelWorldSelectedEntityLabel(visualState(), activeSelection(), core.isLocaleZh(props.locale()));
   const selectedSpatialTag = () => formatPixelWorldEntitySpatialTag(visualState(), activeSelection(), core.isLocaleZh(props.locale()));
   const cyclableTargets = () => {
@@ -990,7 +990,7 @@ export function PixelWorldHost(props) {
     runtimeController.dispose();
   });
   const handleClearSelection = () => { setHoverSelection(null); spatial.clearSelection?.(); core.clearSelection?.(); setCoreRevision((n) => n + 1); setWorldRevision((n) => n + 1); };
-  createEffect(() => { const rs = renderState(), sel = selectedEntity() || rs?.selection; if (rs && sel && isSelectionStaleAgainstWorld(sel, rs)) untrack(handleClearSelection); });
+  createEffect(() => { const rs = renderState(), sel = rs?.selection; if (rs && sel && (sel.kind === "site_beacon" || sel.kind === "spatial_crisis") && selectedEntity()?.kind === sel.kind && selectedEntity()?.id === sel.id && isSelectionStaleAgainstWorld(sel, rs)) untrack(handleClearSelection); });
   createEffect(() => {
     worldViewState(); navigation(); spatial.selection();
     untrack(() => runtimeController.scheduleIfMountedReady());

@@ -938,11 +938,9 @@ export function PixelWorldTacticalRadar(props) {
                 </span>
               );
             })()}
-            <Show when={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs()))}>
-              <span>{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
-              <span>{tr(props.locale(), `${rs().agents?.length || 0} 行动体`, `${rs().agents?.length || 0} agents`)}</span>
-              <span>{tr(props.locale(), `${rs().links?.length || 0} 路线`, `${rs().links?.length || 0} routes`)}</span>
-            </Show>
+            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
+            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{tr(props.locale(), `${rs().agents?.length || 0} 行动体`, `${rs().agents?.length || 0} agents`)}</span>
+            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{tr(props.locale(), `${rs().links?.length || 0} 路线`, `${rs().links?.length || 0} routes`)}</span>
             <span>{tr(props.locale(), `${rs().fragment_terrain?.length || 0} 矿脉`, `${rs().fragment_terrain?.length || 0} ores`)}</span>
           </div>
         </Show>
