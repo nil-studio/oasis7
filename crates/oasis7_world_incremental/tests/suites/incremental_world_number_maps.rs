@@ -514,7 +514,7 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
                     },
                     limits: MemberRecordLimitsV1 {
                         semantic_bytes: 1024,
-                        payload_bytes: 8,
+                        payload_bytes: 16,
                         record_bytes: 4096,
                     },
                     cancelled: || false,

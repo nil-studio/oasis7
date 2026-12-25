@@ -35,6 +35,7 @@ fn scan() -> StateScanBudget {
         read_bytes_remaining: 64 << 20,
     }
 }
+#[allow(clippy::useless_conversion)]
 fn source() -> WorldState {
     let mut value = WorldState::default();
     value.main_token_supply.total_supply = u64::MAX.into();

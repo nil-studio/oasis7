@@ -74,6 +74,7 @@ impl Reader<'_> {
         )
     }
 }
+#[allow(clippy::useless_conversion)]
 fn source() -> WorldState {
     WorldState {
         main_token_balances: [
@@ -142,7 +143,7 @@ fn prepare(
             },
             limits: MemberRecordLimitsV1 {
                 semantic_bytes: 1024,
-                payload_bytes: max + 32,
+                payload_bytes: max + 56,
                 record_bytes: max + 8192,
             },
             cancelled: || false,
@@ -730,6 +731,7 @@ fn large_inner_identity_streams_without_allocating_a_complete_read_buffer_zstd()
     exercise_large_inner_identity_streams(&[PageCompression::Zstd]);
 }
 
+#[allow(clippy::useless_conversion)]
 fn exercise_large_inner_identity_streams(compressions: &[PageCompression]) {
     let length = if cfg!(feature = "test_tier_full") {
         65usize << 20

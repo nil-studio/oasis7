@@ -36,6 +36,7 @@ pub(crate) fn state_error(e: PageStoreError) -> ValueTreeError {
     }
 }
 
+#[allow(clippy::useless_conversion)]
 pub(crate) fn source() -> WorldState {
     let mut world = WorldState {
         main_token_config: MainTokenConfig {

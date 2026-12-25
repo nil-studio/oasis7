@@ -1,6 +1,7 @@
 use super::*;
 
 #[test]
+#[allow(clippy::useless_conversion)]
 fn config_projection_is_shared_and_preserves_original_domains() {
     let config = MainTokenConfig {
         symbol: " Ω ".into(),
