@@ -69,6 +69,12 @@ pub struct HostTick {
     preparation_reserves: u64,
     sampled_work_calls: u64,
     sampled_work_ns: u64,
+    frame_calls: u64,
+    sampled_frames: u64,
+    sampled_frame_releases: u64,
+    sampled_frame_reserve_ns: u64,
+    sampled_frame_release_ns: u64,
+    sampled_clock_ns: u64,
     evidence_digest: Option<[u8; 32]>,
     prefix_root: String,
 }
@@ -354,6 +360,59 @@ pub fn reserve() {
     });
 }
 
+// Keep this wrapper off key storage. Only a sampled successful frame
+// takes the clock on drop; the holding interval is never charged as release.
+pub struct MeteredFrame<T> {
+    charge: Option<T>,
+    sampled: bool,
+    _local: PhantomData<Rc<()>>,
+}
+
+impl<T> Drop for MeteredFrame<T> {
+    fn drop(&mut self) {
+        if self.sampled {
+            let start = Instant::now();
+            drop(self.charge.take());
+            let elapsed = start.elapsed().as_nanos() as u64;
+            ACTIVE.with_borrow_mut(|slot| {
+                if let Some(tick) = slot {
+                    tick.sampled_frame_releases += 1;
+                    tick.sampled_frame_release_ns += elapsed;
+                }
+            });
+        }
+    }
+}
+
+// The reservation includes its own mandatory allocation debit. The separate
+// work samples only cover charge_work calls from the codec. Keep a clock-only
+// reference for interpreting short durations without subtracting percentiles.
+pub fn meter_frame<T, E>(reserve: impl FnOnce() -> Result<T, E>) -> Result<MeteredFrame<T>, E> {
+    let sampled = ACTIVE.with_borrow_mut(|slot| {
+        let Some(tick) = slot else { return false };
+        tick.frame_calls += 1;
+        (tick.frame_calls - 1).is_multiple_of(257)
+    });
+    let start = sampled.then(Instant::now);
+    let charge = reserve()?;
+    if let Some(start) = start {
+        let elapsed = start.elapsed().as_nanos() as u64;
+        let clock = Instant::now().elapsed().as_nanos() as u64;
+        ACTIVE.with_borrow_mut(|slot| {
+            if let Some(tick) = slot {
+                tick.sampled_frames += 1;
+                tick.sampled_frame_reserve_ns += elapsed;
+                tick.sampled_clock_ns += clock;
+            }
+        });
+    }
+    Ok(MeteredFrame {
+        charge: Some(charge),
+        sampled,
+        _local: PhantomData,
+    })
+}
+
 // Avoid two clock reads per CBOR work callback. The sparse sample includes
 // clock overhead and is diagnostic only, not an exact component duration.
 pub fn sample_work(adapter: Option<bool>) -> Option<Span> {
@@ -389,6 +448,50 @@ mod tests {
         assert_eq!(ticks[0].evidence_digest, Some([7; 32]));
         assert_eq!(ticks[0].prefix_root, "root");
         assert!(Capture::begin().finish().evidence_digest.is_none());
+    }
+
+    #[test]
+    fn frame_samples_keep_real_lifetimes_and_exclude_failed_admission() {
+        struct Hold<'a>(&'a Cell<u64>);
+        impl Drop for Hold<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.0.get() - 1);
+            }
+        }
+        let live = Cell::new(0);
+        let acquire = || {
+            live.set(live.get() + 1);
+            Ok::<_, ()>(Hold(&live))
+        };
+        let capture = Capture::begin();
+        let parent = meter_frame(acquire).unwrap();
+        for _ in 0..257 {
+            let _child = meter_frame(acquire).unwrap();
+            assert_eq!(live.get(), 2);
+        }
+        assert_eq!(live.get(), 1);
+        drop(parent);
+        assert_eq!(live.get(), 0);
+        let tick = capture.finish();
+        assert_eq!(
+            (
+                tick.frame_calls,
+                tick.sampled_frames,
+                tick.sampled_frame_releases
+            ),
+            (258, 2, 2)
+        );
+        let capture = Capture::begin();
+        assert!(meter_frame(|| Err::<(), _>("no space")).is_err());
+        let tick = capture.finish();
+        assert_eq!(
+            (
+                tick.frame_calls,
+                tick.sampled_frames,
+                tick.sampled_frame_releases
+            ),
+            (1, 0, 0)
+        );
     }
 
     #[test]

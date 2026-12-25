@@ -118,6 +118,20 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         if floor.ordinary_bytes != 0 {
             return self.with_protected_work(*floor, |view| view.charge_work(visits, bytes));
         }
+        self.with_zero_floor_debit(floor, visits, bytes, |_, _| Ok(()))
+    }
+
+    // Private continuations cannot expose the page or keep the callback.
+    // Keep the poison latch armed until the last operation succeeds.
+    #[inline]
+    fn with_zero_floor_debit<T>(
+        &mut self,
+        floor: &ControlBudgetFloor,
+        visits: u64,
+        bytes: u64,
+        after: impl FnOnce(&Self, &mut C) -> Result<T>,
+    ) -> Result<T> {
+        debug_assert_eq!(floor.ordinary_bytes, 0);
         // Only this debit has access to the page. The cancellation callback
         // receives no view. Arm the poison latch before its first invocation
         // so errors and unwinds leave it set without a catch/resume boundary.
@@ -131,7 +145,7 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         let mut cancelled = self.cancelled.borrow_mut();
         Self::poll_cancelled(&mut cancelled)?;
         floor.check_floor(self)?;
-        let _held = self.memory.borrow_ordinary_zero()?;
+        let held = self.memory.borrow_ordinary_zero()?;
         Self::poll_cancelled(&mut cancelled)?;
         floor.check_work(self, visits, bytes)?;
         let work = self.work.as_mut().ok_or(ControlPageError::Poisoned)?;
@@ -139,8 +153,10 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         // The inner and outer exit polls both see the guard and a spent debit.
         Self::poll_cancelled(&mut cancelled)?;
         Self::poll_cancelled(&mut cancelled)?;
+        drop(held);
+        let result = after(self, &mut cancelled)?;
         self.poisoned = false;
-        Ok(())
+        Ok(result)
     }
 
     /// Pay one host allocation and reserve it on the same control page.
@@ -152,21 +168,23 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         floor: &ControlBudgetFloor,
         bytes: usize,
     ) -> Result<OrdinaryReservation> {
-        self.charge_protected_work(floor, 1, bytes as u64)?;
         if floor.ordinary_bytes != 0 {
+            self.charge_protected_work(floor, 1, bytes as u64)?;
             return self.with_protected_work(*floor, |r| r.reserve_ordinary(bytes));
         }
-        self.run(|ctx| {
+        self.with_zero_floor_debit(floor, 1, bytes as u64, |ctx, cancelled| {
+            // The pool can change in every poll. Re-admit after the debit
+            // guard is gone, even for a zero-byte frame. Declare the frame
+            // last so failure releases it before the second floor guard.
+            Self::poll_cancelled(cancelled)?;
             floor.check_floor(ctx)?;
-            let held = ctx.memory.borrow_ordinary_zero()?;
-            ctx.check()?;
+            let _held = ctx.memory.borrow_ordinary_zero()?;
+            Self::poll_cancelled(cancelled)?;
             let reservation = ctx.memory.reserve_ordinary(bytes)?;
-            ctx.check()?;
-            // Keep both alive through the final poll, in the same drop order
-            // as the pair returned by run_protected.
-            Ok((reservation, held))
+            Self::poll_cancelled(cancelled)?;
+            Self::poll_cancelled(cancelled)?;
+            Ok(reservation)
         })
-        .map(|(reservation, _)| reservation)
     }
 
     fn run_protected<T, E: From<ControlPageError>, G>(

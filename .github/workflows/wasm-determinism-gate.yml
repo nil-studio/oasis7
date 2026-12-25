@@ -322,8 +322,9 @@ jobs:
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
             exit 1
           fi
-          if [[ "$BOUNDARY" == true && ( "$SIGNAL" != true || "$ADAPTER" == true || "$RESERVE" == true ) ]]; then
-            echo "::error::Advancing boundary requires signal comparisons without adapter or reserve variants"
+          if [[ "$BOUNDARY" == true && ( "$SIGNAL" != true || "$ADAPTER" == true ||
+                ( "$RESERVE" == true && "$SIZING" == true ) ) ]]; then
+            echo "::error::Advancing boundary requires signal and at most one sizing or reserve variant"
             exit 1
           fi
           if [[ "$ADAPTER" == true && ( "$CHARGE" != true || "$SIGNAL" != true || "$RESERVE" == true ) ]]; then
@@ -415,7 +416,7 @@ jobs:
             cargo test --locked --release -p oasis7_wasm_executor --features wasmtime --lib prepared_worker::tests
           fi
           echo "BENCH_WORKER=$worker" >> "$GITHUB_ENV"
-          if [[ "$SIZING" == true ]]; then
+          if [[ "$SIZING" == true || "$RESERVE" == true ]]; then
             cargo test --locked --release -p oasis7_wasm_abi --lib request_sizing_tests -- --color never \
               | tee output/rule-plan/sizing-tests.txt
             grep -Fq 'first_failure_and_full_order_match_at_every_callback ... ok' output/rule-plan/sizing-tests.txt
@@ -424,6 +425,10 @@ jobs:
             cargo test --locked --release -p oasis7_world_state_control --lib protected_charge_ -- --color never \
               | tee output/rule-plan/charge-tests.txt
             grep -Eq 'test result: ok. [1-9][0-9]* passed; 0 failed' output/rule-plan/charge-tests.txt
+            if [[ "$RESERVE" == true ]]; then
+              grep -Fq 'protected_charge_and_reserve_matches_split_at_every_boundary ... ok' output/rule-plan/charge-tests.txt
+              grep -Fq 'protected_charge_and_reserve_rechecks_capacity_after_debit ... ok' output/rule-plan/charge-tests.txt
+            fi
           fi
           if [[ "$ADAPTER" == true ]]; then
             cargo test --locked --release -p oasis7_runtime --lib --features wasmtime preparation_adapter_preserves_first_error_and_stop_boundaries -- --color never \
@@ -1037,6 +1042,19 @@ jobs:
           pinned = sizing or charge or bound
           direct_sizing = sizing and charge
 
+          def check_frames(h, candidate, key):
+              n = h["frame_calls"]
+              samples = (n + 256) // 257
+              require(type(n) is int and h["artifact_reserves"] <= n <= h["preparation_reserves"], key)
+              require(h["sampled_frames"] == h["sampled_frame_releases"] == samples, key)
+              require(h["sampled_work_calls"] == h["preparation_work_calls"] // 1021, key)
+              for f in ("sampled_frame_reserve_ns","sampled_frame_release_ns","sampled_clock_ns"):
+                  require(type(h[f]) is int and h[f] >= 0 and (samples or not h[f]), (key,f))
+              if h["batches"]:
+                  require(n > 0 and h.get("direct_charge") is True, key)
+              if h.get("indexed_reservations",0) or h["batches"]:
+                  require(h["indexed_reservations"] >= n and h.get("paired_reserve") is candidate, key)
+
           def check_sizing_arm(h, candidate, key):
               if direct_sizing and h["batches"]:
                   require(h.get("direct_charge") is True and h.get("fast_sizing") is candidate, key)
@@ -1151,10 +1169,9 @@ jobs:
                           check_adapter(h, prefix, key)
                           check_sizing_arm(h, prefix == "candidate", key)
                           if reserve:
-                              count = h.get("indexed_reservations", 0)
-                              require(count == b.get("indexed_reservations", 0), key)
-                              if count or h["batches"]:
-                                  require(count > 0 and h.get("paired_reserve") is (prefix == "candidate"), key)
+                              check_frames(h, prefix == "candidate", key)
+                              for f in ("indexed_reservations","frame_calls","sampled_frames","sampled_frame_releases"):
+                                  require(h.get(f) == b.get(f), (key,f))
                           if pinned:
                               require(h["checked_batches"] == h["batches"], key)
                               if not fanout:
@@ -1215,9 +1232,10 @@ jobs:
               if trace:
                   require(len(row["host_ticks"]) == 64, k)
                   for h, b in zip(row["host_ticks"], ref["host_ticks"], strict=True):
+                      branch = "paired_reserve" if reserve else ("fast_sizing" if direct_sizing else "direct_charge")
                       def counters(tick):
                           return {f:v for f,v in tick.items() if not f.endswith("_ns")
-                                      and not (cross_arm and f == ("fast_sizing" if direct_sizing else "direct_charge"))}
+                                      and not (cross_arm and f == branch)}
                       require(counters(h) == counters(b), k)
                       check_artifact(h, k, row["node_count"])
               field = round_field(ref)
@@ -1286,8 +1304,10 @@ jobs:
                   for h,w in zip(row["host_ticks"],row["worker_ticks"],strict=True):
                       require(h["prefix_root"] and h["checked_batches"] == h["batches"] == w["calls"], k)
                       require(h["canonical_request_bytes"] == w["request_bytes"], k)
+                      if reserve:
+                          check_frames(h, candidate, k)
                       if nodes:
-                          require(h.get("direct_charge") is (candidate or direct_sizing) and len(h["evidence_digest"]) == 32, k)
+                          require(h.get("direct_charge") is (candidate or direct_sizing or reserve) and len(h["evidence_digest"]) == 32, k)
                       check_sizing_arm(h, candidate, k)
 
           def boundary_report(env, groups, keys):
@@ -1469,6 +1489,20 @@ jobs:
                       r = result[k]
                       print(f"- {k} p95 {r['p95']:+.1%}, p99 {r['p99']:+.1%}, screen {r['screen_pass']}", file=output)
                   print("Tail warnings", [k for k,r in result.items() if r["warning"]], file=output)
+                  if reserve:
+                      print("### Preparation samples (traced, ns per observation)",file=output)
+                      print("Frame admission includes the allocation debit. Release times only drop. Clock is an empty span. Do not sum samples.",file=output)
+                      print("| Arm | Work | Frame admission | Release | Clock |",file=output)
+                      print("|---|---:|---:|---:|---:|",file=output)
+                      for arm,name in (("split","base"),("paired","measurements")):
+                          ticks = [h for r in runs[name].values() for h in r["host_ticks"]]
+                          def avg(time,count):
+                              return sum(h[time] for h in ticks)/sum(h[count] for h in ticks)
+                          values = [avg("sampled_work_ns","sampled_work_calls"),
+                                    avg("sampled_frame_reserve_ns","sampled_frames"),
+                                    avg("sampled_frame_release_ns","sampled_frame_releases"),
+                                    avg("sampled_clock_ns","sampled_frames")]
+                          print(f"| {arm} | " + " | ".join(f"{v:.1f}" for v in values) + " |",file=output)
 
           env, ref = cases("base")
           if os.environ.get("CATALOG") == "true":

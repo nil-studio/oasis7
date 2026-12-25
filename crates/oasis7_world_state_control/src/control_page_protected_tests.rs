@@ -742,7 +742,7 @@ fn protected_charge_and_reserve_matches_split_at_every_boundary() {
 
 #[test]
 fn protected_charge_and_reserve_rechecks_capacity_after_debit() {
-    for at in [1, 4, 5, 6, 7, 8] {
+    for at in 1..=8 {
         for headroom in [0, 511, 512] {
             let run = |paired: bool| {
                 let pool = MemoryBudget::new(65536, 4096).unwrap();
