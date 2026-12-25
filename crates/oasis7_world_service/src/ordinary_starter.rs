@@ -29,7 +29,9 @@ mod legacy_claim_tests;
 
 pub const SUPPLIER_ID: &str = "ordinary-starter-supplier-v1";
 pub const LOCATION_ID: &str = "ordinary-starter-yard-v1";
-pub const SLOT_COUNT: usize = 32;
+pub const CIVIC_MICRO_DEPOT_SITE_ID: &str = "civic-micro-depot-0";
+pub const SLOT_COUNT: usize = 128;
+pub const SLOTS_PER_RING: usize = 32;
 pub const INPUT_BATCHES: u32 = 5;
 const CONSTRUCTION_POWER: i64 = 10;
 
@@ -37,13 +39,37 @@ pub fn parcel_facility_id(role: &str, index: usize) -> String {
     format!("ordinary-starter-{role}-{index}")
 }
 
+pub fn parcel_ring(index: usize) -> usize {
+    (index.saturating_sub(1) / SLOTS_PER_RING + 1).min(SLOT_COUNT / SLOTS_PER_RING)
+}
+
 pub fn parcel_biome(index: usize) -> (FragmentMaterialKind, ChunkCoord, [(&'static str, i64); 3]) {
-    let x = i32::try_from(index).unwrap_or(i32::MAX);
-    let c = |y| ChunkCoord { x, y, z: 0 };
+    let ring = parcel_ring(index);
+    let slot_in_ring = index.saturating_sub(1) % SLOTS_PER_RING + 1;
+    let x = i32::try_from(slot_in_ring).unwrap_or(i32::MAX);
+    let y_base = i32::try_from((ring - 1) * 8).unwrap_or(0);
+    let c = |dy| ChunkCoord {
+        x,
+        y: y_base + dy,
+        z: 0,
+    };
+    let scale = |amt: i64| amt * (3 + ring as i64) / 4;
     match index % 3 {
-        1 => (Metal, c(1), [(IV, 240), (CV, 80), (UV, 20)]),
-        2 => (Carbon, c(3), [(CV, 240), (IV, 120), (UV, 40)]),
-        _ => (Silicate, c(5), [(UV, 200), (IV, 100), (CV, 80)]),
+        1 => (
+            Metal,
+            c(1),
+            [(IV, scale(240)), (CV, scale(80)), (UV, scale(20))],
+        ),
+        2 => (
+            Carbon,
+            c(3),
+            [(CV, scale(240)), (IV, scale(120)), (UV, scale(40))],
+        ),
+        _ => (
+            Silicate,
+            c(5),
+            [(UV, scale(200)), (IV, scale(100)), (CV, scale(80))],
+        ),
     }
 }
 
@@ -69,6 +95,10 @@ pub struct OrdinaryStarterPoolV1 {
 pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
     if world.state().agents.contains_key(SUPPLIER_ID)
         || world.state().location_anchors.contains_key(LOCATION_ID)
+        || world
+            .state()
+            .factory_site_authorities
+            .contains_key(CIVIC_MICRO_DEPOT_SITE_ID)
         || !world
             .capability_revocation_state()
             .participants
@@ -92,6 +122,29 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
             effective_at: world.state().time,
         })
         .map_err(|error| format!("starter public location: {error:?}"))?;
+    world
+        .set_factory_site_authority(FactorySiteAuthorityV1 {
+            site_id: CIVIC_MICRO_DEPOT_SITE_ID.into(),
+            location_id: LOCATION_ID.into(),
+            owner_agent_id: SUPPLIER_ID.into(),
+            authorized_agent_ids: vec![SUPPLIER_ID.into()],
+            chunk_ready: true,
+            active: true,
+            authority_revision: 1,
+            registered_at: world.state().time,
+        })
+        .map_err(|error| format!("starter civic micro-depot site: {error:?}"))?;
+    world
+        .bind_site_fragment_environment(SiteFragmentEnvironmentBindingV1 {
+            site_id: CIVIC_MICRO_DEPOT_SITE_ID.into(),
+            location_id: LOCATION_ID.into(),
+            fragment_id: Some("civic-micro-depot-fragment-0".into()),
+            material: Metal,
+            chunk_coord: ChunkCoord { x: 0, y: 0, z: 0 },
+            is_micro_depot: true,
+            manifest_version: MANIFEST_VER,
+        })
+        .map_err(|e| format!("starter civic micro-depot environment: {e:?}"))?;
     for p in default_progression_vein_material_profiles() {
         if !world.state().material_profiles.contains_key(&p.kind) {
             world

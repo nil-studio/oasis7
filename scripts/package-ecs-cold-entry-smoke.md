@@ -25,8 +25,8 @@ DevLocal `prepare`/`finalize --prepared` commands. It then starts the actual
 services with that authorization. The authorized second startup removes the
 bootstrap replication listener: DevLocal authority requires the isolated
 single-node path and rejects even an explicit loopback replication listener.
-The real initializer seeds one unrelated Agent. Its offline prepare output must
-contain exactly integer counts `agents: 1`, `tasks: 0`, `goals: 0`, `grants: 0`.
+The real initializer seeds two unrelated Agents (`starter-agent-0` and `ordinary-starter-supplier-v1`). Its offline prepare output must
+contain exactly integer counts `agents: 2`, `tasks: 0`, `goals: 0`, `grants: 0`.
 Fresh discovery must match the world, service and identity pins and explicitly
 enable all four entry phases. The new cold-entry subject's orchestration,
 identity, owner and executor directories must still be absent before any client
