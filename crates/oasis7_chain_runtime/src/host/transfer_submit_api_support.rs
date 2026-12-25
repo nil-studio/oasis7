@@ -4,7 +4,7 @@ pub(super) use oasis7_client_api::auth_field_support::{
     normalize_public_key_field, normalize_required_field,
 };
 
-pub(super) fn parse_http_target(request_bytes: &[u8]) -> Result<String, String> {
+pub(in super::super) fn parse_http_target(request_bytes: &[u8]) -> Result<String, String> {
     let request = std::str::from_utf8(request_bytes)
         .map_err(|_| "invalid HTTP request: non UTF-8 payload".to_string())?;
     let line = request
@@ -18,7 +18,7 @@ pub(super) fn parse_http_target(request_bytes: &[u8]) -> Result<String, String> 
     Ok(target.to_string())
 }
 
-pub(super) fn parse_query_params(target: &str) -> BTreeMap<String, String> {
+pub(in super::super) fn parse_query_params(target: &str) -> BTreeMap<String, String> {
     let mut params = BTreeMap::new();
     let query = match target.split_once('?') {
         Some((_, query)) => query,
@@ -43,7 +43,9 @@ pub(super) fn parse_query_params(target: &str) -> BTreeMap<String, String> {
     params
 }
 
-pub(super) fn parse_transfer_lifecycle_status(raw: &str) -> Option<TransferLifecycleStatus> {
+pub(in super::super) fn parse_transfer_lifecycle_status(
+    raw: &str,
+) -> Option<TransferLifecycleStatus> {
     TransferLifecycleStatus::parse_str(raw)
 }
 

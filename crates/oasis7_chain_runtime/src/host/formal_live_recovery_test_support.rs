@@ -359,7 +359,7 @@ fn domain_bytes<T: Serialize>(domain: &str, value: &T) -> Vec<u8> {
     bytes
 }
 
-fn epoch_seal_with_tail(
+pub(crate) fn epoch_seal_with_tail(
     predecessor: &VerifiedAuthorityV1,
     cut: &VerifiedFormalReadAnchorV1,
     next_epoch: u64,
@@ -445,7 +445,7 @@ fn epoch_seal_with_tail(
     receipt
 }
 
-fn successor(
+pub(crate) fn successor(
     predecessor: &VerifiedAuthorityV1,
     cut: &VerifiedFormalReadAnchorV1,
     epoch: u64,

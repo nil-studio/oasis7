@@ -5,7 +5,10 @@ use std::path::Path;
 
 use oasis7_node::NodeCommittedActionBatch;
 
-use super::transfer_submit_api::{ChainTransferSubmitRequest, TransferLifecycleStatus};
+use super::transfer_submit_api::{
+    ChainTransferSubmitRequest, TransferLifecycleStatus, parse_http_target, parse_query_params,
+    parse_transfer_lifecycle_status,
+};
 use explorer_p0_api_support::lock_store;
 
 #[path = "explorer_p0_api_support.rs"]
@@ -479,87 +482,6 @@ fn parse_page_params(params: &BTreeMap<String, String>) -> Result<(usize, usize)
         None => 0,
     };
     Ok((limit, cursor))
-}
-
-fn parse_http_target(request_bytes: &[u8]) -> Result<String, String> {
-    let request = std::str::from_utf8(request_bytes)
-        .map_err(|_| "invalid HTTP request: non UTF-8 payload".to_string())?;
-    let line = request
-        .lines()
-        .next()
-        .ok_or_else(|| "invalid HTTP request: missing request line".to_string())?;
-    let target = line
-        .split_whitespace()
-        .nth(1)
-        .ok_or_else(|| "invalid HTTP request: missing request target".to_string())?;
-    Ok(target.to_string())
-}
-
-fn parse_query_params(target: &str) -> BTreeMap<String, String> {
-    let mut params = BTreeMap::new();
-    let query = match target.split_once('?') {
-        Some((_, query)) => query,
-        None => return params,
-    };
-
-    for pair in query.split('&') {
-        if pair.is_empty() {
-            continue;
-        }
-        let (key, value) = match pair.split_once('=') {
-            Some((key, value)) => (key, value),
-            None => (pair, ""),
-        };
-        let key = percent_decode(key);
-        let value = percent_decode(value);
-        if key.is_empty() {
-            continue;
-        }
-        params.insert(key, value);
-    }
-
-    params
-}
-
-fn parse_transfer_lifecycle_status(raw: &str) -> Option<TransferLifecycleStatus> {
-    TransferLifecycleStatus::parse_str(raw)
-}
-
-fn percent_decode(raw: &str) -> String {
-    let bytes = raw.as_bytes();
-    let mut cursor = 0_usize;
-    let mut output = Vec::with_capacity(bytes.len());
-
-    while cursor < bytes.len() {
-        let byte = bytes[cursor];
-        if byte == b'+' {
-            output.push(b' ');
-            cursor += 1;
-            continue;
-        }
-        if byte == b'%' && cursor + 2 < bytes.len() {
-            let high = hex_value(bytes[cursor + 1]);
-            let low = hex_value(bytes[cursor + 2]);
-            if let (Some(high), Some(low)) = (high, low) {
-                output.push((high << 4) | low);
-                cursor += 3;
-                continue;
-            }
-        }
-        output.push(byte);
-        cursor += 1;
-    }
-
-    String::from_utf8(output).unwrap_or_else(|_| raw.to_string())
-}
-
-fn hex_value(raw: u8) -> Option<u8> {
-    match raw {
-        b'0'..=b'9' => Some(raw - b'0'),
-        b'a'..=b'f' => Some(raw - b'a' + 10),
-        b'A'..=b'F' => Some(raw - b'A' + 10),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
