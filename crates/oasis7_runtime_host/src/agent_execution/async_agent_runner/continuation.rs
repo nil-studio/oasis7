@@ -987,6 +987,6 @@ impl AsyncAgentRunner {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "rejected_wait_tests.rs"]
 mod rejected_wait_tests;

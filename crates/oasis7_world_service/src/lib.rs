@@ -24,7 +24,7 @@ pub mod formal_participant_read;
 pub mod formal_projection;
 mod formal_projection_header;
 pub use oasis7_world_projection::formal_read;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod formal_read_adapter_tests;
 pub mod formal_read_error;
 #[cfg(test)]
@@ -84,7 +84,7 @@ pub(crate) mod formal_read_response_fixture;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ordinary_starter;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod task_cleanup_v2_formal_projection_tests;
 pub mod task_cleanup_v2_observation;
 

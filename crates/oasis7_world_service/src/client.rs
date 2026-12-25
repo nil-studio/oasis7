@@ -12,9 +12,9 @@ pub type RemoteWorldServiceClient =
         crate::projection::WorldServiceProjection,
     >;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "client_cooldown_tests.rs"]
 mod cooldown_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "client_formal_operation_tests.rs"]
 mod formal_operation_tests;

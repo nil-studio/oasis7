@@ -1,5 +1,7 @@
 //! Tests for the simulator module.
 
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
+
 mod prelude;
 pub use prelude::*;
 use std::fs;
@@ -64,15 +66,22 @@ fn seed_owner_resource(
 }
 
 mod agent_api_boundary;
+#[cfg(feature = "test_tier_full")]
 mod agent_cognition_budget;
+#[cfg(feature = "test_tier_full")]
 mod agent_cognition_continuation;
+#[cfg(feature = "test_tier_full")]
 mod agent_cognition_economy;
 mod agent_cognition_goal_snapshot;
 mod agent_cognition_identity;
+#[cfg(feature = "test_tier_full")]
 mod agent_cognition_live_actor;
+#[cfg(feature = "test_tier_full")]
 mod agent_cognition_live_harness;
 mod agent_cognition_live_pilot_parity;
+#[cfg(feature = "test_tier_full")]
 mod agent_cognition_memory;
+#[cfg(feature = "test_tier_full")]
 mod agent_feedback_recovery;
 mod decision_provider;
 mod fine_grain_persistence;
@@ -85,6 +94,7 @@ mod persist;
 #[cfg(not(target_arch = "wasm32"))]
 mod provider_loopback_adapter;
 mod runner;
+#[cfg(feature = "test_tier_full")]
 mod runner_query_trace;
 mod runner_runtime_perf;
 #[cfg(not(target_arch = "wasm32"))]

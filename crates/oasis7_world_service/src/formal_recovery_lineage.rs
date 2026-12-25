@@ -31,6 +31,6 @@ pub fn verify_recovery_predecessor_lineage(
     }
     Err("HistoryUnavailable: missing exact recovery predecessor lineage".into())
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "formal_recovery_lineage_tests.rs"]
 mod tests;
