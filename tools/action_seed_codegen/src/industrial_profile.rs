@@ -293,6 +293,24 @@ fn quote_view(root: &Path) -> Result<String, String> {
         if let Some(rename) = attrs.rename {
             declaration.push_str(&format!("#[serde(rename = {rename:?})]\n"));
         }
+        if let Some(with_mod) = attrs.with_mod.as_deref() {
+            if original_type == "u128"
+                && matches!(
+                    with_mod,
+                    "decimal_u128_wire"
+                        | "crate::decimal_u128_wire"
+                        | "oasis7_agent_api::decimal_u128_wire"
+                )
+            {
+                declaration.push_str(
+                    "#[serde(with = \"oasis7_agent_api::game::decimal_u128_ref_wire\")]\n",
+                );
+            } else {
+                return Err(format!(
+                    "unreviewed industrial quote serde(with = {with_mod:?}) on {name}: {original_type}"
+                ));
+            }
+        }
         let ty = field.ty.to_token_stream().to_string();
         declaration.push_str(&format!("pub {name}: &'a {ty},\n"));
         constructor.push_str(&format!("{name}: &value.{name},\n"));

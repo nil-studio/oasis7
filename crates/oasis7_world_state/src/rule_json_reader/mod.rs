@@ -129,9 +129,21 @@ fn extra_sequence(input: Input<'_>, actual: usize, expected: usize) -> Error {
     }
 }
 macro_rules! leaves {($($ty:ty),* $(,)?)=>{$(impl Read for Seed<$ty> {type Value=$ty;fn read(input:Input<'_>)->Result<Self::Value>{input.work(1,0)?;leaf::<$ty>(input)} fn owned_string(value:String)->Result<Self::Value>{<$ty>::deserialize(de::value::StringDeserializer::<Error>::new(value))}})*};}
-leaves!(
-    bool, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, f32, f64,
-);
+leaves!(bool, u8, u16, u32, u64, usize, i8, i16, i32, i64, f32, f64,);
+impl Read for Seed<u128> {
+    type Value = u128;
+    fn read(input: Input<'_>) -> Result<Self::Value> {
+        let scan_bytes = input.value.as_str().map_or(0, str::len);
+        input.work(1, scan_bytes)?;
+        leaf::<oasis7_agent_api::decimal_u128_wire::DecimalU128Wire>(input).map(|wrapped| wrapped.0)
+    }
+    fn owned_string(value: String) -> Result<Self::Value> {
+        oasis7_agent_api::decimal_u128_wire::DecimalU128Wire::deserialize(
+            de::value::StringDeserializer::<Error>::new(value),
+        )
+        .map(|wrapped| wrapped.0)
+    }
+}
 // DecimalU64's original Deserialize owns its input String and formats the
 // parsed u64 once more for the canonical-spelling comparison. Neither String
 // is retained by the scalar result, so both belong to an independent phase.

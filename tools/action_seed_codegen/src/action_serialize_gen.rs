@@ -125,6 +125,7 @@ struct ExtractedField {
     ident: String,
     ty: String,
     skip_if_none: bool,
+    decimal_u128_ref_mod: Option<&'static str>,
 }
 
 #[derive(Debug)]
@@ -229,10 +230,36 @@ fn extract_variants_with_tags(
                     ));
                 }
             };
+            let ty = field.ty.to_token_stream().to_string();
+            let decimal_u128_ref_mod = match (field_attrs.with_mod.as_deref(), ty.as_str()) {
+                (None, _) => None,
+                (
+                    Some(
+                        "decimal_u128_wire"
+                        | "crate::decimal_u128_wire"
+                        | "oasis7_agent_api::decimal_u128_wire",
+                    ),
+                    "u128",
+                ) => Some("crate::decimal_u128_wire::ref_wire"),
+                (
+                    Some(
+                        "option_decimal_u128_wire"
+                        | "crate::decimal_u128_wire::option"
+                        | "oasis7_agent_api::decimal_u128_wire::option",
+                    ),
+                    "Option < u128 >",
+                ) => Some("crate::decimal_u128_wire::option_ref"),
+                (Some(other), _) => {
+                    return Err(format!(
+                        "unreviewed serde(with = {other:?}) on Action::{expected_name}.{ident}: {ty}"
+                    ));
+                }
+            };
             let normalized = Attrs {
                 default: None,
                 predicate: None,
                 skip: false,
+                with_mod: None,
                 ..field_attrs
             };
             if normalized != Attrs::default() {
@@ -240,11 +267,11 @@ fn extract_variants_with_tags(
                     "unreviewed serde attribute on Action::{expected_name}.{ident}"
                 ));
             }
-            let ty = field.ty.to_token_stream().to_string();
             fields.push(ExtractedField {
                 ident,
                 ty,
                 skip_if_none,
+                decimal_u128_ref_mod,
             });
         }
         extracted.push(ExtractedVariant {
@@ -273,6 +300,9 @@ fn render_payloads(variants: &[ExtractedVariant]) -> String {
                     out,
                     "    #[serde(skip_serializing_if = \"Option::is_none\")]"
                 );
+            }
+            if let Some(ref_mod) = field.decimal_u128_ref_mod {
+                let _ = writeln!(out, "    #[serde(with = {ref_mod:?})]");
             }
             let _ = writeln!(out, "    pub(super) {}: &'a {},", field.ident, field.ty);
         }
