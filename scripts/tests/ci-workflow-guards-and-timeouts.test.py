@@ -2150,7 +2150,10 @@ class CiPerformanceAntiRegressionGuardrailTests(unittest.TestCase):
     def test_oasis7_ci_delivery_preserves_sha256sum_fast_path_and_bounded_pigz(self):
         delivery = (ROOT / 'tools/oasis7-ci/src/test_bundle_delivery.rs').read_text(encoding='utf-8')
         target_fs = (ROOT / 'tools/oasis7-ci/src/cargo_target_fs.rs').read_text(encoding='utf-8')
+        cache_arch = (ROOT / 'tools/oasis7-ci/src/cache_archive.rs').read_text(encoding='utf-8')
         self.assertIn('batch_sha256_regular_files', delivery)
+        self.assertIn('batch_sha256_regular_files', cache_arch)
+        self.assertNotIn('Sha256::new', cache_arch)
         self.assertIn('sha256sum', target_fs)
         self.assertIn('"-z"', target_fs)
         self.assertIn('pigz', delivery)
