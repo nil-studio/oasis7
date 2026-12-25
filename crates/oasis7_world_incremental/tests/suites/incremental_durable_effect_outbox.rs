@@ -115,18 +115,21 @@ fn durable_effect_outbox_sparse_table_genesis_point_read_and_overlay_conflict_fr
         let state_source = store
             .state_session(physical_io(), MemoryClass::Ordinary)
             .unwrap();
-        let delta = StateDeltaV1::build(
-            StateRootV1::empty(StateNamespaceV1::Effects).unwrap(),
-            genesis_writes,
-            &state_source,
-            2 << 20,
-        )
-        .unwrap();
+        let charge = memory.reserve(4 << 20, MemoryClass::Ordinary).unwrap();
+        let delta = charge.retain(
+            StateDeltaV1::build(
+                StateRootV1::empty(StateNamespaceV1::Effects).unwrap(),
+                genesis_writes,
+                &state_source,
+                2 << 20,
+            )
+            .unwrap(),
+        );
         store
             .value_session(physical_io())
             .put_state_pages(&delta, &memory)
             .unwrap();
-        delta.after
+        delta.after.clone()
     };
 
     // 1. Fixed-root point read authenticates present (including worst-case 64 KiB `0xff` CBOR
