@@ -107,7 +107,7 @@ fn legacy_zero_events_and_active_mining_or_survey_reveal_replays_identically() {
 fn phase3_active_decrements_sensor_pack_and_settles_regional_charter() {
     use SubsurfaceDiscoveryOutcomeV1 as Out;
     use SubsurfaceDiscoveryTriggerKindV1::SensorPackSurvey as Survey;
-    assert!(!phase3_comparative_advantage_recipes_catalog().is_empty());
+    assert!(!World::phase3_comparative_advantage_recipes_catalog().is_empty());
     let mut w = World::new();
     assert_eq!(
         w.phase3_midgame_rule_mode(),

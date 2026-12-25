@@ -35,11 +35,6 @@ pub struct SubsurfaceMaskedRecipeQuoteV1 {
     pub subsurface: SubsurfacePublicMaskV1,
 }
 
-/// Exposes the rule-gated Phase-3 comparative-advantage recipe catalog.
-pub const fn phase3_comparative_advantage_recipes_catalog() -> &'static [Phase3RecipeSpecV1] {
-    phase3_comparative_advantage_recipes()
-}
-
 fn site_seed(site_id: &str, ver: u32) -> u64 {
     let mut h = blake3::Hasher::new();
     h.update(b"oasis7.m4.subsurface_discovery.site_seed.v1:");
@@ -252,6 +247,11 @@ impl World {
             }
         }
         Ok(out)
+    }
+
+    /// Exposes the rule-gated Phase-3 comparative-advantage recipe catalog.
+    pub const fn phase3_comparative_advantage_recipes_catalog() -> &'static [Phase3RecipeSpecV1] {
+        phase3_comparative_advantage_recipes()
     }
 
     /// Reads the active Phase-3 midgame rule mode (defaults to `LegacyDisabled`).
