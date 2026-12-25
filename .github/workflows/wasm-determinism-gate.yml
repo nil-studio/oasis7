@@ -287,6 +287,7 @@ jobs:
       DISPATCH: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-charge-dispatch]') }}
       SIGNAL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-charge-signal]') }}
       CHARGE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-charge]') }}
+      ADAPTER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-adapter]') }}
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       SIZING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sizing]') }}
       CATALOG: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-catalog]') }}
@@ -318,6 +319,10 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
+            exit 1
+          fi
+          if [[ "$ADAPTER" == true && ( "$CHARGE" != true || "$SIGNAL" != true || "$RESERVE" == true ) ]]; then
+            echo "::error::Preparation adapter requires direct charge and signal comparisons without paired reserve"
             exit 1
           fi
           if [[ "$SIGNAL" == true && "$DISPATCH" != true ]]; then
@@ -409,6 +414,11 @@ jobs:
             cargo test --locked --release -p oasis7_wasm_abi --lib request_sizing_tests
           elif [[ "$CHARGE" == true ]]; then
             cargo test --locked --release -p oasis7_world_state_control --lib protected_charge_
+          fi
+          if [[ "$ADAPTER" == true ]]; then
+            cargo test --locked --release -p oasis7_runtime --lib --features wasmtime preparation_adapter_preserves_first_error_and_stop_boundaries -- --color never \
+              | tee output/rule-plan/adapter-test.txt
+            grep -Fq 'test result: ok. 1 passed; 0 failed' output/rule-plan/adapter-test.txt
           fi
           cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
           cargo build --locked --release -p wasm_module_observe
@@ -528,7 +538,7 @@ jobs:
           measure() {
             local name=$1 binary=$2 output=$3 log=$4
             shift 4
-            local arm=stream reserve=split
+            local arm=stream reserve=split adapter=scoped
             if [[ "$SIZING" == true ]]; then
               if [[ "$name" == candidate* ]]; then arm=fast; fi
               set -- "$@" "--setenv=OASIS7_BENCH_REQUEST_SIZING=$arm"
@@ -539,6 +549,11 @@ jobs:
                 arm=direct
                 if [[ "$name" == candidate* ]]; then reserve=paired; fi
                 set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_RESERVE=$reserve"
+              fi
+              if [[ "$ADAPTER" == true ]]; then
+                arm=direct
+                if [[ "$name" == candidate* ]]; then adapter=inline; fi
+                set -- "$@" "--setenv=OASIS7_BENCH_PREPARATION_ADAPTER=$adapter"
               fi
               set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=$arm"
             fi
@@ -575,6 +590,7 @@ jobs:
               if [[ "$SIGNAL" == true ]]; then expected="$expected $expected"; fi
               test "$(sed -n 's/^charge-callback-bytes=//p' "$log" | paste -sd ' ' -)" = "$expected"
             fi
+            if [[ "$ADAPTER" == true ]]; then grep -Fx "preparation-adapter=$adapter" "$log"; fi
             if [[ "$RESERVE" == true ]]; then grep -Fx "protected-reserve=$reserve" "$log"; fi
             if [[ "$CHARGE" == true ]]; then grep -Fx "protected-charge=$arm" "$log"; fi
             if [[ "$BOUND_SOURCE" == true ]]; then grep -Fx "request-sizing=stream" "$log"; fi
@@ -860,13 +876,17 @@ jobs:
                               assert len(a["evidence_digest"]) == 32
                           if "direct_charge" in a or "direct_charge" in b:
                               assert os.environ.get("CHARGE") == "true", k
-                              assert a["direct_charge"] is (os.environ.get("RESERVE") == "true"), k
+                              assert a["direct_charge"] is any(os.environ.get(f) == "true" for f in ("RESERVE","ADAPTER")), k
                               assert b["direct_charge"] is True, k
                           if "paired_reserve" in a or "paired_reserve" in b:
                               assert os.environ.get("RESERVE") == "true", k
                               assert a["paired_reserve"] is False and b["paired_reserve"] is True, k
-                          assert {f:v for f,v in a.items() if not f.endswith("_ns") and f not in ("direct_charge","paired_reserve")} == {
-                              f:v for f,v in b.items() if not f.endswith("_ns") and f not in ("direct_charge","paired_reserve")}, k
+                          if "inline_adapter" in a or "inline_adapter" in b:
+                              assert os.environ.get("ADAPTER") == "true", k
+                              assert a["inline_adapter"] is False and b["inline_adapter"] is True, k
+                          arms = ("direct_charge","paired_reserve","inline_adapter")
+                          assert {f:v for f,v in a.items() if not f.endswith("_ns") and f not in arms} == {
+                              f:v for f,v in b.items() if not f.endswith("_ns") and f not in arms}, k
                   else:
                       assert "host_ticks" not in s
               progress = cases[key]["wear_progress"]
@@ -994,6 +1014,7 @@ jobs:
 
           sizing = os.environ.get("SIZING") == "true"
           charge = os.environ.get("CHARGE") == "true"
+          adapter = os.environ.get("ADAPTER") == "true"
           reserve = os.environ.get("RESERVE") == "true"
           bound = os.environ.get("BOUND_SOURCE") == "true"
           pinned = sizing or charge or bound
@@ -1075,6 +1096,13 @@ jobs:
               require(0 <= extra <= 4*n and extra % 4 == 0, key)
               require(work <= h["preparation_work_calls"] and holds <= h["preparation_reserves"], key)
 
+          def check_adapter(h, prefix, key):
+              if adapter and h["batches"]:
+                  require(h.get("inline_adapter") is (prefix == "candidate"), key)
+                  require(h.get("direct_charge") is True and h["preparation_work_calls"] > 0, key)
+              else:
+                  require("inline_adapter" not in h, key)
+
           def host_report(runs):
               report = {}
               for key, ref in runs["base"].items():
@@ -1095,7 +1123,8 @@ jobs:
                               require(h[f] == b[f], (key,f))
                           require(h["prefix_root"] and h["batches"] + fanout == w["calls"], key)
                           if charge and h["batches"]:
-                              require(h.get("direct_charge") is (reserve or prefix == "candidate"), key)
+                              require(h.get("direct_charge") is (reserve or adapter or prefix == "candidate"), key)
+                          check_adapter(h, prefix, key)
                           if reserve:
                               count = h.get("indexed_reservations", 0)
                               require(count == b.get("indexed_reservations", 0), key)
@@ -1288,6 +1317,8 @@ jobs:
                                    traced_jit=work["base"][k], traced_aot=work["measurements"][k])
                   if pinned:
                       left, right = ("view","direct") if charge else ("stream","fast")
+                      if adapter:
+                          left, right = "scoped", "inline"
                       if reserve:
                           left, right = "split", "paired"
                       if bound:
@@ -1304,6 +1335,8 @@ jobs:
                   label = "Request sizing, stream vs fast with pinned AOT" if sizing else "Rule plan catalog"
                   if charge:
                       label = "Protected charge, view vs direct with pinned AOT"
+                  if adapter:
+                      label = "Preparation adapter, scoped vs inline with direct debits and pinned AOT"
                   if reserve:
                       label = "Host reservation, split vs paired with direct debits and pinned AOT"
                   if bound:

@@ -159,11 +159,25 @@ pub(super) struct PrepareStreamBacking<'a, 'b, B> {
     pub(super) stop: &'a AtomicBool,
     pub(super) worker_stop: &'a AtomicBool,
     pub(super) first: RefCell<Option<PaidRuleBudgetError>>,
+    #[cfg(any(test, feature = "test-support"))]
+    adapter: Option<bool>,
 }
 
 impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
     pub(super) fn is_stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire) || self.worker_stop.load(Ordering::Acquire)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    #[cold]
+    fn preparation_failure(
+        &self,
+        error: PaidRuleBudgetError,
+    ) -> Result<(), CanonicalCborStreamError> {
+        self.record::<()>(Err(error));
+        Err(CanonicalCborStreamError::ResourceLimited(
+            "rule request preparation work",
+        ))
     }
 
     pub(super) fn record<T>(&self, res: Result<T, PaidRuleBudgetError>) -> Option<T> {
@@ -208,7 +222,18 @@ impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, 
             return Err(CanonicalCborStreamError::Cancelled);
         }
         #[cfg(any(test, feature = "test-support"))]
-        let _sample = host::sample_work();
+        let _sample = host::sample_work(self.adapter);
+        #[cfg(any(test, feature = "test-support"))]
+        if self.adapter == Some(true) {
+            let charged = self
+                .scope
+                .borrow_mut()
+                .charge_preparation_work(self.stop, visits, bytes);
+            return match charged {
+                Ok(()) => Ok(()),
+                Err(error) => self.preparation_failure(error),
+            };
+        }
         let charged = self
             .scope
             .borrow_mut()
@@ -534,6 +559,8 @@ impl<'a> PaidSerialRuleRunner<'a> {
             stop,
             worker_stop: worker.cancelled,
             first: RefCell::new(None),
+            #[cfg(any(test, feature = "test-support"))]
+            adapter: host::adapter_arm(),
         };
         let prepared = {
             let mut stream = CanonicalCborStreamContextV1::new(&backing, restricted_work, || {

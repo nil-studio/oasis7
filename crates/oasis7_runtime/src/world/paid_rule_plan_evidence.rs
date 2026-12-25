@@ -214,6 +214,16 @@ where
         Ok(())
     }
 
+    fn charge_view_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError> {
+        self.ensure_healthy()?;
+        let floor = self.work_floor();
+        self.control
+            .with_io(|_, _, _, ctx| {
+                ctx.with_protected_work(floor, |r| r.charge_work(visits, bytes))
+            })
+            .inspect_err(|_| self.poisoned = true)
+    }
+
     pub(in crate::world) fn lock_ordinary_floor(
         &mut self,
     ) -> Result<OrdinaryReservation, ControlPageError> {
@@ -255,19 +265,26 @@ where
     C: FnMut() -> bool,
 {
     fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError> {
+        #[cfg(any(test, feature = "test-support"))]
+        if self.direct_charge {
+            return self.charge_preparation_work(visits, bytes);
+        }
+        self.charge_view_work(visits, bytes)
+    }
+
+    // Both benchmark arms use this debit. Only the specialized preparation
+    // adapter calls it directly. Keep the IO borrow inside a single debit.
+    #[cfg(any(test, feature = "test-support"))]
+    #[inline(always)]
+    fn charge_preparation_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError> {
+        if !self.direct_charge {
+            return self.charge_view_work(visits, bytes);
+        }
         self.ensure_healthy()?;
         let floor = self.work_floor();
         self.control
-            .with_io(|_, _, _, ctx| {
-                #[cfg(any(test, feature = "test-support"))]
-                if self.direct_charge {
-                    return ctx.charge_protected_work(&floor, visits, bytes);
-                }
-                ctx.with_protected_work(floor, |r| r.charge_work(visits, bytes))
-            })
-            .inspect_err(|_| {
-                self.poisoned = true;
-            })
+            .with_io(|_, _, _, ctx| ctx.charge_protected_work(&floor, visits, bytes))
+            .inspect_err(|_| self.poisoned = true)
     }
 
     fn charge_work_at_depth(

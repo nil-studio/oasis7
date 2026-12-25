@@ -877,6 +877,23 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertEqual(compare(group,"k")["interval"], "tick")
         self.assertEqual(compare(group,"k")["candidate"]["p95_ns"], 9)
 
+    def test_preparation_adapter_requires_direct_debits_and_observed_arm(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        scope = self.load_probe(job)
+        check = scope["check_adapter"]
+        scope["adapter"] = True
+        base = dict(batches=1, direct_charge=True, preparation_work_calls=9, inline_adapter=False)
+        check(base, "base", "scoped")
+        check(dict(base, inline_adapter=True), "candidate", "inline")
+        check(dict(batches=0), "candidate", "empty")
+        for bad in (base, dict(batches=1), dict(base, inline_adapter=True, direct_charge=False),
+                    dict(base, inline_adapter=True, preparation_work_calls=0), dict(base, batches=0)):
+            with self.assertRaises(ValueError):
+                check(bad, "candidate", "wrong arm")
+        scope["adapter"] = False
+        with self.assertRaises(ValueError):
+            check(base, "base", "unexpected arm")
+
     def test_artifact_counts_and_nested_intervals_fail_closed(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         check = self.load_probe(job)["check_artifact"]

@@ -53,6 +53,8 @@ pub struct HostTick {
     #[serde(skip_serializing_if = "Option::is_none")]
     direct_charge: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    inline_adapter: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     paired_reserve: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     indexed_reservations: Option<u64>,
@@ -70,6 +72,7 @@ pub struct HostTick {
 }
 
 thread_local! {
+    static ADAPTER: Cell<Option<bool>> = const { Cell::new(None) };
     static RESERVE: Cell<Option<bool>> = const { Cell::new(None) };
     static CHARGE: Cell<Option<bool>> = const { Cell::new(None) };
     static SIZING: Cell<Option<bool>> = const { Cell::new(None) };
@@ -97,7 +100,18 @@ pub fn configure_sizing() -> SizingArm {
         assert!(RESERVE.replace(Some(arm == "paired")).is_none());
         eprintln!("protected-reserve={}", arm.to_string_lossy());
     }
+    if let Some(arm) = std::env::var_os("OASIS7_BENCH_PREPARATION_ADAPTER") {
+        assert!(arm == "scoped" || arm == "inline");
+        assert_eq!(CHARGE.get(), Some(true));
+        assert!(RESERVE.get().is_none());
+        assert!(ADAPTER.replace(Some(arm == "inline")).is_none());
+        eprintln!("preparation-adapter={}", arm.to_string_lossy());
+    }
     SizingArm(PhantomData)
+}
+
+pub fn adapter_arm() -> Option<bool> {
+    ADAPTER.get()
 }
 
 impl Drop for SizingArm {
@@ -105,6 +119,7 @@ impl Drop for SizingArm {
         SIZING.set(None);
         CHARGE.set(None);
         RESERVE.set(None);
+        ADAPTER.set(None);
     }
 }
 
@@ -325,9 +340,14 @@ pub fn reserve() {
 
 // Avoid two clock reads per CBOR work callback. The sparse sample includes
 // clock overhead and is diagnostic only, not an exact component duration.
-pub fn sample_work() -> Option<Span> {
+pub fn sample_work(adapter: Option<bool>) -> Option<Span> {
     let sample = ACTIVE.with_borrow_mut(|slot| {
         let tick = slot.as_mut()?;
+        if tick.preparation_work_calls == 0 {
+            tick.inline_adapter = adapter;
+        } else {
+            assert_eq!(tick.inline_adapter, adapter);
+        }
         tick.preparation_work_calls += 1;
         if !tick.preparation_work_calls.is_multiple_of(1021) {
             return None;
@@ -363,14 +383,14 @@ mod tests {
         record_fixed("g", "n", 100, &[0, 23, 24, 255]);
         for input in [&[1_u8][..], &[24, 255][..]] {
             reserve();
-            drop(sample_work());
+            drop(sample_work(None));
             {
                 let _field = request_artifact();
                 for _ in 0..5 {
                     reserve();
                 }
                 for _ in 0..44 {
-                    drop(sample_work());
+                    drop(sample_work(None));
                 }
             }
             verify_sizing("g", "n", input, if input.len() == 1 { 102 } else { 105 });
@@ -404,7 +424,7 @@ mod tests {
             batch(90, 10, 200);
             reserve();
             for _ in 0..1021 {
-                drop(sample_work());
+                drop(sample_work(None));
             }
         }
         let tick = capture.finish();
