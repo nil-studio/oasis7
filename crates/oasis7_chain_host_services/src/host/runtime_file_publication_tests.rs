@@ -2,8 +2,10 @@ use super::*;
 use std::{
     cell::RefCell,
     rc::Rc,
+    sync::{Arc, Barrier},
     time::{SystemTime, UNIX_EPOCH},
 };
+
 struct Root(std::path::PathBuf);
 impl Root {
     fn new() -> Self {
@@ -24,6 +26,16 @@ impl Drop for Root {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+
+fn list_temp_entries(dir: &Path) -> Vec<String> {
+    fs::read_dir(dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".tmp"))
+        .collect()
+}
+
 #[test]
 fn production_publication_orders_barriers_and_replaces_complete_bytes() {
     let root = Root::new();
@@ -52,10 +64,11 @@ fn production_publication_orders_barriers_and_replaces_complete_bytes() {
     );
     write(&file, b"second complete bytes").unwrap();
     assert_eq!(fs::read(&file).unwrap(), b"second complete bytes");
-    assert!(!file.with_extension("json.tmp").exists());
+    assert!(list_temp_entries(file.parent().unwrap()).is_empty());
 }
+
 #[test]
-fn interruption_before_rename_keeps_original_and_never_reports_success() {
+fn interruption_before_rename_keeps_original_cleans_temp_and_never_reports_success() {
     for step in [PublicationStep::Written, PublicationStep::FileSynced] {
         let root = Root::new();
         let file = root.0.join("state.json");
@@ -73,12 +86,13 @@ fn interruption_before_rename_keeps_original_and_never_reports_success() {
         .unwrap_err();
         assert!(error.contains("injected publication interruption"));
         assert_eq!(fs::read(&file).unwrap(), b"original");
-        assert_eq!(
-            fs::read(file.with_extension("json.tmp")).unwrap(),
-            b"replacement"
+        assert!(
+            list_temp_entries(&root.0).is_empty(),
+            "failed publication must clean up temporary file at {step:?}"
         );
     }
 }
+
 #[test]
 fn interruption_after_rename_preserves_visible_result_without_rollback_or_retry() {
     let root = Root::new();
@@ -100,17 +114,55 @@ fn interruption_after_rename_preserves_visible_result_without_rollback_or_retry(
     assert_eq!(*calls.borrow(), 1);
     assert_eq!(fs::read(&file).unwrap(), b"replacement");
 }
+
 #[test]
-fn real_rename_failure_preserves_destination_and_unsuccessful_temporary() {
+fn real_rename_failure_preserves_destination_and_cleans_up_temporary() {
     let root = Root::new();
     let target = root.0.join("state.json");
     fs::create_dir(&target).unwrap();
-    assert!(write(&target, b"cannot replace directory").is_err());
+    let err = write(&target, b"cannot replace directory")
+        .expect_err("directory target must reject rename");
+    assert!(err.contains("publish state file"));
     assert!(target.is_dir());
-    assert_eq!(
-        fs::read(target.with_extension("json.tmp")).unwrap(),
-        b"cannot replace directory"
+    assert!(list_temp_entries(&root.0).is_empty());
+}
+
+#[test]
+fn shared_stem_and_concurrent_publications_do_not_collide_or_leak_temporaries() {
+    let root = Root::new();
+    let json_path = root.0.join("state.json");
+    let cbor_path = root.0.join("state.cbor");
+    let barrier = Arc::new(Barrier::new(4));
+    let mut handles = Vec::new();
+    for worker in 0..4_usize {
+        let target = if worker % 2 == 0 {
+            json_path.clone()
+        } else {
+            cbor_path.clone()
+        };
+        let barrier = Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            for round in 0..10_usize {
+                let body = format!("worker-{worker}-round-{round}-{}", "z".repeat(48));
+                write(&target, body.as_bytes()).expect("concurrent write must succeed");
+            }
+        }));
+    }
+    for handle in handles {
+        handle.join().expect("publication worker must not panic");
+    }
+    assert!(
+        fs::read_to_string(&json_path)
+            .unwrap()
+            .starts_with("worker-")
     );
+    assert!(
+        fs::read_to_string(&cbor_path)
+            .unwrap()
+            .starts_with("worker-")
+    );
+    assert!(list_temp_entries(&root.0).is_empty());
 }
 
 #[cfg(unix)]
@@ -119,20 +171,27 @@ fn actual_file_sync_failure_keeps_original_namespace_and_returns_error() {
     let root = Root::new();
     let target = root.0.join("state.json");
     write(&target, b"original").unwrap();
-    let temporary = target.with_extension("json.tmp");
+    let temporary = root.0.join("dev-null-stage.tmp");
     // A real local device accepts write_all but rejects fsync. This exercises
-    // the actual syscall failure, not an observer-injected synthetic error.
+    // the actual syscall failure in publish_staged_file, not a synthetic error.
     std::os::unix::fs::symlink("/dev/null", &temporary).unwrap();
+    let dev_null_file = OpenOptions::new().write(true).open(&temporary).unwrap();
     let observed = Rc::new(RefCell::new(Vec::new()));
     let capture = observed.clone();
-    let result = with_observer(
+    let err = publish_staged_file(
+        &target,
+        &root.0,
+        &temporary,
+        dev_null_file,
+        b"replacement",
+        false,
         move |step, _| {
             capture.borrow_mut().push(step);
             Ok(())
         },
-        || write(&target, b"replacement"),
-    );
-    assert!(result.is_err());
+    )
+    .expect_err("fsync against /dev/null must fail");
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     assert_eq!(*observed.borrow(), [PublicationStep::Written]);
     assert_eq!(fs::read(&target).unwrap(), b"original");
     assert!(

@@ -667,3 +667,81 @@ fn hosted_player_session_runtime_probe_refreshes_runtime_bound_slot_before_expir
     );
     assert!(refresh.ok);
 }
+
+#[test]
+fn atomic_write_json_cleans_up_temp_file_on_replace_failure() {
+    let root = std::env::temp_dir().join(format!(
+        "oasis7-hosted-atomic-fail-{}-{}",
+        std::process::id(),
+        now_unix_ms()
+    ));
+    let target_dir = root.join("ledger.json");
+    fs::create_dir_all(&target_dir).expect("create directory colliding with target file");
+
+    let err = atomic_write_json(&target_dir, &serde_json::json!({"version": 1}))
+        .expect_err("replacing an existing directory must fail");
+    assert!(
+        err.contains("replace hosted session ledger failed"),
+        "unexpected error: {err}"
+    );
+
+    let leftover_temps = fs::read_dir(&root)
+        .expect("read parent dir")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".tmp-"))
+        .collect::<Vec<_>>();
+    assert!(
+        leftover_temps.is_empty(),
+        "failed atomic write leaked temporary files: {leftover_temps:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn atomic_write_json_concurrent_writers_preserve_complete_json_without_temp_leak() {
+    let root = std::env::temp_dir().join(format!(
+        "oasis7-hosted-atomic-concurrent-{}-{}",
+        std::process::id(),
+        now_unix_ms()
+    ));
+    fs::create_dir_all(&root).expect("create concurrent test root");
+    let ledger_path = root.join("hosted-player-sessions.json");
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+
+    let mut handles = Vec::new();
+    for worker in 0..4_u64 {
+        let path = ledger_path.clone();
+        let barrier = std::sync::Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            for round in 0..8_u64 {
+                let payload = serde_json::json!({
+                    "worker": worker,
+                    "round": round,
+                    "marker": format!("payload-{worker}-{round}-{}", "x".repeat(64)),
+                });
+                atomic_write_json(&path, &payload).expect("concurrent atomic write must succeed");
+            }
+        }));
+    }
+    for handle in handles {
+        handle.join().expect("worker thread must not panic");
+    }
+
+    let decoded: serde_json::Value =
+        serde_json::from_slice(&fs::read(&ledger_path).expect("read final ledger"))
+            .expect("final ledger must remain valid JSON");
+    assert!(decoded.get("worker").and_then(|v| v.as_u64()).is_some());
+    let leftover_temps = fs::read_dir(&root)
+        .expect("read parent dir")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".tmp-"))
+        .collect::<Vec<_>>();
+    assert!(
+        leftover_temps.is_empty(),
+        "concurrent atomic writes leaked temp files: {leftover_temps:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}

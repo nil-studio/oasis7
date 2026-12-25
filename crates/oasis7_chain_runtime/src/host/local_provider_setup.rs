@@ -278,6 +278,22 @@ fn write_authority_atomically(
             path.display()
         ));
     }
+    #[cfg(unix)]
+    {
+        let dir_to_sync = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        fs::File::open(dir_to_sync)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| {
+                format!(
+                    "sync local test authority directory {} failed: {error}",
+                    dir_to_sync.display()
+                )
+            })?;
+    }
     Ok(())
 }
 

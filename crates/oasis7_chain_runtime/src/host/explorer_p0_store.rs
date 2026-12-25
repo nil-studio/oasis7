@@ -129,19 +129,58 @@ impl ExplorerStore {
             )
         })?;
 
-        let tmp_path = path.with_extension("json.tmp");
-        std::fs::write(tmp_path.as_path(), body.as_slice()).map_err(|err| {
-            format!(
+        static EXPLORER_TEMP_SEQ: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(0);
+        let parent_dir = if parent.as_os_str().is_empty() {
+            std::path::Path::new(".")
+        } else {
+            parent
+        };
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("explorer-index.json");
+        let seq = EXPLORER_TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp_path = parent_dir.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
+        let mut tmp_file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(tmp_path.as_path())
+            .map_err(|err| {
+                format!(
+                    "create explorer index temp file failed (path={}): {err}",
+                    tmp_path.display()
+                )
+            })?;
+        if let Err(err) = std::io::Write::write_all(&mut tmp_file, body.as_slice())
+            .and_then(|()| tmp_file.sync_all())
+        {
+            drop(tmp_file);
+            let _ = std::fs::remove_file(tmp_path.as_path());
+            return Err(format!(
                 "write explorer index temp file failed (path={}): {err}",
                 tmp_path.display()
-            )
-        })?;
-        std::fs::rename(tmp_path.as_path(), path.as_path()).map_err(|err| {
-            format!(
+            ));
+        }
+        drop(tmp_file);
+        if let Err(err) = std::fs::rename(tmp_path.as_path(), path.as_path()) {
+            let _ = std::fs::remove_file(tmp_path.as_path());
+            return Err(format!(
                 "rename explorer index file failed (path={}): {err}",
                 path.display()
-            )
-        })?;
+            ));
+        }
+        #[cfg(unix)]
+        {
+            std::fs::File::open(parent_dir)
+                .and_then(|dir| dir.sync_all())
+                .map_err(|err| {
+                    format!(
+                        "sync explorer index parent directory failed (path={}): {err}",
+                        parent_dir.display()
+                    )
+                })?;
+        }
         Ok(())
     }
 
@@ -968,5 +1007,54 @@ mod tests {
                 .txs_by_hash
                 .contains_key(format!("tx-{:04}", EXPLORER_MAX_TRACKED_TXS + 1).as_str())
         );
+    }
+
+    #[test]
+    fn persist_cleans_up_temp_file_on_rename_failure_and_writes_atomically() {
+        let root = std::env::temp_dir().join(format!(
+            "oasis7-explorer-persist-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let dir_collision = root.join("explorer-index.json");
+        std::fs::create_dir_all(&dir_collision).expect("create colliding target dir");
+
+        let colliding_store = ExplorerStore {
+            persistence_path: Some(dir_collision.clone()),
+            loaded: true,
+            ..ExplorerStore::default()
+        };
+        let err = colliding_store
+            .persist()
+            .expect_err("persisting onto an existing directory must fail");
+        assert!(
+            err.contains("rename explorer index file failed"),
+            "unexpected error: {err}"
+        );
+        let leaked = std::fs::read_dir(&root)
+            .expect("read root")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect::<Vec<_>>();
+        assert!(leaked.is_empty(), "persist leaked temp files: {leaked:?}");
+
+        let valid_path = root.join("explorer-valid.json");
+        let valid_store = ExplorerStore {
+            persistence_path: Some(valid_path.clone()),
+            loaded: true,
+            ..ExplorerStore::default()
+        };
+        valid_store
+            .persist()
+            .expect("persist to valid file path must succeed");
+        let reloaded: ExplorerStoreSnapshot =
+            serde_json::from_slice(&std::fs::read(&valid_path).expect("read persisted snapshot"))
+                .expect("persisted snapshot must parse");
+        assert_eq!(reloaded.version, EXPLORER_INDEX_VERSION);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
