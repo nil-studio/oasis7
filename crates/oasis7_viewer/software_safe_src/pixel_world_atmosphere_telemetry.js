@@ -1,19 +1,15 @@
 // Pure Canvas2D planetary topographical elevation contours, ambient sector
-// illumination, beveled frosted telemetry capsules, dual-rail logistics
-// conduits, 12-segment orbital depot capacity gauges, and holographic target
-// lock reticles with responder vectors.
+// illumination, world-locked survey fiducial crosshairs, beveled glassmorphic
+// telemetry capsules, dual-rail logistics conduits, 12-segment orbital depot
+// capacity gauges, and holographic target lock reticles with responder vectors.
 
 import {
   resolveBeaconOrCrisisWorldPos,
   resolveEffectiveSiteBeacons,
-  resolveEffectiveSpatialCrises,
 } from "./pixel_world_beacons_crises.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
-import {
-  isDepotDegraded,
-  resolveLocationDepotRecord,
-} from "./pixel_world_tactical_units.js";
+import { resolveLocationDepotRecord } from "./pixel_world_tactical_units.js";
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -71,28 +67,73 @@ export function seedSpriteBodyObstacles(renderState, width, height, cameraState)
   return rects;
 }
 
-function drawTopographicContourRing(context, cx, cy, baseRadius, seed, strokeStyle, lineWidth = 1) {
+function drawTopographicContourRing(
+  context,
+  cx,
+  cy,
+  baseRadius,
+  seed,
+  strokeStyle,
+  lineWidth = 1,
+  elevationTag = "",
+) {
   if (typeof context.moveTo !== "function" || typeof context.lineTo !== "function") return;
-  const steps = 20;
+  // Zoom-adaptive high-subdivision isolines eliminate 20-gon polygon faceting at Close-Up/Blueprint zoom
+  const steps = baseRadius >= 150 ? 64 : baseRadius >= 85 ? 52 : 36;
   const phaseA = (seed % 360) * (Math.PI / 180);
   const phaseB = ((seed >> 4) % 360) * (Math.PI / 180);
+  let tagPt = null;
+  const tagIdx = Math.round(steps * 0.14);
   context.beginPath();
   for (let i = 0; i <= steps; i += 1) {
     const theta = (i / steps) * Math.PI * 2;
     const mod = 1
-      + 0.11 * Math.sin(theta * 2 + phaseA)
-      + 0.065 * Math.cos(theta * 3 - phaseB)
-      + 0.035 * Math.sin(theta * 5 + phaseA * 0.5);
+      + 0.105 * Math.sin(theta * 2 + phaseA)
+      + 0.062 * Math.cos(theta * 3 - phaseB)
+      + 0.032 * Math.sin(theta * 5 + phaseA * 0.5);
     const rx = baseRadius * mod * 1.18;
     const ry = baseRadius * mod * 0.86;
     const px = cx + Math.cos(theta) * rx;
     const py = cy + Math.sin(theta) * ry;
     if (i === 0) context.moveTo(px, py);
     else context.lineTo(px, py);
+    if (i === tagIdx) tagPt = { x: px, y: py };
   }
   if (typeof context.closePath === "function") context.closePath();
   context.strokeStyle = strokeStyle;
   context.lineWidth = lineWidth;
+  context.stroke();
+
+  if (elevationTag && tagPt && typeof context.fillText === "function") {
+    context.font = "600 8.8px 'JetBrains Mono', monospace";
+    context.fillStyle = "rgba(148, 163, 184, 0.34)";
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillText(elevationTag, Math.round(tagPt.x + 3), Math.round(tagPt.y - 2));
+  }
+}
+
+export function drawSurveyGridFiducials(context, width, height, cameraState, alpha = 0.24) {
+  if (typeof context.moveTo !== "function" || typeof context.lineTo !== "function") return;
+  const zoom = Math.max(0.5, Number(cameraState?.zoom) || 1);
+  const panX = Number(cameraState?.pan_x_px) || 0;
+  const panY = Number(cameraState?.pan_y_px) || 0;
+  const gridStep = clamp(24 * zoom, 14, 72);
+  const majorStep = gridStep * 4;
+  const majorOffX = ((panX % majorStep) + majorStep) % majorStep;
+  const majorOffY = ((panY % majorStep) + majorStep) % majorStep;
+
+  context.strokeStyle = `rgba(125, 211, 252, ${alpha})`;
+  context.lineWidth = 1;
+  context.beginPath();
+  for (let x = majorOffX; x <= width; x += majorStep) {
+    for (let y = majorOffY; y <= height; y += majorStep) {
+      context.moveTo(x - 3.5, y + 0.5);
+      context.lineTo(x + 4.5, y + 0.5);
+      context.moveTo(x + 0.5, y - 3.5);
+      context.lineTo(x + 0.5, y + 4.5);
+    }
+  }
   context.stroke();
 }
 
@@ -104,10 +145,10 @@ export function drawPlanetaryAtmosphereAndContours(
   cameraState,
 ) {
   if (typeof context.createLinearGradient === "function") {
-    const bg = context.createLinearGradient(0, 0, width * 0.35, height);
-    bg.addColorStop(0, "#050c14");
-    bg.addColorStop(0.48, "#0a1824");
-    bg.addColorStop(1, "#050b12");
+    const bg = context.createLinearGradient(0, 0, width * 0.38, height);
+    bg.addColorStop(0, "#040a12");
+    bg.addColorStop(0.48, "#091724");
+    bg.addColorStop(1, "#040910");
     context.fillStyle = bg;
   } else {
     context.fillStyle = "#09131b";
@@ -117,10 +158,15 @@ export function drawPlanetaryAtmosphereAndContours(
   const bounds = renderState?.world_bounds;
   if (!bounds) return;
   const zoom = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
+  const showElevIndex = zoom >= 1.55;
 
   if (typeof context.save === "function") context.save();
 
-  // Ambient sector light pools & planetary topographic isolines anchored to world hubs
+  if (zoom >= 1.15) {
+    drawSurveyGridFiducials(context, width, height, cameraState, zoom >= 1.8 ? 0.17 : 0.12);
+  }
+
+  // Ambient sector light pools & smooth planetary topographic isolines anchored to world hubs
   for (const loc of renderState?.locations || []) {
     const pt = toCanvasPoint(loc?.pos, bounds, width, height, cameraState);
     if (!pt) continue;
@@ -130,19 +176,19 @@ export function drawPlanetaryAtmosphereAndContours(
     const isHearth = loc.active_smelter_hearth === true;
 
     if (typeof context.createRadialGradient === "function" && typeof context.arc === "function") {
-      const poolR = clamp(148 * Math.sqrt(zoom), 88, 250);
+      const poolR = clamp(154 * Math.sqrt(zoom), 90, 265);
       const grad = context.createRadialGradient(pt.x, pt.y, 8, pt.x, pt.y, poolR);
       if (degraded) {
-        grad.addColorStop(0, "rgba(251, 146, 60, 0.14)");
-        grad.addColorStop(0.55, "rgba(180, 83, 9, 0.045)");
+        grad.addColorStop(0, "rgba(251, 146, 60, 0.15)");
+        grad.addColorStop(0.55, "rgba(180, 83, 9, 0.05)");
       } else if (isHearth) {
-        grad.addColorStop(0, "rgba(52, 211, 153, 0.13)");
-        grad.addColorStop(0.55, "rgba(14, 116, 144, 0.05)");
+        grad.addColorStop(0, "rgba(52, 211, 153, 0.14)");
+        grad.addColorStop(0.55, "rgba(14, 116, 144, 0.055)");
       } else {
-        grad.addColorStop(0, "rgba(56, 189, 248, 0.11)");
-        grad.addColorStop(0.55, "rgba(15, 118, 110, 0.04)");
+        grad.addColorStop(0, "rgba(56, 189, 248, 0.12)");
+        grad.addColorStop(0.55, "rgba(15, 118, 110, 0.045)");
       }
-      grad.addColorStop(1, "rgba(5, 11, 18, 0)");
+      grad.addColorStop(1, "rgba(4, 10, 18, 0)");
       context.fillStyle = grad;
       context.beginPath();
       context.arc(pt.x, pt.y, poolR, 0, Math.PI * 2);
@@ -152,11 +198,12 @@ export function drawPlanetaryAtmosphereAndContours(
     const r1 = 44 * zoom;
     const r2 = 76 * zoom;
     const r3 = 114 * zoom;
-    const cMain = degraded ? "rgba(251, 146, 60, 0.12)" : "rgba(94, 234, 212, 0.11)";
-    const cOuter = degraded ? "rgba(251, 146, 60, 0.065)" : "rgba(125, 211, 252, 0.065)";
-    drawTopographicContourRing(context, pt.x, pt.y, r1, seed, cMain, 1);
-    drawTopographicContourRing(context, pt.x, pt.y, r2, seed + 19, cOuter, 0.9);
-    drawTopographicContourRing(context, pt.x, pt.y, r3, seed + 47, "rgba(148, 163, 184, 0.045)", 0.8);
+    const cMain = degraded ? "rgba(251, 146, 60, 0.13)" : "rgba(94, 234, 212, 0.12)";
+    const cOuter = degraded ? "rgba(251, 146, 60, 0.07)" : "rgba(125, 211, 252, 0.07)";
+    const baseElev = 80 + ((seed % 5) * 20);
+    drawTopographicContourRing(context, pt.x, pt.y, r1, seed, cMain, 1.05, showElevIndex ? `+${baseElev + 40}m` : "");
+    drawTopographicContourRing(context, pt.x, pt.y, r2, seed + 19, cOuter, 0.92, showElevIndex ? `+${baseElev}m` : "");
+    drawTopographicContourRing(context, pt.x, pt.y, r3, seed + 47, "rgba(148, 163, 184, 0.05)", 0.82);
   }
 
   // Mineral ridge elevation contours & subtle ore luminescence
@@ -166,17 +213,17 @@ export function drawPlanetaryAtmosphereAndContours(
     const seed = hashSeed(patch.id);
     const [r, g, b] = Array.isArray(patch.color) ? patch.color : [125, 211, 252];
     if (typeof context.createRadialGradient === "function" && typeof context.arc === "function") {
-      const glowR = clamp(56 * Math.sqrt(zoom), 36, 92);
+      const glowR = clamp(56 * Math.sqrt(zoom), 34, 96);
       const grad = context.createRadialGradient(pt.x, pt.y, 4, pt.x, pt.y, glowR);
-      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.14)`);
-      grad.addColorStop(1, "rgba(5, 11, 18, 0)");
+      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.15)`);
+      grad.addColorStop(1, "rgba(4, 10, 18, 0)");
       context.fillStyle = grad;
       context.beginPath();
       context.arc(pt.x, pt.y, glowR, 0, Math.PI * 2);
       context.fill();
     }
-    drawTopographicContourRing(context, pt.x, pt.y, 28 * zoom, seed, `rgba(${r}, ${g}, ${b}, 0.13)`, 0.9);
-    drawTopographicContourRing(context, pt.x, pt.y, 46 * zoom, seed + 31, `rgba(${r}, ${g}, ${b}, 0.065)`, 0.8);
+    drawTopographicContourRing(context, pt.x, pt.y, 28 * zoom, seed, `rgba(${r}, ${g}, ${b}, 0.135)`, 0.92);
+    drawTopographicContourRing(context, pt.x, pt.y, 46 * zoom, seed + 31, `rgba(${r}, ${g}, ${b}, 0.07)`, 0.8);
   }
 
   // Subtle peripheral optical vignette framing HUD overlays
@@ -186,36 +233,12 @@ export function drawPlanetaryAtmosphereAndContours(
     const outer = Math.max(width, height) * 0.74;
     const vig = context.createRadialGradient(cx, cy, outer * 0.46, cx, cy, outer);
     vig.addColorStop(0, "rgba(3, 7, 12, 0)");
-    vig.addColorStop(1, "rgba(2, 6, 11, 0.44)");
+    vig.addColorStop(1, "rgba(2, 6, 11, 0.46)");
     context.fillStyle = vig;
     context.fillRect(0, 0, width, height);
   }
 
   if (typeof context.restore === "function") context.restore();
-}
-
-export function drawSurveyGridFiducials(context, width, height, cameraState) {
-  if (typeof context.moveTo !== "function" || typeof context.lineTo !== "function") return;
-  const zoom = Math.max(0.5, Number(cameraState?.zoom) || 1);
-  const panX = Number(cameraState?.pan_x_px) || 0;
-  const panY = Number(cameraState?.pan_y_px) || 0;
-  const gridStep = clamp(24 * zoom, 12, 72);
-  const majorStep = gridStep * 4;
-  const majorOffX = ((panX % majorStep) + majorStep) % majorStep;
-  const majorOffY = ((panY % majorStep) + majorStep) % majorStep;
-
-  context.strokeStyle = "rgba(125, 211, 252, 0.24)";
-  context.lineWidth = 1;
-  context.beginPath();
-  for (let x = majorOffX; x <= width; x += majorStep) {
-    for (let y = majorOffY; y <= height; y += majorStep) {
-      context.moveTo(x - 3, y + 0.5);
-      context.lineTo(x + 4, y + 0.5);
-      context.moveTo(x + 0.5, y - 3);
-      context.lineTo(x + 0.5, y + 4);
-    }
-  }
-  context.stroke();
 }
 
 function traceChamferedRect(context, x, y, w, h, cut = 3.5) {
@@ -252,26 +275,31 @@ export function drawBeveledTelemetryPill(
     context.strokeRect(slot.left + 0.5, slot.top + 0.5, boxW - 1, boxH - 1);
   } else {
     // Contact shadow lifting capsule off background terrain & corridors
-    context.fillStyle = "rgba(2, 6, 13, 0.58)";
+    context.fillStyle = "rgba(2, 6, 13, 0.62)";
     traceChamferedRect(context, slot.left + 1, slot.top + 2, boxW, boxH, 3.5);
     context.fill();
 
-    // Frosted capsule fill
-    context.fillStyle = bgColor;
+    // Glassmorphic subtle vertical sheen fill
     traceChamferedRect(context, slot.left, slot.top, boxW, boxH, 3.5);
+    if (typeof context.createLinearGradient === "function" && String(bgColor).includes("8, 15, 13")) {
+      const grad = context.createLinearGradient(slot.left, slot.top, slot.left, slot.top + boxH);
+      grad.addColorStop(0, "rgba(13, 28, 38, 0.92)");
+      grad.addColorStop(1, "rgba(6, 13, 20, 0.94)");
+      context.fillStyle = grad;
+    } else {
+      context.fillStyle = bgColor;
+    }
     context.fill();
 
-    // Semantic left accent bar inside bevel
+    // Semantic left accent bar inside bevel + top inner specular highlight
     context.fillStyle = borderColor;
     context.fillRect(slot.left + 1.5, slot.top + 3.5, 2.2, Math.max(4, boxH - 7));
-
-    // Top inner specular highlight hairline
-    context.fillStyle = "rgba(255, 255, 255, 0.12)";
-    context.fillRect(slot.left + 4, slot.top + 1, Math.max(4, boxW - 8), 1);
+    context.fillStyle = "rgba(255, 255, 255, 0.15)";
+    context.fillRect(slot.left + 4.5, slot.top + 1, Math.max(4, boxW - 9), 1);
 
     // Outer precision chamfer border
     context.strokeStyle = borderColor;
-    context.lineWidth = 1.05;
+    context.lineWidth = 1.08;
     traceChamferedRect(context, slot.left + 0.5, slot.top + 0.5, boxW - 1, boxH - 1, 3.5);
     context.stroke();
   }
@@ -305,7 +333,6 @@ export function drawDualRailCorridorGuide(
   const ey = toPt.y - uy * trim;
   const railOffset = (associated || degraded ? 4.2 : 3.5) * clamp(rs, 0.74, 1.45);
 
-  // Parallel outer logistics conduit rails
   context.strokeStyle = blocked
     ? "rgba(248, 113, 113, 0.28)"
     : degraded
@@ -320,7 +347,6 @@ export function drawDualRailCorridorGuide(
   context.stroke();
 
   if (blocked) {
-    // Crisp double-cross barricade at corridor midpoint
     const mx = (fromPt.x + toPt.x) * 0.5;
     const my = (fromPt.y + toPt.y) * 0.5;
     context.strokeStyle = "#fca5a5";
@@ -334,12 +360,11 @@ export function drawDualRailCorridorGuide(
     return;
   }
 
-  // Spaced directional flow chevrons along medium/long spans
   if (span >= 120) {
     const slots = degraded ? [0.32, 0.68] : [0.26, 0.5, 0.74];
     const pulseIdx = Math.floor((animationMs / (degraded ? 620 : 380)) % slots.length);
     for (const [sIdx, t] of slots.entries()) {
-      if (t === 0.5) continue; // midpoint chevron already drawn
+      if (t === 0.5) continue;
       const cx = fromPt.x + dx * t;
       const cy = fromPt.y + dy * t;
       const lit = sIdx === pulseIdx;
@@ -429,10 +454,10 @@ export function drawSelectedEntityFocalReticle(
   const isBeacon = sel.kind === "site_beacon";
   const mainColor = isHazard ? "#fb923c" : isBeacon ? "#34d399" : "#fbbf24";
   const softGlow = isHazard
-    ? "rgba(251, 146, 60, 0.2)"
+    ? "rgba(251, 146, 60, 0.22)"
     : isBeacon
-      ? "rgba(52, 211, 153, 0.2)"
-      : "rgba(251, 191, 36, 0.2)";
+      ? "rgba(52, 211, 153, 0.22)"
+      : "rgba(251, 191, 36, 0.22)";
 
   const s = resolveSemanticZoomProfile(cameraState).spriteScale;
   const r = (sel.kind === "location" ? 33 : 29) * s;
@@ -441,16 +466,15 @@ export function drawSelectedEntityFocalReticle(
   if (typeof context.save === "function") context.save();
 
   if (typeof context.createRadialGradient === "function") {
-    const grad = context.createRadialGradient(pt.x, pt.y, 6, pt.x, pt.y, r + 14);
+    const grad = context.createRadialGradient(pt.x, pt.y, 6, pt.x, pt.y, r + 15);
     grad.addColorStop(0, softGlow);
     grad.addColorStop(1, "rgba(5, 11, 18, 0)");
     context.fillStyle = grad;
     context.beginPath();
-    context.arc(pt.x, pt.y, r + 14, 0, Math.PI * 2);
+    context.arc(pt.x, pt.y, r + 15, 0, Math.PI * 2);
     context.fill();
   }
 
-  // Dual opposing holographic compass arcs
   context.strokeStyle = mainColor;
   context.lineWidth = 1.75;
   for (const offset of [0, Math.PI]) {
@@ -459,7 +483,6 @@ export function drawSelectedEntityFocalReticle(
     context.stroke();
   }
 
-  // Cardinal precision rangefinder ticks
   if (typeof context.moveTo === "function" && typeof context.lineTo === "function") {
     context.lineWidth = 1.3;
     context.beginPath();
@@ -471,7 +494,6 @@ export function drawSelectedEntityFocalReticle(
     context.stroke();
   }
 
-  // Intuitive Tactical Responder Vector from nearest/active rover to non-agent locked target
   let responderId = null;
   if (sel.kind !== "agent") {
     const agents = Array.isArray(renderState?.agents) ? renderState.agents : [];
@@ -508,7 +530,6 @@ export function drawSelectedEntityFocalReticle(
         context.stroke();
         if (typeof context.setLineDash === "function") context.setLineDash([]);
 
-        // Animated responder pulse pip gliding along quadratic arc toward target
         const t = (animationMs / 1500) % 1;
         const inv = 1 - t;
         const qx = inv * inv * aPt.x + 2 * inv * t * mx + t * t * pt.x;

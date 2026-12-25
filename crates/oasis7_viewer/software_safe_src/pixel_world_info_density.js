@@ -1,14 +1,12 @@
-// Pure Canvas2D post-zoom Information Density Governor & Unified 2-Row
-// Diegetic Instrument Plaques:
-// - Consolidates fragmented 3-pill Close-Up/Blueprint stacks (title + strata/callsign
-//   + resource/conduit sub-plate) into a single aligned 2-row tactical instrument
-//   plaque with zero truncation and >55% fewer floating boxes.
-// - Supports Stage-Adaptive Progressive Unpacking: in dense Metropolis aprons at
-//   155%-289% zoom, renders full 2-Row Plaques on the Squadron Lead & Selected/Hovered
-//   units while rendering sleek 1-Line Compact Wingman Micro-Tags on co-located wingmen
-//   (expanding all wingmen to full 2-row plaques above 290% zoom or in Rich mode).
-// - Integrates Macro (<82%) and Metropolis Tactical (<155%) hub throughput vitals
-//   directly into hub pills and computes the Orbital Sector vital summary strip.
+// Pure Canvas2D post-zoom Information Density Governor & Aerospace Glassmorphic
+// 2-Row Diegetic Avionics Plaques:
+// - Consolidates fragmented 3-pill Close-Up/Blueprint stacks into obsidian-glass
+//   2-row avionics plaques with top specular rim, 45-deg CAD orthogonal elbow
+//   leaders, and 10-cell segmented LED instrument progress bars.
+// - Supports Industrial Mid-Zoom Focal Spotlight (118%-154% zoom: Selected/Hovered
+//   targets & Active Command Rover promote smoothly to 2-row plaques first) and
+//   Metropolis Progressive Squadron Unpacking (155%-289% zoom: Lead 2-Row Plaque +
+//   1-Line Compact Wingman Micro-Tags -> >=290% full 2-row expansion).
 
 import {
   formatCallsignDisplay,
@@ -33,6 +31,11 @@ import {
   resolveCanvasRightSafeLimit,
   resolveLocationDepotRecord,
 } from "./pixel_world_tactical_units.js";
+import {
+  drawCadOrthogonalLeaderLine,
+  drawGlassmorphicPlaqueSurface,
+  drawSegmentedAvionicsMeterBar,
+} from "./pixel_world_visual_craft.js";
 import {
   isCanvasEntityWithinVisibleStage,
   resolveSemanticZoomProfile,
@@ -212,21 +215,6 @@ function formatWorldDistanceKm(posA, posB) {
     : `${Math.round(meters)} m`;
 }
 
-function traceChamferBox(context, x, y, w, h, cut = 4) {
-  if (typeof context.moveTo !== "function" || typeof context.lineTo !== "function") return false;
-  context.beginPath();
-  context.moveTo(x + cut, y);
-  context.lineTo(x + w - cut, y);
-  context.lineTo(x + w, y + cut);
-  context.lineTo(x + w, y + h - cut);
-  context.lineTo(x + w - cut, y + h);
-  context.lineTo(x + cut, y + h);
-  context.lineTo(x, y + h - cut);
-  context.lineTo(x, y + cut);
-  if (typeof context.closePath === "function") context.closePath();
-  return true;
-}
-
 function drawTwoRowInstrumentPlaque(
   context,
   {
@@ -236,13 +224,16 @@ function drawTwoRowInstrumentPlaque(
     title,
     badge = "",
     badgeColor = "#a7f3d0",
-    badgeBg = "rgba(16, 185, 129, 0.16)",
+    badgeBg = "rgba(16, 185, 129, 0.18)",
     subLine = "",
     accentColor = "#34d399",
-    borderColor = "rgba(110, 231, 183, 0.56)",
+    borderColor = "rgba(110, 231, 183, 0.58)",
     titleColor = "#ecfdf5",
     subColor = "#bae6fd",
-    bgColor = "rgba(6, 15, 23, 0.93)",
+    bgColor = "rgba(6, 15, 23, 0.94)",
+    topTint = "rgba(16, 36, 52, 0.95)",
+    bottomTint = "rgba(5, 12, 20, 0.96)",
+    isFocused = false,
     meterPct = null,
     meterColor = "#34d399",
     secondaryMeterPct = null,
@@ -275,10 +266,10 @@ function drawTwoRowInstrumentPlaque(
     : 0;
 
   const row1W = titleW + (badgeW > 0 ? badgeW + 8 : 0);
-  const boxW = Math.ceil(Math.max(row1W, subW) + 20);
+  const boxW = Math.ceil(Math.max(row1W, subW) + 21);
   const hasRow2 = Boolean(cleanSub);
   const hasMeter = meterPct !== null && Number.isFinite(meterPct);
-  const boxH = hasRow2 ? (hasMeter ? 36 : 33) : 21;
+  const boxH = hasRow2 ? (hasMeter ? 37 : 33) : 21;
 
   const safeCenterX = clamp(
     centerX,
@@ -289,49 +280,27 @@ function drawTwoRowInstrumentPlaque(
     ? resolveDeconflictedPillSlot(safeCenterX, topY, boxW, boxH, placedRects, width, height, rightSafe)
     : { centerX: safeCenterX, left: Math.round(safeCenterX - boxW / 2), top: Math.round(topY) };
 
-  if (
-    anchorPt
-    && typeof context.moveTo === "function"
-    && typeof context.lineTo === "function"
-    && typeof context.stroke === "function"
-  ) {
-    const plaqueAttachY = slot.top >= anchorPt.y ? slot.top : slot.top + boxH;
-    const dist = Math.hypot(slot.centerX - anchorPt.x, plaqueAttachY - anchorPt.y);
-    if (dist >= 10 && dist <= 96) {
-      context.strokeStyle = borderColor;
-      context.lineWidth = 1;
-      context.beginPath();
-      context.moveTo(anchorPt.x, anchorPt.y + (slot.top >= anchorPt.y ? 8 : -8));
-      context.lineTo(slot.centerX, plaqueAttachY);
-      context.stroke();
-    }
-  }
+  // 45-degree CAD orthogonal elbow leader with glowing terminal pips
+  drawCadOrthogonalLeaderLine(
+    context,
+    anchorPt,
+    { centerX: slot.centerX, top: slot.top, height: boxH },
+    borderColor,
+    accentColor,
+  );
 
-  const canPoly = traceChamferBox(context, slot.left + 1, slot.top + 2, boxW, boxH, 4)
-    && typeof context.fill === "function";
-  if (canPoly) {
-    context.fillStyle = "rgba(2, 6, 13, 0.62)";
-    context.fill();
-    traceChamferBox(context, slot.left, slot.top, boxW, boxH, 4);
-    context.fillStyle = bgColor;
-    context.fill();
-    context.strokeStyle = borderColor;
-    context.lineWidth = 1.15;
-    context.stroke();
-  } else {
-    context.fillStyle = bgColor;
-    context.fillRect(slot.left, slot.top, boxW, boxH);
-    if (typeof context.strokeRect === "function") {
-      context.strokeStyle = borderColor;
-      context.lineWidth = 1.1;
-      context.strokeRect(slot.left + 0.5, slot.top + 0.5, boxW - 1, boxH - 1);
-    }
-  }
+  // Obsidian-glass gradient avionics surface + top inner specular rim + corner fiducials
+  drawGlassmorphicPlaqueSurface(context, slot.left, slot.top, boxW, boxH, {
+    bgColor,
+    topTint,
+    bottomTint,
+    borderColor,
+    accentColor,
+    cut: 4.5,
+    isFocused,
+  });
 
-  context.fillStyle = accentColor;
-  context.fillRect(slot.left + 2.5, slot.top + 4, 2.5, boxH - 8);
-
-  const contentLeft = slot.left + 9.5;
+  const contentLeft = slot.left + 10;
   const row1Y = hasRow2 ? slot.top + 10.5 : slot.top + boxH / 2 + 0.5;
   context.font = "700 11.5px 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif";
   context.fillStyle = titleColor;
@@ -344,6 +313,11 @@ function drawTwoRowInstrumentPlaque(
     const by = Math.round(row1Y - 6.5);
     context.fillStyle = badgeBg;
     context.fillRect(bx, by, badgeW, 13);
+    if (typeof context.strokeRect === "function") {
+      context.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      context.lineWidth = 0.8;
+      context.strokeRect(bx + 0.5, by + 0.5, badgeW - 1, 12);
+    }
     context.font = "600 9.5px 'JetBrains Mono', 'Noto Sans SC', system-ui, sans-serif";
     context.fillStyle = badgeColor;
     context.textAlign = "center";
@@ -351,7 +325,7 @@ function drawTwoRowInstrumentPlaque(
   }
 
   if (hasRow2) {
-    context.fillStyle = "rgba(148, 163, 184, 0.14)";
+    context.fillStyle = "rgba(148, 163, 184, 0.16)";
     context.fillRect(contentLeft, slot.top + 18, boxW - 16, 0.8);
 
     context.font = "600 10px 'JetBrains Mono', 'Noto Sans SC', system-ui, sans-serif";
@@ -361,27 +335,18 @@ function drawTwoRowInstrumentPlaque(
     context.fillText(cleanSub, contentLeft, slot.top + 25.5);
   }
 
+  // 10-cell segmented LED avionics meter bar (or 6+5 split power/cargo cells)
   if (hasMeter) {
-    const barW = boxW - 16;
-    const barX = contentLeft;
-    const barY = slot.top + boxH - 4;
-    context.fillStyle = "rgba(15, 23, 42, 0.92)";
-    context.fillRect(barX, barY, barW, 2);
-    if (secondaryMeterPct !== null && Number.isFinite(secondaryMeterPct)) {
-      const halfBar = Math.floor((barW - 4) / 2);
-      context.fillStyle = meterColor;
-      context.fillRect(barX, barY, Math.max(2, Math.round((halfBar * clamp(meterPct, 0, 100)) / 100)), 2);
-      context.fillStyle = secondaryMeterColor;
-      context.fillRect(
-        barX + halfBar + 4,
-        barY,
-        Math.max(2, Math.round((halfBar * clamp(secondaryMeterPct, 0, 100)) / 100)),
-        2,
-      );
-    } else {
-      context.fillStyle = meterColor;
-      context.fillRect(barX, barY, Math.max(3, Math.round((barW * clamp(meterPct, 0, 100)) / 100)), 2);
-    }
+    drawSegmentedAvionicsMeterBar(
+      context,
+      contentLeft,
+      slot.top + boxH - 4.5,
+      boxW - 16,
+      meterPct,
+      meterColor,
+      secondaryMeterPct,
+      secondaryMeterColor,
+    );
   }
 
   return slot;
@@ -395,9 +360,9 @@ function drawCompactWingmanMicroTag(
     topY,
     text,
     accentColor = "#38bdf8",
-    borderColor = "rgba(56, 189, 248, 0.56)",
+    borderColor = "rgba(56, 189, 248, 0.58)",
     textColor = "#e0f2fe",
-    bgColor = "rgba(6, 16, 26, 0.91)",
+    bgColor = "rgba(6, 16, 26, 0.92)",
     meterPct = null,
     meterColor = "#38bdf8",
   },
@@ -412,8 +377,8 @@ function drawCompactWingmanMicroTag(
   const textW = typeof context.measureText === "function"
     ? context.measureText(cleanText).width
     : cleanText.length * 6.3;
-  const boxW = Math.ceil(textW + 17);
-  const boxH = 20;
+  const boxW = Math.ceil(textW + 18);
+  const boxH = 20.5;
 
   const safeCenterX = clamp(
     centerX,
@@ -424,61 +389,38 @@ function drawCompactWingmanMicroTag(
     ? resolveDeconflictedPillSlot(safeCenterX, topY, boxW, boxH, placedRects, width, height, rightSafe)
     : { centerX: safeCenterX, left: Math.round(safeCenterX - boxW / 2), top: Math.round(topY) };
 
-  if (
-    anchorPt
-    && typeof context.moveTo === "function"
-    && typeof context.lineTo === "function"
-    && typeof context.stroke === "function"
-  ) {
-    const attachY = slot.top >= anchorPt.y ? slot.top : slot.top + boxH;
-    const dist = Math.hypot(slot.centerX - anchorPt.x, attachY - anchorPt.y);
-    if (dist >= 10 && dist <= 78) {
-      context.strokeStyle = borderColor;
-      context.lineWidth = 0.95;
-      context.beginPath();
-      context.moveTo(anchorPt.x, anchorPt.y + (slot.top >= anchorPt.y ? 7 : -7));
-      context.lineTo(slot.centerX, attachY);
-      context.stroke();
-    }
-  }
+  drawCadOrthogonalLeaderLine(
+    context,
+    anchorPt,
+    { centerX: slot.centerX, top: slot.top, height: boxH },
+    borderColor,
+    accentColor,
+  );
 
-  const canPoly = traceChamferBox(context, slot.left, slot.top, boxW, boxH, 3)
-    && typeof context.fill === "function";
-  if (canPoly) {
-    context.fillStyle = bgColor;
-    context.fill();
-    context.strokeStyle = borderColor;
-    context.lineWidth = 1.05;
-    context.stroke();
-  } else {
-    context.fillStyle = bgColor;
-    context.fillRect(slot.left, slot.top, boxW, boxH);
-    if (typeof context.strokeRect === "function") {
-      context.strokeStyle = borderColor;
-      context.lineWidth = 1;
-      context.strokeRect(slot.left + 0.5, slot.top + 0.5, boxW - 1, boxH - 1);
-    }
-  }
-
-  context.fillStyle = accentColor;
-  context.fillRect(slot.left + 2, slot.top + 3.5, 2.2, boxH - 7);
+  drawGlassmorphicPlaqueSurface(context, slot.left, slot.top, boxW, boxH, {
+    bgColor,
+    topTint: "rgba(13, 30, 46, 0.93)",
+    bottomTint: "rgba(5, 13, 22, 0.95)",
+    borderColor,
+    accentColor,
+    cut: 3.5,
+    isFocused: false,
+  });
 
   context.font = "600 10.2px 'JetBrains Mono', 'Noto Sans SC', system-ui, sans-serif";
   context.fillStyle = textColor;
   context.textAlign = "left";
   context.textBaseline = "middle";
-  context.fillText(cleanText, slot.left + 8, slot.top + (meterPct !== null ? 9.2 : 10.2));
+  context.fillText(cleanText, slot.left + 8.5, slot.top + (meterPct !== null ? 9.2 : 10.3));
 
   if (meterPct !== null && Number.isFinite(meterPct)) {
-    const barW = boxW - 13;
-    context.fillStyle = "rgba(15, 23, 42, 0.9)";
-    context.fillRect(slot.left + 8, slot.top + boxH - 3.2, barW, 1.6);
-    context.fillStyle = meterColor;
-    context.fillRect(
-      slot.left + 8,
-      slot.top + boxH - 3.2,
-      Math.max(2, Math.round((barW * clamp(meterPct, 0, 100)) / 100)),
-      1.6,
+    drawSegmentedAvionicsMeterBar(
+      context,
+      slot.left + 8.5,
+      slot.top + boxH - 3.6,
+      boxW - 14,
+      meterPct,
+      meterColor,
     );
   }
 
@@ -504,6 +446,7 @@ export function drawUnifiedEntityTelemetryPlaques(
   const budget = options.stagePlan || resolveZoomInformationDensityBudget(cameraState, densityMode);
   const squadrons = options.squadrons || null;
   const alphaFor = typeof options.alphaFor === "function" ? options.alphaFor : null;
+  const focalPredicate = typeof options.isFocalSpotlight === "function" ? options.isFocalSpotlight : null;
   const s = profile.spriteScale;
   const rightSafe = resolveCanvasRightSafeLimit(width);
   const locations = renderState?.locations || [];
@@ -512,15 +455,21 @@ export function drawUnifiedEntityTelemetryPlaques(
   const isTargetFocused = (kind, id) => (sel?.kind === kind && sel?.id === id)
     || (hoverSelection?.kind === kind && hoverSelection?.id === id);
 
+  const shouldDrawTwoRow = (kind, id) => Boolean(
+    budget.useUnifiedPlaques
+    || (budget.isClean && isTargetFocused(kind, id))
+    || (focalPredicate && focalPredicate(kind, id)),
+  );
+
   let hubPlaques = 0;
   let roverPlaques = 0;
   let facilityPlaques = 0;
   let mineralPlaques = 0;
 
-  // 1. Hub Station 2-Row Plaques (merges hub title + subsurface geode tag + stock/throughput sub-plate)
+  // 1. Hub Station 2-Row Avionics Plaques
   if (alphaFor) context.globalAlpha = alphaFor("location");
   for (const loc of locations) {
-    if (!budget.useUnifiedPlaques && !(budget.isClean && isTargetFocused("location", loc.id))) continue;
+    if (!shouldDrawTwoRow("location", loc.id)) continue;
     const pt = toCanvasPoint(loc.pos, bounds, width, height, cameraState);
     if (!isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe, 18)) continue;
 
@@ -532,20 +481,20 @@ export function drawUnifiedEntityTelemetryPlaques(
 
     let badge = "";
     let badgeColor = "#a7f3d0";
-    let badgeBg = "rgba(16, 185, 129, 0.16)";
+    let badgeBg = "rgba(16, 185, 129, 0.18)";
     if (sub.mode === "revealed") {
       const isSalvage = sub.tier === "ancient_salvage_cache";
       badge = isSalvage ? (isZh ? "⬡ 打捞箱" : "⬡ Cache") : (isZh ? "⬡ 富矿袋" : "⬡ Geode");
       badgeColor = isSalvage ? "#fde68a" : "#e9d5ff";
-      badgeBg = isSalvage ? "rgba(245, 158, 11, 0.2)" : "rgba(168, 85, 247, 0.22)";
+      badgeBg = isSalvage ? "rgba(245, 158, 11, 0.22)" : "rgba(168, 85, 247, 0.24)";
     } else if (sub.mode === "masked") {
       badge = isZh ? "◎ 待勘探" : "◎ Strata";
       badgeColor = "#bae6fd";
-      badgeBg = "rgba(56, 189, 248, 0.18)";
+      badgeBg = "rgba(56, 189, 248, 0.2)";
     } else if (depot && depot.pct !== null) {
       badge = `${degraded ? "⚠ " : ""}${depot.pct}%`;
       badgeColor = degraded ? "#fed7aa" : "#a7f3d0";
-      badgeBg = degraded ? "rgba(249, 115, 22, 0.22)" : "rgba(16, 185, 129, 0.18)";
+      badgeBg = degraded ? "rgba(249, 115, 22, 0.24)" : "rgba(16, 185, 129, 0.2)";
     }
 
     const resTokens = formatCompactResourceTokens(loc.resources, isZh, 3, false);
@@ -569,13 +518,20 @@ export function drawUnifiedEntityTelemetryPlaques(
         subLine,
         accentColor: isSelected ? "#fbbf24" : degraded ? "#fb923c" : "#34d399",
         borderColor: isSelected
-          ? "rgba(251, 191, 36, 0.85)"
+          ? "rgba(251, 191, 36, 0.88)"
           : degraded
-            ? "rgba(251, 146, 60, 0.78)"
-            : "rgba(110, 231, 183, 0.56)",
+            ? "rgba(251, 146, 60, 0.8)"
+            : "rgba(110, 231, 183, 0.6)",
         titleColor: isSelected ? "#fef3c7" : degraded ? "#ffedd5" : "#ecfdf5",
         subColor: degraded ? "#fed7aa" : "#bae6fd",
-        bgColor: isSelected ? "rgba(30, 22, 10, 0.94)" : "rgba(6, 16, 24, 0.93)",
+        bgColor: isSelected ? "rgba(30, 22, 10, 0.94)" : "rgba(6, 16, 24, 0.94)",
+        topTint: isSelected
+          ? "rgba(48, 34, 13, 0.95)"
+          : degraded
+            ? "rgba(44, 21, 11, 0.95)"
+            : "rgba(12, 34, 44, 0.95)",
+        bottomTint: isSelected ? "rgba(18, 13, 6, 0.96)" : "rgba(5, 13, 20, 0.96)",
+        isFocused: isSelected,
         meterPct: depot?.pct ?? null,
         meterColor: degraded ? "#fb923c" : "#34d399",
       },
@@ -587,10 +543,10 @@ export function drawUnifiedEntityTelemetryPlaques(
     hubPlaques += 1;
   }
 
-  // 2. Rover Cockpit 2-Row Plaques (or Compact 1-Line Wingman Micro-Tags in dense Metropolis aprons)
+  // 2. Rover Cockpit 2-Row Avionics Plaques (or Compact 1-Line Wingman Micro-Tags)
   if (alphaFor) context.globalAlpha = alphaFor("agent");
   for (const agent of renderState?.agents || []) {
-    if (!budget.useUnifiedPlaques && !(budget.isClean && isTargetFocused("agent", agent.id))) continue;
+    if (!shouldDrawTwoRow("agent", agent.id)) continue;
     const sqEntry = squadrons?.byAgentId?.get?.(agent.id) || null;
     if (sqEntry?.isFoldedWingman) continue;
 
@@ -623,8 +579,8 @@ export function drawUnifiedEntityTelemetryPlaques(
           text: microText,
           accentColor: health.atDegradedDepot ? "#fb923c" : "#38bdf8",
           borderColor: health.atDegradedDepot
-            ? "rgba(251, 146, 60, 0.72)"
-            : "rgba(56, 189, 248, 0.56)",
+            ? "rgba(251, 146, 60, 0.74)"
+            : "rgba(56, 189, 248, 0.58)",
           textColor: metrics.lowPower ? "#fed7aa" : "#e0f2fe",
           meterPct: Math.round(metrics.powerRatio * 100),
           meterColor: metrics.lowPower ? "#fb923c" : "#38bdf8",
@@ -646,21 +602,24 @@ export function drawUnifiedEntityTelemetryPlaques(
       {
         anchorPt: pt,
         centerX: pt.x,
-        topY: Math.round(pt.y - (role === "hauler" ? 13 : 14) * 0.5 * s - (subLine ? 43 : 28)),
+        topY: Math.round(pt.y - (role === "hauler" ? 13 : 14) * 0.5 * s - (subLine ? 44 : 28)),
         title: `${health.isActiveCommand ? "★ " : ""}${agentName}`,
         badge: callsign ? formatCallsignDisplay(callsign, isZh) : "",
         badgeColor: "#fde68a",
-        badgeBg: "rgba(245, 158, 11, 0.2)",
+        badgeBg: "rgba(245, 158, 11, 0.22)",
         subLine,
         accentColor: isSelected ? "#fbbf24" : health.isActiveCommand ? "#34d399" : "#38bdf8",
         borderColor: isSelected
-          ? "rgba(251, 191, 36, 0.88)"
+          ? "rgba(251, 191, 36, 0.9)"
           : health.atDegradedDepot
-            ? "rgba(251, 146, 60, 0.78)"
-            : "rgba(56, 189, 248, 0.64)",
+            ? "rgba(251, 146, 60, 0.8)"
+            : "rgba(56, 189, 248, 0.68)",
         titleColor: isSelected ? "#fffbeb" : "#e0f2fe",
         subColor: metrics.lowPower ? "#fed7aa" : "#bae6fd",
-        bgColor: isSelected ? "rgba(32, 24, 10, 0.94)" : "rgba(7, 17, 28, 0.93)",
+        bgColor: isSelected ? "rgba(32, 24, 10, 0.94)" : "rgba(7, 17, 28, 0.94)",
+        topTint: isSelected ? "rgba(48, 35, 14, 0.95)" : "rgba(14, 34, 54, 0.95)",
+        bottomTint: isSelected ? "rgba(19, 14, 6, 0.96)" : "rgba(5, 13, 22, 0.96)",
+        isFocused: isSelected || health.isActiveCommand,
         meterPct: subLine ? Math.round(metrics.powerRatio * 100) : null,
         meterColor: metrics.lowPower ? "#fb923c" : "#38bdf8",
         secondaryMeterPct: subLine ? Math.round(metrics.cargoRatio * 100) : null,
@@ -674,10 +633,10 @@ export function drawUnifiedEntityTelemetryPlaques(
     roverPlaques += 1;
   }
 
-  // 3. Industrial Facility 2-Row Plaques (merges facility title + hub link + conduit distance)
+  // 3. Industrial Facility 2-Row Avionics Plaques
   if (alphaFor) context.globalAlpha = alphaFor("facility");
   for (const mod of (renderState?.module_visual_entities || []).slice(0, 20)) {
-    if (!budget.useUnifiedPlaques && !(budget.isClean && isTargetFocused("module_visual", mod.id))) continue;
+    if (!shouldDrawTwoRow("module_visual", mod.id)) continue;
     const modPos = mod.pos || mod.anchor?.data?.pos;
     const pt = toCanvasPoint(modPos, bounds, width, height, cameraState);
     if (!isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe, 18)) continue;
@@ -712,19 +671,26 @@ export function drawUnifiedEntityTelemetryPlaques(
         title: modName,
         badge: roleChip,
         badgeColor: role === "power_array" ? "#bae6fd" : role === "beacon_relay" ? "#a7f3d0" : "#fde68a",
-        badgeBg: role === "power_array" ? "rgba(56, 189, 248, 0.18)" : role === "beacon_relay" ? "rgba(16, 185, 129, 0.18)" : "rgba(245, 158, 11, 0.2)",
+        badgeBg: role === "power_array" ? "rgba(56, 189, 248, 0.2)" : role === "beacon_relay" ? "rgba(16, 185, 129, 0.2)" : "rgba(245, 158, 11, 0.22)",
         subLine,
         accentColor: role === "power_array" ? "#38bdf8" : role === "beacon_relay" ? "#34d399" : "#f59e0b",
         borderColor: isSelected
-          ? "rgba(251, 191, 36, 0.88)"
+          ? "rgba(251, 191, 36, 0.9)"
           : role === "power_array"
-            ? "rgba(56, 189, 248, 0.6)"
+            ? "rgba(56, 189, 248, 0.62)"
             : role === "beacon_relay"
-              ? "rgba(52, 211, 153, 0.6)"
-              : "rgba(245, 158, 11, 0.6)",
+              ? "rgba(52, 211, 153, 0.62)"
+              : "rgba(245, 158, 11, 0.64)",
         titleColor: isSelected ? "#fffbeb" : "#f1f5f9",
         subColor: role === "power_array" ? "#bae6fd" : role === "beacon_relay" ? "#a7f3d0" : "#fde68a",
-        bgColor: "rgba(7, 16, 24, 0.92)",
+        bgColor: "rgba(7, 16, 24, 0.93)",
+        topTint: role === "power_array"
+          ? "rgba(12, 33, 52, 0.95)"
+          : role === "beacon_relay"
+            ? "rgba(10, 34, 34, 0.95)"
+            : "rgba(38, 25, 12, 0.95)",
+        bottomTint: "rgba(5, 12, 20, 0.96)",
+        isFocused: isSelected,
       },
       placedRects,
       width,
@@ -734,10 +700,11 @@ export function drawUnifiedEntityTelemetryPlaques(
     facilityPlaques += 1;
   }
 
-  // 4. Mineral Vein 2-Row Assay Plaques (merges compound name + deposit diameter + tether distance)
+  // 4. Mineral Vein 2-Row Assay Plaques
   if (alphaFor) context.globalAlpha = alphaFor("resource");
   for (const patch of (renderState?.fragment_terrain || []).slice(0, 20)) {
-    if (!budget.useUnifiedPlaques && !(budget.isClean && hoverSelection?.kind === "fragment" && hoverSelection?.id === patch.id)) {
+    const isFragHovered = hoverSelection?.kind === "fragment" && hoverSelection?.id === patch.id;
+    if (!budget.useUnifiedPlaques && !((budget.isClean || budget.industrialFocalSpotlight) && isFragHovered)) {
       continue;
     }
     const pt = toCanvasPoint(patch.pos, bounds, width, height, cameraState);
@@ -765,10 +732,13 @@ export function drawUnifiedEntityTelemetryPlaques(
         title: compoundTitle,
         subLine,
         accentColor: "#a78bfa",
-        borderColor: "rgba(167, 139, 250, 0.58)",
+        borderColor: "rgba(167, 139, 250, 0.62)",
         titleColor: "#f3e8ff",
         subColor: "#ddd6fe",
-        bgColor: "rgba(8, 14, 24, 0.92)",
+        bgColor: "rgba(8, 14, 24, 0.93)",
+        topTint: "rgba(24, 20, 48, 0.95)",
+        bottomTint: "rgba(6, 11, 22, 0.96)",
+        isFocused: isFragHovered,
       },
       placedRects,
       width,

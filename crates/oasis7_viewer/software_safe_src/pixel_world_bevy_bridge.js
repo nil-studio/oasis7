@@ -15,8 +15,15 @@ import {
   drawStageAwareMicroDepotHalos,
   drawStageAwareSupplyRoutes,
   formatSquadronLeadLabel,
+  isEntityInFocalSpotlight,
   resolveStageAwareDensityPlan,
+  shouldCondenseMacroSatelliteHub,
+  shouldSilenceMacroSatellitePatrolPill,
 } from "./pixel_world_stage_density.js";
+import {
+  drawOrbitalSatelliteVitalChip,
+  drawPioneerPolarSurveyRose,
+} from "./pixel_world_visual_craft.js";
 import {
   drawCrystallineOreFragment,
   drawHotspotMicroCallout,
@@ -241,7 +248,8 @@ function drawModulesAndStamps(context, renderState, width, height, cameraState, 
     const isHovered = hoverSelection?.kind === "module_visual" && hoverSelection?.id === mod.id;
     const label = pixelWorldReadableModuleLabel(mod, mod.id, isZh);
     const hideSecondary = calmFacilityPills && !isSelected && !isHovered;
-    const facPillFn = (activeFrameDensityBudget.useUnifiedPlaques || activeFrameDensityBudget.isClean || hideSecondary)
+    const isModFocal = isEntityInFocalSpotlight("module_visual", mod.id, renderState, hoverSelection, activeFrameDensityBudget);
+    const facPillFn = (activeFrameDensityBudget.useUnifiedPlaques || activeFrameDensityBudget.isClean || hideSecondary || isModFocal)
       ? null
       : drawPillLabel;
     drawIndustrialFacilityModule(
@@ -360,6 +368,9 @@ function drawBridgeFrame(
   drawWorldLockedCartographicGrid(context, renderState, width, height, cameraState);
   drawMacroPlanetarySectorFrame(context, renderState, width, height, cameraState, isZh);
   drawTacticalCoordinateAxes(context, renderState, width, height, cameraState, pointerPoint, hoverSelection, activeFramePillRects);
+  if (activeFrameDensityBudget.showPioneerPolarSurveyRose) {
+    drawPioneerPolarSurveyRose(context, renderState, width, height, cameraState, animationMs, isZh);
+  }
 
   context.globalAlpha = alphaFor("location");
   drawStageAwareMicroDepotHalos(
@@ -373,6 +384,7 @@ function drawBridgeFrame(
     activeFrameZoomProfile,
     activeFrameDensityBudget,
     drawPillLabel,
+    hoverSelection,
   );
 
   context.globalAlpha = alphaFor("blocker");
@@ -422,18 +434,33 @@ function drawBridgeFrame(
     const locLabel = activeFrameDensityBudget.integrateMacroHubVitals
       ? formatMacroIntegratedHubLabel(location, baseLocLabel, renderState, isZh)
       : baseLocLabel;
+    const depotRec = resolveLocationDepotRecord(location, renderState);
+    const isHubFocal = isEntityInFocalSpotlight("location", location.id, renderState, hoverSelection, activeFrameDensityBudget);
+    const condenseSatelliteChip = shouldCondenseMacroSatelliteHub(location, renderState, hoverSelection, activeFrameDensityBudget, depotRec);
     const hideCalmStrataPill = activeFrameDensityBudget.calmUnselectedSecondaryPills && !isHovered;
-    const strataPillFn = (activeFrameDensityBudget.useUnifiedPlaques || activeFrameDensityBudget.isClean || hideCalmStrataPill)
+    const strataPillFn = (activeFrameDensityBudget.useUnifiedPlaques || activeFrameDensityBudget.isClean || hideCalmStrataPill || isHubFocal)
       ? null
       : drawPillLabel;
-    const hubPillFn = (activeFrameDensityBudget.useUnifiedPlaques || (activeFrameDensityBudget.isClean && (isSelected || isHovered)))
+    const hubPillFn = (activeFrameDensityBudget.useUnifiedPlaques || isHubFocal || condenseSatelliteChip || (activeFrameDensityBudget.isClean && (isSelected || isHovered)))
       ? null
       : drawPillLabel;
     drawSubsurfaceStrataOverlay(context, location, point, renderState, isSelected, isHovered, isZh, animationMs, width, strataPillFn, height, cameraState);
-    drawSegmentedDepotCapacityRing(context, point, resolveLocationDepotRecord(location, renderState), location.marker_role === "primary_hub", animationMs, activeFrameZoomProfile.spriteScale);
+    drawSegmentedDepotCapacityRing(context, point, depotRec, location.marker_role === "primary_hub", animationMs, activeFrameZoomProfile.spriteScale);
     drawTacticalLocationHub(
       context, location, point, renderState, isSelected, isHovered, isZh, animationMs, locLabel, width, hubPillFn, drawCornerBrackets, height, cameraState,
     );
+    if (condenseSatelliteChip && depotRec?.pct !== null) {
+      drawOrbitalSatelliteVitalChip(
+        context,
+        `${depotRec.pct}%`,
+        point,
+        Math.round(point.y + 13 * activeFrameZoomProfile.spriteScale + 4),
+        {},
+        activeFramePillRects,
+        width,
+        height,
+      );
+    }
   }
 
   drawHotspotBeacons(context, renderState, width, height, cameraState, animationMs, isZh, hoverSelection, spotlightFilter);
@@ -449,9 +476,13 @@ function drawBridgeFrame(
     }
     const isSelected = renderState.selection?.kind === "agent" && renderState.selection?.id === agent.id;
     const isHovered = hoverSelection?.kind === "agent" && hoverSelection?.id === agent.id;
+    const isAgentFocal = isEntityInFocalSpotlight("agent", agent.id, renderState, hoverSelection, activeFrameDensityBudget);
+    const silenceMacroPatrol = shouldSilenceMacroSatellitePatrolPill(agent, sqEntry, renderState, hoverSelection, activeFrameDensityBudget);
     const baseAgentLabel = pixelWorldReadableAgentLabel(agent, agent.id, isZh);
     const agentLabel = formatSquadronLeadLabel(baseAgentLabel, sqEntry?.wingmanCount || 0, isZh);
-    const agentPillFn = (activeFrameDensityBudget.useUnifiedPlaques || activeFrameDensityBudget.isClean) ? null : drawPillLabel;
+    const agentPillFn = (activeFrameDensityBudget.useUnifiedPlaques || activeFrameDensityBudget.isClean || isAgentFocal || silenceMacroPatrol)
+      ? null
+      : drawPillLabel;
     drawTacticalAgentUnit(
       context, agent, point, index, renderState, isSelected, isHovered, isZh, animationMs, agentLabel, agentPillFn, drawCornerBrackets, width, height, cameraState,
     );
@@ -473,6 +504,7 @@ function drawBridgeFrame(
       stagePlan: activeFrameDensityBudget,
       squadrons,
       alphaFor: spotlightFilter ? alphaFor : null,
+      isFocalSpotlight: (kind, id) => isEntityInFocalSpotlight(kind, id, renderState, hoverSelection, activeFrameDensityBudget),
     },
   );
   if (!activeFrameDensityBudget.isClean) {
