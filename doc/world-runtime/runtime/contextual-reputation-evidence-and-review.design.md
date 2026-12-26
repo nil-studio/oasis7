@@ -40,6 +40,7 @@
 | Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | 一般主体纠正与原实质争点有界，身份/更新不洗史 | [reputation-full-review][r29] | 原形成/服务/RD/组织/许可/机会程序 | 不重开案件、window或全局保全 |
 | Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | 采用版本/整个World三态恢复与保留历史 | [reputation-versioned-adoption][r23] | G1、当前canonical消费者与原source | 不把本地缓存或ACK当世界提交 |
 | Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | 全闭包预算/覆盖与三入口可独立判真 | [reputation-full-budget][r30] | source/proof/current-index、API/Agent/Viewer、QA | 未运行容量与真人体验 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | `agent_acquisition` 最小实质净履约防对倒折算，及 `CorridorReliability / FrontierSurveyUtility / CrisisSteward` 三轨正交只读派生 | [防对倒净额与三轨实绩投影](#reputation-three-tracks-and-anti-wash) | [三轨声誉玩法政策](../../game/gameplay/gameplay-contextual-reputation-contract.prd.md#three-track-merit-reputation-and-anti-wash)、走廊/深勘/风暴回执源 | 目标设计未实现；严禁三轨求和为全局分或与自由社会声明混算 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -372,6 +373,13 @@ Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；承接[FREE002 的历�
 
 后继纠正活动限额继续每 instance 256、每稳定 principal 8；同组织的代表/Agent共享限额，不能按每个别名扩容。普通新读/新请求与原请求恢复、已受理纠正/业务安全退出分离有界队列；新输入满额只能拒绝新的可选请求，不吞原期限、转移成本或使已承诺工作失去有限收尾。无需新全局 score、第二资金账或第三个隐藏 module invoke。以上为目标容量和静态可判定方法；正式可用性、平衡、玩家理解与故障域证明另行报告。
 
+<a id="reputation-three-tracks-and-anti-wash"></a>
+### 10.8 最小实质履约净额防刷与三轨正交实绩投影（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905; O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e。承接 [REQ-WR-CR-003][r1]、[REQ-ENTRY-FREE-002][r3] 与[防微额互刷及三轨正交实绩政策](../../game/gameplay/gameplay-contextual-reputation-contract.prd.md#three-track-merit-reputation-and-anti-wash)：
+
+1. **镜像回流净额折算（Anti-Wash Netting）**：在计算 `(world, subject_principal, counterparty_principal, window_[Q-600, Q))` 的 `agent_acquisition` 合格贡献时，评估器对同窗口内双方全部已结算 `immediate_exchange_v2` 双向资源腿按规则表固定基准工时当量求净差值；若 `A -> B` 随后伴随 `B -> A` 同类或等价资源回流，对冲部分归零，仅净有效履约量 `>= min_substantive_exchange_work_units` 时记为 `1` 个合格独立对手（5 单位），并支持读取同窗口已结算区域特许契约（`SC-31`）或 `CorridorTemplateV1` 无违约完成批次作为并列合格源。
+2. **三轨正交只读视图（`ContextualTrackSummaryV1`）**：投影器按 `(subject_principal, track_kind, window_cut)` 分别独立聚合 `CorridorReliability`、`FrontierSurveyUtility` 与 `CrisisSteward` 的结构化事实计数与来源引用，严格遵循 §9/§10.7 有界闭包预算；任何 API/Viewer DTO 禁止暴露跨轨加总字段，机体转让或组织换代表不迁移历史个人实绩，且 `SocialFactPublished / DeclareSocialEdge` 自由声明永不进入三轨分子或分母。
 
 ## 11. 验证设计与可追溯性
 
@@ -399,6 +407,7 @@ Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；承接[FREE002 的历�
 | Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | [reputation-full-review][r29] | 一般主体纠正与原实质争点有界，身份/更新不洗史 | [REP12][r4]；本层客观纠错与原有限程序分流、当前/历史权限及unknown；同候选实际来源/消费者，required + full，未执行 | 原请求/期限、原程序authority、原件/更正闭包 | 不重开案件、window或全局保全 |
 | Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | [reputation-versioned-adoption][r23] | 采用版本/整个World三态恢复与保留历史 | [REP12][r4]；来源/采用/真实effect四层故障和精确原请求恢复；同候选实际来源/消费者，required + full，未执行 | 原候选/决定、隔离范围、已提交历史不变 | 不把本地缓存或ACK当世界提交 |
 | Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [reputation-full-budget][r30] | 全闭包预算/覆盖与三入口可独立判真 | [REP13](../../testing/manual/contextual-reputation-acceptance.manual.md#rep13-composition)；上界/上界+1、最后更正页、全组合来源与正式读面；同候选实际来源/消费者，required + full，未执行 | 实际工作量/拒绝、完整coverage和逐方法结果 | 未运行容量与真人体验 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [防对倒净额与三轨实绩投影](#reputation-three-tracks-and-anti-wash) | `1` 单位微额交换与 `A<->B` 镜像回流不产生扩槽单位，三轨实绩只读隔离、不可相加且不受自由社会声明污染 | 扩展 [REP10](../../testing/manual/contextual-reputation-acceptance.manual.md#rep10-acquisition) 与 [REP11][r9]：注入 `5 × 1` 微额交换、往返对倒、特许契约/走廊替代正例及三轨跨轨独立断言；未执行 | 净额折算对账表、三轨 DTO 字段隔离断言与防刷拒绝快照 | 目标设计未实现；具体工时当量阈值需结合试玩经济平衡校准 |
 
 ## 12. 决策、长期风险与未决问题
 

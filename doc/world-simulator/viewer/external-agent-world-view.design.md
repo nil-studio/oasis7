@@ -38,6 +38,7 @@ Runtime拥有世界、控制版本、观察资格、admission及持久结果；A
 | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；[AC-EXT-017](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-017) | renderer 失败保留获准文本/原操作，安全恢复不重放指导或效果 | [view-recovery](#view-recovery) | 可信资源、当前 audience、原 operation 与逐端 host | 不从 renderer 恢复推导后端/Runtime/另一端就绪 |
 | Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405；[AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002) | 通用 pending/未知及拒绝、过期、重规划和已生效分别可读，安全下一步不重提原件 | [view-intent-results](#view-intent-results) | API SR2 目标映射、Runtime decision/proof 与当前读权 | 不把当前五态 UI 或 Chat 替代升级为通用实现，不新增撤回动作 |
 | Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；[AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003) | 各原成员与获权前驱/胜者关系分别可读，旧终态不被后来的 winner 改写 | [view-intent-results](#view-intent-results) | API SR2 目标映射、Runtime decision/proof 与当前读权 | 不把当前五态 UI 或 Chat 替代升级为通用实现，不新增撤回动作 |
+| Trace refs: O7-REQ-c5c90e09-ae74-4d77-9858-a4769562b01e；[AC-EXT-007](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-007) | `Viewer` 与 `pure_api` 共享同源 `<= 8 KiB` 只读 `TacticalDigestV1` 回访战术摘要，以及零服务端白名单脱敏 `ChronicleCardV1` 本地导出 | [双端战术摘要与脱敏明信片](#view-tactical-digest-and-chronicle-export) | 权威受众投影、`DilemmaInboxView` 与客户端纯静态 SVG/JSON 导出器 | 目标设计未实现；不新增中心化分享存储或放宽 `RenderInputV1` 预算 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -106,6 +107,14 @@ SourceAuthority 私有保存各地点上述字段的摘要，摘要集合进入 
 先取得部署/world身份与许可范围，再查询summary/初始viewport；授权先于聚合/计数，unknown不泄漏隐藏数量或位置。按[适配合同](#view-adapter)组装页/来源，按[质量合同](#view-quality)处理密度和输入预算，不能只实现拖动画布就宣称多尺度探索完成。
 
 平移/缩放立即改本地camera，稳定后合并有界只读query；取消仅节流，正确性由generation保证。失败保留仍获准的旧范围并标最近已知，不给空世界。搜索区分当前Targets过滤和授权空间搜索，结果只提供稳定ID/来源/定位线索，不自动提交。
+
+<a id="view-tactical-digest-and-chronicle-export"></a>
+#### 双入口共享战术摘要（`TacticalDigestV1`）与零服务端脱敏明信片（`ChronicleCardV1`）（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-c5c90e09-ae74-4d77-9858-a4769562b01e; O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616。承接 [AC-EXT-007](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-007)、[AC-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001) 与[双入口战术摘要产品体验](../../product/agents-world-simulation/external-agent-runtime-play.design.md#dual-surface-tactical-digest-and-chronicle)：
+
+- **`TacticalDigestV1` 有界投影（`<= 8,192 B` UTF-8 JSON）**：由服务端 `WorldProjectionReader` 在同一 `source_cut` 与当前 `audience` 权限下生成，供 `Viewer` 回访简报与 `pure_api` 外部 Agent 轮询共用同一 schema（字段含 `world_id`、`source_cut_tick`、`prior_outcome_unknown_count`、至多 `3` 条已结算三元组战报摘要、至多 `2` 条置顶 `DilemmaInboxView`、舰队耐久/电力离散水位档及活跃风暴/走廊/先驱窗口倒计时）。体积超限时按固定优先级裁剪次级历史条目并置 `truncated = true`，绝不省去 `prior_outcome_unknown` 安全置顶或泄露无权字段。
+- **`ChronicleCardV1` 纯本地白名单导出（`<= 16,384 B`）**：仅从客户端已验签只读里程碑回执构造单文件静态 SVG/JSON 明信片，不发起任何服务端上传或第三方外链请求；序列化器采用正交字段白名单（`schema_version`、`world_epoch_label`、`rules_version`、`tick_range`、`milestone_kind`、`landmark_glyph_flags`、`opt_in_display_tag`、`receipt_commitment_prefix`），任何命中凭据、原始 Prompt、账户标识、私有精确坐标或对手方身份的键在构造阶段直接报错中止（fail-closed）。
 
 <a id="view-explicit-search-intent"></a>
 **后台读取期间的显式搜索。** 正常挂载且仍具备当前scope的WorldView搜索表单不因后台query loading禁用。一次真实提交立即给出本地等待／读取反馈，接受只表示本地意图，不是网络结果。controller保持single-flight，至多保留一个最新显式查询意图（包括清空搜索）；新意图替换旧意图，旧调用明确结束为未完成结果，不累积then链或并行transport。已有读取立即invalidate其发布代，晚页／错误不得覆盖新意图；等原读取结束后只派发最新槽。槽以原30秒上限有界结束，不重发原输入。
@@ -422,6 +431,7 @@ ACK必须绑定实际可信输入的typed ref、world/当前scope代及显式用
 | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；[AC-EXT-017](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-017) | [view-recovery](#view-recovery) | renderer 失败保留获准文本/原操作，安全恢复不重放指导或效果 | [viewer-guidance](../../testing/manual/external-agent-runtime-contract-validation.manual.md#viewer-guidance)；boot/context-loss/断连、显式重试、换主体/撤权与迟到响应；正式 Web/native 分开 | 同候选来源/当前权限、文本/真实交互和原请求结果分层记录；静态审读不代签实际界面 | 不从 renderer 恢复推导后端/Runtime/另一端就绪 |
 | Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405；[AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002) | [view-intent-results](#view-intent-results) | 原请求真实处置、未知与未支持分别显示，导航和重连无新效果 | [api-intent-results](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results) IR01–03/06；同候选实际 Web/native 与原 API，双主体/双序/重启/旧响应 | 原结果 proof/当前读权、各表面文本和关系导航、零隐式重提/取消记录 | 目标未实施；API fixture 不代签真实界面，关系显示不证明底层仲裁 |
 | Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；[AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003) | [view-intent-results](#view-intent-results) | 原成员/前驱/胜者的真实关系和当前读权分别成立，关联导航无新效果 | [api-intent-results](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results) IR02–06；同候选实际 Web/native 与原 API，双主体/双序/重启/旧响应 | 原结果 proof/当前读权、各表面文本和关系导航、零隐式重提/取消记录 | 目标未实施；API fixture 不代签真实界面，关系显示不证明底层仲裁 |
+| Trace refs: O7-REQ-c5c90e09-ae74-4d77-9858-a4769562b01e；[AC-EXT-007](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-007) | [双端战术摘要与脱敏明信片](#view-tactical-digest-and-chronicle-export) | `Viewer` 与 `pure_api` 同切点返回等价 `<= 8 KiB` `TacticalDigestV1` 且失权清零；`ChronicleCardV1` 导出零网络写请求且金丝雀隐私键零残留 | 扩展 [adapter-liveness](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-liveness) 与 [PW-IDENTITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-identity)，注入 token/prompt/对手方 ID 金丝雀断言导出白名单与 `8 KiB` 裁剪上限 | 双入口 JSON 对账快照、SVG/JSON 字节上限与金丝雀零泄漏测试记录 | 目标设计未实现；不代签社交平台外部抓取渲染效果 |
 
 补充验证 [5.6](#public-feed-history-source)：固定同一 world/epoch，比较历史与实时公共事件身份、顺序和允许字段；以历史不可用、真实空窗口、分页未完及换源测试不同展示；用合成 canary 检查匿名/A/B 的公共 DTO 与错误均无私有内容。重连覆盖旧 socket 迟到、新 hello 后首读失败/重试、当前首 snapshot 接纳和 scope 变化，断言 stale 到 ready 的条件及零副作用重发。此映射尚待确定性回归与真实 Viewer 同候选验证，不证明实现完成。
 

@@ -488,6 +488,15 @@ world-fact provenance。上述 policy 是 Agent-private P0 gate，不等于 Goal
 必须返回 `memory_scope_denied`；空 tags 仍允许，但空 tag element 必须返回 `memory_tag_invalid`。
 只有显式 future authority/feature gate 才可开启 `agent_private_long_term`，仍不属于 P0 target。
 
+<a id="operational-doctrine-cards-v1"></a>
+### 8.1 老兵历练作战教条卡与癖好取舍（`OperationalDoctrineCardV1`）（目标设计，当前实现状态：未实现）
+
+在不突破本节 `4096 bytes` 规范化记忆配额、不增加额外唤醒节拍且不开放自由黑盒长期记忆的前提下，未来受治理 `feature gate` 可将老兵机体的累计服役履历固化为至多 `6` 槽结构化**作战教条卡（`OperationalDoctrineCardV1`）**，让服役 3–14 天的老兵产生可感知、可调教的策略性格差异：
+
+- **确定性回执触发与正负癖好成对绑定**：单张卡片上限 `<= 384 UTF-8 bytes`，仅在当前 `owner_generation` 内累计达成确定性权威里程碑 receipt（如连续历经 `>= 3` 场 `CrisisInstanceV2` 空间风暴安全止损、完成 `>= 5` 次跨站阈值接力或 `>= 3` 处 `BeltSurveySiteV1` 深层勘探）后方可提请固化。每张教条卡必须成对声明一项**默认战术偏好**与一项**真实机会成本癖好**（例如 `StormHardenedHauler`：风暴预警 `lead_ticks` 内自动预留 `+15%` 应急电力护栏，代价是主动放弃满载冲刺批；`FrugalSmelterVeteran`：优先选择健康区间进站保养与副产/残余捕集姿态，代价是推迟短窗高热超频；`FrontierScoutInstinct`：`SensorPack` 剩余次数 `>= 2` 时优先探查相邻未揭晓异象，代价是降低普通碎块重复采掘权重）。
+- **零越权节拍公平与玩家显式开关**：教条卡仅参与 Harness 侧同快照候选动作排序与 `StandingPolicy` 缺省平局决胜（纳入 `MemoryContextSnapshot` digest），**严禁换取额外 `action_slot`、更高唤醒频率、隐藏产率数值加成或绕过 Runtime 权限/资源预检**。玩家可在策略面板对每张卡片显式执行固定（`pin`）、静默（`mute`）或退役替换（`retire`），与一次性聊天及未提交自由文本草稿严格区分。
+- **`owner_generation` 隔离与审计历史保留**：机体发生转让、释放回收或 `owner_generation` 轮换时，前任主人的活跃教条开关与私有策略偏好立即清空冻结（新任主人不继承前任私有配置，也不自动恢复前任未决请求），仅脱敏的历史服役里程碑铭牌按追加写 provenance 保留可查。
+
 ## 9. Goal 与 continuation 边界
 
 P0 将既有 short/long goal 字符串及 provider `goal_summary/blocked_reason` 归一为只读的 `GoalSnapshot`（含 revision、摘要、blocked 状态和 digest），以便 request identity 稳定。projection precedence 固定为 trusted host Agent config/runtime goal projection > legacy provider `goal_summary/blocked_reason`；provider 字段不能覆盖已有 host 值。

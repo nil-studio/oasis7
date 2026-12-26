@@ -190,6 +190,14 @@ Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7。承接 [REQ-EXT-005](e
 
 远程入口须使用有保护的传输与可信身份绑定；本地入口也不能只凭公开路由字符串授予世界写权。高风险模型凭据与游戏认证材料分离，Skill 的来源核对不能替代 API 每次授权。客户端优先以网络结果而非输出文字判断完成；自助连接失败时可以安全停止并恢复玩家决策权。
 
+<a id="dual-surface-tactical-digest-and-chronicle"></a>
+### 4.4 双入口共享紧凑战术摘要（`TacticalDigestV1`）与本地脱敏明信片（`ChronicleCardV1`）（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-c5c90e09-ae74-4d77-9858-a4769562b01e; O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b。承接 [REQ-EXT-007](external-agent-runtime-play.prd.md#req-ext-007) 与 [REQ-EXT-012](external-agent-runtime-play.prd.md#req-ext-012)，为消除外部 Runtime（OpenClaw / Codex）与人类回访玩家不得不解析整包大快照才能拼出局势的认知负担，定义双端同源的紧凑只读摘要与本地成果留存体验：
+
+1. **双入口同构 `TacticalDigestV1`（编码上限 `<= 8 KiB`）**：`Viewer` 离线回访简报卡与 `pure_api` 标准只读端点消费同一权威裁剪快照派生的 `TacticalDigestV1`，固定聚合自上次确认游标 `since_tick` 以来的五项高信噪比要素：（a）至多 `3` 条已结算高影响三元组战报摘要；（b）当前置顶 `<= 2` 张 `DilemmaInboxView` 待拍板阻塞及原请求未知对账提示；（c）名下机体职能、硬件剩余耐久档位与电力/耗材续航区间（runway band）；（d）活跃空间风暴预警、快速走廊检查点或 `PioneerWindowV1` 剩余刻度；（e）下一项完成度 `70%–90%` 的在途里程碑预告。无读权字段在服务端先行剥离，不以客户端二次过滤代替鉴权。
+2. **零服务端上传的本地脱敏编年史明信片（`ChronicleCardV1`）**：当玩家达成首炉金属、挺过高级别空间风暴、揭晓边疆异象或完成双人合研 `BlueprintEditionV1` 时，可在 `Viewer` 或 `pure_api` 本地一键导出静态单文件 `ChronicleCardV1`（自包含矢量 SVG 海报 + 内嵌规范化只读 JSON 摘要 `<= 16 KiB`）。导出器在本地强制执行白名单脱敏：仅保留世界种子纪元、规则版本、Tick 窗口、公开定格地貌徽标与本人自愿勾选的脱敏代号，**硬性剔除私钥、Session Token、原始自由 Prompt、账号/邮箱、精确未公开私有坐标及任何交易/救援对手方的私有身份与余额**，无需任何中心化分享服务器即可在社区安全传播。
+
 ## 5. 资源、取舍与验证
 
 世界维护和工业消耗遵循玩法与 Runtime 主责；外部模型/工具成本单独说明。开始前让用户理解“已知会消耗什么、哪些仅是估计、哪层能阻止新增开销”；执行中让用户根据实际进展决定继续、缩小目标、调整预算或停止后续委托。停止不回滚世界，也不保证已发出的推理立即停止计费。
@@ -225,6 +233,7 @@ Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7。承接 [REQ-EXT-005](e
 | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；[REQ-EXT-017](external-agent-runtime-play.prd.md#req-ext-017) | [AC-EXT-017](external-agent-runtime-play.prd.md#ac-ext-017) | §2.5 世界现场、合法指导和回执。 |
 | Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[REQ-EXT-018](external-agent-runtime-play.prd.md#req-ext-018) | [AC-EXT-018](external-agent-runtime-play.prd.md#ac-ext-018) | [无预置角色的零干预机器自主入场][r2]，逐阶段状态、准入边界与安全恢复。 |
 | Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[REQ-EXT-018](external-agent-runtime-play.prd.md#req-ext-018) | [AC-EXT-002](external-agent-runtime-play.prd.md#ac-ext-002) | [自主入场后的资源关系共存][r2]，自身 owner / 受托 executor 的上下文、目标、预算与撤销隔离；不替代冷入场验收。 |
+| Trace refs: O7-REQ-c5c90e09-ae74-4d77-9858-a4769562b01e；[REQ-EXT-007](external-agent-runtime-play.prd.md#req-ext-007) | [AC-EXT-007](external-agent-runtime-play.prd.md#ac-ext-007) | [双入口共享紧凑战术摘要与本地脱敏明信片](#dual-surface-tactical-digest-and-chronicle)，`Viewer` 回访与 `pure_api` 同源 `<= 8 KiB` `TacticalDigestV1` 及零服务端白名单脱敏导出。 |
 
 [r1]: #private-context-recovery-experience
 [r2]: #autonomous-entry-experience
