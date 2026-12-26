@@ -1024,6 +1024,39 @@ class RulePlanShortTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(dict(h,reused_floor=True),True,row)
 
+    def test_grouped_frame_admission_pins_floor_and_reports_short_runs(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        scope = self.load_probe(job)
+        scope.update(reserve=True, debit_run=True, debit_floors=True, direct_sizing=True)
+        row = dict(scenario_id="second batch",node_count=1,row_count=257,batch_rows=256)
+        for name in ("base","base1","candidate1","candidate2","base2","candidate"):
+            flags = subprocess.check_output(["bash","-ec",
+                'measure() { local name=$1; shift\n' + block + '\n printf "%s\\n" "$@"; }\nmeasure "$1"',"_",name],
+                text=True,env=dict(os.environ,SIZING="true",CHARGE="true",RESERVE="true",
+                                   ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")).splitlines()
+            paired = name.startswith("candidate")
+            self.assertEqual(flags, ["--setenv=OASIS7_BENCH_DEBIT_RUN=reuse",
+                "--setenv=OASIS7_BENCH_REQUEST_SIZING=fast",
+                "--setenv=OASIS7_BENCH_PROTECTED_RESERVE="+("paired" if paired else "split"),
+                "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct"])
+            h = dict(batches=2,grouped_debits=True,reused_floor=True,frame_calls=204,sampled_frames=1,
+                     indexed_reservations=210,paired_reserve=paired,direct_charge=True,artifact_reserves=202,
+                     preparation_reserves=206,sampled_frame_releases=1,preparation_work_calls=3000,
+                     sampled_work_calls=2,artifact_bytes=200,debit_coverage=[402,1,100],artifact_work_calls=1816,
+                     sampled_work_ns=72,sampled_frame_reserve_ns=112,sampled_frame_release_ns=38,sampled_clock_ns=22)
+            scope["check_debit_run"](h,paired,row)
+            scope["check_frames"](h,paired,"frames")
+            self.assertEqual(scope["frame_profile"]([h,h]),dict(array_runs=4,runs_2=400,runs_4=200,
+                             runs_8=200,work_ns=36,admission_ns=112,release_ns=38,clock_ns=22))
+            with self.assertRaises(ValueError):
+                scope["check_debit_run"](dict(h,reused_floor=False),paired,row)
+            with self.assertRaises(ValueError):
+                scope["check_frames"](dict(h,paired_reserve=not paired),paired,"frames")
+            for bad in (dict(artifact_work_calls=1817),dict(sampled_work_calls=0),dict(debit_coverage=[400,1,100])):
+                with self.assertRaises(ValueError):
+                    scope["frame_profile"]([dict(h,**bad)])
+
     def test_preparation_adapter_requires_direct_debits_and_observed_arm(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         scope = self.load_probe(job)
