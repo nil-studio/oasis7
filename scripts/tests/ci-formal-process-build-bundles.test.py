@@ -767,9 +767,11 @@ class BuildAndBundles(unittest.TestCase):
 
     def test_ordinary_mixed_build_isolates_launcher_without_dropping_roots_or_features(self):
         launcher = 'oasis7_launcher_backend'
+        legacy_viewer = 'oasis7_legacy_viewer_host'
+        world_service = 'oasis7_world_service'
         scenario = 'scenario_test_runner'
         configured = artifacts.load_ordinary_artifact_isolated_packages()
-        self.assertEqual(configured, {launcher, scenario})
+        self.assertEqual(configured, {launcher, legacy_viewer, world_service, scenario})
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp) / 'scope.json'
             config.write_text(json.dumps(dict(oasis7_required_packages=[launcher])))
@@ -783,16 +785,20 @@ class BuildAndBundles(unittest.TestCase):
         split = list(artifacts.isolate_ordinary_builds(legacy, configured))
         original = next(args for name, args, _ in legacy if name == 'required')
         expected = list(original)
-        for isolated_pkg in (launcher, scenario):
+        for isolated_pkg in (launcher, legacy_viewer, world_service, scenario):
             root_index = expected.index(isolated_pkg) - 1
             expected = expected[:root_index] + expected[root_index + 2:]
         shared = next(args for name, args, _ in split if name == 'required')
         self.assertEqual(shared, expected)
         isolated_launcher = 'required-isolated-oasis7_launcher_backend'
+        isolated_legacy_viewer = 'required-isolated-oasis7_legacy_viewer_host'
+        isolated_world_service = 'required-isolated-oasis7_world_service'
         isolated_scenario = 'required-isolated-scenario_test_runner'
         self.assertIn((isolated_launcher, ['test', '-p', launcher, '--tests', '--no-run'], []), split)
+        self.assertIn((isolated_legacy_viewer, ['test', '-p', legacy_viewer, '--tests', '--features', 'test_tier_required', '--no-run'], ['test_tier_required']), split)
+        self.assertIn((isolated_world_service, ['test', '-p', world_service, '--tests', '--no-run'], []), split)
         self.assertIn((isolated_scenario, ['test', '-p', scenario, '--tests', '--no-run'], []), split)
-        self.assertEqual([v for v in split if v[0] not in ('required', isolated_launcher, isolated_scenario)],
+        self.assertEqual([v for v in split if v[0] not in ('required', isolated_launcher, isolated_legacy_viewer, isolated_world_service, isolated_scenario)],
                          [v for v in legacy if v[0] != 'required'])
         chain = 'oasis7_chain_runtime'
         features = [chain + '/test_tier_required', chain + '/test_tier_full']
