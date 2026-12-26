@@ -29,7 +29,7 @@ fn committed_marker_recovery_settles_provider_lease_before_clearing_mirror() {
         request_digest: context.request_context.request_digest.to_string(),
         observation_digest: context.request_context.observation_digest.to_string(),
         context_digest:
-            crate::viewer::runtime_live::control_plane::llm_sidecar::runtime_provider_context_digest(
+            oasis7_runtime_host::hosted_service_reconciliation::runtime_provider_context_digest(
                 &context.request_context,
             ),
         capability_snapshot_hash: crate::simulator::h_v1(

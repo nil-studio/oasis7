@@ -178,8 +178,10 @@ fn handle_http_connection(
                 serde_json::from_slice(&body).unwrap();
             authority::verify_read_request(crate::world_service::VIEW_PATH, &signed).unwrap();
             let held_pos = position.load(Ordering::Acquire);
-            if signed.request.min_commit.is_some() && gate.armed.swap(false, Ordering::AcqRel) {
-                let min_pos = signed.request.min_commit.as_ref().unwrap().position;
+            if let Some(min_commit) = &signed.request.min_commit
+                && gate.armed.swap(false, Ordering::AcqRel)
+            {
+                let min_pos = min_commit.position;
                 *gate.started.lock().unwrap() = Some(serde_json::json!({
                     "signature_verified": true,
                     "min_commit_position": min_pos,

@@ -357,7 +357,7 @@ fn restore_reconciles_committed_runtime_record_without_sidecar_terminal_marker()
         request_digest: context.request_context.request_digest.to_string(),
         observation_digest: context.request_context.observation_digest.to_string(),
         context_digest:
-            crate::viewer::runtime_live::control_plane::llm_sidecar::runtime_provider_context_digest(
+            oasis7_runtime_host::hosted_service_reconciliation::runtime_provider_context_digest(
                 &context.request_context,
             ),
         capability_snapshot_hash: crate::simulator::h_v1(
