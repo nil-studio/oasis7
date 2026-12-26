@@ -441,3 +441,7 @@ impl Default for GameplayPolicyState {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "starter_oc_wire_contract_tests.rs"]
+mod starter_oc_wire_contract_tests;

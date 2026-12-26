@@ -914,3 +914,6 @@ fn typed_owner_receipts_match_original_signatures_and_reject_substitution() {
         );
     }
 }
+
+#[path = "starter_oc_wire_contract_tests.rs"]
+mod starter_oc_wire_contract_tests;
