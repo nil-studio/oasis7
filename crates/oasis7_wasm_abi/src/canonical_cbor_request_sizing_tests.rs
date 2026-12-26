@@ -10,6 +10,10 @@ enum Event {
     Release(usize),
 }
 
+thread_local! {
+    static SLOTS: RefCell<ArtifactWidthScratch> = const { RefCell::new(ArtifactWidthScratch::EMPTY) };
+}
+
 struct Meter {
     events: Rc<RefCell<Vec<Event>>>,
     fail: usize,
@@ -30,6 +34,10 @@ impl Meter {
 }
 impl CanonicalCborAllocator for Meter {
     type Charge = Hold;
+
+    fn with_width_scratch<T>(&self, f: impl FnOnce(Option<&mut ArtifactWidthScratch>) -> T) -> T {
+        SLOTS.with_borrow_mut(|slots| f(Some(slots)))
+    }
 
     fn use_static_struct_keys(&self) -> bool {
         self.borrowed
@@ -81,7 +89,8 @@ struct Outcome {
 
 fn compare(borrowed: bool, fail: usize, visits: u64, bytes: u64, depth: usize) -> Outcome {
     let req = request(&[0, 23, 24, 255]);
-    let run = |fast| {
+    SLOTS.with_borrow_mut(ArtifactWidthScratch::clear);
+    let run = |fast, fail, visits, bytes, depth| {
         let meter = Meter {
             events: Rc::default(),
             fail,
@@ -111,9 +120,13 @@ fn compare(borrowed: bool, fail: usize, visits: u64, bytes: u64, depth: usize) -
             events: meter.events.take(),
         }
     };
-    let reference = run(false);
+    let measure = || run(true, fail, visits, bytes, depth);
+    let reference = run(false, fail, visits, bytes, depth);
+    assert!(reference == measure(), "cold replay at {fail}");
+    let _ = run(true, 0, 100_000, 100_000, 64);
+    assert!(SLOTS.with_borrow(|s| s.slots.iter().any(|slot| slot.key.is_some())));
     assert!(
-        reference == run(true),
+        reference == measure(),
         "mismatch at callback {fail}, limits {visits}/{bytes}/{depth}, borrowed={borrowed}"
     );
     reference
@@ -203,4 +216,82 @@ fn array_headers_and_integer_widths_match_real_output() {
         assert_eq!(base.work.bytes_remaining, fast.work.bytes_remaining);
         assert_eq!(base.work.visits_remaining, fast.work.visits_remaining);
     }
+}
+
+#[test]
+fn widths_follow_live_allocation_and_survive_only_complete_fills() {
+    use std::sync::Arc;
+    struct Cached;
+    impl CanonicalCborAllocator for Cached {
+        type Charge = ();
+        fn reserve(&self, _: usize) -> Result<(), Error> {
+            Ok(())
+        }
+        fn with_width_scratch<T>(
+            &self,
+            f: impl FnOnce(Option<&mut ArtifactWidthScratch>) -> T,
+        ) -> T {
+            SLOTS.with_borrow_mut(|slots| f(Some(slots)))
+        }
+    }
+    let measure = |req: &ModuleCallRequest| {
+        let mut ctx =
+            CanonicalCborStreamContextV1::new(&Cached, work(10_000_000, 10_000_000, 64), || false);
+        let result = measure_module_call_request_v1(req, &mut ctx).unwrap();
+        let mut base =
+            CanonicalCborStreamContextV1::new(&Cached, work(10_000_000, 10_000_000, 64), || false);
+        assert_eq!(
+            stream_canonical_cbor_v1(req, &mut base, &mut io::sink()).unwrap(),
+            result
+        );
+        assert_eq!(ctx.work.bytes_remaining, base.work.bytes_remaining);
+        assert_eq!(ctx.work.visits_remaining, base.work.visits_remaining);
+        SLOTS.with_borrow(ArtifactWidthScratch::reuse_counts)
+    };
+    SLOTS.with_borrow_mut(ArtifactWidthScratch::clear);
+    let mut req = request(
+        &(0..129)
+            .map(|i| if i % 3 == 0 { 23 } else { 24 })
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(measure(&req), (0, 0));
+    req.input.push(255);
+    assert_eq!(measure(&req), (1, 129));
+    Arc::make_mut(&mut req.wasm_bytes)[64] = 1;
+    assert_eq!(measure(&req), (1, 129));
+    let others = (0..4).map(|i| request(&[i; 129])).collect::<Vec<_>>();
+    for item in &others {
+        assert_eq!(measure(item), (1, 129));
+    }
+    assert_eq!(measure(&req), (1, 129));
+    assert_eq!(measure(&req), (2, 258));
+    let large = request(&vec![24; WORDS * 64 + 1]);
+    assert_eq!(measure(&large), (2, 258));
+    assert_eq!(measure(&large), (2, 258));
+    SLOTS.with_borrow_mut(ArtifactWidthScratch::clear);
+    assert_eq!(Arc::weak_count(&req.wasm_bytes), 0);
+    assert_eq!(measure(&req), (0, 0));
+}
+
+#[test]
+fn skipped_work_run_is_rejected() {
+    struct Skip;
+    impl CanonicalCborAllocator for Skip {
+        type Charge = ();
+        fn reserve(&self, _: usize) -> Result<(), Error> {
+            Ok(())
+        }
+        fn charge_run<C: FnMut() -> bool>(
+            &self,
+            _: CanonicalCborWorkRun<'_, C>,
+        ) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+    let mut ctx = CanonicalCborStreamContextV1::new(&Skip, work(100_000, 100_000, 64), || false);
+    assert!(matches!(
+        measure_module_call_request_v1(&request(&[24]), &mut ctx),
+        Err(Error::Invalid("incomplete work run"))
+    ));
+    assert!(ctx.is_poisoned());
 }

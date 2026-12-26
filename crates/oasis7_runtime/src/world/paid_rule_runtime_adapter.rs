@@ -154,6 +154,37 @@ pub(super) struct CapturedFailureAudit {
     pub(super) failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    // Fixed benchmark scratch outside the simulated ordinary pool. Never
+    // retain an allocation identity beyond its plan's prepaid metadata.
+    static PLAN_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WIDTHS: RefCell<oasis7_wasm_abi::ArtifactWidthScratch> =
+        const { RefCell::new(oasis7_wasm_abi::ArtifactWidthScratch::EMPTY) };
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub(super) fn width_scope() -> impl Sized {
+    struct Plan(std::marker::PhantomData<std::rc::Rc<()>>);
+    impl Drop for Plan {
+        fn drop(&mut self) {
+            let depth = PLAN_DEPTH.get() - 1;
+            PLAN_DEPTH.set(depth);
+            if depth != 0 {
+                return;
+            }
+            WIDTHS.with_borrow_mut(|slots| {
+                host::record_width_reuse(slots.reuse_counts());
+                slots.clear();
+            });
+        }
+    }
+    host::grouped_sizing().then(|| {
+        PLAN_DEPTH.set(PLAN_DEPTH.get() + 1);
+        Plan(std::marker::PhantomData)
+    })
+}
+
 pub(super) struct PrepareStreamBacking<'a, 'b, B> {
     pub(super) scope: RefCell<&'a mut PaidRuleBudgetScope<'b, B>>,
     pub(super) stop: &'a AtomicBool,
@@ -205,6 +236,49 @@ impl<'a, 'b, B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBack
         bytes: usize,
     ) -> Result<impl Sized + use<'a, 'b, B>, CanonicalCborStreamError> {
         host::meter_frame(|| self.reserve(bytes))
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn with_width_scratch<T>(
+        &self,
+        f: impl FnOnce(Option<&mut oasis7_wasm_abi::ArtifactWidthScratch>) -> T,
+    ) -> T {
+        // Nested or standalone preparations retain no allocation key.
+        if PLAN_DEPTH.get() != 1 {
+            return f(None);
+        }
+        WIDTHS.with(|slots| f(slots.try_borrow_mut().ok().as_deref_mut()))
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn charge_run<C: FnMut() -> bool>(
+        &self,
+        run: oasis7_wasm_abi::CanonicalCborWorkRun<'_, C>,
+    ) -> Result<(), CanonicalCborStreamError> {
+        if !host::grouped_sizing() {
+            return run.replay(|v, b| self.charge_work(v, b));
+        }
+        // This backing is private to prepare_paid_call_shared. Its codec
+        // predicate reads only the independent stop flags. Keep every
+        // entry check, physical debit and post-debit stop check in order.
+        host::record_work_run();
+        self.scope
+            .borrow_mut()
+            .backing_mut()
+            .with_preparation_debits(|debit| {
+                run.replay(|v, b| {
+                    if self.is_stopped() {
+                        self.record::<()>(Err(PortError::Cancelled.into()));
+                        return Err(CanonicalCborStreamError::Cancelled);
+                    }
+                    let _sample = host::sample_work(self.adapter);
+                    let result = PaidRuleBudgetScope::<B>::checked_work(self.stop, || debit(v, b));
+                    self.record(result)
+                        .ok_or(CanonicalCborStreamError::ResourceLimited(
+                            "rule request preparation work",
+                        ))
+                })
+            })
     }
 
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {

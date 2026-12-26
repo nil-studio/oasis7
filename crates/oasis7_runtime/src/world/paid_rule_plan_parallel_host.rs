@@ -358,6 +358,8 @@ where
 
     let prepared =
         reserve_plan_host_budget(backing, plan, precomputed, logical_limit, later_bounds)?;
+    #[cfg(any(test, feature = "test-support"))]
+    let _widths = super::runtime_adapter::width_scope();
     let runner = PaidParallelRuleRunner::new(worker, cbor_work)?;
     let initial_binding = ExecutionBinding {
         execution: execution_id,
