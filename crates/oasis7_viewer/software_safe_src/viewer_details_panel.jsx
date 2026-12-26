@@ -7,6 +7,7 @@ import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
 import {
   pixelWorldReadableAgentLabel,
+  pixelWorldReadableLocationLabel,
   pixelWorldReadableModuleLabel,
   pixelWorldSelectedEntityLabel,
 } from "./pixel_world_identity.js";
@@ -16,7 +17,10 @@ import { BeaconCrisisInspectorCard } from "./beacon_crisis_inspector_card.jsx";
 
 const MODULE_KIND_ZH = {
   factory: "工业厂房 (factory)",
+  power: "能源阵列 (power)",
+  radiation_power: "辐射发电阵列 (radiation_power)",
   relay: "通信中继 (relay)",
+  relay_beacon: "中继信标塔 (relay_beacon)",
   depot: "仓储微仓 (depot)",
   beacon: "导航信标 (beacon)",
   artifact: "模块制品 (artifact)",
@@ -25,7 +29,6 @@ const MODULE_KIND_ZH = {
 function uiLocale() {
   return core.state.uiLocale;
 }
-
 
 export function DetailsPanel(props) {
   const { observeViewerStateRevision, InteractionPanel, EmptyEntityRecoveryCard, DiagnosticDetails } = props;
@@ -90,17 +93,28 @@ export function DetailsPanel(props) {
   const isOverlayInspectKind = () => core.state.selectedKind === "module_visual" || isBeaconOrCrisisSelected();
   const selectedModule = () => core.state.selectedKind === "module_visual" ? core.state.selectedObject : null;
   const selectedModuleAnchor = () => {
-    const anchor = selectedModule()?.anchor;
-    if (!anchor || typeof anchor !== "object") return tr(locale(), "锚点不可用", "Anchor unavailable");
-    const type = String(anchor.type || "anchor").trim();
-    const data = anchor.data || {};
-    if (type === "absolute") {
-      const position = data.pos || data;
-      const prefix = isZh() ? "绝对坐标" : type;
-      return `${prefix} · ${core.formatWorldPositionCm(position)}`;
+    const mod = selectedModule();
+    const anchor = mod?.anchor;
+    if (anchor && typeof anchor === "object") {
+      const type = String(anchor.type || "anchor").trim();
+      const data = anchor.data || {};
+      if (type === "absolute") {
+        const position = data.pos || data;
+        const prefix = isZh() ? "绝对坐标" : type;
+        return `${prefix} · ${core.formatWorldPositionCm(position)}`;
+      }
+      const id = data.agent_id || data.location_id || data.id;
+      return id ? `${type} · ${id}` : type;
     }
-    const id = data.agent_id || data.location_id || data.id;
-    return id ? `${type} · ${id}` : type;
+    const parts = [];
+    if (mod?.location_id) {
+      const locObj = core.state.snapshot?.model?.locations?.[mod.location_id];
+      parts.push(pixelWorldReadableLocationLabel(locObj, mod.location_id, isZh()));
+    }
+    if (mod?.pos && typeof mod.pos === "object") {
+      parts.push(core.formatWorldPositionCm(mod.pos));
+    }
+    return parts.length > 0 ? parts.join(" · ") : tr(locale(), "锚点不可用", "Anchor unavailable");
   };
   const selectedModuleKindCopy = () => {
     const rawKind = selectedModule()?.kind || "artifact";
@@ -215,14 +229,16 @@ export function DetailsPanel(props) {
         {(module) => (
           <>
             <FacilityTacticalCard module={selectedModule} locale={locale} />
-            <div class="viewer-module-details" data-viewer-module-details="true">
-              <div class="panel__title panel__title--spaced">{tr(locale(), "模块明细", "Module Details")}</div>
-              <div class="badge-row">
-                <Badge class="badge badge--accent">{pixelWorldReadableModuleLabel(module(), module().id, isZh())}</Badge>
-                <Badge>{isZh() ? `所属模块 ${module().module_id || "-"}` : `module=${module().module_id || "-"}`}</Badge>
+            <div class="viewer-module-details viewer-module-details--compact" data-viewer-module-details="true">
+              <div class="viewer-module-details__top">
+                <span class="viewer-module-details__heading">{tr(locale(), "模块明细", "Module Details")}</span>
+                <span class="sr-only">{pixelWorldReadableModuleLabel(module(), module().id, isZh())}</span>
+                <Show when={module().module_id}>
+                  <Badge class="badge badge--diagnostic">{isZh() ? `所属模块 ${module().module_id}` : `module=${module().module_id}`}</Badge>
+                </Show>
               </div>
               <div class="feedback-detail"><strong>{tr(locale(), "类型", "Kind")}</strong>: {selectedModuleKindCopy()}</div>
-              <div class="feedback-detail"><strong>{tr(locale(), "标签", "Label")}</strong>: {pixelWorldReadableModuleLabel(module(), module().id, isZh())}</div>
+              <div class="feedback-detail sr-only"><strong>{tr(locale(), "标签", "Label")}</strong>: {pixelWorldReadableModuleLabel(module(), module().id, isZh())}</div>
               <div class="feedback-detail"><strong>{tr(locale(), "锚点", "Anchor")}</strong>: {selectedModuleAnchor()}</div>
             </div>
           </>
@@ -246,34 +262,26 @@ export function DetailsPanel(props) {
           <DiagnosticDetails
             locale={locale()}
             label={tr(locale(), "展开对象原始明细", "Expand Raw Object Details")}
-            note={tr(
-              locale(),
-              "默认只保留交互面；只有在核查快照字段或诊断对象结构时再展开原始 JSON。",
-              "The interaction surface stays in front by default. Expand raw JSON only when you need to inspect snapshot fields or diagnose object shape.",
-            )}
             value={() => core.clone(selected())}
           />
         )}
       </Show>
-      <div>
-        <div class="panel__title panel__title--spaced">{tr(locale(), "世界规模", "World Scale")}</div>
-        <div class="badge-row" data-testid="viewer-world-scale-summary-badges">
-          <Badge>{tr(locale(), `行动体 ${snapshotCounts().agents}`, `Agents ${snapshotCounts().agents}`)}</Badge>
-          <Badge>{tr(locale(), `地点 ${snapshotCounts().locations}`, `Locations ${snapshotCounts().locations}`)}</Badge>
-          <Show when={snapshotCounts().moduleEntities > 0}>
-            <Badge>{tr(locale(), `设施 ${snapshotCounts().moduleEntities}`, `Facilities ${snapshotCounts().moduleEntities}`)}</Badge>
-          </Show>
+      <div class="details-world-scale-footer">
+        <div class="details-world-scale-footer__row">
+          <span class="details-world-scale-footer__title">{tr(locale(), "世界规模", "World Scale")}</span>
+          <div class="badge-row" data-testid="viewer-world-scale-summary-badges">
+            <Badge>{tr(locale(), `行动体 ${snapshotCounts().agents}`, `Agents ${snapshotCounts().agents}`)}</Badge>
+            <Badge>{tr(locale(), `地点 ${snapshotCounts().locations}`, `Locations ${snapshotCounts().locations}`)}</Badge>
+            <Show when={snapshotCounts().moduleEntities > 0}>
+              <Badge>{tr(locale(), `设施 ${snapshotCounts().moduleEntities}`, `Facilities ${snapshotCounts().moduleEntities}`)}</Badge>
+            </Show>
+          </div>
         </div>
-        <div class="feedback-detail flow-top">{worldMetaSummary()}</div>
+        <div class="feedback-detail details-world-scale-footer__meta">{worldMetaSummary()}</div>
         <Show when={hasSnapshotDiagnostics()}>
           <DiagnosticDetails
             locale={locale()}
             label={tr(locale(), "展开原始快照诊断", "Expand Raw Snapshot Diagnostics")}
-            note={tr(
-              locale(),
-              "只在需要排查快照结构或托管接入原始字段时展开。",
-              "Expand only when you need to inspect the raw snapshot shape or hosted access fields.",
-            )}
             value={snapshotSummary}
           >
             <div class="badge-row command-surface__diagnostic-strip">

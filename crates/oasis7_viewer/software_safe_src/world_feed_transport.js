@@ -101,6 +101,10 @@ export function createWorldFeedTransport({ getSocket, getState, render, requestS
         if (responseGeneration !== generation) {
           return;
         }
+        const activeSocket = getSocket();
+        if (!activeSocket || activeSocket.readyState !== WebSocket.OPEN) {
+          return;
+        }
         const latest = getState().worldFeed;
         if (
           latest?.requestInFlight

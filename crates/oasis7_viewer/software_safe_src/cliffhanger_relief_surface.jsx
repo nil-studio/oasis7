@@ -41,40 +41,45 @@ export function AsyncReliefEchoList(props) {
     <Show when={Array.isArray(props.echoes) && props.echoes.length > 0}>
       <section class="world-feed__relief-echoes" data-async-relief-echo-list aria-live="polite">
         <For each={props.echoes}>
-          {(echo) => (
-            <article
-              class="event-card world-feed__relief-echo"
-              data-async-relief-echo={echo.settlementId}
-              data-relief-crisis-tag={echo.crisisContextTag || undefined}
-            >
-              <div class="badge-row">
-                <span class="badge badge--good">
-                  {zh() ? "异步救援回响" : "Async Relief Echo"}
-                </span>
-                <Show when={echo.crisisContextTag}>
-                  <span class="badge badge--warn" data-relief-context-badge>
-                    {echo.crisisContextTag}
+          {(echo) => {
+            const siteLabel = () => props.resolveSiteLabel?.(echo.siteOrLocationId) || "";
+            return (
+              <article
+                class="event-card world-feed__relief-echo"
+                data-async-relief-echo={echo.settlementId}
+                data-relief-crisis-tag={echo.crisisContextTag || undefined}
+              >
+                <div class="badge-row">
+                  <span class="badge badge--good">
+                    {zh() ? "异步救援回响" : "Async Relief Echo"}
                   </span>
+                  <Show when={echo.crisisContextTag}>
+                    <span class="badge badge--warn" data-relief-context-badge>
+                      {echo.crisisContextTag}
+                    </span>
+                  </Show>
+                  <span class="badge badge--accent" data-relief-assisted-count>
+                    {zh()
+                      ? `累计独立协助 ${echo.cumulativeUniqueAssistedCount}`
+                      : `Unique assisted ${echo.cumulativeUniqueAssistedCount}`}
+                  </span>
+                </div>
+                <p data-relief-summary>{echo.summaryLine}</p>
+                <Show when={echo.siteOrLocationId && typeof props.onPanToSite === "function"}>
+                  <button
+                    type="button"
+                    class="world-feed__module-locate world-feed__pan-stage"
+                    data-world-feed-pan-stage={`location:${echo.siteOrLocationId}`}
+                    onClick={() => props.onPanToSite(echo.siteOrLocationId)}
+                  >
+                    {siteLabel()
+                      ? (zh() ? `⊕ 居中: ${siteLabel()}` : `⊕ Center: ${siteLabel()}`)
+                      : (zh() ? "⊕ 视野居中" : "⊕ Center View")}
+                  </button>
                 </Show>
-                <span class="badge badge--accent" data-relief-assisted-count>
-                  {zh()
-                    ? `累计独立协助 ${echo.cumulativeUniqueAssistedCount}`
-                    : `Unique assisted ${echo.cumulativeUniqueAssistedCount}`}
-                </span>
-              </div>
-              <p data-relief-summary>{echo.summaryLine}</p>
-              <Show when={echo.siteOrLocationId && typeof props.onPanToSite === "function"}>
-                <button
-                  type="button"
-                  class="world-feed__module-locate world-feed__pan-stage"
-                  data-world-feed-pan-stage={`location:${echo.siteOrLocationId}`}
-                  onClick={() => props.onPanToSite(echo.siteOrLocationId)}
-                >
-                  {zh() ? "⊕ 视野居中" : "⊕ Center View"}
-                </button>
-              </Show>
-            </article>
-          )}
+              </article>
+            );
+          }}
         </For>
       </section>
     </Show>
