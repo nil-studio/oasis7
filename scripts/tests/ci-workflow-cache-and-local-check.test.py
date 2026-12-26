@@ -721,6 +721,104 @@ class RustCacheIdempotencyTests(unittest.TestCase):
             'rust-cache.yml rust-image-native-cache is missing third-party warmup coverage for host architecture roots',
         )
 
+        # 4. Feature-aware architecture profile parity: every required profile in
+        #    cargo-dev-architecture.json that either (a) disables non-empty default features or
+        #    (b) enables explicit crate features must have an exact feature/target/mode warmup in
+        #    rust-image-native-cache so feature-divergent Cargo fingerprints never cold-compile on PRs.
+        import shlex
+        crate_features = {}
+        for ct in sorted((ROOT / 'crates').glob('*/Cargo.toml')):
+            doc = tomllib.loads(ct.read_text(encoding='utf-8'))
+            pname = doc.get('package', {}).get('name')
+            if pname:
+                crate_features[pname] = doc.get('features', {})
+
+        def canonical_feats(pkg_name, default_features, feat_list):
+            fmap = crate_features.get(pkg_name, {})
+            active = set(feat_list)
+            if default_features and 'default' in fmap:
+                active.add('default')
+            changed = True
+            while changed:
+                changed = False
+                for f in list(active):
+                    for sub in fmap.get(f, ()):
+                        if '/' not in sub and not sub.startswith('dep:') and sub in fmap and sub not in active:
+                            active.add(sub)
+                            changed = True
+            active.discard('default')
+            return tuple(sorted(active))
+
+        warmed_profiles = set()
+        for raw_ln in native_writer.splitlines():
+            ln = raw_ln.strip()
+            if not ln.startswith('env -u RUSTC_WRAPPER cargo '):
+                continue
+            toks = shlex.split(ln)
+            ci = toks.index('cargo')
+            sub = toks[ci + 1]
+            pkgs, feats, no_def, tgt, has_tests = [], [], False, 'host', False
+            has_prod = False
+            idx = ci + 2
+            while idx < len(toks):
+                tok = toks[idx]
+                if tok in ('-p', '--package'):
+                    pkgs.append(toks[idx + 1])
+                    idx += 2
+                elif tok == '--features':
+                    feats.extend(x for x in toks[idx + 1].split(',') if x)
+                    idx += 2
+                elif tok == '--no-default-features':
+                    no_def = True
+                    idx += 1
+                elif tok == '--target':
+                    tgt = toks[idx + 1]
+                    idx += 2
+                elif tok == '--tests':
+                    has_tests = True
+                    idx += 1
+                elif tok in ('--lib', '--bins'):
+                    has_prod = True
+                    idx += 1
+                else:
+                    idx += 1
+            modes = set()
+            if sub == 'test' or has_tests:
+                modes.update(('test', 'production'))
+            if has_prod or (not has_tests and sub == 'check'):
+                modes.add('production')
+            for p in pkgs:
+                cf = canonical_feats(p, not no_def, feats)
+                for m in modes:
+                    warmed_profiles.add((p, tgt, cf, m))
+
+        missing_feature_profiles = []
+        for rule in arch_cfg.get('rules', []):
+            req_ids = set(rule.get('required_profiles') or [p['id'] for p in rule.get('profiles', [])])
+            for prof in rule.get('profiles', []):
+                if prof.get('id') not in req_ids or not prof.get('build', True):
+                    continue
+                tgt = prof.get('target', 'host')
+                df = prof.get('default_features', True)
+                pfeats = prof.get('features', [])
+                pmode = 'test' if prof.get('mode') == 'test' else 'production'
+                for root_ent in rule.get('roots', []):
+                    if not isinstance(root_ent, dict) or root_ent.get('source') is not None:
+                        continue
+                    pkg_name = root_ent['name']
+                    has_non_empty_default = bool(crate_features.get(pkg_name, {}).get('default'))
+                    needs_exact = bool(pfeats) or (not df and has_non_empty_default)
+                    if not needs_exact:
+                        continue
+                    cf = canonical_feats(pkg_name, df, pfeats)
+                    if (pkg_name, tgt, cf, pmode) not in warmed_profiles:
+                        missing_feature_profiles.append((rule['key'], pkg_name, tgt, df, pfeats, pmode))
+
+        self.assertEqual(
+            missing_feature_profiles, [],
+            'rust-cache.yml rust-image-native-cache is missing feature-specific architecture profile warmups',
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
