@@ -220,9 +220,13 @@ class Updater:
             for name in manifest["components"]:
                 if not (root / self.c["components"][name]["relative_path"]).exists():
                     raise ValueError("missing component payload")
-            for name in ("oasis7_chain_runtime", "oasis7_game_launcher", "oasis7_service_gateway", "oasis7_game_client"):
+            for retired in ("oasis7_service_gateway", "oasis7_service_gateway.exe", "oasis7_session_worker.exe"):
+                path = root / "bin" / retired
+                if path.exists() or path.is_symlink():
+                    raise ValueError("unexpected executable runtime component")
+            for name in ("oasis7_chain_runtime", "oasis7_game_launcher", "oasis7_session_worker", "oasis7_game_client"):
                 binary = root / "bin" / name
-                if not binary.is_file() or not os.access(binary, os.X_OK):
+                if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK) or binary.stat().st_mode & 0o7022:
                     raise ValueError("missing executable runtime component")
                 result = self.run(["ldd", str(binary)], capture_output=True, text=True)
                 if "not found" in result.stdout:

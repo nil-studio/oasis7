@@ -2,18 +2,18 @@ use std::path::Path;
 
 use super::{
     CliOptions, DEFAULT_SCENARIO, LLM_TIMEOUT_MS_ENV, PROVIDER_BACKED_DECISION_SOURCE,
-    VIEWER_AGENT_DECISION_SOURCE_ENV, build_gateway_command, parse_options,
+    VIEWER_AGENT_DECISION_SOURCE_ENV, build_session_command, parse_options,
 };
 
 #[test]
-fn build_gateway_command_omits_node_arguments_for_hosted_public_join() {
+fn build_session_command_omits_node_arguments_for_hosted_public_join() {
     if !crate::hosted_test_env::with_issuer(None) {
         return;
     }
     let options = parse_options(["--deployment-mode", "hosted_public_join"].into_iter())
         .expect("hosted public join should parse");
 
-    let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_session_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -23,14 +23,14 @@ fn build_gateway_command_omits_node_arguments_for_hosted_public_join() {
 }
 
 #[test]
-fn build_gateway_command_derives_trusted_registration_issuer_key() {
+fn build_session_command_derives_trusted_registration_issuer_key() {
     if !crate::hosted_test_env::with_issuer(Some(81)) {
         return;
     }
     let options = parse_options(["--deployment-mode", "hosted_public_join"].into_iter())
         .expect("hosted public join should parse");
 
-    let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_session_command(Path::new("/bin/echo"), &options, false, false);
     let private_key_env = command
         .get_envs()
         .find(|(name, _)| {
@@ -62,12 +62,12 @@ fn build_gateway_command_derives_trusted_registration_issuer_key() {
 }
 
 #[test]
-fn build_gateway_command_wires_provider_backed_env_into_spawn_path() {
+fn build_session_command_wires_provider_backed_env_into_spawn_path() {
     if !crate::hosted_test_env::with_issuer(None) {
         return;
     }
     let options = CliOptions::default();
-    let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_session_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -98,7 +98,7 @@ fn gateway_does_not_inherit_launcher_credentials_in_any_mode() {
             deployment_mode: deployment.into(),
             ..CliOptions::default()
         };
-        let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
+        let command = build_session_command(Path::new("/bin/echo"), &options, false, false);
         for key in [
             "OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY",
             "OASIS7_HOSTED_IDENTITY_SESSION_KEY",

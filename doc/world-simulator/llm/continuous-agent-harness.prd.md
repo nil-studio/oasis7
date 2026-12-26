@@ -23,7 +23,7 @@ world-simulator 仍保留 `AgentRunner::tick` 的同步 simulator 基线；但�
 
 | 能力 | current | partial | target | proven 条件 | 当前证据/限制 |
 | --- | --- | --- | --- | --- | --- |
-| cognition loop | simulator `AgentRunner::tick` 仍同步调用 `AgentBehavior::decide`；native runtime-live 的 Builtin/ProviderBacked 由共同 `AsyncAgentRunner` 驱动，等待 provider 时 world 可继续推进 | 完整 paired scheduler/MVCC、remote provider、restart/reconnect proof 仍缺失 | 可独立推进世界的异步 turn 协议 | 等待 provider 时世界与其他 Agent 仍按 runtime 合同推进，且 turn 结果可关联 | `crates/oasis7_runtime_host/src/agent_execution/runner.rs`、`crates/oasis7_runtime_host/src/agent_execution/async_agent_runner.rs`、`crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/llm_sidecar_async.rs` |
+| cognition loop | simulator `AgentRunner::tick` 仍同步调用 `AgentBehavior::decide`；native runtime-live 的 Builtin/ProviderBacked 由共同 `AsyncAgentRunner` 驱动，等待 provider 时 world 可继续推进 | 完整 paired scheduler/MVCC、remote provider、restart/reconnect proof 仍缺失 | 可独立推进世界的异步 turn 协议 | 等待 provider 时世界与其他 Agent 仍按 runtime 合同推进，且 turn 结果可关联 | `crates/oasis7_runtime_host/src/agent_execution/runner.rs`、`crates/oasis7_runtime_host/src/agent_execution/async_agent_runner.rs`、`crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_async.rs` |
 | provider boundary | `DecisionProvider`、Mock/loopback 和 typed DTO 存在；native runtime-live Builtin/ProviderBacked 共用 `AsyncAgentRunner`、request context 与反馈 handoff | provider-specific behavior equivalence、real paired lifecycle、restart/reconnect proof 尚未完成 | 两者均实现同一 Harness lifecycle 和错误合同 | 同一 fixture 下 request、failure、feedback、memory 语义等价 | `decision-provider-contract.*` 已冻结 advisory/provider 与 runtime authority 边界；deterministic loopback 只支持合同验收，不是 real-provider proof |
 | identity/idempotency | target adapter/loopback 可观察到 host-issued session/turn/request identity 与 canonical digest；legacy lane 仍较弱 | production paired HTTP、restart/rebind/reorg 下的 identity continuity 与完整 proof 缺失 | Session/Turn/DecisionRequest identity 与 canonical digest 绑定 | retry 保持同 key；新 turn、观察或 authority 输入必得新 key；collision fail closed | local bridge 已从 timeout-independent legacy DTO 计算 invocation key，并在 `H_v1` 派生前移除 `timeout_budget_ms`；host ProviderBacked adapter 已传递完整 outer V1 context/response lineage，Mock harness 有对应 proof。真实 HTTP/loopback outer V1 wire mapping、paired production artifact 与 restart/rebind continuity 尚未证明，仍保持 `partial`/no-production-proof |
 | concurrency | 单一同步 runner 的调用序列隐含串行 | sidecar 有 pending/mailbox 状态 | 每个 Agent 至多一个 in-flight turn；不同 Agent 可并行 | 并发/重入 fixture 无双 provider call、双 action 或反馈串线 | 单 Agent 的隐含串行不等于跨 adapter 的协议保证 |
@@ -487,6 +487,15 @@ world-fact provenance。上述 policy 是 Agent-private P0 gate，不等于 Goal
 `memory_scope_alias_used`；旧 DTO 的 summary 必须为非空字符串。target lane 不接受该 alias，
 必须返回 `memory_scope_denied`；空 tags 仍允许，但空 tag element 必须返回 `memory_tag_invalid`。
 只有显式 future authority/feature gate 才可开启 `agent_private_long_term`，仍不属于 P0 target。
+
+<a id="operational-doctrine-cards-v1"></a>
+### 8.1 老兵历练作战教条卡与癖好取舍（`OperationalDoctrineCardV1`）（目标设计，当前实现状态：未实现）
+
+在不突破本节 `4096 bytes` 规范化记忆配额、不增加额外唤醒节拍且不开放自由黑盒长期记忆的前提下，未来受治理 `feature gate` 可将老兵机体的累计服役履历固化为至多 `6` 槽结构化**作战教条卡（`OperationalDoctrineCardV1`）**，让服役 3–14 天的老兵产生可感知、可调教的策略性格差异：
+
+- **确定性回执触发与正负癖好成对绑定**：单张卡片上限 `<= 384 UTF-8 bytes`，仅在当前 `owner_generation` 内累计达成确定性权威里程碑 receipt（如连续历经 `>= 3` 场 `CrisisInstanceV2` 空间风暴安全止损、完成 `>= 5` 次跨站阈值接力或 `>= 3` 处 `BeltSurveySiteV1` 深层勘探）后方可提请固化。每张教条卡必须成对声明一项**默认战术偏好**与一项**真实机会成本癖好**（例如 `StormHardenedHauler`：风暴预警 `lead_ticks` 内自动预留 `+15%` 应急电力护栏，代价是主动放弃满载冲刺批；`FrugalSmelterVeteran`：优先选择健康区间进站保养与副产/残余捕集姿态，代价是推迟短窗高热超频；`FrontierScoutInstinct`：`SensorPack` 剩余次数 `>= 2` 时优先探查相邻未揭晓异象，代价是降低普通碎块重复采掘权重）。
+- **零越权节拍公平与玩家显式开关**：教条卡仅参与 Harness 侧同快照候选动作排序与 `StandingPolicy` 缺省平局决胜（纳入 `MemoryContextSnapshot` digest），**严禁换取额外 `action_slot`、更高唤醒频率、隐藏产率数值加成或绕过 Runtime 权限/资源预检**。玩家可在策略面板对每张卡片显式执行固定（`pin`）、静默（`mute`）或退役替换（`retire`），与一次性聊天及未提交自由文本草稿严格区分。
+- **`owner_generation` 隔离与审计历史保留**：机体发生转让、释放回收或 `owner_generation` 轮换时，前任主人的活跃教条开关与私有策略偏好立即清空冻结（新任主人不继承前任私有配置，也不自动恢复前任未决请求），仅脱敏的历史服役里程碑铭牌按追加写 provenance 保留可查。
 
 ## 9. Goal 与 continuation 边界
 

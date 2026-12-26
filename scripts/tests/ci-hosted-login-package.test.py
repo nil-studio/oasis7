@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci-hosted-login-package.py"
 SOURCE = "a" * 40
-NAMES = ("bin/oasis7_game_launcher_v3", "bin/oasis7_service_gateway")
+NAMES = ("bin/oasis7_game_launcher_v3", "bin/oasis7_session_worker")
 BRIDGE = "pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
 
 
@@ -44,10 +44,10 @@ class PackageTest(unittest.TestCase):
             path.chmod(0o755)
         (self.native / "BUILDINFO").write_text(
             f"git_sha={SOURCE}\nprofile=release\ntarget=x86_64-unknown-linux-gnu\n"
-            f"binary={NAMES[0]}\nservice_gateway={NAMES[1]}\nweb=web/\n")
+            f"binary={NAMES[0]}\nsession_worker={NAMES[1]}\nweb=web/\n")
         (self.native / "SHA256SUMS").write_text("".join(
             f"{hashlib.sha256((self.native / name).read_bytes()).hexdigest()}  {name}\n" for name in NAMES))
-        self.gateway_digest = hashlib.sha256((self.native / NAMES[1]).read_bytes()).hexdigest()
+        self.worker_digest = hashlib.sha256((self.native / NAMES[1]).read_bytes()).hexdigest()
         self.make_stages()
 
     def run_cli(self, *args):
@@ -68,7 +68,7 @@ class PackageTest(unittest.TestCase):
 
     def assemble(self, source=SOURCE, *extra):
         return self.run_cli("assemble", self.root, source, "release",
-                            "--service-gateway-sha256", self.gateway_digest, *extra)
+                            "--session-worker-sha256", self.worker_digest, *extra)
 
     def test_canonical_only_accepts_complete_package(self):
         result = self.assemble()
@@ -115,38 +115,54 @@ class PackageTest(unittest.TestCase):
         self.make_stages()
         self.assert_rejected("native stage contains an unexpected entry: bin/oasis7_viewer_live")
 
-    def test_archived_layout_verifies_original_receipts_without_gateway_pin(self):
+    def test_archived_layout_rejected_without_worker_pin(self):
         archived = "bin/oasis7_local_server"
         (self.native / NAMES[1]).rename(self.native / archived)
         for name in ("BUILDINFO", "SHA256SUMS"):
             path = self.native / name
-            path.write_text(path.read_text().replace("service_gateway", "local_server"))
+            path.write_text(path.read_text().replace("session_worker", "local_server"))
         self.make_stages()
         result = self.run_cli("assemble", self.root, SOURCE, "release")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.root / "hosted-login" / archived).is_file())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("expected a worker producer SHA-256", result.stderr)
+        self.assertFalse((self.root / "hosted-login").exists())
 
-    def test_gateway_layout_rejects_local_server_replacement(self):
+    def test_rejects_retired_gateway_alongside_worker(self):
+        (self.native / "bin/oasis7_service_gateway").write_bytes(b"retired")
+        self.make_stages()
+        self.assert_rejected("native stage contains an unexpected entry: bin/oasis7_service_gateway")
+
+    def test_rejects_privileged_worker_before_extracting(self):
+        (self.native / NAMES[1]).chmod(0o4755)
+        self.make_stages()
+        self.assert_rejected("unsafe native executable permissions")
+
+    def test_rejects_writable_worker(self):
+        (self.native / NAMES[1]).chmod(0o777)
+        self.make_stages()
+        self.assert_rejected("must be an executable x86-64 ELF")
+
+    def test_worker_layout_rejects_local_server_replacement(self):
         (self.native / NAMES[1]).rename(self.native / "bin/oasis7_local_server")
         self.make_stages()
         self.assert_rejected("native stage contains an unexpected entry: bin/oasis7_local_server")
 
-    def test_gateway_layout_rejects_mixed_executables(self):
+    def test_worker_layout_rejects_mixed_executables(self):
         (self.native / "bin/oasis7_local_server").write_bytes((self.native / NAMES[1]).read_bytes())
         self.make_stages()
         self.assert_rejected("native stage contains an unexpected entry: bin/oasis7_local_server")
 
-    def test_gateway_digest_rejects_resealed_replacement(self):
+    def test_worker_digest_rejects_resealed_replacement(self):
         with (self.native / NAMES[1]).open("ab") as binary:
             binary.write(b"replacement")
         (self.native / "SHA256SUMS").write_text("".join(
             f"{hashlib.sha256((self.native / name).read_bytes()).hexdigest()}  {name}\n" for name in NAMES))
         self.make_stages()
-        self.assert_rejected("gateway differs from the tested producer executable")
+        self.assert_rejected("worker differs from the tested producer executable")
 
-    def test_missing_gateway_pin_never_selects_archived_layout(self):
-        self.gateway_digest = ""
-        self.assert_rejected("expected a gateway producer SHA-256")
+    def test_missing_worker_pin_never_selects_archived_layout(self):
+        self.worker_digest = ""
+        self.assert_rejected("expected a worker producer SHA-256")
 
     def test_valid_same_source_package(self):
         result = self.assemble()

@@ -1202,7 +1202,7 @@ assert provenance["source"]["treeClean"] is True
 assert provenance["build"]["profile"] == "debug"
 assert provenance["build"]["features"] == [
     "oasis7_provider_tools/test_tier_required",
-    "oasis7_legacy_viewer_host/test_tier_required",
+    "oasis7_runtime_host/test_tier_required",
 ]
 assert provenance["build"]["command"][:4] == ["oasis7_cargo_dev", "build", "-p", "oasis7_provider_tools"]
 assert provenance["build"]["toolchain"]["rustcVersion"] == "fixture-rustc"
@@ -1211,7 +1211,7 @@ assert provenance["status"] == "verified"
 assert set(provenance["binaries"]) == {
     "oasis7_game_launcher",
     "oasis7_llm_provider_probe",
-    "oasis7_service_gateway",
+    "oasis7_session_worker",
 }
 for entry in provenance["binaries"].values():
     assert len(entry["sha256"]) == 64

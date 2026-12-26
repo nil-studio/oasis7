@@ -19,3 +19,8 @@ pub mod paid_gameplay {
         PreparedPaidSessionRegistration,
     };
 }
+
+mod factory_history;
+#[cfg(target_os = "linux")]
+pub mod local_archive;
+pub use factory_history::FactoryHistory;

@@ -139,6 +139,17 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。原个人合同 v1 的
 
 本节的正向采用、全消费者隔离、原程序路由及完整来源分别由 [REP09–REP13](../../testing/manual/contextual-reputation-acceptance.manual.md#rep09-all-subjects)验证；单独通过 v1 的 REP01–REP08 不代表后继完整合同通过。
 
+<a id="three-track-merit-reputation-and-anti-wash"></a>
+### 5.5 最小实质履约防刷门槛与三条正交实绩声誉轨（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905; O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e。针对 §5.2 静态算例显式指出的“`1` 单位微额交换也可计分、需进一步反刷平衡”缺口，以及中后期专精分工缺少可读履历区分的问题，在严守**零全局唯一总分、不可转让、不可买卖**红线的前提下冻结以下演进契约：
+
+1. **`agent_acquisition` 最小实质净履约防刷升级**：在规则版本门控下，计入扩槽资格的 `immediate_exchange_v2` 双腿交换除满足独立责任 principal 与零共享 `source_owner` 外，按单一资源品类先抵消同窗口 `(A, B)` 同品类返还与闭环回流对冲量后，双方各自的**净流出对价腿工业工时当量 `min(V_out(A -> B), V_out(B -> A))`** 均须达到已公布门槛 `min_substantive_exchange_work_units`（保障金属换 `Data` 等大额等价异种双腿贸易正常达标，同时封堵 `5 × 1` 微额互刷、单边象征回腿与原路退回对倒刷槽）；并将已结算的受治理区域特许采购契约（`SC-31`）与免陪审快速走廊（`CorridorTemplateV1`）达标检查点纳入并列合规实绩源，保障独狼与异步协作玩家均无需靠找人刷单扩编舰队。
+2. **三条正交、有界窗口衰减的专精实绩声誉轨**：均仅从各自领域已提交权威 receipt 只读派生（窗口 `H_track` 内按实展示履约计数与违约/补救明细，互不折算相加，不转授政治票权或战力）：
+   - **走廊履约可靠度（`CorridorReliability`）**：仅聚合 `CorridorTemplateV1`、持续服务检查点与托管信标的按期净交付批次、风暴不可抗力中立结清与违约赔付记录，供跨玩家挑选低质押走廊伙伴只读参考；
+   - **边疆勘探实用度（`FrontierSurveyUtility`）**：仅聚合首发深勘 `BeltSurveySiteV1` 后被实际采掘/微仓锚定消费的 `PioneerWindowV1` 及达成准入的 `duo-expedition-rd-preset-v1` 联合蓝图印记，供科考合研寻伴只读参考；
+   - **风暴守望护航度（`CrisisSteward`）**：仅聚合 `CrisisInstanceV2` 空间风暴窗口内的紧急信标补给、公共 `MicroDepot` 护航消费回响与灾后设施修复回执，供区域紧急保供机会认领只读参考。
+
 <a id="contextual-reputation-policy-done"></a>
 ## 6. 专业验收与证据边界
 

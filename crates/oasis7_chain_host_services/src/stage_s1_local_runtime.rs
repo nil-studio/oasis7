@@ -249,8 +249,14 @@ pub fn run_stage_s1_local<T>(
         signer: config.signer,
         timeout: Duration::from_secs(12),
     };
-    host.with_local_gateway(factory, gateway, &mut work, &mut ctx, run)
-        .map_err(|e| LocalServerError::Other(format!("local gateway startup: {e:?}")))
+    let result = host
+        .with_local_gateway(factory, gateway, &mut work, &mut ctx, run)
+        .map_err(|e| LocalServerError::Other(format!("local gateway startup: {e:?}")))?;
+    if !host.owner.writer.is_poisoned() && !ctx.is_poisoned() {
+        host.checkpoint_local(&mut work, factory().original, &mut ctx)
+            .map_err(|e| LocalServerError::Other(format!("local shutdown checkpoint: {e}")))?;
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

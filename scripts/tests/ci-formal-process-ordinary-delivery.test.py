@@ -95,14 +95,14 @@ class _ArtifactDeliveryFixture:
         self.config.write_text('{}')
         self.plan = complete_partition_selection() | dict(
             ordinary_artifact_delivery_version=1,
-            oasis7_required_packages=['oasis7', 'oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_legacy_viewer_host', 'oasis7_viewer_runtime'])
+            oasis7_required_packages=['oasis7', 'oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_runtime_host', 'oasis7_viewer_runtime'])
         self.manifest = complete_partition_manifest(self.plan)
         self.manifest['binaries']['viewer-component'] = dict(
             package='oasis7_viewer_runtime', target='oasis7_viewer_runtime', target_kind=['lib'],
             variant='required', ordinary=True, tests=['viewer_behavior'], ignored_tests=[], cwd='.')
-        self.manifest['binaries']['legacy-viewer-host'] = dict(
-            package='oasis7_legacy_viewer_host', target='oasis7_legacy_viewer_host', target_kind=['lib'],
-            variant='required', ordinary=True, tests=['legacy_viewer_behavior'], ignored_tests=[], cwd='.')
+        self.manifest['binaries']['runtime-host'] = dict(
+            package='oasis7_runtime_host', target='oasis7_runtime_host', target_kind=['lib'],
+            variant='required', ordinary=True, tests=['session_behavior'], ignored_tests=[], cwd='.')
         self.manifest['binaries']['viewer'] = dict(test=False, ordinary=False, tests=[], ignored_tests=[])
         self.manifest['binaries']['required-executable-helper'] = dict(test=False, ordinary=False, tests=[], ignored_tests=[])
         for name, entry in self.manifest['binaries'].items():
@@ -856,7 +856,7 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         self.assertIn('oasis7_local_server', req_cmd)
         self.assertNotIn('--no-run', req_cmd)
         snap_cmd = next(args for name, args, _ in batched if name == 'viewer-snapshot-tests')
-        self.assertEqual(snap_cmd[snap_cmd.index('-p') + 1], 'oasis7_legacy_viewer_host')
+        self.assertEqual(snap_cmd[snap_cmd.index('-p') + 1], 'oasis7_runtime_host')
         self.assertNotIn('--features', snap_cmd)
 
         # Package-qualified features from fast plans (main-fast / pr-fast) must also batch.
@@ -1268,7 +1268,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     else logical_var
                 )
                 cases = (
-                    snapshot_min if (pkg == 'oasis7_legacy_viewer_host' and kind == 'lib' and logical_var == 'required')
+                    snapshot_min if (pkg == 'oasis7_runtime_host' and kind == 'lib' and logical_var == 'required')
                     else [f'snapshot_progress::{c}' for c in ('a', 'b', 'c')] if logical_var == 'viewer-snapshot-tests'
                     else [f'{tgt}_c_{i}' for i in range(5)]
                 )
@@ -1285,7 +1285,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
             }
             if full_tier:
                 binaries['viewer-snapshot-tests'] = {
-                    'package': 'oasis7_legacy_viewer_host', 'target': 'oasis7_legacy_viewer_host',
+                    'package': 'oasis7_runtime_host', 'target': 'oasis7_runtime_host',
                     'target_kind': ['lib'], 'variant': 'viewer-snapshot-tests', 'ordinary': False, 'test': True,
                     'default_features': True, 'features': [], 'tests': ['snapshot_progress::case_0'], 'ignored_tests': [],
                 }
@@ -1745,7 +1745,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
             'execution_profile': 'pr-fast',
             'scope': 'targeted',
             'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
-            'oasis7_required_packages': ['oasis7_runtime', 'oasis7_legacy_viewer_host'],
+            'oasis7_required_packages': ['oasis7_runtime', 'oasis7_runtime_host'],
             'oasis7_required_wasm_packages': [],
             'test_policy_changed': True,
             'test_policy_paths': ['crates/oasis7_runtime/src/tests.rs'],
@@ -1772,7 +1772,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                 'candidate_container_eligible': True,
                 'build_container_eligible': True,
                 'host_docker_partitions': [],
-                'selected_packages': ['oasis7_legacy_viewer_host', 'oasis7_runtime'],
+                'selected_packages': ['oasis7_runtime', 'oasis7_runtime_host'],
                 'artifact_partitions': ['native-0', 'native-1', 'native-2', 'native-3'],
                 'partitions': ['native-0', 'native-1', 'native-2', 'native-3'],
                 'logical_harness_aliases': {'oasis7_runtime': 'oasis7-runtime-lib'},
@@ -1790,9 +1790,9 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
         self.assertIn('oasis7_runtime/test_tier_required', feats)
         self.assertNotIn('oasis7_runtime/test_tier_full', feats)
         self.assertNotIn('oasis7_runtime/wasmtime', feats)
-        self.assertIn('oasis7_legacy_viewer_host/test_tier_required', feats)
-        self.assertNotIn('oasis7_legacy_viewer_host/test_tier_full', feats)
-        self.assertNotIn('oasis7_legacy_viewer_host/viewer_live_integration', feats)
+        self.assertIn('oasis7_runtime_host/test_tier_required', feats)
+        self.assertNotIn('oasis7_runtime_host/test_tier_full', feats)
+        self.assertNotIn('oasis7_runtime_host/viewer_live_integration', feats)
         # Scale risk supplement remains intact instead of being dropped as "already expanded".
         self.assertEqual(
             artifacts.ordinary_risk_supplements(base_plan),

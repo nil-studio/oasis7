@@ -212,7 +212,7 @@ if ! grep -Fq 'src="./viewer.js"' "$BUNDLE_DIR/web/index.html"; then
   exit 1
 fi
 
-for name in oasis7_viewer_live oasis7_viewer_live.exe oasis7_web_launcher oasis7_web_launcher.exe; do
+for name in oasis7_viewer_live oasis7_viewer_live.exe oasis7_web_launcher oasis7_web_launcher.exe oasis7_service_gateway oasis7_service_gateway.exe; do
   if [[ -e "$BUNDLE_DIR/bin/$name" || -L "$BUNDLE_DIR/bin/$name" ]]; then
     echo "error: release bundle contains retired native entrypoint: $name" >&2
     exit 1
@@ -221,18 +221,18 @@ done
 
 server_mode="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["serverMode"])' "$BUNDLE_DIR/.oasis7-bundle-manifest.json")"
 case "$PLATFORM:$server_mode" in
-  linux-x64:managed) gateway="" ;;
-  windows-x64:combined) gateway=oasis7_service_gateway.exe ;;
-  *:combined) gateway=oasis7_service_gateway ;;
+  linux-x64:managed) worker="" ;;
+  windows-x64:combined) worker=oasis7_session_worker.exe ;;
+  *:combined) worker=oasis7_session_worker ;;
   *) echo "error: invalid server mode for $PLATFORM: $server_mode" >&2; exit 1 ;;
 esac
-for name in oasis7_service_gateway oasis7_service_gateway.exe; do
+for name in oasis7_session_worker oasis7_session_worker.exe; do
   path="$BUNDLE_DIR/bin/$name"
-  if [[ -L "$path" || ( "$gateway" != "$name" && -e "$path" ) ]]; then
-    echo "error: unexpected service gateway: $name" >&2
+  if [[ -L "$path" || ( "$worker" != "$name" && -e "$path" ) ]]; then
+    echo "error: unexpected session worker: $name" >&2
     exit 1
   fi
-  if [[ "$gateway" == "$name" ]]; then
+  if [[ "$worker" == "$name" ]]; then
     require_path "$path" file
     if [[ "$PLATFORM" != windows-x64 ]]; then require_path "$path" executable; fi
   fi
@@ -259,7 +259,7 @@ case "$PLATFORM" in
     if [[ "$PLATFORM" == "macos-arm64" ]]; then
       require_macos_arm64 "$BUNDLE_DIR/bin/oasis7_chain_runtime" "runtime"
       require_macos_arm64 "$BUNDLE_DIR/bin/oasis7_local_server" "local server"
-      require_macos_arm64 "$BUNDLE_DIR/bin/oasis7_service_gateway" "service gateway"
+      require_macos_arm64 "$BUNDLE_DIR/bin/oasis7_session_worker" "session worker"
     fi
     ;;
   windows-x64)

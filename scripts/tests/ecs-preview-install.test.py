@@ -143,7 +143,7 @@ class SignedVerifierTests(unittest.TestCase):
     def test_running_viewer_requires_the_selected_binary_and_viewer_role(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            executable = root / "bin/oasis7_service_gateway"
+            executable = root / "bin/oasis7_session_worker"
             executable.parent.mkdir()
             executable.write_bytes(b"approved server")
             proc = root / "proc"
@@ -152,14 +152,14 @@ class SignedVerifierTests(unittest.TestCase):
             child = process / "exe"
             child.write_bytes(executable.read_bytes())
             with patch.object(self.verifier, "descendants", return_value={1, 2, 3}):
-                for profile in (b"--profile=local", b"--profile=node", b"diagnose", b"--profile=viewer"):
-                    (process / "cmdline").write_bytes(b"service-gateway\0" + profile + b"\0")
-                    with self.assertRaisesRegex(ValueError, "service gateway child"):
+                for profile in (b"--profile=local", b"--profile=node", b"diagnose", b"connect", b"--profile=viewer"):
+                    (process / "cmdline").write_bytes(b"session-worker\0" + profile + b"\0")
+                    with self.assertRaisesRegex(ValueError, "session worker child"):
                         self.verifier.verify_viewer_child(root, 1, proc)
-                (process / "cmdline").write_bytes(b"service-gateway\0connect\0flags\0")
+                (process / "cmdline").write_bytes(b"session-worker\0--supervised\0--bind\0localhost\0")
                 self.verifier.verify_viewer_child(root, 1, proc)
                 child.write_bytes(b"foreign server")
-                with self.assertRaisesRegex(ValueError, "service gateway child"):
+                with self.assertRaisesRegex(ValueError, "session worker child"):
                     self.verifier.verify_viewer_child(root, 1, proc)
 
     def test_cli_stdout_is_json_even_when_real_skill_helper_logs(self):

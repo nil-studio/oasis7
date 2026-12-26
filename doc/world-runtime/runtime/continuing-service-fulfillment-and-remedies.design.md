@@ -32,6 +32,7 @@
 | [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 重连同源区分已做/未满足/待裁/待付款及可做下一步 | [结果与来源读取](#service-read) | Service/API/Viewer/Agent 与情境来源 consumer | 不用投影或声誉改写原责任 |
 | [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 与共同形成同根激活完整服务，报价/接受待校验无业务效果 | [激活接缝][r25] | CR001 不可变条款/所有必需接受与 family handoff | 不重复定义 CR001 签署/一般形成状态机 |
 | [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 运输的当前路线/容量、真实托管/货权、部分交付/损耗和安全返程逐原件区分；资金与cargo一次结算 | [运输与托管][r26] | 原物流/custody/terminal writer及跨区结算authority | arrival、运费或解除价款hold不代替交付/货权或真实返还 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 双边 `2..=4` 检查点 `CorridorTemplateV1` 免随机 panel 预锁，按供电或终端入库回执及风暴不可抗力谓词自动比例结清 | [快速走廊确定性结算](#corridor-template-execution) | [快速走廊玩法条款](../../game/gameplay/gameplay-continuing-service-fulfillment-and-remedies-contract.prd.md#corridor-auto-settlement-tier)、原物流终端与 `CrisisInstanceV2` 记录 | 目标设计未实现；多方不可分协作或主观维修争议仍走完整本地复核 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -57,6 +58,11 @@
 服务绑定只给原域一份 ServiceWorkBindingV1：原 agreement/slot/range、精确工作 plan、当前主体/资产 grant、资源目的、时间和唯一 source-use identity。原域仍验证本来所有前置，包括 builder/owner、产品/配方/许可、位置、容量和当前受保护工作。目标受权维护 adapter 可以消费资产 owner 的明确狭义维修权限；不能通过伪造 builder、放开整个旧 native action 或管理员补事件绕过原前置。未具备该 adapter 时明确 unavailable。
 
 源索引是同一根的受验证派生事实。按 agreement/party/asset/work/original effect 有界查完整集合；不全仓扫描合同、不把未读页当空。自由消息、LLM 解释、链外付款、当前余额和一个 event ID 均不单独证明履行、责任、权限或结果完整性。
+
+<a id="corridor-template-execution"></a>
+### 4.1 免陪审团快速走廊档位（`CorridorTemplateV1`）确定性结算边界（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。承接 [REQ-WR-CR-002][r12] 与[免陪审团快速供能/物流走廊玩法条款](../../game/gameplay/gameplay-continuing-service-fulfillment-and-remedies-contract.prd.md#corridor-auto-settlement-tier)：当 `ServiceTerms` 采用受限 schema `CorridorTemplateV1`（仅限 2 名独立 principal、`2..=4` 个非重叠检查点、标的类型限定为共址 `Electricity` 交付或指定边 `TransferMaterial` 终端接收回执、单位抵押 `c_i <= ceil(p_i * 2500 / 10000)`）时，实例免除 `local-service.review` 管辖 artifact 与 64 人随机抽签前置；每个检查点仅消费匹配的 `ServiceWorkBindingV1` 物理终端回执自动比例结算价款与解押，并在 `due_at_i + Q` 按接收端失权/满仓阻塞或重叠 `CrisisInstanceV2` 权威不可抗力记录执行确定性中立双退或封顶定额赔付，输出的 `ServiceOutcomeSourceV1` 显式标记 `resolution_mode = deterministic_corridor_auto` 供下游声誉轨只读消费。
 
 ## 5. 关键运行流程
 
@@ -404,6 +410,7 @@ confirmed_unpaid 是已经成立而尚未支付的原债权，不是新贷款。
 | [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [结果与来源读取](#service-read) | 三表面同源、有效责任/付款/当前scope与受众准确 | [CSF-06][r16]；原方/后继/旁观者与真实用户解释 | 来源投影、当前权限及玩家对下一步的独立复述 | 无玩家/正式UI/API运行不能宣称体验完成 |
 | [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [激活接缝][r25] | 完整共同形成同原L2调用激活，无未绑定费用/义务 | [CSF-04][r14]；精确条款/所有必需方、漂移/缺资金、成功及重放 | family/common原件、完整graph、唯一activation | 不代替CR001独立方法或原governance激活 |
 | [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [运输与托管][r26] | 真实cargo守恒、接收/货权与资金分层，部分履行/损耗/返程不免费回滚 | [CSF-01][r15]；固定真实运输adapter/route/仓储/terminal，按2.2独立核物理和资金，联动同手册CSF-02原取消/返程对照 | 原lot/route/custody/title/terminal receipts、单位账与价款/fee差分 | 原物理能力、正式跨区运行与故障域未执行不能由静态例代签 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [快速走廊确定性结算](#corridor-template-execution) | `CorridorTemplateV1` 免陪审团激活、终端入库比例分账、风暴/接收阻塞中立双退与封顶保证金赔付守恒 | 扩展 [CSF-01][r15] 与 [CSF-05](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-05-budgets) 验证物流/供电快速走廊三分支（足额、风暴豁免、缺供定额赔付）及重放幂等 | 走廊终端关联回执、双边 hold 结清差分与 `ServiceOutcomeSourceV1` 输出 | 目标设计未实现；不代签多方自定义维修/协作争议裁决 |
 
 <a id="service-read"></a>
 ### 11.2 ServiceOutcomeSourceV1 与恢复后的表面

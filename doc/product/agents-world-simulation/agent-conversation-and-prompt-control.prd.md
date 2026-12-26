@@ -48,7 +48,7 @@
 
 - 玩家可以在受支持的 surface 中查看、选择、编辑或填充可用预设，再决定是否发送；填充只改变草稿，不等于已经发送、应用或持久化。
 - 会话内预设、客户端草稿与权威 Agent profile 是不同状态。surface 必须让玩家能够分辨当前内容来自默认值、当前生效值、本地草稿还是已存在的 override。
-- 预设是否跨会话保存、由谁提供以及是否可共享，由当前专业 authority 决定；产品层不承诺本地或服务端持久化。
+- 预设是否跨会话保存、由谁提供以及是否可共享，由当前专业 authority 决定；产品层不承诺本地或服务端持久化。面向中长期服役机体的结构化作战教条卡开关（如 [`OperationalDoctrineCardV1`](../../world-simulator/llm/continuous-agent-harness.prd.md#operational-doctrine-cards-v1) 的 `pin / mute / retire`，目标设计未实现）属于独立于一次性对话和自由文本草稿的受控配置槽，同样服从 §2.5“控制权/代际丢失优先于值变化”的隔离规则，不跨 owner 泄露或重放旧偏好。
 
 ### 2.3 Agent Prompt 与目标调整
 

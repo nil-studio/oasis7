@@ -252,7 +252,7 @@ build_oasis7_viewer_binary() {
   local features="$1"
   local viewer_manifest viewer_binary
   viewer_manifest="$(mktemp)"
-  if run_cargo build -p oasis7_chain_runtime -p oasis7_legacy_viewer_host --bin oasis7_service_gateway \
+  if run_cargo build -p oasis7_chain_runtime -p oasis7_runtime_host --bin oasis7_session_worker \
     --features "$features" --message-format=json > "$viewer_manifest"; then
     :
   else
@@ -267,7 +267,7 @@ for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
     if not line.startswith('{'):
         continue
     value = json.loads(line)
-    if value.get('reason') == 'compiler-artifact' and value.get('target', {}).get('name') == 'oasis7_service_gateway' and value.get('executable'):
+    if value.get('reason') == 'compiler-artifact' and value.get('target', {}).get('name') == 'oasis7_session_worker' and value.get('executable'):
         artifacts.append(value['executable'])
 assert len(artifacts) == 1, artifacts
 assert pathlib.Path(artifacts[0]).is_file(), artifacts
@@ -2407,7 +2407,7 @@ run_full_required_superset() {
   run_oasis7_required_tier_clippy
   run_cargo check -p oasis7_launcher_backend --no-default-features --all-targets --locked
   run_oasis7_required_tier_tests
-  run_cargo test -p oasis7_legacy_viewer_host --lib snapshot_progress::
+  run_cargo test -p oasis7_runtime_host --lib snapshot_progress::
   run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
   run_scenario_regression_tests
   run_group consensus
@@ -2676,7 +2676,7 @@ run_group() {
           run_oasis7_required_clippy_for_group oasis7_required
           run_oasis7_required_tier_tests
           if [[ -z "${OASIS7_CI_TEST_BUNDLE:-}" && -z "${required_plan:-}" ]]; then
-            run_cargo test -p oasis7_legacy_viewer_host --lib snapshot_progress::
+            run_cargo test -p oasis7_runtime_host --lib snapshot_progress::
             run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
           fi
           ;;

@@ -69,9 +69,9 @@ class ViewerRuntimeBoundaryTests(unittest.TestCase):
             ("oasis7_game_client", None, 'cfg(windows)', True),
             ("tungstenite", None, None, False),
             ("oasis7_runtime_host", "build", "cfg(windows)", False),
-            ("oasis7_legacy_viewer_host", None, "cfg(target_arch = \"wasm32\")", True),
+            ("oasis7_runtime_host", None, "cfg(target_arch = \"wasm32\")", True),
         ]:
-            with self.subTest(backend=backend):
+            with self.subTest(backend=backend, kind=kind, target=target):
                 edge = dict(name=backend, rename="alias", kind=kind, target=target, optional=optional)
                 packages = [
                     dict(name=root, dependencies=[dict(name=middle, kind=None)]),

@@ -1,6 +1,6 @@
 //! Real provider Wait checkpoint, canonical selection, ResumeWake and Act closure.
 use super::*;
-use oasis7_legacy_viewer_host::viewer::{
+use oasis7_runtime_host::viewer::{
     ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
 };
 use oasis7_simulator::WorldScenario;
@@ -287,7 +287,7 @@ pub(super) fn verify_wait_wake(public_client: &RemoteWorldServiceClient) {
             }
             break;
         }
-        use oasis7_legacy_viewer_host::viewer::{
+        use oasis7_runtime_host::viewer::{
             CollectDataCommand, CollectDataRequest, sign_collect_data_auth_proof,
         };
         let owner = &client.config().read_private_key_hex;

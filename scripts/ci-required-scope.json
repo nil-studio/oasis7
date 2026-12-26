@@ -193,7 +193,7 @@
   },
   "snapshot_regression_owners": {
     "snapshot-tests": "oasis7",
-    "viewer-snapshot-tests": "oasis7_legacy_viewer_host"
+    "viewer-snapshot-tests": "oasis7_runtime_host"
   },
   "artifact_build_contracts": {
     "viewer_binary": {
@@ -233,7 +233,7 @@
   "ordinary_artifact_delivery_version": 2,
   "ordinary_artifact_isolated_packages": [
     "oasis7_launcher_backend",
-    "oasis7_legacy_viewer_host",
+    "oasis7_runtime_host",
     "oasis7_world_service",
     "scenario_test_runner"
   ],
@@ -280,7 +280,7 @@
     "oasis7",
     "oasis7_chain_runtime",
     "oasis7_launcher_backend",
-    "oasis7_legacy_viewer_host",
+    "oasis7_runtime_host",
     "oasis7_simulator"
   ],
   "distfs_clippy_contract_version": 1,
@@ -347,10 +347,10 @@
     }
   ],
   "ordinary_fast_targets": {
-    "legacy-viewer-host-lib": {
-      "package": "oasis7_legacy_viewer_host",
+    "runtime-host-lib": {
+      "package": "oasis7_runtime_host",
       "target_kind": "lib",
-      "target_name": "oasis7_legacy_viewer_host",
+      "target_name": "oasis7_runtime_host",
       "default_features": true,
       "features": [],
       "cases": [
@@ -1091,7 +1091,6 @@
     "oasis7_chain_runtime",
     "oasis7_chain_node_ops",
     "oasis7_chain_host_services",
-    "oasis7_legacy_viewer_host",
     "oasis7_executable_image",
     "oasis7_client_cli",
     "oasis7_client_dev_test_tools",
@@ -2943,9 +2942,6 @@
       "ordinary_package": true,
       "no_default_features_production_check": true
     },
-    "oasis7_legacy_viewer_host": {
-      "ordinary_package": true
-    },
     "oasis7_local_signer": {
       "ordinary_package": false,
       "support_profile": {
@@ -3479,9 +3475,6 @@
       "oasis7_required",
       "formal_process"
     ],
-    "oasis7_legacy_viewer_host": [
-      "oasis7_required"
-    ],
     "oasis7_client_cli": [
       "oasis7_required"
     ],
@@ -3605,7 +3598,7 @@
     ],
     "oasis7_agent_api": [
       "crates/oasis7_game_client/src/game_read_api*.rs",
-      "crates/oasis7_legacy_viewer_host/src/game_read_api*.rs",
+      "crates/oasis7_runtime_host/src/game_read_api*.rs",
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json",
       "fixtures/action_serde_v2/**"
     ],
@@ -4600,7 +4593,7 @@
     {
       "match": [
         "crates/oasis7_game_client/src/game_read_api*.rs",
-        "crates/oasis7_legacy_viewer_host/src/game_read_api*.rs",
+        "crates/oasis7_runtime_host/src/game_read_api*.rs",
         "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
       ],
       "groups": [

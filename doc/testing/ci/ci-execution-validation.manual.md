@@ -12,7 +12,7 @@
   - 运行时：`crates/oasis7_runtime/src/tests/*.rs`；状态/快照纯值与稀疏投影归 `crates/oasis7_world_state`，服务 DTO/具体 codec/证明适配归 `crates/oasis7_world_projection`。required Rust 测试必须实际执行两个新包的 lib harness，Runtime 的恢复、rollback、retention 与 Service 的 public/owner/delegate/撤权回归继续保留。
   - 模拟器：`crates/oasis7_simulator`（原 `crates/oasis7/src/simulator/tests/*.rs` 历史基线已拆出）
   - LLM 行为：`crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests_followups_actions.rs`（原 `crates/oasis7/src/simulator/llm_agent/tests_followups_actions.rs` 历史路径已迁出）
-  - Viewer live 服务：`crates/oasis7_legacy_viewer_host/src/service_gateway/application.rs`（内置 `#[cfg(test)]`）
+  - Viewer live 服务：`crates/oasis7_runtime_host/src/session_worker/application.rs`（内置 `#[cfg(test)]`）
   - 端到端集成：按实际拆包（`oasis7_runtime`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）由 `scripts/ci-tests.sh` 与原生规划器 `oasis7-ci plan`（`tools/oasis7-ci` / `third_party/oasis7-ci`）选择执行（原 `crates/oasis7/tests/*.rs` 仅为历史基线说明）。
 
 <a id="ci-manual-section-3"></a>
@@ -169,7 +169,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - 构建真实生产 `oasis7_chain_runtime` / `oasis7_game_launcher`：Chain 所属包启用 `wasmtime`，Launcher 使用 `oasis7_launcher_backend` 的默认 features，两者均不含 test-tier feature。`scripts/hosted-local-mock-production-guard.py` 按所属包核对 Cargo artifact 清单中的 manifest、bin target、非 test harness 与各自的 feature 要求，再分别启动并核对 Hosted local-mock funding 参数被生产 guard 精确拒绝；不以其他启动错误代替拒绝结果。
   - 对 `oasis7_required_packages` 执行 `--features test_tier_required,wasmtime --lib --bins`：启用跨 crate 测试夹具，保持未启用 `test_tier_full` 时的严格 Wasmtime 默认预算。驱动按相同 features 构建 Viewer，并通过 `PRE2_VIEWER_BINARY` 传入 Cargo 返回的真实路径；不依赖预先存在的 executable。
   - `run_full_required_superset` 显式调用当前 scoped-required capability；重叠 support shard 只保留一次。仍以实际命令为准，不能据函数名推断每个 required 子检查都覆盖。
-  - 独立分片 `full-core` 运行 `run_required_gate_checks`、能力契约测试及 `oasis7_required_packages` 的 `--tests --features test_tier_full,wasmtime,viewer_live_integration` 重型分片；独立 `full-support` tier 运行其余共识/存储/网络/支持包/Viewer 分片并对 `oasis7_required_packages` 运行 `--features wasmtime --lib --bins`（不启用 `test_tier_full`，保留严格 Wasmtime 默认预算与由 `oasis7_service_gateway` 构建产物注入的 `PRE2_VIEWER_BINARY`）；`full` 和 `full-standard` 使用上述 `test_tier_required,wasmtime` 参数及对应 Viewer artifact。
+  - 独立分片 `full-core` 运行 `run_required_gate_checks`、能力契约测试及 `oasis7_required_packages` 的 `--tests --features test_tier_full,wasmtime,viewer_live_integration` 重型分片；独立 `full-support` tier 运行其余共识/存储/网络/支持包/Viewer 分片并对 `oasis7_required_packages` 运行 `--features wasmtime --lib --bins`（不启用 `test_tier_full`，保留严格 Wasmtime 默认预算与由 `oasis7_session_worker` 构建产物注入的 `PRE2_VIEWER_BINARY`）；`full` 和 `full-standard` 使用上述 `test_tier_required,wasmtime` 参数及对应 Viewer artifact。
 
 `./scripts/ci-tests.sh` 不设默认 tier；省略参数会打印 usage 并失败，避免误把升级专用的 `full` 当成本地默认。
 

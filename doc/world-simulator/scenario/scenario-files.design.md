@@ -77,4 +77,4 @@
 [r5]: #generated-world-provenance-design
 [r6]: ../../product/agents-world-simulation/prd.md#sc-agent-001
 [r7]: ../../../crates/oasis7_simulator/src/tests/init.rs
-[r8]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_generated_world.rs
+[r8]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/snapshot_generated_world.rs

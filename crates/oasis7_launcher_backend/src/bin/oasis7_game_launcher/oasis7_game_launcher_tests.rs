@@ -17,7 +17,7 @@ use super::{
     VIEWER_AGENT_PROVIDER_CONTRACT_ENV, VIEWER_AGENT_PROVIDER_DECISION_TIMEOUT_MS_ENV,
     VIEWER_AGENT_PROVIDER_MODE_ENV, VIEWER_AGENT_PROVIDER_PROFILE_ENV,
     VIEWER_AGENT_PROVIDER_TRANSPORT_ENV, VIEWER_AGENT_PROVIDER_URL_ENV, WORLDSIM_PROVIDER_CONTRACT,
-    apply_viewer_live_env_overrides, build_game_url, build_gateway_command, parse_host_port,
+    apply_viewer_live_env_overrides, build_game_url, build_session_command, parse_host_port,
     parse_options, query_runtime_bound_players, resolve_viewer_static_dir_with_override,
     viewer_dev_dist_candidates,
 };
@@ -353,7 +353,7 @@ fn provider_backed_viewer_live_env_preserves_local_mock_backend() {
 }
 
 #[test]
-fn build_gateway_command_wires_agent_chat_echo_flag_from_env() {
+fn build_session_command_wires_agent_chat_echo_flag_from_env() {
     if !crate::hosted_test_env::run(&[(
         "OASIS7_RUNTIME_AGENT_CHAT_ECHO",
         std::ffi::OsStr::new("1"),
@@ -361,7 +361,7 @@ fn build_gateway_command_wires_agent_chat_echo_flag_from_env() {
         return;
     }
     let command =
-        build_gateway_command(Path::new("/bin/echo"), &CliOptions::default(), false, false);
+        build_session_command(Path::new("/bin/echo"), &CliOptions::default(), false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -374,17 +374,17 @@ fn build_gateway_command_wires_agent_chat_echo_flag_from_env() {
     clippy::field_reassign_with_default,
     reason = "Test fixture construction intentionally starts from canonical defaults before overriding scenario-specific fields."
 )]
-fn build_gateway_command_wires_auto_play_flags() {
+fn build_session_command_wires_auto_play_flags() {
     if !crate::hosted_test_env::with_issuer(None) {
         return;
     }
     let options = CliOptions::default();
-    let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_session_command(Path::new("/bin/echo"), &options, false, false);
     assert!(command.get_args().any(|arg| arg == "--auto-play"));
 
     let mut options = CliOptions::default();
     options.auto_play = false;
-    let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_session_command(Path::new("/bin/echo"), &options, false, false);
     assert!(command.get_args().any(|arg| arg == "--no-auto-play"));
     assert!(!command.get_args().any(|arg| arg == "--auto-play"));
 }
@@ -394,32 +394,33 @@ fn build_gateway_command_wires_auto_play_flags() {
     clippy::field_reassign_with_default,
     reason = "Test fixture construction intentionally starts from canonical defaults before overriding scenario-specific fields."
 )]
-fn build_gateway_command_wires_generated_world_dir() {
+fn build_session_command_excludes_generated_world_dir() {
     if !crate::hosted_test_env::with_issuer(None) {
         return;
     }
     let mut options = CliOptions::default();
     options.generated_world_dir = "output/public-testnet/generated-world".to_string();
-    let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_session_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    assert!(args.iter().any(|arg| arg == "--generated-world-dir"));
+    assert!(!args.iter().any(|arg| arg == "--generated-world-dir"));
     assert!(
-        args.iter()
+        !args
+            .iter()
             .any(|arg| arg == "output/public-testnet/generated-world")
     );
     assert!(!args.iter().any(|arg| arg == DEFAULT_SCENARIO));
 }
 
 #[test]
-fn build_gateway_command_skips_default_llm_timeout_when_repo_config_exists() {
+fn build_session_command_skips_default_llm_timeout_when_repo_config_exists() {
     if !crate::hosted_test_env::with_issuer(None) {
         return;
     }
     let options = CliOptions::default();
-    let command = build_gateway_command(Path::new("/bin/echo"), &options, false, true);
+    let command = build_session_command(Path::new("/bin/echo"), &options, false, true);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -625,25 +626,25 @@ fn query_runtime_bound_players_reads_snapshot_bindings() {
 
 #[cfg(unix)]
 #[test]
-fn service_gateway_must_be_a_regular_file_instead_of_a_link() {
-    use super::runtime_paths::validate_gateway_binary;
-    let root = make_temp_dir("service_gateway");
+fn session_worker_must_be_a_regular_file_instead_of_a_link() {
+    use super::runtime_paths::validate_worker_binary;
+    let root = make_temp_dir("session_worker");
     let bin = root.join("gateway");
     assert_non_empty_debug_err(
-        &validate_gateway_binary(bin.clone()),
-        "validate_gateway_binary(bin.clone())",
+        &validate_worker_binary(bin.clone()),
+        "validate_worker_binary(bin.clone())",
     );
     assert_non_empty_debug_err(
-        &validate_gateway_binary(root.clone()),
-        "validate_gateway_binary(root.clone())",
+        &validate_worker_binary(root.clone()),
+        "validate_worker_binary(root.clone())",
     );
     fs::write(&bin, b"fixture").unwrap();
-    assert_eq!(validate_gateway_binary(bin.clone()).unwrap(), bin);
+    assert_eq!(validate_worker_binary(bin.clone()).unwrap(), bin);
     let link = root.join("link");
     std::os::unix::fs::symlink(&bin, &link).unwrap();
     assert_non_empty_debug_err(
-        &validate_gateway_binary(link),
-        "validate_gateway_binary(link)",
+        &validate_worker_binary(link),
+        "validate_worker_binary(link)",
     );
     fs::remove_dir_all(root).unwrap();
 }

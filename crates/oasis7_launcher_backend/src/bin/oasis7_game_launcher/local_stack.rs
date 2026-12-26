@@ -57,6 +57,14 @@ fn route_options(
             return Err("node and world pins require a provisioned managed local world".into());
         }
         if external_service {
+            if options.game_api_read
+                && !options
+                    .web_bind
+                    .parse::<std::net::SocketAddr>()
+                    .is_ok_and(|addr| addr.ip().is_loopback() && addr.port() != 0)
+            {
+                return Err("--game-api-read requires a numeric loopback --web-bind".into());
+            }
             if !options.generated_world_dir.is_empty() || !options.scenario.is_empty() {
                 return Err(
                     "external World Service rejects local scenario and generated world options"
@@ -77,6 +85,7 @@ fn route_options(
 
 fn compatible_local_options(options: &CliOptions) -> bool {
     !options.disable_managed_local
+        && !options.game_api_read
         && viewer_deployment_mode_from_options(options) == DeploymentMode::TrustedLocalOnly
         && options.scenario.is_empty()
         && options.generated_world_dir.is_empty()
@@ -318,6 +327,21 @@ mod tests {
         };
         assert!(error.contains(ROOT) && error.contains(CONFIG));
 
+        let mut read_args = args.to_vec();
+        read_args.extend([
+            "--game-api-read".into(),
+            "--web-bind".into(),
+            "127.0.0.1:5011".into(),
+        ]);
+        let read = route_options(&read_args, false, None, true).unwrap();
+        assert!(!compatible_local_options(&read));
+        assert!(
+            build_session_command(Path::new("worker"), &read, false, false)
+                .get_args()
+                .any(|arg| arg == "--game-api-read")
+        );
+        *read_args.last_mut().unwrap() = "0.0.0.0:5011".into();
+        assert!(route_options(&read_args, false, None, true).is_err());
         let external: Vec<_> = args
             .iter()
             .cloned()
@@ -332,10 +356,10 @@ mod tests {
             .collect();
         assert!(route_options(&with_scenario, false, None, true).is_err());
         assert!(route_options(&with_scenario, false, None, false).is_err());
-        let binary = Path::new("oasis7_service_gateway");
-        let command = build_gateway_command(binary, &external, false, false);
+        let binary = Path::new("oasis7_session_worker");
+        let command = build_session_command(binary, &external, false, false);
         assert_eq!(command.get_program(), binary.as_os_str());
-        assert_eq!(command.get_args().next().unwrap(), "connect");
+        assert_eq!(command.get_args().next().unwrap(), "--supervised");
     }
 
     #[test]

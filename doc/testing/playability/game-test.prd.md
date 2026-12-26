@@ -15,7 +15,7 @@
 <a id="game-test-entry-contract"></a>
 
 ## 一键启动（避免参数错误）
-当前 worktree 回归统一使用脚本启动，不要手工拼接 `oasis7_service_gateway` 与 `run-viewer-web.sh` 参数：
+当前 worktree 回归统一使用脚本启动，不要手工拼接会话子进程与 `run-viewer-web.sh` 参数：
 
 ```bash
 ./scripts/worktree-harness.sh up

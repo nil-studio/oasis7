@@ -103,7 +103,7 @@ Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；对应 [REQ-RUST-003](
 - 系统设计状态：已覆盖
 - 系统设计依据：[产物合同](rust-engineering-contracts.design.md#artifact-contract)、[Wire 保持](rust-engineering-contracts.design.md#wire-preservation)、[真实 DTO 增量](rust-engineering-contracts.design.md#real-dto-increment)
 - 实现状态：部分实现
-- 实现与验证依据：[`crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json`](../../../crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json)、[`crates/oasis7_agent_api/src/game.rs`](../../../crates/oasis7_agent_api/src/game.rs)、[`crates/oasis7_legacy_viewer_host/src/game_read_api.rs`](../../../crates/oasis7_legacy_viewer_host/src/game_read_api.rs)；signed-read bootstrap TS/schema 生成与 `ReadBootstrapError` 权威输入切换已落地
+- 实现与验证依据：[`crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json`](../../../crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json)、[`crates/oasis7_agent_api/src/game.rs`](../../../crates/oasis7_agent_api/src/game.rs)、[`crates/oasis7_runtime_host/src/game_read_api.rs`](../../../crates/oasis7_runtime_host/src/game_read_api.rs)；signed-read bootstrap TS/schema 生成与 `ReadBootstrapError` 权威输入切换已落地
 - 剩余范围：`ReadInfo`、`ReadProjection` 与动态 `data` 及其他未登记协议 profile 仍需按独立小切片登记与迁移
 
 <a id="req-rust-004"></a>

@@ -68,16 +68,16 @@ node scripts/hosted-passkey-virtual-authenticator-smoke.mjs --url https://localh
 
 ## 真实诊断 runtime 授权合同
 
-同候选构建 `oasis7_service_gateway`、`oasis7_chain_runtime`、`oasis7_local_server` 与 launcher 测试 binary 后，可运行隔离协议验证（未显式传 `--chain-bin` / `--local-server-bin` 时默认取 `--runtime-bin` 同目录候选二进制）：
+同候选构建 Launcher 的会话组件 `oasis7_session_worker`、`oasis7_chain_runtime`、`oasis7_local_server` 与 launcher 测试 binary 后，可运行隔离协议验证（未显式传 `--chain-bin` / `--local-server-bin` 时默认取 `--runtime-bin` 同目录候选二进制）：
 
 ```bash
 node scripts/hosted-passkey-world-runtime-smoke.mjs \
-  --runtime-bin <same-candidate-service-gateway> \
+  --runtime-bin <same-candidate-session-worker> \
   --fixture-bin <same-candidate-launcher-test-binary> \
   --url https://localhost:8449/
 ```
 
-脚本先确认 4179/5023 空闲，在 0700 临时目录初始化隔离预览世界并拉起只监听 loopback 的 `oasis7_local_server --profile=node`、`connect --no-llm` 认证 runtime 与真实身份 HTTP handler。沿用上一节受控 TLS 代理；测试密钥、数据库和日志仅留在新建的 0700 临时目录，环境密钥文件为 0600。结果记录实际 binary SHA256；不得把旧 binary 的记录改成新候选通过。
+脚本先确认 4179/5023 空闲，在 0700 临时目录初始化隔离预览世界并拉起只监听 loopback 的 `oasis7_local_server --profile=node`、由脚本监管、禁用 LLM 的认证测试会话 与真实身份 HTTP handler。沿用上一节受控 TLS 代理；测试密钥、数据库和日志仅留在新建的 0700 临时目录，环境密钥文件为 0600。结果记录实际 binary SHA256；不得把旧 binary 的记录改成新候选通过。
 
 必须观察真实注册 ack、超过 35 秒的续期、停止续期后的授权过期、第二设备仅登录不接管、明确接管隔离旧 key、旧 release 不影响新控制者、当前 release 提升 epoch 并撤销 runtime 控制。脚本有界关闭自己启动的进程；可选 `--hold-ms` 最多 180000，只用于浏览器采样。
 

@@ -8,7 +8,7 @@
 - 任务与历史执行状态以 PR、实际 CI 与评审记录（Issue 按需） 为准。
 
 ## 适用范围
-- 适用于 `oasis7_service_gateway` + canonical `viewer` Web 页面闭环。
+- 适用于 Launcher 管理的外部会话与 canonical `viewer` Web 页面闭环。
 - 本地启动器栈编排统一走 `oasis7_game_launcher` / `./scripts/run-launcher-stack.sh`（原 `oasis7_web_launcher` 及其 `/api/gui-agent/*` 控制面已随 `#10571` 退役）。
 - 本手册只覆盖当前仍存在的 Web 链路，不再覆盖历史第二 Viewer 或退役视觉专项工具。
 - 若目标是纯本地真实 provider-backed 游戏试玩或复现 `agent_chat`，先由操作者提供已授权的隔离 World Service 与通用本地 `oasis7_provider_local_bridge`，再接入 Viewer。下方 live server + `run-viewer-web.sh` 只用于隔离 debug 闭环。纯本地测试不构成 formal/public testnet 接入证据。
@@ -45,7 +45,7 @@ loopback test-login，以及实际记录中的 W3 起始资金和授权。验收
 - 固定候选 source、World ID、genesis、branch、service public key 和测试 Agent。确认服务在隔离环境已运行，并从真实提交或初始化证据核对已准入的 WASM、build-suite metadata、模块版本及 Provider authority。通用 DevLocal 或 ordinary starter 的初始化结果不自动具备 W3 资金。
 - 从服务私有配置载入 `OASIS7_WORLD_SERVICE_ENDPOINT`、`OASIS7_WORLD_SERVICE_PUBLIC_KEY`、`OASIS7_WORLD_SERVICE_WORLD_ID`、`OASIS7_WORLD_SERVICE_GENESIS_DIGEST`、`OASIS7_WORLD_SERVICE_SCOPE` 和 `OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY`。实际写操作另需当前玩家/Agent 的有效 owner 授权、签名与 scope。先用固定的公钥和世界身份验证真实签名读。公开读 scope 只用于读。
 - 从权威 journal 核对 325 OC 的 `MainTokenGenesisInitialized`，以及 `starter-agent-0` 从 `dev_local_w3_starter_vesting` 即时认领 325 OC 的 `MainTokenVestingClaimed`。记录当前 tick、可用余额、Agent/owner binding/generation、未过期 grant、匹配的 invocation context、cognition allowance 和 world/branch/finality audience。已消费余额不会因重启补足，test-login 或 Prompt strong-auth 不会续期 grant。缺少 W3 预置记录、权限不足或 grant 已过期时报告阻断，由服务操作者按授权流程准备新的隔离验收环境。保留原 snapshot、journal 和签名。
-- 从同一候选构建 Launcher、`oasis7_service_gateway` 和 LLM probe。先配置可用的 Builtin LLM。强授权公钥、私钥和 approval code 仅从私有测试配置载入，不在命令参数或产物中记录。
+- 从同一候选构建 Launcher、`oasis7_session_worker` 和 LLM probe。先配置可用的模型提供方。强授权公钥、私钥和 approval code 仅从私有测试配置载入，不在命令参数或产物中记录。
 
 启动 Viewer 时分配新的输出目录和空闲 loopback 端口。下面命令在仓库根目录运行，
 使用前述已经载入的 World Service 和强授权配置：
@@ -94,13 +94,10 @@ W3 测试世界，核对真实高度 3 提交和重启后高度 4 推进。资�
 
 ### 1. 启动 live server
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- connect --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+./scripts/run-launcher-stack.sh --agent-provider-lane local --deployment-mode trusted_local_only --allow-trusted-local-playtest --live-bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011 --viewer-port 4175
 ```
 
-无 LLM 场景：
-```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- connect --no-llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
-```
+先确认本地模型提供方已就绪，启动时使用隔离的外部 World Service 配置。Launcher 的页面监听 4175，以下静态采样服务单独使用 4173。保持 Launcher 运行。若无可用模型，记录阻塞原因，Launcher 拒绝 `--no-llm`。
 
 ### 2. 启动 Web Viewer
 ```bash

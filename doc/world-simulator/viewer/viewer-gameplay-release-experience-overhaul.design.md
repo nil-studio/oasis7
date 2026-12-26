@@ -350,7 +350,7 @@ unavailable 不可合并，当前 Recent Events/Feedback 名称保持不变。Fu
 <a id="branch-stage-projection"></a>
 ### 7.1 分支投影职责
 
-- `crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/gameplay_snapshot.rs` 发布当前主目标、阶段和主指引；`runtime_live/branch_commitment.rs` 依据同次投影的 `available_actions` 选择分支，只推荐已发布且未禁用的动作。
+- `crates/oasis7_runtime_host/src/viewer/runtime_live/gameplay_snapshot.rs` 发布当前主目标、阶段和主指引；`runtime_live/branch_commitment.rs` 依据同次投影的 `available_actions` 选择分支，只推荐已发布且未禁用的动作。
 - `IndustryStage::Governance` 是现有内部阶段，不单独证明治理、投票、领土、安全或冲突玩法开放。其 `regional_specialist` 路径的 route label、immediate gain、future beats、risk 和 return hook 继续解释本地生产与专业化用途。
 - 模块、工厂核心和合金仍是合法工业候选；其对应需求、产出和下一用途沿现有 `first_delivery_preview` 发布。修正文案不改变配方、材料、动作过滤、完成边界或区域需求的地理含义。
 - Viewer 消费发布的承诺并保留不可用状态，不从内部 enum、历史说明或客户端推断额外能力。更换目标或刷新后以当前快照重读；旧推荐不能作为执行授权。
@@ -599,7 +599,7 @@ WorldView独立显示profile另沿[专项质量预算](external-agent-world-view
 [r10]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008
 [r11]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#minimum-independent-play
 [r12]: ../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002
-[r13]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/industrial_progression.rs
+[r13]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/industrial_progression.rs
 [r14]: #viewer-flywheel-folding-and-dilemma-projection
 [r15]: ../../../crates/oasis7_viewer/software_safe_src/standing_policy_dilemma_surface.test.jsx
 [r16]: #starter-plan-interaction

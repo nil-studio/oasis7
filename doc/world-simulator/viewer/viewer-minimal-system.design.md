@@ -78,7 +78,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --test viewer_offline_in
 
 ## 应用与宿主边界
 
-`oasis7_viewer_runtime`（`src/client.rs`）已收敛为面向客户端的薄库，仅依赖 `oasis7_viewer_codec`、`oasis7_client_api`（及 non-wasm 下的 `oasis7_game_client`），不再拉入后端 Runtime/Simulator 编译图。`oasis7_legacy_viewer_host` 的独立 `oasis7_service_gateway` 承接会话、授权、网络监听和恢复。离线回放服务使用自己的 TCP 会话。两者共享 `oasis7_runtime_host::viewer` 的原生 JSON 编解码、事件过滤和只读空间投影，均使用 `oasis7_runtime_host::simulator_archive` 的归档类型。
+`oasis7_viewer_runtime`（`src/client.rs`）已收敛为面向客户端的薄库，仅依赖 `oasis7_viewer_codec`、`oasis7_client_api`（及 non-wasm 下的 `oasis7_game_client`），不再拉入后端 Runtime/Simulator 编译图。Launcher 监管 `oasis7_runtime_host` 提供的 `oasis7_session_worker`，由子进程处理认证会话、授权、网络监听和恢复。离线回放服务使用自己的 TCP 会话。两者共享 `oasis7_runtime_host::viewer` 的原生 JSON 编解码、事件过滤和只读空间投影，均使用 `oasis7_runtime_host::simulator_archive` 的归档类型。
 
 核心 `oasis7_runtime_host` 维护通用世界 bootstrap、Gameplay 请求到 Runtime Action 的组装、进程目录锁与持久 replay ledger、Runtime receipt 回读和 Harness 权威适配。完整 `WorldSnapshot`、事件及 Runtime/Player/Chain 组合归档仍由核心 Simulator/Chain 宿主持有；现有 Cargo 闭包隔离检查与后续默认 Viewer 切流（#7863、#7958、#7959）分别表述，客户端只消费自身所需合同和明确的解析模型。
 

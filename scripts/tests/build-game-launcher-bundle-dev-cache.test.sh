@@ -23,7 +23,7 @@ done
 printf 'claim\n' > "$TMP/web/viewer_first_agent_claim_evidence.html"
 printf 'icon\n' > "$TMP/web/favicon.ico"
 printf '<!doctype html>\n' >"$TMP/launcher/index.html"
-for binary in oasis7_game_launcher oasis7_local_server oasis7_service_gateway oasis7-wasm-worker oasis7_chain_runtime oasis7_client_launcher; do
+for binary in oasis7_game_launcher oasis7_local_server oasis7_session_worker oasis7-wasm-worker oasis7_chain_runtime oasis7_client_launcher; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/cache/debug/$binary"
   chmod +x "$TMP/cache/debug/$binary"
 done
@@ -45,7 +45,9 @@ mkdir -p "$TMP/output/bin"
 printf 'stale bundle\n' >"$TMP/output/bin/oasis7_viewer_live"
 ln -s missing "$TMP/output/bin/oasis7_viewer_live.exe"
 ln -s missing "$TMP/output/bin/oasis7_service_gateway.exe"
-printf 'stale combined build' >"$TMP/output/bin/oasis7_service_gateway"
+printf 'retired' >"$TMP/output/bin/oasis7_service_gateway"
+ln -s missing "$TMP/output/bin/oasis7_session_worker.exe"
+printf 'stale combined build' >"$TMP/output/bin/oasis7_session_worker"
 TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --out-dir "$TMP/output" --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
@@ -57,6 +59,8 @@ test ! -e "$TMP/output/bin/oasis7_viewer_live"
 test ! -L "$TMP/output/bin/oasis7_viewer_live.exe"
 test ! -L "$TMP/output/bin/oasis7_service_gateway.exe"
 test ! -e "$TMP/output/bin/oasis7_service_gateway"
+test ! -L "$TMP/output/bin/oasis7_session_worker.exe"
+test ! -e "$TMP/output/bin/oasis7_session_worker"
 test -f "$TMP/cache/x86_64-unknown-linux-gnu/debug/oasis7_viewer_live"
 grep -Fq 'build --target x86_64-unknown-linux-gnu' "$TMP/calls"
 if grep -Fq 'oasis7_viewer_live' "$TMP/calls"; then exit 1; fi
@@ -70,17 +74,17 @@ TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-ga
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --out-dir "$TMP/native" --native-only >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
 test -f "$TMP/native/native-build.json"
-if grep -Eq 'oasis7_service_gateway|oasis7_legacy_viewer_host' "$TMP/calls"; then
+if grep -Eq 'oasis7_session_worker|oasis7_runtime_host' "$TMP/calls"; then
   echo "Linux managed build enabled the Viewer host" >&2; exit 1
 fi
 TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/combined-calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
-  --out-dir "$TMP/combined" --native-only --with-service-gateway >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
-grep -Fq -- '-p oasis7_legacy_viewer_host --bin oasis7_service_gateway' "$TMP/combined-calls"
-test -x "$TMP/combined/bin/oasis7_service_gateway"
+  --out-dir "$TMP/combined" --native-only --with-session-worker >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
+grep -Fq -- '-p oasis7_runtime_host --bin oasis7_session_worker' "$TMP/combined-calls"
+test -x "$TMP/combined/bin/oasis7_session_worker"
 for mode in native combined; do
   opposite=()
-  if [[ "$mode" == native ]]; then opposite+=(--with-service-gateway); fi
+  if [[ "$mode" == native ]]; then opposite+=(--with-session-worker); fi
   if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
     --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
     --native-binaries "$TMP/$mode" --out-dir "$TMP/rejected-mode" --web-dist "$TMP/web" "${opposite[@]}" >"$TMP/log" 2>&1; then
@@ -98,22 +102,30 @@ TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-ga
 cmp "$TMP/calls-before" "$TMP/calls"
 source "$TMP/repo/scripts/bundle-freshness-lib.sh"
 TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
-  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu --with-service-gateway \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu --with-session-worker \
   --native-binaries "$TMP/combined" --out-dir "$TMP/combo" \
   --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
 bundle_check_freshness "$TMP/repo" "$TMP/combo" dev x86_64-unknown-linux-gnu combined
-gateway="$TMP/combo/bin/oasis7_service_gateway"
-mv "$gateway" "$gateway.real"
-ln -s "$gateway.real" "$gateway"
+for legacy in oasis7_service_gateway oasis7_service_gateway.exe; do
+  ln -s missing "$TMP/combo/bin/$legacy"
+  if bundle_check_freshness "$TMP/repo" "$TMP/combo" dev x86_64-unknown-linux-gnu combined >"$TMP/fresh.log" 2>&1; then
+    echo "combined bundle reused retired $legacy" >&2; exit 1
+  fi
+  grep -Fq "retired service gateway: $legacy" "$TMP/fresh.log"
+  rm "$TMP/combo/bin/$legacy"
+done
+worker="$TMP/combo/bin/oasis7_session_worker"
+mv "$worker" "$worker.real"
+ln -s "$worker.real" "$worker"
 if bundle_check_freshness "$TMP/repo" "$TMP/combo" dev x86_64-unknown-linux-gnu combined >/dev/null 2>&1; then
-  echo 'combined bundle reused service gateway symlink' >&2; exit 1
+  echo 'combined bundle reused session worker symlink' >&2; exit 1
 fi
-mv "$gateway.real" "$gateway"
-printf 'tampered' > "$TMP/combo/bin/oasis7_service_gateway"
+mv "$worker.real" "$worker"
+printf 'tampered' > "$TMP/combo/bin/oasis7_session_worker"
 if bundle_check_freshness "$TMP/repo" "$TMP/combo" dev x86_64-unknown-linux-gnu combined >"$TMP/fresh.log"; then
-  echo 'combined bundle reused unverified service gateway' >&2; exit 1
+  echo 'combined bundle reused unverified session worker' >&2; exit 1
 fi
-grep -Fq 'oasis7_service_gateway sha256 mismatch' "$TMP/fresh.log"
+grep -Fq 'oasis7_session_worker sha256 mismatch' "$TMP/fresh.log"
 bundle_check_freshness "$TMP/repo" "$TMP/assembled" dev x86_64-unknown-linux-gnu managed
 if bundle_check_freshness "$TMP/repo" "$TMP/assembled" dev x86_64-unknown-linux-gnu combined >"$TMP/fresh.log"; then
   echo 'managed bundle reused for external service' >&2; exit 1

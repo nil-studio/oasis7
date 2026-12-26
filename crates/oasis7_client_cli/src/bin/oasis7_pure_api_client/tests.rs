@@ -372,9 +372,7 @@ fn collect_until_reports_timeout_when_peer_stays_open() {
 #[cfg(unix)]
 #[test]
 fn pure_api_negotiates_canonical_chat_with_shipped_viewer() {
-    use oasis7_legacy_viewer_host::viewer::{
-        ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
-    };
+    use oasis7_runtime_host::viewer::{ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig};
     use oasis7_world_service::{WorldIdentity, client::WorldServiceClientConfig};
     use std::sync::{Arc, Mutex};
     let private = fixed_private_key_hex(73);

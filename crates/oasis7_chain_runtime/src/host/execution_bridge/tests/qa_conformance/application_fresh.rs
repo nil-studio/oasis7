@@ -1,10 +1,10 @@
 //! Ordinary configured server admission; the discarded preflight server never starts an actor.
 use super::*;
-use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
 use oasis7_runtime_host::provider_loopback_adapter::{DecisionProvider, ProviderLoopbackAdapter};
 use oasis7_runtime_host::provider_loopback_http::{
     ContinuousAgentRequestContextV1, ContinuousAgentTurnContextV1,
 };
+use oasis7_runtime_host::viewer::ViewerRuntimeLiveServer;
 
 #[test]
 fn real_tcp_hosted_fresh_admission_observes_reserves_and_invokes_provider() {

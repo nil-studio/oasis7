@@ -112,7 +112,13 @@ impl<'a> WorldAuthority<'a> {
         world_wire_id(&self.identity.world_id, &self.identity.genesis_digest)
     }
     fn view(&self, actor: [u8; 32]) -> Result<Option<SessionAuthorityView>> {
-        self.world.session_authority_view(self.wire_id(), actor)
+        let view = self.world.session_authority_view(self.wire_id(), actor)?;
+        // The signed response, projection and CAS ticket all name this host
+        // height. Never relabel a stale registry row with a newer height.
+        if view.is_some_and(|row| row.current_tick != self.tick) {
+            return Err("session authority height differs".into());
+        }
+        Ok(view)
     }
     fn session(
         &self,
@@ -136,6 +142,8 @@ impl<'a> WorldAuthority<'a> {
             || view.active_session_epoch != epoch
             || view.session_pubkey != cert.session_pubkey
             || view.certificate_digest != *blake3::hash(certificate).as_bytes()
+            || view.allowed_scope_mask != cert.allowed_scope_mask
+            || view.max_quota_spend != cert.max_quota_spend
             || view.allowed_scope_mask & scope != scope
             || view.cumulative_quota_spend > view.max_quota_spend
         {

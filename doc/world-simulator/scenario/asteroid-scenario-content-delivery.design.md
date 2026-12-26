@@ -113,7 +113,7 @@ named runtime 和 generated sidecar 共用 `bootstrap_runtime_world_from_model`�
 
 [现有生成器](../../../crates/oasis7_ops_tools/src/bin/oasis7_generate_world_artifact.rs)消费内置场景和默认 WorldConfig，保存初始化 kernel，并输出 `artifact_kind`、`scenario_id`、`seed`、场景 spec `config`、public manifest 摘要和条目数。spec 不包含全部继承默认值，manifest 摘要也不是 sidecar 内容摘要。
 
-当前 Runtime bootstrap 对 provenance 只执行 `is_file()`，随后加载 `generated-scenario-world`。CLI 另检查所需 snapshot/journal 文件存在，但没有因此完成 provenance 内容绑定。已有[sidecar 测试](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_generated_world.rs)使用场景 seed=9、provenance seed=42 的 fixture，断言映射而非来源一致。交接应分别报告“文件可取得”“模型已载入”“内容来源已绑定”“同输入独立重建一致”，不能将前三者合并为当前通过结论。
+当前 Runtime bootstrap 对 provenance 只执行 `is_file()`，随后加载 `generated-scenario-world`。CLI 另检查所需 snapshot/journal 文件存在，但没有因此完成 provenance 内容绑定。已有[sidecar 测试](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/snapshot_generated_world.rs)使用场景 seed=9、provenance seed=42 的 fixture，断言映射而非来源一致。交接应分别报告“文件可取得”“模型已载入”“内容来源已绑定”“同输入独立重建一致”，不能将前三者合并为当前通过结论。
 
 组合验收固定实际程序/场景文件/有效默认配置/触发顺序、输出 snapshot/journal、manifest 和目标入口；原证据保留其原版本。generated sidecar 与 audited governed world 的分离沿[已采用 artifact 设计](unified-world-seed-fragment-runtime.design.md#artifact-separation-design)，不能用 sidecar 覆盖正式材料或用目录存在证明消费者已绑定。
 
@@ -184,7 +184,7 @@ generated-world 只做存在检查、零 Agent 在 Runtime 被补入、资源最
 [r2]: ../../game/gameplay/industrial-native-content-delivery.design.md#starter-and-initial-state-applicability
 [r3]: ../../engineering/doc-governance/product-documentation-standard.design.md#content-scale-evidence
 [r4]: ../../product/world-rules-core-gameplay/prd.md#source-location-quantity-truth
-[r5]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/support.rs
+[r5]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/support.rs
 [r6]: ../../product/world-rules-core-gameplay/prd.md#generation-physical-truth
 [r7]: agent-frag-initial-spawn-position.prd.md#fsp-selection-contract
 [r8]: agent-frag-initial-spawn-position.prd.md#fsp-standoff-contract

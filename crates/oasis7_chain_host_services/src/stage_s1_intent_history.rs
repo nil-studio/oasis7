@@ -8,6 +8,7 @@ use oasis7_proto::{
     memory_budget::{MemoryClass, ReservedValue},
     orthogonal_intent::{SessionDelegationCert, SessionRevocation},
 };
+use oasis7_runtime::stage_s1::FactoryHistory;
 use oasis7_runtime::stage_s1::anchored_writer::{AnchorRecoveryWork, QualifiedIntentTip, WalFence};
 use oasis7_world_state::control_page_cbor::{
     StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalLimits,
@@ -45,7 +46,7 @@ impl ClassifiedIntent<'_, '_> {
             }
             self.parent
                 .append
-                .scan_committed_linked(&memory, anchor_work, fence, |frame, parent_ledger| {
+                .scan_factory_history(&memory, anchor_work, fence, |frame, parent_ledger| {
                     let decoded = ctx
                         .decode_stage_s1_original_record(
                             &frame.payload,
@@ -178,7 +179,7 @@ impl IntentParent<'_> {
         let mut found = None;
         ctx.contribute(|ctx| -> Result<(), super::PreflightError> {
             self.append
-                .scan_committed_linked(&memory, anchor_work, fence, |frame, parent_ledger| {
+                .scan_factory_history(&memory, anchor_work, fence, |frame, parent_ledger| {
                     let original = ctx
                         .decode_stage_s1_original_record(
                             &frame.payload,
@@ -413,7 +414,7 @@ impl IntentParent<'_> {
             let mut previous = 0;
             let mut closure = resume_closure::ClosureScan::default();
             self.append
-                .scan_committed_linked(&memory, anchor_work, fence, |frame, parent_ledger| {
+                .scan_factory_history(&memory, anchor_work, fence, |frame, parent_ledger| {
                     let decoded = ctx
                         .decode_stage_s1_original_record(
                             &frame.payload,
@@ -448,7 +449,11 @@ impl IntentParent<'_> {
                         let seq = operation.sequence;
                         ctx.charge_work(2, size_of::<IntentReceipt>() as u64)
                             .map_err(io::Error::other)?;
-                        if seq <= previous
+                        // A retained suffix can start after sequence 1. Once
+                        // present, its originals must form one continuous
+                        // chain through the durable high-water receipt.
+                        if seq == 0
+                            || (previous != 0 && seq.checked_sub(1) != Some(previous))
                             || seq > slot.last_seq
                             || (seq == slot.last_seq
                                 && (receipt.receipt_hash != slot.receipt_hash
@@ -469,6 +474,9 @@ impl IntentParent<'_> {
                         if seq > slot.last_seq.saturating_sub(MAX_RESUME_RECORDS as u64) {
                             records.push(receipt.clone());
                         }
+                    }
+                    if frame.tick == view.current_tick && previous != 0 && Some(previous) != last {
+                        return Err(corrupt("resume original suffix below watermark"));
                     }
                     Ok(record.ledger)
                 })

@@ -1,7 +1,7 @@
 //! Bottom-closed L3 node lifecycle, formal full-sync, node keypair provisioning,
 //! formal effect delivery/outbox/transport, and incremental cognition history plane (#10646).
 //! Completely free of `oasis7_runtime_host`, `oasis7_agent_harness`, `oasis7_model_provider`,
-//! `async-openai`, and `oasis7_legacy_viewer_host`.
+//! and `async-openai`.
 
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, PartialEq, Eq)]

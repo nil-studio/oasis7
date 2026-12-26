@@ -253,32 +253,6 @@
       {
         "fact": [
           "feature",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature",
           "oasis7_net",
           "crates/oasis7_net/Cargo.toml",
           "default"
@@ -1029,13 +1003,13 @@
           "oasis7_chain_runtime",
           "crates/oasis7_chain_runtime/Cargo.toml",
           "test_tier_full",
-          "oasis7_legacy_viewer_host/test_tier_full"
+          "oasis7_runtime_host/test_tier_full"
         ],
         "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
         "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
       },
       {
         "fact": [
@@ -1085,13 +1059,13 @@
           "oasis7_chain_runtime",
           "crates/oasis7_chain_runtime/Cargo.toml",
           "test_tier_required",
-          "oasis7_legacy_viewer_host/test_tier_required"
+          "oasis7_runtime_host/test_tier_required"
         ],
         "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
         "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
       },
       {
         "fact": [
@@ -1127,13 +1101,13 @@
           "oasis7_client_cli",
           "crates/oasis7_client_cli/Cargo.toml",
           "test_tier_full",
-          "oasis7_legacy_viewer_host/test_tier_full"
+          "oasis7_runtime_host/test_tier_full"
         ],
         "state": "active",
-        "reason": "Forward test_tier_full from oasis7_client_cli dev tests to oasis7_legacy_viewer_host during #8429 PR 2/2 consumer cutover.",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
         "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Consume in #8429 PR 2/2 when oasis7_client_cli switches its dev-dependency from oasis7_chain_runtime to oasis7_legacy_viewer_host."
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
       },
       {
         "fact": [
@@ -1246,104 +1220,6 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_full",
-          "oasis7_runtime_host/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_full",
-          "oasis7_simulator/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_full",
-          "oasis7_world_service/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_full",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_required",
-          "oasis7_runtime/test-support"
-        ],
-        "state": "active",
-        "reason": "Pre-admit explicit oasis7_runtime/test-support forwarding on oasis7_legacy_viewer_host/test_tier_required so oasis7_world_service/test_tier_required can retire oasis7_runtime/test_tier_required forwarding (#8457 O2d-3).",
-        "owner_role": "repository_health_engineer",
-        "issue": 8457,
-        "exit_condition": "Activate in #8621 when oasis7_world_service retires oasis7_runtime/test_tier_required forwarding."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_required",
-          "oasis7_runtime_host/test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_required",
-          "oasis7_simulator/test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
       },
       {
         "fact": [
@@ -1771,6 +1647,34 @@
           "oasis7_runtime_host",
           "crates/oasis7_runtime_host/Cargo.toml",
           "test_tier_full",
+          "oasis7_simulator/test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_world_service/test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "test_tier_full",
           "test_tier_required"
         ],
         "state": "active",
@@ -1778,6 +1682,34 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_runtime/test-support"
+        ],
+        "state": "active",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_simulator/test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
       },
       {
         "fact": [
@@ -1998,24 +1930,6 @@
           "internal-dependency-feature",
           "oasis7_chain_runtime",
           "crates/oasis7_chain_runtime/Cargo.toml",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_legacy_viewer_host",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
           "oasis7_node",
           "crates/oasis7_node/Cargo.toml",
           "dev",
@@ -2088,18 +2002,18 @@
           "internal-dependency-feature",
           "oasis7_client_cli",
           "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
           "dev",
           "cfg(unix)",
-          "oasis7_legacy_viewer_host",
+          "oasis7_runtime_host",
           "test_tier_required"
         ],
         "state": "active",
-        "reason": "Scope oasis7_legacy_viewer_host test_tier_required dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
         "owner_role": "repository_health_engineer",
-        "issue": 10487,
-        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
       },
       {
         "fact": [
@@ -2135,60 +2049,6 @@
         "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
         "owner_role": "repository_health_engineer",
         "issue": 8242,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_runtime",
-          "crates/oasis7_runtime/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_runtime",
-          "test-support"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_runtime_host",
-          "crates/oasis7_runtime_host/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_runtime_host",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_simulator",
-          "crates/oasis7_simulator/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_simulator",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
         "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
       },
       {
@@ -2262,6 +2122,24 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "oasis7_simulator",
+          "crates/oasis7_simulator/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_simulator",
+          "test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
       },
       {
         "fact": [
@@ -2594,23 +2472,6 @@
           "internal-no-default",
           "oasis7_client_cli",
           "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "dev",
-          "cfg(unix)",
-          "oasis7_legacy_viewer_host"
-        ],
-        "state": "active",
-        "reason": "Scope oasis7_legacy_viewer_host default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
-        "owner_role": "repository_health_engineer",
-        "issue": 10487,
-        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
           "oasis7_runtime",
           "crates/oasis7_runtime/Cargo.toml",
           "dev",
@@ -2622,6 +2483,23 @@
         "owner_role": "repository_health_engineer",
         "issue": 10487,
         "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_runtime_host"
+        ],
+        "state": "active",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
       },
       {
         "fact": [
@@ -2673,91 +2551,6 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_runtime",
-          "crates/oasis7_runtime/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_runtime"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_runtime",
-          "crates/oasis7_runtime/Cargo.toml",
-          "normal",
-          "<unconditional>",
-          "oasis7_runtime"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_viewer_codec",
-          "crates/oasis7_viewer_codec/Cargo.toml",
-          "dev",
-          "<unconditional>",
-          "oasis7_viewer_codec"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_world_service",
-          "crates/oasis7_world_service/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_world_service"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_world_service",
-          "crates/oasis7_world_service/Cargo.toml",
-          "normal",
-          "<unconditional>",
-          "oasis7_world_service"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
       },
       {
         "fact": [
@@ -2945,6 +2738,23 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "oasis7_viewer_codec",
+          "crates/oasis7_viewer_codec/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_viewer_codec"
+        ],
+        "state": "active",
+        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10572,
+        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
       },
       {
         "fact": [
@@ -4878,9 +4688,6 @@
           "name": "wasmtime"
         },
         {
-          "name": "oasis7_legacy_viewer_host"
-        },
-        {
           "name": "oasis7_protected_bft"
         },
         {
@@ -5167,9 +4974,6 @@
         },
         {
           "name": "wasmtime"
-        },
-        {
-          "name": "oasis7_legacy_viewer_host"
         },
         {
           "name": "oasis7_protected_bft"
@@ -5478,9 +5282,6 @@
           "name": "wasmtime"
         },
         {
-          "name": "oasis7_legacy_viewer_host"
-        },
-        {
           "name": "oasis7_protected_bft"
         },
         {
@@ -5758,7 +5559,7 @@
             "version": "0.1.0"
           },
           "dependency": {
-            "name": "oasis7_legacy_viewer_host",
+            "name": "oasis7_runtime_host",
             "source": null,
             "version": "0.1.0"
           },
@@ -5767,7 +5568,7 @@
           "features": [
             "test_tier_required"
           ],
-          "purpose": "original hosted live-server QA against the explicit native legacy-viewer-host owner",
+          "purpose": "original hosted live-server QA against the native session owner",
           "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
           "kind": "dev",
           "target": "host",
@@ -5895,9 +5696,6 @@
         },
         {
           "name": "libp2p"
-        },
-        {
-          "name": "oasis7_legacy_viewer_host"
         },
         {
           "name": "oasis7_protected_bft"
@@ -6163,9 +5961,6 @@
           "name": "libp2p"
         },
         {
-          "name": "oasis7_legacy_viewer_host"
-        },
-        {
           "name": "oasis7_protected_bft"
         },
         {
@@ -6239,11 +6034,11 @@
       ]
     },
     {
-      "key": "legacy-viewer-host-chain-runtime-isolation",
+      "key": "runtime-host-chain-runtime-isolation",
       "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#compile-topology-governance",
       "roots": [
         {
-          "name": "oasis7_legacy_viewer_host",
+          "name": "oasis7_runtime_host",
           "source": null,
           "version": "0.1.0"
         }
@@ -6306,7 +6101,7 @@
         }
       ],
       "allows": [
-        "Legacy Viewer Host depends only on lower-layer native crates and never pulls oasis7_chain_runtime or retired oasis7 umbrella"
+        "Runtime Host owns authenticated sessions and never links the chain binary, node, host services or the retired umbrella."
       ],
       "exceptions": [],
       "required_profiles": [
@@ -6790,9 +6585,6 @@
         },
         {
           "name": "oasis7_chain_host_services"
-        },
-        {
-          "name": "oasis7_legacy_viewer_host"
         },
         {
           "name": "oasis7_wasm_executor"
@@ -7763,9 +7555,6 @@
           "name": "async-openai"
         },
         {
-          "name": "oasis7_legacy_viewer_host"
-        },
-        {
           "name": "oasis7_launcher_backend"
         },
         {
@@ -7814,7 +7603,7 @@
         }
       ],
       "allows": [
-        "L3 oasis7_chain_node_ops stays bottom-closed below oasis7_chain_runtime and completely free of oasis7_runtime_host, Agent/LLM crates, and oasis7_legacy_viewer_host (#10646)"
+        "L3 oasis7_chain_node_ops stays bottom-closed below oasis7_chain_runtime and completely free of oasis7_runtime_host, Agent/LLM crates (#10646)"
       ],
       "exceptions": [],
       "required_profiles": [
@@ -8430,9 +8219,6 @@
           "name": "oasis7_chain_host_services"
         },
         {
-          "name": "oasis7_legacy_viewer_host"
-        },
-        {
           "name": "oasis7_wasm_executor"
         },
         {
@@ -8875,9 +8661,6 @@
           "name": "async-openai"
         },
         {
-          "name": "oasis7_legacy_viewer_host"
-        },
-        {
           "name": "libp2p"
         },
         {
@@ -8941,7 +8724,7 @@
         }
       ],
       "allows": [
-        "L3 oasis7_chain_host_services stays bottom-closed below oasis7_chain_runtime and completely free of libp2p, wasmtime, oasis7_runtime_host, Agent/LLM crates, and oasis7_legacy_viewer_host (#10830)"
+        "L3 oasis7_chain_host_services stays bottom-closed below oasis7_chain_runtime and completely free of libp2p, wasmtime, oasis7_runtime_host, Agent/LLM crates (#10830)"
       ],
       "exceptions": [],
       "required_profiles": [
@@ -9082,9 +8865,6 @@
         },
         {
           "name": "oasis7_chain_host_services"
-        },
-        {
-          "name": "oasis7_legacy_viewer_host"
         },
         {
           "name": "oasis7_wasm_executor"

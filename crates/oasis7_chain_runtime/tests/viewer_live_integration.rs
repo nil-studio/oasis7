@@ -7,11 +7,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use oasis7_client_api::world_service::*;
-use oasis7_legacy_viewer_host::viewer::{
+use oasis7_runtime::{Action, DomainEvent, World, WorldEventBody};
+use oasis7_runtime_host::viewer::{
     PromptControlApplyRequest, PromptControlCommand, VIEWER_PROTOCOL_VERSION, ViewerRequest,
     ViewerResponse, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig, ViewerStream,
 };
-use oasis7_runtime::{Action, DomainEvent, World, WorldEventBody};
 use oasis7_simulator::{GeoPos, WorldEventKind, WorldScenario};
 use oasis7_world_service::client::WorldServiceClientConfig;
 

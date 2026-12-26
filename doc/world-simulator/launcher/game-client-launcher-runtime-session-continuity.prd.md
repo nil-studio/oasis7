@@ -20,7 +20,7 @@ Game Launcher 负责已预置本地世界的受管进程和浏览器桥接，外
 ### 托管进程与输出
 
 - Linux 已预置的本地会话由 Game Launcher 启动一个 `oasis7_local_server --profile=local` 写进程，直接使用其 Stage S1 HTTPS 入口。独立节点另用 `--profile=node`。重复写入退出码为 75。
-- 外部会话统一使用独立的 `oasis7_service_gateway connect`，必须提供认证 World Service 配置。Linux 默认包只含受管入口，外部接入需在构建时指定 `--with-service-gateway` 或通过 `OASIS7_SERVICE_GATEWAY_BIN` 提供网关绝对路径。Game Launcher 不再启动链进程，也不传递节点目录和提交地址，且已下线离线诊断网关子命令与调试场景放行开关。
+- 外部会话由 `oasis7_game_launcher` 管理，必须提供认证 World Service 配置。Linux 受管本地包默认不含会话子进程。外部接入需在构建时指定 `--with-session-worker`，或通过 `OASIS7_SESSION_WORKER_BIN` 指向同一候选的会话程序绝对路径。Launcher 退出时子进程也退出。Launcher 不启动链进程，不传递节点目录或提交地址。
 - Web Launcher 的独立节点操作仍可管理 `oasis7_chain_runtime` 及其 `--execution-world-dir`。该进程不作为 Game Launcher 的隐式世界来源。
 - chain runtime 的状态、余额、存储指标和执行错误以现有 runtime status 响应为真值；Launcher 只能呈现或转发，不得由空结果推断运行时健康。
 

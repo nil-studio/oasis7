@@ -654,7 +654,11 @@ mod restore_verified;
 #[cfg(test)]
 mod segmentation_tests;
 
+#[cfg(target_os = "linux")]
+mod archive_gc;
 pub mod archive_manifest;
+#[cfg(target_os = "linux")]
+pub use archive_gc::ArchiveGcWork;
 pub mod bao_stream;
 pub mod cold_wal_bundle;
 

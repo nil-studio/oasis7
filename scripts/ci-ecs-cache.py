@@ -23,7 +23,7 @@ WORKFLOW = '.github/workflows/ecs-packages.yml'
 ECS_CORE_PACKAGES = (
     'oasis7_chain_runtime',
     'oasis7_launcher_backend',
-    'oasis7_legacy_viewer_host',
+    'oasis7_runtime_host',
     'oasis7_game_client',
 )
 

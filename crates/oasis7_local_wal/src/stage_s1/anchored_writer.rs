@@ -142,6 +142,50 @@ impl QualifiedIntentAppend<'_> {
             .scan_committed_linked(memory, work, fence, visit)
     }
 
+    /// Visit the archive chosen by this append loan before any retained
+    /// suffix. Both head checks bracket the entire provisional read.
+    #[cfg(target_os = "linux")]
+    pub fn scan_local_history(
+        self,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        mut visit: impl FnMut(&WalFrame, [u8; 32]) -> io::Result<[u8; 32]>,
+        archived: impl FnOnce(
+            &Path,
+            WalScope,
+            ArchiveInventoryV2,
+            &mut AnchorRecoveryWork,
+            &mut dyn FnMut(&WalFrame, [u8; 32]) -> io::Result<[u8; 32]>,
+        ) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let Some(inventory) = self.writer.archive else {
+            return self.scan_committed_linked(memory, work, fence, visit);
+        };
+        let WalFence::Local(lock) = fence else {
+            return Err(invalid());
+        };
+        self.writer
+            .check_archive_checkpoint_heads(work, WalFence::Local(lock))?;
+        archived(
+            &self.writer.directory,
+            self.tip.scope,
+            inventory,
+            work,
+            &mut visit,
+        )?;
+        self.writer.scan_after_retired_archive_boundary(
+            &inventory,
+            memory,
+            work,
+            WalFence::Local(lock),
+            visit,
+        )?;
+        self.writer
+            .check_archive_checkpoint_heads(work, WalFence::Local(lock))?;
+        Ok(())
+    }
+
     /// Reacquire the physical fence and write the staged frame under the same
     /// lease generation observed before preparation.
     pub fn commit_prepared(

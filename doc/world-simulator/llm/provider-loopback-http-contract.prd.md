@@ -129,7 +129,7 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
     - `agent_provider_profile`
   - profile 约定：首期 `P0` / parity / experimental 试点默认使用 `oasis7_p0_low_freq_npc`；旧别名 `legacy_p0_low_freq_npc` 已移除。若 provider 不识别当前默认 profile，必须返回结构化 `unsupported_agent_profile`，禁止静默改用通用玩法。
   - 发现逻辑：优先读取显式配置；若未配置且开启 auto-discover，则探测默认地址。
-  - 产品主链路：`oasis7_game_launcher` 将 `agent_decision_source + agent_provider_* + agent_execution_lane` 传给 独立的 `oasis7_service_gateway connect` 入口，并通过子进程环境配置 runtime live sidecar。
+  - 产品主链路：`oasis7_game_launcher` 将 `agent_decision_source + agent_provider_* + agent_execution_lane` 配置给自己监管的认证会话，并通过子进程环境配置 runtime live sidecar。
 - DecisionRequest Shape（当前 Rust inner DTO；target endpoint 必须由 outer wrapper 携带）:
   - 顶层字段固定为 `observation/provider_config_ref?/agent_profile?/fixture_id?/replay_id?/
     capability_catalog?/capability_invocation_context?/timeout_budget_ms`；不得使用旧 HTTP
@@ -168,7 +168,7 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
   - `provider_gateway_unreachable`: 本地兼容桥无法通过 `provider agent` / Gateway 拿到响应时，provider health 需暴露最近错误，launcher / parity bench 必须明确提示“Local Provider Gateway 未就绪”。
   - `bundle_cache_path_unexpanded`: `oasis7` 的 bundle-first 下载辅助必须先展开当前用户 `~`，再落缓存与返回 `bundle_dir`；若解析后的 bundle 缺少 `run-game.sh`，`doctor` 必须输出解析后的绝对路径，避免把产物误写到 repo-local `~/...`。
   - `repo_bootstrap_unavailable`: `oasis7 doctor` 必须把 bundle-first no-`cargo` 可玩性（bundle + bridge 是否就绪）与 repo-backed bridge/bootstrap 能力（repo root + `cargo`）分开汇报；缺少 `cargo` 或 repo root 时，若 bundle-first reuse path 仍可用，不得把其伪装成通用阻断。`play` 若落到 repo-backed bridge/bootstrap 依赖，必须输出可执行指引：安装 `cargo` / 提供 `--repo-root`，或改走 `--reuse-bridge --skip-agent-setup`。
-  - `play_wrapper_orphan_subtree`: `run-producer-playtest.sh` 或 `worktree-harness.sh` 被中断/退出时，必须尽最大努力终止其启动的 launcher 子树；不能出现 wrapper 已退但 `oasis7_game_launcher` / `oasis7_local_server` / `oasis7_service_gateway` 继续常驻并占端口的假停止状态。
+  - `play_wrapper_orphan_subtree`: `run-producer-playtest.sh` 或 `worktree-harness.sh` 被中断/退出时，必须尽最大努力终止其启动的 launcher 子树；不能出现 wrapper 已退但 `oasis7_game_launcher` / `oasis7_local_server` / `oasis7_session_worker` 继续常驻并占端口的假停止状态。
   - `bundle_download_observability_gap`: `oasis7` 的 bundle-first 下载辅助必须输出可见阶段日志（至少覆盖 asset download / checksum / extract / bundle ready）；当 stderr 非 TTY 且下载耗时较长时，必须持续输出周期性 heartbeat，避免首轮下载被误判为卡死。
   - `bridge_model_output_invalid`: 兼容桥若拿到非 JSON、缺字段或超出 phase-1 白名单的输出，必须在 provider 侧记录结构化 diagnostics/trace 并降级为 `Wait`。任何 heuristic action recovery 只能在单独治理的 legacy fixture/profile 中启用；当前 HTTP wire 不定义 `compatibility_lane` 字段，heuristic 结果不得作为 target/proven parity 或自动 memory/continuation 证据。
   - `session_cross_talk`: 兼容桥必须使用 `provider_config_ref + agent_profile + agent_id` 派生 Local Provider session scope，防止不同 benchmark run / runtime live 进程复用同一 session 造成旧世界状态串线。

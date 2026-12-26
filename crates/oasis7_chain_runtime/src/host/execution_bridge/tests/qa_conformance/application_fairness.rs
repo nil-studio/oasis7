@@ -1,6 +1,6 @@
 //! Held real service I/O must not block an already primed Viewer or replace pending identity.
 use super::*;
-use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
+use oasis7_runtime_host::viewer::ViewerRuntimeLiveServer;
 use std::io::{BufRead, BufReader, Write};
 struct Session {
     reader: BufReader<TcpStream>,
@@ -10,9 +10,7 @@ struct Session {
     accepted_probe: TcpStream,
     normal_send_buffer: Option<i32>,
     worker: Option<
-        thread::JoinHandle<
-            Result<(), oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerError>,
-        >,
+        thread::JoinHandle<Result<(), oasis7_runtime_host::viewer::ViewerRuntimeLiveServerError>>,
     >,
 }
 struct ReceiveDiagnostic {

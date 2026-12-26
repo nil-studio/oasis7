@@ -19,6 +19,11 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；O7-REQ-805fc92a-bbcb-4
 
 本文只形成 CR-001/CR-002 的有界专业承接。当前 native Service 仍明确拒绝，受保护 hold、完整履约消费者、个人服务裁决名册和可靠抽签来源尚未成为本 profile 的可用实现；实现/治理激活继续分别取证。[native 分类与冻结](../../world-runtime/prd.md#native-surface-分类与冻结规则)仍适用，本政策不选择 SC32 pilot、不扩展旧 EconomicContract 语义，也不宣称通用争端、情境声誉或整个 SC-14 完成。
 
+<a id="power-corridor-fast-preset"></a>
+### 1.1 免陪审团双人快速供电走廊预设（`PowerCorridorPresetV1`）（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f; O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。在 §5 本地 64 人随机裁决名册具备生产运行前提之前，为让双人玩家能够率先建立安全的周期供电协作，本供电家族增设可选轻量预设 `PowerCorridorPresetV1`（`2..=4` 个检查点、单位抵押封顶 `c_i <= ceil(p_i * 2500 / 10000)`）：激活时不要求绑定 `local-service.review` 名册与双审程序费，仅锁定价款、封顶保证金与基础执行/闭合费；在 `R_i = due_at_i + Q` 截止时完全按权威共址供电 receipt、买方接收可用性日志与 `CrisisInstanceV2` 区域风暴不可抗力标记自动执行尾差退赔结清（买方失权或风暴重叠时中立双退，供方单纯缺供时按封顶 `c_i` 定额赔付），与完整 16 检查点可申诉 `owner_checkpoint_power_service_v1` 并行隔离、互不静默降级。
+
 <a id="service-policy-terms"></a>
 ## 2. 明确条款与有限时间
 

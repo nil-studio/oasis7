@@ -254,6 +254,11 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；声明：[REQ-WR-CR-00
 
 实际依赖、证明、关联边与消费者全部计入设计限额；完整闭包不足时保留明确缺口，不以全量 clone、隐藏 bundle、截断或内部重读伪造有限完整预览。以正常可行输入及各限额边界验证实际读取/响应和无世界效果，方法不代签生产容量。设计：[预算](social-fact-ledger-declarative-reputation.design.md#social-preview-budget)；方法：[SOCIAL-PREVIEW-07](../../testing/manual/social-action-consequence-preview-acceptance.manual.md#social-preview-07)。
 
+<a id="social-preview-three-track-boundary"></a>
+#### 1.1.9 三轨实绩声誉与社会声明预览的消费边界映射（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。承接[三轨正交实绩声誉政策](../../game/gameplay/gameplay-contextual-reputation-contract.prd.md#three-track-merit-reputation-and-anti-wash)：`social_fact_impact_quote` 在展示 `affected_social_surfaces` 与 `governance_or_claim_relevance` 时，必须显式向玩家标明五类社会声明动作（`PublishSocialFact / ChallengeSocialFact / AdjudicateSocialFact / RevokeSocialFact / DeclareSocialEdge`）**仅更新声明式社会关系账本与玩家自选观察名单/联盟协作标注**，绝不直接增减 `agent_acquisition`、`CorridorReliability`、`FrontierSurveyUtility` 或 `CrisisSteward` 任一权威实绩声誉轨（后者仅由已结算双腿/特许交割、走廊检查点、边疆深勘先驱窗口消费及空间风暴救援 receipt 派生），防止玩家误以为靠互发好评关系边即可刷取扩槽或走廊低质押资格。
+
 ### 2) 事件扩展（simulator）
 - `SocialFactPublished`
 - `SocialFactChallenged`

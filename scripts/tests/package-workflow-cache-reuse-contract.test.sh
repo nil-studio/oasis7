@@ -148,13 +148,13 @@ def validate_hosted_canonical_web_stage(hosted, reusable):
         "      - name: Upload hosted login Linux artifact\n", 1)[0]
     assert "./scripts/build-viewer-software-safe.sh\n" in producer
     assert "./scripts/copy-viewer-web-dist.sh --dist-dir output/hosted-login/web\n" in producer
-    assert 'python3 scripts/ci-hosted-login-package.py assemble "$RUNNER_TEMP" "$GITHUB_SHA" "$BUILD_PROFILE" --service-gateway-sha256 "$GATEWAY_SHA256"\n' in assembly
+    assert 'python3 scripts/ci-hosted-login-package.py assemble "$RUNNER_TEMP" "$GITHUB_SHA" "$BUILD_PROFILE" --session-worker-sha256 "$WORKER_SHA256"\n' in assembly
 
 validate_hosted_canonical_web_stage(hosted_web_workflow, reusable_web_text)
 for target, old, new in (
     ("hosted", "mode: hosted-login-stage", "mode: package-delivery"),
-    ("hosted", ' --service-gateway-sha256 "$GATEWAY_SHA256"', ''),
-    ("hosted", ' --service-gateway-sha256 "$GATEWAY_SHA256"', ' --canonical-only --service-gateway-sha256 "$GATEWAY_SHA256"'),
+    ("hosted", ' --session-worker-sha256 "$WORKER_SHA256"', ''),
+    ("hosted", ' --session-worker-sha256 "$WORKER_SHA256"', ' --canonical-only --session-worker-sha256 "$WORKER_SHA256"'),
     ("reusable", "./scripts/build-viewer-software-safe.sh\n", "./scripts/build-viewer-software-safe.sh --canonical-only\n"),
     ("reusable", "output/hosted-login/web\n", "output/hosted-login/web --canonical-only\n"),
 ):

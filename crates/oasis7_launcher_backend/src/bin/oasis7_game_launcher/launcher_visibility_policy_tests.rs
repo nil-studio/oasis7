@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{CliOptions, build_gateway_command, parse_options};
+use super::{CliOptions, build_session_command, parse_options};
 use oasis7_client_api::viewer_protocol::MajorWorldEventVisibilityPermission;
 
 #[test]
@@ -37,7 +37,7 @@ fn parse_options_rejects_invalid_major_world_event_visibility() {
 }
 
 #[test]
-fn build_gateway_command_wires_major_world_event_visibility() {
+fn build_session_command_wires_major_world_event_visibility() {
     if !crate::hosted_test_env::with_issuer(None) {
         return;
     }
@@ -52,7 +52,7 @@ fn build_gateway_command_wires_major_world_event_visibility() {
             major_world_event_visibility: visibility,
             ..CliOptions::default()
         };
-        let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
+        let command = build_session_command(Path::new("/bin/echo"), &options, false, false);
         let args: Vec<String> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())

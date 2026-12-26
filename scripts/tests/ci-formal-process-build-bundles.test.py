@@ -697,7 +697,7 @@ class BuildAndBundles(unittest.TestCase):
         for variant, command, features in [*ordinary, *formal[1:], *artifacts.build_variants('all')]:
             self.assertNotIn('ci_formal_required_features', features, variant)
             self.assertFalse(any('ci_formal_required_features' in arg for arg in command), variant)
-        for owner, package in [('viewer-snapshot-tests', 'oasis7_legacy_viewer_host')]:
+        for owner, package in [('viewer-snapshot-tests', 'oasis7_runtime_host')]:
             snapshot = next((args, features) for name, args, features in artifacts.build_variants('all') if name == owner)
             self.assertEqual(snapshot, (['test', '-p', package, '--lib', '--no-run'], []))
         required = next(args for name, args, _ in ordinary if name == 'required')
@@ -705,7 +705,7 @@ class BuildAndBundles(unittest.TestCase):
         scope_required_packages = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))['oasis7_required_packages']
         self.assertEqual(required_packages, scope_required_packages)
         self.assertCountEqual(required_packages, [
-            'oasis7_simulator', 'oasis7_runtime', 'oasis7_runtime_kernel', 'oasis7_runtime_paged_plan', 'oasis7_runtime_host', 'oasis7_runtime_world_host', 'oasis7_world_state', 'oasis7_world_state_control', 'oasis7_world_state_effects', 'oasis7_world_state_records', 'oasis7_world_incremental', 'oasis7_world_incremental_core', 'oasis7_world_incremental_runtime', 'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob', 'scenario_test_runner', 'oasis7_chain_runtime', 'oasis7_chain_node_ops', 'oasis7_chain_host_services', 'oasis7_legacy_viewer_host', 'oasis7_executable_image', 'oasis7_client_cli', 'oasis7_client_dev_test_tools', 'oasis7_protocol_tools', 'oasis7_launcher_backend',
+            'oasis7_simulator', 'oasis7_runtime', 'oasis7_runtime_kernel', 'oasis7_runtime_paged_plan', 'oasis7_runtime_host', 'oasis7_runtime_world_host', 'oasis7_world_state', 'oasis7_world_state_control', 'oasis7_world_state_effects', 'oasis7_world_state_records', 'oasis7_world_incremental', 'oasis7_world_incremental_core', 'oasis7_world_incremental_runtime', 'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob', 'scenario_test_runner', 'oasis7_chain_runtime', 'oasis7_chain_node_ops', 'oasis7_chain_host_services', 'oasis7_executable_image', 'oasis7_client_cli', 'oasis7_client_dev_test_tools', 'oasis7_protocol_tools', 'oasis7_launcher_backend',
             'oasis7_ops_tools', 'oasis7_provider_local_bridge',
             'oasis7_provider_tools', 'oasis7_viewer_runtime', 'oasis7_viewer_codec', 'oasis7_distfs_feedback', 'oasis7_distfs_formal_storage', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'oasis7_observability',
             'oasis7_hosted_access',
@@ -714,11 +714,11 @@ class BuildAndBundles(unittest.TestCase):
         ])
         self.assertIn('--tests', required)
         shell = (HERE / 'ci-tests.sh').read_text()
-        self.assertIn('run_cargo test -p oasis7_legacy_viewer_host --lib snapshot_progress::', shell)
+        self.assertIn('run_cargo test -p oasis7_runtime_host --lib snapshot_progress::', shell)
         self.assertIn('run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields', shell)
 
     def test_ordinary_reuses_only_the_required_viewer_library_with_snapshot_cases(self):
-        package = 'oasis7_legacy_viewer_host'
+        package = 'oasis7_runtime_host'
         owner = artifacts.artifact_logical_name('required', package, dict(name=package, kind=['lib']), True)
         snapshots = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
         self.assertGreaterEqual(len(snapshots), 2)
@@ -767,11 +767,11 @@ class BuildAndBundles(unittest.TestCase):
 
     def test_ordinary_mixed_build_isolates_launcher_without_dropping_roots_or_features(self):
         launcher = 'oasis7_launcher_backend'
-        legacy_viewer = 'oasis7_legacy_viewer_host'
+        runtime_host = 'oasis7_runtime_host'
         world_service = 'oasis7_world_service'
         scenario = 'scenario_test_runner'
         configured = artifacts.load_ordinary_artifact_isolated_packages()
-        self.assertEqual(configured, {launcher, legacy_viewer, world_service, scenario})
+        self.assertEqual(configured, {launcher, runtime_host, world_service, scenario})
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp) / 'scope.json'
             config.write_text(json.dumps(dict(oasis7_required_packages=[launcher])))
@@ -785,20 +785,20 @@ class BuildAndBundles(unittest.TestCase):
         split = list(artifacts.isolate_ordinary_builds(legacy, configured))
         original = next(args for name, args, _ in legacy if name == 'required')
         expected = list(original)
-        for isolated_pkg in (launcher, legacy_viewer, world_service, scenario):
+        for isolated_pkg in (launcher, runtime_host, world_service, scenario):
             root_index = expected.index(isolated_pkg) - 1
             expected = expected[:root_index] + expected[root_index + 2:]
         shared = next(args for name, args, _ in split if name == 'required')
         self.assertEqual(shared, expected)
         isolated_launcher = 'required-isolated-oasis7_launcher_backend'
-        isolated_legacy_viewer = 'required-isolated-oasis7_legacy_viewer_host'
+        isolated_runtime_host = 'required-isolated-oasis7_runtime_host'
         isolated_world_service = 'required-isolated-oasis7_world_service'
         isolated_scenario = 'required-isolated-scenario_test_runner'
         self.assertIn((isolated_launcher, ['test', '-p', launcher, '--tests', '--no-run'], []), split)
-        self.assertIn((isolated_legacy_viewer, ['test', '-p', legacy_viewer, '--tests', '--features', 'test_tier_required', '--no-run'], ['test_tier_required']), split)
+        self.assertIn((isolated_runtime_host, ['test', '-p', runtime_host, '--tests', '--features', 'test_tier_required', '--no-run'], ['test_tier_required']), split)
         self.assertIn((isolated_world_service, ['test', '-p', world_service, '--tests', '--no-run'], []), split)
         self.assertIn((isolated_scenario, ['test', '-p', scenario, '--tests', '--no-run'], []), split)
-        self.assertEqual([v for v in split if v[0] not in ('required', isolated_launcher, isolated_legacy_viewer, isolated_world_service, isolated_scenario)],
+        self.assertEqual([v for v in split if v[0] not in ('required', isolated_launcher, isolated_runtime_host, isolated_world_service, isolated_scenario)],
                          [v for v in legacy if v[0] != 'required'])
         chain = 'oasis7_chain_runtime'
         features = [chain + '/test_tier_required', chain + '/test_tier_full']
