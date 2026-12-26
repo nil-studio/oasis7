@@ -137,6 +137,13 @@ pub struct CanonicalCborWorkRun<'a, C> {
     completed: &'a mut bool,
 }
 impl<C: FnMut() -> bool> CanonicalCborWorkRun<'_, C> {
+    /// Logical debit callbacks on successful replay, saturated at usize::MAX.
+    #[inline]
+    pub fn debit_count(&self) -> usize {
+        // Each encoded octet replays three visits and one byte debit.
+        self.visits.saturating_add(self.octets.saturating_mul(4))
+    }
+
     #[inline]
     pub fn replay<F: FnMut(u64, u64) -> Result<(), Error>>(
         self,

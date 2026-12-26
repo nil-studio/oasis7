@@ -1057,6 +1057,42 @@ class RulePlanShortTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     scope["frame_profile"]([dict(h,**bad)])
 
+    def test_tiered_floors_pin_paired_admission_and_count_short_runs(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-tiered-floors]')", job)
+        guard = job[job.index('          if [[ "$TIERED"'):job.index('          if [[ "$DEBIT_FLOORS"')]
+        env = dict(os.environ,TIERED="true",SIZING="true",CHARGE="true",RESERVE="true",
+                   ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
+        for flag in ("RESERVE","DEBIT_FLOORS"):
+            self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:"false"},capture_output=True).returncode,0)
+        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        scope = self.load_probe(job)
+        scope.update(reserve=True, debit_run=True, debit_floors=True, tiered=True)
+        row = dict(scenario_id="tiered",node_count=1,row_count=257,batch_rows=256)
+        for name in ("base","base1","candidate1","candidate2","base2","candidate"):
+            flags = subprocess.check_output(["bash","-ec",guard+'measure() { local name=$1; shift\n' +
+                block + '\n printf "%s\\n" "$@"; }\nmeasure "$1"',"_",name],text=True,env=env).splitlines()
+            candidate = name.startswith("candidate")
+            self.assertEqual(flags, ["--setenv=OASIS7_BENCH_DEBIT_RUN="+("tiered" if candidate else "reuse"),
+                "--setenv=OASIS7_BENCH_REQUEST_SIZING=fast","--setenv=OASIS7_BENCH_PROTECTED_RESERVE=paired",
+                "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct"])
+            h = dict(batches=2,grouped_debits=True,reused_floor=True,frame_calls=204,sampled_frames=1,
+                     indexed_reservations=210,paired_reserve=True,direct_charge=True,artifact_reserves=202,
+                     preparation_reserves=206,sampled_frame_releases=1,preparation_work_calls=3000,
+                     sampled_work_calls=2,artifact_bytes=200,debit_coverage=[402,1,100],
+                     sampled_frame_reserve_ns=112,sampled_frame_release_ns=38,sampled_clock_ns=22)
+            if candidate:
+                h["checked_short_runs"] = 200
+            scope["check_debit_run"](h,candidate,row)
+            scope["check_frames"](h,candidate,"tiered")
+            for bad in (dict(h,checked_short_runs=199),dict(h,checked_short_runs=200.0),dict(h,reused_floor=False)):
+                with self.assertRaises(ValueError):
+                    scope["check_debit_run"](bad,candidate,row)
+            with self.assertRaises(ValueError):
+                scope["check_debit_run"](h,not candidate,row)
+            with self.assertRaises(ValueError):
+                scope["check_frames"](dict(h,paired_reserve=False),candidate,"tiered")
+
     def test_preparation_adapter_requires_direct_debits_and_observed_arm(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         scope = self.load_probe(job)

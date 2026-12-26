@@ -235,6 +235,11 @@ impl<B: PaidControlBacking, C: FnMut() -> bool> super::PreparationDebitRun
     type Output = Result<(), CanonicalCborStreamError>;
 
     #[inline]
+    fn debit_count(&self) -> usize {
+        self.run.debit_count()
+    }
+
+    #[inline]
     fn replay(
         self,
         mut debit: impl FnMut(u64, u64) -> Result<(), ControlPageError>,

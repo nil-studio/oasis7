@@ -42,6 +42,19 @@ impl CanonicalCborAllocator for Meter {
     fn use_static_struct_keys(&self) -> bool {
         self.borrowed
     }
+    fn charge_run<C: FnMut() -> bool>(
+        &self,
+        run: CanonicalCborWorkRun<'_, C>,
+    ) -> Result<(), Error> {
+        let expected = run.debit_count();
+        let mut actual = 0;
+        run.replay(|v, b| {
+            actual += 1;
+            self.charge_work(v, b)
+        })?;
+        assert_eq!(actual, expected);
+        Ok(())
+    }
     fn charge_work(&self, visits: u64, bytes: u64) -> Result<(), Error> {
         if self.hit(Event::Work(visits, bytes)) {
             return Err(Error::ResourceLimited("work probe"));
