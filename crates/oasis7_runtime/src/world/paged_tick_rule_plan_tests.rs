@@ -6,20 +6,20 @@ pub(super) mod fixture;
 
 use super::*;
 use crate::{
-    Action, CausedBy, DomainEvent, WorldEventBody,
     world::{
         paged_actions::tests::{limits, no_stop, parent, quota, work},
         paid_rule_budget_scope::runtime_adapter::PaidRuleFailureKind,
     },
-};
-pub(in crate::world) use fixture::{
-    MAX_OWNED, bootstrap_paged_owner, raw_worker, with_installed_worker,
+    Action, CausedBy, DomainEvent, WorldEventBody,
 };
 #[cfg(feature = "test_tier_full")]
 pub(in crate::world) use fixture::lock_rule_plan_heavy_test;
+pub(in crate::world) use fixture::{
+    bootstrap_paged_owner, raw_worker, with_installed_worker, MAX_OWNED,
+};
 use fixture::{
-    PowerLedgerDomain, RuleGuestKind, SubscriberMode, TwoGroupGovernedWorld,
-    default_prologue_budget,
+    default_prologue_budget, PowerLedgerDomain, RuleGuestKind, SubscriberMode,
+    TwoGroupGovernedWorld,
 };
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
@@ -80,8 +80,8 @@ fn native_v0_binding_delegates_unchanged_and_preserves_fifo_order() {
 }
 
 #[test]
-fn two_group_serial_plan_reads_prior_group_candidate_routes_exact_event_ranges_before_fifo_and_replays_identically()
- {
+fn two_group_serial_plan_reads_prior_group_candidate_routes_exact_event_ranges_before_fifo_and_replays_identically(
+) {
     assert_eq!(
         RulePlanPrologueMode::select(true, false, false),
         RulePlanPrologueMode::ExecuteAdvancingTick
@@ -302,8 +302,8 @@ fn zero_row_group_invokes_zero_calls_and_still_verifies_live_artifact_and_identi
 }
 
 #[test]
-fn group2_or_subscriber_failure_budget_shortfall_and_final_cancellation_discard_group1_candidate_and_preserve_fifo_front()
- {
+fn group2_or_subscriber_failure_budget_shortfall_and_final_cancellation_discard_group1_candidate_and_preserve_fifo_front(
+) {
     with_installed_worker(|memory, worker_file| {
         // Case A: Group 2 traps after Group 1 already succeeded and staged its event.
         {
@@ -345,16 +345,12 @@ fn group2_or_subscriber_failure_budget_shortfall_and_final_cancellation_discard_
                 );
                 assert!(matches!(res, Err(RulePlanPrologueFailure::RuleAdapter(_))));
                 // Transaction and context are irrevocably poisoned.
-                assert!(
-                    control
-                        .with_io(|tx, _, _, _| tx.contribute(|_| Ok::<_, ControlPageError>(())))
-                        .is_err()
-                );
-                assert!(
-                    control
-                        .with_io(|_, _, _, ctx| ctx.contribute(|_| Ok::<_, ControlPageError>(())))
-                        .is_err()
-                );
+                assert!(control
+                    .with_io(|tx, _, _, _| tx.contribute(|_| Ok::<_, ControlPageError>(())))
+                    .is_err());
+                assert!(control
+                    .with_io(|_, _, _, ctx| ctx.contribute(|_| Ok::<_, ControlPageError>(())))
+                    .is_err());
             }
             assert_eq!(memory.used(), baseline);
             assert_eq!(owner.roots(), &before_roots);
