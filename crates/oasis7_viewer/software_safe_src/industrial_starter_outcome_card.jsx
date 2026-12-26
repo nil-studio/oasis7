@@ -1,8 +1,21 @@
 import { For, Show, createSignal } from "solid-js";
-import { resolveC10DelegationBridgeModel } from "./viewer_phase4_playability_escort.js";
+import { getPhase4MidgameHelpUnit, resolveC10DelegationBridgeModel } from "./viewer_phase4_playability_escort.js";
 
 export function IndustrialStarterOutcomeCard(props) {
   const [c10Skipped, setC10Skipped] = createSignal(false);
+  const [c10GuideOpen, setC10GuideOpen] = createSignal(false);
+  const handleLearnDelegation = () => {
+    setC10GuideOpen((v) => !v);
+    if (typeof props.onLearnDelegation === "function") {
+      props.onLearnDelegation();
+      return;
+    }
+    if (typeof document !== "undefined") {
+      const anchor = document.querySelector("[data-preflight-intent-echo], #viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message, #agent-chat-message");
+      anchor?.scrollIntoView?.({ block: "nearest" });
+      document.querySelector("#viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message, #agent-chat-message")?.focus?.();
+    }
+  };
   const tr = (zh, en) => props.locale() === "zh" ? zh : en;
   const materials = items => items.map(item => `${item.kind} × ${item.amount}`).join(" · ");
   const signedRate = rate => rate > 0 ? `+${rate}` : String(rate);
@@ -23,11 +36,12 @@ export function IndustrialStarterOutcomeCard(props) {
             {c10 => <aside class="callout" data-testid="c10-delegation-bridge-card">
               <p><strong>{c10().title}</strong>: {c10().body}</p>
               <div class="toolbar">
-                <Show when={typeof props.onLearnDelegation === "function"}>
-                  <button type="button" class="badge badge--accent" data-testid="c10-learn-btn" onClick={() => props.onLearnDelegation()}>{c10().learnActionLabel}</button>
-                </Show>
+                <button type="button" class="badge badge--accent" data-testid="c10-learn-btn" aria-expanded={c10GuideOpen() ? "true" : "false"} onClick={handleLearnDelegation}>{c10().learnActionLabel}</button>
                 <button type="button" class="badge" data-testid="c10-skip-btn" onClick={() => setC10Skipped(true)}>{c10().skipActionLabel}</button>
               </div>
+              <Show when={c10GuideOpen()}>
+                {(() => { const h = getPhase4MidgameHelpUnit("H07", props.locale()); return <p data-testid="c10-inline-delegation-guide"><strong>{h.title}</strong>: {h.lines[0]}</p>; })()}
+              </Show>
             </aside>}
           </Show>
         </>}

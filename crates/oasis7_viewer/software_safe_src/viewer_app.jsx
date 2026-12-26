@@ -434,7 +434,10 @@ function WorldSummaryPanel(props = {}) {
               <WaitResolutionQuoteCard quote={gameplay().waitResolutionQuote} locale={locale()} tr={tr} />
               <FallbackTradeoffPanel options={gameplay().fallbackTradeoffPreview} noSafeFallbackHandoff={gameplay().noSafeFallbackHandoff} locale={locale()} tr={tr} />
               <FactoryCapabilityBackpressureCard view={gameplay().factoryCapabilityBackpressure} actions={gameplay().availableActions} locale={locale} tr={tr} onAction={renderGameplayAction} />
-              <IndustrialStarterOutcomeCard profile={gameplay().industrialStarterProfile} locale={locale} />
+              <IndustrialStarterOutcomeCard profile={gameplay().industrialStarterProfile} locale={locale} onLearnDelegation={() => {
+                document.querySelector("[data-preflight-intent-echo], #viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message, #agent-chat-message")?.scrollIntoView?.({ block: "nearest" });
+                document.querySelector("#viewer-focus-command-drawer #agent-chat-message, #viewer-details-panel #agent-chat-message, #agent-chat-message")?.focus?.();
+              }} />
               <Show when={gameplay().validationUnlockPreview}>
                 {(preview) => (
                   <EventCard

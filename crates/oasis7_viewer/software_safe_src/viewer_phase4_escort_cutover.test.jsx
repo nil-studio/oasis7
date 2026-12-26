@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameplayQuoteSimulatorsSection } from "./gameplay_quote_panels.jsx";
 import { IndustrialStarterOutcomeCard } from "./industrial_starter_outcome_card.jsx";
 import { drawStageAwareMicroDepotHalos, drawStageAwareSupplyRoutes } from "./pixel_world_stage_density.js";
+import { resolveGameplayProgressionTier, resolvePhase4DiscreteCueSignals } from "./viewer_phase4_playability_escort.js";
 
 afterEach(() => {
   cleanup();
@@ -34,8 +35,14 @@ describe("Wave P4-0 Viewer cutover wiring", () => {
       profileId: "starter-v1", profileRevision: 1, candidateAvailable: true, energyLoop: null,
       settled: { jobId: 3, settledAt: 18, owner: "a-0", acceptedBatches: 2, powerRequired: 8, consume: [{ kind: "iron_ore", amount: 4 }], produce: [{ kind: "iron_ingot", amount: 2 }] },
     };
-    render(() => <IndustrialStarterOutcomeCard profile={profile} locale={() => "zh"} />);
+    render(() => <>
+      <IndustrialStarterOutcomeCard profile={profile} locale={() => "zh"} />
+      <textarea id="agent-chat-message" />
+    </>);
     expect(screen.getByTestId("c10-delegation-bridge-card").textContent).toContain("第一笔手动产线已跑通");
+    await fireEvent.click(screen.getByTestId("c10-learn-btn"));
+    expect(screen.getByTestId("c10-inline-delegation-guide").textContent).toContain("有损方针与三档姿态");
+    expect(document.activeElement?.id).toBe("agent-chat-message");
     await fireEvent.click(screen.getByTestId("c10-skip-btn"));
     expect(screen.queryByTestId("c10-delegation-bridge-card")).toBeNull();
 
@@ -53,5 +60,39 @@ describe("Wave P4-0 Viewer cutover wiring", () => {
     drawStageAwareMicroDepotHalos(ctx, rs, 800, 600, { zoom: 1 }, 0, false, { pillBoxH: 18 }, {}, () => {});
     expect(texts).toContain("?");
     drawStageAwareSupplyRoutes(ctx, rs, 800, 600, { zoom: 1 }, 0, null, false, { spriteScale: 1 }, {}, () => {});
+
+    const prodState = {
+      snapshot: {
+        player_gameplay: {
+          starter_industrial_feasibility: {
+            profile_id: "starter-industrial-smelter-to-assembler-v1",
+            profile_revision: 1,
+            status: "candidate_available",
+            next_action: "build_factory_assembler_mk1",
+            progression_effect: "open_assembler_candidate_only",
+            evidence_class: "durable-milestone-backed",
+            settled_outcome: {
+              settlement_job_id: 11,
+              settled_at: 42,
+              settlement: {
+                requester_agent_id: "a-0",
+                accepted_batches: 2,
+                power_required: 8,
+                consume: [{ kind: "iron_ore", amount: 4 }],
+                produce: [{ kind: "iron_ingot", amount: 2 }],
+              },
+            },
+          },
+          subsurface_pocket_reveals: [{ site_id: "site-north", reward_tier: "rich_ore_pocket" }],
+          visible_spatial_crises: [{ crisis_id: "crisis-9", phase: "forecast" }],
+        },
+      },
+    };
+    expect(resolvePhase4DiscreteCueSignals(prodState)).toEqual({
+      s03Key: "s03:11",
+      s04Key: "s04:site-north:1",
+      s05Key: "s05:crisis-9",
+    });
+    expect(resolveGameplayProgressionTier(prodState)).toBe(2);
   });
 });

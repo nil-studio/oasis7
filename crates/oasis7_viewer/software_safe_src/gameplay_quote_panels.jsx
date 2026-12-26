@@ -3,6 +3,7 @@ import {
   createExpertAuditPreferenceControl,
   createObservatoryAudioCueController,
   resolveGameplayProgressionTier,
+  resolvePhase4DiscreteCueSignals,
   resolveVisibleQuotePanelsForTier,
 } from "./viewer_phase4_playability_escort.js";
 import { ProductValidationQuotePanel } from "./product_validation_quote_card.jsx";
@@ -130,14 +131,10 @@ export function GameplayQuoteSimulatorsSection(props) {
     setAudioState(next);
   };
   createEffect(() => {
-    const st = props.core?.state;
-    const jobId = st?.starterIndustrialOutcome?.settled?.jobId;
-    if (jobId != null) audioCtrl.playDiscreteCue("S03", `s03:${jobId}`);
-    const gp = st?.snapshot?.player_gameplay;
-    const revSite = gp?.subsurface_reveals?.[0]?.site_id;
-    if (revSite) audioCtrl.playDiscreteCue("S04", `s04:${revSite}:${gp.subsurface_reveals.length}`);
-    const forecast = (gp?.readable_spatial_crises || []).find((c) => String(c?.phase || "").toLowerCase() === "forecast");
-    if (forecast?.id) audioCtrl.playDiscreteCue("S05", `s05:${forecast.id}`);
+    const cues = resolvePhase4DiscreteCueSignals(props.core?.state);
+    if (cues.s03Key) audioCtrl.playDiscreteCue("S03", cues.s03Key);
+    if (cues.s04Key) audioCtrl.playDiscreteCue("S04", cues.s04Key);
+    if (cues.s05Key) audioCtrl.playDiscreteCue("S05", cues.s05Key);
   });
   const hasLockedInd = () => {
     const v = vis();
