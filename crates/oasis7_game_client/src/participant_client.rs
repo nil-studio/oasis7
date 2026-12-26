@@ -11,6 +11,81 @@ mod entry_owner_client;
 #[path = "entry_owner_delegation.rs"]
 mod entry_owner_delegation;
 pub use entry_owner_client::EntryOwnerProgress;
+/// Preserve failure origin across the trusted Owner path. The existing public
+/// APIs still return their original String diagnostics; cold entry consumes
+/// this private classification and never exposes those messages.
+#[derive(Debug)]
+pub(crate) enum EntryOwnerError {
+    Local(String),
+    Http(IdentityHttpError),
+    Receipt(String),
+    MissingResponse,
+    AuthenticationRequired(String),
+}
+
+impl From<String> for EntryOwnerError {
+    fn from(message: String) -> Self {
+        Self::Local(message)
+    }
+}
+impl From<&str> for EntryOwnerError {
+    fn from(message: &str) -> Self {
+        Self::Local(message.into())
+    }
+}
+impl From<IdentityHttpError> for EntryOwnerError {
+    fn from(error: IdentityHttpError) -> Self {
+        Self::Http(error)
+    }
+}
+impl EntryOwnerError {
+    pub(super) fn into_message(self) -> String {
+        match self {
+            Self::Local(message)
+            | Self::Receipt(message)
+            | Self::AuthenticationRequired(message) => message,
+            Self::Http(error) => error.into_message(),
+            Self::MissingResponse => "owner control outcome unknown; retain original".into(),
+        }
+    }
+    /// Neither blocked nor unknown is a verified terminal business outcome.
+    /// These fixed enums contain no server text, original payload or secret.
+    pub(crate) fn recovery_state(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::MissingResponse | Self::Http(IdentityHttpError::Transport(_)) => {
+                ("unknown", "owner_outcome_unknown")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { status: 429, .. }) => {
+                ("unknown", "owner_rate_limited")
+            }
+            Self::AuthenticationRequired(_)
+            | Self::Http(IdentityHttpError::HttpStatus { status: 401, .. }) => {
+                ("action_required", "owner_authentication_required")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { error_code, .. })
+                if error_code == "authentication_failed" =>
+            {
+                ("action_required", "owner_authentication_required")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { status, .. })
+                if *status == 202 || *status == 408 =>
+            {
+                ("unknown", "owner_outcome_unknown")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { status, .. }) if *status >= 500 => {
+                ("unknown", "owner_service_unavailable")
+            }
+            Self::Http(IdentityHttpError::HttpStatus { .. }) => {
+                ("blocked", "owner_request_refused")
+            }
+            Self::Receipt(_) => ("blocked", "owner_receipt_validation_failed"),
+            Self::Local(_) | Self::Http(IdentityHttpError::Other(_)) => {
+                ("blocked", "owner_local_or_protocol_failure")
+            }
+        }
+    }
+}
+
 pub use entry_owner_delegation::{
     DEFAULT_SELF_GRANT_VALID_TICKS, MAX_SELF_GRANT_VALID_TICKS, SELF_GRANT_ALLOWED_ACTIONS,
     validate_self_grant_params,
@@ -125,6 +200,15 @@ impl ParticipantClient {
         path: &str,
         body: &Value,
     ) -> Result<Value, String> {
+        self.authorized_call_detailed(login_operation, path, body)
+            .map_err(EntryOwnerError::into_message)
+    }
+    fn authorized_call_detailed(
+        &self,
+        login_operation: &str,
+        path: &str,
+        body: &Value,
+    ) -> Result<Value, EntryOwnerError> {
         validate_operation(login_operation)?;
         let session = self
             .identity
@@ -134,21 +218,27 @@ impl ParticipantClient {
                 login_operation,
                 "login-session",
             )?
-            .ok_or("action_required: explicit fresh identity login")?;
+            .ok_or_else(|| {
+                EntryOwnerError::AuthenticationRequired(
+                    "action_required: explicit fresh identity login".into(),
+                )
+            })?;
         let mut original = OriginalRequest {
             path: "/session".into(),
             cookie: session.cookie,
             csrf: String::new(),
             body: String::new(),
         };
-        let (current, _) = self.identity.call("GET", "/session", Some(&original))?;
+        let (current, _) = self
+            .identity
+            .call_detailed("GET", "/session", Some(&original))?;
         if current["account"]["account_id"] != session.account_id {
             return Err("identity session subject changed".into());
         }
         original.path = "/capabilities".into();
         let (caps, _) = self
             .identity
-            .call("GET", "/capabilities", Some(&original))?;
+            .call_detailed("GET", "/capabilities", Some(&original))?;
         original.csrf = caps["csrf_token"]
             .as_str()
             .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -158,8 +248,9 @@ impl ParticipantClient {
         original.body =
             serde_json::to_string(body).map_err(|_| "participant request encoding failed")?;
         self.identity
-            .call("POST", path, Some(&original))
+            .call_detailed("POST", path, Some(&original))
             .map(|(v, _)| v)
+            .map_err(EntryOwnerError::from)
     }
     /// Creates one immutable business original before any possible submission.
     /// Every invocation queries its original key before an exact retry.
@@ -375,6 +466,20 @@ impl ParticipantClient {
         ),
         String,
     > {
+        self.access_detailed(operation, login)
+            .map_err(EntryOwnerError::into_message)
+    }
+    fn access_detailed(
+        &self,
+        operation: &str,
+        login: &str,
+    ) -> Result<
+        (
+            ws::participant_discovery::ParticipantOwnerViewRequestV1,
+            GameParticipantReceiptV1,
+        ),
+        EntryOwnerError,
+    > {
         validate_operation(operation)?;
         let owner = self
             .owner
@@ -392,7 +497,7 @@ impl ParticipantClient {
                 "participant-settlement",
             )?
             .ok_or("participant settlement unknown; query original")?;
-        let reply = self.authorized_call(
+        let reply = self.authorized_call_detailed(
             login,
             "/participant/authorize",
             &serde_json::to_value(&owner).map_err(|_| "participant original malformed")?,
@@ -428,7 +533,16 @@ impl ParticipantClient {
         login: &str,
         operation: ws::entry_control::EntryOwnerOperationV1,
     ) -> Result<Value, String> {
-        let (mut access, _) = self.access(participant_operation, login)?;
+        self.owner_control_call_detailed(participant_operation, login, operation)
+            .map_err(EntryOwnerError::into_message)
+    }
+    pub(super) fn owner_control_call_detailed(
+        &self,
+        participant_operation: &str,
+        login: &str,
+        operation: ws::entry_control::EntryOwnerOperationV1,
+    ) -> Result<Value, EntryOwnerError> {
+        let (mut access, _) = self.access_detailed(participant_operation, login)?;
         access.response_profile =
             Some(ws::participant_discovery::ParticipantOwnerViewProfileV1::OwnerControlV1);
         let request = ws::entry_control::EntryOwnerControlRequestV1 { access, operation };
@@ -439,13 +553,13 @@ impl ParticipantClient {
             &format!("owner-control-{}", digest.trim_start_matches("blake3:")),
             &request,
         )?;
-        let reply = self.authorized_call(
+        let reply = self.authorized_call_detailed(
             login,
             "/entry-owner/control",
             &serde_json::to_value(request).map_err(|_| "owner request encoding failed")?,
         )?;
         if reply["world_response"].is_null() {
-            return Err("owner control outcome unknown; retain original".into());
+            return Err(EntryOwnerError::MissingResponse);
         }
         Ok(reply["world_response"].clone())
     }
@@ -461,9 +575,24 @@ impl ParticipantClient {
         ),
         String,
     > {
-        let (mut request, receipt) = self.access(operation, login)?;
+        self.owner_view_with_profile_detailed(operation, login, profile)
+            .map_err(EntryOwnerError::into_message)
+    }
+    fn owner_view_with_profile_detailed(
+        &self,
+        operation: &str,
+        login: &str,
+        profile: ws::participant_discovery::ParticipantOwnerViewProfileV1,
+    ) -> Result<
+        (
+            GameParticipantReceiptV1,
+            ws::participant_discovery::ParticipantOwnerControlResponseV1,
+        ),
+        EntryOwnerError,
+    > {
+        let (mut request, receipt) = self.access_detailed(operation, login)?;
         request.response_profile = Some(profile);
-        let reply = self.authorized_call(
+        let reply = self.authorized_call_detailed(
             login,
             "/participant/owner-view",
             &serde_json::to_value(&request).map_err(|_| "owner view request encoding failed")?,
@@ -519,7 +648,15 @@ impl ParticipantClient {
         operation: &str,
         login: &str,
     ) -> Result<ParticipantOwnerObservation, String> {
-        let (receipt, payload) = self.owner_view_with_profile(
+        self.current_owner_detailed(operation, login)
+            .map_err(EntryOwnerError::into_message)
+    }
+    pub(crate) fn current_owner_detailed(
+        &self,
+        operation: &str,
+        login: &str,
+    ) -> Result<ParticipantOwnerObservation, EntryOwnerError> {
+        let (receipt, payload) = self.owner_view_with_profile_detailed(
             operation,
             login,
             ws::participant_discovery::ParticipantOwnerViewProfileV1::OwnerControlV1,

@@ -13,6 +13,7 @@ mod http;
 pub(crate) use http::{DEFAULT_COOLDOWN_SECS, IdentityHttpError, discovery_status_error};
 #[path = "participant_client.rs"]
 mod participant;
+pub(crate) use participant::EntryOwnerError;
 pub use participant::{
     DEFAULT_SELF_GRANT_VALID_TICKS, EntryOwnerProgress, MAX_SELF_GRANT_VALID_TICKS,
     ParticipantClient, ParticipantClientConfig, ParticipantOwnerIndustryObservation,
