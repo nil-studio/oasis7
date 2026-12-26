@@ -1,36 +1,34 @@
 //! Application-only provider exercise: no node directory or execution driver handle.
 use super::*;
 use oasis7_agent_api::MemoryWriteIntent;
-use oasis7_runtime_host::viewer::{
-    ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
+use oasis7_runtime_host::hosted_service_probes::{
+    HeadlessCanonicalProviderHost, HeadlessCanonicalProviderHostConfig,
 };
-use oasis7_simulator::WorldScenario;
 use oasis7_world_service::client::WorldServiceAgentSignerConfig;
 
 pub(super) fn verify_provider_closure(public_client: &RemoteWorldServiceClient) {
     let mut connection = public_client.config().clone();
     connection.scope_id = "agent:agent-a".into();
     let client = RemoteWorldServiceClient::new(connection.clone()).unwrap();
-    let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
-    config.world_id = "w1".into();
-    config.world_service = Some(connection);
-    config.world_service_agent_signer = Some(WorldServiceAgentSignerConfig {
-        private_key_hex: hex::encode([8u8; 32]),
-        delegation_generation: 1,
-    });
-    config.decision_mode = ViewerLiveDecisionMode::Llm;
-    config.provider_lineage_store = Some(
-        std::env::current_dir()
-            .unwrap()
-            .join("provider-closure-lineage.json"),
-    );
-    let mut server = ViewerRuntimeLiveServer::new(config).unwrap();
+    let mut host = HeadlessCanonicalProviderHost::new(HeadlessCanonicalProviderHostConfig {
+        world_service: Some(connection),
+        world_service_agent_signer: Some(WorldServiceAgentSignerConfig {
+            private_key_hex: hex::encode([8u8; 32]),
+            delegation_generation: 1,
+        }),
+        provider_lineage_store: Some(
+            std::env::current_dir()
+                .unwrap()
+                .join("provider-closure-lineage.json"),
+        ),
+    })
+    .unwrap();
     let action = oasis7_simulator::Action::MoveAgent {
         agent_id: "agent-a".into(),
         to: "runtime:2:2:0".into(),
     };
-    let cognition = server
-        .test_prepare_canonical_provider_response_with_memory(
+    let cognition = host
+        .prepare_canonical_provider_response_with_memory(
             "agent-a",
             action.clone(),
             vec![MemoryWriteIntent {
@@ -42,7 +40,7 @@ pub(super) fn verify_provider_closure(public_client: &RemoteWorldServiceClient) 
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        match server.test_queue_canonical_provider_response(cognition.clone(), action.clone()) {
+        match host.queue_canonical_provider_response(cognition.clone(), action.clone()) {
             Ok(()) => break,
             Err(error)
                 if error.contains("canonical scheduler remains unresolved: Received")
@@ -53,7 +51,7 @@ pub(super) fn verify_provider_closure(public_client: &RemoteWorldServiceClient) 
         assert!(Instant::now() < deadline, "provider queue timeout");
         thread::sleep(Duration::from_millis(10));
     }
-    let before = server.test_canonical_provider_summary();
+    let before = host.summary();
     assert!(
         !before["memory_store"]
             .to_string()
@@ -62,7 +60,7 @@ pub(super) fn verify_provider_closure(public_client: &RemoteWorldServiceClient) 
     );
     let deadline = Instant::now() + Duration::from_secs(10);
     let summary = loop {
-        match server.test_poll_canonical_provider_response() {
+        match host.poll_canonical_provider_response() {
             Ok(()) => {}
             Err(error)
                 if error.contains("pending")
@@ -70,7 +68,7 @@ pub(super) fn verify_provider_closure(public_client: &RemoteWorldServiceClient) 
                     || error.contains("outcome unknown") => {}
             Err(error) => panic!("provider finalization failed: {error}"),
         }
-        let summary = server.test_canonical_provider_summary();
+        let summary = host.summary();
         if summary["pending_intent_count"] == 0
             && summary["memory_store"]
                 .to_string()

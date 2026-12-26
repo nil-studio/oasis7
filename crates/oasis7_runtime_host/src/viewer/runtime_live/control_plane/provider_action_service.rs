@@ -117,18 +117,6 @@ impl ViewerRuntimeLiveServer {
         Ok(())
     }
 
-    #[cfg(any(test, feature = "test_tier_required"))]
-    pub fn test_poll_canonical_provider_response(&mut self) -> Result<(), String> {
-        self.llm_sidecar.request_decision();
-        self.enqueue_llm_action_from_sidecar()
-            .map(|_| ())
-            .map_err(|trace| {
-                trace
-                    .llm_error
-                    .unwrap_or_else(|| "provider trace failed".into())
-            })
-    }
-
     pub(in crate::viewer::runtime_live) fn configure_service_provider(&mut self) {
         if self.config.world_service.is_some() {
             let previous = self

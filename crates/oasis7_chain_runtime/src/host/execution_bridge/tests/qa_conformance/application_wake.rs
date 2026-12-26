@@ -1,9 +1,8 @@
 //! Real provider Wait checkpoint, canonical selection, ResumeWake and Act closure.
 use super::*;
-use oasis7_runtime_host::viewer::{
-    ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
+use oasis7_runtime_host::hosted_service_probes::{
+    HeadlessCanonicalProviderHost, HeadlessCanonicalProviderHostConfig,
 };
-use oasis7_simulator::WorldScenario;
 use oasis7_world_service::client::WorldServiceAgentSignerConfig;
 pub(super) fn required_child_marker(wake: bool) -> &'static str {
     if wake {
@@ -211,30 +210,29 @@ pub(super) fn verify_wait_wake(public_client: &RemoteWorldServiceClient) {
     let mut connection = public_client.config().clone();
     connection.scope_id = "agent:agent-a".into();
     let client = RemoteWorldServiceClient::new(connection.clone()).unwrap();
-    let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
-    config.world_id = "w1".into();
-    config.world_service = Some(connection);
-    config.world_service_agent_signer = Some(WorldServiceAgentSignerConfig {
-        private_key_hex: hex::encode([8u8; 32]),
-        delegation_generation: 1,
-    });
-    config.decision_mode = ViewerLiveDecisionMode::Llm;
-    config.provider_lineage_store = Some(
-        std::env::current_dir()
-            .unwrap()
-            .join("wait-wake-lineage.json"),
-    );
-    let mut server = ViewerRuntimeLiveServer::new(config).unwrap();
+    let mut server = HeadlessCanonicalProviderHost::new(HeadlessCanonicalProviderHostConfig {
+        world_service: Some(connection),
+        world_service_agent_signer: Some(WorldServiceAgentSignerConfig {
+            private_key_hex: hex::encode([8u8; 32]),
+            delegation_generation: 1,
+        }),
+        provider_lineage_store: Some(
+            std::env::current_dir()
+                .unwrap()
+                .join("wait-wake-lineage.json"),
+        ),
+    })
+    .unwrap();
     let action = oasis7_simulator::Action::MoveAgent {
         agent_id: "agent-a".into(),
         to: "runtime:2:2:0".into(),
     };
     let wait = server
-        .test_prepare_canonical_wait_provider_response("agent-a", action.clone(), 2)
+        .prepare_canonical_wait_provider_response("agent-a", action.clone(), 2)
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
-        match server.test_queue_canonical_provider_response(wait.clone(), action.clone()) {
+        match server.queue_canonical_provider_response(wait.clone(), action.clone()) {
             Ok(()) => break,
             Err(e) if retry(&e) => {}
             Err(e) => panic!("Wait queue: {e}"),
@@ -243,14 +241,14 @@ pub(super) fn verify_wait_wake(public_client: &RemoteWorldServiceClient) {
     }
     let proposal =
         loop {
-            match server.test_poll_canonical_provider_response() {
+            match server.poll_canonical_provider_response() {
                 Ok(()) => {}
                 Err(e) if retry(&e) => {}
                 Err(e) => panic!("Wait poll: {e}"),
             }
-            if let Ok(proposal) = server.test_canonical_provider_wait_proposal("agent-a") {
+            if let Ok(proposal) = server.canonical_provider_wait_proposal("agent-a") {
                 let current = view(&client);
-                let closure = server.test_canonical_provider_summary();
+                let closure = server.summary();
                 if closure["pending_intent_count"] == 0
                     && closure["pending_action_count"] == 0
                     && closure["mirrored_lease_count"] == 0
@@ -287,8 +285,9 @@ pub(super) fn verify_wait_wake(public_client: &RemoteWorldServiceClient) {
             }
             break;
         }
-        use oasis7_runtime_host::viewer::{
-            CollectDataCommand, CollectDataRequest, sign_collect_data_auth_proof,
+        use oasis7_client_api::{
+            viewer_auth::sign_collect_data_auth_proof,
+            viewer_protocol::{CollectDataCommand, CollectDataRequest},
         };
         let owner = &client.config().read_private_key_hex;
         let public = sign_read_request("owner", (), owner)
@@ -377,7 +376,7 @@ pub(super) fn verify_wait_wake(public_client: &RemoteWorldServiceClient) {
     );
     let deadline = Instant::now() + Duration::from_secs(20);
     let resumed = loop {
-        let last_resume_error = match server.test_prepare_canonical_wake_provider_response(
+        let last_resume_error = match server.prepare_canonical_wake_provider_response(
             "agent-a",
             action.clone(),
             proposal.clone(),
@@ -413,7 +412,7 @@ pub(super) fn verify_wait_wake(public_client: &RemoteWorldServiceClient) {
         thread::sleep(Duration::from_millis(10));
     };
     loop {
-        match server.test_queue_canonical_provider_response(resumed.clone(), action.clone()) {
+        match server.queue_canonical_provider_response(resumed.clone(), action.clone()) {
             Ok(()) => break,
             Err(e) if retry(&e) => {}
             Err(e) => panic!("wake Act queue: {e}"),
@@ -425,7 +424,7 @@ pub(super) fn verify_wait_wake(public_client: &RemoteWorldServiceClient) {
         .expect("real resumed request digest missing")
         .to_string();
     loop {
-        let summary = server.test_canonical_provider_summary();
+        let summary = server.summary();
         let terminal = &summary["terminal_states"]["agent-a"];
         let current = view(&client);
         if terminal["status"] == "committed"
@@ -507,7 +506,7 @@ pub(super) fn verify_wait_wake(public_client: &RemoteWorldServiceClient) {
             Instant::now() < deadline,
             "wake canonical Act closure timeout: {summary}"
         );
-        match server.test_poll_canonical_provider_response() {
+        match server.poll_canonical_provider_response() {
             Ok(()) => {}
             Err(e) if retry(&e) => {}
             Err(e) => panic!("wake Act poll: {e}"),

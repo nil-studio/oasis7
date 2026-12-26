@@ -5,30 +5,29 @@ fn real_tcp_application_release_lost_ack_reconciles_original_checkpoint() {
     super::run_isolated_application(false, false, true, false, false, false);
 }
 pub(super) fn verify_release(public: &RemoteWorldServiceClient) {
-    use oasis7_runtime_host::viewer::{
-        ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
+    use oasis7_runtime_host::hosted_service_probes::{
+        HeadlessCanonicalProviderHost, HeadlessCanonicalProviderHostConfig,
     };
     let mut connection = public.config().clone();
     connection.scope_id = "agent:agent-a".into();
     let client = RemoteWorldServiceClient::new(connection.clone()).unwrap();
-    let mut config = ViewerRuntimeLiveServerConfig::new(oasis7_simulator::WorldScenario::Minimal);
-    config.world_id = "w1".into();
-    config.world_service = Some(connection);
-    config.provider_lineage_store = Some(
-        std::env::current_dir()
-            .unwrap()
-            .join("release-private-lineage.json"),
-    );
-    config.world_service_agent_signer = Some(
-        oasis7_world_service::client::WorldServiceAgentSignerConfig {
-            private_key_hex: hex::encode([8u8; 32]),
-            delegation_generation: 1,
-        },
-    );
-    config.decision_mode = ViewerLiveDecisionMode::Llm;
-    let mut server = ViewerRuntimeLiveServer::new(config).unwrap();
+    let mut server = HeadlessCanonicalProviderHost::new(HeadlessCanonicalProviderHostConfig {
+        world_service: Some(connection),
+        provider_lineage_store: Some(
+            std::env::current_dir()
+                .unwrap()
+                .join("release-private-lineage.json"),
+        ),
+        world_service_agent_signer: Some(
+            oasis7_world_service::client::WorldServiceAgentSignerConfig {
+                private_key_hex: hex::encode([8u8; 32]),
+                delegation_generation: 1,
+            },
+        ),
+    })
+    .unwrap();
     let original = server
-        .test_prepare_canonical_provider_response(
+        .prepare_canonical_provider_response(
             "agent-a",
             oasis7_simulator::Action::MoveAgent {
                 agent_id: "agent-a".into(),
@@ -38,7 +37,7 @@ pub(super) fn verify_release(public: &RemoteWorldServiceClient) {
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     let reserved = loop {
-        match server.test_reserve_canonical_provider_context(original.clone()) {
+        match server.reserve_canonical_provider_context(original.clone()) {
             Ok(value) => break value,
             Err(error)
                 if error.contains("pending")
@@ -58,7 +57,7 @@ pub(super) fn verify_release(public: &RemoteWorldServiceClient) {
         .unwrap()
         .to_string();
     let error = server
-        .test_release_canonical_provider_context(reserved.clone())
+        .release_canonical_provider_context(reserved.clone())
         .unwrap_err();
     assert!(
         error.contains("unknown") || error.contains("pending") || error.contains("retained"),
@@ -171,7 +170,7 @@ pub(super) fn verify_release(public: &RemoteWorldServiceClient) {
             .any(|lease| lease.lease_id == lease_id
                 && lease.status == oasis7_runtime::CognitionLeaseStatusV1::Released)
     );
-    let before = server.test_canonical_provider_summary();
+    let before = server.summary();
     assert!(
         before["mirrored_lease_identities"]
             .as_array()
@@ -185,11 +184,11 @@ pub(super) fn verify_release(public: &RemoteWorldServiceClient) {
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut last_error = String::new();
     loop {
-        match server.test_poll_canonical_provider_response() {
+        match server.poll_canonical_provider_response() {
             Ok(()) => last_error.clear(),
             Err(error) => last_error = error,
         }
-        let summary = server.test_canonical_provider_summary();
+        let summary = server.summary();
         let retained = summary["mirrored_lease_identities"]
             .as_array()
             .unwrap()
