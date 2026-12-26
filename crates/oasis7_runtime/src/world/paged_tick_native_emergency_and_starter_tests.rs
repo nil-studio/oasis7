@@ -550,13 +550,14 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
                 *amount
             );
         }
+        assert!(prefix.state.has_unbuilt_pioneer_lease(&actor));
         assert!(
-            rules
+            !rules
                 .emergency_supply
                 .minimum_services
                 .contains_key("starter-service")
         );
-        for rejected in [forged, duplicate] {
+        for rejected in [forged, duplicate, last] {
             assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==rejected)));
         }
     });
