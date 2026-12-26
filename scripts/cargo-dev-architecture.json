@@ -1098,20 +1098,6 @@
       {
         "fact": [
           "feature-token",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "test_tier_full",
-          "oasis7_runtime_host/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
-      },
-      {
-        "fact": [
-          "feature-token",
           "oasis7_distfs",
           "crates/oasis7_distfs/Cargo.toml",
           "sync-builtin-wasm-identity",
@@ -2002,24 +1988,6 @@
           "internal-dependency-feature",
           "oasis7_client_cli",
           "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_runtime_host",
-          "crates/oasis7_runtime_host/Cargo.toml",
-          "dev",
-          "cfg(unix)",
-          "oasis7_runtime_host",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
           "oasis7_world_service",
           "crates/oasis7_world_service/Cargo.toml",
           "dev",
@@ -2483,23 +2451,6 @@
         "owner_role": "repository_health_engineer",
         "issue": 10487,
         "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_runtime_host",
-          "crates/oasis7_runtime_host/Cargo.toml",
-          "dev",
-          "cfg(unix)",
-          "oasis7_runtime_host"
-        ],
-        "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
       },
       {
         "fact": [
@@ -5540,6 +5491,9 @@
       "forbidden": [
         {
           "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime_host"
         }
       ],
       "kinds": [

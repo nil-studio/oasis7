@@ -820,16 +820,14 @@ class Ownership(unittest.TestCase):
                          {'path': '../oasis7_runtime_host', 'features': ['test_tier_required']})
         self.assertNotIn('test_tier_required', features)
         self.assertNotIn('oasis7_chain_runtime', cli['dev-dependencies'])
-        self.assertEqual(cli_unix_dev['oasis7_runtime_host'],
-                         {'path': '../oasis7_runtime_host', 'default-features': False,
-                          'features': ['test_tier_required']})
+        self.assertNotIn('oasis7_runtime_host', cli_unix_dev)
         service = manifest('oasis7_world_service')
         runtime = manifest('oasis7_runtime')
         self.assertEqual(chain['dependencies']['oasis7_world_service'],
                          {'path': '../oasis7_world_service', 'default-features': False})
         self.assertEqual(service['dependencies']['oasis7_runtime'], runtime_edge)
         self.assertNotIn('wasmtime', features)
-        self.assertIn('oasis7_runtime_host/test_tier_full', features['test_tier_full'])
+        self.assertEqual(features['test_tier_full'], [])
         for owner, kind in ((chain, 'dev-dependencies'), (host, 'dependencies')):
             self.assertEqual(owner['target'][native_target][kind]['oasis7_world_service'],
                              {'path': '../oasis7_world_service', 'default-features': False})
