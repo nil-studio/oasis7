@@ -41,9 +41,8 @@ fn observe(
         Option<&Anchor>,
     )>,
 ) {
-    let is_active_webgl = BRIDGE_SHARED.with(|shared| {
-        shared.borrow().backend_mode == Some(canvas2d_backend::BackendMode::WebGl2)
-    });
+    let is_active_webgl = BRIDGE_SHARED
+        .with(|shared| shared.borrow().backend_mode == Some(canvas2d_backend::BackendMode::WebGl2));
     if !is_active_webgl {
         return;
     }
@@ -128,7 +127,10 @@ fn observe(
         })
     });
     if runtime.mounted && state.is_some() && runtime.last_pixel_layout.is_some() {
-        notify_frame_presented(canvas2d_backend::BackendMode::WebGl2, runtime.render_version);
+        notify_frame_presented(
+            canvas2d_backend::BackendMode::WebGl2,
+            runtime.render_version,
+        );
     }
 }
 

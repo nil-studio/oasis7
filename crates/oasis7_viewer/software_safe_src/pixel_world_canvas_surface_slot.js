@@ -1,35 +1,48 @@
 const PIXEL_WORLD_RUNTIME_CANVAS_ID = "pixel-world-embedded-runtime-canvas";
+const RETAINED_SLOT_KEY = "__OASIS7_RETAINED_PIXEL_WORLD_WEBGL_CANVAS__";
 
-let retainedWebglCanvas = null;
+function slotHost() {
+  return typeof window !== "undefined" && window ? window : globalThis;
+}
 
-export function rememberBoundPixelWorldWebglCanvas(canvas) {
+function readRetainedWebglCanvas() {
+  return slotHost()[RETAINED_SLOT_KEY] || null;
+}
+
+function writeRetainedWebglCanvas(canvas) {
+  slotHost()[RETAINED_SLOT_KEY] = canvas || null;
+}
+
+export function rememberBoundPixelWorldWebglCanvas(canvas, explicitBackend = null) {
   if (!canvas || canvas.tagName !== "CANVAS" || canvas.__oasis7ContextLost) {
     return;
   }
-  const backend = canvas.getAttribute?.("data-renderer-backend");
+  const backend = explicitBackend || canvas.getAttribute?.("data-renderer-backend");
   const isBoundWebgl = backend === "webgl2"
     || (backend !== "canvas2d" && canvas.getAttribute?.("alt") === "Pixel World Embedded Runtime");
   if (!isBoundWebgl) {
     return;
   }
-  retainedWebglCanvas = canvas;
+  writeRetainedWebglCanvas(canvas);
 }
 
 export function invalidateBoundPixelWorldWebglCanvas(canvas) {
   if (canvas) {
     canvas.__oasis7ContextLost = true;
   }
-  if (!canvas || retainedWebglCanvas === canvas) {
-    retainedWebglCanvas = null;
+  const retained = readRetainedWebglCanvas();
+  if (!canvas || retained === canvas) {
+    writeRetainedWebglCanvas(null);
   }
 }
 
 export function hasOtherBoundPixelWorldWebglCanvas(canvas) {
+  const retained = readRetainedWebglCanvas();
   return Boolean(
-    retainedWebglCanvas
-    && !retainedWebglCanvas.__oasis7ContextLost
+    retained
+    && !retained.__oasis7ContextLost
     && canvas
-    && retainedWebglCanvas !== canvas,
+    && retained !== canvas,
   );
 }
 
@@ -49,19 +62,20 @@ export function adoptRetainedPixelWorldCanvas(placeholderCanvas, onKeyDown) {
   if (placeholderCanvas && typeof onKeyDown === "function") {
     placeholderCanvas.onkeydown = onKeyDown;
   }
+  const retained = readRetainedWebglCanvas();
   if (
     !placeholderCanvas
-    || !retainedWebglCanvas
-    || retainedWebglCanvas.__oasis7ContextLost
-    || retainedWebglCanvas === placeholderCanvas
-    || retainedWebglCanvas.isConnected
+    || !retained
+    || retained.__oasis7ContextLost
+    || retained === placeholderCanvas
+    || retained.isConnected
     || !placeholderCanvas.parentNode
   ) {
     return placeholderCanvas;
   }
-  syncAdoptedCanvasAttributes(placeholderCanvas, retainedWebglCanvas, onKeyDown);
-  placeholderCanvas.replaceWith(retainedWebglCanvas);
-  return retainedWebglCanvas;
+  syncAdoptedCanvasAttributes(placeholderCanvas, retained, onKeyDown);
+  placeholderCanvas.replaceWith(retained);
+  return retained;
 }
 
 export function observePixelWorldStageCanvasSlot(container, getActiveCanvas, { onReplace, onDetach } = {}) {
@@ -87,5 +101,5 @@ export function observePixelWorldStageCanvasSlot(container, getActiveCanvas, { o
 }
 
 export function __resetRetainedPixelWorldCanvasForTest() {
-  retainedWebglCanvas = null;
+  writeRetainedWebglCanvas(null);
 }

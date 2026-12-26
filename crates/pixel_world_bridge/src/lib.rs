@@ -464,10 +464,7 @@ pub(crate) fn active_dom_canvas() -> Option<HtmlCanvasElement> {
     })
 }
 
-pub(crate) fn notify_frame_presented(
-    backend: canvas2d_backend::BackendMode,
-    render_version: u64,
-) {
+pub(crate) fn notify_frame_presented(backend: canvas2d_backend::BackendMode, render_version: u64) {
     let event_to_emit = BRIDGE_SHARED.with(|shared| {
         let mut shared = shared.borrow_mut();
         if !shared.mounted
@@ -489,9 +486,7 @@ pub(crate) fn notify_frame_presented(
                 if shared.bound_webgl_canvas.as_ref() != Some(canvas) {
                     return None;
                 }
-                if canvas.get_attribute("alt").as_deref()
-                    != Some("Pixel World Embedded Runtime")
-                {
+                if canvas.get_attribute("alt").as_deref() != Some("Pixel World Embedded Runtime") {
                     return None;
                 }
             }

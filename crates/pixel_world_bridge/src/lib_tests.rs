@@ -506,7 +506,6 @@ fn location_label_changes_trigger_reactive_reconcile_without_camera_reset() {
     assert_eq!(runtime.pending_focus_target, None);
 }
 
-
 #[test]
 fn notify_frame_presented_requires_matching_backend_and_mount_render_version() {
     BRIDGE_SHARED.with(|shared| {

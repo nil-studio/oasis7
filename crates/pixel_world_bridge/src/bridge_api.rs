@@ -101,8 +101,8 @@ impl PixelWorldBridge {
             canvas2d_backend::boot_or_step();
         }
 
-        let first_frame_presented = BRIDGE_SHARED
-            .with(|shared| shared.borrow().presented_mount_epoch >= mount_epoch);
+        let first_frame_presented =
+            BRIDGE_SHARED.with(|shared| shared.borrow().presented_mount_epoch >= mount_epoch);
 
         js_value_from_serializable(&json!({
             "status": "ready",

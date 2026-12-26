@@ -46,9 +46,9 @@ function threeAgentSparseSnapshot(tick = 170) {
 describe("pixel world canvas identity, first-frame readiness gate, and recovery (#11117)", () => {
   beforeEach(() => {
     if (!testHarness.canvasContextSpy) {
-      testHarness.canvasContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({});
+      testHarness.canvasContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect: () => {}, clearRect: () => {} });
     } else {
-      testHarness.canvasContextSpy.mockReturnValue({});
+      testHarness.canvasContextSpy.mockReturnValue({ fillRect: () => {}, clearRect: () => {} });
     }
   });
 
@@ -197,9 +197,10 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     replacementCanvas.width = 960;
     replacementCanvas.height = 540;
     const mock2d = { fillRect: vi.fn(), clearRect: vi.fn() };
-    const replacementGetContext = vi.spyOn(replacementCanvas, "getContext").mockImplementation((kind) => (
+    const replacementGetContext = vi.fn((kind) => (
       kind === "2d" ? mock2d : { __unexpectedWebglLock: true }
     ));
+    replacementCanvas.getContext = replacementGetContext;
 
     // Confirm probePixelWorldCanvasSurface skips WebGL2 lock when another bound WebGL2 canvas exists.
     expect(loader.probePixelWorldCanvasSurface(replacementCanvas, { search: "" })).toEqual({
@@ -264,6 +265,12 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     );
 
     await waitFor(() => {
+      expect(runtimeMock.mountCalls).toBe(1);
+    });
+    const boundBeforeFirstFrame = document.getElementById("pixel-world-embedded-runtime-canvas");
+    expect(boundBeforeFirstFrame).not.toBeNull();
+
+    await waitFor(() => {
       expect(screen.getByText("世界画布首帧未按时呈现")).toBeInTheDocument();
     });
     expect(document.querySelector("[data-renderer-ready='true']")).toBeNull();
@@ -271,7 +278,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
     expect(core.state.pixelWorldFatal?.code).toBe("pixel_world_first_frame_timeout");
 
-    // Retry succeeds once the bridge presents a frame.
+    // Retry re-adopts the already-bound WebGL2 canvas and succeeds once the bridge presents a frame.
     globalThis.__OASIS7_PIXEL_WORLD_FIRST_FRAME_TIMEOUT_MS__ = 2000;
     fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
 
@@ -279,6 +286,7 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
       expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
       expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
     });
+    expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBe(boundBeforeFirstFrame);
   });
 
   it("detects unexpected active canvas detachment, revokes ready state, and recovers drawing on retry", async () => {

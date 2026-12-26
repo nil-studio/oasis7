@@ -46,7 +46,7 @@ export function createPixelWorldHostAdapter({
     const hadClipping = renderInput.display_budget?.omitted_markers > 0 || renderState.display_budget?.omitted_markers > 0;
     return {
       ...renderState,
-      ...(renderInput.display_budget ? {display_budget:{...renderState.display_budget,...renderState.display_budget}} : {}),
+      ...(renderInput.display_budget ? {display_budget:{...renderState.display_budget,...renderInput.display_budget}} : {}),
       ...(worldTick !== null ? {world_tick:worldTick} : {}),
       commercial_surface: renderState.commercial_surface
         ? {

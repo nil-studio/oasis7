@@ -180,7 +180,7 @@ export function createPixelWorldHostRuntimeController({
     backend,
   }) {
     if (result?.status === "ready" && !result?.fatal && (backend === "webgl2" || canvas?.getAttribute?.("data-renderer-backend") === "webgl2")) {
-      rememberBoundPixelWorldWebglCanvas(canvas);
+      rememberBoundPixelWorldWebglCanvas(canvas, backend);
     }
     if (result?.fatal) setRendererFatal(result.fatal);
     if (result?.renderState) setRetainedSurface(null);
@@ -262,6 +262,9 @@ export function createPixelWorldHostRuntimeController({
     if (!isActiveRuntimeCanvasConnected(canvas)) {
       onCanvasDetach(canvas);
       return;
+    }
+    if (!result?.fatal && (result?.backend === "webgl2" || canvas?.getAttribute?.("data-renderer-backend") === "webgl2")) {
+      rememberBoundPixelWorldWebglCanvas(canvas, result?.backend || null);
     }
     if (result?.awaitingFirstFrame && !result?.fatal) {
       const nextSource = result?.runtimeSource || adapter().runtimeSource();
