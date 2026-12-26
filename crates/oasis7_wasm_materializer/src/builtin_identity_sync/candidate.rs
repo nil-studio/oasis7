@@ -103,7 +103,12 @@ fn legacy_map() -> BTreeMap<String, String> {
 }
 
 fn bytes(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
-    if Path::new(name).components().count() != 1 || name.contains(['/', '\\']) {
+    let mut components = Path::new(name).components();
+    if name.is_empty()
+        || name.contains(['/', '\\', '\0'])
+        || !matches!(components.next(), Some(std::path::Component::Normal(_)))
+        || components.next().is_some()
+    {
         return Err("candidate baseline path must be an exact filename".into());
     }
     // Check every component before reading, including the directory itself.
@@ -854,6 +859,26 @@ mod tests {
         fs::write(&metadata_path, metadata.to_string()).unwrap();
         fs::write(dir.join(format!("{id}.wasm")), b"changed").unwrap();
         assert!(actual_wasm(&dir, &manifest).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn candidate_bytes_rejects_dot_parent_empty_nul_and_separators() {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("oasis7-candidate-bytes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("valid.json"), b"{}").unwrap();
+        assert_eq!(bytes(&dir, "valid.json").unwrap(), b"{}");
+        for bad in ["", ".", "..", "a/b", "a\\b", "a\0b"] {
+            assert_eq!(
+                bytes(&dir, bad).unwrap_err(),
+                "candidate baseline path must be an exact filename",
+                "expected {bad:?} to be rejected"
+            );
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 }

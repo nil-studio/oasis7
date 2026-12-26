@@ -154,3 +154,30 @@ fn assert_physical_roots_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn publish_head_unlinks_temp_head_file_when_rename_fails() {
+    let temp = super::super::tests_temp_dir_for_roots();
+    initialize(&temp).unwrap();
+    let roots_dir = temp.join(ROOTS);
+    let head_path = roots_dir.join(HEAD);
+    fs::remove_file(&head_path).unwrap();
+    fs::create_dir(&head_path).unwrap();
+    let state = Head {
+        version: 1,
+        count: 0,
+        checksum: initial(),
+    };
+    assert_physical_roots_err(&publish_head(&temp, &state), "publish_head onto directory");
+    let leftover_heads: Vec<_> = fs::read_dir(&roots_dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".head-"))
+        .collect();
+    assert!(
+        leftover_heads.is_empty(),
+        "expected zero leftover .head-* files, found {leftover_heads:?}"
+    );
+    let _ = fs::remove_dir_all(temp);
+}

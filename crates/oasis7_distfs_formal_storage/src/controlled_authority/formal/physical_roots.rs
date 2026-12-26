@@ -80,8 +80,15 @@ fn publish_head(root: &Path, state: &Head) -> Result<(), FormalError> {
         ".head-{}",
         super::super::fencing::fresh_challenge().map_err(io)?
     ));
-    create(&temp, &serde_cbor::to_vec(state).map_err(io)?)?;
-    fs::rename(&temp, dir.join(HEAD)).map_err(io)?;
+    let encoded = serde_cbor::to_vec(state).map_err(io)?;
+    let published = (|| -> Result<(), FormalError> {
+        create(&temp, &encoded)?;
+        fs::rename(&temp, dir.join(HEAD)).map_err(io)
+    })();
+    if let Err(err) = published {
+        let _ = fs::remove_file(&temp);
+        return Err(err);
+    }
     sync(&dir)
 }
 /// Caller holds the endpoint/publisher lease; no nested physical pin. Aliases
