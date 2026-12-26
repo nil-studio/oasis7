@@ -40,7 +40,7 @@ Options:
   --store-backend <mode>         Override hosted account store backend.
                                  Defaults: local=file, staging=inherit
   --launcher-bin <path>          Reuse an existing launcher binary
-  --service-gateway-bin <path>       Reuse an existing oasis7_service_gateway binary
+  --session-worker-bin <path>       Reuse an existing oasis7_session_worker binary
   --world-fixture-bin <path>     Local only, prebuilt test_tier_full chain runtime
                                  libtest executable (required for local --skip-build)
   --skip-build                   Do not build launcher before smoke
@@ -110,7 +110,7 @@ live_bind="127.0.0.1:6413"
 viewer_static_dir="crates/oasis7_viewer"
 store_backend=""
 launcher_bin=""
-service_gateway_bin=""
+session_worker_bin=""
 skip_build=0
 release_web_fixture_bin=""
 
@@ -172,8 +172,8 @@ while [[ $# -gt 0 ]]; do
       launcher_bin="${2:-}"
       shift 2
       ;;
-    --service-gateway-bin)
-      service_gateway_bin="${2:-}"
+    --session-worker-bin)
+      session_worker_bin="${2:-}"
       shift 2
       ;;
     --world-fixture-bin)
@@ -304,21 +304,21 @@ fi
 if [[ -z "$launcher_bin" ]]; then
   launcher_bin="$(oasis7_cargo_dev_debug_bin_dir "$repo_root")/oasis7_game_launcher"
 fi
-if [[ -z "$service_gateway_bin" ]]; then
-  service_gateway_bin="$(oasis7_cargo_dev_debug_bin_dir "$repo_root")/oasis7_service_gateway"
+if [[ -z "$session_worker_bin" ]]; then
+  session_worker_bin="$(oasis7_cargo_dev_debug_bin_dir "$repo_root")/oasis7_session_worker"
 fi
 
 if [[ "$skip_build" != "1" ]]; then
-  OASIS7_CARGO_DEV_REPO_ROOT="$repo_root" oasis7_cargo_dev build -q -p oasis7_launcher_backend -p oasis7_legacy_viewer_host --bin oasis7_game_launcher --bin oasis7_service_gateway
+  OASIS7_CARGO_DEV_REPO_ROOT="$repo_root" oasis7_cargo_dev build -q -p oasis7_launcher_backend -p oasis7_runtime_host --bin oasis7_game_launcher --bin oasis7_session_worker
 fi
 
 [[ -x "$launcher_bin" ]] || {
   echo "error: expected launcher binary at $launcher_bin" >&2
   exit 1
 }
-if [[ "$service_gateway_bin" != /* ]]; then service_gateway_bin="$PWD/$service_gateway_bin"; fi
-[[ -f "$service_gateway_bin" && -x "$service_gateway_bin" ]] || {
-  echo "error: expected service gateway binary at $service_gateway_bin" >&2
+if [[ "$session_worker_bin" != /* ]]; then session_worker_bin="$PWD/$session_worker_bin"; fi
+[[ -f "$session_worker_bin" && -x "$session_worker_bin" && ! -L "$session_worker_bin" ]] || {
+  echo "error: expected session worker binary at $session_worker_bin" >&2
   exit 1
 }
 [[ -d "$viewer_static_dir" ]] || {
@@ -372,7 +372,7 @@ start_launcher() {
     return 1
   }
 
-  OASIS7_SERVICE_GATEWAY_BIN="$service_gateway_bin" \
+  OASIS7_SESSION_WORKER_BIN="$session_worker_bin" \
     "$launcher_bin" \
     --deployment-mode hosted_public_join \
     --viewer-static-dir "$viewer_static_dir" \

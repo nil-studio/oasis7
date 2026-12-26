@@ -178,7 +178,7 @@
 
 ### 关键端到端链路（E2E Chains）
 1. 玩家交互链路:
-`Launcher/Viewer -> 受管 oasis7_local_server 或 oasis7_service_gateway 连接认证 World Service -> world-runtime -> event/journal -> UI反馈`
+`Launcher/Viewer -> 受管 oasis7_local_server 或 Launcher 管理的认证 World Service 会话 -> world-runtime -> event/journal -> UI反馈`
 2. 世界执行链路:
 `Action/Intent -> Rule Validation -> Resource/State Transition -> Event -> Snapshot/Replay`
 3. 模块扩展链路:

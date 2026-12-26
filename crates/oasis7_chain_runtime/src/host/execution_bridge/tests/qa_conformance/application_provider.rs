@@ -1,7 +1,7 @@
 //! Application-only provider exercise: no node directory or execution driver handle.
 use super::*;
 use oasis7_agent_api::MemoryWriteIntent;
-use oasis7_legacy_viewer_host::viewer::{
+use oasis7_runtime_host::viewer::{
     ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
 };
 use oasis7_simulator::WorldScenario;

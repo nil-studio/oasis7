@@ -68,6 +68,8 @@ def unpack(stage, kind, source, destination, binaries):
                 allowed = ((name == "web" and member.isdir())
                            or (name.startswith("web/") and (member.isdir() or regular)))
             require(allowed, f"{kind} stage contains an unexpected entry: {name}")
+            if kind == "native" and name in binaries:
+                require(not member.mode & 0o7000, f"unsafe native executable permissions: {name}")
             members.add(name)
             output = destination / path
             if member.isdir():
@@ -94,7 +96,7 @@ def verify_native(destination, source, profile, binaries, role):
         require(len(header) == 64 and header[:7] == b"\x7fELF\x02\x01\x01"
                 and int.from_bytes(header[16:18], "little") in {2, 3}
                 and int.from_bytes(header[18:20], "little") == 62
-                and path.stat().st_mode & 0o111, f"{name} must be an executable x86-64 ELF")
+                and path.stat().st_mode & 0o100 and not path.stat().st_mode & 0o022, f"{name} must be an executable x86-64 ELF")
     sums = "".join(f"{digest(destination / name)}  {name}\n" for name in binaries)
     require((destination / "SHA256SUMS").read_text() == sums, "native SHA256SUMS mismatch")
 
@@ -128,12 +130,14 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("identity")
     parser.add_argument("selection")
-    parser.add_argument("--service-gateway-sha256",
-                        help="require the standalone gateway layout for current Hosted packages")
+    parser.add_argument("--session-worker-sha256",
+                        help="bind the supervised session worker to its producer")
     args = parser.parse_args()
-    if args.service_gateway_sha256 is not None:
-        require(args.mode == "assemble" and re.fullmatch(r"[0-9a-f]{64}", args.service_gateway_sha256),
-                "expected a gateway producer SHA-256 for assembly")
+    if args.mode == "assemble":
+        require(re.fullmatch(r"[0-9a-f]{64}", args.session_worker_sha256 or ""),
+                "expected a worker producer SHA-256 for assembly")
+    else:
+        require(args.session_worker_sha256 is None, "worker digest is only valid for assembly")
     source = args.selection if args.mode == "seal" else args.identity
     require(re.fullmatch(r"[0-9a-f]{40}", source), "expected a full Git source SHA")
     if args.mode == "seal":
@@ -141,16 +145,15 @@ def main():
         seal(args.directory, args.identity, source)
     else:
         require(args.selection in {"dev", "release"}, "unknown build profile")
-        role = "service_gateway" if args.service_gateway_sha256 else "local_server"
+        role = "session_worker"
         binaries = (LAUNCHER, f"bin/oasis7_{role}")
         destination = args.directory / "hosted-login"
         destination.mkdir()
         for kind in ("native", "viewer"):
             unpack(args.directory / f"hosted-{kind}", kind, source, destination, binaries)
         verify_native(destination, source, args.selection, binaries, role)
-        if args.service_gateway_sha256:
-            require(digest(destination / binaries[1]) == args.service_gateway_sha256,
-                    "gateway differs from the tested producer executable")
+        require(digest(destination / binaries[1]) == args.session_worker_sha256,
+                "worker differs from the tested producer executable")
         verify_viewer(destination / "web")
 
 

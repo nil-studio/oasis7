@@ -1,0 +1,193 @@
+//! Native World Service preflight for `oasis7_session_worker --supervised`.
+pub use oasis7_game_client::game_read_api::GameReadClient as GameReader;
+use oasis7_game_client::remote_world_service::{
+    WorldServiceAgentSignerConfig, WorldServiceClientConfig,
+};
+
+pub struct Service {
+    pub config: WorldServiceClientConfig,
+    pub agent_signer: Option<WorldServiceAgentSignerConfig>,
+    pub game_reader: Option<GameReader>,
+}
+
+#[derive(Default)]
+pub struct ServiceOptions {
+    pub generated_world: bool,
+    pub game_api_read: bool,
+}
+
+impl ServiceOptions {
+    pub fn load(&self) -> Result<Service, String> {
+        let service = WorldServiceClientConfig::from_env()?;
+        self.configure(service, WorldServiceAgentSignerConfig::from_env()?)
+    }
+
+    pub(super) fn configure(
+        &self,
+        service: Option<WorldServiceClientConfig>,
+        agent_signer: Option<WorldServiceAgentSignerConfig>,
+    ) -> Result<Service, String> {
+        if let Some(signer) = &agent_signer {
+            if signer.delegation_generation == 0 {
+                return Err("Agent delegation generation must be nonzero".into());
+            }
+            oasis7_client_api::world_service::sign_read_request(
+                "agent-configuration",
+                (),
+                &signer.private_key_hex,
+            )?;
+        }
+        let Some(service) = service else {
+            if agent_signer.is_some() {
+                return Err("Agent signer requires a world service connection".into());
+            }
+            if self.game_api_read {
+                return Err(
+                    "--game-api-read requires authenticated World Service configuration".into(),
+                );
+            }
+            return Err("formal Viewer requires authenticated world service configuration".into());
+        };
+        if self.generated_world {
+            return Err(
+                "world service cannot be combined with a local generated world directory".into(),
+            );
+        }
+        // Validate even without Game API reads. Keep the reader only for that opt-in
+        // listener. The live host builds its own verifier from the same settings.
+        let reader = GameReader::new(service.clone())
+            .map_err(|error| format!("invalid world service configuration: {error}"))?;
+        Ok(Service {
+            config: service,
+            agent_signer,
+            game_reader: self.game_api_read.then_some(reader),
+        })
+    }
+}
+
+pub(super) fn parse_socket_addr(raw: &str, label: &str) -> Result<std::net::SocketAddr, String> {
+    raw.parse::<std::net::SocketAddr>()
+        .map_err(|_| format!("{label} must be in <host:port> format"))
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    pub(crate) fn service() -> WorldServiceClientConfig {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        WorldServiceClientConfig {
+            formal_read_trust: None,
+            endpoint: "http://127.0.0.1:5999".into(),
+            trusted_service_public_key: hex::encode(key.verifying_key().to_bytes()),
+            expected_world: oasis7_client_api::world_service::WorldIdentity {
+                world_id: "canonical-world".into(),
+                genesis_digest: "genesis".into(),
+            },
+            scope_id: "agent:agent-a".into(),
+            read_private_key_hex: hex::encode([7; 32]),
+            timeout: Duration::from_secs(1),
+            max_response_bytes: 4096,
+        }
+    }
+
+    #[test]
+    fn optional_game_reader_uses_exact_viewer_settings_and_preserves_bridge_restrictions() {
+        use crate::web_session::WebListener;
+        let build = |config| {
+            ServiceOptions {
+                game_api_read: true,
+                ..Default::default()
+            }
+            .configure(Some(config), None)
+            .unwrap()
+        };
+        let service_start = build(service());
+        let reader = service_start
+            .game_reader
+            .expect("explicitly enabled Game API");
+        assert_eq!(reader.config(), &service_start.config);
+        assert_eq!(
+            reader.read_authority().unwrap(),
+            service().read_authority().unwrap()
+        );
+        assert!(
+            WebListener::new("0.0.0.0:5011")
+                .with_game_read_api(reader.clone())
+                .is_err()
+        );
+        assert!(
+            WebListener::new("127.0.0.1:5011")
+                .with_game_read_api(reader)
+                .is_ok()
+        );
+        let mut public = service();
+        public.scope_id = "public".into();
+        let public_reader = build(public).game_reader;
+        assert!(
+            WebListener::new("127.0.0.1:5011")
+                .with_game_read_api(public_reader.unwrap())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn game_reader_requires_service_and_invalid_credentials_fail_before_host_start() {
+        let mut options = ServiceOptions {
+            game_api_read: true,
+            ..Default::default()
+        };
+        assert!(
+            matches!(options.configure(None, None), Err(error) if error == "--game-api-read requires authenticated World Service configuration")
+        );
+        for enabled in [false, true] {
+            options.game_api_read = enabled;
+            let mut invalid = service();
+            invalid.read_private_key_hex = "invalid".into();
+            assert!(
+                matches!(options.configure(Some(invalid), None), Err(error) if error.starts_with("invalid world service configuration:"))
+            );
+            let bad_signer = WorldServiceAgentSignerConfig {
+                private_key_hex: "invalid".into(),
+                delegation_generation: 1,
+            };
+            assert!(
+                options
+                    .configure(Some(service()), Some(bad_signer))
+                    .is_err()
+            );
+            assert!(
+                options
+                    .configure(
+                        Some(service()),
+                        Some(WorldServiceAgentSignerConfig {
+                            private_key_hex: hex::encode([8; 32]),
+                            delegation_generation: 0,
+                        })
+                    )
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn formal_missing_invalid_or_local_world_configuration_fails_closed() {
+        let formal = ServiceOptions::default();
+        assert!(formal.configure(None, None).is_err());
+        let mut invalid = service();
+        invalid.trusted_service_public_key = "not-a-key".into();
+        assert!(formal.configure(Some(invalid), None).is_err());
+        let signer = WorldServiceAgentSignerConfig {
+            private_key_hex: hex::encode([8; 32]),
+            delegation_generation: 1,
+        };
+        assert!(formal.configure(None, Some(signer)).is_err());
+        let local_world = ServiceOptions {
+            generated_world: true,
+            ..Default::default()
+        };
+        assert!(local_world.configure(None, None).is_err());
+        assert!(local_world.configure(Some(service()), None).is_err());
+    }
+}

@@ -26,20 +26,37 @@ hex = "0.4"
 reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "json", "rustls"] }
 toml = "1.1.6"
 tracing = "0.1"
+oasis7_hosted_access = { path = "../oasis7_hosted_access" }
+oasis7_world_projection = { path = "../oasis7_world_projection" }
+oasis7_world_state = { path = "../oasis7_world_state" }
+getrandom = "0.4"
+unicode-normalization = "0.1"
+oasis7_distfs_incremental = { path = "../oasis7_distfs_incremental" }
+oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_observability = { path = "../oasis7_observability" }
+libc = "0.2"
+serde_ignored = "0.1"
+tungstenite = "0.30.0"
+serde_cbor = { package = "serde_cbor_2", version = "0.13" }
+ed25519-dalek = { version = "3", features = ["rand_core"] }
+sha2 = "0.11"
 
 [dev-dependencies]
 ed25519-dalek = { version = "3", features = ["rand_core"] }
 oasis7_hosted_access = { path = "../oasis7_hosted_access", features = ["test-support"] }
 serde_cbor = { workspace = true }
 sha2 = "0.11"
+oasis7_viewer_codec = { path = "../oasis7_viewer_codec", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support"] }
+oasis7_distfs = { path = "../oasis7_distfs" }
 async-openai = { version = "0.43.0", default-features = false, features = ["responses", "rustls"] }
+oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }
 
 [features]
-test_tier_required = []
-test_tier_full = ["test_tier_required"]
+test_tier_required = ["oasis7_runtime/test-support", "oasis7_simulator/test_tier_required"]
+test_tier_full = ["test_tier_required", "oasis7_simulator/test_tier_full", "oasis7_world_service/test_tier_full"]
 
 [package.metadata.ci]
 schema_version = 1

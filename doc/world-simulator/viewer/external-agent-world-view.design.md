@@ -43,7 +43,7 @@ Runtime拥有世界、控制版本、观察资格、admission及持久结果；A
 
 | 当前基线 | 目标适配 | 实现边界 |
 | --- | --- | --- |
-| viewer.html/viewer.js 及 oasis7_service_gateway connect，software_safe仅alias。 | 共用同一Viewer build与应用状态。 | 不建立第二入口。 |
+| viewer.html/viewer.js 及 Launcher 管理的外部会话。 | 共用同一Viewer build与应用状态。 | 不建立第二入口。 |
 | host_state.rs::build_render_state从有界snapshot派生DTO；JS消费Rust。 | 数据客户端先组装明确授权范围/版本，再交Rust和renderer。 | 分页WorldView不是完整snapshot的直接替身。 |
 | 按类型reconcile、位置来源、地形LOD和宿主选择事件。 | 保留ABI，补partial/裁剪/来源侧带状态。 | 不把旧每帧全量重建当当前事实。 |
 | 显示焦点仅取明确选中；下一动作与原回执各取其原绑定。 | 保持原操作关联，不从列表补主体。 | 缺原绑定保留null；真实Runtime组合仍须验收。 |

@@ -21,7 +21,8 @@ with tempfile.TemporaryDirectory() as temporary:
         assert (result.returncode == 0) == succeeds, result.stderr.decode()
     invoke('write')
     invoke('verify')
-    for name in ['oasis7_viewer_live', 'oasis7_viewer_live.exe', 'oasis7_web_launcher', 'oasis7_web_launcher.exe']:
+    for name in ['oasis7_viewer_live', 'oasis7_viewer_live.exe', 'oasis7_web_launcher', 'oasis7_web_launcher.exe',
+                 'oasis7_service_gateway', 'oasis7_service_gateway.exe']:
         retired = stage / 'bin' / name
         retired.symlink_to('missing')
         invoke('write', succeeds=False)
@@ -31,21 +32,31 @@ with tempfile.TemporaryDirectory() as temporary:
         changed = args.copy()
         changed[index] = replacement
         invoke('verify', changed, False)
-    gateway = stage / 'bin/oasis7_service_gateway'
+    worker = stage / 'bin/oasis7_session_worker'
     combined = args[:-1] + ['combined']
-    gateway.write_bytes(b'gateway')
-    gateway.chmod(0o755)
+    worker.write_bytes(b'worker')
+    worker.chmod(0o755)
     invoke('write', succeeds=False)
     invoke('verify', succeeds=False)
     invoke('write', combined)
     invoke('verify', combined)
-    gateway.write_bytes(b'tampered')
+    for mode in (0o644, 0o777):
+        worker.chmod(mode)
+        invoke('verify', combined, False)
+        invoke('write', combined, False)
+    worker.chmod(0o755)
+    legacy = stage / 'bin/oasis7_service_gateway'
+    legacy.write_bytes(b'retired')
     invoke('verify', combined, False)
-    gateway.unlink()
-    invoke('verify', combined, False)
-    gateway.symlink_to('oasis7_local_server')
     invoke('write', combined, False)
-    gateway.unlink()
+    legacy.unlink()
+    worker.write_bytes(b'tampered')
+    invoke('verify', combined, False)
+    worker.unlink()
+    invoke('verify', combined, False)
+    worker.symlink_to('oasis7_local_server')
+    invoke('write', combined, False)
+    worker.unlink()
     invoke('write')
     receipt = stage / 'native-build.json'
     original = receipt.read_text()

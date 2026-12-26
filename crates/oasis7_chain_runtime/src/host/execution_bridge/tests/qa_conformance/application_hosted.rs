@@ -1,6 +1,6 @@
 //! Native provider actor installation followed only by the real hosted serving loop.
 use super::*;
-use oasis7_legacy_viewer_host::viewer::{
+use oasis7_runtime_host::viewer::{
     ControlCompletionStatus, ViewerLiveDecisionMode, ViewerResponse, ViewerRuntimeLiveServer,
     ViewerRuntimeLiveServerConfig,
 };

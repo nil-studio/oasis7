@@ -18,8 +18,8 @@ on:
         description: Custom only — game_launcher
         type: boolean
         default: true
-      include_service_gateway:
-        description: Custom only — service_gateway
+      include_session_worker:
+        description: Custom only — session_worker
         type: boolean
         default: true
       include_game_client:
@@ -307,18 +307,35 @@ jobs:
         if: inputs.package_profile == 'ecs-hosted'
         shell: bash
         run: |
-          server="$RUNNER_TEMP/ecs-native/oasis7_service_gateway"
-          "$server" connect --help | grep -F 'ECS hosted Viewer requires authenticated World Service'
+          server="$RUNNER_TEMP/ecs-native/oasis7_session_worker"
+          "$server" --supervised --help | grep -F 'ECS hosted Viewer requires authenticated World Service'
           status=0
-          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" connect \
-            --no-web-bind --bind 127.0.0.1:0 >"$RUNNER_TEMP/viewer-error" 2>&1 || status=$?
-          test "$status" -eq 1
-          grep -qF 'formal Viewer requires authenticated world service configuration' "$RUNNER_TEMP/viewer-error"
-          status=0
-          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" diagnose \
-            2>"$RUNNER_TEMP/diagnose-error" || status=$?
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" timeout 10 "$server" --supervised \
+            --no-web-bind --bind 127.0.0.1:0 </dev/null >"$RUNNER_TEMP/pipe-error" 2>&1 || status=$?
           test "$status" -eq 64
-          grep -qF 'ECS hosted Viewer cannot start a local world' "$RUNNER_TEMP/diagnose-error"
+          grep -qF 'session requires a Launcher supervision pipe' "$RUNNER_TEMP/pipe-error"
+          # Keep the pipe open until the worker rejects missing credentials.
+          python3 - "$server" "$RUNNER_TEMP/viewer-error" <<'PY'
+          import os, subprocess, sys
+          with open(sys.argv[2], "wb") as log:
+              with subprocess.Popen([sys.argv[1], "--supervised", "--no-web-bind", "--bind", "127.0.0.1:0"],
+                                    stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+                                    env={"PATH": os.defpath, "RUST_LOG": "error"}) as child:
+                  try:
+                      child.stdin.write(b"OASIS7_SESSION_V1\n")
+                      child.stdin.flush()
+                      if child.wait(timeout=10) != 1:
+                          raise SystemExit("worker accepted an unauthenticated session")
+                  finally:
+                      if child.poll() is None:
+                          child.kill()
+          PY
+          grep -qF 'formal Viewer requires authenticated world service configuration' "$RUNNER_TEMP/viewer-error"
+          for legacy in connect diagnose --profile=viewer; do
+            status=0
+            env -i PATH="$PATH" HOME="$RUNNER_TEMP" timeout 10 "$server" "$legacy" --help || status=$?
+            test "$status" -eq 64
+          done
           for profile in implicit explicit; do
             args=()
             if [[ "$profile" == explicit ]]; then args+=(--profile=local); fi

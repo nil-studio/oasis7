@@ -1,24 +1,24 @@
-# `oasis7_service_gateway` 决策模式设计
+# Launcher 管理的 Viewer 会话决策模式设计
 
 > 对应需求: `doc/p2p/viewer-live/oasis7-viewer-live-decision-mode.prd.md`
 > 对应执行台账: GitHub Issue / GitHub Project
 
 ## 结构
 
-1. **解析层**：`CliOptions` 默认 `llm_mode=true`；`--llm` 写入 true，`--no-llm` 写入 false，因此重复 flag 遵循最后一次写入。
-2. **配置层**：解析结果映射到 `ViewerLiveDecisionMode::{Llm, Script}`，仅配置 direct viewer live 服务。
-3. **入口边界层**：launcher 的 gameplay boot 不复用 Script 作为成功回退；其无 LLM 负向路径应在启动前失败并给出 direct observer/debug 提示。
-4. **控制面层**：网关 CLI 承载原生 TCP 与 WebSocket 监听、决策模式以及认证 World Service 接入（`connect`）；离线诊断、本地场景与 release/node/runtime 选项均被入口或解析层拒绝，避免双控制面。
+1. **解析层** Launcher 接受 `--with-llm`。子进程内部的 `CliOptions` 默认 `llm_mode=true`，`--llm` 写入 true，`--no-llm` 写入 false，重复参数取最后一次写入。
+2. **配置层**：解析结果映射到 `ViewerLiveDecisionMode::{Llm, Script}`，仅配置 受管的在线会话。
+3. **入口边界层** Launcher 需要可用的模型配置。启动脚本遇到 `--no-llm` 提前退出，并提示配置模型提供方。
+4. **控制面层** Launcher 管理认证 World Service 会话的生命周期，子进程提供原生 TCP 与 WebSocket 监听。外部会话拒绝离线诊断、本地场景和 release/node/runtime 选项。
 
 ## 表现与验收边界
 
 - `--no-llm` 的可见语义必须是 observer/debug only，而不是“降级后正式可玩”。
 - 不改变现有页面、DOM、Web test API 或视觉流程；未来若更改 launcher 的无 LLM 表现、CTA 或玩家流程，须由视觉交互专业结论定义 S6 验收。
-- 直接 Viewer 与 launcher/Web 的证据不能互相替代：前者的 Script 截图/日志不构成后者的 gameplay 或 release 证明。
+- 隔离测试 与 launcher/Web 的证据不能互相替代：前者的 Script 截图/日志不构成后者的 gameplay 或 release 证明。
 
 ## 代码接点
 
-- `crates/oasis7_legacy_viewer_host/src/service_gateway/application.rs`
+- `crates/oasis7_runtime_host/src/session_worker/application.rs`
 - `scripts/worktree-harness.sh`
 - `doc/world-simulator/viewer/viewer-manual.manual.md`
 
@@ -38,9 +38,9 @@ Owner role：runtime_engineer / viewer_engineer；launcher 与 QA 分别审读�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [默认模式合同][r1] | direct viewer 无 flag / 显式 --llm 为 Llm；--no-llm 为 Script | [默认与映射](#vl-des-default) | runtime_engineer；CliOptions 与 ViewerLiveDecisionMode | 产品适用性：N/A；reason=CLI 布尔默认值和枚举映射是既有专业配置规则，本行不承接玩家入口能力承诺；scope=仅 direct viewer 参数到配置映射，证据分类另见下行 |
-| [顺序规则][r2] | 多个模式 flag 线性解析，最后出现者胜出 | [flag 顺序](#vl-des-order) | runtime_engineer；parse_options | 产品适用性：N/A；reason=重复 CLI 参数优先级是专业解析规则，不定义玩家恢复或模式能力；scope=仅 direct viewer 参数顺序，不将 launcher 参数视作同义 |
-| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；[observer 证据](oasis7-viewer-live-decision-mode.prd.md#vl-observer-evidence) | Script 只证明 direct observer/debug；LLM 启动亦不代签 gameplay、launcher、release | [证据隔离](#vl-des-observer) | viewer_engineer / qa_engineer；Viewer 手册、S6 | primary mode 完整分类、parity、正式玩法及发布验收未由本设计覆盖 |
+| [默认模式合同][r1] | 内部会话 无 flag / 显式 --llm 为 Llm；--no-llm 为 Script | [默认与映射](#vl-des-default) | runtime_engineer；CliOptions 与 ViewerLiveDecisionMode | 产品适用性：N/A；reason=CLI 布尔默认值和枚举映射是既有专业配置规则，本行不承接玩家入口能力承诺；scope=仅 内部会话 参数到配置映射，证据分类另见下行 |
+| [顺序规则][r2] | 多个模式 flag 线性解析，最后出现者胜出 | [flag 顺序](#vl-des-order) | runtime_engineer；parse_options | 产品适用性：N/A；reason=重复 CLI 参数优先级是专业解析规则，不定义玩家恢复或模式能力；scope=仅 内部会话 参数顺序，不将 launcher 参数视作同义 |
+| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；[observer 证据](oasis7-viewer-live-decision-mode.prd.md#vl-observer-evidence) | Script 只证明 隔离的协议测试；LLM 启动亦不代签 gameplay、launcher、release | [证据隔离](#vl-des-observer) | viewer_engineer / qa_engineer；Viewer 手册、S6 | primary mode 完整分类、parity、正式玩法及发布验收未由本设计覆盖 |
 | Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[launcher 失败边界](oasis7-viewer-live-decision-mode.prd.md#vl-launcher-product-boundary) | launcher gameplay 要求 active LLM；无 LLM fail fast，不以 Script 成功回退 | [launcher 拒绝](#vl-des-launcher) | launcher owner；run-launcher-stack 与 worktree-harness、game launcher | 其余 provider、身份/会话、后端失败和 UI 恢复完整流程未覆盖 |
 | [legacy 拒绝][r3] | 拒绝 release-config、runtime-world、node-* 等旧控制面并给出对应迁移指引 | [单一控制面](#vl-des-legacy) | runtime_engineer；P2P PRD-P2P-010/011、chain runtime owner | 产品适用性：N/A；reason=退役 CLI 控制面拒绝是既有专业兼容边界，不产生新玩家能力；scope=仅 viewer CLI 拒绝与引导，不证明链 runtime 启动/恢复 |
 
@@ -54,7 +54,7 @@ Owner role：runtime_engineer / viewer_engineer；launcher 与 QA 分别审读�
 <a id="vl-des-order"></a>
 ### 最后 flag 胜出
 
-沿用[结构](#结构)第 1 项：parse_options 顺序写入同一 llm_mode 字段；两种顺序及重复 flag 应分别验证。不得将 launcher 的参数集合套用为 direct viewer 合同。
+沿用[结构](#结构)第 1 项：parse_options 顺序写入同一 llm_mode 字段；两种顺序及重复 flag 应分别验证。不得将 launcher 的参数集合套用为 内部会话 合同。
 
 <a id="vl-des-observer"></a>
 ### observer 证据隔离
@@ -64,7 +64,7 @@ Owner role：runtime_engineer / viewer_engineer；launcher 与 QA 分别审读�
 <a id="vl-des-launcher"></a>
 ### launcher 无成功回退
 
-沿用[结构](#结构)第 3 项：launcher stack/harness 的 --no-llm 为负向路径，报错并提示 direct observer/debug；game launcher 在运行入口检查 with_llm，未启用时返回 gameplay requires --with-llm 错误。这里区分 wrapper 的 --no-llm 与 game launcher 的 --with-llm，不新增或声称后者接受 --no-llm。页面/CTA 或恢复流程若变更，仍须视觉交互专业结论及 S6。
+沿用[结构](#结构)第 3 项：launcher stack/harness 的 --no-llm 为负向路径，报错并提示 隔离的协议测试；game launcher 在运行入口检查 with_llm，未启用时返回 gameplay requires --with-llm 错误。这里区分 wrapper 的 --no-llm 与 game launcher 的 --with-llm，不新增或声称后者接受 --no-llm。页面/CTA 或恢复流程若变更，仍须视觉交互专业结论及 S6。
 
 <a id="vl-des-legacy"></a>
 ### legacy 控制面拒绝
@@ -81,11 +81,11 @@ Owner role：runtime_engineer / viewer_engineer；launcher 与 QA 分别审读�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [默认模式合同][r1] | [默认与映射](#vl-des-default) | 默认/显式 LLM 与 Script 映射 | [S1 网关测试入口][r4]中的 `crates/oasis7_legacy_viewer_host/src/service_gateway/application.rs` inline tests：parse_options_defaults、parse_options_reads_custom_values 仅断言 true；在适用源码候选以 env -u RUSTC_WRAPPER cargo test -p oasis7_legacy_viewer_host --lib parse_options_ 运行解析层回归；--no-llm=false 与枚举映射直接断言仍待补，先静态核对 parse_options / initialize_viewer_server | 当前 PR 的命令/退出码与断言清单，缺失用例记录 | 未运行；现有 true 断言不能代签 false、枚举、provider 或 gameplay |
-| [顺序规则][r2] | [flag 顺序](#vl-des-order) | 最后 flag 胜出 | [S1 网关测试入口][r4]所列 `crates/oasis7_legacy_viewer_host/src/service_gateway/application.rs` 的 parse_options线性赋值审读；planned 解析用例分别输入 --llm --no-llm、--no-llm --llm 与重复 flag，核对最终布尔值；目前该文件未见这些直接断言，须由 runtime owner 补齐后运行同一库的解析测试 | 当前 PR 的各顺序输入/预期/实际及新增测试定位 | 源码推理不等于顺序测试已覆盖或已通过 |
+| [默认模式合同][r1] | [默认与映射](#vl-des-default) | 默认/显式 LLM 与 Script 映射 | [S1 会话测试入口][r4]中的 `crates/oasis7_runtime_host/src/session_worker/application.rs` inline tests：parse_options_defaults、parse_options_reads_custom_values 仅断言 true；在适用源码候选以 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --lib parse_options_ 运行解析层回归；--no-llm=false 与枚举映射直接断言仍待补，先静态核对 parse_options / initialize_viewer_server | 当前 PR 的命令/退出码与断言清单，缺失用例记录 | 未运行；现有 true 断言不能代签 false、枚举、provider 或 gameplay |
+| [顺序规则][r2] | [flag 顺序](#vl-des-order) | 最后 flag 胜出 | [S1 会话测试入口][r4]所列 `crates/oasis7_runtime_host/src/session_worker/application.rs` 的 parse_options线性赋值审读；planned 解析用例分别输入 --llm --no-llm、--no-llm --llm 与重复 flag，核对最终布尔值；目前该文件未见这些直接断言，须由 runtime owner 补齐后运行同一库的解析测试 | 当前 PR 的各顺序输入/预期/实际及新增测试定位 | 源码推理不等于顺序测试已覆盖或已通过 |
 | Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；[observer 证据](oasis7-viewer-live-decision-mode.prd.md#vl-observer-evidence) | [证据隔离](#vl-des-observer) | 两类模式与入口证据不得代签 | 按 [Viewer 手册证据边界](../../world-simulator/viewer/viewer-manual.manual.md#证据边界)与同手册“进程与 Launcher 边界”逐条核 candidate/source、入口、LLM 配置、截图/日志的 claim；涉及 Web 时按总测试手册 S6 选择真实场景与环境 | 当前 PR / QA 同候选证据索引与 claim 审读，保留 unknown/blocked | 无 UI/DOM/browser、新 gameplay、parity 或 release 通过声明；历史截图不升级 |
-| Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[launcher 失败边界](oasis7-viewer-live-decision-mode.prd.md#vl-launcher-product-boundary) | [launcher 拒绝](#vl-des-launcher) | 无 LLM 不能成功 fallback | 静态核对 `scripts/run-launcher-stack.sh`、`scripts/worktree-harness.sh`的 --no-llm guard 与 `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs`的 with_llm guard；planned 在隔离候选环境分别验证 wrapper 非零退出、direct observer/debug 提示与未启动玩法；game launcher 拒绝未知 --no-llm 不能代替 with_llm=false guard 测试；表面变化按 [S6](../../../testing-manual.md#testing-s6-qa-receiver) | 当前 PR 三个入口分别归档退出码、stderr、启动副作用检查；S6 另记实际证据 | 未执行负向启动或 game launcher guard 直接测试；不证明 active provider、所有错误恢复或 UI |
-| [legacy 拒绝][r3] | [单一控制面](#vl-des-legacy) | 旧控制面参数被拒绝且指引准确 | [S1 网关测试入口][r4]中的 `crates/oasis7_legacy_viewer_host/src/service_gateway/application.rs` inline tests：parse_options_rejects_legacy_node_flags、parse_options_rejects_legacy_node_prefix_flags、parse_options_rejects_runtime_world_alias、parse_options_rejects_release_config_flag、parse_options_rejects_no_runtime_world；适用候选运行上述库的 parse_options_ 回归并与 print_help / REMOVAL_HINT / RUNTIME_ALIAS_REMOVAL_HINT 对账 | 当前 PR 的精确测试名、退出码、错误文案及帮助/手册审读 | 未运行；样例断言不穷尽所有 node-* 参数，亦不证明迁移后的 chain runtime 正确 |
+| Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[launcher 失败边界](oasis7-viewer-live-decision-mode.prd.md#vl-launcher-product-boundary) | [launcher 拒绝](#vl-des-launcher) | 无 LLM 不能成功 fallback | 静态核对 `scripts/run-launcher-stack.sh`、`scripts/worktree-harness.sh`的 --no-llm guard 与 `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs`的 with_llm guard；planned 在隔离候选环境分别验证 wrapper 非零退出、模型配置提示与未启动玩法；game launcher 拒绝未知 --no-llm 不能代替 with_llm=false guard 测试；表面变化按 [S6](../../../testing-manual.md#testing-s6-qa-receiver) | 当前 PR 三个入口分别归档退出码、stderr、启动副作用检查；S6 另记实际证据 | 未执行负向启动或 game launcher guard 直接测试；不证明 active provider、所有错误恢复或 UI |
+| [legacy 拒绝][r3] | [单一控制面](#vl-des-legacy) | 旧控制面参数被拒绝且指引准确 | [S1 会话测试入口][r4]中的 `crates/oasis7_runtime_host/src/session_worker/application.rs` inline tests：parse_options_rejects_legacy_node_flags、parse_options_rejects_legacy_node_prefix_flags、parse_options_rejects_runtime_world_alias、parse_options_rejects_release_config_flag、parse_options_rejects_no_runtime_world；适用候选运行上述库的 parse_options_ 回归并与 print_help / REMOVAL_HINT / RUNTIME_ALIAS_REMOVAL_HINT 对账 | 当前 PR 的精确测试名、退出码、错误文案及帮助/手册审读 | 未运行；样例断言不穷尽所有 node-* 参数，亦不证明迁移后的 chain runtime 正确 |
 
 剩余风险：默认及 legacy 现有测试定义不能填补 --no-llm、顺序和 launcher guard 的直接断言缺口。后续行为变化由 runtime/launcher owner 补齐，QA 按实际入口与 S6 条件收证；本追踪补充不修测试、不升级原里程碑、产品双状态或发布结论。
 

@@ -25,7 +25,7 @@ default_runner = "ubuntu-24.04"
 candidate_cache_mode = "read-only"
 full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
-rust_template_sha256 = "0e52988957a2fb2fb2a2d06b47c213a87d8f1db50b5dbb19740235cb4115cc42"
+rust_template_sha256 = "14e8fcaaa038f32aa64956f6a46f53860ec2e2e2067c20860e3a178ef7b997df"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
 rust_full_template_sha256 = "6d02b585ab74faf98ba92013e7dbe59219f7efd6f12d8105429c3faa24e3abd8"
 
@@ -106,8 +106,3 @@ enable_rust_planner = true
 enable_evidence_compile_dedup = true
 enable_tier2_dual_pool = true
 enable_rust_selection_output = true
-
-# #10572 / #8603. The subsequent consumer cutover must remove this permit
-# together with the old package. No change to the current test inventory.
-[package_overrides.oasis7_legacy_viewer_host]
-retired = true

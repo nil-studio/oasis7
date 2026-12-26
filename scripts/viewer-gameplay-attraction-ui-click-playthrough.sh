@@ -383,8 +383,8 @@ if [[ -z "$GAME_URL" ]]; then
   } | tee -a "$ab_log" >/dev/null
 
   if [[ "$BOOTSTRAP_USES_BUNDLE" -ne 1 ]]; then
-    log_note build_oasis7_service_gateway
-    oasis7_cargo_dev build -p oasis7_legacy_viewer_host --bin oasis7_service_gateway >>"$ab_log" 2>&1
+    log_note build_oasis7_session_worker
+    oasis7_cargo_dev build -p oasis7_runtime_host --bin oasis7_session_worker >>"$ab_log" 2>&1
   fi
 
   if command -v stdbuf >/dev/null 2>&1; then

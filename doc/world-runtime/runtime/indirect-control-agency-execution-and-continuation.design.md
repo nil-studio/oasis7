@@ -46,7 +46,7 @@
 > - **`D-XFER`（转让与待决重评 `DES-WR-IA-011`）**：依赖 `producer / gameplay / Agent / runtime / Viewer / QA`；排除 `不定义转让市场/价格/五门槛经济规则，不把旧 owner grant 复制给新 owner，不静默沿用旧授权或重放，转让本身不授予额外自治`。
 > - **`D-ATTR`（异议、override 与归因 `DES-WR-IA-012`）**：依赖 `producer / Agent / runtime / Viewer / QA`；排除 `override 不越过世界/安全硬边界；产品责任语义不等于法律责任制度`。
 > - **`D-DISP`（处置控制与历史消费）**：依赖 `Agent 经济处置 producer（五门槛事务与 G1）、当前 owner resolver、task/Prompt/identity 与私有内容 authority 及 Web/native/API`；排除 `不重新定义价格/五门槛/退休报废经济规则，不把旧私有内容/凭据/账户自动交给新 owner，不删已生效结果`。
-> - **`D-TGT`（常驻方针与两难投影合同 `DES-WR-IA-013/014`）**：依赖 `runtime 授权与提交门禁 / Agent runner / oasis7_world_projection / oasis7_legacy_viewer_host / pure API`；排除 `代码与双入口切流已随 #9838（#9885/#9920/#10043/#10094）合入，同候选真实模型/浏览器与真人 L4/L5 体验另验；不授予超越关联 grant 的写权限、不依赖模型自觉停机，禁止按离线时长推算虚拟产出或隐藏不可逆风险`。
+> - **`D-TGT`（常驻方针与两难投影合同 `DES-WR-IA-013/014`）**：依赖 `runtime 授权与提交门禁 / Agent runner / oasis7_world_projection / oasis7_runtime_host / pure API`；排除 `代码与双入口切流已随 #9838（#9885/#9920/#10043/#10094）合入，同候选真实模型/浏览器与真人 L4/L5 体验另验；不授予超越关联 grant 的写权限、不依赖模型自觉停机，禁止按离线时长推算虚拟产出或隐藏不可逆风险`。
 
 | 上游 requirement / acceptance | 具体 obligation | 本设计条款 | 外部 owner / dependency | 明确排除 |
 | --- | --- | --- | --- | --- |
@@ -115,7 +115,7 @@
 - completion 校验见 [`agent_intent_terminal.rs`][r63]：需要 accepted intent、完整 authority tuple、绑定 effect intent 以及先前已提交的匹配 receipt；provider/UI ack 不能产生 completion。
 - 当前 Viewer 投影见 [`gameplay_snapshot.rs`][r51]：`accepted_intent_id` 可能来自 player-facing feedback action，不能与 canonical `AgentIntentV2.intent_id` 或 receipt identity 互换；任何映射都必须显式、版本化并验证。
 - Viewer 与 pure API 的共同投影骨架见 [`PlayerGameplaySnapshot`][r60] 与 [`oasis7_pure_api_client.rs`][r61]。Web 本地 queued/error/gate feedback 只能作为 provisional overlay，不能覆盖 runtime snapshot 的 accepted/applied/world-effect 真值；`logicalTime`、`eventSeq` 也只能由 runtime snapshot/event 推进。
-- [`control_blocking.rs`][r20] 的 completion tuple 只证明 canonical intent 与 matching effect receipt；当前完整解释投影来自 [`player_agency_projection.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/player_agency_projection.rs) 的 `AgentCausalReceiptV1` 引用读模型，包含 stakes、alternative、expected/actual consequence、correction refs、authorization 和 hard boundary。它引用已有 domain events，不替代领域结算 authority。[`Control Proof`](../../../crates/oasis7_viewer/software_safe_src/control_proof_panel.jsx) 将 Agent 预测标为未验证解释，并分开呈现 accepted correction 与 committed decision result；字段存在不证明所有意图或真实 provider/browser 闭环已验收。
+- [`control_blocking.rs`][r20] 的 completion tuple 只证明 canonical intent 与 matching effect receipt；当前完整解释投影来自 [`player_agency_projection.rs`](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/player_agency_projection.rs) 的 `AgentCausalReceiptV1` 引用读模型，包含 stakes、alternative、expected/actual consequence、correction refs、authorization 和 hard boundary。它引用已有 domain events，不替代领域结算 authority。[`Control Proof`](../../../crates/oasis7_viewer/software_safe_src/control_proof_panel.jsx) 将 Agent 预测标为未验证解释，并分开呈现 accepted correction 与 committed decision result；字段存在不证明所有意图或真实 provider/browser 闭环已验收。
 - 可复用的 cognition commit/recovery 接缝是 [`WorldCommitRecordV1`][r66] 与 [`cognition_persistence.rs`](../../../crates/oasis7_runtime/src/world/cognition_persistence.rs)：它们绑定 cognition envelope、staged root 与 receipt 并恢复已提交前缀；这不自动证明所有工业/治理 domain settlement 都已接入该路径。共享 receipt 是引用各领域权威结算证据的语义读模型。
 
 ### 3.2 当前 native lane 与目标合同的边界
@@ -247,7 +247,7 @@ This contract consumes current governance grant and ownership-transfer sources; 
 ### 6.0 本地 owner delegation 的结果、重试与 profile
 Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad；承接 [REQ-AGENT-AUTH-001][r4] 及 DES-WR-IA-010 的同一授权/预算责任，不新增玩家权限或产品动作。本节只收敛 install/revoke 用例；memory correction、task fence、signer delegation、interrupt/override 的既有接口及 effect-time 重验不借此重构。
 
-**现状与 owner。** [`owner_control_admission.rs`][r62] 负责完整 signed request 与当前 host/owner 认证；[`owner_delegation_control.rs`](../../../crates/oasis7_runtime/src/world/owner_delegation_control.rs) 实现下述 typed result/read 接缝，并唯一拥有 command→grant、同 ID equality、scope reservation、revision transition 和 exact-replay matching。[`agent_memory_correction.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/control_plane/agent_memory_correction.rs) 消费该结果，只拥有入口 profile、transport、session/nonce/write-fence 及既有 JSON/error 映射。列表读取可用于显示，不得用于 Viewer 再裁决 mutation。无需新增 crate、服务、账本或通用 capability registry。
+**现状与 owner。** [`owner_control_admission.rs`][r62] 负责完整 signed request 与当前 host/owner 认证；[`owner_delegation_control.rs`](../../../crates/oasis7_runtime/src/world/owner_delegation_control.rs) 实现下述 typed result/read 接缝，并唯一拥有 command→grant、同 ID equality、scope reservation、revision transition 和 exact-replay matching。[`agent_memory_correction.rs`](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/control_plane/agent_memory_correction.rs) 消费该结果，只拥有入口 profile、transport、session/nonce/write-fence 及既有 JSON/error 映射。列表读取可用于显示，不得用于 Viewer 再裁决 mutation。无需新增 crate、服务、账本或通用 capability registry。
 
 | 目标进程内接口（名称示意） | 输入/返回 | 行为与权限 |
 | --- | --- | --- |
@@ -346,7 +346,7 @@ Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a；O7-REQ-42168149-c979-4
 | --- | --- | --- |
 | [当前 owner 与正式 signer](../../../crates/oasis7_runtime/src/service_admission/agent_authority.rs)、[本地 signed owner admission][r62] | 正式 signer 同时核 current owner 与 capability identity 的 owner_binding；delegate 还核 identity generation、delegate generation 和 world/branch。本地 host 另核当前注册 key 与 Agent binding | 当前 owner resolver 只能消费领域提交的新合法来源；旧注册、制造/claim 来源和旧责任保留。不得用单次 AgentIdentityInstalled 或本地绑定替代经济交割 |
 | [GameTaskControlV1](../../../crates/oasis7_agent_api/src/game/task.rs)、[GameTaskFenceV1](../../../crates/oasis7_agent_api/src/game/executor.rs)及[task retirement](../../../crates/oasis7_runtime/src/service_admission/game_task/task_retirement.rs) | task_revision、owner_generation、executor_epoch、目标引用和完整 world/history fence 各自有原合同；retire_task_contexts 关闭旧 task context，不代表 Agent 退休/报废 | 最终控制变更同根使旧 task/executor/认知许可失效；已提交 context/action 的原结果保留。新 owner 必须按原 task/goal/delegation 接口显式取得新上下文，不能把旧 task 的正文和批准重新标为新 owner |
-| [AgentPromptProfile](../../../crates/oasis7_simulator/src/world_model.rs)、[版本读取](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/control_plane/prompt_profile.rs)与[实际 apply](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs) | profile 保存 system/short/long overrides、version、updated_at_tick/by；[sidecar](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/llm_sidecar.rs) 保存内存 history。增强 ACK 当前为 RuntimeInstance，persistence/sync 为 None；虚拟 AgentPromptUpdated 不是 canonical 处置历史 | 已实际使用的版本须有独立留存、来源与有效区间；将引用纳入处置候选，不能把当前 profile 覆盖成新 owner 后再称历史完整。旧本地 history 没有成为正式跨 owner reader 的证明 |
+| [AgentPromptProfile](../../../crates/oasis7_simulator/src/world_model.rs)、[版本读取](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/control_plane/prompt_profile.rs)与[实际 apply](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs) | profile 保存 system/short/long overrides、version、updated_at_tick/by；[sidecar](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar.rs) 保存内存 history。增强 ACK 当前为 RuntimeInstance，persistence/sync 为 None；虚拟 AgentPromptUpdated 不是 canonical 处置历史 | 已实际使用的版本须有独立留存、来源与有效区间；将引用纳入处置候选，不能把当前 profile 覆盖成新 owner 后再称历史完整。旧本地 history 没有成为正式跨 owner reader 的证明 |
 | [当前私有目标](../../world-simulator/llm/external-agent-game-api.design.md#owner-goal-prepare-publish-current-read)及[协作目标/持久合同](player-runtime-collaboration.design.md#collab-goal) | 私有 prepared proof、盐承诺、activation commit 与当前 TaskControl 相互校验；当前 owner 回读在交付前重验权限。公共目标引用不是正文 digest | 保留原私有存储及授权边界；新 owner 不沿用旧 private-goal/current 资格读取旧正文。历史 reader 明确验证当前主体对原历史的权利，不能通过改 owner 参数或公开内容地址绕过 |
 | [GoalSnapshotV1 / MemoryContextSnapshotV1](../../../crates/oasis7_agent_api/src/cognition.rs)及[provider lineage 恢复][r30] | decision 使用不可变 revision/scope/digest；lineage 保存原 capability identity，owner/generation 漂移使旧 provider turn stale，而非补发新 grant | 保留旧 decision、memory revision 与 receipt 的因果引用；新 context 的选择范围绑定当前 owner/control generation，旧私有记忆、provider session 和密钥不会因 Agent ID 相同而自动成为新上下文 |
 
@@ -377,7 +377,7 @@ owner/source revision、Agent identity generation、grant revision、task_revisi
 
 | 当前入口 | 消费内容与行为 | 实际接线边界 |
 | --- | --- | --- |
-| Web Viewer | 同一 root 的处置状态、生效位置、当前 owner/control 与有权历史；旧草稿标 stale，当前编辑区不从旧 profile 回填。历史页分开显示当时配置与当前可操作状态 | 现有 [mapping](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/mapping.rs) 和 [snapshot][r20] 只是现状来源，不能把原 sidecar profile 整包当作跨 owner 授权投影 |
+| Web Viewer | 同一 root 的处置状态、生效位置、当前 owner/control 与有权历史；旧草稿标 stale，当前编辑区不从旧 profile 回填。历史页分开显示当时配置与当前可操作状态 | 现有 [mapping](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/mapping.rs) 和 [snapshot][r20] 只是现状来源，不能把原 sidecar profile 整包当作跨 owner 授权投影 |
 | native Launcher / Game Client / Harness | 当前 control/task/executor 与 disposition receipt 匹配后才新建上下文；原 outbox 按当前读权核原件，旧请求不改写为新 owner | 复用[原操作 lifecycle port](../../world-simulator/llm/agent-game-client-boundary.design.md#original-operation-lifecycle-port)；跨账户/owner 不共享或自动解密旧缓存，query-only 不产生新业务原件 |
 | pure API / Agent | 返回相同来源、生效/未知、可见历史和真实下一步；原 task/goal、action/result 的各自身份保留，字段 unavailable 不推断无历史 | 按[正式入口适用映射](../../world-simulator/llm/external-agent-game-api.design.md#api-primary-entry-applicability)声明真实协议/profile；SDK、旧 CLI 或 GET-only 引导面不证明处置写入和历史 reader 已提供 |
 
@@ -540,7 +540,7 @@ Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-e7deec0c-7c4b-4f
 | [`REQ-WR-IA-001`][r5] Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [DES-WR-IA-001][r72] | ack 不冒充 applied；world change 与 intent 可关联 | [`snapshot_progress.rs`][r48] 投影回归与 `accepted≠applied` identity 对账 | 同 [E-CI][r11] | 同 [U-CORE][r11] |
 | [`AC-WR-IA-001`][r27] Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [DES-WR-IA-001][r72] | 接受、推进、后果和下一步保持可区分 | [`snapshot_progress.rs`][r48] 验证 canonical intent 与 feedback action 不串 ID | 同 [E-CI][r11] | 同 [U-CORE][r11] |
 | [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-WR-IA-003][r70] | safe-wait quote 含完整 trigger/recheck/risk/unlock，触发失败重分类且比较 fallback 成本/机会成本 | [`wait_resolution_quote.rs`][r15] 确定性投影回归（AC-3B/3C） | 同 [E-CI][r11] | 同 [U-CORE][r11] |
-| [`AC-WR-IA-002`][r28] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-WR-IA-006](#des-wr-ia-006) | 离开/重连从 continuation evidence 恢复，失效时明确 replan-required | [`auth_actions_provider_continuation_restart.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_provider_continuation_restart.rs) 重启、receipt 与下一步对账 | 同 [E-CI][r11] | 同 [U-CORE][r11] |
+| [`AC-WR-IA-002`][r28] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-WR-IA-006](#des-wr-ia-006) | 离开/重连从 continuation evidence 恢复，失效时明确 replan-required | [`auth_actions_provider_continuation_restart.rs`](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/auth_actions_provider_continuation_restart.rs) 重启、receipt 与下一步对账 | 同 [E-CI][r11] | 同 [U-CORE][r11] |
 | [`REQ-WR-IA-003`][r8] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [DES-WR-IA-007][r58] | reason/stakes/expected consequence/alternative/correction/result 同链 | [`agent_cognition_live_harness.rs`][r9] 扩展同一 receipt lineage 断言 | 同 [E-CI][r11] | 同 [U-RCP][r11] |
 | [`AC-WR-IA-003`][r29] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [DES-WR-IA-007][r58] | 纠正结果绑定 accepted/rejected、范围、earliest action 与 next action 结果或 stale/ignored reason | [`agent_cognition_live_harness.rs`][r9] 验证 correction lineage | 同 [E-CI][r11] | 同 [U-RCP][r11] |
 | [`PRD-GAME-014 AC-3B`][r54] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-WR-IA-003][r70] | 选项 tradeoff 与完整 wait-resolution quote；触发失败后重新分类，不静默续等 | [`wait_resolution_quote.rs`][r15] 触发到期/预期变化回归 | 同 [E-CI][r11] | 同 [U-CORE][r11] |
@@ -574,7 +574,7 @@ Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-e7deec0c-7c4b-4f
 | [`高风险响应与授权恢复可读`][r47] Trace refs: O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e | [DES-WR-IA-014][r74] | 授权失效/额度风险与护栏停机在回访 `DilemmaCardV1` 可读且绑定受支持恢复选项 | [`dilemma_inbox_tests.rs`][r31] 与 [`starter_cognitive_folding_tests.rs`][r53] 验证 `GrantOrControlRisk` 优先级与高风险提升 | 同 [E-SLC][r11] | 同 [U-TGT][r11] |
 | [`REQ-WR-IA-003`][r8] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [DES-WR-IA-015][r75] | `PreFlightIntentEchoV1` 零写副作用且过期 revision 明确标 stale；`OutcomeDispatchV1` 转折枚举与反事实功劳差值 100% 由同快照权威事件确定性派生 | 投影与双入口回归见 [`preflight_intent_echo_tests.rs`](../../../crates/oasis7_world_projection/src/preflight_intent_echo_tests.rs)（`#10656`）、[`preflight_intent_echo_card.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/preflight_intent_echo_card.test.jsx)（`#10666`）、[`outcome_dispatch_tests.rs`](../../../crates/oasis7_world_projection/src/outcome_dispatch_tests.rs)（`#10667`）与 [`outcome_dispatch_surface.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/outcome_dispatch_surface.test.jsx)（`#10703`） | 实施切片 PR 的复诵/三元组战报 DTO 对账快照与回放一致性断言 | 代码与双入口切流已实现（`#10656`、`#10666`、`#10667`、`#10703`），待 L4/L5 体验验收；确定性投影不代签真人归因理解通过 |
 | [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-WR-IA-016][r76] | `HarvestUnpackHeaderV1` 在常规护栏停机时前置拆封、在 `PriorOutcomeUnknown` 时严格退居次级；`NextDispatchCliffhangerView` 仅投影 `70%..=95%` 真实进度 | 回归见 [`outcome_dispatch_tests.rs`](../../../crates/oasis7_world_projection/src/outcome_dispatch_tests.rs)（`#10667`）、[`cliffhanger_and_relief_echo_tests.rs`](../../../crates/oasis7_world_projection/src/cliffhanger_and_relief_echo_tests.rs)（`#10705`）与 [`cliffhanger_relief_surface.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/cliffhanger_relief_surface.test.jsx)（`#10725`），覆盖未知请求置顶豁免、窗口裁剪缺口与悬念阈值边界（`69%` / `70%` / `95%` / `100%`） | 实施切片 PR 的回访首读排序与悬念边界快照 | 代码与双入口切流已实现（`#10667`、`#10703`、`#10705`、`#10725`），待 L4/L5 体验验收；不代签真人自发回访率 |
-| [`REQ-AGENT-AUTH-002`][r7] Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [DES-WR-IA-016][r76] | `AgentServiceRecordView` 战功勋章重放一致且零规则数值副作用，控制权转让后保留公开勋章并强制清除旧 `owner_generation` 私有呼号 | 回归见 [`agent_service_record/tests.rs`](../../../crates/oasis7_world_state/src/agent_service_record/tests.rs)（`#10704`）、[`world_view_source/tests/flywheel.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_view_source/tests/flywheel.rs) 及 [`agent_service_record_badges.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/agent_service_record_badges.test.jsx)（`#10724`），覆盖同事件重放、`/v1/game` 非主控方脱敏与切主呼号剥离 | 实施切片 PR 的服役勋章聚合与切主呼号剥离断言记录 | 代码与双入口切流已实现（`#10704`、`#10724`），待 L4/L5 体验验收；不扩大跨 owner 私有历史可见性 |
+| [`REQ-AGENT-AUTH-002`][r7] Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [DES-WR-IA-016][r76] | `AgentServiceRecordView` 战功勋章重放一致且零规则数值副作用，控制权转让后保留公开勋章并强制清除旧 `owner_generation` 私有呼号 | 回归见 [`agent_service_record/tests.rs`](../../../crates/oasis7_world_state/src/agent_service_record/tests.rs)（`#10704`）、[`world_view_source/tests/flywheel.rs`](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/world_view_source/tests/flywheel.rs) 及 [`agent_service_record_badges.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/agent_service_record_badges.test.jsx)（`#10724`），覆盖同事件重放、`/v1/game` 非主控方脱敏与切主呼号剥离 | 实施切片 PR 的服役勋章聚合与切主呼号剥离断言记录 | 代码与双入口切流已实现（`#10704`、`#10724`），待 L4/L5 体验验收；不扩大跨 owner 私有历史可见性 |
 | [`REQ-WR-AOS-003`][r78] Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928; O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad | [DES-WR-IA-017][r77] | 第 2/3 槽位认领校验工业交付与 `agent_acquisition` 情境声望；阈值接力边严格消费本机 `CapabilityGrantV2` 且共享电力按 `tier 2 -> 0` 有序礼让 | 情境声望认领、接力授权校验与共享电力礼让回归已随 `#10917`、`#10947` 合入；后续结合 [`agent_claims.rs`][r18]、[`standing_policy_tests.rs`][r64] 与 `#11048` 核对实机多机委托 | `#10917` / `#10947` 的认领拒绝诊断、接力授权账本与电力分级快照 | 代码已合入，待 `#11048` L4B/L5 体验验收；不证明组织共享金库或跨 owner 委托 |
 | [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [DES-WR-IA-017][r77] | 3 台机体并发异常时 `PriorOutcomeUnknown` 跨机全局置顶，第 3+ 项稳定落入 `suppressed_fleet_dilemma_digest`，且 Standalone 与 `chain_link_enabled()` 投影一致 | 舰队困境排序、折叠摘要与双模式投影回归已随 `#10917`、`#10947` 合入（含 [`standing_policy_dilemma_surface.test.jsx`][r50]）；后续在 `#11048` 核对实机多机心流 | `#10917` / `#10947` 的多机困境排序向量、折叠摘要与双模式 DTO 对照 | 代码已合入，待 `#11048` L4B/L5 体验验收；不代签真人多机体切换心流验收 |
 | [`REQ-WR-IA-003`][r8] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [DES-WR-IA-017][r77] | 机体职能与挂载硬件实时一致，`OutcomeDispatchV1` 准确回填非零电量/路损实绩并从已提交血缘派生只读 `RelayChainCreditV1` | 槽位职能派生与 `RelayChainCreditV1` 接力归因回归已随 `#10917`、`#10947` 合入；后续结合 [`outcome_dispatch_tests.rs`](../../../crates/oasis7_world_projection/src/outcome_dispatch_tests.rs) 与 `#11048` 核对实机读报体验 | `#10917` / `#10947` 的接力归因电报快照与重放幂等断言 | 代码已合入，待 `#11048` L4B/L5 体验验收；血缘摘要正确不代签真人指挥官沉浸感 |
@@ -624,15 +624,15 @@ Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-e7deec0c-7c4b-4f
 [r9]: ../../../crates/oasis7_runtime_host/src/tests/agent_cognition_live_harness.rs
 [r10]: #ia-d
 [r11]: #ia-v
-[r12]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/agent_memory_correction_control.rs
+[r12]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/agent_memory_correction_control.rs
 [r13]: ../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#21-reusable-causal-decision-receipt
 [r14]: ../../../crates/oasis7_runtime/src/tests/agent_delegation/standing_policy.rs
-[r15]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/wait_resolution_quote.rs
+[r15]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/wait_resolution_quote.rs
 [r16]: ../../../crates/oasis7_runtime/src/tests/agent_cognition_live_command.rs
 [r17]: ../../testing/manual/agent-runtime-self-playtest.manual.md#agency-domain-composition-validation
 [r18]: ../../../crates/oasis7_runtime/src/tests/agent_claims.rs
 [r19]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005
-[r20]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/control_blocking.rs
+[r20]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/control_blocking.rs
 [r21]: ../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#prd-game-014-nfr
 [r22]: #des-wr-ia-010
 [r23]: ../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#ac-13
@@ -642,7 +642,7 @@ Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-e7deec0c-7c4b-4f
 [r27]: ../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#ac-wr-ia-001
 [r28]: ../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#ac-wr-ia-002
 [r29]: ../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#ac-wr-ia-003
-[r30]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/llm_sidecar_lineage_persistence.rs
+[r30]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/llm_sidecar_lineage_persistence.rs
 [r31]: ../../../crates/oasis7_world_projection/src/dilemma_inbox_tests.rs
 [r32]: ../../../crates/oasis7_runtime/src/tests/industry_history_publication_transaction_regressions.rs
 [r33]: ../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#ac-1
@@ -660,10 +660,10 @@ Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465; O7-REQ-e7deec0c-7c4b-4f
 [r45]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-004
 [r46]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-005
 [r47]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc12-window
-[r48]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_progress.rs
+[r48]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/snapshot_progress.rs
 [r49]: ../../../crates/oasis7_runtime/src/tests/agent_intent_v2.rs
 [r50]: ../../../crates/oasis7_viewer/software_safe_src/standing_policy_dilemma_surface.test.jsx
-[r51]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/gameplay_snapshot.rs
+[r51]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/gameplay_snapshot.rs
 [r52]: agent-economic-transfer-and-disposition.design.md#ad-effective-owner-generation
 [r53]: ../../../crates/oasis7_world_projection/src/starter_cognitive_folding_tests.rs
 [r54]: ../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#ac-3b

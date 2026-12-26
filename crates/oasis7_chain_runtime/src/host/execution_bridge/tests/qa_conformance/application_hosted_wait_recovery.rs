@@ -1,6 +1,6 @@
 //! Real process death after canonical Resume, before the minimum-view response.
 use super::*;
-use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
+use oasis7_runtime_host::viewer::ViewerRuntimeLiveServer;
 use std::io::Write;
 
 pub(super) const STORE: &str = "hosted-wait-private-lineage.json";

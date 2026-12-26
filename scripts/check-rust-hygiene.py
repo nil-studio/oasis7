@@ -841,7 +841,6 @@ TEST_TIER_FULL_HEAVY_MODULE_MIN_LOC = 300
 TEST_TIER_FULL_HEAVY_MODULE_RATCHET: dict[str, int] = {
     "oasis7_runtime": 4,
     "oasis7_chain_runtime": 8,
-    "oasis7_legacy_viewer_host": 0,
     "oasis7_world_state": 0,
     "oasis7_runtime_host": 0,
     "oasis7_world_service": 0,
@@ -860,7 +859,7 @@ def check_test_tier_full_ratchet(repo_root: Path) -> list[str]:
 
     Prevents silent PR-CI compile/runtime regressions across crates that already
     implement `test_tier_full` tiering (`oasis7_runtime`, `oasis7_chain_runtime`,
-    `oasis7_legacy_viewer_host`, `oasis7_world_state`, `oasis7_runtime_host`,
+    `oasis7_world_state`, `oasis7_runtime_host`,
     `oasis7_world_service`). Ceilings may only be lowered over time.
     """
     violations: list[str] = []

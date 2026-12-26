@@ -65,9 +65,9 @@
 
         <h2>底层 Viewer Debug 快速开始</h2>
         <h3>1) 启动 live server</h3>
-        <p>先加载已授权的本地或测试 World Service 环境配置，在回环 IP 上运行 <code>oasis7_service_gateway connect</code>（离线诊断子命令已下线）。</p>
-        <pre><code>env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- connect --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011</code></pre>
-        <p>该路径仅用于 Viewer/debug；若显式改用 <code>--no-llm</code>，只允许 observer/debug。</p>
+        <p>先载入授权的测试 World Service 配置与读凭据，并启动本地模型提供方。Launcher 使用回环地址并在 4175 上提供页面，给下一步的独立采样留出 4173。</p>
+        <pre><code>./scripts/run-launcher-stack.sh --agent-provider-lane local --deployment-mode trusted_local_only --allow-trusted-local-playtest --live-bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011 --viewer-port 4175</code></pre>
+        <p>保持 Launcher 运行。正式登录请使用 Launcher 返回的 <code>GAME_URL</code>。下方的独立页面用于调试。</p>
 
         <h3>2) 启动 Web Viewer</h3>
         <pre><code>env -u NO_COLOR ./scripts/run-viewer-web.sh --address 127.0.0.1 --port 4173</code></pre>
@@ -157,8 +157,8 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
         <h2>常见问题排查</h2>
         <ul>
         <li>页面空白：若走真实本地测试，先确认 <code>run-launcher-stack.sh</code> 输出了 <code>GAME_URL</code>；若走 Viewer/debug，确认 <code>run-viewer-web.sh</code> 已完成构建并监听端口。</li>
-          <li>连接失败：检查 <code>oasis7_service_gateway connect</code> 是否运行，以及 <code>ws</code> 参数是否匹配 <code>--web-bind</code>。</li>
-          <li>无法进入正式玩法：检查 LLM provider 配置；显式 <code>--no-llm</code> 只允许 observer/debug。</li>
+          <li>连接失败：检查 Launcher 会话 是否运行，以及 <code>ws</code> 参数是否匹配 <code>--web-bind</code>。</li>
+          <li>无法进入正式玩法时检查模型提供方和授权配置。Launcher 需要可用的模型。</li>
           <li><code>agent-browser</code> 异常：先检查本地 CLI 与浏览器依赖。</li>
         </ul>
       </section>

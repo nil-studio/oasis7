@@ -340,6 +340,13 @@ if [[ -n "$BUNDLE_DIR" ]]; then
     echo "error: bundle is missing run-game.sh: $BUNDLE_DIR" >&2
     exit 1
   fi
+  # Source freshness exemptions never re-enable a retired executable.
+  for retired in oasis7_service_gateway oasis7_service_gateway.exe; do
+    if [[ -e "$BUNDLE_DIR/bin/$retired" || -L "$BUNDLE_DIR/bin/$retired" ]]; then
+      echo "error: retired bundle executable: $retired" >&2
+      exit 1
+    fi
+  done
   if [[ "$ALLOW_STALE_BUNDLE" != "1" ]]; then
     REQUIRED_SERVER_MODE=""
     if [[ -n "${OASIS7_WORLD_SERVICE_ENDPOINT:-}" ]]; then
@@ -347,7 +354,7 @@ if [[ -n "$BUNDLE_DIR" ]]; then
     fi
     if ! freshness_note=$(bundle_check_freshness "$ROOT_DIR" "$BUNDLE_DIR" "$BUNDLE_PROFILE" "$BUNDLE_TARGET_TRIPLE" "$REQUIRED_SERVER_MODE" 2>&1); then
       echo "error: $freshness_note" >&2
-      echo "hint: rebuild via ./scripts/build-game-launcher-bundle.sh --out-dir $BUNDLE_DIR (add --with-service-gateway for external or diagnostic play) or rerun producer entry with --rebuild; use --allow-stale-bundle only when intentionally validating an older artifact" >&2
+      echo "hint: rebuild via ./scripts/build-game-launcher-bundle.sh --out-dir $BUNDLE_DIR (add --with-session-worker for external play) or rerun producer entry with --rebuild; use --allow-stale-bundle only when intentionally validating an older artifact" >&2
       exit 1
     fi
   fi
@@ -355,7 +362,7 @@ fi
 
 if [[ "$ENABLE_LLM" != "1" ]]; then
   echo "error: ./scripts/run-launcher-stack.sh now wraps oasis7_game_launcher, which requires active LLM access" >&2
-  echo "hint: use oasis7_service_gateway connect --no-llm against an authenticated World Service only for direct observer/debug diagnostics" >&2
+  echo "hint: configure an active LLM provider for the launcher session" >&2
   exit 1
 fi
 
@@ -869,9 +876,9 @@ else
     SOURCE_BUILD_ARGS+=(-p oasis7_chain_runtime --bin oasis7_local_server
       -p oasis7_wasm_executor --features oasis7_wasm_executor/wasmtime --bin oasis7-wasm-worker)
   else
-    SOURCE_SERVICE_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_service_gateway"
-    SOURCE_SERVICE_ENV="OASIS7_SERVICE_GATEWAY_BIN"
-    SOURCE_BUILD_ARGS+=(-p oasis7_legacy_viewer_host --bin oasis7_service_gateway
+    SOURCE_SERVICE_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_session_worker"
+    SOURCE_SERVICE_ENV="OASIS7_SESSION_WORKER_BIN"
+    SOURCE_BUILD_ARGS+=(-p oasis7_runtime_host --bin oasis7_session_worker
       -p oasis7_provider_tools --bin oasis7_llm_provider_probe)
   fi
   if [[ "${OASIS7_RUN_LAUNCHER_STACK_SKIP_SOURCE_BUILD:-0}" == "1" ]]; then

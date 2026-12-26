@@ -22,7 +22,7 @@ Usage: ./scripts/build-game-launcher-bundle.sh [options]
 Build a distributable launcher bundle:
 - bin/oasis7_game_launcher
 - bin/oasis7_local_server
-- bin/oasis7_service_gateway (combined only)
+- bin/oasis7_session_worker (combined only)
 - bin/oasis7_chain_runtime
 - web/ (prebuilt viewer static assets)
 - run-client.sh (desktop client launcher entry)
@@ -42,7 +42,7 @@ Options:
                          use existing prebuilt launcher web dist instead of trunk build
   --dry-run              print commands only; do not execute
   --native-only          build/stage native binaries without Web assets
-  --with-service-gateway include external World Service and offline diagnostic support
+  --with-session-worker include the supervised external World Service session worker
                          (default on non-Linux targets, optional on Linux)
   --native-binaries <path> reuse verified native stage instead of compiling
   -h, --help             show this help
@@ -201,7 +201,7 @@ while [[ $# -gt 0 ]]; do
       DRY_RUN=1
       shift
       ;;
-    --with-service-gateway)
+    --with-session-worker)
       SERVER_MODE=combined
       shift
       ;;
@@ -273,7 +273,7 @@ if [[ -n "$WEB_DIST_SOURCE" ]]; then
 fi
 LAUNCHER_BIN_NAME="$(resolve_binary_name oasis7_game_launcher "$TARGET_TRIPLE")"
 LOCAL_SERVER_BIN_NAME="$(resolve_binary_name oasis7_local_server "$TARGET_TRIPLE")"
-SERVICE_GATEWAY_BIN_NAME="$(resolve_binary_name oasis7_service_gateway "$TARGET_TRIPLE")"
+SESSION_WORKER_BIN_NAME="$(resolve_binary_name oasis7_session_worker "$TARGET_TRIPLE")"
 CHAIN_BIN_NAME="$(resolve_binary_name oasis7_chain_runtime "$TARGET_TRIPLE")"
 WORLD_REPAIR_REBUILD_BIN_NAME="$(resolve_binary_name oasis7_world_repair_rebuild "$TARGET_TRIPLE")"
 GOVERNANCE_REGISTRY_IMPORT_BIN_NAME="$(resolve_binary_name oasis7_governance_registry_import "$TARGET_TRIPLE")"
@@ -304,7 +304,7 @@ if [[ -n "$PLATFORM_OVERRIDE" ]]; then
 fi
 
 # Only Linux supports the managed Stage S1 gateway. Other targets still
-# need the separate gateway for external service and diagnostic entries.
+# need the launcher-supervised external session worker.
 if [[ "$BUNDLE_PLATFORM_ID" != linux-x64 ]]; then
   SERVER_MODE=combined
 fi
@@ -333,7 +333,7 @@ BUNDLE_NATIVE_BUILD_ARGS=(
   --bin oasis7_chain_runtime
 )
 if [[ "$SERVER_MODE" == combined ]]; then
-  BUNDLE_NATIVE_BUILD_ARGS+=(-p oasis7_legacy_viewer_host --bin oasis7_service_gateway)
+  BUNDLE_NATIVE_BUILD_ARGS+=(-p oasis7_runtime_host --bin oasis7_session_worker)
 fi
 if [[ "$BUNDLE_PLATFORM_ID" == linux-x64 ]]; then
   BUNDLE_NATIVE_BUILD_ARGS+=(-p oasis7_wasm_executor --features oasis7_wasm_executor/wasmtime --bin oasis7-wasm-worker)
@@ -360,7 +360,7 @@ fi
 
 LAUNCHER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$LAUNCHER_BIN_NAME"
 LOCAL_SERVER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$LOCAL_SERVER_BIN_NAME"
-SERVICE_GATEWAY_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$SERVICE_GATEWAY_BIN_NAME"
+SESSION_WORKER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$SESSION_WORKER_BIN_NAME"
 CHAIN_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$CHAIN_BIN_NAME"
 WORLD_REPAIR_REBUILD_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$WORLD_REPAIR_REBUILD_BIN_NAME"
 GOVERNANCE_REGISTRY_IMPORT_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$GOVERNANCE_REGISTRY_IMPORT_BIN_NAME"
@@ -371,7 +371,7 @@ PROVISIONER_SRC="$ROOT_DIR/scripts/package-provision-local-gateway.py"
 if [[ -n "$NATIVE_BINARIES" ]]; then
   LAUNCHER_SRC="$NATIVE_BINARIES/bin/$LAUNCHER_BIN_NAME"
   LOCAL_SERVER_SRC="$NATIVE_BINARIES/bin/$LOCAL_SERVER_BIN_NAME"
-  SERVICE_GATEWAY_SRC="$NATIVE_BINARIES/bin/$SERVICE_GATEWAY_BIN_NAME"
+  SESSION_WORKER_SRC="$NATIVE_BINARIES/bin/$SESSION_WORKER_BIN_NAME"
   PROVISIONER_SRC="$NATIVE_BINARIES/bin/provision-local-gateway.py"
   CHAIN_SRC="$NATIVE_BINARIES/bin/$CHAIN_BIN_NAME"
   WORLD_REPAIR_REBUILD_SRC="$NATIVE_BINARIES/ops/bin/$WORLD_REPAIR_REBUILD_BIN_NAME"
@@ -383,7 +383,7 @@ if [[ "$DRY_RUN" != "1" ]]; then
   [[ -f "$LAUNCHER_SRC" ]] || { echo "error: launcher binary not found: $LAUNCHER_SRC" >&2; exit 1; }
   [[ -f "$LOCAL_SERVER_SRC" ]] || { echo "error: oasis7_local_server binary not found: $LOCAL_SERVER_SRC" >&2; exit 1; }
   if [[ "$SERVER_MODE" == combined ]]; then
-    [[ -f "$SERVICE_GATEWAY_SRC" && ! -L "$SERVICE_GATEWAY_SRC" ]] || { echo "error: missing regular service gateway: $SERVICE_GATEWAY_SRC" >&2; exit 1; }
+    [[ -f "$SESSION_WORKER_SRC" && ! -L "$SESSION_WORKER_SRC" ]] || { echo "error: missing regular session worker: $SESSION_WORKER_SRC" >&2; exit 1; }
   fi
   [[ -f "$CHAIN_SRC" ]] || { echo "error: oasis7_chain_runtime binary not found: $CHAIN_SRC" >&2; exit 1; }
   if [[ -n "$OPS_OUT_DIR" ]]; then
@@ -396,10 +396,11 @@ fi
 replace_file "$LAUNCHER_SRC" "$BUNDLE_BIN_DIR/$LAUNCHER_BIN_NAME"
 # Reused bundle directories may still have retired Viewer or Web Launcher executables.
 run rm -f -- "$BUNDLE_BIN_DIR/oasis7_viewer_live" "$BUNDLE_BIN_DIR/oasis7_viewer_live.exe" "$BUNDLE_BIN_DIR/oasis7_web_launcher" "$BUNDLE_BIN_DIR/oasis7_web_launcher.exe"
-# A managed rebuild must not inherit a service gateway from an older bundle.
+# A managed rebuild must not inherit a session worker from an older bundle.
 run rm -f -- "$BUNDLE_BIN_DIR/oasis7_service_gateway" "$BUNDLE_BIN_DIR/oasis7_service_gateway.exe"
+run rm -f -- "$BUNDLE_BIN_DIR/oasis7_session_worker" "$BUNDLE_BIN_DIR/oasis7_session_worker.exe"
 if [[ "$SERVER_MODE" == combined ]]; then
-  replace_file "$SERVICE_GATEWAY_SRC" "$BUNDLE_BIN_DIR/$SERVICE_GATEWAY_BIN_NAME"
+  replace_file "$SESSION_WORKER_SRC" "$BUNDLE_BIN_DIR/$SESSION_WORKER_BIN_NAME"
 fi
 replace_file "$LOCAL_SERVER_SRC" "$BUNDLE_BIN_DIR/$LOCAL_SERVER_BIN_NAME"
 replace_file "$CHAIN_SRC" "$BUNDLE_BIN_DIR/$CHAIN_BIN_NAME"
@@ -518,8 +519,8 @@ oasis7 Launcher Bundle
 
 Quick start:
 Server mode: $SERVER_MODE
-External World Service and offline diagnostics require a combined bundle.
-Build with --with-service-gateway and load authenticated service configuration for external play.
+External World Service sessions require a combined bundle.
+Build with --with-session-worker and load authenticated service configuration for external play.
 For a new managed Linux world use a verified bundle, Python 3.11+ and OpenSSL 3.
   export OASIS7_LOCAL_WORLD_DIR=\$HOME/oasis7-local
   export OASIS7_LOCAL_NODE_CONFIG=\$OASIS7_LOCAL_WORLD_DIR/gateway.json
@@ -553,7 +554,7 @@ Upgrade policy (current truth):
 Bundle layout:
 - bin/oasis7_game_launcher
 - bin/oasis7_local_server
-- bin/oasis7_service_gateway (combined only)
+- bin/oasis7_session_worker (combined only)
 - bin/oasis7_chain_runtime
 - web/
 - .oasis7-bundle-manifest.json

@@ -251,7 +251,7 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 - 实现状态：部分实现
 - 系统设计依据：[#des-frfr-capability](chunked-fragment-generation.design.md#des-frfr-capability)
 - 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
-- 实现与验证依据：[`runtime_live/fragment_refill_preview.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/fragment_refill_preview.rs)、[`auth_actions_fragment_replenishment.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_fragment_replenishment.rs)（验证本地无补种执行能力时返回 `replenishment_enabled: false`、服务投影未知时返回 `fragment_refill_preview_projection_failed` 不误判为全服禁用）及[配对验证映射](chunked-fragment-generation.design.md#111-验证映射表)。
+- 实现与验证依据：[`runtime_live/fragment_refill_preview.rs`](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/fragment_refill_preview.rs)、[`auth_actions_fragment_replenishment.rs`](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/auth_actions_fragment_replenishment.rs)（验证本地无补种执行能力时返回 `replenishment_enabled: false`、服务投影未知时返回 `fragment_refill_preview_projection_failed` 不误判为全服禁用）及[配对验证映射](chunked-fragment-generation.design.md#111-验证映射表)。
 - 核对日期与基线：2026-12-24；基线 `nil-studio/oasis7@b976cae5376a`（保留原 2026-10-15 `6ac8637a3e32` 审读记录）。
 - 剩余范围：`oasis7_world_service` 远端权威碎片预算投影、live 运行期补种执行能力及真实网络/浏览器端到端验收尚未实现。
 
@@ -264,7 +264,7 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 - 实现状态：部分实现
 - 系统设计依据：[#des-frfr-source](chunked-fragment-generation.design.md#des-frfr-source)
 - 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
-- 实现与验证依据：[`runtime_live/fragment_refill_preview.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/fragment_refill_preview.rs)、[`snapshot_generated_world.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_generated_world.rs) 与 [`auth_actions_fragment_replenishment.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_fragment_replenishment.rs)（`named`/`generated` 本地入口明确返回 `disabled` 且不将启动 seed 冒充推进后预算）。
+- 实现与验证依据：[`runtime_live/fragment_refill_preview.rs`](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/fragment_refill_preview.rs)、[`snapshot_generated_world.rs`](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/snapshot_generated_world.rs) 与 [`auth_actions_fragment_replenishment.rs`](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/auth_actions_fragment_replenishment.rs)（`named`/`generated` 本地入口明确返回 `disabled` 且不将启动 seed 冒充推进后预算）。
 - 核对日期与基线：2026-12-24；基线 `nil-studio/oasis7@b976cae5376a`（保留原 2026-10-15 `6ac8637a3e32` 审读记录）。
 - 剩余范围：`named scenario` 初始快照完整资源模型投影保留与 `oasis7_world_service` 实时权威资源预算来源尚未落地。
 

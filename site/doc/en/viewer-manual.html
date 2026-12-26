@@ -65,9 +65,9 @@
 
         <h2>Lower-Level Viewer Debug Quick Start</h2>
         <h3>1) Start the live server</h3>
-        <p>Load the authorized local or test World Service configuration first and run <code>oasis7_service_gateway connect</code> on loopback IPs (offline diagnostic subcommands have been retired).</p>
-        <pre><code>env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- connect --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011</code></pre>
-        <p>This route is Viewer/debug only. If you switch to <code>--no-llm</code>, it remains observer/debug only.</p>
+        <p>Load the authorized test World Service configuration and read credentials, then start the local model provider. The Launcher uses loopback addresses and serves its page on port 4175, leaving port 4173 for the separate capture below.</p>
+        <pre><code>./scripts/run-launcher-stack.sh --agent-provider-lane local --deployment-mode trusted_local_only --allow-trusted-local-playtest --live-bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011 --viewer-port 4175</code></pre>
+        <p>Keep the Launcher running. Use the returned <code>GAME_URL</code> to sign in. The separate page below is for debugging.</p>
 
         <h3>2) Start the web viewer</h3>
         <pre><code>env -u NO_COLOR ./scripts/run-viewer-web.sh --address 127.0.0.1 --port 4173</code></pre>
@@ -157,8 +157,8 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
         <h2>Troubleshooting</h2>
         <ul>
           <li>Blank page: for the real local test, first verify that <code>run-launcher-stack.sh</code> emitted a <code>GAME_URL</code>; for Viewer/debug, verify that <code>run-viewer-web.sh</code> finished building and is serving the target port.</li>
-          <li>Connection failure: verify <code>oasis7_service_gateway connect</code> is running and the <code>ws</code> parameter matches <code>--web-bind</code>.</li>
-          <li>No formal gameplay: check the LLM provider setup; explicit <code>--no-llm</code> is observer/debug only.</li>
+          <li>Connection failure: verify the Launcher session is running and the <code>ws</code> parameter matches <code>--web-bind</code>.</li>
+          <li>If gameplay is unavailable, check the model provider and authorization settings. The Launcher requires an active model.</li>
           <li><code>agent-browser</code> failure: verify the local CLI and browser dependencies first.</li>
         </ul>
       </section>

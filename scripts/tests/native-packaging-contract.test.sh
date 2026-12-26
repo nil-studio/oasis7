@@ -37,16 +37,16 @@ done
   --platform linux-x64 \
   --bundle-dir "$bundle" >"$TMP_DIR/validate.stdout"
 grep -Fq "Release bundle entrypoints validated" "$TMP_DIR/validate.stdout"
-for name in oasis7_service_gateway oasis7_service_gateway.exe; do
+for name in oasis7_session_worker oasis7_session_worker.exe; do
   cp "$bundle/bin/oasis7_local_server" "$bundle/bin/$name"
   if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" \
     --platform linux-x64 --bundle-dir "$bundle" >"$TMP_DIR/gateway.log" 2>&1; then
     echo "managed release accepted $name" >&2; exit 1
   fi
-  grep -Fq "unexpected service gateway: $name" "$TMP_DIR/gateway.log"
+  grep -Fq "unexpected session worker: $name" "$TMP_DIR/gateway.log"
   rm "$bundle/bin/$name"
 done
-for retired in oasis7_viewer_live oasis7_viewer_live.exe oasis7_web_launcher oasis7_web_launcher.exe; do
+for retired in oasis7_viewer_live oasis7_viewer_live.exe oasis7_web_launcher oasis7_web_launcher.exe oasis7_service_gateway oasis7_service_gateway.exe; do
   ln -s missing "$bundle/bin/$retired"
   if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" \
     --platform linux-x64 --bundle-dir "$bundle" >"$TMP_DIR/retired.log" 2>&1; then

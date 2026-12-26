@@ -196,7 +196,10 @@ if owner.exists():
     print("READY", flush=True)
 else:
     os.umask(0o077)
-    (world / "enroll.url").write_text(origin + "/#" + token)
+    # Publish the complete private URL before the launcher probe can read it.
+    pending = world / "enroll.pending"
+    pending.write_text(origin + "/#" + token)
+    pending.replace(world / "enroll.url")
 while True:
     ready = select.select([listener, sys.stdin], [], [])[0]
     if sys.stdin in ready:
@@ -341,7 +344,7 @@ def run_deb_cases(temporary, step):
 
     alias_scripts, bundle_scripts = emitted_launcher_scripts()
 
-    def build(embedded_info, alias_overrides=None, wrapper_overrides=None, *, combined=False, extra_gateway=False):
+    def build(embedded_info, alias_overrides=None, wrapper_overrides=None, *, combined=False, extra_worker=None):
         pkg = temporary / 'deb'
         control = pkg / 'DEBIAN/control'
         control.parent.mkdir(parents=True)
@@ -350,8 +353,8 @@ def run_deb_cases(temporary, step):
                            'Maintainer: Tests <tests@example.invalid>\nDescription: Synthetic test\n')
         bundle = pkg / 'opt/oasis7'
         digest = install_fixtures(bundle)
-        if extra_gateway:
-            (bundle / 'bin/oasis7_service_gateway').write_bytes(b'unexpected gateway')
+        if extra_worker:
+            (bundle / 'bin' / extra_worker).write_bytes(b'unexpected worker')
         if combined:
             (bundle / 'bin/oasis7_local_server').write_bytes(b'#!/bin/sh\nexit 0\n')
         launcher = bundle / 'bin/oasis7_game_launcher'
@@ -455,8 +458,10 @@ def run_deb_cases(temporary, step):
     }
     receipt_path.unlink()
     launcher_receipt_path.unlink()
-    build(info_text, extra_gateway=True)
-    reject('managed Linux installer contains a service gateway')
+    for unexpected in ('oasis7_session_worker', 'oasis7_session_worker.exe',
+                       'oasis7_service_gateway', 'oasis7_service_gateway.exe'):
+        build(info_text, extra_worker=unexpected)
+        reject('managed Linux installer contains a session worker')
     build(info_text, combined=True)
     stage['files']['bin/oasis7_local_server']['sha256'] = hashlib.sha256(b'#!/bin/sh\nexit 0\n').hexdigest()
     reject('managed Linux installer did not reject the Viewer profile')

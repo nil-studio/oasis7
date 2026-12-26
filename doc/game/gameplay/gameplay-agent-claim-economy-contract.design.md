@@ -155,7 +155,7 @@ quote 与最终 claim publication 必须核对同一适用 policy、主体、wor
 
 本地 runtime 测试使用完整 `WorldState`：`main_token_balances[primary_agent_id].liquid_balance` 沿用缺少账户项为零的既有语义；`starter_oc_claims.contains_key(primary_agent_id)` 提供领取记录存在性；`agent_claims` 中 `claim_owner_id == primary_agent_id` 的记录组成现有 `owned_claims`。`next_claim_quote` 是未来选择，不能证明当前经济认领已经生效。
 
-service 来源需单独限定：[world_service/projection.rs](../../../crates/oasis7_world_service/src/projection.rs) 的 allowlist 保留 `agent_claims` 与 `starter_oc_claims`，但不发布 `main_token_balances`；[world_service_link.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_service_link.rs) 用该裁剪状态重建 runtime world，再由 [control_blocking.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/control_blocking.rs) 调用本投影。经济 claim 事实仍可用于维护说明，但 service 的真实正 liquid 余额且无领取记录可能因余额未投影而按零值生成预览。这是既有余额输入缺口，已交付文案切片未修改字段公开范围或 gate；本地回归及同一预览的中英文/API 显示一致性，不能证明真实 service gate 正确。后继协议须按 6.5 节修复权威输入与消费边界。
+service 来源需单独限定：[world_service/projection.rs](../../../crates/oasis7_world_service/src/projection.rs) 的 allowlist 保留 `agent_claims` 与 `starter_oc_claims`，但不发布 `main_token_balances`；[world_service_link.rs](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/world_service_link.rs) 用该裁剪状态重建 runtime world，再由 [control_blocking.rs](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/control_blocking.rs) 调用本投影。经济 claim 事实仍可用于维护说明，但 service 的真实正 liquid 余额且无领取记录可能因余额未投影而按零值生成预览。这是既有余额输入缺口，已交付文案切片未修改字段公开范围或 gate；本地回归及同一预览的中英文/API 显示一致性，不能证明真实 service gate 正确。后继协议须按 6.5 节修复权威输入与消费边界。
 
 已交付切片只修权威生产者文案与 Viewer 旧文案兼容，没有 DTO 字段存在性追踪、count/list 协调、gate 三态或资料新鲜度检测；这不是对后继协议的禁止。本地状态与当前 service 投影均保留 `agent_claims`；按当前 claimer 筛选的完整结果为空时，才支持没有 owned claim 的结论。经过默认值补齐的旧 preview DTO 不提供这种证据，Viewer 不使用它来生成“没有经济认领”的新结论。
 
@@ -164,7 +164,7 @@ service 来源需单独限定：[world_service/projection.rs](../../../crates/oa
 
 Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270, O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196。
 
-承接 [REQ-AGC-ENTRY-001][r4] 与 [REQ-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-018)。当前 [player_gameplay.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/player_gameplay.rs) 的 native `claim_first_agent` 仍限制固定 `FIRST_AGENT_CLAIM_TARGET_AGENT_ID`，该目标已绑定时拒绝；[auth_actions_claims.rs][r9] 的空世界注册、旧 sidecar binding 恢复只证明局部路径。此设计不宣称当前 WorldService 或该固定入口已能接纳第二账号。
+承接 [REQ-AGC-ENTRY-001][r4] 与 [REQ-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-018)。当前 [player_gameplay.rs](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/player_gameplay.rs) 的 native `claim_first_agent` 仍限制固定 `FIRST_AGENT_CLAIM_TARGET_AGENT_ID`，该目标已绑定时拒绝；[auth_actions_claims.rs][r9] 的空世界注册、旧 sidecar binding 恢复只证明局部路径。此设计不宣称当前 WorldService 或该固定入口已能接纳第二账号。
 
 后继入口继续复用注册与身份绑定 authority，按以下顺序执行，不让 Viewer 直接创建 canonical 归属：
 
@@ -305,7 +305,7 @@ DevLocal policy 由显式启用的本地 operator 管理来源授权，使用独
 
 Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；承接 [REQ-WR-AOS-001][r1] 与专业 PRD §2.2.1。本节细化既有 quote/choice 的生产与消费，不增加 claim 状态、经济字段、数值或 Viewer 布局。它适用于实际形成经济 claim 的入口；注册/会话绑定仅依其真实结果解释，已绑定主 Agent 也不能据此认领任意世界背景实体。
 
-**真实生产者与已知缺项。** [claim_snapshot.rs][r8] 的 `build_player_agent_claim_snapshot` 产生成本/runway，`build_slot_1_claim_choice_quote` 枚举候选并调用 `build_candidate_rationale`；当前实现仅在恰有一个已知理由候选时填充五个共同理由字段，多候选则保留 `compare_candidates_first` 但这些字段为空。现有候选按 body/frame 和模块 ID 过滤，不含完整正式能力/取得准入证明。[选择回归](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/claim_choice.rs)与[runway 回归](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/claim_runway.rs)是本地兼容 snapshot fixture，不能据此签署正式多候选比较、Service 接线或所有入口已实现。
+**真实生产者与已知缺项。** [claim_snapshot.rs][r8] 的 `build_player_agent_claim_snapshot` 产生成本/runway，`build_slot_1_claim_choice_quote` 枚举候选并调用 `build_candidate_rationale`；当前实现仅在恰有一个已知理由候选时填充五个共同理由字段，多候选则保留 `compare_candidates_first` 但这些字段为空。现有候选按 body/frame 和模块 ID 过滤，不含完整正式能力/取得准入证明。[选择回归](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/claim_choice.rs)与[runway 回归](../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/claim_runway.rs)是本地兼容 snapshot fixture，不能据此签署正式多候选比较、Service 接线或所有入口已实现。
 
 最小目标 producer 仍使用原五个 `candidate_starting_location / candidate_specialty_summary / first_industrial_goal_help / candidate_risk_summary / candidate_recommendation_reason` 字符串。每名候选先独立生成五项；单候选沿原表达，多候选在每个字段内按候选 ID 稳定顺序分段，五项各段的 ID 必须精确指向同一 cut 的候选条目。字段不能只保留一条无对象的共享理由，也不能只列 module 名充当用途差异。客户端完整显示这些来源文本，不解析段落来授权、排序或构造新 action。现有多候选空理由需要 producer/consumer 接线后验证，不能以 `unknown` 作为完成设计的替代。
 
@@ -460,11 +460,11 @@ ENTRY 与 GATE 的受测世界/身份必须来自获准的测试条件；工程 
 [r5]: gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-001
 [r6]: gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-002
 [r7]: gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-003
-[r8]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/claim_snapshot.rs
-[r9]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_claims.rs
+[r8]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/claim_snapshot.rs
+[r9]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/auth_actions_claims.rs
 [r10]: ../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-01-choice
 [r11]: ../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-02-confirmation
 [r12]: ../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-03-loss
 [r13]: ../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-04-recovery
-[r14]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_first_chat_unlock_preview.rs
+[r14]: ../../../crates/oasis7_runtime_host/src/viewer/runtime_live/tests/snapshot_first_chat_unlock_preview.rs
 [r15]: ../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_agent_chat.rs

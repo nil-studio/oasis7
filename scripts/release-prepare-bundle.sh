@@ -30,7 +30,7 @@ Options:
                          required: prebuilt launcher web dist directory
   --out-dir <path>       required: output root for prepared bundle directory
   --profile <name>       cargo profile: packaging|dev (default: packaging)
-  --with-service-gateway include external service and diagnostic support on Linux
+  --with-session-worker include the supervised external session worker on Linux
   -h, --help             show this help
 USAGE
 }
@@ -61,8 +61,8 @@ while [[ $# -gt 0 ]]; do
       PROFILE="${2:-}"
       shift 2
       ;;
-    --with-service-gateway)
-      BUNDLE_EXTRA_ARGS+=(--with-service-gateway)
+    --with-session-worker)
+      BUNDLE_EXTRA_ARGS+=(--with-session-worker)
       shift
       ;;
     -h|--help)
