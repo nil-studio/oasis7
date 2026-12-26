@@ -61,7 +61,7 @@ pub(crate) fn test_bundle_usage() -> &'static str {
   oasis7-ci test-bundle pack-delivery --bundle <dir> --out-dir <dir> [--plan-file <json>] [--policy-file <json>] [--codec <gzip|zstd|tar>] [--jobs <n>] [--diagnostic]
   oasis7-ci test-bundle unpack-delivery --common <archive> --payload <archive> --bundle <out_dir> --partition <name> [--plan-file <json>] [--policy-file <json>] [--diagnostic]
   oasis7-ci test-bundle filter-entries (--manifest <json>|--bundle <dir>) [--plan-file <json>] [--policy-file <json>] [--partition <name>] [--shard <name>] [--suite <name>]
-  oasis7-ci test-bundle run-shard (--entries-file <json>|--bundle <dir>) --results <results.jsonl> [--manifest <json>] [--plan-file <json>] [--policy-file <json>] [--partition <name>] [--shard <name>] [--suite <name>] [--repo-root <dir>] [--jobs <n>] [--timeout-seconds <sec>] [--fail-fast] [--capture-only]"
+  oasis7-ci test-bundle run-shard (--entries-file <json>|--bundle <dir>) --results <results.jsonl> [--manifest <json>] [--plan-file <json>] [--policy-file <json>] [--partition <name>] [--shard <name>] [--suite <name>] [--repo-root <dir>] [--jobs <n>] [--timeout-seconds <sec>] [--forbid-over-60s|--allow-over-60s] [--over-60s-allowlist-file <json>] [--fail-fast] [--capture-only]"
 }
 
 #[derive(Default)]
@@ -90,6 +90,8 @@ pub(crate) struct BundleCliArgs {
     pub timeout_seconds: Option<u64>,
     pub passthrough: Option<bool>,
     pub fail_fast: bool,
+    pub forbid_over_60s: Option<bool>,
+    pub over_60s_allowlist_file: Option<PathBuf>,
 }
 
 impl BundleCliArgs {
@@ -159,6 +161,17 @@ impl BundleCliArgs {
                 "--fail-fast" => {
                     out.fail_fast = true;
                     i += 1;
+                }
+                "--forbid-over-60s" if sub == "run-shard" => {
+                    out.forbid_over_60s = Some(true);
+                    i += 1;
+                }
+                "--allow-over-60s" if sub == "run-shard" => {
+                    out.forbid_over_60s = Some(false);
+                    i += 1;
+                }
+                "--over-60s-allowlist-file" if sub == "run-shard" => {
+                    out.over_60s_allowlist_file = Some(PathBuf::from(next_v(&mut i, "--over-60s-allowlist-file")?));
                 }
                 flag => return Err(format!("unknown argument '{flag}' for test-bundle {sub}")),
             }
