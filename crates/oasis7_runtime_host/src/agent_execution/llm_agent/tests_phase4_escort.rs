@@ -43,17 +43,17 @@ fn phase4_escort_isolates_legacy_refine_and_respects_depleted_site_guardrails() 
             .contains("isolated legacy negative-power refine_compound")
     );
 
-    // Mark current colocated site (loc-1) as depleted with active cooldown -> replacement must NOT mine loc-1!
+    // Mark visible site (loc-2 in make_observation) as depleted with active cooldown -> replacement must NOT mine loc-2!
     let mut single_site_obs = make_observation();
     single_site_obs
         .visible_locations
-        .retain(|loc| loc.location_id == "loc-1");
+        .retain(|loc| loc.location_id == "loc-2");
     active_behavior
         .depleted_mine_location_cooldowns
-        .insert("loc-1".to_string(), single_site_obs.time + 20);
+        .insert("loc-2".to_string(), single_site_obs.time + 20);
     active_behavior
         .known_compound_availability_by_location
-        .insert("loc-1".to_string(), 0);
+        .insert("loc-2".to_string(), 0);
     let (depleted_out, depleted_note) =
         active_behavior.apply_action_guardrails(refine_action, Some(&single_site_obs));
     assert!(
