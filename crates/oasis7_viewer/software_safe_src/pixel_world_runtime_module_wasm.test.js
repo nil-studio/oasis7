@@ -895,4 +895,37 @@ describe("pixel world wasm runtime bridge", () => {
     });
   });
 
+
+  it("wakes unfocused WebGL2 reactive loop on mount, post-mount physical-size follow-up, update, and resize without recursion", async () => {
+    vi.useFakeTimers();
+    animationHarness();
+    runtimeState.mountImpl = () => ({ status: "ready", backend: "webgl2", mount_epoch: 1, first_frame_presented: false });
+    const dispatchSpy = vi.spyOn(globalThis, "dispatchEvent");
+    const { createPixelWorldBridge } = await import("./pixel_world_runtime_module_wasm.js");
+    const bridge = await createPixelWorldBridge({});
+    const canvas = document.createElement("canvas");
+    let rectWidth = 800;
+    canvas.getBoundingClientRect = () => ({ width: rectWidth, height: 450, left: 0, top: 0, right: rectWidth, bottom: 450 });
+
+    const countResizeEvents = () =>
+      dispatchSpy.mock.calls.filter(([ev]) => ev?.type === "resize").length;
+
+    bridge.mount(canvas, { exploration_mode: false, agents: [], locations: [] });
+    expect(countResizeEvents()).toBe(1);
+
+    // Post-mount follow-up timer wakes frame 2 so physical-resolution sync presents without 500ms unfocused sleep.
+    await vi.advanceTimersByTimeAsync(30);
+    expect(countResizeEvents()).toBe(2);
+
+    // Scene update wakes unfocused WebGL2 immediately.
+    bridge.update({ exploration_mode: false, world_tick: 2, agents: [], locations: [] });
+    expect(countResizeEvents()).toBe(3);
+
+    // Layout change inside resize handler wakes once without infinite recursion.
+    rectWidth = 960;
+    globalThis.dispatchEvent(new Event("resize"));
+    expect(countResizeEvents()).toBe(5);
+    bridge.unmount();
+  });
+
 });

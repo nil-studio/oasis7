@@ -112,6 +112,7 @@ export function PixelWorldCanvasRenderer(props) {
       stopSlotObserver();
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
+      props.onCanvasCleanup?.(canvasRef);
     });
   });
   const hotspotFocus = createHotspotFocusRestoration();
@@ -1088,6 +1089,7 @@ export function PixelWorldHost(props) {
           onClearSelection={handleClearSelection}
           onInspectSelection={() => focusMode() ? focusController.openCommandDrawer() : focusViewerPanel("viewer-details-panel")}
           onCanvasMount={handleCanvasMount}
+          onCanvasCleanup={(canvas) => runtimeController.onCanvasCleanup(canvas)}
           onCanvasDetach={(canvas) => runtimeController.onCanvasDetach(canvas)}
         />
       </Show>

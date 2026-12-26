@@ -492,11 +492,13 @@ pub(crate) fn notify_frame_presented(backend: canvas2d_backend::BackendMode, ren
             }
             let rect = canvas.get_bounding_client_rect();
             let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
-            if let Some(desired) = pixel_pipeline::desired_frame(
+            let Some(desired) = pixel_pipeline::desired_frame(
                 bevy::math::DVec2::new(rect.width(), rect.height()),
                 dpr,
-            ) && (canvas.width() != desired.x || canvas.height() != desired.y)
-            {
+            ) else {
+                return None;
+            };
+            if canvas.width() != desired.x || canvas.height() != desired.y {
                 return None;
             }
         }

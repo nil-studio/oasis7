@@ -319,4 +319,174 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
       expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
     });
   });
+
+  it("retries transient requestScopeSnapshot failures without deadlocking scopeReadPending and surfaces explicit retryable failure when exhausted", async () => {
+    useTestRustRenderState();
+    globalThis.__OASIS7_PIXEL_WORLD_SCOPE_RETRY_DELAYS_MS__ = [25, 35];
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+    let scopeSnapshotSpy;
+
+    const { core } = await renderPixelWorldHost(
+      sampleSnapshot(),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+      {
+        setupCore(c) {
+          c.state.connectionStatus = "connected";
+          c.state.viewerProtocol.capabilities = ["world_view"];
+          vi.spyOn(c, "requestWorldView").mockImplementation(async (query) => ({
+            world_id: c.state.worldId || "W",
+            scope_id: "S",
+            source_cut: "cut-1",
+            request_generation: query.request_generation,
+            entities: [],
+            relations: [],
+            completeness: "complete",
+          }));
+          scopeSnapshotSpy = vi.spyOn(c, "requestScopeSnapshot");
+        },
+      },
+    );
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+
+    // Case A: transient failure on attempt 1 automatically retries and recovers without manual intervention.
+    scopeSnapshotSpy
+      .mockRejectedValueOnce(new Error("source_unavailable"))
+      .mockResolvedValueOnce(sampleSnapshot());
+
+    core.state.auth.authorityEpoch = 2;
+    core.requestRender();
+
+    await waitFor(() => {
+      expect(scopeSnapshotSpy).toHaveBeenCalledTimes(2);
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+    });
+
+    // Case B: persistent failures exhaust bounded retries and transition out of syncing into explicit retryable failure.
+    scopeSnapshotSpy.mockClear();
+    scopeSnapshotSpy
+      .mockRejectedValueOnce(new Error("scope_timeout_1"))
+      .mockRejectedValueOnce(new Error("scope_timeout_2"))
+      .mockRejectedValueOnce(new Error("scope_timeout_3"))
+      .mockResolvedValueOnce(sampleSnapshot());
+
+    core.state.auth.authorityEpoch = 3;
+    core.requestRender();
+
+    await waitFor(() => {
+      expect(scopeSnapshotSpy).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("未能获取最新授权范围快照")).toBeInTheDocument();
+      expect(core.state.pixelWorldFatal?.code).toBe("pixel_world_scope_snapshot_failed");
+    });
+
+    // Manual click on Retry resets retry budget and completes scope recovery cleanly.
+    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    await waitFor(() => {
+      expect(scopeSnapshotSpy).toHaveBeenCalledTimes(4);
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+    });
+  });
+
+  it("pauses first-frame timeout watchdog while the document tab is hidden and resumes when visible", async () => {
+    useTestRustRenderState();
+    globalThis.__OASIS7_PIXEL_WORLD_FIRST_FRAME_TIMEOUT_MS__ = 55;
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+    runtimeMock.mountGates = [Promise.resolve()];
+    runtimeMock.mountResults = [
+      {
+        status: "ready",
+        backend: "webgl2",
+        mount_epoch: 21,
+        first_frame_presented: false,
+        fatal: null,
+      },
+    ];
+
+    const originalHidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
+    const originalVis = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState");
+    let isHidden = true;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => isHidden });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (isHidden ? "hidden" : "visible") });
+
+    try {
+      const { core } = await renderPixelWorldHost(
+        sampleSnapshot(),
+        "?test_api=1&connect=0&locale=zh",
+        "zh",
+      );
+
+      await waitFor(() => {
+        expect(runtimeMock.mountCalls).toBe(1);
+      });
+
+      const canvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+      canvas.width = 1920;
+      canvas.height = 1080;
+      canvas.setAttribute("alt", "Pixel World Embedded Runtime");
+      canvas.setAttribute("data-renderer-backend", "webgl2");
+
+      // Wait well past 2x timeout budget while tab is hidden: must NOT false-timeout.
+      await new Promise((resolve) => setTimeout(resolve, 140));
+      expect(core.state.pixelWorldFatal).toBeNull();
+      expect(core.state.pixelWorldRuntimeStatus).toBe("booting");
+
+      // Tab becomes visible -> watchdog arms and first frame promotes stage to ready.
+      isHidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      runtimeMock.onEvent?.({
+        type: "first_frame_presented",
+        backend: "webgl2",
+        mount_epoch: 21,
+        render_version: 2,
+      });
+
+      await waitFor(() => {
+        expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+        expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+      });
+    } finally {
+      if (originalHidden) Object.defineProperty(Document.prototype, "hidden", originalHidden);
+      else delete document.hidden;
+      if (originalVis) Object.defineProperty(Document.prototype, "visibilityState", originalVis);
+      else delete document.visibilityState;
+    }
+  });
+
+  it("clears mountedCanvas on fatal unmount so re-adopting the retained canvas never short-circuits in booting state", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+
+    await renderPixelWorldHost(
+      sampleSnapshot(),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+    );
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+
+    const initialCanvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+    initialCanvas.setAttribute("data-renderer-backend", "webgl2");
+    const slot = await import("./pixel_world_canvas_surface_slot.js");
+    slot.rememberBoundPixelWorldWebglCanvas(initialCanvas, "webgl2");
+
+    const mountsBefore = runtimeMock.mountCalls;
+    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+    await waitFor(() => {
+      expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBeNull();
+    });
+
+    // Reattach via diagnostics toolbar button ("重新挂载嵌入式 Renderer") must re-mount the re-adopted canvas cleanly.
+    fireEvent.click(screen.getByRole("button", { name: "重新挂载嵌入式 Renderer" }));
+    await waitFor(() => {
+      expect(runtimeMock.mountCalls).toBe(mountsBefore + 1);
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBe(initialCanvas);
+    });
+  });
 });
