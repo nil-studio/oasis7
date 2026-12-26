@@ -4,7 +4,7 @@ use oasis7_client_api::world_service::{
 };
 
 impl ParticipantEntry {
-    pub(super) fn current_owner_anchor(
+    pub(in super::super) fn current_owner_anchor(
         &self,
         tx: &IdentityTransaction<'_>,
         expected: &oasis7_client_api::world_service::FormalReadAnchorRefV1,
@@ -20,7 +20,7 @@ impl ParticipantEntry {
 }
 
 impl IdentityService {
-    pub(super) fn formal_owner_view(
+    pub(in super::super) fn formal_owner_view(
         &mut self,
         sid: Option<&str>,
         account: &str,
@@ -29,7 +29,7 @@ impl IdentityService {
         self.formal_owner_action(sid, account, request, None)
     }
 
-    fn formal_owner_action(
+    pub(super) fn formal_owner_action(
         &mut self,
         sid: Option<&str>,
         account: &str,
@@ -62,7 +62,7 @@ impl IdentityService {
         let epoch = self.config.rp.identity_instance_epoch;
         let start = Instant::now();
         let current = |tx: &mut IdentityTransaction<'_>| {
-            if valid_session(tx, &token, epoch, super::super::now_ms())?
+            if valid_session(tx, &token, epoch, crate::hosted_identity::now_ms())?
                 .0
                 .account_id
                 != account
@@ -143,7 +143,7 @@ impl IdentityService {
 impl ParticipantEntry {
     // Both nodes must agree on a newly created, suspended task. Only the primary
     // receives the private proposal, never the independent verifier.
-    fn first_goal_task<'a>(
+    pub(super) fn first_goal_task<'a>(
         &self,
         observed: &'a ParticipantOwnerControlResponseV1,
     ) -> Result<&'a GameTaskControlV1, StoreError> {
@@ -176,7 +176,7 @@ impl ParticipantEntry {
         Ok(task)
     }
 
-    fn prepare_first_goal(
+    pub(super) fn prepare_first_goal(
         &self,
         access: &ParticipantOwnerViewRequestV1,
         prepare: &SignedGoalPrepareV1,
@@ -205,7 +205,7 @@ impl ParticipantEntry {
         Ok(response)
     }
 
-    fn current_goal_snapshot(
+    pub(super) fn current_goal_snapshot(
         &self,
         access: &ParticipantOwnerViewRequestV1,
         request: &FormalGoalSnapshotV1,
@@ -238,7 +238,7 @@ impl ParticipantEntry {
         Ok(response)
     }
 
-    fn formal_task_read(
+    pub(super) fn formal_task_read(
         &self,
         access: &ParticipantOwnerViewRequestV1,
         request: &FormalTaskReadV1,
@@ -292,7 +292,7 @@ impl ParticipantEntry {
         }
     }
 
-    fn formal_context(
+    pub(super) fn formal_context(
         &self,
         access: &ParticipantOwnerViewRequestV1,
         request: &FormalContextV1,
@@ -333,7 +333,7 @@ impl ParticipantEntry {
 
     // Only scoped Owner operations can reach the formal node.
     // A volatile receipt is never terminal. Use formal_lookup for settlement.
-    fn submit_formal_owner(
+    pub(super) fn submit_formal_owner(
         &self,
         access: &ParticipantOwnerViewRequestV1,
         submit: &TaskSubmit,
@@ -426,12 +426,12 @@ impl ParticipantEntry {
         Ok(response)
     }
 
-    pub(super) fn configure_verifier(&mut self, config: &str) -> Result<(), String> {
+    pub(in super::super) fn configure_verifier(&mut self, config: &str) -> Result<(), String> {
         let verifier: Verifier =
             parse_request(config.as_bytes()).map_err(|_| "invalid formal verifier")?;
         Self::validate_origin(&verifier.endpoint)?;
         let key = &verifier.service_public_key;
-        super::super::native_key::public_key(&json!({"public_key":key}))
+        crate::hosted_identity::native_key::public_key(&json!({"public_key":key}))
             .map_err(|_| "invalid formal verifier key")?;
         if self.first_owner_generation.is_none()
             || verifier.endpoint == self.trust.endpoint
@@ -449,7 +449,7 @@ impl ParticipantEntry {
         Ok(())
     }
 
-    fn post_formal<Q: Serialize, T: Serialize + serde::de::DeserializeOwned>(
+    pub(super) fn post_formal<Q: Serialize, T: Serialize + serde::de::DeserializeOwned>(
         &self,
         endpoint: &str,
         service_key: &str,
@@ -459,7 +459,7 @@ impl ParticipantEntry {
         self.post_formal_bounded(endpoint, service_key, path, request, 65_536)
     }
 
-    fn post_formal_bounded<Q: Serialize, T: Serialize + serde::de::DeserializeOwned>(
+    pub(super) fn post_formal_bounded<Q: Serialize, T: Serialize + serde::de::DeserializeOwned>(
         &self,
         endpoint: &str,
         service_key: &str,
@@ -494,7 +494,7 @@ impl ParticipantEntry {
         Ok(reply)
     }
 
-    fn publication_key(&self) -> Result<String, StoreError> {
+    pub(super) fn publication_key(&self) -> Result<String, StoreError> {
         // Key by World, not issuer or service keys. Rotating any of those pins
         // cannot silently start another history, or re-enable legacy reads.
         Ok(format!(
@@ -504,7 +504,7 @@ impl ParticipantEntry {
         ))
     }
 
-    pub(super) fn require_legacy_policy(
+    pub(in super::super) fn require_legacy_policy(
         &self,
         tx: &mut IdentityTransaction<'_>,
     ) -> Result<(), StoreError> {
@@ -516,7 +516,10 @@ impl ParticipantEntry {
         Ok(())
     }
 
-    pub(super) fn read_policy(&self, store: &mut IdentityStore) -> Result<PolicyRead, StoreError> {
+    pub(in super::super) fn read_policy(
+        &self,
+        store: &mut IdentityStore,
+    ) -> Result<PolicyRead, StoreError> {
         let key = self.publication_key()?;
         let previous =
             store.transaction(|tx| Ok(tx.get::<PublicationV1>(&key)?.map(|r| r.value)))?;
