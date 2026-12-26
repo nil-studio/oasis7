@@ -54,7 +54,7 @@ impl serde::ser::Error for CanonicalCborStreamError {
 }
 type Error = CanonicalCborStreamError;
 
-/// Fixed scratch for the optional typed measurement path. Slot keys never
+/// Bounded scratch for the optional typed measurement path. Slot keys never
 /// outlive the plan in the host. A Weak prevents allocation-address reuse
 /// and an in-place Arc mutation, without keeping the contents alive.
 pub struct ArtifactWidthScratch {
@@ -66,14 +66,14 @@ pub struct ArtifactWidthScratch {
 const WORDS: usize = 4096;
 struct WidthSlot {
     key: Option<std::sync::Weak<[u8]>>,
-    bits: [u64; WORDS],
+    bits: Vec<u64>,
 }
 impl ArtifactWidthScratch {
     pub const EMPTY: Self = Self {
         slots: [const {
             WidthSlot {
                 key: None,
-                bits: [0; WORDS],
+                bits: Vec::new(),
             }
         }; 4],
         next: 0,
@@ -82,12 +82,7 @@ impl ArtifactWidthScratch {
     };
 
     pub fn clear(&mut self) {
-        for slot in &mut self.slots {
-            slot.key = None;
-        }
-        self.next = 0;
-        self.hits = 0;
-        self.reused_bytes = 0;
+        *self = Self::EMPTY;
     }
 
     pub fn reuse_counts(&self) -> (u64, u64) {
@@ -118,7 +113,17 @@ impl ArtifactWidthScratch {
             self.hits = self.hits.saturating_add(1);
             self.reused_bytes = self.reused_bytes.saturating_add(bytes.len() as u64);
         }
-        Some(&mut self.slots[index])
+        let slot = &mut self.slots[index];
+        if slot.key.is_none() {
+            // Keep large arrays out of every thread's static TLS. Scratch
+            // is optional. Fall back to reading the artifact on allocation
+            // failure, with exactly the same work and frame admissions.
+            let words = bytes.len().div_ceil(64);
+            slot.bits.clear();
+            slot.bits.try_reserve_exact(words).ok()?;
+            slot.bits.resize(words, 0);
+        }
+        Some(slot)
     }
 }
 

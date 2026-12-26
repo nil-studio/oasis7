@@ -156,7 +156,7 @@ pub(super) struct CapturedFailureAudit {
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
-    // Fixed benchmark scratch outside the simulated ordinary pool. Never
+    // Bounded benchmark scratch outside the simulated ordinary pool. Never
     // retain an allocation identity beyond its plan's prepaid metadata.
     static PLAN_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static WIDTHS: RefCell<oasis7_wasm_abi::ArtifactWidthScratch> =

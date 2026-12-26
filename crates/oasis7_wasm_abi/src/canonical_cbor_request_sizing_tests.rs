@@ -270,6 +270,8 @@ fn widths_follow_live_allocation_and_survive_only_complete_fills() {
     assert_eq!(measure(&large), (2, 258));
     SLOTS.with_borrow_mut(ArtifactWidthScratch::clear);
     assert_eq!(Arc::weak_count(&req.wasm_bytes), 0);
+    assert!(size_of::<ArtifactWidthScratch>() < 1024);
+    SLOTS.with_borrow(|s| assert!(s.slots.iter().all(|slot| slot.bits.capacity() == 0)));
     assert_eq!(measure(&req), (0, 0));
 }
 
