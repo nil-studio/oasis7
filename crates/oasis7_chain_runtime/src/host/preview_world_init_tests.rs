@@ -103,8 +103,8 @@ fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() 
         (sc as i64) * (10 + offered.offer.recipe_electricity)
     );
     let eco = oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL;
-    let eco_bal: u128 = pinned.world.main_token_treasury_balance(eco).into();
-    assert_eq!(eco_bal, u128::from((sc as u64) * STARTER_OC_CLAIM_AMOUNT));
+    let eco_bal = into_u128(pinned.world.main_token_treasury_balance(eco));
+    assert_eq!(eco_bal, (sc as u128) * into_u128(STARTER_OC_CLAIM_AMOUNT));
     let reg = pinned.world.state().spatial_beacon_registry().unwrap();
     assert_eq!(reg.site_environments.len(), sc + 1);
     assert!(reg.site_environments[ordinary_starter::CIVIC_MICRO_DEPOT_SITE_ID].is_micro_depot);
@@ -783,4 +783,8 @@ fn valid_same_signer_commit_from_other_initialization_cannot_replace_pin() {
     )
     .unwrap();
     assert_err_contains(initialize(&o), "initial publication archived");
+}
+
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
 }

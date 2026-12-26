@@ -1,3 +1,7 @@
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
+}
+
 use super::*;
 fn starter_request(
     root: &Path,
@@ -69,26 +73,31 @@ pub(super) fn exercise(
         .unwrap()["status"],
         "eligible"
     );
-    let before_supply = initial.world.main_token_supply().total_supply;
-    let before_circulating = initial.world.main_token_supply().circulating_supply;
-    let before_pool = initial
-        .world
-        .main_token_treasury_balance(oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL);
+    let before_supply = into_u128(initial.world.main_token_supply().total_supply);
+    let before_circulating = into_u128(initial.world.main_token_supply().circulating_supply);
+    let before_pool =
+        into_u128(initial.world.main_token_treasury_balance(
+            oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
+        ));
     let original = starter_request(root, identity, agent, key_a, "starter-a");
     a.submit(original.clone()).unwrap();
     let first = recovered(a, &original);
-    let amount = first["claim"]["amount"].as_u64().unwrap();
+    let amount = first["claim"]["amount"]
+        .as_str()
+        .and_then(|raw| raw.parse::<u128>().ok())
+        .or_else(|| first["claim"]["amount"].as_u64().map(u128::from))
+        .unwrap();
     assert!(amount > 0);
     assert!(first["events"].as_array().is_some_and(|e| !e.is_empty()));
     let claimed = pin(root, identity);
     assert_eq!(
-        claimed.world.main_token_supply().circulating_supply,
+        into_u128(claimed.world.main_token_supply().circulating_supply),
         before_circulating + amount
     );
     assert_eq!(
-        claimed
-            .world
-            .main_token_treasury_balance(oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
+        into_u128(claimed.world.main_token_treasury_balance(
+            oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL
+        )),
         before_pool - amount
     );
     assert_eq!(
@@ -96,11 +105,11 @@ pub(super) fn exercise(
         oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL
     );
     assert_eq!(
-        claimed.world.main_token_liquid_balance(&agent.agent_id),
+        into_u128(claimed.world.main_token_liquid_balance(&agent.agent_id)),
         amount
     );
     assert_eq!(
-        claimed.world.main_token_supply().total_supply,
+        into_u128(claimed.world.main_token_supply().total_supply),
         before_supply
     );
     assert_eq!(
@@ -128,7 +137,10 @@ pub(super) fn exercise(
         .is_err()
     );
     let after = pin(root, identity);
-    assert_eq!(after.world.main_token_supply().total_supply, before_supply);
+    assert_eq!(
+        into_u128(after.world.main_token_supply().total_supply),
+        before_supply
+    );
     assert_eq!(after.world.journal().events.iter().filter(|e|matches!(&e.body,oasis7_runtime::WorldEventBody::Domain(oasis7_runtime::DomainEvent::StarterOcClaimed {agent_id,..}) if agent_id==&agent.agent_id)).count(),1);
     original
 }
