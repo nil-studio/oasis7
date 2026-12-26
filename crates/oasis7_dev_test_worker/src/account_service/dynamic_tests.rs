@@ -37,7 +37,7 @@ fn base64url_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn admin_policy_json() -> Value {
+pub(super) fn admin_policy_json() -> Value {
     let coord = "a".repeat(43);
     json!({
         "version": 1, "generation": 2, "service_id": "standalone-online",
@@ -145,7 +145,7 @@ fn cmd_grant(g: &str, caller: &str, acc: &str, exp: u64, enabled: bool) -> Admin
     }
 }
 
-fn make_jwt(header: Value, claims: Value, sig: &[u8]) -> String {
+pub(super) fn make_jwt(header: Value, claims: Value, sig: &[u8]) -> String {
     format!(
         "{}.{}.{}",
         base64url_encode(header.to_string().as_bytes()),
