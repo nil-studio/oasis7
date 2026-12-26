@@ -448,6 +448,7 @@ afterEach(() => {
   activeCleanup?.();
   __resetRetainedPixelWorldCanvasForTest();
   delete globalThis.__OASIS7_PIXEL_WORLD_FIRST_FRAME_TIMEOUT_MS__;
+  delete globalThis.__OASIS7_PIXEL_WORLD_SCOPE_RETRY_DELAYS_MS__;
   activeCleanup = null;
   canvasContextSpy?.mockRestore();
   canvasContextSpy = null;

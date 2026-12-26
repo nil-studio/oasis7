@@ -596,5 +596,25 @@ fn camera_commands_update_zoom_pan_focus_and_fit_synchronously() {
     assert_eq!(runtime.pending_focus_target, None);
 }
 
+#[test]
+fn desired_frame_rejects_zero_or_invalid_css_boxes_for_first_frame_gate() {
+    assert_eq!(
+        pixel_pipeline::desired_frame(bevy::math::DVec2::new(0.0, 540.0), 2.0),
+        None
+    );
+    assert_eq!(
+        pixel_pipeline::desired_frame(bevy::math::DVec2::new(960.0, 0.0), 2.0),
+        None
+    );
+    assert_eq!(
+        pixel_pipeline::desired_frame(bevy::math::DVec2::new(960.0, 540.0), 0.0),
+        None
+    );
+    assert_eq!(
+        pixel_pipeline::desired_frame(bevy::math::DVec2::new(960.0, 540.0), 2.0),
+        Some(UVec2::new(1920, 1080))
+    );
+}
+
 #[path = "lib_reactive_and_wasm_tests.rs"]
 mod reactive_and_wasm_tests;

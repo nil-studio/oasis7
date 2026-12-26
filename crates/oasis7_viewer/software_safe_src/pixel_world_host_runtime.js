@@ -11,6 +11,7 @@ import {
 
 const PIXEL_WORLD_RUNTIME_CANVAS_ID = "pixel-world-embedded-runtime-canvas";
 const DEFAULT_FIRST_FRAME_TIMEOUT_MS = 4500;
+const DEFAULT_SCOPE_RETRY_DELAYS_MS = [250, 750, 1500];
 
 function resolveFirstFrameTimeoutMs(overrideMs) {
   const globalOverride = Number(globalThis.__OASIS7_PIXEL_WORLD_FIRST_FRAME_TIMEOUT_MS__);
@@ -24,8 +25,47 @@ function resolveFirstFrameTimeoutMs(overrideMs) {
   return DEFAULT_FIRST_FRAME_TIMEOUT_MS;
 }
 
+function resolveScopeRetryDelaysMs() {
+  const custom = globalThis.__OASIS7_PIXEL_WORLD_SCOPE_RETRY_DELAYS_MS__;
+  if (Array.isArray(custom)) {
+    return custom.map((v) => Math.max(10, Math.floor(Number(v) || 10)));
+  }
+  return DEFAULT_SCOPE_RETRY_DELAYS_MS;
+}
+
 function isActiveRuntimeCanvasConnected(canvas) {
   return Boolean(canvas?.isConnected && document.getElementById(PIXEL_WORLD_RUNTIME_CANVAS_ID) === canvas);
+}
+
+function isCanvasVisiblyRenderable(canvas) {
+  if (!isActiveRuntimeCanvasConnected(canvas)) {
+    return false;
+  }
+  if (typeof document !== "undefined" && (document.hidden === true || document.visibilityState === "hidden")) {
+    return false;
+  }
+  for (let node = canvas; node && node.nodeType === 1; node = node.parentElement) {
+    if (node.hidden === true || node.getAttribute?.("hidden") !== null) {
+      return false;
+    }
+    if (node.style?.display === "none" || node.style?.visibility === "hidden") {
+      return false;
+    }
+    if (typeof getComputedStyle === "function") {
+      const computed = getComputedStyle(node);
+      if (computed?.display === "none" || computed?.visibility === "hidden") {
+        return false;
+      }
+    }
+  }
+  const hasRealLayoutEngine = (document.body?.getBoundingClientRect?.().width || 0) > 0;
+  if (hasRealLayoutEngine && typeof canvas.getBoundingClientRect === "function") {
+    const rect = canvas.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 async function waitForRuntimeCanvasAttachment(canvas) {
@@ -66,27 +106,48 @@ export function createPixelWorldHostRuntimeController({
   let mountedCanvas = null;
   let removeContextListener = () => {};
   let scopeReadPending = null;
+  let scopeRetryTimer = null;
+  let scopeRetryScope = null;
+  let scopeRetryCount = 0;
+  let scopeReadExhausted = false;
   let hostActive = true;
   let rendererAttemptGeneration = 0;
   let rendererUpdatePending = false;
   let rendererUpdateFrame = null;
   let pendingFirstFrame = null;
   let firstFrameTimer = null;
+  let disposeFirstFrameVisibilityWatch = () => {};
 
   const rendererAttemptIsCurrent = (canvas, generation) => (
     generation === rendererAttemptGeneration && mountedCanvas === canvas
   );
+
+  function clearScopeRetryTimer() {
+    if (scopeRetryTimer !== null) {
+      clearTimeout(scopeRetryTimer);
+      scopeRetryTimer = null;
+    }
+  }
 
   function clearFirstFrameWatch() {
     if (firstFrameTimer !== null) {
       clearTimeout(firstFrameTimer);
       firstFrameTimer = null;
     }
+    disposeFirstFrameVisibilityWatch();
+    disposeFirstFrameVisibilityWatch = () => {};
     pendingFirstFrame = null;
+  }
+
+  function releaseMountedCanvasBinding() {
+    removeContextListener();
+    removeContextListener = () => {};
+    mountedCanvas = null;
   }
 
   function bumpGeneration() {
     clearFirstFrameWatch();
+    releaseMountedCanvasBinding();
     rendererAttemptGeneration += 1;
     return rendererAttemptGeneration;
   }
@@ -232,6 +293,68 @@ export function createPixelWorldHostRuntimeController({
     });
   }
 
+  function installFirstFrameWatchdog(canvas, generation, timeoutMs) {
+    const syncWatchdog = () => {
+      if (!hostActive || pendingFirstFrame?.generation !== generation || !rendererAttemptIsCurrent(canvas, generation)) {
+        return;
+      }
+      if (!isCanvasVisiblyRenderable(canvas)) {
+        if (firstFrameTimer !== null) {
+          clearTimeout(firstFrameTimer);
+          firstFrameTimer = null;
+        }
+        pendingFirstFrame.pausedWhileHidden = true;
+        return;
+      }
+      if (pendingFirstFrame.pausedWhileHidden) {
+        pendingFirstFrame.pausedWhileHidden = false;
+        scheduleRendererUpdate();
+        if (typeof Event === "function") {
+          globalThis.dispatchEvent?.(new Event("resize"));
+        }
+      }
+      if (firstFrameTimer === null) {
+        firstFrameTimer = setTimeout(() => {
+          firstFrameTimer = null;
+          if (!hostActive || pendingFirstFrame?.generation !== generation || !rendererAttemptIsCurrent(canvas, generation)) {
+            return;
+          }
+          if (!isCanvasVisiblyRenderable(canvas)) {
+            pendingFirstFrame.pausedWhileHidden = true;
+            return;
+          }
+          clearFirstFrameWatch();
+          adapter().simulateFatal({
+            code: "pixel_world_first_frame_timeout",
+            message: `pixel world canvas did not present its first frame within ${timeoutMs}ms`,
+          });
+        }, timeoutMs);
+      }
+    };
+
+    const cleanupCallbacks = [];
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", syncWatchdog);
+      cleanupCallbacks.push(() => document.removeEventListener("visibilitychange", syncWatchdog));
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(syncWatchdog);
+      ro.observe(canvas);
+      cleanupCallbacks.push(() => ro.disconnect());
+    }
+    if (typeof MutationObserver !== "undefined") {
+      const mo = new MutationObserver(syncWatchdog);
+      for (let node = canvas; node && node.nodeType === 1; node = node.parentElement) {
+        mo.observe(node, { attributes: true, attributeFilter: ["hidden", "style", "class"] });
+      }
+      cleanupCallbacks.push(() => mo.disconnect());
+    }
+    disposeFirstFrameVisibilityWatch = () => {
+      for (const fn of cleanupCallbacks.splice(0)) fn();
+    };
+    syncWatchdog();
+  }
+
   async function setReadyMode(canvas = mountedCanvas, generation = rendererAttemptGeneration) {
     if (scopeGuard.check().blocked || !rendererAttemptIsCurrent(canvas, generation)) return;
     clearFirstFrameWatch();
@@ -287,6 +410,7 @@ export function createPixelWorldHostRuntimeController({
         result,
         presentedView,
         presentedScope,
+        pausedWhileHidden: false,
       };
       if (rendererUpdatePending) {
         rendererUpdatePending = false;
@@ -306,17 +430,7 @@ export function createPixelWorldHostRuntimeController({
         };
       }
       const timeoutMs = resolveFirstFrameTimeoutMs(firstFrameTimeoutMs);
-      firstFrameTimer = setTimeout(() => {
-        firstFrameTimer = null;
-        if (!hostActive || pendingFirstFrame?.generation !== generation || !rendererAttemptIsCurrent(canvas, generation)) {
-          return;
-        }
-        pendingFirstFrame = null;
-        adapter().simulateFatal({
-          code: "pixel_world_first_frame_timeout",
-          message: `pixel world canvas did not present its first frame within ${timeoutMs}ms`,
-        });
-      }, timeoutMs);
+      installFirstFrameWatchdog(canvas, generation, timeoutMs);
       return;
     }
     finalizeReadyPresentation({
@@ -329,11 +443,87 @@ export function createPixelWorldHostRuntimeController({
     });
   }
 
+  function attemptScopeSnapshotRecovery(scope) {
+    if (!hostActive || !scope.blocked || scopeReadExhausted) return;
+    if (!core.state.viewerProtocol?.capabilities?.includes("world_view")) return;
+    if (scopeReadPending === scope.scope || scopeRetryTimer !== null) return;
+    if (scopeRetryScope !== scope.scope) {
+      scopeRetryScope = scope.scope;
+      scopeRetryCount = 0;
+      scopeReadExhausted = false;
+    }
+    const expected = scope.scope;
+    const expectedGeneration = scope.generation;
+    scopeReadPending = expected;
+    void core.requestScopeSnapshot().then((snapshot) => {
+      if (scopeReadPending === expected) {
+        scopeReadPending = null;
+      }
+      if (!hostActive || !scopeGuard.authorize(expected, expectedGeneration)) return;
+      clearScopeRetryTimer();
+      scopeRetryCount = 0;
+      scopeReadExhausted = false;
+      core.acceptScopeSnapshot(snapshot);
+      requestReadyMode();
+    }).catch((error) => {
+      if (scopeReadPending === expected) {
+        scopeReadPending = null;
+      }
+      if (!hostActive) return;
+      const latest = scopeGuard.check();
+      if (!latest.blocked || latest.scope !== expected || latest.generation !== expectedGeneration) {
+        return;
+      }
+      if (core.state.connectionStatus && core.state.connectionStatus !== "connected") {
+        return;
+      }
+      const delays = resolveScopeRetryDelaysMs();
+      if (scopeRetryCount < delays.length) {
+        const delayMs = delays[scopeRetryCount];
+        scopeRetryCount += 1;
+        scopeRetryTimer = setTimeout(() => {
+          scopeRetryTimer = null;
+          if (!hostActive) return;
+          attemptScopeSnapshotRecovery(scopeGuard.check());
+        }, delayMs);
+        return;
+      }
+      scopeReadExhausted = true;
+      adapter().simulateFatal({
+        code: "pixel_world_scope_snapshot_failed",
+        message: error instanceof Error ? error.message : String(error || "Authorized scope snapshot recovery failed."),
+      });
+    });
+  }
+
   const rendererNeedsReload = () => rendererFatal()?.code === "pixel_world_context_lost";
 
   function requestReadyMode() {
     if (rendererNeedsReload()) { window.location.reload(); return; }
-    if (scopeGuard.check().blocked) { scopeReadPending = null; core.requestRender(); return; }
+    const blockedScope = scopeGuard.check();
+    if (blockedScope.blocked) {
+      clearScopeRetryTimer();
+      scopeReadPending = null;
+      scopeRetryCount = 0;
+      scopeReadExhausted = false;
+      if (rendererFatal()?.code === "pixel_world_scope_snapshot_failed") {
+        const syncingFatal = {
+          code: "pixel_world_scope_changed",
+          message: "Display authorization changed. Waiting for a new authorized snapshot.",
+        };
+        setRendererFatal(syncingFatal);
+        core.updatePixelWorldRuntimeMeta({
+          runtimeStatus: "unavailable",
+          runtimeSource: runtimeSource(),
+          runtimeModuleUrl: adapter().runtimeModuleUrl(),
+          camera: cameraState(),
+          fatal: syncingFatal,
+        });
+      }
+      attemptScopeSnapshotRecovery(blockedScope);
+      core.requestRender();
+      return;
+    }
     clearFirstFrameWatch();
     const canvas = isActiveRuntimeCanvasConnected(mountedCanvas) ? mountedCanvas : null;
     mountedCanvas = canvas;
@@ -345,9 +535,11 @@ export function createPixelWorldHostRuntimeController({
   }
 
   function onCanvasMount(canvas) {
-    if (mountedCanvas === canvas) return;
+    if (mountedCanvas === canvas && (untrack(rendererStatus) === "ready" || pendingFirstFrame !== null)) {
+      return;
+    }
     clearFirstFrameWatch();
-    const replacingReadyCanvas = mountedCanvas !== null && untrack(rendererStatus) === "ready";
+    const replacingReadyCanvas = mountedCanvas !== null && mountedCanvas !== canvas && untrack(rendererStatus) === "ready";
     mountedCanvas = canvas;
     attachContextListener(canvas);
     if (rendererUpdateFrame !== null) cancelAnimationFrame(rendererUpdateFrame);
@@ -363,13 +555,19 @@ export function createPixelWorldHostRuntimeController({
     }
   }
 
+  function onCanvasCleanup(canvas) {
+    if (canvas && mountedCanvas === canvas) {
+      clearFirstFrameWatch();
+      releaseMountedCanvasBinding();
+    }
+  }
+
   function onCanvasDetach(canvas) {
     if (!hostActive || canvas !== mountedCanvas) return;
     const status = untrack(rendererStatus);
     if (status === "unavailable" || status === "fallback") return;
     clearFirstFrameWatch();
-    mountedCanvas = null;
-    removeContextListener();
+    releaseMountedCanvasBinding();
     adapter().simulateFatal({
       code: "pixel_world_renderer_canvas_detached",
       message: "pixel world runtime canvas detached from stage",
@@ -389,22 +587,18 @@ export function createPixelWorldHostRuntimeController({
       }
       if (scope.changed) {
         clearFirstFrameWatch();
+        clearScopeRetryTimer();
+        scopeReadPending = null;
+        scopeRetryScope = scope.scope;
+        scopeRetryCount = 0;
+        scopeReadExhausted = false;
         core.state.selectedKind = null; core.state.selectedId = null; core.state.selectedObject = null;
         adapter().simulateFatal({ code: "pixel_world_scope_changed", message: "Display authorization changed. Waiting for a new authorized snapshot." });
         setRetainedSurface(null); setCameraState(null);
       }
       setCoreRevision((revision) => revision + 1);
       if (scope.blocked) {
-        if (core.state.viewerProtocol?.capabilities?.includes("world_view") && scopeReadPending !== scope.scope) {
-          scopeReadPending = scope.scope;
-          const expected = scope.scope;
-          void core.requestScopeSnapshot().then((snapshot) => {
-            if (!hostActive || !scopeGuard.authorize(expected, scope.generation)) return;
-            scopeReadPending = null;
-            core.acceptScopeSnapshot(snapshot);
-            requestReadyMode();
-          }).catch(() => {});
-        }
+        attemptScopeSnapshotRecovery(scope);
         return;
       }
       spatial.refresh(core.state.snapshot);
@@ -428,10 +622,12 @@ export function createPixelWorldHostRuntimeController({
   function dispose() {
     hostActive = false;
     clearFirstFrameWatch();
+    clearScopeRetryTimer();
+    scopeReadPending = null;
     if (rendererUpdateFrame !== null) cancelAnimationFrame(rendererUpdateFrame);
     rendererUpdateFrame = null;
     rendererAttemptGeneration += 1;
-    removeContextListener();
+    releaseMountedCanvasBinding();
     adapter().unmount();
     core.updatePixelWorldRuntimeMeta({ runtimeStatus: "detached", runtimeSource: "detached", runtimeModuleUrl: null, camera: null, fatal: null });
   }
@@ -447,6 +643,7 @@ export function createPixelWorldHostRuntimeController({
     rendererNeedsReload,
     requestReadyMode,
     onCanvasMount,
+    onCanvasCleanup,
     onCanvasDetach,
     onFirstFramePresented,
     mountRuntimeLifecycle,

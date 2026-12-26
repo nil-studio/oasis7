@@ -314,14 +314,7 @@ fn fallback_script_aware_extents(
 
 #[cfg(target_arch = "wasm32")]
 fn active_or_offscreen_measure_ctx() -> Option<CanvasRenderingContext2d> {
-    if let Some(ctx) = BRIDGE_SHARED.with(|shared| {
-        let selector = shared.borrow().canvas_selector.clone()?;
-        let document = web_sys::window()?.document()?;
-        let canvas = document
-            .query_selector(&selector)
-            .ok()??
-            .dyn_into::<HtmlCanvasElement>()
-            .ok()?;
+    if let Some(ctx) = active_dom_canvas().and_then(|canvas| {
         canvas
             .get_context("2d")
             .ok()??

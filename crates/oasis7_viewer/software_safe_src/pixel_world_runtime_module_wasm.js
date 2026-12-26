@@ -337,6 +337,9 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       if (mountedCanvas && event?.type === "hover_entity") {
         mountedCanvas.style.cursor = event.selection ? "pointer" : "grab";
       }
+      if (event?.type === "first_frame_presented") {
+        clearPostMountWakeTimer();
+      }
       if (event?.type === "camera_state_changed" && event.camera) {
         lastCamera = {
           zoom: Number(event.camera.zoom) || 1,
@@ -380,9 +383,21 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     runtime.tick(performance.now());
   }
 
+  let wakingWebglLoop = false;
+  let postMountWakeTimer = null;
+  function clearPostMountWakeTimer() {
+    if (postMountWakeTimer !== null) {
+      clearTimeout(postMountWakeTimer);
+      postMountWakeTimer = null;
+    }
+  }
   function wakeWebglLoop() {
-    if (typeof Event === "function") {
+    if (wakingWebglLoop || typeof Event !== "function") return;
+    wakingWebglLoop = true;
+    try {
       globalThis.dispatchEvent?.(new Event("resize"));
+    } finally {
+      wakingWebglLoop = false;
     }
   }
 
@@ -441,6 +456,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       if (!canTick()) return;
       try {
         syncRuntime();
+        wakeWebglLoop();
         startAnimationLoop();
       } catch (error) {
         onFatal?.({ code: "pixel_world_renderer_fatal", message: error instanceof Error ? error.message : String(error) });
@@ -465,6 +481,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       if (nextSignature === lastResizeSignature) return;
       lastResizeSignature = nextSignature;
       syncRuntime();
+      wakeWebglLoop();
     };
     globalThis.addEventListener?.("resize", onResize);
     disposers.push(() => globalThis.removeEventListener?.("resize", onResize));
@@ -611,8 +628,15 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
         mountedMemoryLease = memoryLease;
         attachCanvasListeners(canvas);
         attachLifecycleHooks(canvas);
+        clearPostMountWakeTimer();
         syncRuntime();
         wakeWebglLoop();
+        if (result?.first_frame_presented === false) {
+          postMountWakeTimer = setTimeout(() => {
+            postMountWakeTimer = null;
+            if (mountedCanvas === canvas) wakeWebglLoop();
+          }, 24);
+        }
         lastAmbientTickMs = performance.now();
         startAnimationLoop();
       } else {
@@ -643,16 +667,19 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
           },
         });
         syncRuntime();
+        wakeWebglLoop();
         return result;
       }
       pendingResetRequestId = null;
       pendingPostResetState = null;
       const result = runtime.update(renderState);
       syncRuntime();
+      wakeWebglLoop();
       return result;
     },
     unmount() {
       if (mountedMemoryLease === memoryLease) mountedMemoryLease = null;
+      clearPostMountWakeTimer();
       stopAnimationLoop();
       removeLifecycleListeners();
       cleanupCanvasListeners();

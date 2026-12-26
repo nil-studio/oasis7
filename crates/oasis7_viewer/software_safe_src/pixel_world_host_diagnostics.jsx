@@ -51,6 +51,20 @@ export function describePixelWorldStageFallback({
       retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
     };
   }
+  if (rendererFatal?.code === "pixel_world_scope_snapshot_failed") {
+    return {
+      tone: "degraded",
+      badge: tr(locale, "范围同步失败", "Scope Sync Failed"),
+      title: tr(locale, "未能获取最新授权范围快照", "Could not load the authorized scope snapshot"),
+      detail: tr(
+        locale,
+        "自动重试仍未完成范围确认，请点击重试重新请求范围快照；「目标」与「指令」面板仍可正常使用。",
+        "Automatic retries did not complete scope confirmation. Retry to request the authorized snapshot again.",
+      ),
+      targetsLabel: tr(locale, "选择目标 →", "Open Targets →"),
+      retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+    };
+  }
   if (rendererNeedsReload) {
     return {
       tone: "context-lost",

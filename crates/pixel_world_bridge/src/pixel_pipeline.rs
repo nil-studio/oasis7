@@ -28,19 +28,18 @@ pub(super) fn sync_canvas_backing(mut windows: Query<&mut Window, With<PrimaryWi
             if shared_ref.backend_mode != Some(canvas2d_backend::BackendMode::WebGl2) {
                 return None;
             }
-            let canvas = shared_ref
-                .bound_webgl_canvas
-                .clone()
-                .filter(|c| c.is_connected())
-                .or_else(|| {
+            let canvas = match shared_ref.bound_webgl_canvas.as_ref() {
+                Some(bound) => bound.is_connected().then(|| bound.clone())?,
+                None => {
                     let selector = shared_ref.canvas_selector.as_deref()?;
                     browser
                         .document()?
                         .query_selector(selector)
                         .ok()??
                         .dyn_into::<HtmlCanvasElement>()
-                        .ok()
-                })?;
+                        .ok()?
+                }
+            };
             // Restore parent-driven CSS before measuring: Winit may have written
             // the previous pixel size inline. Measure the canvas content itself,
             // not its parent's border box (normal mode has a 1px stage border).
@@ -238,17 +237,8 @@ pub(super) fn canvas_layout(width: f64, height: f64) -> Option<PixelLayout> {
         return Some(layout);
     }
     #[cfg(target_arch = "wasm32")]
-    let frame = BRIDGE_SHARED
-        .with(|shared| {
-            let selector = shared.borrow().canvas_selector.clone()?;
-            let document = web_sys::window()?.document()?;
-            let canvas = document
-                .query_selector(&selector)
-                .ok()??
-                .dyn_into::<HtmlCanvasElement>()
-                .ok()?;
-            Some(UVec2::new(canvas.width(), canvas.height()))
-        })
+    let frame = active_dom_canvas()
+        .map(|canvas| UVec2::new(canvas.width(), canvas.height()))
         .unwrap_or_else(|| css.as_uvec2());
     #[cfg(not(target_arch = "wasm32"))]
     let frame = css.as_uvec2();
