@@ -446,3 +446,21 @@ fn legacy_zstd_0133_recipe_frame_and_hash_checks_survive_reads() {
     let error = read_object(&path, id, true).unwrap_err();
     assert!(format!("{error:?}").contains("physical decoded length/checksum"));
 }
+
+#[test]
+fn create_with_writer_removes_newly_opened_file_on_write_error_without_touching_existing() {
+    let dir = super::tests_temp_dir_for_roots();
+    let target = dir.join("partial.bin");
+    let err = super::create_with_writer(&target, |file| {
+        file.write_all(b"partial").map_err(super::io)?;
+        Err(super::io(std::io::Error::other("injected sync error")))
+    });
+    assert!(err.is_err());
+    assert!(!target.exists(), "failed create must unlink partial file");
+
+    fs::write(&target, b"committed").unwrap();
+    let collision = super::create_with_writer(&target, |_| Ok(()));
+    assert!(collision.is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"committed");
+    let _ = fs::remove_dir_all(dir);
+}

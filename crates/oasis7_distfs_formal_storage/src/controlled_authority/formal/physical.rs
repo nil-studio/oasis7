@@ -112,15 +112,37 @@ fn read(path: &Path, bound: usize) -> Result<Vec<u8>, FormalError> {
     Ok(bytes)
 }
 fn create(path: &Path, bytes: &[u8]) -> Result<(), FormalError> {
+    create_with_writer(path, |file| {
+        paths::metadata(&file.metadata().map_err(io)?, false)?;
+        file.write_all(bytes).map_err(io)?;
+        file.sync_all().map_err(io)
+    })
+}
+fn create_with_writer<F>(path: &Path, writer: F) -> Result<(), FormalError>
+where
+    F: FnOnce(&mut fs::File) -> Result<(), FormalError>,
+{
     paths::parents(path)?;
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     let mut file = options.open(path).map_err(io)?;
-    paths::metadata(&file.metadata().map_err(io)?, false)?;
-    file.write_all(bytes).map_err(io)?;
-    file.sync_all().map_err(io)
+    if let Err(err) = writer(&mut file) {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(err);
+    }
+    Ok(())
+}
+#[cfg(test)]
+pub(super) fn tests_temp_dir_for_roots() -> PathBuf {
+    let dir = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "oasis7-formal-roots-{}",
+        super::fencing::fresh_challenge().unwrap()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    dir
 }
 pub fn enabled(directory: &Path) -> Result<bool, FormalError> {
     let path = directory.join(ENABLED);

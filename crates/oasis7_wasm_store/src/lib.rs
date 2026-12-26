@@ -202,10 +202,14 @@ pub fn decode_module_registry(bytes: &[u8]) -> Result<ModuleRegistry, ModuleStor
     })
 }
 
+fn unix_secs_from_duration(duration: std::time::Duration) -> i64 {
+    i64::try_from(duration.as_secs()).unwrap_or(i64::MAX)
+}
+
 fn now_unix() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs() as i64)
+        .map(unix_secs_from_duration)
         .unwrap_or(0)
 }
 
@@ -428,5 +432,20 @@ mod tests {
         assert!(leftover_tmp.is_empty());
 
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unix_secs_from_duration_saturates_on_i64_overflow() {
+        use std::time::Duration;
+
+        assert_eq!(unix_secs_from_duration(Duration::from_secs(42)), 42);
+        assert_eq!(
+            unix_secs_from_duration(Duration::from_secs(i64::MAX as u64 + 1)),
+            i64::MAX
+        );
+        assert_eq!(
+            unix_secs_from_duration(Duration::from_secs(u64::MAX)),
+            i64::MAX
+        );
     }
 }

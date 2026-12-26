@@ -76,14 +76,20 @@ fn save(dir: &Path, state: &State) -> Result<(), FormalError> {
         ".state-{}",
         super::super::fencing::fresh_challenge().map_err(io)?
     ));
-    write_raw(
-        dir,
-        temp.file_name()
-            .and_then(|s| s.to_str())
-            .ok_or_else(|| invalid("shadow state filename"))?,
-        &super::super::maintenance_encoding::encode(state)?,
-    )?;
-    fs::rename(temp, dir.join(STATE)).map_err(io)?;
+    let filename = temp
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| invalid("shadow state filename"))?
+        .to_owned();
+    let encoded = super::super::maintenance_encoding::encode(state)?;
+    let saved = (|| -> Result<(), FormalError> {
+        write_raw(dir, &filename, &encoded)?;
+        fs::rename(&temp, dir.join(STATE)).map_err(io)
+    })();
+    if let Err(err) = saved {
+        let _ = fs::remove_file(&temp);
+        return Err(err);
+    }
     sync_directory(dir)
 }
 fn next(
@@ -769,6 +775,23 @@ mod tests {
         assert!(cleanup_step(&path).unwrap());
         assert!(!path.join(VERIFIED).exists());
         assert!(!path.join(".retained-logical-v1").exists());
+        fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn save_unlinks_temp_state_file_when_rename_fails() {
+        let (path, state) = fixture();
+        fs::create_dir(path.join(STATE)).unwrap();
+        assert!(save(&path, &state).is_err());
+        let leftover: Vec<_> = fs::read_dir(&path)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".state-"))
+            .collect();
+        assert!(
+            leftover.is_empty(),
+            "expected zero leftover .state-* files, found {leftover:?}"
+        );
         fs::remove_dir_all(path).unwrap();
     }
 }
