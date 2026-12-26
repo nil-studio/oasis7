@@ -1,6 +1,6 @@
 # 客户端启动器区块链浏览器（当前 authority）
 
-> **职责与承接边界**：本文承载 `oasis7_web_launcher` 控制面 `/api/chain/explorer/*` 只读查询代理及查询一致性合同（H1～H4），供活跃 HTTP 消费者与后端专业合同对齐，不维护独立客户端启动器图形窗口。
+> **职责与承接边界**：本文记录历史 `oasis7_web_launcher` 控制面 `/api/chain/explorer/*` 只读查询代理边界（已随 #10571 退役，现行 `oasis7_game_launcher` 不暴露 `/api/chain/explorer/*` 代理路由）及面向链端 `/v1/chain/explorer/*` 的可观察查询一致性合同（H1～H4），供活跃 HTTP 消费者与后端专业合同对齐，不维护独立客户端启动器图形窗口。
 
 - 对应设计: `doc/world-simulator/launcher/game-client-launcher-blockchain-explorer.design.md`
 - 后端专业需求：[链 HTTP 提交与 Explorer 查询合同](../../p2p/blockchain/chain-http-submit-explorer-contract.prd.md)。请求身份、批次处置、索引和交易生命周期由该专题承接。
@@ -8,7 +8,7 @@
 
 ## 目标
 
-- 通过 `oasis7_web_launcher` 只读控制面代理（`/api/chain/explorer/*`）向授权调用方与受支持界面提供当前可得的链概览和结构化查询结果。
+- 面向链端 `/v1/chain/explorer/*`（及已随 #10571 退役的历史 `oasis7_web_launcher` `/api/chain/explorer/*` 只读控制面代理边界）收敛链概览和结构化查询结果的可观察一致性语义。
 
 ## 范围
 
@@ -29,7 +29,7 @@ native 与 Web 复用同一 launcher UI 与控制面语义；Web 经既有 `/api
 
 ## 接口 / 数据
 
-- runtime 已有只读 explorer 查询位于 `/v1/chain/explorer/*`；launcher Web 代理位于 `/api/chain/explorer/*`。
+- runtime 现行只读 explorer 查询位于 `/v1/chain/explorer/*`（原 `oasis7_web_launcher` `/api/chain/explorer/*` 代理路由已随 #10571 退役，`oasis7_game_launcher` 不再代理该路径）。
 - 现有查询范围包括 overview、blocks/block、txs/tx、search、address、contracts/contract、assets 与 mempool；本文不将路径可达性解释为任何对外服务可用性。
 - 查询结果、排序、分页 cursor、capability 标志与错误字段仍以当前 runtime/控制面返回为真值；launcher 不在本地补造、重算或持久化这些结果。
 
