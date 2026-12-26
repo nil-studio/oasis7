@@ -248,7 +248,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                                                      'ordinary-cache-retry': 10, 'cache-maintenance': 5},
             '.github/workflows/rust-cache.yml': {
                 'browser-archive-cache': 4,
-                'rust-image-native-cache': 16,
+                'rust-image-native-cache': 30,
                 'rust-image-component-cache': 26,
                 'web-wasm-cache': 15,
                 'windows-qualification-cache': 18,

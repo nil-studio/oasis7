@@ -106,15 +106,45 @@ jobs:
         env:
           CACHE_INVENTORY_TOKEN: ${{ github.token }}
         run: python3 scripts/ci-workspace-cache.py probe --scope ordinary --report "$RUNNER_TEMP/ordinary-cache-probe.json"
+      - name: Check same-SHA ordinary dependency cache idempotency
+        id: dependency-idempotency
+        if: steps.probe.outputs.decision == 'present' && github.event_name == 'schedule'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci-rust-cache-idempotency.py --workflow ordinary-cache.yml --key-prefix ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616
+      - name: Install ordinary dependency cache admission
+        id: ordinary-dependency-cache-tools
+        if: >-
+          steps.probe.outputs.decision == 'produce' ||
+          (steps.probe.outputs.decision == 'present' && github.event_name == 'schedule' &&
+           steps.dependency-idempotency.outputs.skip != 'true')
+        run: python3 scripts/ci-rust-cache-admission.py install-release
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         id: ordinary-dependencies
-        if: steps.probe.outputs.decision == 'produce'
+        if: >-
+          steps.probe.outputs.decision == 'produce' ||
+          (steps.probe.outputs.decision == 'present' && github.event_name == 'schedule' &&
+           steps.dependency-idempotency.outputs.skip != 'true')
+        env:
+          NODE_OPTIONS: ${{ steps.ordinary-dependency-cache-tools.outputs.node_options }}
+          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.ordinary-dependency-cache-tools.outputs.python }}
+          OASIS7_DEPENDENCY_CACHE_FAMILY: ordinary-image
+          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
+          GH_TOKEN: ${{ github.token }}
         with:
+          lookup-only: ${{ steps.probe.outputs.decision != 'produce' }}
           shared-key: ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github
-          save-if: false
+          save-if: ${{ job.status == 'success' && steps.ordinary-dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha }}
+          cache-on-failure: false
+      - name: Warm ordinary dependencies when workspace cache is already present
+        if: >-
+          steps.probe.outputs.decision == 'present' && github.event_name == 'schedule' &&
+          steps.dependency-idempotency.outputs.skip != 'true' &&
+          steps.ordinary-dependencies.outputs.cache-hit != 'true'
+        run: python3 scripts/ci-test-artifacts.py warm-ordinary-dependencies
       - name: Identify ordinary workspace cache
         id: ordinary-cache-identity
         if: steps.probe.outputs.decision == 'produce'
@@ -149,13 +179,19 @@ jobs:
         if: steps.probe.outputs.decision == 'produce' && steps.ordinary-workspace-cache.outputs.cache-hit != 'true'
         run: |
           python3 scripts/ci-test-artifacts.py build --scope ordinary --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json"
+      - name: Warm ordinary dependencies on concurrent workspace cache hit
+        if: >-
+          steps.probe.outputs.decision == 'produce' &&
+          steps.ordinary-workspace-cache.outputs.cache-hit == 'true' &&
+          steps.ordinary-dependencies.outputs.cache-hit != 'true'
+        run: python3 scripts/ci-test-artifacts.py warm-ordinary-dependencies
       - name: Stage bounded ordinary workspace units
         id: ordinary-cache-stage
         if: >-
           github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-identity.outputs.key != '' &&
           steps.ordinary-workspace-cache.outputs.cache-hit != 'true'
         env:
-          ORDINARY_DEPENDENCY_PENDING: 'false'
+          ORDINARY_DEPENDENCY_PENDING: ${{ steps.ordinary-dependencies.outputs.cache-hit != 'true' }}
           CACHE_INVENTORY_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/ci-workspace-cache.py stage --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \

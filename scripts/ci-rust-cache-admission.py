@@ -168,6 +168,8 @@ def trusted_writer(environment, api):
         and event != 'push'
     )
     allowed_workflows = maintenance.RUST_WORKFLOW_PATHS if dual_rust_workflows else (workflow,)
+    if ordinary_image and event in ('push', 'schedule') and job == 'oasis7-test-build-trusted':
+        allowed_workflows = (*allowed_workflows, '.github/workflows/ordinary-cache.yml')
     matched_workflow = next(
         (wf for wf in allowed_workflows
          if environment.get('GITHUB_WORKFLOW_REF') == f'{api.repository}/{wf}@refs/heads/main'),
