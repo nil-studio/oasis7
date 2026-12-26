@@ -33,6 +33,7 @@ gameplay 拥有已接受的竞争、损失、时界和恢复政策；区域/tenu
 | [CC-001][r1]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | 全流程current guard、原请求/并发/两instance/G1三态不重效 | [原事务与恢复](#conflict-persistence) | 原ExecutionTransaction、G1/history/原domain writers | S0或旧war测试不证明新组合/跨节点通过 |
 | [CC-001][r1]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | 全部source/证明/两invoke/控制tick、普通与撤销/复核/关闭资金计入 | [有界来源和关闭预算](#conflict-budget) | 原metering schedule、真实payer、受权source/index | 不免费控制区间/第三invoke，不全扫后截断 |
 | [CC-001][r1]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | 受控重启前目标系统合同在受治理 L2 实例内按检查点窗口核算已物理送达的后勤补给池、平局守方维持现状及非参战供货方保护隔离 | [检查点后勤补给池](#conflict-logistics-checkpoint-pool) | 受治理 L2 conflict instance、原物理物流/电力 receipt writer、报价投影 | 目标系统设计（未实现，保持 `War=Defer`）；不超 §9 的 `128 KiB` 状态与 `<=2 invoke` 预算，不追溯改写旧战争事件 |
+| [CC-005][r4]；Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339 | `War=Defer` 期间软赛季可按和平篇章窗口有界聚合抗风暴恢复/走廊/巨构权威里程碑并归档只读 `ChapterMonumentArchiveV1`，保持 100% 资产/身份/在途义务连续与零特权自动派发 | [和平篇章结章归档](#peacetime-season-chapter-archive) | 受治理 L2 season instance、原恢复/走廊/制度 receipt root、只读编年史投影 | 目标系统设计（未实现，保持 `War=Defer`）；复用 §9 `<= 128 KiB` 季节实例预算，不新增 `WorldState` 顶层字段 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -174,6 +175,14 @@ Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3; O7-REQ-19ea1035-2d0a-43
    - 非参战主体通过公开站点 `EscrowBeaconSlot`、常规物流边 tariff 或普通商业交付向参战方出售工业品与维修件时，交易仅在原商业/托管账本产生标准货款交割 receipt，**严禁**将该供货主体写入 `Participation/Exposure` 名册或派生敌对 `LootEntitlement` 合法打击资格。
    - 版本化冲突 profile 下的只读 `war_declaration_quote` 新增 `estimated_supply_runway_windows`、`route_loss_sensitivity_bps` 与 `defender_hold_threshold` 预览字段；旧 `core_fallback` / `m5_gameplay_war_core` 历史事件回放保持原路径隔离。
 
+<a id="peacetime-season-chapter-archive"></a>
+### 5.10 和平篇章软赛季里程碑结章与纪念碑归档（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339。承接 [CC-005][r4] 与[和平篇章结章政策](../../game/gameplay/gameplay-chartered-conflict-recovery-and-soft-season-contract.prd.md#peacetime-chapter-endgame-policy)，在保持 `War=Defer` 不变的前提下冻结和平期软赛季技术边界：
+
+1. **有界状态与单源去重**：`PeacetimeChapterWindowV1` 完全运行于 §9 既有受治理季节实例 `<= 128 KiB` 状态上限与 `<= 64` 结果槽内，通过 `(source_domain, origin_receipt_id)` 前缀根对灾后恢复里程碑、跨区走廊净交割与受治理巨构完工回执执行单次去重计入（沿用 §5.8 缺源保持 `incomplete` 与 `season-window.review` 客观纠错边界，不把未知写为 `0`），不扫描全历史日志，也不新增 `WorldState` 顶层字段。
+2. **零清档结章与只读 `ChapterMonumentArchiveV1`**：窗口到达 `end_tick` 时仅冻结当期 `ChapterMonumentArchiveV1 { season_id, chapter_theme_code, completed_milestone_roots, public_plaque_entries, finalized_at_tick }`（完整原件留存 canonical journal，纪念铭牌仅含脱敏组织/代称 ID 与事实标签，可直接供 `TacticalDigestV1 / ChronicleCardV1` 只读消费）；所有玩家库存、`OC` 账本、Agent 身份与记忆、既有 `tenure`、进行中合同与托管锁仓零修改跨越窗口，且结章器无权铸造代币、改写声誉或授予治理投票加权。
+
 ## 6. 接口与数据合同
 
 | 目标接口 | 当前必需输入 / 原结果 | 失败语义 |
@@ -253,6 +262,7 @@ season复核同样保护16主体两阶段/关闭份额；指标的真实来源�
 | [CC-001][r1]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [原事务与恢复](#conflict-persistence) | 全流程current guard、原请求/并发/两instance/G1三态不重效 | [CF-09][r10]；full；固定同一实现候选/原世界、当前授权与真实来源 | 同代root/receipt、完整写集/费用和未知提交恢复 | S0或旧war测试不证明新组合/跨节点通过 |
 | [CC-001][r1]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [有界来源和关闭预算](#conflict-budget) | 全部source/证明/两invoke/控制tick、普通与撤销/复核/关闭资金计入 | [CF-10][r10]；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 编码/对象/字节/时限/并发边界与1146+W复算 | 不免费控制区间/第三invoke，不全扫后截断 |
 | [CC-001][r1]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [检查点后勤补给池](#conflict-logistics-checkpoint-pool) | 仅物理抵达检查点的物资计入维持池、断供/平局守方保持现状、非参战供货方不自动暴露为合法打击目标，且总状态保持 `<=128 KiB` | 待实现后扩展 [`war_declaration_quote.rs`](../../../crates/oasis7_runtime/src/tests/war_declaration_quote.rs) 与 [`冲突验收手册 CF-01..06`][r6]，覆盖人数占优但断供翻盘、平局守方保持、公开挂单供货隔离及重放幂等 | 受控重启切片 PR 的检查点补给账本差分、非参与者保护断言与字节预算实测 | 当前目标系统设计未实现（保持 `War=Defer`）；不代签现网战争开放 |
+| [CC-005][r4]；Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339 | [和平篇章结章归档](#peacetime-season-chapter-archive) | `War=Defer` 下和平篇章跨窗口结章不抹除任何资产/身份/在途合同，同一权威回执至多计入一次且 `ChapterMonumentArchiveV1` 零特权派发 | 扩展 [CF-08][r9]：在 `War=Defer` 配置下注入跨章在途走廊/托管合同、重复回执投递负例与结章前后全量资产/票权零差分断言；未执行 | `ChapterMonumentArchiveV1` 归档摘要、跨章资产/合同连续性对账单与 `<= 128 KiB` 状态实测 | 目标系统设计未实现；不开启战争机制或赛季清档 |
 
 ## 12. 决策、风险与实施结束条件
 

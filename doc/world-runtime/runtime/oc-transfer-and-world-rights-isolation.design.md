@@ -28,6 +28,7 @@
 | [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 失败、到期、重复、断连和 replay 各自至多一次，未知结果不重做 | [事务与恢复][r12] | 原 operation/nonce、DWE、G1、当前 serving | 不把本地旧快照或读失败当作 canonical 未提交 |
 | [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 全部声明消费者与来源/费用/读取保持有界，完整请求不能静默截断 | [范围与预算][r13] | 原 reader、writer、制度调用与 host/world 限额 | 不引入全库扫描、免费额外调用或自建全局去重账 |
 | [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 玩家分辨条件、成本、成功/失败和下一步，当前读取权限独立成立 | [跨入口结果][r10] | Viewer、pure API、Agent 的原入口和 reader | 公开链可见不赋予私有 World 原件的读取权 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 流动 `OC` 仅允许在结果悬赏、风暴互助准备金与零特权公共冠名三类非氪金协作白名单内按三账分列托管结算，严禁凭空铸造物资、购买声誉/票权或混入受限启动金 | [非氪金协作托管白名单](#oc-isolation-coordination-whitelist) | 原 native MainToken `liquid` 账本、层二通用托管守恒适配器与 [GAME-019][r2] | 目标设计未实现；不开放 `OC` 直购物资/属性增益或受限余额套现 |
 
 ## 3. 当前事实与目标差距
 
@@ -121,6 +122,16 @@
 
 旧 OC 兑换服务额度路径已退役；存量订单的 credited/reconciled 与真实原件分别保留，未知只核原件并交原责任方，不重发充值。独立模型服务按实际授权使用，其额度、凭据或消耗不进入 World 库存、治理权、投票 weight、claim starter 或市场信誉，也不提供 OC 兑换或赎回。
 
+<a id="oc-isolation-coordination-whitelist"></a>
+### 6.3 非氪金协作托管白名单与三账分列回执（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2。承接 [GR-011][r1] 与 [GAME-019 非氪金协作托管边界](../../game/gameplay/gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#oc-coordination-escrow-non-governance)：为让流动主链 `OC`（统一遵循 `u128 / decimals=9` 最小单位量纲）在和平期多人协作中承担真实的反垃圾押金与跨玩家异步履约媒介，同时锁死 `GRI-C01..C14` 零氪金（Non-P2W）红线，仅允许**真实可用 `liquid` `OC`**（严禁混入 `restricted_starter_claim_balance` 或 `held` 锁定余额，违者以 `restricted_balance_not_eligible` 拒绝）进入以下三类受治理托管白名单：
+
+1. **勘探与四碎块配货结果悬赏托管（`OutcomeBountyEscrowV1`）**：发布方将 `liquid OC` 锁入受托槽位并绑定客观可核世界谓词（如边疆异象 `PioneerWindowV1` 合规转让回执，或四碎块跨区 `MicroDepot / SiteBeacon` 物理到货入库回执）；仅当权威世界回执确认目标物理交割或窗口转移已完成时，按 `escrow_in == payout_out + refunded_unclaimed` 原子释放悬赏金，逾期未达成原路退回发布方。支付或领取 `OC` 悬赏绝不铸造任何材料/`Electricity`/`Data`，且 `OC` 悬赏金额在任何情形下均**不计入** `agent_acquisition` 的 `min_substantive_exchange_work_units` 工时净流出门槛与三轨声誉分值（底层物理交付或勘探消费是否满足各自原领域实绩谓词仍由原物理回执独立判定，不因附加 `OC` 悬赏而放大或豁免门槛）。
+2. **空间风暴互助准备金托管（`StormMutualAidEscrowV1`，作为 `SC-32` 风暴互助保险池制度样板的货币守恒边界）**：参与主体在 `CrisisInstanceV2` 风暴窗口前自愿锁入 `liquid OC`（可与独立记账的维修备件实物腿并列，但两类资产绝不隐式折算互换）；仅凭窗口内权威风暴战损/紧急信标履约回执按预签上限触发单次赔付（总额超池时按 `floor` 同比缩减 + 余数确定性排序清分，零赤字增发），窗口关闭未动用本金按原出资来源原路释放，绝不购买免伤护盾、维修冷却跳过或系统凭空补货。
+3. **零特权公共微仓与星区编年史冠名赞助（`CommemorativeSponsorshipV1`）**：玩家自愿向已获治理准入的公共 `MicroDepot` 维护池或软赛季星区纪念碑/`ChronicleCardV1` 铭牌注资 `liquid OC`，仅获得纯事实赞助署名（稳定代称/组织 ID 与里程碑纪元标签）；对通行税率、队列优先级、`tenure` 期限、三轨声誉、治理投票权重及机体槽位上限的加成严格为 `0`。
+4. **三账分列回执（`CoordinationEscrowReceiptV1`）**：上述任一托管开立、赔付或退回必须分列输出 `(a) liquid_oc_escrow_delta`（`u128` 最小单位守恒）、`(b) world_resource_stock_delta`（逐 `ResourceKind` 物理库存独立守恒）与 `(c) execution_and_chain_fee_delta`（`CapabilityBudgetAccount`、`Electricity/Data` 及链费用各自按原政策独立核算），禁止合并为单一折算总价。
+
 ## 7. 原请求、版本与持久化
 
 <a id="oc-isolation-recovery"></a>
@@ -193,6 +204,7 @@ Viewer、pure API 和 Agent 使用原入口与当前可读结果，按 [GR-011 �
 | [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [事务与恢复][r12] | 各原身份一次效果，unknown/G1/旧版本恢复准确 | [OI-06](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-06-recovery)；full；实际 authority 下故障/丢 ACK/断连/快照后缀与 replay | 原完整决定、同代状态、source-use/nonce、费用和两侧历史 | 本地快照及单一错误码不能代签 canonical 结论 |
 | [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [范围与预算][r13] | 原完整 scope/来源/预算与全部实际入口，无静默截断/新增调用 | [OI-07](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-07-coverage)；required/full；逐实际 writer/reader、原上下层限额和边界候选 | 完整目录、输入/输出及调用预算、超限/缺页/异代拒绝 | 目录存在不证明消费者已接线 |
 | [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [跨入口结果][r10] | 各侧条件/成本/结果/下一步可辨，当前读权与原件恢复保留 | [OI-08](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-08-surfaces)；required/full；Viewer/API/Agent 各真实支持入口 | 同原操作的可公开结果、受限/unknown、当前请求与旧结果 | 不从一种客户端外推全部协议或真人理解 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [非氪金协作托管白名单](#oc-isolation-coordination-whitelist) | 三类 `liquid OC` 协作托管严守零物资铸造、零特权/声誉/票权购买、零受限启动金混入与三账分列守恒 | 扩展 [OI-02](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-02-consumers) 与 [OI-04](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-04-payment)：注入 `restricted` 混入拒绝、纯 `OC` 悬赏零扩槽加分、风暴超池 `floor` 守恒及冠名零特权断言；未执行 | `CoordinationEscrowReceiptV1` 三账对账单、受限资金阻断码与 `GRI-C01..C14` 零副作用快照 | 目标设计未实现；不代签 `SC-32` 具体模块线上激活 |
 
 ## 12. 设计决策与实施剩余
 
