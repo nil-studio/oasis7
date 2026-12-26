@@ -64,9 +64,7 @@ npm --prefix crates/oasis7_viewer run build:viewer:visual-test
 ./scripts/llm-baseline-fixture-smoke.sh
 ```
 - Prompt 切换覆盖对比（定向排障）：
-```bash
-./scripts/llm-switch-coverage-diff.sh --log <run.log> --switch-tick 24
-```
+  - 历史脚本 `scripts/llm-switch-coverage-diff.sh` 已不在仓，定向排障请直接核查 `./scripts/llm-longrun-stress.sh --help` 中的切换参数与运行输出日志。
 - 说明：
   - 详细参数与 profile 组合请以 `./scripts/llm-longrun-stress.sh --help` 为准；
   - `llm-longrun-stress.sh` 是 provider-backed LLM 长跑入口；`--no-llm-io` 只关闭 raw LLM I/O 日志。独立配置并启动真实 Provider 桥，显式传 `--reuse-local-provider-bridge`，不同监听地址传 `--local-provider-bind`；供应商及额度错误如实报告，不自动充值。

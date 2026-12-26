@@ -117,7 +117,7 @@
 ### Step 2 — 受信验证器兼容先行（必要时独立首片）
 
 1. 区分候选单 PR 可直改项与 `policy_sha` 硬约束项：
-   - **单 PR 原子演进**：目标改动仅涉及 `EVOLVING_POLICY_TESTS`（如 `ci-workflow.test.py`、`ci-workflow-core-part*.test.py`、`plan-rust-required-scope.test.py` 等演进套件）中的常规拓扑、镜像或投影断言，且未破坏 `FIXED_TESTS` 红线与旧版 `required-gate` 校验时，直接在单个 `[Slice: Chore]` PR 内同步完成实现与测试更新，**禁止机械拆出过渡微 PR**。
+   - **单 PR 原子演进**：目标改动仅涉及 `EVOLVING_POLICY_TESTS`（如 `ci-workflow.test.py`、`ci-workflow-core-part*.test.py` 等演进套件；原 `plan-rust-required-scope*.test.py` 已随 `#10028` 物理退役）中的常规拓扑、镜像或投影断言，且未破坏 `FIXED_TESTS` 红线与旧版 `required-gate` 校验时，直接在单个 `[Slice: Chore]` PR 内同步完成实现与测试更新，**禁止机械拆出过渡微 PR**。
    - **跨版本兼容首片（`PR-A -> PR-B`）**：若待删减/迁移的 Job 或逻辑组被当前 `origin/main` 的 `tools/oasis7-ci/src/verify_gate.rs`、`scripts/ci-full-result.py`、`scripts/ci-tests.sh`（`FIXED_TESTS`）或非演进契约硬性要求存在，必须先提交 `PR-A` 在受信验证器中引入**受控激活的兼容能力（如新 `<capability>_version` 分支或显式退役映射读取逻辑）**。
 2. **严守激活门控与 fail-closed 边界**：
    - `PR-A` **不得提前放宽现行门禁**：在可信策略尚未启用新版本号或退役标记前，旧节点的执行与成功要求保持 100% 强制；候选分支不得在 PR 中自授退役豁免。
@@ -131,7 +131,7 @@
 
 ### Step 4 — 受控切片物理清理与棘轮收敛
 
-1. **严守切片与并发红线**：每个清理 PR 严格使用 `[Slice: Chore]`、`Allowed-Crates: none`，剔除锁文件与静态夹具后的增删总行数控制在 `<= 1,200` 行以内；触碰 `rust.yml`、`ci-required-scope.json`、`plan-rust-required-scope.py` 等共享控制面热点时，同一子方向远端同时至多保持 **1 个活跃在途开放 PR**。
+1. **严守切片与并发红线**：每个清理 PR 严格使用 `[Slice: Chore]`、`Allowed-Crates: none`，剔除锁文件与静态夹具后的增删总行数控制在 `<= 1,200` 行以内；触碰 `rust.yml`、`ci-required-scope.json`、`tools/oasis7-ci` 原生 planner（原 `plan-rust-required-scope.py` 已随 `#10028` 退役）等共享控制面热点时，同一子方向远端同时至多保持 **1 个活跃在途开放 PR**。
 2. **原子清理与棘轮下调**：同批删除目标工作流 YAML、已无独立合同的死脚本、孤立测试夹具及已失效的专属元测试；同步清理 `scripts/ci-required-scope.json`（确保退役 `match` 在候选树匹配 `0` 个文件）、`scripts/security/codeql-plan.py` 与 `scripts/check-ci-scope-paths.py` 路由，保持 `git ls-tree -rz HEAD` 零未登记输入，并顺势压降相关硬编码数量或超时棘轮。
 3. **文档与保护规则同步**：同批刷新 `doc/testing/ci/`、`testing-manual.md` 及 `.agents/skills/` 中的运行态说明与过期绕行口诀；若涉及 GitHub 分支保护 / Rulesets Required Status Checks 增删改名，须在获得明确授权后按[开发流程规范 §1](../../engineering/workflow/source-of-truth.md#1-适用范围与规则边界)同步更新保护配置并读回确认。
 
