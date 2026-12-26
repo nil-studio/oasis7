@@ -26,6 +26,18 @@
 
 每个候选至少展示：站点/地点/chunk 与 owner/作用域前置；输入来源到工厂的有效 path/edge；产物到目的账本或 terminal 的有效 path/edge；capacity、预计 loss、power、输入/输出 buffer、terminal fit；建设成本、仍占用价值、首个工业目标关联、未来扩张/换线机会成本、primary blocker、`next_action`、`next_recheck` 与 recommendation reason。`build_at_site` 只有在 profile 与所需事实均可证明时可选择；其他候选只能显示为解释性 blocker 或 advisory，不得静默降级为可建。
 
+<a id="spatial-site-archetypes-and-tradeoff-receipt"></a>
+### 2.1 双空间选址原型与 `SiteTradeoffReceiptV1`（目标设计，当前实现状态：未实现）
+
+为避免 `BuildFactory` 退化为同质坐标的“仅校验能否扣款”，在同一工业目标与权威快照下，目标选址预览至少将合法候选归纳为两类具有真实物理反差的空间拓扑原型，并在建成回执中固化玩家当时的空间取舍：
+
+| 空间选址原型 | 核心物理优势（输入/交割侧） | 机会成本与持续运行压力 | 适配的中期分工定位 |
+| --- | --- | --- | --- |
+| 近矿口采选站（`ProximityExtractionSite`） | 毗邻高品位原矿碎块（如 `Metal` 富铁/铜点），原矿输入搬运边最短、路损与调拨电耗最低 | 局部辐射/热扰动折旧乘数较高（$M > 1$），输出缓冲上限紧凑，且与同区块采掘设施争用外部性缓解容量 | 前线初级熔炼、短窗快采粗加工，配合阈值接力向后方输送半成品 |
+| 走廊终端枢纽站（`CorridorTerminalHubSite`） | 位于低折旧硅质稳定点或 `MicroDepot / SiteBeacon` 交汇节点，输出缓冲充裕、维护折旧低，支持共址信标/终端零跳转交割 | 原矿输入搬运距离较长，需承担前置调运路损、在途占槽或中继微仓补给成本 | 多输入精加工组装（`hardware_part` / 聚合物）、跨区特许契约与托管信标供货中心 |
+
+玩家确认 `build_at_site` 并结算 `FactoryBuilt` 时，权威建设 receipt 附带只读不可变 `SiteTradeoffReceiptV1` 摘要（记录 `chosen_archetype`、对照候选 `counterpart_site_id`、同快照输入路损差值 `input_haul_loss_delta_ppm`、输出缓冲余量 `output_buffer_headroom_units`、局部磨损/缓解压力档位及共址信标/终端就绪标记）。后续三元组结果电报与复盘读面据此将“省下原矿路损但触发输出背压”或“承担输入调运但实现信标顺畅交割”精确归因于玩家选址拍板，不改写 M4 账本守恒，也不自动迁移既有在制工作。
+
 ## 3. 选择到结算的闭环
 
 预览只读，不创建工厂、扣建设资源、锁 site/edge/capacity/buffer、改变队列顺位或承诺未来电力。玩家确认一个候选后，提交必须绑定所选 site 与当时有效的 site-level context、candidate/config/world revision，并以 fresh state 重新校验 owner、location/chunk、factory kind、construction prerequisites 与 profile 明示的 topology prerequisites。

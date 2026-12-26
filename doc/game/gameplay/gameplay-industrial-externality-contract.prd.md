@@ -20,7 +20,19 @@
 | 确认 | 玩家确认一个选项；提交前 fresh revalidate factory、recipe、profile、mitigation capacity 与既有 terminal obligations | 成功只形成一次可追溯 operation intent；profile/容量/终端漂移只能 fresh requote 或无 sink 的 atomic reject，不得静默运行、降级、清理、改道或给予区域 credit |
 | 结算/恢复 | 读取 production、externality disposition 与 terminal 分层结果；遇 blocker 时执行 profile 支持的 hold、reduce、defer 或 mitigation recovery | known-contained run 至多产生一次 linked production result 与一次 externality disposition；失败保留已消费/占用/损失价值，WIP/transit/buffer/terminal-pending 按 profile 单次处置；安全运行完成后动力是交付、服务或下一配方，而非免费重复吞吐 |
 
-`production`、`externality/mitigation` 与 `delivery/terminal` 是独立事实：外部性处置不能改变材料数量/质量，production receipt 不能冒充 mitigation、cleanup 或 terminal settlement。只有 profile 明确的 boundary 才能产生对应 progression；本合同不授予 regional credit、治理资格或危机 containment 权利。
+`production`、`externality/mitigation` 与 `delivery/terminal` 是独立事实：外部性处置不能改变主产物数量/质量，production receipt 不能冒充 mitigation、cleanup 或 terminal settlement。只有 profile 明确的 boundary 才能产生对应 progression；本合同不授予 regional credit、治理资格或危机 containment 权利。
+
+<a id="externality-byproduct-capture-posture"></a>
+### 2.1 风险—副产捕集双姿态取舍（目标设计，当前实现状态：未实现）
+
+在严守 `unknown/blocked` 保守拒单、无 profile legacy 零漂移且不创设任何区域治理权的前提下，若配方/工厂的 `industrial_externality` profile 显式声明支持副产捕集规则（`byproduct_capture_rule`），玩家与受权常驻方针可在排产前于两类运营姿态间作出正向经济博弈，使主动缓解不再只是零回报的合规纯税负：
+
+| 运营缓解姿态 | 吞吐与缓解资源消耗 | 确定性副产转化与背压边界 |
+| --- | --- | --- |
+| 短窗高吞吐姿态（`run_hot_short_window`） | 在局部缓解配额与有效授权窗口内优先保住主产物周期吞吐，不额外消耗捕集电力或专用副产缓冲槽 | 不触发次级原料回收，消耗更高局部缓解容量配额；配额触顶后必须降载、延期或等待容量释放 |
+| 主动捕集回收姿态（`contained_with_byproduct_capture`） | 投入 profile 明示的缓解容量与额外捕集电力，满足完整 `contained` 处置条件 | 在生产与外部性联合结算时，按确定性整数比例将余热矿渣或挥发尾料捕集为站点缓冲区的有界次级原料批次（如供 `BackfillSlagSubgrade` 路基回填的 `slag` 或再生 `resin_precursor`）；专用捕集缓冲满容时显式进入 `buffer-held` 背压或首 sink 前阻断，严禁静默丢弃或透支容量 |
+
+未声明 `byproduct_capture_rule` 的外部性 profile 不展示捕集姿态；捕集所得次级批次遵循既有副产物托管与账本守恒，不反向篡改主产物品质/数量，也不替代 `delivery/terminal` 结算。
 
 ## 3. 失败恢复与状态守恒
 
