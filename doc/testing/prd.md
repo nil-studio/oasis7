@@ -54,7 +54,7 @@
 <a id="testing-sc-2"></a>
 ### SC-2：required/full 门禁持续可用
 
-  - SC-2: required/full 门禁持续可用且与手册口径一致；其中 PR `required-gate` 允许在保持稳定 check context 的前提下按 changed paths 剪裁无关重型组件，并在命中 `oasis7_client_launcher` / launcher shared runtime 路径时补跑 launcher Web `trunk build`；`full-support` 必须直接触达 workspace 内稳定可跑的 support crate 测试入口。
+  - SC-2: required/full 门禁持续可用且与手册口径一致；其中 PR `required-gate` 允许在保持稳定 check context 的前提下按 changed paths 剪裁无关重型组件，并在命中 `oasis7_launcher_backend` / launcher shared runtime 路径时补跑启动器编译门禁（原 `oasis7_client_launcher` Web `trunk build` 已随 `#7326/#7419` 退役，见 `AC-14`）；`full-support` 必须直接触达 workspace 内稳定可跑的 support crate 测试入口。
 
 required/full、稳定 check context、changed-path 剪裁、launcher Web 构建和 support crate 入口仍是本条完整的 testing 工程义务。仅其[自主试玩反馈与复测][r5]子链承接 [REQ-WR-PE-003][r2] 的当前候选/变更范围证据比较，以及 [REQ-WR-PE-002][r1] 的普通回归不能代签真实自主试玩或 L5；该有限关联不把整个 required/full 门禁声明为产品验收，也不改变原命令、触发或必跑范围。
 
@@ -116,7 +116,7 @@ required/full、稳定 check context、changed-path 剪裁、launcher Web 构建
 - Functional Specification Matrix:
 | 功能点 | 字段定义 | 按钮/动作行为 | 状态转换 | 排序/计算规则 | 权限逻辑 |
 | --- | --- | --- | --- | --- | --- |
-| 分层测试触发 | 改动类型、测试层级、命令集合、changed-path scope | 依据矩阵选择最小必跑集合；PR `required-gate` 先规划 `minimal / targeted / full` 再执行命中的重型组件，必要时追加 launcher Web `trunk build` | `planned -> scoped -> running -> passed/failed` | 本地 `commit` 为按需显式诊断，普通提交 hook 为 no-op；按风险执行 `required`，发布加跑 `full`；docs-only / 无关元数据 PR 允许在 stable context 下退化为 governance/fmt-only；`oasis7_client_launcher` / launcher shared runtime 命中时 required-gate 追加 launcher Web 构建覆盖 | 开发者可执行，发布者可放行 |
+| 分层测试触发 | 改动类型、测试层级、命令集合、changed-path scope | 依据矩阵选择最小必跑集合；PR `required-gate` 先规划 `minimal / targeted / full` 再执行命中的重型组件，必要时追加 launcher Web `trunk build` | `planned -> scoped -> running -> passed/failed` | 本地 `commit` 为按需显式诊断，普通提交 hook 为 no-op；按风险执行 `required`，发布加跑 `full`；docs-only / 无关元数据 PR 允许在 stable context 下退化为 governance/fmt-only；`oasis7_launcher_backend` / launcher shared runtime 命中时 required-gate 追加启动器编译门禁（原 `oasis7_client_launcher` 已随 `#7326/#7419` 退役，见 `AC-14`） | 开发者可执行，发布者可放行 |
 | Web UI 驱动分流 | `surface_type`、`driver`、`evidence_mode` | Viewer 页面通用闭环默认走 `agent-browser`；真实本地栈 + 玩家 UI 操作流程回归走 Playwright 实跑系列；本地启动器栈经 `oasis7_game_launcher` / `scripts/run-launcher-stack.sh` 编排（原 `oasis7_web_launcher` GUI Agent 已随 `#10571` 退役） | `selected -> driven -> verified` | 先按 surface 分流，再决定是否补充 Canvas/页面采样；Playwright 实跑用例按 `PWT-###` 编号管理 | QA/发布与产品 owner 共同遵循 |
 | 模型视觉评审 | `visual_change_trigger`、`screenshot_set`、`expected_visual_contract`、`automated_evidence`、`verdict`、`confidence`、`human_escalation_needed` | 任何可视化相关代码、样式、资源或可见输出改动默认触发截图评审；对截图执行固定 rubric，输出 visual review card；`verdict=pass` 且 `confidence=high` 可替代 routine 人工视觉 review；`verdict=watch/block/human_escalation` 或 `confidence=medium/low` 必须升级人类 owner，并写明 owner action | `visual_change_detected -> captured -> model_reviewed -> pass/watch/block/escalated` | 先跑确定性测试，再让模型判断视觉；只有明确不影响任何可见 surface 的改动才能豁免且需记录理由；模型只替代截图/布局/可读性类人工 review，不替代 GitHub required review、发布放行、L5 真实玩家验证或对外 claim 审批 | `producer_system_designer` / `qa_engineer` 守边界，命中的 UI owner 处理 findings |
 | Viewer release 语义门禁 | `renderMode`、`lastControlFeedback.stage`、`deltaLogicalTime`、`deltaEventSeq` | `viewer` 下允许 `play/pause` 先返回 `queued`；formal progress 以后续 `step` 的 `completed_advanced` + 正向 world delta 判定；不以兼容入口代签 canonical Viewer | `queued -> completed_advanced` 或 `queued -> blocked` | 主 Web 入口不再要求 `play` 立刻涨 tick，也不再强制 `selectedKind=agent`；若 `llm_required` 显式阻断则按 blocker 合约留痕 | QA/发布维护者维护 |
@@ -287,7 +287,7 @@ The receiver includes the GWSC `MIG-01` specimen with structurally valid declare
   - AC-20: `scripts/prepare-playability-l4-review.sh` 与 `doc/testing/templates/playability-l4-*.md` 必须能在当前 worktree 下生成完整 `L4` scaffold，保留 review packet、role/persona cards、summary、`L4B` agent 卡副本、可选内部真人佐证 notes、manifest 和推荐命令；按 [L4 scaffold 输出][r6]验收 JSON、合法路径和目录重试保护，生成文件不构成试玩完成。
   - AC-21: `scripts/run-playability-l4b-agent.sh` 消费 `manifest.json` 或 artifact 目录时，必须满足 [build/driver][r7]、[actual hosted session][r8]、[执行结果][r9]、[事实与判断分离][r10]及[入口一致性](#l4-entry-compatibility)；落盘本次 summary、已采集 state/截图/日志路径，copied card 与总 summary 只自动预填事实。各层是否完成按实际执行和评审证据判定，缺前置亦保留阻断结果。验证入口为[总手册 L4-C01..05][r3]。
   - AC-22: `model-visual-review-sop-2026-05-29.manual.md` 与 `model-visual-review-card-template.md` 必须定义截图输入、rubric、verdict、confidence、人类升级条件与正式 sink，使模型视觉评审能替代 routine 人工视觉 review。
-  - AC-23: `scripts/ci-tests.sh full-support` 必须直接执行 workspace support crates 的 Rust 测试入口，至少覆盖 `oasis7_client_launcher`、`oasis7_launcher_ui`、`oasis7_proto`、`oasis7_wasm_abi`、`oasis7_wasm_build`、`oasis7_wasm_executor`、`oasis7_wasm_router`、`oasis7_wasm_sdk`、`oasis7_wasm_store` 与 `pixel_world_bridge`，避免这些 crate 只被间接编译或 release 阶段暴露回归。
+  - AC-23: `scripts/ci-tests.sh full-support` 必须直接执行 workspace support crates 的 Rust 测试入口，至少覆盖 `oasis7_launcher_backend`（原 `oasis7_client_launcher`、`oasis7_launcher_ui` 已随 `#7326/#7419` 退役，见 `AC-14`）、`oasis7_proto`、`oasis7_wasm_abi`、`oasis7_wasm_build`、`oasis7_wasm_executor`、`oasis7_wasm_router`、`oasis7_wasm_sdk`、`oasis7_wasm_store` 与 `pixel_world_bridge`，避免这些 crate 只被间接编译或 release 阶段暴露回归。
 - Non-Goals:
   - 不在本 PRD 中替代业务模块的功能设计。
   - 不承诺所有测试都进入 CI 默认路径。
