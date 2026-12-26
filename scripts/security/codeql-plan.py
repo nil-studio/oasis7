@@ -636,6 +636,7 @@ def _classify_path(
         or path.startswith('crates/oasis7_agent_api/src/world_action/test_data/')
         or path.startswith('crates/oasis7_agent_api/tests/fixtures/')
         or path == 'crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json'
+        or path == 'crates/oasis7_agent_api/src/test_data/starter_oc_receipts_v1.json'
     ):
         add('rust-repo', path)
         for unit in _cross_language_units(root, name, trees, exclusions, cross_lang_cache):
