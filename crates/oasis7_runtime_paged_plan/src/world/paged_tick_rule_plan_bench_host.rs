@@ -28,8 +28,6 @@ pub struct HostTick {
     artifact_fields: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     grouped_debits: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reused_floor: Option<bool>,
     // Runs, width hits and covered bytes. Only the isolated comparison
     // publishes this tuple, so existing sizing arms retain their schema.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -95,7 +93,6 @@ pub struct HostTick {
 
 thread_local! {
     static REUSE: Cell<(u64,u64,u64)> = const { Cell::new((0,0,0)) };
-    static FLOOR_REUSE: Cell<Option<bool>> = const { Cell::new(None) };
     static DEBIT_RUN: Cell<Option<bool>> = const { Cell::new(None) };
     static ADAPTER: Cell<Option<bool>> = const { Cell::new(None) };
     static RESERVE: Cell<Option<bool>> = const { Cell::new(None) };
@@ -139,12 +136,8 @@ pub fn configure_sizing() -> SizingArm {
     }
     if let Some(arm) = std::env::var_os("OASIS7_BENCH_DEBIT_RUN") {
         assert!(grouped_sizing());
-        if arm == "checked" || arm == "reuse" {
-            assert!(FLOOR_REUSE.replace(Some(arm == "reuse")).is_none());
-        } else {
-            assert!(arm == "scalar" || arm == "grouped");
-        }
-        assert!(DEBIT_RUN.replace(Some(arm != "scalar")).is_none());
+        assert!(arm == "scalar" || arm == "grouped");
+        assert!(DEBIT_RUN.replace(Some(arm == "grouped")).is_none());
         eprintln!("debit-run={}", arm.to_string_lossy());
     }
     SizingArm(PhantomData)
@@ -167,28 +160,12 @@ pub fn scalar_debits() -> bool {
     DEBIT_RUN.get() == Some(false)
 }
 
-pub fn reuse_debit_floor() -> bool {
-    FLOOR_REUSE.get() == Some(true)
-}
-
-pub fn record_grouped_run(reused: bool) {
-    record_run(true, reused);
-}
-
 pub fn record_work_run(grouped: bool) {
-    record_run(grouped, false);
-}
-
-fn record_run(grouped: bool, reused: bool) {
     ACTIVE.with_borrow_mut(|slot| {
         if let Some(tick) = slot {
             if let Some(expected) = DEBIT_RUN.get() {
                 assert_eq!(grouped, expected);
                 tick.grouped_debits = Some(grouped);
-                if let Some(expected) = FLOOR_REUSE.get() {
-                    assert_eq!(reused, expected);
-                    tick.reused_floor = Some(reused);
-                }
             }
             tick.work_runs += 1;
         }
@@ -210,7 +187,6 @@ impl Drop for SizingArm {
         RESERVE.set(None);
         ADAPTER.set(None);
         DEBIT_RUN.set(None);
-        FLOOR_REUSE.set(None);
     }
 }
 

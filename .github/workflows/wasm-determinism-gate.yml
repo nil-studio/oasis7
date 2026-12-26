@@ -291,7 +291,6 @@ jobs:
       ADAPTER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-adapter]') }}
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       DEBIT_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-runs]') }}
-      DEBIT_FLOORS: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-floors]') }}
       SIZING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sizing]') }}
       CATALOG: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-catalog]') }}
       BOUND_SOURCE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-bound-source]') }}
@@ -322,10 +321,6 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
-            exit 1
-          fi
-          if [[ "$DEBIT_FLOORS" == true && "$DEBIT_RUN" != true ]]; then
-            echo "::error::Floor comparison requires [compare-debit-runs]"
             exit 1
           fi
           if [[ "$DEBIT_RUN" == true && ( "$SIZING" != true || "$CHARGE" != true || "$BOUNDARY" != true ) ]]; then
@@ -435,10 +430,6 @@ jobs:
             cargo test --locked --release -p oasis7_world_state_control --lib protected_charge_ -- --color never \
               | tee output/rule-plan/charge-tests.txt
             grep -Eq 'test result: ok. [1-9][0-9]* passed; 0 failed' output/rule-plan/charge-tests.txt
-            if [[ "$DEBIT_FLOORS" == true ]]; then
-              grep -Fq 'protected_charge_run_matches_individual_admissions ... ok' output/rule-plan/charge-tests.txt
-              grep -Fq 'protected_charge_run_revalidates_after_context_changes ... ok' output/rule-plan/charge-tests.txt
-            fi
             if [[ "$RESERVE" == true ]]; then
               grep -Fq 'protected_charge_and_reserve_matches_split_at_every_boundary ... ok' output/rule-plan/charge-tests.txt
               grep -Fq 'protected_charge_and_reserve_rechecks_capacity_after_debit ... ok' output/rule-plan/charge-tests.txt
@@ -573,10 +564,6 @@ jobs:
               if [[ "${DEBIT_RUN:-false}" == true ]]; then
                 local dispatch=scalar
                 if [[ "$name" == candidate* ]]; then dispatch=grouped; fi
-                if [[ "${DEBIT_FLOORS:-false}" == true ]]; then
-                  dispatch=checked
-                  if [[ "$name" == candidate* ]]; then dispatch=reuse; fi
-                fi
                 arm=fast
                 set -- "$@" "--setenv=OASIS7_BENCH_DEBIT_RUN=$dispatch"
               fi
@@ -931,7 +918,7 @@ jobs:
                           if "inline_adapter" in a or "inline_adapter" in b:
                               assert os.environ.get("ADAPTER") == "true", k
                               assert a["inline_adapter"] is False and b["inline_adapter"] is True, k
-                          arms = ("direct_charge","paired_reserve","inline_adapter","fast_sizing","grouped_debits","reused_floor")
+                          arms = ("direct_charge","paired_reserve","inline_adapter","fast_sizing","grouped_debits")
                           assert {f:v for f,v in a.items() if not f.endswith("_ns") and f not in arms} == {
                               f:v for f,v in b.items() if not f.endswith("_ns") and f not in arms}, k
                   else:
@@ -1067,7 +1054,6 @@ jobs:
           pinned = sizing or charge or bound
           direct_sizing = sizing and charge
           debit_run = os.environ.get("DEBIT_RUN") == "true"
-          debit_floors = os.environ.get("DEBIT_FLOORS") == "true"
 
           def check_frames(h, candidate, key):
               n = h["frame_calls"]
@@ -1085,14 +1071,10 @@ jobs:
           def check_debit_run(h, candidate, row):
               k = row["scenario_id"]
               calls = h["batches"]
-              if debit_floors and calls:
-                  require(debit_run and h.get("reused_floor") is candidate, k)
-              else:
-                  require("reused_floor" not in h, k)
               if not debit_run or not calls:
                   require("grouped_debits" not in h and "debit_coverage" not in h, k)
                   return
-              require(h.get("grouped_debits") is (debit_floors or candidate), k)
+              require(h.get("grouped_debits") is candidate, k)
               runs,hits,volume = h["debit_coverage"]
               require(all(type(x) is int and x >= 0 for x in (runs,hits,volume)), k)
               n = h["artifact_bytes"]
@@ -1288,7 +1270,7 @@ jobs:
                   for h, b in zip(row["host_ticks"], ref["host_ticks"], strict=True):
                       branch = "paired_reserve" if reserve else ("fast_sizing" if direct_sizing else "direct_charge")
                       if debit_run:
-                          branch = "reused_floor" if debit_floors else "grouped_debits"
+                          branch = "grouped_debits"
                       def counters(tick):
                           return {f:v for f,v in tick.items() if not f.endswith("_ns")
                                       and not (cross_arm and f == branch)}
@@ -1515,7 +1497,7 @@ jobs:
                   if pinned:
                       left, right = ("stream","fast") if sizing else ("view","direct")
                       if debit_run:
-                          left, right = ("checked", "reuse") if debit_floors else ("scalar", "grouped")
+                          left, right = "scalar", "grouped"
                       if adapter:
                           left, right = "scoped", "inline"
                       if reserve:
@@ -1538,8 +1520,6 @@ jobs:
                       label = "Stream vs artifact sizing, direct charge and pinned AOT"
                   if debit_run:
                       label = "Scalar vs grouped debits, fast sizing and plan-local widths on both sides"
-                  if debit_floors:
-                      label = "Repeated vs scoped floor checks, grouped debits and plan-local widths on both sides"
                   if adapter:
                       label = "Preparation adapter, scoped vs inline with direct debits and pinned AOT"
                   if reserve:

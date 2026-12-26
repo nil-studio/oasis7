@@ -293,20 +293,11 @@ where
         if !self.direct_charge {
             return run.replay(|v, b| self.charge_view_work(v, b));
         }
-        let reuse = host::reuse_debit_floor();
+        host::record_work_run(true);
         // The codec cancellation predicate only reads stop flags. The page
         // still polls its own callback inside each guarded debit as before.
         let floor = self.work_floor();
         self.control.with_io(|_, _, _, ctx| {
-            if reuse {
-                let mut charge = ctx.protected_work_run(floor);
-                host::record_grouped_run(true);
-                return run.replay(|v, b| {
-                    self.ensure_healthy()?;
-                    charge(v, b).inspect_err(|_| self.poisoned = true)
-                });
-            }
-            host::record_grouped_run(false);
             run.replay(|v, b| {
                 self.ensure_healthy()?;
                 ctx.charge_protected_work(&floor, v, b)
