@@ -1,67 +1,67 @@
-pub(crate) use oasis7_client_api::chain_transfer_wire::{
+pub use oasis7_client_api::chain_transfer_wire::{
     ChainTransferAccountEntry, ChainTransferAccountsResponse, ChainTransferSubmitRequest,
     ChainTransferSubmitResponse, MainTokenWireAmount, TransferLifecycleStatus,
 };
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ChainTransferRecord {
-    pub(crate) action_id: u64,
-    pub(crate) from_account_id: String,
-    pub(crate) to_account_id: String,
+pub struct ChainTransferRecord {
+    pub action_id: u64,
+    pub from_account_id: String,
+    pub to_account_id: String,
     #[serde(with = "oasis7_client_api::chain_transfer_wire::main_token_wire_amount")]
-    pub(crate) amount: MainTokenWireAmount,
-    pub(crate) nonce: u64,
+    pub amount: MainTokenWireAmount,
+    pub nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) asset_id: Option<String>,
+    pub asset_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) memo: Option<String>,
+    pub memo: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) chain_id: Option<String>,
+    pub chain_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) network_id: Option<String>,
+    pub network_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) tx_version: Option<u8>,
+    pub tx_version: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) tx_type: Option<String>,
+    pub tx_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) valid_until_unix_ms: Option<i64>,
+    pub valid_until_unix_ms: Option<i64>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         with = "oasis7_client_api::chain_transfer_wire::main_token_wire_amount::option"
     )]
-    pub(crate) max_fee: Option<MainTokenWireAmount>,
+    pub max_fee: Option<MainTokenWireAmount>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) fee_asset_id: Option<String>,
+    pub fee_asset_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) application_payload_hash: Option<String>,
+    pub application_payload_hash: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) client_request_id: Option<String>,
-    pub(crate) status: TransferLifecycleStatus,
-    pub(crate) submitted_at_unix_ms: i64,
-    pub(crate) updated_at_unix_ms: i64,
+    pub client_request_id: Option<String>,
+    pub status: TransferLifecycleStatus,
+    pub submitted_at_unix_ms: i64,
+    pub updated_at_unix_ms: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) error_code: Option<String>,
+    pub error_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) error: Option<String>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ChainTransferStatusResponse {
-    pub(crate) ok: bool,
-    pub(crate) observed_at_unix_ms: i64,
-    pub(crate) action_id: u64,
+pub struct ChainTransferStatusResponse {
+    pub ok: bool,
+    pub observed_at_unix_ms: i64,
+    pub action_id: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) status: Option<ChainTransferRecord>,
+    pub status: Option<ChainTransferRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) error_code: Option<String>,
+    pub error_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) error: Option<String>,
+    pub error: Option<String>,
 }
 
 impl ChainTransferStatusResponse {
-    pub(crate) fn success(action_id: u64, status: ChainTransferRecord) -> Self {
+    pub fn success(action_id: u64, status: ChainTransferRecord) -> Self {
         Self {
             ok: true,
             observed_at_unix_ms: super::super::now_unix_ms(),
@@ -72,11 +72,7 @@ impl ChainTransferStatusResponse {
         }
     }
 
-    pub(crate) fn error(
-        action_id: u64,
-        code: impl Into<String>,
-        message: impl Into<String>,
-    ) -> Self {
+    pub fn error(action_id: u64, code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             ok: false,
             observed_at_unix_ms: super::super::now_unix_ms(),
@@ -89,26 +85,26 @@ impl ChainTransferStatusResponse {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ChainTransferHistoryResponse {
-    pub(crate) ok: bool,
-    pub(crate) observed_at_unix_ms: i64,
+pub struct ChainTransferHistoryResponse {
+    pub ok: bool,
+    pub observed_at_unix_ms: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) account_filter: Option<String>,
+    pub account_filter: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) status_filter: Option<TransferLifecycleStatus>,
+    pub status_filter: Option<TransferLifecycleStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) action_filter: Option<u64>,
-    pub(crate) limit: usize,
-    pub(crate) total: usize,
-    pub(crate) items: Vec<ChainTransferRecord>,
+    pub action_filter: Option<u64>,
+    pub limit: usize,
+    pub total: usize,
+    pub items: Vec<ChainTransferRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) error_code: Option<String>,
+    pub error_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) error: Option<String>,
+    pub error: Option<String>,
 }
 
 impl ChainTransferHistoryResponse {
-    pub(crate) fn success(
+    pub fn success(
         account_filter: Option<String>,
         status_filter: Option<TransferLifecycleStatus>,
         action_filter: Option<u64>,
@@ -132,68 +128,68 @@ impl ChainTransferHistoryResponse {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ChainExplorerOverviewResponse {
-    pub(crate) ok: bool,
-    pub(crate) observed_at_unix_ms: i64,
-    pub(crate) node_id: String,
-    pub(crate) world_id: String,
-    pub(crate) latest_height: u64,
-    pub(crate) committed_height: u64,
-    pub(crate) network_committed_height: u64,
+pub struct ChainExplorerOverviewResponse {
+    pub ok: bool,
+    pub observed_at_unix_ms: i64,
+    pub node_id: String,
+    pub world_id: String,
+    pub latest_height: u64,
+    pub committed_height: u64,
+    pub network_committed_height: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) last_block_hash: Option<String>,
+    pub last_block_hash: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) last_execution_block_hash: Option<String>,
-    pub(crate) tracked_records: usize,
-    pub(crate) transfer_total: usize,
-    pub(crate) transfer_accepted: usize,
-    pub(crate) transfer_pending: usize,
-    pub(crate) transfer_confirmed: usize,
-    pub(crate) transfer_failed: usize,
-    pub(crate) transfer_timeout: usize,
+    pub last_execution_block_hash: Option<String>,
+    pub tracked_records: usize,
+    pub transfer_total: usize,
+    pub transfer_accepted: usize,
+    pub transfer_pending: usize,
+    pub transfer_confirmed: usize,
+    pub transfer_failed: usize,
+    pub transfer_timeout: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) error_code: Option<String>,
+    pub error_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) error: Option<String>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct ChainTransferLatencySummaryStatus {
-    pub(crate) sample_count: usize,
-    pub(crate) avg_latency_ms: Option<i64>,
-    pub(crate) max_latency_ms: Option<i64>,
-    pub(crate) p50_latency_ms: Option<i64>,
-    pub(crate) p95_latency_ms: Option<i64>,
+pub struct ChainTransferLatencySummaryStatus {
+    pub sample_count: usize,
+    pub avg_latency_ms: Option<i64>,
+    pub max_latency_ms: Option<i64>,
+    pub p50_latency_ms: Option<i64>,
+    pub p95_latency_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct ChainTransferMetricsStatus {
-    pub(crate) tracked_records: usize,
-    pub(crate) accepted_count: usize,
-    pub(crate) pending_count: usize,
-    pub(crate) confirmed_count: usize,
-    pub(crate) failed_count: usize,
-    pub(crate) timeout_count: usize,
-    pub(crate) inflight_count: usize,
-    pub(crate) oldest_inflight_age_ms: Option<i64>,
-    pub(crate) recent_confirmation_latency: ChainTransferLatencySummaryStatus,
+pub struct ChainTransferMetricsStatus {
+    pub tracked_records: usize,
+    pub accepted_count: usize,
+    pub pending_count: usize,
+    pub confirmed_count: usize,
+    pub failed_count: usize,
+    pub timeout_count: usize,
+    pub inflight_count: usize,
+    pub oldest_inflight_age_ms: Option<i64>,
+    pub recent_confirmation_latency: ChainTransferLatencySummaryStatus,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct TransferLifecycleCounters {
-    pub(crate) total: usize,
-    pub(crate) accepted: usize,
-    pub(crate) pending: usize,
-    pub(crate) confirmed: usize,
-    pub(crate) failed: usize,
-    pub(crate) timeout: usize,
+pub struct TransferLifecycleCounters {
+    pub total: usize,
+    pub accepted: usize,
+    pub pending: usize,
+    pub confirmed: usize,
+    pub failed: usize,
+    pub timeout: usize,
 }
 
 impl ChainExplorerOverviewResponse {
-    pub(crate) fn success(
+    pub fn success(
         node_id: &str,
         world_id: &str,
-        snapshot: &oasis7_node::NodeSnapshot,
+        snapshot: &crate::oasis7_node::NodeSnapshot,
         counters: TransferLifecycleCounters,
     ) -> Self {
         Self {

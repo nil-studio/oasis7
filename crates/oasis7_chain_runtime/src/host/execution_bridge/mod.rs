@@ -13,7 +13,7 @@ pub(crate) mod controlled_live;
 mod controlled_live_history;
 mod controlled_live_package;
 mod driver_startup_recovery;
-mod execution_hash;
+pub(super) use oasis7_chain_live_services::execution_persistence::execution_hash;
 #[cfg(unix)]
 mod formal_attempt_lifecycle;
 mod formal_business_package;
@@ -21,7 +21,7 @@ mod formal_business_package;
 pub(crate) mod formal_crash_test_boundary;
 #[cfg(unix)]
 pub(crate) mod formal_durable_set_arm;
-mod formal_execution_timing;
+pub(super) use oasis7_chain_live_services::execution_persistence::formal_execution_timing;
 #[cfg(unix)]
 mod formal_executor;
 pub(crate) mod formal_initial;
@@ -36,7 +36,9 @@ mod governance_authorization;
 #[cfg(all(test, unix))]
 pub(crate) mod governance_authorization_tests;
 pub(crate) mod historical_material;
-mod paid_bootstrap;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oasis7_chain_live_services::execution_persistence::paid_bootstrap;
 mod product_validation_intent;
 mod provider_bootstrap;
 mod world_service_cleanup_v2;
@@ -45,13 +47,7 @@ pub(crate) mod world_service_read;
 #[cfg(test)]
 mod world_service_resident;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ExecutionBridgeState {
-    pub last_applied_committed_height: u64,
-    pub last_execution_block_hash: Option<String>,
-    pub last_execution_state_root: Option<String>,
-    pub last_node_block_hash: Option<String>,
-}
+pub(crate) use oasis7_chain_live_services::execution_persistence::ExecutionBridgeState;
 
 pub(crate) const EXECUTION_BRIDGE_RECORD_SCHEMA_V1: u32 = 1;
 pub(crate) const EXECUTION_BRIDGE_RECORD_SCHEMA_V2: u32 = 2;
@@ -644,7 +640,7 @@ mod driver;
 mod driver_checkpoint_install;
 mod driver_committed_heights;
 pub(crate) mod driver_observability;
-mod driver_persistence;
+pub(crate) use oasis7_chain_live_services::execution_persistence::driver_persistence;
 mod driver_replay_validation;
 mod driver_replicated_input;
 mod durable_transaction;
@@ -653,7 +649,7 @@ mod local_bootstrap;
 #[cfg(test)]
 mod paid_batch_tests;
 mod service_bootstrap_boundary;
-mod simulator_mirror;
+pub(crate) use oasis7_chain_live_services::execution_persistence::simulator_mirror;
 #[cfg(test)]
 mod tests;
 
@@ -684,7 +680,6 @@ pub(crate) use self::driver_observability::{
     ExecutionBridgeCommitTimingSnapshot, record_execution_bridge_module_tick_routing_metrics,
     snapshot_execution_bridge_commit_timing, snapshot_execution_bridge_module_tick_routing_metrics,
 };
-pub(crate) use self::driver_persistence::load_execution_world_with_context;
 #[cfg(test)]
 pub(crate) use self::local_bootstrap::derive_local_execution_bootstrap;
 #[cfg(not(test))]

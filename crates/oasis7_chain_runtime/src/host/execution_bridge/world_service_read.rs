@@ -88,16 +88,7 @@ impl PinnedWorld {
     }
 }
 
-pub(crate) fn identity(world_dir: &Path, expected_world_id: &str) -> Result<WorldIdentity, String> {
-    let bytes = std::fs::read(world_dir.join("world-service-identity.json"))
-        .map_err(|_| "service identity configuration unavailable")?;
-    let identity: WorldIdentity = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    identity.validate().map_err(|e| e.to_string())?;
-    if identity.world_id != expected_world_id {
-        return Err("service identity differs from runtime world".into());
-    }
-    Ok(identity)
-}
+pub(crate) use oasis7_chain_live_services::execution_persistence::identity;
 
 pub(crate) fn pin(
     records: &Path,

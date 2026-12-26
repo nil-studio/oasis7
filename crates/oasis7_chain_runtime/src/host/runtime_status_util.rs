@@ -1,12 +1,6 @@
 use super::*;
 
-pub(super) fn consensus_status_to_string(status: PosConsensusStatus) -> String {
-    match status {
-        PosConsensusStatus::Pending => "pending".to_string(),
-        PosConsensusStatus::Committed => "committed".to_string(),
-        PosConsensusStatus::Rejected => "rejected".to_string(),
-    }
-}
+pub(super) use oasis7_chain_live_services::http_json::consensus_status_to_string;
 
 pub(super) use oasis7_chain_host_services::now_unix_ms;
 

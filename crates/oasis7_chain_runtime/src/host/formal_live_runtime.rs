@@ -18,6 +18,7 @@ use super::{
 };
 #[cfg(test)]
 use crate::formal_live_config::FormalLiveConfigV1;
+use crate::formal_live_config::FormalLiveReadGateExt;
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::world_service::WorldIdentity;
 use oasis7_distfs::controlled_authority::{

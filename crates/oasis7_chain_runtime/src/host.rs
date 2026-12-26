@@ -7,7 +7,7 @@ use crate::{
 };
 
 pub(crate) use std::collections::BTreeMap;
-pub(crate) use std::io::{Read, Write};
+pub(crate) use std::io::Read;
 pub(crate) use std::net::{TcpListener, TcpStream, UdpSocket};
 pub(crate) use std::path::{Path, PathBuf};
 pub(crate) use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -24,13 +24,11 @@ pub(crate) use oasis7_client_api::network_tier_manifest::LoadedNetworkTierManife
 pub(crate) use oasis7_executable_image as executable_image;
 pub(crate) use oasis7_node::{
     Libp2pReplicationNetwork, NodeConfig, NodeConsensusSlashingReceiptSnapshot, NodeNetworkPolicy,
-    NodePosConfig, NodeReplicationConfig, NodeRole, NodeRuntime, PosConsensusStatus,
+    NodePosConfig, NodeReplicationConfig, NodeRole, NodeRuntime,
 };
 pub(crate) use oasis7_observability::emit_stderr_or_event;
 pub(crate) use oasis7_proto::storage_profile::{StorageProfile, StorageProfileConfig};
-pub(crate) use oasis7_runtime::{
-    NodeAssetBalance, NodeRewardMintRecord, ReleaseSecurityPolicy, RewardAssetConfig,
-};
+pub(crate) use oasis7_runtime::{ReleaseSecurityPolicy, RewardAssetConfig};
 pub(crate) use serde::Serialize;
 pub(crate) use tracing::{Level, error, info};
 
@@ -75,14 +73,15 @@ pub(crate) use crate::reward_runtime_worker::{
     RewardRuntimeWorkerConfig, SharedRewardRuntimeMetrics, init_shared_metrics, poll_worker_error,
     snapshot_metrics, start_reward_runtime_worker, stop_reward_runtime_worker,
 };
+#[cfg(test)]
 pub(crate) use crate::runtime_file_io::write_bytes_atomic;
 #[cfg(test)]
 pub(crate) use crate::status_payload::build_chain_status_payload;
 #[cfg(test)]
 pub(crate) use crate::status_server_support::ChainPeerHealthStatus;
 pub(crate) use crate::status_server_support::{
-    ChainBalancesResponse, ChainReplicationDebugStatus, poll_chain_status_server_error,
-    start_chain_status_server, stop_chain_status_server, write_json_response,
+    ChainReplicationDebugStatus, poll_chain_status_server_error, start_chain_status_server,
+    stop_chain_status_server, write_json_response,
 };
 pub(crate) use crate::traffic_profile::apply_traffic_profile_to_node_config;
 #[cfg(test)]
@@ -92,19 +91,12 @@ pub(crate) use crate::traffic_status::ChainTrafficStatus;
 pub(crate) use crate::traffic_status::build_chain_traffic_status;
 pub(crate) use crate::wasm_status::build_chain_wasm_status;
 
-pub(crate) const DEFAULT_RECENT_MINT_RECORD_LIMIT: usize = 20;
 pub(crate) const STORAGE_METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 #[cfg(test)]
 pub(crate) use crate::execution_config::EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER;
 pub(crate) use crate::execution_config::release_security_policy_for_storage_profile;
 
-// Both JSON parsers need one callback type independent of the request type.
-// serde_ignored carries it through every nested visitor and deserializer.
-pub(crate) fn mark_ignored_field(
-    ignored: &mut bool,
-) -> impl for<'a> FnMut(serde_ignored::Path<'a>) + '_ {
-    move |_| *ignored = true
-}
+pub(crate) use oasis7_chain_live_services::http_json::mark_ignored_field;
 
 pub use oasis7_chain_host_services::RuntimePaths;
 

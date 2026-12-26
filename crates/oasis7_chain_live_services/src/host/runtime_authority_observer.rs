@@ -8,7 +8,7 @@ use super::{
     semantic_registry_sha256, sha256_regular_file, startup_ref,
 };
 
-pub(super) fn load_observer_registry_authority(
+pub fn load_observer_registry_authority(
     execution_world_dir: &Path,
     effective_world_id: &str,
     registry_path: &Path,

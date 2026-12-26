@@ -2,6 +2,7 @@ use oasis7_node::{NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExe
 use serde::de::DeserializeOwned;
 use std::net::{TcpListener, TcpStream};
 
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(crate) fn tcp_stream_pair() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
     let bind = listener.local_addr().expect("read local addr");
@@ -10,6 +11,7 @@ pub(crate) fn tcp_stream_pair() -> (TcpStream, TcpStream) {
     (server, client)
 }
 
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(crate) fn decode_http_json_response<T: DeserializeOwned>(bytes: &[u8]) -> (u16, T) {
     let boundary = bytes
         .windows(4)
@@ -26,6 +28,7 @@ pub(crate) fn decode_http_json_response<T: DeserializeOwned>(bytes: &[u8]) -> (u
     (status, payload)
 }
 
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 #[derive(Debug)]
 pub(crate) struct NoopExecutionHook;
 

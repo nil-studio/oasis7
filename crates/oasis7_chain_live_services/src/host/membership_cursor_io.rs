@@ -8,7 +8,7 @@ use std::{
     io::Read,
     path::Path,
 };
-type Bundle = FormalReadCursorBundleV1<WorldServiceProjection>;
+pub type Bundle = FormalReadCursorBundleV1<WorldServiceProjection>;
 #[cfg(unix)]
 fn no_follow(location: &Path, directory: bool) -> Result<File, String> {
     use std::{
@@ -66,7 +66,7 @@ fn no_follow(location: &Path, directory: bool) -> Result<File, String> {
 fn no_follow(_location: &Path, _directory: bool) -> Result<File, String> {
     Err("formal cursor files require a platform no-follow implementation".into())
 }
-fn path(path: &Path) -> Result<(), String> {
+pub fn path(path: &Path) -> Result<(), String> {
     if !path.is_absolute() {
         return Err("cursor path must be absolute".into());
     }
@@ -87,7 +87,7 @@ fn path(path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-pub(super) fn read(location: &Path) -> Result<Bundle, String> {
+pub fn read(location: &Path) -> Result<Bundle, String> {
     path(location)?;
     let file = no_follow(location, false)?;
     if !file
@@ -110,7 +110,7 @@ pub(super) fn read(location: &Path) -> Result<Bundle, String> {
         .map_err(|error| error.to_string())?;
     Ok(bundle)
 }
-pub(super) fn write(location: &Path, bundle: &Bundle) -> Result<(), String> {
+pub fn write(location: &Path, bundle: &Bundle) -> Result<(), String> {
     path(location)?;
     bundle
         .validate_structure()
@@ -128,7 +128,7 @@ pub(super) fn write(location: &Path, bundle: &Bundle) -> Result<(), String> {
     )
 }
 #[cfg(unix)]
-fn anchored_write(
+pub fn anchored_write(
     parent: &Path,
     target: &std::ffi::OsStr,
     temporary: &str,
@@ -137,7 +137,7 @@ fn anchored_write(
     anchored_write_with_parent_sync(parent, target, temporary, bytes, File::sync_all)
 }
 #[cfg(unix)]
-fn anchored_write_with_parent_sync(
+pub fn anchored_write_with_parent_sync(
     parent: &Path,
     target: &std::ffi::OsStr,
     temporary: &str,
@@ -201,11 +201,8 @@ fn anchored_write_with_parent_sync(
     result
 }
 
-#[cfg(all(test, unix))]
-#[path = "membership_cursor_io_tests.rs"]
-mod tests;
 #[cfg(not(unix))]
-fn anchored_write(
+pub fn anchored_write(
     _parent: &Path,
     _target: &std::ffi::OsStr,
     _temporary: &str,

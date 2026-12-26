@@ -1,14 +1,14 @@
 use std::fs;
 use std::path::Path;
 
-use oasis7_runtime::{
+use crate::oasis7_runtime::{
     ChainResourceDerivationContext, MainTokenConfig, MainTokenSupplyState, ReleaseSecurityPolicy,
     World as RuntimeWorld, production_hardened_main_token_config,
 };
 
 use super::ExecutionBridgeState;
 
-pub(crate) fn load_execution_bridge_state(path: &Path) -> Result<ExecutionBridgeState, String> {
+pub fn load_execution_bridge_state(path: &Path) -> Result<ExecutionBridgeState, String> {
     if !path.exists() {
         return Ok(ExecutionBridgeState::default());
     }
@@ -28,7 +28,7 @@ pub(crate) fn load_execution_bridge_state(path: &Path) -> Result<ExecutionBridge
     })
 }
 
-pub(crate) fn persist_execution_bridge_state(
+pub fn persist_execution_bridge_state(
     path: &Path,
     state: &ExecutionBridgeState,
 ) -> Result<(), String> {
@@ -37,14 +37,11 @@ pub(crate) fn persist_execution_bridge_state(
     super::write_bytes_atomic(path, bytes.as_slice())
 }
 
-#[cfg(any(not(test), feature = "test_tier_required", feature = "test_tier_full"))]
-pub(crate) fn load_execution_world(world_dir: &Path) -> Result<RuntimeWorld, String> {
+pub fn load_execution_world(world_dir: &Path) -> Result<RuntimeWorld, String> {
     load_execution_world_with_policy(world_dir, ReleaseSecurityPolicy::production_hardened())
 }
 
-pub(crate) fn remove_partial_execution_world_persistence_files(
-    world_dir: &Path,
-) -> Result<(), String> {
+pub fn remove_partial_execution_world_persistence_files(world_dir: &Path) -> Result<(), String> {
     let snapshot_path = world_dir.join("snapshot.json");
     let journal_path = world_dir.join("journal.json");
     let snapshot_exists = snapshot_path.exists();
@@ -68,7 +65,7 @@ pub(crate) fn remove_partial_execution_world_persistence_files(
     Ok(())
 }
 
-pub(crate) fn execution_world_persistence_files_missing(world_dir: &Path) -> bool {
+pub fn execution_world_persistence_files_missing(world_dir: &Path) -> bool {
     let snapshot_path = world_dir.join("snapshot.json");
     let journal_path = world_dir.join("journal.json");
     !snapshot_path.exists() || !journal_path.exists()
@@ -109,17 +106,17 @@ fn normalize_execution_world_main_token_config_for_policy(
     }
 }
 
-pub(crate) fn load_execution_world_with_policy(
+pub fn load_execution_world_with_policy(
     world_dir: &Path,
     release_security_policy: ReleaseSecurityPolicy,
 ) -> Result<RuntimeWorld, String> {
     load_execution_world_with_context(world_dir, release_security_policy, None)
 }
 
-pub(crate) fn load_execution_world_with_context(
+pub fn load_execution_world_with_context(
     world_dir: &Path,
     release_security_policy: ReleaseSecurityPolicy,
-    authority: Option<&oasis7_runtime::DevLocalParticipantAuthority>,
+    authority: Option<&crate::oasis7_runtime::DevLocalParticipantAuthority>,
 ) -> Result<RuntimeWorld, String> {
     if authority
         .is_some_and(|authority| authority.release_security_policy() != &release_security_policy)
@@ -168,7 +165,7 @@ pub(crate) fn load_execution_world_with_context(
         })
 }
 
-pub(crate) fn persist_execution_world(
+pub fn persist_execution_world(
     world_dir: &Path,
     execution_world: &RuntimeWorld,
 ) -> Result<(), String> {
@@ -181,7 +178,7 @@ pub(crate) fn persist_execution_world(
     })
 }
 
-pub(crate) fn persist_execution_world_with_chain_resource_context(
+pub fn persist_execution_world_with_chain_resource_context(
     world_dir: &Path,
     execution_world: &RuntimeWorld,
     chain_resource_context: ChainResourceDerivationContext<'_>,

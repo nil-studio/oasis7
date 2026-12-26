@@ -1,14 +1,14 @@
 //! Read-only recovery permission loading. All authorities are derived from the
 //! shared signature/fencing/issuer verifier, never operator JSON definitions.
 #[path = "formal_live_recovery_pages.rs"]
-mod pages;
+pub mod pages;
 use super::*;
 use oasis7_distfs::controlled_authority::formal::{
     RecoveryPermissionBootstrapV1, VerifiedRecoveryBootstrapV1,
 };
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct FormalRecoveryIssuerMinimumFileV1 {
+pub struct FormalRecoveryIssuerMinimumFileV1 {
     pub schema_version: u32,
     pub world: oasis7_distfs::controlled_authority::formal::FormalWorldIdentityV1,
     pub full_policy_digest: String,
@@ -17,7 +17,7 @@ pub(super) struct FormalRecoveryIssuerMinimumFileV1 {
     pub anchor: oasis7_distfs::controlled_authority::formal::issuer::IssuerAnchorV1,
 }
 impl FormalRecoveryIssuerMinimumFileV1 {
-    pub(super) fn verify(&self, external: &VerifiedFormalReadAnchorV1) -> Result<(), String> {
+    pub fn verify(&self, external: &VerifiedFormalReadAnchorV1) -> Result<(), String> {
         let authority = external.authority();
         if self.schema_version != 1
             || self.world != authority.definition().world
@@ -30,7 +30,7 @@ impl FormalRecoveryIssuerMinimumFileV1 {
         Ok(())
     }
 }
-pub(super) fn load_recovery_permission(
+pub fn load_recovery_permission(
     path: &std::path::Path,
     issuer_minimum_path: &std::path::Path,
     origin_history_directory: Option<&std::path::Path>,
@@ -65,7 +65,7 @@ pub(super) fn load_recovery_permission(
         let directory = origin_history_directory.ok_or(
             "HistoryUnavailable: recovery cut requires independently replayed origin history",
         )?;
-        oasis7_world_service::formal_recovery_lineage::verify_recovery_predecessor_lineage(
+        crate::oasis7_world_service::formal_recovery_lineage::verify_recovery_predecessor_lineage(
             &trust.initial_trust,
             external,
             &expected,

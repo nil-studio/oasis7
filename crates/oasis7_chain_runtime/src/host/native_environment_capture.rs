@@ -1,99 +1,56 @@
-//! Capture original native bytes. A descriptor is returned only for a complete supported closure.
-use oasis7_formal_protocol::native_environment::NativeExecutionEnvironmentV1;
-#[cfg(any(target_os = "linux", test))]
-use oasis7_formal_protocol::native_environment::{
-    MAX_NATIVE_CHUNK_BYTES, NativeEnvironmentChunkV1, NativeEnvironmentComponentV1,
-    NativeEnvironmentRole,
-};
-#[cfg(any(target_os = "linux", test))]
-use std::io::Read;
+#[allow(unused_imports)]
+pub(crate) use oasis7_chain_live_services::native_environment_capture::*;
 
-pub(crate) fn capture(
-    mut sink: impl FnMut(&str, &[u8]) -> Result<(), String>,
-) -> Result<NativeExecutionEnvironmentV1, String> {
-    #[cfg(target_os = "linux")]
-    {
-        Ok(worker::capture_pinned_v1(worker::CaptureModeV1::Ordinary, &mut sink)?.descriptor)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = &mut sink;
-        Err("Unavailable: original loaded-library bytes are unsupported on this platform (including macOS shared-cache images)".into())
+#[cfg(all(test, target_os = "linux", feature = "wasmtime"))]
+mod wasmtime_capture_tests {
+    use super::*;
+
+    #[test]
+    fn native_environment_accepts_actual_deterministic_wasm_instantiation() {
+        use oasis7_wasm_abi::{ModuleCallRequest, ModuleLimits, ModuleSandbox};
+        use sha2::{Digest, Sha256};
+        // (module (memory (export "memory") 2) (data (i32.const 0) "x"))
+        // A data segment exercises Wasmtime's heap-image construction. Missing
+        // alloc is detected AFTER actual instantiation, not during compilation.
+        let wasm =
+            b"\0asm\x01\0\0\0\x05\x03\x01\0\x02\x07\x0a\x01\x06memory\x02\0\x0b\x07\x01\0\x41\0\x0b\x01x";
+        let mut executor = crate::controlled_execution_policy::GuardedExecutionPolicy::current()
+            .executor()
+            .unwrap();
+        let failure = executor
+            .call(&ModuleCallRequest {
+                module_id: "original-environment-proof".into(),
+                wasm_hash: hex::encode(Sha256::digest(wasm)),
+                trace_id: "original-environment-proof".into(),
+                entrypoint: "call".into(),
+                input: vec![],
+                limits: ModuleLimits {
+                    max_mem_bytes: 2 * 64 * 1024,
+                    ..Default::default()
+                },
+                wasm_bytes: std::sync::Arc::from(wasm.as_slice()),
+            })
+            .unwrap_err();
+        assert!(
+            failure.detail.contains("missing alloc export"),
+            "{failure:?}"
+        );
+        let mut random = [0u8; 16];
+        getrandom::fill(&mut random).unwrap();
+        let root =
+            std::env::temp_dir().join(format!("oasis-native-capture-{}", hex::encode(random)));
+        std::fs::create_dir(&root).unwrap();
+        let result = (|| {
+            let descriptor = capture(|digest, bytes| {
+                std::fs::write(root.join(digest), bytes).map_err(|error| error.to_string())
+            })?;
+            descriptor.verify(|digest| {
+                std::fs::read(root.join(digest)).map_err(|error| error.to_string())
+            })?;
+            Ok::<_, String>(descriptor)
+        })();
+        std::fs::remove_dir_all(root).unwrap();
+        result.unwrap();
+        drop(executor);
     }
 }
-
-#[cfg(any(target_os = "linux", test))]
-fn component(
-    role: NativeEnvironmentRole,
-    name: &str,
-    reader: &mut impl Read,
-    sink: &mut impl FnMut(&str, &[u8]) -> Result<(), String>,
-) -> Result<NativeEnvironmentComponentV1, String> {
-    let mut buffer = [0u8; 64 * 1024];
-    let mut chunk = Vec::with_capacity(MAX_NATIVE_CHUNK_BYTES);
-    let mut chunks = Vec::new();
-    let mut hash = blake3::Hasher::new();
-    let mut byte_len = 0u64;
-    loop {
-        let remaining = (MAX_NATIVE_CHUNK_BYTES - chunk.len()).min(buffer.len());
-        let count = reader
-            .read(&mut buffer[..remaining])
-            .map_err(|e| format!("native component {name}: {e}"))?;
-        if count == 0 {
-            break;
-        }
-        hash.update(&buffer[..count]);
-        byte_len = byte_len
-            .checked_add(count as u64)
-            .ok_or("native component length overflow")?;
-        if byte_len > 4 * 1024 * 1024 * 1024u64 {
-            return Err("native component exceeds byte budget".into());
-        }
-        chunk.extend_from_slice(&buffer[..count]);
-        if chunk.len() == MAX_NATIVE_CHUNK_BYTES {
-            publish(&mut chunk, &mut chunks, sink)?;
-        }
-    }
-    if !chunk.is_empty() {
-        publish(&mut chunk, &mut chunks, sink)?;
-    }
-    if chunks.is_empty() {
-        return Err(format!("native component {name} is empty"));
-    }
-    Ok(NativeEnvironmentComponentV1 {
-        role,
-        name: name.into(),
-        byte_len,
-        content_digest: hash.finalize().to_hex().to_string(),
-        chunks,
-    })
-}
-#[cfg(any(target_os = "linux", test))]
-fn publish(
-    bytes: &mut Vec<u8>,
-    chunks: &mut Vec<NativeEnvironmentChunkV1>,
-    sink: &mut impl FnMut(&str, &[u8]) -> Result<(), String>,
-) -> Result<(), String> {
-    if chunks.len() >= 4096 {
-        return Err("native component chunk budget".into());
-    }
-    let digest = blake3::hash(bytes).to_hex().to_string();
-    sink(&digest, bytes)?;
-    chunks.push(NativeEnvironmentChunkV1 {
-        digest,
-        byte_len: bytes.len() as u32,
-    });
-    bytes.clear();
-    Ok(())
-}
-#[cfg(target_os = "linux")]
-#[path = "native_environment_capture_linux.rs"]
-mod linux;
-#[cfg(test)]
-#[path = "native_environment_capture_tests.rs"]
-mod tests;
-
-#[cfg(target_os = "linux")]
-#[path = "native_environment_capture_worker.rs"]
-#[cfg_attr(not(test), allow(dead_code))] // Awaiting the authorized Stage S1 worker entry (#8601).
-pub(crate) mod worker;

@@ -1,6 +1,6 @@
 //! Real TLS over TCP for the ordinary V3 Host evidence adapter.
 use super::*;
-use crate::formal_live_config::FormalLiveReadAuthorizationV3;
+use crate::formal_live_config::{FormalLiveReadAuthorizationExt, FormalLiveReadAuthorizationV3};
 use rcgen::{
     BasicConstraints, Certificate, CertificateParams, ExtendedKeyUsagePurpose, IsCa, KeyPair,
 };

@@ -32,6 +32,7 @@ members = [
     "crates/oasis7_chain_runtime",
     "crates/oasis7_chain_node_ops",
     "crates/oasis7_chain_host_services",
+    "crates/oasis7_chain_live_services",
     "crates/oasis7_executable_image",
     "crates/oasis7_observability",
     "crates/oasis7_wasm_materializer",

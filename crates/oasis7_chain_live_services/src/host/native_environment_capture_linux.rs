@@ -6,17 +6,17 @@ use std::{
     os::unix::fs::MetadataExt,
 };
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Mapping {
+pub struct Mapping {
     range: String,
     major: u32,
     minor: u32,
     inode: u64,
     path: String,
 }
-pub(super) fn inventory() -> Result<Vec<Mapping>, String> {
+pub fn inventory() -> Result<Vec<Mapping>, String> {
     inventory_inner(None)
 }
-pub(super) fn inventory_for_loaded_executable(image: &File) -> Result<Vec<Mapping>, String> {
+pub fn inventory_for_loaded_executable(image: &File) -> Result<Vec<Mapping>, String> {
     use std::os::fd::AsRawFd;
     crate::executable_image::validate_loaded_file(image)?;
     // SAFETY: F_GET_SEALS takes no extra arguments and borrows a live file.
@@ -100,7 +100,7 @@ fn matches(mapping: &Mapping, metadata: &Metadata) -> bool {
         && libc::major(metadata.dev()) == mapping.major
         && libc::minor(metadata.dev()) == mapping.minor
 }
-pub(super) fn pin(
+pub fn pin(
     mappings: &[Mapping],
     executable: &Metadata,
 ) -> Result<Vec<(String, File, Metadata)>, String> {

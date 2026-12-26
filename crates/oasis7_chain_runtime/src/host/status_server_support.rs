@@ -48,23 +48,6 @@ pub(super) struct ChainPeerHealthStatus {
     pub(super) source_asn: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-pub(super) struct ChainBalancesResponse {
-    pub(super) ok: bool,
-    pub(super) observed_at_unix_ms: i64,
-    pub(super) node_id: String,
-    pub(super) world_id: String,
-    pub(super) execution_world_dir: String,
-    pub(super) load_error: Option<String>,
-    pub(super) node_asset_balance: Option<NodeAssetBalance>,
-    pub(super) node_power_credit_balance: u64,
-    pub(super) node_main_token_account: Option<String>,
-    #[serde(with = "oasis7_client_api::decimal_u128_wire")]
-    pub(super) node_main_token_liquid_balance: u128,
-    pub(super) reward_mint_record_count: usize,
-    pub(super) recent_reward_mint_records: Vec<NodeRewardMintRecord>,
-}
-
 #[expect(
     clippy::too_many_arguments,
     reason = "Stable protocol and runtime seam keeps independently validated inputs explicit."
@@ -966,34 +949,7 @@ pub(super) fn stop_chain_status_server(server: &mut ChainStatusServer) {
     }
 }
 
-pub(super) fn write_json_response(
-    stream: &mut TcpStream,
-    status_code: u16,
-    body: &[u8],
-    head_only: bool,
-) -> std::io::Result<()> {
-    let status_text = match status_code {
-        200 => "OK",
-        400 => "Bad Request",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        408 => "Request Timeout",
-        413 => "Payload Too Large",
-        502 => "Bad Gateway",
-        _ => "Internal Server Error",
-    };
-    let headers = format!(
-        "HTTP/1.1 {status_code} {status_text}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let deadline = std::time::Instant::now() + super::status_admission::IO_DEADLINE;
-    super::status_admission::write_bounded(stream, headers.as_bytes(), deadline)?;
-    if !head_only {
-        super::status_admission::write_bounded(stream, body, deadline)?;
-    }
-    stream.flush()?;
-    Ok(())
-}
+pub(super) use oasis7_chain_live_services::http_json::write_json_response;
 
 /// The explicit engineering branch admits only existing signed WorldService
 /// routes on loopback; checkpoint, CAS, observer and legacy submit routes have

@@ -10,7 +10,7 @@ use super::explorer_p1_api::{
 use super::{
     ChainExplorerOverviewResponse, ChainTransferAccountsResponse, ChainTransferHistoryResponse,
     ChainTransferStatusResponse, ChainTransferSubmitRequest, ChainTransferSubmitResponse,
-    TransferLifecycleStatus, build_transfer_submit_action_payload,
+    TransferLifecycleStatus, build_transfer_submit_action, build_transfer_submit_action_payload,
     maybe_handle_transfer_submit_request, parse_transfer_submit_request,
     verify_transfer_submit_request_auth,
 };
@@ -535,6 +535,36 @@ fn preflight_transfer_rejects_expired_v2_request() {
     assert_eq!(err.0, "expired");
     assert!(err.1.contains("expired"));
     let _ = fs::remove_dir_all(temp_dir);
+}
+
+#[test]
+fn transfer_submission_keeps_signed_memo_in_paid_catalog() {
+    use oasis7_runtime::main_token_account_id_from_node_public_key;
+    use oasis7_world_service::consensus_action_payload::sign_main_token_runtime_action_auth;
+
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let public = hex::encode(key.verifying_key().to_bytes());
+    let recipient = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    let mut request: ChainTransferSubmitRequest = serde_json::from_value(serde_json::json!({
+        "from_account_id": main_token_account_id_from_node_public_key(&public),
+        "to_account_id": main_token_account_id_from_node_public_key(&hex::encode(recipient.verifying_key().to_bytes())),
+        "amount": 7, "nonce": 2, "memo": "transfer fixture",
+        "public_key": public, "signature": ""
+    }))
+    .unwrap();
+    request.signature = sign_main_token_runtime_action_auth(
+        &build_transfer_submit_action(&request),
+        &request.from_account_id,
+        &request.public_key,
+        &hex::encode(key.to_bytes()),
+    )
+    .unwrap()
+    .signature
+    .unwrap();
+    let bytes = build_transfer_submit_action_payload(&request).unwrap();
+    request.memo = Some("changed".into());
+    assert!(verify_transfer_submit_request_auth(&request).is_err());
+    super::super::runtime_submission::check_canonical_submission(&bytes, true);
 }
 
 #[path = "transfer_submit_api_metrics_and_auth_tests.rs"]

@@ -16,32 +16,32 @@ fn nonnegative_elapsed_ms(later_ms: i64, earlier_ms: i64) -> Option<i64> {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct TrackedTransfer {
-    pub(super) action_id: u64,
-    pub(super) from_account_id: String,
-    pub(super) to_account_id: String,
-    pub(super) amount: MainTokenWireAmount,
-    pub(super) nonce: u64,
-    pub(super) asset_id: Option<String>,
-    pub(super) memo: Option<String>,
-    pub(super) chain_id: Option<String>,
-    pub(super) network_id: Option<String>,
-    pub(super) tx_version: Option<u8>,
-    pub(super) tx_type: Option<String>,
-    pub(super) valid_until_unix_ms: Option<i64>,
-    pub(super) max_fee: Option<MainTokenWireAmount>,
-    pub(super) fee_asset_id: Option<String>,
-    pub(super) application_payload_hash: Option<String>,
-    pub(super) client_request_id: Option<String>,
-    pub(super) status: TransferLifecycleStatus,
-    pub(super) submitted_at_unix_ms: i64,
-    pub(super) updated_at_unix_ms: i64,
-    pub(super) error_code: Option<String>,
-    pub(super) error: Option<String>,
+pub struct TrackedTransfer {
+    pub action_id: u64,
+    pub from_account_id: String,
+    pub to_account_id: String,
+    pub amount: MainTokenWireAmount,
+    pub nonce: u64,
+    pub asset_id: Option<String>,
+    pub memo: Option<String>,
+    pub chain_id: Option<String>,
+    pub network_id: Option<String>,
+    pub tx_version: Option<u8>,
+    pub tx_type: Option<String>,
+    pub valid_until_unix_ms: Option<i64>,
+    pub max_fee: Option<MainTokenWireAmount>,
+    pub fee_asset_id: Option<String>,
+    pub application_payload_hash: Option<String>,
+    pub client_request_id: Option<String>,
+    pub status: TransferLifecycleStatus,
+    pub submitted_at_unix_ms: i64,
+    pub updated_at_unix_ms: i64,
+    pub error_code: Option<String>,
+    pub error: Option<String>,
 }
 
 impl TrackedTransfer {
-    pub(super) fn to_record(&self) -> ChainTransferRecord {
+    pub fn to_record(&self) -> ChainTransferRecord {
         ChainTransferRecord {
             action_id: self.action_id,
             from_account_id: self.from_account_id.clone(),
@@ -79,13 +79,13 @@ fn compare_transfer_history_order(
 }
 
 #[derive(Debug, Default)]
-pub(super) struct TransferTracker {
-    pub(super) by_action_id: BTreeMap<u64, TrackedTransfer>,
-    pub(super) action_order: VecDeque<u64>,
+pub struct TransferTracker {
+    pub by_action_id: BTreeMap<u64, TrackedTransfer>,
+    pub action_order: VecDeque<u64>,
 }
 
 impl TransferTracker {
-    pub(super) fn record_accepted(
+    pub fn record_accepted(
         &mut self,
         action_id: u64,
         request: &ChainTransferSubmitRequest,
@@ -123,7 +123,7 @@ impl TransferTracker {
         clippy::too_many_arguments,
         reason = "Stable protocol and runtime seam keeps independently validated inputs explicit."
     )]
-    pub(super) fn upsert_confirmed(
+    pub fn upsert_confirmed(
         &mut self,
         action_id: u64,
         from_account_id: String,
@@ -194,7 +194,7 @@ impl TransferTracker {
         }
     }
 
-    pub(super) fn refresh_lifecycle_by_time(&mut self, now_ms: i64) {
+    pub fn refresh_lifecycle_by_time(&mut self, now_ms: i64) {
         for item in self.by_action_id.values_mut() {
             match item.status {
                 TransferLifecycleStatus::Accepted => {
@@ -221,13 +221,13 @@ impl TransferTracker {
         }
     }
 
-    pub(super) fn get_record(&self, action_id: u64) -> Option<ChainTransferRecord> {
+    pub fn get_record(&self, action_id: u64) -> Option<ChainTransferRecord> {
         self.by_action_id
             .get(&action_id)
             .map(TrackedTransfer::to_record)
     }
 
-    pub(super) fn query_history(
+    pub fn query_history(
         &self,
         account_filter: Option<&str>,
         status_filter: Option<TransferLifecycleStatus>,
@@ -280,7 +280,7 @@ impl TransferTracker {
         (total, items)
     }
 
-    pub(super) fn lifecycle_counters(&self) -> TransferLifecycleCounters {
+    pub fn lifecycle_counters(&self) -> TransferLifecycleCounters {
         let mut counters = TransferLifecycleCounters::default();
         for item in self.by_action_id.values() {
             counters.total += 1;
@@ -295,7 +295,7 @@ impl TransferTracker {
         counters
     }
 
-    pub(super) fn metrics_status(&self, now_ms: i64) -> ChainTransferMetricsStatus {
+    pub fn metrics_status(&self, now_ms: i64) -> ChainTransferMetricsStatus {
         let mut counters = TransferLifecycleCounters::default();
         let mut oldest_inflight_age_ms = None;
         let mut confirmed_latencies = Vec::new();
@@ -341,7 +341,7 @@ impl TransferTracker {
         }
     }
 
-    pub(super) fn prune(&mut self) {
+    pub fn prune(&mut self) {
         while self.action_order.len() > MAX_TRACKED_TRANSFER_RECORDS {
             if let Some(action_id) = self.action_order.pop_front() {
                 self.by_action_id.remove(&action_id);
@@ -350,7 +350,7 @@ impl TransferTracker {
     }
 }
 
-pub(super) fn sync_tracker_from_runtime(
+pub fn sync_tracker_from_runtime(
     runtime: &Arc<Mutex<NodeRuntime>>,
     tracker: &mut TransferTracker,
 ) -> Result<(), String> {
@@ -361,7 +361,7 @@ pub(super) fn sync_tracker_from_runtime(
     sync_tracker_from_batches(batches, tracker)
 }
 
-pub(super) fn try_sync_tracker_from_runtime(
+pub fn try_sync_tracker_from_runtime(
     runtime: &Arc<Mutex<NodeRuntime>>,
     tracker: &mut TransferTracker,
 ) -> Result<bool, String> {
@@ -376,8 +376,8 @@ pub(super) fn try_sync_tracker_from_runtime(
     Ok(true)
 }
 
-pub(super) fn sync_tracker_from_batches(
-    batches: Vec<oasis7_node::NodeCommittedActionBatch>,
+pub fn sync_tracker_from_batches(
+    batches: Vec<crate::oasis7_node::NodeCommittedActionBatch>,
     tracker: &mut TransferTracker,
 ) -> Result<(), String> {
     super::super::explorer_p0_api::ingest_committed_batches(batches.as_slice());
@@ -439,7 +439,7 @@ pub(super) fn sync_tracker_from_batches(
     Ok(())
 }
 
-pub(in super::super) fn try_build_chain_transfer_metrics_status(
+pub fn try_build_chain_transfer_metrics_status(
     runtime: &Arc<Mutex<NodeRuntime>>,
 ) -> Result<Option<ChainTransferMetricsStatus>, String> {
     let mut tracker = lock_transfer_tracker();
@@ -451,7 +451,7 @@ pub(in super::super) fn try_build_chain_transfer_metrics_status(
     Ok(Some(tracker.metrics_status(now_ms)))
 }
 
-pub(super) fn summarize_transfer_latency_samples(
+pub fn summarize_transfer_latency_samples(
     mut samples: Vec<i64>,
 ) -> ChainTransferLatencySummaryStatus {
     samples.retain(|value| *value >= 0);
