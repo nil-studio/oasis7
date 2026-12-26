@@ -839,7 +839,7 @@ def check_layering_guardrails(repo_root: Path) -> list[str]:
 
 TEST_TIER_FULL_HEAVY_MODULE_MIN_LOC = 300
 TEST_TIER_FULL_HEAVY_MODULE_RATCHET: dict[str, int] = {
-    "oasis7_runtime": 5,
+    "oasis7_runtime": 4,
     "oasis7_chain_runtime": 8,
     "oasis7_legacy_viewer_host": 0,
     "oasis7_world_state": 0,
