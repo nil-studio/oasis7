@@ -11,8 +11,6 @@ workspace = true
 [dependencies]
 blake3 = "1"
 
-[target.'cfg(target_os = "macos")'.dependencies]
-libc = "0.2"
 
 [package.metadata.ci]
 schema_version = 1

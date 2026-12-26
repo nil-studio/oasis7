@@ -10,7 +10,6 @@ path = "src/lib.rs"
 [dependencies]
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 oasis7_formal_bft = { path = "../oasis7_formal_bft" }
-oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_cas = { path = "../oasis7_cas" }
 oasis7_consensus = { path = "../oasis7_consensus" }
 oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
@@ -31,6 +30,7 @@ postgres = "0.19.14"
 libc = "0.2"
 
 [dev-dependencies]
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 sha2 = "0.11"
 

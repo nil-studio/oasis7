@@ -45,7 +45,6 @@ getrandom = "0.4"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oasis7_chain_node_ops = { path = "../oasis7_chain_node_ops" }
 oasis7_chain_host_services = { path = "../oasis7_chain_host_services" }
-oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
 oasis7_executable_image = { path = "../oasis7_executable_image", optional = true }
 oasis7_game_client = { path = "../oasis7_game_client" }
@@ -58,7 +57,6 @@ oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = f
 oasis7_observability = { path = "../oasis7_observability" }
 oasis7_net = { version = "0.1.0", path = "../oasis7_net", default-features = false, optional = true }
 oasis7_wasm_executor = { version = "0.1.0", path = "../oasis7_wasm_executor", default-features = false }
-oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }
 ctrlc = { version = "3.4", features = ["termination"] }
 reqwest = { version = "0.13.4", features = ["blocking", "json", "rustls"], default-features = false }
 toml = "1.1.6"
@@ -76,9 +74,6 @@ ci_formal_uuid = { package = "uuid", version = "1", features = ["serde", "v4"], 
 [target.'cfg(not(target_arch = "wasm32"))'.build-dependencies]
 ci_formal_host_bitflags = { package = "bitflags", version = "2", features = ["std"], optional = true }
 ci_formal_host_indexmap = { package = "indexmap", version = "2", optional = true }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }
@@ -122,6 +117,8 @@ oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false, features = ["test-hooks"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+oasis7_world_incremental = { path = "../oasis7_world_incremental" }
+oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }
 oasis7_legacy_viewer_host = { path = "../oasis7_legacy_viewer_host", features = ["test_tier_required"] }
 oasis7_runtime_host = { path = "../oasis7_runtime_host", features = ["test_tier_required"] }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
@@ -132,10 +129,8 @@ oasis7_wasm_materializer = { path = "../oasis7_wasm_materializer" }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "tracing-log"] }
 
 [target.'cfg(unix)'.dependencies]
-hickory-resolver = { version = "0.26.3", default-features = false, features = ["tokio", "system-config"] }
 tokio = { version = "1", features = ["rt", "net", "time"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
-webpki-roots = "1.0.10"
 [target.'cfg(unix)'.dev-dependencies]
 rcgen = "0.13.2"
 
