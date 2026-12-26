@@ -73,10 +73,19 @@ pub fn build_ordinary_starter_claim_action(
         .get(offer_id)
         .ok_or("ordinary_starter_offer_missing")?;
     if offered.blocker.is_some()
-        || !offered.available_slots.iter().any(|s| s == slot_id)
         || !offered.offer.slots.contains_key(slot_id)
         || status.world_binding.as_ref() != Some(&offered.offer.world_binding)
     {
+        return Err("ordinary_starter_offer_unavailable".into());
+    }
+    if !offered.available_slots.iter().any(|s| s == slot_id) {
+        if offered.unlocked_ring > 0
+            && slot_rings(&offered.offer)
+                .get(slot_id)
+                .is_some_and(|&ring| ring > offered.unlocked_ring)
+        {
+            return Err("ordinary_starter_ring_locked".into());
+        }
         return Err("ordinary_starter_offer_unavailable".into());
     }
     Ok(Action::WorldRule {
@@ -98,6 +107,19 @@ pub fn build_ordinary_starter_claim_action(
             }),
         },
     })
+}
+
+fn extract_ordinary_starter_status(value: &Value) -> Option<OrdinaryStarterStatusV1> {
+    value
+        .get("world_rule_status")
+        .and_then(|v| v.get("ordinary_starter"))
+        .or_else(|| {
+            value
+                .get("industry")
+                .and_then(|v| v.get("world_rule_status"))
+                .and_then(|v| v.get("ordinary_starter"))
+        })
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
 }
 
 fn extract_site_environments(value: &Value) -> Option<&Value> {
@@ -452,15 +474,33 @@ fn self_starter_claim_inner(
             &request.request_id,
         )?
     } else {
-        let participant =
-            ParticipantClient::new(state.participant_config(test_loopback), seal.as_bytes())?;
-        let owner_industry = participant.current_owner_industry(
-            &state.participant_operation_id,
-            &state.active_login_operation_id,
-        )?;
+        let (ordinary_starter, actor_id) = match client
+            .industry()
+            .ok()
+            .and_then(|ind| extract_ordinary_starter_status(&ind))
+            .filter(|status| {
+                status.owner_binding.as_deref() == Some(state.active_fence.owner_binding.as_str())
+                    && status.owner_generation == Some(state.active_fence.owner_generation.0)
+            }) {
+            Some(status) => (status, client.agent.clone()),
+            None => {
+                let participant = ParticipantClient::new(
+                    state.participant_config(test_loopback),
+                    seal.as_bytes(),
+                )?;
+                let owner_industry = participant.current_owner_industry(
+                    &state.participant_operation_id,
+                    &state.active_login_operation_id,
+                )?;
+                (
+                    owner_industry.ordinary_starter,
+                    owner_industry.owner.agent_id,
+                )
+            }
+        };
         build_ordinary_starter_claim_action(
-            &owner_industry.ordinary_starter,
-            &owner_industry.owner.agent_id,
+            &ordinary_starter,
+            &actor_id,
             &request.offer,
             &request.slot,
             &request.request_id,

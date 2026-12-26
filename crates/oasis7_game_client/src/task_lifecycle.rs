@@ -97,6 +97,7 @@ pub enum TerminalClearReason {
     ContextTerminated,
     StaleBaseRejected,
     FenceSuperseded,
+    LeaseExpired,
 }
 
 /// Result of reconciling the single active slot for a `(world, agent)` scope.
@@ -235,15 +236,19 @@ pub fn reconcile_active_slot(
                     stale_rejection_feedback: Some(Box::new(feedback)),
                 });
             }
-            if !has_outcome
-                && let Some(prefix) =
-                    client.cached_intent(ClientStateKind::Prefix, &slot.operation_id)?
+            if let Some(prefix) =
+                client.cached_intent(ClientStateKind::Prefix, &slot.operation_id)?
             {
                 let context = prefix_context(&prefix)?;
                 if let Ok(view) = client.public_view() {
-                    if view
-                        .task_fence()
-                        .is_some_and(|current| fence_has_moved_past(&context.fence, current))
+                    let no_unsettled_or_committed_action = !has_outcome
+                        || client
+                            .ensure_no_unsettled_or_committed_action(&slot.operation_id)
+                            .is_ok();
+                    if no_unsettled_or_committed_action
+                        && view
+                            .task_fence()
+                            .is_some_and(|current| fence_has_moved_past(&context.fence, current))
                     {
                         guard.clear_verified_terminal(&slot.operation_id)?;
                         return Ok(SlotReconciliation::ClearedTerminal {
@@ -253,11 +258,10 @@ pub fn reconcile_active_slot(
                             stale_rejection_feedback: None,
                         });
                     }
-                    if has_action
-                        && view.task_fence() == Some(&context.fence)
+                    let lease_strictly_expired = view.task_fence() == Some(&context.fence)
                         && context.fence.task_status == GameTaskStatusV1::Active
-                        && view.logical_tick() > context.valid_until_tick.0
-                    {
+                        && view.logical_tick() > context.valid_until_tick.0;
+                    if !has_outcome && has_action && lease_strictly_expired {
                         match client.terminate_context(
                             &slot.operation_id,
                             &context.fence,
@@ -286,11 +290,27 @@ pub fn reconcile_active_slot(
                             }
                             None => {}
                         }
+                    } else if has_outcome
+                        && no_unsettled_or_committed_action
+                        && lease_strictly_expired
+                    {
+                        // `:outcome` is already occupied by a canonical rejection and zero
+                        // unsettled/committed `:action` exists; once `logical_tick > valid_until_tick`,
+                        // server `prepare_task_prefix` auto-closes the expired turn on the next prefix.
+                        guard.clear_verified_terminal(&slot.operation_id)?;
+                        return Ok(SlotReconciliation::ClearedTerminal {
+                            slot: Box::new(slot),
+                            reason: TerminalClearReason::LeaseExpired,
+                            observation: Box::new(obs),
+                            stale_rejection_feedback: None,
+                        });
                     }
                 }
             }
             let reason = if has_action && !has_outcome {
                 "rejected action did not release active turn; close with outcome --reason executor_aborted or wait for lease expiry"
+            } else if has_outcome {
+                "rejected outcome did not release active turn; wait for lease expiry before opening a new context"
             } else {
                 "rejected operation did not release active turn; recover original"
             };
@@ -381,10 +401,55 @@ pub fn reconcile_active_slot(
                 }),
             }
         }
+        OperationDisposition::HistoryUnavailable => {
+            // Never auto-clear if any Action original exists: a compacted business
+            // action must remain fail-closed so the caller never duplicates effects.
+            let actionless = !obs.originals.iter().any(|o| o.kind == OriginalKind::Action)
+                && client
+                    .cached_intent(ClientStateKind::Action, &slot.operation_id)?
+                    .is_none();
+            if actionless
+                && let Some(prefix) =
+                    client.cached_intent(ClientStateKind::Prefix, &slot.operation_id)?
+            {
+                let context = prefix_context(&prefix)?;
+                if let Ok(view) = client.public_view() {
+                    if view
+                        .task_fence()
+                        .is_some_and(|current| fence_has_moved_past(&context.fence, current))
+                    {
+                        guard.clear_verified_terminal(&slot.operation_id)?;
+                        return Ok(SlotReconciliation::ClearedTerminal {
+                            slot: Box::new(slot),
+                            reason: TerminalClearReason::FenceSuperseded,
+                            observation: Box::new(obs),
+                            stale_rejection_feedback: None,
+                        });
+                    }
+                    if view.task_fence() == Some(&context.fence)
+                        && context.fence.task_status == GameTaskStatusV1::Active
+                        && view.logical_tick() > context.valid_until_tick.0
+                    {
+                        guard.clear_verified_terminal(&slot.operation_id)?;
+                        return Ok(SlotReconciliation::ClearedTerminal {
+                            slot: Box::new(slot),
+                            reason: TerminalClearReason::LeaseExpired,
+                            observation: Box::new(obs),
+                            stale_rejection_feedback: None,
+                        });
+                    }
+                }
+            }
+            Ok(SlotReconciliation::RecoveryRequired {
+                slot: Box::new(slot),
+                observation: Box::new(obs),
+                reason: "active task slot is unsettled; recover original before opening a new slot"
+                    .into(),
+            })
+        }
         OperationDisposition::Unknown
         | OperationDisposition::Pending
         | OperationDisposition::Received
-        | OperationDisposition::HistoryUnavailable
         | OperationDisposition::Expired
         | OperationDisposition::Vacant => Ok(SlotReconciliation::RecoveryRequired {
             slot: Box::new(slot),

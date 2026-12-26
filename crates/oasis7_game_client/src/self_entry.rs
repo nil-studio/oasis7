@@ -742,16 +742,31 @@ fn open_locked_self_state(
 /// Reads persisted `SelfOwnedState` from `state_dir` without network I/O.
 pub fn load_self_owned_state(state_dir: &Path) -> Result<SelfOwnedState, String> {
     let _seal = machine_seal::load_existing(state_dir)?;
-    let root_dir = private_storage::open_root(state_dir)?;
-    let pin: TrustPinV1 = read_private_json(&root_dir, TRUST_PIN_FILE)?;
-    let state: SelfOwnedState = read_private_json(&root_dir, SELF_STATE_FILE)?;
-    state.validate_against_pin(&pin, false)?;
-    Ok(state)
+    load_and_verify_state(state_dir, false)
 }
 
 fn load_and_verify_state(state_dir: &Path, test_loopback: bool) -> Result<SelfOwnedState, String> {
     let root_dir = private_storage::open_root(state_dir)?;
-    let pin: TrustPinV1 = read_private_json(&root_dir, TRUST_PIN_FILE)?;
+    let pin: TrustPinV1 = match root_dir.symlink_metadata(TRUST_PIN_FILE) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(
+                "action_required: self-entry has not completed; rerun self-entry with original arguments to finish delegation binding"
+                    .into(),
+            );
+        }
+        Err(_) => return Err("self-owned trust pin metadata unavailable".into()),
+        Ok(_) => read_private_json(&root_dir, TRUST_PIN_FILE)?,
+    };
+    match root_dir.symlink_metadata(SELF_STATE_FILE) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(
+                "action_required: self-entry has not completed; rerun self-entry with original arguments to finish delegation binding"
+                    .into(),
+            );
+        }
+        Err(_) => return Err("self-owned state metadata unavailable".into()),
+        Ok(_) => {}
+    }
     let state: SelfOwnedState = read_private_json(&root_dir, SELF_STATE_FILE)?;
     state.validate_against_pin(&pin, test_loopback)?;
     Ok(state)
