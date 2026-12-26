@@ -120,11 +120,7 @@ fn handle_http_connection(
             return;
         }
         bytes.extend_from_slice(&chunk[..count]);
-        if let Some(offset) = bytes.windows(4).position(|b| {
-            b == b"
-
-"
-        }) {
+        if let Some(offset) = bytes.windows(4).position(|b| b == b"\r\n\r\n") {
             let header = String::from_utf8_lossy(&bytes[..offset]);
             let first = header.lines().next().unwrap_or_default();
             let path = first
@@ -246,12 +242,7 @@ fn handle_http_connection(
         other => panic!("unexpected periodic test HTTP path {other}"),
     };
     let header = format!(
-        "HTTP/1.1 200 OK
-Content-Type: application/json
-Content-Length: {}
-Connection: close
-
-",
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         response_body.len()
     );
     let _ = stream.write_all(header.as_bytes());

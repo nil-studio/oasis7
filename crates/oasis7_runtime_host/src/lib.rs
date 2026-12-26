@@ -26,6 +26,8 @@ pub mod harness_authority;
 #[doc(hidden)]
 #[path = "hosted_service_probes_test_support.rs"]
 pub mod hosted_service_probes;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod hosted_service_reconciliation;
 pub mod llm_prompt_profile;
 pub mod llm_request_budget;
 #[cfg(not(target_arch = "wasm32"))]

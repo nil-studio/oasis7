@@ -1106,27 +1106,32 @@ impl crate::viewer::ViewerRuntimeLiveServer {
         Ok(())
     }
 }
+fn into_agent_service_io(
+    op: oasis7_runtime_host::hosted_service_reconciliation::HostedIntentReconcileIo,
+) -> AgentServiceIoOperation {
+    match op {
+        oasis7_runtime_host::hosted_service_reconciliation::HostedIntentReconcileIo::Submit(
+            request,
+        ) => AgentServiceIoOperation::Submit(request),
+        oasis7_runtime_host::hosted_service_reconciliation::HostedIntentReconcileIo::Lookup {
+            request,
+            original,
+        } => AgentServiceIoOperation::Lookup { request, original },
+    }
+}
+
 pub(super) fn original_intent_io(
     correlation: &RequestCorrelation,
     payload: &crate::world_service::WorldServicePayloadV1,
     submit: bool,
 ) -> AgentServiceIoOperation {
-    if submit {
-        AgentServiceIoOperation::Submit(SubmitIntentRequest {
-            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-            correlation: correlation.clone(),
-            deadline_unix_ms: None,
-            signed_payload: payload.clone(),
-        })
-    } else {
-        AgentServiceIoOperation::Lookup {
-            request: LookupIntentRequest {
-                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-                key: correlation.key.clone(),
-            },
-            original: payload.clone(),
-        }
-    }
+    into_agent_service_io(
+        oasis7_runtime_host::hosted_service_reconciliation::original_intent_io(
+            correlation,
+            payload,
+            submit,
+        ),
+    )
 }
 pub(super) fn original_response(
     response: AgentServiceIoResponse,
@@ -1148,10 +1153,9 @@ pub(super) fn original_act_requires_replay(
     response: &IntentResponse<serde_json::Value>,
     original: &RequestCorrelation,
 ) -> Result<bool, String> {
-    response
-        .validate(original)
-        .map_err(|error| error.to_string())?;
-    Ok(matches!(response.outcome, IntentOutcome::Unknown))
+    oasis7_runtime_host::hosted_service_reconciliation::original_act_requires_replay(
+        response, original,
+    )
 }
 
 fn original_settlement_io(
@@ -1161,12 +1165,13 @@ fn original_settlement_io(
     existed: bool,
     replay_authorized: bool,
 ) -> AgentServiceIoOperation {
-    // Existing durable requests first reconcile by Lookup. Only a verified
-    // Unknown authorizes replay; an ActView transition is not that evidence.
-    // Dispatch reservation consumes submit before any completion is applied.
-    original_intent_io(
-        correlation,
-        payload,
-        submit && (!existed || replay_authorized),
+    into_agent_service_io(
+        oasis7_runtime_host::hosted_service_reconciliation::original_settlement_io(
+            correlation,
+            payload,
+            submit,
+            existed,
+            replay_authorized,
+        ),
     )
 }
