@@ -46,6 +46,7 @@ export function AgentContextLite(props) {
   const allRuntimeUnavailable = () =>
     isAgent()
     && (!model().state?.kind || model().state.kind === "unavailable" || model().state.kind === "unknown")
+    && (!model().freshness?.kind || ["unavailable", "unknown", "current"].includes(model().freshness.kind))
     && (!model().activity?.kind || model().activity.kind === "unavailable")
     && allDecisionUnavailable()
     && intent().kind === "unavailable"

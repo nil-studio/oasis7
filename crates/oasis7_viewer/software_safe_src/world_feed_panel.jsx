@@ -183,13 +183,14 @@ function isCoalescableAmbientEvent(event) {
 }
 
 function coalesceConsecutiveAmbientEvents(events, expandRepeats = false) {
+  const metaMap = new WeakMap();
   if (expandRepeats || events.length < 2) {
-    return { rows: events.map((event) => ({ event, repeatCount: 1, firstSeq: event?.event_seq })), collapsedExtra: 0 };
+    return { items: events, metaMap, collapsedExtra: 0 };
   }
-  const rows = [];
+  const groups = [];
   let collapsedExtra = 0;
   for (const event of events) {
-    const prev = rows.at(-1);
+    const prev = groups.at(-1);
     if (
       prev
       && isCoalescableAmbientEvent(prev.event)
@@ -201,10 +202,17 @@ function coalesceConsecutiveAmbientEvents(events, expandRepeats = false) {
       prev.repeatCount += 1;
       collapsedExtra += 1;
     } else {
-      rows.push({ event, repeatCount: 1, firstSeq: event?.event_seq });
+      groups.push({ event, repeatCount: 1, firstSeq: event?.event_seq });
     }
   }
-  return { rows, collapsedExtra };
+  const items = [];
+  for (const g of groups) {
+    items.push(g.event);
+    if (g.event && typeof g.event === "object") {
+      metaMap.set(g.event, { repeatCount: g.repeatCount, firstSeq: g.firstSeq });
+    }
+  }
+  return { items, metaMap, collapsedExtra };
 }
 
 function eventLogicalTick(event) {
@@ -237,9 +245,9 @@ function WorldFeedPanel(props) {
     return presentationEvents();
   };
   const coalescedModel = () => coalesceConsecutiveAmbientEvents(filteredEvents(), expandRepeats());
-  const visibleRows = () => {
-    const rows = coalescedModel().rows;
-    return newestFirst() ? [...rows].reverse() : rows;
+  const visibleEvents = () => {
+    const items = coalescedModel().items;
+    return newestFirst() ? [...items].reverse() : items;
   };
   const sectorPulseList = () => {
     const propVal = typeof props.sectorSupplyIndex === "function" ? props.sectorSupplyIndex() : props.sectorSupplyIndex;
@@ -446,16 +454,17 @@ function WorldFeedPanel(props) {
             data-world-feed-events="true"
           >
             <Show
-              when={visibleRows().length > 0}
+              when={visibleEvents().length > 0}
               fallback={(
                 <div class="world-feed__empty" data-world-feed-filter-empty="true">
                   {translate(locale(), "该分类下暂无世界动态。", "No world activity in this category.")}
                 </div>
               )}
             >
-              <For each={visibleRows()}>
-                {(row) => {
-                  const event = () => row.event;
+              <For each={visibleEvents()}>
+                {(rawEvent) => {
+                  const event = () => rawEvent;
+                  const repeatMeta = () => coalescedModel().metaMap.get(rawEvent) || { repeatCount: 1, firstSeq: rawEvent?.event_seq };
                   const tickVal = () => eventLogicalTick(event());
                   const moduleEntity = () => props.resolveModuleVisualEntity?.(event()) || null;
                   const anchorTarget = () => (moduleEntity() ? null : (props.resolveAnchorEntity?.(event()) || null));
@@ -472,9 +481,9 @@ function WorldFeedPanel(props) {
                       <div class="event-card__header world-feed__event-header">
                         <div class="event-card__title">{event().summary}</div>
                         <div class="world-feed__event-badges">
-                          <Show when={row.repeatCount > 1}>
+                          <Show when={repeatMeta().repeatCount > 1}>
                             <span class="badge badge--diagnostic" data-testid="world-feed-coalesced-badge">
-                              {`×${row.repeatCount} (#${row.firstSeq}–#${event().event_seq})`}
+                              {`×${repeatMeta().repeatCount} (#${repeatMeta().firstSeq}–#${event().event_seq})`}
                             </span>
                           </Show>
                           <Show when={tickVal() !== null}>

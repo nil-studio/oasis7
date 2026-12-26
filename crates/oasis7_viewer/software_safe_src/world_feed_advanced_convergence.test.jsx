@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSignal } from "solid-js";
+import { AgentContextLite } from "./agent_context_lite.jsx";
 import { WorldFeedSurface } from "./world_feed_integration.jsx";
 
 describe("World Feed & Command Advanced/Diagnostics convergence", () => {
@@ -230,5 +232,57 @@ describe("World Feed & Command Advanced/Diagnostics convergence", () => {
     expect(modDetails).toHaveTextContent("Basin Central Foundry");
     expect(modDetails).toHaveTextContent("x=35.5 km");
     expect(modDetails).not.toHaveTextContent("Anchor unavailable");
+  });
+
+  it("preserves DOM node identity across reactive feed refreshes and keeps caution freshness visible in AgentContextLite", () => {
+    const translate = (_loc, _zh, en) => en;
+    const [rev, setRev] = createSignal(0);
+    const ev1 = { event_seq: 10, kind: "resource_transfer", summary: "Alloy convoy staged", detail: "", receipt_ref: "rcpt-10" };
+    const ev2 = { event_seq: 11, kind: "resource_change", summary: "Depot stock updated", detail: "", receipt_ref: null };
+    const mockCore = {
+      state: {
+        worldFeed: { status: "ready", worldId: "w-1", reorgEpoch: "1", events: [ev1] },
+        snapshot: { model: {}, player_gameplay: {} },
+      },
+      entityCollections: () => ({ locations: [], agents: [], moduleVisualEntities: [], spatialCrises: [], siteBeacons: [] }),
+    };
+    const feedView = render(() => (
+      <WorldFeedSurface core={mockCore} locale={() => "en"} tr={translate} observeState={() => rev()} />
+    ));
+    const linkBefore = feedView.container.querySelector('[data-world-feed-receipt-ref="rcpt-10"]');
+    expect(linkBefore).not.toBeNull();
+    linkBefore.focus();
+    expect(document.activeElement).toBe(linkBefore);
+
+    // Append new event and bump revision -> existing ev1 article & focused receipt link stay mounted
+    mockCore.state.worldFeed = { ...mockCore.state.worldFeed, events: [ev1, ev2] };
+    setRev(1);
+    const linkAfter = feedView.container.querySelector('[data-world-feed-receipt-ref="rcpt-10"]');
+    expect(linkAfter).toBe(linkBefore);
+    expect(document.activeElement).toBe(linkBefore);
+    cleanup();
+
+    // Caution freshness (stale/reconnecting/gap/reorg) must NOT be collapsed as all-unavailable
+    const staleView = render(() => (
+      <AgentContextLite
+        locale="en"
+        model={{
+          kind: "agent",
+          identity: { id: "agent-0", name: "Atlas" },
+          state: { kind: "unavailable", label: "Unavailable" },
+          freshness: { kind: "stale", label: "Stale" },
+          activity: { kind: "unavailable", surface: { status: "unavailable" } },
+          objective: { state: "unavailable", value: null },
+          nextMove: { state: "unavailable", value: null },
+          blocker: { state: "unavailable", value: null },
+          playerLeverage: { state: "unavailable", value: null },
+          intent: { kind: "unavailable" },
+          feedback: { kind: "none", state: "none" },
+        }}
+      />
+    ));
+    const region = within(staleView.container).getByRole("region", { name: "Agent Context" });
+    expect(region).not.toHaveAttribute("data-agent-context-all-unavailable");
+    expect(within(region).getByText("Stale")).toBeInTheDocument();
   });
 });
