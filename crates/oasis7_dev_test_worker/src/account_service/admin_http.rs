@@ -421,7 +421,7 @@ pub(super) async fn handle(
                 // An Access login redirect may still be a cross-site navigation.
                 // Keep the denial and offer a fresh, user-initiated same-origin GET.
                 Err("origin_denied")
-                    if hdr(&req, "Sec-Fetch-Mode")?.as_deref() == Some("navigate") =>
+                    if hdr(&req, "Accept")?.is_some_and(|a| a.contains("text/html")) =>
                 {
                     let page = Response::from_html(
                         r#"<!doctype html><meta charset="utf-8"><title>Oasis7</title>

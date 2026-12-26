@@ -67,7 +67,7 @@ test('online account directory cutover, Access JWS + CSRF boundary, and sealed v
     // Native navigation POSTs suppress Origin under no-referrer, unlike dispatchFetch.
     assert.equal(preGet.headers.get('Referrer-Policy'), 'same-origin');
     const returned = await mf.dispatchFetch(`${origin}/accounts/admin`, {headers: {
-      'Cf-Access-Jwt-Assertion': jwt, 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate',
+      'Cf-Access-Jwt-Assertion': jwt, 'Sec-Fetch-Site': 'cross-site', Accept: 'text/html,application/xhtml+xml',
     }});
     assert.equal(returned.status, 403);
     const landing = await returned.text();
