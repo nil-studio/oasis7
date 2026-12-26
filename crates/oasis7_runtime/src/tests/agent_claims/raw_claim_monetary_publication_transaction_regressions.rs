@@ -241,7 +241,9 @@ fn raw_validation_priority_is_exact() {
     if let DomainEvent::AgentClaimUpkeepSettled { charged_epochs, .. } = &mut changed {
         *charged_epochs = u64::MAX;
     }
-    natural(world.clone(), changed, "upkeep overflow");
+    // The widened u128 upkeep amount fits this large epoch count; the stale
+    // receipt amount must still be rejected before any funding or state mutation.
+    natural(world.clone(), changed, "upkeep mismatch");
     let mut changed = event;
     if let DomainEvent::AgentClaimUpkeepSettled { amount, .. } = &mut changed {
         *amount += 1;
