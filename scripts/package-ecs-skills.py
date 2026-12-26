@@ -183,6 +183,45 @@ def strip_nginx_comments(text):
     return "".join(out)
 
 
+def managed_server_scope(raw_outer, include_path):
+    targets = {str(include_path)}
+    with contextlib.suppress(OSError):
+        targets.add(str(include_path.resolve()))
+    inc_re = re.compile(r"(?:^|[;\s{])include\s+(?:" + "|".join(re.escape(t) for t in sorted(targets)) + r")\s*;")
+    outer = strip_nginx_comments(raw_outer)
+    blocks, index, length = [], 0, len(outer)
+    while index < length:
+        match = re.search(r"\bserver\s*\{", outer[index:])
+        if not match:
+            break
+        brace = index + match.end() - 1
+        depth, cursor, quote, escaped = 1, brace + 1, None, False
+        while cursor < length and depth > 0:
+            ch = outer[cursor]
+            if quote:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == quote:
+                    quote = None
+            elif ch in ("'", '"'):
+                quote = ch
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            cursor += 1
+        block = outer[index + match.start():cursor]
+        if inc_re.search(block):
+            blocks.append(block)
+        index = cursor
+    if blocks:
+        return "\n".join(blocks)
+    sections = re.split(r"(?m)^# configuration file .+:\s*$", raw_outer)
+    return "\n".join(s for s in (strip_nginx_comments(part) for part in sections) if inc_re.search(s))
+
+
 def resolve_ops_logs_routing(pid, nginx_dump, include_path):
     raw = Path(f"/proc/{pid}/cmdline").read_bytes()
     tokens = [part.decode("utf-8", errors="surrogateescape") for part in raw.rstrip(b"\0").split(b"\0")] if raw else []
@@ -223,9 +262,11 @@ def resolve_ops_logs_routing(pid, nginx_dump, include_path):
         raise ValueError("running launcher --viewer-host must bind numeric loopback (127.0.0.1 or ::1)")
     upstream = validated_ops_logs_upstream(f"http://{loopback_host}:{port}")
     probe_addr = (connect_host, port)
-    outer = strip_nginx_comments(strip_managed_nginx_file(nginx_dump, include_path))
-    has_sources = bool(re.search(r"\blocation\s*=\s*" + re.escape(OPS_LOG_SOURCES_URL) + r"(?=\s|\{)", outer))
-    has_download = bool(re.search(r"\blocation\s*=\s*" + re.escape(OPS_LOG_DOWNLOAD_URL) + r"(?=\s|\{)", outer))
+    raw_outer = strip_managed_nginx_file(nginx_dump, include_path)
+    outer = strip_nginx_comments(raw_outer)
+    server_scope = managed_server_scope(raw_outer, include_path)
+    has_sources = bool(re.search(r"\blocation\s*=\s*" + re.escape(OPS_LOG_SOURCES_URL) + r"(?=\s|\{)", server_scope))
+    has_download = bool(re.search(r"\blocation\s*=\s*" + re.escape(OPS_LOG_DOWNLOAD_URL) + r"(?=\s|\{)", server_scope))
     if has_sources != has_download:
         raise ValueError("outer nginx config defines only one /api/ops/logs/* route; remove partial manual location")
     if has_sources and has_download:

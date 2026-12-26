@@ -2005,6 +2005,15 @@ class SkillReleaseTests(unittest.TestCase):
             self.assertEqual(ecs.skills.resolve_ops_logs_routing("321", outer_manual, include),
                              {"upstream": None, "req_zone": False, "conn_zone": False,
                               "verify_public": True, "probe_addr": ("127.0.0.1", 4173)})
+            unrelated_vhost = (
+                "server {\n"
+                "  server_name other.invalid;\n"
+                "  location = /api/ops/logs/sources { return 404; }\n"
+                "}\n"
+                f"server {{ server_name game.invalid; include {include}; }}\n"
+            )
+            self.assertEqual(ecs.skills.resolve_ops_logs_routing("321", unrelated_vhost, include)["upstream"],
+                             "http://127.0.0.1:4173")
             partial_outer = f"server {{ include {include}; location = /api/ops/logs/sources {{ return 404; }} }}\n"
             with self.assertRaisesRegex(ValueError, "only one /api/ops/logs"):
                 ecs.skills.resolve_ops_logs_routing("321", partial_outer, include)
