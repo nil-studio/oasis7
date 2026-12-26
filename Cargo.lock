@@ -5837,7 +5837,6 @@ dependencies = [
  "rustls 0.23.46 (registry+https://github.com/rust-lang/crates.io-index)",
  "serde",
  "serde_cbor_2",
- "serde_ignored",
  "serde_json",
  "sha2 0.11.0",
  "tokio",
@@ -5848,8 +5847,6 @@ dependencies = [
  "unicode-normalization",
  "url",
  "webpki-roots",
- "windows-sys 0.61.2",
- "zeroize",
 ]
 
 [[package]]
@@ -5862,7 +5859,6 @@ dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.4",
  "hex",
- "hickory-resolver",
  "hyper-rustls",
  "idna",
  "indexmap",
@@ -5920,8 +5916,6 @@ dependencies = [
  "unicode-normalization",
  "url",
  "uuid",
- "webpki-roots",
- "windows-sys 0.61.2",
  "zeroize",
 ]
 
@@ -6020,7 +6014,6 @@ dependencies = [
  "blake3",
  "ed25519-dalek",
  "hex",
- "hmac 0.13.0",
  "oasis7_bft_protocol",
  "oasis7_cas",
  "oasis7_consensus_membership",
@@ -6032,7 +6025,6 @@ dependencies = [
  "serde",
  "serde_cbor_2",
  "serde_json",
- "sha2 0.11.0",
 ]
 
 [[package]]
@@ -6147,13 +6139,11 @@ dependencies = [
 name = "oasis7_distfs_feedback"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "ed25519-dalek",
  "hex",
  "oasis7_cas",
  "oasis7_proto",
  "serde",
- "serde_cbor_2",
  "serde_json",
 ]
 
@@ -6225,7 +6215,6 @@ name = "oasis7_executable_image"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "libc",
 ]
 
 [[package]]
@@ -6339,7 +6328,6 @@ dependencies = [
 name = "oasis7_game_client_formal"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "blake3",
  "ed25519-dalek",
  "getrandom 0.4.4",
@@ -6357,11 +6345,7 @@ dependencies = [
  "rustls 0.23.46 (registry+https://github.com/rust-lang/crates.io-index)",
  "serde",
  "serde_cbor_2",
- "serde_ignored",
  "serde_json",
- "sha2 0.10.9",
- "tracing",
- "url",
  "zeroize",
 ]
 
@@ -6529,7 +6513,6 @@ dependencies = [
 name = "oasis7_net_core"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "bs58",
  "ed25519-dalek",
  "hex",
@@ -6537,8 +6520,6 @@ dependencies = [
  "oasis7_wasm_abi",
  "serde",
  "serde_cbor_2",
- "serde_json",
- "tracing",
 ]
 
 [[package]]
@@ -6600,7 +6581,6 @@ dependencies = [
 name = "oasis7_node_replication"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "ed25519-dalek",
  "getrandom 0.4.4",
  "hex",
@@ -6614,7 +6594,6 @@ dependencies = [
  "serde",
  "serde_cbor_2",
  "serde_json",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6635,7 +6614,6 @@ dependencies = [
  "serde",
  "serde_cbor_2",
  "serde_json",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6778,7 +6756,6 @@ dependencies = [
  "cap-std",
  "ed25519-dalek",
  "hex",
- "hmac 0.13.0",
  "libc",
  "oasis7_agent_api",
  "oasis7_bft_protocol",
@@ -7083,7 +7060,6 @@ dependencies = [
  "oasis7_world_incremental_runtime",
  "oasis7_world_state",
  "serde",
- "serde_cbor_2",
  "serde_json",
 ]
 
@@ -7210,7 +7186,6 @@ dependencies = [
  "serde_cbor_2",
  "serde_json",
  "sha2 0.11.0",
- "unicode-normalization",
 ]
 
 [[package]]
@@ -7242,7 +7217,6 @@ dependencies = [
  "hex",
  "oasis7_agent_api",
  "oasis7_client_api",
- "oasis7_domain_types",
  "oasis7_formal_protocol",
  "oasis7_proto",
  "oasis7_wasm_abi",

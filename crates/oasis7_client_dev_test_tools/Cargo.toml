@@ -6,15 +6,11 @@ license.workspace = true
 
 [dependencies]
 oasis7_game_client = { path = "../oasis7_game_client" }
-oasis7_client_storage = { path = "../oasis7_client_storage" }
-oasis7_client_api = { path = "../oasis7_client_api" }
-oasis7_agent_api = { path = "../oasis7_agent_api" }
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
 base64 = "0.22"
 getrandom = "0.4"
-ed25519-dalek = "3"
 zeroize = "1"
 blake3 = "1"
 url = "2"
@@ -22,6 +18,12 @@ url = "2"
 [target.'cfg(unix)'.dependencies]
 oasis7_custody_core = { path = "../oasis7_custody_core" }
 libc = "0.2"
+
+[dev-dependencies]
+oasis7_client_storage = { path = "../oasis7_client_storage" }
+oasis7_client_api = { path = "../oasis7_client_api" }
+oasis7_agent_api = { path = "../oasis7_agent_api" }
+ed25519-dalek = "3"
 
 [lints]
 workspace = true

@@ -5,7 +5,6 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
-oasis7_cas = { path = "../oasis7_cas" }
 oasis7_world_state = { path = "../oasis7_world_state" }
 oasis7_world_projection = { path = "../oasis7_world_projection" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
@@ -35,6 +34,7 @@ cap-std = "4"
 oasis7_simulator = { path = "../oasis7_simulator", default-features = false }
 
 [dev-dependencies]
+oasis7_cas = { path = "../oasis7_cas" }
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support"] }
 

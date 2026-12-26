@@ -12,22 +12,15 @@ oasis7_agent_api = { path = "../oasis7_agent_api" }
 oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
 oasis7_bft_protocol = { path = "../oasis7_bft_protocol" }
 oasis7_proto = { path = "../oasis7_proto" }
-serde_ignored = "0.1"
 serde.workspace = true
 serde_json.workspace = true
 serde_cbor.workspace = true
 hex.workspace = true
-base64 = "0.22"
 getrandom = "0.4"
 ed25519-dalek = "3"
 reqwest = { workspace = true, features = ["blocking", "json", "rustls"] }
 zeroize = "1"
-sha2 = "0.10"
 blake3 = "1"
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-url = "2"
-tracing = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

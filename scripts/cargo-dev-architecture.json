@@ -3563,7 +3563,7 @@
     },
     {
       "key": "world-state",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state",
@@ -3732,7 +3732,7 @@
     },
     {
       "key": "world-projection",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_projection",
@@ -3866,7 +3866,7 @@
     },
     {
       "key": "runtime",
-      "upstream": "doc/world-runtime/design.md#\u5b9e\u73b0\u8fb9\u754c\u4e0e\u5171\u4eab\u503c\u6240\u6709\u6743",
+      "upstream": "doc/world-runtime/design.md#实现边界与共享值所有权",
       "roots": [
         {
           "name": "oasis7_runtime",
@@ -4030,7 +4030,7 @@
     },
     {
       "key": "launcher-backend",
-      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+      "upstream": "doc/world-runtime/design.md#1-设计定位",
       "roots": [
         {
           "name": "oasis7_launcher_backend",
@@ -4128,7 +4128,7 @@
     },
     {
       "key": "protocol-tools",
-      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+      "upstream": "doc/world-runtime/design.md#1-设计定位",
       "roots": [
         {
           "name": "oasis7_protocol_tools",
@@ -4214,7 +4214,7 @@
           "default_features": false,
           "features": [],
           "purpose": "signed Runtime interoperability",
-          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+          "upstream": "doc/world-runtime/design.md#1-设计定位",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -4237,7 +4237,7 @@
           "default_features": false,
           "features": [],
           "purpose": "native consensus payload signature interoperability",
-          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+          "upstream": "doc/world-runtime/design.md#1-设计定位",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -7339,7 +7339,7 @@
     },
     {
       "key": "world-state-control",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_control",
@@ -7983,7 +7983,7 @@
     },
     {
       "key": "world-state-records",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state_records",
@@ -8621,6 +8621,12 @@
         },
         {
           "name": "oasis7_node_types"
+        },
+        {
+          "name": "tracing"
+        },
+        {
+          "name": "log"
         }
       ],
       "allows": [
@@ -8781,6 +8787,12 @@
         },
         {
           "name": "oasis7_node_types"
+        },
+        {
+          "name": "oasis7_wasm_router"
+        },
+        {
+          "name": "regex"
         }
       ],
       "kinds": [
@@ -9256,6 +9268,57 @@
         "normal",
         "build",
         "dev"
+      ]
+    },
+    {
+      "key": "runtime-kernel-router-production-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_runtime_kernel",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_wasm_router"
+        },
+        {
+          "name": "regex"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        }
+      ],
+      "allows": [
+        "oasis7_runtime_kernel normal/build closure never depends on oasis7_wasm_router or regex; dev-dependency retained solely for legacy_action_abi_tests label parity oracle (#11068)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight"
       ]
     }
   ],

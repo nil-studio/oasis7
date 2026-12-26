@@ -19,7 +19,6 @@ oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support", optional = true }
 hex = "0.4"
 serde_json = "=1.0.157"
-serde_cbor = { package = "serde_cbor_2", version = "0.13", features = ["unsealed_read_write"] }
 blake3 = "1"
 
 [features]

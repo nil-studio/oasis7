@@ -15,9 +15,7 @@ oasis7_client_api = { path = "../oasis7_client_api" }
 oasis7_proto = { path = "../oasis7_proto" }
 oasis7_domain_types = { path = "../oasis7_domain_types" }
 oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
-oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_wasm_materializer = { path = "../oasis7_wasm_materializer" }
-oasis7_wasm_router = { path = "../oasis7_wasm_router" }
 oasis7_wasm_store = { path = "../oasis7_wasm_store" }
 hex = "0.4"
 sha2 = "0.11"
@@ -26,6 +24,10 @@ serde_cbor = { package = "serde_cbor_2", version = "0.13" }
 blake3 = "1"
 ed25519-dalek = { version = "3", features = ["rand_core"] }
 hmac = "0.13"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
+oasis7_wasm_router = { path = "../oasis7_wasm_router" }
 
 [package.metadata.ci]
 schema_version = 1
