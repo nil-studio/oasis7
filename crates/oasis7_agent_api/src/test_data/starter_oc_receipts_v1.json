@@ -1,0 +1,35 @@
+[
+  {
+    "claim": {
+      "agent_id": "agent",
+      "player_id": "owner",
+      "public_key": "d54207da194977dcf46adbfec2bc2e75b52d5a8a42184fedfdc00024f0e3e8da",
+      "amount": "100000000",
+      "claimed_at": 7,
+      "source_treasury_bucket_id": "ecosystem_pool"
+    },
+    "events": []
+  },
+  {
+    "claim": {
+      "agent_id": "agent",
+      "player_id": "owner",
+      "public_key": "d54207da194977dcf46adbfec2bc2e75b52d5a8a42184fedfdc00024f0e3e8da",
+      "amount": "18446744073709551616",
+      "claimed_at": 7,
+      "source_treasury_bucket_id": "ecosystem_pool"
+    },
+    "events": []
+  },
+  {
+    "claim": {
+      "agent_id": "agent",
+      "player_id": "owner",
+      "public_key": "d54207da194977dcf46adbfec2bc2e75b52d5a8a42184fedfdc00024f0e3e8da",
+      "amount": "340282366920938463463374607431768211455",
+      "claimed_at": 7,
+      "source_treasury_bucket_id": "ecosystem_pool"
+    },
+    "events": []
+  }
+]
