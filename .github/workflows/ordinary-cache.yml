@@ -4,6 +4,10 @@ on:
     branches: [main]
   schedule:
     - cron: '9,39 * * * *'
+  workflow_run:
+    workflows: ["Rust dependency cache"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -11,7 +15,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: ordinary-workspace-production-main
+  group: ${{ github.event_name == 'workflow_run' && 'ordinary-post-rust-cache-maintenance-main' || 'ordinary-workspace-production-main' }}
   cancel-in-progress: false
 
 cache-mode: read
@@ -35,7 +39,7 @@ env:
 jobs:
   oasis7-test-build-trusted:
     cache-mode: write
-    if: github.ref == 'refs/heads/main' && github.workflow_sha == github.sha
+    if: github.event_name != 'workflow_run' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha
     runs-on: ubuntu-24.04
     outputs:
       decision: ${{ steps.probe.outputs.decision }}
@@ -195,8 +199,15 @@ jobs:
   cache-maintenance:
     needs: oasis7-test-build-trusted
     if: >-
+      always() && !cancelled() &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-      needs.oasis7-test-build-trusted.outputs.retry_artifact != ''
+      ((github.event_name != 'workflow_run' && needs.oasis7-test-build-trusted.result == 'success' &&
+        needs.oasis7-test-build-trusted.outputs.retry_artifact != '') ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion != 'cancelled' &&
+        github.event.workflow_run.conclusion != 'skipped'))
     cache-mode: none
     permissions:
       contents: read
@@ -211,6 +222,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Recover using protected main snapshots
         id: recover
@@ -238,7 +250,7 @@ jobs:
   alert:
     needs: [oasis7-test-build-trusted, ordinary-cache-retry]
     if: >-
-      always() && !cancelled() &&
+      always() && !cancelled() && github.event_name != 'workflow_run' &&
       (needs.oasis7-test-build-trusted.result != 'success' ||
        (needs.oasis7-test-build-trusted.outputs.decision != 'present' && needs.oasis7-test-build-trusted.outputs.decision != 'deferred' &&
         needs.oasis7-test-build-trusted.outputs.cache_confirmed != 'true' && needs.ordinary-cache-retry.outputs.confirmed != 'true'))
