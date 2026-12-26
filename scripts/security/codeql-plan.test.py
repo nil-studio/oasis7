@@ -1492,6 +1492,32 @@ class PlannerTests(unittest.TestCase):
         maintenance = self.run_plan(event='schedule', full=True)
         self.assertEqual(len(maintenance['selected_units']), 4)
 
+    def test_hybrid_receipt_fixture_is_exact_and_preserves_other_consumers(self):
+        root = 'crates/oasis7_agent_api/'
+        path = root + 'src/test_data/starter_oc_receipts_v1.json'
+        self.write(root + 'Cargo.toml', '[package]\nname="oasis7_agent_api"\nversion="0.1.0"\n')
+        self.write(root + 'protocol_codegen/package.json', '{"name":"codegen"}\n')
+        self.base = self.commit()
+        self.write(path, '[]')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], ['rust-repo'])
+        self.write('scripts/reader.py', f'PATH = "{path}"\n')
+        self.base = self.commit()
+        self.write(path, '[{}]')
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], ['python-repo', 'rust-repo'])
+        self.base = self.git('rev-parse', 'HEAD')
+        (self.root / path).unlink()
+        self.commit()
+        self.assertEqual(self.run_plan()['selected_units'], ['python-repo', 'rust-repo'])
+        self.base = self.git('rev-parse', 'HEAD')
+        sibling = root + 'src/test_data/unregistered.json'
+        self.write(sibling, '[]')
+        self.commit()
+        for full in (False, True):
+            with self.assertRaisesRegex(ValueError, 'unregistered input: ' + re.escape(sibling)):
+                self.run_plan(full=full)
+
     def test_hybrid_crate_root_fixtures_and_managed_assets_preserve_cross_language_and_fail_closed_boundaries(self):
         self.write('crates/oasis7_agent_api/Cargo.toml', '[package]\nname="oasis7_agent_api"\nversion="0.1.0"\n')
         self.write('crates/oasis7_agent_api/protocol_codegen/package.json', '{"name":"codegen"}\n')
