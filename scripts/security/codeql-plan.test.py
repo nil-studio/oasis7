@@ -161,6 +161,41 @@ class PlannerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'unregistered input: ' + re.escape(path)):
                     self.run_plan()
 
+    def test_institution_migration_manifest_routes_exact_rust_fixture(self):
+        prefix = 'crates/oasis7_runtime/tests/fixtures/world_runtime/'
+        path = prefix + 'institution-migration-v1/manifest.json'
+        # A different Python manifest shares the basename on the real tree.
+        self.write('scripts/package.py', 'PATH = "release/manifest.json"\n')
+        self.write('crates/oasis7_runtime/Cargo.toml', '[package]\nname="oasis7_runtime"\nversion="0.1.0"\n')
+        self.base = self.commit()
+        for value in ('{"version": 1}', '{"version": 2}', None):
+            with self.subTest(value=value):
+                self.base = self.git('rev-parse', 'HEAD')
+                if value is None:
+                    (self.root / path).unlink()
+                else:
+                    self.write(path, value)
+                self.commit()
+                result = self.run_plan()
+                self.assertEqual(result['completeness']['diff_paths'], [path])
+                self.assertEqual(result['candidate_units'], ['rust-repo'])
+                self.assertEqual(result['selected_units'], ['rust-repo'])
+                self.assertEqual(result['reasons']['rust-repo'], [path])
+                self.assertEqual(self.run_plan(batch_modes='{}')['selected_units'], [])
+
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write(prefix + 'other/manifest.json', '{}')
+        self.commit()
+        for full in (False, True):
+            with self.assertRaisesRegex(ValueError, 'unregistered input: ' + re.escape(prefix + 'other/manifest.json')):
+                self.run_plan(full=full)
+        (self.root / (prefix + 'other/manifest.json')).unlink()
+        self.base = self.commit()
+        (self.root / path).symlink_to('other.json')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'symbolic link'):
+            self.run_plan()
+
     def test_rust_crate_test_fixture_boundaries_stay_fail_closed(self):
         self.write('crates/oasis7_runtime_host/Cargo.toml', '[package]\nname="oasis7_runtime_host"\nversion="0.1.0"\n')
         self.write('crates/oasis7_hybrid/Cargo.toml', '[package]\nname="oasis7_hybrid"\nversion="0.1.0"\n')
