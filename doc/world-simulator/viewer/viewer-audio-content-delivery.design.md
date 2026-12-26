@@ -130,6 +130,17 @@ E01～E03 是本地表现分类，不是 Runtime 事件、wire 枚举或新的�
 
 S00～S02 只有一个内容版本，不按中文/英文复制声波；相应设置文案有双语正文。实际生成器由 Viewer owner 放入原构建输入，版本修改同时更新本表与监听者；未经审阅不以本地系统提示音或第三方网址代替。
 
+<a id="audio-phase4-observatory-microcues-and-origin-pref"></a>
+### 6.3 工业观测台离散微音效扩展（`S03–S05`）与同源本地开关记忆（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34; O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；承接 [REQ-AGENT-SURFACE-006][r18] 与 [REQ-AGENT-SURFACE-001][r19]，接收 gameplay [`§7.12`](../../game/gameplay/gameplay-top-level-design.design.md#wave-d0-progressive-disclosure-and-pitstop-contracts)。在严守 §4–§5 **默认关闭、零持续 BGM、重连/回放零补播洪泛、5 秒滚动窗口至多 `2` 次限流及 §9.1 静音 100% 信息等价** 不变量的前提下，定义 v2 离散听觉仪式感增强目标合同：
+
+1. **新增三组零外部资源下载（`0 KiB`）的本地 Web Audio 低通滤波合成微音效（均 `< 480 ms`）**：
+   - `S03 / v2`（战报落戳 / 实时 `OutcomeDispatchV1` 结算到达）：`523.25 Hz -> 659.25 Hz` 双音柔和低通包络（`320 ms`），仅在当前已开启声音的前台会话收到本人新实时结算战报（或重入后单次显式拆封 `HarvestUnpackHeaderV1`）时触发 `1` 次；
+   - `S04 / v2`（深勘富矿揭晓 / 护航里程碑达成）：`587.33 Hz + 880 Hz` 纯五度短泛音（`380 ms`），仅绑定本人新确认的 `SubsurfacePocketRevealed` 或所属微仓新跨过 `10 / 25 / 50` 阶梯事件；
+   - `S05 / v2`（空间风暴进入 `Forecast` 预警窗）：`330 Hz` 带通滤波双短脉冲（`360 ms`），仅在本人受控站点/探针覆盖区首次进入 `[forecast_tick, active_from_tick)` 时提示一次。
+2. **同源浏览器偏好轻量记忆（对标语言偏好存储边界）**：允许在用户显式手势开启/调整音量后，仅将不含任何账号 ID、世界 ID 或密钥的纯本地布尔期望与整数音量 `{ cues_opt_in: bool, volume_pct: 0..=100 }` 写入同源 `localStorage`（消除每次刷新页面都被迫重开声音的挫败感）；受浏览器自动播放策略限制，刷新后在首次用户交互手势前音频状态机优雅停留在 `暂停（待手势激活）` 态且绝不阻塞画面或弹模态框，在公共/共享设备执行“断开并忘记”时同步清除该本地键。
+
 <a id="audio-settings-lifecycle"></a>
 ## 7. 设置、状态与持久化
 

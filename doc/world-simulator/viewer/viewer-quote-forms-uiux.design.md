@@ -59,6 +59,16 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 > - **默认实现分类与具体稿表示：** 下方 `R-QUOTE-01`–`R-QUOTE-10` 在固定源码中的实现分类均为 `conditional_current`，所列主图稿均为 `normal_frame`（仅代表性结果，非全部状态穷举）。
 > - **输入字段必填提示边界：** 各表“业务提示/当前差异”中的必填标注均为业务/视觉提示；视觉必填提示不宣称源码已有 HTML `required` 属性。
 
+<a id="quote-progressive-disclosure-tiers"></a>
+### 6.0 里程碑驱动的报价单四阶渐进披露边界（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51; O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64；承接 [REQ-FIRST-INDUSTRIAL-003][r1] 与 [REQ-AGENT-SURFACE-002][r13]，对齐 [`Viewer §8.8 四阶渐进披露矩阵`](viewer-gameplay-release-experience-overhaul.design.md#viewer-tier0-to-tier3-progressive-disclosure)。为避免新玩家在首局 15 分钟内直接面对 10 张后端调试风格的原始参数表单，正式玩家默认视图按权威玩法里程碑分阶暴露 `R-QUOTE-01`–`R-QUOTE-10`（开启 `Expert / Full Audit` 审计开关时仍可全量直达）：
+
+- **`Tier 0`（首锭生存期）默认隐藏**：仅呈现内联三档首产批量报价；`R-QUOTE-07`（`War=Defer` 禁用宣战预览）、`R-QUOTE-08`（未开放提交的投票预览）与 `R-QUOTE-01`（旧 simulator `compoundMassG` 净值不增长路径）从主操作坞收起至只读规则/诊断二级区。
+- **`Tier 1`（常驻方针与深勘期）预填解锁**：开放 `R-QUOTE-03`、`R-QUOTE-04`、`R-QUOTE-06`，默认带入当前选中工厂、站点与区块上下文，免除手填裸 `chunk x/y/z` 整数。
+- **`Tier 2`（多站接力与区域契约期）路线点选解锁**：持有 `>= 2` 处受权站点/账本或建立接力边缘后开放 `R-QUOTE-02`、`R-QUOTE-05`、`R-QUOTE-09`，其中 `R-QUOTE-05` 优先提供受权站点与可达路线下拉/点选包装，原始逗号分隔 `ordered route IDs` 文本框退居高级展开项。
+- **`Tier 3`（成熟制度与模块验证期）专柜收纳**：开放 `R-QUOTE-10` 并与 *Charter Hall* 审计面板联动；所有阶层均服从阻塞自动提权（`attention_elevation`）与原请求未知优先核对不变量。
+
 <a id="r-quote-01"></a>
 ### R-QUOTE-01 精炼报价与 preflight
 
