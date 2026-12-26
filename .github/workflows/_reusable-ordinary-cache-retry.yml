@@ -60,7 +60,35 @@ jobs:
           CACHE_INVENTORY_TOKEN: ${{ github.token }}
           EXPECTED_DIGEST: ${{ inputs.digest }}
         run: |
-          python3 scripts/ci-workspace-cache.py retry --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" --key "$CACHE_KEY"
+          report="$RUNNER_TEMP/ordinary-cache-retry-report.json"
+          python3 scripts/ci-workspace-cache.py retry --scope ordinary \
+            --cache "$RUNNER_TEMP/ordinary-workspace-cache" --key "$CACHE_KEY" --report "$report"
+          python3 - "$report" "$GITHUB_OUTPUT" <<'PY'
+          import json, pathlib, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if data.get("save") is True:
+              sys.exit(0)
+          capacity_reasons = {
+              "dependency rotation headroom",
+              "repository cache capacity gap",
+              "ordinary main family rotation budget",
+              "ordinary workspace headroom",
+          }
+          reason = data.get("reason")
+          if data.get("inventory_complete") is True and data.get("capacity_allowed") is False:
+              if reason == "existing immutable key":
+                  sys.exit(0)
+              if reason in capacity_reasons:
+                  print(
+                      f"::warning::Ordinary workspace cache save skipped after maintenance ({reason}); "
+                      "preserving build and test result"
+                  )
+                  with open(sys.argv[2], "a", encoding="utf-8") as handle:
+                      handle.write("capacity_skipped=true\n")
+                  sys.exit(0)
+          print(f"::error::Ordinary workspace retry failed closed: {reason or 'unknown error'}")
+          sys.exit(1)
+          PY
       - name: Publish only after renewed admission
         if: steps.retry.outputs.save == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -69,11 +97,12 @@ jobs:
           key: ${{ inputs.key }}
       - name: Verify exact nonempty main inventory entry
         id: observe
+        if: steps.retry.outputs.capacity_skipped != 'true'
         env:
           CACHE_INVENTORY_TOKEN: ${{ github.token }}
         run: python3 scripts/ci-workspace-cache.py observe-save --scope ordinary --key "$CACHE_KEY"
       - name: Report exhausted retry
-        if: steps.observe.outputs.saved_confirmed != 'true'
+        if: steps.retry.outputs.capacity_skipped != 'true' && steps.observe.outputs.saved_confirmed != 'true'
         run: |
           echo "::error::Ordinary workspace is still unconfirmed after maintenance"
           exit 1

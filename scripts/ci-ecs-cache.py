@@ -392,20 +392,6 @@ def identity():
     if (ROOT / '.cargo').is_dir():
         files.update(str(path.relative_to(ROOT)) for path in (ROOT / '.cargo').rglob('*') if path.is_file())
     files.update(name for name in ('rust-toolchain', 'rust-toolchain.toml') if (ROOT / name).is_file())
-    dep_keys = ('name', 'rename', 'req', 'kind', 'target', 'optional', 'uses_default_features', 'source')
-    dependency_graph = {}
-    for pkg in packages:
-        rel_manifest = str(Path(pkg['manifest_path']).relative_to(ROOT))
-        if rel_manifest not in selected:
-            continue
-        pkg_name = pkg.get('name', rel_manifest)
-        deps = [
-            json.dumps({k: dep.get(k) for k in dep_keys} | {'features': sorted(dep.get('features', ()))}, sort_keys=True)
-            for dep in pkg.get('dependencies', ())
-            if isinstance(dep, dict) and dep.get('kind') in (None, 'build')
-        ]
-        features_tbl = {k: sorted(v) for k, v in sorted((pkg.get('features') or {}).items())} if isinstance(pkg.get('features'), dict) else {}
-        dependency_graph[pkg_name] = {'deps': sorted(deps), 'features': features_tbl}
     configuration = dict(rustc=subprocess.check_output(['rustc', '-vV'], text=True),
                          cargo=subprocess.check_output(['cargo', '-V'], text=True),
                          profile='ecs', features='default', target='native',
@@ -413,7 +399,6 @@ def identity():
                          archive_format='compact-zstd-v1',
                          member_manifests=sorted(selected),
                          root_manifest=root_manifest,
-                         dependency_graph=dependency_graph,
                          environment={key: value for key, value in os.environ.items()
                                       if (key.startswith(('CARGO_', 'RUST', 'CC_', 'CXX_', 'AR_', 'PKG_CONFIG'))
                                           or key in ('CC', 'CXX', 'AR', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS',

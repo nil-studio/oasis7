@@ -178,13 +178,19 @@ class EcsCacheTests(unittest.TestCase):
                     '[workspace]\nmembers = ["crates/*"]\n[profile.ecs]\ninherits = "release"\nopt-level = 3\n',
                     encoding='utf-8',
                 )
-                # Dev-only or unrelated crate dependency edits do not rotate prefix; normal closure dependency edits do.
+                # Existing closure Cargo.toml dependency/feature edits keep prefix stable; closure member-path changes rotate it.
                 packages_state[-1]['dependencies'].append({'name': 'rand', 'kind': None, 'features': []})
                 packages_state[0]['dependencies'].append({'name': 'proptest', 'kind': 'dev', 'features': []})
                 self.assertEqual(ecs.identity()['prefix'], baseline['prefix'])
                 packages_state[0]['dependencies'][0]['features'] = ['fast', 'extra']
-                self.assertNotEqual(ecs.identity()['prefix'], baseline['prefix'])
+                packages_state[0]['dependencies'].append({'name': 'serde', 'kind': None, 'features': ['derive']})
+                self.assertEqual(ecs.identity()['prefix'], baseline['prefix'])
+                packages_state[0]['dependencies'].pop()
                 packages_state[0]['dependencies'][0]['features'] = ['fast']
+                packages_state[0]['dependencies'][1]['kind'] = None
+                self.assertNotEqual(ecs.identity()['prefix'], baseline['prefix'])
+                packages_state[0]['dependencies'][1]['kind'] = 'dev'
+                self.assertEqual(ecs.identity()['prefix'], baseline['prefix'])
                 source[0] = 'c' * 40
                 (root / 'crates/leaf/src/lib.rs').write_text('changed source')
                 self.assertEqual(ecs.identity()['prefix'], baseline['prefix'])
@@ -697,22 +703,31 @@ class RealCargoArchiveTests(unittest.TestCase):
                 self.assertIs(staged.get('would_save'), True, staged)
                 self.assertFalse(staged['save'])
                 self.assertTrue((cache / ecs.ARCHIVE_NAME).is_file())
-                for changed in (False, True):
-                    with self.subTest(leaf_source_changed=changed):
+                for mode in ('clean', 'leaf_source', 'leaf_manifest'):
+                    changed = mode != 'clean'
+                    with self.subTest(mode=mode):
                         shutil.rmtree(target)
+                        for name, content in sources.items():
+                            (checkout / name).write_text(content)
+                        subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=checkout,
+                                       env=env, check=True, capture_output=True)
                         # A clean consumer checkout has new mtimes. The overlay
                         # must restore originals only for byte-identical inputs.
                         for name in [*sources, 'Cargo.lock']:
                             os.utime(checkout / name, None)
-                        if changed:
+                        if mode == 'leaf_source':
                             leaf = checkout / 'leaf/src/lib.rs'
                             leaf.write_text(leaf.read_text() + '// touched source\n')
+                        elif mode == 'leaf_manifest':
+                            leaf_toml = checkout / 'leaf/Cargo.toml'
+                            leaf_toml.write_text(leaf_toml.read_text() + '[features]\nextra = []\n')
                         restored = {}
                         ecs.restore_cache(SimpleNamespace(cache=cache, requested_key=KEY,
-                            matched_key=KEY, cache_hit='true'), restored)
+                            matched_key=KEY if not changed else KEY[:-40] + 'd' * 40,
+                            cache_hit='false' if changed else 'true'), restored)
                         self.assertTrue(restored['restored'], restored)
                         self.assertEqual(restored['changed_inputs'], int(changed))
-                        consumer_state = base / ('edited' if changed else 'consumer') / 'state.json'
+                        consumer_state = base / mode / 'state.json'
                         ecs.build(command, env, consumer_state)
                         consumer = json.loads(consumer_state.with_name('ecs-units.json').read_text())
                         fresh = {unit['target']['name']: unit['fresh'] for unit in consumer['units']}

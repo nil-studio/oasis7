@@ -985,6 +985,24 @@ class RetiredNamespaceTests(unittest.TestCase):
             'ci-rust-release-web-f89650763c08c7f3020e5af63a1a8b9a35985fad10c13eaf28ce190a3ee415a2',
         'oasis7-package-native-linux-x64-packaging-image-d66d6261b78fdbc612671a7c4960ca49093938993a06267b3e5f9c81b22db6fb':
             'oasis7-package-native-linux-x64-packaging-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+        'ci-rust-full-regression-2a86cc1409166de7dc2a62d174262ba9bd780df7b743b4288a3be46ab35ed0dc-native-v1':
+            'ci-rust-full-regression-80393e83cfc505932688273cc39946379c1a020999b5f1fefc9815bb4d599704-native-v1',
+        'ci-rust-release-web-5a58ad02d1380e0156f59a2482e3bc22cdea90628ef5c9b3cbd929938447d704':
+            'ci-rust-release-web-f89650763c08c7f3020e5af63a1a8b9a35985fad10c13eaf28ce190a3ee415a2',
+        'ci-rust-build-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+            'ci-rust-build-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+        'ci-rust-build-components-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+            'ci-rust-build-components-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+        'oasis7-ecs-native-image-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+            'oasis7-ecs-native-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+        'hosted-login-linux-x86-64-ci-rust-build-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+            'hosted-login-linux-x86-64-ci-rust-build-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+        'ci-formal-debug-deps-image-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+            'ci-formal-debug-deps-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+        'ci-formal-endpoint-deps-image-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+            'ci-formal-endpoint-deps-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+        'oasis7-package-native-linux-x64-packaging-image-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+            'oasis7-package-native-linux-x64-packaging-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
     }
 
     def test_only_enumerated_namespaces_retire_after_their_replacement_exists(self):
@@ -997,6 +1015,51 @@ class RetiredNamespaceTests(unittest.TestCase):
                 plan = maintenance.plan_retention(entries, entries[-1]['key'], START)
                 self.assertEqual([entry['id'] for entry in plan['delete']], [1])
                 self.assertEqual(plan['delete'][0]['replacement_family'], new)
+
+    def test_structural_image_digest_predecessors_retire_and_pre_evict_without_manual_enumeration(self):
+        unenumerated_viewer = 'ci-rust-viewer-' + '9' * 64
+        active_viewer = 'ci-rust-viewer-faaf405440e74c3591891d21bb0c22a5fd06e97aa7a9ce498af815df5673efed'
+        unenumerated_full = 'ci-rust-full-regression-' + '8' * 64 + '-native-v1'
+        active_full = 'ci-rust-full-regression-80393e83cfc505932688273cc39946379c1a020999b5f1fefc9815bb4d599704-native-v1'
+        self.assertNotIn(unenumerated_viewer, maintenance.RETIRED_NAMESPACES)
+        self.assertNotIn(unenumerated_full, maintenance.RETIRED_NAMESPACES)
+
+        for old_ns, new_ns in ((unenumerated_viewer, active_viewer), (unenumerated_full, active_full)):
+            with self.subTest(old_ns=old_ns):
+                old_entry = rust_cache(1, old_ns, size=2_000_000_000)
+                new_entry = rust_cache(2, new_ns, size=2_000_000_000)
+                anchor = cache(3)
+                # 1) Replacement-verified retirement in retention & maintain(apply=True).
+                ret_plan = maintenance.plan_retention([old_entry, new_entry, anchor], anchor['key'], START)
+                self.assertEqual([e['id'] for e in ret_plan['delete']], [1])
+                self.assertEqual(ret_plan['delete'][0]['replacement_family'], new_ns)
+
+                api = api_with([old_entry, new_entry], [old_entry, new_entry], [new_entry])
+                api.request.return_value = {'max_cache_size_gb': 30}
+                rep = maintenance.maintain(api, run_started_at=START, recover=True, apply=True,
+                                           repository_budget_bytes=30_000_000_000)
+                self.assertEqual(rep['status'], 'completed')
+                self.assertEqual(rep['deleted_namespace_ids'], [1])
+
+                # 2) High-watermark pre-eviction before replacement exists when pool is above 30GB - 6GB.
+                active_other = rust_cache(10, active_viewer if old_ns == unenumerated_full else active_full,
+                                          size=23_500_000_000)
+                pre_plan = maintenance.plan_recovery(
+                    [old_entry, active_other], START, repository_limit_bytes=30_000_000_000,
+                )
+                self.assertEqual([e['id'] for e in pre_plan['delete']], [1])
+                self.assertEqual(pre_plan['delete'][0]['reason'], 'high-watermark retired image pre-eviction')
+
+        # 3) Negative boundaries: unknown stem, non-64-hex suffix, non-main ref, or active digest never derive retirement.
+        for bad_family in (
+            'ci-unknown-stem-' + '9' * 64,
+            'ci-rust-viewer-9999',
+            'ci-rust-viewer-' + '9' * 64 + '-unknown-v2',
+            active_viewer,
+        ):
+            self.assertIsNone(maintenance.retired_image_replacement(bad_family), bad_family)
+        pr_entry = dict(rust_cache(99, unenumerated_viewer), ref='refs/pull/42/merge')
+        self.assertNotIn(unenumerated_viewer, maintenance.effective_retired_namespaces([pr_entry]))
 
     def test_native_v4_retirement_preserves_each_environment_and_archive_version(self):
         old = rust_cache(1, 'ci-shared-native-trusted-v3')
@@ -1837,6 +1900,41 @@ class TrustTests(unittest.TestCase):
         with self.assertRaises(maintenance.MaintenanceError):
             maintenance.trusted_run_start(api, env, bootstrap=True)
 
+        # workflow_run post-warmup recovery requires verified completed main rust-cache.yml upstream payload.
+        with tempfile.TemporaryDirectory() as td:
+            event_file = Path(td) / 'event.json'
+            valid_payload = {
+                'workflow': {'path': '.github/workflows/rust-cache.yml'},
+                'workflow_run': {
+                    'head_branch': 'main',
+                    'conclusion': 'success',
+                    'path': '.github/workflows/rust-cache.yml',
+                    'head_repository': {'full_name': 'nil-studio/oasis7'},
+                },
+            }
+            event_file.write_text(json.dumps(valid_payload), encoding='utf-8')
+            wf_env = dict(env, GITHUB_EVENT_NAME='workflow_run', GITHUB_EVENT_PATH=str(event_file))
+            api.request.return_value = dict(self.run_metadata(), path=path, event='workflow_run')
+            self.assertEqual(maintenance.trusted_run_start(api, wf_env, recover=True), START)
+
+            for bad_mutation in (
+                {'workflow_run': dict(valid_payload['workflow_run'], head_branch='topic')},
+                {'workflow_run': dict(valid_payload['workflow_run'], conclusion=None)},
+                {'workflow_run': dict(valid_payload['workflow_run'], conclusion='')},
+                {'workflow_run': dict(valid_payload['workflow_run'], conclusion='cancelled')},
+                {'workflow_run': dict(valid_payload['workflow_run'], conclusion='skipped')},
+                {'workflow_run': dict(valid_payload['workflow_run'], head_repository={'full_name': 'fork/oasis7'})},
+                {'workflow': {'path': '.github/workflows/rust.yml'},
+                 'workflow_run': dict(valid_payload['workflow_run'], path='.github/workflows/rust.yml')},
+            ):
+                event_file.write_text(json.dumps(dict(valid_payload, **bad_mutation)), encoding='utf-8')
+                with self.subTest(bad_mutation=bad_mutation), self.assertRaises(maintenance.MaintenanceError):
+                    maintenance.trusted_run_start(api, wf_env, recover=True)
+
+        ordinary_wf = (Path(__file__).resolve().parents[2] / '.github/workflows/ordinary-cache.yml').read_text(encoding='utf-8')
+        self.assertIn('workflows: ["Rust dependency cache"]', ordinary_wf)
+        self.assertIn("github.event_name != 'workflow_run'", ordinary_wf)
+
     def test_release_recovery_requires_current_planned_main_and_cannot_claim_workspace_keys(self):
         api = Mock(repository='nil-studio/oasis7')
         env = dict(self.environment(), GITHUB_EVENT_NAME='workflow_dispatch',
@@ -2130,9 +2228,10 @@ class DormantDependencyEnvironmentRecoveryTests(unittest.TestCase):
         self.assertEqual(tight['dependencies']['protected_ids'], [3])
 
     def test_preserves_recently_accessed_active_different_version_and_ambiguous_environments(self):
+        self.assertEqual(maintenance.DORMANT_DEPENDENCY_ENV_GRACE_SECONDS, 2 * 3600)
         newest = self.dep(10, env_hex='cccccccc', created='2026-11-22T09:00:00Z', accessed='2026-11-22T11:00:00Z')
-        # Accessed only 2 hours before successor was created (< 6h grace window).
-        recent_read = self.dep(1, env_hex='11111111', created='2026-11-18T00:00:00Z', accessed='2026-11-22T07:00:00Z')
+        # Accessed 1.5 hours before successor was created (< 2h grace window).
+        recent_read = self.dep(1, env_hex='11111111', created='2026-11-18T00:00:00Z', accessed='2026-11-22T07:30:00Z')
         # Accessed at/after run start cutoff (active protection).
         active_read = self.dep(2, env_hex='22222222', created='2026-11-18T00:00:00Z', accessed=self.RUN_START)
         # Different cache version cannot be superseded by newest.
@@ -2144,6 +2243,11 @@ class DormantDependencyEnvironmentRecoveryTests(unittest.TestCase):
                                          self.RUN_START, repository_limit_bytes=1)
         self.assertEqual(plan['delete'], [])
         self.assertEqual(plan['dependencies']['recovery_ids'], [1, 2, 3, 4, 10])
+
+        # Dormant >= 2h (2.5h before successor creation) IS eligible under tight pressure.
+        dormant_2h = self.dep(5, env_hex='55555555', created='2026-11-18T00:00:00Z', accessed='2026-11-22T06:30:00Z')
+        plan_2h = maintenance.plan_recovery([dormant_2h, newest], self.RUN_START, repository_limit_bytes=1)
+        self.assertEqual([e['id'] for e in plan_2h['delete']], [5])
 
     def test_maintain_revalidates_and_deletes_dormant_superseded_dependency_environment(self):
         old = self.dep(1, env_hex='aaaaaaaa', created='2026-11-18T00:00:00Z', accessed='2026-11-18T01:00:00Z')

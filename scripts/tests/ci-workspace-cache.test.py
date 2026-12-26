@@ -1544,5 +1544,127 @@ class RealCargoCompact(unittest.TestCase):
             self.assertFalse(rep_unsup['supported'])
             self.assertEqual(rep_unsup['files'], 0)
 
+    def test_component_profile_prefixes_cover_rust_cache_matrix_without_unknown_component(self):
+        import re
+        wcp_spec = importlib.util.spec_from_file_location(
+            '_workspace_cache_policy',
+            cache.ROOT / 'scripts/governance/ci_gate/workspace_cache_policy.py',
+        )
+        wcp_mod = importlib.util.module_from_spec(wcp_spec)
+        wcp_spec.loader.exec_module(wcp_mod)
+
+        rust_cache_text = (cache.ROOT / '.github/workflows/rust-cache.yml').read_text(encoding='utf-8')
+        comp_section = rust_cache_text.split('  rust-image-component-cache:\n', 1)[1].split('\n  web-wasm-cache:\n', 1)[0]
+        profiles = dict(re.findall(
+            r'-\s+profile:\s+([a-z0-9_-]+)\n(?:\s+[a-z-]+:.*\n)*?\s+namespace:\s+([a-z0-9_-]+)',
+            comp_section,
+        ))
+        self.assertGreaterEqual(len(profiles), 4)
+        mapping = wcp_mod.WORKSPACE_CACHE_POLICY['component_profile_prefixes']
+        self.assertEqual(set(profiles), set(mapping))
+        for prof, ns in profiles.items():
+            self.assertTrue(ns.startswith(mapping[prof]), (prof, ns, mapping[prof]))
+
+        # Active viewer component job resolves its real inventory entry instead of 2.5 GiB unknown-component ceiling.
+        client = api()
+        entries = [entry(1, key='v0-rust-ci-rust-viewer-example', size_in_bytes=678_000_000)]
+        client.list_active_runs.return_value = [dict(id=1, head_branch='main', path='.github/workflows/rust-cache.yml')]
+        client.request.return_value = dict(total_count=1, jobs=[
+            dict(name='rust-image-component-cache (viewer)', status='in_progress'),
+        ])
+        report = {}
+        self.assertEqual(cache.dependency_reserve(client, entries, False, report), 678_000_000)
+        self.assertEqual(report['pending_dependency_prefixes'], ['ci-rust-viewer-'])
+        self.assertNotIn('unknown-component', report['pending_dependency_prefixes'])
+
+    def test_ordinary_cache_retry_workflow_soft_skips_verified_capacity_rejections_and_fails_closed_on_errors(self):
+        import re, sys, textwrap
+        retry_wf = (cache.ROOT / '.github/workflows/_reusable-ordinary-cache-retry.yml').read_text(encoding='utf-8')
+        self.assertIn("if: steps.retry.outputs.capacity_skipped != 'true'", retry_wf)
+        self.assertIn(
+            "if: steps.retry.outputs.capacity_skipped != 'true' && steps.observe.outputs.saved_confirmed != 'true'",
+            retry_wf,
+        )
+        match = re.search(r"python3 - \"\$report\" \"\$GITHUB_OUTPUT\" <<'PY'\n(.*?)\n\s+PY", retry_wf, re.S)
+        self.assertIsNotNone(match)
+        script = textwrap.dedent(match.group(1))
+
+        with tempfile.TemporaryDirectory() as td_str:
+            td = Path(td_str)
+            rep_file = td / 'report.json'
+            out_file = td / 'github_output'
+
+            def run_classifier(payload: dict) -> tuple[int, str, str]:
+                rep_file.write_text(json.dumps(payload), encoding='utf-8')
+                out_file.write_text('', encoding='utf-8')
+                proc = subprocess.run(
+                    [sys.executable, '-c', script, str(rep_file), str(out_file)],
+                    capture_output=True, text=True,
+                )
+                return proc.returncode, proc.stdout + proc.stderr, out_file.read_text(encoding='utf-8')
+
+            target_key = key('ordinary')
+            # 1) Renewed admission save=True (real writer_policy output) -> exit 0, no capacity_skipped.
+            admitted = dict(
+                cache.policy.writer_policy([], target_key, 1024, 30_000_000_000),
+                save=True, inventory_complete=True,
+            )
+            rc, out, gh_out = run_classifier(admitted)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(gh_out, '')
+
+            # 2) Verified complete-inventory capacity rejections (derived from real oasis7-ci writer_policy!).
+            rot_limit = cache.policy.FAMILIES['ordinary']['rotation_bytes']
+            real_capacity_cases = [
+                cache.policy.writer_policy([], target_key, 2000, 3000, reserved_repository_bytes=2000),
+                cache.policy.writer_policy([entry(1, size_in_bytes=2500)], target_key, 1000, 3000),
+                cache.policy.writer_policy([entry(1, key=key('ordinary', '1'), size_in_bytes=rot_limit)],
+                                           target_key, 1024, 30_000_000_000),
+            ]
+            seen_reasons = set()
+            for wp in real_capacity_cases:
+                self.assertFalse(wp['capacity_allowed'], wp)
+                seen_reasons.add(wp['reason'])
+                rc, out, gh_out = run_classifier(dict(wp, save=False, inventory_complete=True))
+                self.assertEqual(rc, 0, out)
+                self.assertIn('::warning::Ordinary workspace cache save skipped after maintenance', out)
+                self.assertEqual(gh_out.strip(), 'capacity_skipped=true')
+            self.assertEqual(
+                seen_reasons,
+                {'dependency rotation headroom', 'repository cache capacity gap', 'ordinary main family rotation budget'},
+            )
+            # Also cover 'ordinary workspace headroom' defensive reason.
+            rc, out, gh_out = run_classifier({
+                'save': False, 'capacity_allowed': False, 'inventory_complete': True,
+                'reason': 'ordinary workspace headroom',
+            })
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(gh_out.strip(), 'capacity_skipped=true')
+
+            # 3) Concurrent immutable key (derived from real oasis7-ci writer_policy!) -> exit 0 without capacity_skipped so observe-save confirms it.
+            existing_wp = cache.policy.writer_policy([entry(1, key=target_key, size_in_bytes=1024)],
+                                                     target_key, 1024, 30_000_000_000)
+            self.assertEqual(existing_wp['reason'], 'existing immutable key')
+            rc, out, gh_out = run_classifier(dict(existing_wp, save=False, inventory_complete=True))
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(gh_out, '')
+
+            # 4) Digest mismatch, incomplete inventory, API failure, or oversized upload -> MUST fail closed (exit 1)!
+            oversized_wp = cache.policy.writer_policy(
+                [], target_key, cache.policy.FAMILIES['ordinary']['max_upload_bytes'] + 1, 30_000_000_000,
+            )
+            for bad_payload in (
+                {'save': False, 'reason': 'retry archive does not match the trusted build output'},
+                {'save': False, 'capacity_allowed': False, 'inventory_complete': False, 'reason': 'dependency rotation headroom'},
+                {'save': False, 'capacity_allowed': False, 'inventory_complete': True, 'reason': 'cache API GET returned HTTP 500'},
+                dict(oversized_wp, save=False, inventory_complete=True),
+                {'save': False},
+            ):
+                rc, out, gh_out = run_classifier(bad_payload)
+                self.assertEqual(rc, 1, bad_payload)
+                self.assertIn('::error::Ordinary workspace retry failed closed', out)
+                self.assertEqual(gh_out, '')
+
+
 if __name__ == '__main__':
     unittest.main()

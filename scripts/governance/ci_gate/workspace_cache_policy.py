@@ -86,6 +86,7 @@ WORKSPACE_CACHE_POLICY: dict[str, Any] = {
         "native": "ci-rust-build-components-",
         "net": "ci-rust-wasm-build-",
         "support": "ci-rust-package-runtime-",
+        "viewer": "ci-rust-viewer-",
     },
     "dependency_writer_prefixes": {
         "ordinary-dependency-warmup": "ci-ordinary-image-",

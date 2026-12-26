@@ -420,8 +420,46 @@ RETIRED_NAMESPACES = {
         'ci-rust-release-web-f89650763c08c7f3020e5af63a1a8b9a35985fad10c13eaf28ce190a3ee415a2',
     'oasis7-package-native-linux-x64-packaging-image-d66d6261b78fdbc612671a7c4960ca49093938993a06267b3e5f9c81b22db6fb':
         'oasis7-package-native-linux-x64-packaging-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+    'ci-rust-full-regression-2a86cc1409166de7dc2a62d174262ba9bd780df7b743b4288a3be46ab35ed0dc-native-v1':
+        'ci-rust-full-regression-80393e83cfc505932688273cc39946379c1a020999b5f1fefc9815bb4d599704-native-v1',
+    'ci-rust-release-web-5a58ad02d1380e0156f59a2482e3bc22cdea90628ef5c9b3cbd929938447d704':
+        'ci-rust-release-web-f89650763c08c7f3020e5af63a1a8b9a35985fad10c13eaf28ce190a3ee415a2',
+    'ci-rust-build-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+        RUST_IMAGE_DEPENDENCY_NAMESPACE,
+    'ci-rust-build-components-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+        'ci-rust-build-components-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+    'oasis7-ecs-native-image-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+        'oasis7-ecs-native-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+    'hosted-login-linux-x86-64-ci-rust-build-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+        'hosted-login-linux-x86-64-ci-rust-build-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+    'ci-formal-debug-deps-image-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+        'ci-formal-debug-deps-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+    'ci-formal-endpoint-deps-image-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+        'ci-formal-endpoint-deps-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
+    'oasis7-package-native-linux-x64-packaging-image-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6':
+        'oasis7-package-native-linux-x64-packaging-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e',
 }
 IMAGE_DIGEST_NAMESPACE_SUFFIX = re.compile(r'-[0-9a-f]{64}(?:-native-v1)?\Z', re.ASCII)
+IMAGE_DIGEST_NAMESPACE_TEMPLATE = re.compile(
+    r'\A(?P<stem>[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*)-(?P<digest>[0-9a-f]{64})(?P<suffix>-native-v1)?\Z',
+    re.ASCII,
+)
+
+
+def _build_active_image_templates() -> dict[tuple[str, str], str]:
+    counts = Counter()
+    mapping = {}
+    for ns in DEPENDENCY_PLATFORMS:
+        if ns in LEGACY_DEPENDENCY_NAMESPACES:
+            continue
+        match = IMAGE_DIGEST_NAMESPACE_TEMPLATE.fullmatch(ns)
+        if match:
+            tpl = (match['stem'], match['suffix'] or '')
+            counts[tpl] += 1
+            mapping[tpl] = ns
+    return {tpl: ns for tpl, ns in mapping.items() if counts[tpl] == 1}
+
+
 RETIRED_IMAGE_NAMESPACES = frozenset(
     old for old, new in RETIRED_NAMESPACES.items()
     if IMAGE_DIGEST_NAMESPACE_SUFFIX.search(old) and IMAGE_DIGEST_NAMESPACE_SUFFIX.search(new)
@@ -447,7 +485,7 @@ MAX_ANCESTRY_REQUESTS = 20
 # same (namespace, platform, arch, cache version) exists and the older
 # environment had no reads for at least this window before the successor was
 # created (in addition to active-run cutoff protection).
-DORMANT_DEPENDENCY_ENV_GRACE_SECONDS = 6 * 3600
+DORMANT_DEPENDENCY_ENV_GRACE_SECONDS = 2 * 3600
 
 
 class MaintenanceError(ValueError):
@@ -586,13 +624,49 @@ def protected_by_activity(entry, cutoff):
             or timestamp(entry['last_accessed_at']) >= cutoff)
 
 
+def retired_image_replacement(family_name: str) -> str | None:
+    if (family_name in DEPENDENCY_PLATFORMS
+            or family_name in LEGACY_DEPENDENCY_NAMESPACES
+            or family_name in RETIRED_NAMESPACES):
+        return None
+    match = IMAGE_DIGEST_NAMESPACE_TEMPLATE.fullmatch(family_name)
+    if not match:
+        return None
+    templates = _build_active_image_templates()
+    target = templates.get((match['stem'], match['suffix'] or ''))
+    if target is None or target == family_name:
+        return None
+    return target
+
+
+def effective_retired_namespaces(entries=()) -> dict[str, str]:
+    merged = dict(RETIRED_NAMESPACES)
+    for entry in entries or ():
+        if not isinstance(entry, dict) or entry.get('ref') != MAIN_REF:
+            continue
+        key = entry.get('key')
+        if not isinstance(key, str):
+            continue
+        match = RUST_KEY.fullmatch(key)
+        if not match:
+            continue
+        target = retired_image_replacement(match['family'])
+        if target is not None:
+            plats = DEPENDENCY_PLATFORMS.get(target, frozenset({('Linux', 'x64')}))
+            if (match['platform'], match['arch']) in plats:
+                merged[match['family']] = target
+    return merged
+
+
 def rust_namespace(entry):
     match = RUST_KEY.fullmatch(entry['key']) if entry['ref'] == MAIN_REF else None
     if not match:
         return None
     platforms = DEPENDENCY_PLATFORMS.get(match['family'])
-    if platforms is None and match['family'] in RETIRED_NAMESPACES:
-        platforms = {('Linux', 'x64')}
+    if platforms is None:
+        target = RETIRED_NAMESPACES.get(match['family']) or retired_image_replacement(match['family'])
+        if target is not None:
+            platforms = DEPENDENCY_PLATFORMS.get(target, frozenset({('Linux', 'x64')}))
     return match['family'] if (match['platform'], match['arch']) in (platforms or ()) else None
 
 
@@ -647,9 +721,10 @@ def _resolve_maint_bin() -> Path:
         raise MaintenanceError('unable to resolve native oasis7-ci workspace-cache plan-maintenance binary') from exc
 
 
-def _maintenance_policy_payload() -> dict:
+def _maintenance_policy_payload(entries=()) -> dict:
+    retired_ns = effective_retired_namespaces(entries)
     retired_img = [
-        old for old, new in RETIRED_NAMESPACES.items()
+        old for old, new in retired_ns.items()
         if IMAGE_DIGEST_NAMESPACE_SUFFIX.search(old) and IMAGE_DIGEST_NAMESPACE_SUFFIX.search(new)
     ]
     return {
@@ -667,7 +742,7 @@ def _maintenance_policy_payload() -> dict:
             if ns in DEPENDENCY_NAMESPACES
         },
         'legacy_dependency_namespaces': sorted(LEGACY_DEPENDENCY_NAMESPACES),
-        'retired_namespaces': dict(RETIRED_NAMESPACES),
+        'retired_namespaces': retired_ns,
         'retired_image_namespaces': sorted(retired_img),
         'lineage_workspace_schemas': sorted(LINEAGE_WORKSPACE_SCHEMAS),
         'dependency_rotation_headroom_bytes': int(policy.DEPENDENCY_ROTATION_HEADROOM_BYTES),
@@ -745,7 +820,7 @@ def inventory_summary(entries):
     validate_inventory(entries)
     out = _invoke_plan_maintenance({
         'mode': 'bootstrap',
-        'policy': _maintenance_policy_payload(),
+        'policy': _maintenance_policy_payload(entries),
         'entries': entries,
         'run_started_at': '2026-01-01T00:00:00Z',
         'active_runs': [],
@@ -765,9 +840,10 @@ def _hydrate_plan(plan: dict, entries: list, *, is_recovery: bool = False) -> di
 
 
 def plan_bootstrap(entries, run_started_at, *, active_runs=None):
+    validate_inventory(entries)
     res = _invoke_plan_maintenance({
         'mode': 'bootstrap',
-        'policy': _maintenance_policy_payload(),
+        'policy': _maintenance_policy_payload(entries),
         'entries': entries,
         'run_started_at': run_started_at,
         'active_runs': [] if active_runs is None else active_runs,
@@ -785,7 +861,7 @@ def plan_retention(entries, current_key, run_started_at, *, max_bytes=None,
         raise MaintenanceError('workspace family byte budget is invalid')
     payload = {
         'mode': 'retention',
-        'policy': _maintenance_policy_payload(),
+        'policy': _maintenance_policy_payload(entries),
         'entries': entries,
         'current_keys': keys,
         'run_started_at': run_started_at,
@@ -842,7 +918,7 @@ def plan_recovery(entries, run_started_at, *, repository_limit_bytes, current_ke
     runs = validate_active_runs([] if active_runs is None else active_runs)
     base_payload = {
         'mode': 'recovery',
-        'policy': _maintenance_policy_payload(),
+        'policy': _maintenance_policy_payload(entries),
         'entries': entries,
         'run_started_at': run_started_at,
         'repository_limit_bytes': repository_limit_bytes,
@@ -1072,7 +1148,7 @@ def trusted_run_start(api, environment, current_key=None, *, bootstrap=False, re
         workflow, allowed_families, events = (matched_rust,
             {'formal', 'ordinary', 'formal-debug', 'formal-endpoint'}, ('push', 'schedule', 'workflow_dispatch'))
     elif workflow_ref == f'{api.repository}/.github/workflows/ordinary-cache.yml@{MAIN_REF}':
-        workflow, allowed_families, events = '.github/workflows/ordinary-cache.yml', set(), ('push', 'schedule')
+        workflow, allowed_families, events = '.github/workflows/ordinary-cache.yml', set(), ('push', 'schedule', 'workflow_run')
         if not recover or keys or environment.get('GITHUB_JOB') != 'cache-maintenance':
             raise MaintenanceError('ordinary producer permits only isolated unanchored recovery')
     elif workflow_ref == f'{api.repository}/{ECS_WORKFLOW_PATH}@{MAIN_REF}':
@@ -1101,6 +1177,28 @@ def trusted_run_start(api, environment, current_key=None, *, bootstrap=False, re
             full = False
         if not full:
             raise MaintenanceError('manual retention requires run_mode=full in the workflow event')
+    if event == 'workflow_run' and workflow == '.github/workflows/ordinary-cache.yml':
+        try:
+            payload = json.loads(Path(environment.get('GITHUB_EVENT_PATH', '')).read_text())
+            upstream = payload.get('workflow_run') if isinstance(payload, dict) else None
+            repo_info = upstream.get('head_repository') if isinstance(upstream, dict) else None
+            wf_info = payload.get('workflow') if isinstance(payload, dict) else None
+            valid_upstream = (
+                isinstance(upstream, dict)
+                and upstream.get('head_branch') == 'main'
+                and isinstance(upstream.get('conclusion'), str)
+                and upstream.get('conclusion') not in ('', 'cancelled', 'skipped')
+                and isinstance(repo_info, dict)
+                and repo_info.get('full_name') == api.repository
+                and (
+                    upstream.get('path') == '.github/workflows/rust-cache.yml'
+                    or (isinstance(wf_info, dict) and wf_info.get('path') == '.github/workflows/rust-cache.yml')
+                )
+            )
+        except (OSError, ValueError, AttributeError):
+            valid_upstream = False
+        if not valid_upstream:
+            raise MaintenanceError('workflow_run recovery requires a completed main rust-cache.yml upstream run')
     run = api.request('GET', f'/actions/runs/{run_id}')
     if (not isinstance(run, dict) or run.get('id') != int(run_id) or run.get('head_sha') != sha
             or run.get('head_branch') != 'main' or run.get('event') != event
@@ -1162,6 +1260,7 @@ def maintain(api, current_key=None, run_started_at=None, *, apply=False, bootstr
                 return plan_bootstrap(entries, run_started_at, active_runs=active_runs)
             return plan_retention(entries, current_key, run_started_at, active_runs=active_runs)
         first = read_inventory('capacity_before')
+        report['policy']['retired_namespaces'] = effective_retired_namespaces(first)
         report['before'] = inventory_summary(first)
         if current_key or bootstrap or recover:
             report['plan'] = build_plan(first, report['capacity_before'])
