@@ -141,6 +141,19 @@ fn text<
         fee,
     ))
 }
+trait FromGrantAmountV1: Sized {
+    fn from_grant_amount_v1(value: u128) -> Option<Self>;
+}
+impl FromGrantAmountV1 for u64 {
+    fn from_grant_amount_v1(value: u128) -> Option<Self> {
+        u64::try_from(value).ok()
+    }
+}
+impl FromGrantAmountV1 for u128 {
+    fn from_grant_amount_v1(value: u128) -> Option<Self> {
+        Some(value)
+    }
+}
 fn number<
     M: MerkleNodeReader,
     R: ValueNodeReader,
@@ -158,6 +171,24 @@ fn number<
     match cell(id, q, column, ctx, cells, 8, &mut io::sink(), live)? {
         MainTokenPolicyValueV1::Unsigned(n) => Ok(Some(n)),
         MainTokenPolicyValueV1::Unit if optional => Ok(None),
+        _ => Err(invalid().into()),
+    }
+}
+fn amount_u128<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+>(
+    id: &str,
+    q: &ReservedValue<MainTokenPolicyRecordQualificationV1>,
+    column: MainTokenPolicyColumnV1,
+    ctx: &mut WorldFieldOverlayContextV1<'_, '_, '_, M, R, E, C>,
+    cells: &mut u64,
+    live: &ExecutionFence,
+) -> Result<u128, WorldFieldOverlayErrorV1> {
+    match cell(id, q, column, ctx, cells, 16, &mut io::sink(), live)? {
+        MainTokenPolicyValueV1::Unsigned128(n) => Ok(n),
         _ => Err(invalid().into()),
     }
 }
@@ -327,8 +358,15 @@ pub fn read_current_restricted_claim_grant_v1<
             false,
             live,
         )?;
-        let amount = number(id, &qualification, IssuedAmount, ctx, cells, false, live)?
-            .ok_or_else(invalid)?;
+        let amount = FromGrantAmountV1::from_grant_amount_v1(amount_u128(
+            id,
+            &qualification,
+            IssuedAmount,
+            ctx,
+            cells,
+            live,
+        )?)
+        .ok_or_else(invalid)?;
         let issued = number(id, &qualification, IssuedAtEpoch, ctx, cells, false, live)?
             .ok_or_else(invalid)?;
         let expires = number(id, &qualification, ExpiresAtEpoch, ctx, cells, false, live)?

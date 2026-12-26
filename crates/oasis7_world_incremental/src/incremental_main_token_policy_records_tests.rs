@@ -1,11 +1,12 @@
 use super::*;
 
 #[test]
+#[allow(clippy::useless_conversion)]
 fn config_projection_is_shared_and_preserves_original_domains() {
     let config = MainTokenConfig {
         symbol: " Ω ".into(),
         decimals: u8::MAX,
-        initial_supply: u64::MAX,
+        initial_supply: u64::MAX.into(),
         max_supply: Some(0),
         inflation_policy: MainTokenInflationPolicy {
             base_rate_bps: 1,
@@ -36,6 +37,7 @@ fn config_projection_is_shared_and_preserves_original_domains() {
         match p {
             MemberPayloadRefV1::Unit => "none".into(),
             MemberPayloadRefV1::U64(n) => n.to_string(),
+            MemberPayloadRefV1::U128(n) => n.to_string(),
             MemberPayloadRefV1::Text(s) => s.to_owned(),
             _ => panic!("unexpected config primitive"),
         }
@@ -84,6 +86,7 @@ fn config_projection_is_shared_and_preserves_original_domains() {
             .accepts(MemberPayloadRefV1::U64(u64::from(u32::MAX) + 1))
     );
     assert!(MainTokenConfigColumnV1::MaxSupply.accepts(MemberPayloadRefV1::Unit));
-    assert!(MainTokenConfigColumnV1::MaxSupply.accepts(MemberPayloadRefV1::U64(0)));
+    assert!(MainTokenConfigColumnV1::MaxSupply.accepts(MemberPayloadRefV1::U128(0)));
+    assert!(!MainTokenConfigColumnV1::MaxSupply.accepts(MemberPayloadRefV1::U64(0)));
     assert!(!MainTokenPolicyColumnV1::Status.accepts(MemberPayloadRefV1::Text("Issued")));
 }

@@ -25,19 +25,20 @@ fn getter_independently_bounds_noop_and_real_put_failures_abort_prior_success() 
         |qualification, kind, overlay, write, guard, live| {
             let (expected, after) = match kind {
                 FaultChangeKind::InitialReset | FaultChangeKind::WrongExpected => (
-                    FixedEconomyValueV1::U64(u64::MAX),
-                    FixedEconomyValueV1::U64(0),
+                    FixedEconomyValueV1::U128(u128::from(u64::MAX)),
+                    FixedEconomyValueV1::U128(0),
                 ),
                 FaultChangeKind::NoopZero => {
-                    (FixedEconomyValueV1::U64(0), FixedEconomyValueV1::U64(0))
+                    (FixedEconomyValueV1::U128(0), FixedEconomyValueV1::U128(0))
                 }
                 FaultChangeKind::Mutate(mode) => (
-                    FixedEconomyValueV1::U64(0),
-                    FixedEconomyValueV1::U64(1000 + mode as u64),
+                    FixedEconomyValueV1::U128(0),
+                    FixedEconomyValueV1::U128(1000 + mode as u128),
                 ),
-                FaultChangeKind::WrongDomain => {
-                    (FixedEconomyValueV1::U64(0), FixedEconomyValueV1::Bool(true))
-                }
+                FaultChangeKind::WrongDomain => (
+                    FixedEconomyValueV1::U128(0),
+                    FixedEconomyValueV1::Bool(true),
+                ),
             };
             change_qualified_fixed_economy_cell_v1(
                 FixedEconomyCellChangeV1 {
@@ -65,7 +66,7 @@ fn getter_independently_bounds_noop_and_real_put_failures_abort_prior_success() 
                     live,
                 )
                 .unwrap(),
-                FixedEconomyValueV1::U64(0)
+                FixedEconomyValueV1::U128(0)
             );
         },
     );

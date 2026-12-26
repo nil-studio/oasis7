@@ -27,26 +27,18 @@ pub fn read_world_balance_overlay_v1<
         SparseKeyV1::valid(key),
         context,
         |root, encoded, bytes, records| {
-            let payload = max_identity_bytes
-                .checked_add(32)
-                .ok_or(ValueTreeError::ResourceLimited("balance identity limit"))?;
-            read_identity_amounts(
+            read_balance_entry(
+                field,
                 root,
                 encoded,
+                bytes,
                 records.values,
-                MemberReadProfileV1 {
-                    codec: MemberPayloadCodecV1::IdentityU64Triple,
-                    semantic_bytes: bytes,
-                    limits: MemberRecordLimitsV1 {
-                        semantic_bytes: records.semantic_bytes,
-                        payload_bytes: payload,
-                        record_bytes: records.record_bytes,
-                    },
-                },
+                records.semantic_bytes,
+                records.record_bytes,
+                max_identity_bytes,
                 output,
                 records.cancelled,
             )
-            .map(|(id, amounts)| summary(field, id, amounts))
         },
     )
 }
@@ -105,26 +97,18 @@ pub fn change_world_balance_overlay_v1<
             );
             let current = root
                 .map(|root| {
-                    let payload = max_current_identity_bytes
-                        .checked_add(32)
-                        .ok_or(ValueTreeError::ResourceLimited("balance identity limit"))?;
-                    read_identity_amounts(
+                    read_balance_entry(
+                        field,
                         &root,
                         encoded,
+                        bytes,
                         records.values,
-                        MemberReadProfileV1 {
-                            codec: MemberPayloadCodecV1::IdentityU64Triple,
-                            semantic_bytes: bytes,
-                            limits: MemberRecordLimitsV1 {
-                                semantic_bytes: records.semantic_bytes,
-                                payload_bytes: payload,
-                                record_bytes: records.record_bytes,
-                            },
-                        },
+                        records.semantic_bytes,
+                        records.record_bytes,
+                        max_current_identity_bytes,
                         &mut compare,
                         records.cancelled,
                     )
-                    .map(|(id, amounts)| summary(field, id, amounts))
                 })
                 .transpose()?;
             if current != expected.map(WorldBalanceRefV1::summary) || !compare.is_equal() {
@@ -133,12 +117,7 @@ pub fn change_world_balance_overlay_v1<
             if expected == after {
                 return Ok(SparseOverlayMutationPlanV1::NoOp);
             }
-            let payload = after
-                .as_ref()
-                .map(|after| MemberPayloadRefV1::IdentityU64Triple {
-                    identity: after.identity(),
-                    amounts: after.amounts(),
-                });
+            let payload = after.map(WorldBalanceRefV1::payload);
             Ok(SparseOverlayMutationPlanV1::Write(payload))
         },
     )

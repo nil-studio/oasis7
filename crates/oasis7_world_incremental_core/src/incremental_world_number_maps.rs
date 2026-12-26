@@ -17,6 +17,7 @@ use oasis7_world_state::state::WorldState;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorldNumberV1 {
     Unsigned(u64),
+    Unsigned128(u128),
     Signed(i64),
 }
 #[derive(Debug, Clone, Copy)]
@@ -85,6 +86,9 @@ impl WorldNumberMapFieldV1 {
             Self::ReputationWindowAccumulated | Self::ReputationScores
         )
     }
+    fn wide_unsigned(self) -> bool {
+        matches!(self, Self::MainTokenTreasuryBalances)
+    }
     fn check_key(self, key: WorldNumberMapKeyRefV1<'_>) -> Result<(), ValueTreeError> {
         if matches!(self, Self::IndustrySettlementOrders)
             != matches!(key, WorldNumberMapKeyRefV1::Action(_))
@@ -94,7 +98,12 @@ impl WorldNumberMapFieldV1 {
         Ok(())
     }
     fn check_value(self, value: WorldNumberV1) -> Result<(), ValueTreeError> {
-        if self.signed() != matches!(value, WorldNumberV1::Signed(_)) {
+        let valid = match value {
+            WorldNumberV1::Signed(_) => self.signed(),
+            WorldNumberV1::Unsigned128(_) => self.wide_unsigned(),
+            WorldNumberV1::Unsigned(_) => !self.signed() && !self.wide_unsigned(),
+        };
+        if !valid {
             return Err(ValueTreeError::Invalid("world number map value type"));
         }
         Ok(())
@@ -200,8 +209,8 @@ pub fn prepare_world_number_maps_genesis_v1<
                 source
                     .main_token_treasury_balances
                     .iter()
-                    .map(|(key, value)| (key.as_str(), *value)),
-                U64
+                    .map(|(key, value)| (key.as_str(), u128::from(*value))),
+                U128
             ),
             WorldNumberMapFieldV1::MainTokenClaimNonces => members!(
                 source
@@ -247,6 +256,7 @@ pub fn read_world_number_map_v1<
 ) -> Result<Option<WorldNumberV1>, ValueTreeError> {
     let validation = field.check_key(key);
     let signed = field.signed();
+    let wide = field.wide_unsigned();
     let decode = |root: &[u8; 32],
                   encoded: &WorldFieldKeyV1,
                   bytes: u64,
@@ -255,6 +265,10 @@ pub fn read_world_number_map_v1<
             ctx.records()
                 .quantity(root, encoded, bytes)
                 .map(WorldNumberV1::Signed)
+        } else if wide {
+            ctx.records()
+                .unsigned_u128(root, encoded, bytes)
+                .map(WorldNumberV1::Unsigned128)
         } else {
             ctx.records()
                 .unsigned(root, encoded, bytes)

@@ -76,13 +76,13 @@ pub fn visit_main_token_config_v1<'a, E>(
     )?;
     emit(
         MainTokenConfigColumnV1::InitialSupply,
-        MemberPayloadRefV1::U64(*initial_supply),
+        MemberPayloadRefV1::U128(u128::from(*initial_supply)),
     )?;
     emit(
         MainTokenConfigColumnV1::MaxSupply,
         match max_supply {
             None => MemberPayloadRefV1::Unit,
-            Some(v) => MemberPayloadRefV1::U64(*v),
+            Some(v) => MemberPayloadRefV1::U128(u128::from(*v)),
         },
     )?;
     emit(
@@ -185,11 +185,11 @@ pub fn visit_main_token_policy_record_v1<'a, E: From<MemberRecordError>>(
             )?;
             emit(
                 MainTokenPolicyCellV1::Column(MainTokenPolicyColumnV1::AllocatedAmount),
-                MemberPayloadRefV1::U64(*allocated_amount),
+                MemberPayloadRefV1::U128(u128::from(*allocated_amount)),
             )?;
             emit(
                 MainTokenPolicyCellV1::Column(MainTokenPolicyColumnV1::ClaimedAmount),
-                MemberPayloadRefV1::U64(*claimed_amount),
+                MemberPayloadRefV1::U128(u128::from(*claimed_amount)),
             )?;
         }
         MainTokenPolicyRecordRefV1::Issuance(MainTokenEpochIssuanceRecord {
@@ -211,23 +211,23 @@ pub fn visit_main_token_policy_record_v1<'a, E: From<MemberRecordError>>(
             )?;
             emit(
                 MainTokenPolicyCellV1::Column(MainTokenPolicyColumnV1::IssuedAmount),
-                MemberPayloadRefV1::U64(*issued_amount),
+                MemberPayloadRefV1::U128(u128::from(*issued_amount)),
             )?;
             emit(
                 MainTokenPolicyCellV1::Column(MainTokenPolicyColumnV1::StakingRewardAmount),
-                MemberPayloadRefV1::U64(*staking_reward_amount),
+                MemberPayloadRefV1::U128(u128::from(*staking_reward_amount)),
             )?;
             emit(
                 MainTokenPolicyCellV1::Column(MainTokenPolicyColumnV1::NodeServiceRewardAmount),
-                MemberPayloadRefV1::U64(*node_service_reward_amount),
+                MemberPayloadRefV1::U128(u128::from(*node_service_reward_amount)),
             )?;
             emit(
                 MainTokenPolicyCellV1::Column(MainTokenPolicyColumnV1::EcosystemPoolAmount),
-                MemberPayloadRefV1::U64(*ecosystem_pool_amount),
+                MemberPayloadRefV1::U128(u128::from(*ecosystem_pool_amount)),
             )?;
             emit(
                 MainTokenPolicyCellV1::Column(MainTokenPolicyColumnV1::SecurityReserveAmount),
-                MemberPayloadRefV1::U64(*security_reserve_amount),
+                MemberPayloadRefV1::U128(u128::from(*security_reserve_amount)),
             )?;
         }
         MainTokenPolicyRecordRefV1::Grant(RestrictedStarterClaimGrantState {
@@ -265,7 +265,7 @@ pub fn visit_main_token_policy_record_v1<'a, E: From<MemberRecordError>>(
             )?;
             emit(
                 MainTokenPolicyCellV1::Column(MainTokenPolicyColumnV1::IssuedAmount),
-                MemberPayloadRefV1::U64(*issued_amount),
+                MemberPayloadRefV1::U128(u128::from(*issued_amount)),
             )?;
             emit(
                 MainTokenPolicyCellV1::Column(MainTokenPolicyColumnV1::IssuedAtEpoch),

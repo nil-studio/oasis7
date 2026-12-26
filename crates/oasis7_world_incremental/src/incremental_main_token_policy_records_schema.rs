@@ -162,9 +162,12 @@ impl MainTokenConfigColumnV1 {
         match self {
             Self::Symbol => matches!(value, MemberPayloadRefV1::Text(_)),
             Self::Decimals => matches!(value,MemberPayloadRefV1::U64(n) if n<=u64::from(u8::MAX)),
-            Self::InitialSupply => matches!(value, MemberPayloadRefV1::U64(_)),
+            Self::InitialSupply => matches!(value, MemberPayloadRefV1::U128(_)),
             Self::MaxSupply => {
-                matches!(value, MemberPayloadRefV1::Unit | MemberPayloadRefV1::U64(_))
+                matches!(
+                    value,
+                    MemberPayloadRefV1::Unit | MemberPayloadRefV1::U128(_)
+                )
             }
             Self::BaseRateBps => {
                 matches!(value,MemberPayloadRefV1::U64(n) if n<=u64::from(u32::MAX))
@@ -350,17 +353,17 @@ impl MainTokenPolicyColumnV1 {
             Self::CliffEpochs => matches!(value, MemberPayloadRefV1::U64(_)),
             Self::LinearUnlockEpochs => matches!(value, MemberPayloadRefV1::U64(_)),
             Self::StartEpoch => matches!(value, MemberPayloadRefV1::U64(_)),
-            Self::AllocatedAmount => matches!(value, MemberPayloadRefV1::U64(_)),
-            Self::ClaimedAmount => matches!(value, MemberPayloadRefV1::U64(_)),
+            Self::AllocatedAmount => matches!(value, MemberPayloadRefV1::U128(_)),
+            Self::ClaimedAmount => matches!(value, MemberPayloadRefV1::U128(_)),
             Self::EpochIndex => matches!(value, MemberPayloadRefV1::U64(_)),
             Self::InflationRateBps => {
                 matches!(value,MemberPayloadRefV1::U64(n) if n<=u64::from(u32::MAX))
             }
-            Self::IssuedAmount => matches!(value, MemberPayloadRefV1::U64(_)),
-            Self::StakingRewardAmount => matches!(value, MemberPayloadRefV1::U64(_)),
-            Self::NodeServiceRewardAmount => matches!(value, MemberPayloadRefV1::U64(_)),
-            Self::EcosystemPoolAmount => matches!(value, MemberPayloadRefV1::U64(_)),
-            Self::SecurityReserveAmount => matches!(value, MemberPayloadRefV1::U64(_)),
+            Self::IssuedAmount => matches!(value, MemberPayloadRefV1::U128(_)),
+            Self::StakingRewardAmount => matches!(value, MemberPayloadRefV1::U128(_)),
+            Self::NodeServiceRewardAmount => matches!(value, MemberPayloadRefV1::U128(_)),
+            Self::EcosystemPoolAmount => matches!(value, MemberPayloadRefV1::U128(_)),
+            Self::SecurityReserveAmount => matches!(value, MemberPayloadRefV1::U128(_)),
             Self::BeneficiaryAccountId => matches!(value, MemberPayloadRefV1::Text(_)),
             Self::IssuerId => matches!(value, MemberPayloadRefV1::Text(_)),
             Self::IssuanceReason => matches!(value, MemberPayloadRefV1::Text(_)),
@@ -496,29 +499,29 @@ impl MainTokenPolicyCellV1 {
                 }
                 MainTokenPolicyColumnV1::StartEpoch => (MemberPayloadCodecV1::U64, false, u64::MAX),
                 MainTokenPolicyColumnV1::AllocatedAmount => {
-                    (MemberPayloadCodecV1::U64, false, u64::MAX)
+                    (MemberPayloadCodecV1::U128, false, u64::MAX)
                 }
                 MainTokenPolicyColumnV1::ClaimedAmount => {
-                    (MemberPayloadCodecV1::U64, false, u64::MAX)
+                    (MemberPayloadCodecV1::U128, false, u64::MAX)
                 }
                 MainTokenPolicyColumnV1::EpochIndex => (MemberPayloadCodecV1::U64, false, u64::MAX),
                 MainTokenPolicyColumnV1::InflationRateBps => {
                     (MemberPayloadCodecV1::U64, false, u64::from(u32::MAX))
                 }
                 MainTokenPolicyColumnV1::IssuedAmount => {
-                    (MemberPayloadCodecV1::U64, false, u64::MAX)
+                    (MemberPayloadCodecV1::U128, false, u64::MAX)
                 }
                 MainTokenPolicyColumnV1::StakingRewardAmount => {
-                    (MemberPayloadCodecV1::U64, false, u64::MAX)
+                    (MemberPayloadCodecV1::U128, false, u64::MAX)
                 }
                 MainTokenPolicyColumnV1::NodeServiceRewardAmount => {
-                    (MemberPayloadCodecV1::U64, false, u64::MAX)
+                    (MemberPayloadCodecV1::U128, false, u64::MAX)
                 }
                 MainTokenPolicyColumnV1::EcosystemPoolAmount => {
-                    (MemberPayloadCodecV1::U64, false, u64::MAX)
+                    (MemberPayloadCodecV1::U128, false, u64::MAX)
                 }
                 MainTokenPolicyColumnV1::SecurityReserveAmount => {
-                    (MemberPayloadCodecV1::U64, false, u64::MAX)
+                    (MemberPayloadCodecV1::U128, false, u64::MAX)
                 }
                 MainTokenPolicyColumnV1::BeneficiaryAccountId => {
                     (MemberPayloadCodecV1::Text, false, u64::MAX)
@@ -557,9 +560,9 @@ impl MainTokenPolicyCellV1 {
                     (MemberPayloadCodecV1::U64, false, u64::from(u8::MAX))
                 }
                 MainTokenConfigColumnV1::InitialSupply => {
-                    (MemberPayloadCodecV1::U64, false, u64::MAX)
+                    (MemberPayloadCodecV1::U128, false, u64::MAX)
                 }
-                MainTokenConfigColumnV1::MaxSupply => (MemberPayloadCodecV1::U64, true, u64::MAX),
+                MainTokenConfigColumnV1::MaxSupply => (MemberPayloadCodecV1::U128, true, u64::MAX),
                 MainTokenConfigColumnV1::BaseRateBps => {
                     (MemberPayloadCodecV1::U64, false, u64::from(u32::MAX))
                 }

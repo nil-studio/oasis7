@@ -19,6 +19,7 @@ pub(super) fn invalid() -> ValueTreeError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FixedEconomyValueV1 {
     U64(u64),
+    U128(u128),
     I64(i64),
     Bool(bool),
 }
@@ -29,6 +30,7 @@ impl FixedEconomyValueV1 {
     ) -> Result<MemberPayloadRefV1<'static>, ValueTreeError> {
         match (self, column.codec()) {
             (Self::U64(v), MemberPayloadCodecV1::U64) => Ok(MemberPayloadRefV1::U64(v)),
+            (Self::U128(v), MemberPayloadCodecV1::U128) => Ok(MemberPayloadRefV1::U128(v)),
             (Self::I64(v), MemberPayloadCodecV1::I64) => Ok(MemberPayloadRefV1::I64(v)),
             (Self::Bool(v), MemberPayloadCodecV1::Bool) => Ok(MemberPayloadRefV1::Bool(v)),
             _ => Err(invalid()),
@@ -37,6 +39,7 @@ impl FixedEconomyValueV1 {
     pub(super) fn from_record(value: RecordValueV1) -> Result<Self, ValueTreeError> {
         match value {
             RecordValueV1::Unsigned(v) => Ok(Self::U64(v)),
+            RecordValueV1::Unsigned128(v) => Ok(Self::U128(v)),
             RecordValueV1::Signed(v) => Ok(Self::I64(v)),
             RecordValueV1::Bool(v) => Ok(Self::Bool(v)),
             _ => Err(invalid()),
@@ -63,7 +66,7 @@ pub(super) fn value<R: ValueNodeReader, C: FnMut() -> bool>(
         value,
         key,
         ctx,
-        8,
+        16,
         &mut std::io::sink(),
         RecordReadProfileV1 {
             codec: column.map_or(MemberPayloadCodecV1::Unit, FixedEconomyColumnV1::codec),

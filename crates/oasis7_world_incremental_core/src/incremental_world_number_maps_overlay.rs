@@ -20,6 +20,7 @@ pub fn read_world_number_map_overlay_v1<
 ) -> Result<Option<WorldNumberV1>, WorldFieldOverlayErrorV1> {
     let validation = field.check_key(key);
     let signed = field.signed();
+    let wide = field.wide_unsigned();
     let decode = |root: &[u8; 32],
                   encoded: &WorldFieldKeyV1,
                   bytes: u64,
@@ -28,6 +29,10 @@ pub fn read_world_number_map_overlay_v1<
             records
                 .quantity(root, encoded, bytes)
                 .map(WorldNumberV1::Signed)
+        } else if wide {
+            records
+                .unsigned_u128(root, encoded, bytes)
+                .map(WorldNumberV1::Unsigned128)
         } else {
             records
                 .unsigned(root, encoded, bytes)
@@ -77,6 +82,7 @@ pub fn change_world_number_map_overlay_v1<
         .try_for_each(|value| field.check_value(value))
         .and_then(|()| field.check_key(key));
     let signed = field.signed();
+    let wide = field.wide_unsigned();
     let plan =
         |root: Option<[u8; 32]>,
          encoded: &WorldFieldKeyV1,
@@ -88,6 +94,10 @@ pub fn change_world_number_map_overlay_v1<
                         records
                             .quantity(&root, encoded, bytes)
                             .map(WorldNumberV1::Signed)
+                    } else if wide {
+                        records
+                            .unsigned_u128(&root, encoded, bytes)
+                            .map(WorldNumberV1::Unsigned128)
                     } else {
                         records
                             .unsigned(&root, encoded, bytes)
@@ -103,6 +113,7 @@ pub fn change_world_number_map_overlay_v1<
             }
             let payload = after.map(|after| match after {
                 WorldNumberV1::Unsigned(v) => MemberPayloadRefV1::U64(v),
+                WorldNumberV1::Unsigned128(v) => MemberPayloadRefV1::U128(v),
                 WorldNumberV1::Signed(v) => MemberPayloadRefV1::I64(v),
             });
             Ok(SparseOverlayMutationPlanV1::Write(payload))
