@@ -5,13 +5,13 @@
 
 ## 目标与权威边界
 
-本专题是 `oasis7_web_launcher`（`crates/oasis7_launcher_backend`）的稳定控制面与机器接口 authority，收敛服务端状态快照、静态资源托管、受控启停操作及 GUI-agent 机器接口合同；玩家唯一图形界面为 SolidJS Web `viewer`。本文描述控制面如何提供和受控调用既有进程控制能力；不定义 runtime 世界状态演化、链执行规则或 Agent 决策语义。
+本专题是 `oasis7_game_launcher`（`crates/oasis7_launcher_backend`）的稳定控制面与 operator HTTP-JSON 接口 authority（历史独立 `oasis7_web_launcher` 二进制及 `/api/gui-agent/*` 路由已随 #10571 退役，下文涉及 `gui-agent` 处保留作历史机器接口边界追溯），收敛服务端状态快照、静态资源托管及受控启停操作合同；玩家唯一图形界面为 SolidJS Web `viewer`。本文描述控制面如何提供和受控调用既有进程控制能力；不定义 runtime 世界状态演化、链执行规则或 Agent 决策语义。
 
-HTTP 客户端与机器接口消费同一份服务端状态和动作合同。`oasis7_web_launcher` 可托管 Viewer 静态资源并提供 `/api/state`、游戏/链受控路由及 `/api/gui-agent/*` 接口；实际可用状态、配置约束和错误均以当前响应为准。
+HTTP 客户端与 operator 接口消费同一份服务端状态和动作合同。`oasis7_game_launcher`（`oasis7_launcher_backend`）可托管 Viewer 静态资源并提供 `/api/state` 与游戏/链受控路由（历史 `oasis7_web_launcher` 曾一并暴露 `/api/gui-agent/*` 接口，已随 #10571 退役）；实际可用状态、配置约束和错误均以当前响应为准。
 
 ## 范围
 
-覆盖 `oasis7_web_launcher` 控制状态、受控动作生命周期与 operator HTTP-JSON 适配面；不覆盖 runtime 世界规则、执行状态演化、transfer 可用性或 Agent 决策。
+覆盖 `oasis7_game_launcher`（`oasis7_launcher_backend`）控制状态、受控动作生命周期与 operator HTTP-JSON 适配面（含已随 #10571 退役的 `/api/gui-agent/*` 历史映射边界）；不覆盖 runtime 世界规则、执行状态演化、transfer 可用性或 Agent 决策。
 
 ## 人员与使用场景
 
@@ -28,7 +28,7 @@ HTTP 客户端与机器接口消费同一份服务端状态和动作合同。`oa
 - `GET /api/state` 是 launcher 控制状态读取入口；native/Web 均以服务端快照而非客户端推断来展示状态。
 - 既有控制路由包含 `POST /api/start`、`POST /api/stop`、`POST /api/chain/start` 和 `POST /api/chain/stop`；它们的可执行性、参数和错误以运行中服务的当前合同为准。
 - 玩家实例默认不接受节点 Start、Stop、Recover 或网络 tier 变更，GUI-agent capabilities 也不公布这四个动作。游戏启停及恢复路径保留。
-- 节点生命周期由专用运维实例承接，例如 `oasis7_web_launcher --node-operator --listen-bind 127.0.0.1:5411 --deployment-mode trusted_local_only`，并沿用该部署本来的链配置、显式世界 ID（或正式默认值）及部署限制。使用不同控制监听端口，切换时先停止旧运维实例；新实例只停止自己启动并持有句柄的节点，不接管已有节点。该控制面供本机运维客户端使用，不经玩家代理转发，校验本地连接和 Host，不接受带 Origin 的变更请求。
+- 节点生命周期由专用运维实例承接（现行统一由 `oasis7_game_launcher` / `oasis7_launcher_backend` 承载；历史独立 `oasis7_web_launcher --node-operator --listen-bind 127.0.0.1:5411 --deployment-mode trusted_local_only` 入口已随 #10571 退役），并沿用该部署本来的链配置、显式世界 ID（或正式默认值）及部署限制。使用不同控制监听端口，切换时先停止旧运维实例；新实例只停止自己启动并持有句柄的节点，不接管已有节点。该控制面供本机运维客户端使用，不经玩家代理转发，校验本地连接和 Host，不接受带 Origin 的变更请求。
 - 专用运维实例拒绝玩家 Start/Stop（`/api/start`、`/api/stop` 和 GUI-agent 的 `start_game`、`stop_game`），不公布这两个机器动作。`player_instance_only` 提示改用玩家实例，运行中的运维节点继续使用自己的配置。
 - Transfer 提交和 accounts/status/history 属于签名交易和回执查询，保留原代理、授权和业务错误。Explorer 是有独立合同的链只读浏览，保留当前路径及分页语义。反馈用于玩家支持，保留 `/api/chain/feedback` 到链端提交的原路径。本次不切换这些业务的底层服务。
 - `/api/public/state`、`/api/state` 及机器状态别名仍提供原控制状态读取。运维实例持有的节点才由 Launcher 进行 `/v1/chain/status` 节点探测；状态查询不会启动、停止或接管节点。
@@ -131,6 +131,6 @@ Windows 活跃子进程停止须独立验证，Unix/mock/no-op 不代签。
 ## 验收与追溯
 
 - 文档入口与链接：`./scripts/doc-governance-check.sh`、`./scripts/readme-link-check.sh`。
-- 机器接口合同：`oasis7_web_launcher` 的定向测试覆盖 capabilities、状态别名、严格 JSON/action 解析、统一响应以及 hosted operator-path gate。
+- 控制面与历史机器接口合同：`oasis7_launcher_backend` 的定向测试覆盖状态读取、严格 JSON 解析、统一响应以及 hosted operator-path gate（历史 `oasis7_web_launcher` capabilities/action 测试已随 #10571 归档）。
 - 停止与诊断表现：实现变更时验证有界停止/失败回退、停止与窗口关闭的一致入口，以及 Web 对不可用状态的非崩溃诊断呈现；runtime/session/WASM 正确性由其 successor authority 复核。
 - 本稳定专题吸收的历史完成证据保留在 Git history 和 PR、实际 CI 与评审记录（Issue 按需）；不再把已删除的日期化专题作为当前入口。

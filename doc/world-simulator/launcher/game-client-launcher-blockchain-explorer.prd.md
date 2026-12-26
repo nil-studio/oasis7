@@ -1,6 +1,6 @@
 # 客户端启动器区块链浏览器（当前 authority）
 
-> **职责与承接边界**：本文承载 `oasis7_web_launcher` 控制面 `/api/chain/explorer/*` 只读查询代理及查询一致性合同（H1～H4），供活跃 HTTP 消费者与后端专业合同对齐，不维护独立客户端启动器图形窗口。
+> **职责与承接边界**：本文承载 `oasis7_launcher_backend`（`oasis7_game_launcher`，历史独立 `oasis7_web_launcher` 已随 #10571 退役）控制面 `/api/chain/explorer/*` 只读查询代理及查询一致性合同（H1～H4），供活跃 HTTP 消费者与后端专业合同对齐，不维护独立客户端启动器图形窗口。
 
 - 对应设计: `doc/world-simulator/launcher/game-client-launcher-blockchain-explorer.design.md`
 - 后端专业需求：[链 HTTP 提交与 Explorer 查询合同](../../p2p/blockchain/chain-http-submit-explorer-contract.prd.md)。请求身份、批次处置、索引和交易生命周期由该专题承接。
@@ -8,7 +8,7 @@
 
 ## 目标
 
-- 通过 `oasis7_web_launcher` 只读控制面代理（`/api/chain/explorer/*`）向授权调用方与受支持界面提供当前可得的链概览和结构化查询结果。
+- 通过 `oasis7_launcher_backend` 只读控制面代理（`/api/chain/explorer/*`）向授权调用方与受支持界面提供当前可得的链概览和结构化查询结果。
 
 ## 范围
 

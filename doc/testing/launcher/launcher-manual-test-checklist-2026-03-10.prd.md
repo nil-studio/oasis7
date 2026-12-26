@@ -51,7 +51,7 @@
   - AC-4: 每项测试都说明证据要求（截图/录屏/日志/配置快照）；`Explorer / Transfer` 子能力项要求 API 返回与 Web 页面双证据。
   - AC-5: 文档与主测试手册、启动器专项审查文档互链。
 - Non-Goals:
-  - 不替代 `oasis7_game_launcher` / `oasis7_web_launcher` / `oasis7_client_launcher` 的自动化测试。
+  - 不替代 `oasis7_game_launcher`（`oasis7_launcher_backend`）的自动化测试（历史 `oasis7_web_launcher` 与 `oasis7_client_launcher` 已分别随 #10571 与 #7419 退役）。
   - 不在本专题中扩展性能压测与长稳 soak 细则。
   - 不把本清单视为 UI 设计规范文档。
 
@@ -60,7 +60,7 @@
 - Evaluation Strategy: 不适用。
 
 ## 4. Technical Specifications
-- Architecture Overview: 清单以现行 `oasis7_game_launcher` 与 `oasis7_web_launcher` 控制面为主要被测对象，辅以 `testing-manual.md` 分层口径和现有 Playwright/Web 审查结论，形成“人工体验验收 + 自动化补充”的双轨门禁；其中 Web 闭环默认优先使用 GUI Agent 驱动产品动作，再由浏览器校验状态与展示结果（旧 egui 桌面端 `oasis7_client_launcher` 已随 #7419 移除，不再作为当前 `main` 被测目标；后端/代理夹具不代替当前客户端 UI、公网或重启验收）。
+- Architecture Overview: 清单以现行 `oasis7_game_launcher`（`oasis7_launcher_backend`）控制面与 Web `viewer` 为主要被测对象，辅以 `testing-manual.md` 分层口径和现有 Playwright/Web 审查结论，形成“人工体验验收 + 自动化补充”的双轨门禁（历史独立 `oasis7_web_launcher` 二进制与 `/api/gui-agent/*` 入口已随 #10571 移除，旧 egui 桌面端 `oasis7_client_launcher` 已随 #7419 移除，均不再作为当前 `main` 被测目标；后端/代理夹具不代替当前客户端 UI、公网或重启验收）。
 - Integration Points:
   - `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs`
   - 历史已删除：`crates/oasis7_client_launcher/src/main.rs`（#7419 移除）

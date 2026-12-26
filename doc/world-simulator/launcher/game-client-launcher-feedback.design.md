@@ -2,7 +2,7 @@
 
 > 对应需求: `doc/world-simulator/launcher/game-client-launcher-feedback.prd.md`
 > 历史迁移、验证与 task 状态：GitHub task issue evidence。
-> **职责与承接边界**：本文承载 `oasis7_web_launcher` `/api/chain/feedback` 控制面代理边界、`#feedback-result-boundary` 上游结果隔离条款及自动诊断最小脱敏规则。
+> **职责与承接边界**：本文承载 `oasis7_launcher_backend`（`oasis7_game_launcher`，历史独立 `oasis7_web_launcher` 已随 #10571 退役）`/api/chain/feedback` 控制面代理边界、`#feedback-result-boundary` 上游结果隔离条款及自动诊断最小脱敏规则。
 
 ## 2.1 需求承接与分配表
 

@@ -20,7 +20,7 @@
   - `scripts/viewer-primary-web-entry-regression.sh`
   - `scripts/viewer-software-safe-step-regression.sh`
   - `scripts/viewer-software-safe-chat-regression.sh`
-- 边界说明：本手册只适用于 canonical `viewer` Viewer Web 页面，不适用于 `oasis7_web_launcher` / launcher Web 控制面；后者默认先走 GUI Agent。
+- 边界说明：本手册只适用于 canonical `viewer` Viewer Web 页面，不适用于 `oasis7_game_launcher`（`oasis7_launcher_backend`）本地 HTTP 控制面与 `run-launcher-stack.sh` 托管控制路由（历史独立 `oasis7_web_launcher` 二进制与 `/api/gui-agent/*` 入口已随 #10571 退役）。
 
 ## 本地真实 LLM 游戏测试
 
