@@ -10,7 +10,7 @@ use oasis7_world_incremental::{
     incremental_field_member::{MemberRecordError, MemberRecordWriteContext},
     incremental_runtime_artifact_config::*,
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "incremental_artifact_config_physical_tests.rs"]
 mod physical_tests;
 
