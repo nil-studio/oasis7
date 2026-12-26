@@ -131,9 +131,8 @@ describe("viewer_phase4_playability_escort", () => {
     ctrl.enableWithGesture();
     ctrl.setVolumePct(40);
     expect(ctrl.getState().status).toBe("available");
-    const rawStored = JSON.stringify(win.localStorage.dump());
-    expect(rawStored).toContain("\"cues_opt_in\":true");
-    expect(rawStored).toContain("\"volume_pct\":40");
+    const storedPref = JSON.parse(win.localStorage.getItem(ctrl.getState().storageKey));
+    expect(storedPref).toEqual({ cues_opt_in: true, volume_pct: 40 });
 
     // Reloading browser enters paused_awaiting_gesture until explicit user gesture
     const reloaded = createObservatoryAudioCueController({

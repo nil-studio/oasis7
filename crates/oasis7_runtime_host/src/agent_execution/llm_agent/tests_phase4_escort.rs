@@ -125,6 +125,7 @@ fn phase4_escort_true_standby_steps_execute_until_within_bounds_and_interrupts_o
     let mut agent_arrived_obs = make_observation();
     agent_arrived_obs.visible_agents.push(ObservedAgent {
         agent_id: "agent-2".to_string(),
+        location_id: "loc-1".to_string(),
         pos: GeoPos::new(100, 0, 0),
         distance_cm: 100,
     });
