@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::assert_non_empty_debug_err;
 use oasis7_agent_api::game::{GameTaskControlV1, GameTaskFenceV1, TaskContextIdentityV1};
 use oasis7_client_api::world_service_wire::AuthenticatedLookup;
 use std::{
@@ -477,11 +478,11 @@ mod lifecycle;
 fn tool_deadline_prevents_late_submit_and_prepare() {
     let probe = Probe::new(Fault::DropFirst);
     let expired = Instant::now() - Duration::from_millis(1);
-    assert_device_client_poll_err(
+    assert_non_empty_debug_err(
         &probe.client.submit_and_poll_until(&probe.original, expired),
         "probe .client .submit_and_poll_until(&probe.original, expired)",
     );
-    assert_device_client_poll_err(
+    assert_non_empty_debug_err(
         &probe.client.prefix_until("never-prepared", expired),
         "probe .client .prefix_until(\"never-prepared\", expired)",
     );
@@ -489,7 +490,7 @@ fn tool_deadline_prevents_late_submit_and_prepare() {
         agent_id: "a".into(),
         to: oasis7_agent_api::world_action::GeoPos::new(1, 0, 0),
     };
-    assert_device_client_poll_err(
+    assert_non_empty_debug_err(
         &probe
             .client
             .submit_action_until("never-moved", movement, expired),
@@ -509,7 +510,7 @@ fn tool_deadline_prevents_late_submit_and_prepare() {
 fn tool_polling_never_starts_a_retry_after_deadline() {
     let probe = Probe::new(Fault::DropFirst);
     let started = Instant::now();
-    assert_device_client_poll_err(
+    assert_non_empty_debug_err(
         &probe
             .client
             .submit_and_poll_until(&probe.original, started + Duration::from_millis(50)),
@@ -1047,20 +1048,4 @@ fn submit_and_poll_until_honors_caller_deadline_beyond_8s() {
     let result = client.submit_and_poll_until(&original, deadline).unwrap();
     assert!(matches!(result.outcome, IntentOutcome::Committed { .. }));
     server.join().unwrap();
-}
-
-fn assert_device_client_poll_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

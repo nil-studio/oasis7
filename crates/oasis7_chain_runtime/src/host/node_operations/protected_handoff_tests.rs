@@ -1,4 +1,5 @@
 use super::*;
+use crate::submit_api_test_support::assert_non_empty_debug_err;
 use oasis7_distfs::controlled_authority::formal::endpoint::FormalCandidateMaterialV1;
 use oasis7_distfs::controlled_authority::{
     formal::*,
@@ -147,7 +148,7 @@ fn formal_signed_successor_cut_requires_post_cut_execution_by_active_authority()
     let (_, _, anchor, _) = fixtures::actual_world_initial_fixture();
     let authority = anchor.authority();
     let initial = anchor.head();
-    assert_protected_handoff_err(
+    assert_non_empty_debug_err(
         &readback::validate_successor_published_commit(initial, authority, 0),
         "readback::validate_successor_published_commit(initial, authority, 0)",
     );
@@ -155,7 +156,7 @@ fn formal_signed_successor_cut_requires_post_cut_execution_by_active_authority()
     let execution = normal_execution_commit(authority, initial);
     readback::validate_successor_published_commit(&execution, authority, initial.record().position)
         .unwrap();
-    assert_protected_handoff_err(
+    assert_non_empty_debug_err(
         &readback::validate_successor_published_commit(
             &execution,
             authority,
@@ -285,7 +286,7 @@ fn persisted_plan_binds_exact_authorized_request_and_predecessor() {
     {
         target_signer_public_key.replace_range(..2, "ff");
     }
-    assert_protected_handoff_err(
+    assert_non_empty_debug_err(
         &validate_persisted_plan(&changed, &plan),
         "validate_persisted_plan(&changed, &plan)",
     );
@@ -299,7 +300,7 @@ fn persisted_plan_binds_exact_authorized_request_and_predecessor() {
     {
         instance.incarnation.push_str("-replacement");
     }
-    assert_protected_handoff_err(
+    assert_non_empty_debug_err(
         &validate_persisted_plan(&changed, &plan),
         "validate_persisted_plan(&changed, &plan)",
     );
@@ -312,24 +313,8 @@ fn persisted_plan_rejects_nested_writer_directories() {
     let mut plan = plan(&request, &predecessor);
     plan.successor_writer_directory = plan.predecessor_writer_directory.join("successor");
 
-    assert_protected_handoff_err(
+    assert_non_empty_debug_err(
         &validate_persisted_plan(&request, &plan),
         "validate_persisted_plan(&request, &plan)",
     );
-}
-
-fn assert_protected_handoff_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

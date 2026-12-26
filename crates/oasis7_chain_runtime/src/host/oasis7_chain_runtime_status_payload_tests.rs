@@ -1,7 +1,6 @@
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::cli::TrafficProfile;
 use super::{build_chain_status_payload, release_security_policy_for_storage_profile};
-use ed25519_dalek::{Signer, SigningKey};
 use oasis7_node::{
     GossipTrafficMetricsSnapshot, Libp2pReachabilitySnapshot, NodeConsensusSnapshot,
     NodeFinalityLatencySnapshot, NodeNetworkPolicy, NodeReachabilityAutoDetection, NodeRole,
@@ -10,15 +9,14 @@ use oasis7_node::{
 use oasis7_proto::distributed_dht::{PeerDeploymentMode, PeerNodeRole};
 use oasis7_proto::storage_profile::{StorageProfile, StorageProfileConfig};
 use oasis7_runtime::{
-    Manifest, ModuleAbiContract, ModuleActivation, ModuleArtifactIdentity, ModuleChangeSet,
-    ModuleKind, ModuleLimits, ModuleManifest, ModuleRole, ModuleSubscription,
-    ModuleSubscriptionStage, PolicySet, ProposalDecision, ReleaseSecurityPolicy, World,
+    Manifest, ModuleAbiContract, ModuleActivation, ModuleChangeSet, ModuleKind, ModuleLimits,
+    ModuleManifest, ModuleRole, ModuleSubscription, ModuleSubscriptionStage, PolicySet,
+    ProposalDecision, ReleaseSecurityPolicy, World,
 };
 use oasis7_simulator::RuntimePerfSnapshot;
 use oasis7_wasm_abi::{
     ModuleCallFailure, ModuleCallRequest, ModuleOutput, ModuleSandbox, ModuleTickLifecycleDirective,
 };
-use sha2::Digest;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,7 +28,10 @@ mod module_tick_isolation_tests;
 #[path = "oasis7_chain_runtime_status_payload_runtime_perf_tests.rs"]
 mod runtime_perf_tests;
 
-const TEST_MODULE_ARTIFACT_SIGNER_NODE_ID: &str = "test.module.release.signer";
+use crate::formal_live_test_artifact_identity::{
+    TEST_MODULE_ARTIFACT_SIGNER_NODE_ID, sha256_hex, signed_test_artifact_identity,
+    test_module_artifact_signer_public_key_hex,
+};
 
 #[test]
 fn validator_status_projection_uses_authoritative_consensus_identity() {
@@ -469,53 +470,6 @@ fn install_tick_module(world: &mut World) {
         .approve_proposal(proposal_id, "bob", ProposalDecision::Approve)
         .expect("approve proposal");
     world.apply_proposal(proposal_id).expect("apply proposal");
-}
-
-fn signed_test_artifact_identity(wasm_hash: &str) -> ModuleArtifactIdentity {
-    let source_hash = sha256_hex(format!("test-src:{wasm_hash}").as_bytes());
-    let build_manifest_hash = sha256_hex(b"test-build-manifest-v1");
-    let payload = ModuleArtifactIdentity::signing_payload_v1(
-        wasm_hash,
-        source_hash.as_str(),
-        build_manifest_hash.as_str(),
-        TEST_MODULE_ARTIFACT_SIGNER_NODE_ID,
-    );
-    let signing_key = test_module_artifact_signing_key();
-    let signature = signing_key.sign(payload.as_slice());
-    ModuleArtifactIdentity {
-        source_hash,
-        build_manifest_hash,
-        signer_node_id: TEST_MODULE_ARTIFACT_SIGNER_NODE_ID.to_string(),
-        signature_scheme: ModuleArtifactIdentity::SIGNATURE_SCHEME_ED25519.to_string(),
-        artifact_signature: format!(
-            "{}{}",
-            ModuleArtifactIdentity::SIGNATURE_PREFIX_ED25519_V1,
-            hex::encode(signature.to_bytes())
-        ),
-    }
-}
-
-fn test_module_artifact_signing_key() -> SigningKey {
-    let seed = sha256_hex(b"oasis7-test-module-artifact-signer-v1");
-    let seed_bytes = hex::decode(seed).expect("decode test module signing seed");
-    let private_key_bytes: [u8; 32] = seed_bytes
-        .as_slice()
-        .try_into()
-        .expect("test module signing seed is 32 bytes");
-    SigningKey::from_bytes(&private_key_bytes)
-}
-
-fn test_module_artifact_signer_public_key_hex() -> String {
-    hex::encode(
-        test_module_artifact_signing_key()
-            .verifying_key()
-            .to_bytes(),
-    )
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = sha2::Sha256::digest(bytes);
-    hex::encode(digest)
 }
 
 #[test]

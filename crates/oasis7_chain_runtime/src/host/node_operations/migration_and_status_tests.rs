@@ -1,4 +1,5 @@
 use super::*;
+use crate::submit_api_test_support::assert_non_empty_debug_err;
 
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -112,7 +113,7 @@ fn migration_dispatch_without_source_intent_stays_query_only() {
     assert!(result.blocker.unwrap().contains("query only"));
     assert!(!destination.exists());
     assert!(!binding.data_dir.join("management-migrations").exists());
-    assert_migration_and_status_err(
+    assert_non_empty_debug_err(
         &super::super::recover::reconstruct(request),
         "super::super::recover::reconstruct(request)",
     );
@@ -428,7 +429,7 @@ fn operation_result_binds_verified_formal_read_to_exact_operation_and_instance()
 
     let mut changed = record.clone();
     changed.request.operation_id.push_str("-other");
-    assert_migration_and_status_err(
+    assert_non_empty_debug_err(
         &result.validate_record_binding(&changed),
         "result.validate_record_binding(&changed)",
     );
@@ -445,7 +446,7 @@ fn operation_result_binds_verified_formal_read_to_exact_operation_and_instance()
             instance: wrong_instance,
         };
     let mut wrong_result = super::super::result::OperationResultV1::collect(&record).unwrap();
-    assert_migration_and_status_err(
+    assert_non_empty_debug_err(
         &wrong_result.attach_verified_world_view(&record, &wrong_observation),
         "wrong_result .attach_verified_world_view(&record, &wrong_observation)",
     );
@@ -549,20 +550,4 @@ fn protected_handoff_admission_persists_exact_plan_in_shared_result() {
     assert_eq!(persisted.state, "queued");
     assert_eq!(persisted.operation_result.unwrap().target_id, "node-a");
     std::fs::remove_dir_all(&store_path).unwrap();
-}
-
-fn assert_migration_and_status_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

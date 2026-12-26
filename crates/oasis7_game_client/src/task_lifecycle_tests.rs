@@ -12,7 +12,7 @@ use oasis7_client_api::world_service_wire::{
     AuthenticatedLookup, CognitionIntentV1, SchedulerIntentV1,
 };
 use serde_json::json;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -209,30 +209,7 @@ fn sample_action_payload(control: &GameTaskControlV1, key_hex: &str) -> WorldSer
     )
 }
 
-fn read_http(stream: &mut TcpStream) -> (String, Vec<u8>) {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .unwrap();
-    let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
-        let mut b = [0u8; 1];
-        stream.read_exact(&mut b).unwrap();
-        head.push(b[0]);
-    }
-    let head_str = String::from_utf8(head).unwrap();
-    let path = head_str.split_whitespace().nth(1).unwrap().to_owned();
-    let len: usize = head_str
-        .lines()
-        .find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            name.eq_ignore_ascii_case("content-length")
-                .then(|| value.trim().parse().unwrap())
-        })
-        .unwrap();
-    let mut body = vec![0u8; len];
-    stream.read_exact(&mut body).unwrap();
-    (path, body)
-}
+use crate::test_support::read_http_request_bytes as read_http;
 
 fn write_signed_json<T: Serialize>(
     stream: &mut TcpStream,

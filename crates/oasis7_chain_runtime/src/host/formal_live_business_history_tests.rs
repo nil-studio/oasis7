@@ -1,5 +1,6 @@
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::*;
+use crate::submit_api_test_support::assert_non_empty_debug_err;
 use std::sync::Mutex;
 
 use crate::formal_read_fixtures as fixtures;
@@ -14,18 +15,18 @@ fn historical_native_restore_selects_only_the_exact_unique_recovery_permission()
         None
     );
     proof.decision.branch = FormalCompletionBranchV1::ReplayFrozen;
-    assert_business_history_err(
+    assert_non_empty_debug_err(
         &historical_recovery_permission_index(&proof, [].into_iter()),
         "historical_recovery_permission_index(&proof, [].into_iter())",
     );
     proof.decision.primary.body.recovery_certificate_digest = Some(selected.clone());
     proof.decision.replica.body.recovery_certificate_digest = Some(first.clone());
-    assert_business_history_err(
+    assert_non_empty_debug_err(
         &historical_recovery_permission_index(&proof, [selected.as_str()].into_iter()),
         "historical_recovery_permission_index(&proof, [selected.as_str()].into...",
     );
     proof.decision.replica.body.recovery_certificate_digest = Some(selected.clone());
-    assert_business_history_err(
+    assert_non_empty_debug_err(
         &historical_recovery_permission_index(&proof, [first.as_str()].into_iter()),
         "historical_recovery_permission_index(&proof, [first.as_str()].into_it...",
     );
@@ -37,7 +38,7 @@ fn historical_native_restore_selects_only_the_exact_unique_recovery_permission()
         .unwrap(),
         Some(1)
     );
-    assert_business_history_err(
+    assert_non_empty_debug_err(
         &historical_recovery_permission_index(
             &proof,
             [selected.as_str(), selected.as_str()].into_iter(),
@@ -45,7 +46,7 @@ fn historical_native_restore_selects_only_the_exact_unique_recovery_permission()
         "historical_recovery_permission_index( &proof, [selected.as_str(), sel...",
     );
     proof.decision.branch = FormalCompletionBranchV1::Normal;
-    assert_business_history_err(
+    assert_non_empty_debug_err(
         &historical_recovery_permission_index(&proof, [selected.as_str()].into_iter()),
         "historical_recovery_permission_index(&proof, [selected.as_str()].into...",
     );
@@ -105,7 +106,7 @@ fn native_resolver_preserves_content_cache_hooks_without_endpoint_io() {
         Some(bytes.clone())
     );
     assert_eq!(resolver.read_node(&digest).unwrap(), Some(bytes.clone()));
-    assert_business_history_err(
+    assert_non_empty_debug_err(
         &resolver.cache_content_node(&digest, b"corrupt"),
         "resolver.cache_content_node(&digest, b\"corrupt\")",
     );
@@ -200,7 +201,7 @@ fn corrupt_proof_error_is_not_converted_to_an_optional_warmup_miss() {
         )),
         &reader,
     );
-    assert_business_history_err(&result, "result");
+    assert_non_empty_debug_err(&result, "result");
     assert!(reader.writes.lock().unwrap().is_empty());
 }
 
@@ -579,20 +580,4 @@ fn full_sync_business_object_uses_typed_reader_source() {
         resolver.full_sync_business_object(&anchor, &fixtures::h(1)),
         Err(FormalReadError::Integrity(_))
     ));
-}
-
-fn assert_business_history_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

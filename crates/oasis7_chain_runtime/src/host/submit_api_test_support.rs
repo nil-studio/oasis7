@@ -41,3 +41,46 @@ impl NodeExecutionHook for NoopExecutionHook {
         })
     }
 }
+
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
+pub(crate) fn wait_for_committed_height(
+    runtime: &std::sync::Arc<std::sync::Mutex<oasis7_node::NodeRuntime>>,
+    minimum_height: u64,
+) {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(2) {
+        let height = runtime
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .snapshot()
+            .consensus
+            .committed_height;
+        if height >= minimum_height {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let height = runtime
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .snapshot()
+        .consensus
+        .committed_height;
+    panic!("timed out waiting for committed height >= {minimum_height}, got {height}");
+}
+
+pub(crate) fn assert_non_empty_debug_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}
