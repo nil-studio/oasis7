@@ -303,7 +303,7 @@ fn quote_view(root: &Path) -> Result<String, String> {
                 )
             {
                 declaration.push_str(
-                    "#[serde(with = \"oasis7_agent_api::game::decimal_u128_ref_wire\")]\n",
+                    "#[serde(with = \"oasis7_agent_api::decimal_u128_wire::ref_wire\")]\n",
                 );
             } else {
                 return Err(format!(

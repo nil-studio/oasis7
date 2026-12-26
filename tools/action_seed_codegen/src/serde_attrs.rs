@@ -116,6 +116,10 @@ fn attrs_with_predicate(
                         "option_decimal_u128_wire",
                         "crate::decimal_u128_wire::option",
                         "oasis7_agent_api::decimal_u128_wire::option",
+                        "crate::decimal_u128_wire::ref_wire",
+                        "oasis7_agent_api::decimal_u128_wire::ref_wire",
+                        "crate::decimal_u128_wire::option_ref",
+                        "oasis7_agent_api::decimal_u128_wire::option_ref",
                     ]
                     .contains(&value.as_str())
                     {
