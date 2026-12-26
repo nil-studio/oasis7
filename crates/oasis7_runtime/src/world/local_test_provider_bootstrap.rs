@@ -49,7 +49,7 @@ fn into_u128<T: Into<u128>>(v: T) -> u128 {
     v.into()
 }
 
-const LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY: u64 = 325;
+const LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY: u128 = 325;
 const LOCAL_W3_STARTER_VESTING_BUCKET: &str = "dev_local_w3_starter_vesting";
 const LOCAL_W3_STARTER_CLAIM_NONCE: u64 = 1;
 

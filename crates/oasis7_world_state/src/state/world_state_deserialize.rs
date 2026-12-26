@@ -630,7 +630,7 @@ struct WorldStateBuilder {
     next_module_instance_id: Option<u64>,
     next_module_market_order_id: Option<u64>,
     next_module_market_sale_id: Option<u64>,
-    main_token_config: Option<DecimalMainTokenConfigWrapper>,
+    main_token_config: Option<MainTokenConfig>,
     main_token_supply: Option<MainTokenSupplyState>,
     main_token_balances: Option<BTreeMap<String, MainTokenAccountBalance>>,
     restricted_starter_claim_grants: Option<BTreeMap<String, RestrictedStarterClaimGrantState>>,
@@ -771,7 +771,7 @@ fn finish_state<E: de::Error>(builder: WorldStateBuilder) -> Result<WorldState, 
     let next_module_market_sale_id = builder
         .next_module_market_sale_id
         .unwrap_or_else(default_module_market_sale_id);
-    let main_token_config = builder.main_token_config.unwrap_or_default().0;
+    let main_token_config = builder.main_token_config.unwrap_or_default();
     let main_token_supply = builder.main_token_supply.unwrap_or_default();
     let main_token_balances = builder.main_token_balances.unwrap_or_default();
     let restricted_starter_claim_grants =
@@ -1043,49 +1043,5 @@ impl<'de> Deserialize<'de> for DecimalU128TreasuryMap {
                 deserializer,
             )?;
         Ok(Self(raw.into_iter().map(|(k, v)| (k, v.0)).collect()))
-    }
-}
-
-#[derive(Default)]
-pub(super) struct DecimalMainTokenConfigWrapper(pub(super) MainTokenConfig);
-
-impl<'de> Deserialize<'de> for DecimalMainTokenConfigWrapper {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        #[derive(Deserialize)]
-        struct Wire {
-            symbol: String,
-            decimals: u8,
-            #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
-            initial_supply: u128,
-            #[serde(default, with = "oasis7_agent_api::decimal_u128_wire::option")]
-            max_supply: Option<u128>,
-            inflation_policy: oasis7_agent_api::world_action::MainTokenInflationPolicy,
-            issuance_split: oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy,
-            burn_policy: oasis7_agent_api::world_action::MainTokenBurnPolicy,
-        }
-
-        let raw = Wire::deserialize(deserializer)?;
-        let initial_supply = u64::try_from(raw.initial_supply)
-            .map_err(|_| de::Error::custom("initial_supply exceeds temporary u64 adapter bound"))?;
-        let max_supply = raw
-            .max_supply
-            .map(|v| {
-                u64::try_from(v).map_err(|_| {
-                    de::Error::custom("max_supply exceeds temporary u64 adapter bound")
-                })
-            })
-            .transpose()?;
-        Ok(Self(MainTokenConfig {
-            symbol: raw.symbol,
-            decimals: raw.decimals,
-            initial_supply,
-            max_supply,
-            inflation_policy: raw.inflation_policy,
-            issuance_split: raw.issuance_split,
-            burn_policy: raw.burn_policy,
-        }))
     }
 }

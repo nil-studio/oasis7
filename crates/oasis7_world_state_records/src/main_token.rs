@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 const DEFAULT_MAIN_TOKEN_SYMBOL: &str = "OC";
 const DEFAULT_MAIN_TOKEN_DECIMALS: u8 = 9;
-pub const FROZEN_MAIN_TOKEN_INITIAL_SUPPLY: u64 = 10_000_000_000;
+pub const FROZEN_MAIN_TOKEN_INITIAL_SUPPLY: u128 = 10_000_000_000;
 pub const MAIN_TOKEN_BPS_DENOMINATOR: u32 = 10_000;
 pub const MAIN_TOKEN_NODE_ACCOUNT_PREFIX: &str = "oc:pk:";
 pub const MAIN_TOKEN_TREASURY_RECIPIENT_PREFIX: &str = "treasury:";
