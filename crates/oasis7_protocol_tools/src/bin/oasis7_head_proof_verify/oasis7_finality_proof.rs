@@ -3,14 +3,11 @@ use std::path::Path;
 
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_proto::distributed::{
-    BlobRef, CheckpointClosureEvidenceV1, ExecutionBindingEvidenceV1, HeadConsensusEvidenceV1,
-    ProofExpectations, ProofWireFormat, ReceiptProofVerifier, WIRE_ENCODING_CBOR,
+    ProofExpectations, ProofWireFormat, ReceiptProofVerifier,
     WORLD_FINALITY_PROOF_CLAIM_BOUNDARY_V1, WORLD_FINALITY_PROOF_HASH_DOMAIN_V1,
-    WORLD_FINALITY_PROOF_V1_SCHEMA, WORLD_HEAD_PROOF_CLAIM_BOUNDARY_V1, WORLD_HEAD_PROOF_V1_SCHEMA,
-    WorldBlock, WorldFinalityCommitmentV1, WorldFinalityMisbehaviorEvidenceV1,
-    WorldFinalityProofV1, WorldFinalityValidatorV1, WorldFinalityVoteV1, WorldHeadAnnounce,
-    WorldHeadProofV1, compute_world_finality_validator_set_hash,
-    world_finality_vote_signing_payload,
+    WORLD_FINALITY_PROOF_V1_SCHEMA, WorldFinalityCommitmentV1, WorldFinalityMisbehaviorEvidenceV1,
+    WorldFinalityProofV1, WorldFinalityValidatorV1, WorldFinalityVoteV1,
+    compute_world_finality_validator_set_hash, world_finality_vote_signing_payload,
 };
 #[cfg(test)]
 use oasis7_proto::distributed::{
@@ -21,13 +18,9 @@ use oasis7_proto::distributed::{
     world_finality_validator_set_transition_governance_signing_payload,
     world_finality_validator_set_transition_signing_payload,
 };
-use serde::Serialize;
 use serde_json::json;
 
-fn canonical_blake3_hex<T: Serialize>(value: &T) -> String {
-    let payload = serde_cbor::to_vec(value).expect("encode canonical cbor");
-    blake3::hash(payload.as_slice()).to_hex().to_string()
-}
+use crate::oasis7_world_head_proof_samples::{canonical_blake3_hex, sample_world_head_proof_at};
 
 fn sample_validator_keys() -> Vec<(&'static str, SigningKey)> {
     vec![
@@ -469,80 +462,6 @@ pub(crate) fn sample_world_finality_transition_proof() -> WorldFinalityProofV1 {
     ];
     proof.misbehavior_evidence[0].height = 40;
     proof
-}
-
-fn sample_world_head_proof_at(height: u64, prev_block_hash: &str) -> WorldHeadProofV1 {
-    let state_root = format!("state-root-{height}");
-    let action_root = format!("action-root-{height}");
-    let journal_ref = format!("journal-ref-{height}");
-    let snapshot_ref = format!("snapshot-ref-{height}");
-    let block = WorldBlock {
-        world_id: "world-a".to_string(),
-        height,
-        prev_block_hash: prev_block_hash.to_string(),
-        action_root: action_root.clone(),
-        event_root: format!("event-root-{height}"),
-        state_root: state_root.clone(),
-        journal_ref: journal_ref.clone(),
-        snapshot_ref: snapshot_ref.clone(),
-        receipts_root: format!("receipts-root-{height}"),
-        proposer_id: "validator-a".to_string(),
-        timestamp_ms: 1_772_467_200_000 + height as i64,
-        signature: "block-signature-evidence-only".to_string(),
-    };
-    let block_hash = canonical_blake3_hex(&block);
-    WorldHeadProofV1 {
-        schema_version: WORLD_HEAD_PROOF_V1_SCHEMA,
-        world_id: "world-a".to_string(),
-        height,
-        timestamp_ms: 1_772_467_200_000 + height as i64,
-        head: WorldHeadAnnounce {
-            world_id: "world-a".to_string(),
-            height,
-            block_hash: block_hash.clone(),
-            state_root: state_root.clone(),
-            timestamp_ms: 1_772_467_200_000 + height as i64,
-            signature: "head-signature-evidence-only".to_string(),
-        },
-        block,
-        snapshot_manifest_ref: BlobRef {
-            content_hash: snapshot_ref.clone(),
-            size_bytes: 120,
-            codec: WIRE_ENCODING_CBOR.to_string(),
-            links: vec!["snapshot-chunk-1".to_string()],
-        },
-        journal_segments_ref: BlobRef {
-            content_hash: journal_ref.clone(),
-            size_bytes: 80,
-            codec: WIRE_ENCODING_CBOR.to_string(),
-            links: vec!["journal-segment-1".to_string()],
-        },
-        consensus: HeadConsensusEvidenceV1 {
-            consensus_status: "committed".to_string(),
-            proposer_id: "validator-a".to_string(),
-            quorum_threshold: 2,
-            validator_count: 3,
-            vote_count: 2,
-            approver_ids: vec!["validator-a".to_string(), "validator-b".to_string()],
-            evidence_hash: format!("consensus-evidence-{height}"),
-        },
-        execution: ExecutionBindingEvidenceV1 {
-            execution_height: height,
-            node_block_hash: block_hash,
-            execution_block_hash: format!("execution-block-{height}"),
-            execution_state_root: state_root.clone(),
-            action_root,
-        },
-        checkpoint: Some(CheckpointClosureEvidenceV1 {
-            checkpoint_height: height,
-            execution_block_hash: format!("execution-block-{height}"),
-            execution_state_root: state_root.clone(),
-            manifest_ref: format!("checkpoint-manifest-{height}"),
-            manifest_hash: format!("checkpoint-manifest-hash-{height}"),
-            pinned_refs: vec![snapshot_ref, journal_ref, state_root],
-        }),
-        claim_boundary: WORLD_HEAD_PROOF_CLAIM_BOUNDARY_V1.to_string(),
-    }
 }
 
 #[cfg(test)]

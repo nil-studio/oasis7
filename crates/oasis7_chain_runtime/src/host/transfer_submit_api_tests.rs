@@ -18,10 +18,7 @@ use crate::transfer_submit_api::preflight_validate_transfer_request;
 use ed25519_dalek::SigningKey;
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_client_api::MainTokenWireAmount;
-use oasis7_node::{
-    NodeConfig, NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExecutionHook, NodeRole,
-    NodeRuntime,
-};
+use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
 use oasis7_runtime::{
     Action, EconomicContractFulfillmentKind, EconomicContractState, EconomicContractStatus,
     MainTokenAccountBalance, MainTokenConfig, MainTokenSupplyState, WorldState,
@@ -32,7 +29,6 @@ use oasis7_world_service::consensus_action_payload::{
     sign_main_token_runtime_action_auth,
 };
 use std::io::Read;
-use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -44,45 +40,9 @@ mod explorer_tests;
 #[path = "transfer_submit_api_status_history_tests.rs"]
 mod status_history_tests;
 
-fn tcp_stream_pair() -> (TcpStream, TcpStream) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
-    let bind = listener.local_addr().expect("read local addr");
-    let client = TcpStream::connect(bind).expect("connect loopback client");
-    let (server, _) = listener.accept().expect("accept loopback connection");
-    (server, client)
-}
-
-#[derive(Debug)]
-struct NoopExecutionHook;
-
-impl NodeExecutionHook for NoopExecutionHook {
-    fn on_commit(
-        &mut self,
-        context: NodeExecutionCommitContext,
-    ) -> Result<NodeExecutionCommitResult, String> {
-        Ok(NodeExecutionCommitResult {
-            execution_height: context.height,
-            execution_block_hash: format!("noop-block-{}", context.height),
-            execution_state_root: format!("noop-root-{}", context.height),
-        })
-    }
-}
-
-fn decode_http_json_response<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> (u16, T) {
-    let boundary = bytes
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .expect("response must include HTTP body separator");
-    let header = std::str::from_utf8(&bytes[..boundary]).expect("response header utf-8");
-    let status = header
-        .split_whitespace()
-        .nth(1)
-        .and_then(|token| token.parse::<u16>().ok())
-        .expect("response status code");
-    let payload =
-        serde_json::from_slice::<T>(&bytes[(boundary + 4)..]).expect("response json payload");
-    (status, payload)
-}
+use crate::submit_api_test_support::{
+    NoopExecutionHook, decode_http_json_response, tcp_stream_pair,
+};
 
 fn make_temp_dir(label: &str) -> std::path::PathBuf {
     let mut path = env::temp_dir();

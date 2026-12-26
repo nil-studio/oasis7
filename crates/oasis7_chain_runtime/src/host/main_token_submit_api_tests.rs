@@ -6,33 +6,10 @@ use oasis7_world_service::consensus_action_payload::{
     sign_main_token_runtime_action_auth, sign_threshold_main_token_runtime_action_auth,
 };
 use std::io::Read;
-use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-fn tcp_stream_pair() -> (TcpStream, TcpStream) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
-    let bind = listener.local_addr().expect("read local addr");
-    let client = TcpStream::connect(bind).expect("connect loopback client");
-    let (server, _) = listener.accept().expect("accept loopback connection");
-    (server, client)
-}
-
-fn decode_http_json_response<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> (u16, T) {
-    let boundary = bytes
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .expect("response must include HTTP body separator");
-    let header = std::str::from_utf8(&bytes[..boundary]).expect("response header utf-8");
-    let status = header
-        .split_whitespace()
-        .nth(1)
-        .and_then(|token| token.parse::<u16>().ok())
-        .expect("response status code");
-    let payload =
-        serde_json::from_slice::<T>(&bytes[(boundary + 4)..]).expect("response json payload");
-    (status, payload)
-}
+use crate::submit_api_test_support::{decode_http_json_response, tcp_stream_pair};
 
 fn test_signer(seed: u8) -> (String, String) {
     let private_key = [seed; 32];
