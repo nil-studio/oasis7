@@ -994,6 +994,36 @@ class RulePlanShortTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(h,True,row)
 
+    def test_debit_floors_keep_grouped_dispatch_and_verify_both_routes(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("[compare-debit-floors]", job)
+        self.assertIn("protected_charge_run_matches_individual_admissions ... ok", job)
+        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        scope = self.load_probe(job)
+        scope.update(debit_run=True, debit_floors=True, direct_sizing=True)
+        check = scope["check_debit_run"]
+        row = dict(scenario_id="cross batch",node_count=1,row_count=257,batch_rows=256)
+        for name in ("base","base1","candidate1","candidate2","base2","candidate"):
+            flags = subprocess.check_output(["bash","-ec",
+                'measure() { local name=$1; shift\n' + block + '\n printf "%s\\n" "$@"; }\nmeasure "$1"',"_",name],
+                text=True,env=dict(os.environ,SIZING="true",CHARGE="true",RESERVE="false",
+                                   ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")).splitlines()
+            candidate = name.startswith("candidate")
+            arm = "reuse" if candidate else "checked"
+            self.assertEqual(flags, ["--setenv=OASIS7_BENCH_DEBIT_RUN="+arm,
+                "--setenv=OASIS7_BENCH_REQUEST_SIZING=fast","--setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct"])
+            h = dict(batches=2,grouped_debits=True,frame_calls=204,sampled_frames=1,
+                     sampled_frame_releases=1,preparation_work_calls=2000,sampled_work_calls=1,
+                     artifact_bytes=200,debit_coverage=[402,1,100])
+            check(dict(h,reused_floor=candidate),candidate,row)
+            for bad in (h,dict(h,reused_floor=not candidate),dict(h,reused_floor=candidate,grouped_debits=False),
+                        dict(h,reused_floor=candidate,batches=0)):
+                with self.assertRaises(ValueError):
+                    check(bad,candidate,row)
+        scope["debit_floors"] = False
+        with self.assertRaises(ValueError):
+            check(dict(h,reused_floor=True),True,row)
+
     def test_preparation_adapter_requires_direct_debits_and_observed_arm(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         scope = self.load_probe(job)
