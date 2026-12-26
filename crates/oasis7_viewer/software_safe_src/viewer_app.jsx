@@ -330,9 +330,11 @@ function WorldSummaryPanel(props = {}) {
   );
   const syncSummarySectionFromDom = () => {
     if (typeof document === "undefined") return;
+    const hash = typeof window !== "undefined" ? window.location.hash : "";
+    if (hash === "#viewer-gameplay-details") { setSummarySection("gameplay"); return; }
+    if (hash === "#viewer-diagnostics-panel") { setSummarySection("diagnostics"); return; }
     const diag = document.getElementById("viewer-diagnostics-panel");
-    const byHash = typeof window !== "undefined" && window.location.hash === "#viewer-diagnostics-panel";
-    setSummarySection(byHash || diag?.open ? "diagnostics" : "gameplay");
+    setSummarySection(diag?.open ? "diagnostics" : "gameplay");
   };
   onMount(() => {
     syncSummarySectionFromDom();

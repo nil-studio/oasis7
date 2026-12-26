@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createSignal } from "solid-js";
-import { render, screen, within } from "@solidjs/testing-library";
+import { fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { describe, expect, it, vi } from "vitest";
 import { tr } from "./viewer_i18n.js";
 import * as core from "./legacy_core.js";
@@ -225,5 +225,26 @@ describe("Round 39 product-grounded stale & redundant feature convergence", () =
 
     expect(panelsCss).toContain('.pixel-world-canvas__camera-controls[data-camera-modified="false"] .pixel-world-canvas__camera-reset');
     expect(panelsCss).toContain("#viewer-details-panel > .panel__header.panel__header--stack.command-route-chrome");
+    expect(appJsx).toContain('if (hash === "#viewer-gameplay-details") { setSummarySection("gameplay"); return; }');
+  });
+
+  it("preserves SafeAlternativePanel typed draft across unmount/remount promotion when safeAlternative becomes active", () => {
+    const sharedCore = {
+      state: { logicalTime: 10, safeAlternative: { status: "ready", record: null, error: "" } },
+      safeAlternative: { command: vi.fn(), recover: vi.fn() },
+    };
+    const deferred = render(() => <SafeAlternativePanel core={sharedCore} locale="zh" />);
+    const goalInput = deferred.container.querySelector("input");
+    const waypointsArea = deferred.container.querySelector("textarea");
+    fireEvent.input(goalInput, { target: { value: "直达东脊微仓" } });
+    fireEvent.input(waypointsArea, { target: { value: '[{"x_cm":120,"y_cm":240,"z_cm":0}]' } });
+    deferred.unmount();
+
+    sharedCore.state.safeAlternative = { status: "rejected", record: null, error: "waypoints unsupported" };
+    const promoted = render(() => <SafeAlternativePanel core={sharedCore} locale="zh" />);
+    expect(promoted.container.querySelector(".safe-alternative-panel").open).toBe(true);
+    expect(promoted.container.querySelector("input").value).toBe("直达东脊微仓");
+    expect(promoted.container.querySelector("textarea").value).toBe('[{"x_cm":120,"y_cm":240,"z_cm":0}]');
+    promoted.unmount();
   });
 });
