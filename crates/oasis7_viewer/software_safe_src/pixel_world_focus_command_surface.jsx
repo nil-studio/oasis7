@@ -3,7 +3,7 @@ import { describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
 import { createSignal, For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
-import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
+import { SafeAlternativePanel, hasActiveSafeAlternativeState } from "./safe_alternative_panel.jsx";
 import { PreFlightIntentEchoCard } from "./preflight_intent_echo_card.jsx";
 import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.jsx";
 import { CanonicalAgentGoal } from "./canonical_agent_goal.jsx";
@@ -395,7 +395,7 @@ export function PixelWorldFocusCommandSurface(props) {
                 locale={locale()}
                 candidateGuardrails={focusGuardrails()}
               />
-              <SafeAlternativePanel core={core} locale={locale()} />
+              <Show when={hasActiveSafeAlternativeState(core)}><SafeAlternativePanel core={core} locale={locale()} /></Show>
               <CanonicalAgentGoal state={core.state} agentId={agentId()} locale={locale()} />
               <Show when={chatControlsEnabled()}>
                 <div class="chat-quick-prompts" data-testid="focus-chat-quick-prompts" role="group" aria-label={tr(locale(), "快捷指令模板", "Quick command templates")}>
@@ -549,6 +549,9 @@ export function PixelWorldFocusCommandSurface(props) {
               <OutcomeDispatchCard view={flywheel().dv} serviceRecord={flywheel().sr} locale={locale()} />
             </div>
           )}
+        </Show>
+        <Show when={!hasActiveSafeAlternativeState(core)}>
+          <SafeAlternativePanel core={core} locale={locale()} />
         </Show>
       </Show>
     </div>

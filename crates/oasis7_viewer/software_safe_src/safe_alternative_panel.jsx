@@ -12,10 +12,31 @@ import { safeAlternativeStyles } from "./safe_alternative_styles.js";
 import { For, Show, createSignal } from "solid-js";
 
 
+export function hasActiveSafeAlternativeState(coreObj) {
+  const ui = coreObj?.state?.safeAlternative;
+  if (!ui) return false;
+  if (ui.record || ui.error) return true;
+  const st = String(ui.status || "").trim().toLowerCase();
+  return st === "pending" || st === "proposing" || st === "awaiting_confirmation";
+}
+
+function ensureSafeAltDraft(coreObj) {
+  const st = coreObj?.state;
+  if (!st || typeof st !== "object") return { goal: "", waypoints: "", arrival: "" };
+  if (!st.safeAlternativeDraft || typeof st.safeAlternativeDraft !== "object") {
+    st.safeAlternativeDraft = { goal: "", waypoints: "", arrival: "" };
+  }
+  return st.safeAlternativeDraft;
+}
+
 export function SafeAlternativePanel(props) {
-  const [goal, setGoal] = createSignal("");
-  const [waypoints, setWaypoints] = createSignal("");
-  const [arrival, setArrival] = createSignal("");
+  const initialDraft = ensureSafeAltDraft(props.core);
+  const [goal, setGoalSignal] = createSignal(String(initialDraft.goal || ""));
+  const [waypoints, setWaypointsSignal] = createSignal(String(initialDraft.waypoints || ""));
+  const [arrival, setArrivalSignal] = createSignal(String(initialDraft.arrival || ""));
+  const setGoal = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).goal = s; setGoalSignal(s); };
+  const setWaypoints = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).waypoints = s; setWaypointsSignal(s); };
+  const setArrival = (v) => { const s = String(v ?? ""); ensureSafeAltDraft(props.core).arrival = s; setArrivalSignal(s); };
   const [error, setError] = createSignal("");
   const locale = () => {
     const raw = typeof props.locale === "function" ? props.locale() : (props.locale ?? "en");
@@ -47,8 +68,9 @@ export function SafeAlternativePanel(props) {
       valid_until_tick: expiry(),
     });
   };
+  const isActive = () => hasActiveSafeAlternativeState(props.core);
   return (
-    <details class="safe-alternative-panel">
+    <details class="safe-alternative-panel" data-safe-alt-active={isActive() ? "true" : "false"} open={isActive() ? true : undefined}>
       <style>{safeAlternativeStyles}</style>
       <summary>{tr(locale(), "安全移动替代", "Safe movement alternatives")}</summary>
       <div class="safe-alternative-panel__body">

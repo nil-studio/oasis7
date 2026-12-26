@@ -111,7 +111,7 @@ import { DirectorEntryCard, DirectorSurface } from "./director_surface.jsx"; imp
 import { MicroDepotFacilitiesPanel } from "./micro_depot_facilities_panel.jsx";
 import { FactoryCapabilityBackpressureCard } from "./factory_capability_backpressure_card.jsx";
 import { RecoveryOptionComparisonPanel } from "./recovery_option_comparison_panel.jsx"; import { FallbackTradeoffPanel } from "./fallback_tradeoff_panel.jsx"; import { WaitResolutionQuoteCard } from "./wait_resolution_quote_card.jsx";
-import { FragmentRefillPreviewGameplayPanel, GovernanceVoteQuoteGameplayPanel, MarketQuoteDecisionGameplayPanel, PowerSaleQuoteGameplayPanel, PowerSurvivalQuoteGameplayPanel, ProductValidationQuoteGameplayPanel, RefineQuoteGameplayPanel, ScheduleRecipeQuoteGameplayPanel, TransferMaterialQuoteGameplayPanel, WarDeclarationQuoteGameplayPanel } from "./gameplay_quote_panels.jsx";
+import { GameplayQuoteSimulatorsSection } from "./gameplay_quote_panels.jsx";
 import { ReprioritizeActionForm } from "./reprioritize_action_form.jsx";
 import { createViewerAgentClaimDisplayModel } from "./viewer_agent_claim_display_model.js";
 import { AgentClaimChoiceCard } from "./agent_claim_choice_card.jsx";
@@ -130,7 +130,7 @@ import { keepFocusInDialog } from "./viewer_modal_focus.js";
 import { AgentContextLite } from "./agent_context_lite.jsx";
 import { buildAgentContextDisplayModel } from "./viewer_agent_context_display_model.js";
 import { pixelWorldBlockerPresentation, pixelWorldConnectionPresentation } from "./pixel_world_presentation.js";
-import { pixelWorldReadableModuleLabel, pixelWorldSelectedEntityLabel } from "./pixel_world_identity.js";
+import { pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel, pixelWorldSelectedEntityLabel } from "./pixel_world_identity.js";
 const [viewerStateRevision, setViewerStateRevision] = createSignal(0);
 function observeViewerStateRevision() {
   viewerStateRevision();
@@ -325,7 +325,30 @@ function WorldSummaryPanel(props = {}) {
         && isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode)
       )
       || showRebindNotice();
-  const [summarySection, setSummarySection] = createSignal("diagnostics");
+  const [summarySection, setSummarySection] = createSignal(
+    typeof window !== "undefined" && window.location.hash === "#viewer-diagnostics-panel" ? "diagnostics" : "gameplay",
+  );
+  const syncSummarySectionFromDom = () => {
+    if (typeof document === "undefined") return;
+    const hash = typeof window !== "undefined" ? window.location.hash : "";
+    if (hash === "#viewer-gameplay-details") { setSummarySection("gameplay"); return; }
+    if (hash === "#viewer-diagnostics-panel") { setSummarySection("diagnostics"); return; }
+    const diag = document.getElementById("viewer-diagnostics-panel");
+    setSummarySection(diag?.open ? "diagnostics" : "gameplay");
+  };
+  onMount(() => {
+    syncSummarySectionFromDom();
+    const diag = document.getElementById("viewer-diagnostics-panel");
+    const gp = document.getElementById("viewer-gameplay-details");
+    window.addEventListener("hashchange", syncSummarySectionFromDom);
+    diag?.addEventListener("toggle", syncSummarySectionFromDom);
+    gp?.addEventListener("toggle", syncSummarySectionFromDom);
+    onCleanup(() => {
+      window.removeEventListener("hashchange", syncSummarySectionFromDom);
+      diag?.removeEventListener("toggle", syncSummarySectionFromDom);
+      gp?.removeEventListener("toggle", syncSummarySectionFromDom);
+    });
+  });
   const selectSummarySection = (key) => { setSummarySection(key); jumpToWorldSummarySection(key); };
   const diagnosticsSummaryBadges = () => {
     const raw = state.auth.available ? state.auth.registrationStatus || "ready" : "missing";
@@ -408,103 +431,10 @@ function WorldSummaryPanel(props = {}) {
                 localeText={tr}
                 onAction={renderGameplayAction}
               />
-              <ControlProofPanel proof={gameplay().controlProof} locale={locale()} tr={tr} fixture={viewerVisualFixtureNameFromQuery() === "control_proof_applied"} />
-              <AttractionAndProgressionProofSections gameplay={gameplay()} locale={locale()} />
-              <EventCard
-                title={tr(locale(), "已接受意图", "Accepted Intent")}
-                badge={gameplay().acceptedIntentScope || gameplay().executionStateLabel || "-"}
-                badgeClass={goalExecutionBadgeClass(gameplay().executionState)}
-                meta={
-                  gameplay().acceptedIntentTarget
-                    ? tr(locale(), `当前作用对象 ${gameplay().acceptedIntentTarget}`, `Current target ${gameplay().acceptedIntentTarget}`)
-                    : tr(locale(), "当前主意图", "Current primary intent")
-                }
-              >
-                <div class="feedback-summary">{gameplay().acceptedIntentSummary}</div>
-                <div class="feedback-detail">{gameplay().acceptedIntentDetail}</div>
-                <Show when={gameplay().resumeAnchor}>
-                  <div class="badge-row">
-                    <Badge>{tr(locale(), "续玩锚点", "Resume Anchor")}</Badge>
-                  </div>
-                  <div class="feedback-detail">{gameplay().resumeAnchor}</div>
-                </Show>
-              </EventCard>
-              <EventCard
-                title={tr(locale(), "目标执行状态", "Goal Execution")}
-                badge={gameplay().executionStateLabel || gameplay().executionState || "-"}
-                badgeClass={goalExecutionBadgeClass(gameplay().executionState)}
-                meta={tr(locale(), "统一状态机：Accepted -> Executing -> Blocked / Completed / Rejected", "Unified state machine: Accepted -> Executing -> Blocked / Completed / Rejected")}
-              >
-                <div class="badge-row">
-                  <For each={gameplay().executionStateMachine || []}>
-                    {(item) => (
-                      <Badge class={gameplay().executionState === item.id ? goalExecutionBadgeClass(item.id) : "badge"}>
-                        {item.label}
-                      </Badge>
-                    )}
-                  </For>
-                </div>
-                <div class="feedback-summary">
-                  {gameplay().executionSummary
-                    || tr(locale(), "等待目标执行状态更新。", "Waiting for goal execution state updates.")}
-                </div>
-                <Show when={gameplay().executionCauseLabel}>
-                  <div class="badge-row">
-                    <Badge>{gameplay().executionCauseLabel}</Badge>
-                  </div>
-                </Show>
-                <Show when={gameplay().executionCauseDetail}>
-                  <div class="feedback-detail">{gameplay().executionCauseDetail}</div>
-                </Show>
-              </EventCard>
-              <details class="diagnostic gameplay-proof-disclosure" data-testid="gameplay-current-goal-disclosure">
-                <summary>
-                  <span>{tr(locale(), "当前目标与世界规模对照", "Current Goal & World Counts")}</span>
-                  <Badge class="badge badge--diagnostic">
-                    {`${gameplay().goalTitle || tr(locale(), "当前目标", "Current Goal")} · ${gameplay().progressPercent == null ? tr(locale(), "待发布", "pending") : `${gameplay().progressPercent}%`}`}
-                  </Badge>
-                </summary>
-                <EventCard
-                  title={gameplay().goalTitle || tr(locale(), "当前目标", "Current Goal")}
-                  badge={gameplay().progressPercent == null ? tr(locale(), "待发布", "pending") : `${gameplay().progressPercent}%`}
-                  badgeClass="badge badge--accent"
-                  meta={gameplay().objective || tr(locale(), "当前还没有目标说明。", "No objective text yet.")}
-                >
-                  <Show when={gameplay().progressDetail}>
-                    <div class="feedback-detail">{gameplay().progressDetail}</div>
-                  </Show>
-                  <Show when={gameplay().blockerKind || gameplay().narrativeBlockerDetail}>
-                    <div class="badge-row badge-row--spaced">
-                      <Badge class="badge badge--warn">
-                        {pixelWorldBlockerPresentation(gameplay().blockerKind, locale()).label}
-                      </Badge>
-                    </div>
-                    <div class="feedback-detail">
-                      {gameplay().narrativeBlockerDetail || tr(locale(), "当前玩法被阻塞，需要显式恢复。", "Gameplay is blocked and needs explicit recovery.")}
-                    </div>
-                  </Show>
-                  <Show when={gameplay().blockerSupplementalDetail}>
-                    <div class="feedback-detail">{gameplay().blockerSupplementalDetail}</div>
-                  </Show>
-                  <div class="badge-row badge-row--spaced">
-                    <Badge class="badge badge--accent">{tr(locale(), "下一步", "Next Step")}</Badge>
-                  </div>
-                  <div class="feedback-summary">
-                    {gameplay().narrativeNextStep || tr(locale(), "等待下一次运行时指引更新。", "Wait for the next runtime guidance update.")}
-                  </div>
-                  <Show when={gameplay().branchHint}>
-                    <div class="feedback-detail">{gameplay().branchHint}</div>
-                  </Show>
-                  <Show when={gameplay().entityCounts}>
-                    <div class="badge-row">
-                      <Badge>{tr(locale(), `行动体 ${gameplay().entityCounts.agents}`, `agents=${gameplay().entityCounts.agents}`)}</Badge>
-                      <Badge>{tr(locale(), `地点 ${gameplay().entityCounts.locations}`, `locations=${gameplay().entityCounts.locations}`)}</Badge>
-                    </div>
-                  </Show>
-                </EventCard>
-              </details>
               <WaitResolutionQuoteCard quote={gameplay().waitResolutionQuote} locale={locale()} tr={tr} />
               <FallbackTradeoffPanel options={gameplay().fallbackTradeoffPreview} noSafeFallbackHandoff={gameplay().noSafeFallbackHandoff} locale={locale()} tr={tr} />
+              <FactoryCapabilityBackpressureCard view={gameplay().factoryCapabilityBackpressure} actions={gameplay().availableActions} locale={locale} tr={tr} onAction={renderGameplayAction} />
+              <IndustrialStarterOutcomeCard profile={gameplay().industrialStarterProfile} locale={locale} />
               <Show when={gameplay().validationUnlockPreview}>
                 {(preview) => (
                   <EventCard
@@ -525,22 +455,6 @@ function WorldSummaryPanel(props = {}) {
                   </EventCard>
                 )}
               </Show>
-              <CapabilityEconomicsDisclosureSection gameplay={gameplay()} locale={locale()} />
-              <IndustrialStarterOutcomeCard profile={gameplay().industrialStarterProfile} locale={locale} />
-              <MicroDepotFacilitiesPanel
-                facilities={gameplay().microDepotFacilities}
-                locations={state.snapshot?.model?.locations}
-                locale={locale}
-                tr={tr}
-              />
-              <FactoryCapabilityBackpressureCard view={gameplay().factoryCapabilityBackpressure} actions={gameplay().availableActions} locale={locale} tr={tr} onAction={renderGameplayAction} />
-              <RefineQuoteGameplayPanel core={core} locale={locale()} tr={tr} />
-              <PowerSaleQuoteGameplayPanel core={core} locale={locale()} tr={tr} />
-              <PowerSurvivalQuoteGameplayPanel core={core} locale={locale()} tr={tr} /><ScheduleRecipeQuoteGameplayPanel core={core} locale={locale()} tr={tr} /><TransferMaterialQuoteGameplayPanel core={core} locale={locale()} tr={tr} />
-              <FragmentRefillPreviewGameplayPanel core={core} locale={locale()} tr={tr} />
-              <WarDeclarationQuoteGameplayPanel core={core} locale={locale()} tr={tr} />
-              <GovernanceVoteQuoteGameplayPanel core={core} locale={locale()} tr={tr} />
-              <MarketQuoteDecisionGameplayPanel core={core} locale={locale()} tr={tr} />
               <Show when={gameplay().agentClaim}>
                 <ClaimAgentChoiceCard
                   locale={locale()}
@@ -556,46 +470,22 @@ function WorldSummaryPanel(props = {}) {
                   <EventCard
                     title={tr(locale(), "最近玩法反馈", "Recent Gameplay Feedback")}
                     badge={feedback().stage || "-"}
-                    badgeClass={
-                      feedback().stage === "blocked" ? "badge badge--warn" : "badge badge--good"
-                    }
-                    meta={
-                      feedback().action
-                        ? tr(locale(), `来自动作 ${feedback().action}`, `From action ${feedback().action}`)
-                        : tr(locale(), "最近一条玩法回执", "Most recent gameplay feedback")
-                    }
+                    badgeClass={feedback().stage === "blocked" ? "badge badge--warn" : "badge badge--good"}
+                    meta={feedback().action ? tr(locale(), `来自动作 ${feedback().action}`, `From action ${feedback().action}`) : tr(locale(), "最近一条玩法回执", "Most recent gameplay feedback")}
                   >
                     <div class="feedback-summary">
-                      {feedback().effect
-                        || feedback().reason
-                        || tr(locale(), "最新回执已更新，但还没有新的世界级后果。", "The latest feedback is in, but there is no new world-level consequence yet.")}
+                      {feedback().effect || feedback().reason || tr(locale(), "最新回执已更新，但还没有新的世界级后果。", "The latest feedback is in, but there is no new world-level consequence yet.")}
                     </div>
-                    <Show when={feedback().reason}>
-                      <div class="feedback-detail">{feedback().reason}</div>
-                    </Show>
-                    <Show when={feedback().hint}>
-                      <div class="feedback-detail">{feedback().hint}</div>
-                    </Show>
+                    <Show when={feedback().reason}><div class="feedback-detail">{feedback().reason}</div></Show>
+                    <Show when={feedback().hint}><div class="feedback-detail">{feedback().hint}</div></Show>
                   </EventCard>
                 )}
               </Show>
               <Show when={!starterOcGateOpen() && gameplayActionFeedback()}>
-                {(feedback) => (
-                  <FeedbackCard
-                    feedback={feedback()}
-                    feedbackStage={feedback().stage}
-                    display={gameplayActionFeedbackDisplay()}
-                    liveRegion
-                  />
-                )}
+                {(feedback) => <FeedbackCard feedback={feedback()} feedbackStage={feedback().stage} display={gameplayActionFeedbackDisplay()} liveRegion />}
               </Show>
-              <ProductValidationQuoteGameplayPanel core={core} locale={locale()} tr={tr} />
-              <Show when={!shouldShowStarterOcRequiredGate(gameplay()) && (gameplay().recommendedAction?.actionId === "claim_starter_oc" || starterOcAction(gameplay()))}>
-                <CalloutCard
-                  title={tr(locale(), "领取第一笔 OC", "Claim Your First OC")}
-                  badge={starterOcAction(gameplay()) ? "ready" : "next"}
-                  badgeClass={starterOcAction(gameplay()) ? "badge badge--good" : "badge badge--accent"}
-                >
+              <Show when={!shouldShowStarterOcRequiredGate(gameplay()) && !starterOcAction(gameplay()) && gameplay().recommendedAction?.actionId === "claim_starter_oc"}>
+                <CalloutCard title={tr(locale(), "领取第一笔 OC", "Claim Your First OC")} badge="next" badgeClass="badge badge--accent">
                   <StarterOcOnboardingPanel gameplay={gameplay()} locale={locale()} />
                 </CalloutCard>
               </Show>
@@ -620,8 +510,9 @@ function WorldSummaryPanel(props = {}) {
                         const targetAgentLabel = () => {
                           observeViewerStateRevision();
                           const id = action.targetAgentId;
-                          const name = id ? core.state.snapshot?.model?.agents?.[id]?.name : "";
-                          return name && name !== id ? `${name} (${id})` : id;
+                          if (!id) return "";
+                          const entity = core.state.snapshot?.model?.agents?.[id];
+                          return pixelWorldReadableAgentLabel(entity, id, core.isLocaleZh(locale())) || id;
                         };
                         return (
                         <EventCard
@@ -634,29 +525,16 @@ function WorldSummaryPanel(props = {}) {
                           badgeClass={gameplay().recommendedAction?.actionId === action.actionId
                             ? "badge badge--accent"
                             : disabledReason() ? "badge badge--warn" : "badge badge--good"}
-                          meta={
-                            action.targetAgentId
-                              ? tr(locale(), `作用对象：${targetAgentLabel()}`, `Acts on ${action.targetAgentId}`)
-                              : tr(locale(), "世界级动作", "World-level action")
-                          }
+                          meta={action.targetAgentId ? tr(locale(), `作用对象：${targetAgentLabel()}`, `Acts on ${targetAgentLabel()}`) : tr(locale(), "世界级动作", "World-level action")}
                         >
-                          <Show
-                            when={disabledReason()}
-                            fallback={<div class="feedback-detail">{gameplayActionDetail(action, gameplay(), locale())}</div>}
-                          >
+                          <Show when={disabledReason()} fallback={<div class="feedback-detail">{gameplayActionDetail(action, gameplay(), locale())}</div>}>
                             <div class="feedback-detail" id={blockedReasonId}>{disabledReason()}</div>
-                            <Show when={gameplay().nextStepHint}>
-                              <div class="feedback-detail">{gameplay().nextStepHint}</div>
-                            </Show>
+                            <Show when={gameplay().nextStepHint}><div class="feedback-detail">{gameplay().nextStepHint}</div></Show>
                             <div class="feedback-summary">
-                              <a href="#viewer-details-panel">
-                                {tr(locale(), "重试前先查看下一步或玩法详情。", "Review Next Move or Gameplay Details before retrying.")}
-                              </a>
+                              <a href="#viewer-details-panel">{tr(locale(), "重试前先查看下一步或玩法详情。", "Review Next Move or Gameplay Details before retrying.")}</a>
                             </div>
                           </Show>
-                          <Show
-                            when={action.executeKind === "request_snapshot" || action.executeKind === "step" || action.executeKind === "play" || action.executeKind === "pause" || action.executeKind === "gameplay_action" || action.executeKind === "claim_first_agent" || action.executeKind === "claim_starter_oc"}
-                          >
+                          <Show when={action.executeKind === "request_snapshot" || action.executeKind === "step" || action.executeKind === "play" || action.executeKind === "pause" || action.executeKind === "gameplay_action" || action.executeKind === "claim_first_agent" || action.executeKind === "claim_starter_oc"}>
                             <div class="toolbar">
                               <button
                                 data-testid={gameplayActionTestId(action)}
@@ -696,20 +574,119 @@ function WorldSummaryPanel(props = {}) {
                   </Show>
                 </div>
               </div>
-              <CalloutCard
-                title={tr(locale(), "未在此页暴露的动作", "Actions Not Exposed On This Page")}
-                badge={tr(locale(), "独立通道", "handoff")}
-                badgeClass="badge badge--warn"
+              <ControlProofPanel proof={gameplay().controlProof} locale={locale()} tr={tr} fixture={viewerVisualFixtureNameFromQuery() === "control_proof_applied"} />
+              <AttractionAndProgressionProofSections gameplay={gameplay()} locale={locale()} />
+              <details
+                class="diagnostic gameplay-proof-disclosure"
+                data-testid="gameplay-intent-state-disclosure"
+                open={(Boolean(gameplay().acceptedIntentTarget) || Boolean(gameplay().executionCauseLabel) || ["blocked", "rejected"].includes(String(gameplay().executionState || "").toLowerCase())) ? true : undefined}
               >
-                <div class="feedback-summary">{gameplay().assetGovernanceHandoff}</div>
-                <div class="feedback-detail">
-                  {tr(
-                    locale(),
-                    "资产 / 治理相关能力请走单独 lane；这张主入口页面只保留正式玩法所需的最小动作面。",
-                    "Asset and governance actions stay on their dedicated lane; this primary entry only keeps the minimum surface needed for formal gameplay.",
-                  )}
+                <summary>
+                  <span>{tr(locale(), "意图与状态机明细", "Intent & State Machine Details")}</span>
+                  <Badge class="badge badge--diagnostic">
+                    {gameplay().executionStateLabel || gameplay().executionState || tr(locale(), "待提交意图", "Awaiting intent")}
+                  </Badge>
+                </summary>
+                <div class="stack flow-top">
+                  <EventCard
+                    title={tr(locale(), "已接受意图", "Accepted Intent")}
+                    badge={gameplay().acceptedIntentScope || gameplay().executionStateLabel || "-"}
+                    badgeClass={goalExecutionBadgeClass(gameplay().executionState)}
+                    meta={gameplay().acceptedIntentTarget ? tr(locale(), `当前作用对象 ${gameplay().acceptedIntentTarget}`, `Current target ${gameplay().acceptedIntentTarget}`) : tr(locale(), "当前主意图", "Current primary intent")}
+                  >
+                    <div class="feedback-summary">{gameplay().acceptedIntentSummary}</div>
+                    <div class="feedback-detail">{gameplay().acceptedIntentDetail}</div>
+                    <Show when={gameplay().resumeAnchor}>
+                      <div class="badge-row"><Badge>{tr(locale(), "续玩锚点", "Resume Anchor")}</Badge></div>
+                      <div class="feedback-detail">{gameplay().resumeAnchor}</div>
+                    </Show>
+                  </EventCard>
+                  <EventCard
+                    title={tr(locale(), "目标执行状态", "Goal Execution")}
+                    badge={gameplay().executionStateLabel || gameplay().executionState || "-"}
+                    badgeClass={goalExecutionBadgeClass(gameplay().executionState)}
+                    meta={tr(locale(), "统一状态机：Accepted -> Executing -> Blocked / Completed / Rejected", "Unified state machine: Accepted -> Executing -> Blocked / Completed / Rejected")}
+                  >
+                    <div class="badge-row">
+                      <For each={gameplay().executionStateMachine || []}>
+                        {(item) => <Badge class={gameplay().executionState === item.id ? goalExecutionBadgeClass(item.id) : "badge"}>{item.label}</Badge>}
+                      </For>
+                    </div>
+                    <div class="feedback-summary">{gameplay().executionSummary || tr(locale(), "等待目标执行状态更新。", "Waiting for goal execution state updates.")}</div>
+                    <Show when={gameplay().executionCauseLabel}><div class="badge-row"><Badge>{gameplay().executionCauseLabel}</Badge></div></Show>
+                    <Show when={gameplay().executionCauseDetail}><div class="feedback-detail">{gameplay().executionCauseDetail}</div></Show>
+                  </EventCard>
                 </div>
-              </CalloutCard>
+              </details>
+              <details class="diagnostic gameplay-proof-disclosure" data-testid="gameplay-current-goal-disclosure">
+                <summary>
+                  <span>{tr(locale(), "当前目标与世界规模对照", "Current Goal & World Counts")}</span>
+                  <Badge class="badge badge--diagnostic">
+                    {`${gameplay().goalTitle || tr(locale(), "当前目标", "Current Goal")} · ${gameplay().progressPercent == null ? tr(locale(), "待发布", "pending") : `${gameplay().progressPercent}%`}`}
+                  </Badge>
+                </summary>
+                <EventCard
+                  title={gameplay().goalTitle || tr(locale(), "当前目标", "Current Goal")}
+                  badge={gameplay().progressPercent == null ? tr(locale(), "待发布", "pending") : `${gameplay().progressPercent}%`}
+                  badgeClass="badge badge--accent"
+                  meta={gameplay().objective || tr(locale(), "当前还没有目标说明。", "No objective text yet.")}
+                >
+                  <Show when={gameplay().progressDetail}><div class="feedback-detail">{gameplay().progressDetail}</div></Show>
+                  <Show when={gameplay().blockerKind || gameplay().narrativeBlockerDetail}>
+                    <div class="badge-row badge-row--spaced"><Badge class="badge badge--warn">{pixelWorldBlockerPresentation(gameplay().blockerKind, locale()).label}</Badge></div>
+                    <div class="feedback-detail">{gameplay().narrativeBlockerDetail || tr(locale(), "当前玩法被阻塞，需要显式恢复。", "Gameplay is blocked and needs explicit recovery.")}</div>
+                  </Show>
+                  <Show when={gameplay().blockerSupplementalDetail}><div class="feedback-detail">{gameplay().blockerSupplementalDetail}</div></Show>
+                  <div class="badge-row badge-row--spaced"><Badge class="badge badge--accent">{tr(locale(), "下一步", "Next Step")}</Badge></div>
+                  <div class="feedback-summary">{gameplay().narrativeNextStep || tr(locale(), "等待下一次运行时指引更新。", "Wait for the next runtime guidance update.")}</div>
+                  <Show when={gameplay().branchHint}><div class="feedback-detail">{gameplay().branchHint}</div></Show>
+                  <Show when={gameplay().entityCounts}>
+                    <div class="badge-row">
+                      <Badge>{tr(locale(), `行动体 ${gameplay().entityCounts.agents}`, `agents=${gameplay().entityCounts.agents}`)}</Badge>
+                      <Badge>{tr(locale(), `地点 ${gameplay().entityCounts.locations}`, `locations=${gameplay().entityCounts.locations}`)}</Badge>
+                    </div>
+                  </Show>
+                </EventCard>
+              </details>
+              <CapabilityEconomicsDisclosureSection gameplay={gameplay()} locale={locale()} />
+              <Show when={Array.isArray(gameplay().microDepotFacilities) && gameplay().microDepotFacilities.length > 0}>
+                <details class="diagnostic gameplay-proof-disclosure" data-testid="gameplay-micro-depots-disclosure">
+                  <summary>
+                    <span>{tr(locale(), "区域微仓设施明细", "Micro-Depot Facilities")}</span>
+                    <Badge class="badge badge--diagnostic">
+                      {(() => {
+                        const list = gameplay().microDepotFacilities || [];
+                        const deg = list.filter((d) => String(d?.status || "").toLowerCase() === "degraded" || d?.upkeepPaid === false || d?.upkeep_paid === false).length;
+                        return deg > 0
+                          ? tr(locale(), `${list.length} 处 · ${deg} 处降级`, `${list.length} hubs · ${deg} degraded`)
+                          : tr(locale(), `${list.length} 处在线`, `${list.length} active`);
+                      })()}
+                    </Badge>
+                  </summary>
+                  <MicroDepotFacilitiesPanel facilities={gameplay().microDepotFacilities} locations={state.snapshot?.model?.locations} locale={locale} tr={tr} />
+                </details>
+              </Show>
+              <GameplayQuoteSimulatorsSection core={core} locale={locale()} tr={tr} />
+              <details class="diagnostic gameplay-proof-disclosure" data-testid="gameplay-unexposed-lanes-disclosure">
+                <summary>
+                  <span>{tr(locale(), "独立通道边界 · 资产与治理", "Dedicated Lane Boundary · Assets & Governance")}</span>
+                  <Badge class="badge badge--diagnostic">{tr(locale(), "独立通道", "handoff")}</Badge>
+                </summary>
+                <CalloutCard
+                  title={tr(locale(), "未在此页暴露的动作", "Actions Not Exposed On This Page")}
+                  badge={tr(locale(), "独立通道", "handoff")}
+                  badgeClass="badge badge--warn"
+                >
+                  <div class="feedback-summary">{gameplay().assetGovernanceHandoff}</div>
+                  <div class="feedback-detail">
+                    {tr(
+                      locale(),
+                      "资产 / 治理相关能力请走单独 lane；这张主入口页面只保留正式玩法所需的最小动作面。",
+                      "Asset and governance actions stay on their dedicated lane; this primary entry only keeps the minimum surface needed for formal gameplay.",
+                    )}
+                  </div>
+                </CalloutCard>
+              </details>
             </>
           )}
         </Show>
