@@ -98,7 +98,8 @@
     "world-state-lib",
     "world-state-effects-lib",
     "net-core-lib",
-    "runtime-paged-plan-lib"
+    "runtime-paged-plan-lib",
+    "runtime-paged-domain-steps-lib"
   ],
   "ordinary_partition_version": 1,
   "ordinary_artifact_partition_version": 2,
@@ -734,6 +735,19 @@
         "incremental_family_page_tracking::tests::transfer_copy_uses_the_selected_recovery_class",
         "incremental_cognition_lifecycle_row_v2::tests::original_five_strings_stream_without_normalization_or_truncation"
       ]
+    },
+    "runtime-paged-domain-steps-lib": {
+      "package": "oasis7_runtime_paged_domain_steps",
+      "target_kind": "lib",
+      "target_name": "oasis7_runtime_paged_domain_steps",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "builtin_wasm_identity_manifest::tests::published_legacy_and_explicit_v2_preserve_the_core_artifact_identity",
+        "domains::industrial::logistics_route_source::tests::routing_uses_outer_keys_and_latest_capacity_after_explicit_preference",
+        "domains::institutions::governance_proposal_transition::tests::shadow_approval_and_queue_share_one_borrowed_status_transition",
+        "world::claim_acquisition_admission::tests::contextual_charter_credit_overrides_legacy_and_absent_falls_back"
+      ]
     }
   },
   "ordinary_fast_rules": [
@@ -826,7 +840,10 @@
         "crates/oasis7_runtime/src/world/incremental_clock.rs",
         "crates/oasis7_runtime/src/world/incremental_body.rs",
         "crates/oasis7_runtime/src/world/incremental_body_event.rs",
-        "crates/oasis7_runtime/src/world/incremental_agent_move.rs",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/incremental_agent_move.rs",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/incremental_clock.rs",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/incremental_allocators.rs",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/incremental_commit.rs",
         "crates/oasis7_runtime/src/world/incremental_agent_genesis.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler_due.rs",
@@ -1037,7 +1054,8 @@
         "crates/oasis7_runtime_kernel/src/world/incremental_*.rs",
         "crates/oasis7_world_incremental/src/incremental_*.rs",
         "crates/oasis7_world_incremental_core/src/incremental_*.rs",
-        "crates/oasis7_runtime_paged_plan/src/world/incremental_*.rs"
+        "crates/oasis7_runtime_paged_plan/src/world/incremental_*.rs",
+        "crates/oasis7_runtime_paged_domain_steps/src/world/incremental_*.rs"
       ],
       "exclude": [],
       "targets": [
@@ -1068,6 +1086,18 @@
         "runtime-paged-plan-lib"
       ],
       "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_runtime_paged_plan"
+    },
+    {
+      "match": [
+        "crates/oasis7_runtime_paged_domain_steps/src/**"
+      ],
+      "exclude": [
+        "crates/oasis7_runtime_paged_domain_steps/src/bin/**"
+      ],
+      "targets": [
+        "runtime-paged-domain-steps-lib"
+      ],
+      "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_runtime_paged_domain_steps"
     }
   ],
   "oasis7_required_packages": [
@@ -1075,6 +1105,7 @@
     "oasis7_runtime",
     "oasis7_runtime_kernel",
     "oasis7_runtime_paged_plan",
+    "oasis7_runtime_paged_domain_steps",
     "oasis7_runtime_host",
     "oasis7_runtime_world_host",
     "oasis7_world_state",
@@ -3050,6 +3081,9 @@
     "oasis7_runtime_paged_plan": {
       "ordinary_package": true
     },
+    "oasis7_runtime_paged_domain_steps": {
+      "ordinary_package": true
+    },
     "oasis7_runtime_host": {
       "ordinary_package": true
     },
@@ -3324,6 +3358,9 @@
       "oasis7_required"
     ],
     "oasis7_runtime_paged_plan": [
+      "oasis7_required"
+    ],
+    "oasis7_runtime_paged_domain_steps": [
       "oasis7_required"
     ],
     "oasis7_runtime_host": [

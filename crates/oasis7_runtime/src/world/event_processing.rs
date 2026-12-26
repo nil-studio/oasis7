@@ -38,34 +38,14 @@ use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_geometry::space_distance_cm;
 use std::collections::BTreeSet;
 
-pub(crate) const GOVERNANCE_MIN_VOTING_WINDOW_TICKS: u64 = 1;
-pub(crate) const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
-pub(crate) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
-pub(crate) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
-pub(crate) const WAR_MAX_INTENSITY: u32 = 10;
-pub(crate) const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
-pub(crate) const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
-const WAR_DECLARE_BASE_ELECTRICITY_COST: i64 = 12;
-const WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY: i64 = 4;
-const WAR_DECLARE_BASE_DATA_COST: i64 = 8;
-const WAR_DECLARE_DATA_COST_PER_INTENSITY: i64 = 3;
-
+#[allow(unused_imports)]
+pub(crate) use oasis7_runtime_paged_domain_steps::domains::institutions::constants::{
+    GOVERNANCE_MAX_PASS_THRESHOLD_BPS, GOVERNANCE_MAX_VOTING_WINDOW_TICKS,
+    GOVERNANCE_MIN_PASS_THRESHOLD_BPS, GOVERNANCE_MIN_VOTING_WINDOW_TICKS,
+    WAR_MAX_ALLIANCE_MEMBERS, WAR_MAX_INTENSITY, WAR_MIN_ALLIANCE_MEMBERS, canonical_alliance_id,
+    war_mobilization_costs,
+};
 const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
-
-pub(crate) fn canonical_alliance_id(id: &str) -> &str {
-    id.trim()
-}
-
-#[cfg(test)]
-#[test]
-fn canonical_alliance_id_preserves_key_and_empty_semantics() {
-    assert_eq!(
-        canonical_alliance_id("  sample-alliance  "),
-        "sample-alliance"
-    );
-    assert_eq!(canonical_alliance_id("sample-alliance"), "sample-alliance");
-    assert_eq!(canonical_alliance_id(" "), "");
-}
 
 mod action_to_event_core;
 pub(in crate::world) use action_to_event_core::evaluate_restricted;
@@ -74,6 +54,7 @@ pub(crate) mod action_to_event_economy;
 mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
 mod action_to_event_policy_contract;
+#[allow(unused_imports)]
 pub(crate) use oasis7_runtime_kernel::world::action_to_event_policy_contract_rejection;
 pub(super) mod collect_data_command;
 mod core_policy_root;
@@ -90,12 +71,7 @@ pub(super) use replay::{
     CompletionJson, ReplayEventControl, ReplayGrant, capability_context_completion_matches,
 };
 
-/// A preview changes only the named agent's resource reads, never the World.
-#[derive(Clone, Copy)]
-pub(crate) struct RecipeResourceRead<'a> {
-    pub(crate) agent_id: &'a str,
-    pub(crate) resources: &'a oasis7_domain_types::world_resource::ResourceStock,
-}
+pub(crate) use oasis7_runtime_paged_domain_steps::economy_emit::RecipeResourceRead;
 
 impl World {
     // ---------------------------------------------------------------------
@@ -119,12 +95,7 @@ impl World {
     }
 
     pub(crate) fn war_mobilization_costs(intensity: u32) -> (i64, i64) {
-        let intensity = i64::from(intensity.max(1));
-        let electricity = WAR_DECLARE_BASE_ELECTRICITY_COST
-            .saturating_add(intensity.saturating_mul(WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY));
-        let data = WAR_DECLARE_BASE_DATA_COST
-            .saturating_add(intensity.saturating_mul(WAR_DECLARE_DATA_COST_PER_INTENSITY));
-        (electricity, data)
+        war_mobilization_costs(intensity)
     }
 
     /// A context remains pending until its nonce and accepted receipt form a

@@ -49,37 +49,7 @@ fn snapshot_authorization_view(
         effect_receipt_links: &snapshot.capability_effect_receipt_links,
     }
 }
-#[derive(Debug)]
-pub enum PagedActionError {
-    Page(ControlPageError),
-    Execution(ExecutionError),
-    World(crate::WorldError),
-    Invalid(&'static str),
-    Unsupported(&'static str),
-    Effects(PagedEffectFailure),
-    Worker(crate::world::capability_authorization_command_stage::PaidCommandWorkerFailure),
-    RuleWorker(super::paid_rule_worker::PaidRuleWorkerFailure),
-}
-impl From<ControlPageError> for PagedActionError {
-    fn from(e: ControlPageError) -> Self {
-        Self::Page(e)
-    }
-}
-impl From<ExecutionError> for PagedActionError {
-    fn from(e: ExecutionError) -> Self {
-        Self::Execution(e)
-    }
-}
-impl From<crate::WorldError> for PagedActionError {
-    fn from(e: crate::WorldError) -> Self {
-        Self::World(e)
-    }
-}
-impl From<oasis7_proto::memory_budget::MemoryLimitExceeded> for PagedActionError {
-    fn from(e: oasis7_proto::memory_budget::MemoryLimitExceeded) -> Self {
-        Self::Execution(ExecutionError::Memory(e))
-    }
-}
+pub use oasis7_runtime_paged_domain_steps::paged_errors::PagedActionError;
 /// Sole World ownership; neither World references nor an into_inner escape exist.
 pub struct PagedActionWorld<R> {
     state: Option<Box<PagedOwnerState<R>>>,

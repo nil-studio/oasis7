@@ -2,7 +2,7 @@
 //! WASM exposes only the value model; execution and recovery remain native.
 
 #[cfg(not(target_arch = "wasm32"))]
-mod builtin_wasm_identity_manifest;
+pub(crate) use oasis7_runtime_paged_domain_steps::builtin_wasm_identity_manifest;
 #[cfg(not(target_arch = "wasm32"))]
 mod cognition;
 #[cfg(not(target_arch = "wasm32"))]

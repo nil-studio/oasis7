@@ -131,7 +131,7 @@ fn parse_hash_token_value(token: &str) -> &str {
         .trim()
 }
 
-pub(crate) fn module_artifact_identity_from_manifest(
+pub fn module_artifact_identity_from_manifest(
     manifest_json: &str,
     manifest_name: &str,
     module_id: &str,
@@ -244,7 +244,7 @@ mod source_input_format_tests {
     use super::*;
     fn legacy() -> serde_json::Value {
         serde_json::from_str(include_str!(
-            "world/artifacts/m1_builtin_modules.identity.json"
+            "../../oasis7_runtime/src/world/artifacts/m1_builtin_modules.identity.json"
         ))
         .unwrap()
     }
@@ -334,9 +334,15 @@ mod source_input_format_tests {
     fn every_published_builtin_set_retains_legacy_binary_identity_reads() {
         let mut verified_tokens = 0_usize;
         for text in [
-            include_str!("world/artifacts/m1_builtin_modules.identity.json"),
-            include_str!("world/artifacts/m4_builtin_modules.identity.json"),
-            include_str!("world/artifacts/m5_builtin_modules.identity.json"),
+            include_str!(
+                "../../oasis7_runtime/src/world/artifacts/m1_builtin_modules.identity.json"
+            ),
+            include_str!(
+                "../../oasis7_runtime/src/world/artifacts/m4_builtin_modules.identity.json"
+            ),
+            include_str!(
+                "../../oasis7_runtime/src/world/artifacts/m5_builtin_modules.identity.json"
+            ),
         ] {
             let value: serde_json::Value = serde_json::from_str(text).unwrap();
             let modules = value["modules"].as_array().unwrap();

@@ -25,8 +25,7 @@ use std::collections::BTreeMap;
 mod body_rows;
 #[path = "paged_tick_body_state_rows.rs"]
 mod body_state_rows;
-#[path = "paged_tick_mailbox.rs"]
-mod mailbox;
+use oasis7_runtime_paged_domain_steps::world::paged_tick_mailbox as mailbox;
 #[path = "paged_tick_registration_map.rs"]
 mod registration_map;
 use mailbox::{MailboxDelta, MailboxRead, PreparedMailboxAppend};

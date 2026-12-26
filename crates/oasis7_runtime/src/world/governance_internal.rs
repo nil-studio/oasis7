@@ -1,8 +1,7 @@
 use super::*;
 use crate::GovernanceValidatorAdmissionStatus;
-#[path = "governance_finality_admission.rs"]
-mod admission;
 pub(crate) use admission::Admission as FinalityAdmission;
+use oasis7_runtime_paged_domain_steps::world::governance_finality_admission as admission;
 impl World {
     pub(crate) fn governance_finality_registry_epoch_snapshot(
         &self,

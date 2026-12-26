@@ -52,53 +52,19 @@ impl World {
     }
 }
 
-pub(crate) fn ensure_profile_field_whitelist<T: serde::Serialize>(
-    profile: &T,
-    allowed_fields: &[&str],
-    profile_label: &str,
-) -> Result<(), String> {
-    let value = serde_json::to_value(profile)
-        .map_err(|err| format!("{profile_label} whitelist encode failed: {err}"))?;
-    let serde_json::Value::Object(fields) = value else {
-        return Err(format!(
-            "{profile_label} whitelist rejected: payload is not an object"
-        ));
-    };
-    let allowed: BTreeSet<&str> = allowed_fields.iter().copied().collect();
-    for key in fields.keys() {
-        if !allowed.contains(key.as_str()) {
-            return Err(format!(
-                "{profile_label} whitelist rejected: field `{key}` is not allowed"
-            ));
-        }
-    }
-    Ok(())
-}
+#[allow(unused_imports)]
+pub(crate) use oasis7_runtime_paged_domain_steps::economy_emit::{
+    ensure_profile_field_whitelist, governance_tax_bps_for_material_quotes, industry_stage_label,
+    material_market_quote, merge_recipe_consume_with_maintenance_sink_for_state,
+    recipe_stage_gate_allowed, resolve_recipe_bottleneck_tags,
+};
 
 pub(crate) fn merge_recipe_consume_with_maintenance_sink(
     world: &World,
     consume: &[MaterialStack],
     produce: &[MaterialStack],
 ) -> Vec<MaterialStack> {
-    crate::state::apply_domain_event_industry_helpers::recipe_consume_with_maintenance(
-        &world.state,
-        consume,
-        produce,
-    )
-}
-
-fn infer_bottleneck_tags(consume: &[MaterialStack]) -> Vec<String> {
-    let tags: BTreeSet<String> = consume
-        .iter()
-        .filter_map(|stack| {
-            let normalized = stack.kind.to_ascii_lowercase();
-            BOTTLENECK_TAG_KINDS
-                .iter()
-                .find(|kind| normalized == **kind)
-                .map(|kind| (*kind).to_string())
-        })
-        .collect();
-    tags.into_iter().collect()
+    merge_recipe_consume_with_maintenance_sink_for_state(&world.state, consume, produce)
 }
 
 pub(super) fn compute_local_scarcity_delay_ticks(
@@ -143,13 +109,6 @@ pub(super) fn compute_local_scarcity_delay_ticks(
     if deficit_ratio_bps >= 7_000 { 2 } else { 1 }
 }
 
-pub(crate) fn governance_tax_bps_for_material_quotes(policy: &crate::GameplayPolicyState) -> u16 {
-    policy
-        .electricity_tax_bps
-        .saturating_add(policy.data_tax_bps)
-        .min(10_000)
-}
-
 pub(crate) fn build_material_market_quotes(
     world: &World,
     preferred_consume_ledger: &MaterialLedgerId,
@@ -187,68 +146,4 @@ pub(crate) fn build_material_market_quotes(
         ));
     }
     quotes
-}
-
-pub(crate) fn material_market_quote(
-    kind: String,
-    requested_amount: i64,
-    local_available_amount: i64,
-    world_available_amount: i64,
-    transit_loss_bps: i64,
-    governance_tax_bps: u16,
-) -> MaterialMarketQuote {
-    let local_deficit_amount = requested_amount
-        .saturating_sub(local_available_amount)
-        .max(0);
-    let deficit_ratio_bps = if requested_amount > 0 {
-        ((local_deficit_amount as i128)
-            .saturating_mul(10_000)
-            .saturating_div(requested_amount as i128)) as i64
-    } else {
-        0
-    };
-    let effective_cost_index_ppm = 1_000_000_i64
-        .saturating_add(deficit_ratio_bps.saturating_mul(100))
-        .saturating_add(transit_loss_bps.saturating_mul(100))
-        .saturating_add(i64::from(governance_tax_bps).saturating_mul(100));
-    MaterialMarketQuote {
-        kind,
-        requested_amount,
-        local_available_amount,
-        world_available_amount,
-        local_deficit_amount,
-        transit_loss_bps,
-        governance_tax_bps,
-        effective_cost_index_ppm,
-    }
-}
-
-pub(crate) use oasis7_world_state::world::pure_helpers::recipe_stage_gate_allowed;
-
-pub(crate) fn industry_stage_label(stage: crate::IndustryStage) -> &'static str {
-    match stage {
-        crate::IndustryStage::Bootstrap => "bootstrap",
-        crate::IndustryStage::ScaleOut => "scale_out",
-        crate::IndustryStage::Governance => "governance",
-    }
-}
-
-pub(crate) fn resolve_recipe_bottleneck_tags(
-    recipe_profile: Option<&crate::RecipeProfileV1>,
-    consume: &[MaterialStack],
-) -> Vec<String> {
-    let from_profile: BTreeSet<String> = recipe_profile
-        .map(|profile| {
-            profile
-                .bottleneck_tags
-                .iter()
-                .map(|tag| tag.trim().to_ascii_lowercase())
-                .filter(|tag| !tag.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
-    if !from_profile.is_empty() {
-        return from_profile.into_iter().collect();
-    }
-    infer_bottleneck_tags(consume)
 }

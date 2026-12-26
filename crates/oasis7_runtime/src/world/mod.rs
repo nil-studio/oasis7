@@ -83,9 +83,8 @@ mod cognition_persistence_validation;
 mod data_permission_admission;
 pub(crate) use oasis7_runtime_kernel::world::gameplay_crisis_admission;
 pub(crate) use oasis7_runtime_kernel::world::gameplay_policy_admission;
-pub(crate) mod paid_diagnostic;
-#[path = "paid_cognition_json_image.rs"]
-mod paid_json_image;
+pub(in crate::world) use oasis7_runtime_paged_domain_steps::world::paid_cognition_json_image as paid_json_image;
+pub(crate) use oasis7_runtime_paged_domain_steps::world::paid_diagnostic;
 // dark: #8600
 #[allow(dead_code)]
 mod paid_rule_preparation;
@@ -214,6 +213,7 @@ pub use persistence::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use persistence::{ObserverLoadControl, ObserverLoadError, ObserverReadLimits};
 mod policy;
+#[allow(unused_imports)]
 pub(crate) use oasis7_runtime_kernel::world::product_stack_admission;
 mod release_manifest;
 mod resources;
@@ -1115,7 +1115,7 @@ pub mod incremental_body;
 pub mod incremental_body_event;
 pub(crate) use oasis7_runtime_kernel::world::incremental_module_fee;
 pub(crate) mod incremental_module_fee_accounts;
-pub(crate) mod incremental_module_fee_contribution;
+pub(crate) use oasis7_runtime_paged_domain_steps::world::incremental_module_fee_contribution;
 pub mod incremental_module_state;
 pub use oasis7_runtime_paged_plan::world::incremental_module_state_family;
 pub use oasis7_runtime_paged_plan::world::incremental_module_state_recovery;
@@ -1129,7 +1129,7 @@ pub use oasis7_runtime_paged_plan::world::incremental_scheduler_recovery;
 
 pub mod incremental_projection;
 
-mod incremental_agent_move;
+pub(in crate::world) use oasis7_runtime_paged_domain_steps::world::incremental_agent_move;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_commit;

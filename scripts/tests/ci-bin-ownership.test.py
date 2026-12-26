@@ -777,7 +777,7 @@ class Ownership(unittest.TestCase):
             self.assertIn('oasis7_runtime::', source, relative)
         cli = manifest('oasis7_client_cli')
         cli_unix_dev = cli['target']['cfg(unix)']['dev-dependencies']
-        for server_dep in ('oasis7_runtime', 'oasis7_runtime_kernel', 'oasis7_runtime_paged_plan', 'oasis7_world_service', 'oasis7_simulator', 'oasis7_runtime_host', 'oasis7_runtime_world_host'):
+        for server_dep in ('oasis7_runtime', 'oasis7_runtime_kernel', 'oasis7_runtime_paged_plan', 'oasis7_runtime_paged_domain_steps', 'oasis7_world_service', 'oasis7_simulator', 'oasis7_runtime_host', 'oasis7_runtime_world_host'):
             self.assertNotIn(server_dep, cli.get('dev-dependencies', {}))
         # Unix-only server-fixture dev edges retain direct dependencies without redundant feature requests.
         self.assertEqual(

@@ -12,12 +12,7 @@ impl World {
     }
 
     pub(super) fn preview_rolling_sequence_id(next_id: u64, era: u64) -> (u64, u64, u64) {
-        let allocated = next_id.max(1);
-        if allocated == u64::MAX {
-            (allocated, 1, era.saturating_add(1))
-        } else {
-            (allocated, allocated + 1, era)
-        }
+        oasis7_runtime_paged_domain_steps::paged_errors::preview_rolling_sequence_id(next_id, era)
     }
 
     pub(crate) fn preview_next_event_id(
