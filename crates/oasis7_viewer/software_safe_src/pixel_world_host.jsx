@@ -325,53 +325,12 @@ export function PixelWorldCanvasRenderer(props) {
         <PixelWorldTacticalRadar locale={props.locale} focusMode={props.focusMode} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} onPanToRatio={props.onPanToRatio} onSetZoom={props.onSetZoom} onSelect={props.onSelect} />
       </Show>
       <Show when={props.rendererStatus?.() === "ready" && props.onZoomIn && props.onZoomOut && props.onResetCamera}>
-        <div
-          class="pixel-world-canvas__camera-controls"
-          data-testid="pixel-world-camera-controls"
-          data-camera-modified={props.cameraModified?.() ? "true" : "false"}
-          role="toolbar"
-          aria-label={tr(props.locale(), "画布视角控制", "Canvas camera controls")}
-        >
-          <button
-            type="button"
-            class="pixel-world-canvas__camera-btn"
-            data-testid="pixel-world-camera-zoom-out"
-            aria-keyshortcuts="- _"
-            title={tr(props.locale(), "缩小世界画面 (−)", "Zoom out (−)")}
-            aria-label={tr(props.locale(), "缩小世界画面", "Zoom out world view")}
-            disabled={zoomPercent() <= 50}
-            onClick={props.onZoomOut}
-          >
-            −
-          </button>
-          <span
-            class="pixel-world-canvas__camera-readout"
-            data-testid="pixel-world-camera-zoom-readout"
-            aria-live="polite"
-          >
-            {`${zoomPercent()}%`}
-          </span>
-          <button
-            type="button"
-            class="pixel-world-canvas__camera-btn"
-            data-testid="pixel-world-camera-zoom-in"
-            aria-keyshortcuts="+ ="
-            title={tr(props.locale(), "放大世界画面 (+)", "Zoom in (+)")}
-            aria-label={tr(props.locale(), "放大世界画面", "Zoom in world view")}
-            onClick={props.onZoomIn}
-          >
-            +
-          </button>
+        <div class="pixel-world-canvas__camera-controls" data-testid="pixel-world-camera-controls" data-camera-modified={props.cameraModified?.() ? "true" : "false"} role="toolbar" aria-label={tr(props.locale(), "画布视角控制", "Canvas camera controls")}>
+          <button type="button" class="pixel-world-canvas__camera-btn" data-testid="pixel-world-camera-zoom-out" aria-keyshortcuts="- _" title={tr(props.locale(), "缩小世界画面 (−)", "Zoom out (−)")} aria-label={tr(props.locale(), "缩小世界画面", "Zoom out world view")} disabled={zoomPercent() <= 50} onClick={props.onZoomOut}>−</button>
+          <span class="pixel-world-canvas__camera-readout" data-testid="pixel-world-camera-zoom-readout" aria-live="polite">{`${zoomPercent()}%`}</span>
+          <button type="button" class="pixel-world-canvas__camera-btn" data-testid="pixel-world-camera-zoom-in" aria-keyshortcuts="+ =" title={tr(props.locale(), "放大世界画面 (+)", "Zoom in (+)")} aria-label={tr(props.locale(), "放大世界画面", "Zoom in world view")} onClick={props.onZoomIn}>+</button>
           <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} renderState={props.renderState} focusMode={props.focusMode} maximized={props.maximized} onSetZoom={props.onSetZoom} onFitWorld={props.onFitWorld} onDirectorShot={props.onDirectorShot} onTogglePureTheater={props.onTogglePureTheater} />
-          <button
-            type="button"
-            class="pixel-world-canvas__camera-reset"
-            data-testid="pixel-world-camera-reset"
-            aria-keyshortcuts="0"
-            title={tr(props.locale(), "重置世界视角 (0)", "Reset world view (0)")}
-            aria-label={tr(props.locale(), "重置世界视角", "Reset world view")}
-            onClick={props.onResetCamera}
-          >
+          <button type="button" class="pixel-world-canvas__camera-reset" data-testid="pixel-world-camera-reset" aria-keyshortcuts="0" title={tr(props.locale(), "重置世界视角 (0)", "Reset world view (0)")} aria-label={tr(props.locale(), "重置世界视角", "Reset world view")} onClick={props.onResetCamera}>
             <span>{tr(props.locale(), "重置视角", "Reset")}</span>
             <kbd class="pixel-world-canvas__camera-kbd" aria-hidden="true">0</kbd>
           </button>
@@ -419,7 +378,7 @@ function PixelWorldActionReceipt(props) {
         <div class="pixel-world-action-receipt__meta">
           <span>{receiptConfidenceLabel(receipt().confidence, props.locale(), receipt().state)}</span>
           <Show when={receipt().target_agent_id}>
-            <span>{(() => {
+            <span class={props.selection?.()?.kind === "agent" && props.selection?.()?.id === receipt().target_agent_id ? "sr-only" : undefined}>{(() => {
               const targetId = receipt().target_agent_id;
               const agentList = props.agents?.() || Object.values(core.state.snapshot?.model?.agents || {});
               const matched = Array.isArray(agentList) ? agentList.find((a) => a?.id === targetId) : null;
@@ -471,6 +430,7 @@ export function resolvePixelWorldDirectNextMoveAction(gameplay, executeKind, tar
   )) || null;
 }
 function PixelWorldCommercialHud(props) {
+  const [decisionCollapsed, setDecisionCollapsed] = createSignal(false);
   const surface = () => props.renderState().commercial_surface; const readoutStatus = () => worldReadoutStatus(props.locale(), props.renderState);
   const readoutFeedStatus = () => String(core.state.worldFeed?.status || "loading").trim().toLowerCase() || "loading";
   const worldConnection = () => pixelWorldConnectionPresentation(core.state.connectionStatus, props.locale());
@@ -531,14 +491,11 @@ function PixelWorldCommercialHud(props) {
       window.location.hash = nextMoveHref();
     }
   };
+  const isActiveAgentSelected = () => Boolean(activeAgentId() && props.renderState()?.selection?.kind === "agent" && props.renderState()?.selection?.id === activeAgentId());
   return (
     <Show when={surface()}>
-      <div id="viewer-decision-area" class="pixel-world-decision-area" data-viewer-decision-area="true">
-        <div
-          class="pixel-world-command-strip" data-viewer-overlay="next-move"
-          data-active-agent={activeAgentId()}
-          data-leverage-state={surface().player_leverage.state}
-        >
+      <div id="viewer-decision-area" class="pixel-world-decision-area" data-viewer-decision-area="true" data-decision-collapsed={decisionCollapsed() ? "true" : "false"}>
+        <div class="pixel-world-command-strip" data-viewer-overlay="next-move" data-active-agent={activeAgentId()} data-leverage-state={surface().player_leverage.state}>
         <div
           class="pixel-world-command-cell pixel-world-command-cell--next pixel-world-shell-region pixel-world-shell-region--primary"
           data-shell-region="next-move-primary"
@@ -547,13 +504,9 @@ function PixelWorldCommercialHud(props) {
           data-blocker-present={playerBlockerLabel() ? "true" : "false"}
         >
           <div class="pixel-world-command-cell__header">
-            <div class="pixel-world-command-cell__label">
-              {tr(props.locale(), "下一步", "Next Move")}
-            </div>
+            <div class="pixel-world-command-cell__label">{tr(props.locale(), "下一步", "Next Move")}</div>
             <Show when={playerBlockerLabel()}>
-              <span class="pixel-world-command-cell__blocker-chip">
-                {`${tr(props.locale(), "阻塞", "Blocker")}: ${playerBlockerLabel()}`}
-              </span>
+              <span class="pixel-world-command-cell__blocker-chip">{`${tr(props.locale(), "阻塞", "Blocker")}: ${playerBlockerLabel()}`}</span>
             </Show>
           </div>
           <div class="pixel-world-command-cell__value">{surface().next_action.label}</div>
@@ -593,11 +546,11 @@ function PixelWorldCommercialHud(props) {
           <div class="pixel-world-shell-context-group pixel-world-shell-context-group--leverage">
             <div class="pixel-world-command-cell__label">{tr(props.locale(), "玩家杠杆", "Player Leverage")}</div>
             <div class="pixel-world-command-cell__value">{pixelWorldReadableEntityText(surface().player_leverage.summary, props.renderState(), core.isLocaleZh(props.locale()))}</div><div class="pixel-world-command-cell__detail">{formatReadableAgencyActionLabel(surface().player_leverage.label, props.locale())}</div>
-            <div class="pixel-world-shell-context-group__agent" data-selected-agent-label={activeAgentLabel()}><span class="pixel-world-command-cell__label">{tr(props.locale(), "当前 Agent", "Selected Agent")}</span><strong>{activeAgentLabel()}</strong></div>
+            <div class={`pixel-world-shell-context-group__agent${isActiveAgentSelected() ? " sr-only" : ""}`} data-selected-agent-label={activeAgentLabel()}><span class="pixel-world-command-cell__label">{tr(props.locale(), "主控行动体", "Selected Agent")}</span><strong>{activeAgentLabel()}</strong></div>
           </div>
         </div>
         </div>
-        <Show when={!props.focusMode?.()}><PixelWorldActionReceipt id="viewer-action-receipt" locale={props.locale} surface={surface} agents={() => props.renderState().agents} /></Show>
+        <Show when={!props.focusMode?.()}><PixelWorldActionReceipt id="viewer-action-receipt" locale={props.locale} surface={surface} agents={() => props.renderState().agents} selection={() => props.renderState().selection} /></Show>
         <div class="pixel-world-readout badge-row" aria-label={tr(props.locale(), "世界连接与动态新鲜度", "World connection and feed freshness")}>
           <span class={worldConnection().className} data-world-connection-status={worldConnection().state}>{worldConnection().label}</span>
           <span class={feedFreshness().className} data-world-feed-readout-status={readoutFeedStatus()}>{feedFreshness().label}</span>
@@ -605,6 +558,9 @@ function PixelWorldCommercialHud(props) {
             <span class="badge badge--accent" data-world-tick={String(surface().world_read.tick)}>{core.isLocaleZh(props.locale()) ? `世界 Tick ${surface().world_read.tick}` : `tick=${surface().world_read.tick}`}</span>
           </Show>
           <span class={surface().world_read.agents !== (props.renderState().agents?.length ?? -1) ? "badge badge--accent" : "sr-only"}>{core.isLocaleZh(props.locale()) ? `总行动体 ${surface().world_read.agents}` : `agents=${surface().world_read.agents}`}</span>
+          <button type="button" class="pixel-world-decision-collapse-btn" data-testid="pixel-world-decision-collapse-toggle" aria-expanded={decisionCollapsed() ? "false" : "true"} onClick={() => setDecisionCollapsed((prev) => !prev)}>
+            {decisionCollapsed() ? tr(props.locale(), "展开简报 ▴", "Expand ▴") : tr(props.locale(), "收起简报 ▾", "Compact ▾")}
+          </button>
         </div>
         <PixelWorldSparseSceneGuidance locale={props.locale} renderState={props.renderState} />
         <PixelWorldCanvasLegend locale={props.locale} renderState={props.renderState} />
@@ -621,12 +577,8 @@ function PixelWorldFocusHud(props) {
     <Show when={surface()}>
       <div class="pixel-world-focus-hud" data-focus-hud="true">
         <div class="pixel-world-focus-hud__identity">
-          <div class="pixel-world-focus-hud__eyebrow">
-            {tr(props.locale(), "电影视图", "Cinematic View")}
-          </div>
-          <div class="pixel-world-focus-hud__title">
-            {tr(props.locale(), "世界指挥棋盘", "World Command Board")}
-          </div>
+          <div class="pixel-world-focus-hud__eyebrow">{tr(props.locale(), "电影视图", "Cinematic View")}</div>
+          <div class="pixel-world-focus-hud__title sr-only">{tr(props.locale(), "世界指挥棋盘", "World Command Board")}</div>
         </div>
         <div class="pixel-world-focus-hud__cell pixel-world-focus-hud__cell--prompt">
           <span>{tr(props.locale(), "当前目标", "Current Objective")}</span>
@@ -650,7 +602,7 @@ function PixelWorldFocusHud(props) {
           >
             <span>{tr(props.locale(), "世界 Tick", "World Tick")}</span>
             <strong>{surface().world_read.tick}</strong>
-            <em>{core.isLocaleZh(props.locale()) ? "实时节拍" : `tick=${surface().world_read.tick}`}</em>
+            <em class="sr-only">{core.isLocaleZh(props.locale()) ? "实时节拍" : `tick=${surface().world_read.tick}`}</em>
           </div>
         </Show>
         <div
@@ -1138,6 +1090,7 @@ export function PixelWorldHost(props) {
             locale={locale}
             surface={() => renderState().commercial_surface}
             agents={() => renderState()?.agents}
+            selection={() => renderState()?.selection}
           />
         </div>
       </Show>
