@@ -42,6 +42,7 @@
 | Trace refs: O7-REQ-8b95aab7-037d-45cc-8d02-e320d1ea4570；[REQ-DEV-TEST-ACCOUNTS-002](hosted-public-join-managed-identity-custody.prd.md#req-dev-test-accounts-002) 产品 N/A：reason=开发测试账号工具的专业要求，不新增玩家或发行承诺；scope=dev-test-accounts-v1； | 账号目录和不可变会话支持多账号选择及并行隔离，配置变化不重置旧用量。 | [开发工具条款](#dev-test-accounts-sessions) | runtime_engineer／blockchain_ops_engineer／qa_engineer | 账号工具待实现；部署与实际调用仍待验证。 |
 | Trace refs: O7-REQ-9dfc3e3f-250d-4e90-a246-42a7fcdc2ef5；[REQ-DEV-TEST-ACCOUNTS-003](hosted-public-join-managed-identity-custody.prd.md#req-dev-test-accounts-003) 产品 N/A：reason=开发测试账号工具的专业要求，不新增玩家或发行承诺；scope=dev-test-accounts-v1； | 复用正式工具及原操作；停用与恢复不复活旧写权，准确报告世界结果。 | [开发工具条款](#dev-test-accounts-operations) | runtime_engineer／blockchain_ops_engineer／qa_engineer | 账号工具待实现；部署与实际调用仍待验证。 |
 | Trace refs: O7-REQ-7405a6cf-1d2a-4518-8521-013b64ae33c7；[REQ-DEV-TEST-ACCOUNTS-004](hosted-public-join-managed-identity-custody.prd.md#req-dev-test-accounts-004) 产品 N/A：reason=开发测试账号工具的专业要求，不新增玩家或发行承诺；scope=dev-test-accounts-v1； | 先验证实际接入，本地与远程外部 Agent 分别完成真实双账号验收。 | [开发工具条款](#dev-test-accounts-adapters) | runtime_engineer／blockchain_ops_engineer／qa_engineer | 账号工具待实现；部署与实际调用仍待验证。 |
+| Trace refs: O7-REQ-eceb5bd0-3ef8-4fee-b21d-1e191fc5ae8b；[REQ-DEV-TEST-ACCOUNTS-005](hosted-public-join-managed-identity-custody.prd.md#req-dev-test-accounts-005) 产品 N/A：reason=开发测试账号后台的专业管理要求，不改变玩家或发行承诺；scope=账号服务多环境管理； | 登录后按权切换，增停环境和存量接入保持隔离与额度连续。 | [统一管理入口](#account-service-multi-environment) | runtime_engineer／blockchain_ops_engineer／qa_engineer | #11149 待实现与验收。 |
 
 ## 3. 目标平面拆分
 - `public player plane`
@@ -195,6 +196,7 @@
 | Trace refs: O7-REQ-8b95aab7-037d-45cc-8d02-e320d1ea4570；[REQ-DEV-TEST-ACCOUNTS-002](hosted-public-join-managed-identity-custody.prd.md#req-dev-test-accounts-002) 产品 N/A：reason=开发测试账号工具的专业要求，不新增玩家或发行承诺；scope=dev-test-accounts-v1； | [开发工具条款](#dev-test-accounts-sessions) | 账号目录和不可变会话支持多账号选择及并行隔离，配置变化不重置旧用量。 | [开发账号工具验收](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation) | 后续实现 PR 的合同／故障回归和实际 Agent 双账号运行结果。 | 当前仅设计，未执行新 profile 或真实环境验收。 |
 | Trace refs: O7-REQ-9dfc3e3f-250d-4e90-a246-42a7fcdc2ef5；[REQ-DEV-TEST-ACCOUNTS-003](hosted-public-join-managed-identity-custody.prd.md#req-dev-test-accounts-003) 产品 N/A：reason=开发测试账号工具的专业要求，不新增玩家或发行承诺；scope=dev-test-accounts-v1； | [开发工具条款](#dev-test-accounts-operations) | 复用正式工具及原操作；停用与恢复不复活旧写权，准确报告世界结果。 | [开发账号工具验收](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation) | 后续实现 PR 的合同／故障回归和实际 Agent 双账号运行结果。 | 当前仅设计，未执行新 profile 或真实环境验收。 |
 | Trace refs: O7-REQ-7405a6cf-1d2a-4518-8521-013b64ae33c7；[REQ-DEV-TEST-ACCOUNTS-004](hosted-public-join-managed-identity-custody.prd.md#req-dev-test-accounts-004) 产品 N/A：reason=开发测试账号工具的专业要求，不新增玩家或发行承诺；scope=dev-test-accounts-v1； | [开发工具条款](#dev-test-accounts-adapters) | 先验证实际接入，本地与远程外部 Agent 分别完成真实双账号验收。 | [开发账号工具验收](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation) | 后续实现 PR 的合同／故障回归和实际 Agent 双账号运行结果。 | 当前仅设计，未执行新 profile 或真实环境验收。 |
+| Trace refs: O7-REQ-eceb5bd0-3ef8-4fee-b21d-1e191fc5ae8b；[REQ-DEV-TEST-ACCOUNTS-005](hosted-public-join-managed-identity-custody.prd.md#req-dev-test-accounts-005) 产品 N/A：reason=开发测试账号后台的专业管理要求，不改变玩家或发行承诺；scope=账号服务多环境管理； | [统一管理入口](#account-service-multi-environment) | 登录后按权切换，增停环境和存量接入保持隔离与额度连续。 | [多环境验收](../../testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation) | 受控部署、真实会话、拒绝和故障恢复证据。 | 当前仅为设计，独立站点实测不证明统一入口可用。 |
 
 <a id="dev-test-accounts-design"></a>
 ## 12. 外部 Agent 开发测试账号工具职责与接口
@@ -277,6 +279,65 @@ Trace refs: O7-REQ-56c3a553-8216-4e44-86dc-bd368f3b53cb、O7-REQ-8b95aab7-037d-4
 
 
 Workers 的平台实例可能在请求间被替换，不能把易失内存当作会话存储。SQLite 保存无凭据的会话引用、不可变 grant/caller/绑定／动作范围、签发与到期时间及关闭墓碑；返回引用前必须提交成功。每次调用复用共享会话合同核对当前授权，session_ref 不提供认证。记录缺失、损坏或已关闭时拒绝，不补建；不从原操作推导新会话。逻辑服务重启／备份恢复须轮换 service_grant_id，旧会话因此失效；普通平台休眠不轮换授权、不延长期限或清零额度。Native 的启动 epoch 合同保持。
+
+<a id="account-service-multi-environment"></a>
+#### 统一入口与隔离环境（#11149，目标设计，尚未接线）
+
+Trace refs: O7-REQ-eceb5bd0-3ef8-4fee-b21d-1e191fc5ae8b。承接[多环境管理要求](hosted-public-join-managed-identity-custody.prd.md#req-dev-test-accounts-005)，沿用[单环境动态目录](#account-service-online-management-design)的历史、额度和凭据约束。
+
+**现状与取舍。** 在 `39b2b14551`，`crates/oasis7_dev_test_worker/src/platform.rs` 将管理和 MCP 请求交给同一命名空间内的 `account-service-v1`。各站点的 `account_service/admin_http.rs` 分别校验 Access 受众、来源和 CSRF。`state/admin_authority.rs` 拒绝配置与真实身份环境不一致的登记。只拼接站点链接不能解决逐站认证和停用直连，合库则必须搬迁密封材料、计数和回执，增加串写风险。
+
+选用一个管理 Worker、一个持久的环境登记表及各环境独有的 Worker 和 SQLite DO。统一入口通过平台预绑定的私有服务接口访问环境。管理 Worker 不持有环境解密密钥、消费者令牌或 Cloudflare 账号管理权限。每次操作只请求选中的环境。普通账号变更仍只维护一套目录命令。新增身份来源或扩容由运营者批量准备，日常新增环境只消费现有容量。首版不支持硬删除、跨环境复制凭据或合并导出。
+
+##### 身份、权限与路由
+
+| 主体 | 可执行动作 | 服务端约束 |
+|---|---|---|
+| 平台环境管理员 | 在批准范围内申请、查进度、停用、恢复和查环境审计 | 不自动授予账号内容访问权，也不能修改自身角色、信任来源和预算上限 |
+| 环境只读管理员 | 查看授权环境目录和非秘密操作回执 | 导出须单独授权，不能登记、轮换或发权 |
+| 环境维护管理员 | 在指定环境执行账号与授权命令和查询 | 不能增停环境或配置消费者身份，导出仍须单独授权 |
+| 消费者 | 在原站点调用已授权的 MCP 方法 | 不能通过 Bearer 或会话引用进入管理接口 |
+
+- 管理入口 `/accounts/admin` 使用独立的 Access 应用。复用 JWS 验证，固定发行方、受众、有效期、可信公钥及主体映射，不信任邮箱头。使用已验签的发行方与稳定主体 ID（`iss`、`sub`）共同标识管理员，绑定权限、表单和回执。邮箱仅作附加限制，缺少主体、匹配歧义或仅邮箱相同均拒绝。当前权限来自受控、单调版本化的主体与范围配置。列表、详情、导出、回执和每次变更均重验，缺失、撤权、过期、版本落后或未知结果一律拒绝。按授权过滤后才返回列表或计数。不存在与无权目标对外同形。
+- 详情使用 `/accounts/admin/environments/{id}`，目录操作 POST 到该环境，导出与回执使用其下的 `export` 和 `receipts/{operation_id}`。平台新增 POST 到环境集合，停用与恢复使用环境下独立动作。只接收规范化的单段 ID，拒绝重复选择器、路径别名和正文冲突。来源只取受信配置。禁止提交 URL、绑定名、任意请求头或代理目标。
+- 每个页面独立保存选择。切换立即清空凭据、表单、回执和旧视图，撤销未发请求并丢弃迟到响应。禁用管理数据缓存，浏览器历史恢复时重验。写入要求严格同源、Fetch Metadata 和 CSRF，表单绑定主体、环境、动作、权限版本、生命周期版本及目录预期版本。旧表单只能在原目标且所有前置仍成立时提交。修改目标必须重新取表单。正式环境变更须显式确认目标 ID。
+- 管理 Worker 只通过静态 Service Binding 的专用内部入口传递类型化命令。公共 fetch 不暴露该入口，也不把浏览器 JWT、Cookie 或消费令牌透传过去。目标仅接受受控管理服务，按独立的每环境服务身份验证短期请求，绑定签发方、接收方、原管理员、权限范围、动作、正文摘要、操作号、到期时间及版本，拒绝错投和重放。使用平台已有受支持的签名与验证组件。目标自己核对本地授权上限、实际环境和版本，不能仅凭网关传来的角色字符串写入。跨服务不记录原始材料、断言或私密请求体。
+
+##### 谁保存什么，谁决定结果
+
+| 位置 | 唯一负责的数据和判断 |
+|---|---|
+| 可信部署配置 | 可用的私有绑定、各自的服务身份和独立存储、身份来源白名单、主体权限、最大预算与期限。独立配置版本不得回退 |
+| 管理端登记表 DO | 持久保留环境 ID 和规范名称的唯一占用、资源绑定、预期身份来源、生命周期意图、版本与原操作进度。按主体筛选路由。列表中的状态是目标确认后的投影 |
+| 每环境既有 DO | 权威的启停状态与版本、不可变环境绑定、消费资格、目录及其版本、密封凭据引用、历史计数、会话、撤权记录和实际操作回执。所有管理及 MCP 入口共享同一提交检查 |
+
+环境 ID 使用稳定小写 ASCII 标识，长度 1–64，仅允许字母、数字和内嵌短横线。保留 `production`、`test`、`technical-preview-b1` 给原站点。短名 B1 只作显示。新名称去除首尾空白并按统一规范比较，重名、保留 ID 或同一资源重复绑定均拒绝。使用获准来源的真实环境 ID，来源配置固定服务身份及允许的环境范围。新环境从空闲资源取得独立的 Worker、命名空间、密钥和固定 HTTPS Origin。空闲资源默认拒绝一切业务，首次绑定在本地持久化后不可改绑。新资源以绑定记录作为实际环境来源，存量资源核对既有绑定和策略，不以浏览器输入覆盖运行时配置。公开页只输出已校验并按上下文转义的环境名。
+
+**提交与恢复。** 登记表在一个事务内按环境 ID、资源和操作号占位。环境命令按环境、主体、操作号和不可变请求内容核对。相同请求返回原回执，异内容冲突。只保留必要的非秘密结果，凭据操作复用现有受保护的内容比对，不在登记表保存凭据摘要。目标在同一事务校验预期版本、授权、期限和启停状态，再变更并保存回执。异步密封或网络等待后必须重新核对。跨 DO 无联合事务。管理端无法确认时显示“结果待核对”，仅查询原操作，不新分配或改投。中断恢复先对账目标回执，再推进登记表。失去历史、发现版本回退或存储损坏时隔离目标，禁止自动初始化替代。
+
+| 操作 | 提交顺序和可观察结果 |
+|---|---|
+| 在线新增 | 检查权利、来源和剩余容量，预留空闲绑定并显示准备中。目标核对空白证明、唯一绑定、密钥可用性与有限策略，创建空动态目录和初始回执。确认前不签发消费者权限。登记表读到一致回执才显示可用 |
+| 失败与重试 | 明确未占用时可修正后重新申请。已占用则保留原资源和操作号，失败原因可查。结果未知不释放资源，按原意图恢复。耗尽时不申请付费资源。重新核对时也要验证当前权限 |
+| 停用 | 登记表先阻止新的管理写入并显示停用中。目标原子递增生命周期版本、记录停用、退休原消费授权和凭据版本并使旧会话失效，保留用量和历史。以目标提交为界，在途命令要么先提交可查，要么拒绝。未确认前明确提示直连消费可能仍可用，不宣称停用成功 |
+| 恢复 | 重新核验平台权限、目标身份、历史、预算与期限，在原绑定上按预期版本提交并递增版本。过期策略须另获运营者批准。只恢复管理能力，消费需要新凭据和新授权。停用期间仅保留授权范围内的平台控制与审计，不允许目录写入、导出或 MCP 使用 |
+
+**初始化与升级。** 现有 `state.rs` 要求动态目录首张回执为静态迁移，不能对空状态调用迁移。新格式区分首次绑定与存量迁移两种首张回执。只有运营者证明从未分配、登记表仍持有相同预约且目标校验全新存储时，首次绑定事务才可同时写入不可变绑定、空目录、版本和序号 1 的初始化回执。重试读原结果。存量升级保留原迁移回执、序号与原有操作查询，不伪造迁移、不重建缺失库。兼容读者先上线，旧读写者退出后才允许新格式写入。
+
+**恢复与计费。** 停用事务封存每个消费者 Bearer 的独立版本下界，与账号 `credential_version` 分离。恢复消费前运营者须为原调用者换发独立新值和更高版本，目标校验未复用已退休材料且原授权已退休。鉴权时先核对令牌及版本，再执行包括 `accounts` 在内的任何方法。即使同一调用者已有新授权，旧令牌仍拒绝且不扣额。保留原 `service_id + caller_id` 计费键、累计值和上限，不以改 ID 或换密钥刷新额度。同服务不得延期。已过期只能另行批准独立的新服务预算，历史计数永久保留，不自动转换。无法证明连续性则不恢复消费。
+
+**故障恢复。** 同一持久库的普通换实例不触发重置。快照恢复、状态丢失或跨库迁移前，运营者须先在恢复范围之外封锁全部入口，包括旧域名、服务绑定与直连 MCP，确认在途请求收敛、旧实例退出。独立于待恢复库保存不可回退的停用记录及版本下界。用独立的可信提交记录逐项核对最后的用量、授权退休、回执、环境和令牌版本。仅有格式正确的旧快照、登记表投影或非秘密导出不足以恢复。缺少证明、版本倒退或无法先行隔离时禁止执行恢复或重新开放。登记表和目标不得通过联动回滚消除隔离。
+
+目标的生命周期检查覆盖旧直连、统一管理、消费及实例重建。环境操作回执保留操作者、环境、前后版本、动作、结果和操作号。任何旧配置、旧实例或恢复快照不能绕过停用。控制接口使用独立平台信任，不能因消费者服务到期而失去停用和核对能力。失联时禁止把缓存的状态当作新成功证明。
+
+##### 接入顺序、验证与退出
+
+1. 先用一份获准的隔离资源跑通登录、私有绑定、读取、写入、停用后直连拒绝、回执丢失后的原操作恢复。证明内部调用不可从公网触达、身份判定不能伪造、过期请求被拒绝，记录请求次数、延迟、容量与旧实例退出证据。未证明前不批量接入。
+2. 按测试、B1、正式逐站办理。记录原版本、受众、存储标识、策略、目录版本、计数、撤销记录和会话基线。先部署兼容读写和生命周期检查，核对旧实例退出。通过独立受权的只读快照比对原目录及非秘密清单，不触发初始化、策略协调或写回，不借此开放已过期的目录操作，保留同一 DO 和密钥。过期环境只显示真实状态，不为接入自动续期。每站单独批准切换。
+3. 单站切换期间暂停管理写入，核清未决操作，在目标原子切换唯一管理写入口。旧管理 GET 仅提供固定的统一入口链接，旧 POST 和旧导出明确拒绝，不重定向请求体。消费者保留原 HTTPS Origin 及 `/accounts/mcp`，原生会话仍受原预算与期限约束。已停用环境不能通过直连恢复。
+4. 故障时先冻结受影响站点管理写入并核对最后回执。仅能切回同样执行新权限、版本和停用检查的兼容入口，不能放宽权限或重放旧策略。找不到兼容入口时保持写入关闭，保留审计并前向修复。三站验收完成后退役旧管理写入口和临时切换逻辑，保留历史与拒绝保护。
+
+验收见[统一后台测试矩阵](../../testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation)。统一路由、资源分配及跨服务验证均为待实现目标。[#10857](https://github.com/nil-studio/oasis7/issues/10857) 的独立站点结果不能代替本节验收。
 
 <a id="dev-test-accounts-sessions"></a>
 ### 12.2 账号目录、测试授权与会话
