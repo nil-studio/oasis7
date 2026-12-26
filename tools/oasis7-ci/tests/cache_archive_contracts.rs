@@ -620,3 +620,100 @@ for p in sys.argv[1:]:
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn cache_archive_compact_multi_megabyte_batch_sha256_unpack_contract() {
+    let tmp = temp_test_dir("compact-batch-perf");
+    let bin = env!("CARGO_BIN_EXE_oasis7-ci");
+    let staged = tmp.join("staged");
+    let deps_dir = staged.join("target/debug/deps");
+    fs::create_dir_all(&deps_dir).unwrap();
+
+    let fixed_ns: u64 = 1_700_000_000_000_000_000;
+    let ts = UNIX_EPOCH + Duration::from_nanos(fixed_ns);
+    let mut files_json = Vec::new();
+    let mut expected: Vec<(String, String)> = Vec::new();
+
+    for idx in 0..8usize {
+        let mut buf = vec![0u8; 512 * 1024];
+        for (pos, byte) in buf.iter_mut().enumerate() {
+            *byte = ((pos.wrapping_mul(31).wrapping_add(idx * 17)) & 0xFF) as u8;
+        }
+        let sha = sha256_hex(&buf);
+        let rel = format!("debug/deps/libbatch{idx}-0123456789abcdef.rlib");
+        let full = staged.join("target").join(&rel);
+        fs::write(&full, &buf).unwrap();
+        let f = fs::File::open(&full).unwrap();
+        f.set_times(fs::FileTimes::new().set_accessed(ts).set_modified(ts))
+            .unwrap();
+        files_json.push(format!(
+            r#"    "{rel}": {{"bytes": {}, "mode": 420, "mtime_ns": {fixed_ns}, "sha256": "{sha}"}}"#,
+            buf.len()
+        ));
+        if idx == 0 {
+            let alias_rel = "debug/libbatch0.rlib".to_string();
+            fs::hard_link(&full, staged.join("target").join(&alias_rel)).unwrap();
+            files_json.push(format!(
+                r#"    "{alias_rel}": {{"bytes": {}, "mode": 420, "mtime_ns": {fixed_ns}, "sha256": "{sha}"}}"#,
+                buf.len()
+            ));
+            expected.push((alias_rel, sha.clone()));
+        }
+        expected.push((rel, sha));
+    }
+
+    let manifest = format!(
+        "{{\n  \"directories\": {{\n    \"debug/deps\": {{\"mode\": 493, \"mtime_ns\": {fixed_ns}}}\n  }},\n  \"files\": {{\n{}\n  }}\n}}\n",
+        files_json.join(",\n")
+    );
+    fs::write(staged.join("manifest.json"), manifest).unwrap();
+
+    let archive_p = tmp.join("batch.tar.zst");
+    let pack_out = Command::new(bin)
+        .args([
+            "cache-archive",
+            "pack",
+            "--staged",
+            staged.to_str().unwrap(),
+            "--archive",
+            archive_p.to_str().unwrap(),
+            "--compact",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        pack_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pack_out.stderr)
+    );
+
+    let unpacked = tmp.join("unpacked");
+    fs::create_dir_all(&unpacked).unwrap();
+    let t0 = std::time::Instant::now();
+    let unpack_out = Command::new(bin)
+        .args([
+            "cache-archive",
+            "unpack",
+            "--archive",
+            archive_p.to_str().unwrap(),
+            "--destination",
+            unpacked.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let elapsed_secs = t0.elapsed().as_secs_f64();
+    assert!(
+        unpack_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&unpack_out.stderr)
+    );
+    assert!(
+        elapsed_secs < 5.0,
+        "compact batch unpack too slow: {elapsed_secs}s"
+    );
+    for (rel, sha) in expected {
+        let bytes = fs::read(unpacked.join("target").join(&rel)).unwrap();
+        assert_eq!(sha256_hex(&bytes), sha, "digest mismatch on {rel}");
+    }
+    let _ = fs::remove_dir_all(&tmp);
+}

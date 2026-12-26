@@ -27,6 +27,7 @@ RUN --network=none bash -euo pipefail -c '\
       --source-dir /tmp/oasis7-ci-input/source \
       --output-bundle-dir /tmp/oasis7-ci-bundle \
       --ci-version "$OASIS7_CI_VERSION" \
+      --cargo-profile prebuilt \
       --measure-host-binary \
       --cargo-home /tmp/oasis7-ci-empty-cargo-home; \
     bin_path="$(python3 -I "$launcher" bootstrap \

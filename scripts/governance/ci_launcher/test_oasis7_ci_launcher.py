@@ -1240,5 +1240,68 @@ class ReleaseAdmissionSmallLoopDrillTests(unittest.TestCase):
             self.assertEqual(tagged_rollback["errors"], [])
 
 
+class PrebuiltCargoProfileSeparationTests(unittest.TestCase):
+    def test_prebuilt_cargo_profile_manifest_and_cold_release_fallback_separation(self) -> None:
+        import ci_launcher.oasis7_ci_launcher as launcher_mod
+
+        with mock.patch.dict(
+            os.environ,
+            {"CARGO_PROFILE_RELEASE_OPT_LEVEL": "3", "CARGO_PROFILE_PREBUILT_LTO": "fat"},
+        ):
+            cleaned_env = launcher_mod._clean_toolchain_env()
+        self.assertNotIn("CARGO_PROFILE_RELEASE_OPT_LEVEL", cleaned_env)
+        self.assertNotIn("CARGO_PROFILE_PREBUILT_LTO", cleaned_env)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_dir = root / "src_crate"
+            (src_dir / "src").mkdir(parents=True)
+            (src_dir / "Cargo.toml").write_text(
+                '[package]\nname = "oasis7-ci"\nversion = "0.1.0"\nedition = "2024"\n\n'
+                "[profile.release]\nopt-level = 0\n\n"
+                '[profile.prebuilt]\ninherits = "release"\nopt-level = 2\n',
+                encoding="utf-8",
+            )
+            (src_dir / "src/main.rs").write_text(_SYNTHETIC_OASIS7_CI_MAIN_RS, encoding="utf-8")
+            subprocess.run(
+                ["cargo", "generate-lockfile", "--manifest-path", str(src_dir / "Cargo.toml")],
+                check=True,
+                capture_output=True,
+            )
+
+            bundle_dir = root / "bundle"
+            manifest = package_frozen_rust_bundle(
+                src_dir,
+                bundle_dir,
+                ci_version="0.1.0",
+                measure_host_binary=True,
+                cargo_profile="prebuilt",
+            )
+            self.assertEqual(manifest.get("cargo_profile"), "prebuilt")
+
+            # 1. verify_manifest_bin_sha=True compiles with manifest cargo_profile ("prebuilt") and matches linux_x86_64_bin_sha256
+            pb_cache = root / "pb_cache"
+            empty_ch = root / "empty_ch"
+            empty_ch.mkdir()
+            pb_res = resolve_or_bootstrap_binary(
+                bundle_dir,
+                cache_root=pb_cache,
+                cargo_home=empty_ch,
+                prebuilt_bin_dir=root / "empty_opt",
+                verify_manifest_bin_sha=True,
+            )
+            self.assertEqual(pb_res.binary_sha256, manifest["linux_x86_64_bin_sha256"])
+
+            # 2. Normal local fallback (verify_manifest_bin_sha=None, missing prebuilt_bin_dir) uses fast "release" (-O0) profile into distinct cache key
+            cold_res = resolve_or_bootstrap_binary(
+                bundle_dir,
+                cache_root=pb_cache,
+                cargo_home=empty_ch,
+                prebuilt_bin_dir=root / "empty_opt",
+            )
+            self.assertFalse(cold_res.cache_hit)
+            self.assertNotEqual(cold_res.cache_key, pb_res.cache_key)
+
+
 if __name__ == "__main__":
     unittest.main()

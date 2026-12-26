@@ -250,6 +250,7 @@ _STRIPPED_TOOLCHAIN_ENV_PREFIXES = (
     "CARGO_BUILD_",
     "CARGO_ENV_",
     "CARGO_NET_",
+    "CARGO_PROFILE_",
     "CARGO_REGISTRIES_",
     "CARGO_SOURCE_",
 )
@@ -532,6 +533,7 @@ def compute_cache_key(
     source_tree_sha256: str,
     host_triple: str,
     rustc_version_hash: str,
+    cargo_profile: str = "release",
 ) -> str:
     """Compute deterministic content-addressed directory key for cached oasis7-ci binaries."""
     if not isinstance(ci_version, str) or not _SAFE_VERSION_RE.fullmatch(ci_version):
@@ -542,7 +544,10 @@ def compute_cache_key(
         raise ValueError(f"invalid host_triple for cache key: {host_triple!r}")
     if not isinstance(rustc_version_hash, str) or not _HEX64_RE.fullmatch(rustc_version_hash):
         raise ValueError(f"invalid 64-hex rustc_version_hash for cache key: {rustc_version_hash!r}")
-    return f"{ci_version}-{source_tree_sha256[:16]}-{host_triple}-{rustc_version_hash[:12]}"
+    if not isinstance(cargo_profile, str) or not _SAFE_TOKEN_RE.fullmatch(cargo_profile):
+        raise ValueError(f"invalid cargo_profile for cache key: {cargo_profile!r}")
+    base = f"{ci_version}-{source_tree_sha256[:16]}-{host_triple}-{rustc_version_hash[:12]}"
+    return base if cargo_profile == "release" else f"{base}-{cargo_profile}"
 
 
 def _materialize_offline_anchor_crate(vendor_dir: Path) -> None:
@@ -821,6 +826,10 @@ def verify_frozen_rust_bundle(
             rv = manifest.get("rustc_version")
             if not isinstance(rv, str) or not rv.strip():
                 errors.append("RELEASE_MANIFEST.json rustc_version must be a non-empty string")
+        if "cargo_profile" in manifest:
+            cp = manifest.get("cargo_profile")
+            if not isinstance(cp, str) or not _SAFE_TOKEN_RE.fullmatch(cp):
+                errors.append("RELEASE_MANIFEST.json cargo_profile must be a valid safe token")
         declared_tree_sha = manifest.get("source_tree_sha256")
         if not isinstance(declared_tree_sha, str) or not _HEX64_RE.fullmatch(declared_tree_sha):
             errors.append("RELEASE_MANIFEST.json missing valid 64-hex source_tree_sha256")
@@ -847,7 +856,10 @@ def _compile_bundle_to_temp_binary(
     cargo_bin: str | Path,
     cargo_home: Path | str | None,
     timeout_seconds: float,
+    cargo_profile: str = "release",
 ) -> tuple[bytes, str, float]:
+    if not isinstance(cargo_profile, str) or not _SAFE_TOKEN_RE.fullmatch(cargo_profile):
+        raise ValueError(f"invalid cargo_profile: {cargo_profile!r}")
     tree_errs = _ensure_non_symlink_tree(bundle_dir, "frozen oasis7-ci bundle")
     if tree_errs:
         raise BundleVerificationError(tree_errs)
@@ -875,10 +887,12 @@ def _compile_bundle_to_temp_binary(
             remap_flags.append(f"--remap-path-prefix={effective_cargo_home}=/cargo-home")
         env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(remap_flags)
 
+        profile_args = ["--release"] if cargo_profile == "release" else ["--profile", cargo_profile]
+        profile_out_dir = "debug" if cargo_profile == "dev" else cargo_profile
         cmd = [
             str(cargo_bin),
             "build",
-            "--release",
+            *profile_args,
             "--locked",
             "--offline",
             "--manifest-path",
@@ -908,11 +922,11 @@ def _compile_bundle_to_temp_binary(
         if proc.returncode != 0:
             detail = (proc.stderr or proc.stdout or "").strip()
             raise BootstrapBuildError(
-                f"cold-offline 'cargo build --release --locked --offline' failed (exit {proc.returncode})"
+                f"cold-offline 'cargo build {' '.join(profile_args)} --locked --offline' failed (exit {proc.returncode})"
                 + (f": {detail}" if detail else "")
             )
 
-        compiled_bin = target_dir / "release" / exe_name
+        compiled_bin = target_dir / profile_out_dir / exe_name
         ferr = _ensure_regular_non_symlink_file(compiled_bin, f"compiled {exe_name}")
         if ferr:
             raise BootstrapBuildError(ferr)
@@ -942,6 +956,7 @@ def package_frozen_rust_bundle(
     rustc_bin: str | Path = "rustc",
     cargo_bin: str | Path = "cargo",
     cargo_home: Path | str | None = None,
+    cargo_profile: str = "release",
     overwrite: bool = False,
 ) -> dict[str, Any]:
     """Package a pure-text Rust CLI workspace into a frozen offline bundle with RELEASE_MANIFEST.json."""
@@ -950,6 +965,8 @@ def package_frozen_rust_bundle(
 
     if not isinstance(ci_version, str) or not _SAFE_VERSION_RE.fullmatch(ci_version):
         raise BundleVerificationError([f"invalid ci_version: {ci_version!r}"])
+    if not isinstance(cargo_profile, str) or not _SAFE_TOKEN_RE.fullmatch(cargo_profile):
+        raise BundleVerificationError([f"invalid cargo_profile: {cargo_profile!r}"])
     if linux_x86_64_bin_sha256 is not None and (
         not isinstance(linux_x86_64_bin_sha256, str) or not _HEX64_RE.fullmatch(linux_x86_64_bin_sha256)
     ):
@@ -1111,7 +1128,8 @@ def package_frozen_rust_bundle(
             binary_name=binary_name,
             cargo_bin=cargo_bin,
             cargo_home=cargo_home,
-            timeout_seconds=60.0,
+            timeout_seconds=180.0,
+            cargo_profile=cargo_profile,
         )
         if resolved_bin_sha is not None and resolved_bin_sha != measured_sha:
             raise BundleVerificationError(
@@ -1130,6 +1148,8 @@ def package_frozen_rust_bundle(
         "rustc_version": toolchain.rustc_version,
         "source_tree_sha256": source_tree_sha,
     }
+    if cargo_profile != "release":
+        manifest["cargo_profile"] = cargo_profile
     (out_dir / "RELEASE_MANIFEST.json").write_text(_canonical_pretty_json(manifest), encoding="utf-8")
 
     return verify_frozen_rust_bundle(out_dir)
@@ -1170,6 +1190,10 @@ def _read_bundle_manifest_fast(bundle_dir: Path) -> dict[str, Any]:
     bin_sha = manifest.get("linux_x86_64_bin_sha256")
     if not isinstance(bin_sha, str) or not _HEX64_RE.fullmatch(bin_sha):
         raise BundleVerificationError(["RELEASE_MANIFEST.json missing valid 64-hex linux_x86_64_bin_sha256"])
+    if "cargo_profile" in manifest:
+        cp = manifest.get("cargo_profile")
+        if not isinstance(cp, str) or not _SAFE_TOKEN_RE.fullmatch(cp):
+            raise BundleVerificationError(["RELEASE_MANIFEST.json cargo_profile must be a valid safe token"])
     return manifest
 
 
@@ -1283,6 +1307,7 @@ def resolve_or_bootstrap_binary(
     rustc_bin: str | Path = "rustc",
     cargo_bin: str | Path = "cargo",
     cargo_home: Path | str | None = None,
+    cargo_profile: str | None = None,
     max_bootstrap_seconds: float | None = DEFAULT_MAX_BOOTSTRAP_SECONDS,
     verify_manifest_bin_sha: bool | None = None,
     on_corrupt_cache: str = "fail",
@@ -1294,6 +1319,8 @@ def resolve_or_bootstrap_binary(
         raise ValueError(f"unsupported on_corrupt_cache policy: {on_corrupt_cache!r}")
     if not _SAFE_TOKEN_RE.fullmatch(binary_name):
         raise ValueError(f"invalid binary_name: {binary_name!r}")
+    if cargo_profile is not None and (not isinstance(cargo_profile, str) or not _SAFE_TOKEN_RE.fullmatch(cargo_profile)):
+        raise ValueError(f"invalid cargo_profile: {cargo_profile!r}")
     if verify_manifest_bin_sha is False:
         raise CacheIntegrityError(
             "disabling manifest SHA-256 verification (verify_manifest_bin_sha=False) is forbidden"
@@ -1303,10 +1330,16 @@ def resolve_or_bootstrap_binary(
     ci_version: str = manifest["ci_version"]
     declared_tree_sha: str = manifest["source_tree_sha256"]
     expected_linux_bin_sha: str = manifest["linux_x86_64_bin_sha256"]
+    manifest_profile = str(manifest.get("cargo_profile") or "release")
+    effective_profile = (
+        cargo_profile
+        if cargo_profile is not None
+        else (manifest_profile if verify_manifest_bin_sha is True else "release")
+    )
     is_linux_x86_64 = _is_linux_x86_64_host()
 
     # 1. Prebuilt container binary fast path (<10ms, zero cargo invocation, unconditionally manifest-pinned).
-    if prebuilt_bin_dir is not None:
+    if prebuilt_bin_dir is not None and (cargo_profile is None or cargo_profile == manifest_profile):
         pb_root = Path(prebuilt_bin_dir)
         pb_candidate = _resolve_prebuilt_candidate_path(pb_root, ci_version, binary_name)
         if pb_candidate is not None:
@@ -1349,7 +1382,9 @@ def resolve_or_bootstrap_binary(
                     host_triple=pb_host_triple,
                     rustc_version=rustc_ver,
                     rustc_version_hash=rustc_hash,
-                    cache_key=compute_cache_key(ci_version, declared_tree_sha, pb_host_triple, rustc_hash),
+                    cache_key=compute_cache_key(
+                        ci_version, declared_tree_sha, pb_host_triple, rustc_hash, manifest_profile
+                    ),
                     cache_hit=True,
                     resolution_source="prebuilt",
                     elapsed_ms=elapsed_ms,
@@ -1380,6 +1415,7 @@ def resolve_or_bootstrap_binary(
         declared_tree_sha,
         toolchain.host_triple,
         toolchain.rustc_version_hash,
+        effective_profile,
     )
     entry_dir = cache_dir / key
     if entry_dir.is_symlink():
@@ -1424,6 +1460,11 @@ def resolve_or_bootstrap_binary(
                     )
                 elif meta_doc.get("rustc_version_hash") != toolchain.rustc_version_hash:
                     corrupt_reason = "cached .meta.json rustc_version_hash mismatch"
+                elif (meta_doc.get("cargo_profile") or "release") != effective_profile:
+                    corrupt_reason = (
+                        f"cached .meta.json cargo_profile mismatch: "
+                        f"expected {effective_profile!r}, got {meta_doc.get('cargo_profile') or 'release'!r}"
+                    )
                 elif not isinstance(recorded_bin_sha, str) or not _HEX64_RE.fullmatch(recorded_bin_sha):
                     corrupt_reason = "cached .meta.json missing valid 64-hex binary_sha256"
                 else:
@@ -1461,15 +1502,23 @@ def resolve_or_bootstrap_binary(
             raise CacheIntegrityError(corrupt_reason)
         shutil.rmtree(entry_dir)
 
-    # 3. Cold-offline bootstrap path (<=10s, fail-closed bundle verification BEFORE spawning cargo).
+    # 3. Cold-offline bootstrap path (<=10s for release -O0, fail-closed bundle verification BEFORE spawning cargo).
     verified_manifest = verify_frozen_rust_bundle(pkg_dir)
     verified_tree_sha: str = verified_manifest["source_tree_sha256"]
     probe_rust_toolchain(rustc_bin=rustc_bin, cargo_bin=cargo_bin, require_cargo=True)
 
+    effective_budget = (
+        max(max_bootstrap_seconds, 180.0)
+        if (
+            effective_profile != "release"
+            and max_bootstrap_seconds == DEFAULT_MAX_BOOTSTRAP_SECONDS
+        )
+        else max_bootstrap_seconds
+    )
     hard_timeout = (
-        max(max_bootstrap_seconds * 3.0, 30.0)
-        if max_bootstrap_seconds is not None and max_bootstrap_seconds > 0
-        else 60.0
+        max(effective_budget * 3.0, 30.0)
+        if effective_budget is not None and effective_budget > 0
+        else 120.0
     )
     t_boot_start = time.monotonic()
     bin_bytes, compiled_sha, _ = _compile_bundle_to_temp_binary(
@@ -1478,6 +1527,7 @@ def resolve_or_bootstrap_binary(
         cargo_bin=cargo_bin,
         cargo_home=cargo_home,
         timeout_seconds=hard_timeout,
+        cargo_profile=effective_profile,
     )
     if verify_manifest_bin_sha is True and compiled_sha != pinned_host_sha:
         raise CacheIntegrityError(
@@ -1496,6 +1546,8 @@ def resolve_or_bootstrap_binary(
         "schema_version": CACHE_META_SCHEMA_VERSION,
         "source_tree_sha256": verified_tree_sha,
     }
+    if effective_profile != "release":
+        meta_payload["cargo_profile"] = effective_profile
     installed_bin = _atomic_install_cached_binary(
         entry_dir,
         binary_name=exe_name,
@@ -1504,9 +1556,9 @@ def resolve_or_bootstrap_binary(
     )
     boot_elapsed_s = time.monotonic() - t_boot_start
     boot_elapsed_ms = boot_elapsed_s * 1000.0
-    if max_bootstrap_seconds is not None and boot_elapsed_s > max_bootstrap_seconds:
+    if effective_budget is not None and boot_elapsed_s > effective_budget:
         raise BootstrapBudgetExceededError(
-            f"cold-offline bootstrap took {boot_elapsed_s:.3f}s, exceeding budget of {max_bootstrap_seconds:.3f}s"
+            f"cold-offline bootstrap took {boot_elapsed_s:.3f}s, exceeding budget of {effective_budget:.3f}s"
         )
 
     total_elapsed_ms = (time.monotonic() - t_start) * 1000.0
@@ -1537,6 +1589,7 @@ def run_oasis7_ci(
     rustc_bin: str | Path = "rustc",
     cargo_bin: str | Path = "cargo",
     cargo_home: Path | str | None = None,
+    cargo_profile: str | None = None,
     max_bootstrap_seconds: float | None = DEFAULT_MAX_BOOTSTRAP_SECONDS,
     verify_manifest_bin_sha: bool | None = None,
     on_corrupt_cache: str = "fail",
@@ -1554,6 +1607,7 @@ def run_oasis7_ci(
         rustc_bin=rustc_bin,
         cargo_bin=cargo_bin,
         cargo_home=cargo_home,
+        cargo_profile=cargo_profile,
         max_bootstrap_seconds=max_bootstrap_seconds,
         verify_manifest_bin_sha=verify_manifest_bin_sha,
         on_corrupt_cache=on_corrupt_cache,
@@ -1582,6 +1636,7 @@ class Oasis7CiLauncher:
         rustc_bin: str | Path = "rustc",
         cargo_bin: str | Path = "cargo",
         cargo_home: Path | str | None = None,
+        cargo_profile: str | None = None,
         max_bootstrap_seconds: float | None = DEFAULT_MAX_BOOTSTRAP_SECONDS,
         verify_manifest_bin_sha: bool | None = None,
         on_corrupt_cache: str = "fail",
@@ -1593,6 +1648,7 @@ class Oasis7CiLauncher:
         self.rustc_bin = rustc_bin
         self.cargo_bin = cargo_bin
         self.cargo_home = Path(cargo_home) if cargo_home is not None else None
+        self.cargo_profile = cargo_profile
         self.max_bootstrap_seconds = max_bootstrap_seconds
         self.verify_manifest_bin_sha = verify_manifest_bin_sha
         self.on_corrupt_cache = on_corrupt_cache
@@ -1609,6 +1665,7 @@ class Oasis7CiLauncher:
             rustc_bin=self.rustc_bin,
             cargo_bin=self.cargo_bin,
             cargo_home=self.cargo_home,
+            cargo_profile=self.cargo_profile,
             max_bootstrap_seconds=self.max_bootstrap_seconds,
             verify_manifest_bin_sha=self.verify_manifest_bin_sha,
             on_corrupt_cache=self.on_corrupt_cache,
@@ -1632,6 +1689,7 @@ class Oasis7CiLauncher:
             rustc_bin=self.rustc_bin,
             cargo_bin=self.cargo_bin,
             cargo_home=self.cargo_home,
+            cargo_profile=self.cargo_profile,
             max_bootstrap_seconds=self.max_bootstrap_seconds,
             verify_manifest_bin_sha=self.verify_manifest_bin_sha,
             on_corrupt_cache=self.on_corrupt_cache,
@@ -1654,6 +1712,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     pkg_p.add_argument("--measure-host-binary", action="store_true", help="Compile offline in isolated temp dir to measure binary SHA-256")
     pkg_p.add_argument("--vendor-source-dir", type=Path, default=None, help="Optional pre-vendored dependencies directory")
     pkg_p.add_argument("--cargo-home", type=Path, default=None, help="Optional CARGO_HOME override")
+    pkg_p.add_argument("--cargo-profile", default="release", help="Cargo build profile for binary measurement (default: release)")
     pkg_p.add_argument("--overwrite", action="store_true", help="Replace non-empty output bundle directory")
     pkg_p.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON result")
 
@@ -1669,6 +1728,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         p.add_argument("--cache-root", type=Path, default=None, help="Content-addressed binary cache root")
         p.add_argument("--prebuilt-bin-dir", type=Path, default=None, help="Optional prebuilt container binary directory")
         p.add_argument("--cargo-home", type=Path, default=None, help="Optional CARGO_HOME override for cold bootstrap")
+        p.add_argument("--cargo-profile", default=None, help="Optional Cargo build profile override for cold bootstrap")
         p.add_argument(
             "--max-bootstrap-seconds",
             type=float,
@@ -1702,6 +1762,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 measure_host_binary=args.measure_host_binary,
                 vendor_source_dir=args.vendor_source_dir,
                 cargo_home=args.cargo_home,
+                cargo_profile=args.cargo_profile,
                 overwrite=args.overwrite,
             )
             payload = {"bundle_dir": str(args.output_bundle_dir), "manifest": manifest, "ok": True}
@@ -1732,6 +1793,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cache_root=args.cache_root,
                 prebuilt_bin_dir=args.prebuilt_bin_dir,
                 cargo_home=args.cargo_home,
+                cargo_profile=args.cargo_profile,
                 max_bootstrap_seconds=args.max_bootstrap_seconds,
                 verify_manifest_bin_sha=args.verify_manifest_bin_sha,
             )
@@ -1751,6 +1813,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cache_root=args.cache_root,
                 prebuilt_bin_dir=args.prebuilt_bin_dir,
                 cargo_home=args.cargo_home,
+                cargo_profile=args.cargo_profile,
                 max_bootstrap_seconds=args.max_bootstrap_seconds,
                 verify_manifest_bin_sha=args.verify_manifest_bin_sha,
                 capture_output=bool(args.as_json),

@@ -54,10 +54,25 @@ struct LibtestLineCapture {
     line: Vec<u8>,
     discard_line: bool,
     summary: Option<(usize, usize, usize)>,
+    over_60s_tests: Vec<String>,
     output_bytes: u64,
 }
 
 impl LibtestLineCapture {
+    fn inspect_complete_line(&mut self) {
+        if self.discard_line {
+            return;
+        }
+        if contains_subslice(&self.line, b"test result:") {
+            self.summary = parse_libtest_ok_summary(&self.line);
+        } else if contains_subslice(&self.line, b"has been running for over 60 seconds")
+            && let Some(name) = parse_libtest_over_60s_test(&self.line)
+            && !self.over_60s_tests.contains(&name)
+        {
+            self.over_60s_tests.push(name);
+        }
+    }
+
     fn feed(&mut self, chunk: &[u8]) {
         self.output_bytes = self.output_bytes.saturating_add(chunk.len() as u64);
         let parts: Vec<&[u8]> = chunk.split(|&b| b == b'\n').collect();
@@ -73,9 +88,7 @@ impl LibtestLineCapture {
                 self.discard_line = true;
             }
             if idx + 1 < parts.len() {
-                if !self.discard_line && contains_subslice(&self.line, b"test result:") {
-                    self.summary = parse_libtest_ok_summary(&self.line);
-                }
+                self.inspect_complete_line();
                 self.line.clear();
                 self.discard_line = false;
             }
@@ -83,15 +96,19 @@ impl LibtestLineCapture {
     }
 
     fn finish(&mut self) {
-        if !self.discard_line && contains_subslice(&self.line, b"test result:") {
-            self.summary = parse_libtest_ok_summary(&self.line);
-        }
+        self.inspect_complete_line();
         self.line.clear();
     }
 }
 
 fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && haystack.len() >= needle.len() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+fn parse_libtest_over_60s_test(line: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(line).ok()?.trim();
+    let name = text.strip_prefix("test ")?.strip_suffix(" has been running for over 60 seconds")?.trim();
+    if name.is_empty() || name.chars().any(char::is_whitespace) { None } else { Some(name.to_string()) }
 }
 
 fn parse_libtest_ok_summary(line: &[u8]) -> Option<(usize, usize, usize)> {
@@ -186,6 +203,8 @@ pub struct RunShardOptions<'a> {
     pub timeout_override: Option<u64>,
     pub passthrough: bool,
     pub fail_fast: bool,
+    pub forbid_over_60s: bool,
+    pub over_60s_allowlist: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -214,6 +233,11 @@ struct PreparedExecution {
     exe_path: PathBuf,
     cwd_path: PathBuf,
     lib_dir: Option<PathBuf>,
+    full_tier_binary: bool,
+}
+
+fn is_full_tier_prefix(s: &str) -> bool {
+    s.starts_with("required-risk-") || s.starts_with("required-full-fast-")
 }
 
 pub fn execute_runnable_entries(
@@ -289,7 +313,10 @@ pub fn execute_runnable_entries(
             abs_repo.join(&entry.cwd)
         };
         ensure_real_directory(&cwd_path, "test entry cwd")?;
-        prepared.push(PreparedExecution { entry: entry.clone(), exe_path, cwd_path, lib_dir: lib_dir.clone() });
+        let full_tier_binary = bs_opt.is_some_and(|bs| bs.features.iter().any(|f| f == "test_tier_full"))
+            || is_full_tier_prefix(&entry.name)
+            || is_full_tier_prefix(&entry.binary);
+        prepared.push(PreparedExecution { entry: entry.clone(), exe_path, cwd_path, lib_dir: lib_dir.clone(), full_tier_binary });
     }
 
     if let Some(ldir) = opts.log_dir {
@@ -323,7 +350,7 @@ pub fn execute_runnable_entries(
         if prepared[cursor].entry.exclusive || workers == 1 {
             let log_file = opts.log_dir.map(|d| d.join(format!("{cursor:04}.log")));
             let th = if prepared[cursor].entry.exclusive { 1 } else { default_threads };
-            let rec = run_single_child(&prepared[cursor], th, opts.timeout_override, opts.passthrough, log_file.as_deref(), &cancel_flag)?;
+            let rec = run_single_child(&prepared[cursor], th, opts.timeout_override, opts.passthrough, opts.forbid_over_60s, &opts.over_60s_allowlist, log_file.as_deref(), &cancel_flag)?;
             let ok = rec.as_object().and_then(|o| o.get("passed")).and_then(JsonValue::as_bool).unwrap_or(false);
             let clean = rec.as_object().and_then(|o| o.get("cleanup_result")).and_then(JsonValue::as_str) == Some("clean");
             append_record_line(&results_mutex, &rec)?;
@@ -356,7 +383,7 @@ pub fn execute_runnable_entries(
                         }
                         let abs_idx = batch_start + rel;
                         let log_file = opts.log_dir.map(|d| d.join(format!("{abs_idx:04}.log")));
-                        let mut res = run_single_child(&slice[rel], default_threads, opts.timeout_override, opts.passthrough, log_file.as_deref(), &cancel_flag);
+                        let mut res = run_single_child(&slice[rel], default_threads, opts.timeout_override, opts.passthrough, opts.forbid_over_60s, &opts.over_60s_allowlist, log_file.as_deref(), &cancel_flag);
                         if let Ok(ref rec) = res {
                             let ok = rec.as_object().and_then(|o| o.get("passed")).and_then(JsonValue::as_bool).unwrap_or(false);
                             if let Err(w_err) = append_record_line(&results_mutex, rec) {
@@ -404,11 +431,14 @@ fn append_record_line(file_mutex: &Mutex<File>, rec: &JsonValue) -> Result<(), S
     guard.write_all(line.as_bytes()).and_then(|()| guard.flush()).map_err(|e| format!("failed to write results.jsonl: {e}"))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_single_child(
     item: &PreparedExecution,
     default_threads: usize,
     timeout_override: Option<u64>,
     passthrough: bool,
+    forbid_over_60s: bool,
+    over_60s_allowlist: &BTreeSet<String>,
     log_path: Option<&Path>,
     cancel_flag: &AtomicBool,
 ) -> Result<JsonValue, String> {
@@ -555,10 +585,16 @@ fn run_single_child(
     let _ = out_h.join();
     let _ = err_h.join();
 
-    let (summary, output_bytes) = {
+    let (summary, output_bytes, over_60s_tests) = {
         let (mut og, mut eg) = (out_cap.lock().map_err(|_| "capture lock poisoned")?, err_cap.lock().map_err(|_| "capture lock poisoned")?);
         og.finish(); eg.finish();
-        (og.summary, og.output_bytes.saturating_add(eg.output_bytes))
+        let mut slow = og.over_60s_tests.clone();
+        for t in &eg.over_60s_tests {
+            if !slow.contains(t) {
+                slow.push(t.clone());
+            }
+        }
+        (og.summary, og.output_bytes.saturating_add(eg.output_bytes), slow)
     };
     let output_read_error = read_err.lock().map_err(|_| "error lock poisoned")?.clone();
 
@@ -580,10 +616,34 @@ fn run_single_child(
         None => true,
         Some(exp) => exp > 0 && output_read_error.is_none() && summary.is_some_and(|(p, f, _)| p == exp && f == 0),
     };
+    let enforce_over_60s = forbid_over_60s && item.entry.suite == "ordinary" && !item.full_tier_binary;
+    let over_60s_violations: Vec<&String> = if enforce_over_60s {
+        over_60s_tests
+            .iter()
+            .filter(|t| {
+                !over_60s_allowlist.contains(t.as_str())
+                    && !over_60s_allowlist.contains(&format!("{}::{t}", item.entry.binary))
+                    && !over_60s_allowlist.contains(&format!("{}::{t}", item.entry.name))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if !over_60s_violations.is_empty() {
+        let joined: Vec<&str> = over_60s_violations.iter().map(|s| s.as_str()).collect();
+        eprintln!(
+            "error: PR-fast >60s test duration gate violated in '{}' (binary '{}'): [{}]; gate scale/soak tests behind #[cfg(feature = \"test_tier_full\")] or optimize below 60s",
+            item.entry.name,
+            item.entry.binary,
+            joined.join(", ")
+        );
+    }
+    let over_60s_budget_ok = over_60s_violations.is_empty();
     let passed = exit_code == Some(0)
         && !timed_out
         && !cancelled
         && count_ok
+        && over_60s_budget_ok
         && cleanup_result == "clean"
         && !leaked_processes
         && output_read_error.is_none();
@@ -609,12 +669,71 @@ fn run_single_child(
     jput(&mut rec, "expected_count", item.entry.expected_count.map_or(JsonValue::Null, |c| JsonValue::Int(i64::try_from(c).unwrap_or(0))));
     jput(&mut rec, "observed_passed", summary.map_or(JsonValue::Null, |(p, _, _)| JsonValue::Int(i64::try_from(p).unwrap_or(0))));
     jput(&mut rec, "count_ok", JsonValue::Bool(count_ok));
+    jput(&mut rec, "over_60s_tests", jarr_strs(over_60s_tests));
+    jput(&mut rec, "over_60s_budget_ok", JsonValue::Bool(over_60s_budget_ok));
     jput(&mut rec, "output_bytes", JsonValue::Int(i64::try_from(output_bytes).unwrap_or(i64::MAX)));
     jput(&mut rec, "output_suppressed_bytes", JsonValue::Int(0));
     jput(&mut rec, "output_pending_bytes", JsonValue::Int(0));
     jput(&mut rec, "output_read_error", output_read_error.map_or(JsonValue::Null, JsonValue::Str));
     jput(&mut rec, "passed", JsonValue::Bool(passed));
     Ok(JsonValue::Object(rec))
+}
+
+fn default_github_pr_fast_forbid_over_60s() -> bool {
+    std::env::var("GITHUB_JOB").ok().as_deref() == Some("oasis7-required")
+        && matches!(std::env::var("GITHUB_EVENT_NAME").ok().as_deref(), Some("pull_request" | "merge_group"))
+}
+
+fn default_forbid_over_60s() -> Result<bool, String> {
+    if let Ok(raw) = std::env::var("OASIS7_CI_FORBID_OVER_60S_TESTS") {
+        return match raw.trim() {
+            "" => Ok(default_github_pr_fast_forbid_over_60s()),
+            "1" | "true" | "TRUE" => Ok(true),
+            "0" | "false" | "FALSE" => Ok(false),
+            other => Err(format!("invalid OASIS7_CI_FORBID_OVER_60S_TESTS='{other}' (expected 0/1/false/true)")),
+        };
+    }
+    Ok(default_github_pr_fast_forbid_over_60s())
+}
+
+fn parse_over_60s_allowlist_array(arr: &[JsonValue], label: &str) -> Result<BTreeSet<String>, String> {
+    let mut out = BTreeSet::new();
+    for item in arr {
+        let s = item.as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("{label} entries must be non-empty strings"))?;
+        out.insert(s.to_string());
+    }
+    Ok(out)
+}
+
+fn load_over_60s_allowlist(allowlist_file: Option<&Path>, repo_root: &Path) -> Result<BTreeSet<String>, String> {
+    if let Some(p) = allowlist_file {
+        let (_, val) = read_checked_json_value(p, "over-60s allowlist file")?;
+        if let Some(arr) = val.as_array() {
+            return parse_over_60s_allowlist_array(arr, "over-60s allowlist file");
+        }
+        if let Some(arr) = val.as_object().and_then(|o| o.get("pr_fast_over_60s_test_allowlist")).and_then(JsonValue::as_array) {
+            return parse_over_60s_allowlist_array(arr, "pr_fast_over_60s_test_allowlist");
+        }
+        return Err("over-60s allowlist file must be a JSON string array or object with 'pr_fast_over_60s_test_allowlist'".to_string());
+    }
+    ensure_real_directory(repo_root, "repo-root")?;
+    let scripts_dir = repo_root.join("scripts");
+    match fs::symlink_metadata(&scripts_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Ok(m) if m.file_type().is_symlink() => return Err(format!("symlink forbidden at '{}'", scripts_dir.display())),
+        _ => {}
+    }
+    match fs::symlink_metadata(scripts_dir.join("ci-required-scope.json")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        _ => {}
+    }
+    let checked_scope = resolve_checked_existing_path(repo_root, "scripts/ci-required-scope.json")?;
+    let (_, obj) = read_checked_json_object(&checked_scope, "ci-required-scope.json")?;
+    if let Some(raw_field) = obj.get("pr_fast_over_60s_test_allowlist") {
+        let arr = raw_field.as_array().ok_or("ci-required-scope.json 'pr_fast_over_60s_test_allowlist' must be a JSON array")?;
+        return parse_over_60s_allowlist_array(arr, "pr_fast_over_60s_test_allowlist");
+    }
+    Ok(BTreeSet::new())
 }
 
 pub(crate) fn cmd_filter_entries(args: &[String]) -> i32 {
@@ -673,6 +792,15 @@ pub(crate) fn cmd_run_shard(args: &[String]) -> i32 {
     let repo_root = cli.repo_root.unwrap_or_else(|| PathBuf::from("."));
 
     let exec_res = (|| -> Result<ShardRunOutcome, String> {
+        let forbid_over_60s = match cli.forbid_over_60s {
+            Some(v) => v,
+            None => default_forbid_over_60s()?,
+        };
+        let over_60s_allowlist = if forbid_over_60s {
+            load_over_60s_allowlist(cli.over_60s_allowlist_file.as_deref(), &repo_root)?
+        } else {
+            BTreeSet::new()
+        };
         let parsed_opt = if let Some(ref mf_p) = cli.manifest {
             Some(ParsedBundle::from_manifest(read_checked_json_object(mf_p, "manifest.json")?.1)?)
         } else if let Some(ref bdir) = cli.bundle
@@ -724,6 +852,8 @@ pub(crate) fn cmd_run_shard(args: &[String]) -> i32 {
             timeout_override: cli.timeout_seconds,
             passthrough,
             fail_fast: cli.fail_fast,
+            forbid_over_60s,
+            over_60s_allowlist,
         };
         execute_runnable_entries(&entries, parsed_opt.as_ref(), &opts)
     })();
