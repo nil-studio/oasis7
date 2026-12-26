@@ -1,3 +1,5 @@
+#![cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
+
 use super::{overlay::*, *};
 use crate::world::{
     World,
@@ -84,6 +86,7 @@ pub(in crate::world) fn world(positional: bool) -> World {
     world
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images() {
     run_scheduler_expiry_cases(false, &[(44, 0), (45, 1)]);
@@ -95,6 +98,7 @@ fn scheduler_expiry_publishes_positional_legacy_root_replacement_image() {
     run_scheduler_expiry_cases(true, &[(46, 1)]);
 }
 
+#[cfg(feature = "test_tier_full")]
 fn run_scheduler_expiry_cases(positional: bool, cases: &[(u8, usize)]) {
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();
     let pages = pages(&memory);

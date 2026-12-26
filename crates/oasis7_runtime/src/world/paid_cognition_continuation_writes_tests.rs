@@ -1,3 +1,5 @@
+#![cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
+
 use super::*;
 use crate::world::{
     World,
@@ -105,6 +107,7 @@ pub(in crate::world) fn genesis(cognition: &Value, pages: &Pages) -> RootSetV1 {
     roots
 }
 
+#[cfg(feature = "test_tier_full")]
 fn world() -> World {
     let ordinary = row("current-immutable", "wake-current", None);
     let due = row("due-ordinal", "wake-due", Some(1));
@@ -124,6 +127,7 @@ fn world() -> World {
     world
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn continuation_writer_matches_hot_and_rejects_a_late_unfunded_write() {
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();

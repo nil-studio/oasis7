@@ -106,7 +106,7 @@ pub(super) fn verify_row_shuffle_and_batch_boundary_invariance(sealed_worker: &F
 }
 
 #[test]
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 fn smoke_rule_plan_bench_verifies_four_mode_parity_and_json_schema() {
     use super::{RULE_PLAN_BENCH_SCHEMA_V1, RulePlanBenchRunConfig};
     use crate::world::paged_actions::raw_command_worker_tests::{binary, install};
