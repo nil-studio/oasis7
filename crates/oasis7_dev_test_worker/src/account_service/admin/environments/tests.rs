@@ -285,7 +285,14 @@ fn same_reference_switches_without_retaining_previous_rows() {
         let reply = scope.clone();
         let snapshot = DirectorySnapshot::from_entries(3, vec![row(id, alias)]);
         let html = request
-            .finish(&sites, &reply, &snapshot, 201, DirectoryLocale::Chinese)
+            .finish(
+                &sites,
+                &trust(),
+                &reply,
+                &snapshot,
+                201,
+                DirectoryLocale::Chinese,
+            )
             .unwrap();
         for text in [alias, "切换环境", "只读", "shared-id"] {
             assert!(html.contains(text));
@@ -297,6 +304,29 @@ fn same_reference_switches_without_retaining_previous_rows() {
 }
 
 #[test]
+fn revoking_the_administrator_alone_invalidates_an_in_flight_read() {
+    let sites = catalog(&registry());
+    let pending = select(&sites, B1).begin([1; 16], 200).unwrap();
+    let reply = pending.destination().1.clone();
+    let mut current = trust();
+    current
+        .principals
+        .retain(|p| p.subject.as_deref() != Some("alex"));
+    let snapshot = DirectorySnapshot::from_entries(1, vec![]);
+    assert_eq!(
+        pending.finish(
+            &sites,
+            &current,
+            &reply,
+            &snapshot,
+            201,
+            DirectoryLocale::English
+        ),
+        Err(UNAVAILABLE)
+    );
+}
+
+#[test]
 fn reject_wrong_empty_mixed_late_or_revoked_results() {
     let sites = catalog(&registry());
     let pending = || select(&sites, B1).begin([1; 16], 200).unwrap();
@@ -304,7 +334,7 @@ fn reject_wrong_empty_mixed_late_or_revoked_results() {
     let empty = DirectorySnapshot::from_entries(1, vec![]);
     let check = |sites: &Catalog, reply: &ReadScope, dir: &DirectorySnapshot, now| {
         pending()
-            .finish(sites, reply, dir, now, DirectoryLocale::English)
+            .finish(sites, &trust(), reply, dir, now, DirectoryLocale::English)
             .is_ok()
     };
     assert!(check(&sites, &reply, &empty, 229));

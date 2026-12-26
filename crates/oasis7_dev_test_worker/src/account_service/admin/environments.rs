@@ -194,6 +194,7 @@ impl Catalog {
             role,
             subject,
             registry: &self.0,
+            trust: trust.clone(),
             access_expires: claims.exp,
         }))
     }
@@ -214,6 +215,7 @@ pub(in crate::account_service) struct Selection<'a> {
     role: Role,
     subject: String,
     registry: &'a Registry,
+    trust: AdminTrust,
     access_expires: u64,
 }
 
@@ -273,11 +275,12 @@ impl PendingRead<'_> {
         (&self.selection.env.binding, &self.scope)
     }
 
-    /// Consume once, after private service authentication and a fresh registry read.
+    /// Consume once after authenticating the service and reloading both registry and trust.
     /// An empty snapshot must also match the signed envelope.
     pub(in crate::account_service) fn finish(
         self,
         current: &Catalog,
+        current_trust: &AdminTrust,
         reply: &ReadScope,
         snapshot: &DirectorySnapshot,
         now: u64,
@@ -287,6 +290,7 @@ impl PendingRead<'_> {
         if self.scope != *reply
             || now >= self.scope.expires_at_unix
             || &current.0 != read.registry
+            || current_trust != &read.trust
             || snapshot.policy_generation() == 0
             || !snapshot.belongs_to(&read.env.id)
         {
