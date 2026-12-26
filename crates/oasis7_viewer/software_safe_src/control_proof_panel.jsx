@@ -65,7 +65,7 @@ export function buildControlProofAgencyDisplayModel(proof = {}) {
       used: memory.used_for_decision === true, hint: pretty(memory.correction_hint),
       entries: Array.isArray(memory.entries) ? memory.entries.filter((entry) => text(entry?.id) && text(entry?.summary)).map((entry) => ({ id: entry.id, summary: entry.summary })) : [],
       sources: Array.isArray(memory.sources) ? memory.sources.filter(record).map((source) => ({
-        id: text(source.memory_id), receipt: text(source.origin_receipt_id), corrections: strings(source.corrections),
+        id: text(source.memory_id), receipt: text(source.origin_receipt_id), corrections: strings(source.correction_refs),
       })) : [],
     } : null,
     corrections,
