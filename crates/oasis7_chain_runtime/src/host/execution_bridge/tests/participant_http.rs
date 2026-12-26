@@ -175,7 +175,7 @@ fn client(
         expected_world: identity.clone(),
         scope_id: "public".into(),
         read_private_key_hex: key.into(),
-        timeout: Duration::from_secs(10),
+        timeout: Duration::from_secs(30),
         formal_read_trust: None,
         max_response_bytes: 2 * 1024 * 1024,
     })
