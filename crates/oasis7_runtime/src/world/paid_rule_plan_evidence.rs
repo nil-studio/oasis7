@@ -301,10 +301,13 @@ where
             if reuse {
                 let mut charge = ctx.protected_work_run(floor);
                 host::record_grouped_run(true);
-                return run.replay(|v, b| {
-                    self.ensure_healthy()?;
-                    charge(v, b).inspect_err(|_| self.poisoned = true)
-                });
+                return run.replay(
+                    #[inline(always)]
+                    |v, b| {
+                        self.ensure_healthy()?;
+                        charge(v, b).inspect_err(|_| self.poisoned = true)
+                    },
+                );
             }
             host::record_grouped_run(false);
             run.replay(|v, b| {

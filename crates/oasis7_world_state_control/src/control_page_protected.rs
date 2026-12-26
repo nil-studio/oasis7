@@ -131,6 +131,9 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         floor: ControlBudgetFloor,
     ) -> impl FnMut(u64, u64) -> Result<()> + '_ {
         let mut admitted = false;
+        // Inline the debit itself, not just the constructor. A captured
+        // cancellation flag can otherwise leave a call per codec step.
+        #[inline(always)]
         move |visits, bytes| {
             if floor.ordinary_bytes != 0 {
                 return self.charge_protected_work(&floor, visits, bytes);
