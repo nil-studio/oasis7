@@ -44,8 +44,18 @@ impl PreparedRecipeLifecycle {
                 factory_id,
                 ..
             } => {
+                let p4_mode =
+                    crate::pitstop_and_regional_recognition::world_phase4_playability_rule_mode(
+                        state,
+                    );
                 let factory = state.factories.get(factory_id).cloned().map(|mut value| {
-                    super::factory_service::pause_factory_fields(&mut value.production);
+                    let (paused, _) =
+                        crate::pitstop_and_regional_recognition::pause_factory_production_with_pitstop_mode(
+                            &value.production,
+                            value.durability_ppm,
+                            p4_mode,
+                        );
+                    value.production = paused;
                     (factory_id.clone(), value)
                 });
                 let mut progress = state.industry_progress.clone();

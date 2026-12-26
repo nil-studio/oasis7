@@ -14,6 +14,9 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
             }
             AgentDecision::Query(query) => (AgentDecision::Query(query), None),
             AgentDecision::Wait => {
+                if let Some(standby_note) = self.should_hold_true_standby_on_wait(observation) {
+                    return (AgentDecision::Wait, standby_note);
+                }
                 if let Some((guarded_action, note)) =
                     self.rewrite_wait_to_sustained_production("wait", observation)
                 {
@@ -22,6 +25,9 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
                 (AgentDecision::Wait, None)
             }
             AgentDecision::WaitTicks(ticks) => {
+                if let Some(standby_note) = self.should_hold_true_standby_on_wait(observation) {
+                    return (AgentDecision::WaitTicks(ticks), standby_note);
+                }
                 let wait_label = format!("wait_ticks({ticks})");
                 if let Some((guarded_action, note)) =
                     self.rewrite_wait_to_sustained_production(wait_label.as_str(), observation)
@@ -809,6 +815,14 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
                         }
                     }
 
+                    if let Some(isolated) = self.isolate_legacy_refine_compound_action(
+                        owner.clone(),
+                        recovery_mass_g,
+                        Some(observation),
+                        &schedule_notes,
+                    ) {
+                        return isolated;
+                    }
                     let required_refine_electricity = ((recovery_mass_g + 999) / 1000)
                         .saturating_mul(DEFAULT_REFINE_ELECTRICITY_COST_PER_KG);
                     if available_electricity >= required_refine_electricity {
@@ -905,6 +919,26 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
                         (!schedule_notes.is_empty()).then_some(schedule_notes.join("; ")),
                     )
                 }
+            }
+            Action::RefineCompound {
+                owner,
+                compound_mass_g,
+            } => {
+                if let Some(isolated) = self.isolate_legacy_refine_compound_action(
+                    owner.clone(),
+                    compound_mass_g,
+                    observation,
+                    &[],
+                ) {
+                    return isolated;
+                }
+                (
+                    Action::RefineCompound {
+                        owner,
+                        compound_mass_g,
+                    },
+                    None,
+                )
             }
             other => (other, None),
         }

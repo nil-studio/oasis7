@@ -25,6 +25,8 @@ mod conversation_flow;
 mod default_owner;
 #[path = "tests_edge_cases.rs"]
 mod edge_cases;
+#[path = "tests_phase4_escort.rs"]
+mod phase4_escort;
 #[path = "tests_tool_execution.rs"]
 mod tool_execution;
 

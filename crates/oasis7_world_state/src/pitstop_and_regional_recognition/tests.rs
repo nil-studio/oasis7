@@ -3,7 +3,7 @@ use oasis7_agent_api::phase4_playability_escort::Phase4PlayabilityRuleModeV1;
 
 use super::*;
 use crate::state::industry_transition::factory_service::pause_factory_fields;
-use crate::{FactoryProductionSnapshot, MaterialLedgerId};
+use crate::{FactoryProductionSnapshot, MaterialLedgerId, WorldState};
 
 fn sample_running_production(repeat_count: u32) -> FactoryProductionState {
     FactoryProductionState {
@@ -58,6 +58,23 @@ fn turnaround_input<'a>(
 
 #[test]
 fn legacy_disabled_pause_matches_existing_pause_factory_fields_byte_for_byte() {
+    let mut state = WorldState::default();
+    assert_eq!(
+        world_phase4_playability_rule_mode(&state),
+        Phase4PlayabilityRuleModeV1::LegacyDisabled
+    );
+    state.module_states.insert(
+        M4_REGIONAL_SUPPLY_RECOGNITION_STATE_KEY.to_string(),
+        serde_json::to_vec(&RegionalSupplyRecognitionLedgerV1::new(
+            Phase4PlayabilityRuleModeV1::ActiveV1,
+        ))
+        .expect("encode active ledger"),
+    );
+    assert_eq!(
+        world_phase4_playability_rule_mode(&state),
+        Phase4PlayabilityRuleModeV1::ActiveV1
+    );
+
     let before = sample_running_production(5);
     let mut expected = before.clone();
     pause_factory_fields(&mut expected);

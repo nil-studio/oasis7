@@ -435,6 +435,58 @@ impl<C: LlmCompletionClient> AgentBehavior for LlmAgentBehavior<C> {
                                             message_to_user,
                                         );
                                     }
+                                    if let Some(receipt_ref) = rewrite_receipt
+                                        .as_ref()
+                                        .filter(|r| r.from == "wait" || r.from == "wait_ticks")
+                                        && let Some(standby_note) =
+                                            self.should_hold_true_standby_on_wait(observation)
+                                    {
+                                        let from_kind = receipt_ref.from.as_str();
+                                        let total_standby_ticks = if from_kind == "wait_ticks" {
+                                            receipt_ref
+                                                .reason
+                                                .split("wait_ticks(")
+                                                .nth(1)
+                                                .and_then(|s| s.split(')').next())
+                                                .and_then(|n| n.parse::<u64>().ok())
+                                                .unwrap_or(directive.max_ticks)
+                                                .max(1)
+                                                .min(directive.max_ticks)
+                                        } else {
+                                            directive.max_ticks
+                                        };
+                                        decision = AgentDecision::Wait;
+                                        let mut standby_directive = directive.clone();
+                                        standby_directive.max_ticks =
+                                            total_standby_ticks.saturating_sub(1);
+                                        self.active_execute_until =
+                                            (standby_directive.max_ticks > 0).then(|| {
+                                                ActiveExecuteUntil::from_directive(
+                                                    standby_directive,
+                                                    observation,
+                                                )
+                                                .with_true_standby()
+                                            });
+                                        repair_context = None;
+                                        resolved = true;
+                                        resolved_via_execute_until = true;
+                                        turn_output_summary = format!(
+                                            "execute_until true_standby held ({from_kind}, max_ticks={total_standby_ticks})"
+                                        );
+                                        if let Some(note) = standby_note {
+                                            self.memory.record_note(observation.time, note.clone());
+                                            let _ = self.append_conversation_message(
+                                                observation.time,
+                                                LlmChatRole::System,
+                                                note.as_str(),
+                                            );
+                                            turn_output_summary = format!(
+                                                "{turn_output_summary}; {}",
+                                                summarize_trace_text(note.as_str(), 160)
+                                            );
+                                        }
+                                        break;
+                                    }
                                     let original_action = directive.action.clone();
                                     let (guarded_directive, guardrail_note) =
                                         self.apply_execute_until_guardrails(directive, observation);

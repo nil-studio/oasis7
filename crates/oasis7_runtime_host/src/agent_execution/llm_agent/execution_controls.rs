@@ -70,6 +70,7 @@ pub(super) struct ActiveExecuteUntil {
     last_reject_reason: Option<RejectReason>,
     last_harvest_amount: Option<i64>,
     last_harvest_available: Option<i64>,
+    hold_true_standby: bool,
 }
 
 impl ActiveExecuteUntil {
@@ -110,7 +111,17 @@ impl ActiveExecuteUntil {
             last_reject_reason: None,
             last_harvest_amount: None,
             last_harvest_available: None,
+            hold_true_standby: false,
         }
+    }
+
+    pub(super) fn with_true_standby(mut self) -> Self {
+        self.hold_true_standby = true;
+        self
+    }
+
+    pub(super) const fn is_true_standby(&self) -> bool {
+        self.hold_true_standby
     }
 
     pub(super) fn action(&self) -> &Action {
