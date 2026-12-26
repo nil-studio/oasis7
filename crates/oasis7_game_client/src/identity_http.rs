@@ -195,6 +195,10 @@ impl IdentityClient {
         let mut bytes = Vec::new();
         let maximum = if path == "/entry-executor/control" {
             4 * 1024 * 1024
+        } else if path == "/participant/owner-view"
+            && original.is_some_and(|req| req.body.contains("\"owner_industry_v1\""))
+        {
+            262144
         } else {
             65536
         };
