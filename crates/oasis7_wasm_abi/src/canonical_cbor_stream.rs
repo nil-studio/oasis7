@@ -53,6 +53,127 @@ impl serde::ser::Error for CanonicalCborStreamError {
     }
 }
 type Error = CanonicalCborStreamError;
+
+/// Bounded scratch for the optional typed measurement path. Slot keys never
+/// outlive the plan in the host. A Weak prevents allocation-address reuse
+/// and an in-place Arc mutation, without keeping the contents alive.
+pub struct ArtifactWidthScratch {
+    slots: [WidthSlot; 4],
+    next: usize,
+    hits: u64,
+    reused_bytes: u64,
+}
+const WORDS: usize = 4096;
+struct WidthSlot {
+    key: Option<std::sync::Weak<[u8]>>,
+    bits: Vec<u64>,
+}
+impl ArtifactWidthScratch {
+    pub const EMPTY: Self = Self {
+        slots: [const {
+            WidthSlot {
+                key: None,
+                bits: Vec::new(),
+            }
+        }; 4],
+        next: 0,
+        hits: 0,
+        reused_bytes: 0,
+    };
+
+    pub fn clear(&mut self) {
+        *self = Self::EMPTY;
+    }
+
+    pub fn reuse_counts(&self) -> (u64, u64) {
+        (self.hits, self.reused_bytes)
+    }
+
+    fn select(&mut self, bytes: &std::sync::Arc<[u8]>) -> Option<&mut WidthSlot> {
+        if bytes.len() > WORDS * 64 || bytes.is_empty() {
+            return None;
+        }
+        let index = self
+            .slots
+            .iter()
+            .position(|s| {
+                s.key
+                    .as_ref()
+                    .and_then(std::sync::Weak::upgrade)
+                    .is_some_and(|key| std::sync::Arc::ptr_eq(&key, bytes))
+            })
+            .unwrap_or_else(|| {
+                let i = self.next;
+                self.next = (i + 1) % self.slots.len();
+                // An incomplete fill must not be visible, even after unwinding.
+                self.slots[i].key = None;
+                i
+            });
+        if self.slots[index].key.is_some() {
+            self.hits = self.hits.saturating_add(1);
+            self.reused_bytes = self.reused_bytes.saturating_add(bytes.len() as u64);
+        }
+        let slot = &mut self.slots[index];
+        if slot.key.is_none() {
+            // Keep large arrays out of every thread's static TLS. Scratch
+            // is optional. Fall back to reading the artifact on allocation
+            // failure, with exactly the same work and frame admissions.
+            let words = bytes.len().div_ceil(64);
+            slot.bits.clear();
+            slot.bits.try_reserve_exact(words).ok()?;
+            slot.bits.resize(words, 0);
+        }
+        Some(slot)
+    }
+}
+
+/// Only the codec constructs runs. No frame, key, or external write can
+/// intervene inside one. A caller may share a borrow, never a debit.
+pub struct CanonicalCborWorkRun<'a, C> {
+    work: &'a mut CanonicalCborWorkV1,
+    cancelled: &'a mut C,
+    visits: usize,
+    octets: usize,
+    completed: &'a mut bool,
+}
+impl<C: FnMut() -> bool> CanonicalCborWorkRun<'_, C> {
+    #[inline]
+    pub fn replay<F: FnMut(u64, u64) -> Result<(), Error>>(
+        self,
+        mut debit: F,
+    ) -> Result<(), Error> {
+        let mut visit = |charge: &mut F| -> Result<(), Error> {
+            if (self.cancelled)() {
+                return Err(Error::Cancelled);
+            }
+            charge(1, 0)?;
+            self.work.visits_remaining = self
+                .work
+                .visits_remaining
+                .checked_sub(1)
+                .ok_or(Error::ResourceLimited("visits"))?;
+            Ok(())
+        };
+        for _ in 0..self.visits {
+            visit(&mut debit)?;
+        }
+        // One complete one-byte sink write for each CBOR octet.
+        for _ in 0..self.octets {
+            visit(&mut debit)?;
+            debit(0, 1)?;
+            self.work.bytes_remaining = self
+                .work
+                .bytes_remaining
+                .checked_sub(1)
+                .ok_or(Error::ResourceLimited("encoded bytes"))?;
+            visit(&mut debit)?;
+            visit(&mut debit)?;
+        }
+        *self.completed = true;
+        Ok(())
+    }
+}
+
 /// Implementations must reserve before returning and release only when Charge
 /// drops. The ABI deliberately has no dependency on a native/proto allocator.
 pub trait CanonicalCborAllocator {
@@ -75,6 +196,23 @@ pub trait CanonicalCborAllocator {
     fn charge_work(&self, _steps: u64, _bytes: u64) -> Result<(), CanonicalCborStreamError> {
         Ok(())
     }
+    /// Replay exactly once. Only a contiguous run of work may share a borrow.
+    #[doc(hidden)]
+    fn charge_run<C: FnMut() -> bool>(&self, run: CanonicalCborWorkRun<'_, C>) -> Result<(), Error>
+    where
+        Self: Sized,
+    {
+        run.replay(|v, b| self.charge_work(v, b))
+    }
+
+    #[doc(hidden)]
+    fn with_width_scratch<T>(&self, f: impl FnOnce(Option<&mut ArtifactWidthScratch>) -> T) -> T
+    where
+        Self: Sized,
+    {
+        f(None)
+    }
+
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError>;
 
     /// Scope a codec frame separately from key storage. A diagnostic wrapper
@@ -189,7 +327,7 @@ fn stream_inner<T: Serialize + ?Sized, A: CanonicalCborAllocator, C: FnMut() -> 
     value: &T,
     context: &mut CanonicalCborStreamContextV1<'_, A, C>,
     output: &mut dyn Write,
-    request_artifact: Option<&[u8]>,
+    request_artifact: Option<&std::sync::Arc<[u8]>>,
 ) -> Result<CanonicalCborStreamSummaryV1, Error> {
     if context.poisoned {
         return Err(Error::Poisoned);
@@ -292,7 +430,7 @@ struct Engine<'a, A: CanonicalCborAllocator, C: FnMut() -> bool> {
     work: &'a mut CanonicalCborWorkV1,
     cancelled: &'a mut C,
     depth: usize,
-    request_artifact: Option<&'a [u8]>,
+    request_artifact: Option<&'a std::sync::Arc<[u8]>>,
     sized_bytes: u64,
     static_struct_keys: bool,
     metrics: &'a mut CanonicalCborStreamMetricsV1,
@@ -356,33 +494,64 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> Engine<'_, A, C> {
     // sink always accepts a complete write. Ciborium emits the initial byte
     // and (for u8 >= 24) its argument in separate writes. Keep the frame
     // alive across both. Only this payload has no key or other byte debits.
-    fn size_artifact(&mut self, bytes: &[u8], out: &mut dyn Write) -> Result<(), Error> {
-        let _array = self.frame(self.depth)?;
-        self.step()?;
-        for _ in bytes {
-            self.step()?;
+    fn work_run(&mut self, visits: usize, octets: usize) -> Result<(), Error> {
+        let mut completed = false;
+        self.allocator.charge_run(CanonicalCborWorkRun {
+            work: self.work,
+            cancelled: self.cancelled,
+            visits,
+            octets,
+            completed: &mut completed,
+        })?;
+        if !completed {
+            return Err(Error::Invalid("incomplete work run"));
         }
-        self.step()?;
-        self.head(out, 4, bytes.len() as u64)?;
-        let before = self.work.bytes_remaining;
-        for &byte in bytes {
-            self.step()?;
-            let _element = self.frame(self.depth + 1)?;
-            self.debit_octet()?;
-            if byte >= 24 {
-                self.debit_octet()?;
-            }
-        }
-        self.sized_bytes = before - self.work.bytes_remaining;
-        self.step()
+        Ok(())
     }
 
-    // Same checks as emit for a single successful one-byte sink write.
-    fn debit_octet(&mut self) -> Result<(), Error> {
-        self.step()?;
-        self.encoded_bytes(1)?;
-        self.step()?;
-        self.step()
+    fn size_artifact(
+        &mut self,
+        bytes: &std::sync::Arc<[u8]>,
+        out: &mut dyn Write,
+    ) -> Result<(), Error> {
+        let _array = self.frame(self.depth)?;
+        // The count pass needs only the immutable length. Debit every
+        // original visit, including the two array boundaries.
+        self.work_run(bytes.len() + 2, 0)?;
+        self.head(out, 4, bytes.len() as u64)?;
+        let before = self.work.bytes_remaining;
+        self.allocator.with_width_scratch(|scratch| {
+            let mut slot = scratch.and_then(|s| s.select(bytes));
+            let hit = slot.as_ref().is_some_and(|s| s.key.is_some());
+            for word in 0..bytes.len().div_ceil(64) {
+                let start = word * 64;
+                let mut widths = if hit {
+                    slot.as_ref().expect("hit").bits[word]
+                } else {
+                    0
+                };
+                for i in 0..(bytes.len() - start).min(64) {
+                    self.work_run(2, 0)?;
+                    if self.depth + 1 >= self.work.max_depth {
+                        return Err(Error::ResourceLimited("depth"));
+                    }
+                    let _element = self.allocator.reserve_frame(512)?;
+                    if !hit && bytes[start + i] >= 24 {
+                        widths |= 1 << i;
+                    }
+                    self.work_run(0, 1 + ((widths >> i) & 1) as usize)?;
+                }
+                if !hit && let Some(s) = &mut slot {
+                    s.bits[word] = widths;
+                }
+            }
+            self.sized_bytes = before - self.work.bytes_remaining;
+            self.step()?;
+            if !hit && let Some(s) = slot {
+                s.key = Some(std::sync::Arc::downgrade(bytes));
+            }
+            Ok(())
+        })
     }
 
     fn encode<T: Serialize + ?Sized>(

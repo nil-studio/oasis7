@@ -26,6 +26,12 @@ pub struct HostTick {
     pub template_artifact_ns: u64,
     request_artifact_ns: u64,
     artifact_fields: u64,
+    #[serde(skip)]
+    width_hits: u64,
+    #[serde(skip)]
+    reused_bytes: u64,
+    #[serde(skip)]
+    work_runs: u64,
     artifact_work_calls: u64,
     artifact_reserves: u64,
     #[serde(skip)]
@@ -80,6 +86,7 @@ pub struct HostTick {
 }
 
 thread_local! {
+    static REUSE: Cell<(u64,u64,u64)> = const { Cell::new((0,0,0)) };
     static ADAPTER: Cell<Option<bool>> = const { Cell::new(None) };
     static RESERVE: Cell<Option<bool>> = const { Cell::new(None) };
     static CHARGE: Cell<Option<bool>> = const { Cell::new(None) };
@@ -123,12 +130,37 @@ pub fn configure_sizing() -> SizingArm {
     SizingArm(PhantomData)
 }
 
+pub fn grouped_sizing() -> bool {
+    SIZING.get() == Some(true) && CHARGE.get() == Some(true)
+}
+
+pub fn record_width_reuse((hits, bytes): (u64, u64)) {
+    ACTIVE.with_borrow_mut(|slot| {
+        if let Some(tick) = slot {
+            tick.width_hits += hits;
+            tick.reused_bytes += bytes;
+        }
+    });
+}
+
+pub fn record_work_run() {
+    ACTIVE.with_borrow_mut(|slot| {
+        if let Some(tick) = slot {
+            tick.work_runs += 1;
+        }
+    });
+}
+
 pub fn adapter_arm() -> Option<bool> {
     ADAPTER.get()
 }
 
 impl Drop for SizingArm {
     fn drop(&mut self) {
+        let (hits, bytes, runs) = REUSE.replace((0, 0, 0));
+        if grouped_sizing() {
+            eprintln!("request-width-hits={hits} reused-bytes={bytes} work-runs={runs}");
+        }
         SIZING.set(None);
         CHARGE.set(None);
         RESERVE.set(None);
@@ -260,6 +292,16 @@ impl Capture {
 
     pub fn finish(self) -> HostTick {
         let mut tick = ACTIVE.take().expect("active benchmark tick");
+        if tick.work_runs != 0 {
+            assert_eq!(tick.work_runs, tick.batches + 2 * tick.artifact_bytes);
+            assert!(tick.width_hits <= tick.batches && tick.reused_bytes <= tick.artifact_bytes);
+            let (n, b, runs) = REUSE.get();
+            REUSE.set((
+                n + tick.width_hits,
+                b + tick.reused_bytes,
+                runs + tick.work_runs,
+            ));
+        }
         tick.fixed.clear();
         tick
     }

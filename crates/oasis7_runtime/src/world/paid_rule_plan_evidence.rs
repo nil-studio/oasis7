@@ -287,6 +287,27 @@ where
             .inspect_err(|_| self.poisoned = true)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    #[inline]
+    fn with_preparation_debits<T>(
+        &mut self,
+        run: impl FnOnce(&mut dyn FnMut(u64, u64) -> Result<(), ControlPageError>) -> T,
+    ) -> T {
+        if !self.direct_charge {
+            return run(&mut |v, b| self.charge_view_work(v, b));
+        }
+        // The codec cancellation predicate only reads stop flags. The page
+        // still polls its own callback inside each guarded debit as before.
+        let floor = self.work_floor();
+        self.control.with_io(|_, _, _, ctx| {
+            run(&mut |v, b| {
+                self.ensure_healthy()?;
+                ctx.charge_protected_work(&floor, v, b)
+                    .inspect_err(|_| self.poisoned = true)
+            })
+        })
+    }
+
     fn charge_work_at_depth(
         &mut self,
         visits: u64,

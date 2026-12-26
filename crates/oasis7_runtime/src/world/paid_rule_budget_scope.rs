@@ -38,6 +38,16 @@ pub(in crate::world) trait PaidControlBacking {
     fn charge_preparation_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError> {
         self.charge_work(visits, bytes)
     }
+    // Only consecutive codec work. No IO, frame, cancellation port or
+    // application callback may be invoked by the run between its debits.
+    #[cfg(any(test, feature = "test-support"))]
+    fn with_preparation_debits<T>(
+        &mut self,
+        run: impl FnOnce(&mut dyn FnMut(u64, u64) -> Result<(), ControlPageError>) -> T,
+    ) -> T {
+        run(&mut |visits, bytes| self.charge_work(visits, bytes))
+    }
+
     fn charge_work_at_depth(
         &mut self,
         visits: u64,
@@ -339,10 +349,18 @@ impl<'a, B: PaidControlBacking> PaidRuleBudgetScope<'a, B> {
         stop: &AtomicBool,
         debit: impl FnOnce(&mut B) -> Result<(), ControlPageError>,
     ) -> Result<(), PaidRuleBudgetError> {
+        Self::checked_work(stop, || debit(self.ctx))
+    }
+
+    #[inline(always)]
+    fn checked_work(
+        stop: &AtomicBool,
+        debit: impl FnOnce() -> Result<(), ControlPageError>,
+    ) -> Result<(), PaidRuleBudgetError> {
         if stop.load(Ordering::Acquire) {
             return Err(PortError::Cancelled.into());
         }
-        debit(self.ctx)?;
+        debit()?;
         // A successful control callback may still set the independent flag.
         if stop.load(Ordering::Acquire) {
             return Err(PortError::Cancelled.into());
