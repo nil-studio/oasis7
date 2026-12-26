@@ -840,8 +840,7 @@ pub(super) struct FundMainTokenTreasuryPayload<'a> {
     pub(super) funding_id: &'a String,
     pub(super) funder_account_id: &'a String,
     pub(super) target_bucket_id: &'a String,
-    #[serde(with = "crate::decimal_u128_wire::ref_wire")]
-    pub(super) amount: &'a u128,
+    pub(super) amount: &'a u64,
     pub(super) nonce: &'a u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) memo: &'a Option<String>,

@@ -542,7 +542,7 @@ FundMainTokenTreasury{
 funding_id:String,
 funder_account_id:String,
 target_bucket_id:String,
-amount:u128,
+amount:u64,
 nonce:u64,
 memo:Option<String>,
 },

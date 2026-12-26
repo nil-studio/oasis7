@@ -276,7 +276,7 @@ impl MonetaryEvaluator<'_> {
                 funding_id.as_str(),
                 funder_account_id.as_str(),
                 target_bucket_id.as_str(),
-                *amount,
+                u128::from(*amount),
                 *nonce,
                 memo.as_deref(),
             )),

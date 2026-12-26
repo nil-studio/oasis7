@@ -542,7 +542,7 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
     funding_id:("funding_id",String,required,required),
     funder_account_id:("funder_account_id",String,required,required),
     target_bucket_id:("target_bucket_id",String,required,required),
-    amount:("amount",u128,required,required),
+    amount:("amount",u64,required,required),
     nonce:("nonce",u64,required,required),
     memo:("memo",Option<String>,default,default),
 },

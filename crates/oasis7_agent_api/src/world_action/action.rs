@@ -604,8 +604,7 @@ pub enum Action {
         funding_id: String,
         funder_account_id: String,
         target_bucket_id: String,
-        #[serde(with = "crate::decimal_u128_wire")]
-        amount: u128,
+        amount: u64,
         nonce: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         memo: Option<String>,

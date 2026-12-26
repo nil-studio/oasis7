@@ -283,7 +283,7 @@ fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_page
 #[test]
 fn fund_treasury_debits_liquid_and_circulating_and_keeps_hot_paged_parity() {
     let mut source = world();
-    let fund = |id: &str, bucket: &str, amount: u128, nonce: u64| Action::FundMainTokenTreasury {
+    let fund = |id: &str, bucket: &str, amount: u64, nonce: u64| Action::FundMainTokenTreasury {
         funding_id: id.into(),
         funder_account_id: " alice ".into(),
         target_bucket_id: bucket.into(),
