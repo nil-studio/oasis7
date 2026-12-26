@@ -407,7 +407,6 @@ impl PreparedMainTokenMonetaryEvent {
         Ok(())
     }
 
-    #[allow(clippy::useless_conversion)]
     fn prepare_vesting(
         &mut self,
         read: &MonetaryRead<'_>,
@@ -453,10 +452,8 @@ impl PreparedMainTokenMonetaryEvent {
                 bucket.recipient
             )));
         }
-        let releasable = into_u128(
-            super::super::main_token::main_token_bucket_unlocked_amount(&bucket, now)
-                .saturating_sub(bucket.claimed_amount),
-        );
+        let releasable = super::super::main_token::main_token_bucket_unlocked_amount(&bucket, now)
+            .saturating_sub(bucket.claimed_amount);
         if releasable == 0 {
             return Err(invalid(format!(
                 "main token vesting has no releasable amount: bucket={bucket_id} epoch={now}"
@@ -480,15 +477,12 @@ impl PreparedMainTokenMonetaryEvent {
         }
         account.vested_balance -= amount;
         account.liquid_balance = account.liquid_balance.checked_add(amount).ok_or_else(|| invalid(format!("main token liquid balance overflow: beneficiary={beneficiary} current={} claim={amount}", account.liquid_balance)))?;
-        bucket.claimed_amount = into_u128(bucket.claimed_amount)
-            .checked_add(amount)
-            .and_then(|v| v.try_into().ok())
-            .ok_or_else(|| {
-                invalid(format!(
-                    "main token claimed amount overflow: bucket={bucket_id} current={} claim={amount}",
-                    bucket.claimed_amount
-                ))
-            })?;
+        bucket.claimed_amount = bucket.claimed_amount.checked_add(amount).ok_or_else(|| {
+            invalid(format!(
+                "main token claimed amount overflow: bucket={bucket_id} current={} claim={amount}",
+                bucket.claimed_amount
+            ))
+        })?;
         if bucket.claimed_amount > bucket.allocated_amount {
             return Err(invalid(format!(
                 "main token claimed exceeds allocation: bucket={bucket_id} claimed={} allocated={}",

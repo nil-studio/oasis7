@@ -564,8 +564,8 @@ impl Fixture for crate::main_token::MainTokenGenesisAllocationBucketState {
             cliff_epochs: <u64 as Fixture>::fixture(),
             linear_unlock_epochs: <u64 as Fixture>::fixture(),
             start_epoch: <u64 as Fixture>::fixture(),
-            allocated_amount: <u64 as Fixture>::fixture(),
-            claimed_amount: <u64 as Fixture>::fixture(),
+            allocated_amount: <u128 as Fixture>::fixture(),
+            claimed_amount: <u128 as Fixture>::fixture(),
         }
     }
 }
@@ -616,7 +616,7 @@ impl Fixture for crate::main_token::MainTokenNodePointsBridgeDistribution {
         Self {
             node_id: <String as Fixture>::fixture(),
             account_id: <String as Fixture>::fixture(),
-            amount: <u64 as Fixture>::fixture(),
+            amount: <u128 as Fixture>::fixture(),
         }
     }
 }

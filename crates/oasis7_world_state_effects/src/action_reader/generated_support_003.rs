@@ -352,8 +352,8 @@ decode_struct!(
         cliff_epochs: ("cliff_epochs", u64, required),
         linear_unlock_epochs: ("linear_unlock_epochs", u64, required),
         start_epoch: ("start_epoch", u64, required),
-        allocated_amount: ("allocated_amount", u64, required),
-        claimed_amount: ("claimed_amount", u64, required),
+        allocated_amount: ("allocated_amount", u128, required),
+        claimed_amount: ("claimed_amount", u128, required),
     }
 );
 
@@ -363,7 +363,7 @@ decode_struct!(
     roundtrip_main_token_node_points_bridge_distribution {
         node_id: ("node_id", String, required),
         account_id: ("account_id", String, required),
-        amount: ("amount", u64, required),
+        amount: ("amount", u128, required),
     }
 );
 

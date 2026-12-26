@@ -208,7 +208,7 @@ impl MonetaryEvaluator<'_> {
 
         let mut normalized_distributions = Vec::with_capacity(distributions.len());
         let mut seen_accounts = BTreeSet::new();
-        let mut total_amount = 0_u64;
+        let mut total_amount = 0_u128;
         for item in distributions {
             let account_id = item.account_id.trim();
             if account_id.is_empty() {
@@ -241,7 +241,7 @@ impl MonetaryEvaluator<'_> {
                     },
                 };
             }
-            total_amount = match total_amount.checked_add(item.amount) {
+            total_amount = match total_amount.checked_add(super::into_u128(item.amount)) {
                 Some(value) => value,
                 None => {
                     return DomainEvent::ActionRejected {
@@ -261,7 +261,7 @@ impl MonetaryEvaluator<'_> {
         }
 
         let bucket_balance = (self.read.treasury)(bucket_id).unwrap_or(0);
-        if bucket_balance < into_u128(total_amount) {
+        if bucket_balance < total_amount {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {

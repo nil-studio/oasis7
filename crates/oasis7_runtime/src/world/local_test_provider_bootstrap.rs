@@ -286,7 +286,7 @@ impl World {
                     amount,
                     nonce,
                 }]
-            if *total_supply == LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY
+            if *total_supply == into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
                 && allocations.as_slice() == [MainTokenGenesisAllocationBucketState {
                     bucket_id: LOCAL_W3_STARTER_VESTING_BUCKET.to_string(),
                     ratio_bps: 10_000,
@@ -294,12 +294,12 @@ impl World {
                     cliff_epochs: 0,
                     linear_unlock_epochs: 0,
                     start_epoch: 0,
-                    allocated_amount: LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY,
+                    allocated_amount: into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY),
                     claimed_amount: 0,
                 }]
                 && bucket_id == LOCAL_W3_STARTER_VESTING_BUCKET
                 && beneficiary == agent_id
-                && *amount == LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY
+                && *amount == into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
                 && *nonce == LOCAL_W3_STARTER_CLAIM_NONCE
         ) {
             return Err(local_test_error(
@@ -313,8 +313,8 @@ impl World {
         };
         if bucket.recipient != agent_id
             || bucket.ratio_bps != 10_000
-            || bucket.allocated_amount != LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY
-            || bucket.claimed_amount != LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY
+            || bucket.allocated_amount != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
+            || bucket.claimed_amount != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
             || bucket.cliff_epochs != 0
             || bucket.linear_unlock_epochs != 0
             || bucket.start_epoch != 0

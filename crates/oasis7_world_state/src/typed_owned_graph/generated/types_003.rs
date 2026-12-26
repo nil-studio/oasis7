@@ -717,8 +717,8 @@ recipient:String,
 cliff_epochs:u64,
 linear_unlock_epochs:u64,
 start_epoch:u64,
-allocated_amount:u64,
-claimed_amount:u64,
+allocated_amount:u128,
+claimed_amount:u128,
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenGenesisAllocationPlan
@@ -753,7 +753,7 @@ security_reserve_bps:u32,
 owned_struct!(crate::main_token::MainTokenNodePointsBridgeDistribution,{
 node_id:String,
 account_id:String,
-amount:u64,
+amount:u128,
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenTreasuryDistribution

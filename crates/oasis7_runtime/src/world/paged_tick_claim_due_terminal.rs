@@ -80,7 +80,6 @@ impl<'view, C: FnMut() -> bool> PaidDue<'view, '_, '_, '_, C> {
         Ok(base.get(owner))
     }
 
-    #[allow(clippy::useless_conversion)]
     pub(super) fn terminal_event(
         &mut self,
         source: &AgentClaimState,
@@ -105,17 +104,9 @@ impl<'view, C: FnMut() -> bool> PaidDue<'view, '_, '_, '_, C> {
                 claimer_agent_id: actor,
                 target_agent_id: target,
                 released_at_epoch: self.epoch,
-                refunded_bond_amount: amounts.refunded.try_into().unwrap_or_default(),
-                refunded_bond_restricted_amount: amounts
-                    .split
-                    .restricted_amount
-                    .try_into()
-                    .unwrap_or_default(),
-                refunded_bond_liquid_amount: amounts
-                    .split
-                    .liquid_amount
-                    .try_into()
-                    .unwrap_or_default(),
+                refunded_bond_amount: amounts.refunded,
+                refunded_bond_restricted_amount: amounts.split.restricted_amount,
+                refunded_bond_liquid_amount: amounts.split.liquid_amount,
                 refunded_bond_restricted_sink: &sink,
                 refunded_bond_restricted_sink_bucket_id: bucket,
             },
@@ -125,20 +116,12 @@ impl<'view, C: FnMut() -> bool> PaidDue<'view, '_, '_, '_, C> {
                     target_agent_id: target,
                     reclaimed_at_epoch: self.epoch,
                     reason,
-                    upkeep_arrears_amount: arrears.try_into().unwrap_or_default(),
-                    collected_upkeep_amount: amounts.collected.try_into().unwrap_or_default(),
-                    penalty_amount: amounts.penalty.try_into().unwrap_or_default(),
-                    refunded_bond_amount: amounts.refunded.try_into().unwrap_or_default(),
-                    refunded_bond_restricted_amount: amounts
-                        .split
-                        .restricted_amount
-                        .try_into()
-                        .unwrap_or_default(),
-                    refunded_bond_liquid_amount: amounts
-                        .split
-                        .liquid_amount
-                        .try_into()
-                        .unwrap_or_default(),
+                    upkeep_arrears_amount: arrears,
+                    collected_upkeep_amount: amounts.collected,
+                    penalty_amount: amounts.penalty,
+                    refunded_bond_amount: amounts.refunded,
+                    refunded_bond_restricted_amount: amounts.split.restricted_amount,
+                    refunded_bond_liquid_amount: amounts.split.liquid_amount,
                     refunded_bond_restricted_sink: &sink,
                     refunded_bond_restricted_sink_bucket_id: bucket,
                 }

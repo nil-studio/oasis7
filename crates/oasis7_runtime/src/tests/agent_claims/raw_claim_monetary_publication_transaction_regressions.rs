@@ -169,7 +169,7 @@ fn raw_validation_priority_is_exact() {
         ..
     } = &mut changed
     {
-        *activation_fee_amount = u64::MAX;
+        *activation_fee_amount = u128::MAX;
     }
     natural(world.clone(), changed, "quote fields diverged");
     let mut changed = event.clone();

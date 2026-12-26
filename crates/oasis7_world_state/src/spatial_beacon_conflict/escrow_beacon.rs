@@ -159,7 +159,8 @@ fn stage_settlement_transfer(
             let ev = DomainEvent::MainTokenTransferred {
                 from_account_id: from_id.to_string(),
                 to_account_id: to_id.to_string(),
-                amount: amount as u64,
+                amount: u128::try_from(amount)
+                    .map_err(|_| invalid_state("escrow OC transfer amount must be non-negative"))?,
                 nonce: next_nonce,
                 asset_id: None,
                 memo,

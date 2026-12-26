@@ -65,7 +65,6 @@ impl World {
         }
     }
 
-    #[allow(clippy::useless_conversion)]
     fn prepare_restricted_starter_claim_grant_expiry_bodies_at_epoch(
         &self,
         current_epoch: u64,
@@ -86,8 +85,8 @@ impl World {
                     issuance_reason: grant.issuance_reason.clone(),
                     spend_scope: grant.spend_scope.clone(),
                     source_treasury_bucket_id: grant.source_treasury_bucket_id.clone(),
-                    issued_amount: grant.issued_amount.try_into().unwrap_or_default(),
-                    expired_amount: expired_amount.try_into().unwrap_or_default(),
+                    issued_amount: grant.issued_amount,
+                    expired_amount,
                     issued_at_epoch: grant.issued_at_epoch,
                     expired_at_epoch: current_epoch,
                     configured_expires_at_epoch: grant.expires_at_epoch,

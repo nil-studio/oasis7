@@ -243,7 +243,7 @@ impl Decision<'_> {
             source_treasury_bucket_id: MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.to_string(),
             target_treasury_bucket_id:
                 MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL.to_string(),
-            amount,
+            amount: into_u128(amount),
             topped_up_at_epoch: self.epoch,
         };
         if let Err(err) = self.validate(&event) {
@@ -362,7 +362,7 @@ impl Decision<'_> {
             issuer_id: issuer_account_id.to_string(),
             beneficiary_account_id: beneficiary_account_id.to_string(),
             source_treasury_bucket_id: source_bucket_id.to_string(),
-            amount,
+            amount: into_u128(amount),
             issuance_reason: issuance_reason.to_string(),
             spend_scope: RESTRICTED_STARTER_CLAIM_GRANT_SPEND_SCOPE_SLOT_1_ONLY.to_string(),
             issued_at_epoch: current_epoch,
@@ -462,11 +462,9 @@ impl Decision<'_> {
             issuance_reason: grant.issuance_reason.clone(),
             spend_scope: grant.spend_scope.clone(),
             source_treasury_bucket_id: grant.source_treasury_bucket_id.clone(),
-            issued_amount: grant.issued_amount.try_into().unwrap_or_default(),
+            issued_amount: grant.issued_amount,
             revoked_amount: (self.read.account)(beneficiary_account_id)
-                .map_or(0, |row| row.restricted_starter_claim_balance)
-                .try_into()
-                .unwrap_or_default(),
+                .map_or(0, |row| row.restricted_starter_claim_balance),
             issued_at_epoch: grant.issued_at_epoch,
             revoked_at_epoch: self.epoch,
             configured_expires_at_epoch: grant.expires_at_epoch,

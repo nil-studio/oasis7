@@ -452,7 +452,7 @@ impl StarterRows<'_> {
         let action = Action::TransferMainToken {
             from_account_id: f.clone(),
             to_account_id: t.clone(),
-            amount: *amount,
+            amount: (*amount).try_into().map_err(|_| invalid())?,
             nonce: *nonce,
             asset_id: a.clone(),
             memo: m.clone(),

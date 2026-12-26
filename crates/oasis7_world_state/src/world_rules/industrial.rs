@@ -58,8 +58,10 @@ pub struct AgentManufacturingQuoteV1 {
     pub input_ledger: MaterialLedgerId,
     pub electricity: i64,
     pub claim_cost: crate::AgentClaimCostQuote,
-    pub upfront_liquid: u64,
-    pub liquid_after_reservation: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub upfront_liquid: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub liquid_after_reservation: u128,
     pub electricity_after_reservation: i64,
     pub maintenance_per_tick: i64,
 }
@@ -505,12 +507,8 @@ impl WorldState {
             input_ledger: f.input_ledger.clone(),
             electricity: AGENT_MANUFACTURING_POWER,
             claim_cost: cost,
-            upfront_liquid: upfront
-                .try_into()
-                .map_err(|_| invalid("manufacturing_quote_upfront_overflow"))?,
-            liquid_after_reservation: liquid_after
-                .try_into()
-                .map_err(|_| invalid("manufacturing_quote_liquid_overflow"))?,
+            upfront_liquid: upfront,
+            liquid_after_reservation: liquid_after,
             electricity_after_reservation: electricity - AGENT_MANUFACTURING_POWER,
             maintenance_per_tick: f.spec.maintenance_per_tick,
         };
@@ -851,16 +849,8 @@ impl PreparedWorldRule {
             activation_fee_burn_amount: q.activation_fee_burn_amount,
             activation_fee_treasury_amount: q.activation_fee_treasury_amount,
             claim_bond_amount: q.claim_bond_amount,
-            upfront_restricted_spent_amount: funding
-                .upfront
-                .restricted_amount
-                .try_into()
-                .unwrap_or_default(),
-            upfront_liquid_spent_amount: funding
-                .upfront
-                .liquid_amount
-                .try_into()
-                .unwrap_or_default(),
+            upfront_restricted_spent_amount: funding.upfront.restricted_amount,
+            upfront_liquid_spent_amount: funding.upfront.liquid_amount,
             auto_issued_restricted_amount: auto,
             auto_issued_restricted_source_treasury_bucket_id: (auto > 0
                 && funding.claim_bond.restricted_amount > 0)
@@ -868,16 +858,8 @@ impl PreparedWorldRule {
                     crate::MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
                         .to_string()
                 }),
-            claim_bond_locked_restricted_amount: funding
-                .claim_bond
-                .restricted_amount
-                .try_into()
-                .unwrap_or_default(),
-            claim_bond_locked_liquid_amount: funding
-                .claim_bond
-                .liquid_amount
-                .try_into()
-                .unwrap_or_default(),
+            claim_bond_locked_restricted_amount: funding.claim_bond.restricted_amount,
+            claim_bond_locked_liquid_amount: funding.claim_bond.liquid_amount,
             upkeep_per_epoch: q.upkeep_per_epoch,
             claimed_at_epoch: epoch,
             upkeep_paid_through_epoch: epoch,

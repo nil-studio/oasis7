@@ -120,17 +120,17 @@
     "sha256": "8e8dfa779b59d76aa332cd4ee375b52fcb2709093c695c84c6c46b2da6111050"
   },
   "json_fixture": {
-    "byte_len": 41277,
+    "byte_len": 41449,
     "file": "domain-event-all-variants-v1.json",
-    "sha256": "916f34a86ebaf857b1215878999edfde905c4f0887ba7359c9b9cbc3492a9477"
+    "sha256": "7034bdba0438c2e3c62771f2a0e286476a1a848ada9067227932e44750538515"
   },
   "packed_cbor_oracle": {
-    "byte_len": 6311,
-    "sha256": "c709cef666d93a5f9883257fbf37ce2b70165684407f525faa2847af3166403b"
+    "byte_len": 6397,
+    "sha256": "3eaa649ba08b47335356a373ffa3bf09111cecb5ce4f2ddbccd2d1510ca2edd0"
   },
   "regular_cbor_oracle": {
-    "byte_len": 33662,
-    "sha256": "d22938a30e0b6ba33418b7a2c15f9cd59772a3c48bddca2552717cea991532d8"
+    "byte_len": 33748,
+    "sha256": "b1126b35ff27f22dd0b399cae1fbabc92af1ef4e6ee26c355c8a558d8050c5fd"
   },
   "source": {
     "commit": "163fffef9102121b04f0016652d14b05a15c79ec",
@@ -139,5 +139,5 @@
   },
   "supplement": "104 additional values make all 37 original skip predicates take their present/nonlegacy branch",
   "trace_event_values": 208,
-  "trace_sha256": "60bb1a2c90a36fdb88e2ade74425af41bbd94b0ab8dcefebb12825ae59ae1136"
+  "trace_sha256": "9a50ea5090f5211ad731e0b9668c3f4115b28ed4423080fd78294d5cb5fc2ab5"
 }

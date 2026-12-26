@@ -107,8 +107,10 @@ pub struct MainTokenGenesisAllocationBucketState {
     pub cliff_epochs: u64,
     pub linear_unlock_epochs: u64,
     pub start_epoch: u64,
-    pub allocated_amount: u64,
-    pub claimed_amount: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub allocated_amount: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub claimed_amount: u128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -138,7 +140,8 @@ pub struct MainTokenScheduledPolicyUpdate {
 pub struct MainTokenNodePointsBridgeDistribution {
     pub node_id: String,
     pub account_id: String,
-    pub amount: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub amount: u128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -367,7 +370,7 @@ pub fn parse_main_token_treasury_recipient(recipient: &str) -> Result<Option<&st
 pub fn main_token_bucket_unlocked_amount(
     bucket: &MainTokenGenesisAllocationBucketState,
     current_epoch: u64,
-) -> u64 {
+) -> u128 {
     if bucket
         .recipient
         .trim()
@@ -386,7 +389,8 @@ pub fn main_token_bucket_unlocked_amount(
     if elapsed >= bucket.linear_unlock_epochs {
         return bucket.allocated_amount;
     }
-    bucket.allocated_amount.saturating_mul(elapsed) / bucket.linear_unlock_epochs
+    bucket.allocated_amount.saturating_mul(u128::from(elapsed))
+        / u128::from(bucket.linear_unlock_epochs)
 }
 
 #[cfg(test)]

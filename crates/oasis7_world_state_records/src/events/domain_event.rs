@@ -329,25 +329,28 @@ pub enum DomainEvent {
         signer_node_id: String,
         settlement_hash: String,
         minted_records: Vec<NodeRewardMintRecord>,
-        #[serde(default)]
-        main_token_bridge_total_amount: u64,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        main_token_bridge_total_amount: u128,
         #[serde(default)]
         main_token_bridge_distributions: Vec<MainTokenNodePointsBridgeDistribution>,
     },
     MainTokenGenesisInitialized {
-        total_supply: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        total_supply: u128,
         allocations: Vec<MainTokenGenesisAllocationBucketState>,
     },
     MainTokenVestingClaimed {
         bucket_id: String,
         beneficiary: String,
-        amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        amount: u128,
         nonce: u64,
     },
     MainTokenTransferred {
         from_account_id: String,
         to_account_id: String,
-        amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        amount: u128,
         nonce: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         asset_id: Option<String>,
@@ -357,17 +360,25 @@ pub enum DomainEvent {
     MainTokenEpochIssued {
         epoch_index: u64,
         inflation_rate_bps: u32,
-        issued_amount: u64,
-        staking_reward_amount: u64,
-        node_service_reward_amount: u64,
-        ecosystem_pool_amount: u64,
-        security_reserve_amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        issued_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        staking_reward_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        node_service_reward_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        ecosystem_pool_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        security_reserve_amount: u128,
     },
     MainTokenFeeSettled {
         fee_kind: MainTokenFeeKind,
-        amount: u64,
-        burn_amount: u64,
-        treasury_amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        burn_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        treasury_amount: u128,
     },
     MainTokenPolicyUpdateScheduled {
         proposal_id: ProposalId,
@@ -378,7 +389,8 @@ pub enum DomainEvent {
         proposal_id: ProposalId,
         distribution_id: String,
         bucket_id: String,
-        total_amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        total_amount: u128,
         distributions: Vec<MainTokenTreasuryDistribution>,
     },
     RestrictedStarterClaimLiveopsPoolToppedUp {
@@ -386,14 +398,16 @@ pub enum DomainEvent {
         top_up_id: String,
         source_treasury_bucket_id: String,
         target_treasury_bucket_id: String,
-        amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        amount: u128,
         topped_up_at_epoch: u64,
     },
     RestrictedStarterClaimGrantIssued {
         issuer_id: String,
         beneficiary_account_id: String,
         source_treasury_bucket_id: String,
-        amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        amount: u128,
         issuance_reason: String,
         spend_scope: String,
         issued_at_epoch: u64,
@@ -405,8 +419,10 @@ pub enum DomainEvent {
         issuance_reason: String,
         spend_scope: String,
         source_treasury_bucket_id: String,
-        issued_amount: u64,
-        expired_amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        issued_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        expired_amount: u128,
         issued_at_epoch: u64,
         expired_at_epoch: u64,
         configured_expires_at_epoch: u64,
@@ -417,8 +433,10 @@ pub enum DomainEvent {
         issuance_reason: String,
         spend_scope: String,
         source_treasury_bucket_id: String,
-        issued_amount: u64,
-        revoked_amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        issued_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        revoked_amount: u128,
         issued_at_epoch: u64,
         revoked_at_epoch: u64,
         configured_expires_at_epoch: u64,
@@ -429,7 +447,8 @@ pub enum DomainEvent {
         player_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         public_key: Option<String>,
-        amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        amount: u128,
         claimed_at: WorldTime,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source_treasury_bucket_id: Option<String>,
@@ -441,23 +460,28 @@ pub enum DomainEvent {
         target_agent_id: String,
         reputation_tier: u8,
         slot_index: u8,
-        activation_fee_amount: u64,
-        activation_fee_burn_amount: u64,
-        activation_fee_treasury_amount: u64,
-        claim_bond_amount: u64,
-        #[serde(default)]
-        upfront_restricted_spent_amount: u64,
-        #[serde(default)]
-        upfront_liquid_spent_amount: u64,
-        #[serde(default)]
-        auto_issued_restricted_amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        activation_fee_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        activation_fee_burn_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        activation_fee_treasury_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        claim_bond_amount: u128,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        upfront_restricted_spent_amount: u128,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        upfront_liquid_spent_amount: u128,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        auto_issued_restricted_amount: u128,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auto_issued_restricted_source_treasury_bucket_id: Option<String>,
-        #[serde(default)]
-        claim_bond_locked_restricted_amount: u64,
-        #[serde(default)]
-        claim_bond_locked_liquid_amount: u64,
-        upkeep_per_epoch: u64,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        claim_bond_locked_restricted_amount: u128,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        claim_bond_locked_liquid_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        upkeep_per_epoch: u128,
         claimed_at_epoch: u64,
         upkeep_paid_through_epoch: u64,
         release_cooldown_epochs: u64,
@@ -479,11 +503,12 @@ pub enum DomainEvent {
         target_agent_id: String,
         settled_at_epoch: u64,
         charged_epochs: u64,
-        amount: u64,
-        #[serde(default)]
-        restricted_spent_amount: u64,
-        #[serde(default)]
-        liquid_spent_amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        amount: u128,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        restricted_spent_amount: u128,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        liquid_spent_amount: u128,
         upkeep_paid_through_epoch: u64,
     },
     AgentClaimEnteredGrace {
@@ -491,7 +516,8 @@ pub enum DomainEvent {
         target_agent_id: String,
         delinquent_since_epoch: u64,
         grace_deadline_epoch: u64,
-        upkeep_arrears_amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        upkeep_arrears_amount: u128,
     },
     AgentClaimIdleWarning {
         claimer_agent_id: String,
@@ -503,11 +529,12 @@ pub enum DomainEvent {
         claimer_agent_id: String,
         target_agent_id: String,
         released_at_epoch: u64,
-        refunded_bond_amount: u64,
-        #[serde(default)]
-        refunded_bond_restricted_amount: u64,
-        #[serde(default)]
-        refunded_bond_liquid_amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        refunded_bond_amount: u128,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        refunded_bond_restricted_amount: u128,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        refunded_bond_liquid_amount: u128,
         #[serde(default)]
         refunded_bond_restricted_sink: RestrictedStarterClaimRefundSink,
         #[serde(default)]
@@ -518,14 +545,18 @@ pub enum DomainEvent {
         target_agent_id: String,
         reclaimed_at_epoch: u64,
         reason: String,
-        upkeep_arrears_amount: u64,
-        collected_upkeep_amount: u64,
-        penalty_amount: u64,
-        refunded_bond_amount: u64,
-        #[serde(default)]
-        refunded_bond_restricted_amount: u64,
-        #[serde(default)]
-        refunded_bond_liquid_amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        upkeep_arrears_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        collected_upkeep_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        penalty_amount: u128,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        refunded_bond_amount: u128,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        refunded_bond_restricted_amount: u128,
+        #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+        refunded_bond_liquid_amount: u128,
         #[serde(default)]
         refunded_bond_restricted_sink: RestrictedStarterClaimRefundSink,
         #[serde(default)]
@@ -963,7 +994,8 @@ pub enum DomainEvent {
         funding_id: String,
         funder_account_id: String,
         target_bucket_id: String,
-        amount: u64,
+        #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+        amount: u128,
         nonce: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         memo: Option<String>,
