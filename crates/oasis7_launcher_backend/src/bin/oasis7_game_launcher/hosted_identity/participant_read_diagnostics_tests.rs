@@ -1,22 +1,7 @@
 use super::*;
 use std::{io::Write, net::TcpListener, thread};
 
-fn entry(endpoint: String) -> ParticipantEntry {
-    ParticipantEntry::new(
-        EntryTrust {
-            endpoint,
-            service_public_key: sign_read_request("public", (), &hex::encode([90; 32]))
-                .unwrap()
-                .subject_public_key,
-            world: WorldIdentity {
-                world_id: "world".into(),
-                genesis_digest: "genesis".into(),
-            },
-        },
-        Zeroizing::new(hex::encode([91; 32])),
-    )
-    .unwrap()
-}
+use super::tests::entry;
 
 // The fixture accepts the real HTTP request and supplies only the controlled
 // upstream response. No production body or error text is copied into diagnostics.

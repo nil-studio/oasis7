@@ -248,9 +248,7 @@ fn skill_documented_cli_commands_align_with_client_surface() {
     }
 }
 
-fn digest(ch: char) -> String {
-    format!("blake3:{}", ch.to_string().repeat(64))
-}
+use crate::test_support::repeated_blake3_digest as digest;
 
 use crate::test_support::read_http_request_bytes as read_http;
 
