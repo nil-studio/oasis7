@@ -463,7 +463,7 @@ const MODULE_RESOURCE_ECONOMY_V2: &[u8] = include_bytes!(concat!(
     "/../../fixtures/action_serde_v2/action_module_resource_economy.json"
 ));
 const MODULE_RESOURCE_ECONOMY_SHA256: &str =
-    "2856407ca52ca0429b6a9c03d3097a5f77f6bb06c8bd6aee22bed3de6e85c65a";
+    "bb8326ba9ec5460202899bde4f88261dc274916f2ddc5f2b7299290e36ddbf8d";
 
 #[test]
 fn independent_module_resource_economy_nested_wire() {

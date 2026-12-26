@@ -74,7 +74,7 @@ impl Case {
                 },
                 Action::SettleMainTokenFee {
                     fee_kind: fee,
-                    amount: u64::MAX,
+                    amount: u128::from(u64::MAX),
                 },
             ]
             .into_iter()

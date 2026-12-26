@@ -367,7 +367,8 @@ pub(super) struct ClaimMainTokenVestingPayload<'a> {
 pub(super) struct TransferMainTokenPayload<'a> {
     pub(super) from_account_id: &'a String,
     pub(super) to_account_id: &'a String,
-    pub(super) amount: &'a u64,
+    #[serde(with = "crate::decimal_u128_wire::ref_wire")]
+    pub(super) amount: &'a u128,
     pub(super) nonce: &'a u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) asset_id: &'a Option<String>,
@@ -384,7 +385,8 @@ pub(super) struct TransferMainTokenPayload<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) valid_until_unix_ms: &'a Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) max_fee: &'a Option<u64>,
+    #[serde(with = "crate::decimal_u128_wire::option_ref")]
+    pub(super) max_fee: &'a Option<u128>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) fee_asset_id: &'a Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -404,7 +406,8 @@ pub(super) struct ApplyMainTokenEpochIssuancePayload<'a> {
 #[serde(rename = "SettleMainTokenFee")]
 pub(super) struct SettleMainTokenFeePayload<'a> {
     pub(super) fee_kind: &'a MainTokenFeeKind,
-    pub(super) amount: &'a u64,
+    #[serde(with = "crate::decimal_u128_wire::ref_wire")]
+    pub(super) amount: &'a u128,
 }
 
 #[derive(Serialize)]
@@ -428,7 +431,8 @@ pub(super) struct DistributeMainTokenTreasuryPayload<'a> {
 pub(super) struct TopUpRestrictedStarterClaimLiveopsPoolPayload<'a> {
     pub(super) controller_account_id: &'a String,
     pub(super) top_up_id: &'a String,
-    pub(super) amount: &'a u64,
+    #[serde(with = "crate::decimal_u128_wire::ref_wire")]
+    pub(super) amount: &'a u128,
 }
 
 #[derive(Serialize)]
@@ -436,7 +440,8 @@ pub(super) struct TopUpRestrictedStarterClaimLiveopsPoolPayload<'a> {
 pub(super) struct IssueRestrictedStarterClaimGrantPayload<'a> {
     pub(super) issuer_account_id: &'a String,
     pub(super) beneficiary_account_id: &'a String,
-    pub(super) amount: &'a u64,
+    #[serde(with = "crate::decimal_u128_wire::ref_wire")]
+    pub(super) amount: &'a u128,
     pub(super) issuance_reason: &'a String,
     pub(super) expires_at_epoch: &'a u64,
 }
@@ -835,7 +840,8 @@ pub(super) struct FundMainTokenTreasuryPayload<'a> {
     pub(super) funding_id: &'a String,
     pub(super) funder_account_id: &'a String,
     pub(super) target_bucket_id: &'a String,
-    pub(super) amount: &'a u64,
+    #[serde(with = "crate::decimal_u128_wire::ref_wire")]
+    pub(super) amount: &'a u128,
     pub(super) nonce: &'a u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) memo: &'a Option<String>,

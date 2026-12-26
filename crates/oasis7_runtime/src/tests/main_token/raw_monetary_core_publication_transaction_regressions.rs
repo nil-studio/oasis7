@@ -513,7 +513,7 @@ fn monetary_events_normalize_material_forms_and_action_matches_raw_projection() 
     let action = Action::TransferMainToken {
         from_account_id: from_account_id.clone(),
         to_account_id: to_account_id.clone(),
-        amount: (*amount).try_into().unwrap(),
+        amount: *amount,
         nonce: *nonce,
         asset_id: asset_id.clone(),
         memo: memo.clone(),

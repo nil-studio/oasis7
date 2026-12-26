@@ -235,7 +235,7 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
 "TransferMainToken"=>TransferMainToken{
     from_account_id:("from_account_id",String,required,required),
     to_account_id:("to_account_id",String,required,required),
-    amount:("amount",u64,required,required),
+    amount:("amount",u128,required,required),
     nonce:("nonce",u64,required,required),
     asset_id:("asset_id",Option<String>,default,default),
     memo:("memo",Option<String>,default,default),
@@ -244,7 +244,7 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
     tx_version:("tx_version",Option<u8>,default,default),
     tx_type:("tx_type",Option<String>,default,default),
     valid_until_unix_ms:("valid_until_unix_ms",Option<i64>,default,default),
-    max_fee:("max_fee",Option<u64>,default,default),
+    max_fee:("max_fee",Option<u128>,default,default),
     fee_asset_id:("fee_asset_id",Option<String>,default,default),
     application_payload_hash:("application_payload_hash",Option<String>,default,default),
     client_request_id:("client_request_id",Option<String>,default,default),
@@ -255,7 +255,7 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
 },
 "SettleMainTokenFee"=>SettleMainTokenFee{
     fee_kind:("fee_kind",oasis7_agent_api::world_action::MainTokenFeeKind,required,required),
-    amount:("amount",u64,required,required),
+    amount:("amount",u128,required,required),
 },
 "UpdateMainTokenPolicy"=>UpdateMainTokenPolicy{
     proposal_id:("proposal_id",u64,required,required),
@@ -270,12 +270,12 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
 "TopUpRestrictedStarterClaimLiveopsPool"=>TopUpRestrictedStarterClaimLiveopsPool{
     controller_account_id:("controller_account_id",String,required,required),
     top_up_id:("top_up_id",String,required,required),
-    amount:("amount",u64,required,required),
+    amount:("amount",u128,required,required),
 },
 "IssueRestrictedStarterClaimGrant"=>IssueRestrictedStarterClaimGrant{
     issuer_account_id:("issuer_account_id",String,required,required),
     beneficiary_account_id:("beneficiary_account_id",String,required,required),
-    amount:("amount",u64,required,required),
+    amount:("amount",u128,required,required),
     issuance_reason:("issuance_reason",String,required,required),
     expires_at_epoch:("expires_at_epoch",u64,required,required),
 },
@@ -542,7 +542,7 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
     funding_id:("funding_id",String,required,required),
     funder_account_id:("funder_account_id",String,required,required),
     target_bucket_id:("target_bucket_id",String,required,required),
-    amount:("amount",u64,required,required),
+    amount:("amount",u128,required,required),
     nonce:("nonce",u64,required,required),
     memo:("memo",Option<String>,default,default),
 },
