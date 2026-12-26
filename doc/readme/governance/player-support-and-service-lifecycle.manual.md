@@ -64,7 +64,7 @@
 
 ### 数据路径核对
 
-1. 读取现行 `oasis7_client_api/src/chain_transfer_wire.rs::ChainFeedbackSubmitRequest` 与 `oasis7_web_launcher` 控制面 `submit_chain_feedback` / `submit_chain_feedback_remote`（旧 `oasis7_client_launcher` 同名窗口入口已随 `#7419` 下线），核对远端只发送 category/title/description/platform/game_version，缺省版本字段为空或 `unknown`。文案仍要求玩家提供可核实版本或如实写未知。
+1. 读取现行 `crates/oasis7_client_api/src/chain_transfer_wire.rs::ChainFeedbackSubmitRequest`（原 `oasis7_web_launcher` 控制面 `submit_chain_feedback` / `submit_chain_feedback_remote` 已随 `#10571` 退役；旧 `oasis7_client_launcher` 同名窗口入口已随 `#7419` 下线），核对远端只发送 category/title/description/platform/game_version，缺省版本字段为空或 `unknown`。文案仍要求玩家提供可核实版本或如实写未知。
 2. 读取 `submit_feedback_report` 和 `capture_feedback_diagnostics`，核对本地包才附带 allowlist 配置摘要及最近最多 200 行自动日志。手写标题/描述不在清洗保证内；已有专业缺口不能被文字检查关闭。
 3. 读取 `feedback.rs` 的 root/event/public view 与 `to_public_view`，确认 tombstone 后原 content 和 append events 仍在公开视图中。
 4. 读取 `feedback/replication.rs` 和 runtime `status_server_support.rs`，核对复制保留 root 的提交 IP，而 IP 是连接 peer，可能是本地或代理。不得从公开视图省略 IP 推断原记录私密，也不得说系统必然收集玩家公网 IP。核对 signer 来自节点派生，不能把作者公钥或返回 ID 说成已验证玩家身份。

@@ -42,11 +42,11 @@
 
 ## 目标
 
-`oasis7_web_launcher`（`crates/oasis7_launcher_backend`）承担 Viewer 静态资源托管、控制状态读取、受控进程启停与 operator HTTP-JSON 路由；客户端及自动化调用方不自行重演进程或 runtime 规则，而是消费服务端的当前状态与结构化结果。
+`crates/oasis7_launcher_backend`（现行二进制 `oasis7_game_launcher`；原 `oasis7_web_launcher` 及其 GUI-agent/proxy 面已随 `#10571` 退役）承担现行无头启动器编排与受控进程管理边界；客户端及自动化调用方不自行重演进程或 runtime 规则，而是消费服务端的当前状态与结构化结果。
 
 ## 范围
 
-本设计覆盖 `oasis7_web_launcher` 控制面状态映射、子进程收尾与 operator HTTP-JSON 接口；不覆盖 runtime 规则、执行语义或 `DecisionProvider`。
+本设计覆盖 `crates/oasis7_launcher_backend`（原 `oasis7_web_launcher` 已随 `#10571` 退役）控制面状态映射、子进程收尾与历史 operator HTTP-JSON 接口约束；不覆盖 runtime 规则、执行语义或 `DecisionProvider`。
 
 ## 接口 / 数据
 

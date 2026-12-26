@@ -60,5 +60,5 @@
 ## 验收与追溯
 
 - 确定性合同：`npm --prefix crates/oasis7_viewer run test:feedback-contract` 只覆盖 Viewer feedback mapping，不替代 launcher Web 代理/链端闭环或真实用户验收。
-- 现行后端回归按受影响实现路径执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_web_launcher -- --nocapture`（旧 `oasis7_client_launcher` 命令已随 #7419 移除，不再作为当前 `main` 入口）；可见变更另按 `testing-manual.md` S6 采集浏览器证据。
+- 现行后端回归按受影响实现路径执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_game_launcher -- --nocapture`（旧 `oasis7_client_launcher` 命令已随 #7419 移除，旧 `oasis7_web_launcher` 命令已随 `#10571` 退役，不再作为当前 `main` 入口）；可见变更另按 `testing-manual.md` S6 采集浏览器证据。
 - 迁移追溯：三个 2026-03 源三件套已删除；使用 Git 与历史任务记录追溯。Web parity 的现有专业专题仍按其当前路径维护。

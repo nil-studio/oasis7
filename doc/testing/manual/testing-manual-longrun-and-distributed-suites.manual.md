@@ -427,10 +427,10 @@ git diff --check
   - 若复用 network-rehearsal / mixed-topology lane 作为 full-tier 证据，summary 中必须单独标注哪些 case 验证的是用户模式推荐，哪些 case 验证的是底层 reachability 真值。
 - `P2PARCH-9` 现行后端可运行入口（原 2026-04-07 基线中的 egui `oasis7_client_launcher` native/wasm 命令已随 #7419 移除，不再作为现行 S9C 门禁）：
 ```bash
-env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_web_launcher -- --nocapture
+env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_game_launcher -- --nocapture
 ```
 - 当前 full-tier 对账重点（链端验签或后端代理夹具不代替当前客户端 UI、公网或重启验收）：
-  - `oasis7_web_launcher` 必须把 `/v1/chain/status` 内的 P2P recommendation/evidence 正确代理到 `/api/state`
+  - 现行 `oasis7_game_launcher` / 后端代理层（原 `oasis7_web_launcher` 及其 `/api/gui-agent/*` 接口已随 `#10571` 退役）必须把 `/v1/chain/status` 内的 P2P recommendation/evidence 正确透传（历史 `/api/state` 代理验证口径待按现行入口补测）
   - 现行前端表面若展示用户模式，必须正确反映 requested/recommended/applied user mode、底层 `deployment_mode/node_role_claim` 与 rationale（原 egui `oasis7_client_launcher` 渲染用例已随 #7419 退役，当前前端 UI 覆盖需单独实测，未覆盖项标为待验证）
   - `public_entry` 在 launcher 配置层必须要求显式确认；未确认时 `public_entry` 启动路径必须被拒绝
   - `auto_join -> recommended public_entry -> reject -> keep non-entry mode` 与 `auto_join -> accept public_entry -> restart apply` 这两条路径的拒绝与恢复要求继续保留，需按现行前端/后端入口取得实际验收证据
