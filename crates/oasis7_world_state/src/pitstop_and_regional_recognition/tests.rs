@@ -36,6 +36,26 @@ fn sample_running_production(repeat_count: u32) -> FactoryProductionState {
     }
 }
 
+fn turnaround_input<'a>(
+    production_before: &'a FactoryProductionState,
+    pre_pause_stability_window: Option<u32>,
+    durability_before_ppm: i64,
+    parts_consumed: i64,
+    settled_at_tick: u64,
+    mode: Phase4PlayabilityRuleModeV1,
+) -> MaintenanceTurnaroundInputV1<'a> {
+    MaintenanceTurnaroundInputV1 {
+        factory_id: "factory.smelter.mk1",
+        operator_agent_id: "agent-alpha",
+        production_before,
+        pre_pause_stability_window,
+        durability_before_ppm,
+        parts_consumed,
+        settled_at_tick,
+        mode,
+    }
+}
+
 #[test]
 fn legacy_disabled_pause_matches_existing_pause_factory_fields_byte_for_byte() {
     let before = sample_running_production(5);
@@ -69,18 +89,10 @@ fn active_v1_healthy_pitstop_retains_full_stability_window_and_emits_receipt() {
     );
     assert!(paused.last_completed_canonical_snapshot.is_some());
 
-    let (after_maintain, durability_after, receipt) =
-        evaluate_maintenance_turnaround_v1(&MaintenanceTurnaroundInputV1 {
-            factory_id: "factory.smelter.mk1",
-            operator_agent_id: "agent-alpha",
-            production_before: &paused,
-            pre_pause_stability_window: Some(before.same_recipe_repeat_count),
-            durability_before_ppm: 300_000,
-            parts_consumed: 4,
-            settled_at_tick: 42,
-            mode,
-        })
-        .expect("healthy turnaround");
+    let (after_maintain, durability_after, receipt) = evaluate_maintenance_turnaround_v1(
+        &turnaround_input(&paused, Some(5), 300_000, 4, 42, mode),
+    )
+    .expect("healthy turnaround");
     assert_eq!(durability_after, 400_000);
     assert_eq!(after_maintain.same_recipe_repeat_count, 5);
     assert_eq!(receipt.durability_before_ppm, 300_000);
@@ -97,98 +109,68 @@ fn active_v1_warning_and_breakdown_bands_retain_half_or_zero_once_per_pitstop() 
     let before_seven = sample_running_production(7);
     let mode = Phase4PlayabilityRuleModeV1::ActiveV1;
 
-    // Yellow band (200_000 ppm) pause -> maintain sequence must apply 50% only ONCE (7 -> 3, NOT 7 -> 3 -> 1)!
     let (paused_yellow, pause_yellow_bps) =
         pause_factory_production_with_pitstop_mode(&before_seven, 200_000, mode);
     assert_eq!(pause_yellow_bps, 5_000);
     assert_eq!(paused_yellow.same_recipe_repeat_count, 3);
-    // Repeated pause while already Paused never double-halves W.
     let (repaused_yellow, _) =
         pause_factory_production_with_pitstop_mode(&paused_yellow, 200_000, mode);
     assert_eq!(repaused_yellow.same_recipe_repeat_count, 3);
 
-    // Pause -> maintain with pre_pause_stability_window reports original 7 -> 3 (5_000 bps).
-    let (after_paused_with_origin, dur_yellow, receipt_yellow) =
-        evaluate_maintenance_turnaround_v1(&MaintenanceTurnaroundInputV1 {
-            factory_id: "factory.smelter.mk1",
-            operator_agent_id: "agent-alpha",
-            production_before: &paused_yellow,
-            pre_pause_stability_window: Some(before_seven.same_recipe_repeat_count),
-            durability_before_ppm: 200_000,
-            parts_consumed: 6,
-            settled_at_tick: 55,
-            mode,
-        })
-        .expect("yellow paused turnaround with origin");
+    let (after_with_origin, dur_yellow, receipt_yellow) = evaluate_maintenance_turnaround_v1(
+        &turnaround_input(&paused_yellow, Some(7), 200_000, 6, 55, mode),
+    )
+    .expect("yellow paused turnaround with origin");
     assert_eq!(dur_yellow, 350_000);
-    assert_eq!(after_paused_with_origin.same_recipe_repeat_count, 3);
-    assert!(after_paused_with_origin.last_completed_recipe_id.is_some());
+    assert_eq!(after_with_origin.same_recipe_repeat_count, 3);
+    assert!(after_with_origin.last_completed_recipe_id.is_some());
     assert_eq!(receipt_yellow.stability_window_before, 7);
     assert_eq!(receipt_yellow.stability_window_after, 3);
     assert_eq!(receipt_yellow.stability_window_retained_bps, 5_000);
 
-    // Pause -> maintain without pre_pause_stability_window also preserves W = 3 (no double halving).
-    let (after_paused_no_origin, _, receipt_no_origin) =
-        evaluate_maintenance_turnaround_v1(&MaintenanceTurnaroundInputV1 {
-            factory_id: "factory.smelter.mk1",
-            operator_agent_id: "agent-alpha",
-            production_before: &paused_yellow,
-            pre_pause_stability_window: None,
-            durability_before_ppm: 200_000,
-            parts_consumed: 6,
-            settled_at_tick: 55,
-            mode,
-        })
-        .expect("yellow paused turnaround without origin");
-    assert_eq!(after_paused_no_origin.same_recipe_repeat_count, 3);
+    let (after_no_origin, _, receipt_no_origin) = evaluate_maintenance_turnaround_v1(
+        &turnaround_input(&paused_yellow, None, 200_000, 6, 55, mode),
+    )
+    .expect("yellow paused turnaround without origin");
+    assert_eq!(after_no_origin.same_recipe_repeat_count, 3);
     assert_eq!(receipt_no_origin.stability_window_after, 3);
 
-    // Yellow band when W = 1 -> floor(0.5) = 0 -> clears recipe lineage cleanly.
     let before_one = sample_running_production(1);
-    let (after_one, _, _) = evaluate_maintenance_turnaround_v1(&MaintenanceTurnaroundInputV1 {
-        factory_id: "factory.smelter.mk1",
-        operator_agent_id: "agent-alpha",
-        production_before: &before_one,
-        pre_pause_stability_window: None,
-        durability_before_ppm: 150_000,
-        parts_consumed: 2,
-        settled_at_tick: 56,
+    let (after_one, _, _) = evaluate_maintenance_turnaround_v1(&turnaround_input(
+        &before_one,
+        None,
+        150_000,
+        2,
+        56,
         mode,
-    })
+    ))
     .expect("yellow w=1 turnaround");
     assert_eq!(after_one.same_recipe_repeat_count, 0);
     assert!(after_one.last_completed_recipe_id.is_none());
     assert!(after_one.last_completed_canonical_snapshot.is_none());
 
-    // Red breakdown band (149_999 ppm) + durability clamp at 1_000_000 ppm.
-    let (after_red, _, receipt_red) =
-        evaluate_maintenance_turnaround_v1(&MaintenanceTurnaroundInputV1 {
-            factory_id: "factory.smelter.mk1",
-            operator_agent_id: "agent-alpha",
-            production_before: &before_seven,
-            pre_pause_stability_window: None,
-            durability_before_ppm: 149_999,
-            parts_consumed: 2,
-            settled_at_tick: 60,
-            mode,
-        })
-        .expect("red turnaround");
+    let (after_red, _, receipt_red) = evaluate_maintenance_turnaround_v1(&turnaround_input(
+        &before_seven,
+        None,
+        149_999,
+        2,
+        60,
+        mode,
+    ))
+    .expect("red turnaround");
     assert_eq!(after_red.same_recipe_repeat_count, 0);
     assert!(after_red.last_completed_recipe_id.is_none());
     assert_eq!(receipt_red.stability_window_retained_bps, 0);
 
-    let (_, clamped_durability, _) =
-        evaluate_maintenance_turnaround_v1(&MaintenanceTurnaroundInputV1 {
-            factory_id: "factory.smelter.mk1",
-            operator_agent_id: "agent-alpha",
-            production_before: &before_seven,
-            pre_pause_stability_window: None,
-            durability_before_ppm: 990_000,
-            parts_consumed: 2,
-            settled_at_tick: 61,
-            mode,
-        })
-        .expect("clamped repair");
+    let (_, clamped_durability, _) = evaluate_maintenance_turnaround_v1(&turnaround_input(
+        &before_seven,
+        None,
+        990_000,
+        2,
+        61,
+        mode,
+    ))
+    .expect("clamped repair");
     assert_eq!(clamped_durability, 1_000_000);
 }
 
@@ -214,8 +196,6 @@ fn regional_supply_recognition_enforces_anti_wash_idempotency_and_privacy_redact
     );
 
     let mut active = RegionalSupplyRecognitionLedgerV1::new(Phase4PlayabilityRuleModeV1::ActiveV1);
-
-    // Self-supply must be rejected.
     let self_deal = RegionalSupplyDownstreamUseInputV1 {
         consumer_owner_id: "owner-supplier-a",
         ..sample.clone()
@@ -227,7 +207,6 @@ fn regional_supply_recognition_enforces_anti_wash_idempotency_and_privacy_redact
         })
     );
 
-    // First valid downstream consumption awards bounded credit and redacted echo.
     let first = active
         .record_downstream_supply_use_v1(&sample)
         .expect("first supply recognition");
@@ -235,7 +214,6 @@ fn regional_supply_recognition_enforces_anti_wash_idempotency_and_privacy_redact
     assert_eq!(first.redacted_echo.cumulative_unique_assisted_count, 1);
     assert!(!first.redacted_echo.issues_ledger_reward);
 
-    // Exact replay is idempotent and does not double-credit.
     let replayed = active
         .record_downstream_supply_use_v1(&sample)
         .expect("idempotent replay");
@@ -247,7 +225,6 @@ fn regional_supply_recognition_enforces_anti_wash_idempotency_and_privacy_redact
         Some(&4)
     );
 
-    // Reusing the same supply_delivery_id for a different downstream job is rejected.
     let duplicate_origin = RegionalSupplyDownstreamUseInputV1 {
         downstream_completion_id: "recipe-job-89",
         ..sample.clone()
@@ -257,8 +234,6 @@ fn regional_supply_recognition_enforces_anti_wash_idempotency_and_privacy_redact
         Err(RegionalSupplyRecognitionError::DuplicateSupplyOriginConsumed { .. })
     ));
 
-    // Second distinct delivery to the SAME consumer in the SAME epoch awards 0 extra reputation
-    // and keeps unique assisted counterparty count at 1.
     let second_same_pair = RegionalSupplyDownstreamUseInputV1 {
         supply_delivery_id: "delivery-102",
         downstream_completion_id: "recipe-job-90",
@@ -276,13 +251,11 @@ fn regional_supply_recognition_enforces_anti_wash_idempotency_and_privacy_redact
         1
     );
 
-    // Delivery consumed by a SECOND distinct counterparty B2 increments unique assisted count to 2
-    // and awards bounded credit.
     let distinct_consumer = RegionalSupplyDownstreamUseInputV1 {
         supply_delivery_id: "delivery-103",
         downstream_completion_id: "recipe-job-95",
         consumer_owner_id: "owner-consumer-b2",
-        consumed_qty: 20, // Capped at 12 units -> 24 credit
+        consumed_qty: 20,
         settled_at_tick: 140,
         ..sample
     };
@@ -301,7 +274,6 @@ fn regional_supply_recognition_enforces_anti_wash_idempotency_and_privacy_redact
         Some(&28)
     );
 
-    // Privacy invariant: serialized ledger & receipt JSON never leak raw consumer_owner_id!
     let serialized = serde_json::to_string(&active).expect("serialize ledger");
     assert!(
         !serialized.contains("owner-consumer-b1") && !serialized.contains("owner-consumer-b2"),
