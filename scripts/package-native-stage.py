@@ -17,19 +17,20 @@ def manifest(directory, repository, profile, target, platform, ops, server_mode)
             'invalid native server mode')
     suffix = '.exe' if platform == 'windows-x64' else ''
     for name in ('oasis7_viewer_live', 'oasis7_viewer_live.exe',
-                 'oasis7_web_launcher', 'oasis7_web_launcher.exe'):
+                 'oasis7_web_launcher', 'oasis7_web_launcher.exe',
+                 'oasis7_service_gateway', 'oasis7_service_gateway.exe'):
         retired = directory / 'bin' / name
         require(not retired.exists() and not retired.is_symlink(),
                 f'retired native stage entrypoint: {name}')
-    for entry in ('oasis7_service_gateway', 'oasis7_service_gateway.exe'):
-        gateway = directory / 'bin' / entry
-        expected = server_mode == 'combined' and entry == 'oasis7_service_gateway' + suffix
-        require(not gateway.is_symlink() and gateway.exists() == expected,
+    for entry in ('oasis7_session_worker', 'oasis7_session_worker.exe'):
+        worker = directory / 'bin' / entry
+        expected = server_mode == 'combined' and entry == 'oasis7_session_worker' + suffix
+        require(not worker.is_symlink() and worker.exists() == expected,
                 f'native build identity or bytes mismatch: {entry}')
     names = ['oasis7_game_launcher',
              'oasis7_local_server', 'oasis7_chain_runtime']
     if server_mode == 'combined':
-        names.append('oasis7_service_gateway')
+        names.append('oasis7_session_worker')
     if platform == 'linux-x64':
         names += ['oasis7-wasm-worker', 'provision-local-gateway.py']
     paths = ['bin/' + name + suffix for name in names]
@@ -42,6 +43,9 @@ def manifest(directory, repository, profile, target, platform, ops, server_mode)
     for name in paths:
         path = directory / name
         require(not path.is_symlink() and path.is_file() and path.stat().st_size, name)
+        if name == 'bin/oasis7_session_worker':
+            require(path.stat().st_mode & 0o100 and not path.stat().st_mode & 0o7022,
+                    'unsafe session worker permissions')
         parent = path.parent
         while parent != directory.parent:
             require(not parent.is_symlink(), name)

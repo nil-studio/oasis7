@@ -79,7 +79,7 @@
 - Evaluation Strategy: 通过所选 driver 的实际动作结果、门禁通过率和故障分级命中率评估闭环质量；测试 API 可用性只评价显式测试 profile。
 
 ## 4. Technical Specifications
-- Architecture Overview: Web 闭环按职责分层：`oasis7_service_gateway` / Viewer 页面由 `web-ui-agent-browser-closure-manual.manual.md` 负责逐步执行与证据采样，PRD 负责约束与验收；本地启动器栈统一经 `oasis7_game_launcher` 与 `scripts/run-launcher-stack.sh` 编排（原 `oasis7_web_launcher` 及 `/api/gui-agent/*` 已随 `#10571` 退役）；发布脚本承载标准化验收与总结。
+- Architecture Overview: Web 闭环按职责分层：Launcher 会话与 Viewer 页面由 `web-ui-agent-browser-closure-manual.manual.md` 负责逐步执行与证据采样，PRD 负责约束与验收；本地启动器栈统一经 `oasis7_game_launcher` 与 `scripts/run-launcher-stack.sh` 编排（原 `oasis7_web_launcher` 及 `/api/gui-agent/*` 已随 `#10571` 退役）；发布脚本承载标准化验收与总结。
 - Integration Points:
   - `testing-manual.md`
   - `doc/testing/manual/web-ui-agent-browser-closure-manual.manual.md`

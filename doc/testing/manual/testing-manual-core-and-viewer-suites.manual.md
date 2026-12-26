@@ -53,7 +53,7 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
 先用适用局部验证获得反馈，再核对 GitHub 当前版本的真实 required-gate 结果；S1 是显式本地诊断命令。
 - 覆盖重点：
   - runtime/simulator 大量单元与集成测试
-  - `oasis7_service_gateway` 参数解析与模式测试（`cargo test -p oasis7_legacy_viewer_host --lib service_gateway::`）
+  - Launcher 会话参数解析与模式测试（`cargo test -p oasis7_runtime_host --lib session_worker::`）
   - viewer offline integration
   - 分布式基础子系统（轻量）：`oasis7_consensus`、`oasis7_distfs`
   - release 关键脚本执行位前置校验，避免只在 `release-gate-web` / `package-native` runner 上才暴露 `Permission denied`
@@ -78,8 +78,8 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --features test_tier_required tests:: -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7_simulator --lib --features test_tier_required tests:: -- --nocapture
-env -u RUSTC_WRAPPER cargo test -p oasis7_legacy_viewer_host --lib --features test_tier_required viewer::runtime_live:: -- --nocapture
-env -u RUSTC_WRAPPER cargo test -p oasis7_legacy_viewer_host --lib web_session -- --nocapture
+env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --lib --features test_tier_required viewer::runtime_live:: -- --nocapture
+env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --lib web_session -- --nocapture
 ```
 - 电价/市场机制定向回归（required/full）：
 ```bash
@@ -150,7 +150,7 @@ env -u RUSTC_WRAPPER cargo check -p pixel_world_bridge --target wasm32-unknown-u
   - `player_parity` / `headless_agent` 是 agent provider 的 execution lane；当前 Local Provider provider-backed 主口径必须写成 `agent_decision_source=provider_backed + agent_provider_backend=provider_local_bridge + agent_provider_contract=worldsim_provider_v1 + agent_provider_transport=loopback_http`，远程托管 bridge 则必须显式写成 `agent_provider_transport=remote_https`。这些字段都不构成额外玩家访问模式。仅做本地 plumbing / UI 闭环时可使用 `provider_local_mock` deterministic loopback bridge；它不调用 LLM、不计费、不限额，但不能替代真实 LLM / parity / release playability evidence。
   - repo-owned `remote_https` 参考装配当前采用 `oasis7_provider_local_bridge` + 显式配置的 Provider CLI + `nginx` HTTPS 反代；操作步骤见 `doc/world-runtime/runtime/provider-remote-https-bridge-operator-runbook.md`。
   - 任何 QA / release / playability 结论都应先标明玩家访问模式，再补充 execution lane；不得把 `headless_agent` 直接当成“第三种入口”。
-- `oasis7_service_gateway` / Viewer 页面：默认使用 `agent-browser` 驱动页面与采集证据；当 `renderMode=viewer`且带 viewer auth bootstrap 时，允许继续验证选中 Agent 的最小 `prompt/chat` 闭环。
+- Launcher 会话与 Viewer 页面：默认使用 `agent-browser` 驱动页面与采集证据；当 `renderMode=viewer`且带 viewer auth bootstrap 时，允许继续验证选中 Agent 的最小 `prompt/chat` 闭环。
 - 需要验证真实玩家输入流程、真实 provider、真实本地栈的一整条 Playwright 闭环时，进入 `doc/testing/manual/web-ui-playwright-closure-manual.manual.md`。当前首个用例是 `PWT-001 Real Agent Chat`：`./scripts/viewer-real-agent-chat-regression.sh --url "$GAME_URL"` 使用已接入已授权 World Service 和真实 Provider 桥的 Viewer、打开 Viewer、通过可见 UI 聊天输入框和发送按钮发消息、等待真实 Agent 回复，并断言不含 mock 标记；后续所有 Playwright 实跑用例按该手册的 `PWT-###` 矩阵扩展。
 - 若只需要回归 canonical Viewer 纯实时最小闭环（加载 -> 连接 -> 选择目标 -> 实时事件/语义摘要可见，且页面不再暴露回放控件），优先执行 `./scripts/viewer-software-safe-step-regression.sh`；该脚本不再主动调用 `__AW_TEST__.sendControl('step')`，而是等待 `logicalTime/eventSeq` 自然增长；若当前 runtime 被 `llm_required` 等 gameplay blocker 卡住，则要求页面显式暴露 blocker；只记录诊断结果，不能以手动步进补足真实推进证据。
 - 历史轻量 tooling fixture 预检脚本 `scripts/viewer-software-safe-step-regression-smoke.sh` 已随 #7446 移除，当前不再作为可运行入口（该免 Runtime 轻量夹具范围当前未覆盖）；现存 `./scripts/viewer-software-safe-step-regression.sh` 依赖真实 Runtime，不得当作等价轻量夹具，浏览器端回归、状态与产物契约要求仍保留。

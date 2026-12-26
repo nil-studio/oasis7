@@ -163,17 +163,22 @@ async function startLocalWorldService() {
     OASIS7_WORLD_SERVICE_SCOPE: 'public'
   };
 }
-function launch(bin, args, env, name) {
+function launch(bin, args, env, name, supervised = false) {
   const fd = openSync(join(scratch, name + '.log'), 'w', 0o600);
-  const p = spawn('rtk', ['proxy', bin, ...args], {
+  // A supervisor owns the worker's stdin until cleanup. Do not proxy the pipe.
+  const p = spawn(supervised ? bin : 'rtk', supervised ? args : ['proxy', bin, ...args], {
     env: {
       PATH: process.env.PATH,
       ...env
     },
-    stdio: ['ignore', fd, fd],
+    stdio: [supervised ? 'pipe' : 'ignore', fd, fd],
     detached: true
   });
   children.push(p);
+  if (supervised) {
+    p.stdin.on('error', () => { process.exitCode = 1; });
+    p.stdin.write('OASIS7_SESSION_V1\n');
+  }
   return p;
 }
 function rpc(command) {
@@ -244,7 +249,7 @@ try {
   await free(5023);
   await free(4179);
   const worldServiceEnv = await startLocalWorldService();
-  launch(runtimeBin, ['connect', '--no-llm', '--no-auto-play', '--bind', '127.0.0.1:5023', '--no-web-bind', '--deployment-mode', 'hosted_public_join'], {
+  launch(runtimeBin, ['--supervised', '--no-llm', '--no-auto-play', '--bind', '127.0.0.1:5023', '--no-web-bind', '--deployment-mode', 'hosted_public_join'], {
     ...worldServiceEnv,
     OASIS7_HOSTED_IDENTITY_V2_ENABLED: '1',
     OASIS7_HOSTED_AUTHORIZATION_ISSUER_PUBLIC_KEY: issuer.public,
@@ -253,7 +258,7 @@ try {
     OASIS7_HOSTED_WORLD_ID: 'live-runtime-minimal',
     OASIS7_HOSTED_WORLD_IDENTITY_SCOPE: 'fixture-world',
     OASIS7_HOSTED_REGISTRATION_REPLAY_LEDGER_PATH: join(scratch, 'runtime-replay.json')
-  }, 'runtime');
+  }, 'runtime', true);
   await waitRuntime();
   const list = execFileSync('rtk', ['proxy', fixtureBin, '--list'], {
     encoding: 'utf8',

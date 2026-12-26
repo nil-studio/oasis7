@@ -144,8 +144,8 @@ pub(super) fn resolve_local_server_binary() -> Result<PathBuf, String> {
 
 // This child receives service credentials. Do not search PATH or a different
 // installation when the selected bundle lacks the optional gateway.
-pub(super) fn resolve_service_gateway_binary() -> Result<PathBuf, String> {
-    const OVERRIDE: &str = "OASIS7_SERVICE_GATEWAY_BIN";
+pub(super) fn resolve_session_worker_binary() -> Result<PathBuf, String> {
+    const OVERRIDE: &str = "OASIS7_SESSION_WORKER_BIN";
     let candidate = if let Some((path, _)) = resolve_non_empty_env_override(OVERRIDE) {
         let path = PathBuf::from(path);
         if !path.is_absolute() {
@@ -155,18 +155,18 @@ pub(super) fn resolve_service_gateway_binary() -> Result<PathBuf, String> {
     } else {
         env::current_exe()
             .map_err(|e| format!("resolve launcher executable: {e}"))?
-            .with_file_name(binary_name("oasis7_service_gateway"))
+            .with_file_name(binary_name("oasis7_session_worker"))
     };
-    validate_gateway_binary(candidate)
+    validate_worker_binary(candidate)
 }
 
-pub(super) fn validate_gateway_binary(candidate: PathBuf) -> Result<PathBuf, String> {
+pub(super) fn validate_worker_binary(candidate: PathBuf) -> Result<PathBuf, String> {
     if !candidate
         .symlink_metadata()
         .is_ok_and(|meta| meta.is_file())
     {
         return Err(format!(
-            "missing or unsafe service gateway at {}. Install a bundle built with --with-service-gateway or set OASIS7_SERVICE_GATEWAY_BIN",
+            "missing or unsafe session worker at {}. Install a bundle built with --with-session-worker or set OASIS7_SESSION_WORKER_BIN",
             candidate.display()
         ));
     }

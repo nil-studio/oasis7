@@ -6,7 +6,7 @@ use super::application_hosted_wait_recovery::{
     spawn_committed_scheduler_selector,
 };
 use super::*;
-use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
+use oasis7_runtime_host::viewer::ViewerRuntimeLiveServer;
 use std::io::Write;
 
 #[test]

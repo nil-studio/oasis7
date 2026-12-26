@@ -1582,8 +1582,8 @@ class WindowsClientQualification(unittest.TestCase):
         # Reverse dev-dep client crates (oasis7_client_cli, oasis7_formal_bft, oasis7_formal_protocol)
         # pulled into packages alongside closure_extra_packages must not short-circuit pr-fast path filtering.
         for pkgs, unrelated in (
-            (['oasis7_legacy_viewer_host', 'oasis7_client_cli'],
-             'crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/chain_link.rs'),
+            (['oasis7_runtime_host', 'oasis7_client_cli'],
+             'crates/oasis7_runtime_host/src/viewer/runtime_live/chain_link.rs'),
             (['oasis7_runtime', 'oasis7_world_service', 'oasis7_client_cli'],
              'crates/oasis7_runtime/src/world/economy.rs'),
             (['oasis7_cas', 'oasis7_formal_bft', 'oasis7_formal_protocol', 'oasis7_client_cli'],
@@ -2095,7 +2095,7 @@ class WindowsClientQualification(unittest.TestCase):
 
         for server_crate, server_file in (
             ('oasis7_runtime', 'crates/oasis7_runtime/src/world/economy.rs'),
-            ('oasis7_legacy_viewer_host', 'crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/chain_link.rs'),
+            ('oasis7_runtime_host', 'crates/oasis7_runtime_host/src/viewer/runtime_live/chain_link.rs'),
             ('oasis7_world_service', 'crates/oasis7_world_service/src/membership.rs'),
             ('oasis7_cas', 'crates/oasis7_cas/src/store.rs'),
         ):

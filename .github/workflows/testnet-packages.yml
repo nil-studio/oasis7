@@ -561,9 +561,10 @@ jobs:
               if sha256(server) != local_sha:
                   raise SystemExit("SHA-256 mismatch: oasis7_local_server")
               # Check the installed tree as well as the mode claimed by the stage.
-              for name in ("bin/oasis7_service_gateway", "bin/oasis7_service_gateway.exe"):
+              for name in ("bin/oasis7_session_worker", "bin/oasis7_session_worker.exe",
+                           "bin/oasis7_service_gateway", "bin/oasis7_service_gateway.exe"):
                   if name in stage["files"] or (bundle / name).is_symlink() or (bundle / name).exists():
-                      raise SystemExit("managed Linux installer contains a service gateway")
+                      raise SystemExit("managed Linux installer contains a session worker")
               viewer = subprocess.run([server, "--profile=viewer", "--help"], cwd=root, env=env,
                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL, timeout=10)

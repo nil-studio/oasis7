@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 PACKAGES = {
     "chain_runtime": "oasis7_chain_runtime",
     "game_launcher": "oasis7_launcher_backend",
-    "service_gateway": "oasis7_legacy_viewer_host",
+    "session_worker": "oasis7_runtime_host",
     "game_client": "oasis7_game_client",
 }
 CORE = tuple(PACKAGES)
@@ -37,7 +37,6 @@ ECS_ORCHESTRATION_OPT2_PACKAGES = (
     "oasis7_client_api",
     "oasis7_game_client",
     "oasis7_launcher_backend",
-    "oasis7_legacy_viewer_host",
     "oasis7_node",
     "oasis7_runtime",
     "oasis7_runtime_host",
@@ -56,7 +55,7 @@ ECS_HEAVY_RUSTC_PACKAGES = (
     "oasis7_client_api",
     "oasis7_game_client",
     "oasis7_launcher_backend",
-    "oasis7_legacy_viewer_host",
+    "oasis7_runtime_host",
     "oasis7_runtime",
     "oasis7_runtime_world_host",
     "oasis7_world_projection",
@@ -300,9 +299,9 @@ def prepare_compiler_environment(base_env, *, root=ROOT):
 
 def check_viewer_mode(binary, hosted):
     # Check the installed binary, not an environment claim about its build.
-    command = [str(binary.resolve()), "connect", "--help"]
+    command = [str(binary.resolve()), "--supervised", "--help"]
     help_text = subprocess.check_output(command, text=True, timeout=10, env={"PATH": os.defpath})
-    if ("Usage: oasis7_service_gateway connect " not in help_text
+    if ("Usage: oasis7_session_worker --supervised " not in help_text
             or ("ECS hosted Viewer requires authenticated World Service" in help_text) != hosted):
         raise ValueError(f"compiled Viewer mode does not match package for {binary.name}")
 
@@ -364,7 +363,7 @@ def main():
     if args.mode == "native":
         env = prepare_compiler_environment(os.environ, root=ROOT)
         # Do not inherit a caller's compile-time specialization in a normal
-        # package (including a standalone service gateway).
+        # package (including a custom session worker selection).
         env.pop("OASIS7_ECS_VIEWER_MODE", None)
         if hosted:
             env["OASIS7_ECS_VIEWER_MODE"] = "hosted"
@@ -381,7 +380,9 @@ def main():
         for name in bins:
             source = target / name
             regular(source)
-            if name == "oasis7_service_gateway":
+            if name == "oasis7_session_worker":
+                if not source.stat().st_mode & 0o100 or source.stat().st_mode & 0o7022:
+                    raise ValueError("unsafe worker executable mode")
                 check_viewer_mode(source, hosted)
             shutil.copy2(source, args.out / name)
             files[name] = {"sha256": digest(source), "mode": source.stat().st_mode & 0o777}
@@ -389,6 +390,8 @@ def main():
         return
     if bins:
         regular(args.native / "native.json")
+        if args.native.is_symlink() or {path.name for path in args.native.iterdir()} != {"native.json", *bins}:
+            raise ValueError("unexpected ECS native stage inventory")
         stage = json.loads((args.native / "native.json").read_text())
         if stage.get("native_optimization", "speed") != args.native_optimization:
             raise ValueError("native stage optimization mismatch")
@@ -400,7 +403,8 @@ def main():
         for name in bins:
             source = args.native / name
             regular(source)
-            if stage["files"][name] != {"sha256": digest(source), "mode": source.stat().st_mode & 0o777} or not os.access(source, os.X_OK):
+            if (stage["files"][name] != {"sha256": digest(source), "mode": source.stat().st_mode & 0o777}
+                    or not os.access(source, os.X_OK) or source.stat().st_mode & 0o7022):
                 raise ValueError("native stage binary mismatch")
             shutil.copy2(source, args.out / "bin" / name)
     if "web" in selected:

@@ -6,15 +6,15 @@
 审计轮次: 5
 
 ## 1. Executive Summary
-- 为 `oasis7_viewer` 的 Web 端补齐在线连接能力，使浏览器可以通过 `oasis7_service_gateway connect` 观察认证世界的实时演化。`llm_bootstrap` 仅用于隔离的离线诊断。
+- 为 `oasis7_viewer` 的 Web 端补齐在线连接能力，使浏览器可以通过 Launcher 管理的会话观察认证世界的实时演化。
 - 在不破坏现有 TCP viewer 协议的前提下，增加一条浏览器可用的直连通道（WebSocket over HTTP Upgrade）。
-- 建立最小在线闭环：`oasis7_service_gateway connect --web-bind 127.0.0.1:5011` 启动后，Web Viewer 能收到 `snapshot/event/metrics` 并可发送 `control/prompt_control`。
+- 建立最小在线闭环：`oasis7_game_launcher --web-bind 127.0.0.1:5011` 启动后，Web Viewer 能收到 `snapshot/event/metrics` 并可发送 `control/prompt_control`。
 - 明确角色边界：Web 端是 Viewer + 网关接入客户端，不承担完整分布式节点职责。
 
 ## 2. User Experience & Functionality
 - 范围内：
-  - 独立网关在进程内处理 WebSocket 和原生 TCP 请求，不再为浏览器反向连接 TCP 服务。
-  - `--no-web-bind` 关闭 Web 监听，保留原生 TCP。
+  - Launcher 监管的会话子进程在同一进程内处理 WebSocket 和原生 TCP 请求，不再为浏览器反向连接 TCP 服务。
+  - 隔离协议测试可单独验证原生 TCP。Launcher 启动时同时检查两个监听地址。
   - `oasis7_viewer` 浏览器客户端通过 WebSocket 接收已授权数据，连接失败时显示原因。
   - 更新使用手册与闭环策略文档，补充 `llm_bootstrap + web` 命令。
 - 范围外：
@@ -28,12 +28,12 @@
 
 ## 4. Technical Specifications
 
-### 1) 服务端参数（`oasis7_service_gateway connect`）
+### 1) 外部会话参数（`oasis7_game_launcher`）
 - 新增：`--web-bind <addr>`
   - 例：`--web-bind 127.0.0.1:5011`
-  - 含义：在同进程直接接受 WebSocket 会话。`--bind` 单独指定原生 TCP 监听地址。
-- 现有：`--bind <addr>`
-  - 例：`--bind 127.0.0.1:5023`
+  - 含义：在同进程直接接受 WebSocket 会话。`--live-bind` 单独指定原生 TCP 监听地址。
+- 现有：`--live-bind <addr>`
+  - 例：`--live-bind 127.0.0.1:5023`
 
 ### 2) Bridge 传输协议
 - 浏览器侧：WebSocket text frame，payload 为单条 `ViewerRequest`/`ViewerResponse` JSON。
@@ -50,7 +50,7 @@
 
 ## 5. Risks & Roadmap
 - `WLB1`：文档建模（设计 + 项目管理 + 总项目入口）。
-- `WLB2`：后端会话与 `oasis7_service_gateway connect --web-bind 127.0.0.1:5011` 落地。
+- `WLB2`：后端会话与 `oasis7_game_launcher --web-bind 127.0.0.1:5011` 落地。
 - `WLB3`：web viewer wasm WebSocket 接入并通过 wasm 编译回归。
 - `WLB4`：文档口径迁移 + Web 端闭环验证（agent-browser）+ 状态收口。
 
@@ -59,7 +59,7 @@
   - 缓解：按会话限制输出预算和写入期限，连接断开时结束会话。
 - 浏览器兼容风险：wasm 侧 WebSocket 错误处理不足会导致“假在线”。
   - 缓解：显式上报 `onerror/onclose` 到 `ViewerState.status`。
-- 配置误用风险：`--bind` 与 `--web-bind` 混淆导致连错端口。
+- 配置误用风险：`--live-bind` 与 `--web-bind` 混淆导致连错端口。
   - 缓解：手册给出固定推荐端口组合与一键命令。
 
 ## 6. Validation & Decision Record

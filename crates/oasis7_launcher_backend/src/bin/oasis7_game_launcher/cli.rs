@@ -65,6 +65,7 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
             "--with-llm" => {
                 options.with_llm = true;
             }
+            "--game-api-read" => options.game_api_read = true,
             "--auto-play" => {
                 options.auto_play = true;
             }
@@ -365,7 +366,7 @@ pub(super) fn print_help() {
         "Usage: oasis7_game_launcher [options]\n\n\
 Start player stack with one command:\n\
 - provisioned Linux world: start one Stage S1 HTTPS gateway for the browser and writer\n\
-- hosted and external deployments use oasis7_service_gateway connect\n\
+- hosted and external deployments use the Launcher-managed oasis7_session_worker\n\
 - external service mode also starts the built-in static web server\n\
 - print URL and optionally open browser\n\n\
 Options:\n\
@@ -377,7 +378,7 @@ Options:\n\
   Set OASIS7_LOCAL_NODE_ID (or --chain-node-id) and trust local-ca.pem in the browser profile.
   First launch binds this browser via the private enroll.url. Leave external service variables unset.
   OASIS7_LOCAL_SERVER_BIN overrides the managed oasis7_local_server.
-  OASIS7_SERVICE_GATEWAY_BIN selects an absolute gateway path for external service sessions.
+  OASIS7_SESSION_WORKER_BIN selects an absolute session worker path for external service sessions.
 
   --scenario <name>            optional debug scenario; default uses formal release fixed world\n\
   --generated-world-dir <dir>  generated-world root with generated-scenario-world sidecar\n\
@@ -391,6 +392,7 @@ Options:\n\
   --chain-world-id <id>        optional managed local world identity pin\n\
   --major-world-event-visibility <policy> unknown|public|restricted|denied\n\
   --with-llm                   enable llm mode (default; required for gameplay)\n\
+  --game-api-read              signed external service reads on a loopback web listener\n\
   --auto-play                  start gameplay/world progression on connect (default)\n\
   --no-auto-play               keep gameplay/world paused until explicit Play actions\n\
   --provider-lineage-store <path>\n\

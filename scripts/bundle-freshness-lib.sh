@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Only combined bundles include the standalone service gateway.
+# Only combined bundles include the supervised session worker.
 bundle_playtest_server_mode() {
   if [[ "$(uname -s)" == Linux && ( -n "${OASIS7_LOCAL_WORLD_DIR:-}" || -n "${OASIS7_LOCAL_NODE_CONFIG:-}" ) ]]; then
     printf '%s\n' managed
@@ -101,8 +101,8 @@ base_scope = [
     "crates/oasis7_ops_tools/src",
     "crates/oasis7_provider_tools/Cargo.toml",
     "crates/oasis7_provider_tools/src",
-    "crates/oasis7_legacy_viewer_host/Cargo.toml",
-    "crates/oasis7_legacy_viewer_host/src",
+    "crates/oasis7_runtime_host/Cargo.toml",
+    "crates/oasis7_runtime_host/src",
     "crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs",
     "crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher",
     "crates/oasis7_ops_tools/src/bin/oasis7_governance_registry_import.rs",
@@ -166,7 +166,7 @@ def discover_bundled_cargo_closure_scope(root: Path) -> list[str]:
     bundled_roots = (
         "oasis7_chain_runtime",
         "oasis7_launcher_backend",
-        "oasis7_legacy_viewer_host",
+        "oasis7_runtime_host",
         "oasis7_ops_tools",
         "oasis7_provider_tools",
         "oasis7_viewer_runtime",
@@ -362,18 +362,24 @@ manifest = {
         "pixelWorldWebgl2BindgenWasmSha256": pixel_world_webgl2_bindgen_wasm_sha256,
     },
 }
+for retired in ("oasis7_service_gateway", "oasis7_service_gateway.exe"):
+    path = bundle_dir / "bin" / retired
+    if path.exists() or path.is_symlink():
+        raise SystemExit(f"retired service gateway: {retired}")
 if sys.argv[6]:
     manifest["serverMode"] = sys.argv[6]
-    gateways = [bundle_dir / "bin" / name for name in ("oasis7_service_gateway", "oasis7_service_gateway.exe")]
-    installed = [path for path in gateways if path.exists() or path.is_symlink()]
+    workers = [bundle_dir / "bin" / name for name in ("oasis7_session_worker", "oasis7_session_worker.exe")]
+    installed = [path for path in workers if path.exists() or path.is_symlink()]
     if len(installed) != int(sys.argv[6] == "combined"):
-        raise SystemExit("service gateway does not match bundle server mode")
-    for gateway in installed:
-        if gateway.is_symlink() or not gateway.is_file() or not gateway.stat().st_size:
-            raise SystemExit("expected a regular service gateway")
-        manifest["assets"]["serviceGatewayPath"] = gateway.relative_to(bundle_dir).as_posix()
-        with gateway.open("rb") as stream:
-            manifest["assets"]["serviceGatewaySha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+        raise SystemExit("session worker does not match bundle server mode")
+    for worker in installed:
+        if ((bundle_dir / "bin").is_symlink() or worker.is_symlink() or not worker.is_file()
+                or not worker.stat().st_size or (worker.suffix != ".exe" and
+                (not worker.stat().st_mode & 0o100 or worker.stat().st_mode & 0o7022))):
+            raise SystemExit("expected a regular session worker")
+        manifest["assets"]["sessionWorkerPath"] = worker.relative_to(bundle_dir).as_posix()
+        with worker.open("rb") as stream:
+            manifest["assets"]["sessionWorkerSha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
 if build_profile:
     manifest["buildProfile"] = build_profile
 if target_triple:
@@ -432,21 +438,27 @@ if requested_target_triple and manifest.get("targetTriple") != requested_target_
 if sys.argv[5] and manifest.get("serverMode") != sys.argv[5]:
     errors.append(f"bundle server mode drift (bundle={manifest.get('serverMode')}, requested={sys.argv[5]})")
 assets = manifest.get("assets") or {}
+if "serviceGatewayPath" in assets or "serviceGatewaySha256" in assets:
+    raise SystemExit("retired service gateway metadata")
+for retired in ("oasis7_service_gateway", "oasis7_service_gateway.exe"):
+    path = bundle_dir / "bin" / retired
+    if path.exists() or path.is_symlink():
+        raise SystemExit(f"retired service gateway: {retired}")
 if manifest.get("serverMode"):
-    expected_gateway = assets.get("serviceGatewayPath")
-    candidates = ("bin/oasis7_service_gateway", "bin/oasis7_service_gateway.exe")
+    expected_worker = assets.get("sessionWorkerPath")
+    candidates = ("bin/oasis7_session_worker", "bin/oasis7_session_worker.exe")
     if manifest["serverMode"] == "combined":
-        if expected_gateway not in candidates or (bundle_dir / "bin").is_symlink():
-            raise SystemExit("invalid combined bundle service gateway path")
-    elif manifest["serverMode"] != "managed" or expected_gateway or assets.get("serviceGatewaySha256"):
-        raise SystemExit("invalid bundle server mode or unexpected service gateway metadata")
+        if expected_worker not in candidates or (bundle_dir / "bin").is_symlink():
+            raise SystemExit("invalid combined bundle session worker path")
+    elif manifest["serverMode"] != "managed" or expected_worker or assets.get("sessionWorkerSha256"):
+        raise SystemExit("invalid bundle server mode or unexpected session worker metadata")
     for name in candidates:
         path = bundle_dir / name
-        expected = manifest["serverMode"] == "combined" and expected_gateway == name
+        expected = manifest["serverMode"] == "combined" and expected_worker == name
         if path.is_symlink() or path.exists() != expected:
-            raise SystemExit(f"unexpected or missing service gateway: {name}")
-        if expected and not name.endswith(".exe") and not path.stat().st_mode & 0o111:
-            raise SystemExit(f"service gateway not executable: {name}")
+            raise SystemExit(f"unexpected or missing session worker: {name}")
+        if expected and not name.endswith(".exe") and (not path.stat().st_mode & 0o100 or path.stat().st_mode & 0o7022):
+            raise SystemExit(f"session worker not executable: {name}")
 for name, expected in {
     "browserGameClientJsPath": "web/browser-game-client/oasis7_browser_game_client.js",
     "browserGameClientWasmPath": "web/browser-game-client/oasis7_browser_game_client_bg.wasm",

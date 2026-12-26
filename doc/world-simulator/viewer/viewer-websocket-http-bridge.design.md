@@ -7,12 +7,12 @@
 定义 Web Viewer 通过 WebSocket 直连网关的协议、会话生命周期与错误恢复策略。
 
 ## 2. 设计结构
-- 服务端层：`oasis7_service_gateway connect --web-bind 127.0.0.1:5011` 连接已认证的 World Service。Linux 受管本地世界另走 Stage S1 HTTPS。
+- 服务端层：`oasis7_game_launcher --web-bind 127.0.0.1:5011` 连接已认证的 World Service。Linux 受管本地世界另走 Stage S1 HTTPS。
 - 协议层：WebSocket 和原生 TCP 监听分别进入同一进程的 Viewer 会话处理器。
 - 客户端层：浏览器接入 WebSocket 客户端与错误状态呈现。
 
 ## 3. 关键接口 / 入口
-- `--bind` / `--web-bind` 参数
+- `--live-bind` / `--web-bind` 参数
 - `ViewerRequest/ViewerResponse` JSON 协议
 - WebSocket 地址配置与 UI 状态接口
 
@@ -39,7 +39,7 @@ Owner：viewer_engineer；消费者为 Web Viewer、live TCP 服务与本地 lau
 <a id="bridge-session"></a>
 ## 7. 流程、状态与失败恢复
 
-`oasis7_legacy_viewer_host/src/web_session.rs` 在 HTTP Upgrade 后将 WebSocket 消息直接交给进程内 Viewer 会话。输入按 UTF-8 消息补行界，复用请求分帧与大小检查；输出按完整 JSON 行发送文本消息，沿用本轮写入期限。网关不向 `--bind` 反向建立 TCP 连接。传输成功不能证明业务已接受或世界已执行。
+`oasis7_runtime_host/src/web_session.rs` 在 HTTP Upgrade 后将 WebSocket 消息直接交给进程内 Viewer 会话。输入按 UTF-8 消息补行界，复用请求分帧与大小检查；输出按完整 JSON 行发送文本消息，沿用本轮写入期限。网关不向 `--live-bind` 反向建立 TCP 连接。传输成功不能证明业务已接受或世界已执行。
 
 Viewer TCP 入站（shared 服务与 `run_once()` 独占会话）同样按完整换行帧接收：`TimedOut`／`WouldBlock` 保留未完成的字节前缀，完整帧形成后才做 UTF-8／JSON 解码，不因 TCP 分片重建或丢弃命令。每帧 JSON payload 上限为 64 MiB（不含末尾 LF），与网关使用的 tungstenite 默认 WebSocket message 上限一致；追加到缓冲前检查累计长度，超限关闭连接。空缓冲 EOF 正常结束；带未完成帧的 EOF 作为截断错误关闭，不执行缺少 LF 的请求。该传输约束不改变业务授权或 Pause 的世界效果；回归须在观测到真实读取超时后续传半帧，验证 Pause 实际生效与后继帧仍可解析。
 
@@ -49,7 +49,7 @@ WebSocket 传输层不持久化世界状态，不创建重试队列，不在重�
 
 ## 8. 部署、安全、容量与兼容
 
-保留 `--bind`/`--web-bind` 区分及原JSON行协议；默认本地开发地址不是公开网关安全承诺。当前代码另有可选 game-read HTTP API，该入口的权限/作用域合同不由本WebSocket专题替代；不因标题含HTTP而将本设计扩展到全部HTTP路由。
+保留 `--live-bind`/`--web-bind` 区分及原JSON行协议；默认本地开发地址不是公开网关安全承诺。当前代码另有可选 game-read HTTP API，该入口的权限/作用域合同不由本WebSocket专题替代；不因标题含HTTP而将本设计扩展到全部HTTP路由。
 
 并发连接、慢客户端和分片请求须分别验证；这里不承诺无限客户端数、跨断线exactly-once或高可用。错误分类与断连清理是兼容边界，会话退出后不得用“假在线”掩盖失败。
 
@@ -63,7 +63,7 @@ Live Runtime 的单次响应帧数默认预算须容纳完整的有界历史回�
 
 | 上游 requirement | 本设计条款 | 独立 obligation 与适用条件 | 验证方法 / source / scenario / candidate | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [客户端独立交互与重连](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | [传输与会话释放](viewer-websocket-http-bridge.design.md#bridge-session) | Web 请求不依赖原生 TCP 监听，断连后允许刷新重连 | [测试手册](../../../testing-manual.md#testing-web-ui-closed-loop-smoke)；执行 `cargo test -p oasis7_legacy_viewer_host --lib web_session`，再真实刷新Web页面；L2 无原生监听接入/分帧/并发/刷新，L4A真实Web重连；记录 source、TCP/WS绑定、runtime场景、客户端构建与浏览器；测试使用本地可用端口 | 实际PR/验证记录：会话测试输出和退出码；独立接入/分帧/并发/刷新样例；真实Web重连的state、console、截图与服务端会话日志 | Rust会话测试不代签真实Web错误显示或原生客户端；未覆盖公网安全、无限并发与跨断线exactly-once |
+| [客户端独立交互与重连](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | [传输与会话释放](viewer-websocket-http-bridge.design.md#bridge-session) | Web 请求不依赖原生 TCP 监听，断连后允许刷新重连 | [测试手册](../../../testing-manual.md#testing-web-ui-closed-loop-smoke)；执行 `cargo test -p oasis7_runtime_host --lib web_session`，再真实刷新Web页面；L2 无原生监听接入/分帧/并发/刷新，L4A真实Web重连；记录 source、TCP/WS绑定、runtime场景、客户端构建与浏览器；测试使用本地可用端口 | 实际PR/验证记录：会话测试输出和退出码；独立接入/分帧/并发/刷新样例；真实Web重连的state、console、截图与服务端会话日志 | Rust会话测试不代签真实Web错误显示或原生客户端；未覆盖公网安全、无限并发与跨断线exactly-once |
 
 ## 12. 决策、风险与未决范围
 

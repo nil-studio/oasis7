@@ -378,17 +378,17 @@ build_test_tier_binaries() {
   local cargo_version
   local rustup_toolchain
   local host_triple
-  local test_features=oasis7_provider_tools/test_tier_required,oasis7_legacy_viewer_host/test_tier_required
+  local test_features=oasis7_provider_tools/test_tier_required,oasis7_runtime_host/test_tier_required
   local -a build_args=(
     build
     -p oasis7_provider_tools
     -p oasis7_launcher_backend
-    -p oasis7_legacy_viewer_host
+    -p oasis7_runtime_host
     --features "$test_features"
     --locked
     --bin oasis7_llm_provider_probe
     --bin oasis7_game_launcher
-    --bin oasis7_service_gateway
+    --bin oasis7_session_worker
   )
 
   build_started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -406,7 +406,7 @@ build_test_tier_binaries() {
   local -a required_binaries=(
     oasis7_llm_provider_probe
     oasis7_game_launcher
-    oasis7_service_gateway
+    oasis7_session_worker
   )
   for binary in "${required_binaries[@]}"; do
     if [[ ! -x "$target_dir/$binary" ]]; then

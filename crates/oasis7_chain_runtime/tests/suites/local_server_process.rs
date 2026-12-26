@@ -193,7 +193,7 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         .unwrap();
         // Same native archive fixture marker as runtime_host's canonical loader test.
         std::fs::write(world.join("world-generation-provenance.json"), "{}").unwrap();
-        // A second reader and connected service gateway must authenticate
+        // A second reader and supervised session worker must authenticate
         // through the live World Service without opening the writer's directory.
         reader_for_ready(&ready)
             .describe()
@@ -209,7 +209,7 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         client
             .describe()
             .expect("connected gateway leaves the live local world readable");
-        drop(gateway);
+        orderly_stop(gateway);
     }
     orderly_stop(process);
     #[cfg(feature = "test_tier_required")]
@@ -269,14 +269,22 @@ fn start_connected_gateway(
         .env("OASIS7_WORLD_SERVICE_GENESIS_DIGEST", genesis_digest)
         .env("OASIS7_WORLD_SERVICE_SCOPE", "public")
         .env("OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY", "03".repeat(32));
-    let process = Running(
+    use std::io::Write;
+    let mut process = Running(
         command
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
             .spawn()
             .unwrap(),
     );
+    process
+        .0
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"OASIS7_SESSION_V1\n")
+        .unwrap();
     (process, address)
 }
 #[cfg(feature = "test_tier_required")]
@@ -315,11 +323,11 @@ fn gateway_hello(address: &str, _holder: &Running) -> Value {
 
 #[cfg(feature = "test_tier_required")]
 fn gateway_command(address: &str) -> Command {
-    // Full supplies the shipped gateway binary. Cargo's CARGO_BIN_EXE only
+    // Full supplies the shipped session worker. Cargo's CARGO_BIN_EXE only
     // resolves same-package tools, so direct host_api runs use a separate
-    // process invoking the very same gateway entry point.
+    // process invoking the very same session entry point.
     if let Some(path) = std::env::var_os("PRE2_VIEWER_BINARY")
-        && Path::new(&path).file_stem() == Some(std::ffi::OsStr::new("oasis7_service_gateway"))
+        && Path::new(&path).file_stem() == Some(std::ffi::OsStr::new("oasis7_session_worker"))
     {
         let mut command = Command::new(path);
         command.args(gateway_args(address));
@@ -335,7 +343,7 @@ fn gateway_command(address: &str) -> Command {
 #[cfg(feature = "test_tier_required")]
 fn gateway_args(address: &str) -> Vec<String> {
     [
-        "connect",
+        "--supervised",
         "--bind",
         address,
         "--no-web-bind",
@@ -353,7 +361,7 @@ fn gateway_process_entry() {
     let Some(address) = std::env::var_os("O7_TEST_GATEWAY_ADDR") else {
         return;
     };
-    oasis7_legacy_viewer_host::service_gateway::run(&gateway_args(address.to_str().unwrap()));
+    oasis7_runtime_host::session_worker::run(&gateway_args(address.to_str().unwrap()));
 }
 
 #[test]

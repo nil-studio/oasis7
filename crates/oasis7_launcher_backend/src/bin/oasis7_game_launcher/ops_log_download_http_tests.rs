@@ -5,7 +5,7 @@ use super::ops_log_download::{
     OPS_LOG_SOURCES_ROUTE, OpsLogDownloadService,
 };
 use super::{
-    CliOptions, build_gateway_command, parse_options, start_static_http_server_with_ops_logs,
+    CliOptions, build_session_command, parse_options, start_static_http_server_with_ops_logs,
     static_http, stop_static_http_server,
 };
 use sha2::{Digest, Sha256};
@@ -104,8 +104,8 @@ fn cli_flags_gateway_env_stripping_and_public_endpoint_isolation_hold() {
     assert!(parse_options(["--log-download-max-raw-mib", "0"].into_iter()).is_err());
     assert!(parse_options(["--log-download-max-raw-mib", "65"].into_iter()).is_err());
 
-    let cmd = build_gateway_command(
-        Path::new("oasis7_service_gateway"),
+    let cmd = build_session_command(
+        Path::new("oasis7_session_worker"),
         &CliOptions::default(),
         false,
         false,
@@ -113,7 +113,7 @@ fn cli_flags_gateway_env_stripping_and_public_endpoint_isolation_hold() {
     assert!(
         cmd.get_envs()
             .any(|(name, val)| name == LOG_DOWNLOAD_TOKEN_SHA256_ENV && val.is_none()),
-        "build_gateway_command must strip OASIS7_LOG_DOWNLOAD_TOKEN_SHA256 from child process"
+        "build_session_command must strip OASIS7_LOG_DOWNLOAD_TOKEN_SHA256 from child process"
     );
 
     #[cfg(feature = "hosted-custody")]

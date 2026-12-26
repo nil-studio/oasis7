@@ -48,8 +48,7 @@ pub(super) fn relay(output: &std::process::Output) {
 }
 pub(super) fn dump(samples: &[serde_json::Value]) {
     let evidence =
-        oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer::test_take_stream_budget_diagnostics(
-        );
+        oasis7_runtime_host::viewer::ViewerRuntimeLiveServer::test_take_stream_budget_diagnostics();
     dump_captured(evidence, samples);
 }
 pub(super) fn dump_captured(mut evidence: serde_json::Value, samples: &[serde_json::Value]) {

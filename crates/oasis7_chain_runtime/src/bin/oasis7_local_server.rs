@@ -17,9 +17,7 @@ fn main() {
             args.remove(0);
         }
         Some(flag) if flag.starts_with("--profile=") && !node => {
-            eprintln!(
-                "unknown local service profile. Use oasis7_service_gateway for external connections or diagnostics"
-            );
+            eprintln!("unknown local service profile. Use the Launcher for external sessions");
             std::process::exit(64);
         }
         _ => {}

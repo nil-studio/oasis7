@@ -28,7 +28,7 @@ impl Drop for ViewerProcess {
 impl ViewerProcess {
     fn start(fixture: &Fixture, trust: &str, world: &str, scope: &str) -> Self {
         let binary = std::env::var("PRE2_VIEWER_BINARY")
-            .expect("runner must supply actual built oasis7_service_gateway executable");
+            .expect("runner must supply actual built oasis7_session_worker executable");
         let socket = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = socket.local_addr().unwrap().to_string();
         drop(socket);
@@ -62,34 +62,41 @@ impl ViewerProcess {
         );
         let stdout = fs::File::create(root.join("stdout.log")).unwrap();
         let stderr = fs::File::create(root.join("stderr.log")).unwrap();
-        let child = application_sandbox::command(std::path::Path::new(&binary), &root, &profile)
-            .args([
-                "connect",
-                "--bind",
-                &addr,
-                "--no-web-bind",
-                "--no-auto-play",
-                "--no-llm",
-            ])
-            .current_dir(&root)
-            .env(
-                "OASIS7_WORLD_SERVICE_ENDPOINT",
-                &fixture.client.config().endpoint,
-            )
-            .env("OASIS7_WORLD_SERVICE_PUBLIC_KEY", trust)
-            .env("OASIS7_WORLD_SERVICE_WORLD_ID", world)
-            .env("OASIS7_WORLD_SERVICE_GENESIS_DIGEST", "fixture-genesis-v1")
-            .env("OASIS7_WORLD_SERVICE_SCOPE", scope)
-            .env(
-                "OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY",
-                &fixture.client.config().read_private_key_hex,
-            )
-            .env_remove("OASIS7_WORLD_SERVICE_AGENT_PRIVATE_KEY")
-            .env_remove("OASIS7_WORLD_SERVICE_AGENT_DELEGATION_GENERATION")
-            .stdin(Stdio::null())
-            .stdout(stdout)
-            .stderr(stderr)
-            .spawn()
+        let mut child =
+            application_sandbox::command(std::path::Path::new(&binary), &root, &profile)
+                .args([
+                    "--supervised",
+                    "--bind",
+                    &addr,
+                    "--no-web-bind",
+                    "--no-auto-play",
+                    "--no-llm",
+                ])
+                .current_dir(&root)
+                .env(
+                    "OASIS7_WORLD_SERVICE_ENDPOINT",
+                    &fixture.client.config().endpoint,
+                )
+                .env("OASIS7_WORLD_SERVICE_PUBLIC_KEY", trust)
+                .env("OASIS7_WORLD_SERVICE_WORLD_ID", world)
+                .env("OASIS7_WORLD_SERVICE_GENESIS_DIGEST", "fixture-genesis-v1")
+                .env("OASIS7_WORLD_SERVICE_SCOPE", scope)
+                .env(
+                    "OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY",
+                    &fixture.client.config().read_private_key_hex,
+                )
+                .env_remove("OASIS7_WORLD_SERVICE_AGENT_PRIVATE_KEY")
+                .env_remove("OASIS7_WORLD_SERVICE_AGENT_DELEGATION_GENERATION")
+                .stdin(Stdio::piped())
+                .stdout(stdout)
+                .stderr(stderr)
+                .spawn()
+                .unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(b"OASIS7_SESSION_V1\n")
             .unwrap();
         Self {
             child,

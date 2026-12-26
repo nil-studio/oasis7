@@ -491,7 +491,7 @@ case "$action" in
     [[ "$SMOKE_TIMEOUT" =~ ^[0-9]+$ ]] || { echo "error: --smoke-timeout must be a non-negative integer" >&2; exit 2; }
     if [[ "$ENABLE_LLM" != "1" ]]; then
       echo "error: worktree harness now boots through ./scripts/run-launcher-stack.sh and oasis7_game_launcher, both of which require active LLM access" >&2
-      echo "hint: use direct oasis7_service_gateway connect --no-llm against an authenticated World Service only for observer/debug diagnostics outside the launcher stack" >&2
+      echo "hint: configure an active LLM provider for the launcher session" >&2
       exit 2
     fi
 
@@ -578,7 +578,7 @@ PY
     if [[ "$BOOT_MODE" == "bundle" ]]; then
       BUNDLE_SERVER_MODE="$(bundle_playtest_server_mode)"
       BUNDLE_SERVER_ARGS=()
-      if [[ "$BUNDLE_SERVER_MODE" == combined ]]; then BUNDLE_SERVER_ARGS+=(--with-service-gateway); fi
+      if [[ "$BUNDLE_SERVER_MODE" == combined ]]; then BUNDLE_SERVER_ARGS+=(--with-session-worker); fi
       wh_state_phase "$STATE_FILE" "building_bundle" "checking worktree-local bundle freshness" "$STARTUP_DEADLINE_MS"
       if [[ ! -x "$BUNDLE_DIR/run-game.sh" ]] || ! bundle_check_freshness "$ROOT_DIR" "$BUNDLE_DIR" dev native "$BUNDLE_SERVER_MODE" >/dev/null 2>&1; then
         wh_state_progress "$STATE_FILE" "building fresh worktree-local launcher bundle" "0"

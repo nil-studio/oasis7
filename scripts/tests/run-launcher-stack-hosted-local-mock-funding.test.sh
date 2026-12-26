@@ -59,6 +59,19 @@ for deployment in hosted_public_join trusted_local_only; do
   done
 done
 
+mkdir -p "$tmp_dir/bundle/bin"
+touch "$tmp_dir/bundle/run-game.sh"
+for retired in oasis7_service_gateway oasis7_service_gateway.exe; do
+  ln -s missing "$tmp_dir/bundle/bin/$retired"
+  if ./scripts/run-launcher-stack.sh --bundle-dir "$tmp_dir/bundle" --allow-stale-bundle \
+      --print-agent-provider-config >"$tmp_dir/stdout" 2>"$tmp_dir/stderr"; then
+    echo "stale bundle bypassed retirement: $retired" >&2
+    exit 1
+  fi
+  grep -Fq "retired bundle executable: $retired" "$tmp_dir/stderr"
+  rm "$tmp_dir/bundle/bin/$retired"
+done
+
 # Exercise the real source-mode launcher up to its Cargo call. The fake build
 # records argv and stops before any binaries or services are started.
 mkdir -p "$tmp_dir/fake-bin" "$tmp_dir/static"
@@ -102,7 +115,7 @@ args = raw[:-1].split(b"\0")
 assert args[0] == b"build", args
 assert b"test_tier_required" not in args
 bins = [args[i+1] for i, arg in enumerate(args) if arg == b"--bin"]
-assert b"oasis7_service_gateway" in bins and b"oasis7_legacy_viewer_host" in args
+assert b"oasis7_session_worker" in bins and b"oasis7_runtime_host" in args
 assert b"oasis7_local_server" not in bins and b"oasis7_chain_runtime" not in bins, bins
 PYBUILD
 }

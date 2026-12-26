@@ -19,8 +19,6 @@ use tracing::{Level, error, info};
 mod cli;
 #[cfg(feature = "hosted-custody")]
 use oasis7_hosted_access as hosted_access;
-#[path = "oasis7_game_launcher/gateway_command.rs"]
-mod gateway_command;
 #[cfg(not(feature = "hosted-custody"))]
 #[path = "../hosted_access_stub.rs"]
 mod hosted_access;
@@ -40,6 +38,8 @@ mod ops_log_download;
 mod runtime_paths;
 #[path = "oasis7_game_launcher/runtime_presence.rs"]
 mod runtime_presence;
+#[path = "oasis7_game_launcher/session_command.rs"]
+mod session_command;
 #[path = "oasis7_game_launcher/static_http.rs"]
 mod static_http;
 #[path = "oasis7_game_launcher/url_encoding.rs"]
@@ -50,9 +50,6 @@ use cli::{
     major_world_event_visibility_as_str, parse_host_port, parse_options, print_help,
     uses_provider_http_transport, viewer_deployment_mode_from_options,
 };
-#[cfg(test)]
-use gateway_command::apply_viewer_live_env_overrides;
-use gateway_command::build_gateway_command;
 use hosted_access::{DEFAULT_DEPLOYMENT_MODE, DeploymentMode};
 use hosted_player_session::HostedPlayerSessionIssuer;
 use runtime_paths::resolve_viewer_static_dir;
@@ -61,6 +58,9 @@ use runtime_paths::{resolve_viewer_static_dir_with_override, viewer_dev_dist_can
 #[cfg(test)]
 use runtime_presence::query_runtime_bound_players;
 use runtime_presence::run_runtime_presence_monitor;
+#[cfg(test)]
+use session_command::apply_viewer_live_env_overrides;
+use session_command::build_session_command;
 use static_http::handle_http_connection;
 #[cfg(test)]
 use static_http::{
@@ -138,6 +138,7 @@ struct CliOptions {
     viewer_static_dir: String,
     with_llm: bool,
     auto_play: bool,
+    game_api_read: bool,
     generated_world_dir: String,
     provider_lineage_store: String,
     agent_decision_source: String,
@@ -171,6 +172,7 @@ impl Default for CliOptions {
             viewer_static_dir: DEFAULT_VIEWER_STATIC_DIR.to_string(),
             with_llm: true,
             auto_play: true,
+            game_api_read: false,
             generated_world_dir: String::new(),
             provider_lineage_store: String::new(),
             agent_decision_source: PROVIDER_BACKED_DECISION_SOURCE.to_string(),
@@ -295,8 +297,8 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
     )?
     .map(Arc::new);
     let viewer_static_dir = resolve_viewer_static_dir(options.viewer_static_dir.as_str())?;
-    let mut world_child = spawn_service_gateway(
-        &runtime_paths::resolve_service_gateway_binary()?,
+    let mut world_child = spawn_session_worker(
+        &runtime_paths::resolve_session_worker_binary()?,
         options,
         trace_session_id,
     )?;
@@ -333,7 +335,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
     );
     println!("Launcher stack is ready.");
     println!("- URL: {game_url}");
-    println!("- oasis7_service_gateway pid: {}", world_child.id());
+    println!("- oasis7_session_worker pid: {}", world_child.id());
     println!("- web static root: {}", viewer_static_dir.display());
     println!("Press Ctrl+C to stop.");
 
@@ -371,26 +373,39 @@ fn install_signal_handler() -> Result<(), String> {
         .clone()
 }
 
-fn spawn_service_gateway(
+fn spawn_session_worker(
     path: &Path,
     options: &CliOptions,
     trace_session_id: &str,
 ) -> Result<Child, String> {
     let parent_has_llm_timeout_ms = env::var_os(LLM_TIMEOUT_MS_ENV).is_some();
     let repo_has_node_config_file = Path::new(NODE_CONFIG_FILE_NAME).is_file();
-    let mut command = build_gateway_command(
+    let mut command = build_session_command(
         path,
         options,
         parent_has_llm_timeout_ms,
         repo_has_node_config_file,
     );
     command.env(TRACE_SESSION_ID_ENV, trace_session_id);
-    command.spawn().map_err(|err| {
+    command.stdin(process::Stdio::piped());
+    let mut child = command.spawn().map_err(|err| {
         format!(
-            "failed to start oasis7_service_gateway from `{}`: {err}",
+            "failed to start oasis7_session_worker from `{}`: {err}",
             path.display()
         )
-    })
+    })?;
+    // Keep stdin in Child until shutdown. A Launcher crash closes the pipe too.
+    if let Err(err) = child
+        .stdin
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("missing worker pipe"))
+        .and_then(|pipe| pipe.write_all(b"OASIS7_SESSION_V1\n"))
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("failed to supervise session worker: {err}"));
+    }
+    Ok(child)
 }
 
 fn hosted_session_for_deployment(
