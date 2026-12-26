@@ -78,7 +78,7 @@ impl ParticipantClient {
         )?;
         self.reserve_owner_operation(participant, operation, "native_delegation_install")?;
         if let Some(original) = self.stored_intent(participant, operation)? {
-            match &original.payload {
+            let (original_fence, valid_from_tick, valid_until_tick) = match &original.payload {
                 WorldServicePayloadV1::GameNativeDelegation(signed) => {
                     match &signed.request.operation {
                         GameNativeDelegationOperationV1::Install {
@@ -96,13 +96,54 @@ impl ParticipantClient {
                             && stored_period == &period_id
                             && stored_limit.0 == limit_units
                             && valid_until_tick.0.checked_sub(valid_from_tick.0)
-                                == Some(valid_ticks) => {}
+                                == Some(valid_ticks) =>
+                        {
+                            (
+                                signed.request.fence.clone(),
+                                valid_from_tick.0,
+                                valid_until_tick.0,
+                            )
+                        }
                         _ => return Err("native delegation operation content conflict".into()),
                     }
                 }
                 _ => return Err("native delegation operation purpose conflict".into()),
+            };
+            let progress = self.settle_owner_intent(participant, login, operation, &original)?;
+            if progress.state == "blocked"
+                && progress.next_action == "restore_original_history"
+                && let Ok(obs) = self.current_owner_industry(participant, login)
+                && obs.owner.agent_id == original_fence.agent_id
+                && obs.owner.player_id == original_fence.owner_binding
+                && obs.version.commit.world.world_id == original_fence.world_id
+                && obs.version.commit.world.genesis_digest == original_fence.genesis_digest
+                && obs.native_delegation_authorizations.iter().any(|auth| {
+                    let g = &auth.grant;
+                    !g.revoked
+                        && g.organization_id.is_none()
+                        && g.issuer_id == obs.owner.player_id
+                        && g.owner_id == obs.owner.player_id
+                        && g.source_id == obs.native_delegation_source_id
+                        && g.agent_id == obs.owner.agent_id
+                        && g.resource_kind == "electricity"
+                        && g.grant_id == grant_id
+                        && g.object_id == object_id
+                        && g.action_kinds.len() == 1
+                        && g.action_kinds[0] == action_kind
+                        && g.period_id == period_id
+                        && g.valid_from_tick == valid_from_tick
+                        && g.valid_until_tick == valid_until_tick
+                        && g.limit_units == limit_units
+                })
+            {
+                return Ok(EntryOwnerProgress {
+                    state: "confirmed".into(),
+                    next_action: "read_current_canonical_control".into(),
+                    canonical_commit: Some(obs.version.commit),
+                    ..progress
+                });
             }
-            return self.settle_owner_intent(participant, login, operation, &original);
+            return Ok(progress);
         }
         let current = self.current_owner(participant, login)?;
         let task = current.task.ok_or("current task unavailable")?;

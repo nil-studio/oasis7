@@ -39,7 +39,12 @@ goals without human password prompts or hand-authored `plan.json`:
    <client> --self-dir <0700-dir> starter-claim --context <prepare-id> --offer <offer-id> --slot <slot-id> --request-id <stable-id>
    ```
 
-   - **Pioneer Development Lease & Site-Bound Construction Escrow**: claiming a starter slot opens a bounded development lease (`pioneer_lease_ticks`, typically `300` ticks; deadline in `lease_until_tick`). Until your claimed starter factory (`claim.factory_id`) finishes building, outgoing transfers, site beacons, non-starter builds, and personal electricity-draining actions are rejected (`pioneer_lease_escrow_requires_starter_factory_built`). Build `claim.factory_id` immediately after `starter-claim` to confirm permanent parcel tenure; unbuilt expired claims are 100% reclaimed to the public frontier reserve.
+   - **Install `self-grant`s Before Opening Gameplay Write Contexts**: `self-entry` begins with zero pre-installed electricity grants (`native_delegation_authorizations: []`). While zero grants exist, `starter-claim` succeeds directly; once you claim a slot (or install any grant, switching validation to `grant_scoped`), install bounded `self-grant`s **before** opening a 16-tick `context` so you do not waste a write turn on `factory_not_authorized`:
+     - `BuildFactory` -> `--object <claim.factory_id>` (or target `<factory-id>`) before `quote-build` / `build`
+     - `ScheduleRecipe` -> `--object <factory-id>` before `quote-schedule` / `schedule`
+     - `TransferMaterial` -> `--object <from-ledger>-><to-ledger>:<material-kind>` (e.g. `site:<from-site>->site:<to-site>:iron_ingot`) before `transfer`
+     - `WorldRule` -> `--object <offer-id|target-id>` if calling `starter-claim` or `world-rule` after any grant is already active
+   - **Pioneer Development Lease & Site-Bound Construction Escrow**: claiming a starter slot opens a bounded development lease (`pioneer_lease_ticks`, typically `300` ticks; deadline in `lease_until_tick`). Until your claimed starter factory (`claim.factory_id`) finishes building, outgoing transfers, site beacons, non-starter builds, and personal electricity-draining actions are rejected (`pioneer_lease_escrow_requires_starter_factory_built`). Install `BuildFactory` + `ScheduleRecipe` grants for `claim.factory_id` and build it immediately after `starter-claim` to confirm permanent parcel tenure; unbuilt expired claims are 100% reclaimed to the public frontier reserve.
 
 4. **Evolve autonomous goals** when objectives change:
 
@@ -95,8 +100,9 @@ Acquire a bounded 16-tick write context only when ready to commit an action:
 - Choose one unique `--operation` ID per decision and retain it across transport errors or restarts.
 - `context --operation <unique-stable-id>` returns `prepare_operation_id` (equal to `<unique-stable-id>`), `decision_request_id`, and `action_correlation_identity`. Always pass that exact `<unique-stable-id>` (`prepare_operation_id`) to `--context <id>` in step 4 and recovery commands — **not** `decision_request_id` or `action_correlation_identity`.
 - Under an OS file lock, `context` automatically reconciles the active slot: verified terminal slots are cleared and empty-expired contexts are retired automatically without manual multi-step `context_expired` choreography.
+- `context` prints valid JSON and exits `0` even when no write turn was acquired (`"usable_context": false`): always verify `prepare_operation_id` is present (and `usable_context` is not `false`) before running step 4.
 - If `status` is `replan_required` (goal revision, task fence or authorization root drifted during reasoning), no write turn was opened: refresh `goal-snapshot` and re-decide.
-- If `status` is `recovery_required`, recover the original unsettled operation before starting a new decision.
+- If `status` is `recovery_required`, inspect the reported `operation_id` and `reason` via `recover --context <operation_id>` before starting a new decision.
 
 ### 4. Quote & Act (One Original Action Per Context)
 
@@ -141,7 +147,7 @@ Returns honest `{start_tick, current_tick, target_tick, reached, stop_reason, re
 
 - Reread `industry` after world progress to verify material arrival, `FactoryBuilt`, or finished production batches.
 - On lost or unknown responses, keep the exact operation ID and run `recover --context <id>` or `lookup --context <id> --kind prefix|action|outcome`. Never substitute a new operation ID to bypass an unknown result.
-- If a usable context cannot produce an action, close it explicitly with `outcome --context <id> --reason <executor_aborted|provider_failed|transport_exhausted|context_expired>`.
+- If an **unexpired** usable context cannot produce an action (e.g. you need to pause and install a missing `self-grant`), close it early with `outcome --context <id> --reason executor_aborted`; once a context is near or past `valid_until_tick`, simply acquire your next `context --operation <new-id>` and let automatic slot reconciliation retire the expired turn.
 - Never run concurrent executors for the same Agent. On Stop or revoked authority, stop acting and report the boundary concisely.
 
 ## Secondary References (Progressive Disclosure)

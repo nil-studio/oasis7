@@ -96,9 +96,9 @@ impl SelfPollBudget {
             }
         } else {
             Self {
-                max_polls_per_stage: 25,
-                max_stage_wait: Duration::from_secs(45),
-                max_total_wait: Duration::from_secs(180),
+                max_polls_per_stage: 40,
+                max_stage_wait: Duration::from_secs(90),
+                max_total_wait: Duration::from_secs(360),
                 initial_backoff: Duration::from_secs(1),
                 max_backoff: Duration::from_secs(3),
             }
@@ -116,9 +116,9 @@ impl SelfPollBudget {
             }
         } else {
             Self {
-                max_polls_per_stage: 20,
-                max_stage_wait: Duration::from_secs(45),
-                max_total_wait: Duration::from_secs(45),
+                max_polls_per_stage: 30,
+                max_stage_wait: Duration::from_secs(75),
+                max_total_wait: Duration::from_secs(75),
                 initial_backoff: Duration::from_secs(1),
                 max_backoff: Duration::from_secs(3),
             }

@@ -315,7 +315,15 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
                     response,
                     ..
                 } => match response {
-                    Some(resp) => print(&pending(&resp)),
+                    Some(resp) => {
+                        let mut value = pending(&resp);
+                        if let Some(obj) = value.as_object_mut() {
+                            obj.insert("status".into(), json!("recovery_required"));
+                            obj.insert("operation_id".into(), json!(operation_id));
+                            obj.insert("reason".into(), json!(reason));
+                        }
+                        print(&value)
+                    }
                     None => print(&json!({
                         "status": "recovery_required",
                         "operation_id": operation_id,

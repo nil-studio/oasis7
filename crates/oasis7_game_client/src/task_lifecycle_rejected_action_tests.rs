@@ -770,3 +770,260 @@ fn unsettled_action_never_clears_slot_even_with_cached_prefix() {
         assert_eq!(guard.active().unwrap().operation_id, "op-unsettled-act");
     }
 }
+
+fn sample_outcome_payload(
+    control: &GameTaskControlV1,
+    valid_until_tick: &str,
+    reason: &str,
+    key_hex: &str,
+) -> WorldServicePayloadV1 {
+    let context: TaskContextIdentityV1 = serde_json::from_value(json!({
+        "schema_revision": 1,
+        "fence": GameTaskFenceV1::from_control(control),
+        "agent_session_id": "session",
+        "agent_turn_id": "turn",
+        "decision_request_id": "request",
+        "retry_seq": 1,
+        "transport_attempt": 1,
+        "request_commitment": digest('1'),
+        "context_commitment": digest('2'),
+        "provider_invocation_commitment": digest('3'),
+        "valid_until_tick": valid_until_tick
+    }))
+    .unwrap();
+    let base = serde_json::from_value(json!({
+        "world_id": "world",
+        "branch_id": "main",
+        "finality_epoch": 0,
+        "finality_block_hash": null,
+        "finality_status": "pending",
+        "base_tick": 0,
+        "base_world_hash": digest('6'),
+        "reorg_epoch": 0,
+        "runtime_manifest_hash": digest('7')
+    }))
+    .unwrap();
+    WorldServicePayloadV1::Scheduler(
+        authority::sign_read_request(
+            "scheduler",
+            SchedulerIntentV1 {
+                task_prefix_binding_revision: 0,
+                agent_id: "a".into(),
+                request_id: "request:outcome".into(),
+                delegation_generation: 1,
+                captured_base_binding: base,
+                operation: SchedulerOperationV1::TaskProviderFailure {
+                    context,
+                    reason: reason.into(),
+                },
+            },
+            key_hex,
+        )
+        .unwrap(),
+    )
+}
+
+#[test]
+fn rejected_outcome_waits_within_lease_then_clears_slot_on_expiry_or_fence_advance() {
+    let old_control = sample_control([7; 32], "3");
+    let advanced_control = sample_control([7; 32], "4");
+    let old_fence = GameTaskFenceV1::from_control(&old_control);
+    let scope = TaskSlotScope::new("world", "genesis", "a").unwrap();
+
+    for (tag, view_control, view_tick, expected_clear) in [
+        ("active", old_control.clone(), 10_u64, None),
+        (
+            "expired",
+            old_control.clone(),
+            17_u64,
+            Some(TerminalClearReason::LeaseExpired),
+        ),
+        (
+            "superseded",
+            advanced_control,
+            10_u64,
+            Some(TerminalClearReason::FenceSuperseded),
+        ),
+    ] {
+        let (endpoint, seen_paths, server) =
+            spawn_scripted_server(2, move |_, path, body, stream| match path {
+                LOOKUP_PATH => {
+                    let lookup: AuthenticatedLookup = serde_json::from_slice(body).unwrap();
+                    let correlation =
+                        oasis7_client_api::world_service_correlation::derive_correlation(
+                            WorldIdentity {
+                                world_id: "world".into(),
+                                genesis_digest: "genesis".into(),
+                            },
+                            &lookup.original,
+                        )
+                        .unwrap();
+                    let reply = status_reply(
+                        correlation,
+                        IntentOutcome::Rejected {
+                            reason: WorldServiceErrorKind::Conflict,
+                            rejection_code: Some("action_rejected".into()),
+                        },
+                    );
+                    write_signed_json(stream, LOOKUP_PATH, &lookup, reply);
+                }
+                VIEW_JSON_PATH => {
+                    let req: SignedReadRequest<
+                        oasis7_client_api::world_service::ReadWorldViewRequest,
+                    > = serde_json::from_slice(body).unwrap();
+                    let view = build_view_with_control(&view_control, view_tick);
+                    write_signed_json(stream, VIEW_JSON_PATH, &req, view);
+                }
+                other => panic!("unexpected path in {tag}: {other}"),
+            });
+
+        let (_cleanup, client) = test_client(
+            endpoint,
+            [7; 32],
+            WorldIdentity {
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
+            },
+            "a",
+            None,
+        );
+        let op_id = format!("op-rej-outcome-{tag}");
+        client
+            .cache_intent(
+                ClientStateKind::Prefix,
+                &op_id,
+                sample_prefix_payload(&old_control, "16", &client.key_hex),
+            )
+            .unwrap();
+        client
+            .cache_intent(
+                ClientStateKind::Outcome,
+                &op_id,
+                sample_outcome_payload(&old_control, "16", "executor_aborted", &client.key_hex),
+            )
+            .unwrap();
+        {
+            let mut guard = client.state.lock_task_slot(scope.clone()).unwrap();
+            guard
+                .register_active(
+                    TaskSlotRecord::new(scope.clone(), &op_id, old_fence.clone(), 100).unwrap(),
+                )
+                .unwrap();
+        }
+
+        let result = reconcile_agent_slot(&client).unwrap();
+        server.join().unwrap();
+        assert!(!seen_paths.lock().unwrap().iter().any(|p| p == SUBMIT_PATH));
+
+        match (expected_clear, result) {
+            (None, SlotReconciliation::RecoveryRequired { reason, .. }) => {
+                assert!(
+                    reason.contains("wait for lease expiry"),
+                    "unexpected reason: {reason}"
+                );
+                let guard = client.state.lock_task_slot(scope.clone()).unwrap();
+                assert_eq!(guard.active().unwrap().operation_id, op_id);
+            }
+            (Some(expected_reason), SlotReconciliation::ClearedTerminal { reason, .. }) => {
+                assert_eq!(reason, expected_reason);
+                let guard = client.state.lock_task_slot(scope.clone()).unwrap();
+                assert!(guard.active().is_none());
+            }
+            other => panic!("unexpected reconciliation in {tag}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn actionless_history_unavailable_prefix_clears_only_once_expired_or_fence_superseded() {
+    let old_control = sample_control([7; 32], "3");
+    let advanced_control = sample_control([7; 32], "4");
+    let old_fence = GameTaskFenceV1::from_control(&old_control);
+    let scope = TaskSlotScope::new("world", "genesis", "a").unwrap();
+
+    for (tag, view_control, view_tick, expected_clear) in [
+        ("unexpired", old_control.clone(), 12_u64, None),
+        (
+            "expired_compacted",
+            old_control.clone(),
+            52_u64,
+            Some(TerminalClearReason::LeaseExpired),
+        ),
+        (
+            "superseded_compacted",
+            advanced_control,
+            12_u64,
+            Some(TerminalClearReason::FenceSuperseded),
+        ),
+    ] {
+        let (endpoint, seen_paths, server) =
+            spawn_scripted_server(2, move |_, path, body, stream| match path {
+                LOOKUP_PATH => {
+                    let lookup: AuthenticatedLookup = serde_json::from_slice(body).unwrap();
+                    let correlation =
+                        oasis7_client_api::world_service_correlation::derive_correlation(
+                            WorldIdentity {
+                                world_id: "world".into(),
+                                genesis_digest: "genesis".into(),
+                            },
+                            &lookup.original,
+                        )
+                        .unwrap();
+                    let reply = status_reply(correlation, IntentOutcome::HistoryUnavailable);
+                    write_signed_json(stream, LOOKUP_PATH, &lookup, reply);
+                }
+                VIEW_JSON_PATH => {
+                    let req: SignedReadRequest<
+                        oasis7_client_api::world_service::ReadWorldViewRequest,
+                    > = serde_json::from_slice(body).unwrap();
+                    let view = build_view_with_control(&view_control, view_tick);
+                    write_signed_json(stream, VIEW_JSON_PATH, &req, view);
+                }
+                other => panic!("unexpected path in {tag}: {other}"),
+            });
+
+        let (_cleanup, client) = test_client(
+            endpoint,
+            [7; 32],
+            WorldIdentity {
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
+            },
+            "a",
+            None,
+        );
+        let op_id = format!("op-hist-prefix-{tag}");
+        client
+            .cache_intent(
+                ClientStateKind::Prefix,
+                &op_id,
+                sample_prefix_payload(&old_control, "16", &client.key_hex),
+            )
+            .unwrap();
+        {
+            let mut guard = client.state.lock_task_slot(scope.clone()).unwrap();
+            guard
+                .register_active(
+                    TaskSlotRecord::new(scope.clone(), &op_id, old_fence.clone(), 100).unwrap(),
+                )
+                .unwrap();
+        }
+
+        let result = reconcile_agent_slot(&client).unwrap();
+        server.join().unwrap();
+        assert!(!seen_paths.lock().unwrap().iter().any(|p| p == SUBMIT_PATH));
+
+        match (expected_clear, result) {
+            (None, SlotReconciliation::RecoveryRequired { .. }) => {
+                let guard = client.state.lock_task_slot(scope.clone()).unwrap();
+                assert_eq!(guard.active().unwrap().operation_id, op_id);
+            }
+            (Some(expected_reason), SlotReconciliation::ClearedTerminal { reason, .. }) => {
+                assert_eq!(reason, expected_reason);
+                let guard = client.state.lock_task_slot(scope.clone()).unwrap();
+                assert!(guard.active().is_none());
+            }
+            other => panic!("unexpected reconciliation in {tag}: {other:?}"),
+        }
+    }
+}

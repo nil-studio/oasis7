@@ -487,3 +487,332 @@ fn commands_run_rejects_self_starter_and_grant_outside_self_dir() {
         }
     }
 }
+
+#[test]
+fn starter_claim_builder_distinguishes_locked_outer_ring_and_extracts_client_industry_status() {
+    let mut status = sample_starter_status();
+    {
+        let offered = status.offers.get_mut("offer.1").unwrap();
+        offered.unlocked_ring = 1;
+        offered.total_rings = 4;
+        let tmpl = offered.offer.slots["slot.1"].clone();
+        offered.offer.slots.clear();
+        for idx in 1..=64 {
+            let mut slot = tmpl.clone();
+            slot.slot_id = format!("ordinary-starter-slot-{idx}");
+            slot.site_id = format!("ordinary-starter-site-{idx}");
+            slot.factory_id = format!("ordinary-starter-smelter-{idx}");
+            offered.offer.slots.insert(slot.slot_id.clone(), slot);
+        }
+        offered.available_slots = vec!["ordinary-starter-slot-1".into()];
+    }
+
+    // Ring 2 slot (> unlocked_ring = 1) must report `ordinary_starter_ring_locked`.
+    assert_eq!(
+        build_ordinary_starter_claim_action(
+            &status,
+            "agent-1",
+            "offer.1",
+            "ordinary-starter-slot-40",
+            "req-ring-locked",
+        )
+        .unwrap_err(),
+        "ordinary_starter_ring_locked"
+    );
+    // Already-claimed Ring 1 slot (<= unlocked_ring = 1) must still report `ordinary_starter_offer_unavailable`.
+    assert_eq!(
+        build_ordinary_starter_claim_action(
+            &status,
+            "agent-1",
+            "offer.1",
+            "ordinary-starter-slot-2",
+            "req-ring1-taken",
+        )
+        .unwrap_err(),
+        "ordinary_starter_offer_unavailable"
+    );
+
+    // Exact shape returned by `Client::industry()`.
+    let client_industry_payload = json!({
+        "api_revision": 1,
+        "world_rule_status": {
+            "ordinary_starter": status,
+        },
+        "industry": {}
+    });
+    let extracted = extract_ordinary_starter_status(&client_industry_payload)
+        .expect("top-level world_rule_status.ordinary_starter must extract cleanly");
+    assert_eq!(extracted, status);
+}
+
+#[test]
+fn incomplete_self_entry_dir_returns_actionable_completion_error() {
+    let root = super::super::tests::temp_state_dir("incomplete-self-entry");
+    let _seal = machine_seal::load_or_create(&root.0).unwrap();
+    let err = super::super::load_self_owned_state(&root.0).unwrap_err();
+    assert!(
+        err.contains("action_required: self-entry has not completed"),
+        "expected actionable incomplete self-entry error, got: {err}"
+    );
+}
+
+#[test]
+fn self_grant_reconciles_compacted_history_unavailable_when_grant_is_active_on_chain() {
+    use super::super::tests::{
+        commit_ref, read_http, seed_self_owned_dir, write_http, write_world_response,
+    };
+    use oasis7_agent_api::world_quote::{AgentDelegationAuthorizationV1, AgentDelegationGrantV1};
+    use oasis7_client_api::world_service::{
+        self as ws, AdmissionDurability, IntentOutcome, IntentResponse, LOOKUP_PATH,
+        ProjectionVersion, SUBMIT_PATH, WorldIdentity,
+        entry_control::{EntryOwnerControlRequestV1, EntryOwnerOperationV1},
+        participant_discovery::{
+            PARTICIPANT_OWNER_VIEW_PATH, ParticipantOwnerControlResponseV1,
+            ParticipantOwnerControlViewV1, ParticipantOwnerViewProfileV1,
+            ParticipantOwnerViewRequestV1,
+        },
+    };
+    use oasis7_client_api::world_service_correlation::derive_correlation;
+    use oasis7_proto::viewer::{CanonicalAgentChatAuthorityV1, CanonicalAgentOwnerFenceV1};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let seeded = seed_self_owned_dir("grant-compacted", &endpoint, true);
+    let (grant_id, period_id) = validate_self_grant_params(
+        "op-grant-compacted",
+        "ordinary-starter-smelter-1",
+        "BuildFactory",
+        200,
+        10_000,
+    )
+    .unwrap();
+
+    let service_priv = seeded.service_private_hex.clone();
+    let owner_pk = seeded.owner_pk.clone();
+    let receipt = seeded.receipt.clone();
+    let task_control = seeded.control_v1.clone();
+    let agent_id = task_control.agent_id.clone();
+    let owner_binding = task_control.owner_binding.clone();
+    let mut starter = sample_starter_status();
+    starter.owner_binding = Some(owner_binding.clone());
+    starter.owner_generation = Some(task_control.owner_generation.0);
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_srv = stop.clone();
+    let phase = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
+    let phase_srv = phase.clone();
+    listener.set_nonblocking(true).unwrap();
+
+    let server = std::thread::spawn(move || {
+        while !stop_srv.load(std::sync::atomic::Ordering::SeqCst) {
+            let (mut stream, _) = match listener.accept() {
+                Ok(pair) => pair,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                }
+                Err(_) => break,
+            };
+            stream.set_nonblocking(false).unwrap();
+            let (path, body) = read_http(&mut stream);
+            let cur_phase = phase_srv.load(std::sync::atomic::Ordering::SeqCst);
+            let compacted = cur_phase >= 1;
+            let revoked = cur_phase == 2;
+            if path.ends_with("/session") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &json!({"api_version":2,"ok":true,"account":{"account_id":"acc-self-1"}}),
+                    None,
+                );
+            } else if path.ends_with("/capabilities") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &json!({"api_version":2,"ok":true,"csrf_token":"c".repeat(64)}),
+                    None,
+                );
+            } else if path.ends_with("/participant/authorize") {
+                let admission = oasis7_agent_api::game::GameParticipantAdmissionV1 {
+                    api_rev: 1,
+                    business_digest: receipt.business_digest.clone(),
+                    identity_namespace: receipt.identity_namespace.clone(),
+                    account_id: receipt.account_id.clone(),
+                    world_id: receipt.world_id.clone(),
+                    genesis_digest: receipt.genesis_digest.clone(),
+                    owner_public_key: owner_pk.clone(),
+                    branch_id: "main".into(),
+                    reorg_epoch: oasis7_agent_api::game::DecimalU64(0),
+                    policy_generation: oasis7_agent_api::game::DecimalU64(1),
+                    valid_from_tick: oasis7_agent_api::game::DecimalU64(0),
+                    valid_until_tick: oasis7_agent_api::game::DecimalU64(1000),
+                };
+                let signed_adm = ws::sign_read_request(
+                    "game_participant_admission/v1",
+                    admission,
+                    &service_priv,
+                )
+                .unwrap();
+                write_http(
+                    &mut stream,
+                    200,
+                    &json!({"api_version":2,"ok":true,"admission":signed_adm}),
+                    None,
+                );
+            } else if path.ends_with("/entry-owner/control") {
+                let outer: EntryOwnerControlRequestV1 = serde_json::from_str(&body).unwrap();
+                match outer.operation {
+                    EntryOwnerOperationV1::Lookup(lookup) => {
+                        let outcome = if compacted {
+                            IntentOutcome::HistoryUnavailable
+                        } else {
+                            IntentOutcome::Unknown
+                        };
+                        let resp: IntentResponse<Value> = IntentResponse {
+                            gameplay_submit_tick: None,
+                            terminal_recovery_authority: None,
+                            formal_profile: None,
+                            execution_evidence_scope: None,
+                            contract_version: 1,
+                            correlation: derive_correlation(
+                                WorldIdentity {
+                                    world_id: "world".into(),
+                                    genesis_digest: "genesis".into(),
+                                },
+                                &lookup.original,
+                            )
+                            .unwrap(),
+                            outcome,
+                        };
+                        let signed = ws::sign_service_response(
+                            LOOKUP_PATH,
+                            ws::request_digest(LOOKUP_PATH, &lookup).unwrap(),
+                            resp,
+                            &service_priv,
+                        )
+                        .unwrap();
+                        write_world_response(&mut stream, &signed);
+                    }
+                    EntryOwnerOperationV1::Submit(submit) => {
+                        let resp: IntentResponse<Value> = IntentResponse {
+                            gameplay_submit_tick: None,
+                            terminal_recovery_authority: None,
+                            formal_profile: None,
+                            execution_evidence_scope: None,
+                            contract_version: 1,
+                            correlation: submit.correlation.clone(),
+                            outcome: IntentOutcome::Received {
+                                durability: AdmissionDurability::Volatile,
+                            },
+                        };
+                        let signed = ws::sign_service_response(
+                            SUBMIT_PATH,
+                            ws::request_digest(SUBMIT_PATH, &submit).unwrap(),
+                            resp,
+                            &service_priv,
+                        )
+                        .unwrap();
+                        write_world_response(&mut stream, &signed);
+                    }
+                    _ => panic!("unexpected owner operation"),
+                }
+            } else if path.ends_with("/participant/owner-view") {
+                let req: ParticipantOwnerViewRequestV1 = serde_json::from_str(&body).unwrap();
+                let is_industry =
+                    req.response_profile == Some(ParticipantOwnerViewProfileV1::OwnerIndustryV1);
+                let auth = AgentDelegationAuthorizationV1 {
+                    grant: AgentDelegationGrantV1 {
+                        grant_id: grant_id.clone(),
+                        source_id: "source-1".into(),
+                        issuer_id: owner_binding.clone(),
+                        owner_id: owner_binding.clone(),
+                        organization_id: None,
+                        agent_id: agent_id.clone(),
+                        object_id: "ordinary-starter-smelter-1".into(),
+                        action_kinds: vec!["BuildFactory".into()],
+                        revision: 1,
+                        period_id: period_id.clone(),
+                        valid_from_tick: 50,
+                        valid_until_tick: 10_050,
+                        limit_units: 200,
+                        resource_kind: "electricity".into(),
+                        revoked,
+                    },
+                    cost_units: 0,
+                    spent_units: 50,
+                    remaining_units: 150,
+                };
+                let view = ParticipantOwnerControlViewV1 {
+                    canonical_agent_owner: CanonicalAgentOwnerFenceV1 {
+                        agent_id: agent_id.clone(),
+                        player_id: owner_binding.clone(),
+                        public_key: owner_pk.clone(),
+                        world_id: "world".into(),
+                        reorg_epoch: 0,
+                        canonical_authority: CanonicalAgentChatAuthorityV1 {
+                            agent_identity_generation: 1,
+                            branch_id: "main".into(),
+                        },
+                        current_intent_id: None,
+                    },
+                    game_task_control: Some(task_control.clone()),
+                    native_delegation_source_id: is_industry.then(|| "source-1".into()),
+                    native_delegation_authorizations: is_industry.then(|| vec![auth]),
+                    ordinary_starter: is_industry.then(|| starter.clone()),
+                };
+                let tick = if compacted { 95 } else { 50 };
+                let projection_revision = ws::request_digest("projection", &view).unwrap();
+                let payload = ParticipantOwnerControlResponseV1 {
+                    schema_revision: 1,
+                    world: WorldIdentity {
+                        world_id: "world".into(),
+                        genesis_digest: "genesis".into(),
+                    },
+                    version: ProjectionVersion {
+                        commit: commit_ref(tick),
+                        projection_revision,
+                        visibility_scope: format!("agent:{agent_id}"),
+                    },
+                    logical_tick: tick,
+                    view,
+                };
+                let signed = ws::sign_service_response(
+                    PARTICIPANT_OWNER_VIEW_PATH,
+                    ws::request_digest(PARTICIPANT_OWNER_VIEW_PATH, &req).unwrap(),
+                    payload,
+                    &service_priv,
+                )
+                .unwrap();
+                write_world_response(&mut stream, &signed);
+            } else {
+                panic!("unexpected path: {path}");
+            }
+        }
+    });
+
+    let grant_req = SelfGrantRequest {
+        state_dir: seeded.root.0.clone(),
+        operation: "op-grant-compacted".into(),
+        object: "ordinary-starter-smelter-1".into(),
+        action: "BuildFactory".into(),
+        limit: 200,
+        valid_ticks: 10_000,
+    };
+
+    // Phase 0: creates & persists the signed original at tick 50 (`pending` when budget expires).
+    let pending_res = super::self_grant_inner(grant_req.clone(), true).unwrap();
+    assert_eq!(pending_res["state"], "pending");
+
+    // Phase 1: >32 blocks later, Lookup returns HistoryUnavailable, reconciled against active grant!
+    phase.store(1, std::sync::atomic::Ordering::SeqCst);
+    let confirmed_res = super::self_grant_inner(grant_req.clone(), true).unwrap();
+    assert_eq!(confirmed_res["state"], "confirmed");
+    assert_eq!(confirmed_res["canonical_commit"]["position"], 95);
+
+    // Phase 2 (negative oracle): if the grant on-chain is revoked, must remain fail-closed `blocked`!
+    phase.store(2, std::sync::atomic::Ordering::SeqCst);
+    let revoked_res = super::self_grant_inner(grant_req, true).unwrap();
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    server.join().unwrap();
+    assert_eq!(revoked_res["state"], "blocked");
+    assert_eq!(revoked_res["next_action"], "restore_original_history");
+}

@@ -5,7 +5,7 @@ impl Client {
     /// action is not canonically verified `Rejected`. Unsettled (`Unknown`,
     /// `Pending`, `Received`, `Expired`, `HistoryUnavailable`) and `Committed`
     /// actions, as well as lookup/signature failures, always fail closed.
-    pub(super) fn ensure_no_unsettled_or_committed_action(
+    pub(crate) fn ensure_no_unsettled_or_committed_action(
         &self,
         operation: &str,
     ) -> Result<Option<SubmitIntentRequest<WorldServicePayloadV1>>, String> {
