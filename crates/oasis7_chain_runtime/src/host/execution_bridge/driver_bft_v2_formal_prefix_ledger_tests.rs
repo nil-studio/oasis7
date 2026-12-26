@@ -1,3 +1,5 @@
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
+
 use super::super::formal_prefix_storage::PublicationFault;
 use super::super::{FormalBftPrefixExecutionV1, FormalCandidateContext, execute_formal_candidate};
 use super::*;
@@ -69,6 +71,7 @@ pub(super) fn open_prefix(
     )
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn formal_prefix_ledger_installs_reopens_and_recovers_the_original_three_height_world() {
     std::thread::Builder::new()
@@ -908,6 +911,7 @@ fn publication_stages(directory: &Path, target: &str) -> Vec<PathBuf> {
     stages
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn formal_prefix_publication_child() {
     let Some(config) = std::env::var_os("OASIS7_TEST_FORMAL_PREFIX_KILL_CONFIG") else {

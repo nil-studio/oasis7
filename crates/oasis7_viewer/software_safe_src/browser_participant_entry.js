@@ -67,8 +67,11 @@ function participantRequest({ config, fetchImpl = globalThis.fetch, signal }) {
           try { value = JSON.parse(await boundedText(response, 4096)); } catch { /* Only status survives malformed or oversized errors. */ }
           stopped(); fail("participant_request_failed", gatewayFailureDiagnostic(value, response.status, stage));
         }
-        const responseLimit = path === "/entry-owner/control" && ["formal_goal_snapshot", "formal_context_prepare", "formal_context_lookup", "formal_task_read"].includes(JSON.parse(options.body)?.operation?.kind)
-          ? 4 * 1024 * 1024 : maximum;
+        const parsedBody = options.body !== undefined ? (() => { try { return JSON.parse(options.body); } catch { return null; } })() : null;
+        const responseLimit = path === "/entry-owner/control" && ["formal_goal_snapshot", "formal_context_prepare", "formal_context_lookup", "formal_task_read"].includes(parsedBody?.operation?.kind)
+          ? 4 * 1024 * 1024
+          : path === "/participant/owner-view" && parsedBody?.response_profile === "owner_industry_v1"
+            ? 262144 : maximum;
         const declared = response.headers?.get?.("content-length");
         if (declared !== null && declared !== undefined && (!/^[0-9]+$/.test(declared) || Number(declared) > responseLimit)) fail("participant_response_limit");
         const raw = await boundedText(response, responseLimit);

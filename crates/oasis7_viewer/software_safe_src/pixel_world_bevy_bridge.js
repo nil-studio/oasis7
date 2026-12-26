@@ -527,8 +527,10 @@ function drawBridgeFrame(
   });
   activeFramePillRects = null;
   drawCinematicAnamorphicScopeOverlay(context, renderState, width, height, cameraState, activeFrameDensityBudget.stageInfo, isZh, pointerPoint, hoverSelection);
+  const isFocusViewActive = typeof document !== "undefined" && Boolean(document.body?.classList?.contains("pixel-world-focus-active"));
   drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh, pointerPoint, hoverSelection, {
-    suppressLockedCoord: !shouldShowEngineeringAxesInView(renderState, pointerPoint, hoverSelection),
+    suppressLockedCoord: !shouldShowEngineeringAxesInView(renderState, pointerPoint, hoverSelection)
+      || (!isFocusViewActive && Boolean(renderState?.selection) && !pointerPoint && !hoverSelection),
   });
 }
 

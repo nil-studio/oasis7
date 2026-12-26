@@ -1,5 +1,5 @@
 //! Retain the indexed Runtime and the actual watermark owner together.
-//! Only unarchived factory history can be opened by this implementation.
+//! Local recovery reexecutes archived originals before the live WAL tail.
 use super::{BoundStreams, HostAdmissionError, StageS1IntentOwner};
 use crate::stage_s1_snapshot_source::RetainedPageSource;
 use oasis7_client_api::orthogonal_response::IntentReceipt;
@@ -32,6 +32,10 @@ pub struct FactoryPages {
 #[cfg(target_os = "linux")]
 #[path = "stage_s1_local_gateway.rs"]
 pub mod local_gateway;
+
+#[cfg(target_os = "linux")]
+#[path = "stage_s1_local_checkpoint.rs"]
+mod local_checkpoint;
 
 #[cfg(target_os = "linux")]
 #[path = "stage_s1_local_runtime.rs"]
@@ -294,6 +298,8 @@ impl<'lock> FactoryHost<'lock> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, Failure> {
         let (runtime, scope) = pages.bootstrap(world, ctx)?;
+        #[cfg(target_os = "linux")]
+        let limits = profile().original;
         let recovered = runtime
             .recover_stage_s1_batches(
                 FactoryGenesis {
@@ -314,12 +320,27 @@ impl<'lock> FactoryHost<'lock> {
                 table: recovered.table,
             },
         };
-        Ok(Self {
+        let host = Self {
             owner,
             fence,
             runtime: recovered.runtime,
             pages,
-        })
+        };
+        #[cfg(target_os = "linux")]
+        let host = if matches!(host.fence, WalFence::Local(_)) {
+            let mut host = host;
+            if host.owner.writer.has_pending_local_seal() {
+                host.checkpoint_local(work, limits, ctx)
+                    .map_err(Failure::Io)?;
+            } else if host.owner.writer.archive_selection().is_some() {
+                host.finish_local_retirement(work, ctx)
+                    .map_err(Failure::Io)?;
+            }
+            host
+        } else {
+            host
+        };
+        Ok(host)
     }
 }
 

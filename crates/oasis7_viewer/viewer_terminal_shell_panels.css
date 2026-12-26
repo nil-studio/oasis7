@@ -994,3 +994,82 @@
 .command-location-tactical-card__eyebrow { white-space: nowrap; }
 .command-location-tactical-card__header .command-tactical-card__header-actions { gap: 5px; }
 .command-location-tactical-card__header .route-handoff-btn { min-height: 24px; padding: 2px 8px; font-size: 11px; }
+
+/* Round 38: Normal View HUD & Cinematic View redundancy streamlining */
+@media (min-width: 641px) {
+  [data-viewer-shell="player-fullscreen"] [data-viewer-overlay="feed"]:not([open]) { width: fit-content; max-width: min(360px, calc(100vw - 32px)); overflow: hidden; }
+  [data-viewer-shell="player-fullscreen"] [data-viewer-overlay="feed"]:not([open]) > .world-feed__summary { padding: 6px 12px; gap: 2px; }
+  [data-viewer-shell="player-fullscreen"] [data-viewer-overlay="feed"]:not([open]) > .world-feed__summary .panel__eyebrow,
+  [data-viewer-shell="player-fullscreen"] [data-viewer-overlay="feed"]:not([open]) > .world-feed__summary .panel__meta-copy,
+  [data-viewer-shell="player-fullscreen"] [data-viewer-overlay="feed"]:not([open]) > .world-feed__summary .world-feed__latest--empty {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  [data-viewer-shell="player-fullscreen"] [data-viewer-overlay="feed"]:not([open]) > .world-feed__summary .world-feed__latest:not(.world-feed__latest--empty) {
+    max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px;
+  }
+  [data-viewer-overlay="world-hud"]:not(.pixel-world-host--focus) > .pixel-world-exploration-disclosure { top: 94px; left: 16px; }
+  [data-viewer-shell="player-fullscreen"] [data-viewer-overlay="world-hud"].pixel-world-host:has([data-renderer-projection="true"]) > .pixel-world-decision-area > .pixel-world-canvas__legend {
+    max-width: min(760px, calc(100vw - 260px)); gap: 4px 7px; padding: 4px 10px;
+  }
+}
+.pixel-world-command-cell__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pixel-world-command-cell__header-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.pixel-world-decision-collapse-btn {
+  appearance: none; padding: 2px 8px; min-height: 22px; border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.34); background: rgba(15, 23, 32, 0.72);
+  color: #cbd5e1; font-size: 11px; font-weight: 600; cursor: pointer; pointer-events: auto;
+}
+.pixel-world-decision-collapse-btn:hover, .pixel-world-decision-collapse-btn:focus-visible {
+  border-color: rgba(110, 231, 183, 0.65); color: #f0fdf4; background: rgba(20, 44, 38, 0.82);
+}
+#viewer-decision-area[data-decision-collapsed="true"] [data-shell-region="supporting-context"],
+#viewer-decision-area[data-decision-collapsed="true"] > #viewer-action-receipt,
+#viewer-decision-area[data-decision-collapsed="true"] > .pixel-world-canvas__sparse-guidance,
+#viewer-decision-area[data-decision-collapsed="true"] .pixel-world-command-cell--next .pixel-world-command-cell__detail {
+  display: none;
+}
+#viewer-decision-area[data-decision-collapsed="true"] [data-viewer-overlay="next-move"] {
+  grid-template-columns: minmax(0, 1fr); width: fit-content; max-width: min(500px, calc(100vw - 32px));
+}
+#viewer-decision-area[data-decision-collapsed="true"] .pixel-world-command-cell--next {
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 6px 12px;
+}
+#viewer-decision-area[data-decision-collapsed="true"] .pixel-world-command-cell--next .pixel-world-command-cell__action {
+  width: auto; min-height: 28px; padding: 3px 12px; margin-top: 0;
+}
+[data-viewer-overlay="world-hud"] #viewer-action-receipt.pixel-world-action-receipt {
+  grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; padding: 7px 14px;
+}
+[data-viewer-overlay="world-hud"] #viewer-action-receipt .pixel-world-action-receipt__label { white-space: nowrap; }
+[data-viewer-overlay="world-hud"] #viewer-action-receipt .pixel-world-action-receipt__body { min-width: 0; }
+[data-viewer-overlay="world-hud"] #viewer-action-receipt .pixel-world-action-receipt__meta {
+  flex-shrink: 0; white-space: nowrap; text-align: right; justify-items: end;
+}
+.pixel-world-canvas__legend-toggle {
+  appearance: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 4px;
+  border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer;
+}
+.pixel-world-canvas__legend-toggle:hover, .pixel-world-canvas__legend-toggle:focus-visible { color: #f0fdf4; background: rgba(148, 163, 184, 0.14); }
+.pixel-world-canvas__legend--collapsed { padding: 3px 8px; }
+[data-viewer-overlay="world-hud"].pixel-world-host--focus .pixel-world-canvas__selection .pixel-world-canvas__selection-action { display: none; }
+@media (min-width: 901px) {
+  [data-viewer-shell="player-fullscreen"] .pixel-world-host--focus .pixel-world-focus-hud {
+    grid-template-columns: max-content minmax(240px, 1.25fr) minmax(132px, 0.52fr) minmax(112px, 0.44fr) minmax(112px, 0.44fr) max-content;
+  }
+  [data-viewer-shell="player-fullscreen"] .pixel-world-host--focus .pixel-world-focus-hud__identity {
+    width: fit-content; min-height: 32px; padding: 5px 12px; border-radius: 999px;
+  }
+  .pixel-world-host--focus:has(#viewer-focus-command-drawer[open])[data-viewer-overlay="world-hud"] .pixel-world-canvas__selection,
+  .pixel-world-host--focus:has(#viewer-focus-command-drawer[open])[data-viewer-overlay="world-hud"] .pixel-world-tactical-radar {
+    opacity: 0; pointer-events: none;
+  }
+}
+#viewer-focus-command-drawer .pixel-world-focus-command-tray.pixel-world-focus-command-tray--compact {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+}
+#viewer-focus-command-drawer .focus-command-status-pills { gap: 5px; margin-bottom: -2px; }
+#viewer-focus-command-drawer .focus-callsign-disclosure > summary {
+  cursor: pointer; font-size: 12px; font-weight: 600; color: #93c5fd; padding: 5px 10px;
+  border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.24); background: rgba(15, 23, 42, 0.55); list-style: none;
+}
+#viewer-focus-command-drawer .focus-callsign-disclosure > summary::-webkit-details-marker { display: none; }

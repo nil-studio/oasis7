@@ -386,6 +386,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<usize, u16> {
+        use oasis7_proto::memory_budget::MemoryLimitExceeded;
         let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
         if !host.uses_budget(ctx.memory_budget()) {
             return Err(503);
@@ -403,6 +404,17 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         )
         .map_err(|err| match err {
             HostAdmissionError::Unauthorized(_) => 403,
+            // Only an ordinary reservation refusal is retryable. A corrupt
+            // WAL, exhausted work allowance or broken writer remains a 503.
+            HostAdmissionError::Persistence(source)
+                if !ctx.is_poisoned()
+                    && source.kind() == io::ErrorKind::Other
+                    && source
+                        .get_ref()
+                        .is_some_and(|reason| reason.is::<MemoryLimitExceeded>()) =>
+            {
+                429
+            }
             _ => 503,
         })
     }
@@ -449,9 +461,24 @@ impl GameplayListener<'_, '_, '_, '_> {
                     .map_err(|_| GatewayError::Unavailable)?;
             }
         }
-        socket
+        let result = socket
             .serve_with_controls(|control, body| self.http.submit(control, body, work, limits, ctx))
-            .map_err(GatewayError::Connection)
+            .map_err(GatewayError::Connection);
+        // A peer can disconnect after commit and before the response.
+        // In either case checkpoint only after the transport releases its loan.
+        let mut owner = self
+            .http
+            .owner
+            .0
+            .try_borrow_mut()
+            .map_err(|_| GatewayError::Unavailable)?;
+        if let SessionHost::Paged(host, _) = &mut *owner
+            && host.local_checkpoint_due()
+        {
+            host.checkpoint_local(work, limits, ctx)
+                .map_err(|_| GatewayError::Unavailable)?;
+        }
+        result
     }
 }
 

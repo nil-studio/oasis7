@@ -14,7 +14,7 @@ use std::{
 const LENGTH: usize = 152;
 const DOMAIN: &[u8] = b"oasis7.stage-s1.archive-head.v1";
 pub(super) const WORK: (u64, u64) = (68, (16 * LENGTH) as u64);
-pub(super) const CHECK_WORK: (u64, u64) = (12, (4 * LENGTH) as u64);
+pub(in super::super) const CHECK_WORK: (u64, u64) = (12, (4 * LENGTH) as u64);
 const HEADS: [CheckpointHead; 2] = [
     CheckpointHead {
         name: "ARCHIVE_HEAD",
@@ -64,7 +64,7 @@ fn read(path: &Path) -> io::Result<Option<[u8; LENGTH]>> {
     Ok(Some(bytes))
 }
 
-pub(super) fn check(
+pub(in super::super) fn check(
     parent: &Path,
     scope: WalScope,
     inventory: ArchiveInventoryV2,
@@ -122,6 +122,51 @@ pub(in super::super) fn check_cold(
         ));
     }
     Ok(())
+}
+
+/// The first rename must have published a valid projection of this
+/// precise sealed successor. The other name may still be the old one.
+/// Neither name is ever used to select a recovery base.
+#[cfg(target_os = "linux")]
+pub(in super::super) fn interrupted_projection(
+    parent: &Path,
+    scope: WalScope,
+    current: ArchiveInventoryV2,
+    active: super::super::anchored_metadata::Header,
+    work: &mut super::super::anchored_writer::AnchorRecoveryWork,
+) -> io::Result<ArchiveInventoryV2> {
+    use super::super::archive_inventory::RetiredArchivePrefix;
+    let raw = read(&parent.join(HEADS[0].name))?.ok_or_else(invalid)?;
+    let retired = RetiredArchivePrefix {
+        segment: active.previous,
+        tick: active.base_tick,
+        epoch: active.base_epoch,
+        ledger: active.base_ledger,
+        seal: active.previous_seal,
+    };
+    let intended = ArchiveInventoryV2::for_sealed_segment(
+        scope,
+        active,
+        retired,
+        raw[52..84].try_into().map_err(|_| invalid())?,
+        raw[84..116].try_into().map_err(|_| invalid())?,
+        work,
+    )?;
+    if raw != HEADS[0].image(scope, intended) {
+        return Err(invalid());
+    }
+    let other = read(&parent.join(HEADS[1].name))?.ok_or_else(invalid)?;
+    if other != HEADS[1].image(scope, current) && other != HEADS[1].image(scope, intended) {
+        return Err(invalid());
+    }
+    for head in HEADS {
+        if read(&parent.join(head.temporary))?
+            .is_some_and(|bytes| bytes != head.image(scope, intended))
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(intended)
 }
 
 /// Trial checkpoint projections can be ahead after an interruption. Admit

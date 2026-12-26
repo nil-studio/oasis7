@@ -202,7 +202,11 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
         })
         .map_err(|error| format!("starter public location: {error:?}"))?;
 
-    let snap = world.snapshot();
+    let mut snap = world.snapshot();
+    if world.chain_resource_manifest().world_id == "unbound" {
+        snap.chain_resource_manifest = world.chain_resource_manifest().clone();
+        snap.latest_chain_resource_delta = None;
+    }
     let now = snap.state.time;
     let mut journal = world.journal().clone();
     let mut next_id = snap.last_event_id;

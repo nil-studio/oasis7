@@ -74,7 +74,13 @@ impl FormalLiveService {
         );
         // Do not publish a reply after the observed cut was replaced, even
         // at an identical height. Reserve room for the identity wrapper.
-        if reply.body.len() > 60 * 1024
+        let max_bytes =
+            if request.response_profile == Some(ParticipantOwnerViewProfileV1::OwnerIndustryV1) {
+                240 * 1024
+            } else {
+                60 * 1024
+            };
+        if reply.body.len() > max_bytes
             || request
                 .read
                 .request

@@ -29,7 +29,6 @@ import {
 import { pixelWorldBlockerPresentation } from "./pixel_world_presentation.js";
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
 
-
 function pixelWorldAgentIdentity(agent, fallbackId = "", isLocaleZh = false) {
   return pixelWorldReadableAgentLabel(agent, fallbackId, isLocaleZh) || "Agent";
 }
@@ -208,8 +207,9 @@ export function PixelWorldFocusCommandSurface(props) {
   const gameplaySummary = () => core.buildGameplaySummary(locale());
   const blockerLabel = () => {
     const kind = gameplaySummary()?.blockerKind;
-    if (!kind) return tr(locale(), "无阻塞", "No blocker");
-    return pixelWorldBlockerPresentation(kind, locale()).label;
+    if (kind) return pixelWorldBlockerPresentation(kind, locale()).label;
+    const surfaceBlocker = String(props.renderState()?.commercial_surface?.blocker?.label || "").trim();
+    return surfaceBlocker || tr(locale(), "无阻塞", "No blocker");
   };
   const receiptLabel = () =>
     gameplaySummary()?.executionStateLabel
@@ -284,7 +284,7 @@ export function PixelWorldFocusCommandSurface(props) {
           selectedFocusModule()
             ? (
               <div class="stack" data-testid="focus-command-facility-surface">
-                <div class="badge-row">
+                <div class="badge-row sr-only">
                   <span class="badge badge--accent">{tr(locale(), "当前核查目标", "Current Inspect Target")}</span>
                   <span class="badge">{pixelWorldReadableModuleLabel(selectedFocusModule(), selectedFocusModule().id, core.isLocaleZh(locale()))}</span>
                   <span class="badge">{describeFacilityRoleChip(selectedFocusModule(), core.isLocaleZh(locale())).chip}</span>
@@ -301,7 +301,7 @@ export function PixelWorldFocusCommandSurface(props) {
             : selectedFocusLocation()
               ? (
                 <div class="stack" data-testid="focus-command-location-surface">
-                  <div class="badge-row">
+                  <div class="badge-row sr-only">
                     <span class="badge badge--accent">{tr(locale(), "当前核查目标", "Current Inspect Target")}</span>
                     <span class="badge">{pixelWorldReadableLocationLabel(selectedFocusLocation(), selectedFocusLocation().id, core.isLocaleZh(locale()))}</span>
                     <span class="badge">{selectedFocusLocation().marker_role === "primary_hub" ? tr(locale(), "核心枢纽", "Primary Hub") : tr(locale(), "前哨锚点", "Outpost Hub")}</span>
@@ -317,7 +317,7 @@ export function PixelWorldFocusCommandSurface(props) {
               : isFocusBeaconOrCrisis()
                 ? (
                   <div class="stack" data-testid="focus-command-beacon-crisis-surface">
-                    <div class="badge-row">
+                    <div class="badge-row sr-only">
                       <span class="badge badge--accent">{tr(locale(), "当前核查目标", "Current Inspect Target")}</span>
                       <span class="badge">{pixelWorldSelectedEntityLabel(props.renderState?.() || core.entityCollections?.() || {}, activeSelection(), core.isLocaleZh(locale()))}</span>
                     </div>
@@ -337,8 +337,8 @@ export function PixelWorldFocusCommandSurface(props) {
                 : <div class="empty">{tr(locale(), "先选中一个行动体，才能在电影视图里直接下指令。", "Select an agent to issue direct commands in Cinematic View.")}</div>
         }
       >
-        <div class="badge-row">
-          <span class="badge badge--accent">{tr(locale(), "当前交互目标", "Current Target")}</span>
+        <div class="badge-row focus-command-status-pills">
+          <span class="badge badge--accent sr-only">{tr(locale(), "当前交互目标", "Current Target")}</span>
           <Show when={bindingBadgeLabel()}>
             <span class="badge" title={binding()?.playerId ? `boundPlayer=${binding().playerId}` : undefined}>{bindingBadgeLabel()}</span>
           </Show>
@@ -346,11 +346,10 @@ export function PixelWorldFocusCommandSurface(props) {
             {chatCapability().enabled ? tr(locale(), "聊天可用", "Chat Ready") : tr(locale(), "聊天受限", "Chat Limited")}
           </span>
         </div>
-        <div class="pixel-world-focus-command-tray" data-chat-ready={chatControlsEnabled() ? "true" : "false"}>
+        <div class="pixel-world-focus-command-tray pixel-world-focus-command-tray--compact" data-chat-ready={chatControlsEnabled() ? "true" : "false"}>
           <div class="pixel-world-focus-command-chip pixel-world-focus-command-chip--target">
             <span>{tr(locale(), "目标", "Target")}</span>
             <strong>{agentName()}</strong>
-            <em>{tr(locale(), "可交互行动体", "Interactive agent")}</em>
           </div>
           <div class="pixel-world-focus-command-chip pixel-world-focus-command-chip--blocker" data-blocker-present={blockerLabel() !== tr(locale(), "无阻塞", "No blocker") ? "true" : "false"}>
             <span>{tr(locale(), "阻塞", "Blocker")}</span>
@@ -360,7 +359,7 @@ export function PixelWorldFocusCommandSurface(props) {
             <span>{tr(locale(), "回执", "Receipt")}</span>
             <strong>{receiptLabel()}</strong>
           </div>
-          <div class="pixel-world-focus-command-chip pixel-world-focus-command-chip--spatial" data-testid="focus-command-spatial-chip">
+          <div class="pixel-world-focus-command-chip pixel-world-focus-command-chip--spatial sr-only" data-testid="focus-command-spatial-chip">
             <span>{tr(locale(), "所在位置", "Location")}</span>
             <strong>{agentSpatialSummary().locationLabel}</strong>
             <Show when={agentSpatialSummary().coordsLabel}>
@@ -368,64 +367,13 @@ export function PixelWorldFocusCommandSurface(props) {
             </Show>
           </div>
         </div>
-        <AgentTacticalLoadoutCard
-          agentId={agentId}
-          locale={locale}
-          onSelectTarget={selectFocusTarget}
-          onViewMap={props.onCloseDrawer}
-        />
-        <Show when={(() => {
-          const rec = resolveAgentServiceRecordView(core.state.snapshot?.player_gameplay, locale());
-          return rec && (!rec.agentId || rec.agentId === agentId()) ? rec : null;
-        })()}>
-          {(rec) => (
-            <div class="stack stack--compact">
-              <AgentServiceRecordBadges view={rec()} locale={locale()} showSignature={true} />
-              <AgentCallsignEditor
-                core={core}
-                agentId={agentId()}
-                currentCallsign={core.state.snapshot?.player_gameplay?.agent_service_record?.visible_custom_callsign || ""}
-                locale={locale()}
-              />
-            </div>
-          )}
-        </Show>
-        <NextDispatchCliffhangerBar view={resolveCliffhangerView(core.state.snapshot?.player_gameplay, locale())} locale={locale()} />
-        <SubsurfaceDiscoverySurface
-          core={core}
-          agentId={agentId()}
-          locale={locale()}
-          onLocateSite={(siteId) => selectFocusTarget({ kind: "location", id: siteId })}
-        />
-        <Show when={(() => {
-          const gp = core.state.snapshot?.player_gameplay;
-          const hv = resolveHarvestUnpackView(gp, locale());
-          const dv = resolveOutcomeDispatchView(gp, locale());
-          return hv || dv ? { hv, dv, sr: resolveAgentServiceRecordView(gp, locale()) } : null;
-        })()}>
-          {(flywheel) => (
-            <div class="pixel-world-focus-flywheel-cards" data-testid="focus-command-flywheel-cards">
-              <HarvestUnpackHeader view={flywheel().hv} locale={locale()} />
-              <OutcomeDispatchCard view={flywheel().dv} serviceRecord={flywheel().sr} locale={locale()} />
-            </div>
-          )}
-        </Show>
         <Show when={!chatCapability().enabled}>
           <div class="empty">{chatCapability().reason}</div>
         </Show>
-        <div class="panel panel--nested">
-          <div class="panel__header">
-            <div class="stack stack--compact">
-              <div class="panel__eyebrow">{tr(locale(), "指挥面板", "Command Surface")}</div>
-              <div class="panel__title">{tr(locale(), "行动体聊天", "Agent Chat")}</div>
-              <div class="panel__meta-copy">
-                {tr(
-                  locale(),
-                  "给当前目标发消息并读取反馈。",
-                  "Message the current target and read feedback.",
-                )}
-              </div>
-            </div>
+        <div class="panel panel--nested focus-command-chat-card">
+          <div class="panel__header sr-only">
+            <div class="panel__eyebrow">{tr(locale(), "指挥面板", "Command Surface")}</div>
+            <div class="panel__title">{tr(locale(), "行动体聊天", "Agent Chat")}</div>
           </div>
           <div class="panel__body stack">
             <div class="field">
@@ -468,7 +416,7 @@ export function PixelWorldFocusCommandSurface(props) {
                   </For>
                 </div>
               </Show>
-              <label for="agent-chat-message">{tr(locale(), "消息", "Message")}</label>
+              <label for="agent-chat-message" class="sr-only">{tr(locale(), "消息", "Message")}</label>
               <textarea
                 id="agent-chat-message"
                 rows="2"
@@ -511,7 +459,7 @@ export function PixelWorldFocusCommandSurface(props) {
             </div>
             <Show
               when={chatFeedback()}
-              fallback={<div class="empty pixel-world-focus-chat-feedback-empty">{tr(locale(), "还没有聊天反馈。", "No chat feedback yet.")}</div>}
+              fallback={<div class="empty pixel-world-focus-chat-feedback-empty sr-only">{tr(locale(), "还没有聊天反馈。", "No chat feedback yet.")}</div>}
             >
               {(feedback) => (
                 <div class="feedback-card">
@@ -529,10 +477,10 @@ export function PixelWorldFocusCommandSurface(props) {
                 </div>
               )}
             </Show>
-            <div>
-              <div class="panel__title panel__title--spaced">{tr(locale(), "消息流", "Message Flow")}</div>
-              <div class="event-list">
-                <Show when={chatHistory().length > 0} fallback={<div class="empty">{tr(locale(), "这个行动体还没有聊天历史。", "No chat history for this agent yet.")}</div>}>
+            <Show when={chatHistory().length > 0} fallback={<div class="sr-only">{tr(locale(), "这个行动体还没有聊天历史。", "No chat history for this agent yet.")}</div>}>
+              <div>
+                <div class="panel__title panel__title--spaced">{tr(locale(), "消息流", "Message Flow")}</div>
+                <div class="event-list">
                   <For each={chatHistory()}>
                     {(entry) => (
                       <div class={chatEntryCardClass(entry)}>
@@ -545,11 +493,63 @@ export function PixelWorldFocusCommandSurface(props) {
                       </div>
                     )}
                   </For>
-                </Show>
+                </div>
               </div>
-            </div>
+            </Show>
           </div>
         </div>
+        <AgentTacticalLoadoutCard
+          agentId={agentId}
+          locale={locale}
+          onSelectTarget={selectFocusTarget}
+          onViewMap={props.onCloseDrawer}
+        />
+        <Show when={(() => {
+          const rec = resolveAgentServiceRecordView(core.state.snapshot?.player_gameplay, locale());
+          return rec && (!rec.agentId || rec.agentId === agentId()) ? rec : null;
+        })()}>
+          {(rec) => {
+            const callsign = () => core.state.snapshot?.player_gameplay?.agent_service_record?.visible_custom_callsign || "";
+            return (
+              <div class="stack stack--compact">
+                <AgentServiceRecordBadges view={rec()} locale={locale()} showSignature={true} />
+                <details class="diagnostic focus-callsign-disclosure" data-testid="focus-callsign-disclosure">
+                  <summary>
+                    {callsign()
+                      ? tr(locale(), `呼号设置 · 当前「${callsign()}」`, `Callsign settings · ${callsign()}`)
+                      : tr(locale(), "呼号设置", "Callsign settings")}
+                  </summary>
+                  <AgentCallsignEditor
+                    core={core}
+                    agentId={agentId()}
+                    currentCallsign={callsign()}
+                    locale={locale()}
+                  />
+                </details>
+              </div>
+            );
+          }}
+        </Show>
+        <NextDispatchCliffhangerBar view={resolveCliffhangerView(core.state.snapshot?.player_gameplay, locale())} locale={locale()} />
+        <SubsurfaceDiscoverySurface
+          core={core}
+          agentId={agentId()}
+          locale={locale()}
+          onLocateSite={(siteId) => selectFocusTarget({ kind: "location", id: siteId })}
+        />
+        <Show when={(() => {
+          const gp = core.state.snapshot?.player_gameplay;
+          const hv = resolveHarvestUnpackView(gp, locale());
+          const dv = resolveOutcomeDispatchView(gp, locale());
+          return hv || dv ? { hv, dv, sr: resolveAgentServiceRecordView(gp, locale()) } : null;
+        })()}>
+          {(flywheel) => (
+            <div class="pixel-world-focus-flywheel-cards" data-testid="focus-command-flywheel-cards">
+              <HarvestUnpackHeader view={flywheel().hv} locale={locale()} />
+              <OutcomeDispatchCard view={flywheel().dv} serviceRecord={flywheel().sr} locale={locale()} />
+            </div>
+          )}
+        </Show>
       </Show>
     </div>
   );

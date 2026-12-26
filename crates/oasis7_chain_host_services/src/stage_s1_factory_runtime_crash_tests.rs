@@ -10,16 +10,39 @@ const MAX: usize = 8 << 20;
 
 #[test]
 fn indexed_group_survives_sigkill_before_host_reply() {
-    exercise_indexed("indexed_group_survives_sigkill_before_host_reply", false);
+    exercise_indexed(
+        "indexed_group_survives_sigkill_before_host_reply",
+        false,
+        false,
+    );
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn indexed_group_retries_over_tls_after_sigkill() {
-    exercise_indexed("indexed_group_retries_over_tls_after_sigkill", true);
+    exercise_indexed("indexed_group_retries_over_tls_after_sigkill", true, false);
 }
 
-fn exercise_indexed(name: &str, tls: bool) {
+#[cfg(target_os = "linux")]
+#[test]
+fn indexed_archive_replays_signed_history_after_sigkill_and_three_checkpoints() {
+    exercise_indexed(
+        "indexed_archive_replays_signed_history_after_sigkill_and_three_checkpoints",
+        true,
+        true,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn indexed_archive_requires_the_previous_namespace_before_advancing() {
+    let dir =
+        CaseDirectory(std::env::temp_dir().join(format!("o7-archive-pin-{}", std::process::id())));
+    fs::create_dir(&dir.0).unwrap();
+    run(&dir.0, ChildMode::Commit, false, true);
+}
+
+fn exercise_indexed(name: &str, tls: bool, archive: bool) {
     if let Some(mode) = std::env::var_os(MODE) {
         return run(
             &PathBuf::from(std::env::var_os(DIRECTORY).unwrap()),
@@ -27,9 +50,13 @@ fn exercise_indexed(name: &str, tls: bool) {
                 Some("commit") => ChildMode::Commit,
                 Some("recover") => ChildMode::Recover,
                 Some("reopen-mixed") => ChildMode::ReopenMixed,
+                Some("checkpoint") => ChildMode::Checkpoint,
+                Some("reject") => ChildMode::Reject,
+                Some("retry") => ChildMode::Retry,
                 _ => panic!("unknown indexed factory child mode"),
             },
             tls,
+            archive,
         );
     }
     let nonce = SystemTime::now()
@@ -54,6 +81,29 @@ fn exercise_indexed(name: &str, tls: bool) {
     if tls {
         tls_crash::exercise_paged(&dir.0, spawn);
         let wal = dir.0.join(WRITER_DIRECTORY).join("wal");
+        if archive {
+            // The signed tail was recovered from cold history and then
+            // extended on the new writer. Seal the three live frames too.
+            assert!(!wal.join("wal_00000000000000000001.seg").exists());
+            assert!(!wal.join("wal_00000000000000000002.seg").exists());
+            assert!(wal.join("wal_00000000000000000003.seg").is_file());
+            let latest = wal.parent().unwrap().join("LATEST_CHECKPOINT");
+            let old_head = fs::read(&latest).unwrap();
+            let raw = fs::read(wal.join("wal_00000000000000000003.seg")).unwrap();
+            let mut checkpoint = spawn("checkpoint");
+            assert!(checkpoint.0.wait().unwrap().success());
+            assert!(!wal.join("wal_00000000000000000003.seg").exists());
+            assert!(wal.join("wal_00000000000000000004.seg").is_file());
+            // Recreate a kill between the two projection renames.
+            // The previous committed inventory must drive the exact retry.
+            let finished = wal_bytes(&wal);
+            fs::write(&latest, old_head).unwrap();
+            fs::write(wal.join("wal_00000000000000000003.seg"), raw).unwrap();
+            fs::copy(dir.0.join("sealed-inventory"), wal.join("INVENTORY")).unwrap();
+            let mut retry = spawn("retry");
+            assert!(retry.0.wait().unwrap().success());
+            assert_eq!(wal_bytes(&wal), finished);
+        }
         let before = wal_bytes(&wal);
         let (recovered_pid, _) = mixed_checkpoint(&dir.0);
         let first_pid =
@@ -75,6 +125,47 @@ fn exercise_indexed(name: &str, tls: bool) {
             wal_bytes(&wal),
             "read-only recovery changed the WAL"
         );
+        if archive {
+            // A pinned namespace cannot stand in for missing originals,
+            // and a valid WAL cannot hide a missing checkpoint.
+            let parent = wal.parent().unwrap();
+            let head = fs::read(parent.join("ARCHIVE_HEAD")).unwrap();
+            let pins = parent.join("archive/pin_scopes/archive");
+            for path in [
+                pins.join("namespace-5.json"),
+                pins.join(format!(
+                    "{}.json",
+                    fs::read_to_string(dir.0.join("first-cold-cid")).unwrap()
+                )),
+                pins.join(format!("{}.json", hex::encode(&head[52..84]))),
+                parent.join("LATEST_CHECKPOINT"),
+            ] {
+                let hidden = parent.join("unavailable");
+                fs::rename(&path, &hidden).unwrap();
+                let mut rejected = spawn("reject");
+                assert!(rejected.0.wait().unwrap().success());
+                assert_eq!(before, wal_bytes(&wal));
+                if path.ends_with("LATEST_CHECKPOINT") {
+                    // A rejected trial must not have repaired an unrelated
+                    // torn active tail before discovering the missing head.
+                    use std::io::Write;
+                    let tail = wal.join("wal_00000000000000000004.seg");
+                    let original = fs::read(&tail).unwrap();
+                    fs::OpenOptions::new()
+                        .append(true)
+                        .open(&tail)
+                        .unwrap()
+                        .write_all(&[0])
+                        .unwrap();
+                    let torn = wal_bytes(&wal);
+                    let mut rejected = spawn("reject");
+                    assert!(rejected.0.wait().unwrap().success());
+                    assert_eq!(wal_bytes(&wal), torn);
+                    fs::write(tail, original).unwrap();
+                }
+                fs::rename(hidden, path).unwrap();
+            }
+        }
         return;
     }
     {
@@ -114,9 +205,12 @@ enum ChildMode {
     Commit,
     Recover,
     ReopenMixed,
+    Checkpoint,
+    Reject,
+    Retry,
 }
 
-fn run(dir: &Path, mode: ChildMode, _tls: bool) {
+fn run(dir: &Path, mode: ChildMode, _tls: bool, archive: bool) {
     let commit = mode == ChildMode::Commit;
     let snapshot = dir.join("genesis");
     let journal = dir.join("journal");
@@ -239,33 +333,84 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
         },
         cancelled: &cancelled,
     };
-    let frame_budget = match mode {
-        // Reopen, prove the retained assets from every original, then
-        // answer a historical authority request.
-        ChildMode::ReopenMixed => 8 + 5,
-        _ if _tls => 32 + 18,
-        _ => 32,
+    let frame_budget = if archive {
+        128
+    } else {
+        match mode {
+            // Reopen, prove the retained assets from every original, then
+            // answer a historical authority request.
+            ChildMode::ReopenMixed => 8 + 5,
+            _ if _tls => 32 + 18,
+            _ => 32,
+        }
     };
     let mut work = AnchorRecoveryWork {
-        metadata_ops: 4096,
+        metadata_ops: if archive { 32_768 } else { 4096 },
         // The TLS tail may scan 4 + 4 + 5 + 5 more committed frames for
         // registration redelivery, resume, revocation redelivery, and the
         // historical registration read after revocation.
         frames: frame_budget,
-        bytes: 32 << 20,
+        bytes: if archive { 256 << 20 } else { 32 << 20 },
     };
+    if mode == ChildMode::Reject {
+        assert!(
+            FactoryHost::recover(&wal, &lock, world, pages, &mut work, profile, &mut ctx).is_err()
+        );
+        return;
+    }
     let mut host = if commit {
         FactoryHost::create(&wal, &lock, world, pages, &mut ctx).unwrap()
     } else {
         let host =
             FactoryHost::recover(&wal, &lock, world, pages, &mut work, profile, &mut ctx).unwrap();
+        #[cfg(target_os = "linux")]
+        if mode == ChildMode::Retry {
+            assert_eq!(
+                host.owner
+                    .writer
+                    .archive_selection()
+                    .unwrap()
+                    .checkpoint_tick(),
+                5
+            );
+            return;
+        }
         assert_eq!(
             frame_budget - work.frames,
-            if mode == ChildMode::ReopenMixed { 5 } else { 2 },
+            if matches!(mode, ChildMode::ReopenMixed | ChildMode::Checkpoint) {
+                5
+            } else {
+                2
+            },
             "one recovery pass over the physical frames"
         );
         host
     };
+    #[cfg(target_os = "linux")]
+    if mode == ChildMode::Checkpoint {
+        use oasis7_runtime::stage_s1::local_archive;
+        let binding = host.owner.checkpoint_binding();
+        let fence = host.reborrow_fence();
+        host.owner
+            .writer
+            .seal_at_checkpoint(binding.tick, binding.ledger, &mut work, fence)
+            .unwrap();
+        fs::copy(wal.join("INVENTORY"), dir.join("sealed-inventory")).unwrap();
+        host.checkpoint_local(&mut work, limits, &mut ctx).unwrap();
+        let selected = host.owner.writer.archive_selection().unwrap();
+        assert_eq!(selected.retired_up_to_index(), 3);
+        assert_eq!(selected.checkpoint_tick(), 5);
+        let store = local_archive::archive_store(&wal, false).unwrap();
+        let manifest =
+            local_archive::retained_manifest(&store, binding.scope, selected, &memory, &mut work)
+                .unwrap();
+        fs::write(
+            dir.join("first-cold-cid"),
+            hex::encode(manifest.segments()[0].bundle.cid),
+        )
+        .unwrap();
+        return;
+    }
     #[cfg(target_os = "linux")]
     if mode == ChildMode::ReopenMixed {
         assert!(_tls);
@@ -358,6 +503,10 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
             .unwrap();
         assert_eq!(setup[0].outcome_code, 1);
         #[cfg(target_os = "linux")]
+        if archive {
+            host.checkpoint_local(&mut work, limits, &mut ctx).unwrap();
+        }
+        #[cfg(target_os = "linux")]
         let first_cut = _tls.then(|| writer_cut(&mut host, &mut ctx));
         let receipts = host
             .commit(&[], &wires, &scope, profile(), &mut ctx)
@@ -367,6 +516,25 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
         for (i, r) in receipts.iter().enumerate() {
             assert_eq!(r.client_seq.get(), i as u64 + 2);
             assert_eq!(r.commit_tick.get(), 2);
+        }
+        #[cfg(target_os = "linux")]
+        if archive && !_tls {
+            let name = root.join("archive/pin_scopes/archive/namespace-0.json");
+            let heads =
+                || ["ARCHIVE_HEAD", "LATEST_CHECKPOINT"].map(|n| fs::read(root.join(n)).unwrap());
+            let current = heads();
+            let segment = wal.join("wal_00000000000000000002.seg");
+            let raw = fs::read(&segment).unwrap();
+            fs::rename(name, dir.join("missing-genesis")).unwrap();
+            assert!(host.checkpoint_local(&mut work, limits, &mut ctx).is_err());
+            assert!(host.owner.writer.is_poisoned());
+            assert_eq!(heads(), current);
+            assert_eq!(fs::read(segment).unwrap(), raw);
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if archive {
+            host.checkpoint_local(&mut work, limits, &mut ctx).unwrap();
         }
         #[cfg(target_os = "linux")]
         if _tls {
@@ -531,7 +699,7 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     let revoked = revocation.encode();
     let memory = ctx.memory_budget().clone();
     let mut work = AnchorRecoveryWork {
-        metadata_ops: 256,
+        metadata_ops: 1024,
         frames: 8,
         bytes: 32 << 20,
     };
@@ -573,12 +741,16 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     let mut final_ledger = None;
     let mut height = 0;
     let expected_root = ctx.root_digest(host.runtime.roots()).unwrap();
+    use oasis7_runtime::stage_s1::FactoryHistory;
+    let fence = host.reborrow_fence();
     host.owner
         .writer
-        .scan_committed_linked(
+        .qualify_intent_append(host.reborrow_fence(), |_, _| Ok(()))
+        .unwrap()
+        .scan_factory_history(
             &memory,
             &mut work,
-            host.reborrow_fence(),
+            fence,
             |frame, parent_ledger| {
                 height += 1;
                 assert_eq!(frame.tick, height);

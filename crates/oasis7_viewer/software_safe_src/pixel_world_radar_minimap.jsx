@@ -938,9 +938,9 @@ export function PixelWorldTacticalRadar(props) {
                 </span>
               );
             })()}
-            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
+            <span class="sr-only">{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
             <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{tr(props.locale(), `${rs().agents?.length || 0} 行动体`, `${rs().agents?.length || 0} agents`)}</span>
-            <span class={Boolean(props.focusMode?.() ?? isCinematicFocusModeActive(rs())) ? undefined : "sr-only"}>{tr(props.locale(), `${rs().links?.length || 0} 路线`, `${rs().links?.length || 0} routes`)}</span>
+            <span class="sr-only">{tr(props.locale(), `${rs().links?.length || 0} 路线`, `${rs().links?.length || 0} routes`)}</span>
             <span>{tr(props.locale(), `${rs().fragment_terrain?.length || 0} 矿脉`, `${rs().fragment_terrain?.length || 0} ores`)}</span>
           </div>
         </Show>
@@ -970,12 +970,12 @@ export function PixelWorldFocusRail(props) {
         </Show>
         <Show when={activeAgent()}>
           <div class="pixel-world-focus-rail__item">
-            <span>{tr(props.locale(), "Agent", "Agent")}</span>
+            <span>{tr(props.locale(), "行动体", "Agent")}</span>
             <strong>{activeAgentName()}</strong>
           </div>
         </Show>
         <Show when={selected()}>
-          <div class="pixel-world-focus-rail__item">
+          <div class={`pixel-world-focus-rail__item${selected()?.kind === "agent" && selected()?.id === activeAgent() ? " sr-only" : ""}`}>
             <span>{tr(props.locale(), "选中", "Selected")}</span>
             <strong>{selectedName()}</strong>
           </div>
@@ -1020,16 +1020,16 @@ export function PixelWorldFocusMinimapCard(props) {
           />
         </div>
         <div class="pixel-world-focus-minimap__route" data-routes={props.renderState().links.length} />
-        <div class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--target">
+        <div class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--target sr-only">
           <span>{tr(props.locale(), "目标", "Target")}</span>
           <strong>{surface().next_action.label}</strong>
         </div>
-        <div class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--agent">
-          <span>{tr(props.locale(), "Agent", "Agent")}</span>
+        <div class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--agent sr-only">
+          <span>{tr(props.locale(), "行动体", "Agent")}</span>
           <strong>{activeAgent() ? activeAgentName() : tr(props.locale(), "待分配", "Unassigned")}</strong>
         </div>
         <Show when={selected()}>
-          <div class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--selected" data-selected="true">
+          <div class={`pixel-world-focus-minimap__node pixel-world-focus-minimap__node--selected${selected()?.kind === "agent" && selected()?.id === activeAgent() ? " sr-only" : ""}`} data-selected="true">
             <span>{tr(props.locale(), "选中", "Selected")}</span>
             <strong>{selectedName()}</strong>
           </div>
