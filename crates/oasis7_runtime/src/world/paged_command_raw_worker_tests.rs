@@ -125,7 +125,15 @@ fn raw_command_real_linux_worker_matches_the_original_command_frame() {
     let mut legacy = owner(world.clone(), &p);
     let mut raw = owner(world, &p);
     let address = std::ptr::from_ref(&*raw.state().world);
-    let mut oracle = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
+    // This positive parity oracle compares deterministic execution, not host
+    // JIT/runner latency. The raw worker below retains its real wall deadline.
+    let mut oracle = WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig {
+        max_fuel: 10_000_000,
+        max_mem_bytes: 64 << 20,
+        max_output_bytes: 4 << 20,
+        ..WasmExecutorConfig::default()
+    })
+    .unwrap();
     let command_limits = PagedCommandLimits {
         maximum_grant_owned_bytes: 1 << 20,
         maximum_effect_original_bytes: 1 << 20,
