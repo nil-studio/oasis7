@@ -43,13 +43,19 @@ pub(super) fn try_send_command(
         })
 }
 
+pub(super) fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 pub(super) fn push_bounded_clone<T: Clone>(
     values: &Arc<Mutex<Vec<T>>>,
     value: T,
     max_len: usize,
-    lock_label: &str,
+    _lock_label: &str,
 ) {
-    let mut guard = values.lock().expect(lock_label);
+    let mut guard = lock_unpoisoned(values);
     push_bounded_vec(&mut guard, value, max_len);
 }
 
@@ -280,5 +286,35 @@ mod tests {
         ));
         assert!(!recent_values_at_ms.contains_key("stale"));
         assert!(recent_values_at_ms.contains_key("fresh"));
+    }
+
+    #[test]
+    fn lock_unpoisoned_recovers_bounded_log_and_reachability_snapshot_after_poison() {
+        let values = Arc::new(Mutex::new(vec!["initial".to_string()]));
+        let poisoned_values = Arc::clone(&values);
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoned_values.lock().expect("lock before panic");
+            panic!("simulated telemetry panic");
+        })
+        .join();
+        assert!(values.is_poisoned());
+        push_bounded_clone(&values, "recovered".to_string(), 4, "lock errors");
+        assert_eq!(
+            lock_unpoisoned(&values).as_slice(),
+            &["initial".to_string(), "recovered".to_string()]
+        );
+
+        let reachability = Arc::new(Mutex::new(
+            super::super::reachability::Libp2pReachabilitySnapshot::default(),
+        ));
+        let poisoned_reachability = Arc::clone(&reachability);
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoned_reachability.lock().expect("lock before panic");
+            panic!("simulated reachability panic");
+        })
+        .join();
+        assert!(reachability.is_poisoned());
+        let snap = super::super::reachability::snapshot_clone(&reachability);
+        assert!(!snap.relay_reservation_active);
     }
 }

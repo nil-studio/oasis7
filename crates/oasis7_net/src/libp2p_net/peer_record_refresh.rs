@@ -23,7 +23,7 @@ pub(super) struct RecordRefreshSchedule {
 }
 impl RecordRefreshSchedule {
     pub(super) fn new(deadline: Instant, ttl_ms: i64, sample: u64) -> Self {
-        let lead_ms = (ttl_ms as u64 / 5).min(60_000);
+        let lead_ms = (u64::try_from(ttl_ms).unwrap_or(0) / 5).min(60_000);
         let jitter_ms = sample % (lead_ms / 2 + 1);
         let due = deadline
             .checked_sub(Duration::from_millis(lead_ms + jitter_ms))
@@ -120,6 +120,16 @@ mod tests {
             RecordRefreshSchedule::new(deadline, 3_600_000, 30_000).due,
             deadline - Duration::from_secs(90)
         );
+    }
+
+    #[test]
+    fn non_positive_ttl_schedules_refresh_at_deadline_without_underflow() {
+        let deadline = Instant::now() + Duration::from_secs(1_000);
+        for ttl_ms in [0, -1, -60_000, i64::MIN] {
+            let schedule = RecordRefreshSchedule::new(deadline, ttl_ms, 123_456);
+            assert_eq!(schedule.due, deadline);
+            assert_eq!(schedule.retry_not_before, deadline);
+        }
     }
 
     #[test]

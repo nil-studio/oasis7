@@ -6,6 +6,7 @@ use libp2p::multiaddr::Protocol;
 use libp2p::{Multiaddr, PeerId};
 
 use super::transport_paths::{TransportPath, TransportPathKind};
+use super::utils::lock_unpoisoned;
 
 pub use oasis7_net_core::diagnostics::{
     Libp2pReachabilitySnapshot, LiveAutoNatStatus, LiveHolePunchState, LivePublicPortReachability,
@@ -15,11 +16,11 @@ pub use oasis7_net_core::diagnostics::{
 pub(super) fn snapshot_clone(
     shared: &Arc<Mutex<Libp2pReachabilitySnapshot>>,
 ) -> Libp2pReachabilitySnapshot {
-    shared.lock().expect("lock reachability snapshot").clone()
+    lock_unpoisoned(shared).clone()
 }
 
 pub(super) fn note_relay_reservation_accepted(shared: &Arc<Mutex<Libp2pReachabilitySnapshot>>) {
-    let mut snapshot = shared.lock().expect("lock reachability snapshot");
+    let mut snapshot = lock_unpoisoned(shared);
     snapshot.relay_reservation_active = true;
     let preferred = preferred_transport_kind(&snapshot);
     note_selected_transport_kind(&mut snapshot, preferred);
@@ -29,7 +30,7 @@ pub(super) fn sync_relay_reservation_from_listening_addrs(
     shared: &Arc<Mutex<Libp2pReachabilitySnapshot>>,
     listening_addrs: &[Multiaddr],
 ) {
-    let mut snapshot = shared.lock().expect("lock reachability snapshot");
+    let mut snapshot = lock_unpoisoned(shared);
     snapshot.relay_reservation_active = listening_addrs.iter().any(is_relay_addr);
     let preferred = preferred_transport_kind(&snapshot);
     note_selected_transport_kind(&mut snapshot, preferred);
@@ -39,7 +40,7 @@ pub(super) fn note_hole_punch_result(
     shared: &Arc<Mutex<Libp2pReachabilitySnapshot>>,
     success: bool,
 ) {
-    let mut snapshot = shared.lock().expect("lock reachability snapshot");
+    let mut snapshot = lock_unpoisoned(shared);
     if success {
         snapshot.hole_punch_state = LiveHolePunchState::Viable;
         note_selected_transport_kind(&mut snapshot, Some(LiveTransportKind::HolePunched));
@@ -51,7 +52,7 @@ pub(super) fn note_autonat_status(
     status: LiveAutoNatStatus,
     observed_public_addr: Option<&Multiaddr>,
 ) {
-    let mut snapshot = shared.lock().expect("lock reachability snapshot");
+    let mut snapshot = lock_unpoisoned(shared);
     snapshot.autonat_status = status;
     snapshot.observed_public_addr = observed_public_addr.map(ToString::to_string);
     recompute_public_port_reachability(&mut snapshot);
@@ -64,7 +65,7 @@ pub(super) fn note_external_addr_confirmed(
     if !is_public_direct_addr(address) {
         return;
     }
-    let mut snapshot = shared.lock().expect("lock reachability snapshot");
+    let mut snapshot = lock_unpoisoned(shared);
     let label = address.to_string();
     if !snapshot.confirmed_external_direct_addrs.contains(&label) {
         snapshot.confirmed_external_direct_addrs.push(label);
@@ -77,7 +78,7 @@ pub(super) fn note_external_addr_expired(
     shared: &Arc<Mutex<Libp2pReachabilitySnapshot>>,
     address: &Multiaddr,
 ) {
-    let mut snapshot = shared.lock().expect("lock reachability snapshot");
+    let mut snapshot = lock_unpoisoned(shared);
     let label = address.to_string();
     snapshot
         .confirmed_external_direct_addrs
@@ -89,7 +90,7 @@ pub(super) fn refresh_active_transport_snapshot(
     shared: &Arc<Mutex<Libp2pReachabilitySnapshot>>,
     active_transport_paths: &HashMap<PeerId, TransportPath>,
 ) {
-    let mut snapshot = shared.lock().expect("lock reachability snapshot");
+    let mut snapshot = lock_unpoisoned(shared);
     snapshot.active_direct_path_count = 0;
     snapshot.active_hole_punch_path_count = 0;
     snapshot.active_relay_path_count = 0;

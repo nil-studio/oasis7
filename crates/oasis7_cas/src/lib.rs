@@ -282,6 +282,16 @@ fn normalize_file_path(path: &str) -> Result<String, WorldError> {
             reason: "invalid file path: empty path".to_string(),
         });
     }
+    if path.contains('\0') {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: "invalid file path: NUL byte not allowed".to_string(),
+        });
+    }
+    if path.contains('\\') {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!("invalid file path: backslash separator not allowed ({path})"),
+        });
+    }
     let raw_path = Path::new(path);
     if raw_path.is_absolute() {
         return Err(WorldError::DistributedValidationFailed {

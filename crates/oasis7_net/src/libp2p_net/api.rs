@@ -28,6 +28,7 @@ use super::{
 
 use super::resource_budget::ActiveResourceBudget;
 use super::traffic_metrics::SharedLibp2pTrafficMetrics;
+use super::utils::lock_unpoisoned;
 use super::wire_bytes::SharedLibp2pWireByteCounters;
 
 #[derive(Clone)]
@@ -153,7 +154,7 @@ impl Libp2pNetwork {
     }
 
     pub fn published(&self) -> Vec<NetworkMessage> {
-        self.published.lock().expect("lock published").clone()
+        lock_unpoisoned(&self.published).clone()
     }
 
     pub fn dial(&self, addr: Multiaddr) -> Result<(), WorldError> {
@@ -161,35 +162,27 @@ impl Libp2pNetwork {
     }
 
     pub fn listening_addrs(&self) -> Vec<Multiaddr> {
-        self.listening_addrs
-            .lock()
-            .expect("lock listening addrs")
-            .clone()
+        lock_unpoisoned(&self.listening_addrs).clone()
     }
 
     pub fn connected_peers(&self) -> Vec<PeerId> {
-        self.connected_peers
-            .lock()
-            .expect("lock connected peers")
+        lock_unpoisoned(&self.connected_peers)
             .iter()
             .cloned()
             .collect()
     }
 
     pub fn admissible_request_peers(&self) -> Vec<PeerId> {
-        let connected_peers: Vec<PeerId> = self
-            .connected_peers
-            .lock()
-            .expect("lock connected peers")
+        let connected_peers: Vec<PeerId> = lock_unpoisoned(&self.connected_peers)
             .iter()
             .copied()
             .collect();
-        let peer_healths = self.peer_healths.lock().expect("lock peer healths");
+        let peer_healths = lock_unpoisoned(&self.peer_healths);
         connected_or_active_transport_peers_from_healths(connected_peers, &peer_healths)
     }
 
     pub fn debug_errors(&self) -> Vec<String> {
-        self.errors.lock().expect("lock errors").clone()
+        lock_unpoisoned(&self.errors).clone()
     }
 
     pub fn request_to_peer(
@@ -334,18 +327,14 @@ impl Libp2pNetwork {
     }
 
     pub fn debug_peer_healths(&self) -> Vec<PeerManagerPeerHealth> {
-        self.peer_healths
-            .lock()
-            .expect("lock peer healths")
+        lock_unpoisoned(&self.peer_healths)
             .values()
             .cloned()
             .collect()
     }
 
     pub fn debug_peer_block_artifacts(&self) -> Vec<PeerManagerBlockArtifact> {
-        self.peer_block_artifacts
-            .lock()
-            .expect("lock peer block artifacts")
+        lock_unpoisoned(&self.peer_block_artifacts)
             .values()
             .cloned()
             .collect()

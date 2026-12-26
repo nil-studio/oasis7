@@ -488,6 +488,10 @@ impl Worker {
         {
             return Ok(());
         }
+        let max_entries = remaining_history_request_capacity(self.checkpoint.state.history.len());
+        if max_entries == 0 {
+            return Ok(());
+        }
         let Some(network) = &self.selected.network else {
             return Ok(());
         };
@@ -505,11 +509,8 @@ impl Worker {
             nonce: hex::encode(nonce),
             after_height: self.schedule.height().saturating_sub(1),
             after_header_id: self.schedule.parent_commit_ref().into(),
-            max_entries: (64 - self.checkpoint.state.history.len()) as u16,
+            max_entries,
         };
-        if request.max_entries == 0 {
-            return Ok(());
-        }
         let started_at = Instant::now();
         if network
             .transport
@@ -668,4 +669,10 @@ impl FetchBudget {
         *self.values.entry(key).or_default() += 1;
         true
     }
+}
+
+const MAX_HISTORY_REQUEST_ENTRIES: usize = 64;
+
+fn remaining_history_request_capacity(history_len: usize) -> u16 {
+    u16::try_from(MAX_HISTORY_REQUEST_ENTRIES.saturating_sub(history_len)).unwrap_or(0)
 }
