@@ -45,8 +45,7 @@ use std::{
 mod attempt_release_tests;
 #[path = "formal_live_protected_availability_tests.rs"]
 mod availability_tests;
-#[path = "formal_live_test_artifact_identity.rs"]
-pub(crate) mod common;
+pub(crate) use crate::formal_live_test_artifact_identity as common;
 #[path = "formal_live_protected_crash_tests.rs"]
 mod crash_tests;
 #[path = "formal_live_protected_durable_set_tests.rs"]

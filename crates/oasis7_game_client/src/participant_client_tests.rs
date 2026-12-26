@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::assert_non_empty_debug_err;
 use oasis7_client_storage::private_storage;
 use std::{io::Write, net::TcpListener, sync::OnceLock, thread};
 
@@ -86,7 +87,7 @@ fn owner_login_material_and_originals_are_separate_and_fail_closed() {
     let login = IdentityClient::initialize(&c.identity, PASSWORD).unwrap();
     let owner = ParticipantClient::initialize_owner(&c, PASSWORD).unwrap();
     assert_ne!(login, owner);
-    assert_participant_client_err(
+    assert_non_empty_debug_err(
         &ParticipantClient::initialize_owner(&c, PASSWORD),
         "ParticipantClient::initialize_owner(&c, PASSWORD)",
     );
@@ -99,12 +100,12 @@ fn owner_login_material_and_originals_are_separate_and_fail_closed() {
             .contains("fresh identity login")
     );
     drop(client);
-    assert_participant_client_err(
+    assert_non_empty_debug_err(
         &ParticipantClient::new(c.clone(), b"wrong synthetic password"),
         "ParticipantClient::new(c.clone(), b\"wrong synthetic password\")",
     );
     std::fs::remove_file(c.owner_state_directory.join("owner-control.encrypted-v1")).unwrap();
-    assert_participant_client_err(
+    assert_non_empty_debug_err(
         &ParticipantClient::new(c.clone(), PASSWORD),
         "ParticipantClient::new(c.clone(), PASSWORD)",
     );
@@ -315,7 +316,7 @@ fn lost_commit_reply_restarts_with_same_business_original_and_fresh_admission() 
         assert_eq!(owner_views, 3);
         assert_eq!(lookup_count, 2);
     });
-    assert_participant_client_err(
+    assert_non_empty_debug_err(
         &client.register("original-op", "login"),
         "client.register(\"original-op\", \"login\")",
     );
@@ -625,20 +626,4 @@ fn participant_nonsettled_progress_preserves_existing_pending_unknown_and_reject
         assert!(progress.agent_id.is_none());
     }
     assert_eq!(client.status("original").unwrap().state, "not_started");
-}
-
-fn assert_participant_client_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

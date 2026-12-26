@@ -7,6 +7,17 @@ type Writer = FormalWriter<Endpoint, Endpoint>;
 
 #[test]
 fn participant_node_writes_distinct_cuts_and_continues_after_restart() {
+    std::thread::Builder::new()
+        .name("participant-control-session-cuts".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(check_participant_node_writes_distinct_cuts_and_continues_after_restart)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[inline(never)]
+fn check_participant_node_writes_distinct_cuts_and_continues_after_restart() {
     let (root, hook, initial, proofs) = open_registered();
     let primary = endpoint(&initial, EndpointRole::Primary, false);
     let replica = endpoint(&initial, EndpointRole::Replica, false);
@@ -170,6 +181,17 @@ fn participant_node_writes_distinct_cuts_and_continues_after_restart() {
 
 #[test]
 fn participant_lost_decision_requires_reopen_and_exact_cached_candidate() {
+    std::thread::Builder::new()
+        .name("participant-control-session-reopen".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(check_participant_lost_decision_requires_reopen_and_exact_cached_candidate)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[inline(never)]
+fn check_participant_lost_decision_requires_reopen_and_exact_cached_candidate() {
     let (root, hook, anchor, proofs) = open_registered();
     drop(hook);
     let primary = endpoint(&anchor, EndpointRole::Primary, false);

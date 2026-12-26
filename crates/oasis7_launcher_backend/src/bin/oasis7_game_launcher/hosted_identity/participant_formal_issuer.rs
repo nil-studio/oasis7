@@ -229,23 +229,27 @@ impl IdentityService {
         // Keep both network calls outside the session/cursor transactions.
         self.store.transaction(current)?;
         let path = PARTICIPANT_OWNER_VIEW_PATH;
-        let primary: SignedServiceResponse<ParticipantOwnerControlResponseV1> = entry.post_formal(
-            &entry.trust.endpoint,
-            &entry.trust.service_public_key,
-            path,
-            request,
-        )?;
+        let owner_view_limit = if read_industry { 262_144 } else { 65_536 };
+        let primary: SignedServiceResponse<ParticipantOwnerControlResponseV1> = entry
+            .post_formal_bounded(
+                &entry.trust.endpoint,
+                &entry.trust.service_public_key,
+                path,
+                request,
+                owner_view_limit,
+            )?;
         primary
             .payload
             .validate_formal(request, anchor)
             .map_err(|_| unavailable())?;
         self.store.transaction(current)?;
         let independent: SignedServiceResponse<ParticipantOwnerControlResponseV1> = entry
-            .post_formal(
+            .post_formal_bounded(
                 &verifier.endpoint,
                 &verifier.service_public_key,
                 path,
                 request,
+                owner_view_limit,
             )?;
         if primary.payload != independent.payload {
             return Err(unavailable());
@@ -590,6 +594,17 @@ impl ParticipantEntry {
         path: &str,
         request: &Q,
     ) -> Result<SignedServiceResponse<T>, StoreError> {
+        self.post_formal_bounded(endpoint, service_key, path, request, 65_536)
+    }
+
+    fn post_formal_bounded<Q: Serialize, T: Serialize + serde::de::DeserializeOwned>(
+        &self,
+        endpoint: &str,
+        service_key: &str,
+        path: &str,
+        request: &Q,
+        max_bytes: usize,
+    ) -> Result<SignedServiceResponse<T>, StoreError> {
         let response = self
             .http
             .post(format!("{endpoint}{path}"))
@@ -601,10 +616,10 @@ impl ParticipantEntry {
         }
         let mut bytes = Vec::new();
         response
-            .take(65_537)
+            .take(max_bytes as u64 + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| unavailable())?;
-        if bytes.len() > 65_536 {
+        if bytes.len() > max_bytes {
             return Err(unavailable());
         }
         let raw: Value = parse_request(&bytes).map_err(|_| unavailable())?;

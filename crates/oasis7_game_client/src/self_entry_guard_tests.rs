@@ -3,6 +3,7 @@ use super::tests::{
     write_login_capabilities, write_login_options, write_world_response,
 };
 use super::*;
+use crate::test_support::assert_non_empty_debug_err;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::SigningKey;
 use oasis7_agent_api::{
@@ -403,7 +404,7 @@ fn cli_self_entry_self_goal_and_self_dir_parsing_and_non_escalation() {
     );
 
     // Both key aliases together must fail closed.
-    assert_self_entry_guard_err(
+    assert_non_empty_debug_err(
         &parse_self_entry_args(&[
             "self-entry".into(),
             "--endpoint".into(),
@@ -420,7 +421,7 @@ fn cli_self_entry_self_goal_and_self_dir_parsing_and_non_escalation() {
         "parse_self_entry_args(&[ \"self-entry\".into(), \"--endpoint\".into(), \"h...",
     );
     // Invalid starter value rejected.
-    assert_self_entry_guard_err(
+    assert_non_empty_debug_err(
         &parse_self_entry_args(&[
             "self-entry".into(),
             "--endpoint".into(),
@@ -445,7 +446,7 @@ fn cli_self_entry_self_goal_and_self_dir_parsing_and_non_escalation() {
     .unwrap();
     assert_eq!(dir, PathBuf::from("/tmp/self-state"));
     assert_eq!(goal.goal_text, "Expand ore logistics");
-    assert_self_entry_guard_err(
+    assert_non_empty_debug_err(
         &parse_self_goal_args(&["self-goal".into(), "--state-dir".into(), "/tmp/x".into()]),
         "parse_self_goal_args(&[\"self-goal\".into(), \"--state-dir\".into(), \"/tm...",
     );
@@ -839,20 +840,4 @@ fn verify_zero_unsettled_originals_allows_committed_prefix_settled_by_rejected_c
     verify_zero_unsettled_write_originals(&seeded.state, &seeded.seal, true)
         .expect("rejected Cognition action must settle its committed TaskProviderPrefix");
     server.join().unwrap();
-}
-
-fn assert_self_entry_guard_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

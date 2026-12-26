@@ -209,7 +209,7 @@ pub fn prepare_world_number_maps_genesis_v1<
                 source
                     .main_token_treasury_balances
                     .iter()
-                    .map(|(key, value)| (key.as_str(), u128::from(*value))),
+                    .map(|(key, value)| (key.as_str(), into_u128(*value))),
                 U128
             ),
             WorldNumberMapFieldV1::MainTokenClaimNonces => members!(
@@ -291,3 +291,7 @@ pub fn read_world_number_map_v1<
 #[path = "incremental_world_number_maps_overlay.rs"]
 mod overlay;
 pub use overlay::*;
+
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
+}

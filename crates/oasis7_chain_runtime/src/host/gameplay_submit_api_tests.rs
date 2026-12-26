@@ -31,7 +31,7 @@ fn gameplay_submit_test_guard() -> MutexGuard<'static, ()> {
 }
 
 use crate::submit_api_test_support::{
-    NoopExecutionHook, decode_http_json_response, tcp_stream_pair,
+    NoopExecutionHook, decode_http_json_response, tcp_stream_pair, wait_for_committed_height,
 };
 
 #[derive(Debug)]
@@ -180,29 +180,6 @@ fn signed_collect_data_submit(
     };
     request.auth = Some(proof);
     command
-}
-
-fn wait_for_committed_height(runtime: &Arc<Mutex<NodeRuntime>>, minimum_height: u64) {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(2) {
-        let height = runtime
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .snapshot()
-            .consensus
-            .committed_height;
-        if height >= minimum_height {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let height = runtime
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .snapshot()
-        .consensus
-        .committed_height;
-    panic!("timed out waiting for committed height >= {minimum_height}, got {height}");
 }
 
 fn wait_for_committed_action(calls: &Arc<Mutex<Vec<NodeExecutionCommitContext>>>) {

@@ -56,6 +56,14 @@ Preview 不验证、准入、激活、退役、锁定容量、创建 hold、排�
 
 每个旧工作、cutoff 与 successor handoff 各至多产生一个 disposition/result。重复 preview/submit、授权或状态事件乱序、重连、Agent retry、snapshot restore 与 replay 只能重读同一状态、blocker 与 receipt，不得复活 retired version、复制 sink/WIP/产出/delivery/hold release/`W`/reward、刷新容量顺位或重复 conversion。
 
+<a id="same-family-successor-window-continuity"></a>
+### 5.1 同族已验证后继配方的有界稳定窗口继承（目标设计，当前实现状态：未实现）
+
+在默认严格 profile、跨配方族转产（cross-family pivot）、工厂类型或终端用途改变，或目标版本尚未通过准入时，任何因果改变的后继候选仍一律从 `W = 0` 起算。为消除中后期玩家升级同族改进版工艺时“一旦升级即彻底清空辛苦积累的产线稳定度”的负向惩罚，在显式规则版本门控与配方族 profile 明确声明 `same_family_successor_continuity_bps = 5000`（旧 profile 缺省为 `0`）时，开放**受控同族后继 `50%` 稳定窗口继承**：
+
+- **严格准入条件**：仅当原配方处于 `active` 或 `retiring`、目标版本经 Product/M4 权威认证为同一 `recipe_family_id` 的直接已准入 `successor`、共址同一 `factory_id / factory_kind` 与相同 `terminal_purpose`，且玩家（或受权切流指令）显式确认一次受控 cutover 时生效。
+- **有界向下取整与防刷锁**：新建立的 parent-linked 后继候选初始稳定进度确定性设为 `W_new = floor(W_old * 5000 / 10000)`；每个原父工作链至多触发一次继承，在未完成至少一个真实新生产结算周期前连续二次切流固定归零（`W = 0`），杜绝通过反复切换版本刷取或洗白进度。旧版本的历史 receipt、队列顺位、容量预留、在途批次与已发奖励仍严格留在原身份，不随有界 `W_new` 迁移。
+
 ## 6. Parity、验收与非目标
 
 Viewer、pure API 与 Agent 必须同义表达 canonical lifecycle state、authority/blocker reason、scope、factory/input/path/power/terminal fit、五类旧工作、真实动作、保留/损失/占用、successor/cutoff、`W` 影响、`next_recheck` 与 progression effect。Agent 只能在授权 scope 内建议或请求确认，不能改变 state、扩大授权或替玩家迁移工作。

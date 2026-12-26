@@ -1,6 +1,7 @@
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::business::OriginHistoryProofPages;
 use super::*;
+use crate::submit_api_test_support::assert_non_empty_debug_err;
 use oasis7_distfs::controlled_authority::{LocalRequestIdentity, fencing::*, formal::*};
 #[cfg(unix)]
 use oasis7_world_service::formal_read::{
@@ -36,7 +37,7 @@ fn local_history_proofs_are_reverified_and_forks_cannot_reach_the_exact_target()
 
     let mut tampered = proof.clone();
     tampered.primary_complete.signature_hex = fixtures::h(72);
-    assert_formal_live_history_err(
+    assert_non_empty_debug_err(
         &advance_normal_history_proof(&origin, &tampered),
         "advance_normal_history_proof(&origin, &tampered)",
     );
@@ -47,7 +48,7 @@ fn local_history_proofs_are_reverified_and_forks_cannot_reach_the_exact_target()
     let fork = normal_execution_proof(origin.authority(), origin.head(), 73, [4, 5, 6]);
     let fork_cursor = advance_normal_history_proof(&origin, &fork).unwrap();
     assert_ne!(fork_cursor.head().head(), target.head().head());
-    assert_formal_live_history_err(
+    assert_non_empty_debug_err(
         &require_exact_history_target(&fork_cursor, &target),
         "require_exact_history_target(&fork_cursor, &target)",
     );
@@ -107,7 +108,7 @@ fn startup_cache_observer_runs_only_after_exact_proof_advances_anchor() {
             Ok(())
         },
     );
-    assert_formal_live_history_err(&rejected, "rejected");
+    assert_non_empty_debug_err(&rejected, "rejected");
     assert_eq!(observed_invalid, 0);
 }
 
@@ -651,7 +652,7 @@ fn external_and_cached_epoch_origins_replay_consecutive_recovery_chain_exactly()
     // A valid alternate record at the same position cannot satisfy the
     // recovery's exact sealed-cut binding.
     let fork = normal_execution_proof(origin.authority(), origin.head(), 83, [4, 5, 6]);
-    assert_formal_live_history_err(
+    assert_non_empty_debug_err(
         &replay_exact_origin_from(
             &origin,
             &read_anchor_ref(&e3),
@@ -803,20 +804,4 @@ fn valid_recovery_page_capacity_remains_history_unavailable() {
         matches!(rejected, Err(FormalReadError::HistoryUnavailable(_))),
         "{rejected:?}"
     );
-}
-
-fn assert_formal_live_history_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

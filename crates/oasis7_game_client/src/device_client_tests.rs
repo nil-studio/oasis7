@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::assert_non_empty_debug_err;
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
@@ -52,7 +53,7 @@ mod action_tests {
             ("configured", "smelter", "recipe.assembler.gear", 3),
             ("configured", "smelter", recipe, 4),
         ] {
-            assert_device_client_err(
+            assert_non_empty_debug_err(
                 &validate_cached_schedule_action(&original, agent, factory, recipe, batches),
                 "validate_cached_schedule_action(&original, agent, factory, recipe, ba...",
             );
@@ -66,11 +67,11 @@ mod action_tests {
             unreachable!()
         };
         logistics_route_ids.push("injected".into());
-        assert_device_client_err(
+        assert_non_empty_debug_err(
             &validate_cached_schedule_action(&changed, "configured", "smelter", recipe, 3),
             "validate_cached_schedule_action(&changed, \"configured\", \"smelter\"...",
         );
-        assert_device_client_err(
+        assert_non_empty_debug_err(
             &validate_cached_schedule_action(&transfer(), "configured", "smelter", recipe, 3),
             "validate_cached_schedule_action(&transfer(), \"configured\", \"smelte...",
         );
@@ -123,7 +124,7 @@ mod action_tests {
                 9 => *auto_reroute = true,
                 _ => unreachable!(),
             }
-            assert_device_client_err(
+            assert_non_empty_debug_err(
                 &validate_action_identity(&original, &changed),
                 "validate_action_identity(&original, &changed)",
             );
@@ -132,11 +133,11 @@ mod action_tests {
             agent_id: "configured".into(),
             to: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
         };
-        assert_device_client_err(
+        assert_non_empty_debug_err(
             &validate_action_identity(&original, &movement),
             "validate_action_identity(&original, &movement)",
         );
-        assert_device_client_err(
+        assert_non_empty_debug_err(
             &validate_action_identity(&movement, &original),
             "validate_action_identity(&movement, &original)",
         );
@@ -645,21 +646,5 @@ mod native_capability_tests {
                 .contains("recipe selection denied; no action submitted")
         );
         server.join().unwrap();
-    }
-}
-
-fn assert_device_client_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
     }
 }

@@ -2,9 +2,9 @@ use ed25519_dalek::{Signer, SigningKey};
 use oasis7_runtime::ModuleArtifactIdentity;
 use sha2::{Digest, Sha256};
 
-const TEST_MODULE_ARTIFACT_SIGNER_NODE_ID: &str = "test.module.release.signer";
+pub(crate) const TEST_MODULE_ARTIFACT_SIGNER_NODE_ID: &str = "test.module.release.signer";
 
-pub fn signed_test_artifact_identity(wasm_hash: &str) -> ModuleArtifactIdentity {
+pub(crate) fn signed_test_artifact_identity(wasm_hash: &str) -> ModuleArtifactIdentity {
     let source_hash = sha256_hex(format!("test-src:{wasm_hash}").as_bytes());
     let build_manifest_hash = sha256_hex(b"test-build-manifest-v1");
     let payload = ModuleArtifactIdentity::signing_payload_v1(
@@ -28,12 +28,20 @@ pub fn signed_test_artifact_identity(wasm_hash: &str) -> ModuleArtifactIdentity 
     }
 }
 
-fn test_module_artifact_signing_key() -> SigningKey {
+pub(crate) fn test_module_artifact_signing_key() -> SigningKey {
     let seed_bytes = sha256_bytes(b"oasis7-test-module-artifact-signer-v1");
     SigningKey::from_bytes(&seed_bytes)
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn test_module_artifact_signer_public_key_hex() -> String {
+    hex::encode(
+        test_module_artifact_signing_key()
+            .verifying_key()
+            .to_bytes(),
+    )
+}
+
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(sha256_bytes(bytes))
 }
 

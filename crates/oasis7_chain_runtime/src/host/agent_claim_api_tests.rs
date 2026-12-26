@@ -10,7 +10,7 @@ use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn agent_claim_api_test_guard() -> MutexGuard<'static, ()> {
     static GUARD: OnceLock<Mutex<()>> = OnceLock::new();
@@ -21,7 +21,7 @@ fn agent_claim_api_test_guard() -> MutexGuard<'static, ()> {
 }
 
 use crate::submit_api_test_support::{
-    NoopExecutionHook, decode_http_json_response, tcp_stream_pair,
+    NoopExecutionHook, decode_http_json_response, tcp_stream_pair, wait_for_committed_height,
 };
 
 fn unique_temp_dir(prefix: &str) -> PathBuf {
@@ -30,29 +30,6 @@ fn unique_temp_dir(prefix: &str) -> PathBuf {
         .expect("duration")
         .as_nanos();
     std::env::temp_dir().join(format!("oasis7-agent-claim-api-{prefix}-{unique}"))
-}
-
-fn wait_for_committed_height(runtime: &Arc<Mutex<NodeRuntime>>, minimum_height: u64) {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(2) {
-        let height = runtime
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .snapshot()
-            .consensus
-            .committed_height;
-        if height >= minimum_height {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let height = runtime
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .snapshot()
-        .consensus
-        .committed_height;
-    panic!("timed out waiting for committed height >= {minimum_height}, got {height}");
 }
 
 fn started_runtime(node_id: &str) -> Arc<Mutex<NodeRuntime>> {

@@ -1,6 +1,7 @@
 //! Exercise real signed loopback requests and the normal reservation journal.
 //! Native World recomputation is tested at the formal dispatcher.
 use super::*;
+use crate::test_support::assert_non_empty_debug_err;
 use formal_issuer::*;
 use oasis7_client_api::world_service::FormalReadAnchorRefV1;
 
@@ -54,6 +55,9 @@ enum Case {
     Transferred,
     Vacant,
     Bound,
+    IndustryLarge,
+    IndustryOversized,
+    ControlOversized,
     WrongVerifier,
     Drift,
     Old,
@@ -589,7 +593,7 @@ fn owner_read_requires_the_exact_committed_publication_and_configured_verifier()
         wrong_record,
         wrong_authority,
     ] {
-        assert_formal_issuer_err(
+        assert_non_empty_debug_err(
             &s.store
                 .transaction(|tx| configured.current_owner_anchor(tx, &stale)),
             "s.store .transaction(|tx| configured.current_owner_anchor(tx, &stale))",
@@ -599,12 +603,12 @@ fn owner_read_requires_the_exact_committed_publication_and_configured_verifier()
         .transaction(|tx| configured.current_owner_anchor(tx, &anchor))
         .unwrap();
     let legacy = entry("http://127.0.0.1:9".into());
-    assert_formal_issuer_err(
+    assert_non_empty_debug_err(
         &s.store
             .transaction(|tx| legacy.current_owner_anchor(tx, &anchor)),
         "s.store .transaction(|tx| legacy.current_owner_anchor(tx, &anchor))",
     );
-    assert_formal_issuer_err(
+    assert_non_empty_debug_err(
         &s.store.transaction(|tx| legacy.require_legacy_policy(tx)),
         "s.store .transaction(|tx| legacy.require_legacy_policy(tx))",
     );
@@ -614,6 +618,9 @@ fn owner_read_requires_the_exact_committed_publication_and_configured_verifier()
 fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release() {
     check_owner_operations([
         Case::Bound,
+        Case::IndustryLarge,
+        Case::IndustryOversized,
+        Case::ControlOversized,
         Case::Drift,
         Case::WrongVerifier,
         Case::Revoke,
@@ -645,12 +652,13 @@ fn check_owner_operations(cases: impl IntoIterator<Item = Case>) {
         );
         let setup = matches!(case, Case::Delegate | Case::Bind | Case::Grant);
         let lookup = matches!(case, Case::Lookup | Case::LookupDrift);
+        let industry = matches!(case, Case::IndustryLarge | Case::IndustryOversized);
         let mut f = IdentityService::model_executor_test_fixture();
         let (s, t) = (&mut f.service, f.token.as_str());
         let subject = owner(8, "op");
         let task = serve(s, Case::Bound, None);
         s.participant_entry.as_mut().unwrap().owner_control_enabled =
-            lookup || create || goal || setup;
+            lookup || create || goal || setup || industry;
         let issued = post(s, t, AUTHORIZE, json!(subject)).unwrap();
         if lookup {
             assert_eq!(issued["owner_lookup_publication"], json!(publication(2)));
@@ -668,7 +676,7 @@ fn check_owner_operations(cases: impl IntoIterator<Item = Case>) {
         ))
         .unwrap();
         let world = e.trust.world.clone();
-        e.owner_control_enabled = lookup || create || goal || setup;
+        e.owner_control_enabled = lookup || create || goal || setup || industry;
         e.formal_goal_enabled = goal;
         e.executor_control_enabled = setup;
         s.participant_entry = Some(e);
@@ -693,7 +701,11 @@ fn check_owner_operations(cases: impl IntoIterator<Item = Case>) {
             owner: subject,
             admission: serde_json::from_value(issued["admission"].clone()).unwrap(),
             read,
-            response_profile: Some(ParticipantOwnerViewProfileV1::OwnerControlV1),
+            response_profile: Some(if industry {
+                ParticipantOwnerViewProfileV1::OwnerIndustryV1
+            } else {
+                ParticipantOwnerViewProfileV1::OwnerControlV1
+            }),
         };
         let cfg = &s.config;
         let (path, ns, rp) = (
@@ -704,6 +716,9 @@ fn check_owner_operations(cases: impl IntoIterator<Item = Case>) {
         let expected = request.clone();
         let task = thread::spawn(move || {
             for (socket, key) in [(&primary, 90), (&verifier, 92)] {
+                if key == 92 && matches!(case, Case::IndustryOversized | Case::ControlOversized) {
+                    break;
+                }
                 exchange(socket, PARTICIPANT_OWNER_VIEW_PATH, |wire| {
                     let q: ParticipantOwnerViewRequestV1 = serde_json::from_value(wire).unwrap();
                     assert_eq!(q, expected);
@@ -721,12 +736,29 @@ fn check_owner_operations(cases: impl IntoIterator<Item = Case>) {
                     } else {
                         task
                     };
-                    let view: ParticipantOwnerControlViewV1 = serde_json::from_value(json!({
+                    let current_intent_id = (case == Case::ControlOversized)
+                        .then(|| format!("intent-{}", "x".repeat(70_000)));
+                    let mut view: ParticipantOwnerControlViewV1 = serde_json::from_value(json!({
                         "canonical_agent_owner":{"agent_id":"agent-1","player_id":"a",
                             "public_key":q.owner.subject_public_key,"world_id":"world","reorg_epoch":3,
                             "canonical_authority":{"branch_id":"main","agent_identity_generation":1},
-                            "current_intent_id":null},"game_task_control":task
+                            "current_intent_id":current_intent_id},"game_task_control":task
                     })).unwrap();
+                    if industry {
+                        let pad = if case == Case::IndustryOversized {
+                            270_000
+                        } else {
+                            70_000
+                        };
+                        view.native_delegation_source_id = Some(format!("src-{}", "x".repeat(pad)));
+                        view.native_delegation_authorizations = Some(Vec::new());
+                        view.ordinary_starter =
+                            Some(oasis7_agent_api::world_action::OrdinaryStarterStatusV1 {
+                                owner_binding: Some("a".into()),
+                                owner_generation: Some(1),
+                                ..Default::default()
+                            });
+                    }
                     let mut response: ParticipantOwnerControlResponseV1 = serde_json::from_value(json!({
                         "schema_revision":1,"world":world,"logical_tick":20,"view":view,
                         "version":{"visibility_scope":q.read.request.scope_id,
@@ -893,7 +925,7 @@ fn check_owner_operations(cases: impl IntoIterator<Item = Case>) {
         let result = post(s, t, OWNER, json!(request));
         task.join().unwrap();
         match case {
-            Case::Bound => {
+            Case::Bound | Case::IndustryLarge => {
                 let primary: SignedServiceResponse<ParticipantOwnerControlResponseV1> =
                     serde_json::from_value(result.unwrap()["world_response"].clone()).unwrap();
                 verify_reply(
@@ -933,7 +965,7 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
         fixed_commit: None,
         deadline_unix_ms: None,
     };
-    assert_formal_issuer_err(
+    assert_non_empty_debug_err(
         &s.store
             .transaction(|tx| ordinary.require_ordinary_control(tx, &read)),
         "s.store .transaction(|tx| ordinary.require_ordinary_control(tx, &read))",
@@ -946,7 +978,7 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
     let e = s.participant_entry.as_mut().unwrap();
     e.owner_control_enabled = true;
     e.executor_control_enabled = true;
-    assert_formal_issuer_err(
+    assert_non_empty_debug_err(
         &s.store
             .transaction(|tx| e.require_ordinary_control(tx, &read)),
         "s.store .transaction(|tx| e.require_ordinary_control(tx, &read))",
@@ -970,7 +1002,7 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
     assert_eq!(phases["executor_control"], false);
     // If a different process has just committed the first publication, the
     // old process must fail its second check before dispatching an action.
-    assert_formal_issuer_err(
+    assert_non_empty_debug_err(
         &s.store
             .transaction(|tx| ordinary.require_ordinary_control(tx, &read)),
         "s.store .transaction(|tx| ordinary.require_ordinary_control(tx, &read))",
@@ -1120,19 +1152,3 @@ use owner_operations::{
     check_executor_setup, check_setup_signatures, executor_submit, executor_task, goal_proof,
     goal_receipt, goal_submit, signed_task,
 };
-
-fn assert_formal_issuer_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}

@@ -2,6 +2,7 @@ use super::{
     CliOptions, DEFAULT_WORLD_ID, build_default_replication_network_config,
     create_default_replication_network, node_keypair_config, parse_options,
 };
+use crate::submit_api_test_support::assert_non_empty_debug_err;
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::network_tier_manifest::{
     LoadedNetworkTierManifest, NETWORK_TIER_MANIFEST_SCHEMA_V1, NetworkTierClaimsPolicy,
@@ -183,7 +184,7 @@ fn durable_peer_record_publication_is_opt_in_and_bound_to_runtime_root() {
         private_key_hex: hex::encode(test_key.to_bytes()),
         public_key_hex: hex::encode(test_key.verifying_key().to_bytes()),
     };
-    assert_peer_record_publication_err(
+    assert_non_empty_debug_err(
         &create_default_replication_network(&start_options, &test_keypair, &paths),
         "create_default_replication_network(&start_options, &test_keypair, &pa...",
     );
@@ -201,7 +202,7 @@ fn durable_peer_record_publication_is_opt_in_and_bound_to_runtime_root() {
         !paths.execution_world_dir.exists(),
         "initialization must exit before creating or starting a world"
     );
-    assert_peer_record_publication_err(
+    assert_non_empty_debug_err(
         &super::run_chain_runtime(options.clone()),
         "repeated initialization must reject existing state",
     );
@@ -495,26 +496,10 @@ fn durable_peer_record_publication_setup_failure_is_returned_from_node_adapter()
         ..CliOptions::default()
     };
     let paths = super::resolve_runtime_paths(&options);
-    assert_peer_record_publication_err(
+    assert_non_empty_debug_err(
         &create_default_replication_network(&options, &keypair, &paths),
         "create_default_replication_network(&options, &keypair, &paths)",
     );
 
     std::fs::remove_dir_all(scratch).expect("remove test scratch directory");
-}
-
-fn assert_peer_record_publication_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

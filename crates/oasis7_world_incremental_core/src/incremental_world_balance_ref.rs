@@ -25,9 +25,9 @@ impl<'a> From<&'a MainTokenAccountBalance> for WorldBalanceRefV1<'a> {
         } = value;
         Self::MainToken {
             account_id,
-            liquid_balance: u128::from(*liquid_balance),
-            vested_balance: u128::from(*vested_balance),
-            restricted_starter_claim_balance: u128::from(*restricted_starter_claim_balance),
+            liquid_balance: into_u128(*liquid_balance),
+            vested_balance: into_u128(*vested_balance),
+            restricted_starter_claim_balance: into_u128(*restricted_starter_claim_balance),
         }
     }
 }
@@ -116,4 +116,8 @@ impl<'a> WorldBalanceRefV1<'a> {
             },
         }
     }
+}
+
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
 }

@@ -1,3 +1,4 @@
+use crate::test_support::assert_non_empty_debug_err;
 use std::fs;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::net::TcpListener;
@@ -501,7 +502,7 @@ fn parse_options_preserves_valid_managed_node_id_and_rejects_unsafe_components()
         " node",
         "--chain-disable",
     ] {
-        assert_game_launcher_err(
+        assert_non_empty_debug_err(
             &parse_options(["--chain-node-id", node].into_iter()),
             "parse_options([\"--chain-node-id\", node].into_iter())",
         );
@@ -628,11 +629,11 @@ fn service_gateway_must_be_a_regular_file_instead_of_a_link() {
     use super::runtime_paths::validate_gateway_binary;
     let root = make_temp_dir("service_gateway");
     let bin = root.join("gateway");
-    assert_game_launcher_err(
+    assert_non_empty_debug_err(
         &validate_gateway_binary(bin.clone()),
         "validate_gateway_binary(bin.clone())",
     );
-    assert_game_launcher_err(
+    assert_non_empty_debug_err(
         &validate_gateway_binary(root.clone()),
         "validate_gateway_binary(root.clone())",
     );
@@ -640,25 +641,9 @@ fn service_gateway_must_be_a_regular_file_instead_of_a_link() {
     assert_eq!(validate_gateway_binary(bin.clone()).unwrap(), bin);
     let link = root.join("link");
     std::os::unix::fs::symlink(&bin, &link).unwrap();
-    assert_game_launcher_err(
+    assert_non_empty_debug_err(
         &validate_gateway_binary(link),
         "validate_gateway_binary(link)",
     );
     fs::remove_dir_all(root).unwrap();
-}
-
-fn assert_game_launcher_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

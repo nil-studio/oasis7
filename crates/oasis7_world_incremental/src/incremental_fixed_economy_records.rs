@@ -98,7 +98,7 @@ pub fn visit_fixed_economy_record_v1<'a, E>(
                 (C::TotalIssued, *total_issued),
                 (C::TotalBurned, *total_burned),
             ] {
-                emit(cell, P::U128(u128::from(value)))?;
+                emit(cell, P::U128(into_u128(value)))?;
             }
         }
         FixedEconomyRecordRefV1::AssetConfig(value) => {
@@ -225,3 +225,7 @@ pub use pages::{
     FixedEconomyFamilyPagesV1, FixedEconomyPagesWorkV1, mark_fixed_economy_family_pages_v1,
     transfer_fixed_economy_family_pages_v1,
 };
+
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
+}
