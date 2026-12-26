@@ -20,7 +20,7 @@ type Pending = Vec<(RequestCorrelation, WorldServicePayloadV1)>;
 pub(super) struct Executor {
     sender: SyncSender<Job>,
     outstanding: Arc<AtomicUsize>,
-    #[cfg(any(test, feature = "test_tier_required"))]
+    #[cfg(test)]
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -522,7 +522,7 @@ impl Executor {
         Ok(Arc::new(Self {
             sender,
             outstanding: Arc::new(AtomicUsize::new(0)),
-            #[cfg(any(test, feature = "test_tier_required"))]
+            #[cfg(test)]
             worker: Mutex::new(Some(worker)),
         }))
     }
@@ -943,6 +943,6 @@ impl SelfFeedback {
     }
 }
 
-#[cfg(any(test, feature = "test_tier_required"))]
+#[cfg(test)]
 #[path = "periodic_service_io_test_drive.rs"]
 mod test_drive;

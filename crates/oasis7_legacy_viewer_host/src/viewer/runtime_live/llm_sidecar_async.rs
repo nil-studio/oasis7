@@ -40,13 +40,7 @@ pub(super) fn provider_trace_retryable(trace: &AgentDecisionTrace) -> bool {
 /// Context capture identifies the logical request, not one transport attempt.
 /// Normalize the attempt before hashing so a retry can append only a new
 /// `RequestDispatched` event while reusing the already captured context.
-pub(crate) fn runtime_provider_context_digest(
-    request: &crate::simulator::ContinuousAgentRequestContextV1,
-) -> String {
-    let mut logical_request = request.clone();
-    logical_request.transport_attempt = 1;
-    crate::simulator::h_v1("oasis7.cognition.context.v1", &logical_request).to_string()
-}
+pub(crate) use oasis7_runtime_host::hosted_service_reconciliation::runtime_provider_context_digest;
 
 const COGNITION_LEASE_RESOURCE: &str = "cognition_units";
 

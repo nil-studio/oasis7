@@ -1,6 +1,8 @@
 //! Genuine signed Unknown before publication must reconcile only the original Act.
 use super::*;
-use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
+use oasis7_runtime_host::hosted_service_probes::{
+    replay_original_hosted_act, replay_original_hosted_settlement,
+};
 
 #[test]
 fn real_tcp_hosted_act_unpublished_original_replays_exactly_once_canonically() {
@@ -16,20 +18,14 @@ fn real_tcp_hosted_act_unpublished_original_replays_exactly_once_canonically() {
     let original = cognition_request(&fixture);
     let original_bytes = serde_json::to_vec(&original).unwrap();
     // No Submit has happened: this covers a durable checkpoint before network I/O.
-    let response = ViewerRuntimeLiveServer::test_replay_original_hosted_act(
-        fixture.client.clone(),
-        original.clone(),
-    )
-    .expect("verified unpublished original must replay exact signed request");
+    let response = replay_original_hosted_act(fixture.client.clone(), original.clone())
+        .expect("verified unpublished original must replay exact signed request");
     assert!(matches!(response, SubmitObservation::Response(r)
         if matches!(r.outcome, IntentOutcome::Received { .. })));
     // A volatile received admission still has no published canonical receipt.
     // Its genuine signed Unknown must also reconcile without inventing a new key.
-    let response = ViewerRuntimeLiveServer::test_replay_original_hosted_act(
-        fixture.client.clone(),
-        original.clone(),
-    )
-    .expect("received but unpublished original must reconcile");
+    let response = replay_original_hosted_act(fixture.client.clone(), original.clone())
+        .expect("received but unpublished original must reconcile");
     assert!(matches!(response, SubmitObservation::Response(r)
         if matches!(r.outcome, IntentOutcome::Received { .. })));
     assert_eq!(serde_json::to_vec(&original).unwrap(), original_bytes);
@@ -169,11 +165,8 @@ fn real_tcp_hosted_settlement_unpublished_original_replays_exactly_once_canonica
         .unwrap(),
     ));
     for _ in 0..2 {
-        let response = ViewerRuntimeLiveServer::test_replay_original_hosted_settlement(
-            fixture.client.clone(),
-            original.clone(),
-        )
-        .expect("verified unpublished original settlement must replay");
+        let response = replay_original_hosted_settlement(fixture.client.clone(), original.clone())
+            .expect("verified unpublished original settlement must replay");
         assert!(
             matches!(response, SubmitObservation::Response(r) if matches!(r.outcome,IntentOutcome::Received {..}))
         );

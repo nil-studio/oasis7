@@ -1,6 +1,6 @@
 //! Pure memory gate probes use a genuinely persisted native checkpoint and actual signed Lookup receipt.
 use super::*;
-use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
+use oasis7_runtime_host::hosted_service_probes::project_original_receipt_memory;
 
 fn response_artifact_digest_for_other_lineage(pending: &serde_json::Value) -> String {
     let signed = &pending["payload"]["payload"];
@@ -64,10 +64,7 @@ pub(super) fn verify_actual_checkpoint_gate(fixture: &Fixture, bytes: &[u8]) {
     let IntentOutcome::Committed { receipt, .. } = actual.outcome else {
         panic!("genuine signed Lookup must supply canonical cognition receipt");
     };
-    let positive = ViewerRuntimeLiveServer::test_project_original_receipt_memory(
-        pending.clone(),
-        receipt.clone(),
-    );
+    let positive = project_original_receipt_memory(pending.clone(), receipt.clone());
     assert_eq!(
         positive["accepted"], true,
         "unaltered actual checkpoint and receipt must pass before tamper probes"
@@ -124,10 +121,7 @@ pub(super) fn verify_actual_checkpoint_gate(fixture: &Fixture, bytes: &[u8]) {
             }
             _ => unreachable!(),
         }
-        let rejected = ViewerRuntimeLiveServer::test_project_original_receipt_memory(
-            changed_pending,
-            changed_receipt,
-        );
+        let rejected = project_original_receipt_memory(changed_pending, changed_receipt);
         assert_eq!(rejected["accepted"], false, "{kind} tamper accepted");
         assert_eq!(rejected["error_category"], "receipt_memory_gate_rejected");
         assert_eq!(

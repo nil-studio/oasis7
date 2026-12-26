@@ -1,11 +1,10 @@
 use super::llm_sidecar::RuntimeProviderActionContext;
 use super::*;
 use crate::runtime::{
-    CognitionCommitRejectReasonV1, RuntimeCognitionBaseBindingV1, RuntimeCognitionCommitRequestV1,
+    CognitionCommitRejectReasonV1, RuntimeCognitionCommitRequestV1,
     RuntimeCognitionResponseArtifactV1, RuntimeFeedbackProjectionV1, World as RuntimeWorld,
     classify_cognition_commit_error,
 };
-use crate::simulator::h_v1;
 use oasis7_runtime_host::decision_provider::DecisionResponseExplanation;
 use oasis7_simulator::Action as SimulatorAction;
 
@@ -547,116 +546,18 @@ impl ViewerRuntimeLiveServer {
     }
 }
 
-#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
-pub(in crate::viewer::runtime_live) struct ProviderServiceCognitionReceipt {
-    pub(in crate::viewer::runtime_live) commit_record: crate::runtime::WorldCommitRecordV1,
-    pub(in crate::viewer::runtime_live) lineage: crate::runtime::RuntimeReceiptLineageV1,
-    pub(in crate::viewer::runtime_live) feedback: crate::simulator::FeedbackEnvelopeV1,
-    #[serde(default)]
-    pub(in crate::viewer::runtime_live) raw_feedback: serde_json::Value,
-}
-pub(in crate::viewer::runtime_live) fn decode_provider_service_receipt(
-    value: serde_json::Value,
-) -> Result<ProviderServiceCognitionReceipt, String> {
-    let raw = value
-        .get("feedback")
-        .cloned()
-        .ok_or("canonical feedback payload missing")?;
-    let mut receipt: ProviderServiceCognitionReceipt =
-        serde_json::from_value(value).map_err(|e| e.to_string())?;
-    receipt.raw_feedback = raw;
-    Ok(receipt)
-}
+pub(in crate::viewer::runtime_live) use oasis7_runtime_host::hosted_service_reconciliation::{
+    ProviderServiceCognitionReceipt, decode_provider_service_receipt,
+};
 
 pub(in crate::viewer::runtime_live) fn validate_provider_service_receipt(
     pending: &super::llm_sidecar::lineage_persistence::PendingProviderServiceIntent,
     receipt: &ProviderServiceCognitionReceipt,
 ) -> Result<(), String> {
-    let crate::world_service::wire::WorldServicePayloadV1::Cognition(signed) = &pending.payload
-    else {
-        return Err("canonical cognition receipt has wrong pending operation".into());
-    };
-    crate::world_service::authority::verify_read_request("cognition", signed)
-        .map_err(|error| format!("canonical cognition request signature invalid: {error}"))?;
-    let request = &signed.request.request;
-    let marker = &receipt.commit_record;
-    let lineage = &receipt.lineage;
-    let mut response_artifact = serde_json::to_value(&signed.request.response_artifact)
-        .map_err(|error| format!("canonical response artifact encoding failed: {error}"))?;
-    response_artifact["outer_lineage"] = serde_json::json!({
-        "agent_id": request.agent_id,
-        "world_id": request.captured_base_binding.world_id,
-        "branch_id": request.captured_base_binding.branch_id,
-        "finality_epoch": request.captured_base_binding.finality_epoch,
-        "finality_block_hash": request.captured_base_binding.finality_block_hash,
-        "finality_status": request.captured_base_binding.finality_status,
-        "base_tick": request.captured_base_binding.base_tick,
-        "base_world_hash": request.captured_base_binding.base_world_hash,
-        "reorg_epoch": request.captured_base_binding.reorg_epoch,
-        "runtime_manifest_hash": request.captured_base_binding.runtime_manifest_hash,
-    });
-    let exact_response_artifact_digest = oasis7_agent_api::world_cognition::cognition_digest_v1(
-        "oasis7.cognition.response.v1",
-        &response_artifact,
-    );
-    if marker.response_artifact_digest.is_empty()
-        || marker.response_artifact_digest != exact_response_artifact_digest
-    {
-        return Err("canonical cognition response artifact digest mismatch".into());
-    }
-    lineage
-        .validate()
-        .map_err(|error| format!("canonical receipt lineage invalid: {error:?}"))?;
-    if marker.status != "committed"
-        || marker.world_id != request.captured_base_binding.world_id
-        || marker.branch_id != request.captured_base_binding.branch_id
-        || marker.finality_epoch != request.captured_base_binding.finality_epoch
-        || marker.finality_block_hash != request.captured_base_binding.finality_block_hash
-        || marker.finality_status != request.captured_base_binding.finality_status
-        || marker.reorg_epoch != request.captured_base_binding.reorg_epoch
-        || marker.parent_tick != request.captured_base_binding.base_tick
-        || marker.normalized_base_binding() != request.captured_base_binding
-        || marker.agent_id != request.agent_id
-        || marker.agent_session_id != request.agent_session_id
-        || marker.agent_turn_id != request.agent_turn_id
-        || marker.decision_request_id != request.decision_request_id
-        || marker.request_digest != request.request_digest
-        || lineage
-            != &crate::runtime::RuntimeReceiptLineageV1::from_commit_record(
-                marker,
-                request.agent_id.clone(),
-                request.agent_session_id.clone(),
-                request.agent_turn_id.clone(),
-                request.decision_request_id.clone(),
-                request.request_digest.clone(),
-                marker.feedback_id.clone(),
-            )
-    {
-        let mut fields = Vec::new();
-        if marker.normalized_base_binding() != request.captured_base_binding {
-            fields.push("normalized_base_binding");
-        }
-        if fields.is_empty() {
-            fields.push("other_request_world_or_lineage_fields");
-        }
-        return Err(format!(
-            "canonical cognition receipt request/world/lineage mismatch: fields={}",
-            fields.join(",")
-        ));
-    }
-    let feedback = &receipt.feedback;
-    if feedback.status != "committed"
-        || feedback.runtime_receipt_id.as_deref() != Some(lineage.receipt_id.as_str())
-        || feedback.feedback_id != lineage.feedback_id
-        || feedback.agent_subject != request.agent_id
-        || feedback.agent_session_id != request.agent_session_id
-        || feedback.agent_turn_id != request.agent_turn_id
-        || feedback.decision_request_id != request.decision_request_id
-        || feedback.request_digest.to_string() != request.request_digest
-    {
-        return Err("canonical cognition feedback identity mismatch".into());
-    }
-    Ok(())
+    oasis7_runtime_host::hosted_service_reconciliation::validate_provider_service_receipt_payload(
+        &pending.payload,
+        receipt,
+    )
 }
 
 pub(in crate::viewer::runtime_live) fn provider_cognition_commit_inputs(
@@ -669,59 +570,11 @@ pub(in crate::viewer::runtime_live) fn provider_cognition_commit_inputs(
     ),
     String,
 > {
-    let response = &cognition.response;
-    let request = &cognition.request.request_context;
-    let response_identity = response.response_artifact_identity();
-    response
-        .validate_response_artifact_identity(&response_identity)
-        .map_err(|error| format!("provider response identity rejected: {error}"))?;
-    let capability_root = world.capability_authorization_root().to_string();
-    let capability_snapshot_hash = h_v1("oasis7.runtime.manifest.v1", &capability_root).to_string();
-    let authority_context_hash =
-        h_v1("oasis7.runtime.authority-context.v1", &capability_root).to_string();
-    Ok((
-        RuntimeCognitionCommitRequestV1 {
-            agent_id: request.agent_subject.clone(),
-            agent_session_id: request.agent_session_id.clone(),
-            agent_turn_id: request.agent_turn_id.clone(),
-            decision_request_id: request.decision_request_id.clone(),
-            retry_seq: request.retry_seq,
-            transport_attempt: request.transport_attempt,
-            request_digest: request.request_digest.to_string(),
-            observation_digest: request.observation_digest.to_string(),
-            context_digest: super::llm_sidecar::runtime_provider_context_digest(request),
-            capability_snapshot_hash,
-            authority_context_hash,
-            captured_base_binding: RuntimeCognitionBaseBindingV1 {
-                world_id: request.runtime_binding.world_id.clone(),
-                branch_id: request.runtime_binding.branch_id.clone(),
-                finality_epoch: request.runtime_binding.finality_epoch,
-                finality_block_hash: request
-                    .runtime_binding
-                    .finality_block_hash
-                    .as_ref()
-                    .map(ToString::to_string),
-                finality_status: request.runtime_binding.finality_status.clone(),
-                base_tick: request.runtime_binding.base_tick,
-                base_world_hash: request.runtime_binding.base_world_hash.to_string(),
-                reorg_epoch: request.runtime_binding.reorg_epoch,
-                runtime_manifest_hash: request.runtime_binding.runtime_manifest_hash.to_string(),
-            },
-        },
-        RuntimeCognitionResponseArtifactV1 {
-            schema_version: response.context_version,
-            context_discriminator: response.context_discriminator.clone(),
-            context_version: response.context_version,
-            agent_session_id: response.agent_session_id.clone(),
-            agent_turn_id: response.agent_turn_id.clone(),
-            decision_request_id: response.decision_request_id.clone(),
-            retry_seq: response.retry_seq,
-            transport_attempt: response.transport_attempt,
-            request_digest: response.request_digest.to_string(),
-            response_digest: response.response_digest.to_string(),
-            artifact_digest: response_identity.artifact_digest.to_string(),
-        },
-    ))
+    oasis7_runtime_host::hosted_service_reconciliation::build_provider_cognition_commit_inputs(
+        world,
+        &cognition.request.request_context,
+        &cognition.response,
+    )
 }
 
 /// Sign the actual provider cognition artifact with an explicitly configured

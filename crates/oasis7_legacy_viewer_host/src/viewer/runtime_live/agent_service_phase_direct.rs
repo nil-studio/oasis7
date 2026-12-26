@@ -8,18 +8,7 @@ use super::super::control_plane::provider_action_commit::{
 use super::HostedServicePhase;
 use crate::viewer::ViewerRuntimeLiveServer;
 
-pub(super) fn original_settlement_requires_replay(
-    response: &oasis7_client_api::world_service::IntentResponse<serde_json::Value>,
-    original: &oasis7_client_api::world_service::RequestCorrelation,
-) -> Result<bool, String> {
-    response
-        .validate(original)
-        .map_err(|error| error.to_string())?;
-    Ok(matches!(
-        response.outcome,
-        oasis7_client_api::world_service::IntentOutcome::Unknown
-    ))
-}
+pub(super) use oasis7_runtime_host::hosted_service_reconciliation::original_settlement_requires_replay;
 
 impl HostedServicePhase {
     pub(super) fn verify_original_disposition(

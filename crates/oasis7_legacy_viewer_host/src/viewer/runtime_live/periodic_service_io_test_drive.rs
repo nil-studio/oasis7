@@ -56,7 +56,7 @@ fn assert_ownerless_snapshot_feedback_is_absent(emitted: &[u8]) -> usize {
 impl ViewerRuntimeLiveServer {
     /// The callback holds/releases a parsed, genuinely signed fixture ReadView.
     /// No Completion or canonical result is constructed by this test drive.
-    pub fn test_drive_periodic_late_completion(
+    pub(in crate::viewer::runtime_live) fn test_drive_periodic_late_completion(
         shared: &Arc<Mutex<Self>>,
         baseline: VerifiedWorldView,
         original: Pending,
