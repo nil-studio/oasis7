@@ -435,6 +435,45 @@ impl<C: LlmCompletionClient> AgentBehavior for LlmAgentBehavior<C> {
                                             message_to_user,
                                         );
                                     }
+                                    if let Some(receipt_ref) = rewrite_receipt
+                                        .as_ref()
+                                        .filter(|r| r.from == "wait" || r.from == "wait_ticks")
+                                        && let Some(standby_note) =
+                                            self.should_hold_true_standby_on_wait(observation)
+                                    {
+                                        let from_kind = receipt_ref.from.as_str();
+                                        let parsed_ticks = receipt_ref
+                                            .reason
+                                            .split("wait_ticks(")
+                                            .nth(1)
+                                            .and_then(|s| s.split(')').next())
+                                            .and_then(|n| n.parse::<u64>().ok())
+                                            .unwrap_or(directive.max_ticks);
+                                        decision = if from_kind == "wait_ticks" {
+                                            AgentDecision::WaitTicks(parsed_ticks.max(1))
+                                        } else {
+                                            AgentDecision::Wait
+                                        };
+                                        self.active_execute_until = None;
+                                        repair_context = None;
+                                        resolved = true;
+                                        turn_output_summary = format!(
+                                            "execute_until true_standby held ({from_kind})"
+                                        );
+                                        if let Some(note) = standby_note {
+                                            self.memory.record_note(observation.time, note.clone());
+                                            let _ = self.append_conversation_message(
+                                                observation.time,
+                                                LlmChatRole::System,
+                                                note.as_str(),
+                                            );
+                                            turn_output_summary = format!(
+                                                "{turn_output_summary}; {}",
+                                                summarize_trace_text(note.as_str(), 160)
+                                            );
+                                        }
+                                        break;
+                                    }
                                     let original_action = directive.action.clone();
                                     let (guarded_directive, guardrail_note) =
                                         self.apply_execute_until_guardrails(directive, observation);

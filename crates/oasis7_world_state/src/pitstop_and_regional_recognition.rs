@@ -26,7 +26,7 @@ use oasis7_agent_api::phase4_playability_escort::{
 use serde::{Deserialize, Serialize};
 
 use crate::state::industry_transition::factory_service::pause_factory_fields;
-use crate::{FactoryProductionState, FactoryProductionStatus};
+use crate::{FactoryProductionState, FactoryProductionStatus, WorldState};
 
 /// Canonical `WorldState::module_states` key storing [`RegionalSupplyRecognitionLedgerV1`].
 pub const M4_REGIONAL_SUPPLY_RECOGNITION_STATE_KEY: &str = "m4.regional_supply_recognition.v1";
@@ -39,6 +39,17 @@ pub const REGIONAL_SUPPLY_DEFAULT_CREDIT_PER_UNIT: u32 = 2;
 
 /// Maximum credited units per `(region_id, epoch, supplier_owner_id, consumer_owner_id)` pair.
 pub const REGIONAL_SUPPLY_MAX_CREDITED_UNITS_PER_EPOCH_PAIR: u64 = 12;
+
+/// Reads the active [`Phase4PlayabilityRuleModeV1`] from `state.module_states`
+/// (defaulting to [`Phase4PlayabilityRuleModeV1::LegacyDisabled`] when absent).
+pub fn world_phase4_playability_rule_mode(state: &WorldState) -> Phase4PlayabilityRuleModeV1 {
+    state
+        .module_states
+        .get(M4_REGIONAL_SUPPLY_RECOGNITION_STATE_KEY)
+        .and_then(|raw| serde_json::from_slice::<RegionalSupplyRecognitionLedgerV1>(raw).ok())
+        .map(|ledger| ledger.mode)
+        .unwrap_or_default()
+}
 
 /// Applies a factory pause transition with rule-gated stability-window (`W`) retention.
 ///
