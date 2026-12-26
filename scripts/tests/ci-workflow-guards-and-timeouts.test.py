@@ -12,6 +12,7 @@ import re
 import runpy
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -2194,6 +2195,35 @@ class CiPerformanceAntiRegressionGuardrailTests(unittest.TestCase):
             f'(workspace={ws_loc}, candidate={cand_loc}); add heavy non-viewer crates to '
             'ordinary_artifact_isolated_packages in scripts/ci-required-scope.json to keep shards balanced',
         )
+
+    def test_pr_fast_over_60s_allowlist_ratchet_and_prebuilt_opt2_guardrails(self):
+        frozen_legacy_over_60s = {
+            'controlled_authority::replicated_protocol::journal_tests::archive_exceeds_previous_entry_and_byte_caps_and_preserves_old_identity',
+            'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_multivalue_retention_preserves_local_selection_and_cold_originals',
+            'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::wire3_formal_read_actual_node_tcp_provider_cold_object_restart_continues',
+            'incremental_cognition_proof_ledger_binding::tests::genuine_whole_proof_ledger_binding_preserves_absent_null_and_current_raw_data',
+            'incremental_module_marketplace::tests::bid_overlay_tests::marketplace_bid_index_middle_delete_has_bounded_growth_with_vec_length',
+            'stage_s1_intent_classification::paid_gameplay_host::crash_tests::indexed::indexed_archive_replays_signed_history_after_sigkill_and_three_checkpoints',
+        }
+        scope = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text(encoding='utf-8'))
+        allowlist = scope.get('pr_fast_over_60s_test_allowlist', [])
+        self.assertIsInstance(allowlist, list)
+        self.assertEqual(allowlist, sorted(set(allowlist)), 'pr_fast_over_60s_test_allowlist must be sorted and unique')
+        unexpected = set(allowlist) - frozen_legacy_over_60s
+        self.assertEqual(
+            unexpected,
+            set(),
+            f'new >60s PR-fast tests must be gated behind #[cfg(feature = "test_tier_full")] '
+            f'or optimized <60s rather than expanding pr_fast_over_60s_test_allowlist: {sorted(unexpected)}',
+        )
+
+        ci_toml = tomllib.loads((ROOT / 'tools/oasis7-ci/Cargo.toml').read_text(encoding='utf-8'))
+        self.assertEqual(ci_toml['profile']['release']['opt-level'], 0)
+        self.assertEqual(ci_toml['profile']['prebuilt']['opt-level'], 2)
+        dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text(encoding='utf-8')
+        self.assertIn('--cargo-profile prebuilt', dockerfile)
+        tp_manifest = json.loads((ROOT / 'third_party/oasis7-ci/RELEASE_MANIFEST.json').read_text(encoding='utf-8'))
+        self.assertEqual(tp_manifest.get('cargo_profile'), 'prebuilt')
 
 
 if __name__ == '__main__':

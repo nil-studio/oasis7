@@ -960,6 +960,40 @@ class RulePlanShortTests(unittest.TestCase):
                                     ("direct" if sizing == "true" or name.startswith("candidate") else "view"))
                 self.assertEqual(flags,expected)
 
+    def test_debit_runs_pin_widths_and_check_actual_dispatch_and_per_tick_reuse(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("[compare-debit-runs]", job)
+        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        for name in ("base","base1","candidate1","candidate2","base2","candidate"):
+            flags = subprocess.check_output(["bash","-ec",
+                'measure() { local name=$1; shift\n' + block + '\n printf "%s\\n" "$@"; }\nmeasure "$1"',"_",name],
+                text=True,env=dict(os.environ,SIZING="true",CHARGE="true",RESERVE="false",
+                                   ADAPTER="false",DEBIT_RUN="true")).splitlines()
+            arm = "grouped" if name.startswith("candidate") else "scalar"
+            self.assertEqual(flags, ["--setenv=OASIS7_BENCH_DEBIT_RUN="+arm,
+                "--setenv=OASIS7_BENCH_REQUEST_SIZING=fast","--setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct"])
+        scope = self.load_probe(job)
+        scope.update(debit_run=True, direct_sizing=True)
+        check = scope["check_debit_run"]
+        row = dict(scenario_id="two batches",node_count=4,row_count=256,batch_rows=128)
+        for arm in (False,True):
+            h = dict(batches=8,direct_charge=True,fast_sizing=True,grouped_debits=arm,
+                     frame_calls=808,sampled_frames=4,sampled_frame_releases=4,
+                     preparation_work_calls=9000,sampled_work_calls=8,artifact_bytes=800,
+                     debit_coverage=[1608,4,400])
+            scope["check_sizing_arm"](h,arm,"fast")
+            check(h,arm,row)
+            with self.assertRaises(ValueError):
+                scope["check_sizing_arm"](dict(h,fast_sizing=False),arm,"stream")
+            for bad in (dict(grouped_debits=not arm),dict(debit_coverage=[1607,4,400]),
+                        dict(debit_coverage=[1608,0,0]),dict(debit_coverage=[1608,4,399]),
+                        dict(sampled_frame_releases=3),dict(sampled_work_calls=7),dict(batches=0)):
+                with self.assertRaises(ValueError):
+                    check(dict(h,**bad),arm,row)
+        scope["debit_run"]=False
+        with self.assertRaises(ValueError):
+            check(h,True,row)
+
     def test_preparation_adapter_requires_direct_debits_and_observed_arm(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         scope = self.load_probe(job)

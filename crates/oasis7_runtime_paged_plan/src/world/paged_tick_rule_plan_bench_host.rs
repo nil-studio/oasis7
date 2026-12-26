@@ -26,6 +26,12 @@ pub struct HostTick {
     pub template_artifact_ns: u64,
     request_artifact_ns: u64,
     artifact_fields: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grouped_debits: Option<bool>,
+    // Runs, width hits and covered bytes. Only the isolated comparison
+    // publishes this tuple, so existing sizing arms retain their schema.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    debit_coverage: Option<[u64; 3]>,
     #[serde(skip)]
     width_hits: u64,
     #[serde(skip)]
@@ -87,6 +93,7 @@ pub struct HostTick {
 
 thread_local! {
     static REUSE: Cell<(u64,u64,u64)> = const { Cell::new((0,0,0)) };
+    static DEBIT_RUN: Cell<Option<bool>> = const { Cell::new(None) };
     static ADAPTER: Cell<Option<bool>> = const { Cell::new(None) };
     static RESERVE: Cell<Option<bool>> = const { Cell::new(None) };
     static CHARGE: Cell<Option<bool>> = const { Cell::new(None) };
@@ -127,6 +134,12 @@ pub fn configure_sizing() -> SizingArm {
         assert!(ADAPTER.replace(Some(arm == "inline")).is_none());
         eprintln!("preparation-adapter={}", arm.to_string_lossy());
     }
+    if let Some(arm) = std::env::var_os("OASIS7_BENCH_DEBIT_RUN") {
+        assert!(grouped_sizing());
+        assert!(arm == "scalar" || arm == "grouped");
+        assert!(DEBIT_RUN.replace(Some(arm == "grouped")).is_none());
+        eprintln!("debit-run={}", arm.to_string_lossy());
+    }
     SizingArm(PhantomData)
 }
 
@@ -143,9 +156,17 @@ pub fn record_width_reuse((hits, bytes): (u64, u64)) {
     });
 }
 
-pub fn record_work_run() {
+pub fn scalar_debits() -> bool {
+    DEBIT_RUN.get() == Some(false)
+}
+
+pub fn record_work_run(grouped: bool) {
     ACTIVE.with_borrow_mut(|slot| {
         if let Some(tick) = slot {
+            if let Some(expected) = DEBIT_RUN.get() {
+                assert_eq!(grouped, expected);
+                tick.grouped_debits = Some(grouped);
+            }
             tick.work_runs += 1;
         }
     });
@@ -165,6 +186,7 @@ impl Drop for SizingArm {
         CHARGE.set(None);
         RESERVE.set(None);
         ADAPTER.set(None);
+        DEBIT_RUN.set(None);
     }
 }
 
@@ -295,6 +317,9 @@ impl Capture {
         if tick.work_runs != 0 {
             assert_eq!(tick.work_runs, tick.batches + 2 * tick.artifact_bytes);
             assert!(tick.width_hits <= tick.batches && tick.reused_bytes <= tick.artifact_bytes);
+            if tick.grouped_debits.is_some() {
+                tick.debit_coverage = Some([tick.work_runs, tick.width_hits, tick.reused_bytes]);
+            }
             let (n, b, runs) = REUSE.get();
             REUSE.set((
                 n + tick.width_hits,

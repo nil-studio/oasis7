@@ -105,6 +105,20 @@ impl World {
         }
         let current = self.current_cognition_base_binding().map_err(error)?;
         let captured = &intent.captured_base_binding;
+        let lease_lineage_matches =
+            |captured: &crate::RuntimeCognitionBaseBindingV1,
+             current: &crate::RuntimeCognitionBaseBindingV1| {
+                captured.world_id == current.world_id
+                    && captured.branch_id == current.branch_id
+                    && captured.finality_epoch == current.finality_epoch
+                    && captured.finality_block_hash == current.finality_block_hash
+                    && captured.finality_status == current.finality_status
+                    && captured.reorg_epoch == current.reorg_epoch
+                    && captured.runtime_manifest_hash == current.runtime_manifest_hash
+                    && captured.base_tick <= current.base_tick
+                    && (captured.base_tick < current.base_tick
+                        || captured.base_world_hash == current.base_world_hash)
+            };
         let binding_matches = if let SchedulerOperationV1::TaskProviderPrefix { context } =
             &intent.operation
             && intent.task_prefix_binding_revision == 1
@@ -114,17 +128,22 @@ impl World {
             // exact MVCC. Never turn a historical hash into current authority.
             captured.validate().map_err(|e| e.to_string())?;
             context.validate_capture_deadline(captured.base_tick)?;
-            captured.world_id == current.world_id
-                && captured.branch_id == current.branch_id
-                && captured.finality_epoch == current.finality_epoch
-                && captured.finality_block_hash == current.finality_block_hash
-                && captured.finality_status == current.finality_status
-                && captured.reorg_epoch == current.reorg_epoch
-                && captured.runtime_manifest_hash == current.runtime_manifest_hash
-                && captured.base_tick <= current.base_tick
+            lease_lineage_matches(captured, &current)
                 && current.base_tick <= context.valid_until_tick.0
-                && (captured.base_tick < current.base_tick
-                    || captured.base_world_hash == current.base_world_hash)
+        } else if let SchedulerOperationV1::TaskProviderFailure { context, reason } =
+            &intent.operation
+        {
+            // Identity-only terminal closure for an already-committed task prefix
+            // (verified by validate_task_failure_context above). Allow ordinary
+            // monotonic tick progression within the active or expired window.
+            captured.validate().map_err(|e| e.to_string())?;
+            let tick_window_matches = if reason == "context_expired" {
+                captured.base_tick > context.valid_until_tick.0
+                    && current.base_tick > context.valid_until_tick.0
+            } else {
+                current.base_tick <= context.valid_until_tick.0
+            };
+            lease_lineage_matches(captured, &current) && tick_window_matches
         } else {
             captured == &current
         };

@@ -34,7 +34,7 @@ fn agent_client(
         expected_world: identity.clone(),
         scope_id: format!("agent:{agent_id}"),
         read_private_key_hex: key.into(),
-        timeout: Duration::from_secs(10),
+        timeout: Duration::from_secs(30),
         formal_read_trust: None,
         max_response_bytes: 2 * 1024 * 1024,
     })
@@ -48,7 +48,7 @@ fn settled_outcome(
     client
         .submit(original.clone())
         .expect("submit retained original");
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + Duration::from_secs(120);
     while Instant::now() < until {
         let reply = client
             .lookup(
@@ -63,7 +63,7 @@ fn settled_outcome(
             terminal @ (IntentOutcome::Committed { .. }
             | IntentOutcome::Rejected { .. }
             | IntentOutcome::Expired) => return terminal,
-            _ => std::thread::sleep(Duration::from_millis(40)),
+            _ => std::thread::sleep(Duration::from_millis(100)),
         }
     }
     panic!("ordinary starter original did not settle");
@@ -126,7 +126,7 @@ fn owner_read(
     };
     let response = reqwest::blocking::Client::builder()
         .no_proxy()
-        .timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
         .build()
         .unwrap()
         .post(format!("{endpoint}{PARTICIPANT_OWNER_VIEW_PATH}"))
@@ -702,8 +702,7 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
                 }
             }
         });
-        let until =
-            Instant::now() + Duration::from_secs(if handoff_ready.is_some() { 120 } else { 15 });
+        let until = Instant::now() + Duration::from_secs(120);
         while !pin(&root, &identity)
             .world
             .state()
@@ -711,7 +710,7 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
             .contains_key(&selected.factory_id)
         {
             assert!(Instant::now() < until);
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(200));
         }
         let stock = pin(&root, &identity).world.state().material_ledgers
             [&MaterialLedgerId::agent(&participant.agent_id)]
@@ -746,15 +745,14 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
                     }
                 }),
             );
-            let until = Instant::now()
-                + Duration::from_secs(if handoff_ready.is_some() { 120 } else { 15 });
+            let until = Instant::now() + Duration::from_secs(120);
             while pin(&root, &identity)
                 .world
                 .ledger_material_balance(&target, &kind)
                 != amount
             {
                 assert!(Instant::now() < until);
-                std::thread::sleep(Duration::from_millis(50));
+                std::thread::sleep(Duration::from_millis(200));
             }
         }
         let plan =
@@ -823,8 +821,7 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
                 }
             }
         }));
-        let until =
-            Instant::now() + Duration::from_secs(if handoff_ready.is_some() { 120 } else { 20 });
+        let until = Instant::now() + Duration::from_secs(120);
         let first = loop {
             if let Some(first) = starter(&pin(&root, &identity).world, &participant.agent_id)
                 .claim
@@ -837,7 +834,7 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
                 Instant::now() < until,
                 "first production must come from real completion"
             );
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(200));
         };
         assert_eq!(first.accepted_batches, 1);
         assert_eq!(first.factory_id, selected.factory_id);

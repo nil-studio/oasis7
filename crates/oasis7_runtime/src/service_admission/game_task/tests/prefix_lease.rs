@@ -676,3 +676,147 @@ fn assert_prefix_lease_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+fn task_failure_intent(
+    context: &TaskContextIdentityV1,
+    captured_base_binding: crate::RuntimeCognitionBaseBindingV1,
+    reason: &str,
+) -> SchedulerIntentV1 {
+    SchedulerIntentV1 {
+        agent_id: context.fence.agent_id.clone(),
+        request_id: format!("{}:outcome", context.decision_request_id),
+        delegation_generation: context
+            .fence
+            .executor_binding
+            .as_ref()
+            .unwrap()
+            .delegation_generation
+            .0,
+        task_prefix_binding_revision: 0,
+        captured_base_binding,
+        operation: SchedulerOperationV1::TaskProviderFailure {
+            context: context.clone(),
+            reason: reason.into(),
+        },
+    }
+}
+
+#[test]
+fn task_failure_outcome_accepts_monotonic_tick_progress_in_active_and_expired_windows() {
+    let (base_world, private, context, _) = prepared_task_cognition_commit();
+    let initial_base = base_world.current_cognition_base_binding().unwrap();
+
+    for (reason, elapsed) in [
+        ("executor_aborted", 1_u64),
+        ("provider_failed", 3_u64),
+        ("transport_exhausted", 16_u64),
+    ] {
+        let mut world = base_world.clone();
+        advance_to(&mut world, initial_base.base_tick + elapsed);
+        assert_ne!(
+            world.current_cognition_base_binding().unwrap(),
+            initial_base
+        );
+        let outcome = task_failure_intent(&context, initial_base.clone(), reason);
+        world
+            .apply_authenticated_scheduler(
+                sign_read_request("scheduler", outcome, &private).unwrap(),
+            )
+            .unwrap_or_else(|err| panic!("{reason} at +{elapsed} ticks must succeed: {err}"));
+
+        // Immediately admitting a fresh TaskProviderPrefix on the same tick must succeed.
+        let mut next_context = context.clone();
+        next_context.agent_turn_id = format!("next-turn-{reason}");
+        next_context.decision_request_id = format!("next-decision-{reason}");
+        next_context.valid_until_tick = DecimalU64(world.state().time + 16);
+        let next_prefix = SchedulerIntentV1 {
+            agent_id: context.fence.agent_id.clone(),
+            request_id: next_context.decision_request_id.clone(),
+            delegation_generation: 1,
+            task_prefix_binding_revision: 1,
+            captured_base_binding: world.current_cognition_base_binding().unwrap(),
+            operation: SchedulerOperationV1::TaskProviderPrefix {
+                context: next_context,
+            },
+        };
+        world
+            .apply_authenticated_scheduler(
+                sign_read_request("scheduler", next_prefix, &private).unwrap(),
+            )
+            .expect("closed turn must release active slot for the next prefix");
+    }
+
+    // Expired window: captured after valid_until_tick, committed 2 blocks later.
+    let mut expired_world = base_world.clone();
+    advance_to(&mut expired_world, context.valid_until_tick.0 + 1);
+    let expired_base = expired_world.current_cognition_base_binding().unwrap();
+    advance_to(&mut expired_world, context.valid_until_tick.0 + 3);
+    let expired_outcome = task_failure_intent(&context, expired_base, "context_expired");
+    expired_world
+        .apply_authenticated_scheduler(
+            sign_read_request("scheduler", expired_outcome, &private).unwrap(),
+        )
+        .expect("context_expired captured after expiry must survive subsequent blocks");
+
+    // Pre-expiry capture cannot be reused for context_expired even after expiry.
+    let mut pre_expiry_capture_world = base_world.clone();
+    advance_to(
+        &mut pre_expiry_capture_world,
+        context.valid_until_tick.0 + 2,
+    );
+    let before = pre_expiry_capture_world.snapshot();
+    let bad_expired = task_failure_intent(&context, initial_base, "context_expired");
+    let err = pre_expiry_capture_world
+        .apply_authenticated_scheduler(
+            sign_read_request("scheduler", bad_expired, &private).unwrap(),
+        )
+        .unwrap_err();
+    assert_eq!(err, "scheduler base binding changed");
+    assert_eq!(pre_expiry_capture_world.snapshot(), before);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn task_failure_outcome_fails_closed_on_lineage_drift_future_tick_and_same_tick_hash() {
+    let (base_world, private, context, _) = prepared_task_cognition_commit();
+    for case in [
+        "world",
+        "branch",
+        "finality_epoch",
+        "finality_hash",
+        "finality_status",
+        "reorg",
+        "manifest",
+        "future_tick",
+        "same_tick_hash",
+        "invalid_digest",
+        "revision_one",
+    ] {
+        let mut world = base_world.clone();
+        let mut base = world.current_cognition_base_binding().unwrap();
+        if case != "same_tick_hash" {
+            advance_to(&mut world, base.base_tick + 1);
+        }
+        match case {
+            "world" => base.world_id = "other-world".into(),
+            "branch" => base.branch_id = "other-branch".into(),
+            "finality_epoch" => base.finality_epoch += 1,
+            "finality_hash" => {
+                base.finality_block_hash = Some(format!("blake3:{}", "44".repeat(32)));
+            }
+            "finality_status" => base.finality_status = "suspended".into(),
+            "reorg" => base.reorg_epoch += 1,
+            "manifest" => base.runtime_manifest_hash = format!("blake3:{}", "55".repeat(32)),
+            "future_tick" => base.base_tick = world.state().time + 1,
+            "same_tick_hash" => base.base_world_hash = format!("blake3:{}", "77".repeat(32)),
+            "invalid_digest" => base.base_world_hash = "invalid-digest".into(),
+            "revision_one" => {}
+            _ => unreachable!(),
+        }
+        let mut outcome = task_failure_intent(&context, base, "executor_aborted");
+        if case == "revision_one" {
+            outcome.task_prefix_binding_revision = 1;
+        }
+        reject_unchanged(&mut world, &private, outcome);
+    }
+}

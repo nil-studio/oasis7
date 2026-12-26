@@ -35,7 +35,11 @@ fn sec_resp(resp: Response, status: u16, html: bool) -> Result<Response, &'stati
     for (k, v) in [
         ("Cache-Control", "no-store"),
         ("X-Content-Type-Options", "nosniff"),
-        ("Referrer-Policy", "no-referrer"),
+        // no-referrer makes same-origin browser form POSTs send Origin: null.
+        (
+            "Referrer-Policy",
+            if html { "same-origin" } else { "no-referrer" },
+        ),
         ("Content-Security-Policy", csp),
         ("Content-Type", ct),
     ] {
@@ -413,7 +417,22 @@ pub(super) async fn handle(
             )
         }
         ("/accounts/admin", Method::Get) => {
-            let ctx = AdminCtx::load(raw, env, policy, config, url, &req, false).await?;
+            let ctx = match AdminCtx::load(raw, env, policy, config, url, &req, false).await {
+                // An Access login redirect may still be a cross-site navigation.
+                // Keep the denial and offer a fresh, user-initiated same-origin GET.
+                Err("origin_denied")
+                    if hdr(&req, "Accept")?.is_some_and(|a| a.contains("text/html")) =>
+                {
+                    let page = Response::from_html(
+                        r#"<!doctype html><meta charset="utf-8"><title>Oasis7</title>
+                        <p>请从本站重新打开管理页。 / Open the admin page from this site.</p>
+                        <a href="/accounts/admin">账号管理 / Account administration</a>"#,
+                    )
+                    .map_err(|_| "response_unavailable")?;
+                    return sec_resp(page, 403, true);
+                }
+                result => result?,
+            };
             let (mut lang, mut receipt) = (None, None);
             for (k, v) in url.query_pairs() {
                 match k.as_ref() {
