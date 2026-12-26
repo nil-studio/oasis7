@@ -30,7 +30,8 @@ fn full_default_map() -> Map<String, Value> {
 }
 
 fn adapter_payloads() -> Vec<(&'static str, Value)> {
-    let main_token_config = full_default_map()["main_token_config"].clone();
+    let main_token_config =
+        serde_json::to_value(oasis7_agent_api::world_action::MainTokenConfig::default()).unwrap();
     vec![
         (
             "factory_production_failure_dispositions",
