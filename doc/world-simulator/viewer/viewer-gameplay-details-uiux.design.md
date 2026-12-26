@@ -68,6 +68,7 @@
 | [REQ-AGENT-SURFACE-005][r23]；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [R-ACTION-01][r18] |
 | [REQ-AGENT-SURFACE-002][r13]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 只为当前可执行 action 显示真实控件；不将后端所有 action 推导成网页功能 | [R-ACTION-02][r57] |
 | [REQ-AGENT-STAGE-001][r15]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 首次 OC guide 与折叠玩法详情分开；子卡必须依其数据 gate，摘要不代替全经济面板 | [R-GAME-26][r66] |
+| [REQ-WR-PE-001][r4]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 回访紧凑战术摘要 `TacticalDigestV1` 与高光里程碑本地白名单脱敏明信片 `ChronicleCardV1` 导出入口（`Tier 2+` 渐进披露） | [R-GAME-27](#r-game-27) |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -476,6 +477,14 @@ FactoryFailure当前source存在disabledReason说明但按钮无disabled属性�
 
 沿用原14张概览与兼容入口，不移除旧authority锚点。新稿先按具体source/条件接入，不将target-only按钮启用为当前。文档/资产回退只恢复对应呈现规范，不撤销任何外部世界效果；本设计不改变运行合同。
 
+<a id="r-game-27"></a>
+### R-GAME-27 紧凑战术摘要与本地脱敏编年史明信片导出（`target_only` / `text_spec_only`，当前实现状态：未实现）
+
+- 适用条件：玩家达成首个里程碑进入 `Tier 2+` 渐进披露阶段，回访读取与 `pure_api` 同源的 [`TacticalDigestV1`](external-agent-world-view.design.md#view-tactical-digest-and-chronicle-export)（`<= 8 KiB`），或从已确认里程碑战报触发本地 `ChronicleCardV1` 静态 SVG/JSON 明信片下载。
+- 交互与安全边界：
+  - 战术摘要抽屉顶置未决 `PriorOutcomeUnknown` 原请求对账提示，其次展示至多 `3` 条已结算战报、`<= 2` 张舰队困境请示卡与风暴/走廊剩余窗口，不替代完整账本且不伪造未确认收益；
+  - 「导出编年史明信片」按钮纯客户端运行（零网络上传、零第三方分享 SDK），导出预览显式列出白名单保留字段（纪元、规则版本、Tick 区间、定格地貌徽标及默认关闭的可选玩家代号开关），硬性剥离私钥、Token、原始 Prompt、精确私有坐标及任何对手方身份/余额，并标注 `实机导出受控记录 · 非实时世界入口`。
+
 ## 11. 验证设计与可追溯性
 
 固定source与静态SVG只支持结构和视觉审读；真实交互、权限执行、跨入口连续性与世界结果仍需按下表验证。测试/手册引用是验证方法，不代表相应场景已经通过。
@@ -533,6 +542,7 @@ FactoryFailure当前source存在disabledReason说明但按钮无disabled属性�
 | [REQ-AGENT-SURFACE-005][r23]；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | [R-ACTION-01][r18] | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [Viewer Target QA][r1] |
 | [REQ-AGENT-SURFACE-002][r13]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-ACTION-02][r57] | 只为当前可执行 action 显示真实控件；不将后端所有 action 推导成网页功能 | [Viewer Target QA][r1] |
 | [REQ-AGENT-STAGE-001][r15]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-GAME-26][r66] | 首次 OC guide 与折叠玩法详情分开；子卡必须依其数据 gate，摘要不代替全经济面板 | [Viewer Target QA][r1] |
+| [REQ-WR-PE-001][r4]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [R-GAME-27](#r-game-27) | `TacticalDigestV1` 只读同源展示不掩盖 `PriorOutcomeUnknown`，`ChronicleCardV1` 本地导出默认脱敏且零服务端上传 | [Viewer Target QA][r1] |
 
 ## 12. 决策、长期风险与未决问题
 

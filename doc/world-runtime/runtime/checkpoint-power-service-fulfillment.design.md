@@ -33,6 +33,7 @@
 | Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | 原请求/业务单位去重、同根持久化、unknown 和重放保留占用及责任 | [持久化与恢复][r14] | 统一 ExecutionTransaction、G1/G2/G3、authority profile | 本文不代签实际故障域或跨节点运行 |
 | Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | 各入口同源区分已交付、待履行、待裁、待付款与可做下一步 | [可读结果][r15] | Service/Viewer/Agent 受众投影 | 实际 UI、正式 API 和真人理解度 |
 | Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；[REQ-WR-CR-001][r1] | 未激活/缺适配器时不建立服务义务；旧协议、原件与合法退出版本可恢复 | [兼容与启用][r16] | Native 分类、governance activation、受保护资源适配器 | 不选择 SC-32 pilot，不增加原生 Service 语义 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002][r2] | `PowerCorridorPresetV1`（2–4 检查点、封顶 25% 抵押）免随机 panel 预锁，按共址供电回执与风暴/失权客观谓词在 `due+Q` 自动比例结清 | [免陪审团快速供电走廊](#service-corridor-auto-settlement) | Kernel hold 适配器、`CrisisInstanceV2` 空间锚点与接收权限日志 | 目标设计未实现；不替代 16 检查点完整申诉版供电合同 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -75,6 +76,14 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 5. **恢复与终结。** 已完成单位保留；只对剩余范围执行修复、终止、争议或继受。闭合须核清全部单位处置、已判债权、占用和费用；终止服务不等于未付债权已付款。
 
 新的绑定键为 `(world/branch, institution instance, agreement_lineage)`。激活一生最多一个赢家；修订和换 request 不重新建立足额占用或重置时限。形成协议的无业务费用路径必须实际成立，普通收费 module 命令不能代演接受登记。
+
+<a id="service-corridor-auto-settlement"></a>
+### 5.2 免陪审团快速供电走廊（`PowerCorridorPresetV1`）自动比例结算（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f; O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。承接[免陪审团双人快速供电走廊预设](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#power-corridor-fast-preset)：
+
+1. **零陪审名册准入与精简费用包络**：`PowerCorridorPresetV1` 显式固定 `checkpoint_count in 2..=4`、`c_i <= ceil(p_i * 2500 / 10000)`、`dispute_mode = DeterministicReceiptAutoSettle`；`Activate` 跳过随机 panel 名册与 `actor_phase` 申诉槽预检，仅通过 Kernel `ResourceHoldV1` 锁定买方价款、供方封顶保证金、至多 `4` 次交付与 `4` 次自动尾差结清的 `operational_fee / closure_fee`（命令包络 `<= 4,096 B`，直接兼容 Stage S1 公共签名意图上限）。
+2. **`due_at_i + Q` 确定性尾差状态机**：在 `[opens_at_i, due_at_i + Q)` 内交付沿用 §6.4 单位区间原子扣电、付价与解押；到达 `due_at_i + Q` 后，任一当事方或有界收尾触发器提交 `SettleCorridorCheckpointTailV1`，由模块纯函数核对同一权威快照内已记录的接收地点买方失权标记与重叠 `CrisisInstanceV2` 空间风暴区间——命中客观豁免谓词则将剩余 `u_short` 对应的价款与保证金 hold 双边 `release` 回原主，未命中则将价款 `release` 回买方并将 `u_short * c_i` 保证金 `consume` 划转买方，单次生成终态 `ServiceBusinessReceiptV1`（重放幂等，零未决冻结尾巴）。
 
 ## 6. 接口与数据合同
 
@@ -328,6 +337,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 | Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | [持久化与恢复][r14] | 原请求/单位/费用去重，完整闭包，根未知 fence 与历史重放 | [PS07](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps07-recovery)；固定候选注入 prepare/commit/回复/snapshot 故障，恢复准确原键 | durable 决定、root、writer fence、holds/责任/receipt 一致性 | fixture 不代签未执行故障域/节点 |
 | Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | [可读结果][r15] | 各 surface 区分交付/责任/资金/unknown，受限读不泄露 | [PS08][r20]；同 root 双方/旧方/旁观者和 stale/reconnect | 原件、各受众投影与可执行下一步 | 未接入 UI、玩家理解度 |
 | Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；[REQ-WR-CR-001][r1] | [兼容与启用][r16] | 旧 Service/即时合同不改义；缺依赖不激活，升级回滚保留退出与旧原件 | [PS08][r20]；旧数据、缺 adapter/随机 authority、破坏性升级及不兼容回滚反例 | legacy 差异、拒绝、原件/占用与 drain 可用性 | 不证明 SC-32 pilot 或整体迁移完成 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002][r2] | [免陪审团快速供电走廊](#service-corridor-auto-settlement) | `PowerCorridorPresetV1` 无随机名册可独立激活，部分交付、风暴/买方失权中立双退与纯缺供定额赔付单次守恒 | 扩展 [PS02](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps02-checkpoints) 与 [PS04](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps04-repair-termination) 覆盖 `<= 4` 检查点自动尾差结清、超过 25% 抵押拒绝及 Stage S1 `<= 4 KiB` 封套校验 | 走廊激活/交付/尾差 receipt、hold 守恒差分与回放记录 | 目标设计未实现；不代签复杂主观归责供电合同 |
 
 <a id="service-read"></a>
 ### 11.2 可读结果的验收对象

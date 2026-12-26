@@ -102,7 +102,7 @@
 | --- | --- | --- | --- |
 | [001][r12] | 说清玩家收益、一次取舍与合适下一步，而非只识别游戏名或技术名词 | [价值与入口](public-site-discovery-and-showcase.design.md#value-and-entry-contract) | [入口与案例][r3] |
 | [002][r11] | 统一四步顺序；同一案例呈现初始约束、实际调整主体及结果；未执行选项不冒充已发生后果 | [案例叙事](public-site-discovery-and-showcase.design.md#decision-walkthrough) | [入口与案例][r3] |
-| [003][r10] | 进展讲玩家价值；案例、文章与预览决策点存在真实的继续阅读/关注入口，分享不丢范围 | [回访与分享][r5] | [编辑与分享][r2] |
+| [003][r10] | 进展讲玩家价值；案例、文章与预览决策点存在真实的继续阅读/关注入口，分享及未来人工收录的客户端离线脱敏明信片（`ChronicleCardV1`）不丢证据性质与版本范围（不开放公开投稿服务） | [回访与分享][r5] | [编辑与分享][r2] |
 | [004][r9] | 访客可区分观看、下载候选和源码复现；预览速览帮助判断条件与成本，不制造开箱可玩承诺 | [预览决策](public-site-discovery-and-showcase.design.md#preview-decision) | [预览适配](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-preview-fit) |
 | [005][r8] | 世界观有吸引人的短导读及可返回路径，页面和分享摘要都保持小说身份与实际语言 | [回访与分享][r5] | [编辑与分享][r2] |
 | [006][r7] | 科技感来自可读的工业世界与信息层级，不依赖假遥测、动效或重资源；中宽、手机和降级入口同样成立 | [视觉语言](public-site-discovery-and-showcase.design.md#visual-language) | [视觉交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-visual-delivery) |

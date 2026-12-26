@@ -81,6 +81,14 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 
 多个工作或义务可以在同一份一般服务条款中组合；其依赖必须无环且分别有完整来源、最大责任和退出。激活一次建立完整原领域义务，后续以原 obligation/unit identity 执行。组合不是任意脚本：不能嵌入未声明义务、隐藏 fee hook、先产生不可逆效果再补其他方接受，或用结果未知的既有工作作新资金。
 
+<a id="corridor-template-fast-formation"></a>
+### 5.1 免陪审团快速供能/物流走廊模板（`CorridorTemplateV1`）（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f; O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。在单次现货挂单信标（`SiteBeacon`）与依赖 64 人可验证随机名册及双审庭的定制多方服务合同之间，为支撑第 3–14 天跨玩家稳定分工，增设**免陪审团确定性自动结算走廊档位（`CorridorTemplateV1`）**：
+
+- **极简双边结构**：限定 `2` 名独立主体、`2..=4` 个等距周期检查点、单一确定性计量标的（共址 `Electricity` 净交付或指定边 `TransferMaterial` 终端入库回执）、固定整数单价 `p` 及封顶供方履约保证金（`c <= ceil(p * 2500 / 10000)`，严禁超额惩罚性抵押）。
+- **零主观举证、零随机陪审团依赖**：形成与激活无需绑定 `local-service.review` 64 人陪审名册或预锁两阶段申诉程序费；所有检查点完全依据 Kernel 原生交付回执与权威 `CrisisInstanceV2` 不可抗力窗口按预设算术公式自动比例分账与解押（详见[持续服务快速走廊条款](gameplay-continuing-service-fulfillment-and-remedies-contract.prd.md#corridor-auto-settlement-tier)），使玩家离线期间也能低摩擦维持跨基地矿电走廊。需要主观归责、复杂不可分协作或大于 4 个检查点的合作仍走标准完整服务合同。
+
 <a id="formation-policy-exit"></a>
 ## 6. 撤回、有限退出、继受与控制变化
 

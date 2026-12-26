@@ -77,6 +77,14 @@ service_commitment_preview 在当前权威切点只读展示：全部相关主�
 
 已完成价款不因原窗口到期或另一单元 default 自动退回。价款、责任 collateral、执行费用、程序及关闭费用分账；抵押不是免费奖励。费用按完整合法规则、实际调用/交易和已同意 payer 结算，拆单不重置累计交易费的原基础；不把上界当实际收费。
 
+<a id="corridor-auto-settlement-tier"></a>
+### 4.2 免陪审团快速供能/物流走廊档位（`CorridorTemplateV1`）（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。承接[快速走廊形成模板](gameplay-agent-mediated-contract-formation-policy.prd.md#corridor-template-fast-formation)，针对无需人工主观裁量的标准化周期供能与点对点原料直达运输，定义免除 §6 随机双审 panel 的确定性自动分账规则：
+
+1. **按原生回执即时比例结算**：在检查点 `i`（`i in 1..=4`）的正常窗口 `[opens_at_i, due_at_i)` 与单一自动宽限窗 `[due_at_i, due_at_i + Q)` 内，每当绑定该走廊 `ServiceWorkBindingV1` 的原生共址供电或终端收货回执确认净交付整数 `u` 单位，同事务自动向供方划付 `u * p_i` 价款并释放 `u * c_i` 供方保证金。
+2. **宽限截止确定性尾差与风暴不可抗力中立豁免**：到达 `due_at_i + Q` 仍未满足的残余量 `u_short = q_i - u_delivered` 不进入人工开案或 `R + 8Q` 冻结：若窗口期内买方撤回必要接收权限，或该走廊绑定区块/物流边存在权威已确认 `CrisisInstanceV2` 空间风暴重叠（不可抗力客观谓词成立），按中立免责原路退还买方 `u_short * p_i` 与供方 `u_short * c_i`；否则按双方事前锁定的确定性违约补偿算式退还买方 `u_short * p_i` 并将封顶保证金 `u_short * c_i` 赔付买方，单步完成检查点终局闭合。
+
 <a id="continuing-service-recovery"></a>
 ## 5. 失败后的四条完整路径
 
