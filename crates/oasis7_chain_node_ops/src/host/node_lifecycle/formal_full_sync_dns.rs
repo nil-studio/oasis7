@@ -143,34 +143,77 @@ mod tests {
         )])
     }
 
-    #[test]
-    fn silent_dns_stops_at_original_deadline_without_late_queries() {
+    fn silent_dns_attempt(budget: Duration, wall_bound: Duration) -> (String, Duration, usize) {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let config = local_config(socket.local_addr().unwrap());
         let start = Instant::now();
+        let error = resolve_configured(
+            "budget.example.com",
+            443,
+            start + budget,
+            Duration::from_secs(2),
+            config,
+        )
+        .unwrap_err();
+        let elapsed = start.elapsed();
         assert!(
-            resolve_configured(
-                "budget.example.com",
-                443,
-                start + Duration::from_millis(100),
-                Duration::from_secs(2),
-                config
-            )
-            .is_err()
+            elapsed < wall_bound,
+            "DNS exceeded {wall_bound:?}: {elapsed:?}, {error}"
         );
-        assert!(start.elapsed() < Duration::from_secs(1));
         socket.set_nonblocking(true).unwrap();
         let mut packet = [0; 4096];
         let mut count = 0;
-        while socket.recv_from(&mut packet).is_ok() {
-            count += 1;
+        loop {
+            match socket.recv_from(&mut packet) {
+                Ok(_) => count += 1,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(error) => panic!("failed to observe DNS queries: {error}"),
+            }
         }
-        assert!(count > 0);
         socket.set_nonblocking(false).unwrap();
         socket
             .set_read_timeout(Some(Duration::from_millis(150)))
             .unwrap();
-        assert!(socket.recv_from(&mut packet).is_err());
+        let late = socket.recv_from(&mut packet).unwrap_err();
+        assert!(matches!(
+            late.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        ));
+        (error, elapsed, count)
+    }
+
+    #[test]
+    fn silent_dns_stops_at_original_deadline_without_late_queries() {
+        let budget = Duration::from_millis(100);
+        let (error, elapsed, count) = silent_dns_attempt(budget, Duration::from_secs(1));
+        // The admitted deadline includes runtime setup and scheduling. If it
+        // expires before the first send, zero traffic is the correct outcome.
+        // Require both the production expiry error and elapsed deadline in that
+        // case; the separate in-flight test below still requires real traffic.
+        if count == 0 {
+            assert_eq!(error, "attempt_expired");
+            assert!(elapsed >= budget);
+        }
+    }
+
+    #[test]
+    fn silent_dns_in_flight_stops_without_late_queries() {
+        // A separate on-wire fixture gives startup more scheduling room, while
+        // keeping the admitted deadline shorter than the per-request timeout.
+        let (error, elapsed, count) =
+            silent_dns_attempt(Duration::from_secs(1), Duration::from_secs(2));
+        assert!(count > 0, "DNS never sent a query: {error}, {elapsed:?}");
+        assert!(
+            elapsed >= Duration::from_millis(800),
+            "silent DNS returned prematurely: {error}, {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn already_expired_dns_never_sends_a_query() {
+        let (error, _, count) = silent_dns_attempt(Duration::ZERO, Duration::from_secs(1));
+        assert_eq!(error, "attempt_expired");
+        assert_eq!(count, 0);
     }
 
     #[test]
