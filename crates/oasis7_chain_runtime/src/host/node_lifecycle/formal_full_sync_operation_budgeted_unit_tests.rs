@@ -77,7 +77,16 @@ fn budgeted_consumer_accounts_real_routes_and_failover_error_body() {
 
 #[test]
 fn budgeted_consumer_retains_world_and_rotates_seventeen_complete_cycles() {
-    let mut fixture = BudgetFixture::new(false, |_| {}, None);
+    let mut fixture = BudgetFixture::new(
+        false,
+        |wire| {
+            if cfg!(feature = "test_tier_full") {
+                wire["transfer_policy"]["attempt_timeout_ms"] = 60000.into();
+                wire["transfer_policy"]["reopen_timeout_ms"] = 60000.into();
+            }
+        },
+        None,
+    );
     let mut driver = fixture.driver(1);
     let mut identities = std::collections::BTreeSet::new();
     let mut totals = (0u64, 0u64, 0u64);
