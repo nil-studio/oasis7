@@ -40,12 +40,7 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid upload source")
 }
 fn remaining(deadline: Instant) -> Result<Duration> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    if left.is_zero() {
-        Err("upload deadline".into())
-    } else {
-        Ok(left)
-    }
+    crate::request_deadline::remaining_before_deadline(deadline, "upload deadline")
 }
 fn before_deadline<T>(deadline: Instant, verify: impl FnOnce() -> Result<T>) -> Result<T> {
     remaining(deadline)?;

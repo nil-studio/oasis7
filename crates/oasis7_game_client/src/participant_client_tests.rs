@@ -369,6 +369,20 @@ pub(super) fn history_server(
     world: WorldIdentity,
     owner_mode: bool,
 ) -> thread::JoinHandle<()> {
+    history_server_with_outcome(
+        listener,
+        world,
+        owner_mode,
+        IntentOutcome::HistoryUnavailable,
+    )
+}
+
+fn history_server_with_outcome(
+    listener: TcpListener,
+    world: WorldIdentity,
+    owner_mode: bool,
+    original_outcome: IntentOutcome<Value>,
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut first_business = None;
         let mut first_lookup = None;
@@ -470,7 +484,7 @@ pub(super) fn history_server(
                     } else {
                         first_lookup = Some(value);
                     }
-                    IntentOutcome::HistoryUnavailable
+                    original_outcome.clone()
                 };
                 let signed = ws::sign_service_response(
                     LOOKUP_PATH,
@@ -626,4 +640,100 @@ fn participant_nonsettled_progress_preserves_existing_pending_unknown_and_reject
         assert!(progress.agent_id.is_none());
     }
     assert_eq!(client.status("original").unwrap().state, "not_started");
+}
+
+#[test]
+fn owner_signed_invalid_receipt_blocks_cold_entry_without_submitting_or_replacing_original() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (_root, c, client) = history_client(format!("http://{}", listener.local_addr().unwrap()));
+    let outcome = IntentOutcome::Committed {
+        commit: Box::new(CommitRef {
+            world: c.world.clone(),
+            binding: ExecutionBinding {
+                provider_world_id: "world".into(),
+                branch_id: "main".into(),
+                finality_ref: "test".into(),
+                reorg_generation: 0,
+                governing_manifest_ref: "test".into(),
+                authority_generation: 1,
+                permission_generation: 1,
+            },
+            position: 1,
+            execution_block_hash: "block".into(),
+            state_root_ref: "root".into(),
+        }),
+        receipt: json!({"private_invalid_shape":"not-a-task-receipt"}),
+    };
+    let server = history_server_with_outcome(listener, c.world.clone(), true, outcome);
+    assert_eq!(
+        client.register("participant", "login").unwrap().next_action,
+        "verify_canonical_owner_view"
+    );
+    let payload = WorldServicePayloadV1::GameTaskCreate(
+        ws::sign_read_request(
+            GAME_TASK_CREATE_DOMAIN,
+            GameTaskCreateV1 {
+                api_rev: 1,
+                client_operation_id: "original-task".into(),
+                world_id: c.world.world_id.clone(),
+                genesis_digest: c.world.genesis_digest.clone(),
+                branch_id: "main".into(),
+                reorg_epoch: DecimalU64(0),
+                agent_id: "agent".into(),
+                owner_binding: "binding".into(),
+                owner_generation: DecimalU64(1),
+            },
+            &client.owner_private(),
+        )
+        .unwrap(),
+    );
+    client
+        .save_intent("participant", "original-task", "agent", None, 1, payload)
+        .unwrap();
+    let scope = client
+        .owner_operation_status("participant", "original-task")
+        .unwrap()
+        .resource_scope;
+    let first = crate::cold_entry::execution::owner_result(
+        client.create_task_detailed("participant", "login", "original-task"),
+        "task",
+        "original-task",
+    )
+    .unwrap();
+    assert_eq!(
+        first,
+        json!({
+            "stage": "task", "operation_id": "original-task", "state": "blocked",
+            "next_action": "query_original_owner_operation",
+            "blocker": "owner_receipt_validation_failed"
+        })
+    );
+    let before: Value = client
+        .owner
+        .read_original(&scope, "original-task", "owner-wire-original")
+        .unwrap()
+        .unwrap();
+    drop(client);
+    let client = ParticipantClient::new(c, PASSWORD).unwrap();
+    let second = crate::cold_entry::execution::owner_result(
+        client.create_task_detailed("participant", "login", "original-task"),
+        "task",
+        "original-task",
+    )
+    .unwrap();
+    let after: Value = client
+        .owner
+        .read_original(&scope, "original-task", "owner-wire-original")
+        .unwrap()
+        .unwrap();
+    assert_eq!(first, second);
+    assert_eq!(before, after);
+    assert!(
+        client
+            .owner
+            .read_original::<IntentResponse<Value>>(&scope, "original-task", "owner-settlement")
+            .unwrap()
+            .is_none()
+    );
+    server.join().unwrap();
 }

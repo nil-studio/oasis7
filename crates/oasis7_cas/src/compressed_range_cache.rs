@@ -37,6 +37,30 @@ impl CacheState {
 }
 static CACHE: OnceLock<Mutex<CacheState>> = OnceLock::new();
 
+fn lock_cache_recovering_poison(
+    cache_mutex: &Mutex<CacheState>,
+) -> std::sync::MutexGuard<'_, CacheState> {
+    match cache_mutex.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            let guard = poisoned.into_inner();
+            cache_mutex.clear_poison();
+            guard
+        }
+    }
+}
+
+fn lock_entry_recovering_poison(entry: &CacheEntry) -> std::sync::MutexGuard<'_, Option<Vec<u8>>> {
+    match entry.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            let mut guard = poisoned.into_inner();
+            *guard = None;
+            entry.clear_poison();
+            guard
+        }
+    }
+}
 pub(super) fn read_cached_range(
     file: fs::File,
     path: PathBuf,
@@ -47,13 +71,11 @@ pub(super) fn read_cached_range(
     let physical_len = file.metadata()?.len();
     let cache_key = (path, physical_len, raw_len);
     let entry = {
-        let mut cache = CACHE
-            .get_or_init(|| Mutex::new(CacheState::default()))
-            .lock()
-            .expect("compressed range cache");
+        let cache_mutex = CACHE.get_or_init(|| Mutex::new(CacheState::default()));
+        let mut cache = lock_cache_recovering_poison(cache_mutex);
         cache.entry_for(cache_key)
     };
-    let mut decoded = entry.lock().expect("compressed range cache entry");
+    let mut decoded = lock_entry_recovering_poison(&entry);
     if decoded.is_none() {
         let mut decoder = zstd::stream::read::Decoder::new(file)?;
         decoder.window_log_max(MAX_ZSTD_WINDOW_LOG)?;
@@ -123,4 +145,24 @@ fn fifo_cache_rotation_isolated_from_other_readers() {
     let fresh = cache.entry_for(c);
     assert!(!Arc::ptr_eq(&retained, &fresh));
     assert!(fresh.lock().expect("fresh entry").is_none());
+}
+
+#[test]
+fn poisoned_cache_entry_clears_partial_bytes_and_recovers() {
+    let entry: CacheEntry = Arc::new(Mutex::new(Some(vec![1, 2, 3])));
+    let entry_clone = Arc::clone(&entry);
+    let _ = std::thread::spawn(move || {
+        let _guard = entry_clone.lock().expect("lock before panic");
+        panic!("simulated decode panic");
+    })
+    .join();
+    assert!(entry.is_poisoned());
+    {
+        let mut guard = lock_entry_recovering_poison(&entry);
+        assert!(guard.is_none());
+        assert!(!entry.is_poisoned());
+        *guard = Some(vec![7, 8, 9]);
+    }
+    let next_guard = lock_entry_recovering_poison(&entry);
+    assert_eq!(next_guard.as_deref(), Some(&[7, 8, 9][..]));
 }

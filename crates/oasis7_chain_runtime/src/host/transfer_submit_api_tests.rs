@@ -440,7 +440,7 @@ fn verify_transfer_submit_request_auth_accepts_live_browser_captured_signature()
         public_key: "fded5085f1e8099257b7bfb2346eb6bd4194c3351d8f97686b18cfcc5969e0a3"
             .to_string(),
         signature:
-            "octransferauth:v1:9200ab505c80b5d27fb1a4e79624a083f2047669404d8c7d562e7d6b7da9154fcf7b85e96ab4c02bd5f2910845e4a7ce791d87398e0e3b9004bb022749d6830b"
+            "octransferauth:v1:339f5cb4fb637d1e9951cb8fe412f9ead2c2595447bdb7ecbf24fd5524487aa53325d626d18390fb5b19b5ec2e5efc621f2e71ab203ee80407d20ae6e476fc0e"
                 .to_string(),
     };
     let body = serialize_transfer_request(&request);

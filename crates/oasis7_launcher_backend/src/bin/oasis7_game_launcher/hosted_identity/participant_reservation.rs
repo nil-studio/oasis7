@@ -6,10 +6,6 @@ use super::*;
 use ed25519_dalek::{Signature, VerifyingKey};
 use registration_journal::{Proof, Step};
 
-fn unavailable() -> StoreError {
-    reject("participant_unavailable")
-}
-
 impl ParticipantEntry {
     pub(super) fn with_issuer(
         trust: EntryTrust,

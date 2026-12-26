@@ -249,7 +249,11 @@ macro_rules! integers {
 integers!(u8, u16, u32, u64, usize, i8, i16, i32, i64);
 impl ActionSeedDecode for u128 {
     fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
-        d.u128_scalar(s, depth)
+        if d.bytes(s)?.first().is_some_and(|byte| (byte >> 5) == 3) {
+            d.decimal_u128(s, depth)
+        } else {
+            d.u128_scalar(s, depth)
+        }
     }
 }
 impl ActionSeedDecode for bool {

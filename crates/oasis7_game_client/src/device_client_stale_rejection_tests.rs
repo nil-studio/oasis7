@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::repeated_blake3_digest as digest;
 use oasis7_agent_api::{
     game::{GameTaskControlV1, GameTaskFenceV1},
     world_action::{Action, GeoPos},
@@ -10,9 +11,6 @@ use std::{
     net::{TcpListener, TcpStream},
     thread,
 };
-fn digest(byte: char) -> String {
-    format!("blake3:{}", byte.to_string().repeat(64))
-}
 fn control() -> GameTaskControlV1 {
     let public = authority::sign_read_request("key", (), &hex::encode([7; 32]))
         .unwrap()

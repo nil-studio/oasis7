@@ -240,7 +240,7 @@ pub fn module_artifact_identity_from_manifest(
 }
 
 #[cfg(test)]
-mod source_input_format_tests {
+mod tests {
     use super::*;
     fn legacy() -> serde_json::Value {
         serde_json::from_str(include_str!(

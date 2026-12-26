@@ -10,7 +10,7 @@ use super::reachability::{
     sync_relay_reservation_from_listening_addrs,
 };
 use super::swarm_behaviour::Behaviour;
-use super::utils::push_bounded_clone;
+use super::utils::{lock_unpoisoned, push_bounded_clone};
 
 pub(super) fn handle_autonat_event(
     reachability: &Arc<Mutex<Libp2pReachabilitySnapshot>>,
@@ -67,10 +67,7 @@ pub(super) fn handle_new_listen_addr(
         max_listening_addrs,
         "lock listening addrs",
     );
-    let listening_addrs = listening_addrs_shared
-        .lock()
-        .expect("lock listening addrs")
-        .clone();
+    let listening_addrs = lock_unpoisoned(listening_addrs_shared).clone();
     sync_relay_reservation_from_listening_addrs(reachability, listening_addrs.as_slice());
 }
 
@@ -84,7 +81,7 @@ pub(super) fn handle_expired_listen_addr(
     if should_register_external_listen_addr(address, allow_loopback_external_addrs_for_testing) {
         swarm.remove_external_address(address);
     }
-    let mut listening_addrs = listening_addrs_shared.lock().expect("lock listening addrs");
+    let mut listening_addrs = lock_unpoisoned(listening_addrs_shared);
     listening_addrs.retain(|candidate| candidate != address);
     sync_relay_reservation_from_listening_addrs(reachability, listening_addrs.as_slice());
 }
@@ -102,7 +99,7 @@ pub(super) fn handle_listener_closed(
             swarm.remove_external_address(address);
         }
     }
-    let mut listening_addrs = listening_addrs_shared.lock().expect("lock listening addrs");
+    let mut listening_addrs = lock_unpoisoned(listening_addrs_shared);
     listening_addrs.retain(|candidate| !addresses.iter().any(|addr| addr == candidate));
     sync_relay_reservation_from_listening_addrs(reachability, listening_addrs.as_slice());
 }

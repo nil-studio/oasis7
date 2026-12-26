@@ -164,6 +164,25 @@ impl ParticipantClient {
         generation: u64,
         nonce: u64,
     ) -> Result<EntryOwnerProgress, String> {
+        self.authorize_executor_detailed(
+            participant,
+            login,
+            operation,
+            executor_key,
+            generation,
+            nonce,
+        )
+        .map_err(EntryOwnerError::into_message)
+    }
+    pub(crate) fn authorize_executor_detailed(
+        &self,
+        participant: &str,
+        login: &str,
+        operation: &str,
+        executor_key: &str,
+        generation: u64,
+        nonce: u64,
+    ) -> Result<EntryOwnerProgress, EntryOwnerError> {
         self.change_executor_authorization(
             participant,
             login,
@@ -190,6 +209,7 @@ impl ParticipantClient {
             (generation, nonce),
             true,
         )
+        .map_err(EntryOwnerError::into_message)
     }
     fn change_executor_authorization(
         &self,
@@ -199,7 +219,7 @@ impl ParticipantClient {
         executor_key: &str,
         revision: (u64, u64),
         revoked: bool,
-    ) -> Result<EntryOwnerProgress, String> {
+    ) -> Result<EntryOwnerProgress, EntryOwnerError> {
         let (generation, nonce) = revision;
         self.validate_executor_key(executor_key)?;
         self.reserve_owner_operation(participant, operation, "executor_delegation")?;
@@ -212,12 +232,12 @@ impl ParticipantClient {
                         && s.request.revoked == revoked => {}
                 _ => return Err("delegation operation content conflict".into()),
             };
-            return self.settle_owner_intent(participant, login, operation, &original);
+            return self.settle_owner_intent_detailed(participant, login, operation, &original);
         }
         if generation == 0 {
             return Err("delegation generation must be positive".into());
         }
-        let current = self.current_owner(participant, login)?;
+        let current = self.current_owner_detailed(participant, login)?;
         let o = &current.owner;
         let request = AgentSignerDelegationChangeV1 {
             world_id: self.config.world.world_id.clone(),
@@ -243,7 +263,7 @@ impl ParticipantClient {
             o.canonical_authority.agent_identity_generation,
             payload,
         )?;
-        self.settle_owner_intent(participant, login, operation, &original)
+        self.settle_owner_intent_detailed(participant, login, operation, &original)
     }
     pub fn bind_executor(
         &self,
@@ -254,6 +274,25 @@ impl ParticipantClient {
         executor_key: &str,
         generation: u64,
     ) -> Result<EntryOwnerProgress, String> {
+        self.bind_executor_detailed(
+            participant,
+            login,
+            operation,
+            executor_id,
+            executor_key,
+            generation,
+        )
+        .map_err(EntryOwnerError::into_message)
+    }
+    pub(crate) fn bind_executor_detailed(
+        &self,
+        participant: &str,
+        login: &str,
+        operation: &str,
+        executor_id: &str,
+        executor_key: &str,
+        generation: u64,
+    ) -> Result<EntryOwnerProgress, EntryOwnerError> {
         self.validate_executor_key(executor_key)?;
         self.reserve_owner_operation(participant, operation, "executor_bind")?;
         let requested = GameExecutorOperationV1::Bind {
@@ -267,9 +306,9 @@ impl ParticipantClient {
                     if s.request.operation == requested => {}
                 _ => return Err("executor bind operation content conflict".into()),
             };
-            return self.settle_owner_intent(participant, login, operation, &original);
+            return self.settle_owner_intent_detailed(participant, login, operation, &original);
         }
-        let current = self.current_owner(participant, login)?;
+        let current = self.current_owner_detailed(participant, login)?;
         let task = current.task.ok_or("current task unavailable")?;
         let request = GameExecutorControlV1 {
             api_rev: 1,
@@ -291,7 +330,7 @@ impl ParticipantClient {
             task.owner_generation.0,
             payload,
         )?;
-        self.settle_owner_intent(participant, login, operation, &original)
+        self.settle_owner_intent_detailed(participant, login, operation, &original)
     }
     pub fn stop_executor(
         &self,
@@ -370,7 +409,8 @@ pub(super) fn validate_owner_receipt(
             agent_id: String,
             player_id: String,
             public_key: Option<String>,
-            amount: u64,
+            #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+            amount: u128,
             claimed_at: u64,
             #[serde(default)]
             source_treasury_bucket_id: Option<String>,

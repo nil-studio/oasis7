@@ -18,6 +18,10 @@ use serde_json::{Value, json};
 use std::{io::Read, time::Duration};
 use zeroize::Zeroizing;
 
+fn unavailable() -> StoreError {
+    reject("participant_unavailable")
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct EntryTrust {

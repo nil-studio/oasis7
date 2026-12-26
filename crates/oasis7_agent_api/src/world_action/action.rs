@@ -260,7 +260,8 @@ pub enum Action {
     TransferMainToken {
         from_account_id: String,
         to_account_id: String,
-        amount: u64,
+        #[serde(with = "crate::decimal_u128_wire")]
+        amount: u128,
         nonce: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         asset_id: Option<String>,
@@ -276,8 +277,12 @@ pub enum Action {
         tx_type: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         valid_until_unix_ms: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_fee: Option<u64>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "crate::decimal_u128_wire::option"
+        )]
+        max_fee: Option<u128>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fee_asset_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -291,7 +296,8 @@ pub enum Action {
     },
     SettleMainTokenFee {
         fee_kind: MainTokenFeeKind,
-        amount: u64,
+        #[serde(with = "crate::decimal_u128_wire")]
+        amount: u128,
     },
     UpdateMainTokenPolicy {
         proposal_id: ProposalId,
@@ -306,12 +312,14 @@ pub enum Action {
     TopUpRestrictedStarterClaimLiveopsPool {
         controller_account_id: String,
         top_up_id: String,
-        amount: u64,
+        #[serde(with = "crate::decimal_u128_wire")]
+        amount: u128,
     },
     IssueRestrictedStarterClaimGrant {
         issuer_account_id: String,
         beneficiary_account_id: String,
-        amount: u64,
+        #[serde(with = "crate::decimal_u128_wire")]
+        amount: u128,
         issuance_reason: String,
         expires_at_epoch: u64,
     },

@@ -286,7 +286,7 @@ pub fn resolve_agent_acquisition_reputation(state: &WorldState, agent_id: &str) 
 }
 
 #[cfg(test)]
-mod contextual_reputation_tests {
+mod tests {
     use super::*;
 
     #[test]

@@ -1,3 +1,5 @@
+import { hasOtherBoundPixelWorldWebglCanvas } from "./pixel_world_canvas_surface_slot.js";
+
 function resolvePixelWorldRuntimeModuleUrl() {
   if (typeof window !== "undefined" && window.location) {
     return new URL("./pixel-world-bridge/pixel_world_bridge.js", window.location.href).href;
@@ -44,7 +46,10 @@ export function probePixelWorldCanvasSurface(
   locationRef = typeof window === "undefined" ? null : window.location,
 ) {
   let webgl2Error = null;
-  if (requestedPixelWorldBackendOverride(locationRef) !== "canvas2d") {
+  if (
+    requestedPixelWorldBackendOverride(locationRef) !== "canvas2d"
+    && !hasOtherBoundPixelWorldWebglCanvas(canvas)
+  ) {
     try {
       if (canvas?.getContext?.("webgl2", { antialias: false })) {
         return { backend: "webgl2", fatal: null };

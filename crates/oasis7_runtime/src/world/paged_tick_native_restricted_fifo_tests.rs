@@ -77,7 +77,7 @@ fn topup() -> Action {
         amount: 800,
     }
 }
-fn issue(amount: u64) -> Action {
+fn issue(amount: u128) -> Action {
     Action::IssueRestrictedStarterClaimGrant {
         issuer_account_id: "liveops".into(),
         beneficiary_account_id: " owner ".into(),

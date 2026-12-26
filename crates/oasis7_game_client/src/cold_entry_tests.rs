@@ -748,3 +748,72 @@ fn starter_blocked_stop_preserves_canonical_blocker() {
         "starter_oc_budget_exhausted"
     );
 }
+
+#[test]
+fn owner_recovery_error_origin_is_bounded_and_never_advances_unverified_state() {
+    use crate::identity_client::{EntryOwnerError, IdentityHttpError};
+    let http = |status| {
+        EntryOwnerError::Http(IdentityHttpError::HttpStatus {
+            status,
+            error_code: "private-code".into(),
+            retry_after: None,
+            message: "private-message".into(),
+        })
+    };
+    for (error, state, blocker, next_action) in [
+        (
+            EntryOwnerError::Receipt("private-receipt".into()),
+            "blocked",
+            "owner_receipt_validation_failed",
+            "query_original_owner_operation",
+        ),
+        (
+            EntryOwnerError::Local("private-local".into()),
+            "blocked",
+            "owner_local_or_protocol_failure",
+            "query_original_owner_operation",
+        ),
+        (
+            EntryOwnerError::MissingResponse,
+            "unknown",
+            "owner_outcome_unknown",
+            "query_original_owner_operation",
+        ),
+        (
+            EntryOwnerError::Http(IdentityHttpError::Transport("private".into())),
+            "unknown",
+            "owner_outcome_unknown",
+            "query_original_owner_operation",
+        ),
+        (
+            http(503),
+            "unknown",
+            "owner_service_unavailable",
+            "query_original_owner_operation",
+        ),
+        (
+            http(429),
+            "unknown",
+            "owner_rate_limited",
+            "query_original_owner_operation",
+        ),
+        (
+            http(401),
+            "action_required",
+            "owner_authentication_required",
+            "explicit_fresh_login",
+        ),
+        (
+            http(409),
+            "blocked",
+            "owner_request_refused",
+            "query_original_owner_operation",
+        ),
+    ] {
+        let stop = execution::owner_result(Err(error), "starter", "original").unwrap();
+        assert_eq!(
+            stop,
+            json!({"stage":"starter", "operation_id":"original", "state":state, "blocker":blocker, "next_action":next_action})
+        );
+    }
+}

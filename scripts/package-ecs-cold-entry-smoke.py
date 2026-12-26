@@ -34,11 +34,26 @@ COLD_ENTRY_ENUMS = {
         "query_original_participant", "read_canonical_starter_eligibility",
         "inspect_canonical_starter_eligibility", "reconcile_original_goal_prepare",
         "query_original_owner_operation", "query_original", "inspect_original_rejection",
+        "restore_original_history",
         "verify_canonical_owner_view", "await_authorized_registration",
         "revalidate_session_and_query_original", "replay_original", "resume_original",
         "explicit_start", "login", "world_admission",
         "explicit_validated_runtime_profile_required")),
 }
+# The local Owner client may emit a fixed diagnostic blocker. Only accept it
+# with a matching owner stage/state/action; the receipt never carries arbitrary
+# blocker text, operation identifiers, response bodies or credentials.
+OWNER_RECOVERY_BLOCKER_STATES = {
+    "owner_outcome_unknown": "unknown",
+    "owner_rate_limited": "unknown",
+    "owner_service_unavailable": "unknown",
+    "owner_authentication_required": "action_required",
+    "owner_request_refused": "blocked",
+    "owner_receipt_validation_failed": "blocked",
+    "owner_local_or_protocol_failure": "blocked",
+}
+OWNER_RECOVERY_STAGES = frozenset((
+    "starter", "task", "goal_prepare", "goal_publish", "delegation", "executor_bind"))
 FAILURE_STAGES = frozenset((
     "initialization", "temporary_tls", "actual_fixture_setup", "authorized_service_startup",
     "zero_resource_discovery", "cold_entry_init", "cold_entry_response_loss_recovery",
@@ -180,6 +195,17 @@ class Smoke:
         self.last_result = {"rc": code if type(code) is int and -255 <= code <= 255 else None,
                             **{key: safe_enum(parsed.get(key), allowed)
                                for key, allowed in COLD_ENTRY_ENUMS.items()}}
+        blocker = parsed.get("blocker")
+        stage = self.last_result["stage"]
+        state = self.last_result["state"]
+        expected_action = ("explicit_fresh_login" if state == "action_required"
+                           else "reconcile_original_goal_prepare" if stage == "goal_prepare"
+                           else "query_original_owner_operation")
+        if (isinstance(blocker, str) and blocker in OWNER_RECOVERY_BLOCKER_STATES
+                and OWNER_RECOVERY_BLOCKER_STATES[blocker] == state
+                and stage in OWNER_RECOVERY_STAGES
+                and self.last_result["next_action"] == expected_action):
+            self.last_result["owner_recovery_blocker"] = blocker
 
     def write_failure_receipt(self):
         receipt = {"state": "failed", "failure_stage": safe_enum(self.stage, FAILURE_STAGES),

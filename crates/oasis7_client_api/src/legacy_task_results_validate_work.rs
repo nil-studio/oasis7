@@ -15,6 +15,28 @@ fn same_text<A: CapabilityCanonicalWorkV1>(
     phase.trace(expected)?;
     Ok(actual == Some(expected))
 }
+fn positive_u128_amount<A: CapabilityCanonicalWorkV1>(
+    phase: &Phase<'_, A>,
+    value: &serde_json::Value,
+    key: &str,
+) -> Result<bool, Error<A::Charge>> {
+    let Some(actual) = phase.get(value, key)? else {
+        return Ok(false);
+    };
+    if let Some(raw) = actual.as_str() {
+        phase.trace(raw)?;
+        if raw.is_empty()
+            || !raw.bytes().all(|b| b.is_ascii_digit())
+            || (raw.len() > 1 && raw.starts_with('0'))
+        {
+            return Ok(false);
+        }
+        return Ok(raw.parse::<u128>().is_ok_and(|v| v > 0));
+    }
+    let legacy = actual.as_u64();
+    phase.trace(&legacy)?;
+    Ok(legacy.is_some_and(|v| v > 0))
+}
 pub(crate) fn validate_result_with_work_v1<A: CapabilityCanonicalWorkV1>(
     result: &CanonicalIntentResultV1,
     source: &A,
@@ -32,10 +54,7 @@ pub(crate) fn validate_result_with_work_v1<A: CapabilityCanonicalWorkV1>(
             if !same_text(&phase, claim, "agent_id", &signed.request.agent_id)?
                 || !same_text(&phase, claim, "player_id", &signed.request.owner_binding)?
                 || !same_text(&phase, claim, "public_key", &signed.subject_public_key)?
-                || phase
-                    .get(claim, "amount")?
-                    .and_then(serde_json::Value::as_u64)
-                    .is_none_or(|v| v == 0)
+                || !positive_u128_amount(&phase, claim, "amount")?
             {
                 return phase.fail("starter result scope invalid");
             }
@@ -127,4 +146,100 @@ pub(crate) fn validate_result_with_work_v1<A: CapabilityCanonicalWorkV1>(
     }
     source.charge_work(0, 0).map_err(Error::Work)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::legacy_world_service::{derive_correlation, validate_canonical_result_fields};
+    use crate::world_service::{SubmitIntentRequest, WorldIdentity, sign_read_request};
+    use oasis7_agent_api::game::{DecimalU64, GAME_STARTER_CLAIM_DOMAIN, GameStarterClaimV1};
+    use serde_json::json;
+
+    #[test]
+    fn starter_result_validation_accepts_canonical_decimal_u128_and_legacy_u64_amounts() {
+        let world = WorldIdentity {
+            world_id: "world".into(),
+            genesis_digest: "genesis".into(),
+        };
+        let signed = sign_read_request(
+            GAME_STARTER_CLAIM_DOMAIN,
+            GameStarterClaimV1 {
+                api_rev: 1,
+                client_operation_id: "starter-op".into(),
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
+                branch_id: "main".into(),
+                reorg_epoch: DecimalU64(0),
+                agent_id: "agent".into(),
+                owner_binding: "owner".into(),
+                owner_generation: DecimalU64(1),
+            },
+            &hex::encode([21u8; 32]),
+        )
+        .unwrap();
+        let pubkey = signed.subject_public_key.clone();
+        let payload = WorldServicePayloadV1::GameStarterClaim(signed);
+        let correlation = derive_correlation(world, &payload).unwrap();
+        let key = crate::world_service::request_digest("request-key", &correlation.key).unwrap();
+        let request = SubmitIntentRequest {
+            contract_version: 1,
+            correlation,
+            deadline_unix_ms: None,
+            signed_payload: payload,
+        };
+        for valid_amount in [
+            json!("1"),
+            json!("100000000000"),
+            json!("10000000000000000000"),
+            json!("340282366920938463463374607431768211455"),
+            json!(100),
+        ] {
+            let result = CanonicalIntentResultV1 {
+                action_id: 1,
+                request: request.clone(),
+                committed_height: 1,
+                rejected: None,
+                receipt: json!({
+                    "claim": {
+                        "agent_id": "agent",
+                        "player_id": "owner",
+                        "public_key": pubkey,
+                        "amount": valid_amount,
+                        "claimed_at": 0,
+                    }
+                }),
+            };
+            validate_canonical_result_fields(&key, &result).unwrap();
+        }
+        for invalid_amount in [
+            json!("0"),
+            json!("01"),
+            json!(""),
+            json!("-1"),
+            json!("340282366920938463463374607431768211456"),
+            json!(0),
+            json!(null),
+        ] {
+            let result = CanonicalIntentResultV1 {
+                action_id: 1,
+                request: request.clone(),
+                committed_height: 1,
+                rejected: None,
+                receipt: json!({
+                    "claim": {
+                        "agent_id": "agent",
+                        "player_id": "owner",
+                        "public_key": pubkey,
+                        "amount": invalid_amount,
+                        "claimed_at": 0,
+                    }
+                }),
+            };
+            assert_eq!(
+                validate_canonical_result_fields(&key, &result).unwrap_err(),
+                "starter result scope invalid"
+            );
+        }
+    }
 }

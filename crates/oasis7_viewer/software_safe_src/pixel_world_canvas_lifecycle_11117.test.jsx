@@ -1,0 +1,322 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clone,
+  noReceiptSnapshot,
+  renderPixelWorldHost,
+  runtimeMock,
+  sampleSnapshot,
+  testHarness,
+  useTestRustRenderState,
+} from "./pixel_world_host_test_support.jsx";
+
+function threeAgentSparseSnapshot(tick = 170) {
+  const snapshot = clone(noReceiptSnapshot());
+  snapshot.time = tick;
+  snapshot.config = {
+    space: {
+      width_cm: 1_000_000,
+      depth_cm: 1_000_000,
+      height_cm: 100_000,
+    },
+  };
+  snapshot.model.locations = {};
+  snapshot.model.agents = {
+    "05b24d23": {
+      id: "05b24d23",
+      name: "行动体 05b24d23",
+      pos: { x_cm: 375_000, y_cm: 492_000, z_cm: 0 },
+    },
+    "7d0a65bd": {
+      id: "7d0a65bd",
+      name: "行动体 7d0a65bd",
+      pos: { x_cm: 375_000, y_cm: 492_000, z_cm: 0 },
+    },
+    "8539937e": {
+      id: "8539937e",
+      name: "行动体 8539937e",
+      pos: { x_cm: 685_000, y_cm: 508_000, z_cm: 0 },
+    },
+  };
+  snapshot.model.agent_player_bindings = {};
+  snapshot.model.agent_player_public_key_bindings = {};
+  return snapshot;
+}
+
+describe("pixel world canvas identity, first-frame readiness gate, and recovery (#11117)", () => {
+  beforeEach(() => {
+    if (!testHarness.canvasContextSpy) {
+      testHarness.canvasContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect: () => {}, clearRect: () => {} });
+    } else {
+      testHarness.canvasContextSpy.mockReturnValue({ fillRect: () => {}, clearRect: () => {} });
+    }
+  });
+
+  it("gates renderer ready on first_frame_presented when the bridge mounts asynchronously", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+    runtimeMock.mountGates = [Promise.resolve()];
+    runtimeMock.mountResults = [
+      {
+        status: "ready",
+        backend: "webgl2",
+        mount_epoch: 7,
+        first_frame_presented: false,
+        fatal: null,
+      },
+    ];
+
+    const { core } = await renderPixelWorldHost(
+      threeAgentSparseSnapshot(170),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+    );
+
+    await waitFor(() => {
+      expect(runtimeMock.mountCalls).toBe(1);
+    });
+
+    const canvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+    expect(canvas).not.toBeNull();
+    canvas.width = 2162;
+    canvas.height = 1366;
+    canvas.setAttribute("alt", "Pixel World Embedded Runtime");
+    canvas.setAttribute("data-renderer-backend", "webgl2");
+
+    expect(document.querySelector("[data-renderer-ready='true']")).toBeNull();
+    expect(core.state.pixelWorldRuntimeStatus).toBe("booting");
+
+    // Stale mount_epoch (< 7) must not prematurely promote the stage to ready.
+    runtimeMock.onEvent?.({
+      type: "first_frame_presented",
+      backend: "webgl2",
+      mount_epoch: 6,
+      render_version: 1,
+    });
+    expect(document.querySelector("[data-renderer-ready='true']")).toBeNull();
+
+    // Matching mount_epoch promotes the stage to ready once pixels are presented.
+    runtimeMock.onEvent?.({
+      type: "first_frame_presented",
+      backend: "webgl2",
+      mount_epoch: 7,
+      render_version: 2,
+    });
+    runtimeMock.onEvent?.({
+      type: "camera_state_changed",
+      camera: { zoom: 1, pan_x_px: 0, pan_y_px: 0 },
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+    });
+  });
+
+  it("re-adopts the bound WebGL2 canvas across transient scope/unavailable unmounts and host remounts", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+
+    const view = await renderPixelWorldHost(
+      threeAgentSparseSnapshot(170),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+    );
+    const slot = await import("./pixel_world_canvas_surface_slot.js");
+    const { PixelWorldHost } = await import("./pixel_world_host.jsx");
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+
+    const initialCanvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+    expect(initialCanvas).not.toBeNull();
+    initialCanvas.width = 2162;
+    initialCanvas.height = 1366;
+    initialCanvas.setAttribute("alt", "Pixel World Embedded Runtime");
+    initialCanvas.setAttribute("data-renderer-backend", "webgl2");
+    slot.rememberBoundPixelWorldWebglCanvas(initialCanvas);
+
+    // Simulate transient fatal/unavailable unmount (matching scope_changed or temporary failure).
+    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+    await waitFor(() => {
+      expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBeNull();
+      expect(initialCanvas.isConnected).toBe(false);
+    });
+
+    // Retry re-adopts the exact bound WebGL2 HtmlCanvasElement with its backing dimensions and alt intact.
+    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+
+    const reenteredCanvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+    expect(reenteredCanvas).toBe(initialCanvas);
+    expect(reenteredCanvas.width).toBe(2162);
+    expect(reenteredCanvas.height).toBe(1366);
+    expect(reenteredCanvas.getAttribute("alt")).toBe("Pixel World Embedded Runtime");
+
+    // Full host unmount + remount within the same runtime module graph also preserves the bound WebGL2 canvas.
+    view.unmount();
+    testHarness.activeCleanup = null;
+    expect(initialCanvas.isConnected).toBe(false);
+
+    view.core.injectSnapshot(threeAgentSparseSnapshot(173));
+    const remounted = render(() => <PixelWorldHost locale="zh" />);
+    testHarness.activeCleanup = remounted.unmount;
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+    expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBe(initialCanvas);
+  });
+
+  it("handles in-place same-ID canvas replacement without locking the replacement canvas to an unused WebGL2 context", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+
+    await renderPixelWorldHost(
+      threeAgentSparseSnapshot(171),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+    );
+    const slot = await import("./pixel_world_canvas_surface_slot.js");
+    const loader = await import("./pixel_world_runtime_loader.js");
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+
+    const boundWebglCanvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+    boundWebglCanvas.setAttribute("alt", "Pixel World Embedded Runtime");
+    boundWebglCanvas.setAttribute("data-renderer-backend", "webgl2");
+    slot.rememberBoundPixelWorldWebglCanvas(boundWebglCanvas);
+
+    const replacementCanvas = document.createElement("canvas");
+    replacementCanvas.id = "pixel-world-embedded-runtime-canvas";
+    replacementCanvas.className = "pixel-world-canvas__surface";
+    replacementCanvas.width = 960;
+    replacementCanvas.height = 540;
+    const mock2d = { fillRect: vi.fn(), clearRect: vi.fn() };
+    const replacementGetContext = vi.fn((kind) => (
+      kind === "2d" ? mock2d : { __unexpectedWebglLock: true }
+    ));
+    replacementCanvas.getContext = replacementGetContext;
+
+    // Confirm probePixelWorldCanvasSurface skips WebGL2 lock when another bound WebGL2 canvas exists.
+    expect(loader.probePixelWorldCanvasSurface(replacementCanvas, { search: "" })).toEqual({
+      backend: "canvas2d",
+      fatal: null,
+    });
+    expect(replacementGetContext).not.toHaveBeenCalledWith("webgl2", expect.anything());
+    expect(replacementGetContext).toHaveBeenCalledWith("2d");
+
+    const mountsBeforeReplace = runtimeMock.mountCalls;
+    runtimeMock.mountGates = [Promise.resolve()];
+    runtimeMock.mountResults = [
+      {
+        status: "ready",
+        backend: "canvas2d",
+        mount_epoch: 9,
+        first_frame_presented: false,
+        fatal: null,
+      },
+    ];
+
+    boundWebglCanvas.replaceWith(replacementCanvas);
+
+    await waitFor(() => {
+      expect(runtimeMock.mountCalls).toBe(mountsBeforeReplace + 1);
+    });
+    // Must drop ready state until the replaced canvas actually presents its first frame.
+    expect(document.querySelector("[data-renderer-ready='true']")).toBeNull();
+
+    runtimeMock.onEvent?.({
+      type: "first_frame_presented",
+      backend: "canvas2d",
+      mount_epoch: 9,
+      render_version: 3,
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBe(replacementCanvas);
+    });
+  });
+
+  it("transitions to explicit retryable timeout state when first frame does not present in time and recovers on retry", async () => {
+    useTestRustRenderState();
+    globalThis.__OASIS7_PIXEL_WORLD_FIRST_FRAME_TIMEOUT_MS__ = 60;
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+    runtimeMock.mountGates = [Promise.resolve()];
+    runtimeMock.mountResults = [
+      {
+        status: "ready",
+        backend: "webgl2",
+        mount_epoch: 11,
+        first_frame_presented: false,
+        fatal: null,
+      },
+    ];
+
+    const { core } = await renderPixelWorldHost(
+      sampleSnapshot(),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+    );
+
+    await waitFor(() => {
+      expect(runtimeMock.mountCalls).toBe(1);
+    });
+    const boundBeforeFirstFrame = document.getElementById("pixel-world-embedded-runtime-canvas");
+    expect(boundBeforeFirstFrame).not.toBeNull();
+
+    await waitFor(() => {
+      expect(screen.getByText("世界画布首帧未按时呈现")).toBeInTheDocument();
+    });
+    expect(document.querySelector("[data-renderer-ready='true']")).toBeNull();
+    expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBeNull();
+    expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
+    expect(core.state.pixelWorldFatal?.code).toBe("pixel_world_first_frame_timeout");
+
+    // Retry re-adopts the already-bound WebGL2 canvas and succeeds once the bridge presents a frame.
+    globalThis.__OASIS7_PIXEL_WORLD_FIRST_FRAME_TIMEOUT_MS__ = 2000;
+    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+    });
+    expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBe(boundBeforeFirstFrame);
+  });
+
+  it("detects unexpected active canvas detachment, revokes ready state, and recovers drawing on retry", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+
+    const { core } = await renderPixelWorldHost(
+      sampleSnapshot(),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+    );
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+
+    const activeCanvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+    activeCanvas.remove();
+
+    await waitFor(() => {
+      expect(screen.getByText("世界画布挂载已失效")).toBeInTheDocument();
+    });
+    expect(document.querySelector("[data-renderer-ready='true']")).toBeNull();
+    expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
+    expect(core.state.pixelWorldFatal?.code).toBe("pixel_world_renderer_canvas_detached");
+
+    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      expect(document.getElementById("pixel-world-embedded-runtime-canvas")).not.toBeNull();
+      expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+    });
+  });
+});

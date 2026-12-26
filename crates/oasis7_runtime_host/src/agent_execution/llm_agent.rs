@@ -35,6 +35,7 @@ mod config_helpers;
 mod decision_flow;
 pub use decision_flow::parse_site_beacon_runtime_action;
 mod execution_controls;
+mod phase4_escort_adapter;
 mod recipe_coverage;
 use recipe_coverage::RecipeCoverageProgress;
 
@@ -545,6 +546,9 @@ pub struct LlmAgentBehavior<C: LlmCompletionClient> {
     depleted_mine_location_cooldowns: BTreeMap<String, u64>,
     mine_failure_streaks_by_location: BTreeMap<String, MineFailureStreak>,
     recipe_coverage: RecipeCoverageProgress,
+    phase4_playability_mode:
+        oasis7_agent_api::phase4_playability_escort::Phase4PlayabilityRuleModeV1,
+    idle_posture: oasis7_agent_api::phase4_playability_escort::IdlePostureV1,
     continuous_context: behavior_context::ContinuousAgentContext,
 }
 
@@ -603,6 +607,8 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
             depleted_mine_location_cooldowns: BTreeMap::new(),
             mine_failure_streaks_by_location: BTreeMap::new(),
             recipe_coverage: RecipeCoverageProgress::default(),
+            phase4_playability_mode: Default::default(),
+            idle_posture: Default::default(),
             continuous_context: behavior_context::ContinuousAgentContext::default(),
         }
     }

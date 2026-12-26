@@ -103,6 +103,32 @@ fn mark_canvas_backend_dom(canvas: &HtmlCanvasElement, mode: BackendMode) {
 }
 
 #[cfg(target_arch = "wasm32")]
+pub(crate) fn detect_canvas2d_only(canvas: &HtmlCanvasElement) -> Result<BackendMode, String> {
+    match canvas.get_context("2d") {
+        Ok(Some(ctx)) if ctx.has_type::<CanvasRenderingContext2d>() => {
+            let _ = canvas.set_attribute("alt", "Pixel World Embedded Runtime");
+            mark_canvas_backend_dom(canvas, BackendMode::Canvas2d);
+            Ok(BackendMode::Canvas2d)
+        }
+        Ok(_) => Err(
+            "canvas.getContext('2d') returned null; replaced canvas already holds an incompatible graphics context"
+                .to_string(),
+        ),
+        Err(error) => Err(format!(
+            "canvas.getContext('2d') threw exception: {}",
+            error
+                .as_string()
+                .unwrap_or_else(|| "unknown 2d canvas context error".to_string())
+        )),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn detect_canvas2d_only(_canvas: &HtmlCanvasElement) -> Result<BackendMode, String> {
+    Ok(BackendMode::Canvas2d)
+}
+
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn detect_canvas_backend(canvas: &HtmlCanvasElement) -> Result<BackendMode, String> {
     if !requested_canvas2d_override() {
         let options = Object::new();
@@ -142,6 +168,7 @@ pub(crate) fn build_headless_canvas2d_app() -> App {
     let mut app = App::new();
     app.insert_resource(ClearColor(Color::srgb_u8(10, 18, 26)));
     app.insert_resource(BevyRuntimeState::default());
+    app.insert_resource(AppBackendTag(BackendMode::Canvas2d));
     app.add_plugins(MinimalPlugins);
     app.init_resource::<Assets<Image>>();
     app.world_mut().spawn((
@@ -197,15 +224,10 @@ fn sync_canvas2d_backing(
 ) {
     #[cfg(target_arch = "wasm32")]
     {
-        let request = BRIDGE_SHARED.with(|shared| {
+        let request = (|| {
             let browser = web_sys::window()?;
-            let selector = shared.borrow().canvas_selector.clone()?;
-            let canvas = browser
-                .document()?
-                .query_selector(&selector)
-                .ok()??
-                .dyn_into::<HtmlCanvasElement>()
-                .ok()?;
+            let canvas = active_dom_canvas()?;
+            let _ = canvas.set_attribute("alt", "Pixel World Embedded Runtime");
             let _ = canvas.style().set_property("width", "100%");
             let _ = canvas.style().set_property("height", "100%");
             let rect = canvas.get_bounding_client_rect();
@@ -220,7 +242,7 @@ fn sync_canvas2d_backing(
                 resized = true;
             }
             Some((frame, resized))
-        });
+        })();
         if let Some((frame, resized)) = request {
             if let Ok(mut window) = windows.single_mut()
                 && (window.physical_width() != frame.x || window.physical_height() != frame.y)
@@ -638,25 +660,25 @@ impl SpriteAtlasCache {
 fn present_canvas2d(world: &mut World) {
     #[cfg(target_arch = "wasm32")]
     {
-        let (mounted, layout) = {
+        let (mounted, layout, render_version, has_render_state) = {
             let runtime = world.resource::<BevyRuntimeState>();
-            (runtime.mounted, runtime.last_pixel_layout)
+            (
+                runtime.mounted,
+                runtime.last_pixel_layout,
+                runtime.render_version,
+                runtime.render_state.is_some(),
+            )
         };
-        let Some((document, canvas, ctx)) = BRIDGE_SHARED.with(|shared| {
-            let selector = shared.borrow().canvas_selector.clone()?;
+        let Some((document, canvas, ctx)) = (|| {
             let document = web_sys::window()?.document()?;
-            let canvas = document
-                .query_selector(&selector)
-                .ok()??
-                .dyn_into::<HtmlCanvasElement>()
-                .ok()?;
+            let canvas = active_dom_canvas()?;
             let ctx = canvas
                 .get_context("2d")
                 .ok()??
                 .dyn_into::<CanvasRenderingContext2d>()
                 .ok()?;
             Some((document, canvas, ctx))
-        }) else {
+        })() else {
             return;
         };
 
@@ -763,6 +785,9 @@ fn present_canvas2d(world: &mut World) {
                 }
             }
         });
+        if has_render_state {
+            notify_frame_presented(BackendMode::Canvas2d, render_version);
+        }
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = world;

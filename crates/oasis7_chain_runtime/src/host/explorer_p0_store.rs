@@ -763,7 +763,7 @@ mod tests {
             action_id,
             from_account_id: from_account_id.to_string(),
             to_account_id: to_account_id.to_string(),
-            amount: action_id,
+            amount: u128::from(action_id),
             nonce: action_id,
             asset_id: None,
             memo: None,

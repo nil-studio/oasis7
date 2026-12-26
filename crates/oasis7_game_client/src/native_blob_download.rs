@@ -54,11 +54,7 @@ fn one<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>> {
     Ok(value)
 }
 fn remaining(deadline: Instant) -> Result<Duration> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    if left.is_zero() {
-        return Err("download deadline".into());
-    }
-    Ok(left)
+    crate::request_deadline::remaining_before_deadline(deadline, "download deadline")
 }
 /// Signs and sends one exact GET. Current World authorization remains server-owned.
 /// The 64KiB application buffer does not bound reqwest/Hyper/TLS internal buffers.

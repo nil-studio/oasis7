@@ -790,3 +790,115 @@ fn protected_charge_and_reserve_rechecks_capacity_after_debit() {
         }
     }
 }
+
+#[test]
+fn protected_charge_run_matches_individual_admissions() {
+    for ordinary in [0, 64] {
+        // Include each poll of the second and third debits after admission.
+        for (mode, at) in (1..=12)
+            .flat_map(|at| [(0, at), (1, at), (2, at)])
+            .chain((3..=11).map(|mode| (mode, 0)))
+        {
+            let run = |reuse: bool| {
+                let pool = MemoryBudget::new(65536, 4096).unwrap();
+                let mut q = io();
+                let trace = RefCell::new(Vec::new());
+                let mut pressure = None;
+                let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || {
+                    let mut trace = trace.borrow_mut();
+                    trace.push(pool.used());
+                    if trace.len() != at {
+                        return false;
+                    }
+                    match mode {
+                        0 => true,
+                        1 => panic!("poll"),
+                        _ => {
+                            pressure = Some(
+                                pool.reserve(65536 - 4096 + 1 - pool.used(), MemoryClass::Recovery)
+                                    .unwrap(),
+                            );
+                            false
+                        }
+                    }
+                })
+                .unwrap();
+                let mut bound = floor(&ctx, ordinary);
+                bound.visits -= 2;
+                bound.work_bytes -= 3;
+                match mode {
+                    3 => bound.visits += 1,
+                    4 => bound.work_bytes += 1,
+                    5 => bound.nodes += 1,
+                    6 => bound.read_bytes += 1,
+                    7 => bound.write_bytes += 1,
+                    8 => bound.operations += 1,
+                    _ => {}
+                }
+                let exercise = |charge: &mut dyn FnMut(u64, u64) -> Result<()>| {
+                    let mut log = Vec::new();
+                    for (v, b) in [
+                        (1, 0),
+                        (0, 1),
+                        (
+                            if mode == 9 { u64::MAX } else { 1 },
+                            if mode == 10 { u64::MAX } else { 2 },
+                        ),
+                        (0, 0),
+                    ] {
+                        // Retry even after an error or unwind. The poison latch must win.
+                        log.push(
+                            catch_unwind(AssertUnwindSafe(|| charge(v, b)))
+                                .ok()
+                                .map(|result| format!("{result:?}")),
+                        );
+                    }
+                    log
+                };
+                let log = if reuse {
+                    exercise(&mut ctx.protected_work_run(bound))
+                } else {
+                    exercise(&mut |v, b| ctx.charge_protected_work(&bound, v, b))
+                };
+                let left = ctx.work.as_ref().unwrap();
+                let outcome = (
+                    log,
+                    ctx.is_poisoned(),
+                    left.visits_remaining,
+                    left.bytes_remaining,
+                    pool.used(),
+                );
+                drop(ctx);
+                drop(pressure);
+                assert_eq!(pool.used(), 0);
+                (outcome, trace.into_inner())
+            };
+            assert_eq!(run(true), run(false), "mode {mode}, poll {at}");
+        }
+    }
+}
+
+#[test]
+fn protected_charge_run_revalidates_after_context_changes() {
+    let pool = MemoryBudget::new(65536, 4096).unwrap();
+    let mut q = io();
+    let polls = Cell::new(0);
+    let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || {
+        polls.set(polls.get() + 1);
+        false
+    })
+    .unwrap();
+    let bound = floor(&ctx, 0);
+    drop(ctx.protected_work_run(bound));
+    assert_eq!(polls.get(), 0);
+    ctx.protected_work_run(bound)(0, 0).unwrap();
+    assert_eq!(polls.get(), 4);
+    ctx.operation().unwrap();
+    assert!(matches!(
+        ctx.protected_work_run(bound)(0, 0),
+        Err(ControlPageError::Value(ValueTreeError::ResourceLimited(
+            "protected operations"
+        )))
+    ));
+    assert!(ctx.is_poisoned());
+}

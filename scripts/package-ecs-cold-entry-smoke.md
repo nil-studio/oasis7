@@ -165,7 +165,13 @@ does not certify complete descendant cleanup. A
 (including both the Game Client completed-workflow restart and, for standard fixture
 runs, the independent `committed_policy_restart` Chain Runtime restart receipt).
 On failure it contains only fixed diagnostic enums, exit code, attempt count and
-the two response-loss flags. A nonzero or oversized probe additionally records
+the two response-loss flags. The last cold-entry result optionally contains
+`owner_recovery_blocker` when a fixed Owner error category matches the reported
+stage, state and recovery action. Unrecognized or inconsistent blockers are
+omitted; no private operation data or error text is included. This is diagnostic
+only: a blocked or action-required result still stops immediately and unknown
+results retain their original-operation recovery and overall deadline.
+A nonzero or oversized probe additionally records
 `probe_failure` with its exit code, output byte count and an exact allowlisted
 error category; unknown, decorated or multiline diagnostics become `unavailable`,
 and oversized output becomes `output_limit`. This reports the probe separately

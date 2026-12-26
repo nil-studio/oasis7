@@ -19,9 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-fn digest(ch: char) -> String {
-    format!("blake3:{}", ch.to_string().repeat(64))
-}
+use crate::test_support::repeated_blake3_digest as digest;
 
 fn test_client(
     endpoint: String,
