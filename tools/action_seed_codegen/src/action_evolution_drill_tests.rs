@@ -264,9 +264,13 @@ fn u128_and_decimal_u128_fields_regenerate_all_codegen_outlets() {
                 DrillFundTreasuryU128 {
                     funder_account_id: String,
                     raw_amount: u128,
+                    #[serde(with = "crate::decimal_u128_wire")]
+                    decimal_wire_amount: u128,
                     wire_amount: crate::game::DecimalU128,
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     optional_cap: Option<u128>,
+                    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::decimal_u128_wire::option")]
+                    optional_decimal_cap: Option<u128>,
                 }
             }
             "#,
@@ -300,5 +304,16 @@ fn u128_and_decimal_u128_fields_regenerate_all_codegen_outlets() {
             syn::parse_file(src).expect("serialized output must parse");
         }
         assert!(payloads_src.contains("pub(super) raw_amount: &'a u128,"));
+        assert!(payloads_src.contains("#[serde(with = \"crate::decimal_u128_wire::ref_wire\")]"));
+        assert!(payloads_src.contains("#[serde(with = \"crate::decimal_u128_wire::option_ref\")]"));
+        let parsed_payloads = syn::parse_file(&payloads_src).unwrap();
+        for item in &parsed_payloads.items {
+            if let syn::Item::Struct(st) = item {
+                for f in &st.fields {
+                    crate::site_attrs(&f.attrs, crate::Site::Field)
+                        .expect("generated ref_wire attrs must pass site_attrs");
+                }
+            }
+        }
     });
 }
