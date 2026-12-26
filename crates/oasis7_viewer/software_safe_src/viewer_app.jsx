@@ -457,44 +457,52 @@ function WorldSummaryPanel(props = {}) {
                   <div class="feedback-detail">{gameplay().executionCauseDetail}</div>
                 </Show>
               </EventCard>
-              <EventCard
-                title={gameplay().goalTitle || tr(locale(), "当前目标", "Current Goal")}
-                badge={gameplay().progressPercent == null ? tr(locale(), "待发布", "pending") : `${gameplay().progressPercent}%`}
-                badgeClass="badge badge--accent"
-                meta={gameplay().objective || tr(locale(), "当前还没有目标说明。", "No objective text yet.")}
-              >
-                <Show when={gameplay().progressDetail}>
-                  <div class="feedback-detail">{gameplay().progressDetail}</div>
-                </Show>
-                <Show when={gameplay().blockerKind || gameplay().narrativeBlockerDetail}>
+              <details class="diagnostic gameplay-proof-disclosure" data-testid="gameplay-current-goal-disclosure">
+                <summary>
+                  <span>{tr(locale(), "当前目标与世界规模对照", "Current Goal & World Counts")}</span>
+                  <Badge class="badge badge--diagnostic">
+                    {`${gameplay().goalTitle || tr(locale(), "当前目标", "Current Goal")} · ${gameplay().progressPercent == null ? tr(locale(), "待发布", "pending") : `${gameplay().progressPercent}%`}`}
+                  </Badge>
+                </summary>
+                <EventCard
+                  title={gameplay().goalTitle || tr(locale(), "当前目标", "Current Goal")}
+                  badge={gameplay().progressPercent == null ? tr(locale(), "待发布", "pending") : `${gameplay().progressPercent}%`}
+                  badgeClass="badge badge--accent"
+                  meta={gameplay().objective || tr(locale(), "当前还没有目标说明。", "No objective text yet.")}
+                >
+                  <Show when={gameplay().progressDetail}>
+                    <div class="feedback-detail">{gameplay().progressDetail}</div>
+                  </Show>
+                  <Show when={gameplay().blockerKind || gameplay().narrativeBlockerDetail}>
+                    <div class="badge-row badge-row--spaced">
+                      <Badge class="badge badge--warn">
+                        {pixelWorldBlockerPresentation(gameplay().blockerKind, locale()).label}
+                      </Badge>
+                    </div>
+                    <div class="feedback-detail">
+                      {gameplay().narrativeBlockerDetail || tr(locale(), "当前玩法被阻塞，需要显式恢复。", "Gameplay is blocked and needs explicit recovery.")}
+                    </div>
+                  </Show>
+                  <Show when={gameplay().blockerSupplementalDetail}>
+                    <div class="feedback-detail">{gameplay().blockerSupplementalDetail}</div>
+                  </Show>
                   <div class="badge-row badge-row--spaced">
-                    <Badge class="badge badge--warn">
-                      {pixelWorldBlockerPresentation(gameplay().blockerKind, locale()).label}
-                    </Badge>
+                    <Badge class="badge badge--accent">{tr(locale(), "下一步", "Next Step")}</Badge>
                   </div>
-                  <div class="feedback-detail">
-                    {gameplay().narrativeBlockerDetail || tr(locale(), "当前玩法被阻塞，需要显式恢复。", "Gameplay is blocked and needs explicit recovery.")}
+                  <div class="feedback-summary">
+                    {gameplay().narrativeNextStep || tr(locale(), "等待下一次运行时指引更新。", "Wait for the next runtime guidance update.")}
                   </div>
-                </Show>
-                <Show when={gameplay().blockerSupplementalDetail}>
-                  <div class="feedback-detail">{gameplay().blockerSupplementalDetail}</div>
-                </Show>
-                <div class="badge-row badge-row--spaced">
-                  <Badge class="badge badge--accent">{tr(locale(), "下一步", "Next Step")}</Badge>
-                </div>
-                <div class="feedback-summary">
-                  {gameplay().narrativeNextStep || tr(locale(), "等待下一次运行时指引更新。", "Wait for the next runtime guidance update.")}
-                </div>
-                <Show when={gameplay().branchHint}>
-                  <div class="feedback-detail">{gameplay().branchHint}</div>
-                </Show>
-                <Show when={gameplay().entityCounts}>
-                  <div class="badge-row">
-                    <Badge>{tr(locale(), `行动体 ${gameplay().entityCounts.agents}`, `agents=${gameplay().entityCounts.agents}`)}</Badge>
-                    <Badge>{tr(locale(), `地点 ${gameplay().entityCounts.locations}`, `locations=${gameplay().entityCounts.locations}`)}</Badge>
-                  </div>
-                </Show>
-              </EventCard>
+                  <Show when={gameplay().branchHint}>
+                    <div class="feedback-detail">{gameplay().branchHint}</div>
+                  </Show>
+                  <Show when={gameplay().entityCounts}>
+                    <div class="badge-row">
+                      <Badge>{tr(locale(), `行动体 ${gameplay().entityCounts.agents}`, `agents=${gameplay().entityCounts.agents}`)}</Badge>
+                      <Badge>{tr(locale(), `地点 ${gameplay().entityCounts.locations}`, `locations=${gameplay().entityCounts.locations}`)}</Badge>
+                    </div>
+                  </Show>
+                </EventCard>
+              </details>
               <WaitResolutionQuoteCard quote={gameplay().waitResolutionQuote} locale={locale()} tr={tr} />
               <FallbackTradeoffPanel options={gameplay().fallbackTradeoffPreview} noSafeFallbackHandoff={gameplay().noSafeFallbackHandoff} locale={locale()} tr={tr} />
               <Show when={gameplay().validationUnlockPreview}>

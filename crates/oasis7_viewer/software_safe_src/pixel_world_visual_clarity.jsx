@@ -171,6 +171,7 @@ export function PixelWorldHostVisualLayer(props) {
 
 export function PixelWorldCanvasLegend(props) {
   const [activeFilter, setActiveFilter] = createSignal(null);
+  const [collapsed, setCollapsed] = createSignal(false);
   const readState = () => (typeof props.renderState === "function" ? props.renderState() : props.renderState) || null;
   const countFor = (layer) => {
     const rs = readState();
@@ -210,22 +211,35 @@ export function PixelWorldCanvasLegend(props) {
   ];
   return (
     <div
-      class={`pixel-world-canvas__legend${activeFilter() ? " pixel-world-canvas__legend--filtering" : ""}`}
+      class={`pixel-world-canvas__legend${activeFilter() ? " pixel-world-canvas__legend--filtering" : ""}${collapsed() ? " pixel-world-canvas__legend--collapsed" : ""}`}
       data-pixel-world-legend="true"
+      data-legend-collapsed={collapsed() ? "true" : "false"}
       data-active-legend-filter={activeFilter() || undefined}
       aria-label={tr(props.locale(), "世界图例", "World legend")}
     >
-      <div class="pixel-world-canvas__legend-title">{tr(props.locale(), "图例", "Legend")}</div>
+      <button
+        type="button"
+        class="pixel-world-canvas__legend-title pixel-world-canvas__legend-toggle"
+        data-testid="pixel-world-legend-toggle"
+        aria-expanded={collapsed() ? "false" : "true"}
+        title={collapsed() ? tr(props.locale(), "展开图层图例", "Expand layer legend") : tr(props.locale(), "收起图层图例", "Collapse layer legend")}
+        onClick={() => setCollapsed((v) => !v)}
+      >
+        <span>{tr(props.locale(), "图例", "Legend")}</span>
+        <span aria-hidden="true">{` ${collapsed() ? "▸" : "▾"}`}</span>
+      </button>
       <For each={items()}>
         {(item) => {
           const isActive = () => activeFilter() === item.key;
           const cnt = () => countFor(item.key);
+          const hideVisually = () => collapsed() || (cnt() === 0 && !isActive());
           return (
             <div
               role="button"
-              tabIndex={0}
-              class={`pixel-world-canvas__legend-item pixel-world-canvas__legend-item--${item.key}${isActive() ? " pixel-world-canvas__legend-item--active" : ""}`}
+              tabIndex={hideVisually() ? -1 : 0}
+              class={`pixel-world-canvas__legend-item pixel-world-canvas__legend-item--${item.key}${isActive() ? " pixel-world-canvas__legend-item--active" : ""}${hideVisually() ? " sr-only" : ""}`}
               data-legend-filter={item.key}
+              data-legend-zero={cnt() === 0 ? "true" : undefined}
               aria-pressed={isActive() ? "true" : "false"}
               onClick={() => toggleLayer(item.key)}
               onKeyDown={(ev) => onItemKeyDown(ev, item.key)}
