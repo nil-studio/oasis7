@@ -1,17 +1,7 @@
 use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 
-#[track_caller]
-fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
-    let Some(err) = result.err() else {
-        panic!("expected error matching {expected:?}");
-    };
-    let rendered = format!("{err:?}");
-    assert!(
-        expected.iter().any(|needle| rendered.contains(needle)),
-        "expected error containing one of {expected:?}, got {rendered}"
-    );
-}
+use crate::test_support::assert_err_any;
 fn fixture() -> super::super::super::super::model_session::model_session_tests::Fixture {
     let mut f = IdentityService::model_executor_test_fixture();
     f.service.enable_managed_login_test_adapter();

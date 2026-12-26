@@ -41,3 +41,11 @@ pub(crate) fn read_http_request_bytes(stream: &mut std::net::TcpStream) -> (Stri
     stream.read_exact(&mut body).unwrap();
     (path, body)
 }
+
+#[cfg(any(unix, windows))]
+pub(crate) fn sample_world_identity() -> crate::WorldIdentity {
+    crate::WorldIdentity {
+        world_id: "world".into(),
+        genesis_digest: "genesis".into(),
+    }
+}

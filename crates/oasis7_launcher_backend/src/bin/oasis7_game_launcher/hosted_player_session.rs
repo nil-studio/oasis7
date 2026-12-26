@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) const HOSTED_PLAYER_SESSION_RELEASE_ROUTE: &str = "/api/public/player-session/release";
 pub(super) const HOSTED_PLAYER_SESSION_ADMISSION_ROUTE: &str =
@@ -1069,14 +1068,7 @@ fn build_device_session_id(issued_at_unix_ms: u64, sequence: u64) -> String {
     format!("hosted-device-session-{issued_at_unix_ms:016x}-{sequence:08x}")
 }
 
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .try_into()
-        .unwrap_or(u64::MAX)
-}
+use crate::hosted_strong_auth::now_unix_ms;
 
 #[cfg(test)]
 #[path = "hosted_player_session_tests.rs"]

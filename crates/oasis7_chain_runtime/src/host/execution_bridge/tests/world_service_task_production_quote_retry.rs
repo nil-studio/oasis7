@@ -5,69 +5,14 @@ use oasis7_world_service::{
     task_recipe_quote::{TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteRequestV1, TaskRecipeQuoteV1},
 };
 use std::{
-    io::{Read, Write},
     sync::mpsc,
     time::{Duration, Instant},
 };
 
-fn request_body(stream: &mut std::net::TcpStream) -> std::io::Result<Vec<u8>> {
-    let mut headers = Vec::new();
-    while !headers.ends_with(b"\r\n\r\n") {
-        let mut byte = [0; 1];
-        stream.read_exact(&mut byte)?;
-        headers.push(byte[0]);
-        if headers.len() > 64 * 1024 {
-            return Err(std::io::Error::other("request headers exceed test bound"));
-        }
-    }
-    let headers = std::str::from_utf8(&headers)
-        .map_err(|_| std::io::Error::other("invalid test request headers"))?;
-    let length = headers
-        .split("\r\n")
-        .filter_map(|line| line.split_once(':'))
-        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-        .and_then(|(_, value)| value.trim().parse::<usize>().ok())
-        .ok_or_else(|| std::io::Error::other("request body length missing"))?;
-    if length > 2 * 1024 * 1024 {
-        return Err(std::io::Error::other("request body exceeds test bound"));
-    }
-    let mut body = vec![0; length];
-    stream.read_exact(&mut body)?;
-    Ok(body)
-}
-
-fn response(stream: &mut std::net::TcpStream, body: &[u8]) -> std::io::Result<()> {
-    write!(
-        stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    )?;
-    stream.write_all(body)
-}
-
-fn accept_until(
-    listener: &std::net::TcpListener,
-    deadline: Instant,
-) -> std::io::Result<std::net::TcpStream> {
-    loop {
-        if Instant::now() >= deadline {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "test accept deadline elapsed",
-            ));
-        }
-        match listener.accept() {
-            Ok((stream, _)) => {
-                stream.set_nonblocking(false)?;
-                return Ok(stream);
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(error) => return Err(error),
-        }
-    }
-}
+use crate::submit_api_test_support::{
+    accept_until_deadline as accept_until, quote_retry_json_response as response,
+    quote_retry_request_body as request_body,
+};
 
 pub(super) fn assert_delayed_quote_retry_reuses_original(
     proof: &SignedReadRequest<TaskRecipeQuoteRequestV1>,

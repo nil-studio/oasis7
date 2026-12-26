@@ -202,7 +202,7 @@ fn env_non_empty(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn now_unix_ms() -> u64 {
+pub(crate) fn now_unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

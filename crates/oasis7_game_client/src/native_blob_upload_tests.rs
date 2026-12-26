@@ -11,12 +11,7 @@ use std::{
 fn key(n: u8) -> SigningKey {
     SigningKey::from_bytes(&[n; 32])
 }
-fn world() -> WorldIdentity {
-    WorldIdentity {
-        world_id: "world".into(),
-        genesis_digest: "genesis".into(),
-    }
-}
+use crate::test_support::sample_world_identity as world;
 fn ticket() -> UploadTicket {
     UploadTicket {
         generation: [4; 32],

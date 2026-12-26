@@ -34,17 +34,7 @@ const RC_READ_ERR: &[&str] = &[
     "tail",
 ];
 
-#[track_caller]
-fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
-    let Some(err) = result.err() else {
-        panic!("expected error matching {expected:?}");
-    };
-    let rendered = format!("{err:?}");
-    assert!(
-        expected.iter().any(|needle| rendered.contains(needle)),
-        "expected error containing one of {expected:?}, got {rendered}"
-    );
-}
+use crate::submit_api_test_support::assert_err_any;
 
 struct Fixture {
     root: PathBuf,
