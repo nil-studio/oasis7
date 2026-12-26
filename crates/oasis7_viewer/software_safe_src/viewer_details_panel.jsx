@@ -244,54 +244,62 @@ export function DetailsPanel(props) {
           </>
         )}
       </Show>
-      <Show
-        when={hasVisibleSelectedObject()}
-        fallback={
-          gameplaySummary()?.blockerKind === "runtime_snapshot_empty_entities"
-            ? (
-              <EmptyEntityRecoveryCard
-                locale={locale()}
-                gameplay={gameplaySummary}
-                title={tr(locale(), "对象明细暂时不可用", "Object Details Are Temporarily Unavailable")}
-              />
-            )
-            : <EmptyState>{tr(locale(), "请先从「目标」选择一个行动体或地点。", "Select an agent or location from Targets first.")}</EmptyState>
-        }
-      >
-        {(selected) => (
-          <DiagnosticDetails
-            locale={locale()}
-            label={tr(locale(), "展开对象原始明细", "Expand Raw Object Details")}
-            value={() => core.clone(selected())}
-          />
-        )}
+      <Show when={!hasVisibleSelectedObject()}>
+        {gameplaySummary()?.blockerKind === "runtime_snapshot_empty_entities"
+          ? (
+            <EmptyEntityRecoveryCard
+              locale={locale()}
+              gameplay={gameplaySummary}
+              title={tr(locale(), "对象明细暂时不可用", "Object Details Are Temporarily Unavailable")}
+            />
+          )
+          : <EmptyState>{tr(locale(), "请先从「目标」选择一个行动体或地点。", "Select an agent or location from Targets first.")}</EmptyState>}
       </Show>
-      <div class="details-world-scale-footer">
-        <div class="details-world-scale-footer__row">
-          <span class="details-world-scale-footer__title">{tr(locale(), "世界规模", "World Scale")}</span>
-          <div class="badge-row" data-testid="viewer-world-scale-summary-badges">
-            <Badge>{tr(locale(), `行动体 ${snapshotCounts().agents}`, `Agents ${snapshotCounts().agents}`)}</Badge>
-            <Badge>{tr(locale(), `地点 ${snapshotCounts().locations}`, `Locations ${snapshotCounts().locations}`)}</Badge>
-            <Show when={snapshotCounts().moduleEntities > 0}>
-              <Badge>{tr(locale(), `设施 ${snapshotCounts().moduleEntities}`, `Facilities ${snapshotCounts().moduleEntities}`)}</Badge>
+      <details class="diagnostic details-world-scale-disclosure" data-testid="details-world-scale-disclosure">
+        <summary class="diagnostic-summary-row">
+          <span>{tr(locale(), "原始对象与世界尺度诊断", "Raw Object & World Scale Diagnostics")}</span>
+          <Badge class="badge badge--diagnostic">
+            {tr(locale(), `${snapshotCounts().agents} 行动体 · ${snapshotCounts().locations} 地点`, `${snapshotCounts().agents} agents · ${snapshotCounts().locations} locs`)}
+          </Badge>
+        </summary>
+        <div class="stack flow-top">
+          <Show when={hasVisibleSelectedObject()}>
+            {(selected) => (
+              <DiagnosticDetails
+                locale={locale()}
+                label={tr(locale(), "展开对象原始明细", "Expand Raw Object Details")}
+                value={() => core.clone(selected())}
+              />
+            )}
+          </Show>
+          <div class="details-world-scale-footer">
+            <div class="details-world-scale-footer__row">
+              <span class="details-world-scale-footer__title">{tr(locale(), "世界规模", "World Scale")}</span>
+              <div class="badge-row" data-testid="viewer-world-scale-summary-badges">
+                <Badge>{tr(locale(), `行动体 ${snapshotCounts().agents}`, `Agents ${snapshotCounts().agents}`)}</Badge>
+                <Badge>{tr(locale(), `地点 ${snapshotCounts().locations}`, `Locations ${snapshotCounts().locations}`)}</Badge>
+                <Show when={snapshotCounts().moduleEntities > 0}>
+                  <Badge>{tr(locale(), `设施 ${snapshotCounts().moduleEntities}`, `Facilities ${snapshotCounts().moduleEntities}`)}</Badge>
+                </Show>
+              </div>
+            </div>
+            <div class="feedback-detail details-world-scale-footer__meta">{worldMetaSummary()}</div>
+            <Show when={hasSnapshotDiagnostics()}>
+              <DiagnosticDetails
+                locale={locale()}
+                label={tr(locale(), "展开原始快照诊断", "Expand Raw Snapshot Diagnostics")}
+                value={snapshotSummary}
+              >
+                <div class="badge-row command-surface__diagnostic-strip">
+                  <Badge class="badge badge--diagnostic">{`promptProfiles=${snapshotCounts().promptProfiles}`}</Badge>
+                  <Badge class="badge badge--diagnostic">{`debugContexts=${snapshotCounts().executionDebugContexts}`}</Badge>
+                  <Badge class="badge badge--diagnostic">snapshot.config.space</Badge>
+                </div>
+              </DiagnosticDetails>
             </Show>
           </div>
         </div>
-        <div class="feedback-detail details-world-scale-footer__meta">{worldMetaSummary()}</div>
-        <Show when={hasSnapshotDiagnostics()}>
-          <DiagnosticDetails
-            locale={locale()}
-            label={tr(locale(), "展开原始快照诊断", "Expand Raw Snapshot Diagnostics")}
-            value={snapshotSummary}
-          >
-            <div class="badge-row command-surface__diagnostic-strip">
-              <Badge class="badge badge--diagnostic">{`promptProfiles=${snapshotCounts().promptProfiles}`}</Badge>
-              <Badge class="badge badge--diagnostic">{`debugContexts=${snapshotCounts().executionDebugContexts}`}</Badge>
-              <Badge class="badge badge--diagnostic">snapshot.config.space</Badge>
-            </div>
-          </DiagnosticDetails>
-        </Show>
-      </div>
+      </details>
       <Show when={core.state.lastError}>
         <div>
           <div class="panel__title panel__title--spaced panel__title--danger">{tr(locale(), "最近错误", "Last Error")}</div>

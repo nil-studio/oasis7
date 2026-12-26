@@ -12,6 +12,14 @@ import { safeAlternativeStyles } from "./safe_alternative_styles.js";
 import { For, Show, createSignal } from "solid-js";
 
 
+export function hasActiveSafeAlternativeState(coreObj) {
+  const ui = coreObj?.state?.safeAlternative;
+  if (!ui) return false;
+  if (ui.record || ui.error) return true;
+  const st = String(ui.status || "").trim().toLowerCase();
+  return st === "pending" || st === "proposing" || st === "awaiting_confirmation";
+}
+
 export function SafeAlternativePanel(props) {
   const [goal, setGoal] = createSignal("");
   const [waypoints, setWaypoints] = createSignal("");
@@ -47,8 +55,9 @@ export function SafeAlternativePanel(props) {
       valid_until_tick: expiry(),
     });
   };
+  const isActive = () => hasActiveSafeAlternativeState(props.core);
   return (
-    <details class="safe-alternative-panel">
+    <details class="safe-alternative-panel" data-safe-alt-active={isActive() ? "true" : "false"} open={isActive() ? true : undefined}>
       <style>{safeAlternativeStyles}</style>
       <summary>{tr(locale(), "安全移动替代", "Safe movement alternatives")}</summary>
       <div class="safe-alternative-panel__body">

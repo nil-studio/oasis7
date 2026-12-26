@@ -1073,3 +1073,40 @@
   border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.24); background: rgba(15, 23, 42, 0.55); list-style: none;
 }
 #viewer-focus-command-drawer .focus-callsign-disclosure > summary::-webkit-details-marker { display: none; }
+
+/* Round 39: Product-feature stale & redundant surface convergence */
+@media (min-width: 1241px) {
+  #viewer-targets-panel > .panel__header.panel__header--stack,
+  #viewer-details-panel > .panel__header.panel__header--stack.command-route-chrome {
+    display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+    padding: 10px 14px; gap: 10px;
+  }
+  #viewer-targets-panel > .panel__header.panel__header--stack > .panel__eyebrow,
+  #viewer-targets-panel > .panel__header.panel__header--stack > .panel__meta-copy,
+  #viewer-details-panel > .panel__header.panel__header--stack.command-route-chrome > .panel__eyebrow,
+  #viewer-details-panel > .panel__header.panel__header--stack.command-route-chrome > .panel__meta-copy {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  #viewer-targets-panel > .panel__header.panel__header--stack > .panel__route-close,
+  #viewer-details-panel > .panel__header.panel__header--stack.command-route-chrome > .panel__route-close {
+    margin: 0; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.32);
+    background: rgba(15, 23, 32, 0.72); font-size: 12px; text-decoration: none; white-space: nowrap;
+  }
+}
+#viewer-details-panel .command-surface__chat-panel > .panel__header { padding: 8px 12px 4px; }
+#viewer-details-panel .command-surface__chat-panel > .panel__header .panel__eyebrow,
+#viewer-details-panel .command-surface__chat-panel > .panel__header .panel__meta-copy,
+#viewer-details-panel .command-surface__chat-panel label[for="agent-chat-message"] {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.pixel-world-canvas__camera-controls[data-camera-modified="false"] .pixel-world-canvas__camera-reset {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.details-world-scale-disclosure > summary { cursor: pointer; }
+#viewer-gameplay-details[open] > .gameplay-details-surface__summary .diagnostic-surface__meta,
+#viewer-gameplay-details[open] > .stack > .panel > .panel__header .panel__eyebrow,
+#viewer-gameplay-details[open] > .stack > .panel > .panel__header .panel__meta-copy {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+#viewer-gameplay-details[open] > .gameplay-details-surface__summary { padding-block: 8px; }
+#viewer-gameplay-details[open] > .stack > .panel > .panel__header { padding: 8px 12px 4px; }

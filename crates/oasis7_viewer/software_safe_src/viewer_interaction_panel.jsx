@@ -2,7 +2,7 @@ import { tr } from "./viewer_i18n.js";
 import { For, Show, createSignal } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
-import { AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
+import { AgentChatDeferredDossier, AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
 import { AgentContextLite } from "./agent_context_lite.jsx";
 import { AgentTacticalLoadoutCard, StationTopologyLinks, dispatchStagePanToTarget } from "./viewer_command_tactical_cards.jsx";
 import { formatBilingualResourceToken } from "./pixel_world_bilingual_labels.js";
@@ -321,8 +321,8 @@ export function InteractionPanel(props) {
         )
       : tr(
           locale(),
-          "提示词覆盖默认收起，避免把操作员级编辑控件直接堆在主入口。显式展开后仍可做预览、应用、回滚，`__AW_TEST__.sendPromptControl(...)` 也保持可用。",
-          "Prompt Overrides stay hidden by default so operator-level editing controls do not dominate the primary entry. Expanding them keeps preview/apply/rollback available, and `__AW_TEST__.sendPromptControl(...)` remains available.",
+          "提示词覆盖默认收起，避免把高阶参数控件堆在主对话入口；按需展开后可做预览、应用与版本回滚。",
+          "Prompt Overrides stay folded by default so operator parameters do not crowd primary chat; expand on demand to preview, apply, or roll back versions.",
         );
   const promptSettingsButtonLabel = () =>
     promptOverridesVisible()
@@ -511,7 +511,7 @@ export function InteractionPanel(props) {
             {chatControlsEnabled() ? tr(locale(), "聊天可用", "Chat Ready") : tr(locale(), "聊天受限", "Chat Limited")}
           </Badge>
           <Show when={chatCapability().enabled && canControlSelectedAgent()}>
-            <span class="command-surface__session-inline" data-testid="command-auth-ready-badges">
+            <span class={`command-surface__session-inline${chatControlsEnabled() ? " sr-only" : ""}`} data-testid="command-auth-ready-badges">
               <Badge class="badge badge--good">{tr(locale(), "玩家会话已就绪", "Player Session Ready")}</Badge>
               <Badge>{localizedAuthSourceLabel(authSurface().source, locale())}</Badge>
             </span>
@@ -539,7 +539,6 @@ export function InteractionPanel(props) {
             </Show>
           </div>
         </div>
-        <AgentTacticalLoadoutCard agentId={agentId} locale={locale} />
         <Show when={!starterOcGateOpen() && canControlSelectedAgent() && commandStarterOcAction()}>
           {(action) => (
             <div class="toolbar">
@@ -652,12 +651,15 @@ export function InteractionPanel(props) {
             locale={locale()}
             draftText={chatDraftMessage()}
             compactCallsign={true}
+            deferSecondary={true}
             onPostureChange={(next) => {
               core.state.chatDraft.riskPosture = next.posture;
               core.state.chatDraft.candidateGuardrails = next.guardrails || null;
             }}
           />
         </PanelSection>
+        <AgentTacticalLoadoutCard agentId={agentId} locale={locale} />
+        <AgentChatDeferredDossier core={core} agentId={agentId()} locale={locale()} compactCallsign={true} />
         <Show when={!(chatCapability().enabled && canControlSelectedAgent())}>
           <EmptyState class="command-surface__auth-boundary">
             {commandBoundaryCopy()}
