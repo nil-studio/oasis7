@@ -6,7 +6,7 @@
 - 上游：[engineering 主 PRD](../prd.md#PRD-ENGINEERING-037)
 - 配对系统设计：[交付治理、代码卫生与三层度量系统设计](delivery-governance-and-hygiene.design.md)
 - 关联流程权威：[开发流程规范](source-of-truth.md)、[暗发布切片、契约锁边界与熔断规范](pr-slicing-and-circuit-breaker.md)、[Issue 五类与交接](issue-and-handoff.md)、[项目拆解与并行开发](parallel-decomposition.md)
-- 审读基线：`nil-studio/oasis7@a7a7dc4ed442d3fc0f1cf2cbcd0aa3609d451ccc`
+- 审读基线：`nil-studio/oasis7@ac8bf999e448ee742b36ebec45dea956f8f0d420`
 
 ## 1. 定位、目标与非目标
 
@@ -48,7 +48,7 @@ Trace ID: O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a
 - 系统设计依据：[PR 切片、环跨度与控制面锁门禁设计](delivery-governance-and-hygiene.design.md#pr-boundary-and-ring-gate)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/governance/pr-boundary-limits.sh`](../../../scripts/governance/pr-boundary-limits.sh)、[`scripts/governance/ci_baseline/phase4_readiness.py`](../../../scripts/governance/ci_baseline/phase4_readiness.py)、[`.github/workflows/pr-boundary-gate.yml`](../../../.github/workflows/pr-boundary-gate.yml)、[`scripts/security/test_check_pr_boundaries_title_slice.py`](../../../scripts/security/test_check_pr_boundaries_title_slice.py)、[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)
-- 核对日期与基线：`2026-12-25`；基线 `nil-studio/oasis7@7a5378a112d6687404f6b846c33ecee39fe4ddd3`（含 `#10923` `oasis7_world_incremental_runtime` 拆包、`#10929` `oasis7_protected_bft_legacy` 物理退役、PR `#10949` 整体治理加固，以及 `#10996` 终态关单 `[Slice: Cutover]` 上层权威状态卡同步回写或非自指 `Docs-Followup-Issue` 门禁）；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地 37 项边界安全测试套件回归；验收范围：全仓 86 个 workspace crate `L0–L3` 环映射闭合（`L0=33, L1=19, L2=16, L3=18; unmapped=0`）、非机器人 PR 标题/正文切片一致性（含 override 场景）、`Bugfix` `feat` 标题语义拦截、终态关单 `Cutover` 上层文档回填/防自指挂单校验、拆包/单调架构收紧双写免豁免、`Allowed-Crates`/行数阈值/五级控制面锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
+- 核对日期与基线：`2026-12-26`；基线 `nil-studio/oasis7@ac8bf999e448ee742b36ebec45dea956f8f0d420`（含 `#10923` `oasis7_world_incremental_runtime`、`#10939` `oasis7_world_state_effects`、`#10940` `oasis7_node_types`、`#11085` `oasis7_runtime_paged_domain_steps` 拆包登记，`#10929` `oasis7_protected_bft_legacy` 与 `#11089` `oasis7_legacy_viewer_host` 物理退役，PR `#10949`/`#11132` 整体治理加固与单调 `forbidden` 架构收紧免 override 复核，以及 `#10996` 终态关单 `[Slice: Cutover]` 上层权威状态卡同步回写或非自指 `Docs-Followup-Issue` 门禁）；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地 37 项边界安全测试套件回归；验收范围：全仓 88 个 workspace crate `L0–L3` 环映射闭合（`L0=34, L1=20, L2=16, L3=18; unmapped=0`）、非机器人 PR 标题/正文切片一致性（含 override 场景）、`Bugfix` `feat` 标题语义拦截、终态关单 `Cutover` 上层文档回填/防自指挂单校验、拆包/单调架构收紧双写免豁免、`Allowed-Crates`/行数阈值/五级控制面锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
 - 剩余范围：无（新增拆包按常规维护触发同 PR 登记环号映射）
 
 <a id="ac-gov-slice-001"></a>
