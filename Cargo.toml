@@ -123,7 +123,7 @@ subtle = { version = "2.6.1", default-features = false, features = ["const-gener
 # Native-only tracing floor aligned with tracing-subscriber/tracing-log (#8828).
 tracing = { version = "0.1", features = ["log"] }
 wasm-encoder = "0.264"
-wasmparser = "0.258"
+wasmparser = "0.264"
 
 [profile.packaging]
 # Keep native distribution artifacts small without applying native-oriented
