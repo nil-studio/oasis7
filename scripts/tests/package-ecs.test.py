@@ -1910,7 +1910,11 @@ class SkillReleaseTests(unittest.TestCase):
         public = self.checked()
         real_read = Path.read_bytes
         def read(path):
-            return b"launcher" if str(path) == "/proc/123/exe" else real_read(path)
+            if str(path) == "/proc/123/exe":
+                return b"launcher"
+            if str(path) == "/proc/123/cmdline":
+                return b"oasis7_game_launcher\0--viewer-port\0004173\0"
+            return real_read(path)
         def output(command, **kwargs):
             return "123\n" if command[0] == "systemctl" else f"include {include};\n"
         with patch.object(ecs.skills, "require_root_owned"), patch.object(Path, "read_bytes", read), patch.object(subprocess, "check_output", side_effect=output), patch.object(subprocess, "run") as run, patch.object(ecs.skills, "verify", side_effect=ValueError("public mismatch")):
@@ -1936,6 +1940,186 @@ class SkillReleaseTests(unittest.TestCase):
                 ecs.skills.activate(args, public)
             run.assert_not_called()
         self.assertEqual(include.read_bytes(), b"old")
+
+    def test_managed_ops_log_nginx_routes_and_upstream_validation(self):
+        rendered = ecs.skills.nginx_config(
+            self.checked(),
+            ops_logs_upstream="http://127.0.0.1:4173",
+            ops_logs_req_zone=True,
+            ops_logs_conn_zone=True,
+        ).decode()
+        self.assertIn("location = /api/ops/logs/sources {", rendered)
+        self.assertIn("location = /api/ops/logs/download {", rendered)
+        self.assertIn('if ($request_method != "GET") { return 405; }', rendered)
+        self.assertIn("proxy_pass http://127.0.0.1:4173;", rendered)
+        self.assertIn("limit_req zone=oasis7_ops_logs_req burst=2 nodelay;", rendered)
+        self.assertIn("limit_conn oasis7_ops_logs_conn 1;", rendered)
+        self.assertIn("limit_rate 2m;", rendered)
+        self.assertIn("proxy_buffering off;", rendered)
+        self.assertIn('proxy_set_header X-Forwarded-For "";', rendered)
+        self.assertNotIn("add_header", rendered)
+        self.assertNotIn("location /api/", rendered)
+        for bad in ("http://0.0.0.0:4173", "http://localhost:4173", "https://127.0.0.1:4173",
+                    "http://127.0.0.1:0", "http://127.0.0.1:70000", "http://127.0.0.1:4173/api"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "numeric loopback"):
+                ecs.skills.nginx_config(self.checked(), ops_logs_upstream=bad)
+
+    def test_resolve_ops_logs_routing_cmdline_zones_and_outer_override(self):
+        include = self.root / "oasis7-skills.conf"
+        include.write_text("location = /api/ops/logs/sources { proxy_pass http://127.0.0.1:4173; }\n")
+        dump_with_zones = (
+            "# configuration file /etc/nginx/nginx.conf:\n"
+            "http {\n"
+            "  limit_req_zone $binary_remote_addr zone=oasis7_ops_logs_req:1m rate=6r/m;\n"
+            "  # limit_conn_zone $binary_remote_addr zone=oasis7_ops_logs_conn:1m;\n"
+            "  server {\n"
+            f"    include {include};\n"
+            "    location = /api/ops/logs/sources.json { return 404; }\n"
+            "  }\n"
+            "}\n"
+            f"# configuration file {include}:\n"
+            "location = /api/ops/logs/sources { proxy_pass http://127.0.0.1:4173; }\n"
+            "location = /api/ops/logs/download { proxy_pass http://127.0.0.1:4173; }\n"
+        )
+        cmdline = [b"oasis7_game_launcher\0--viewer-host\0::1\0--viewer-port\0004280\0"]
+        real_read = Path.read_bytes
+        def read(path):
+            return cmdline[0] if str(path) == "/proc/321/cmdline" else real_read(path)
+        with patch.object(Path, "read_bytes", read):
+            plan = ecs.skills.resolve_ops_logs_routing("321", dump_with_zones, include)
+            self.assertEqual(plan, {"upstream": "http://[::1]:4280", "req_zone": True,
+                                    "conn_zone": False, "verify_public": True,
+                                    "probe_addr": ("::1", 4280)})
+            cmdline[0] = b"oasis7_game_launcher\0--enable-log-download\0--disable-log-download\0"
+            self.assertEqual(ecs.skills.resolve_ops_logs_routing("321", dump_with_zones, include),
+                             {"upstream": None, "req_zone": False, "conn_zone": False,
+                              "verify_public": False, "probe_addr": None})
+            cmdline[0] = b"oasis7_game_launcher\0--disable-log-download\0--enable-log-download\0"
+            self.assertEqual(ecs.skills.resolve_ops_logs_routing("321", f"include {include};\n", include)["upstream"],
+                             "http://127.0.0.1:4173")
+            outer_manual = (
+                f"server {{ include {include};\n"
+                "  location = /api/ops/logs/sources{ proxy_pass http://127.0.0.1:4173; }\n"
+                "  location = /api/ops/logs/download { proxy_pass http://127.0.0.1:4173; }\n}\n"
+            )
+            self.assertEqual(ecs.skills.resolve_ops_logs_routing("321", outer_manual, include),
+                             {"upstream": None, "req_zone": False, "conn_zone": False,
+                              "verify_public": True, "probe_addr": ("127.0.0.1", 4173)})
+            unrelated_vhost = (
+                "server {\n"
+                "  server_name other.invalid;\n"
+                "  location = /api/ops/logs/sources { return 404; }\n"
+                "}\n"
+                f"server {{ server_name game.invalid; include {include}; }}\n"
+            )
+            self.assertEqual(ecs.skills.resolve_ops_logs_routing("321", unrelated_vhost, include)["upstream"],
+                             "http://127.0.0.1:4173")
+            partial_outer = f"server {{ include {include}; location = /api/ops/logs/sources {{ return 404; }} }}\n"
+            with self.assertRaisesRegex(ValueError, "only one /api/ops/logs"):
+                ecs.skills.resolve_ops_logs_routing("321", partial_outer, include)
+            cmdline[0] = b"oasis7_game_launcher\0--viewer-host\0000.0.0.0\0"
+            with self.assertRaisesRegex(ValueError, "numeric loopback"):
+                ecs.skills.resolve_ops_logs_routing("321", f"include {include};\n", include)
+
+    @unittest.skipUnless(os.name == "posix", "ECS deployment requires flock, /proc and ITIMER_REAL")
+    def test_activate_verifies_ops_logs_route_modes_startup_wait_and_rollback(self):
+        include = self.root / "skills.conf"
+        include.write_bytes(b"# previous snippet\n")
+        args = argparse.Namespace(release=self.release, origin="https://game.invalid", player_service="fixture",
+                                  nginx_include=include, lock_file=self.root / "deploy.lock")
+        public = self.checked()
+        real_read = Path.read_bytes
+        def read(path):
+            if str(path) == "/proc/123/exe":
+                return b"launcher"
+            if str(path) == "/proc/123/cmdline":
+                return b"oasis7_game_launcher\0"
+            return real_read(path)
+        def output(command, **kwargs):
+            return "123\n" if command[0] == "systemctl" else f"include {include};\n"
+
+        class Response(io.BytesIO):
+            status = 200
+            def __init__(self, body, url, content_type="application/json; charset=utf-8"):
+                super().__init__(body)
+                self.url = url
+                self.headers = {"Content-Type": content_type}
+
+        for mode in ("tokenless_200", "bearer_401", "launcher_429_rate",
+                     "launcher_429_lockout", "legacy_launcher_404", "startup_wait_and_edge_429"):
+            ops_calls, tcp_probes = [], []
+            def connect(addr, timeout=None):
+                tcp_probes.append(addr)
+                if mode == "startup_wait_and_edge_429" and len(tcp_probes) < 3:
+                    raise ConnectionRefusedError("launcher still starting")
+                return ecs.skills.contextlib.nullcontext()
+            def fetch(url, timeout):
+                rel = url.removeprefix("https://game.invalid")
+                if rel in public:
+                    return Response(public[rel].read_bytes(), url, "text/markdown")
+                self.assertEqual(rel, "/api/ops/logs/sources")
+                ops_calls.append(url)
+                if mode == "tokenless_200":
+                    return Response(b'{"ok":true,"auth_required":false,"sources":[]}', url)
+                if mode == "bearer_401":
+                    raise ecs.skills.urllib.error.HTTPError(
+                        url, 401, "Unauthorized", {"Content-Type": "application/json"},
+                        io.BytesIO(b'{"ok":false,"error_code":"unauthorized"}'),
+                    )
+                if mode in ("launcher_429_rate", "launcher_429_lockout"):
+                    code = "ip_rate_limited" if mode == "launcher_429_rate" else "ip_locked_out"
+                    raise ecs.skills.urllib.error.HTTPError(
+                        url, 429, "Too Many Requests", {"Content-Type": "application/json"},
+                        io.BytesIO(f'{{"ok":false,"error_code":"{code}","retry_after_secs":12}}'.encode()),
+                    )
+                if mode == "startup_wait_and_edge_429":
+                    if len(ops_calls) == 1:
+                        raise ecs.skills.urllib.error.HTTPError(
+                            url, 429, "Too Many Requests", {"Content-Type": "text/html"},
+                            io.BytesIO(b"<html>429 Too Many Requests</html>"),
+                        )
+                    return Response(b'{"ok":true,"auth_required":false,"sources":[]}', url)
+                raise ecs.skills.urllib.error.HTTPError(
+                    url, 404, "Not Found", {"Content-Type": "text/plain"},
+                    io.BytesIO(b"Not Found"),
+                )
+            opener = unittest.mock.Mock()
+            opener.open.side_effect = fetch
+            with self.subTest(mode=mode), patch.object(ecs.skills, "require_root_owned"), \
+                 patch.object(Path, "read_bytes", read), \
+                 patch.object(subprocess, "check_output", side_effect=output), \
+                 patch.object(subprocess, "run"), \
+                 patch.object(ecs.skills.socket, "create_connection", side_effect=connect), \
+                 patch.object(ecs.skills.time, "sleep"), \
+                 patch("urllib.request.build_opener", return_value=opener):
+                ecs.skills.activate(args, public)
+                self.assertEqual(len(ops_calls), 2 if mode == "startup_wait_and_edge_429" else 1)
+                self.assertEqual(len(tcp_probes), 3 if mode == "startup_wait_and_edge_429" else 1)
+                self.assertIn(b"location = /api/ops/logs/download", include.read_bytes())
+
+        include.write_bytes(b"# clean baseline\n")
+        now = [0.0]
+        def nginx_html_404(url, timeout):
+            rel = url.removeprefix("https://game.invalid")
+            if rel in public:
+                return Response(public[rel].read_bytes(), url, "text/markdown")
+            raise ecs.skills.urllib.error.HTTPError(
+                url, 404, "Not Found", {"Content-Type": "text/html"},
+                io.BytesIO(b"<html><head><title>404 Not Found</title></head></html>"),
+            )
+        opener = unittest.mock.Mock()
+        opener.open.side_effect = nginx_html_404
+        with patch.object(ecs.skills, "require_root_owned"), \
+             patch.object(Path, "read_bytes", read), \
+             patch.object(subprocess, "check_output", side_effect=output), \
+             patch.object(subprocess, "run"), \
+             patch.object(ecs.skills.socket, "create_connection", return_value=ecs.skills.contextlib.nullcontext()), \
+             patch("urllib.request.build_opener", return_value=opener), \
+             patch.object(ecs.skills.time, "monotonic", side_effect=lambda: now[0]), \
+             patch.object(ecs.skills.time, "sleep", side_effect=lambda s: now.__setitem__(0, now[0] + s)):
+            with self.assertRaises(TimeoutError):
+                ecs.skills.activate(args, public)
+        self.assertEqual(include.read_bytes(), b"# clean baseline\n")
 
 
 class MaintenanceLockTests(unittest.TestCase):
