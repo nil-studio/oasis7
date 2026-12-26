@@ -11,6 +11,7 @@ use oasis7_cas::{
     cold_wal_bundle::seal_wal_segment_to_cas,
 };
 use oasis7_formal_protocol::incremental_execution::ExecutionError;
+use oasis7_proto::memory_budget::{MemoryBudget, ReservedValue};
 use oasis7_runtime::stage_s1::local_archive::{self, MAX_CHUNKS, MAX_SEGMENTS, PIN_SCOPE};
 use oasis7_world_state::{
     control_page_cbor::StageS1OriginalExpectation, snapshot_view::SnapshotView,
@@ -23,22 +24,62 @@ fn invalid() -> io::Error {
     io::Error::other("invalid local factory checkpoint")
 }
 
-fn historical_view<C: FnMut() -> bool>(
+fn historical_roots<C: FnMut() -> bool>(
     canonical: &[u8],
-    pages: &FactoryPages,
     ctx: &mut ControlPageContext<'_, C>,
-) -> io::Result<SnapshotView<RetainedPageSource>> {
+) -> io::Result<ReservedValue<RootSetV1>> {
     let memory = ctx.memory_budget().clone();
-    let roots = RootSetV1::from_canonical_bytes_bounded_with_work(
+    RootSetV1::from_canonical_bytes_bounded_with_work(
         canonical,
         &memory,
         MemoryClass::Ordinary,
         &mut |v, b| ctx.charge_work(v, b).map_err(|_| ExecutionError::Aborted),
     )
+    .map_err(io::Error::other)
+}
+
+// The codec's reservation owns only the decoded RootSet and its strings.
+// A bounded snapshot needs its own immutable copy, including the charge
+// handle and Arc allocation, for the whole lifetime of the view.
+fn snapshot_root_bytes(roots: &RootSetV1) -> io::Result<usize> {
+    size_of::<ReservedValue<RootSetV1>>()
+        .checked_add(2 * size_of::<usize>())
+        .and_then(|n| n.checked_add(align_of::<ReservedValue<RootSetV1>>() - 1))
+        .and_then(|n| n.checked_add(roots.heap_bytes()))
+        .ok_or_else(invalid)
+}
+
+fn retain_root(
+    roots: &RootSetV1,
+    memory: &MemoryBudget,
+) -> io::Result<Arc<ReservedValue<RootSetV1>>> {
+    let fee = memory
+        .reserve(snapshot_root_bytes(roots)?, MemoryClass::Ordinary)
+        .map_err(io::Error::other)?;
+    let owner = fee.retain(roots.clone());
+    if owner.reserved_bytes() < snapshot_root_bytes(&owner)? {
+        return Err(invalid());
+    }
+    Ok(Arc::new(owner))
+}
+
+fn historical_view<C: FnMut() -> bool>(
+    roots: &ReservedValue<RootSetV1>,
+    pages: &FactoryPages,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> io::Result<SnapshotView<RetainedPageSource>> {
+    if !roots.uses_budget(ctx.memory_budget()) {
+        return Err(invalid());
+    }
+    ctx.charge_work(
+        4 + roots.state.len() as u64,
+        snapshot_root_bytes(roots)? as u64,
+    )
     .map_err(io::Error::other)?;
+    let roots = retain_root(roots, ctx.memory_budget())?;
     let source = RetainedPageSource::new(pages.store.clone(), pages.reads.clone())
         .map_err(io::Error::other)?;
-    SnapshotView::new_bounded(Arc::new(roots), Arc::new(source), ctx).map_err(io::Error::other)
+    SnapshotView::new_bounded(roots, Arc::new(source), ctx).map_err(io::Error::other)
 }
 
 fn pin_view<C: FnMut() -> bool>(
@@ -173,7 +214,7 @@ impl FactoryHost<'_> {
                         .map_err(io::Error::other)?;
                     let meta = record.metadata();
                     if end.is_none() {
-                        let parent = historical_view(meta.parent_roots, &self.pages, ctx)?;
+                        let parent = historical_roots(meta.parent_roots, ctx)?;
                         match base {
                             None => {
                                 if frame.tick != 1 {
@@ -181,17 +222,16 @@ impl FactoryHost<'_> {
                                 }
                                 // Genesis has no preceding state commitment. Bind
                                 // its full canonical RootSet to the first segment.
-                                start = Some(
-                                    ctx.root_digest(parent.roots()).map_err(io::Error::other)?,
-                                );
-                                base = Some(pin_view(&store, &parent, ctx)?);
+                                start = Some(ctx.root_digest(&parent).map_err(io::Error::other)?);
+                                let view = historical_view(&parent, &self.pages, ctx)?;
+                                base = Some(pin_view(&store, &view, ctx)?);
                             }
                             Some(cid) => {
-                                local_archive::verify_checkpoint(&store, cid, parent.roots(), ctx)?
+                                local_archive::verify_checkpoint(&store, cid, &parent, ctx)?
                             }
                         }
                     }
-                    let next = historical_view(meta.next_roots, &self.pages, ctx)?;
+                    let next = historical_roots(meta.next_roots, ctx)?;
                     end = Some((
                         next,
                         local_archive::root(meta.state_root)?,
@@ -226,14 +266,15 @@ impl FactoryHost<'_> {
             if index == last {
                 if info.last_tick != binding.tick
                     || info.last_ledger != binding.ledger
-                    || next.roots() != retained.roots()
+                    || &*next != retained.roots()
                 {
                     return Err(invalid());
                 }
                 base = Some(pin_view(&store, &retained, ctx)?);
                 boundary = Some(sealed);
             } else {
-                base = Some(pin_view(&store, &next, ctx)?);
+                let view = historical_view(&next, &self.pages, ctx)?;
+                base = Some(pin_view(&store, &view, ctx)?);
             }
         }
         let genesis = rows.first().ok_or_else(invalid)?.start_root;
@@ -272,11 +313,11 @@ impl FactoryHost<'_> {
                     .map_err(io::Error::other)?;
                 let meta = original.metadata();
                 if frame.tick == row.first_tick {
-                    let parent = historical_view(meta.parent_roots, &self.pages, ctx)?;
+                    let parent = historical_roots(meta.parent_roots, ctx)?;
                     local_archive::verify_checkpoint(
                         &store,
                         row.base_checkpoint_cid,
-                        parent.roots(),
+                        &parent,
                         ctx,
                     )?;
                 }
@@ -347,5 +388,29 @@ impl FactoryHost<'_> {
             );
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn historical_snapshot_prepays_complete_root_owner_until_last_reader() {
+        let roots = RootSetV1::empty("archive-owner".into(), [9; 32]).unwrap();
+        let charge = snapshot_root_bytes(&roots).unwrap();
+        let short = MemoryBudget::new(charge - 1, 0).unwrap();
+        assert!(retain_root(&roots, &short).is_err());
+        assert_eq!(short.used(), 0);
+        let exact = MemoryBudget::new(charge, 0).unwrap();
+        let owner = retain_root(&roots, &exact).unwrap();
+        let reader = Arc::clone(&owner);
+        drop(owner);
+        assert_eq!(**reader, roots);
+        assert!(reader.uses_budget(&exact));
+        assert_eq!(reader.reserved_bytes(), charge);
+        assert_eq!(exact.used(), charge);
+        drop(reader);
+        assert_eq!(exact.used(), 0);
     }
 }

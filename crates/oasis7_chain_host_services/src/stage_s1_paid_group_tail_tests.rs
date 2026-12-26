@@ -301,6 +301,9 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         let mut io = small_io();
         let mut short =
             ControlPageContext::new(&memory, &mut io, short_work(), 1000, no_stop).unwrap();
+        // The control context owns its reservation until it is dropped,
+        // even when its work budget has been poisoned.
+        let with_short_context = memory.used();
         let unavailable =
             tls_sequence(&http, &[wire.as_bytes().to_vec()], work, limits, &mut short);
         let unavailable = std::str::from_utf8(&unavailable[0]).unwrap();
@@ -312,6 +315,8 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         assert!(unavailable.ends_with("\r\n\r\n"));
         assert!(short.is_poisoned());
         assert_eq!((work.frames, work.bytes, work.metadata_ops), before_refusal);
+        assert_eq!(memory.used(), with_short_context);
+        drop(short);
         assert_eq!(memory.used(), admitted);
         let mut input = wire.as_bytes();
         let reply = http.prepare(&mut input, work, limits, ctx).unwrap();
