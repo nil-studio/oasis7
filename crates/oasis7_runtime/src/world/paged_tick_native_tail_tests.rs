@@ -462,12 +462,22 @@ fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
     let cmd: SiteBeaconCommandV1 = j(&format!(
         r#"{{"op":"post_site_beacon","request_id":"rp-s","beacon_id":"b-same","site_id":"site-0","maker_material_ledger":"agent:{a}","side":"sell_material","material_kind":"{mk}","qty":1,"settlement_currency":"electricity","unit_price_electricity_or_oc":2,"expires_at_tick":10}}"#
     ));
-    w.submit_action(encode_site_beacon_body_action(&a, &cmd));
-    w.submit_action(j(&format!(r#"{{"type":"TransferMaterial","data":{{"requester_agent_id":"{a}","from_ledger":"agent:{a}","to_ledger":"agent:dst","kind":"{mk}","amount":1,"distance_km":2,"route_ids":[],"auto_reroute":false}}}}"#)));
-    compare(w, |hot, _| {
+    let beacon_act = w.submit_action(encode_site_beacon_body_action(&a, &cmd));
+    let transit_act = w.submit_action(j(&format!(r#"{{"type":"TransferMaterial","data":{{"requester_agent_id":"{a}","from_ledger":"agent:{a}","to_ledger":"agent:dst","kind":"{mk}","amount":1,"distance_km":2,"route_ids":[],"auto_reroute":false}}}}"#)));
+    compare(w, |hot, events| {
+        assert!(hot.state.has_unbuilt_pioneer_lease(&a));
         let reg = hot.state.spatial_beacon_registry().unwrap();
-        let tr = hot.state.pending_material_transits.values().next().unwrap();
-        assert!(reg.beacons_by_id.contains_key("b-same") && tr.loss_bps >= 200);
+        assert!(
+            !reg.beacons_by_id.contains_key("b-same")
+                && hot.state.pending_material_transits.is_empty()
+        );
+        for rejected in [beacon_act, transit_act] {
+            assert!(events.iter().any(|ev| matches!(
+                &ev.body,
+                WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, .. })
+                    if *action_id == rejected
+            )));
+        }
     });
 }
 #[test]
