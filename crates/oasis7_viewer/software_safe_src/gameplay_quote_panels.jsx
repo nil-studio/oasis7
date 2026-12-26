@@ -1,3 +1,11 @@
+import { Show, createEffect, createSignal } from "solid-js";
+import {
+  createExpertAuditPreferenceControl,
+  createObservatoryAudioCueController,
+  resolveGameplayProgressionTier,
+  resolvePhase4DiscreteCueSignals,
+  resolveVisibleQuotePanelsForTier,
+} from "./viewer_phase4_playability_escort.js";
 import { ProductValidationQuotePanel } from "./product_validation_quote_card.jsx";
 import { PowerSurvivalQuotePanel } from "./power_survival_quote_card.jsx";
 import { PowerSaleQuotePanel } from "./power_sale_quote_card.jsx";
@@ -97,10 +105,58 @@ export function GovernanceVoteQuoteGameplayPanel(props) { return <GovernanceVote
 export function GameplayQuoteSimulatorsSection(props) {
   const locale = () => props.locale;
   const tr = props.tr;
+  const win = typeof window !== "undefined" ? window : undefined;
+  const expertPref = createExpertAuditPreferenceControl({ windowRef: win });
+  const audioCtrl = createObservatoryAudioCueController({ windowRef: win });
+  const [expertAudit, setExpertAudit] = createSignal(expertPref.read());
+  const [audioState, setAudioState] = createSignal(audioCtrl.getState());
+  const tier = () => resolveGameplayProgressionTier(props.core?.state);
+  const vis = () => resolveVisibleQuotePanelsForTier({
+    tier: tier(),
+    expertFullAudit: expertAudit(),
+    state: props.core?.state,
+  });
   const industrialActive = () => hasActiveIndustrialQuoteState(props.core?.state);
   const strategicActive = () => hasActiveStrategicQuoteState(props.core?.state);
+  const toggleExpert = () => {
+    const next = !expertAudit();
+    expertPref.write(next);
+    setExpertAudit(next);
+  };
+  const toggleAudio = () => {
+    const cur = audioState();
+    const next = cur.status === "available"
+      ? audioCtrl.disable()
+      : (cur.status === "paused_awaiting_gesture" ? audioCtrl.resumeWithGesture() : audioCtrl.enableWithGesture());
+    setAudioState(next);
+  };
+  createEffect(() => {
+    const cues = resolvePhase4DiscreteCueSignals(props.core?.state);
+    if (cues.s03Key) audioCtrl.playDiscreteCue("S03", cues.s03Key);
+    if (cues.s04Key) audioCtrl.playDiscreteCue("S04", cues.s04Key);
+    if (cues.s05Key) audioCtrl.playDiscreteCue("S05", cues.s05Key);
+  });
+  const hasLockedInd = () => {
+    const v = vis();
+    return !(v.refineLegacy && v.powerSale && v.powerSurvival && v.scheduleRecipe && v.transferMaterial && v.fragmentRefill && v.productValidation);
+  };
+  const hasLockedStr = () => {
+    const v = vis();
+    return !(v.marketDecision && v.warDeclaration && v.governanceVote);
+  };
   return (
     <>
+      <div class="toolbar" data-testid="phase4-progressive-disclosure-bar">
+        <span class="badge" data-testid="gameplay-progression-tier-badge">{`Tier ${tier()}`}</span>
+        <button type="button" class={expertAudit() ? "badge badge--accent" : "badge"} aria-pressed={expertAudit() ? "true" : "false"} data-testid="phase4-expert-audit-toggle" onClick={toggleExpert}>
+          {tr(locale(), "专家全量视图", "Expert / Full Audit")}
+        </button>
+        <button type="button" class={audioState().status === "available" ? "badge badge--good" : "badge"} aria-pressed={audioState().cuesOptIn ? "true" : "false"} data-testid="phase4-sound-cues-toggle" onClick={toggleAudio}>
+          {audioState().status === "available"
+            ? tr(locale(), `微音效 ${audioState().volumePct}%`, `Sound cues ${audioState().volumePct}%`)
+            : (audioState().status === "paused_awaiting_gesture" ? tr(locale(), "点击恢复微音效", "Tap to resume sound cues") : tr(locale(), "开启离散微音效", "Enable discrete sound cues"))}
+        </button>
+      </div>
       <details
         class="diagnostic gameplay-proof-disclosure"
         data-testid="gameplay-industrial-quotes-disclosure"
@@ -115,13 +171,27 @@ export function GameplayQuoteSimulatorsSection(props) {
           </span>
         </summary>
         <div class="stack flow-top">
-          <RefineQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} />
-          <PowerSaleQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} />
-          <PowerSurvivalQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} />
-          <ScheduleRecipeQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} />
-          <TransferMaterialQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} />
-          <FragmentRefillPreviewGameplayPanel core={props.core} locale={locale()} tr={tr} />
-          <ProductValidationQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} />
+          <Show when={vis().refineLegacy}><RefineQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+          <Show when={vis().powerSale}><PowerSaleQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+          <Show when={vis().powerSurvival}><PowerSurvivalQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+          <Show when={vis().scheduleRecipe}><ScheduleRecipeQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+          <Show when={vis().transferMaterial}><TransferMaterialQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+          <Show when={vis().fragmentRefill}><FragmentRefillPreviewGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+          <Show when={vis().productValidation}><ProductValidationQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+          <Show when={hasLockedInd()}>
+            <details class="diagnostic" data-testid="gameplay-industrial-tier-locked-drawer">
+              <summary>{tr(locale(), "后续里程碑与旧版诊断试算器", "Later-tier & diagnostic quote calculators")}</summary>
+              <div class="stack flow-top">
+                <Show when={!vis().refineLegacy}><RefineQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+                <Show when={!vis().powerSale}><PowerSaleQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+                <Show when={!vis().powerSurvival}><PowerSurvivalQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+                <Show when={!vis().scheduleRecipe}><ScheduleRecipeQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+                <Show when={!vis().transferMaterial}><TransferMaterialQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+                <Show when={!vis().fragmentRefill}><FragmentRefillPreviewGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+                <Show when={!vis().productValidation}><ProductValidationQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+              </div>
+            </details>
+          </Show>
         </div>
       </details>
       <details
@@ -138,9 +208,19 @@ export function GameplayQuoteSimulatorsSection(props) {
           </span>
         </summary>
         <div class="stack flow-top">
-          <MarketQuoteDecisionGameplayPanel core={props.core} locale={locale()} tr={tr} />
-          <WarDeclarationQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} />
-          <GovernanceVoteQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} />
+          <Show when={vis().marketDecision}><MarketQuoteDecisionGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+          <Show when={vis().warDeclaration}><WarDeclarationQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+          <Show when={vis().governanceVote}><GovernanceVoteQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+          <Show when={hasLockedStr()}>
+            <details class="diagnostic" data-testid="gameplay-strategic-tier-locked-drawer">
+              <summary>{tr(locale(), "后续里程碑与暂缓战略试算器", "Later-tier & deferred strategic calculators")}</summary>
+              <div class="stack flow-top">
+                <Show when={!vis().marketDecision}><MarketQuoteDecisionGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+                <Show when={!vis().warDeclaration}><WarDeclarationQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+                <Show when={!vis().governanceVote}><GovernanceVoteQuoteGameplayPanel core={props.core} locale={locale()} tr={tr} /></Show>
+              </div>
+            </details>
+          </Show>
         </div>
       </details>
     </>

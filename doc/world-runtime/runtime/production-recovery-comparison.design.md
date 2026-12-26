@@ -189,7 +189,7 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182。
 等待不是第四个无限搜索分支。只有已知原 job/在途/原 authority 条件给出触发、ready_at/截止和可观察结果时，才显示明确的 wait/recheck 步骤；本例是建设和生产原完成边界。到原截止、goal/grant/环境改变或未得到期望结果时停止该等待推荐并重新比较。客户端不自动轮询无限次、续期或保持虚构 reservation；未知来源只允许提示取得来源后再读，不能说等待必然恢复。
 
 <a id="planned-pitstop-grace-and-formal-maintain-grant"></a>
-### 6.5 正式维护/回收授权闭环与健康区主动进站保养保 `W` 合同（目标设计，当前实现状态：未实现）
+### 6.5 正式维护/回收授权闭环与健康区主动进站保养保 `W` 合同（当前实现状态：部分实现，健康/黄区主动进站保 `W` 与回执已随 `#11107` 落地）
 
 Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；承接 [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002) 并与 [`工业工厂维护与计划停机合同`](../../game/gameplay/gameplay-industrial-maintenance-planned-downtime-contract.prd.md) 统一数学真源。
 

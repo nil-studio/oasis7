@@ -491,7 +491,7 @@ Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616; O7-REQ-ebb0248c-1dca-4d
    - 全部新增投影复用既有站点、机体与动态流有界槽位，最坏情况字节增量严格锁定为：Wave P3-A（探针余量与单区活跃特许契约摘要）`<= +0.9 KiB`；Wave P3-B（槽位职能枚举、折叠困境摘要单行与接力归因短链）`<= +1.8 KiB`；Wave P3-C（风暴后露头位标志、星区紧缺物资 Top-N 聚合与微仓里程碑铭牌）`<= +2.1 KiB`。三波次累计最坏增量 **`<= +4.8 KiB`**，在 `PIXEL_WORLD_RENDER_INPUT_MAX_BYTES = 256 KiB`、`MAX_ITEMS = 500` 标记与 `100` 文字标签总上限内留有充足安全余量，且裁剪优先级继续服从 §8.5 不变量。
 
 <a id="viewer-tier0-to-tier3-progressive-disclosure"></a>
-### 8.8 Viewer 四阶里程碑渐进披露矩阵（`Tier 0..3`，目标设计，当前实现状态：未实现）
+### 8.8 Viewer 四阶里程碑渐进披露矩阵（`Tier 0..3`，当前实现状态：已实现待验证，见 `#11107` / `#11133`）
 
 Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1; O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64; O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251；承接 [REQ-FIRST-BRANCH-001][r1]、[REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002) 与 [REQ-ENTRY-PERFORMANCE-001][r2]，接收 gameplay [`§7.12`](../../game/gameplay/gameplay-top-level-design.design.md#wave-d0-progressive-disclosure-and-pitstop-contracts)。在 §8.5 折叠首局四项次级资源读数的基础上，将 [`viewer-full-function-coverage-catalog.md`](viewer-full-function-coverage-catalog.md) 登记的 105 项面板与十类报价单（`viewer-quote-forms-uiux §6.0`）按权威已达成玩法里程碑位标志（`<= +0.1 KiB`）划分为四阶渐进披露：
 

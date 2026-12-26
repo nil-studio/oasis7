@@ -6,11 +6,17 @@ use oasis7_agent_api::phase3_midgame_economy::{
     Phase3MidgameRuleModeV1, Phase3RecipeSpecV1, consume_sensor_pack_survey_unit,
     phase3_comparative_advantage_recipes,
 };
+use oasis7_agent_api::phase4_playability_escort::Phase4PlayabilityRuleModeV1;
 use oasis7_agent_api::spatial_beacon::FragmentMaterialKind;
 use oasis7_agent_api::world_action::{
     CapabilityItemKind, M4_CAPABILITY_BACKPRESSURE_STATE_KEY, MountedCapabilityStatus,
 };
 use oasis7_wasm_abi::ModuleStateUpdate;
+pub use oasis7_world_state::pitstop_and_regional_recognition::{
+    M4_REGIONAL_SUPPLY_RECOGNITION_STATE_KEY, RegionalSupplyDownstreamUseInputV1,
+    RegionalSupplyRecognitionLedgerV1, RegionalSupplyRecognitionReceiptV1,
+    world_phase4_playability_rule_mode,
+};
 pub use oasis7_world_state::regional_charter_sink::{
     M4_REGIONAL_CHARTER_SINK_STATE_KEY, RegionalCharterDemandSlotV1,
     RegionalCharterFulfillmentReceiptV1, RegionalCharterLedgerStateV1,
@@ -325,6 +331,52 @@ impl World {
         let bytes = serde_json::to_vec(&ledger).map_err(dist_err)?;
         let tr = format!("phase3-charter-fulfill-{request_id}");
         self.put_mod(M4_REGIONAL_CHARTER_SINK_STATE_KEY, tr, bytes)?;
+        Ok(receipt)
+    }
+
+    /// Reads the active Phase-4 playability escort rule mode (defaults to `LegacyDisabled`).
+    pub fn phase4_playability_rule_mode(&self) -> Phase4PlayabilityRuleModeV1 {
+        world_phase4_playability_rule_mode(&self.state)
+    }
+
+    /// Loads the regional supply reciprocal recognition ledger or returns the empty default.
+    pub fn regional_supply_recognition_ledger(
+        &self,
+    ) -> Result<RegionalSupplyRecognitionLedgerV1, WorldError> {
+        let Some(raw) = self
+            .state
+            .module_states
+            .get(M4_REGIONAL_SUPPLY_RECOGNITION_STATE_KEY)
+        else {
+            return Ok(RegionalSupplyRecognitionLedgerV1::default());
+        };
+        serde_json::from_slice(raw).map_err(dist_err)
+    }
+
+    /// Enables Phase-4 playability escort rules on this world in a journaled state update.
+    pub fn enable_phase4_playability_escort(&mut self) -> Result<(), WorldError> {
+        let mut ledger = self.regional_supply_recognition_ledger()?;
+        ledger.mode = Phase4PlayabilityRuleModeV1::ActiveV1;
+        let bytes = serde_json::to_vec(&ledger).map_err(dist_err)?;
+        self.put_mod(
+            M4_REGIONAL_SUPPLY_RECOGNITION_STATE_KEY,
+            "phase4-escort-enable-v1".into(),
+            bytes,
+        )
+    }
+
+    /// Records verified downstream manufacturing use of regional supply and journals recognition.
+    pub fn record_regional_supply_downstream_use_journaled(
+        &mut self,
+        input: &RegionalSupplyDownstreamUseInputV1<'_>,
+    ) -> Result<RegionalSupplyRecognitionReceiptV1, WorldError> {
+        let mut ledger = self.regional_supply_recognition_ledger()?;
+        let receipt = ledger
+            .record_downstream_supply_use_v1(input)
+            .map_err(dist_err)?;
+        let bytes = serde_json::to_vec(&ledger).map_err(dist_err)?;
+        let tr = format!("phase4-reg-supply-{}", receipt.settlement_id);
+        self.put_mod(M4_REGIONAL_SUPPLY_RECOGNITION_STATE_KEY, tr, bytes)?;
         Ok(receipt)
     }
 }

@@ -136,6 +136,19 @@ pub(super) fn extend_capability_backpressure_actions(
             push(&cid, lbl, None);
         }
     }
+    if let Some(raw) = st.module_states.get(
+        oasis7_world_state::pitstop_and_regional_recognition::M4_REGIONAL_SUPPLY_RECOGNITION_STATE_KEY,
+    ) && let Ok(rec_ledger) = serde_json::from_slice::<
+        oasis7_world_state::pitstop_and_regional_recognition::RegionalSupplyRecognitionLedgerV1,
+    >(raw)
+        && rec_ledger.mode.is_active()
+        && let Some(&cred) = rec_ledger.recognition_credit_by_supplier.get(aid)
+        && cred > 0
+    {
+        let rid = format!("native_regional_supply_use:{aid}");
+        let lbl = format!("Regional supply recognition (+{cred} verified downstream credit)");
+        push(&rid, lbl, Some("read-only reciprocal recognition summary".into()));
+    }
     let ds = site_name(st);
     let fc_o = pick_colocated_l(
         st,

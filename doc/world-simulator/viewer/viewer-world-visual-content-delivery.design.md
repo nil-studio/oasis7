@@ -110,7 +110,7 @@
 Agent、Location、selection、receipt、recommended target 及 derived／missing position 标记直接使用[原标记表][r6]，不在此复制制作参数。现有图稿只作原交接的参照；本专题不以图稿数量代替上述具体变体。
 
 <a id="visual-diegetic-stamps-corridors-and-unknown-depot"></a>
-### 3.3 未知微仓保护图元、定格地貌印记与方向性接力走廊语法（目标设计，当前实现状态：未实现）
+### 3.3 未知微仓保护图元、定格地貌印记与方向性接力走廊语法（当前实现状态：部分实现，未知微仓 `?` 图元与激活接力走廊方向箭头已随 `#11107` 落地）
 
 Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616; O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3；承接 [REQ-AGENT-STAGE-001][r2] 与 [REQ-AGENT-STAGE-002][r4]，对齐 [`Viewer §8.6–8.7`](viewer-gameplay-release-experience-overhaul.design.md#viewer-lossy-command-echo-and-outcome-dispatch) 与 gameplay [`§7.12`](../../game/gameplay/gameplay-top-level-design.design.md#wave-d0-progressive-disclosure-and-pitstop-contracts)。在不引入 60fps 常驻粒子循环、不突破 `RenderInputV1 <= 256 KiB / 500 标记 / 100 标签` 总预算的前提下，补齐 Phase 2/3 世界舞台离散视觉词表：
 

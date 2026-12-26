@@ -153,3 +153,53 @@ fn phase3_active_decrements_sensor_pack_and_settles_regional_charter() {
     assert_eq!(rec.accepted_qty, slot.target_qty);
     assert_eq!(inv[&slot.demanded_material], 2);
 }
+
+#[test]
+fn phase4_escort_pitstop_pause_retains_w_and_journals_regional_supply_recognition() {
+    let mut w = World::new();
+    assert!(!w.phase4_playability_rule_mode().is_active());
+    w.enable_phase4_playability_escort().unwrap();
+    assert!(w.phase4_playability_rule_mode().is_active());
+
+    add_miner(&mut w, "f.p4", "s.p4");
+    let f = w.state.factories.get_mut("f.p4").unwrap();
+    f.durability_ppm = 800_000;
+    f.production.same_recipe_repeat_count = 5;
+    f.production.last_completed_recipe_id = Some("recipe.smelt_iron".into());
+    w.append_event(
+        WorldEventBody::Domain(crate::DomainEvent::FactoryProductionPaused {
+            action_id: 9,
+            requester_agent_id: "a1".into(),
+            factory_id: "f.p4".into(),
+            reason: "planned pitstop".into(),
+        }),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        w.state.factories["f.p4"]
+            .production
+            .same_recipe_repeat_count,
+        5
+    );
+
+    let receipt = w
+        .record_regional_supply_downstream_use_journaled(&RegionalSupplyDownstreamUseInputV1 {
+            supply_delivery_id: "del-1",
+            downstream_completion_id: "job-7",
+            supplier_owner_id: "a1",
+            consumer_owner_id: "b2",
+            region_id: "r.west",
+            site_id: "s.p4",
+            epoch: 1,
+            supplied_material: "iron_ingot",
+            consumed_qty: 2,
+            downstream_product_kind: "gear",
+            settled_at_tick: 12,
+        })
+        .unwrap();
+    assert_eq!(receipt.recognition_credit_awarded, 4);
+    assert!(!receipt.redacted_echo.issues_ledger_reward);
+    let ledger = w.regional_supply_recognition_ledger().unwrap();
+    assert_eq!(ledger.recognition_credit_by_supplier["a1"], 4);
+}
