@@ -93,6 +93,10 @@ vi.mock("./pixel_world_bridge_bindgen.js", () => {
       this.click = vi.fn();
       this.tick = vi.fn();
       this.set_reduced_motion = vi.fn();
+      this.set_zoom = vi.fn();
+      this.pan_to_ratio = vi.fn();
+      this.focus_selection = vi.fn();
+      this.fit_world = vi.fn();
       this.unmount = vi.fn(() => ({ status: "detached" }));
       this.update = vi.fn(() => ({ status: "ready" }));
       this.mount = vi.fn((canvas, renderState) => {
@@ -844,6 +848,51 @@ describe("pixel world wasm runtime bridge", () => {
     instance.update.mockClear();
     bridge.resetCamera();
     expect(instance.update).not.toHaveBeenCalled();
+  });
+
+  it("forwards centerOnSelection, zoomInspectSelection, fitWorldBounds, panToRatio, setZoom, and frameCinematicShot to WASM camera APIs", async () => {
+    animationHarness();
+    const onEvent = vi.fn();
+    const { createPixelWorldBridge } = await import("./pixel_world_runtime_module_wasm.js");
+    const bridge = await createPixelWorldBridge({ onEvent });
+    const canvas = document.createElement("canvas");
+    const instance = runtimeState.instances.at(-1);
+    const scene = {
+      exploration_mode: false,
+      world_bounds: { width_cm: 100000, depth_cm: 100000 },
+      selection: { kind: "agent", id: "agent-1" },
+      locations: [{ id: "loc-1", pos: { x_cm: 20000, y_cm: 20000, z_cm: 0 } }],
+      agents: [{ id: "agent-1", pos: { x_cm: 35000, y_cm: 48000, z_cm: 0 } }],
+    };
+
+    bridge.mount(canvas, scene);
+    expect(bridge.centerOnSelection()).toBe(true);
+    expect(instance.focus_selection).toHaveBeenLastCalledWith("agent", "agent-1", undefined);
+
+    expect(bridge.zoomInspectSelection({ kind: "location", id: "loc-1" })).toBe(true);
+    expect(instance.focus_selection).toHaveBeenLastCalledWith("location", "loc-1", 2.0);
+
+    instance.onEvent?.({ type: "camera_state_changed", camera: { zoom: 2.0, pan_x_px: 0, pan_y_px: 0 } });
+    expect(bridge.zoomInspectSelection({ kind: "location", id: "loc-1" })).toBe(true);
+    expect(instance.focus_selection).toHaveBeenLastCalledWith("location", "loc-1", 2.8);
+
+    expect(bridge.centerOnSelection({ kind: "agent", id: "missing" })).toBe(false);
+
+    expect(bridge.fitWorldBounds()).toBe(true);
+    expect(instance.fit_world).toHaveBeenCalledTimes(1);
+
+    bridge.panToRatio(0.25, 0.75);
+    expect(instance.pan_to_ratio).toHaveBeenCalledWith(0.25, 0.75);
+
+    bridge.setZoom(1.5);
+    expect(instance.set_zoom).toHaveBeenCalledWith(1.5);
+
+    expect(bridge.frameCinematicShot("hero")).toBe(true);
+    expect(instance.focus_selection).toHaveBeenLastCalledWith("agent", "agent-1", 1.72);
+    expect(onEvent).toHaveBeenCalledWith({
+      type: "select_entity",
+      selection: { kind: "agent", id: "agent-1" },
+    });
   });
 
 });

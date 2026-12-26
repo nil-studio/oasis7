@@ -380,6 +380,26 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     runtime.tick(performance.now());
   }
 
+  function wakeWebglLoop() {
+    if (typeof Event === "function") {
+      globalThis.dispatchEvent?.(new Event("resize"));
+    }
+  }
+
+  function targetExistsInRenderState(state, target) {
+    if (!state || !target?.kind || !target?.id) return false;
+    const listMap = {
+      agent: state.agents,
+      location: state.locations,
+      module_visual: state.module_visual_entities,
+      site_beacon: state.site_beacons,
+      spatial_crisis: state.spatial_crises,
+      world_event: state.world_events,
+    };
+    const items = listMap[target.kind];
+    return Array.isArray(items) && items.some((item) => item?.id === target.id);
+  }
+
   function startAnimationLoop() {
     stopAnimationLoop();
     reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
@@ -586,12 +606,13 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       pendingPostResetState = null;
       lastCamera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
       const result = runtime.mount(canvas, renderState);
-      if (result?.status === "ready") {
+      if (result?.status === "ready" || result?.status === "booting") {
         memoryLease = {sequence:++memoryLeaseSequence};
         mountedMemoryLease = memoryLease;
         attachCanvasListeners(canvas);
         attachLifecycleHooks(canvas);
         syncRuntime();
+        wakeWebglLoop();
         lastAmbientTickMs = performance.now();
         startAnimationLoop();
       } else {
@@ -649,6 +670,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       pendingPostResetState = null;
       runtime.wheel(-120);
       syncRuntime();
+      wakeWebglLoop();
     },
     zoomOut() {
       if (!mountedCanvas) return;
@@ -656,6 +678,92 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       pendingPostResetState = null;
       runtime.wheel(120);
       syncRuntime();
+      wakeWebglLoop();
+    },
+    setZoom(targetZoom) {
+      if (!mountedCanvas) return;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
+      const nextZoom = Number(targetZoom);
+      if (!Number.isFinite(nextZoom)) return;
+      if (typeof runtime.set_zoom === "function") {
+        runtime.set_zoom(nextZoom);
+      }
+      syncRuntime();
+      wakeWebglLoop();
+    },
+    panToRatio(ratioX, ratioY) {
+      if (!mountedCanvas) return;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
+      if (typeof runtime.pan_to_ratio === "function") {
+        runtime.pan_to_ratio(Number(ratioX) ?? 0.5, Number(ratioY) ?? 0.5);
+      }
+      syncRuntime();
+      wakeWebglLoop();
+    },
+    centerOnSelection(selection) {
+      const target = selection?.kind && selection?.id ? selection : lastRenderState?.selection;
+      if (!mountedCanvas || !targetExistsInRenderState(lastRenderState, target)) return false;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
+      if (typeof runtime.focus_selection === "function") {
+        runtime.focus_selection(target.kind, target.id, undefined);
+      }
+      syncRuntime();
+      wakeWebglLoop();
+      return true;
+    },
+    zoomInspectSelection(selection) {
+      const target = selection?.kind && selection?.id ? selection : lastRenderState?.selection;
+      if (!mountedCanvas || !targetExistsInRenderState(lastRenderState, target)) return false;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
+      const currentZoom = Number(lastCamera.zoom) || 1;
+      const nextZoom = currentZoom < 1.85 ? 2.0 : currentZoom < 2.65 ? 2.8 : 1.0;
+      if (typeof runtime.focus_selection === "function") {
+        runtime.focus_selection(target.kind, target.id, nextZoom);
+      }
+      syncRuntime();
+      wakeWebglLoop();
+      return true;
+    },
+    fitWorldBounds() {
+      if (!mountedCanvas || !lastRenderState) return false;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
+      if (typeof runtime.fit_world === "function") {
+        runtime.fit_world();
+      }
+      syncRuntime();
+      wakeWebglLoop();
+      return true;
+    },
+    frameCinematicShot(shotKind = "hero") {
+      if (!mountedCanvas || !lastRenderState) return false;
+      const crisisTarget = lastRenderState.spatial_crises?.[0]
+        ? { kind: "spatial_crisis", id: lastRenderState.spatial_crises[0].id }
+        : lastRenderState.site_beacons?.[0]
+          ? { kind: "site_beacon", id: lastRenderState.site_beacons[0].id }
+          : null;
+      const heroTarget = (lastRenderState.selection?.kind && lastRenderState.selection?.id)
+        ? lastRenderState.selection
+        : lastRenderState.agents?.[0]?.id
+          ? { kind: "agent", id: lastRenderState.agents[0].id }
+          : lastRenderState.locations?.[0]?.id
+            ? { kind: "location", id: lastRenderState.locations[0].id }
+            : null;
+      const target = shotKind === "crisis" ? (crisisTarget || heroTarget) : heroTarget;
+      if (!targetExistsInRenderState(lastRenderState, target)) return false;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
+      if (typeof runtime.focus_selection === "function") {
+        runtime.focus_selection(target.kind, target.id, shotKind === "crisis" ? 1.48 : 1.72);
+      }
+      onEvent?.({ type: "select_entity", selection: { kind: target.kind, id: target.id } });
+      syncRuntime();
+      wakeWebglLoop();
+      return true;
     },
     resetCamera() {
       // Exploration-mode worlds must reset through the query-aware spatial.overview() controller.
@@ -672,6 +780,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
           },
         });
         syncRuntime();
+        wakeWebglLoop();
         return;
       }
       pendingResetRequestId = null;
@@ -683,14 +792,19 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       }
       const currentZoom = Number(lastCamera.zoom) || 1;
       if (Math.abs(currentZoom - 1) > 0.06) {
-        const factor = currentZoom > 1 ? 0.89 : 1.12;
-        const deltaY = currentZoom > 1 ? 120 : -120;
-        const steps = Math.min(24, Math.max(0, Math.round(Math.log(1 / currentZoom) / Math.log(factor))));
-        for (let step = 0; step < steps; step += 1) {
-          runtime.wheel(deltaY);
+        if (typeof runtime.set_zoom === "function") {
+          runtime.set_zoom(1.0);
+        } else {
+          const factor = currentZoom > 1 ? 0.89 : 1.12;
+          const deltaY = currentZoom > 1 ? 120 : -120;
+          const steps = Math.min(24, Math.max(0, Math.round(Math.log(1 / currentZoom) / Math.log(factor))));
+          for (let step = 0; step < steps; step += 1) {
+            runtime.wheel(deltaY);
+          }
         }
       }
       syncRuntime();
+      wakeWebglLoop();
     },
     hotspotTestHitTargets() {
       if (!pixelWorldTestApiEnabled()) {

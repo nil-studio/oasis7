@@ -24,13 +24,23 @@ pub(super) fn sync_canvas_backing(mut windows: Query<&mut Window, With<PrimaryWi
     {
         let request = BRIDGE_SHARED.with(|shared| {
             let browser = web_sys::window()?;
-            let selector = shared.borrow().canvas_selector.clone()?;
-            let canvas = browser
-                .document()?
-                .query_selector(&selector)
-                .ok()??
-                .dyn_into::<HtmlCanvasElement>()
-                .ok()?;
+            let shared_ref = shared.borrow();
+            if shared_ref.backend_mode != Some(canvas2d_backend::BackendMode::WebGl2) {
+                return None;
+            }
+            let canvas = shared_ref
+                .bound_webgl_canvas
+                .clone()
+                .filter(|c| c.is_connected())
+                .or_else(|| {
+                    let selector = shared_ref.canvas_selector.as_deref()?;
+                    browser
+                        .document()?
+                        .query_selector(selector)
+                        .ok()??
+                        .dyn_into::<HtmlCanvasElement>()
+                        .ok()
+                })?;
             // Restore parent-driven CSS before measuring: Winit may have written
             // the previous pixel size inline. Measure the canvas content itself,
             // not its parent's border box (normal mode has a 1px stage border).
@@ -54,19 +64,12 @@ pub(super) fn sync_canvas_backing(mut windows: Query<&mut Window, With<PrimaryWi
 
 pub(super) fn window_layout(window: &Window) -> Option<PixelLayout> {
     #[cfg(target_arch = "wasm32")]
-    if let Some((css, frame)) = BRIDGE_SHARED.with(|shared| {
-        let selector = shared.borrow().canvas_selector.clone()?;
-        let canvas = web_sys::window()?
-            .document()?
-            .query_selector(&selector)
-            .ok()??
-            .dyn_into::<HtmlCanvasElement>()
-            .ok()?;
+    if let Some((css, frame)) = active_dom_canvas().map(|canvas| {
         let rect = canvas.get_bounding_client_rect();
-        Some((
+        (
             DVec2::new(rect.width(), rect.height()),
             UVec2::new(canvas.width(), canvas.height()),
-        ))
+        )
     }) {
         return canvas_css_layout(css, frame);
     }

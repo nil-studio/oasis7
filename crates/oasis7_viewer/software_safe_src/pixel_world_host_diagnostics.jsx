@@ -60,6 +60,37 @@ export function describePixelWorldStageFallback({
       retryLabel: rendererReloadLabel,
     };
   }
+  if (rendererFatal?.code === "pixel_world_first_frame_timeout") {
+    return {
+      tone: "degraded",
+      badge: tr(locale, "首帧等待超时", "First Frame Timeout"),
+      title: tr(locale, "世界画布首帧未按时呈现", "World canvas did not present its first frame in time"),
+      detail: tr(
+        locale,
+        "当前画布尚未完成首帧绘制，请点击重试恢复世界画面；「目标」与「指令」面板仍可正常使用。",
+        "The active canvas has not completed its first frame yet. Retry to restore the world stage, or continue via Targets and Command.",
+      ),
+      targetsLabel: tr(locale, "选择目标 →", "Open Targets →"),
+      retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+    };
+  }
+  if (
+    rendererFatal?.code === "pixel_world_renderer_canvas_detached"
+    || rendererFatal?.code === "pixel_world_renderer_mount_missing_canvas"
+  ) {
+    return {
+      tone: "degraded",
+      badge: tr(locale, "画布需重连", "Reattach Needed"),
+      title: tr(locale, "世界画布挂载已失效", "World canvas mount became detached"),
+      detail: tr(
+        locale,
+        "当前可见画布节点已脱离或被替换，请点击重试重新绑定并恢复绘制。",
+        "The active canvas node was detached or replaced. Retry to rebind and restore drawing.",
+      ),
+      targetsLabel: tr(locale, "选择目标 →", "Open Targets →"),
+      retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+    };
+  }
   return {
     tone: "degraded",
     badge: tr(locale, "文字指挥模式", "Command Mode"),

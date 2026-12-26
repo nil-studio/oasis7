@@ -10,6 +10,7 @@ pub(crate) fn boot_bevy_app(canvas_selector: String) {
     let mut app = App::new();
     app.insert_resource(ClearColor(Color::srgb_u8(10, 18, 26)));
     app.insert_resource(BevyRuntimeState::default());
+    app.insert_resource(AppBackendTag(canvas2d_backend::BackendMode::WebGl2));
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "Pixel World Embedded Runtime".to_string(),
@@ -57,6 +58,18 @@ pub(crate) fn hit_test(hit_regions: &[HitRegion], x: f64, y: f64) -> Option<(Str
 
 pub(crate) fn click_selection_from_hit(hit: Option<(String, String)>) -> Option<(String, String)> {
     hit.filter(|(kind, _)| kind != "hotspot")
+}
+
+fn max_zoom_for_runtime(runtime: &BevyRuntimeState) -> f64 {
+    if runtime
+        .render_state
+        .as_ref()
+        .is_some_and(|state| state.exploration_mode)
+    {
+        navigation::MAX_EXPLORATION_ZOOM
+    } else {
+        3.5
+    }
 }
 
 pub(crate) fn process_input_event(runtime: &mut BevyRuntimeState, event: InputEvent) {
@@ -137,15 +150,7 @@ pub(crate) fn process_input_event(runtime: &mut BevyRuntimeState, event: InputEv
         }
         InputEvent::Wheel { delta_y } => {
             let factor = if delta_y < 0.0 { 1.12 } else { 0.89 };
-            let max_zoom = if runtime
-                .render_state
-                .as_ref()
-                .is_some_and(|state| state.exploration_mode)
-            {
-                navigation::MAX_EXPLORATION_ZOOM
-            } else {
-                3.5
-            };
+            let max_zoom = max_zoom_for_runtime(runtime);
             runtime.camera.zoom = clamp(runtime.camera.zoom * factor, 0.6, max_zoom);
             runtime.camera_user_override = true;
             navigation::retire_overview_after_manual_camera(runtime);
@@ -154,6 +159,56 @@ pub(crate) fn process_input_event(runtime: &mut BevyRuntimeState, event: InputEv
             runtime.pending_fit_bounds = None;
             runtime.hit_regions_dirty = true;
             let _ = camera_viewport::emit(&runtime);
+        }
+        InputEvent::SetZoom { zoom } => {
+            if zoom.is_finite() {
+                let max_zoom = max_zoom_for_runtime(runtime);
+                runtime.camera.zoom = clamp(zoom, 0.6, max_zoom);
+                runtime.camera_user_override = true;
+                navigation::retire_overview_after_manual_camera(runtime);
+                runtime.active_follow_target = None;
+                runtime.pending_focus_target = None;
+                runtime.pending_fit_bounds = None;
+                runtime.hit_regions_dirty = true;
+                let _ = camera_viewport::emit(&runtime);
+            }
+        }
+        InputEvent::PanToRatio { ratio_x, ratio_y } => {
+            let (width, height) = runtime.last_canvas_css.unwrap_or((960.0, 540.0));
+            let rx = clamp(ratio_x, 0.0, 1.0);
+            let ry = clamp(ratio_y, 0.0, 1.0);
+            let zoom = runtime.camera.zoom.max(0.5);
+            let base_x = 20.0 + rx * (width - 40.0).max(1.0);
+            let base_y = 20.0 + ry * (height - 40.0).max(1.0);
+            runtime.camera.pan_x_px = -((base_x - width / 2.0) * zoom);
+            runtime.camera.pan_y_px = -((base_y - height / 2.0) * zoom);
+            runtime.camera_user_override = true;
+            navigation::retire_overview_after_manual_camera(runtime);
+            runtime.active_follow_target = None;
+            runtime.pending_focus_target = None;
+            runtime.pending_fit_bounds = None;
+            runtime.hit_regions_dirty = true;
+            let _ = camera_viewport::emit(&runtime);
+        }
+        InputEvent::FocusSelection { kind, id, zoom } => {
+            if let Some(target_zoom) = zoom.filter(|z| z.is_finite()) {
+                let max_zoom = max_zoom_for_runtime(runtime);
+                runtime.camera.zoom = clamp(target_zoom, 0.6, max_zoom);
+            }
+            navigation::retire_overview_after_manual_camera(runtime);
+            runtime.active_follow_target = None;
+            runtime.pending_fit_bounds = None;
+            runtime.pending_focus_target = Some(FocusTarget { kind, id });
+            runtime.hit_regions_dirty = true;
+        }
+        InputEvent::FitWorld => {
+            navigation::retire_overview_after_manual_camera(runtime);
+            runtime.active_follow_target = None;
+            runtime.pending_focus_target = None;
+            runtime.pending_fit_bounds = None;
+            runtime.camera_fit_version = 0;
+            runtime.camera_user_override = false;
+            runtime.hit_regions_dirty = true;
         }
         InputEvent::Click { x, y } => {
             if let Some((kind, id)) = pointer_gesture::click_selection(runtime, x, y) {
@@ -166,7 +221,17 @@ pub(crate) fn process_input_event(runtime: &mut BevyRuntimeState, event: InputEv
     }
 }
 
-pub(crate) fn sync_external_state(mut runtime: ResMut<BevyRuntimeState>) {
+pub(crate) fn sync_external_state(
+    backend_tag: Option<Res<AppBackendTag>>,
+    mut runtime: ResMut<BevyRuntimeState>,
+) {
+    if let Some(tag) = backend_tag {
+        let is_active_backend =
+            BRIDGE_SHARED.with(|shared| shared.borrow().backend_mode == Some(tag.0));
+        if !is_active_backend {
+            return;
+        }
+    }
     runtime.reactive_scheduling = true;
     let snapshot = shared_snapshot(runtime.render_version);
     let SharedSnapshot {

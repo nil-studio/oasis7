@@ -185,7 +185,23 @@ enum InputEvent {
         x: f64,
         y: f64,
     },
+    SetZoom {
+        zoom: f64,
+    },
+    PanToRatio {
+        ratio_x: f64,
+        ratio_y: f64,
+    },
+    FocusSelection {
+        kind: String,
+        id: String,
+        zoom: Option<f64>,
+    },
+    FitWorld,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Resource)]
+pub(crate) struct AppBackendTag(pub(crate) canvas2d_backend::BackendMode);
 
 #[derive(Default)]
 struct BridgeSharedState {
@@ -194,6 +210,13 @@ struct BridgeSharedState {
     booted: bool,
     mounted: bool,
     canvas_selector: Option<String>,
+    #[cfg(target_arch = "wasm32")]
+    bound_webgl_canvas: Option<HtmlCanvasElement>,
+    #[cfg(target_arch = "wasm32")]
+    active_canvas: Option<HtmlCanvasElement>,
+    mount_epoch: u64,
+    mount_render_version: u64,
+    presented_mount_epoch: u64,
     render_state: Option<RenderState>,
     render_version: u64,
     animation_version: u64,
@@ -425,18 +448,77 @@ fn to_bevy_translation(canvas_x: f64, canvas_y: f64, width: f64, height: f64, z:
 }
 
 #[cfg(target_arch = "wasm32")]
+pub(crate) fn active_dom_canvas() -> Option<HtmlCanvasElement> {
+    BRIDGE_SHARED.with(|shared| {
+        let shared = shared.borrow();
+        if let Some(canvas) = shared.active_canvas.as_ref().filter(|c| c.is_connected()) {
+            return Some(canvas.clone());
+        }
+        let selector = shared.canvas_selector.as_deref()?;
+        let document = web_sys::window()?.document()?;
+        document
+            .query_selector(selector)
+            .ok()??
+            .dyn_into::<HtmlCanvasElement>()
+            .ok()
+    })
+}
+
+pub(crate) fn notify_frame_presented(backend: canvas2d_backend::BackendMode, render_version: u64) {
+    let event_to_emit = BRIDGE_SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        if !shared.mounted
+            || shared.backend_mode != Some(backend)
+            || render_version < shared.mount_render_version
+            || shared.presented_mount_epoch >= shared.mount_epoch
+        {
+            return None;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(canvas) = shared.active_canvas.as_ref() else {
+                return None;
+            };
+            if !canvas.is_connected() || canvas.width() == 0 || canvas.height() == 0 {
+                return None;
+            }
+            if backend == canvas2d_backend::BackendMode::WebGl2 {
+                if shared.bound_webgl_canvas.as_ref() != Some(canvas) {
+                    return None;
+                }
+                if canvas.get_attribute("alt").as_deref() != Some("Pixel World Embedded Runtime") {
+                    return None;
+                }
+            }
+            let rect = canvas.get_bounding_client_rect();
+            let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
+            if let Some(desired) = pixel_pipeline::desired_frame(
+                bevy::math::DVec2::new(rect.width(), rect.height()),
+                dpr,
+            ) && (canvas.width() != desired.x || canvas.height() != desired.y)
+            {
+                return None;
+            }
+        }
+        shared.presented_mount_epoch = shared.mount_epoch;
+        Some(json!({
+            "type": "first_frame_presented",
+            "backend": backend.as_str(),
+            "mount_epoch": shared.mount_epoch,
+            "render_version": render_version,
+        }))
+    });
+    #[cfg(target_arch = "wasm32")]
+    if let Some(payload) = event_to_emit {
+        let _ = emit_event_value(&payload);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = event_to_emit;
+}
+
+#[cfg(target_arch = "wasm32")]
 fn renderer_to_css_scale(width: f64, height: f64) -> Vec2 {
-    let selector = BRIDGE_SHARED.with(|shared| shared.borrow().canvas_selector.clone());
-    let Some(selector) = selector else {
-        return Vec2::ONE;
-    };
-    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-        return Vec2::ONE;
-    };
-    let Ok(Some(element)) = document.query_selector(&selector) else {
-        return Vec2::ONE;
-    };
-    let Ok(canvas) = element.dyn_into::<HtmlCanvasElement>() else {
+    let Some(canvas) = active_dom_canvas() else {
         return Vec2::ONE;
     };
     let rect = canvas.get_bounding_client_rect();
