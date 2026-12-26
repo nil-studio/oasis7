@@ -32,7 +32,7 @@ Preview 不推进 maintenance、排程、tick、资源账本、停机、hold、`
 
 ## 4. 计划停机与既有工作
 
-计划维护暂停继续服从现有稳定产线合同：当前候选的 `W` 清零，暂停期间不增加进度，恢复后从 candidate 重新完成完整窗口；暂停前历史达成可保留，但不能作为恢复后的当前窗口进度或再次发奖。维护本身不改变 production/delivery/terminal settlement 边界。
+计划维护暂停对稳定产线窗口 `W` 的影响按规则 profile 显式分层：默认严格兼容 profile 及任何非计划过载/故障停摆继续使当前候选的 `W` 清零，恢复后从 candidate 重新完成完整窗口；当规则版本显式启用健康区主动保养宽限 profile（对齐 [`恢复比较系统设计 §6.5`](../../world-runtime/runtime/production-recovery-comparison.design.md#planned-pitstop-grace-and-formal-maintain-grant) 的 `+25,000 ppm / hardware_part` 原生修复基线）时，在声明健康耐久阈值（如 `durability_ppm >= 300,000`）内主动执行并按期完成的 `maintain_before_run` 允许冻结保留当前 `W` 进度（暂停期间不增加进度，黄灯预警区按声明比例折算，失修崩溃仍清零 `W = 0`）；暂停前历史达成可保留，但不能在维护动作中重复发奖。维护本身不改变 production/delivery/terminal settlement 边界。
 
 | 既有工作 | 允许的玩家表达与处置边界 |
 | --- | --- |

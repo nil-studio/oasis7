@@ -210,6 +210,24 @@ Neither action revokes the key in your provider account, guarantees refunds for 
 
 当停止已确认但删除失败时，目标反馈为“已停止，但本机 Key 尚未删除。请按指引清除本站数据并再次核对。” / “Stopped, but the local key has not been deleted. Follow the instructions to clear this site's data, then verify again.”。若停止也未确认，改为“停止与本机删除结果尚未确认，请核对状态。” / “Stopping and local deletion are unconfirmed. Check their status.”；不能先套用已停止的句子。
 
+<a id="midgame-context-help-units"></a>
+#### H07～H10：中期有损方针、探针磨损、舰队接力与空间风暴帮助单元（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef; O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293；承接 [REQ-AGENT-SURFACE-001][r11] 与 [REQ-PROMPT-002][r15]。为弥合首局手动点单（`production_only`）与 Phase 2/3 中期机制之间的理解断层，在对应面板 `InlineHelpTip` 增补四组双语目标单元（键盘/Escape/IME 规则同 §3.7）：
+
+- **H07 有损方针与三档姿态（`PreFlightIntentEchoV1` 旁）**：
+  - 中文目标正文：“你下达的是目标与边界，而非逐帧遥控脚本。提交前三行复诵会标出首要目标、硬性止损护栏与行事姿态：保守姿态优先保电保耐久，平衡姿态兼顾吞吐与储备，激进姿态允许消耗备件冲刺窗口机会。护栏之外的高风险动作仍会停下等你拍板。”
+  - English target copy: "You delegate goals and guardrails rather than step-by-step remote control. Before submission, the three-line intent echo summarizes the primary objective, hard stop limits, and risk posture: Conservative protects power and durability, Balanced sustains steady output, and Opportunistic spends spare capacity to seize timed openings. Actions beyond your guardrails still pause for your decision."
+- **H08 有限探针寿命与深层盲盒（`SensorPack` / 深勘面板旁）**：
+  - 中文目标正文：“未勘探的深层矿袋在探测前对所有报价与接口保密。每次成功深层勘探会消耗 1 点探针可用次数（如 `3/4`）；次数归零后探针退役，需通过组装厂制造维修件或新探针补给，无法靠反复刷新预览提前剧透矿脉。”
+  - English target copy: "Undiscovered subsurface pockets remain hidden from all quotes until surveyed. Each completed deep survey consumes one SensorPack service charge (for example, 3/4 remaining); once depleted, the unit retires until replenished via crafted hardware parts or a replacement pack. Previewing quotes never reveals hidden grades early."
+- **H09 舰队单向接力与两卡困境收件箱（`StandingPolicyDilemmaSurface` 旁）**：
+  - 中文目标正文：“名下多台机体共享电力护栏但各自校验独立授权：低优清理任务会在缺电时主动礼让主产线，单向接力边会在产出达标且路损受控时自动转运。为避免信息过载，收件箱至多展开 2 张最紧迫决策卡（结果未确认的原操作永远置顶），其余后台机体预警汇总在下方折叠条中。”
+  - English target copy: "Multiple controlled Agents share power guardrails while enforcing per-Agent authority: lower-priority tasks yield power first, and relay edges transfer output once batch and transit-loss limits are met. To prevent overload, the inbox expands at most two top-priority cards—always keeping unconfirmed original operations first—while summarizing remaining fleet alerts in the folded digest bar."
+- **H10 空间风暴预警与托管信标互助（`BeaconCrisisInspectorCard` / `WorldFeed` 旁）**：
+  - 中文目标正文：“挂载探针可提前捕获所在区块的空间风暴预警倒计时：你可提前停机避险，也可备好维修件在风暴期履约紧急托管信标或待风暴消退后抢采浅层富矿露头。托管信标须在同站点最新修订下原子交割；公开动态流仅展示匿名物资紧缺度与微仓护航里程碑，不公开交易对手隐私。”
+  - English target copy: "An active SensorPack reveals incoming spatial storm forecasts ahead of impact: you can shut down safely or stock spare parts to fulfill emergency escrow beacons and harvest post-storm shallow outcrops. Escrow beacons settle atomically at co-located sites, and the public World Feed reports only anonymized supply shortages and depot milestones."
+
 <a id="language-accessibility"></a>
 ### 3.7 可访问表达与字体
 

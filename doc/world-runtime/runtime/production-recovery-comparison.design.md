@@ -188,6 +188,14 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182。
 
 等待不是第四个无限搜索分支。只有已知原 job/在途/原 authority 条件给出触发、ready_at/截止和可观察结果时，才显示明确的 wait/recheck 步骤；本例是建设和生产原完成边界。到原截止、goal/grant/环境改变或未得到期望结果时停止该等待推荐并重新比较。客户端不自动轮询无限次、续期或保持虚构 reservation；未知来源只允许提示取得来源后再读，不能说等待必然恢复。
 
+<a id="planned-pitstop-grace-and-formal-maintain-grant"></a>
+### 6.5 正式维护/回收授权闭环与健康区主动进站保养保 `W` 合同（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；承接 [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002) 并与 [`工业工厂维护与计划停机合同`](../../game/gameplay/gameplay-industrial-maintenance-planned-downtime-contract.prd.md) 统一数学真源。
+
+1. **统一耐久修复/回收真源与正式授权接通**：以 §6.3 已核实的原生整数公式为跨层唯一真源——`MaintainFactory` 每消费 1 单位 `hardware_part` 恢复 `+25,000 ppm` 耐久（封顶 `1,000,000 ppm`，按实际恢复缺口向上取整扣件），`RecycleFactory` 在无活跃作业前提下向原 `output_ledger` 返还逐材料 `floor(build_cost × 700,000 × durability_ppm / 10^12)`。目标切片在正式 `CapabilityGrantV2` owner 安装白名单、`GameClient` 与宿主动作面补齐 `MaintainFactory / RecycleFactory / PauseFactory` 受权提交路径，使 Phase 3 `Assembler MK1` 产出的 `hardware_part` 形成完整实机维护闭环。
+2. **分层稳定窗口 `W` 保养宽限规则（Grace-Window Pit-Stop）**：仅在启用新维护宽限 profile 的规则版本下，若受权主体在工厂健康区间（`durability_ppm >= 300,000`）主动发起 `maintain_before_run` 并在声明的计划停机窗口内恢复就绪，当前候选的稳定产线窗口 `W` **进入冻结暂停（保留 `100%` 既有已累计有效窗口，停机期不虚增进度，恢复后继续累加）**；在黄灯预警区间（`150,000 <= durability_ppm < 300,000`）进站抢修保留 `50%` 既有 `W`（向下取整）；跌破 `< 150,000 ppm` 或因耐久归零触发非计划故障停摆，以及未启用该 profile 的旧规则版本，仍严格重置 `W = 0`，并在结算时输出单次结果回执 `MaintenanceTurnaroundReceiptV1 { durability_before_ppm, durability_after_ppm, parts_consumed, stability_window_retained_bps }`。
+
 ## 7. 状态、事务与持久化
 
 <a id="production-recovery-execution"></a>

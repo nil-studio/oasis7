@@ -109,6 +109,15 @@
 
 Agent、Location、selection、receipt、recommended target 及 derived／missing position 标记直接使用[原标记表][r6]，不在此复制制作参数。现有图稿只作原交接的参照；本专题不以图稿数量代替上述具体变体。
 
+<a id="visual-diegetic-stamps-corridors-and-unknown-depot"></a>
+### 3.3 未知微仓保护图元、定格地貌印记与方向性接力走廊语法（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616; O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3；承接 [REQ-AGENT-STAGE-001][r2] 与 [REQ-AGENT-STAGE-002][r4]，对齐 [`Viewer §8.6–8.7`](viewer-gameplay-release-experience-overhaul.design.md#viewer-lossy-command-echo-and-outcome-dispatch) 与 gameplay [`§7.12`](../../game/gameplay/gameplay-top-level-design.design.md#wave-d0-progressive-disclosure-and-pitstop-contracts)。在不引入 60fps 常驻粒子循环、不突破 `RenderInputV1 <= 256 KiB / 500 标记 / 100 标签` 总预算的前提下，补齐 Phase 2/3 世界舞台离散视觉词表：
+
+1. **未知状态微仓防误判占位图元**：将上表“未知 status 不产生设施 glyph”升级为绘制**中性石板灰虚线正方框 + 中心 `?` 刻度符**（绝不回退为绿色 `active`），使玩家在舞台上一眼区分“此处存在状态未确认的微仓”与“空旷无设施地表”（承接 [REQ-AGENT-STAGE-002][r4]）。
+2. **四类已结算定格地貌印记与四职能机体剪影**：为 `SettledLandmarkStamp` 定义与 [atlas.svg](assets/ui-ux/pixel-world/atlas.svg) 16 色调色板一致的静态像素细节——（a）活跃冶炼/发电设施暖色炉口亮斑；（b）已揭晓深层富矿站点星芒矿脉刻纹；（c）已结算 `BackfillSlagSubgrade` 加固金属路基格纹；（d）`durability_ppm < 200_000` 临界磨损缺口扳手角标；并为 `derived_fleet_role`（`scout / hauler / operator / command`）提供 4 款可区分 `16×16` 整数像素轮廓及 4 格离散耗材余量条（双通道配对详情文本，满足色觉无障碍）。
+3. **权威接力走廊方向折线与风暴预警等高环**：保持普通 `resource_transfer` 热点符号不臆造方向的同时，**仅当存在已激活权威 `StandingPolicyRelayEdgeV1(source_site -> destination_site)` 时**，在行星扇区图绘制静态虚线折线箭头表达受权接力流向；对处于 `[forecast_tick, active_from_tick)` 的可读 `CrisisInstanceV2` 绘制琥珀色虚线扇区边界环与剩余 Tick 数字标签，风暴 `Resolved` 后切换为有期限浅层富矿露头标记直至到期清理。
+
 <a id="visual-fact-boundaries"></a>
 ### 3.2 事实与未知的内容处理
 
