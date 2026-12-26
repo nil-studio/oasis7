@@ -409,7 +409,8 @@ pub(super) fn validate_owner_receipt(
             agent_id: String,
             player_id: String,
             public_key: Option<String>,
-            amount: u64,
+            #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+            amount: u128,
             claimed_at: u64,
             #[serde(default)]
             source_treasury_bucket_id: Option<String>,
