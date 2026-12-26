@@ -66,6 +66,8 @@ mod module_visual_runtime;
 mod paused_start;
 #[path = "tests/periodic_connection_lifecycle.rs"]
 mod periodic_connection_lifecycle;
+#[path = "tests/periodic_late_completion.rs"]
+mod periodic_late_completion;
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/power_projection.rs"]
 mod power_projection;

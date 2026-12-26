@@ -13,10 +13,6 @@ use oasis7_client_api::world_service::*;
 mod direct;
 use direct::original_settlement_requires_replay;
 
-#[cfg(any(test, feature = "test_tier_required"))]
-#[path = "agent_service_replay_probe.rs"]
-mod replay_probe;
-
 #[derive(Clone, PartialEq)]
 pub(super) enum HostedServicePhase {
     Orphan(super::control_plane::llm_sidecar::service_orphan_recovery::OrphanPhase),

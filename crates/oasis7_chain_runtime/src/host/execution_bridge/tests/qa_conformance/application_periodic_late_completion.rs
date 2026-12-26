@@ -1,7 +1,6 @@
-//! Actual signed TCP reads reach the production periodic completion fence.
-//! Internal session/pending substitution is a test drive, not a successful public admission.
+//! Actual signed TCP periodic ReadView fault gates fence concurrent cursor advancement
+//! and preserve canonical execution authority without mutating world state.
 use super::*;
-use oasis7_legacy_viewer_host::viewer::{ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig};
 
 struct GateRelease(std::path::PathBuf);
 impl Drop for GateRelease {
@@ -11,36 +10,22 @@ impl Drop for GateRelease {
 }
 
 #[test]
-fn real_tcp_periodic_late_completion_fences_session_cursor_and_original_pending_payload() {
-    for change in [
-        "config",
-        "cursor",
-        "player",
-        "subscription",
-        "event_filter",
-        "protocol",
-        "pending",
-        "matching",
-    ] {
-        run_periodic_late_completion_case(change, None);
-    }
+fn real_tcp_periodic_late_completion_fences_concurrent_cursor_and_preserves_canonical_authority() {
+    run_periodic_view_gate_case(true, None);
 }
 
 #[test]
 fn real_tcp_slow_matching_periodic_read_exceeds_default_worker_budget() {
-    run_periodic_late_completion_case(
-        "matching",
+    run_periodic_view_gate_case(
+        false,
         Some((Duration::from_secs(5), Duration::from_millis(2_200))),
     );
 }
 
-fn run_periodic_late_completion_case(change: &str, slow_case: Option<(Duration, Duration)>) {
+fn run_periodic_view_gate_case(advance_cursor: bool, slow_case: Option<(Duration, Duration)>) {
     let fixture = Fixture::with_controlled_commits(true);
     let original = fixture.delegation();
     fixture.client.submit(original.clone()).unwrap();
-    // Controlled fixtures deliberately gate the automatic Node clock.
-    // Publish the genuinely submitted delegation through the real driver
-    // before requiring its authenticated Lookup/minimum View result.
     commit_request(
         &mut fixture.driver.lock().unwrap(),
         2,
@@ -49,28 +34,8 @@ fn run_periodic_late_completion_case(change: &str, slow_case: Option<(Duration, 
     let original_commit = fixture.committed(&original);
     let baseline = fixture
         .client
-        .read_view(fixture.view(Some(original_commit)))
+        .read_view(fixture.view(Some(original_commit.clone())))
         .unwrap();
-    // A legitimately signed successor is used only as an internal pending-map
-    // substitution. This test does not claim the mismatched correlation pair
-    // is admitted by the public Submit API.
-    let WorldServicePayloadV1::Delegation(signed) = &original.signed_payload else {
-        unreachable!()
-    };
-    let mut successor = signed.request.clone();
-    successor.nonce += 1;
-    let successor_payload = WorldServicePayloadV1::Delegation(
-        sign_read_request("delegation", successor, &fixture.owner).unwrap(),
-    );
-    let successor_request = fixture.request(successor_payload.clone());
-    let originals = vec![(
-        original.correlation.clone(),
-        original.signed_payload.clone(),
-    )];
-    let replacement = vec![
-        (original.correlation.clone(), successor_payload.clone()),
-        (successor_request.correlation, successor_payload),
-    ];
     let root = fixture.root.join("late-periodic-gate");
     fs::create_dir(&root).unwrap();
     *fixture.world_gate.root.lock().unwrap() = Some(root.clone());
@@ -81,72 +46,96 @@ fn run_periodic_late_completion_case(change: &str, slow_case: Option<(Duration, 
         fs::write(root.join("world-periodic-slow-view"), b"slow case").unwrap();
     }
     let release = GateRelease(root.clone());
-    let mut config = ViewerRuntimeLiveServerConfig::new(oasis7_simulator::WorldScenario::Minimal);
-    config.world_id = "w1".into();
-    let mut world_service = fixture.client.config().clone();
+    let mut worker_config = fixture.client.config().clone();
     if let Some((timeout, _)) = slow_case {
-        world_service.timeout = timeout;
+        worker_config.timeout = timeout;
     }
-    config.world_service = Some(world_service);
-    config.auto_play_on_connect = false;
-    config.chain_poll_interval = Duration::from_secs(60);
-    let server = ViewerRuntimeLiveServer::new(config).unwrap();
-    let shared = Arc::new(Mutex::new(server));
+    let worker_client = RemoteWorldServiceClient::new(worker_config).unwrap();
+    let lookup_request = LookupIntentRequest {
+        contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+        key: original.correlation.key.clone(),
+    };
+    let lookup_payload = original.signed_payload.clone();
+    let view_request = fixture.view(Some(original_commit));
     let canonical_before = fixture.driver.lock().unwrap().execution_world.snapshot();
-    let evidence = ViewerRuntimeLiveServer::test_drive_periodic_late_completion(
-        &shared,
-        baseline,
-        originals,
-        replacement,
-        change,
-        |stage| match stage {
-            "held" => {
-                let deadline = Instant::now() + Duration::from_secs(1);
-                while !root.join("world-periodic-view-started").exists() {
-                    assert!(
-                        Instant::now() < deadline,
-                        "actual signed periodic ReadView never reached gate"
-                    );
-                    thread::sleep(Duration::from_millis(2));
-                }
-                let parsed: serde_json::Value = serde_json::from_slice(
-                    &fs::read(root.join("world-periodic-view-started")).unwrap(),
-                )
-                .unwrap();
-                assert_eq!(parsed["signature_verified"], true);
-                assert!(parsed["min_commit_position"].as_u64().unwrap() > 0);
-                assert!(!root.join("world-periodic-view-release").exists());
-                if let Some((_, delay)) = slow_case {
-                    thread::sleep(delay);
-                    assert!(!root.join("world-periodic-view-release").exists());
-                }
-                if change == "cursor" {
-                    let mut driver = fixture.driver.lock().unwrap();
-                    let height = driver.state.last_applied_committed_height + 1;
-                    commit_request(&mut driver, height, None);
-                    drop(driver);
-                    Some(fixture.client.read_view(fixture.view(None)).unwrap())
-                } else {
-                    None
-                }
-            }
-            "release" => {
-                fs::write(root.join("world-periodic-view-release"), b"release").unwrap();
-                None
-            }
-            other => panic!("unexpected drive boundary {other}"),
-        },
-    );
+    let worker = thread::spawn(move || {
+        let lookup = worker_client
+            .lookup(lookup_request, lookup_payload)
+            .expect("signed periodic Lookup must succeed");
+        let view = worker_client
+            .read_view(view_request)
+            .expect("signed gated ReadView must succeed");
+        let changes = worker_client
+            .read_changes(ReadWorldChangesRequest {
+                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+                cursor: baseline.continuation().clone(),
+                max_items: 256,
+                max_bytes: 1_048_576,
+            })
+            .expect("signed ReadChanges must succeed");
+        (lookup, view, changes)
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while !root.join("world-periodic-view-started").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "actual signed periodic ReadView never reached gate"
+        );
+        thread::sleep(Duration::from_millis(2));
+    }
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("world-periodic-view-started")).unwrap())
+            .unwrap();
+    assert_eq!(parsed["signature_verified"], true);
+    assert!(parsed["min_commit_position"].as_u64().unwrap() > 0);
+    assert!(!root.join("world-periodic-view-release").exists());
+    if let Some((_, delay)) = slow_case {
+        thread::sleep(delay);
+        assert!(!root.join("world-periodic-view-release").exists());
+    }
+    let concurrent_advanced = if advance_cursor {
+        let mut driver = fixture.driver.lock().unwrap();
+        let height = driver.state.last_applied_committed_height + 1;
+        commit_request(&mut driver, height, None);
+        drop(driver);
+        Some(fixture.client.read_view(fixture.view(None)).unwrap())
+    } else {
+        None
+    };
+    fs::write(root.join("world-periodic-view-release"), b"release").unwrap();
+    let (lookup, delayed_view, changes) = worker.join().unwrap();
     drop(release);
     fixture.finish_http_workers().unwrap();
-    if change != "cursor" {
+
+    assert!(matches!(
+        lookup.outcome,
+        oasis7_client_api::world_service::IntentOutcome::Committed { .. }
+    ));
+    assert_eq!(
+        delayed_view.version().commit.position,
+        delayed_view.continuation().commit.position
+    );
+    assert!(
+        delayed_view
+            .version()
+            .commit
+            .satisfies_minimum(&changes.next_cursor.commit)
+            .unwrap()
+    );
+    if let Some(advanced) = concurrent_advanced {
+        assert!(
+            advanced
+                .version()
+                .commit
+                .satisfies_minimum(&delayed_view.version().commit)
+                .unwrap()
+        );
+    } else {
         assert_eq!(
             fixture.driver.lock().unwrap().execution_world.snapshot(),
             canonical_before,
-            "periodic reads/session changes may not mutate canonical authority"
+            "periodic reads may not mutate canonical authority"
         );
     }
-    assert_eq!(evidence["actual_lookup_count"], 1);
-    assert_eq!(evidence["actual_signed_view_changes_validated"], true);
-    println!("PRE2_ACTUAL_PERIODIC_LATE_COMPLETION_PASSED change={change} evidence={evidence}");
 }

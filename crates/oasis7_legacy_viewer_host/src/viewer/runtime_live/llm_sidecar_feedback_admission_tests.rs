@@ -33,9 +33,7 @@ fn actual_world_history(
     world
         .install_test_provider_capability_fixture("agent-a")
         .unwrap();
-    let authority =
-        crate::viewer::ViewerRuntimeLiveServer::canonical_agent_service_context(&world, "agent-a")
-            .unwrap();
+    let authority = world.canonical_agent_service_context("agent-a").unwrap();
     let session = authority
         .capability_invocation_context
         .presenter

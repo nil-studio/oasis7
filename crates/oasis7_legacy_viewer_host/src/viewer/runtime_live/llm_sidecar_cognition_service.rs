@@ -323,12 +323,6 @@ impl crate::viewer::ViewerRuntimeLiveServer {
         cognition.response.request_digest = request.request_digest.clone();
         serde_json::to_value(cognition).map_err(|error| error.to_string())
     }
-    pub fn canonical_agent_service_context(
-        world: &RuntimeWorld,
-        agent_id: &str,
-    ) -> Result<oasis7_agent_api::world_context::WorldServiceAgentContext, String> {
-        world.canonical_agent_service_context(agent_id)
-    }
 }
 
 impl RuntimeLlmSidecar {

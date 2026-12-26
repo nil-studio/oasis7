@@ -22,6 +22,10 @@ pub use oasis7_runtime_world_host::gameplay_actions;
 pub use oasis7_runtime_world_host::gameplay_service;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod harness_authority;
+#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test_tier_required")))]
+#[doc(hidden)]
+#[path = "hosted_service_probes_test_support.rs"]
+pub mod hosted_service_probes;
 pub mod llm_prompt_profile;
 pub mod llm_request_budget;
 #[cfg(not(target_arch = "wasm32"))]

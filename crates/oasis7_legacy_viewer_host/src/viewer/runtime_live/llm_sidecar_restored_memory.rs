@@ -1,9 +1,5 @@
 use super::*;
 use crate::viewer::runtime_live::control_plane::provider_action_commit::provider_cognition_commit_inputs;
-#[cfg(any(test, feature = "test_tier_required"))]
-use crate::viewer::runtime_live::control_plane::provider_action_commit::{
-    ProviderServiceCognitionReceipt, validate_provider_service_receipt,
-};
 
 pub(in crate::viewer::runtime_live) fn validate_original_memory_checkpoint(
     world: &RuntimeWorld,
@@ -115,39 +111,5 @@ impl RuntimeLlmSidecar {
             }
         }
         validation
-    }
-}
-#[cfg(any(test, feature = "test_tier_required"))]
-impl crate::viewer::ViewerRuntimeLiveServer {
-    /// Pure gate probe: no live actor, sidecar, canonical state or recovery marker is changed.
-    pub fn test_project_original_receipt_memory(
-        pending: serde_json::Value,
-        receipt: serde_json::Value,
-    ) -> serde_json::Value {
-        let mut store = crate::simulator::MemoryWriteStore::default();
-        let result: Result<(), String> = (|| {
-            let pending: lineage_persistence::PendingProviderServiceIntent =
-                serde_json::from_value(pending).map_err(|error| error.to_string())?;
-            let receipt: ProviderServiceCognitionReceipt =
-                serde_json::from_value(receipt).map_err(|error| error.to_string())?;
-            let world = crate::runtime::World::new();
-            validate_original_memory_checkpoint(&world, &pending)?;
-            validate_provider_service_receipt(&pending, &receipt)?;
-            let authority =
-                super::service_feedback_ack::VerifiedProviderServiceMemoryAuthority::new(
-                    &pending, &receipt,
-                )?;
-            crate::runtime_host::feedback::project_receipt_memory(
-                &pending.cognition.request.turn_context,
-                &receipt.feedback,
-                &receipt.lineage,
-                &receipt,
-                &authority,
-                &pending.cognition.memory_write_intents,
-                &mut store,
-            )
-            .map_err(|error| error.to_string())
-        })();
-        serde_json::json!({"accepted":result.is_ok(),"error_category":result.err().map(|_|"receipt_memory_gate_rejected"),"memory_store":store})
     }
 }

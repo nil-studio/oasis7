@@ -943,6 +943,6 @@ impl SelfFeedback {
     }
 }
 
-#[cfg(any(test, feature = "test_tier_required"))]
+#[cfg(test)]
 #[path = "periodic_service_io_test_drive.rs"]
 mod test_drive;
