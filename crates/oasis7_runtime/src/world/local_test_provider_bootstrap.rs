@@ -44,6 +44,11 @@ pub const LOCAL_TEST_PROVIDER_ISSUER_ID: &str = "governance.local.finality.signe
 pub const LOCAL_TEST_PROVIDER_KEY_ID: &str = "governance-local-finality-key-1";
 pub const LOCAL_TEST_PROVIDER_MODULE_SCHEMA: &str = "provider.observe@1";
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 const LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY: u64 = 325;
 const LOCAL_W3_STARTER_VESTING_BUCKET: &str = "dev_local_w3_starter_vesting";
 const LOCAL_W3_STARTER_CLAIM_NONCE: u64 = 1;
@@ -313,8 +318,10 @@ impl World {
             || bucket.cliff_epochs != 0
             || bucket.linear_unlock_epochs != 0
             || bucket.start_epoch != 0
-            || self.main_token_supply().total_supply != LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY
-            || self.main_token_supply().circulating_supply != LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY
+            || self.main_token_supply().total_supply
+                != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
+            || self.main_token_supply().circulating_supply
+                != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
             || self.main_token_supply().total_issued != 0
             || self.main_token_supply().total_burned != 0
             || self.main_token_last_claim_nonce(agent_id) != Some(LOCAL_W3_STARTER_CLAIM_NONCE)

@@ -12,10 +12,15 @@ use super::super::{
 };
 use super::economy_data_publication::serialize_sparse_map;
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 #[derive(Debug)]
 pub struct PreparedMainTokenRestrictedClaimEvent {
     event: DomainEvent,
-    treasury: BTreeMap<String, u64>,
+    treasury: BTreeMap<String, u128>,
     balances: BTreeMap<String, MainTokenAccountBalance>,
     supply: Option<MainTokenSupplyState>,
     grants: BTreeMap<String, RestrictedStarterClaimGrantState>,
@@ -28,7 +33,7 @@ pub struct PreparedMainTokenRestrictedClaimEvent {
 pub struct RestrictedRead<'a> {
     pub supply: &'a MainTokenSupplyState,
     pub account: &'a dyn Fn(&str) -> Option<&'a MainTokenAccountBalance>,
-    pub treasury: &'a dyn Fn(&str) -> Option<u64>,
+    pub treasury: &'a dyn Fn(&str) -> Option<u128>,
     pub grant: &'a dyn Fn(&str) -> Option<&'a RestrictedStarterClaimGrantState>,
     pub topup: &'a dyn Fn(&str) -> bool,
     pub can_insert: &'a dyn Fn(&str) -> bool,
@@ -52,7 +57,7 @@ impl RestrictedRead<'_> {
             topups: out.topups,
         })
     }
-    fn selected_treasury(&self, keys: &[&str]) -> BTreeMap<String, u64> {
+    fn selected_treasury(&self, keys: &[&str]) -> BTreeMap<String, u128> {
         keys.iter()
             .filter_map(|key| (self.treasury)(key).map(|v| ((*key).to_owned(), v)))
             .collect()
@@ -111,7 +116,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 top_up_id,
                 source_treasury_bucket_id,
                 target_treasury_bucket_id,
-                *amount,
+                into_u128(*amount),
                 *topped_up_at_epoch,
             )?,
             DomainEvent::RestrictedStarterClaimGrantIssued {
@@ -128,7 +133,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 issuer_id,
                 beneficiary_account_id,
                 source_treasury_bucket_id,
-                *amount,
+                into_u128(*amount),
                 issuance_reason,
                 spend_scope,
                 *issued_at_epoch,
@@ -152,8 +157,8 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 issuance_reason,
                 spend_scope,
                 source_treasury_bucket_id,
-                *issued_amount,
-                *expired_amount,
+                into_u128(*issued_amount),
+                into_u128(*expired_amount),
                 *issued_at_epoch,
                 *expired_at_epoch,
                 *configured_expires_at_epoch,
@@ -178,8 +183,8 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 issuance_reason,
                 spend_scope,
                 source_treasury_bucket_id,
-                *issued_amount,
-                *revoked_amount,
+                into_u128(*issued_amount),
+                into_u128(*revoked_amount),
                 *issued_at_epoch,
                 *revoked_at_epoch,
                 *configured_expires_at_epoch,
@@ -202,7 +207,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
         top_up_id: &str,
         source: &str,
         target: &str,
-        amount: u64,
+        amount: u128,
         epoch: u64,
     ) -> Result<(), WorldError> {
         let controller = controller.trim();
@@ -265,7 +270,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
         issuer: &str,
         beneficiary: &str,
         source: &str,
-        amount: u64,
+        amount: u128,
         reason: &str,
         scope: &str,
         issued: u64,
@@ -375,8 +380,8 @@ impl PreparedMainTokenRestrictedClaimEvent {
         reason: &str,
         scope: &str,
         source: &str,
-        issued_amount: u64,
-        amount: u64,
+        issued_amount: u128,
+        amount: u128,
         issued: u64,
         terminal_epoch: u64,
         configured_expiry: u64,
@@ -543,7 +548,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        serialize_sparse_map(
+        crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
             out,
             "main_token_treasury_balances",
             &state.main_token_treasury_balances,
@@ -566,15 +571,19 @@ impl PreparedMainTokenRestrictedClaimEvent {
 
 mod helpers {
     use super::*;
-    pub fn debit(map: &mut BTreeMap<String, u64>, id: &str, amount: u64) -> Result<(), WorldError> {
+    pub fn debit(
+        map: &mut BTreeMap<String, u128>,
+        id: &str,
+        amount: u128,
+    ) -> Result<(), WorldError> {
         crate::state::apply_domain_event_main_token::helpers::debit_main_token_treasury_balance(
             map, id, amount,
         )
     }
     pub fn credit(
-        map: &mut BTreeMap<String, u64>,
+        map: &mut BTreeMap<String, u128>,
         id: &str,
-        amount: u64,
+        amount: u128,
     ) -> Result<(), WorldError> {
         crate::state::apply_domain_event_main_token::helpers::add_main_token_treasury_balance(
             map, id, amount,
@@ -583,7 +592,7 @@ mod helpers {
     pub fn debit_restricted(
         map: &mut BTreeMap<String, MainTokenAccountBalance>,
         id: &str,
-        amount: u64,
+        amount: u128,
     ) -> Result<(), WorldError> {
         crate::state::apply_domain_event_main_token::helpers::debit_main_token_restricted_starter_claim_balance(map, id, amount)
     }

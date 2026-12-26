@@ -9,7 +9,7 @@ const ALICE: &str = "alice";
 const BOB: &str = "bob";
 const CAROL: &str = "carol";
 const MAX: usize = 1 << 20;
-const AWARD: u64 = STARTER_OC_CLAIM_AMOUNT;
+const AWARD: u128 = STARTER_OC_CLAIM_AMOUNT;
 
 fn claim(agent: &str, player: &str, key: Option<&str>) -> Action {
     Action::ClaimStarterOc {
@@ -97,7 +97,7 @@ fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
                         },
                     ) => {
                         assert_eq!(bucket, ECOSYSTEM);
-                        assert_eq!(*amount, AWARD);
+                        assert_eq!(u128::try_from(*amount).unwrap(), AWARD);
                         hot.state.apply_domain_event(bought.value(), now).unwrap();
                     }
                     (
@@ -316,8 +316,8 @@ fn zero_supply_mints_once_and_corrupt_accounts_keep_exact_native_replay_failure(
                 .account_id = "wrong-key".into();
         }
         if overflows {
-            source.state.main_token_supply.total_supply = u64::MAX;
-            source.state.main_token_supply.circulating_supply = u64::MAX;
+            source.state.main_token_supply.total_supply = u128::MAX;
+            source.state.main_token_supply.circulating_supply = u128::MAX;
         }
         source.submit_action(claim(ALICE, "player", None));
         source.submit_action(claim(BOB, "other-player", None));

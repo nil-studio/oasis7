@@ -636,7 +636,7 @@ struct WorldStateBuilder {
     restricted_starter_claim_grants: Option<BTreeMap<String, RestrictedStarterClaimGrantState>>,
     main_token_genesis_buckets: Option<BTreeMap<String, MainTokenGenesisAllocationBucketState>>,
     main_token_epoch_issuance_records: Option<BTreeMap<u64, MainTokenEpochIssuanceRecord>>,
-    main_token_treasury_balances: Option<BTreeMap<String, u64>>,
+    main_token_treasury_balances: Option<DecimalU128TreasuryMap>,
     main_token_claim_nonces: Option<BTreeMap<String, u64>>,
     main_token_transfer_nonces: Option<BTreeMap<String, u64>>,
     main_token_scheduled_policy_updates: Option<BTreeMap<u64, MainTokenScheduledPolicyUpdate>>,
@@ -780,7 +780,7 @@ fn finish_state<E: de::Error>(builder: WorldStateBuilder) -> Result<WorldState, 
     let main_token_epoch_issuance_records = builder
         .main_token_epoch_issuance_records
         .unwrap_or_default();
-    let main_token_treasury_balances = builder.main_token_treasury_balances.unwrap_or_default();
+    let main_token_treasury_balances = builder.main_token_treasury_balances.unwrap_or_default().0;
     let main_token_claim_nonces = builder.main_token_claim_nonces.unwrap_or_default();
     let main_token_transfer_nonces = builder.main_token_transfer_nonces.unwrap_or_default();
     let main_token_scheduled_policy_updates = builder
@@ -1027,5 +1027,21 @@ struct BootstrapRotationHistory(
 impl<'de> serde::Deserialize<'de> for BootstrapRotationHistory {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         crate::governance::deserialize_bootstrap_finality_key_rotations(d).map(Self)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct DecimalU128TreasuryMap(pub(super) BTreeMap<String, u128>);
+
+impl<'de> Deserialize<'de> for DecimalU128TreasuryMap {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw =
+            BTreeMap::<String, oasis7_agent_api::decimal_u128_wire::DecimalU128Wire>::deserialize(
+                deserializer,
+            )?;
+        Ok(Self(raw.into_iter().map(|(k, v)| (k, v.0)).collect()))
     }
 }

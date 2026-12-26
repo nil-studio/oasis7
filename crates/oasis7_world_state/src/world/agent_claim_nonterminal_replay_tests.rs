@@ -142,7 +142,7 @@ fn upkeep_error_order_keeps_treasury_and_activity_checks_after_balances() {
     ));
     state
         .main_token_treasury_balances
-        .insert(ECOSYSTEM.into(), u64::MAX);
+        .insert(ECOSYSTEM.into(), u128::MAX);
     let snapshot = state.clone();
     let treasury_error = format!("main token treasury overflow: bucket={ECOSYSTEM} amount=20");
     assert!(

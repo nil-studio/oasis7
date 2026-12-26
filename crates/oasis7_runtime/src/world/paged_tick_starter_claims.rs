@@ -62,12 +62,12 @@ fn invalid() -> PagedActionError {
 pub(super) struct ClaimTokenWrite<'a> {
     pub key: &'a str,
     pub account_id: &'a str,
-    pub liquid: u64,
-    pub vested: u64,
-    pub restricted: u64,
+    pub liquid: u128,
+    pub vested: u128,
+    pub restricted: u128,
     pub supply: MainTokenSupplyState,
-    pub ecosystem: Option<u64>,
-    pub liveops: Option<u64>,
+    pub ecosystem: Option<u128>,
+    pub liveops: Option<u128>,
 }
 
 pub(super) struct StarterRows<'a> {
@@ -77,8 +77,8 @@ pub(super) struct StarterRows<'a> {
     accounts: BTreeMap<String, Update<MainTokenAccountBalance>>,
     account_nodes: Option<MemoryReservation>,
     supply: Option<MainTokenSupplyState>,
-    ecosystem_treasury: Option<u64>,
-    liveops_treasury: Option<u64>,
+    ecosystem_treasury: Option<u128>,
+    liveops_treasury: Option<u128>,
     other_treasury: OtherTreasuries,
     monetary: MonetaryEdits,
     rewards: RewardRows,
@@ -189,7 +189,7 @@ impl<'a> StarterRows<'a> {
         self.supply.as_ref()
     }
 
-    pub(super) fn accepted_treasury(&self, key: &str) -> Option<u64> {
+    pub(super) fn accepted_treasury(&self, key: &str) -> Option<u128> {
         match key {
             ECOSYSTEM => self.ecosystem_treasury,
             crate::world::claim_acquisition_admission::LIVEOPS => self.liveops_treasury,
@@ -229,7 +229,7 @@ impl<'a> StarterRows<'a> {
         &self,
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<u64> {
+    ) -> Result<u128> {
         if let Some(value) = self.accepted_terminal_treasury(key, ctx)? {
             return Ok(value);
         }
@@ -470,15 +470,19 @@ pub(super) struct PreparedTokens {
     account: Update<MainTokenAccountBalance>,
     growth: MapGrowth,
     supply: MainTokenSupplyState,
-    ecosystem: Option<u64>,
-    liveops: Option<u64>,
+    ecosystem: Option<u128>,
+    liveops: Option<u128>,
 }
 
 impl PreparedTokens {
     /// Loan the funded detached upkeep result to its actual terminal followup.
     pub(super) fn projected(
         &self,
-    ) -> (&MainTokenAccountBalance, &MainTokenSupplyState, Option<u64>) {
+    ) -> (
+        &MainTokenAccountBalance,
+        &MainTokenSupplyState,
+        Option<u128>,
+    ) {
         (&self.account.value, &self.supply, self.ecosystem)
     }
 
@@ -553,7 +557,7 @@ impl<C: FnMut() -> bool> StarterRead for StarterSource<'_, '_, '_, '_, C> {
                 self.ctx.charge_work(visits, bytes).map_err(Into::into)
             })
     }
-    fn liquid(&mut self, id: &str) -> Result<u64> {
+    fn liquid(&mut self, id: &str) -> Result<u128> {
         Ok(self
             .rows
             .account(id, self.ctx)?
@@ -570,7 +574,7 @@ impl<C: FnMut() -> bool> StarterRead for StarterSource<'_, '_, '_, '_, C> {
         self.rows
             .claimed_value(key, |row| row.public_key.as_deref(), self.ctx)
     }
-    fn treasury(&mut self) -> Result<u64> {
+    fn treasury(&mut self) -> Result<u128> {
         self.rows.treasury(ECOSYSTEM, self.ctx)
     }
     fn startup_supply(&mut self) -> Result<bool> {
@@ -653,6 +657,7 @@ where
         Ok(Some(event))
     }
 
+    #[allow(clippy::useless_conversion)]
     fn prepare_starter_claim(
         &self,
         envelope: &ActionEnvelope,
@@ -683,7 +688,7 @@ where
                                 agent_id: input.agent,
                                 player_id: input.player,
                                 public_key: input.key,
-                                amount: STARTER_OC_CLAIM_AMOUNT,
+                                amount: STARTER_OC_CLAIM_AMOUNT.try_into().unwrap_or_default(),
                                 claimed_at: now,
                                 source_treasury_bucket_id: input.source,
                             },

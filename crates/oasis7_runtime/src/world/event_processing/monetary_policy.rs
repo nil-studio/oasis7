@@ -2,6 +2,11 @@ use super::*;
 use crate::main_token::{
     MainTokenTreasuryDistribution, is_main_token_treasury_distribution_bucket,
 };
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 impl MonetaryEvaluator<'_> {
     pub(super) fn evaluate_update_main_token_policy_action(
         &mut self,
@@ -60,7 +65,7 @@ impl MonetaryEvaluator<'_> {
             };
         }
         if let Some(max_supply) = next.max_supply
-            && max_supply < self.read.supply.total_supply
+            && into_u128(max_supply) < self.read.supply.total_supply
         {
             return DomainEvent::ActionRejected {
                 action_id,
@@ -256,7 +261,7 @@ impl MonetaryEvaluator<'_> {
         }
 
         let bucket_balance = (self.read.treasury)(bucket_id).unwrap_or(0);
-        if bucket_balance < total_amount {
+        if bucket_balance < into_u128(total_amount) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {

@@ -745,7 +745,7 @@ fn blocked_original_source_timeout_retains_refund_and_overflow_cannot_partially_
         .main_token_balances
         .get_mut("owner")
         .unwrap()
-        .liquid_balance = u64::MAX;
+        .liquid_balance = u128::MAX;
     let before = state.clone();
     assert_err_contains(
         PreparedWorldRule::prepare(

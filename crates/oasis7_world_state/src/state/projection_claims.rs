@@ -35,7 +35,7 @@ pub struct TickClaimTokenFields<'a> {
     pub monetary: Option<&'a crate::world::main_token_monetary_publication::MonetaryEdits>,
     pub starter_claims: &'a [Edit<'a, StarterOcClaimState>],
     pub accounts: &'a [Edit<'a, MainTokenAccountBalance>],
-    pub treasury: &'a [Edit<'a, u64>],
+    pub treasury: &'a [Edit<'a, u128>],
     pub supply: Option<&'a MainTokenSupplyState>,
 }
 
@@ -87,7 +87,7 @@ impl TickClaimTokenFields<'_> {
     ) -> Result<(), S::Error> {
         output.serialize_field(
             "main_token_treasury_balances",
-            &Rows(&state.main_token_treasury_balances, self.treasury),
+            &DecimalU128Rows(&state.main_token_treasury_balances, self.treasury),
         )
     }
 }
@@ -133,6 +133,28 @@ impl<V> Rows<'_, V> {
             }
         }
         count
+    }
+}
+
+struct DecimalU128Rows<'a>(&'a BTreeMap<String, u128>, &'a [Edit<'a, u128>]);
+
+impl Serialize for DecimalU128Rows<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut output = serializer.serialize_map(Some(Rows(self.0, self.1).count()))?;
+        visit_sorted(
+            self.0.iter().map(|(key, row)| (key.as_str(), row)),
+            self.1.iter().copied(),
+            |key, retained, edit| {
+                if let Some(row) = edit.unwrap_or(retained) {
+                    output.serialize_entry(
+                        key,
+                        &oasis7_agent_api::decimal_u128_wire::DecimalU128Wire(*row),
+                    )?;
+                }
+                Ok(())
+            },
+        )?;
+        output.end()
     }
 }
 
@@ -388,7 +410,7 @@ mod tests {
         expected.main_token_supply = supply.clone();
         let starter_claims = [("new-key", Some(&claim)), ("old-key", None)];
         let accounts = [("outer-account", Some(&account))];
-        let treasury = [("new-bucket", Some(&1u64)), ("zeroed", Some(&0u64))];
+        let treasury = [("new-bucket", Some(&1u128)), ("zeroed", Some(&0u128))];
         let projection =
             WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
                 rewards: None,

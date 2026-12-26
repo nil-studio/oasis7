@@ -266,7 +266,7 @@ fn claim_late_treasury_failure_is_nonmutating() {
     let mut state = world.state().clone();
     state
         .main_token_treasury_balances
-        .insert(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(), u64::MAX);
+        .insert(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(), u128::MAX);
     let world = World::new_with_state(state);
     natural(world, event, "treasury");
 
@@ -287,7 +287,7 @@ fn upkeep_late_treasury_failure_is_nonmutating() {
     let mut state = world.state().clone();
     state
         .main_token_treasury_balances
-        .insert(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(), u64::MAX);
+        .insert(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(), u128::MAX);
     let world = World::new_with_state(state);
     natural(world, event, "overflow");
 }

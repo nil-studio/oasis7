@@ -15,12 +15,17 @@ use oasis7_world_state::{
     },
 };
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 pub(super) const LIVEOPS: &str = MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL;
 
 pub(super) struct ClaimFunding {
-    pub liquid: u64,
-    pub restricted: u64,
-    pub liveops: u64,
+    pub liquid: u128,
+    pub restricted: u128,
+    pub liveops: u128,
     pub active_grant: bool,
 }
 
@@ -55,7 +60,7 @@ pub(super) struct ClaimAcquisition<'a> {
     pub target: &'a str,
     pub quote: AgentClaimCostQuote,
     pub funding: AgentClaimUpfrontFundingBreakdown,
-    pub auto_restricted: u64,
+    pub auto_restricted: u128,
 }
 
 impl ClaimAcquisition<'_> {
@@ -128,9 +133,9 @@ pub(super) fn decide_acquisition<'a, R: AcquisitionRead>(
         quote.slot_index,
         balances.liquid,
         balances.restricted.saturating_add(auto_restricted),
-        quote.activation_fee_amount,
-        quote.claim_bond_amount,
-        quote.upkeep_per_epoch,
+        into_u128(quote.activation_fee_amount),
+        into_u128(quote.claim_bond_amount),
+        into_u128(quote.upkeep_per_epoch),
     ) {
         Ok(funding) => funding,
         Err(reason) => return Ok(Err(Denial::Funding(reason))),
@@ -206,6 +211,7 @@ impl AcquisitionRead for HotRead<'_> {
 }
 
 impl ClaimAcquisition<'_> {
+    #[allow(clippy::useless_conversion)]
     fn hot_event(&self, epoch: u64) -> DomainEvent {
         let quote = &self.quote;
         DomainEvent::AgentClaimed {
@@ -218,14 +224,34 @@ impl ClaimAcquisition<'_> {
             activation_fee_burn_amount: quote.activation_fee_burn_amount,
             activation_fee_treasury_amount: quote.activation_fee_treasury_amount,
             claim_bond_amount: quote.claim_bond_amount,
-            upfront_restricted_spent_amount: self.funding.upfront.restricted_amount,
-            upfront_liquid_spent_amount: self.funding.upfront.liquid_amount,
-            auto_issued_restricted_amount: self.auto_restricted,
+            upfront_restricted_spent_amount: self
+                .funding
+                .upfront
+                .restricted_amount
+                .try_into()
+                .unwrap_or_default(),
+            upfront_liquid_spent_amount: self
+                .funding
+                .upfront
+                .liquid_amount
+                .try_into()
+                .unwrap_or_default(),
+            auto_issued_restricted_amount: self.auto_restricted.try_into().unwrap_or_default(),
             auto_issued_restricted_source_treasury_bucket_id: self
                 .restricted_source()
                 .map(str::to_owned),
-            claim_bond_locked_restricted_amount: self.funding.claim_bond.restricted_amount,
-            claim_bond_locked_liquid_amount: self.funding.claim_bond.liquid_amount,
+            claim_bond_locked_restricted_amount: self
+                .funding
+                .claim_bond
+                .restricted_amount
+                .try_into()
+                .unwrap_or_default(),
+            claim_bond_locked_liquid_amount: self
+                .funding
+                .claim_bond
+                .liquid_amount
+                .try_into()
+                .unwrap_or_default(),
             upkeep_per_epoch: quote.upkeep_per_epoch,
             claimed_at_epoch: epoch,
             upkeep_paid_through_epoch: epoch,

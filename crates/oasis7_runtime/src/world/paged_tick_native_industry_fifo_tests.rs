@@ -1,3 +1,7 @@
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
 use super::*;
 use oasis7_agent_api::{MaterialProfileV1, ProductProfileV1, RecipeProfileV1};
 
@@ -454,7 +458,7 @@ fn manufacturing_reservations_refunds_and_delivery_match_native_prefixes() {
         assert_eq!(order(&w.state, &id).phase, Phase::Reserved);
         assert_eq!(
             w.state.main_token_balances["owner"].liquid_balance,
-            q.liquid_after_reservation
+            into_u128(q.liquid_after_reservation)
         );
     });
     with_phase(reserved.clone(), no_stop, |phase, worker| {

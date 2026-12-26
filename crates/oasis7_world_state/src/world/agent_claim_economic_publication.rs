@@ -22,6 +22,11 @@ use super::agent_claim_nonterminal_replay::{
 };
 use super::economy_data_publication::serialize_sparse_map;
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 #[derive(Debug)]
 pub struct PreparedAgentClaimEconomic {
     event: DomainEvent,
@@ -31,7 +36,7 @@ pub struct PreparedAgentClaimEconomic {
     claim: AgentClaimState,
     account: MainTokenAccountBalance,
     supply: MainTokenSupplyState,
-    treasury: BTreeMap<String, u64>,
+    treasury: BTreeMap<String, u128>,
     last_epoch: u64,
     agent: AgentCell,
     materials: BTreeMap<String, i64>,
@@ -445,7 +450,7 @@ impl PreparedAgentClaimEconomic {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        serialize_sparse_map(
+        crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
             out,
             "main_token_treasury_balances",
             &state.main_token_treasury_balances,
@@ -515,18 +520,18 @@ pub fn materialize_acquired_agent_claim(
         claim_owner_id: claimer_agent_id.clone(),
         reputation_tier: *reputation_tier,
         slot_index: *slot_index,
-        activation_fee_amount: *activation_fee_amount,
-        activation_fee_burn_amount: *activation_fee_burn_amount,
-        activation_fee_treasury_amount: *activation_fee_treasury_amount,
-        claim_bond_amount: *claim_bond_amount,
-        locked_bond_amount: *claim_bond_amount,
-        upfront_restricted_spent_amount: *upfront_restricted_spent_amount,
-        upfront_liquid_spent_amount: *upfront_liquid_spent_amount,
-        claim_bond_locked_restricted_amount: *claim_bond_locked_restricted_amount,
-        claim_bond_locked_liquid_amount: *claim_bond_locked_liquid_amount,
+        activation_fee_amount: into_u128(*activation_fee_amount),
+        activation_fee_burn_amount: into_u128(*activation_fee_burn_amount),
+        activation_fee_treasury_amount: into_u128(*activation_fee_treasury_amount),
+        claim_bond_amount: into_u128(*claim_bond_amount),
+        locked_bond_amount: into_u128(*claim_bond_amount),
+        upfront_restricted_spent_amount: into_u128(*upfront_restricted_spent_amount),
+        upfront_liquid_spent_amount: into_u128(*upfront_liquid_spent_amount),
+        claim_bond_locked_restricted_amount: into_u128(*claim_bond_locked_restricted_amount),
+        claim_bond_locked_liquid_amount: into_u128(*claim_bond_locked_liquid_amount),
         claim_bond_restricted_source_treasury_bucket_id:
             auto_issued_restricted_source_treasury_bucket_id.clone(),
-        upkeep_per_epoch: *upkeep_per_epoch,
+        upkeep_per_epoch: into_u128(*upkeep_per_epoch),
         release_cooldown_epochs: *release_cooldown_epochs,
         grace_epochs: *grace_epochs,
         idle_warning_epochs: *idle_warning_epochs,
@@ -545,7 +550,7 @@ pub fn materialize_acquired_agent_claim(
 fn invalid(r: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid { reason: r.into() }
 }
-fn value(s: &WorldState, u: &BTreeMap<String, u64>, k: &str) -> u64 {
+fn value(s: &WorldState, u: &BTreeMap<String, u128>, k: &str) -> u128 {
     u.get(k)
         .copied()
         .or_else(|| s.main_token_treasury_balances.get(k).copied())

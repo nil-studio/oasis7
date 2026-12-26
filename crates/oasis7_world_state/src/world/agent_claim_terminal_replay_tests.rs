@@ -125,8 +125,8 @@ fn reclaim_rolls_forward_each_unique_bucket_and_native_install_matches() {
             })
             .unwrap();
         let (eco, slash) = (
-            50 + u64::from(bucket == ECOSYSTEM) * 94,
-            86 + u64::from(bucket == SLASH) * 94,
+            50 + u128::from(bucket == ECOSYSTEM) * 94,
+            86 + u128::from(bucket == SLASH) * 94,
         );
         let extra = (bucket != ECOSYSTEM && bucket != SLASH).then(|| {
             (
@@ -274,7 +274,7 @@ fn historical_zero_release_writes_zero_while_zero_reclaim_skips_refund() {
     };
     let replay = AgentClaimTerminalEvent::from_domain_event(&event).unwrap();
     let plan = replay
-        .prepare(read(&state), |_| -> Result<u64, Infallible> {
+        .prepare(read(&state), |_| -> Result<u128, Infallible> {
             panic!("zero reclaim does not read refund bucket")
         })
         .unwrap();
@@ -310,12 +310,12 @@ fn late_source_error_and_native_overflow_publish_no_partial_refund() {
     assert_eq!(reads, [ECOSYSTEM, SLASH, LEGACY_BUCKET]);
     state
         .main_token_treasury_balances
-        .insert(LEGACY_BUCKET.into(), u64::MAX);
+        .insert(LEGACY_BUCKET.into(), u128::MAX);
     state
         .main_token_balances
         .get_mut(ACTOR)
         .unwrap()
-        .liquid_balance = u64::MAX;
+        .liquid_balance = u128::MAX;
     let before = state.clone();
     let expected = format!("main token treasury overflow: bucket={LEGACY_BUCKET} amount=94");
     let failed = replay.prepare(read(&state), |key| {
@@ -353,14 +353,14 @@ fn corrupt_provenance_rejects_before_looking_up_any_treasury() {
         .agent_claims
         .get_mut(TARGET)
         .unwrap()
-        .claim_bond_locked_restricted_amount = u64::MAX;
+        .claim_bond_locked_restricted_amount = u128::MAX;
     let replay = AgentClaimTerminalEvent::from_domain_event(&event).unwrap();
-    let failed = replay.prepare(read(&state), |_| -> Result<u64, Infallible> {
+    let failed = replay.prepare(read(&state), |_| -> Result<u128, Infallible> {
         panic!("refund must be validated before treasury planning")
     });
     let expected = format!(
         "agent claim bond provenance overflow: restricted={} liquid=50",
-        u64::MAX
+        u128::MAX
     );
     assert!(
         matches!(failed, Err(AgentClaimTerminalReplayError::Rule(reason)) if reason.to_string() == expected)

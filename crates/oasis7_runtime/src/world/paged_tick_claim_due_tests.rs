@@ -45,7 +45,7 @@ fn claim(id: &str) -> AgentClaimState {
     .unwrap()
 }
 
-fn fixture(liquid: u64) -> World {
+fn fixture(liquid: u128) -> World {
     let mut world = World::new();
     world
         .set_governance_execution_policy(GovernanceExecutionPolicy {

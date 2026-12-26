@@ -195,14 +195,14 @@ fn exact_priorities_and_late_compound_failures_never_leak() {
     world
         .set_main_token_treasury_balance(
             MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
-            u64::MAX,
+            u128::MAX,
         )
         .unwrap();
     natural(world, topup, "treasury balance overflow");
     let mut world = grant_world();
     world.set_main_token_supply(MainTokenSupplyState {
-        total_supply: u64::MAX,
-        circulating_supply: u64::MAX,
+        total_supply: u128::MAX,
+        circulating_supply: u128::MAX,
         total_issued: 0,
         total_burned: 0,
     });
@@ -671,7 +671,7 @@ fn omitted_issue_and_terminal_guards_are_exact_and_nonmutating() {
         let mut state = world.state().clone();
         state.main_token_treasury_balances.insert(
             MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL.into(),
-            u64::MAX,
+            u128::MAX,
         );
         natural(
             World::new_with_state(state),

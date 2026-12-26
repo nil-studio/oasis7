@@ -44,7 +44,7 @@ fn game_starter_independent_actual_gift_once_owner_checks_and_replay() {
     let first = claim(&receipt, &key, "starter");
     let (result, action) = world.apply_game_starter_claim(&first, "main", 0).unwrap();
     assert!(action.is_some());
-    let amount = result["claim"]["amount"].as_u64().unwrap();
+    let amount: u128 = result["claim"]["amount"].as_str().unwrap().parse().unwrap();
     assert!(amount > 0);
     assert_eq!(world.main_token_liquid_balance(&receipt.agent_id), amount);
     assert_eq!(

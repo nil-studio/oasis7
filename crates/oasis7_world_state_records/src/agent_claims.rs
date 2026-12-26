@@ -36,20 +36,19 @@ impl AgentClaimCostQuote {
     /// Actual claim admission rechecks the current balances and grant state.
     pub fn preview_restricted_starter_grant(
         &self,
-        liquid_balance: u64,
-        restricted_balance: u64,
-        liveops_pool_balance: u64,
+        liquid_balance: impl Into<u128>,
+        restricted_balance: impl Into<u128>,
+        liveops_pool_balance: impl Into<u128>,
         has_active_restricted_grant: bool,
-    ) -> u64 {
-        let total_upfront_amount = self
-            .activation_fee_amount
-            .saturating_add(self.claim_bond_amount)
-            .saturating_add(self.upkeep_per_epoch);
+    ) -> u128 {
+        let total_upfront_amount = u128::from(self.activation_fee_amount)
+            .saturating_add(u128::from(self.claim_bond_amount))
+            .saturating_add(u128::from(self.upkeep_per_epoch));
         auto_restricted_starter_claim_amount(
             self.slot_index,
-            liquid_balance,
-            restricted_balance,
-            liveops_pool_balance,
+            liquid_balance.into(),
+            restricted_balance.into(),
+            liveops_pool_balance.into(),
             total_upfront_amount,
             has_active_restricted_grant,
         )
@@ -58,8 +57,8 @@ impl AgentClaimCostQuote {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AgentClaimFundingSplit {
-    pub restricted_amount: u64,
-    pub liquid_amount: u64,
+    pub restricted_amount: u128,
+    pub liquid_amount: u128,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,9 +154,9 @@ fn scale_amount_ceil(base: u64, multiplier_numerator: u64) -> Result<u64, String
 
 pub fn agent_claim_eligible_balance(
     slot_index: u8,
-    liquid_balance: u64,
-    restricted_balance: u64,
-) -> u64 {
+    liquid_balance: u128,
+    restricted_balance: u128,
+) -> u128 {
     match slot_index {
         1 => liquid_balance.saturating_add(restricted_balance),
         _ => liquid_balance,
@@ -166,12 +165,12 @@ pub fn agent_claim_eligible_balance(
 
 pub fn auto_restricted_starter_claim_amount(
     slot_index: u8,
-    liquid_balance: u64,
-    restricted_balance: u64,
-    liveops_pool_balance: u64,
-    total_upfront_amount: u64,
+    liquid_balance: u128,
+    restricted_balance: u128,
+    liveops_pool_balance: u128,
+    total_upfront_amount: u128,
     has_active_restricted_grant: bool,
-) -> u64 {
+) -> u128 {
     if slot_index != 1 || has_active_restricted_grant || restricted_balance > 0 {
         return 0;
     }
@@ -188,20 +187,20 @@ pub fn auto_restricted_starter_claim_amount(
 pub enum AgentClaimFundingFailure {
     UpfrontOverflow {
         slot: u8,
-        activation: u64,
-        bond: u64,
-        upkeep: u64,
+        activation: u128,
+        bond: u128,
+        upkeep: u128,
     },
     EligibleShort {
-        eligible: u64,
-        liquid: u64,
-        restricted: u64,
-        amount: u64,
+        eligible: u128,
+        liquid: u128,
+        restricted: u128,
+        amount: u128,
     },
     LiquidShort {
         slot: u8,
-        liquid: u64,
-        amount: u64,
+        liquid: u128,
+        amount: u128,
     },
     UnsupportedSlot {
         slot: u8,
@@ -246,11 +245,11 @@ impl std::fmt::Display for AgentClaimFundingFailure {
 
 pub fn split_agent_claim_upfront_funding(
     slot_index: u8,
-    liquid_balance: u64,
-    restricted_balance: u64,
-    activation_fee_amount: u64,
-    claim_bond_amount: u64,
-    upkeep_per_epoch: u64,
+    liquid_balance: u128,
+    restricted_balance: u128,
+    activation_fee_amount: u128,
+    claim_bond_amount: u128,
+    upkeep_per_epoch: u128,
 ) -> Result<AgentClaimUpfrontFundingBreakdown, String> {
     checked_claim_upfront_funding(
         slot_index,
@@ -266,11 +265,11 @@ pub fn split_agent_claim_upfront_funding(
 #[doc(hidden)]
 pub fn checked_claim_upfront_funding(
     slot_index: u8,
-    liquid_balance: u64,
-    restricted_balance: u64,
-    activation_fee_amount: u64,
-    claim_bond_amount: u64,
-    upkeep_per_epoch: u64,
+    liquid_balance: u128,
+    restricted_balance: u128,
+    activation_fee_amount: u128,
+    claim_bond_amount: u128,
+    upkeep_per_epoch: u128,
 ) -> Result<AgentClaimUpfrontFundingBreakdown, AgentClaimFundingFailure> {
     let upfront_amount = activation_fee_amount
         .checked_add(claim_bond_amount)
@@ -303,9 +302,9 @@ pub fn checked_claim_upfront_funding(
 
 pub fn split_agent_claim_spend(
     slot_index: u8,
-    liquid_balance: u64,
-    restricted_balance: u64,
-    amount: u64,
+    liquid_balance: u128,
+    restricted_balance: u128,
+    amount: u128,
 ) -> Result<AgentClaimFundingSplit, String> {
     checked_claim_spend(slot_index, liquid_balance, restricted_balance, amount)
         .map_err(|failure| failure.to_string())
@@ -314,9 +313,9 @@ pub fn split_agent_claim_spend(
 #[doc(hidden)]
 pub fn checked_claim_spend(
     slot_index: u8,
-    liquid_balance: u64,
-    restricted_balance: u64,
-    amount: u64,
+    liquid_balance: u128,
+    restricted_balance: u128,
+    amount: u128,
 ) -> Result<AgentClaimFundingSplit, AgentClaimFundingFailure> {
     if amount == 0 {
         return Ok(AgentClaimFundingSplit {
@@ -360,9 +359,9 @@ pub fn checked_claim_spend(
 }
 
 pub fn split_agent_claim_bond_refund(
-    claim_bond_locked_restricted_amount: u64,
-    claim_bond_locked_liquid_amount: u64,
-    consumed_bond_amount: u64,
+    claim_bond_locked_restricted_amount: u128,
+    claim_bond_locked_liquid_amount: u128,
+    consumed_bond_amount: u128,
 ) -> Result<AgentClaimFundingSplit, String> {
     checked_claim_bond_refund(
         claim_bond_locked_restricted_amount,
@@ -375,8 +374,8 @@ pub fn split_agent_claim_bond_refund(
 #[derive(Debug)]
 #[doc(hidden)]
 pub enum ClaimBondRefundFailure {
-    ProvenanceOverflow { restricted: u64, liquid: u64 },
-    ConsumedExceedsLocked { consumed: u64, locked: u64 },
+    ProvenanceOverflow { restricted: u128, liquid: u128 },
+    ConsumedExceedsLocked { consumed: u128, locked: u128 },
 }
 
 impl std::fmt::Display for ClaimBondRefundFailure {
@@ -396,9 +395,9 @@ impl std::fmt::Display for ClaimBondRefundFailure {
 
 #[doc(hidden)]
 pub fn checked_claim_bond_refund(
-    claim_bond_locked_restricted_amount: u64,
-    claim_bond_locked_liquid_amount: u64,
-    consumed_bond_amount: u64,
+    claim_bond_locked_restricted_amount: u128,
+    claim_bond_locked_liquid_amount: u128,
+    consumed_bond_amount: u128,
 ) -> Result<AgentClaimFundingSplit, ClaimBondRefundFailure> {
     let locked_bond_amount = claim_bond_locked_restricted_amount
         .checked_add(claim_bond_locked_liquid_amount)

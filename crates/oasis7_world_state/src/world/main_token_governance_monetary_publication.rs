@@ -11,11 +11,16 @@ use super::super::{
 };
 use super::economy_data_publication::serialize_sparse_map;
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 #[derive(Debug)]
 pub struct PreparedMainTokenGovernanceMonetaryEvent {
     event: DomainEvent,
     scheduled_updates: BTreeMap<u64, MainTokenScheduledPolicyUpdate>,
-    treasury_balances: BTreeMap<String, u64>,
+    treasury_balances: BTreeMap<String, u128>,
     balances: BTreeMap<String, MainTokenAccountBalance>,
     supply: Option<MainTokenSupplyState>,
     distribution_records: BTreeMap<String, MainTokenTreasuryDistributionRecord>,
@@ -100,7 +105,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
                 *proposal_id,
                 distribution_id,
                 bucket_id,
-                *total_amount,
+                into_u128(*total_amount),
                 distributions,
                 now,
             )?,
@@ -141,7 +146,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
             )));
         }
         if let Some(max) = next.max_supply
-            && max < read.supply.total_supply
+            && into_u128(max) < read.supply.total_supply
         {
             return Err(invalid(format!(
                 "main token policy max_supply cannot be below current total_supply: max={max} total={}",
@@ -176,7 +181,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
         proposal_id: ProposalId,
         distribution_id: &str,
         bucket_id: &str,
-        total_amount: u64,
+        total_amount: u128,
         distributions: &[MainTokenTreasuryDistribution],
         now: WorldTime,
     ) -> Result<(), WorldError> {
@@ -211,7 +216,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
             )));
         }
         let mut seen = BTreeSet::new();
-        let mut sum = 0_u64;
+        let mut sum = 0_u128;
         for item in distributions {
             let account_id = item.account_id.trim();
             if account_id.is_empty() {
@@ -229,7 +234,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
                     "duplicate main token treasury distribution account_id: distribution_id={distribution_id} account_id={account_id}"
                 )));
             }
-            sum = sum.checked_add(item.amount).ok_or_else(|| {
+            sum = sum.checked_add(into_u128(item.amount)).ok_or_else(|| {
                 invalid(format!(
                     "main token treasury distribution sum overflow: distribution_id={distribution_id}"
                 ))
@@ -265,7 +270,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
                     account.account_id
                 )));
             }
-            account.liquid_balance = account.liquid_balance.checked_add(item.amount).ok_or_else(|| {
+            account.liquid_balance = account.liquid_balance.checked_add(into_u128(item.amount)).ok_or_else(|| {
                 invalid(format!(
                     "main token treasury account overflow: account={account_id} current={} amount={}",
                     account.liquid_balance, item.amount
@@ -358,7 +363,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        serialize_sparse_map(
+        crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
             out,
             "main_token_treasury_balances",
             &state.main_token_treasury_balances,

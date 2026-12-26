@@ -124,7 +124,7 @@ fn policy_priority_and_second_recipient_overflow_are_nonmutating() {
     natural(world, policy, "proposal_id must be > 0");
     let (mut world, distribution) = fixtures().swap_remove(1);
     world
-        .set_main_token_account_balance("bob", u64::MAX, 0)
+        .set_main_token_account_balance("bob", u128::MAX, 0)
         .unwrap();
     natural(world, distribution, "treasury account overflow");
 }

@@ -60,8 +60,8 @@ fn bind_node_identity_with_seed(world: &mut World, node_id: &str, seed: u8) -> S
 fn configure_main_token_bridge_budget(
     world: &mut World,
     epoch_index: u64,
-    node_service_budget: u64,
-    treasury_balance: u64,
+    node_service_budget: u128,
+    treasury_balance: u128,
 ) {
     world.set_main_token_config(MainTokenConfig {
         initial_supply: 1_000,
@@ -188,7 +188,7 @@ fn reward_asset_settlement_action_bridge_remainder_orders_by_points_then_node_id
         ),
     ] {
         let mut world = World::new();
-        configure_main_token_bridge_budget(&mut world, epoch, budget, budget);
+        configure_main_token_bridge_budget(&mut world, epoch, budget.into(), budget.into());
         bind_node_identity(&mut world, "node-a");
         bind_node_identity(&mut world, "node-b");
         let signer_private_key = bind_node_identity_with_seed(&mut world, "node-signer", seed);

@@ -10,36 +10,41 @@ use super::super::{
 use super::economy_data_publication::serialize_sparse_map;
 use crate::gameplay_state::StarterOcClaimState;
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 /// Checked token effects shared by raw replay and the paid starter producer.
 #[derive(Debug)]
 pub struct StarterOcTokenPlan {
     pub supply: MainTokenSupplyState,
-    pub treasury: Option<u64>,
-    pub liquid: u64,
+    pub treasury: Option<u128>,
+    pub liquid: u128,
 }
 
 #[derive(Debug)]
 pub enum StarterOcTokenFailure<'a> {
     TreasuryShort {
         bucket: &'a str,
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     TotalSupplyOverflow {
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     TotalIssuedOverflow {
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     CirculatingOverflow {
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     CirculatingExceedsTotal {
-        circulating: u64,
-        total: u64,
+        circulating: u128,
+        total: u128,
     },
     AccountKeyMismatch {
         key: &'a str,
@@ -47,8 +52,8 @@ pub enum StarterOcTokenFailure<'a> {
     },
     LiquidOverflow {
         account: &'a str,
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
 }
 
@@ -99,8 +104,8 @@ impl std::fmt::Display for StarterOcTokenFailure<'_> {
 /// inputs. A funded award debits its existing treasury, otherwise replay mints.
 pub fn prepare_starter_oc_tokens<'a>(
     agent: &'a str,
-    amount: u64,
-    treasury: Option<(&'a str, u64)>,
+    amount: u128,
+    treasury: Option<(&'a str, u128)>,
     supply: &MainTokenSupplyState,
     account: Option<&'a MainTokenAccountBalance>,
 ) -> Result<StarterOcTokenPlan, StarterOcTokenFailure<'a>> {
@@ -172,7 +177,7 @@ pub struct PreparedStarterOcClaimed {
     agent: AgentCell,
     account: MainTokenAccountBalance,
     supply: MainTokenSupplyState,
-    treasury: BTreeMap<String, u64>,
+    treasury: BTreeMap<String, u128>,
     claim: StarterOcClaimState,
     world_materials: BTreeMap<String, i64>,
 }
@@ -216,7 +221,8 @@ impl PreparedStarterOcClaimed {
         if player_id.trim().is_empty() {
             return Err(invalid("starter OC player_id cannot be empty"));
         }
-        if *amount == 0 {
+        let amount = into_u128(*amount);
+        if amount == 0 {
             return Err(invalid("starter OC amount must be > 0"));
         }
         let prior = state.main_token_balances.get(agent_id);
@@ -231,7 +237,7 @@ impl PreparedStarterOcClaimed {
             )
         });
         let tokens =
-            prepare_starter_oc_tokens(agent_id, *amount, treasury, &state.main_token_supply, prior)
+            prepare_starter_oc_tokens(agent_id, amount, treasury, &state.main_token_supply, prior)
                 .map_err(|reason| invalid(reason.to_string()))?;
         let mut account = prior.cloned().unwrap_or_else(|| MainTokenAccountBalance {
             account_id: agent_id.clone(),
@@ -254,7 +260,7 @@ impl PreparedStarterOcClaimed {
                 agent_id: agent_id.clone(),
                 player_id: player_id.clone(),
                 public_key: public_key.clone(),
-                amount: *amount,
+                amount,
                 claimed_at: *claimed_at,
                 source_treasury_bucket_id: source_treasury_bucket_id.clone(),
             },
@@ -333,7 +339,7 @@ impl PreparedStarterOcClaimed {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        serialize_sparse_map(
+        crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
             out,
             "main_token_treasury_balances",
             &state.main_token_treasury_balances,

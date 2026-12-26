@@ -1,6 +1,6 @@
 use super::*;
 
-fn claimed(balance: u64) -> World {
+fn claimed(balance: u128) -> World {
     let mut world = setup_claim_world(balance, 0);
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".into(),

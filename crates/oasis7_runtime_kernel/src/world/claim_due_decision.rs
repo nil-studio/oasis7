@@ -12,7 +12,7 @@ pub trait ClaimDueRead {
     fn funding(
         &mut self,
         claim: &AgentClaimState,
-        amount: u64,
+        amount: u128,
     ) -> Result<Option<AgentClaimFundingSplit>, Self::Error>;
 
     fn last_control_epoch(&mut self, target: &str) -> Result<u64, Self::Error>;
@@ -21,13 +21,13 @@ pub trait ClaimDueRead {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClaimTerminalDue {
     Release,
-    Reclaim { reason: &'static str, arrears: u64 },
+    Reclaim { reason: &'static str, arrears: u128 },
 }
 
 pub struct ClaimTerminalAmounts {
-    pub collected: u64,
-    pub penalty: u64,
-    pub refunded: u64,
+    pub collected: u128,
+    pub penalty: u128,
+    pub refunded: u128,
     pub split: AgentClaimFundingSplit,
 }
 
@@ -39,7 +39,7 @@ impl ClaimTerminalDue {
                 let collected = claim.locked_bond_amount.min(arrears);
                 let remaining = claim.locked_bond_amount.saturating_sub(collected);
                 let penalty =
-                    remaining.saturating_mul(u64::from(claim.forced_reclaim_penalty_bps)) / 10_000;
+                    remaining.saturating_mul(u128::from(claim.forced_reclaim_penalty_bps)) / 10_000;
                 (collected, penalty, remaining.saturating_sub(penalty))
             }
         };
@@ -60,13 +60,13 @@ impl ClaimTerminalDue {
 pub enum ClaimDue {
     Upkeep {
         charged_epochs: u64,
-        amount: u64,
+        amount: u128,
         funding: AgentClaimFundingSplit,
     },
     Grace {
         delinquent: u64,
         deadline: u64,
-        arrears: u64,
+        arrears: u128,
     },
     IdleWarning {
         forced: u64,
@@ -81,7 +81,7 @@ pub enum ClaimDueError<'a, E> {
 
 pub struct ClaimDueAmountOverflow<'a> {
     target: &'a str,
-    upkeep: u64,
+    upkeep: u128,
     charged_epochs: u64,
 }
 
@@ -108,15 +108,14 @@ pub fn decide_due_claim<'a, R: ClaimDueRead>(
     if charged_epochs == 0 {
         return decide_release_or_idle(epoch, claim, read).map_err(ClaimDueError::Read);
     }
-    let amount =
-        claim
-            .upkeep_per_epoch
-            .checked_mul(charged_epochs)
-            .ok_or(ClaimDueError::Amount(ClaimDueAmountOverflow {
-                target: &claim.target_agent_id,
-                upkeep: claim.upkeep_per_epoch,
-                charged_epochs,
-            }))?;
+    let amount = claim
+        .upkeep_per_epoch
+        .checked_mul(u128::from(charged_epochs))
+        .ok_or(ClaimDueError::Amount(ClaimDueAmountOverflow {
+            target: &claim.target_agent_id,
+            upkeep: claim.upkeep_per_epoch,
+            charged_epochs,
+        }))?;
     if let Some(funding) = read.funding(claim, amount).map_err(ClaimDueError::Read)? {
         return Ok(Some(ClaimDue::Upkeep {
             charged_epochs,

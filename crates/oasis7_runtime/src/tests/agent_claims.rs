@@ -1,3 +1,7 @@
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
 use super::super::*;
 use super::pos;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,13 +23,13 @@ fn register_agent(world: &mut World, agent_id: &str) {
     world.step().expect("register agent");
 }
 
-fn setup_claim_world(balance: u64, reputation_score: i64) -> World {
+fn setup_claim_world(balance: u128, reputation_score: i64) -> World {
     setup_claim_world_with_balances(balance, 0, reputation_score)
 }
 
 fn setup_claim_world_with_balances(
-    liquid_balance: u64,
-    restricted_balance: u64,
+    liquid_balance: u128,
+    restricted_balance: u128,
     reputation_score: i64,
 ) -> World {
     let mut world = World::new();
@@ -66,8 +70,8 @@ fn setup_claim_world_with_balances(
 }
 
 fn setup_claim_world_with_treasury(
-    treasury_balance: u64,
-    alice_liquid_balance: u64,
+    treasury_balance: u128,
+    alice_liquid_balance: u128,
     reputation_score: i64,
 ) -> World {
     let mut world = World::new();
@@ -164,11 +168,11 @@ fn configure_restricted_grant_registry(
         .expect("set restricted grant admin registry");
 }
 
-fn claim_upfront_amount(claim: &AgentClaimState) -> u64 {
+fn claim_upfront_amount(claim: &AgentClaimState) -> u128 {
     claim.activation_fee_amount + claim.claim_bond_amount + claim.upkeep_per_epoch
 }
 
-fn upkeep_settlement_total(world: &World, target_agent_id: &str) -> u64 {
+fn upkeep_settlement_total(world: &World, target_agent_id: &str) -> u128 {
     world
         .journal()
         .events
@@ -178,7 +182,7 @@ fn upkeep_settlement_total(world: &World, target_agent_id: &str) -> u64 {
                 target_agent_id: event_target_agent_id,
                 amount,
                 ..
-            }) if event_target_agent_id == target_agent_id => Some(*amount),
+            }) if event_target_agent_id == target_agent_id => Some(into_u128(*amount)),
             _ => None,
         })
         .sum()
@@ -374,7 +378,7 @@ fn release_refunds_remaining_bond_after_cooldown() {
             ..
         }) => {
             assert_eq!(target_agent_id, "bob");
-            assert_eq!(*refunded_bond_amount, claim.locked_bond_amount);
+            assert_eq!(into_u128(*refunded_bond_amount), claim.locked_bond_amount);
         }
         other => panic!("expected AgentClaimReleased, got {other:?}"),
     }
@@ -624,9 +628,9 @@ fn slot_2_claim_cannot_spend_restricted_balance() {
             quote.slot_index,
             0,
             500,
-            quote.activation_fee_amount,
-            quote.claim_bond_amount,
-            quote.upkeep_per_epoch,
+            into_u128(quote.activation_fee_amount),
+            into_u128(quote.claim_bond_amount),
+            into_u128(quote.upkeep_per_epoch),
         )
         .is_err()
     );
@@ -804,7 +808,7 @@ fn assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
     amount: u64,
     issuance_reason: &str,
     expires_at_epoch: u64,
-    expected_post_claim_balance: u64,
+    expected_post_claim_balance: u128,
     revoke_reason: Option<&str>,
 ) {
     let mut world = setup_claim_world_with_treasury(1_000, 150, 0);
