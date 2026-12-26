@@ -11,17 +11,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use webauthn_rs_core::proto::*;
 
-#[track_caller]
-fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
-    let Some(err) = result.err() else {
-        panic!("expected error matching {expected:?}");
-    };
-    let rendered = format!("{err:?}");
-    assert!(
-        expected.iter().any(|needle| rendered.contains(needle)),
-        "expected error containing one of {expected:?}, got {rendered}"
-    );
-}
+use crate::test_support::assert_err_any;
 
 pub(super) fn fixture() -> (model_session_tests::Fixture, PKey<Private>) {
     let mut fixture = model_session_tests::fixture();

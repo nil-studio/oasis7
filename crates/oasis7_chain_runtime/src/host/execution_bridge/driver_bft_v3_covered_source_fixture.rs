@@ -222,35 +222,7 @@ impl BftFirstReadyLocalVerifierV1 for ArchiveReadyVerifier {
     }
 }
 
-#[track_caller]
-pub(super) fn assert_err_contains<T, E: std::fmt::Debug>(
-    result: std::result::Result<T, E>,
-    expected: &str,
-) {
-    let Some(err) = result.err() else {
-        panic!("expected error");
-    };
-    let rendered = format!("{err:?}");
-    assert!(
-        rendered.contains(expected),
-        "expected error containing {expected:?}, got {rendered}"
-    );
-}
-
-#[track_caller]
-pub(super) fn assert_err_any<T, E: std::fmt::Debug>(
-    result: std::result::Result<T, E>,
-    expected: &[&str],
-) {
-    let Some(err) = result.err() else {
-        panic!("expected error");
-    };
-    let rendered = format!("{err:?}");
-    assert!(
-        expected.iter().any(|needle| rendered.contains(needle)),
-        "expected error containing one of {expected:?}, got {rendered}"
-    );
-}
+pub(super) use crate::submit_api_test_support::{assert_err_any, assert_err_contains};
 
 pub(super) fn run_with_large_stack(f: impl FnOnce() + Send + 'static) {
     thread::Builder::new()

@@ -33,12 +33,7 @@ struct Fixture {
 fn key(seed: u8) -> SigningKey {
     SigningKey::from_bytes(&[seed; 32])
 }
-fn world() -> WorldIdentity {
-    WorldIdentity {
-        world_id: "world".into(),
-        genesis_digest: "genesis".into(),
-    }
-}
+use crate::test_support::sample_world_identity as world;
 impl Fixture {
     fn new() -> (Arc<Self>, TcpListener) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

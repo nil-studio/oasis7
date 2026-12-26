@@ -13,3 +13,19 @@ pub(crate) fn assert_non_empty_debug_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[cfg(feature = "hosted-custody")]
+#[track_caller]
+pub(crate) fn assert_err_any<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    expected: &[&str],
+) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
