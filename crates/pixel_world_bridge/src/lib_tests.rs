@@ -506,5 +506,96 @@ fn location_label_changes_trigger_reactive_reconcile_without_camera_reset() {
     assert_eq!(runtime.pending_focus_target, None);
 }
 
+
+#[test]
+fn notify_frame_presented_requires_matching_backend_and_mount_render_version() {
+    BRIDGE_SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        shared.mounted = true;
+        shared.backend_mode = Some(canvas2d_backend::BackendMode::Canvas2d);
+        shared.mount_epoch = 3;
+        shared.mount_render_version = 15;
+        shared.presented_mount_epoch = 2;
+    });
+
+    // Stale frame version (< mount_render_version) must not mark mount epoch presented.
+    notify_frame_presented(canvas2d_backend::BackendMode::Canvas2d, 14);
+    assert_eq!(
+        BRIDGE_SHARED.with(|shared| shared.borrow().presented_mount_epoch),
+        2
+    );
+
+    // Mismatched backend must not mark mount epoch presented.
+    notify_frame_presented(canvas2d_backend::BackendMode::WebGl2, 15);
+    assert_eq!(
+        BRIDGE_SHARED.with(|shared| shared.borrow().presented_mount_epoch),
+        2
+    );
+
+    // Matching backend and render_version >= mount_render_version marks mount_epoch presented once.
+    notify_frame_presented(canvas2d_backend::BackendMode::Canvas2d, 15);
+    assert_eq!(
+        BRIDGE_SHARED.with(|shared| shared.borrow().presented_mount_epoch),
+        3
+    );
+
+    BRIDGE_SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        shared.mounted = false;
+        shared.backend_mode = None;
+    });
+}
+
+#[test]
+fn camera_commands_update_zoom_pan_focus_and_fit_synchronously() {
+    let mut runtime = BevyRuntimeState {
+        render_state: Some(sample_render_state_for_camera("agent")),
+        render_version: 5,
+        camera_fit_version: 5,
+        last_canvas_css: Some((1000.0, 600.0)),
+        ..Default::default()
+    };
+
+    process_input_event(&mut runtime, InputEvent::SetZoom { zoom: 2.0 });
+    assert!((runtime.camera.zoom - 2.0).abs() < 1e-9);
+    assert!(runtime.camera_user_override);
+    assert!(runtime.hit_regions_dirty);
+
+    runtime.hit_regions_dirty = false;
+    process_input_event(
+        &mut runtime,
+        InputEvent::PanToRatio {
+            ratio_x: 0.25,
+            ratio_y: 0.5,
+        },
+    );
+    assert!(runtime.camera.pan_x_px > 0.0);
+    assert!(runtime.camera.pan_y_px.abs() < 1e-9);
+    assert!(runtime.hit_regions_dirty);
+
+    let agent_id = runtime.render_state.as_ref().unwrap().agents[0].id.clone();
+    process_input_event(
+        &mut runtime,
+        InputEvent::FocusSelection {
+            kind: "agent".to_string(),
+            id: agent_id.clone(),
+            zoom: Some(2.8),
+        },
+    );
+    assert!((runtime.camera.zoom - 2.8).abs() < 1e-9);
+    assert_eq!(
+        runtime.pending_focus_target,
+        Some(FocusTarget {
+            kind: "agent".to_string(),
+            id: agent_id,
+        })
+    );
+
+    process_input_event(&mut runtime, InputEvent::FitWorld);
+    assert_eq!(runtime.camera_fit_version, 0);
+    assert!(!runtime.camera_user_override);
+    assert_eq!(runtime.pending_focus_target, None);
+}
+
 #[path = "lib_reactive_and_wasm_tests.rs"]
 mod reactive_and_wasm_tests;

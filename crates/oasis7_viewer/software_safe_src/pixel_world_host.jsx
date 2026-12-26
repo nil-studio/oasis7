@@ -27,6 +27,7 @@ import { focusViewerAnchor, focusViewerPanel } from "./viewer_navigation.jsx";
 import { PixelWorldHostDiagnostics, describePixelWorldStageFallback } from "./pixel_world_host_diagnostics.jsx";
 import { PixelWorldFocusMinimapCard, PixelWorldFocusRail, PixelWorldTacticalRadar, PixelWorldZoomTierControls, formatPixelWorldEntitySpatialTag, formatPixelWorldHoverLabel } from "./pixel_world_radar_minimap.jsx";
 import { createPixelWorldHostRuntimeController } from "./pixel_world_host_runtime.js";
+import { adoptRetainedPixelWorldCanvas, observePixelWorldStageCanvasSlot } from "./pixel_world_canvas_surface_slot.js";
 import { settledLandmarkSummaryFromStage } from "./pixel_world_settled_landmark_stamps.js";
 import { PixelWorldObjectiveProgressMeter } from "./pixel_world_objective_vitals.jsx";
 import { filterNonRedundantVisualHotspots, isSelectionStaleAgainstWorld } from "./pixel_world_redundancy_hygiene.js";
@@ -78,19 +79,37 @@ export function PixelWorldCanvasRenderer(props) {
     requestAnimationFrame(refresh);
   };
   const rendererSize = () => rendererDimensions();
+  let stageContainerRef;
   onMount(() => {
+    let resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateCanvasMetrics) : null;
+    const mutationObserver = typeof MutationObserver === "undefined" ? null : new MutationObserver(updateCanvasMetrics);
+    const bindCanvasObservers = (target) => {
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      if (target) {
+        resizeObserver?.observe(target);
+        mutationObserver?.observe(target, { attributes: true, attributeFilter: ["width", "height"] });
+      }
+    };
+    bindCanvasObservers(canvasRef);
     updateCanvasMetrics();
     const frame = requestAnimationFrame(updateCanvasMetrics);
-    let resizeObserver;
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(updateCanvasMetrics);
-      resizeObserver.observe(canvasRef);
-    }
-    const mutationObserver = typeof MutationObserver === 'undefined' ? null : new MutationObserver(updateCanvasMetrics);
-    mutationObserver?.observe(canvasRef, { attributes: true, attributeFilter: ['width', 'height'] });
+    const stopSlotObserver = observePixelWorldStageCanvasSlot(stageContainerRef, () => canvasRef, {
+      onReplace(nextCanvas) {
+        canvasRef = nextCanvas;
+        nextCanvas.onkeydown = handleCanvasKeyDown;
+        bindCanvasObservers(nextCanvas);
+        updateCanvasMetrics();
+        props.onCanvasMount?.(nextCanvas);
+      },
+      onDetach(detachedCanvas) {
+        props.onCanvasDetach?.(detachedCanvas);
+      },
+    });
     onCleanup(() => {
       metricRefreshGeneration += 1;
       cancelAnimationFrame(frame);
+      stopSlotObserver();
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
     });
@@ -192,16 +211,19 @@ export function PixelWorldCanvasRenderer(props) {
     props.onCanvasUpdate?.();
     requestAnimationFrame(() => applyPixelWorldMobileSelectionSafeArea(canvasRef?.closest(".pixel-world-canvas")));
   });
+  createEffect(() => {
+    const label = tr(props.locale(), "世界 Canvas 概览", "World canvas overview");
+    if (canvasRef) canvasRef.setAttribute("aria-label", label);
+  });
   return (
-    <div class="pixel-world-canvas pixel-world-canvas--rendered" data-renderer-projection={props.rendererProjection?.() ? 'true' : undefined} data-renderer-ready={props.rendererStatus?.() === "ready" ? "true" : undefined}>
+    <div ref={stageContainerRef} class="pixel-world-canvas pixel-world-canvas--rendered" data-renderer-projection={props.rendererProjection?.() ? 'true' : undefined} data-renderer-ready={props.rendererStatus?.() === "ready" ? "true" : undefined}>
       <canvas
-        ref={canvasRef}
+        ref={(el) => { canvasRef = adoptRetainedPixelWorldCanvas(el, handleCanvasKeyDown); }}
         id={PIXEL_WORLD_RUNTIME_CANVAS_ID}
         class="pixel-world-canvas__surface"
         tabIndex="0"
         role="img"
         aria-keyshortcuts="+ = - _ 0 f F"
-        onKeyDown={handleCanvasKeyDown}
         aria-label={tr(props.locale(), "世界 Canvas 概览", "World canvas overview")}
         aria-describedby="pixel-world-canvas-accessible-summary"
         width="960"
@@ -458,7 +480,7 @@ function PixelWorldCommercialHud(props) {
     surface().next_action.execute_kind,
     surface().next_action.target_agent_id ?? null,
   ) || (surface().next_action.execute_kind === "gameplay_action"
-    ? core.buildGameplaySummary(props.locale()).availableActions.find((action) => (
+    ? (core.buildGameplaySummary(props.locale())?.availableActions || []).find((action) => (
       DIRECT_PIXEL_WORLD_NEXT_MOVE_KINDS.has(action?.actionId)
       && (action.targetAgentId ?? action.target_agent_id ?? null) === (surface().next_action.target_agent_id ?? null)
       && action?.label === surface().next_action.label
@@ -801,6 +823,7 @@ export function PixelWorldHost(props) {
   const adapter = createMemo(() => createPixelWorldHostAdapter({
     onResourceStage: setResourceStage,
     onNavigationResult: spatial.navigationResult,
+    onFirstFramePresented: (event) => runtimeController.onFirstFramePresented(event),
     onSelectEntity(selection) {
       if (["site_beacon", "spatial_crisis"].includes(selection?.kind)) core.applySelection?.(selection);
       const applied = spatial.selectPresented(selection);
@@ -1065,6 +1088,7 @@ export function PixelWorldHost(props) {
           onClearSelection={handleClearSelection}
           onInspectSelection={() => focusMode() ? focusController.openCommandDrawer() : focusViewerPanel("viewer-details-panel")}
           onCanvasMount={handleCanvasMount}
+          onCanvasDetach={(canvas) => runtimeController.onCanvasDetach(canvas)}
         />
       </Show>
       <Show when={!renderState()}>

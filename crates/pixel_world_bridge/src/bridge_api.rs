@@ -17,10 +17,38 @@ impl PixelWorldBridge {
             Ok(state) => state,
             Err(error) => return emit_fatal_payload(&error.as_string().unwrap_or_default()),
         };
-        let detected_backend = match canvas2d_backend::detect_canvas_backend(&canvas) {
+
+        #[cfg(target_arch = "wasm32")]
+        let (reusing_bound_webgl_canvas, webgl_bound_to_other_canvas) =
+            BRIDGE_SHARED.with(|shared| {
+                let shared = shared.borrow();
+                let same = shared.booted
+                    && shared
+                        .bound_webgl_canvas
+                        .as_ref()
+                        .is_some_and(|bound| bound == &canvas);
+                let other = shared.booted
+                    && shared
+                        .bound_webgl_canvas
+                        .as_ref()
+                        .is_some_and(|bound| bound != &canvas);
+                (same, other)
+            });
+        #[cfg(not(target_arch = "wasm32"))]
+        let (reusing_bound_webgl_canvas, webgl_bound_to_other_canvas) = (false, false);
+
+        let detected_backend = if reusing_bound_webgl_canvas {
+            Ok(canvas2d_backend::BackendMode::WebGl2)
+        } else if webgl_bound_to_other_canvas {
+            canvas2d_backend::detect_canvas2d_only(&canvas)
+        } else {
+            canvas2d_backend::detect_canvas_backend(&canvas)
+        };
+        let active_backend = match detected_backend {
             Ok(mode) => mode,
             Err(message) => return emit_fatal_payload(&message),
         };
+
         let canvas_id = if canvas.id().is_empty() {
             let generated = "pixel-world-embedded-runtime-canvas".to_string();
             canvas.set_id(&generated);
@@ -30,35 +58,31 @@ impl PixelWorldBridge {
         };
         let canvas_selector = format!("#{canvas_id}");
 
-        let mount_result = BRIDGE_SHARED.with(|shared| {
+        let (should_boot, mount_epoch) = BRIDGE_SHARED.with(|shared| {
             let mut shared = shared.borrow_mut();
-            let active_backend = shared.backend_mode.unwrap_or(detected_backend);
-            if active_backend == canvas2d_backend::BackendMode::WebGl2
-                && let Some(existing_selector) = &shared.canvas_selector
-                && existing_selector != &canvas_selector
-            {
-                return Err(format!(
-                    "bevy runtime already bound to {existing_selector}, cannot rebind to {canvas_selector}"
-                ));
-            }
             shared.backend_mode = Some(active_backend);
             shared.canvas_selector = Some(canvas_selector.clone());
             shared.render_state = Some(parsed_state);
             shared.render_version += 1;
+            shared.mount_epoch += 1;
+            shared.mount_render_version = shared.render_version;
             shared.mounted = true;
             shared.on_event = Some(self.on_event.clone());
             shared.on_fatal = Some(self.on_fatal.clone());
-            let should_boot = !shared.booted;
+            let should_boot =
+                active_backend == canvas2d_backend::BackendMode::WebGl2 && !shared.booted;
             if should_boot {
                 shared.booted = true;
             }
-            Ok((should_boot, active_backend))
+            #[cfg(target_arch = "wasm32")]
+            {
+                shared.active_canvas = Some(canvas.clone());
+                if should_boot {
+                    shared.bound_webgl_canvas = Some(canvas.clone());
+                }
+            }
+            (should_boot, shared.mount_epoch)
         });
-
-        let (should_boot, active_backend) = match mount_result {
-            Ok(result) => result,
-            Err(message) => return emit_fatal_payload(&message),
-        };
 
         self.mounted = true;
 
@@ -69,6 +93,7 @@ impl PixelWorldBridge {
         let _ = emit_event_value(&json!({
             "type": "canvas_ready",
             "backend": active_backend.as_str(),
+            "mount_epoch": mount_epoch,
         }));
         let _ = emit_camera_state(&CameraState::default());
 
@@ -76,9 +101,14 @@ impl PixelWorldBridge {
             canvas2d_backend::boot_or_step();
         }
 
+        let first_frame_presented = BRIDGE_SHARED
+            .with(|shared| shared.borrow().presented_mount_epoch >= mount_epoch);
+
         js_value_from_serializable(&json!({
             "status": "ready",
             "backend": active_backend.as_str(),
+            "mount_epoch": mount_epoch,
+            "first_frame_presented": first_frame_presented,
         }))
         .unwrap_or_else(|_| status_value("ready"))
     }
@@ -126,6 +156,7 @@ impl PixelWorldBridge {
     #[wasm_bindgen]
     pub fn pointer_down(&mut self, x: f64, y: f64, pointer_id: i32) -> JsValue {
         push_input_event(InputEvent::PointerDown { x, y, pointer_id });
+        canvas2d_backend::step_if_active();
         status_value("ready")
     }
 
@@ -137,24 +168,56 @@ impl PixelWorldBridge {
             is_leave,
             pointer_id,
         });
+        canvas2d_backend::step_if_active();
         status_value("ready")
     }
 
     #[wasm_bindgen]
     pub fn pointer_up(&mut self, pointer_id: i32) -> JsValue {
         push_input_event(InputEvent::PointerUp { pointer_id });
+        canvas2d_backend::step_if_active();
         status_value("ready")
     }
 
     #[wasm_bindgen]
     pub fn wheel(&mut self, delta_y: f64) -> JsValue {
         push_input_event(InputEvent::Wheel { delta_y });
+        canvas2d_backend::step_if_active();
         status_value("ready")
     }
 
     #[wasm_bindgen]
     pub fn click(&mut self, x: f64, y: f64) -> JsValue {
         push_input_event(InputEvent::Click { x, y });
+        canvas2d_backend::step_if_active();
+        status_value("ready")
+    }
+
+    #[wasm_bindgen]
+    pub fn set_zoom(&mut self, zoom: f64) -> JsValue {
+        push_input_event(InputEvent::SetZoom { zoom });
+        canvas2d_backend::step_if_active();
+        status_value("ready")
+    }
+
+    #[wasm_bindgen]
+    pub fn pan_to_ratio(&mut self, ratio_x: f64, ratio_y: f64) -> JsValue {
+        push_input_event(InputEvent::PanToRatio { ratio_x, ratio_y });
+        canvas2d_backend::step_if_active();
+        status_value("ready")
+    }
+
+    #[wasm_bindgen]
+    pub fn focus_selection(&mut self, kind: String, id: String, zoom: Option<f64>) -> JsValue {
+        push_input_event(InputEvent::FocusSelection { kind, id, zoom });
+        canvas2d_backend::step_if_active();
+        status_value("ready")
+    }
+
+    #[wasm_bindgen]
+    pub fn fit_world(&mut self) -> JsValue {
+        push_input_event(InputEvent::FitWorld);
+        canvas2d_backend::step_if_active();
         status_value("ready")
     }
 
@@ -164,6 +227,10 @@ impl PixelWorldBridge {
         BRIDGE_SHARED.with(|shared| {
             let mut shared = shared.borrow_mut();
             shared.mounted = false;
+            #[cfg(target_arch = "wasm32")]
+            {
+                shared.active_canvas = None;
+            }
             shared.render_state = None;
             shared.render_version += 1;
             shared.input_events.clear();

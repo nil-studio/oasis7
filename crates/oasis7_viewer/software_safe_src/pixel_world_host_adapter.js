@@ -6,7 +6,14 @@ function snapshotTick(snapshot) {
   const tick = Number(snapshot.time);
   return Number.isFinite(tick) ? Math.max(0, Math.floor(tick)) : null;
 }
-export function createPixelWorldHostAdapter({ onSelectEntity, onHoverEntity, onFatal, onResourceStage, onNavigationResult }) {
+export function createPixelWorldHostAdapter({
+  onSelectEntity,
+  onHoverEntity,
+  onFatal,
+  onResourceStage,
+  onNavigationResult,
+  onFirstFramePresented,
+}) {
   let bridge = null;
   let generation = 0;
   const detached = () => ({ status: "detached", renderState: null, selection: null, fatal: null });
@@ -39,7 +46,7 @@ export function createPixelWorldHostAdapter({ onSelectEntity, onHoverEntity, onF
     const hadClipping = renderInput.display_budget?.omitted_markers > 0 || renderState.display_budget?.omitted_markers > 0;
     return {
       ...renderState,
-      ...(renderInput.display_budget ? {display_budget:{...renderState.display_budget,...renderInput.display_budget}} : {}),
+      ...(renderInput.display_budget ? {display_budget:{...renderState.display_budget,...renderState.display_budget}} : {}),
       ...(worldTick !== null ? {world_tick:worldTick} : {}),
       commercial_surface: renderState.commercial_surface
         ? {
@@ -102,6 +109,7 @@ export function createPixelWorldHostAdapter({ onSelectEntity, onHoverEntity, onF
           if (!isCurrent()) return;
           if (event?.type === "resource_stage") { onResourceStage?.(event.stage); return; }
           if (event?.type === "navigation_result") { onNavigationResult?.(event); return; }
+          if (event?.type === "first_frame_presented") { onFirstFramePresented?.(event); return; }
           if (event?.type === "canvas_ready") {
             return;
           }
@@ -144,13 +152,27 @@ export function createPixelWorldHostAdapter({ onSelectEntity, onHoverEntity, onF
       try {
         const result = await runtime.bridge.mount(canvas, mountedRenderState);
         if (!isCurrent()) { runtime.bridge.unmount(); return detached(); }
-        return remember(renderInput, { status: result?.status || "ready", selection: mountedRenderState.selection, fatal: result?.fatal || null, renderState: mountedRenderState, runtimeSource, runtimeModuleUrl });
+        const awaitingFirstFrame = result?.status === "ready" && !result?.fatal && result?.first_frame_presented === false;
+        return remember(renderInput, {
+          status: awaitingFirstFrame ? "booting" : (result?.status || "ready"),
+          awaitingFirstFrame,
+          mountEpoch: result?.mount_epoch ?? null,
+          backend: result?.backend || null,
+          selection: mountedRenderState.selection,
+          fatal: result?.fatal || null,
+          renderState: mountedRenderState,
+          runtimeSource,
+          runtimeModuleUrl,
+        });
       } catch (error) {
         if (!isCurrent()) { runtime.bridge.unmount(); return detached(); }
         const fatal = { code: "pixel_world_webgl2_unavailable", message: error instanceof Error ? error.message : String(error || "embedded WebGL2 renderer mount failed") };
         onFatal?.(fatal);
         return { status: "unavailable", selection: null, fatal, renderState: null, runtimeSource, runtimeModuleUrl };
       }
+    },
+    confirmFirstFrame(renderInput, readyResult) {
+      return remember(renderInput, readyResult);
     },
     update(renderInput) {
       if (lastReady && displaySignature(renderInput) === lastSignature) {
