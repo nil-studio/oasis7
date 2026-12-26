@@ -1,11 +1,12 @@
 //! Phase-4 playability escort adapter for `LlmAgentBehavior` (`#11107`):
 //! - Isolates legacy negative-power `RefineCompound` decisions and hardware-shortfall reroutes
 //!   when `Phase4PlayabilityRuleModeV1::ActiveV1` is active (default `LegacyDisabled` preserves
-//!   legacy LFO1..LFO11 behavior verbatim).
+//!   legacy LFO1..LFO11 behavior verbatim), routing replacements through `apply_action_guardrails`
+//!   so depleted-site cooldowns and availability checks remain enforced.
 //! - Supports `IdlePostureV1::TrueStandby` so explicit standby `wait / wait_ticks` (direct or
 //!   nested inside `execute_until`) holds quiet battery-preserving standby without forced
-//!   `harvest_radiation(max_amount=1)` rewrites, emitting a stall dilemma note only when
-//!   power runway enters `PowerRunwayBandV1::StallImminent`.
+//!   `harvest_radiation(max_amount=1)` rewrites, while preserving interruptible `until` conditions
+//!   and `max_ticks` bounds.
 //! - Exposes `derive_agent_margin_observation` for read-only discrete `PowerRunwayBandV1`
 //!   and `RecipeMarginBandV1` projection.
 
@@ -100,7 +101,8 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
     }
 
     /// When Phase-4 escort rules are active, isolates legacy negative-power `RefineCompound`
-    /// and reroutes cleanly to `MineCompound` (if colocated and power-affordable) or `HarvestRadiation`.
+    /// and routes the replacement `MineCompound` through `apply_action_guardrails` so depleted-site
+    /// cooldowns and known-availability checks reroute to alternative sites or `HarvestRadiation`.
     pub(super) fn isolate_legacy_refine_compound_action(
         &self,
         owner: ResourceOwner,
@@ -126,17 +128,21 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
             if avail_elec >= mine_elec
                 && let Some(location_id) = loc_id
             {
-                notes.push(format!(
-                    "phase4_escort isolated legacy negative-power refine_compound: rerouted to mine_compound(location_id={location_id}, mass_g={mine_mass_g})"
-                ));
-                return Some((
+                let (guarded_action, mine_guard_note) = self.apply_action_guardrails(
                     Action::MineCompound {
                         owner,
                         location_id: location_id.to_string(),
                         compound_mass_g: mine_mass_g,
                     },
-                    Some(notes.join("; ")),
+                    Some(obs),
+                );
+                notes.push(format!(
+                    "phase4_escort isolated legacy negative-power refine_compound: rerouted via mine_compound(location_id={location_id}, mass_g={mine_mass_g})"
                 ));
+                if let Some(extra) = mine_guard_note {
+                    notes.push(extra);
+                }
+                return Some((guarded_action, Some(notes.join("; "))));
             }
         }
         notes.push(

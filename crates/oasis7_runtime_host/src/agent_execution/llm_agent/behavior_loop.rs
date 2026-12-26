@@ -442,23 +442,36 @@ impl<C: LlmCompletionClient> AgentBehavior for LlmAgentBehavior<C> {
                                             self.should_hold_true_standby_on_wait(observation)
                                     {
                                         let from_kind = receipt_ref.from.as_str();
-                                        let parsed_ticks = receipt_ref
-                                            .reason
-                                            .split("wait_ticks(")
-                                            .nth(1)
-                                            .and_then(|s| s.split(')').next())
-                                            .and_then(|n| n.parse::<u64>().ok())
-                                            .unwrap_or(directive.max_ticks);
-                                        decision = if from_kind == "wait_ticks" {
-                                            AgentDecision::WaitTicks(parsed_ticks.max(1))
+                                        let total_standby_ticks = if from_kind == "wait_ticks" {
+                                            receipt_ref
+                                                .reason
+                                                .split("wait_ticks(")
+                                                .nth(1)
+                                                .and_then(|s| s.split(')').next())
+                                                .and_then(|n| n.parse::<u64>().ok())
+                                                .unwrap_or(directive.max_ticks)
+                                                .max(1)
+                                                .min(directive.max_ticks)
                                         } else {
-                                            AgentDecision::Wait
+                                            directive.max_ticks
                                         };
-                                        self.active_execute_until = None;
+                                        decision = AgentDecision::Wait;
+                                        let mut standby_directive = directive.clone();
+                                        standby_directive.max_ticks =
+                                            total_standby_ticks.saturating_sub(1);
+                                        self.active_execute_until =
+                                            (standby_directive.max_ticks > 0).then(|| {
+                                                ActiveExecuteUntil::from_directive(
+                                                    standby_directive,
+                                                    observation,
+                                                )
+                                                .with_true_standby()
+                                            });
                                         repair_context = None;
                                         resolved = true;
+                                        resolved_via_execute_until = true;
                                         turn_output_summary = format!(
-                                            "execute_until true_standby held ({from_kind})"
+                                            "execute_until true_standby held ({from_kind}, max_ticks={total_standby_ticks})"
                                         );
                                         if let Some(note) = standby_note {
                                             self.memory.record_note(observation.time, note.clone());

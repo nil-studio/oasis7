@@ -15,7 +15,11 @@ impl<C: LlmCompletionClient> LlmAgentBehavior<C> {
         let active_execute_until = self.active_execute_until.as_mut()?;
         match active_execute_until.evaluate_next_step(observation) {
             Ok(()) => {
-                let decision = AgentDecision::Act(active_execute_until.action().clone());
+                let decision = if active_execute_until.is_true_standby() {
+                    AgentDecision::Wait
+                } else {
+                    AgentDecision::Act(active_execute_until.action().clone())
+                };
                 let output_summary = format!(
                     "execute_until continue: events={} remaining_ticks={}",
                     active_execute_until.until_events_summary(),
