@@ -281,6 +281,9 @@ MANAGED_ROOT_OR_CONFIG_INPUTS = {
     'crates/oasis7_runtime/tests/fixtures/action_legacy_guest_v1/m1.rule.transfer.wasm': ('rust-repo',),
     'crates/oasis7_runtime/tests/fixtures/action_legacy_guest_v1/provenance.json': ('rust-repo', 'python-repo'),
     'crates/oasis7_runtime/tests/fixtures/action_legacy_guest_v1/wasm-fixtures-manifest.json': ('rust-repo', 'python-repo'),
+    # Embedded by institution_migration_v1_report_tests.rs; unrelated Python
+    # manifests share this basename, so register only this concrete Rust input.
+    'crates/oasis7_runtime/tests/fixtures/world_runtime/institution-migration-v1/manifest.json': ('rust-repo',),
     'crates/oasis7_world_projection/fixtures/SOURCE': ('rust-repo',),
     'crates/oasis7_world_projection/fixtures/public.json': ('rust-repo',),
     'crates/oasis7_world_projection/fixtures/response.json': ('rust-repo',),
