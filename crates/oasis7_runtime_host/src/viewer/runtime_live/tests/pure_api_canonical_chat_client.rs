@@ -355,7 +355,7 @@ pub(super) fn finish_report(
     timeout: Duration,
     output: &mut impl Write,
 ) -> Result<(), String> {
-    let result = (|| {
+    let result: Result<(), String> = (|| {
         maybe_request_snapshot(conn, with_snapshot, &mut outcome.responses, timeout)?;
         let bytes = serde_json::to_vec_pretty(&command_output(&conn.hello_ack, &outcome.responses))
             .map_err(|e| format!("serialize output failed: {e}"))?;
