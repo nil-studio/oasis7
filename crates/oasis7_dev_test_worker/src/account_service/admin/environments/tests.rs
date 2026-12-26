@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 const ORIGIN: &str = "https://worker.example.test";
 const ISSUER: &str = "https://team.cloudflareaccess.com";
 const AUDIENCE: &str = "aud-account-admin-test";
-const B1: &str = "/accounts/admin/environments/b1";
+const B1: &str = "/accounts/admin/environments/technical-preview-b1";
 const PROD: &str = "/accounts/admin/environments/production";
 
 fn trust() -> AdminTrust {
@@ -25,7 +25,7 @@ fn trust() -> AdminTrust {
 fn registry() -> Value {
     json!({"issuer":ISSUER,"audience":AUDIENCE,"origin":ORIGIN,"revision":4,
     "environments":[
-        {"id":"b1","name":"B1 <test>","binding":"ACCOUNT_ENV_ONE","service_id":"one",
+        {"id":"technical-preview-b1","name":"B1 <test>","binding":"ACCOUNT_ENV_ONE","service_id":"one",
         "lifecycle_version":2,"expires_at_unix":600,"status":"active",
         "members":{"alex":"maintainer","sam":"reader"}},
         {"id":"production","name":"Online","binding":"ACCOUNT_ENV_TWO","service_id":"two",
@@ -113,9 +113,10 @@ fn filter_before_render_and_never_default_to_a_site() {
         "/accounts/admin?environment=b1",
         "/accounts/admin/environments/unknown",
         "/accounts/admin/environments/B1",
-        "/accounts/admin/environments/%621",
-        "/accounts/admin/environments/b1/../production",
-        "/accounts/admin/environments/b1?environment=b1",
+        "/accounts/admin/environments/b1",
+        "/accounts/admin/environments/technical-preview-%621",
+        "/accounts/admin/environments/technical-preview-b1/../production",
+        "/accounts/admin/environments/technical-preview-b1?environment=production",
     ] {
         assert_eq!(get(&sites, "sam", path).err(), Some(NOT_FOUND));
     }
@@ -191,6 +192,7 @@ fn invalid_registry_or_stale_revision_fails_closed() {
         ("binding", json!("https://other.example.test")),
         ("url", json!("other")),
         ("id", json!("production")),
+        ("id", json!("b1")),
         ("id", json!("b/1")),
         ("lifecycle_version", json!(0)),
         ("members", json!({"alex":"platform_admin"})),
@@ -256,7 +258,7 @@ fn same_reference_switches_without_retaining_previous_rows() {
         (
             B1,
             "ACCOUNT_ENV_ONE",
-            "b1",
+            "technical-preview-b1",
             "Test account",
             "Online account",
         ),
@@ -270,7 +272,7 @@ fn same_reference_switches_without_retaining_previous_rows() {
         (
             B1,
             "ACCOUNT_ENV_ONE",
-            "b1",
+            "technical-preview-b1",
             "Test account",
             "Online account",
         ),
@@ -318,8 +320,10 @@ fn reject_wrong_empty_mixed_late_or_revoked_results() {
         &empty,
         201
     ));
-    let mixed =
-        DirectorySnapshot::from_entries(1, vec![row("b1", "one"), row("production", "two")]);
+    let mixed = DirectorySnapshot::from_entries(
+        1,
+        vec![row("technical-preview-b1", "one"), row("production", "two")],
+    );
     assert!(!check(&sites, &reply, &mixed, 201));
     assert!(!check(
         &sites,

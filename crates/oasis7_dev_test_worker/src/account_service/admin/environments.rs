@@ -71,6 +71,7 @@ pub(in crate::account_service) struct Catalog(Registry);
 
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
+        && id != "b1" // Display shorthand only. The existing site is technical-preview-b1.
         && id.len() <= 64
         && !id.starts_with('-')
         && !id.ends_with('-')
