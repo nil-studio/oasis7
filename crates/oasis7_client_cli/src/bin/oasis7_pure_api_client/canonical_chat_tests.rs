@@ -6,9 +6,9 @@ use std::io::Read;
 use std::net::TcpListener;
 #[path = "canonical_chat_fixture.rs"]
 mod fixture;
-use fixture::world_fixture;
 #[cfg(unix)]
-use fixture::{canonical_fixture, private_state_dir};
+use fixture::private_state_dir;
+use fixture::world_fixture;
 
 #[test]
 fn owner_context_and_response_reject_foreign_stale_and_changed_authority() {
@@ -170,28 +170,6 @@ fn canonical_outcomes_require_original_nonce_and_request_agent() {
 
 #[cfg(unix)]
 #[test]
-fn canonical_chat_uses_existing_session_and_actual_signed_world_service() {
-    canonical_fixture(false, None);
-}
-#[cfg(unix)]
-#[test]
-fn canonical_chat_accepts_uppercase_owner_key_in_signed_workflow() {
-    canonical_fixture(false, Some("uppercase"));
-}
-#[cfg(unix)]
-#[test]
-fn canonical_chat_accepts_whitespace_owner_key_in_signed_workflow() {
-    canonical_fixture(false, Some("whitespace"));
-}
-
-#[cfg(unix)]
-#[test]
-fn canonical_timeout_recovers_original_request_on_new_connection() {
-    canonical_fixture(true, None);
-}
-
-#[cfg(unix)]
-#[test]
 fn pending_artifact_is_private_bounded_and_rejects_symlink_or_unknown_fields() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let (_, private, world, _) = world_fixture();
@@ -332,23 +310,6 @@ fn canonical_owner_key_still_rejects_malformed_and_foreign_keys() {
             "key={key}"
         );
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn canonical_committed_request_survives_followup_failure() {
-    canonical_fixture(false, Some("post_commit_failure"));
-}
-
-#[cfg(unix)]
-#[test]
-fn canonical_committed_request_survives_output_write_failure() {
-    canonical_fixture(false, Some("write_failure"));
-}
-#[cfg(unix)]
-#[test]
-fn canonical_committed_request_survives_output_flush_failure() {
-    canonical_fixture(false, Some("flush_failure"));
 }
 
 #[cfg(unix)]

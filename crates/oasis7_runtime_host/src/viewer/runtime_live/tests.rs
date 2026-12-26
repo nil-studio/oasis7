@@ -86,6 +86,9 @@ mod prompt_control_write_intent;
 mod provider_continuation_drains;
 #[cfg(feature = "test_tier_full")]
 mod provider_settings;
+#[cfg(unix)]
+#[path = "tests/pure_api_canonical_chat_interop.rs"]
+mod pure_api_canonical_chat_interop;
 #[path = "tests/runtime_live_core.rs"]
 mod runtime_live_core;
 #[cfg(feature = "test_tier_full")]
