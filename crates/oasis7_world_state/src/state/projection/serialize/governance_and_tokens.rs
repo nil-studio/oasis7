@@ -428,7 +428,10 @@ pub(super) fn serialize_governance_and_tokens<T: SerializeStruct>(
                 .unwrap_or(state.next_module_market_sale_id),
         )?;
     }
-    output.serialize_field("main_token_config", &state.main_token_config)?;
+    output.serialize_field(
+        "main_token_config",
+        &DecimalMainTokenConfigView::from(&state.main_token_config),
+    )?;
     if let Some(tokens) = tick_claim_tokens {
         tokens.serialize_balances(state, output)?;
     } else if let Some(overlay) = world_rule_overlay.filter(|o| o.claim.is_none()) {
@@ -564,4 +567,34 @@ pub(super) fn serialize_governance_and_tokens<T: SerializeStruct>(
     )?;
     governance::serialize_fields(output, state, restricted, governance_registry_overlay)?;
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct DecimalMainTokenConfigView<'a> {
+    symbol: &'a str,
+    decimals: u8,
+    initial_supply: oasis7_agent_api::decimal_u128_wire::DecimalU128Wire,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::option")]
+    max_supply: Option<u128>,
+    inflation_policy: &'a oasis7_agent_api::world_action::MainTokenInflationPolicy,
+    issuance_split: &'a oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy,
+    burn_policy: &'a oasis7_agent_api::world_action::MainTokenBurnPolicy,
+}
+
+impl<'a> From<&'a oasis7_agent_api::world_action::MainTokenConfig>
+    for DecimalMainTokenConfigView<'a>
+{
+    fn from(config: &'a oasis7_agent_api::world_action::MainTokenConfig) -> Self {
+        Self {
+            symbol: &config.symbol,
+            decimals: config.decimals,
+            initial_supply: oasis7_agent_api::decimal_u128_wire::DecimalU128Wire(u128::from(
+                config.initial_supply,
+            )),
+            max_supply: config.max_supply.map(u128::from),
+            inflation_policy: &config.inflation_policy,
+            issuance_split: &config.issuance_split,
+            burn_policy: &config.burn_policy,
+        }
+    }
 }

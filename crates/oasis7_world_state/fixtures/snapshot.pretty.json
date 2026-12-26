@@ -737,7 +737,7 @@
     "main_token_config": {
       "symbol": "OC",
       "decimals": 9,
-      "initial_supply": 0,
+      "initial_supply": "0",
       "max_supply": null,
       "inflation_policy": {
         "base_rate_bps": 400,
@@ -1047,7 +1047,7 @@
           "tick": 1,
           "parent_hash": "genesis",
           "events_hash": "c3eb003d281b6211df4c8ae78cdbf88d66cc4352ec3bad89e8ec64718356605d",
-          "state_root": "1831d5d8ff66750a4c4258283238a41af31d571d07f4058e93f78626b6818e0c",
+          "state_root": "01977687ac26bebb41032f373b65777232f63cfad837c19c343ada8c131ca2ce",
           "executor_version": "0.1.0",
           "randomness_seed": "5feb791908be2ec9006e16efe7a74cdcf71dae2a42d8998b30f11aefa4c9eb9e"
         },
@@ -1070,17 +1070,17 @@
         "execution_digest": {
           "action_batch_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
           "domain_events_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-          "state_projection_hash": "1831d5d8ff66750a4c4258283238a41af31d571d07f4058e93f78626b6818e0c"
+          "state_projection_hash": "01977687ac26bebb41032f373b65777232f63cfad837c19c343ada8c131ca2ce"
         }
       },
       "certificate": {
-        "block_hash": "1a21ffb7cef7184b8f6576fe12a034abfc3b8c3359a5d0f4c9fa8e9ac8c575c8",
+        "block_hash": "1dbb2852dff7001dd03482338cd18d0bd8b164313613704d4611d47cbfd0bccc",
         "consensus_height": 1,
         "threshold": 1,
         "authority_source": "builtin.module.release.signer",
         "submission_role": "authority",
         "signatures": {
-          "builtin.module.release.signer": "sha256:6e2b7e8db2ff912bee43d5ab09fa51975387dd63b9bec4781a7d2e09742d0886"
+          "builtin.module.release.signer": "sha256:ee891049b763702ca0a8824cc86439c9d2464415ec5f02708f965cb69bc86e0e"
         }
       }
     },
@@ -1090,11 +1090,11 @@
           "schema_version": 1,
           "epoch": 0,
           "tick": 2,
-          "parent_hash": "1a21ffb7cef7184b8f6576fe12a034abfc3b8c3359a5d0f4c9fa8e9ac8c575c8",
+          "parent_hash": "1dbb2852dff7001dd03482338cd18d0bd8b164313613704d4611d47cbfd0bccc",
           "events_hash": "441315a4318c214ec6e5b2f9be9b621295ca1a4e4d1a244634a300fb6d1d6a65",
-          "state_root": "243545f67e7a82c3904fd0d09ab481134111f7a16c403ad2348707a291aab209",
+          "state_root": "cab2b30b928d595adc5cd180423331ee2f89fa2486148ddca2d5a7817cc068f2",
           "executor_version": "0.1.0",
-          "randomness_seed": "4ff979c69dc4e7348813dd85e1b93cd7659d4a9ae52c8f4fc6dbe9df43e74716"
+          "randomness_seed": "72dbf320543c6454a3adb08b988f1f8527e58b5c22be0fdd4bf0aa4018ab5bef"
         },
         "ordered_action_ids": [
           1
@@ -1106,17 +1106,17 @@
         "execution_digest": {
           "action_batch_hash": "080a9ed428559ef602668b4c00f114f1a11c3f6b02a435f0bdc154578e4d7f22",
           "domain_events_hash": "441315a4318c214ec6e5b2f9be9b621295ca1a4e4d1a244634a300fb6d1d6a65",
-          "state_projection_hash": "243545f67e7a82c3904fd0d09ab481134111f7a16c403ad2348707a291aab209"
+          "state_projection_hash": "cab2b30b928d595adc5cd180423331ee2f89fa2486148ddca2d5a7817cc068f2"
         }
       },
       "certificate": {
-        "block_hash": "02cde599df21cb8e53c9cc0b49143746703efaea0fb4eb709ef79701aa5a565a",
+        "block_hash": "be1a0304529bd684bd72f74cc32e8cb820b0703794f9e00b73e0039bb7f98718",
         "consensus_height": 2,
         "threshold": 1,
         "authority_source": "builtin.module.release.signer",
         "submission_role": "authority",
         "signatures": {
-          "builtin.module.release.signer": "sha256:97c3f6634623f7d29960bb87306d8822d35a174643e95ae123397085d7a3166f"
+          "builtin.module.release.signer": "sha256:9cedbbf5de56f27041758da661155873be6b3f5053075fd2d84f8a26ebe551ce"
         }
       }
     }

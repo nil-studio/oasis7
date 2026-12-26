@@ -313,7 +313,7 @@
         "stake_feedback_gain_bps": 1000,
         "target_stake_ratio_bps": 6000
       },
-      "initial_supply": 0,
+      "initial_supply": "0",
       "issuance_split": {
         "ecosystem_pool_bps": 1500,
         "node_service_reward_bps": 2000,
@@ -462,7 +462,7 @@
         "stake_feedback_gain_bps": 1000,
         "target_stake_ratio_bps": 6000
       },
-      "initial_supply": 0,
+      "initial_supply": "0",
       "issuance_split": {
         "ecosystem_pool_bps": 1500,
         "node_service_reward_bps": 2000,
@@ -612,7 +612,7 @@
         "stake_feedback_gain_bps": 1000,
         "target_stake_ratio_bps": 6000
       },
-      "initial_supply": 0,
+      "initial_supply": "0",
       "issuance_split": {
         "ecosystem_pool_bps": 1500,
         "node_service_reward_bps": 2000,
