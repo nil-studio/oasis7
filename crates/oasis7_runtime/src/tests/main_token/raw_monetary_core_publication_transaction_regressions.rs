@@ -245,7 +245,7 @@ fn monetary_validation_priority_and_late_failures_do_not_mutate() {
     } = &mut issuance
     {
         *issued_amount = 1;
-        *staking_reward_amount = u64::MAX;
+        *staking_reward_amount = u128::MAX;
     }
     assert_error(world, issuance, "epoch split overflow");
 
@@ -513,7 +513,7 @@ fn monetary_events_normalize_material_forms_and_action_matches_raw_projection() 
     let action = Action::TransferMainToken {
         from_account_id: from_account_id.clone(),
         to_account_id: to_account_id.clone(),
-        amount: *amount,
+        amount: (*amount).try_into().unwrap(),
         nonce: *nonce,
         asset_id: asset_id.clone(),
         memo: memo.clone(),

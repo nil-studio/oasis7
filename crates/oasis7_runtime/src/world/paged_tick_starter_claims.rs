@@ -657,7 +657,6 @@ where
         Ok(Some(event))
     }
 
-    #[allow(clippy::useless_conversion)]
     fn prepare_starter_claim(
         &self,
         envelope: &ActionEnvelope,
@@ -688,7 +687,7 @@ where
                                 agent_id: input.agent,
                                 player_id: input.player,
                                 public_key: input.key,
-                                amount: STARTER_OC_CLAIM_AMOUNT.try_into().unwrap_or_default(),
+                                amount: STARTER_OC_CLAIM_AMOUNT,
                                 claimed_at: now,
                                 source_treasury_bucket_id: input.source,
                             },

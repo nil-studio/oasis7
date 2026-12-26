@@ -88,12 +88,11 @@ impl World {
         event
     }
 
-    #[allow(clippy::useless_conversion)]
     fn build_main_token_bridge_distributions_for_settlement(
         &self,
         read: &SettlementRead<'_>,
         report: &EpochSettlementReport,
-    ) -> Result<(u64, Vec<MainTokenNodePointsBridgeDistribution>), String> {
+    ) -> Result<(u128, Vec<MainTokenNodePointsBridgeDistribution>), String> {
         if read.processed(report.epoch_index) {
             return Err(format!(
                 "main token bridge already processed for epoch={}",
@@ -126,11 +125,8 @@ impl World {
             .iter()
             .try_fold(0u64, |n, row| n.checked_add(row.awarded_points))
             .ok_or("bridge awarded points overflow")?;
-        let bridge_budget_wire = bridge_budget
-            .try_into()
-            .map_err(|_| "main token bridge budget overflow".to_string())?;
         let (total_amount, raw_distributions) =
-            distribute_main_token_bridge_budget(bridge_budget_wire, eligible.as_slice());
+            distribute_main_token_bridge_budget(bridge_budget, eligible.as_slice());
         let mut distributions = Vec::with_capacity(raw_distributions.len());
         for item in raw_distributions {
             let account_id = self.resolve_main_token_bridge_account_id_for_node(&item.node_id)?;
@@ -346,22 +342,18 @@ impl MonetaryEvaluator<'_> {
             ));
         }
 
-        let initial_supply = self.read.base.main_token_config.initial_supply;
+        let initial_supply = into_u128(self.read.base.main_token_config.initial_supply);
         if initial_supply == 0 {
             return Err("main token initial_supply must be > 0".to_string());
         }
 
         let mut allocations = Vec::with_capacity(plans.len());
-        let mut distributed = 0_u64;
+        let mut distributed = 0_u128;
         for plan in plans {
-            let allocated_u128 =
-                (u128::from(initial_supply) * u128::from(plan.ratio_bps)) / u128::from(10_000_u32);
-            let allocated_amount = u64::try_from(allocated_u128).map_err(|_| {
-                format!(
-                    "allocated amount overflow: bucket={} amount={allocated_u128}",
-                    plan.bucket_id
-                )
-            })?;
+            let allocated_amount = initial_supply
+                .checked_mul(u128::from(plan.ratio_bps))
+                .ok_or_else(|| format!("allocated amount overflow: bucket={}", plan.bucket_id))?
+                / u128::from(10_000_u32);
             distributed = distributed
                 .checked_add(allocated_amount)
                 .ok_or_else(|| "distributed allocation overflow".to_string())?;
@@ -433,7 +425,7 @@ impl MonetaryEvaluator<'_> {
         };
 
         let event = DomainEvent::MainTokenGenesisInitialized {
-            total_supply: self.read.base.main_token_config.initial_supply,
+            total_supply: into_u128(self.read.base.main_token_config.initial_supply),
             allocations: resolved_allocations,
         };
         if let Err(err) = self.validate(&event) {
@@ -591,12 +583,11 @@ impl MonetaryEvaluator<'_> {
             .map_err(|_| format!("effective inflation rate out of range: {clamped}"))
     }
 
-    #[allow(clippy::useless_conversion)]
     fn resolve_main_token_epoch_issued_amount(
         &self,
         config: &MainTokenConfig,
         inflation_rate_bps: u32,
-    ) -> Result<u64, String> {
+    ) -> Result<u128, String> {
         let supply = self.read.supply;
         let policy = &config.inflation_policy;
         if policy.epochs_per_year == 0 {
@@ -629,16 +620,14 @@ impl MonetaryEvaluator<'_> {
             let remaining = max_supply.saturating_sub(supply.total_supply);
             issued = issued.min(remaining);
         }
-        issued.try_into().map_err(|_| {
-            "main token issuance amount conversion overflow while converting to u64".to_string()
-        })
+        Ok(issued)
     }
 
     fn resolve_main_token_epoch_split_amounts(
         &self,
         config: &MainTokenConfig,
-        issued_amount: u64,
-    ) -> Result<(u64, u64, u64, u64), String> {
+        issued_amount: u128,
+    ) -> Result<(u128, u128, u128, u128), String> {
         let split = &config.issuance_split;
         let split_sum = u64::from(split.staking_reward_bps)
             .saturating_add(u64::from(split.node_service_reward_bps))
@@ -652,14 +641,14 @@ impl MonetaryEvaluator<'_> {
         }
 
         let staking_reward_amount = issued_amount
-            .saturating_mul(u64::from(split.staking_reward_bps))
-            / u64::from(MAIN_TOKEN_BPS_DENOMINATOR);
+            .saturating_mul(u128::from(split.staking_reward_bps))
+            / u128::from(MAIN_TOKEN_BPS_DENOMINATOR);
         let node_service_reward_amount = issued_amount
-            .saturating_mul(u64::from(split.node_service_reward_bps))
-            / u64::from(MAIN_TOKEN_BPS_DENOMINATOR);
+            .saturating_mul(u128::from(split.node_service_reward_bps))
+            / u128::from(MAIN_TOKEN_BPS_DENOMINATOR);
         let ecosystem_pool_amount = issued_amount
-            .saturating_mul(u64::from(split.ecosystem_pool_bps))
-            / u64::from(MAIN_TOKEN_BPS_DENOMINATOR);
+            .saturating_mul(u128::from(split.ecosystem_pool_bps))
+            / u128::from(MAIN_TOKEN_BPS_DENOMINATOR);
         let distributed = staking_reward_amount
             .checked_add(node_service_reward_amount)
             .and_then(|value| value.checked_add(ecosystem_pool_amount))
@@ -818,8 +807,9 @@ impl MonetaryEvaluator<'_> {
                 },
             };
         }
+        let amount = into_u128(amount);
         let burn_amount =
-            amount.saturating_mul(u64::from(burn_bps)) / u64::from(MAIN_TOKEN_BPS_DENOMINATOR);
+            amount.saturating_mul(u128::from(burn_bps)) / u128::from(MAIN_TOKEN_BPS_DENOMINATOR);
         let treasury_amount = amount.saturating_sub(burn_amount);
 
         let event = DomainEvent::MainTokenFeeSettled {
@@ -901,7 +891,7 @@ impl MonetaryEvaluator<'_> {
         let event = DomainEvent::MainTokenTransferred {
             from_account_id: from_account_id.to_string(),
             to_account_id: to_account_id.to_string(),
-            amount,
+            amount: into_u128(amount),
             nonce,
             asset_id: asset_id.map(ToOwned::to_owned),
             memo: memo.map(ToOwned::to_owned),
@@ -979,7 +969,7 @@ impl MonetaryEvaluator<'_> {
             funding_id: funding_id.to_string(),
             funder_account_id: funder_account_id.to_string(),
             target_bucket_id: target_bucket_id.to_string(),
-            amount,
+            amount: into_u128(amount),
             nonce,
             memo: memo.map(ToOwned::to_owned),
         };
@@ -1000,9 +990,9 @@ fn into_u128<T: Into<u128>>(v: T) -> u128 {
 }
 
 fn distribute_main_token_bridge_budget(
-    total_budget: u64,
+    total_budget: u128,
     settlements: &[NodeSettlement],
-) -> (u64, Vec<MainTokenNodePointsBridgeDistribution>) {
+) -> (u128, Vec<MainTokenNodePointsBridgeDistribution>) {
     if total_budget == 0 || settlements.is_empty() {
         return (0, Vec::new());
     }
@@ -1014,13 +1004,13 @@ fn distribute_main_token_bridge_budget(
         return (0, Vec::new());
     }
 
+    let total_points_u128 = u128::from(total_points);
     let mut distributions = Vec::with_capacity(settlements.len());
-    let mut distributed = 0_u64;
+    let mut distributed = 0_u128;
     for settlement in settlements {
-        let amount_u128 = u128::from(total_budget)
-            .saturating_mul(u128::from(settlement.awarded_points))
-            / u128::from(total_points);
-        let amount = u64::try_from(amount_u128).unwrap_or(u64::MAX);
+        let points_u128 = u128::from(settlement.awarded_points);
+        let amount = (total_budget / total_points_u128).saturating_mul(points_u128)
+            + ((total_budget % total_points_u128) * points_u128) / total_points_u128;
         distributed = distributed.saturating_add(amount);
         distributions.push((
             settlement.awarded_points,

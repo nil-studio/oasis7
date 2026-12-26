@@ -82,7 +82,7 @@ fn reclaim(bucket: &str) -> DomainEvent {
     }
 }
 
-fn release(bucket: Option<&str>, restricted: u64, liquid: u64) -> DomainEvent {
+fn release(bucket: Option<&str>, restricted: u128, liquid: u128) -> DomainEvent {
     DomainEvent::AgentClaimReleased {
         claimer_agent_id: ACTOR.into(),
         target_agent_id: TARGET.into(),

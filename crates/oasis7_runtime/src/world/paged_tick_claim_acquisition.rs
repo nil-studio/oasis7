@@ -224,7 +224,6 @@ fn rejection<C: FnMut() -> bool>(
     )?)
 }
 
-#[allow(clippy::useless_conversion)]
 fn acquire_body<C: FnMut() -> bool>(
     decision: &ClaimAcquisition<'_>,
     epoch: u64,
@@ -243,32 +242,12 @@ fn acquire_body<C: FnMut() -> bool>(
             activation_fee_burn_amount: quote.activation_fee_burn_amount,
             activation_fee_treasury_amount: quote.activation_fee_treasury_amount,
             claim_bond_amount: quote.claim_bond_amount,
-            upfront_restricted_spent_amount: decision
-                .funding
-                .upfront
-                .restricted_amount
-                .try_into()
-                .unwrap_or_default(),
-            upfront_liquid_spent_amount: decision
-                .funding
-                .upfront
-                .liquid_amount
-                .try_into()
-                .unwrap_or_default(),
-            auto_issued_restricted_amount: decision.auto_restricted.try_into().unwrap_or_default(),
+            upfront_restricted_spent_amount: decision.funding.upfront.restricted_amount,
+            upfront_liquid_spent_amount: decision.funding.upfront.liquid_amount,
+            auto_issued_restricted_amount: decision.auto_restricted,
             auto_issued_restricted_source_treasury_bucket_id: decision.restricted_source(),
-            claim_bond_locked_restricted_amount: decision
-                .funding
-                .claim_bond
-                .restricted_amount
-                .try_into()
-                .unwrap_or_default(),
-            claim_bond_locked_liquid_amount: decision
-                .funding
-                .claim_bond
-                .liquid_amount
-                .try_into()
-                .unwrap_or_default(),
+            claim_bond_locked_restricted_amount: decision.funding.claim_bond.restricted_amount,
+            claim_bond_locked_liquid_amount: decision.funding.claim_bond.liquid_amount,
             upkeep_per_epoch: quote.upkeep_per_epoch,
             claimed_at_epoch: epoch,
             upkeep_paid_through_epoch: epoch,

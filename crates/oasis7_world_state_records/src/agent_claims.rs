@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-pub const AGENT_CLAIM_BASE_ACTIVATION_FEE_AMOUNT: u64 = 100;
-pub const AGENT_CLAIM_BASE_BOND_AMOUNT: u64 = 200;
-pub const AGENT_CLAIM_BASE_UPKEEP_PER_EPOCH: u64 = 25;
+pub const AGENT_CLAIM_BASE_ACTIVATION_FEE_AMOUNT: u128 = 100;
+pub const AGENT_CLAIM_BASE_BOND_AMOUNT: u128 = 200;
+pub const AGENT_CLAIM_BASE_UPKEEP_PER_EPOCH: u128 = 25;
 pub const AGENT_CLAIM_ACTIVATION_FEE_BURN_BPS: u16 = 5_000;
 pub const AGENT_CLAIM_RELEASE_COOLDOWN_EPOCHS: u64 = 3;
 pub const AGENT_CLAIM_GRACE_EPOCHS: u64 = 2;
@@ -12,18 +12,23 @@ pub const AGENT_CLAIM_FORCED_RECLAIM_PENALTY_BPS: u16 = 2_000;
 pub const AGENT_CLAIM_TIER1_MIN_REPUTATION_SCORE: i64 = 10;
 pub const AGENT_CLAIM_TIER2_MIN_REPUTATION_SCORE: i64 = 25;
 
-const SLOT_MULTIPLIER_DENOMINATOR: u64 = 10;
+const SLOT_MULTIPLIER_DENOMINATOR: u128 = 10;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentClaimCostQuote {
     pub reputation_tier: u8,
     pub claim_cap: u8,
     pub slot_index: u8,
-    pub activation_fee_amount: u64,
-    pub activation_fee_burn_amount: u64,
-    pub activation_fee_treasury_amount: u64,
-    pub claim_bond_amount: u64,
-    pub upkeep_per_epoch: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub activation_fee_amount: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub activation_fee_burn_amount: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub activation_fee_treasury_amount: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub claim_bond_amount: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub upkeep_per_epoch: u128,
     pub release_cooldown_epochs: u64,
     pub grace_epochs: u64,
     pub idle_warning_epochs: u64,
@@ -41,9 +46,10 @@ impl AgentClaimCostQuote {
         liveops_pool_balance: impl Into<u128>,
         has_active_restricted_grant: bool,
     ) -> u128 {
-        let total_upfront_amount = u128::from(self.activation_fee_amount)
-            .saturating_add(u128::from(self.claim_bond_amount))
-            .saturating_add(u128::from(self.upkeep_per_epoch));
+        let total_upfront_amount = self
+            .activation_fee_amount
+            .saturating_add(self.claim_bond_amount)
+            .saturating_add(self.upkeep_per_epoch);
         auto_restricted_starter_claim_amount(
             self.slot_index,
             liquid_balance.into(),
@@ -110,7 +116,7 @@ pub fn agent_claim_quote(
     let upkeep_per_epoch =
         scale_amount_ceil(AGENT_CLAIM_BASE_UPKEEP_PER_EPOCH, multiplier_numerator)?;
     let activation_fee_burn_amount = activation_fee_amount
-        .saturating_mul(u64::from(AGENT_CLAIM_ACTIVATION_FEE_BURN_BPS))
+        .saturating_mul(u128::from(AGENT_CLAIM_ACTIVATION_FEE_BURN_BPS))
         / 10_000;
     let activation_fee_treasury_amount = activation_fee_amount
         .checked_sub(activation_fee_burn_amount)
@@ -133,7 +139,7 @@ pub fn agent_claim_quote(
     })
 }
 
-fn slot_multiplier_numerator(slot_index: u8) -> Result<u64, String> {
+fn slot_multiplier_numerator(slot_index: u8) -> Result<u128, String> {
     match slot_index {
         1 => Ok(10),
         2 => Ok(15),
@@ -142,7 +148,7 @@ fn slot_multiplier_numerator(slot_index: u8) -> Result<u64, String> {
     }
 }
 
-fn scale_amount_ceil(base: u64, multiplier_numerator: u64) -> Result<u64, String> {
+fn scale_amount_ceil(base: u128, multiplier_numerator: u128) -> Result<u128, String> {
     let scaled = base
         .checked_mul(multiplier_numerator)
         .ok_or_else(|| format!("agent claim amount overflow: base={base}"))?;

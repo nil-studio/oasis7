@@ -55,7 +55,6 @@ fn read(state: &WorldState) -> ClaimMonetaryRead<'_> {
     }
 }
 
-#[allow(clippy::useless_conversion)]
 fn acquired(state: &WorldState, version: u8) -> DomainEvent {
     let quote = agent_claim_quote(0, 0).unwrap();
     let read = read(state);
@@ -68,9 +67,9 @@ fn acquired(state: &WorldState, version: u8) -> DomainEvent {
         quote.slot_index,
         liquid,
         restricted + auto,
-        into_u128(quote.activation_fee_amount),
-        into_u128(quote.claim_bond_amount),
-        into_u128(quote.upkeep_per_epoch),
+        quote.activation_fee_amount,
+        quote.claim_bond_amount,
+        quote.upkeep_per_epoch,
     )
     .unwrap();
     DomainEvent::AgentClaimed {
@@ -83,18 +82,14 @@ fn acquired(state: &WorldState, version: u8) -> DomainEvent {
         activation_fee_burn_amount: quote.activation_fee_burn_amount,
         activation_fee_treasury_amount: quote.activation_fee_treasury_amount,
         claim_bond_amount: quote.claim_bond_amount,
-        upfront_restricted_spent_amount: funding.upfront.restricted_amount.try_into().unwrap(),
-        upfront_liquid_spent_amount: funding.upfront.liquid_amount.try_into().unwrap(),
-        auto_issued_restricted_amount: auto.try_into().unwrap(),
+        upfront_restricted_spent_amount: funding.upfront.restricted_amount,
+        upfront_liquid_spent_amount: funding.upfront.liquid_amount,
+        auto_issued_restricted_amount: auto,
         auto_issued_restricted_source_treasury_bucket_id: (auto > 0
             && funding.claim_bond.restricted_amount > 0)
             .then(|| LIVEOPS.into()),
-        claim_bond_locked_restricted_amount: funding
-            .claim_bond
-            .restricted_amount
-            .try_into()
-            .unwrap(),
-        claim_bond_locked_liquid_amount: funding.claim_bond.liquid_amount.try_into().unwrap(),
+        claim_bond_locked_restricted_amount: funding.claim_bond.restricted_amount,
+        claim_bond_locked_liquid_amount: funding.claim_bond.liquid_amount,
         upkeep_per_epoch: quote.upkeep_per_epoch,
         claimed_at_epoch: 5,
         upkeep_paid_through_epoch: 5,

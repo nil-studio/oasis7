@@ -2986,7 +2986,7 @@
       "name": "data",
       "value": {
         "main_token_bridge_distributions": [],
-        "main_token_bridge_total_amount": 0,
+        "main_token_bridge_total_amount": "0",
         "minted_records": [],
         "report": {
           "distributed_points": 0,
@@ -3037,7 +3037,7 @@
     {
       "op": "field",
       "name": "main_token_bridge_total_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3073,7 +3073,7 @@
       "name": "data",
       "value": {
         "allocations": [],
-        "total_supply": 0
+        "total_supply": "0"
       }
     },
     {
@@ -3084,7 +3084,7 @@
     {
       "op": "field",
       "name": "total_supply",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3119,7 +3119,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "beneficiary": "",
         "bucket_id": "",
         "nonce": 0
@@ -3143,7 +3143,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3178,7 +3178,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "from_account_id": "",
         "nonce": 0,
         "to_account_id": ""
@@ -3202,7 +3202,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3245,13 +3245,13 @@
       "op": "field",
       "name": "data",
       "value": {
-        "ecosystem_pool_amount": 0,
+        "ecosystem_pool_amount": "0",
         "epoch_index": 0,
         "inflation_rate_bps": 0,
-        "issued_amount": 0,
-        "node_service_reward_amount": 0,
-        "security_reserve_amount": 0,
-        "staking_reward_amount": 0
+        "issued_amount": "0",
+        "node_service_reward_amount": "0",
+        "security_reserve_amount": "0",
+        "staking_reward_amount": "0"
       }
     },
     {
@@ -3272,27 +3272,27 @@
     {
       "op": "field",
       "name": "issued_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "staking_reward_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "node_service_reward_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "ecosystem_pool_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "security_reserve_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "struct_end"
@@ -3322,10 +3322,10 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
-        "burn_amount": 0,
+        "amount": "0",
+        "burn_amount": "0",
         "fee_kind": "gas_base_fee",
-        "treasury_amount": 0
+        "treasury_amount": "0"
       }
     },
     {
@@ -3341,17 +3341,17 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "burn_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "treasury_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "struct_end"
@@ -3486,7 +3486,7 @@
         "distribution_id": "",
         "distributions": [],
         "proposal_id": 0,
-        "total_amount": 0
+        "total_amount": "0"
       }
     },
     {
@@ -3512,7 +3512,7 @@
     {
       "op": "field",
       "name": "total_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3547,7 +3547,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "controller_account_id": "",
         "source_treasury_bucket_id": "",
         "target_treasury_bucket_id": "",
@@ -3583,7 +3583,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3618,7 +3618,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "beneficiary_account_id": "",
         "expires_at_epoch": 0,
         "issuance_reason": "",
@@ -3651,7 +3651,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3703,10 +3703,10 @@
       "value": {
         "beneficiary_account_id": "",
         "configured_expires_at_epoch": 0,
-        "expired_amount": 0,
+        "expired_amount": "0",
         "expired_at_epoch": 0,
         "issuance_reason": "",
-        "issued_amount": 0,
+        "issued_amount": "0",
         "issued_at_epoch": 0,
         "issuer_id": "",
         "source_treasury_bucket_id": "",
@@ -3746,12 +3746,12 @@
     {
       "op": "field",
       "name": "issued_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "expired_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3799,11 +3799,11 @@
         "beneficiary_account_id": "",
         "configured_expires_at_epoch": 0,
         "issuance_reason": "",
-        "issued_amount": 0,
+        "issued_amount": "0",
         "issued_at_epoch": 0,
         "issuer_id": "",
         "revoke_reason": "",
-        "revoked_amount": 0,
+        "revoked_amount": "0",
         "revoked_at_epoch": 0,
         "source_treasury_bucket_id": "",
         "spend_scope": ""
@@ -3842,12 +3842,12 @@
     {
       "op": "field",
       "name": "issued_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "revoked_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3898,7 +3898,7 @@
       "name": "data",
       "value": {
         "agent_id": "",
-        "amount": 0,
+        "amount": "0",
         "claimed_at": 0,
         "player_id": ""
       }
@@ -3925,7 +3925,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3964,13 +3964,13 @@
       "op": "field",
       "name": "data",
       "value": {
-        "activation_fee_amount": 0,
-        "activation_fee_burn_amount": 0,
-        "activation_fee_treasury_amount": 0,
-        "auto_issued_restricted_amount": 0,
-        "claim_bond_amount": 0,
-        "claim_bond_locked_liquid_amount": 0,
-        "claim_bond_locked_restricted_amount": 0,
+        "activation_fee_amount": "0",
+        "activation_fee_burn_amount": "0",
+        "activation_fee_treasury_amount": "0",
+        "auto_issued_restricted_amount": "0",
+        "claim_bond_amount": "0",
+        "claim_bond_locked_liquid_amount": "0",
+        "claim_bond_locked_restricted_amount": "0",
         "claimed_at_epoch": 0,
         "claimer_agent_id": "",
         "forced_idle_reclaim_epochs": 0,
@@ -3981,10 +3981,10 @@
         "reputation_tier": 0,
         "slot_index": 0,
         "target_agent_id": "",
-        "upfront_liquid_spent_amount": 0,
-        "upfront_restricted_spent_amount": 0,
+        "upfront_liquid_spent_amount": "0",
+        "upfront_restricted_spent_amount": "0",
         "upkeep_paid_through_epoch": 0,
-        "upkeep_per_epoch": 0
+        "upkeep_per_epoch": "0"
       }
     },
     {
@@ -4019,37 +4019,37 @@
     {
       "op": "field",
       "name": "activation_fee_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "activation_fee_burn_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "activation_fee_treasury_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "claim_bond_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "upfront_restricted_spent_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "upfront_liquid_spent_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "auto_issued_restricted_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "skip_field",
@@ -4058,17 +4058,17 @@
     {
       "op": "field",
       "name": "claim_bond_locked_restricted_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "claim_bond_locked_liquid_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "upkeep_per_epoch",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -4192,11 +4192,11 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "charged_epochs": 0,
         "claimer_agent_id": "",
-        "liquid_spent_amount": 0,
-        "restricted_spent_amount": 0,
+        "liquid_spent_amount": "0",
+        "restricted_spent_amount": "0",
         "settled_at_epoch": 0,
         "target_agent_id": "",
         "upkeep_paid_through_epoch": 0
@@ -4234,17 +4234,17 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "restricted_spent_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "liquid_spent_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -4283,7 +4283,7 @@
         "delinquent_since_epoch": 0,
         "grace_deadline_epoch": 0,
         "target_agent_id": "",
-        "upkeep_arrears_amount": 0
+        "upkeep_arrears_amount": "0"
       }
     },
     {
@@ -4314,7 +4314,7 @@
     {
       "op": "field",
       "name": "upkeep_arrears_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "struct_end"
@@ -4404,9 +4404,9 @@
       "name": "data",
       "value": {
         "claimer_agent_id": "",
-        "refunded_bond_amount": 0,
-        "refunded_bond_liquid_amount": 0,
-        "refunded_bond_restricted_amount": 0,
+        "refunded_bond_amount": "0",
+        "refunded_bond_liquid_amount": "0",
+        "refunded_bond_restricted_amount": "0",
         "refunded_bond_restricted_sink": "beneficiary_restricted_balance",
         "refunded_bond_restricted_sink_bucket_id": "",
         "released_at_epoch": 0,
@@ -4436,17 +4436,17 @@
     {
       "op": "field",
       "name": "refunded_bond_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "refunded_bond_restricted_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "refunded_bond_liquid_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -4487,17 +4487,17 @@
       "name": "data",
       "value": {
         "claimer_agent_id": "",
-        "collected_upkeep_amount": 0,
-        "penalty_amount": 0,
+        "collected_upkeep_amount": "0",
+        "penalty_amount": "0",
         "reason": "",
         "reclaimed_at_epoch": 0,
-        "refunded_bond_amount": 0,
-        "refunded_bond_liquid_amount": 0,
-        "refunded_bond_restricted_amount": 0,
+        "refunded_bond_amount": "0",
+        "refunded_bond_liquid_amount": "0",
+        "refunded_bond_restricted_amount": "0",
         "refunded_bond_restricted_sink": "beneficiary_restricted_balance",
         "refunded_bond_restricted_sink_bucket_id": "",
         "target_agent_id": "",
-        "upkeep_arrears_amount": 0
+        "upkeep_arrears_amount": "0"
       }
     },
     {
@@ -4528,32 +4528,32 @@
     {
       "op": "field",
       "name": "upkeep_arrears_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "collected_upkeep_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "penalty_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "refunded_bond_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "refunded_bond_restricted_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "refunded_bond_liquid_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -10662,7 +10662,7 @@
       "name": "data",
       "value": {
         "main_token_bridge_distributions": [],
-        "main_token_bridge_total_amount": 0,
+        "main_token_bridge_total_amount": "0",
         "minted_records": [],
         "report": {
           "distributed_points": 0,
@@ -10713,7 +10713,7 @@
     {
       "op": "field",
       "name": "main_token_bridge_total_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -10749,7 +10749,7 @@
       "name": "data",
       "value": {
         "allocations": [],
-        "total_supply": 0
+        "total_supply": "0"
       }
     },
     {
@@ -10760,7 +10760,7 @@
     {
       "op": "field",
       "name": "total_supply",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -10795,7 +10795,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "beneficiary": "",
         "bucket_id": "",
         "nonce": 0
@@ -10819,7 +10819,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -10854,7 +10854,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "asset_id": "present-MainTokenTransferred-asset_id",
         "from_account_id": "",
         "memo": "present-MainTokenTransferred-memo",
@@ -10880,7 +10880,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -10925,13 +10925,13 @@
       "op": "field",
       "name": "data",
       "value": {
-        "ecosystem_pool_amount": 0,
+        "ecosystem_pool_amount": "0",
         "epoch_index": 0,
         "inflation_rate_bps": 0,
-        "issued_amount": 0,
-        "node_service_reward_amount": 0,
-        "security_reserve_amount": 0,
-        "staking_reward_amount": 0
+        "issued_amount": "0",
+        "node_service_reward_amount": "0",
+        "security_reserve_amount": "0",
+        "staking_reward_amount": "0"
       }
     },
     {
@@ -10952,27 +10952,27 @@
     {
       "op": "field",
       "name": "issued_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "staking_reward_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "node_service_reward_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "ecosystem_pool_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "security_reserve_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "struct_end"
@@ -11002,10 +11002,10 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
-        "burn_amount": 0,
+        "amount": "0",
+        "burn_amount": "0",
         "fee_kind": "gas_base_fee",
-        "treasury_amount": 0
+        "treasury_amount": "0"
       }
     },
     {
@@ -11021,17 +11021,17 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "burn_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "treasury_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "struct_end"
@@ -11166,7 +11166,7 @@
         "distribution_id": "",
         "distributions": [],
         "proposal_id": 0,
-        "total_amount": 0
+        "total_amount": "0"
       }
     },
     {
@@ -11192,7 +11192,7 @@
     {
       "op": "field",
       "name": "total_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -11227,7 +11227,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "controller_account_id": "",
         "source_treasury_bucket_id": "",
         "target_treasury_bucket_id": "",
@@ -11263,7 +11263,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -11298,7 +11298,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "beneficiary_account_id": "",
         "expires_at_epoch": 0,
         "issuance_reason": "",
@@ -11331,7 +11331,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -11383,10 +11383,10 @@
       "value": {
         "beneficiary_account_id": "",
         "configured_expires_at_epoch": 0,
-        "expired_amount": 0,
+        "expired_amount": "0",
         "expired_at_epoch": 0,
         "issuance_reason": "",
-        "issued_amount": 0,
+        "issued_amount": "0",
         "issued_at_epoch": 0,
         "issuer_id": "",
         "source_treasury_bucket_id": "",
@@ -11426,12 +11426,12 @@
     {
       "op": "field",
       "name": "issued_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "expired_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -11479,11 +11479,11 @@
         "beneficiary_account_id": "",
         "configured_expires_at_epoch": 0,
         "issuance_reason": "",
-        "issued_amount": 0,
+        "issued_amount": "0",
         "issued_at_epoch": 0,
         "issuer_id": "",
         "revoke_reason": "",
-        "revoked_amount": 0,
+        "revoked_amount": "0",
         "revoked_at_epoch": 0,
         "source_treasury_bucket_id": "",
         "spend_scope": ""
@@ -11522,12 +11522,12 @@
     {
       "op": "field",
       "name": "issued_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "revoked_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -11578,7 +11578,7 @@
       "name": "data",
       "value": {
         "agent_id": "",
-        "amount": 0,
+        "amount": "0",
         "claimed_at": 0,
         "player_id": "",
         "public_key": "present-StarterOcClaimed-public_key",
@@ -11608,7 +11608,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -11649,14 +11649,14 @@
       "name": "data",
       "value": {
         "acquisition_contract_version": 1,
-        "activation_fee_amount": 0,
-        "activation_fee_burn_amount": 0,
-        "activation_fee_treasury_amount": 0,
-        "auto_issued_restricted_amount": 0,
+        "activation_fee_amount": "0",
+        "activation_fee_burn_amount": "0",
+        "activation_fee_treasury_amount": "0",
+        "auto_issued_restricted_amount": "0",
         "auto_issued_restricted_source_treasury_bucket_id": "present-AgentClaimed-auto_issued_restricted_source_treasury_bucket_id",
-        "claim_bond_amount": 0,
-        "claim_bond_locked_liquid_amount": 0,
-        "claim_bond_locked_restricted_amount": 0,
+        "claim_bond_amount": "0",
+        "claim_bond_locked_liquid_amount": "0",
+        "claim_bond_locked_restricted_amount": "0",
         "claimed_at_epoch": 0,
         "claimer_agent_id": "",
         "forced_idle_reclaim_epochs": 0,
@@ -11667,10 +11667,10 @@
         "reputation_tier": 0,
         "slot_index": 0,
         "target_agent_id": "",
-        "upfront_liquid_spent_amount": 0,
-        "upfront_restricted_spent_amount": 0,
+        "upfront_liquid_spent_amount": "0",
+        "upfront_restricted_spent_amount": "0",
         "upkeep_paid_through_epoch": 0,
-        "upkeep_per_epoch": 0
+        "upkeep_per_epoch": "0"
       }
     },
     {
@@ -11706,37 +11706,37 @@
     {
       "op": "field",
       "name": "activation_fee_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "activation_fee_burn_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "activation_fee_treasury_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "claim_bond_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "upfront_restricted_spent_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "upfront_liquid_spent_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "auto_issued_restricted_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -11746,17 +11746,17 @@
     {
       "op": "field",
       "name": "claim_bond_locked_restricted_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "claim_bond_locked_liquid_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "upkeep_per_epoch",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -11881,11 +11881,11 @@
       "name": "data",
       "value": {
         "activity_contract_version": 1,
-        "amount": 0,
+        "amount": "0",
         "charged_epochs": 0,
         "claimer_agent_id": "",
-        "liquid_spent_amount": 0,
-        "restricted_spent_amount": 0,
+        "liquid_spent_amount": "0",
+        "restricted_spent_amount": "0",
         "settled_at_epoch": 0,
         "target_agent_id": "",
         "upkeep_paid_through_epoch": 0
@@ -11924,17 +11924,17 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "restricted_spent_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "liquid_spent_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -11973,7 +11973,7 @@
         "delinquent_since_epoch": 0,
         "grace_deadline_epoch": 0,
         "target_agent_id": "",
-        "upkeep_arrears_amount": 0
+        "upkeep_arrears_amount": "0"
       }
     },
     {
@@ -12004,7 +12004,7 @@
     {
       "op": "field",
       "name": "upkeep_arrears_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "struct_end"
@@ -12094,9 +12094,9 @@
       "name": "data",
       "value": {
         "claimer_agent_id": "",
-        "refunded_bond_amount": 0,
-        "refunded_bond_liquid_amount": 0,
-        "refunded_bond_restricted_amount": 0,
+        "refunded_bond_amount": "0",
+        "refunded_bond_liquid_amount": "0",
+        "refunded_bond_restricted_amount": "0",
         "refunded_bond_restricted_sink": "beneficiary_restricted_balance",
         "refunded_bond_restricted_sink_bucket_id": "",
         "released_at_epoch": 0,
@@ -12126,17 +12126,17 @@
     {
       "op": "field",
       "name": "refunded_bond_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "refunded_bond_restricted_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "refunded_bond_liquid_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -12177,17 +12177,17 @@
       "name": "data",
       "value": {
         "claimer_agent_id": "",
-        "collected_upkeep_amount": 0,
-        "penalty_amount": 0,
+        "collected_upkeep_amount": "0",
+        "penalty_amount": "0",
         "reason": "",
         "reclaimed_at_epoch": 0,
-        "refunded_bond_amount": 0,
-        "refunded_bond_liquid_amount": 0,
-        "refunded_bond_restricted_amount": 0,
+        "refunded_bond_amount": "0",
+        "refunded_bond_liquid_amount": "0",
+        "refunded_bond_restricted_amount": "0",
         "refunded_bond_restricted_sink": "beneficiary_restricted_balance",
         "refunded_bond_restricted_sink_bucket_id": "",
         "target_agent_id": "",
-        "upkeep_arrears_amount": 0
+        "upkeep_arrears_amount": "0"
       }
     },
     {
@@ -12218,32 +12218,32 @@
     {
       "op": "field",
       "name": "upkeep_arrears_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "collected_upkeep_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "penalty_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "refunded_bond_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "refunded_bond_restricted_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
       "name": "refunded_bond_liquid_amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",

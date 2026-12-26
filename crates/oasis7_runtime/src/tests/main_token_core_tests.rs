@@ -395,7 +395,7 @@ fn main_token_initialize_genesis_action_populates_buckets_and_vested_balances() 
         .main_token_genesis_buckets
         .values()
         .map(|bucket| bucket.allocated_amount)
-        .sum::<u64>();
+        .sum::<u128>();
     assert_eq!(total_allocated, 1_000);
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::MainTokenGenesisInitialized {

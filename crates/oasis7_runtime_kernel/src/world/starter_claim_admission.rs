@@ -179,7 +179,6 @@ impl StarterRead for &WorldState {
     }
 }
 
-#[allow(clippy::useless_conversion)]
 pub fn hot_starter_claim(
     mut state: &WorldState,
     action_id: ActionId,
@@ -192,7 +191,7 @@ pub fn hot_starter_claim(
             agent_id: input.agent.into(),
             player_id: input.player.into(),
             public_key: input.key.map(str::to_owned),
-            amount: STARTER_OC_CLAIM_AMOUNT.try_into().unwrap_or_default(),
+            amount: STARTER_OC_CLAIM_AMOUNT,
             claimed_at: state.time,
             source_treasury_bucket_id: input.source.map(str::to_owned),
         },

@@ -174,17 +174,17 @@ fn reward_asset_settlement_action_bridge_remainder_orders_by_points_then_node_id
     for (epoch, budget, seed, entries, expected_distributions) in [
         (
             23_u64,
-            4_u64,
+            4_u128,
             12_u8,
             vec![settlement("node-a", 1), settlement("node-b", 2)],
-            vec![("node-a", 1_u64), ("node-b", 3_u64)],
+            vec![("node-a", 1_u128), ("node-b", 3_u128)],
         ),
         (
             24_u64,
-            5_u64,
+            5_u128,
             13_u8,
             vec![settlement("node-b", 1), settlement("node-a", 1)],
-            vec![("node-a", 3_u64), ("node-b", 2_u64)],
+            vec![("node-a", 3_u128), ("node-b", 2_u128)],
         ),
     ] {
         let mut world = World::new();

@@ -7,14 +7,16 @@ struct NodePointsSettlementAppliedPayload<'a> {
     signer_node_id: &'a String,
     settlement_hash: &'a String,
     minted_records: &'a Vec<NodeRewardMintRecord>,
-    main_token_bridge_total_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    main_token_bridge_total_amount: &'a u128,
     main_token_bridge_distributions: &'a Vec<MainTokenNodePointsBridgeDistribution>,
 }
 
 #[derive(serde::Serialize)]
 #[serde(rename = "MainTokenGenesisInitialized")]
 struct MainTokenGenesisInitializedPayload<'a> {
-    total_supply: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    total_supply: &'a u128,
     allocations: &'a Vec<MainTokenGenesisAllocationBucketState>,
 }
 
@@ -23,7 +25,8 @@ struct MainTokenGenesisInitializedPayload<'a> {
 struct MainTokenVestingClaimedPayload<'a> {
     bucket_id: &'a String,
     beneficiary: &'a String,
-    amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    amount: &'a u128,
     nonce: &'a u64,
 }
 
@@ -32,7 +35,8 @@ struct MainTokenVestingClaimedPayload<'a> {
 struct MainTokenTransferredPayload<'a> {
     from_account_id: &'a String,
     to_account_id: &'a String,
-    amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    amount: &'a u128,
     nonce: &'a u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     asset_id: &'a Option<String>,
@@ -46,7 +50,8 @@ struct MainTokenTreasuryFundedPayload<'a> {
     funding_id: &'a String,
     funder_account_id: &'a String,
     target_bucket_id: &'a String,
-    amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    amount: &'a u128,
     nonce: &'a u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     memo: &'a Option<String>,
@@ -57,20 +62,28 @@ struct MainTokenTreasuryFundedPayload<'a> {
 struct MainTokenEpochIssuedPayload<'a> {
     epoch_index: &'a u64,
     inflation_rate_bps: &'a u32,
-    issued_amount: &'a u64,
-    staking_reward_amount: &'a u64,
-    node_service_reward_amount: &'a u64,
-    ecosystem_pool_amount: &'a u64,
-    security_reserve_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    issued_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    staking_reward_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    node_service_reward_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    ecosystem_pool_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    security_reserve_amount: &'a u128,
 }
 
 #[derive(serde::Serialize)]
 #[serde(rename = "MainTokenFeeSettled")]
 struct MainTokenFeeSettledPayload<'a> {
     fee_kind: &'a MainTokenFeeKind,
-    amount: &'a u64,
-    burn_amount: &'a u64,
-    treasury_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    burn_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    treasury_amount: &'a u128,
 }
 
 #[derive(serde::Serialize)]
@@ -87,7 +100,8 @@ struct MainTokenTreasuryDistributedPayload<'a> {
     proposal_id: &'a ProposalId,
     distribution_id: &'a String,
     bucket_id: &'a String,
-    total_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    total_amount: &'a u128,
     distributions: &'a Vec<MainTokenTreasuryDistribution>,
 }
 
@@ -98,7 +112,8 @@ struct RestrictedStarterClaimLiveopsPoolToppedUpPayload<'a> {
     top_up_id: &'a String,
     source_treasury_bucket_id: &'a String,
     target_treasury_bucket_id: &'a String,
-    amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    amount: &'a u128,
     topped_up_at_epoch: &'a u64,
 }
 
@@ -108,7 +123,8 @@ struct RestrictedStarterClaimGrantIssuedPayload<'a> {
     issuer_id: &'a String,
     beneficiary_account_id: &'a String,
     source_treasury_bucket_id: &'a String,
-    amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    amount: &'a u128,
     issuance_reason: &'a String,
     spend_scope: &'a String,
     issued_at_epoch: &'a u64,
@@ -123,8 +139,10 @@ struct RestrictedStarterClaimGrantExpiredPayload<'a> {
     issuance_reason: &'a String,
     spend_scope: &'a String,
     source_treasury_bucket_id: &'a String,
-    issued_amount: &'a u64,
-    expired_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    issued_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    expired_amount: &'a u128,
     issued_at_epoch: &'a u64,
     expired_at_epoch: &'a u64,
     configured_expires_at_epoch: &'a u64,
@@ -138,8 +156,10 @@ struct RestrictedStarterClaimGrantRevokedPayload<'a> {
     issuance_reason: &'a String,
     spend_scope: &'a String,
     source_treasury_bucket_id: &'a String,
-    issued_amount: &'a u64,
-    revoked_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    issued_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    revoked_amount: &'a u128,
     issued_at_epoch: &'a u64,
     revoked_at_epoch: &'a u64,
     configured_expires_at_epoch: &'a u64,
@@ -153,7 +173,8 @@ struct StarterOcClaimedPayload<'a> {
     player_id: &'a String,
     #[serde(skip_serializing_if = "Option::is_none")]
     public_key: &'a Option<String>,
-    amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    amount: &'a u128,
     claimed_at: &'a WorldTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     source_treasury_bucket_id: &'a Option<String>,
@@ -168,18 +189,28 @@ struct AgentClaimedPayload<'a> {
     target_agent_id: &'a String,
     reputation_tier: &'a u8,
     slot_index: &'a u8,
-    activation_fee_amount: &'a u64,
-    activation_fee_burn_amount: &'a u64,
-    activation_fee_treasury_amount: &'a u64,
-    claim_bond_amount: &'a u64,
-    upfront_restricted_spent_amount: &'a u64,
-    upfront_liquid_spent_amount: &'a u64,
-    auto_issued_restricted_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    activation_fee_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    activation_fee_burn_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    activation_fee_treasury_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    claim_bond_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    upfront_restricted_spent_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    upfront_liquid_spent_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    auto_issued_restricted_amount: &'a u128,
     #[serde(skip_serializing_if = "Option::is_none")]
     auto_issued_restricted_source_treasury_bucket_id: &'a Option<String>,
-    claim_bond_locked_restricted_amount: &'a u64,
-    claim_bond_locked_liquid_amount: &'a u64,
-    upkeep_per_epoch: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    claim_bond_locked_restricted_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    claim_bond_locked_liquid_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    upkeep_per_epoch: &'a u128,
     claimed_at_epoch: &'a u64,
     upkeep_paid_through_epoch: &'a u64,
     release_cooldown_epochs: &'a u64,
@@ -207,9 +238,12 @@ struct AgentClaimUpkeepSettledPayload<'a> {
     target_agent_id: &'a String,
     settled_at_epoch: &'a u64,
     charged_epochs: &'a u64,
-    amount: &'a u64,
-    restricted_spent_amount: &'a u64,
-    liquid_spent_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    restricted_spent_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    liquid_spent_amount: &'a u128,
     upkeep_paid_through_epoch: &'a u64,
 }
 
@@ -220,7 +254,8 @@ struct AgentClaimEnteredGracePayload<'a> {
     target_agent_id: &'a String,
     delinquent_since_epoch: &'a u64,
     grace_deadline_epoch: &'a u64,
-    upkeep_arrears_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    upkeep_arrears_amount: &'a u128,
 }
 
 #[derive(serde::Serialize)]
@@ -238,9 +273,12 @@ struct AgentClaimReleasedPayload<'a> {
     claimer_agent_id: &'a String,
     target_agent_id: &'a String,
     released_at_epoch: &'a u64,
-    refunded_bond_amount: &'a u64,
-    refunded_bond_restricted_amount: &'a u64,
-    refunded_bond_liquid_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    refunded_bond_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    refunded_bond_restricted_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    refunded_bond_liquid_amount: &'a u128,
     refunded_bond_restricted_sink: &'a RestrictedStarterClaimRefundSink,
     refunded_bond_restricted_sink_bucket_id: &'a String,
 }
@@ -252,12 +290,18 @@ struct AgentClaimReclaimedPayload<'a> {
     target_agent_id: &'a String,
     reclaimed_at_epoch: &'a u64,
     reason: &'a String,
-    upkeep_arrears_amount: &'a u64,
-    collected_upkeep_amount: &'a u64,
-    penalty_amount: &'a u64,
-    refunded_bond_amount: &'a u64,
-    refunded_bond_restricted_amount: &'a u64,
-    refunded_bond_liquid_amount: &'a u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    upkeep_arrears_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    collected_upkeep_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    penalty_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    refunded_bond_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    refunded_bond_restricted_amount: &'a u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
+    refunded_bond_liquid_amount: &'a u128,
     refunded_bond_restricted_sink: &'a RestrictedStarterClaimRefundSink,
     refunded_bond_restricted_sink_bucket_id: &'a String,
 }

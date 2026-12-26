@@ -51,6 +51,21 @@ fn manufacturing_quote_is_read_only_complete_and_uses_liquid_slot_two() {
         state.agent_manufacturing_quote("owner", "assembly", 10),
         "insufficient_liquid_claim_reservation",
     );
+    let wide_liquid = u128::from(u64::MAX) + 1_000;
+    state
+        .main_token_balances
+        .get_mut("owner")
+        .unwrap()
+        .liquid_balance = wide_liquid;
+    let wide_quote = state
+        .agent_manufacturing_quote("owner", "assembly", 10)
+        .unwrap();
+    assert_eq!(
+        wide_quote.liquid_after_reservation,
+        wide_liquid - wide_quote.upfront_liquid
+    );
+    let wide_order = event("owner", "order-wide", confirm(&state, 10));
+    assert!(PreparedWorldRule::prepare(&state, &wide_order, 10).is_ok());
 }
 #[test]
 fn quote_expiry_and_dependency_drift_do_not_reserve_assets() {

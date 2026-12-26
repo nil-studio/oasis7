@@ -460,7 +460,6 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
         })
     }
 
-    #[allow(clippy::useless_conversion)]
     fn event(
         &mut self,
         source: &AgentClaimState,
@@ -479,9 +478,9 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
                 target_agent_id: target,
                 settled_at_epoch: self.epoch,
                 charged_epochs,
-                amount: amount.try_into().unwrap_or_default(),
-                restricted_spent_amount: funding.restricted_amount.try_into().unwrap_or_default(),
-                liquid_spent_amount: funding.liquid_amount.try_into().unwrap_or_default(),
+                amount,
+                restricted_spent_amount: funding.restricted_amount,
+                liquid_spent_amount: funding.liquid_amount,
                 upkeep_paid_through_epoch: self.epoch,
             },
             ClaimDue::Grace {
@@ -493,7 +492,7 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
                 target_agent_id: target,
                 delinquent_since_epoch: delinquent,
                 grace_deadline_epoch: deadline,
-                upkeep_arrears_amount: arrears.try_into().unwrap_or_default(),
+                upkeep_arrears_amount: arrears,
             },
             ClaimDue::IdleWarning { forced } => DomainEventParts::AgentClaimIdleWarning {
                 claimer_agent_id: actor,
