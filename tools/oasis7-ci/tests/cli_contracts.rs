@@ -748,3 +748,82 @@ fn cold_locked_offline_compile_succeeds_with_empty_cargo_home_under_10s() {
         "cold compile budget <= 10s exceeded: {elapsed:?}"
     );
 }
+
+#[test]
+fn real_libtest_serial_exclusive_over_60s_regression() {
+    use oasis7_ci::json_lite::parse_json_strict;
+
+    let tmp = TempDir::new("real-serial-over60s");
+    let repo = tmp.path.join("repo");
+    fs::create_dir_all(&repo).expect("create repo dir");
+
+    let src = tmp.write(
+        "real_serial.rs",
+        r#"
+#[test]
+fn fast_before() {}
+
+#[test]
+fn real_serial_over_60s_case() {
+    println!("ok");
+    std::thread::sleep(std::time::Duration::from_millis(60_500));
+}
+
+#[test]
+fn fast_after() {}
+"#,
+    );
+    let exe = tmp.path.join("real_serial_bin");
+    let rustc_out = Command::new("rustc")
+        .args(["--test", "--edition=2024"])
+        .arg(&src)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .expect("compile real libtest binary");
+    assert!(
+        rustc_out.status.success(),
+        "rustc --test failed: {}",
+        String::from_utf8_lossy(&rustc_out.stderr)
+    );
+
+    let entries = tmp.write(
+        "entries.json",
+        &format!(
+            r#"[{{"suite":"ordinary","name":"serial_exclusive_unit","binary":"real_serial_bin","binary_path":"{}","args":["--nocapture"],"cwd":".","expected_count":3,"exclusive":true}}]"#,
+            exe.display()
+        ),
+    );
+    let results = tmp.path.join("results.jsonl");
+    let out = Command::new(oasis7_ci_bin())
+        .args(["test-bundle", "run-shard", "--repo-root"])
+        .arg(&repo)
+        .arg("--entries-file")
+        .arg(&entries)
+        .arg("--results")
+        .arg(&results)
+        .args(["--jobs", "2", "--forbid-over-60s", "--capture-only"])
+        .output()
+        .expect("run-shard on real serial libtest binary");
+    assert!(
+        !out.status.success(),
+        "expected serial >60s test to fail closed; stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let rec = parse_json_strict(&fs::read_to_string(&results).expect("read results.jsonl"))
+        .expect("parse results.jsonl");
+    let obj = rec.as_object().expect("record object");
+    assert_eq!(obj["exit_code"].as_int(), Some(0));
+    assert_eq!(obj["count_ok"].as_bool(), Some(true));
+    assert_eq!(obj["passed"].as_bool(), Some(false));
+    assert_eq!(obj["over_60s_budget_ok"].as_bool(), Some(false));
+    let flagged: Vec<&str> = obj["over_60s_tests"]
+        .as_array()
+        .expect("over_60s_tests array")
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert_eq!(flagged, vec!["real_serial_over_60s_case"]);
+}

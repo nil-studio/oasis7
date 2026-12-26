@@ -1097,3 +1097,86 @@ fn test_bundle_relative_cwd_split_stdout_and_nested_resource_merge() {
         assert!(!full_out.status.success());
     }
 }
+
+#[test]
+fn run_shard_over_60s_duration_gate_risk_exemption_and_allowlist_contracts() {
+    let tmp = ScopedTempDir::new("over60s");
+    let repo = tmp.path.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let stub = tmp.path.join("slow_stub");
+    write_exec_libtest_stub(
+        &stub,
+        &["slow_mod::heavy_case"],
+        &[],
+        r#"echo "test slow_mod::heavy_case has been running for over 60 seconds""#,
+    );
+
+    let write_entry = |file: &str, name: &str, bin: &str| -> PathBuf {
+        let p = tmp.path.join(file);
+        let body = format!(
+            r#"[{{"suite":"ordinary","name":"{name}","binary":"{bin}","binary_path":"{}","args":[],"cwd":".","expected_count":1}}]"#,
+            stub.display()
+        );
+        fs::write(&p, body).unwrap();
+        p
+    };
+    let run_gate = |entries: &Path, res: &Path, extra: &[&str]| {
+        let mut cmd = Command::new(ci_bin());
+        cmd.args(["test-bundle", "run-shard", "--repo-root"])
+            .arg(&repo)
+            .arg("--entries-file")
+            .arg(entries)
+            .arg("--results")
+            .arg(res)
+            .args(["--forbid-over-60s", "--capture-only"])
+            .args(extra);
+        cmd.output().unwrap()
+    };
+
+    // 1. Fail-closed under --forbid-over-60s on non-risk ordinary test
+    let ord_entries = write_entry("ord_entries.json", "ord_unit", "slow_bin");
+    let res1 = tmp.path.join("res1.jsonl");
+    assert!(!run_gate(&ord_entries, &res1, &[]).status.success());
+    let rec1 = parse_json_strict(&fs::read_to_string(&res1).unwrap()).unwrap();
+    let obj1 = rec1.as_object().unwrap();
+    assert_eq!(obj1["passed"].as_bool(), Some(false));
+    assert_eq!(obj1["over_60s_budget_ok"].as_bool(), Some(false));
+    assert_eq!(
+        obj1["over_60s_tests"].as_array().unwrap()[0].as_str(),
+        Some("slow_mod::heavy_case")
+    );
+
+    // 2. Explicit allowlist file permits matching test
+    let allow_p = tmp.path.join("allow.json");
+    fs::write(&allow_p, r#"["slow_bin::slow_mod::heavy_case"]"#).unwrap();
+    let res2 = tmp.path.join("res2.jsonl");
+    let out2 = run_gate(
+        &ord_entries,
+        &res2,
+        &["--over-60s-allowlist-file", allow_p.to_str().unwrap()],
+    );
+    assert!(
+        out2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+
+    // 3. required-risk-* and required-full-fast-* scale harnesses are exempted from PR-fast >60s gate
+    let risk_entries = write_entry("risk_entries.json", "required-risk-0-scale", "required-risk-0-scale");
+    assert!(run_gate(&risk_entries, &tmp.path.join("res3.jsonl"), &[]).status.success());
+    let full_entries = write_entry("full_entries.json", "required-full-fast-unit", "required-full-fast-unit");
+    assert!(run_gate(&full_entries, &tmp.path.join("res4.jsonl"), &[]).status.success());
+
+    // 4. Bundle manifest binary with features: ["test_tier_full"] is exempted even without prefix
+    let (stub_sha, stub_len) = (sha256_hex(&fs::read(&stub).unwrap()), fs::metadata(&stub).unwrap().len());
+    let mf_p = tmp.path.join("full_mf.json");
+    fs::write(&mf_p, format!(r#"{{"scope":"ordinary","binaries":{{"slow_bin":{{"path":"bin/slow_bin","sha256":"{stub_sha}","bytes":{stub_len},"test":true,"tests":["slow_mod::heavy_case"],"features":["test_tier_full"]}}}}}}"#)).unwrap();
+    assert!(run_gate(&ord_entries, &tmp.path.join("res5.jsonl"), &["--manifest", mf_p.to_str().unwrap()]).status.success());
+
+    // 5. Symlinked repo_root/scripts fails closed during default allowlist discovery
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&tmp.path, repo.join("scripts")).unwrap();
+        assert!(!run_gate(&risk_entries, &tmp.path.join("res6.jsonl"), &[]).status.success());
+    }
+}
