@@ -118,7 +118,27 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         if floor.ordinary_bytes != 0 {
             return self.with_protected_work(*floor, |view| view.charge_work(visits, bytes));
         }
-        self.with_zero_floor_debit(floor, visits, bytes, |_, _| Ok(()))
+        self.with_zero_floor_debit(floor, false, visits, bytes, |_, _| Ok(()))
+    }
+
+    /// A lazy sequence of individual charges under one immutable floor.
+    /// The exclusive borrow prevents IO, operations or work resets between
+    /// charges. A successful charge also proves that the remaining work
+    /// still covers the floor. No credit or memory guard spans charges.
+    #[inline]
+    pub fn protected_work_run(
+        &mut self,
+        floor: ControlBudgetFloor,
+    ) -> impl FnMut(u64, u64) -> Result<()> + '_ {
+        let mut admitted = false;
+        move |visits, bytes| {
+            if floor.ordinary_bytes != 0 {
+                return self.charge_protected_work(&floor, visits, bytes);
+            }
+            self.with_zero_floor_debit(&floor, admitted, visits, bytes, |_, _| Ok(()))?;
+            admitted = true;
+            Ok(())
+        }
     }
 
     // Private continuations cannot expose the page or keep the callback.
@@ -127,6 +147,7 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
     fn with_zero_floor_debit<T>(
         &mut self,
         floor: &ControlBudgetFloor,
+        admitted: bool,
         visits: u64,
         bytes: u64,
         after: impl FnOnce(&Self, &mut C) -> Result<T>,
@@ -144,7 +165,9 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         // borrow once, but never cache the outcome of a cancellation poll.
         let mut cancelled = self.cancelled.borrow_mut();
         Self::poll_cancelled(&mut cancelled)?;
-        floor.check_floor(self)?;
+        if !admitted {
+            floor.check_floor(self)?;
+        }
         let held = self.memory.borrow_ordinary_zero()?;
         Self::poll_cancelled(&mut cancelled)?;
         floor.check_work(self, visits, bytes)?;
@@ -172,7 +195,7 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
             self.charge_protected_work(floor, 1, bytes as u64)?;
             return self.with_protected_work(*floor, |r| r.reserve_ordinary(bytes));
         }
-        self.with_zero_floor_debit(floor, 1, bytes as u64, |ctx, cancelled| {
+        self.with_zero_floor_debit(floor, false, 1, bytes as u64, |ctx, cancelled| {
             // The pool can change in every poll. Re-admit after the debit
             // guard is gone, even for a zero-byte frame. Declare the frame
             // last so failure releases it before the second floor guard.
