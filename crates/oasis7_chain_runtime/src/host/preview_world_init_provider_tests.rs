@@ -311,10 +311,10 @@ fn provider_and_ordinary_starter_combined_preview_funds_ecosystem_pool_and_verif
     let w = &mut pinned.world;
     let (slots, claim_amt) = (
         ordinary_starter::SLOT_COUNT as u128,
-        u128::from(STARTER_OC_CLAIM_AMOUNT),
+        into_u128(STARTER_OC_CLAIM_AMOUNT),
     );
-    let initial_liquid: u128 = w.main_token_liquid_balance(&inp.agent_id).into();
-    let initial_eco: u128 = w.main_token_treasury_balance(ECO).into();
+    let initial_liquid = into_u128(w.main_token_liquid_balance(&inp.agent_id));
+    let initial_eco = into_u128(w.main_token_treasury_balance(ECO));
     assert_eq!(initial_liquid, claim_amt);
     assert_eq!(initial_eco, slots * claim_amt);
     let offered = &w.ordinary_starter_status(None).offers["ordinary-industrial-starter-v1"];
@@ -337,8 +337,8 @@ fn provider_and_ordinary_starter_combined_preview_funds_ecosystem_pool_and_verif
         public_key: Some(hex::encode(vk.to_bytes())),
     });
     w.step().unwrap();
-    let joiner_liquid: u128 = w.main_token_liquid_balance("joiner-1").into();
-    let next_eco: u128 = w.main_token_treasury_balance(ECO).into();
+    let joiner_liquid = into_u128(w.main_token_liquid_balance("joiner-1"));
+    let next_eco = into_u128(w.main_token_treasury_balance(ECO));
     assert_eq!(joiner_liquid, claim_amt);
     assert_eq!(next_eco, (slots - 1) * claim_amt);
 }

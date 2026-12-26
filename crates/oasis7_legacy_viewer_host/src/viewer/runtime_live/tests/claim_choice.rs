@@ -73,6 +73,7 @@ static SHARED_CLAIM_CHOICE_FIXTURE: std::sync::LazyLock<(
     (std::sync::Mutex::new(server), state, primary_agent_id)
 });
 
+#[allow(clippy::useless_conversion)]
 fn server_with_candidates(
     candidates: &[CandidateFixture<'_>],
     balance: u64,
@@ -123,13 +124,13 @@ fn server_with_candidates(
         })
         .expect("set governance policy");
     server.world.set_main_token_supply(MainTokenSupplyState {
-        total_supply: balance,
-        circulating_supply: balance,
+        total_supply: balance.into(),
+        circulating_supply: balance.into(),
         ..MainTokenSupplyState::default()
     });
     server
         .world
-        .set_main_token_account_balance(primary_agent_id.as_str(), balance, 0)
+        .set_main_token_account_balance(primary_agent_id.as_str(), balance.into(), 0)
         .expect("seed main token balance");
 
     (server, primary_agent_id)

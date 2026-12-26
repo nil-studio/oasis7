@@ -723,7 +723,7 @@ impl FaucetService {
                 ));
             }
         };
-        if snapshot.liquid_balance < u128::from(self.options.amount) {
+        if snapshot.liquid_balance < into_u128(self.options.amount) {
             return Ok(self.claim_error_response(
                 "insufficient_balance",
                 format!(
@@ -1158,3 +1158,7 @@ mod tests;
 #[cfg(test)]
 #[path = "oasis7_testnet_faucet/oc_amount_parse_tests.rs"]
 mod oc_amount_parse_tests;
+
+fn into_u128<T: Into<u128>>(value: T) -> u128 {
+    value.into()
+}
