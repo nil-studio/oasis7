@@ -752,7 +752,6 @@ function WorldSummaryPanel(props = {}) {
           </div>
         </summary>
         <div class="panel__body stack">
-          <DirectorEntryCard controller={props.directorController} locale={locale} onRequest={props.onRequestDirector} />
           <RuntimeTransportAndExecutionLanes locale={locale} state={state} selectedDebugContext={() => core.selectedAgentExecutionDebugContext()} />
           <WorldDiagnosticsSection
             locale={locale}
@@ -766,6 +765,15 @@ function WorldSummaryPanel(props = {}) {
             chatFeedback={chatFeedback}
             chatFeedbackDisplay={chatFeedbackDisplay}
           />
+          <details class="diagnostic diagnostics-telemetry-disclosure" data-testid="diagnostics-director-disclosure">
+            <summary>
+              <span>{tr(locale(), "操作员只读密度视图 · Director", "Operator Visibility · Director")}</span>
+              <Badge class="badge badge--diagnostic">{tr(locale(), "服务器核验", "server-gated")}</Badge>
+            </summary>
+            <div class="flow-top">
+              <DirectorEntryCard controller={props.directorController} locale={locale} onRequest={props.onRequestDirector} />
+            </div>
+          </details>
         </div>
       </details>
       </div>

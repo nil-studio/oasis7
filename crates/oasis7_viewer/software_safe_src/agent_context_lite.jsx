@@ -41,6 +41,10 @@ export function AgentContextLite(props) {
   const receipt = () => model().receipt || { present: false, state: "none" };
   const identity = () => model().identity || {};
   const decisionFields = () => [model().objective, model().nextMove, model().blocker, model().playerLeverage];
+  const compactPartial = () => Boolean(props.compactWhenPartial && isAgent() && !props.fixtureMetadata);
+  const stateUnavailable = () => !model().state?.kind || ["unavailable", "unknown"].includes(model().state.kind);
+  const freshnessQuiet = () => !model().freshness?.kind || ["unavailable", "unknown", "current"].includes(model().freshness.kind);
+  const activityUnavailable = () => !model().activity?.kind || model().activity.kind === "unavailable";
   const decisionUnavailable = () => decisionFields().some((field) => field?.state !== "published" || !field?.value);
   const allDecisionUnavailable = () => decisionFields().every((field) => field?.state !== "published" || !field?.value);
   const allRuntimeUnavailable = () =>
@@ -81,7 +85,7 @@ export function AgentContextLite(props) {
         </Show>
       </div>
       <div
-        class="agent-context-lite__identity agent-context-lite__group"
+        class={`agent-context-lite__identity agent-context-lite__group${compactPartial() ? " sr-only" : ""}`}
         role="group"
         aria-labelledby="agent-context-lite-identity-label"
         data-agent-context-group="identity"
@@ -108,19 +112,19 @@ export function AgentContextLite(props) {
         }
       >
         <div
-          class="agent-context-lite__group agent-context-lite__truth"
+          class={`agent-context-lite__group agent-context-lite__truth${compactPartial() && stateUnavailable() && freshnessQuiet() && activityUnavailable() ? " sr-only" : ""}`}
           role="group"
           aria-labelledby="agent-context-lite-truth-label"
           data-agent-context-group="truth"
           data-agent-context-activity="status-summary"
         >
-          <div id="agent-context-lite-truth-label" class="agent-context-lite__section-label metric__label">
+          <div id="agent-context-lite-truth-label" class={`agent-context-lite__section-label metric__label${compactPartial() ? " sr-only" : ""}`}>
             {copy(locale(), "事实", "Truth")}
           </div>
-          <div class="badge-row agent-context-lite__state-row">
-            <span class="badge">{model().state?.label}</span>
+          <div class={`badge-row agent-context-lite__state-row${compactPartial() && stateUnavailable() && freshnessQuiet() ? " sr-only" : ""}`}>
+            <span class={`badge${compactPartial() && stateUnavailable() ? " sr-only" : ""}`}>{model().state?.label}</span>
             <Show when={!(intent().kind === "matched" && intent().state === model().freshness?.kind)}>
-              <span class="badge">{model().freshness?.label}</span>
+              <span class={`badge${compactPartial() && freshnessQuiet() ? " sr-only" : ""}`}>{model().freshness?.label}</span>
             </Show>
           </div>
           <AgentActivitySurface
@@ -129,7 +133,7 @@ export function AgentContextLite(props) {
           />
         </div>
         <div
-          class="agent-context-lite__group agent-context-lite__decision"
+          class={`agent-context-lite__group agent-context-lite__decision${compactPartial() && allDecisionUnavailable() && !model().unavailableReason && model().feedback?.kind !== "status" ? " sr-only" : ""}`}
           role="group"
           aria-labelledby="agent-context-lite-decision-label"
           data-agent-context-group="decision"
@@ -160,7 +164,7 @@ export function AgentContextLite(props) {
           </Show>
         </div>
         <div
-          class="agent-context-lite__group agent-context-lite__intent"
+          class={`agent-context-lite__group agent-context-lite__intent${compactPartial() && intent().kind !== "matched" ? " sr-only" : ""}`}
           role="group"
           aria-labelledby="agent-context-lite-intent-label"
           data-agent-context-group="intent"

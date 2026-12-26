@@ -1110,3 +1110,20 @@
 }
 #viewer-gameplay-details[open] > .gameplay-details-surface__summary { padding-block: 8px; }
 #viewer-gameplay-details[open] > .stack > .panel > .panel__header { padding: 8px 12px 4px; }
+
+/* Round 40: Targets, Command deferred stack & Runtime Diagnostics product convergence */
+.list-item .agent-activity[data-agent-activity-state="unavailable"],
+#viewer-diagnostics-panel[open] > .diagnostic-surface__summary .diagnostic-surface__meta,
+.command-surface__advanced-details[open]:has(.command-surface__prompt-panel) > .command-surface__advanced-panel > .panel__header {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.command-surface__advanced-details[open]:has(.command-surface__prompt-panel) > .command-surface__advanced-panel {
+  padding: 6px 10px; border: 0; background: transparent;
+}
+.command-surface__advanced-details[open]:has(.command-surface__prompt-panel) > .command-surface__advanced-panel > .panel__body {
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 0;
+}
+#viewer-diagnostics-panel[open] > .diagnostic-surface__summary { padding-block: 8px; }
+.diagnostics-telemetry-disclosure > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer;
+}
