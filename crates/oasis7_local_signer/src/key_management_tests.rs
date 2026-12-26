@@ -194,6 +194,60 @@ fn rotation_keeps_old_public_history_and_does_not_rebind_policy() {
 }
 
 #[test]
+fn rotation_rejects_invalid_or_conflicting_new_id_without_deactivating_old_key() {
+    let f = Fixture::new();
+    f.admin
+        .key_create_managed("active-key", "file_ed25519_v1", "Files", false)
+        .unwrap();
+    f.admin
+        .key_create_managed("existing-key", "file_ed25519_v1", "Other", false)
+        .unwrap();
+
+    assert!(matches!(
+        f.admin.key_rotate("active-key", "bad/id"),
+        Err(crate::error::SignerError::InvalidInput(_))
+    ));
+    assert_eq!(f.admin.key_get("active-key").unwrap().state, "active");
+
+    assert!(matches!(
+        f.admin.key_rotate("active-key", "active-key"),
+        Err(crate::error::SignerError::IdConflict)
+    ));
+    assert_eq!(f.admin.key_get("active-key").unwrap().state, "active");
+
+    assert!(matches!(
+        f.admin.key_rotate("active-key", "existing-key"),
+        Err(crate::error::SignerError::IdConflict)
+    ));
+    assert_eq!(f.admin.key_get("active-key").unwrap().state, "active");
+}
+
+#[test]
+fn key_import_rejects_dangling_symlink_without_persisting_intent() {
+    use std::os::unix::fs::symlink;
+
+    let source = Fixture::new();
+    let target = Fixture::new();
+    source
+        .admin
+        .key_create_managed("source-key", "file_ed25519_v1", "Portable", true)
+        .unwrap();
+    let encrypted = source
+        .admin
+        .key_export("source-key", b"long-test-passphrase")
+        .unwrap();
+
+    let dangling = target.root.join("keys/dangling-key");
+    symlink(target.root.join("nonexistent-target"), &dangling).unwrap();
+
+    let res = target
+        .admin
+        .key_import("dangling-key", &encrypted, b"long-test-passphrase", false);
+    assert!(matches!(res, Err(crate::error::SignerError::IdConflict)));
+    assert!(!target.root.join("control/key-catalog.json").exists());
+}
+
+#[test]
 fn legacy_creation_cannot_create_an_uncatalogued_generic_key() {
     let fixture = Fixture::new();
     assert_local_signer_key_mgmt_err(

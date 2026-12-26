@@ -381,3 +381,26 @@ fn atomic_publish_cleans_up_unlinked_stage_file_on_pre_link_or_drift_failure() {
         "expected zero orphan staging files, found {leftover_stages:?}"
     );
 }
+
+#[test]
+fn directory_read_and_exists_reject_empty_backslash_and_nul_entry_names() {
+    let scratch = Scratch::new();
+    let dir = super::Directory::open(scratch.path(), false).expect("open scratch directory");
+
+    for invalid_name in ["", ".", "..", "sub/entry", "sub\\entry", "entry\0tail"] {
+        assert!(
+            matches!(
+                dir.read(invalid_name, 64),
+                Err(SignerError::InstallationDrift)
+            ),
+            "expected InstallationDrift on read({invalid_name:?})"
+        );
+        assert!(
+            matches!(
+                dir.exists(invalid_name),
+                Err(SignerError::InstallationDrift)
+            ),
+            "expected InstallationDrift on exists({invalid_name:?})"
+        );
+    }
+}

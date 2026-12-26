@@ -219,8 +219,12 @@ impl Directory {
         read_open_candidate(file, max)
     }
 
+    fn is_valid_entry_name(name: &str) -> bool {
+        !name.is_empty() && !name.contains(['/', '\\', '\0']) && name != "." && name != ".."
+    }
+
     fn open_file(&self, name: &str, flags: OFlag) -> Result<File, SignerError> {
-        if name.contains('/') || name == "." || name == ".." {
+        if !Self::is_valid_entry_name(name) {
             return Err(SignerError::InstallationDrift);
         }
         Ok(File::from(
@@ -235,6 +239,9 @@ impl Directory {
     }
 
     pub(crate) fn exists(&self, name: &str) -> Result<bool, SignerError> {
+        if !Self::is_valid_entry_name(name) {
+            return Err(SignerError::InstallationDrift);
+        }
         match self.open_file(name, OFlag::O_RDONLY | OFlag::O_NONBLOCK) {
             Ok(file) if file.metadata()?.is_file() && file.metadata()?.nlink() == 1 => Ok(true),
             Ok(_) => Err(SignerError::InstallationDrift),
