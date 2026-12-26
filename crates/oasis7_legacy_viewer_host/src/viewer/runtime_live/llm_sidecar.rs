@@ -159,6 +159,7 @@ mod world_events;
 use self::agent_chat_support::{
     RuntimeProviderAgentChatFailure, RuntimeProviderAgentChatRequestError,
 };
+#[cfg(test)]
 pub(in crate::viewer::runtime_live) use self::async_support::runtime_provider_context_digest;
 use self::async_support::{RuntimeLlmDecision, provider_trace_retryable};
 pub(in crate::viewer::runtime_live) use self::provider_support::hosted_local_mock_test_lane_enabled;

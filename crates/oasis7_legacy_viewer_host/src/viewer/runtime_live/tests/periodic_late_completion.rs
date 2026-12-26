@@ -4,7 +4,7 @@ use crate::world_service::{
     AuthenticatedLookup, LOOKUP_PATH, WorldServicePayloadV1, authority,
     client::{RemoteWorldServiceClient, WorldServiceClientConfig, WorldServicePort},
     projection::WorldServiceProjection,
-    wire::SessionDelegationIntentV1,
+    wire::AgentSignerDelegationChangeV1,
 };
 use oasis7_client_api::world_service::{
     CHANGES_PATH, CommitRef, EventCursor, ExecutionBinding, IntentOutcome, IntentResponse,
@@ -335,7 +335,9 @@ fn run_periodic_late_completion_case(change: &str, slow_case: Option<(Duration, 
         let payload = WorldServicePayloadV1::Delegation(
             authority::sign_read_request(
                 "delegation",
-                SessionDelegationIntentV1 {
+                AgentSignerDelegationChangeV1 {
+                    world_id: identity.world_id.clone(),
+                    branch_id: "main".into(),
                     agent_id: "starter-agent-0".into(),
                     owner_binding: owner_pub.clone(),
                     agent_identity_generation: 1,
