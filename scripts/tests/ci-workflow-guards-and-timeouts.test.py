@@ -2165,6 +2165,36 @@ class CiPerformanceAntiRegressionGuardrailTests(unittest.TestCase):
         self.assertIn("jobs = '2'", artifacts_src)
         self.assertIn("variant.startswith('required-isolated-')", artifacts_src)
 
+    def test_stage3_candidate_shard_loc_balance_guardrail(self):
+        scope = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text(encoding='utf-8'))
+        req_pkgs = scope['oasis7_required_packages']
+        rt_pkg = scope['ordinary_runtime_observer_package']
+        iso_pkgs = set(scope.get('ordinary_artifact_isolated_packages', ()))
+
+        def pkg_rs_loc(pkg_name: str) -> int:
+            pkg_dir = ROOT / 'crates' / pkg_name
+            if not pkg_dir.is_dir():
+                pkg_dir = ROOT / 'tools' / pkg_name
+            total = 0
+            for rs in pkg_dir.rglob('*.rs'):
+                if not rs.is_symlink():
+                    with rs.open('rb') as fh:
+                        total += sum(1 for _ in fh)
+            return total
+
+        cand_loc = sum(pkg_rs_loc(p) for p in req_pkgs if p == rt_pkg or p in iso_pkgs)
+        ws_loc = sum(pkg_rs_loc(p) for p in req_pkgs if p != rt_pkg and p not in iso_pkgs)
+        self.assertGreater(cand_loc, 0)
+        self.assertGreater(ws_loc, 0)
+        ws_share = ws_loc / (cand_loc + ws_loc)
+        self.assertLessEqual(
+            ws_share,
+            0.665,
+            f'Stage 3 candidate-workspace shard accumulated {ws_share:.1%} of required Rust LOC '
+            f'(workspace={ws_loc}, candidate={cand_loc}); add heavy non-viewer crates to '
+            'ordinary_artifact_isolated_packages in scripts/ci-required-scope.json to keep shards balanced',
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
