@@ -13,8 +13,10 @@ use crate::{
     },
 };
 pub(in crate::world) use fixture::{
-    MAX_OWNED, bootstrap_paged_owner, lock_rule_plan_heavy_test, raw_worker, with_installed_worker,
+    MAX_OWNED, bootstrap_paged_owner, raw_worker, with_installed_worker,
 };
+#[cfg(feature = "test_tier_full")]
+pub(in crate::world) use fixture::lock_rule_plan_heavy_test;
 use fixture::{
     PowerLedgerDomain, RuleGuestKind, SubscriberMode, TwoGroupGovernedWorld,
     default_prologue_budget,
