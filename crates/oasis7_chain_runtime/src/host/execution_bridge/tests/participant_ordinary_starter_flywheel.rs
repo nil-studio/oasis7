@@ -9,6 +9,7 @@ use oasis7_agent_api::world_quote::{
     MATERIAL_FRAGMENT_IRON_VEIN as IRON_VEIN, RECIPE_MINER_EXTRACT_IRON_ORE as MINE_IRON,
     builtin_or_progression_factory_spec as f_spec,
 };
+use oasis7_runtime::World;
 use oasis7_world_service::ordinary_starter::{LOCATION_ID, parcel_facility_id as pf};
 use oasis7_world_state::state::industry_transition::batch_durability::build_world_paced_builtin_recipe_plan as paced_plan;
 
@@ -95,7 +96,28 @@ pub(super) fn run(
     out: &mut Vec<SubmitIntentRequest<WorldServicePayloadV1>>,
 ) {
     let idx: usize = sel.slot_id.rsplit('-').next().unwrap().parse().unwrap();
-    let w = || pin(exec.root, exec.identity).world;
+    let records_dir = exec.root.join("records");
+    let cached: RefCell<Option<(u64, World)>> = RefCell::new(None);
+    let observe = |check: &dyn Fn(&World) -> bool| -> bool {
+        let latest = checkpoint::list_execution_bridge_record_heights(&records_dir)
+            .ok()
+            .and_then(|heights| heights.last().copied());
+        if let Some(height) = latest
+            && let Some((cached_height, world)) = cached.borrow().as_ref()
+            && *cached_height == height
+        {
+            return check(world);
+        }
+        let pinned = pin(exec.root, exec.identity);
+        let ok = check(&pinned.world);
+        *cached.borrow_mut() = Some((pinned.commit.position, pinned.world));
+        ok
+    };
+    let w = || {
+        let pinned = pin(exec.root, exec.identity);
+        *cached.borrow_mut() = Some((pinned.commit.position, pinned.world.clone()));
+        pinned.world
+    };
     let cur = w();
     let env = &cur
         .state()
@@ -125,10 +147,10 @@ pub(super) fn run(
     let r_smelt = ORDINARY_STARTER_RECIPE_ID;
     ops.recipe("fw-smelt", &sel.factory_id, r_smelt, smelt);
     wait_until("smelt_output", 120, || {
-        w().ledger_material_balance(&sl, "iron_ingot") >= 15
+        observe(&|world| world.ledger_material_balance(&sl, "iron_ingot") >= 15)
     });
-    let pwr = || w().agent_resource_balance(actor, Electricity).unwrap();
-    assert_eq!(pwr(), 0);
+    let pwr = |world: &World| world.agent_resource_balance(actor, Electricity).unwrap();
+    assert_eq!(pwr(&w()), 0);
 
     let xt = format!("{sl}->{al}:iron_ingot");
     ops.e.grant("fw-xfer", &xt, "TransferMaterial", 1);
@@ -148,14 +170,16 @@ pub(super) fn run(
     let collected = w();
     assert_eq!(collected.ledger_material_balance(&sl, "iron_ingot"), 0);
     assert_eq!(collected.ledger_material_balance(&al, "iron_ingot"), 15);
-    assert_eq!(pwr(), 0);
+    assert_eq!(pwr(&collected), 0);
     let (rad, min) = (pf("rad-power", idx), pf("miner", idx));
     ops.build("fw-rad", RAD_KIND, &rad, 1);
-    wait_until("power_replenished", 120, || pwr() >= 12);
+    wait_until("power_replenished", 120, || {
+        observe(&|world| pwr(world) >= 12)
+    });
 
     ops.build("fw-miner", MINER_KIND, &min, 4);
     wait_until("mine_factory_present", 120, || {
-        w().state().factories.contains_key(&min)
+        observe(&|world| world.state().factories.contains_key(&min))
     });
     let built = w();
     assert_eq!(built.ledger_material_balance(&al, "iron_ingot"), 1);
@@ -165,7 +189,7 @@ pub(super) fn run(
     let mp = paced_plan(built.state(), &min, MINE_IRON, 1).unwrap();
     ops.recipe("fw-mine", &min, MINE_IRON, mp);
     wait_until("mine_output", 120, || {
-        w().ledger_material_balance(&sl, "iron_ore") > 0
+        observe(&|world| world.ledger_material_balance(&sl, "iron_ore") > 0)
     });
     let mined = w();
     assert_eq!(mined.ledger_material_balance(&sl, IRON_VEIN), 236);
