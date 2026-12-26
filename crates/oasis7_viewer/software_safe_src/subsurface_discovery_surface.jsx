@@ -1,3 +1,5 @@
+import { InlineHelpTip } from "./viewer_ui_cards.jsx";
+import { getPhase4MidgameHelpUnit } from "./viewer_phase4_playability_escort.js";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import {
   dispatchSubsurfaceSurvey,
@@ -137,6 +139,7 @@ export function SubsurfaceDiscoverySurface(props) {
           <span class="badge badge--accent">
             {zh() ? "⬡ 深层地质与富矿揭晓" : "⬡ Subsurface Strata & Reveals"}
           </span>
+          {(() => { const h = getPhase4MidgameHelpUnit("H08", localeStr()); return <InlineHelpTip id={h.id} locale={localeStr()} label={h.label} title={h.title} lines={h.lines} />; })()}
           <Show when={summary().revealedCount > 0}>
             <span class="badge badge--good" data-subsurface-revealed-count>
               {zh() ? `已揭晓 ${summary().revealedCount}` : `Revealed ${summary().revealedCount}`}

@@ -422,7 +422,16 @@ export function createObservatoryAudioCueController({
 }
 
 export function classifyMicroDepotVisualStatus(depot) {
-  const raw = String(depot?.status ?? "").trim().toLowerCase();
+  if (depot?.status_unknown === true) return "unknown";
+  if (depot?.status == null) {
+    const lim = Number(depot?.throughput_limit_units_per_epoch ?? depot?.throughputLimitUnitsPerEpoch);
+    const upkeep = depot?.upkeep_paid ?? depot?.upkeepPaid;
+    if ((Number.isFinite(lim) && lim > 0) || typeof upkeep === "boolean") {
+      return upkeep === false ? "degraded" : "active";
+    }
+    return "unknown";
+  }
+  const raw = String(depot.status).trim().toLowerCase();
   if (!raw || raw === "unknown" || raw === "unverified" || raw === "pending_verification") {
     return "unknown";
   }

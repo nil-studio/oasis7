@@ -1,3 +1,5 @@
+import { InlineHelpTip } from "./viewer_ui_cards.jsx";
+import { getPhase4MidgameHelpUnit } from "./viewer_phase4_playability_escort.js";
 import { For, Show, createMemo } from "solid-js";
 import * as core from "./legacy_core.js";
 import {
@@ -145,6 +147,7 @@ export function BeaconCrisisInspectorCard(props) {
                 <span class={summary().isBuy ? "badge badge--good" : "badge badge--warn"}>
                   {summary().isBuy ? tr("◈ 求购信标挂单", "◈ Demand / Buy Beacon") : tr("◈ 挂售信标挂单", "◈ Supply / Sell Beacon")}
                 </span>
+                {(() => { const h = getPhase4MidgameHelpUnit("H10", localeStr()); return <InlineHelpTip id={h.id} locale={localeStr()} label={h.label} title={h.title} lines={h.lines} />; })()}
                 <Show when={bcn().co_located_fulfillable}>
                   <span class="badge badge--accent">{tr("✓ 同址即刻可交割", "✓ Co-located Fulfillable")}</span>
                 </Show>
@@ -258,6 +261,7 @@ export function BeaconCrisisInspectorCard(props) {
             >
               <div class="badge-row">
                 <span class="badge badge--warn">{meta().chip}</span>
+                {(() => { const h = getPhase4MidgameHelpUnit("H10", localeStr()); return <InlineHelpTip id={`${h.id}-crisis`} locale={localeStr()} label={h.label} title={h.title} lines={h.lines} />; })()}
                 <span class="badge">{tr(`严重度 ${sev()} / 5`, `Severity ${sev()} / 5`)}</span>
                 <Show when={coords()}>
                   <span class="badge">{coords()}</span>

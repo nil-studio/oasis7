@@ -1,6 +1,8 @@
-import { For, Show } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
+import { resolveC10DelegationBridgeModel } from "./viewer_phase4_playability_escort.js";
 
 export function IndustrialStarterOutcomeCard(props) {
+  const [c10Skipped, setC10Skipped] = createSignal(false);
   const tr = (zh, en) => props.locale() === "zh" ? zh : en;
   const materials = items => items.map(item => `${item.kind} × ${item.amount}`).join(" · ");
   const signedRate = rate => rate > 0 ? `+${rate}` : String(rate);
@@ -17,6 +19,17 @@ export function IndustrialStarterOutcomeCard(props) {
           <p>{tr("产出归属 Agent", "Output owner Agent")}: {settled().owner}</p>
           <p>{tr("同址后继调拨：可将 site:site-smelter 首炉铁锭以零距离同址直交（0 损耗、0 步到达、免占在途槽）补齐建造账本与 site:site-assembler 首批齿轮排产差额。", "Co-located continuation: bridge settled site:site-smelter iron ingots via zero-distance direct handoff (0 loss, 0 ticks ETA, transit-slot exempt) into the builder ledger or site:site-assembler for Assembler MK1 and first gear runs.")}</p>
           <p>{tr("首产物里程碑已记录（production_only）。稳定运行与交付仍需分别验证。", "First output milestone recorded (production_only). Stability and delivery require separate verification.")}</p>
+          <Show when={resolveC10DelegationBridgeModel({ firstProductSettled: true, dismissed: c10Skipped(), locale: props.locale() })}>
+            {c10 => <aside class="callout" data-testid="c10-delegation-bridge-card">
+              <p><strong>{c10().title}</strong>: {c10().body}</p>
+              <div class="toolbar">
+                <Show when={typeof props.onLearnDelegation === "function"}>
+                  <button type="button" class="badge badge--accent" data-testid="c10-learn-btn" onClick={() => props.onLearnDelegation()}>{c10().learnActionLabel}</button>
+                </Show>
+                <button type="button" class="badge" data-testid="c10-skip-btn" onClick={() => setC10Skipped(true)}>{c10().skipActionLabel}</button>
+              </div>
+            </aside>}
+          </Show>
         </>}
       </Show>
       <p>{props.profile.candidateAvailable

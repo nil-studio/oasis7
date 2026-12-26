@@ -414,6 +414,6 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2; O7-REQ-918d9050-5f73-40
    - 共享投影层从当前未过期公开 `EscrowBeaconSlot` 与已结算 `MicroDepot` 补给计数纯函数聚合两类和平期公共摘要：`SectorSupplyIndexV1`（按星区与物料汇总未决求购/在售总量及活跃紧急风暴标记，不暴露挂单人列表）与 `CorridorDepotMilestonePlaqueV1`（当某走廊微仓累计独立过境服务跨过 `10 / 25 / 50` 固定阶梯时单次生成匿名纪念铭牌，仅含站点区块名称、服务阶梯与完成 Tick，严格剥离服务使用者 ID、账户余额、在线时间窗及去向路径）。
 
 <a id="regional-supply-reciprocal-recognition-bridge"></a>
-### 13.8 成熟世界区域供货的互惠声望与脱敏致谢衔接（目标设计，当前实现状态：未实现）
+### 13.8 成熟世界区域供货的互惠声望与脱敏致谢衔接（当前实现状态：已实现待验证，见 `#11107` / `#11114` / `#11133`）
 
 Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce; O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；承接 [REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001) 与 [REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)，接收 gameplay [`§7.12`](../../game/gameplay/gameplay-top-level-design.design.md#wave-d0-progressive-disclosure-and-pitstop-contracts)。在保留 §1 首版 `native_regional_supply_use_v1`“不新建第二份需求账、不凭空增发货币或治理票权”边界的前提下，为消除玩家跨入区域专家阶段时“倒贴 `2 iron_ingot + 2E` 却零世界反馈”的负激励，在后续启用互惠认可的规则版本下：当接收方 B 实际消费该笔匹配供应完成下游制造（如 `gear` 结算）时，Runtime 单次幂等为供应方 A 记入有界区域供应情境声望证据（遵循与 `RegionalCharterDemandSlotV1` 一致的周期防刷封顶）并派生受众脱敏的 `AsyncReliefEchoV1` 制造互助回响铭牌。

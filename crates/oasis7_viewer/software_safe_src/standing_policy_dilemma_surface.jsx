@@ -1,3 +1,5 @@
+import { InlineHelpTip } from "./viewer_ui_cards.jsx";
+import { getPhase4MidgameHelpUnit } from "./viewer_phase4_playability_escort.js";
 import { For, Show, createSignal } from "solid-js";
 import { formatEnglishMaterialLabel } from "./pixel_world_bilingual_labels.js";
 
@@ -137,6 +139,7 @@ export function StandingPolicyDilemmaSurface(props) {
     <section class="standing-policy-dilemma-surface stack" data-dilemma-inbox-surface aria-live="polite">
       <div class="dilemma-console__header">
         <span class="dilemma-console__eyebrow">{zh() ? "委托策略与产线态势" : "Standing Policy & Pipeline"}</span>
+        {(() => { const h = getPhase4MidgameHelpUnit("H09", props.locale); return <InlineHelpTip id={h.id} locale={props.locale} label={h.label} title={h.title} lines={h.lines} />; })()}
         <Show when={(inbox()?.cards || []).length > 0}>
           <span class="badge badge--warn">{zh() ? `${(inbox()?.cards || []).length} 项待裁决` : `${(inbox()?.cards || []).length} pending`}</span>
         </Show>

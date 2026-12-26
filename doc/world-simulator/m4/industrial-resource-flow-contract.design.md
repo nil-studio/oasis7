@@ -259,7 +259,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5; O7-REQ-5d55db85-0a00-43
    - **有期限风暴后露头与有界紧急保供分界**：当某 `CrisisInstanceV2` 从 `Active` 正常推进至 `Resolved` 时，单次确定性触发有期限（`expires_at_tick`）的**风暴剥离浅层富矿露头**机会（[REQ-WR-FI-002][r18]，逾期未采自动失效，重放幂等不双发）；在风暴 `[active_from_tick, active_until_tick)` 窗口内于受影响区块完成的 `FulfillSiteBeacon` 交割，依据交割时刻冻结快照标记 `emergency_storm_relief = true`（[REQ-WR-ES-001][r19]、[REQ-WR-ES-002][r21]），供战功与声望消费者单次核验；一旦 `current_tick >= active_until_tick`，风暴例外标记自动退出，未成交挂单保持原托管数量与常态市场语义，不做隐式迁移或强行撮合（[REQ-WR-ES-004][r22]）。
 
 <a id="m4-legacy-refine-isolation-and-pitstop-grace"></a>
-### 6.14 旧版 `RefineCompound` 模拟器兼容隔离与健康区主动进站保养保 `W` 合同（目标设计，当前实现状态：未实现）
+### 6.14 旧版 `RefineCompound` 模拟器兼容隔离与健康区主动进站保养保 `W` 合同（当前实现状态：已实现待验证，见 `#11107` / `#11114` / `#11133`）
 
 Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；承接 [REQ-FIRST-INDUSTRIAL-002][r6] 与 [REQ-WR-MW-002][r11]，接收 gameplay [`§7.12`](../../game/gameplay/gameplay-top-level-design.design.md#wave-d0-progressive-disclosure-and-pitstop-contracts)。
 

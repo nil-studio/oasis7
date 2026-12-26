@@ -261,7 +261,7 @@ Trace ID: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95
 - 实现状态：部分实现
 - 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / starter-plan-interaction][r21]；[industrial-resource-flow-contract.design / starter-quote-submit-binding](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)；[industrial-resource-flow-contract.design / m4-colocated-direct-handoff-and-power-loop](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-colocated-direct-handoff-and-power-loop)。已承接：同一方案的查询/提交、共址零距离 `DirectColocated` 差额账本咬合与采矿发电 `owner Electricity` 隔离结算。
 - 实现与验证依据：在既有 canonical owner-bound 首产物投影与 milestone→Assembler 候选承接（[代码][fs-url-1]、[代码][fs-url-2]、[证据][fs-url-3]、[历史 prepared-world 样本](https://github.com/nil-studio/oasis7/pull/4662#issuecomment-6162409087)、[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/doc/testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md#L3-L11)）基础上，已随 [#9835][r10]（[#9928](https://github.com/nil-studio/oasis7/pull/9928) `3801f568`）合入共址零距离 `HandoffMode::DirectColocated` 与 `StarterBootstrapLedgerMode` 差额铁锭因果咬合，并随 [#9837][r4]（[#10023][r13] `ecfcf94e`）合入首产后 `m4_factory_miner_mk1` + `PowerPlant` 的 `owner Electricity` 再生结算与双入口读面。
-- 基线：2026-12-19 [`B-68fc/B-ef28`][d1]。
+- 基线：2026-12-26（延续 [`B-68fc/B-ef28`][d1]，增量登记 `#11107` / `#11114` / `#11133` 旧版 `RefineCompound` 首屏/LLM 护栏隔离、`Tier 0..3` 报价渐进披露与首锭后可跳过 `C10` 常驻委托过渡桥）。
 - 剩余范围：已核对 canonical 首产物投影与历史 prepared-world 构建/供料/生产样本；需按适用 profile 另核来源精炼、handoff、物流/多输入与 terminal-admission，不能将 produced 写成交付。
 
 - 适用条件：玩家选择一个可行的首局工业目标。

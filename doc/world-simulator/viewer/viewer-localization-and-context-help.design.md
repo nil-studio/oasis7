@@ -211,7 +211,7 @@ Neither action revokes the key in your provider account, guarantees refunds for 
 当停止已确认但删除失败时，目标反馈为“已停止，但本机 Key 尚未删除。请按指引清除本站数据并再次核对。” / “Stopped, but the local key has not been deleted. Follow the instructions to clear this site's data, then verify again.”。若停止也未确认，改为“停止与本机删除结果尚未确认，请核对状态。” / “Stopping and local deletion are unconfirmed. Check their status.”；不能先套用已停止的句子。
 
 <a id="midgame-context-help-units"></a>
-#### H07～H10：中期有损方针、探针磨损、舰队接力与空间风暴帮助单元（目标设计，当前实现状态：未实现）
+#### H07～H10：中期有损方针、探针磨损、舰队接力与空间风暴帮助单元（当前实现状态：已实现待验证，见 `#11107` / `#11133`）
 
 Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef; O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293；承接 [REQ-AGENT-SURFACE-001][r11] 与 [REQ-PROMPT-002][r15]。为弥合首局手动点单（`production_only`）与 Phase 2/3 中期机制之间的理解断层，在对应面板 `InlineHelpTip` 增补四组双语目标单元（键盘/Escape/IME 规则同 §3.7）：
 
