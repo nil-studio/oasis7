@@ -450,3 +450,322 @@ fn durable_state_rejects_existing_ancestor_symlink_and_writable_parent() {
         "existing owned base must not bypass writable ancestor rejection"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn timeout_recovery_and_finish_report_failures_retain_artifact_until_reported() {
+    use std::net::Shutdown;
+    use std::sync::mpsc;
+    use std::thread;
+
+    struct FailingWriter {
+        flush_only: bool,
+    }
+
+    impl Write for FailingWriter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if self.flush_only {
+                Ok(bytes.len())
+            } else {
+                Err(std::io::Error::other("simulated write failure"))
+            }
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::other("simulated flush failure"))
+        }
+    }
+
+    let (world, private, identity, commit) = world_fixture();
+    let view = agent_chat::owner_view(&world, "agent-0").unwrap().unwrap();
+    let key = view.public_key.clone();
+    let seq = next_u64_id();
+    let mut chat = build_signed_agent_chat_request(
+        "agent-0",
+        "owner",
+        "goal",
+        &private,
+        None,
+        Some(2),
+        Some(seq),
+    )
+    .unwrap();
+    chat.world_id = Some(identity.world_id.clone());
+    chat.reorg_epoch = Some(0);
+    chat.authority_scope = Some("player_agent_chat".into());
+    chat.canonical_authority = Some(oasis7_proto::viewer::CanonicalAgentChatAuthorityV1 {
+        branch_id: "main".into(),
+        agent_identity_generation: 1,
+    });
+    let nonce = chat.auth.as_ref().unwrap().nonce;
+    chat.auth = Some(sign_agent_chat_auth_proof(&chat, nonce, &key, &private).unwrap());
+
+    let state = private_state_dir();
+    let path = pending::save_at(&chat, &identity, "mock-viewer", &state).unwrap();
+
+    let make_conn = |world_id: &str| {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (peer, _) = listener.accept().unwrap();
+        let conn = ViewerConnection {
+            reader: BufReader::new(client.try_clone().unwrap()),
+            writer: BufWriter::new(client),
+            hello_ack: json!({
+                "capabilities": ["canonical_agent_chat_v1"],
+                "world_id": world_id,
+            }),
+            pending_line: String::new(),
+            endpoint: "mock-viewer".into(),
+        };
+        (conn, peer)
+    };
+
+    let (mut timeout_conn, mut timeout_peer) = make_conn(&identity.world_id);
+    let expected_chat = chat.clone();
+    let (hold_tx, hold_rx) = mpsc::channel::<()>();
+    let timeout_server = thread::spawn(move || {
+        let mut reader = BufReader::new(timeout_peer.try_clone().unwrap());
+        let mut line = String::new();
+        assert!(reader.read_line(&mut line).unwrap() > 0);
+        let req: ViewerRequest = serde_json::from_str(line.trim_end()).unwrap();
+        assert_eq!(
+            req,
+            ViewerRequest::AgentChat {
+                request: expected_chat,
+            }
+        );
+        let pending_ack = json!({
+            "type": "agent_chat_ack",
+            "ack": {
+                "agent_id": "agent-0",
+                "accepted_at_tick": 2,
+                "message_len": 4,
+                "player_id": "owner",
+                "intent_tick": 2,
+                "intent_seq": seq,
+                "auth_nonce": nonce,
+                "status": "pending"
+            }
+        });
+        writeln!(timeout_peer, "{pending_ack}").unwrap();
+        timeout_peer.flush().unwrap();
+        let _ = hold_rx.recv();
+    });
+    let timeout_err = match submit_original(
+        &mut timeout_conn,
+        Instant::now() + Duration::from_millis(120),
+        chat.clone(),
+        Vec::new(),
+        &path,
+    ) {
+        Ok(_) => panic!("pending ACK must time out without committed receipt"),
+        Err(err) => err,
+    };
+    let _ = hold_tx.send(());
+    timeout_server.join().unwrap();
+    assert!(
+        timeout_err.contains("canonical chat outcome not committed before deadline")
+            && timeout_err.contains(&path.display().to_string()),
+        "{timeout_err}"
+    );
+    assert!(path.exists());
+    assert_eq!(pending::load(&path).unwrap().request, chat);
+
+    let (mut retry_conn, mut retry_peer) = make_conn(&identity.world_id);
+    let expected_chat = chat.clone();
+    let read_request = ReadWorldViewRequest {
+        observation_nonce: None,
+        formal_anchor: None,
+        contract_version: 1,
+        world: identity.clone(),
+        scope_id: "agent:agent-0".into(),
+        min_commit: Some(commit),
+        fixed_commit: None,
+        deadline_unix_ms: None,
+    };
+    let signing_bytes_hex =
+        hex::encode(authority::signing_bytes(VIEW_PATH, &read_request).unwrap());
+    let fence = CanonicalAgentOwnerFenceV1::from(&view);
+    let world_id = identity.world_id.clone();
+    let owner_key = key.clone();
+    let retry_server = thread::spawn(move || {
+        let mut reader = BufReader::new(retry_peer.try_clone().unwrap());
+        let mut next_request = || -> ViewerRequest {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).unwrap() > 0);
+            serde_json::from_str(line.trim_end()).unwrap()
+        };
+
+        assert!(matches!(
+            next_request(),
+            ViewerRequest::AuthoritativeRecovery {
+                command: AuthoritativeRecoveryCommand::ReconnectSync { .. }
+            }
+        ));
+        let recovery_ack = json!({
+            "type": "authoritative_recovery_ack",
+            "ack": {
+                "status": "catch_up_ready",
+                "reorg_epoch": 0,
+                "snapshot_height": 2,
+                "snapshot_hash": "fixture",
+                "log_cursor": 0,
+                "player_id": "owner",
+                "agent_id": "agent-0",
+                "session_pubkey": owner_key,
+                "acknowledged_at_tick": 2
+            }
+        });
+        writeln!(retry_peer, "{recovery_ack}").unwrap();
+        retry_peer.flush().unwrap();
+
+        assert_eq!(next_request(), ViewerRequest::RequestSnapshot);
+        let snapshot = json!({
+            "type": "snapshot",
+            "snapshot": {
+                "time": 2,
+                "config": {},
+                "model": {}
+            }
+        });
+        writeln!(retry_peer, "{snapshot}").unwrap();
+        retry_peer.flush().unwrap();
+
+        assert_eq!(
+            next_request(),
+            ViewerRequest::RequestCanonicalAgentOwnerReadContext {
+                agent_id: "agent-0".into(),
+            }
+        );
+        let owner_context = json!({
+            "type": "canonical_agent_owner_read_context",
+            "context": {
+                "request": read_request,
+                "fence": fence,
+                "expected": {
+                    "agent_id": "agent-0",
+                    "player_id": "owner",
+                    "public_key": owner_key,
+                    "world_id": world_id,
+                    "branch_id": "main",
+                    "reorg_epoch": 0
+                },
+                "signing_domain": VIEW_PATH,
+                "signing_bytes_hex": signing_bytes_hex
+            }
+        });
+        writeln!(retry_peer, "{owner_context}").unwrap();
+        retry_peer.flush().unwrap();
+
+        assert_eq!(
+            next_request(),
+            ViewerRequest::AgentChat {
+                request: expected_chat,
+            }
+        );
+        let committed_ack = json!({
+            "type": "agent_chat_ack",
+            "ack": {
+                "agent_id": "agent-0",
+                "accepted_at_tick": 2,
+                "message_len": 4,
+                "player_id": "owner",
+                "intent_tick": 2,
+                "intent_seq": seq,
+                "auth_nonce": nonce,
+                "intent_id": "committed-intent",
+                "accepted_event_seq": 1,
+                "status": "accepted"
+            }
+        });
+        writeln!(retry_peer, "{committed_ack}").unwrap();
+        retry_peer.flush().unwrap();
+    });
+
+    let outcome = match retry(&mut retry_conn, Duration::from_secs(2), &path) {
+        Ok(outcome) => outcome,
+        Err(err) => panic!("shipped retry failed: {err}"),
+    };
+    retry_server.join().unwrap();
+    assert!(
+        path.exists(),
+        "ACK alone must retain pending artifact until finish_report succeeds"
+    );
+
+    let clone_outcome = |src: &ChatOutcome| ChatOutcome {
+        responses: src
+            .responses
+            .iter()
+            .map(|item| CollectedResponse {
+                response: item.response.clone(),
+                raw: item.raw.clone(),
+            })
+            .collect(),
+        artifact: src.artifact.clone(),
+    };
+
+    retry_conn
+        .writer
+        .get_ref()
+        .shutdown(Shutdown::Both)
+        .unwrap();
+    let snap_err = finish_report(
+        &mut retry_conn,
+        clone_outcome(&outcome),
+        true,
+        Duration::from_secs(1),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+    assert!(
+        snap_err.contains("canonical chat committed;")
+            && snap_err.contains(&path.display().to_string()),
+        "{snap_err}"
+    );
+    assert!(path.exists());
+
+    let write_err = finish_report(
+        &mut retry_conn,
+        clone_outcome(&outcome),
+        false,
+        Duration::from_secs(1),
+        &mut FailingWriter { flush_only: false },
+    )
+    .unwrap_err();
+    assert!(
+        write_err.contains("canonical chat committed; write output failed:")
+            && write_err.contains(&path.display().to_string()),
+        "{write_err}"
+    );
+    assert!(path.exists());
+
+    let flush_err = finish_report(
+        &mut retry_conn,
+        clone_outcome(&outcome),
+        false,
+        Duration::from_secs(1),
+        &mut FailingWriter { flush_only: true },
+    )
+    .unwrap_err();
+    assert!(
+        flush_err.contains("canonical chat committed; flush output failed:")
+            && flush_err.contains(&path.display().to_string()),
+        "{flush_err}"
+    );
+    assert!(path.exists());
+    assert_eq!(pending::load(&path).unwrap().request, chat);
+
+    let mut rendered = Vec::new();
+    finish_report(
+        &mut retry_conn,
+        outcome,
+        false,
+        Duration::from_secs(1),
+        &mut rendered,
+    )
+    .unwrap();
+    assert!(!path.exists());
+    let report: Value = serde_json::from_slice(&rendered).unwrap();
+    assert_eq!(report["hello_ack"]["world_id"], identity.world_id);
+    std::fs::remove_dir_all(state).unwrap();
+}
