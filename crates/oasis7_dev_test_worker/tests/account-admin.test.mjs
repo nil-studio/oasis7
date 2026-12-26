@@ -64,6 +64,16 @@ test('online account directory cutover, Access JWS + CSRF boundary, and sealed v
     assert.equal((await mf.dispatchFetch(`${origin}/accounts/admin`, {headers: {'Cf-Access-Jwt-Assertion': jwt, 'Sec-Fetch-Site': 'cross-site'}})).status, 403);
     const preGet = await mf.dispatchFetch(`${origin}/accounts/admin`, {headers: {'Cf-Access-Jwt-Assertion': jwt}});
     assert.equal(preGet.status, 200); assert.ok(preGet.headers.get('Content-Security-Policy').includes("default-src 'none'"));
+    // Native navigation POSTs suppress Origin under no-referrer, unlike dispatchFetch.
+    assert.equal(preGet.headers.get('Referrer-Policy'), 'same-origin');
+    const returned = await mf.dispatchFetch(`${origin}/accounts/admin`, {headers: {
+      'Cf-Access-Jwt-Assertion': jwt, 'Sec-Fetch-Site': 'cross-site', Accept: 'text/html,application/xhtml+xml',
+    }});
+    assert.equal(returned.status, 403);
+    const landing = await returned.text();
+    assert.match(landing, /href="\/accounts\/admin"/);
+    assert.doesNotMatch(landing, /csrf_token|<form|Alpha|op-migrate/);
+    assertNoLeak(landing);
     const preHtml = await preGet.text(); assertNoLeak(preHtml);
     const preMig = await mf.dispatchFetch(`${origin}/accounts/admin`, {method: 'POST', headers: {'Cf-Access-Jwt-Assertion': jwt, Origin: origin, 'Content-Type': 'application/json'}, body: JSON.stringify({csrf_token: getCsrf(preHtml), action: 'migrate', operation_id: 'op-preinit', expected_generation: 1})});
     assert.equal(preMig.status, 409); assert.equal((await preMig.json()).code, 'migration_source_state_missing');
@@ -78,7 +88,15 @@ test('online account directory cutover, Access JWS + CSRF boundary, and sealed v
       headers: {'Cf-Access-Jwt-Assertion': jwt, Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': asForm ? 'application/x-www-form-urlencoded' : 'application/json'},
       body: asForm ? new URLSearchParams(body).toString() : JSON.stringify(body),
     });
+    const opaque = await mf.dispatchFetch(`${origin}/accounts/admin`, {
+      method: 'POST',
+      headers: {'Cf-Access-Jwt-Assertion': jwt, Origin: 'null', 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/x-www-form-urlencoded'},
+      body: new URLSearchParams({csrf_token: csrf, action: 'migrate', operation_id: 'op-null', expected_generation: '1'}).toString(),
+    });
+    assert.equal(opaque.status, 403);
+    assert.equal((await opaque.json()).code, 'origin_denied');
     const mig = await postAdmin({csrf_token: csrf, action: 'migrate', operation_id: 'op-mig-1', expected_generation: '1'}, true);
+    assert.equal(mig.headers.get('Referrer-Policy'), 'same-origin');
     assert.equal(mig.status, 200); const migHtml = await mig.text(); activeSession = sessionA; assertNoLeak(migHtml); assert.ok(migHtml.includes('DO 动态目录'));
     const migRetry = await (await postAdmin({csrf_token: csrf, action: 'migrate', operation_id: 'op-mig-1', expected_generation: 1})).json();
     assert.equal(migRetry.status, 'already_committed');
@@ -107,6 +125,7 @@ test('online account directory cutover, Access JWS + CSRF boundary, and sealed v
     assert.equal((await mcp({method: 'describe', session_ref: openC2})).code, 'session_scope_denied');
     activeSession = sessionA;
     const expResp = await mf.dispatchFetch(`${origin}/accounts/admin/export`, {headers: {'Cf-Access-Jwt-Assertion': jwt}});
+    assert.equal(expResp.headers.get('Referrer-Policy'), 'no-referrer');
     const expText = await expResp.text(); assertNoLeak(expText);
     const manifest = JSON.parse(expText); assert.equal(manifest.directory_mode, 'dynamic'); assert.equal(manifest.contains_secrets, false); assert.equal(manifest.directory.accounts.length, 3);
     const enHtml = await (await mf.dispatchFetch(`${origin}/accounts/admin?lang=en&receipt=op-rot-c`, {headers: {'Cf-Access-Jwt-Assertion': jwt}})).text();
