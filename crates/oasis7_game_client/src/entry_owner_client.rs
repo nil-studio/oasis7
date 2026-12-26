@@ -413,6 +413,16 @@ impl ParticipantClient {
         operation: &str,
         original: &OwnerIntentOriginal,
     ) -> Result<EntryOwnerProgress, String> {
+        self.settle_owner_intent_detailed(participant, login, operation, original)
+            .map_err(EntryOwnerError::into_message)
+    }
+    pub(super) fn settle_owner_intent_detailed(
+        &self,
+        participant: &str,
+        login: &str,
+        operation: &str,
+        original: &OwnerIntentOriginal,
+    ) -> Result<EntryOwnerProgress, EntryOwnerError> {
         let correlation = oasis7_client_api::world_service_correlation::derive_correlation(
             self.config.world.clone(),
             &original.payload,
@@ -446,7 +456,7 @@ impl ParticipantClient {
             return Err("owner operation content conflict".into());
         }
         let (lookup, submit) = saved;
-        let reply = self.owner_control_call(
+        let reply = self.owner_control_call_detailed(
             participant,
             login,
             EntryOwnerOperationV1::Lookup(lookup.clone()),
@@ -457,9 +467,10 @@ impl ParticipantClient {
             reply,
             &correlation,
             &self.config.trusted_world_service_key,
-        )?;
+        )
+        .map_err(EntryOwnerError::Receipt)?;
         if matches!(response.outcome, IntentOutcome::Unknown) {
-            let reply = self.owner_control_call(
+            let reply = self.owner_control_call_detailed(
                 participant,
                 login,
                 EntryOwnerOperationV1::Submit(submit.clone()),
@@ -470,11 +481,13 @@ impl ParticipantClient {
                 reply,
                 &correlation,
                 &self.config.trusted_world_service_key,
-            )?;
+            )
+            .map_err(EntryOwnerError::Receipt)?;
         }
         let (state, next) = match &response.outcome {
             IntentOutcome::Committed { commit, receipt } => {
-                validate_owner_receipt(&submit, commit.position, receipt)?;
+                validate_owner_receipt(&submit, commit.position, receipt)
+                    .map_err(EntryOwnerError::Receipt)?;
                 self.owner.put_original(
                     &original.resource_scope,
                     operation,
@@ -486,9 +499,11 @@ impl ParticipantClient {
             IntentOutcome::Rejected { .. } | IntentOutcome::Expired => {
                 ("blocked", "inspect_original_rejection")
             }
-            IntentOutcome::Received { .. } => ("pending", "query_original"),
+            IntentOutcome::Received { .. } | IntentOutcome::Pending => {
+                ("pending", "query_original")
+            }
             IntentOutcome::HistoryUnavailable => ("blocked", "restore_original_history"),
-            _ => ("unknown", "query_original"),
+            IntentOutcome::Unknown => ("unknown", "query_original"),
         };
         let (canonical_commit, receipt_ref) = match &response.outcome {
             IntentOutcome::Committed { commit, receipt } => (
@@ -516,14 +531,23 @@ impl ParticipantClient {
         login: &str,
         operation: &str,
     ) -> Result<EntryOwnerProgress, String> {
+        self.create_task_detailed(participant, login, operation)
+            .map_err(EntryOwnerError::into_message)
+    }
+    pub(crate) fn create_task_detailed(
+        &self,
+        participant: &str,
+        login: &str,
+        operation: &str,
+    ) -> Result<EntryOwnerProgress, EntryOwnerError> {
         self.reserve_owner_operation(participant, operation, "task_create")?;
         if let Some(original) = self.stored_intent(participant, operation)? {
             if !matches!(original.payload, WorldServicePayloadV1::GameTaskCreate(_)) {
                 return Err("owner operation purpose conflict".into());
             }
-            return self.settle_owner_intent(participant, login, operation, &original);
+            return self.settle_owner_intent_detailed(participant, login, operation, &original);
         }
-        let current = self.current_owner(participant, login)?;
+        let current = self.current_owner_detailed(participant, login)?;
         if current.task.is_some() {
             return Err("task already exists; read current task instead".into());
         }
@@ -561,7 +585,7 @@ impl ParticipantClient {
             owner.canonical_authority.agent_identity_generation,
             payload,
         )?;
-        self.settle_owner_intent(participant, login, operation, &original)
+        self.settle_owner_intent_detailed(participant, login, operation, &original)
     }
     /// Independent, explicit owner action. The client never chooses funding,
     /// amount, quotas or eligibility, and never treats registration as a gift.
@@ -571,14 +595,23 @@ impl ParticipantClient {
         login: &str,
         operation: &str,
     ) -> Result<EntryOwnerProgress, String> {
+        self.claim_starter_detailed(participant, login, operation)
+            .map_err(EntryOwnerError::into_message)
+    }
+    pub(crate) fn claim_starter_detailed(
+        &self,
+        participant: &str,
+        login: &str,
+        operation: &str,
+    ) -> Result<EntryOwnerProgress, EntryOwnerError> {
         self.reserve_owner_operation(participant, operation, "starter_claim")?;
         if let Some(original) = self.stored_intent(participant, operation)? {
             if !matches!(original.payload, WorldServicePayloadV1::GameStarterClaim(_)) {
                 return Err("starter operation purpose conflict".into());
             }
-            return self.settle_owner_intent(participant, login, operation, &original);
+            return self.settle_owner_intent_detailed(participant, login, operation, &original);
         }
-        let current = self.current_owner(participant, login)?;
+        let current = self.current_owner_detailed(participant, login)?;
         let owner = &current.owner;
         let request = GameStarterClaimV1 {
             api_rev: 1,
@@ -605,7 +638,7 @@ impl ParticipantClient {
             owner.canonical_authority.agent_identity_generation,
             payload,
         )?;
-        self.settle_owner_intent(participant, login, operation, &original)
+        self.settle_owner_intent_detailed(participant, login, operation, &original)
     }
     /// Full private content stays in the protected owner outbox and private
     /// gateway. This method never publishes it or activates an executor.
@@ -616,6 +649,16 @@ impl ParticipantClient {
         operation: &str,
         content: GoalContentV1,
     ) -> Result<PreparedGoalReceiptV1, String> {
+        self.prepare_goal_detailed(participant, login, operation, content)
+            .map_err(EntryOwnerError::into_message)
+    }
+    pub(crate) fn prepare_goal_detailed(
+        &self,
+        participant: &str,
+        login: &str,
+        operation: &str,
+        content: GoalContentV1,
+    ) -> Result<PreparedGoalReceiptV1, EntryOwnerError> {
         validate_operation(operation)?;
         content.validate().map_err(str::to_owned)?;
         let expected_content = content.clone();
@@ -633,7 +676,7 @@ impl ParticipantClient {
             }
             prior
         } else {
-            let current = self.current_owner(participant, login)?;
+            let current = self.current_owner_detailed(participant, login)?;
             let task = current
                 .task
                 .ok_or("create and confirm task before preparing goal")?;
@@ -684,14 +727,17 @@ impl ParticipantClient {
             return Err("goal resource conflict".into());
         }
         original.verify()?;
-        let reply = self.owner_control_call(
+        let reply = self.owner_control_call_detailed(
             participant,
             login,
             EntryOwnerOperationV1::PrepareGoal(original.clone()),
         )?;
         let response: SignedServiceResponse<PreparedGoalReceiptV1> = serde_json::from_value(reply)
-            .map_err(|_| "private goal result unknown; retain original")?;
-        verify_prepare_response(&original, &response, &self.config.trusted_world_service_key)?;
+            .map_err(|_| {
+                EntryOwnerError::Receipt("private goal result unknown; retain original".into())
+            })?;
+        verify_prepare_response(&original, &response, &self.config.trusted_world_service_key)
+            .map_err(EntryOwnerError::Receipt)?;
         self.owner
             .put_original(&scope, operation, "owner-prepared-goal", &response)?;
         Ok(response.payload)
@@ -703,6 +749,16 @@ impl ParticipantClient {
         operation: &str,
         prepare_operation: &str,
     ) -> Result<EntryOwnerProgress, String> {
+        self.publish_prepared_goal_detailed(participant, login, operation, prepare_operation)
+            .map_err(EntryOwnerError::into_message)
+    }
+    pub(crate) fn publish_prepared_goal_detailed(
+        &self,
+        participant: &str,
+        login: &str,
+        operation: &str,
+        prepare_operation: &str,
+    ) -> Result<EntryOwnerProgress, EntryOwnerError> {
         self.reserve_owner_operation(participant, operation, "goal_publish")?;
         let (bound, scope, proof) = self
             .owner
@@ -745,6 +801,6 @@ impl ParticipantClient {
                 expected,
             )?
         };
-        self.settle_owner_intent(participant, login, operation, &original)
+        self.settle_owner_intent_detailed(participant, login, operation, &original)
     }
 }

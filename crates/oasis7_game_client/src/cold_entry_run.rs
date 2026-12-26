@@ -1,4 +1,5 @@
 use super::*;
+use crate::identity_client::EntryOwnerError;
 use oasis7_agent_api::game::{GameTaskControlV1, GameTaskFenceV1, GameTaskStatusV1};
 use oasis7_client_storage::identity_store::IdentityStore;
 
@@ -229,7 +230,7 @@ pub(crate) fn execute_with_starter_override(
                         // original even when the canonical eligibility now says claimed.
                         if client.owner_operation_status(&ops[2], &ops[3])?.state != "not_started"
                             && let Some(stop) = owner_result(
-                                client.claim_starter(&ops[2], &ops[1], &ops[3]),
+                                client.claim_starter_detailed(&ops[2], &ops[1], &ops[3]),
                                 STAGES[3],
                                 &ops[3],
                             )
@@ -238,7 +239,7 @@ pub(crate) fn execute_with_starter_override(
                         }
                     }
                     Some("eligible") => {
-                        let result = client.claim_starter(&ops[2], &ops[1], &ops[3]);
+                        let result = client.claim_starter_detailed(&ops[2], &ops[1], &ops[3]);
                         if let Some(stop) = owner_result(result, STAGES[3], &ops[3]) {
                             return Ok(stop);
                         }
@@ -263,7 +264,7 @@ pub(crate) fn execute_with_starter_override(
     }
     if !confirmed(store, &ops[4])? {
         start(store, &ops[4])?;
-        let result = client.create_task(&ops[2], &ops[1], &ops[4]);
+        let result = client.create_task_detailed(&ops[2], &ops[1], &ops[4]);
         if let Some(stop) = owner_result(result, STAGES[4], &ops[4]) {
             return Ok(stop);
         }
@@ -312,13 +313,13 @@ pub(crate) fn execute_with_starter_override(
             );
         }
         start(store, &ops[5])?;
-        match client.prepare_goal(&ops[2], &ops[1], &ops[5], p.goal.clone()) {
+        match client.prepare_goal_detailed(&ops[2], &ops[1], &ops[5], p.goal.clone()) {
             Ok(_) => finish(store, &ops[5])?,
-            Err(_) => {
-                return Ok(stopped(
+            Err(error) => {
+                return Ok(owner_error_stop(
+                    error,
                     STAGES[5],
                     &ops[5],
-                    "unknown",
                     "reconcile_original_goal_prepare",
                 ));
             }
@@ -330,8 +331,8 @@ pub(crate) fn execute_with_starter_override(
         }
         start(store, &ops[i])?;
         let result = match i {
-            6 => client.publish_prepared_goal(&ops[2], &ops[1], &ops[6], &ops[5]),
-            7 => client.authorize_executor(
+            6 => client.publish_prepared_goal_detailed(&ops[2], &ops[1], &ops[6], &ops[5]),
+            7 => client.authorize_executor_detailed(
                 &ops[2],
                 &ops[1],
                 &ops[7],
@@ -339,7 +340,7 @@ pub(crate) fn execute_with_starter_override(
                 p.delegation_generation.0,
                 p.delegation_nonce.0,
             ),
-            8 => client.bind_executor(
+            8 => client.bind_executor_detailed(
                 &ops[2],
                 &ops[1],
                 &ops[8],
@@ -413,21 +414,35 @@ pub(crate) fn participant_result(
     canonical_owner()?;
     Ok(None)
 }
-fn owner_result(
-    result: Result<crate::identity_client::EntryOwnerProgress, String>,
+pub(crate) fn owner_result(
+    result: Result<crate::identity_client::EntryOwnerProgress, EntryOwnerError>,
     stage: &str,
     operation: &str,
 ) -> Option<Value> {
     match result {
         Ok(p) if p.state == "confirmed" => None,
         Ok(p) => Some(stopped(stage, operation, &p.state, &p.next_action)),
-        Err(_) => Some(stopped(
+        Err(error) => Some(owner_error_stop(
+            error,
             stage,
             operation,
-            "unknown",
             "query_original_owner_operation",
         )),
     }
+}
+
+fn owner_error_stop(error: EntryOwnerError, stage: &str, operation: &str, retry: &str) -> Value {
+    let (state, reason) = error.recovery_state();
+    let next = if state == "action_required" {
+        "explicit_fresh_login"
+    } else {
+        // A blocked result is not a rejection receipt. Preserve the original;
+        // after operator repair only the original operation may be queried.
+        retry
+    };
+    let mut stop = stopped(stage, operation, state, next);
+    stop["blocker"] = json!(reason);
+    stop
 }
 fn validate_goal(
     client: &ParticipantClient,
