@@ -471,7 +471,6 @@ dependencies = [
  "serde_cbor_2",
  "serde_json",
  "sha2",
- "unicode-normalization",
 ]
 
 [[package]]
@@ -502,7 +501,6 @@ dependencies = [
  "hex",
  "oasis7_agent_api",
  "oasis7_client_api",
- "oasis7_domain_types",
  "oasis7_formal_protocol",
  "oasis7_proto",
  "oasis7_wasm_abi",

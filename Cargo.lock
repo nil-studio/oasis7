@@ -6256,8 +6256,12 @@ name = "oasis7_formal_fixture_support"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "ed25519-dalek",
+ "hex",
  "oasis7_formal_fixture_source",
  "oasis7_formal_protocol",
+ "oasis7_proto",
+ "serde_json",
 ]
 
 [[package]]
