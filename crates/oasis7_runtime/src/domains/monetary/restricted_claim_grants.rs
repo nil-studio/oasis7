@@ -11,12 +11,12 @@ pub(crate) struct RestrictedStarterClaimRefundDecision {
 }
 
 impl World {
-    pub(crate) fn restricted_starter_claim_locked_amount(&self, account_id: &str) -> u64 {
+    pub(crate) fn restricted_starter_claim_locked_amount(&self, account_id: &str) -> u128 {
         self.state
             .agent_claims
             .values()
             .filter(|claim| claim.claim_owner_id == account_id)
-            .fold(0_u64, |acc, claim| {
+            .fold(0_u128, |acc, claim| {
                 acc.saturating_add(claim.claim_bond_locked_restricted_amount)
             })
     }
@@ -65,6 +65,7 @@ impl World {
         }
     }
 
+    #[allow(clippy::useless_conversion)]
     fn prepare_restricted_starter_claim_grant_expiry_bodies_at_epoch(
         &self,
         current_epoch: u64,
@@ -85,8 +86,8 @@ impl World {
                     issuance_reason: grant.issuance_reason.clone(),
                     spend_scope: grant.spend_scope.clone(),
                     source_treasury_bucket_id: grant.source_treasury_bucket_id.clone(),
-                    issued_amount: grant.issued_amount,
-                    expired_amount,
+                    issued_amount: grant.issued_amount.try_into().unwrap_or_default(),
+                    expired_amount: expired_amount.try_into().unwrap_or_default(),
                     issued_at_epoch: grant.issued_at_epoch,
                     expired_at_epoch: current_epoch,
                     configured_expires_at_epoch: grant.expires_at_epoch,

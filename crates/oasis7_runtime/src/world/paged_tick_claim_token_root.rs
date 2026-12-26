@@ -10,7 +10,7 @@ pub(in super::super) struct ProjectedClaimTokens<'a> {
     monetary: Option<&'a MonetaryEdits>,
     starter_claims: Vec<Edit<'a, StarterOcClaimState>>,
     accounts: Vec<Edit<'a, MainTokenAccountBalance>>,
-    treasury: Vec<Edit<'a, u64>>,
+    treasury: Vec<Edit<'a, u128>>,
     supply: Option<&'a MainTokenSupplyState>,
     _memory: MemoryReservation,
 }
@@ -69,7 +69,7 @@ impl StarterRows<'_> {
                 )
             })
             .and_then(|bytes| {
-                bytes.checked_add(treasury_count.checked_mul(size_of::<Edit<'_, u64>>())?)
+                bytes.checked_add(treasury_count.checked_mul(size_of::<Edit<'_, u128>>())?)
             })
             .filter(|&bytes| bytes <= maximum)
             .ok_or_else(invalid)?;

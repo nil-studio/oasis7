@@ -62,8 +62,8 @@ fn bind_node_identity_with_seed(world: &mut World, node_id: &str, seed: u8) -> S
 fn configure_main_token_bridge_budget(
     world: &mut World,
     epoch_index: u64,
-    node_service_budget: u64,
-    treasury_balance: u64,
+    node_service_budget: u128,
+    treasury_balance: u128,
 ) {
     world.set_main_token_config(MainTokenConfig {
         initial_supply: 1_000,

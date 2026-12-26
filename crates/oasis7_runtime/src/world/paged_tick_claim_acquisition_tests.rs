@@ -27,7 +27,7 @@ fn action(owner: &str, target: &str) -> Action {
     }
 }
 
-pub(in super::super) fn fixture(liquid: u64, liveops: u64) -> World {
+pub(in super::super) fn fixture(liquid: u128, liveops: u128) -> World {
     let mut world = World::new();
     for agent in [OWNER, TARGET, MEMBER] {
         world.state.agents.insert(

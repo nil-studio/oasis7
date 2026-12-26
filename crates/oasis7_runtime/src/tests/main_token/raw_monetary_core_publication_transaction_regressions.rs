@@ -1,3 +1,7 @@
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
 use super::*;
 use oasis7_agent_api::world_action::GeoPos;
 
@@ -250,7 +254,7 @@ fn monetary_validation_priority_and_late_failures_do_not_mutate() {
         total_supply: 100,
         circulating_supply: 100,
         total_issued: 0,
-        total_burned: u64::MAX,
+        total_burned: u128::MAX,
     });
     if let DomainEvent::MainTokenFeeSettled {
         burn_amount,
@@ -314,7 +318,7 @@ fn successful_compound_writes_and_routing_are_exact() {
                 assert_eq!(world.main_token_supply().circulating_supply, 90);
                 assert_eq!(
                     world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE),
-                    treasury_amount
+                    into_u128(treasury_amount)
                 );
             }
             _ => unreachable!(),
@@ -326,19 +330,19 @@ fn successful_compound_writes_and_routing_are_exact() {
 fn late_errors_and_genesis_guards_preserve_every_monetary_field() {
     let (mut vesting_world, vesting) = fixtures().swap_remove(1);
     vesting_world
-        .set_main_token_account_balance("alice", u64::MAX, 1_000)
+        .set_main_token_account_balance("alice", u128::MAX, 1_000)
         .unwrap();
     assert_error(vesting_world, vesting, "liquid balance overflow");
 
     let (mut transfer_world, transfer) = fixtures().swap_remove(2);
     transfer_world
-        .set_main_token_account_balance("bob", u64::MAX, 0)
+        .set_main_token_account_balance("bob", u128::MAX, 0)
         .unwrap();
     assert_error(transfer_world, transfer, "target balance overflow");
 
     let (mut issuance_world, issuance) = fixtures().swap_remove(3);
     issuance_world
-        .set_main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD, u64::MAX)
+        .set_main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD, u128::MAX)
         .unwrap();
     assert_error(issuance_world, issuance, "treasury balance overflow");
 
@@ -413,34 +417,34 @@ fn beneficiary_and_padded_transfer_routing_and_compound_writes_are_exact() {
     };
     assert_eq!(
         issuance_world.main_token_supply().total_issued,
-        issued_amount
+        into_u128(issued_amount)
     );
     assert_eq!(
         issuance_world.main_token_supply().total_supply,
-        1_000_000 + issued_amount
+        1_000_000 + into_u128(issued_amount)
     );
     assert_eq!(
         issuance_world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD),
-        staking_reward_amount
+        into_u128(staking_reward_amount)
     );
     assert_eq!(
         issuance_world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD),
-        node_service_reward_amount
+        into_u128(node_service_reward_amount)
     );
     assert_eq!(
         issuance_world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
-        ecosystem_pool_amount
+        into_u128(ecosystem_pool_amount)
     );
     assert_eq!(
         issuance_world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_SECURITY_RESERVE),
-        security_reserve_amount
+        into_u128(security_reserve_amount)
     );
     assert_eq!(
         issuance_world
             .main_token_epoch_issuance_record(epoch_index)
             .unwrap()
             .issued_amount,
-        issued_amount
+        into_u128(issued_amount)
     );
 }
 

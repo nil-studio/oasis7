@@ -275,6 +275,7 @@ fn primary_binding_without_economic_claim_cannot_use_plain_claim_as_free_extra_s
     )));
 }
 
+#[allow(clippy::useless_conversion)]
 fn terminal_release_for(state: &WorldState, target: &str) -> DomainEvent {
     let claim = &state.agent_claims[target];
     assert_eq!(claim.claim_bond_locked_restricted_amount, 0);
@@ -282,9 +283,9 @@ fn terminal_release_for(state: &WorldState, target: &str) -> DomainEvent {
         claimer_agent_id: claim.claim_owner_id.clone(),
         target_agent_id: target.into(),
         released_at_epoch: claim.upkeep_paid_through_epoch,
-        refunded_bond_amount: claim.locked_bond_amount,
+        refunded_bond_amount: claim.locked_bond_amount.try_into().unwrap(),
         refunded_bond_restricted_amount: 0,
-        refunded_bond_liquid_amount: claim.locked_bond_amount,
+        refunded_bond_liquid_amount: claim.locked_bond_amount.try_into().unwrap(),
         refunded_bond_restricted_sink: Default::default(),
         refunded_bond_restricted_sink_bucket_id: String::new(),
     }

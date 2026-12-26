@@ -474,3 +474,78 @@ where
         },
     )
 }
+
+pub struct DecimalU128MapView<'a, K>(pub &'a BTreeMap<K, u128>);
+
+impl<K> Serialize for DecimalU128MapView<'_, K>
+where
+    K: Serialize + Ord,
+{
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (key, value) in self.0 {
+            map.serialize_entry(
+                key,
+                &oasis7_agent_api::decimal_u128_wire::DecimalU128Wire(*value),
+            )?;
+        }
+        map.end()
+    }
+}
+
+pub struct SparseDecimalU128MapProjection<'a, K> {
+    pub base: &'a BTreeMap<K, u128>,
+    pub updates: &'a BTreeMap<K, u128>,
+}
+
+impl<K> Serialize for SparseDecimalU128MapProjection<'_, K>
+where
+    K: Serialize + Ord,
+{
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let replaced = self
+            .base
+            .keys()
+            .filter(|key| self.updates.contains_key(*key))
+            .count();
+        let mut map =
+            serializer.serialize_map(Some(self.base.len() + self.updates.len() - replaced))?;
+        let keys = self
+            .base
+            .keys()
+            .chain(self.updates.keys())
+            .collect::<BTreeSet<_>>();
+        for key in keys {
+            let value = self.updates.get(key).or_else(|| self.base.get(key));
+            if let Some(value) = value {
+                map.serialize_entry(
+                    key,
+                    &oasis7_agent_api::decimal_u128_wire::DecimalU128Wire(*value),
+                )?;
+            }
+        }
+        map.end()
+    }
+}
+
+pub fn serialize_sparse_decimal_u128_map<S, K>(
+    out: &mut S,
+    field_name: &'static str,
+    base: &BTreeMap<K, u128>,
+    updates: &BTreeMap<K, u128>,
+) -> Result<(), S::Error>
+where
+    S: SerializeStruct,
+    K: Serialize + Ord,
+{
+    out.serialize_field(
+        field_name,
+        &SparseDecimalU128MapProjection { base, updates },
+    )
+}

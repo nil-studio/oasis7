@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(super) struct OtherTreasuries {
-    pub(super) rows: BTreeMap<String, Update<u64>>,
+    pub(super) rows: BTreeMap<String, Update<u128>>,
     pub(super) nodes: Option<MemoryReservation>,
 }
 
@@ -19,7 +19,7 @@ impl OtherTreasuries {
         &self,
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<Option<u64>> {
+    ) -> Result<Option<u128>> {
         if self.rows.is_empty() {
             return Ok(None);
         }
@@ -33,14 +33,14 @@ impl OtherTreasuries {
 }
 
 struct PreparedOtherTreasuries {
-    rows: [Option<Update<u64>>; 3],
+    rows: [Option<Update<u128>>; 3],
     growth: MapGrowth,
 }
 
 pub(in super::super) struct PreparedTerminalTokens {
     account: Option<PreparedTokens>,
-    ecosystem: Option<u64>,
-    liveops: Option<u64>,
+    ecosystem: Option<u128>,
+    liveops: Option<u128>,
     remaining: Option<PreparedOtherTreasuries>,
 }
 
@@ -74,7 +74,7 @@ impl StarterRows<'_> {
         &self,
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<Option<u64>> {
+    ) -> Result<Option<u128>> {
         self.qualify(ctx)?;
         ctx.charge_work(1, key.len() as u64)?;
         match key {
@@ -91,7 +91,7 @@ impl StarterRows<'_> {
         &self,
         owner: &str,
         plan: AgentClaimTerminalPlan<'_>,
-        preceding_ecosystem: Option<u64>,
+        preceding_ecosystem: Option<u128>,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedTerminalTokens> {
@@ -127,7 +127,7 @@ impl StarterRows<'_> {
             }
         }
         let remaining = if remaining.iter().any(Option::is_some) {
-            let growth = MapGrowth::prepare::<String, Update<u64>, _>(
+            let growth = MapGrowth::prepare::<String, Update<u128>, _>(
                 count,
                 self.other_treasury.nodes.as_ref(),
                 ctx,

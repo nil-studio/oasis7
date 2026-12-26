@@ -12,6 +12,11 @@ use crate::{
 };
 use std::fmt;
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 /// A reader supplies the earlier accepted facts at the original outer keys.
 /// The Actor existence check precedes claim replay, as in Hot publication.
 pub struct ClaimTerminalRead<'a> {
@@ -24,9 +29,9 @@ pub struct ClaimTerminalRead<'a> {
 #[derive(Debug)]
 pub struct TerminalClaimAccount<'a> {
     pub account_id: &'a str,
-    pub liquid: u64,
-    pub vested: u64,
-    pub restricted: u64,
+    pub liquid: u128,
+    pub vested: u128,
+    pub restricted: u128,
 }
 
 #[derive(Debug)]
@@ -35,7 +40,7 @@ pub struct AgentClaimTerminalPlan<'a> {
     pub supply: MainTokenSupplyState,
     /// Absolute, unique writes in native application order. A written zero
     /// is present. Refunds to Ecosystem or Slash use that same slot.
-    pub treasury: [Option<(&'a str, u64)>; 3],
+    pub treasury: [Option<(&'a str, u128)>; 3],
 }
 
 #[derive(Debug)]
@@ -59,22 +64,22 @@ enum Failure<'a> {
     },
     ReleaseTotal {
         target: &'a str,
-        expected: u64,
-        actual: u64,
+        expected: u128,
+        actual: u128,
     },
     ReclaimSettlement {
         target: &'a str,
-        collected: u64,
-        penalty: u64,
-        refund: u64,
+        collected: u128,
+        penalty: u128,
+        refund: u128,
     },
     Bond(ClaimBondRefundFailure),
     Provenance {
         operation: &'static str,
         target: &'a str,
-        restricted: u64,
-        liquid: u64,
-        total: u64,
+        restricted: u128,
+        liquid: u128,
+        total: u128,
     },
     Sink {
         operation: &'static str,
@@ -86,31 +91,31 @@ enum Failure<'a> {
     },
     TreasuryOverflow {
         bucket: &'a str,
-        amount: u64,
+        amount: u128,
     },
     RestrictedOverflow {
         actor: &'a str,
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     CirculatingRefundOverflow {
         operation: &'static str,
         target: &'a str,
-        liquid: u64,
-        restricted: u64,
+        liquid: u128,
+        restricted: u128,
     },
     LiquidOverflow {
         actor: &'a str,
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     CirculatingOverflow {
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     CirculatingExceedsTotal {
-        circulating: u64,
-        total: u64,
+        circulating: u128,
+        total: u128,
     },
 }
 
@@ -222,9 +227,9 @@ impl fmt::Display for ClaimTerminalFailure<'_> {
 enum TerminalKind {
     Release,
     Reclaim {
-        arrears: u64,
-        collected: u64,
-        penalty: u64,
+        arrears: u128,
+        collected: u128,
+        penalty: u128,
     },
 }
 
@@ -239,9 +244,9 @@ impl TerminalKind {
 
 #[derive(Clone, Copy)]
 struct Refund<'a> {
-    total: u64,
-    restricted: u64,
-    liquid: u64,
+    total: u128,
+    restricted: u128,
+    liquid: u128,
     sink: Sink,
     bucket: &'a str,
 }
@@ -272,9 +277,9 @@ impl<'a> AgentClaimTerminalEvent<'a> {
                 target_agent_id,
                 *released_at_epoch,
                 TerminalKind::Release,
-                *refunded_bond_amount,
-                *refunded_bond_restricted_amount,
-                *refunded_bond_liquid_amount,
+                into_u128(*refunded_bond_amount),
+                into_u128(*refunded_bond_restricted_amount),
+                into_u128(*refunded_bond_liquid_amount),
                 *refunded_bond_restricted_sink,
                 refunded_bond_restricted_sink_bucket_id,
             ),
@@ -296,13 +301,13 @@ impl<'a> AgentClaimTerminalEvent<'a> {
                 target_agent_id,
                 *reclaimed_at_epoch,
                 TerminalKind::Reclaim {
-                    arrears: *upkeep_arrears_amount,
-                    collected: *collected_upkeep_amount,
-                    penalty: *penalty_amount,
+                    arrears: into_u128(*upkeep_arrears_amount),
+                    collected: into_u128(*collected_upkeep_amount),
+                    penalty: into_u128(*penalty_amount),
                 },
-                *refunded_bond_amount,
-                *refunded_bond_restricted_amount,
-                *refunded_bond_liquid_amount,
+                into_u128(*refunded_bond_amount),
+                into_u128(*refunded_bond_restricted_amount),
+                into_u128(*refunded_bond_liquid_amount),
                 *refunded_bond_restricted_sink,
                 refunded_bond_restricted_sink_bucket_id,
             ),
@@ -333,7 +338,7 @@ impl<'a> AgentClaimTerminalEvent<'a> {
     pub fn prepare<E>(
         &self,
         read: ClaimTerminalRead<'a>,
-        mut treasury_balance: impl FnMut(&str) -> Result<u64, E>,
+        mut treasury_balance: impl FnMut(&str) -> Result<u128, E>,
     ) -> Result<AgentClaimTerminalPlan<'a>, AgentClaimTerminalReplayError<'a, E>> {
         let claim = read.claim.ok_or(Failure::MissingClaim(self.target))?;
         if claim.claim_owner_id != self.actor {
@@ -369,7 +374,7 @@ impl<'a> AgentClaimTerminalEvent<'a> {
         Ok(plan)
     }
 
-    fn validate_amounts(&self, claim: &AgentClaimState) -> Result<(u64, u64), Failure<'a>> {
+    fn validate_amounts(&self, claim: &AgentClaimState) -> Result<(u128, u128), Failure<'a>> {
         match self.kind {
             TerminalKind::Release => {
                 if self.refund.total != claim.locked_bond_amount {
@@ -389,7 +394,7 @@ impl<'a> AgentClaimTerminalEvent<'a> {
                 let expected_collected = claim.locked_bond_amount.min(arrears);
                 let remaining = claim.locked_bond_amount.saturating_sub(expected_collected);
                 let expected_penalty =
-                    remaining.saturating_mul(u64::from(claim.forced_reclaim_penalty_bps)) / 10_000;
+                    remaining.saturating_mul(u128::from(claim.forced_reclaim_penalty_bps)) / 10_000;
                 if expected_collected != collected
                     || expected_penalty != penalty
                     || remaining.saturating_sub(expected_penalty) != self.refund.total
@@ -410,7 +415,7 @@ impl<'a> AgentClaimTerminalEvent<'a> {
         &self,
         claim: &'a AgentClaimState,
         grant: Option<&'a RestrictedStarterClaimGrantState>,
-        consumed: u64,
+        consumed: u128,
     ) -> Result<(), Failure<'a>> {
         let expected = checked_claim_bond_refund(
             claim.claim_bond_locked_restricted_amount,
@@ -455,7 +460,7 @@ impl<'a> AgentClaimTerminalEvent<'a> {
     fn apply_refund<E>(
         &self,
         plan: &mut AgentClaimTerminalPlan<'a>,
-        treasury_balance: &mut impl FnMut(&str) -> Result<u64, E>,
+        treasury_balance: &mut impl FnMut(&str) -> Result<u128, E>,
     ) -> Result<(), AgentClaimTerminalReplayError<'a, E>> {
         let Refund {
             restricted,
@@ -549,8 +554,8 @@ impl<'a> AgentClaimTerminalPlan<'a> {
     fn add_treasury<E>(
         &mut self,
         bucket: &'a str,
-        amount: u64,
-        treasury_balance: &mut impl FnMut(&str) -> Result<u64, E>,
+        amount: u128,
+        treasury_balance: &mut impl FnMut(&str) -> Result<u128, E>,
     ) -> Result<(), AgentClaimTerminalReplayError<'a, E>> {
         let slot = self
             .treasury

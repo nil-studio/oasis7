@@ -12,12 +12,17 @@ use crate::{
 };
 use std::fmt;
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 /// Earlier accepted absolute values at the native account and treasury keys.
 pub struct ClaimMonetaryRead<'a> {
     pub account: Option<&'a MainTokenAccountBalance>,
     pub supply: &'a MainTokenSupplyState,
-    pub liveops: u64,
-    pub ecosystem: u64,
+    pub liveops: u128,
+    pub ecosystem: u128,
     pub active_restricted_grant: bool,
 }
 
@@ -26,12 +31,12 @@ pub struct ClaimMonetaryRead<'a> {
 #[derive(Debug)]
 pub struct AgentClaimMonetaryPlan<'a> {
     pub account_id: &'a str,
-    pub liquid: u64,
-    pub vested: u64,
-    pub restricted: u64,
+    pub liquid: u128,
+    pub vested: u128,
+    pub restricted: u128,
     pub supply: MainTokenSupplyState,
-    pub liveops_after: Option<u64>,
-    pub ecosystem_after: u64,
+    pub liveops_after: Option<u128>,
+    pub ecosystem_after: u128,
 }
 
 #[derive(Debug)]
@@ -48,73 +53,73 @@ enum Failure<'a> {
     },
     UpfrontOverflow {
         target: &'a str,
-        activation: u64,
-        bond: u64,
-        upkeep: u64,
+        activation: u128,
+        bond: u128,
+        upkeep: u128,
     },
     Funding(AgentClaimFundingFailure),
     AutoMismatch {
         target: &'a str,
-        expected: u64,
-        actual: u64,
+        expected: u128,
+        actual: u128,
         source: Option<&'a str>,
         reported: Option<&'a str>,
     },
     SplitMismatch {
         target: &'a str,
         slot: u8,
-        restricted: u64,
-        liquid: u64,
-        bond_restricted: u64,
-        bond_liquid: u64,
+        restricted: u128,
+        liquid: u128,
+        bond_restricted: u128,
+        bond_liquid: u128,
     },
     TreasuryShort {
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     RestrictedOverflow {
         actor: &'a str,
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     CirculatingOverflow {
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     CirculatingExceedsTotal {
-        circulating: u64,
-        total: u64,
+        circulating: u128,
+        total: u128,
     },
     MissingAccount(&'a str),
     RestrictedShort {
         actor: &'a str,
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     LiquidShort {
         actor: &'a str,
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     CirculatingShort {
-        circulating: u64,
-        amount: u64,
+        circulating: u128,
+        amount: u128,
     },
     BurnShort {
-        total: u64,
-        amount: u64,
+        total: u128,
+        amount: u128,
     },
     BurnOverflow {
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     TreasuryAmountOverflow {
         target: &'a str,
-        activation: u64,
-        upkeep: u64,
+        activation: u128,
+        upkeep: u128,
     },
     TreasuryCreditOverflow {
-        amount: u64,
+        amount: u128,
     },
 }
 
@@ -268,7 +273,17 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
     else {
         return Err(Failure::WrongEvent.into());
     };
-    if *activation == 0 || *bond == 0 || *upkeep == 0 {
+    let activation = into_u128(*activation);
+    let burn = into_u128(*burn);
+    let treasury_activation = into_u128(*treasury_activation);
+    let bond = into_u128(*bond);
+    let restricted_spent = into_u128(*restricted_spent);
+    let liquid_spent = into_u128(*liquid_spent);
+    let reported_auto = into_u128(*reported_auto);
+    let bond_restricted = into_u128(*bond_restricted);
+    let bond_liquid = into_u128(*bond_liquid);
+    let upkeep = into_u128(*upkeep);
+    if activation == 0 || bond == 0 || upkeep == 0 {
         return Err(Failure::NonPositiveCost(target).into());
     }
     if paid < claimed {
@@ -280,13 +295,13 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
         .into());
     }
     let upfront = activation
-        .checked_add(*bond)
-        .and_then(|value| value.checked_add(*upkeep))
+        .checked_add(bond)
+        .and_then(|value| value.checked_add(upkeep))
         .ok_or(Failure::UpfrontOverflow {
             target,
-            activation: *activation,
-            bond: *bond,
-            upkeep: *upkeep,
+            activation,
+            bond,
+            upkeep,
         })?;
     let liquid = read.account.map_or(0, |row| row.liquid_balance);
     let mut restricted = read
@@ -304,34 +319,34 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
         *slot,
         liquid,
         restricted.saturating_add(auto),
-        *activation,
-        *bond,
-        *upkeep,
+        activation,
+        bond,
+        upkeep,
     )
     .map_err(Failure::Funding)?;
     let source = (auto > 0 && funding.claim_bond.restricted_amount > 0).then_some(LIVEOPS);
-    if auto != *reported_auto || source != reported_source.as_deref() {
+    if auto != reported_auto || source != reported_source.as_deref() {
         return Err(Failure::AutoMismatch {
             target,
             expected: auto,
-            actual: *reported_auto,
+            actual: reported_auto,
             source,
             reported: reported_source.as_deref(),
         }
         .into());
     }
-    if funding.upfront.restricted_amount != *restricted_spent
-        || funding.upfront.liquid_amount != *liquid_spent
-        || funding.claim_bond.restricted_amount != *bond_restricted
-        || funding.claim_bond.liquid_amount != *bond_liquid
+    if funding.upfront.restricted_amount != restricted_spent
+        || funding.upfront.liquid_amount != liquid_spent
+        || funding.claim_bond.restricted_amount != bond_restricted
+        || funding.claim_bond.liquid_amount != bond_liquid
     {
         return Err(Failure::SplitMismatch {
             target,
             slot: *slot,
-            restricted: *restricted_spent,
-            liquid: *liquid_spent,
-            bond_restricted: *bond_restricted,
-            bond_liquid: *bond_liquid,
+            restricted: restricted_spent,
+            liquid: liquid_spent,
+            bond_restricted,
+            bond_liquid,
         }
         .into());
     }
@@ -374,18 +389,18 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
         };
     let account_id = account_id.ok_or(Failure::MissingAccount(actor))?;
     restricted = restricted
-        .checked_sub(*restricted_spent)
+        .checked_sub(restricted_spent)
         .ok_or(Failure::RestrictedShort {
             actor,
             current: restricted,
-            amount: *restricted_spent,
+            amount: restricted_spent,
         })?;
     let liquid = liquid
-        .checked_sub(*liquid_spent)
+        .checked_sub(liquid_spent)
         .ok_or(Failure::LiquidShort {
             actor,
             current: liquid,
-            amount: *liquid_spent,
+            amount: liquid_spent,
         })?;
     supply.circulating_supply =
         supply
@@ -397,25 +412,25 @@ pub fn prepare_agent_claim_monetary_replay<'a>(
             })?;
     supply.total_supply = supply
         .total_supply
-        .checked_sub(*burn)
+        .checked_sub(burn)
         .ok_or(Failure::BurnShort {
             total: supply.total_supply,
-            amount: *burn,
+            amount: burn,
         })?;
     supply.total_burned = supply
         .total_burned
-        .checked_add(*burn)
+        .checked_add(burn)
         .ok_or(Failure::BurnOverflow {
             current: supply.total_burned,
-            amount: *burn,
+            amount: burn,
         })?;
     let treasury =
         treasury_activation
-            .checked_add(*upkeep)
+            .checked_add(upkeep)
             .ok_or(Failure::TreasuryAmountOverflow {
                 target,
-                activation: *treasury_activation,
-                upkeep: *upkeep,
+                activation: treasury_activation,
+                upkeep,
             })?;
     let ecosystem_after = read
         .ecosystem

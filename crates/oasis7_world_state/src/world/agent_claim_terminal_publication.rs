@@ -19,7 +19,7 @@ pub struct PreparedAgentClaimTerminal {
     target: String,
     account: Option<MainTokenAccountBalance>,
     supply: MainTokenSupplyState,
-    treasury: BTreeMap<String, u64>,
+    treasury: BTreeMap<String, u128>,
     last_epoch: u64,
     agent: AgentCell,
     materials: BTreeMap<String, i64>,
@@ -176,7 +176,7 @@ impl PreparedAgentClaimTerminal {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        serialize_sparse_map(
+        crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
             out,
             "main_token_treasury_balances",
             &state.main_token_treasury_balances,

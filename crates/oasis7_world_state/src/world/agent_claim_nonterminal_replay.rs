@@ -6,6 +6,11 @@ use crate::{
 };
 use std::fmt;
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 /// Earlier accepted values at the event's claim and owner account keys. The
 /// caller checks that the Actor exists before preparing replay.
 pub struct ClaimUpkeepRead<'a> {
@@ -17,11 +22,11 @@ pub struct ClaimUpkeepRead<'a> {
 #[derive(Debug)]
 pub struct ClaimUpkeepPlan<'a> {
     pub account_id: &'a str,
-    pub liquid: u64,
-    pub vested: u64,
-    pub restricted: u64,
+    pub liquid: u128,
+    pub vested: u128,
+    pub restricted: u128,
     pub supply: MainTokenSupplyState,
-    pub ecosystem: u64,
+    pub ecosystem: u128,
     pub settled_at_epoch: u64,
     pub activate_owner: bool,
     paid_through: u64,
@@ -57,38 +62,38 @@ enum Failure<'a> {
     NonPositiveUpkeep(&'a str),
     UpkeepOverflow {
         target: &'a str,
-        upkeep: u64,
+        upkeep: u128,
         epochs: u64,
     },
     UpkeepMismatch {
         target: &'a str,
-        expected: u64,
-        actual: u64,
+        expected: u128,
+        actual: u128,
     },
     Funding(AgentClaimFundingFailure),
     SplitMismatch {
         target: &'a str,
         slot: u8,
-        restricted: u64,
-        liquid: u64,
+        restricted: u128,
+        liquid: u128,
     },
     MissingAccount(&'a str),
     RestrictedShort {
         actor: &'a str,
-        balance: u64,
-        amount: u64,
+        balance: u128,
+        amount: u128,
     },
     LiquidShort {
         actor: &'a str,
-        balance: u64,
-        amount: u64,
+        balance: u128,
+        amount: u128,
     },
     CirculatingShort {
-        current: u64,
-        amount: u64,
+        current: u128,
+        amount: u128,
     },
     TreasuryOverflow {
-        amount: u64,
+        amount: u128,
     },
     UnsupportedActivity,
     NonPositiveArrears(&'a str),
@@ -239,7 +244,7 @@ fn claim_owner<'a>(
 pub fn prepare_claim_upkeep_replay<'a, E>(
     event: &'a DomainEvent,
     read: ClaimUpkeepRead<'a>,
-    ecosystem_balance: impl FnOnce() -> Result<u64, E>,
+    ecosystem_balance: impl FnOnce() -> Result<u128, E>,
 ) -> Result<ClaimUpkeepPlan<'a>, ClaimUpkeepReplayError<'a, E>> {
     let DomainEvent::AgentClaimUpkeepSettled {
         activity_contract_version,
@@ -259,23 +264,25 @@ pub fn prepare_claim_upkeep_replay<'a, E>(
     };
     let claim = read.claim.ok_or(Failure::MissingClaim(target))?;
     claim_owner(claim, actor, target, "upkeep")?;
-    if *charged_epochs == 0 || *amount == 0 {
+    let amount = into_u128(*amount);
+    let restricted_spent_amount = into_u128(*restricted_spent_amount);
+    let liquid_spent_amount = into_u128(*liquid_spent_amount);
+    if *charged_epochs == 0 || amount == 0 {
         return Err(Failure::NonPositiveUpkeep(target).into());
     }
-    let expected =
-        claim
-            .upkeep_per_epoch
-            .checked_mul(*charged_epochs)
-            .ok_or(Failure::UpkeepOverflow {
-                target,
-                upkeep: claim.upkeep_per_epoch,
-                epochs: *charged_epochs,
-            })?;
-    if expected != *amount {
+    let expected = claim
+        .upkeep_per_epoch
+        .checked_mul(u128::from(*charged_epochs))
+        .ok_or(Failure::UpkeepOverflow {
+            target,
+            upkeep: claim.upkeep_per_epoch,
+            epochs: *charged_epochs,
+        })?;
+    if expected != amount {
         return Err(Failure::UpkeepMismatch {
             target,
             expected,
-            actual: *amount,
+            actual: amount,
         }
         .into());
     }
@@ -283,48 +290,48 @@ pub fn prepare_claim_upkeep_replay<'a, E>(
     let restricted = read
         .account
         .map_or(0, |row| row.restricted_starter_claim_balance);
-    let funding = checked_claim_spend(claim.slot_index, liquid, restricted, *amount)
+    let funding = checked_claim_spend(claim.slot_index, liquid, restricted, amount)
         .map_err(Failure::Funding)?;
-    if funding.restricted_amount != *restricted_spent_amount
-        || funding.liquid_amount != *liquid_spent_amount
+    if funding.restricted_amount != restricted_spent_amount
+        || funding.liquid_amount != liquid_spent_amount
     {
         return Err(Failure::SplitMismatch {
             target,
             slot: claim.slot_index,
-            restricted: *restricted_spent_amount,
-            liquid: *liquid_spent_amount,
+            restricted: restricted_spent_amount,
+            liquid: liquid_spent_amount,
         }
         .into());
     }
     let account = read.account.ok_or(Failure::MissingAccount(actor))?;
     let restricted_after =
         restricted
-            .checked_sub(*restricted_spent_amount)
+            .checked_sub(restricted_spent_amount)
             .ok_or(Failure::RestrictedShort {
                 actor,
                 balance: restricted,
-                amount: *restricted_spent_amount,
+                amount: restricted_spent_amount,
             })?;
     let liquid_after = liquid
-        .checked_sub(*liquid_spent_amount)
+        .checked_sub(liquid_spent_amount)
         .ok_or(Failure::LiquidShort {
             actor,
             balance: liquid,
-            amount: *liquid_spent_amount,
+            amount: liquid_spent_amount,
         })?;
     let mut supply = read.supply.clone();
     supply.circulating_supply =
         supply
             .circulating_supply
-            .checked_sub(*amount)
+            .checked_sub(amount)
             .ok_or(Failure::CirculatingShort {
                 current: supply.circulating_supply,
-                amount: *amount,
+                amount,
             })?;
     let ecosystem = ecosystem_balance()
         .map_err(ClaimUpkeepReplayError::Source)?
-        .checked_add(*amount)
-        .ok_or(Failure::TreasuryOverflow { amount: *amount })?;
+        .checked_add(amount)
+        .ok_or(Failure::TreasuryOverflow { amount })?;
     if *activity_contract_version > 1 {
         return Err(Failure::UnsupportedActivity.into());
     }

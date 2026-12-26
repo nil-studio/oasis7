@@ -11,13 +11,18 @@ use super::super::{
 };
 use super::economy_data_publication::serialize_sparse_map;
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 #[derive(Debug)]
 pub struct PreparedNodePointsSettlement {
     event: DomainEvent,
     node_balances: BTreeMap<String, NodeAssetBalance>,
     reward_mint_records: Vec<super::super::NodeRewardMintRecord>,
     budget: Option<(u64, SystemOrderPoolBudget)>,
-    treasury_balances: BTreeMap<String, u64>,
+    treasury_balances: BTreeMap<String, u128>,
     account_balances: BTreeMap<String, MainTokenAccountBalance>,
     supply: super::super::MainTokenSupplyState,
     bridge_record: (u64, MainTokenNodePointsBridgeEpochRecord),
@@ -43,7 +48,7 @@ pub struct SettlementRead<'a> {
     pub rows: &'a RewardRows,
     pub issuance: &'a BTreeMap<u64, crate::MainTokenEpochIssuanceRecord>,
     pub supply: &'a crate::MainTokenSupplyState,
-    pub treasury: u64,
+    pub treasury: u128,
     pub account: &'a dyn Fn(&str) -> Option<&'a MainTokenAccountBalance>,
 }
 pub struct SettlementDelta {
@@ -61,7 +66,7 @@ impl SettlementRead<'_> {
                 .main_token_node_points_bridge_records
                 .contains_key(&epoch)
     }
-    pub fn reward(&self, epoch: u64) -> u64 {
+    pub fn reward(&self, epoch: u64) -> u128 {
         self.issuance
             .get(&epoch)
             .or_else(|| self.state.main_token_epoch_issuance_records.get(&epoch))
@@ -276,14 +281,15 @@ impl SettlementRead<'_> {
         if settlement_hash.trim().is_empty() {
             return Err(invalid("main token bridge settlement_hash cannot be empty"));
         }
+        let total_amount = into_u128(*total_amount);
         let expected_budget = self.reward(report.epoch_index);
-        if *total_amount > expected_budget {
+        if total_amount > expected_budget {
             return Err(invalid(format!(
                 "main token bridge total exceeds epoch node_service budget: epoch={} total={} budget={expected_budget}",
                 report.epoch_index, total_amount
             )));
         }
-        let mut sum = 0_u64;
+        let mut sum = 0_u128;
         let mut distributed_nodes = BTreeSet::new();
         for item in distributions {
             if item.node_id.trim().is_empty() {
@@ -309,21 +315,21 @@ impl SettlementRead<'_> {
                     item.node_id
                 )));
             }
-            sum = sum.checked_add(item.amount).ok_or_else(|| {
+            sum = sum.checked_add(into_u128(item.amount)).ok_or_else(|| {
                 invalid(format!(
                     "main token bridge distribution sum overflow: epoch={}",
                     report.epoch_index
                 ))
             })?;
         }
-        if sum != *total_amount {
+        if sum != total_amount {
             return Err(invalid(format!(
                 "main token bridge sum mismatch: epoch={} total={} distributions_sum={sum}",
                 report.epoch_index, total_amount
             )));
         }
         let treasury = self.treasury;
-        if treasury < *total_amount {
+        if treasury < total_amount {
             return Err(invalid(format!(
                 "main token bridge treasury insufficient: epoch={} balance={treasury} total={}",
                 report.epoch_index, total_amount
@@ -332,7 +338,7 @@ impl SettlementRead<'_> {
         let mut treasury_balances = BTreeMap::new();
         let mut account_balances = BTreeMap::new();
         let mut supply = self.supply.clone();
-        if *total_amount > 0 {
+        if total_amount > 0 {
             treasury_balances.insert(
                 MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD.to_string(),
                 treasury - total_amount,
@@ -350,7 +356,7 @@ impl SettlementRead<'_> {
                     });
                 account.liquid_balance = account
                     .liquid_balance
-                    .checked_add(item.amount)
+                    .checked_add(into_u128(item.amount))
                     .ok_or_else(|| {
                         invalid(format!(
                             "main token bridge account overflow: account={} current={} amount={}",
@@ -360,7 +366,7 @@ impl SettlementRead<'_> {
             }
             supply.circulating_supply = supply
                 .circulating_supply
-                .checked_add(*total_amount)
+                .checked_add(total_amount)
                 .ok_or_else(|| {
                     invalid(format!(
                         "main token bridge circulating overflow: current={} amount={}",
@@ -379,7 +385,7 @@ impl SettlementRead<'_> {
             MainTokenNodePointsBridgeEpochRecord {
                 epoch_index: report.epoch_index,
                 settlement_hash: settlement_hash.clone(),
-                total_amount: *total_amount,
+                total_amount,
                 distributions: distributions.clone(),
             },
         );
@@ -486,7 +492,7 @@ impl PreparedNodePointsSettlement {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        serialize_sparse_map(
+        crate::world::economy_data_publication::serialize_sparse_decimal_u128_map(
             out,
             "main_token_treasury_balances",
             &state.main_token_treasury_balances,

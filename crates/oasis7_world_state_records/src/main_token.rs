@@ -40,19 +40,25 @@ pub use oasis7_agent_api::world_action::MainTokenConfig;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct MainTokenSupplyState {
-    pub total_supply: u64,
-    pub circulating_supply: u64,
-    pub total_issued: u64,
-    pub total_burned: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub total_supply: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub circulating_supply: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub total_issued: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub total_burned: u128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct MainTokenAccountBalance {
     pub account_id: String,
-    pub liquid_balance: u64,
-    pub vested_balance: u64,
-    #[serde(default)]
-    pub restricted_starter_claim_balance: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub liquid_balance: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub vested_balance: u128,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub restricted_starter_claim_balance: u128,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -71,7 +77,8 @@ pub struct RestrictedStarterClaimGrantState {
     pub issuance_reason: String,
     pub spend_scope: String,
     pub source_treasury_bucket_id: String,
-    pub issued_amount: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub issued_amount: u128,
     pub issued_at_epoch: u64,
     pub expires_at_epoch: u64,
     #[serde(default)]
@@ -108,11 +115,16 @@ pub struct MainTokenGenesisAllocationBucketState {
 pub struct MainTokenEpochIssuanceRecord {
     pub epoch_index: u64,
     pub inflation_rate_bps: u32,
-    pub issued_amount: u64,
-    pub staking_reward_amount: u64,
-    pub node_service_reward_amount: u64,
-    pub ecosystem_pool_amount: u64,
-    pub security_reserve_amount: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub issued_amount: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub staking_reward_amount: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub node_service_reward_amount: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub ecosystem_pool_amount: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub security_reserve_amount: u128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -133,7 +145,8 @@ pub struct MainTokenNodePointsBridgeDistribution {
 pub struct MainTokenNodePointsBridgeEpochRecord {
     pub epoch_index: u64,
     pub settlement_hash: String,
-    pub total_amount: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub total_amount: u128,
     pub distributions: Vec<MainTokenNodePointsBridgeDistribution>,
 }
 
@@ -144,7 +157,8 @@ pub struct MainTokenTreasuryDistributionRecord {
     pub proposal_id: u64,
     pub distribution_id: String,
     pub bucket_id: String,
-    pub total_amount: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub total_amount: u128,
     pub distributions: Vec<MainTokenTreasuryDistribution>,
     pub distributed_epoch: u64,
 }
@@ -155,7 +169,8 @@ pub struct RestrictedStarterClaimLiveopsPoolTopUpRecord {
     pub top_up_id: String,
     pub source_treasury_bucket_id: String,
     pub target_treasury_bucket_id: String,
-    pub amount: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub amount: u128,
     pub topped_up_at_epoch: u64,
 }
 
@@ -188,11 +203,15 @@ pub struct MainTokenEconomyAnomalyAlert {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct MainTokenEconomyAuditReport {
     pub epoch_index: u64,
-    pub mint_total: u64,
-    pub burn_total: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub mint_total: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub burn_total: u128,
     pub net_flow: i128,
-    pub issued_this_epoch: u64,
-    pub treasury_distributed_this_epoch: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub issued_this_epoch: u128,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub treasury_distributed_this_epoch: u128,
     pub net_flow_bps_of_total_supply: u32,
     pub epoch_issued_bps_of_total_supply: u32,
     pub treasury_distribution_bps_of_total_supply: u32,

@@ -2,6 +2,11 @@ use super::*;
 use crate::{AgentActivityV1, agent_state::AgentState};
 use oasis7_agent_api::world_action::ResourceKind;
 use std::collections::BTreeSet;
+
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
 #[path = "industrial_validation.rs"]
 mod industrial_validation;
 pub use industrial_validation::{
@@ -351,6 +356,7 @@ impl WorldState {
     ) -> Result<AgentManufacturingQuoteV1, WorldError> {
         self.agent_manufacturing_quote_with_binding(owner, factory_id, quoted_at, None)
     }
+    #[allow(clippy::useless_conversion)]
     pub fn agent_manufacturing_quote_with_binding(
         &self,
         owner: &str,
@@ -435,7 +441,9 @@ impl WorldState {
         if cost.slot_index < 2 {
             return Err(invalid("additional_slot_required"));
         }
-        let upfront = cost.activation_fee_amount + cost.claim_bond_amount + cost.upkeep_per_epoch;
+        let upfront = into_u128(cost.activation_fee_amount)
+            + into_u128(cost.claim_bond_amount)
+            + into_u128(cost.upkeep_per_epoch);
         let account = self
             .main_token_balances
             .get(owner)
@@ -497,8 +505,12 @@ impl WorldState {
             input_ledger: f.input_ledger.clone(),
             electricity: AGENT_MANUFACTURING_POWER,
             claim_cost: cost,
-            upfront_liquid: upfront,
-            liquid_after_reservation: liquid_after,
+            upfront_liquid: upfront
+                .try_into()
+                .map_err(|_| invalid("manufacturing_quote_upfront_overflow"))?,
+            liquid_after_reservation: liquid_after
+                .try_into()
+                .map_err(|_| invalid("manufacturing_quote_liquid_overflow"))?,
             electricity_after_reservation: electricity - AGENT_MANUFACTURING_POWER,
             maintenance_per_tick: f.spec.maintenance_per_tick,
         };
@@ -564,7 +576,7 @@ impl PreparedWorldRule {
                     .get(actor)
                     .cloned()
                     .unwrap_or_default();
-                account.liquid_balance = quote.liquid_after_reservation;
+                account.liquid_balance = into_u128(quote.liquid_after_reservation);
                 self.token_accounts.insert(actor.into(), account);
                 let target = format!("industrial:{}", crate::util::hash_json(&key)?);
                 if state.agents.contains_key(&target) {
@@ -772,13 +784,14 @@ impl PreparedWorldRule {
             .unwrap_or_default();
         account.liquid_balance = account
             .liquid_balance
-            .checked_add(order.quote.upfront_liquid)
+            .checked_add(into_u128(order.quote.upfront_liquid))
             .ok_or_else(|| invalid("refund_overflow"))?;
         self.token_accounts.insert(order.owner_id.clone(), account);
         order.refund_pending = false;
         order.refunded_at = Some(now);
         Ok(())
     }
+    #[allow(clippy::useless_conversion)]
     fn deliver_industrial(
         &mut self,
         state: &WorldState,
@@ -816,15 +829,15 @@ impl PreparedWorldRule {
         let account = funded.main_token_balances.entry(actor.into()).or_default();
         account.liquid_balance = account
             .liquid_balance
-            .checked_add(order.quote.upfront_liquid)
+            .checked_add(into_u128(order.quote.upfront_liquid))
             .ok_or_else(|| invalid("funding_overflow"))?;
         let funding = crate::agent_claims::split_agent_claim_upfront_funding(
             q.slot_index,
             account.liquid_balance,
             0,
-            q.activation_fee_amount,
-            q.claim_bond_amount,
-            q.upkeep_per_epoch,
+            into_u128(q.activation_fee_amount),
+            into_u128(q.claim_bond_amount),
+            into_u128(q.upkeep_per_epoch),
         )
         .map_err(invalid)?;
         let auto = 0;
@@ -838,8 +851,16 @@ impl PreparedWorldRule {
             activation_fee_burn_amount: q.activation_fee_burn_amount,
             activation_fee_treasury_amount: q.activation_fee_treasury_amount,
             claim_bond_amount: q.claim_bond_amount,
-            upfront_restricted_spent_amount: funding.upfront.restricted_amount,
-            upfront_liquid_spent_amount: funding.upfront.liquid_amount,
+            upfront_restricted_spent_amount: funding
+                .upfront
+                .restricted_amount
+                .try_into()
+                .unwrap_or_default(),
+            upfront_liquid_spent_amount: funding
+                .upfront
+                .liquid_amount
+                .try_into()
+                .unwrap_or_default(),
             auto_issued_restricted_amount: auto,
             auto_issued_restricted_source_treasury_bucket_id: (auto > 0
                 && funding.claim_bond.restricted_amount > 0)
@@ -847,8 +868,16 @@ impl PreparedWorldRule {
                     crate::MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
                         .to_string()
                 }),
-            claim_bond_locked_restricted_amount: funding.claim_bond.restricted_amount,
-            claim_bond_locked_liquid_amount: funding.claim_bond.liquid_amount,
+            claim_bond_locked_restricted_amount: funding
+                .claim_bond
+                .restricted_amount
+                .try_into()
+                .unwrap_or_default(),
+            claim_bond_locked_liquid_amount: funding
+                .claim_bond
+                .liquid_amount
+                .try_into()
+                .unwrap_or_default(),
             upkeep_per_epoch: q.upkeep_per_epoch,
             claimed_at_epoch: epoch,
             upkeep_paid_through_epoch: epoch,

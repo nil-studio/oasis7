@@ -117,7 +117,7 @@ fn treasury_and_mint_late_failures_preserve_the_entire_world() {
             "alice".into(),
             MainTokenAccountBalance {
                 account_id: "alice".into(),
-                liquid_balance: u64::MAX,
+                liquid_balance: u128::MAX,
                 ..Default::default()
             },
         );
@@ -130,8 +130,8 @@ fn treasury_and_mint_late_failures_preserve_the_entire_world() {
 
     let (world, event) = starter_fixture(true);
     let mut state = world.state().clone();
-    state.main_token_supply.circulating_supply = u64::MAX;
-    state.main_token_supply.total_supply = u64::MAX;
+    state.main_token_supply.circulating_supply = u128::MAX;
+    state.main_token_supply.total_supply = u128::MAX;
     natural(World::new_with_state(state), event, "circulating overflow");
     let (world, event) = starter_fixture(true);
     let mut state = world.state().clone();
@@ -150,7 +150,7 @@ fn treasury_and_mint_late_failures_preserve_the_entire_world() {
 
     let (world, event) = starter_fixture(false);
     let mut state = world.state().clone();
-    state.main_token_supply.total_supply = u64::MAX;
+    state.main_token_supply.total_supply = u128::MAX;
     natural(
         World::new_with_state(state),
         event.clone(),
@@ -158,7 +158,7 @@ fn treasury_and_mint_late_failures_preserve_the_entire_world() {
     );
     let (world, event) = starter_fixture(false);
     let mut state = world.state().clone();
-    state.main_token_supply.total_issued = u64::MAX;
+    state.main_token_supply.total_issued = u128::MAX;
     natural(
         World::new_with_state(state),
         event.clone(),
@@ -166,7 +166,7 @@ fn treasury_and_mint_late_failures_preserve_the_entire_world() {
     );
     let (world, event) = starter_fixture(false);
     let mut state = world.state().clone();
-    state.main_token_supply.circulating_supply = u64::MAX;
+    state.main_token_supply.circulating_supply = u128::MAX;
     natural(World::new_with_state(state), event, "circulating overflow");
 }
 

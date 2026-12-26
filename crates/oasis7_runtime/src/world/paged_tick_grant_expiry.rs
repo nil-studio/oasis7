@@ -67,7 +67,7 @@ impl StarterRows<'_> {
         for size in [
             tree::<Grant>(1)?,
             tree::<MainTokenAccountBalance>(1)?,
-            tree::<u64>(2)?,
+            tree::<u128>(2)?,
         ] {
             bytes = add(bytes, size)?
         }
@@ -86,8 +86,11 @@ impl StarterRows<'_> {
             issuance_reason: g.issuance_reason.clone(),
             spend_scope: g.spend_scope.clone(),
             source_treasury_bucket_id: source.clone(),
-            issued_amount: g.issued_amount,
-            expired_amount: account.map_or(0, |a| a.restricted_starter_claim_balance),
+            issued_amount: g.issued_amount.try_into().unwrap_or_default(),
+            expired_amount: account
+                .map_or(0, |a| a.restricted_starter_claim_balance)
+                .try_into()
+                .unwrap_or_default(),
             issued_at_epoch: g.issued_at_epoch,
             expired_at_epoch: epoch,
             configured_expires_at_epoch: g.expires_at_epoch,

@@ -45,7 +45,7 @@ impl World {
         self.state.main_token_balances.get(account_id)
     }
 
-    pub fn main_token_liquid_balance(&self, account_id: &str) -> u64 {
+    pub fn main_token_liquid_balance(&self, account_id: &str) -> u128 {
         self.state
             .main_token_balances
             .get(account_id)
@@ -53,7 +53,7 @@ impl World {
             .unwrap_or(0)
     }
 
-    pub fn main_token_restricted_starter_claim_balance(&self, account_id: &str) -> u64 {
+    pub fn main_token_restricted_starter_claim_balance(&self, account_id: &str) -> u128 {
         self.state
             .main_token_balances
             .get(account_id)
@@ -61,7 +61,7 @@ impl World {
             .unwrap_or(0)
     }
 
-    pub fn main_token_claim_eligible_balance(&self, account_id: &str, slot_index: u8) -> u64 {
+    pub fn main_token_claim_eligible_balance(&self, account_id: &str, slot_index: u8) -> u128 {
         match slot_index {
             1 => self
                 .main_token_liquid_balance(account_id)
@@ -84,8 +84,8 @@ impl World {
     pub fn set_main_token_account_balance(
         &mut self,
         account_id: &str,
-        liquid_balance: u64,
-        vested_balance: u64,
+        liquid_balance: u128,
+        vested_balance: u128,
     ) -> Result<(), WorldError> {
         self.set_main_token_account_balance_with_restricted(
             account_id,
@@ -98,9 +98,9 @@ impl World {
     pub fn set_main_token_account_balance_with_restricted(
         &mut self,
         account_id: &str,
-        liquid_balance: u64,
-        vested_balance: u64,
-        restricted_starter_claim_balance: u64,
+        liquid_balance: u128,
+        vested_balance: u128,
+        restricted_starter_claim_balance: u128,
     ) -> Result<(), WorldError> {
         let account_id = account_id.trim();
         if account_id.is_empty() {
@@ -161,7 +161,7 @@ impl World {
         Ok(())
     }
 
-    pub fn main_token_treasury_balance(&self, bucket_id: &str) -> u64 {
+    pub fn main_token_treasury_balance(&self, bucket_id: &str) -> u128 {
         self.state
             .main_token_treasury_balances
             .get(bucket_id)
@@ -219,7 +219,7 @@ impl World {
     pub fn set_main_token_treasury_balance(
         &mut self,
         bucket_id: &str,
-        amount: u64,
+        amount: u128,
     ) -> Result<(), WorldError> {
         let bucket_id = bucket_id.trim();
         if bucket_id.is_empty() {

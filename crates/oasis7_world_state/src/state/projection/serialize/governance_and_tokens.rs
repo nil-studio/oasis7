@@ -502,7 +502,9 @@ pub(super) fn serialize_governance_and_tokens<T: SerializeStruct>(
     } else {
         output.serialize_field(
             "main_token_treasury_balances",
-            &state.main_token_treasury_balances,
+            &crate::world::economy_data_publication::DecimalU128MapView(
+                &state.main_token_treasury_balances,
+            ),
         )?;
     }
     if let Some(overlay) = main_token_monetary_overlay {

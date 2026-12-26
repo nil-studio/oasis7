@@ -13,7 +13,7 @@ use oasis7_agent_api::world_action::{GeoPos, ResourceKind, WorldRuleCommandV1 as
 pub struct OrderFiles<'a> {
     pub account: Option<&'a Account>,
     pub supply: &'a Supply,
-    pub ecosystem: u64,
+    pub ecosystem: u128,
     pub grant: Option<&'a crate::RestrictedStarterClaimGrantState>,
     pub position: GeoPos,
     pub reputation: Option<i64>,
@@ -26,7 +26,7 @@ pub struct Delivery {
     pub location: crate::AgentLocationAuthorityV1,
     pub position: GeoPos,
     pub supply: Supply,
-    pub ecosystem: u64,
+    pub ecosystem: u128,
     pub claim_bytes: usize,
 }
 #[derive(Debug)]

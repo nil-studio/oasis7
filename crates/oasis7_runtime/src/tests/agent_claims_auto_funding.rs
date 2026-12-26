@@ -10,8 +10,8 @@ fn register_agent(world: &mut World, agent_id: &str) {
 }
 
 fn setup_claim_world_with_treasury(
-    treasury_balance: u64,
-    alice_liquid_balance: u64,
+    treasury_balance: u128,
+    alice_liquid_balance: u128,
     reputation_score: i64,
 ) -> World {
     let mut world = World::new();
@@ -108,7 +108,7 @@ fn auto_funded_restricted_bond_refund_returns_to_dedicated_pool_on_release() {
     let claim = world.agent_claim("bob").expect("claim exists").clone();
     let upkeep_topup = claim
         .upkeep_per_epoch
-        .saturating_mul(claim.release_cooldown_epochs.saturating_add(1));
+        .saturating_mul(u128::from(claim.release_cooldown_epochs.saturating_add(1)));
     let mut supply = world.main_token_supply().clone();
     supply.total_supply = supply.total_supply.saturating_add(upkeep_topup);
     supply.circulating_supply = supply.circulating_supply.saturating_add(upkeep_topup);

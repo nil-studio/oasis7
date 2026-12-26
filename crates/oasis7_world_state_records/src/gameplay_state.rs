@@ -14,7 +14,8 @@ pub struct StarterOcClaimState {
     pub player_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_key: Option<String>,
-    pub amount: u64,
+    #[serde(with = "oasis7_agent_api::decimal_u128_wire")]
+    pub amount: u128,
     pub claimed_at: WorldTime,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_treasury_bucket_id: Option<String>,
@@ -356,28 +357,28 @@ pub struct AgentClaimState {
     pub reputation_tier: u8,
     #[serde(default)]
     pub slot_index: u8,
-    #[serde(default)]
-    pub activation_fee_amount: u64,
-    #[serde(default)]
-    pub activation_fee_burn_amount: u64,
-    #[serde(default)]
-    pub activation_fee_treasury_amount: u64,
-    #[serde(default)]
-    pub claim_bond_amount: u64,
-    #[serde(default)]
-    pub locked_bond_amount: u64,
-    #[serde(default)]
-    pub upfront_restricted_spent_amount: u64,
-    #[serde(default)]
-    pub upfront_liquid_spent_amount: u64,
-    #[serde(default)]
-    pub claim_bond_locked_restricted_amount: u64,
-    #[serde(default)]
-    pub claim_bond_locked_liquid_amount: u64,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub activation_fee_amount: u128,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub activation_fee_burn_amount: u128,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub activation_fee_treasury_amount: u128,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub claim_bond_amount: u128,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub locked_bond_amount: u128,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub upfront_restricted_spent_amount: u128,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub upfront_liquid_spent_amount: u128,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub claim_bond_locked_restricted_amount: u128,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub claim_bond_locked_liquid_amount: u128,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim_bond_restricted_source_treasury_bucket_id: Option<String>,
-    #[serde(default)]
-    pub upkeep_per_epoch: u64,
+    #[serde(default, with = "oasis7_agent_api::decimal_u128_wire")]
+    pub upkeep_per_epoch: u128,
     #[serde(default)]
     pub release_cooldown_epochs: u64,
     #[serde(default)]

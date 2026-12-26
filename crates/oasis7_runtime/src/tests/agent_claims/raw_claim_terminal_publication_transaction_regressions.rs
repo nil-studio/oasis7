@@ -237,7 +237,7 @@ fn release_priorities_and_late_credit_failures_do_not_remove_claim() {
         .main_token_balances
         .get_mut("alice")
         .unwrap()
-        .liquid_balance = u64::MAX;
+        .liquid_balance = u128::MAX;
     natural(World::new_with_state(state), event, "overflow");
 }
 
@@ -268,7 +268,7 @@ fn reclaim_priorities_and_late_treasury_failures_do_not_remove_claim() {
     let mut state = world.state().clone();
     state
         .main_token_treasury_balances
-        .insert(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(), u64::MAX);
+        .insert(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(), u128::MAX);
     natural(World::new_with_state(state), event, "overflow");
 }
 
@@ -424,7 +424,7 @@ fn all_late_refund_treasury_and_circulating_failures_are_nonmutating() {
     let mut state = world.state().clone();
     state.main_token_treasury_balances.insert(
         MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL.into(),
-        u64::MAX,
+        u128::MAX,
     );
     natural(World::new_with_state(state), event, "overflow");
 
@@ -434,24 +434,24 @@ fn all_late_refund_treasury_and_circulating_failures_are_nonmutating() {
         .main_token_balances
         .get_mut("alice")
         .unwrap()
-        .restricted_starter_claim_balance = u64::MAX;
+        .restricted_starter_claim_balance = u128::MAX;
     natural(World::new_with_state(state), event.clone(), "overflow");
     let mut state = world.state().clone();
-    state.main_token_supply.circulating_supply = u64::MAX;
+    state.main_token_supply.circulating_supply = u128::MAX;
     natural(World::new_with_state(state), event, "circulating");
 
     let (world, event) = reclaim_fixture();
     let mut state = world.state().clone();
     state
         .main_token_treasury_balances
-        .insert(MAIN_TOKEN_TREASURY_BUCKET_SLASH.into(), u64::MAX);
+        .insert(MAIN_TOKEN_TREASURY_BUCKET_SLASH.into(), u128::MAX);
     natural(World::new_with_state(state), event, "overflow");
 
     let (world, event) = source_reclaim_fixture();
     let mut state = world.state().clone();
     state.main_token_treasury_balances.insert(
         MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL.into(),
-        u64::MAX,
+        u128::MAX,
     );
     natural(World::new_with_state(state), event, "overflow");
 }

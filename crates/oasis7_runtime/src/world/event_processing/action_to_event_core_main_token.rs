@@ -9,6 +9,11 @@ use crate::GovernanceMainTokenControllerRegistry as Registry;
 use oasis7_world_state::world::main_token_restricted_claim_publication::{
     RestrictedDelta, RestrictedRead,
 };
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 pub(super) fn hot(world: &World, id: ActionId, action: &Action) -> DomainEvent {
     let state = &world.state;
     let read = RestrictedRead {
@@ -220,7 +225,7 @@ impl Decision<'_> {
         }
         let source_bucket_balance =
             (self.read.treasury)(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL).unwrap_or_default();
-        if source_bucket_balance < amount {
+        if source_bucket_balance < into_u128(amount) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -319,7 +324,7 @@ impl Decision<'_> {
         }
         let source_bucket_id = MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL;
         let source_bucket_balance = (self.read.treasury)(source_bucket_id).unwrap_or_default();
-        if source_bucket_balance < amount {
+        if source_bucket_balance < into_u128(amount) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -374,6 +379,7 @@ impl Decision<'_> {
         event
     }
 
+    #[allow(clippy::useless_conversion)]
     fn evaluate_revoke_restricted_starter_claim_grant_action(
         &mut self,
         action_id: ActionId,
@@ -456,9 +462,11 @@ impl Decision<'_> {
             issuance_reason: grant.issuance_reason.clone(),
             spend_scope: grant.spend_scope.clone(),
             source_treasury_bucket_id: grant.source_treasury_bucket_id.clone(),
-            issued_amount: grant.issued_amount,
+            issued_amount: grant.issued_amount.try_into().unwrap_or_default(),
             revoked_amount: (self.read.account)(beneficiary_account_id)
-                .map_or(0, |row| row.restricted_starter_claim_balance),
+                .map_or(0, |row| row.restricted_starter_claim_balance)
+                .try_into()
+                .unwrap_or_default(),
             issued_at_epoch: grant.issued_at_epoch,
             revoked_at_epoch: self.epoch,
             configured_expires_at_epoch: grant.expires_at_epoch,

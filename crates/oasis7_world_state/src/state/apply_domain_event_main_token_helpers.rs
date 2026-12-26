@@ -6,9 +6,9 @@ use crate::main_token::{
 };
 
 pub fn add_main_token_treasury_balance(
-    balances: &mut BTreeMap<String, u64>,
+    balances: &mut BTreeMap<String, u128>,
     bucket_id: &str,
-    amount: u64,
+    amount: u128,
 ) -> Result<(), WorldError> {
     let next = balances
         .get(bucket_id)
@@ -26,9 +26,9 @@ pub fn add_main_token_treasury_balance(
 }
 
 pub fn debit_main_token_treasury_balance(
-    balances: &mut BTreeMap<String, u64>,
+    balances: &mut BTreeMap<String, u128>,
     bucket_id: &str,
-    amount: u64,
+    amount: u128,
 ) -> Result<(), WorldError> {
     let current = balances.get(bucket_id).copied().unwrap_or(0);
     if current < amount {
@@ -46,7 +46,7 @@ pub fn debit_main_token_treasury_balance(
 pub fn debit_main_token_restricted_starter_claim_balance(
     balances: &mut BTreeMap<String, MainTokenAccountBalance>,
     account_id: &str,
-    amount: u64,
+    amount: u128,
 ) -> Result<(), WorldError> {
     let Some(account) = balances.get_mut(account_id) else {
         if amount == 0 {
@@ -90,7 +90,7 @@ pub fn restricted_starter_claim_grant_can_be_inserted(
         .agent_claims
         .values()
         .filter(|claim| claim.claim_owner_id == beneficiary_account_id)
-        .fold(0_u64, |acc, claim| {
+        .fold(0_u128, |acc, claim| {
             acc.saturating_add(claim.claim_bond_locked_restricted_amount)
         });
     restricted_balance == 0 && locked_restricted == 0

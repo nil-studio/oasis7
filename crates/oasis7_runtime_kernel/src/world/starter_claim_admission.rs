@@ -5,7 +5,7 @@ use crate::{
 };
 use std::{convert::Infallible, fmt};
 
-pub const STARTER_OC_CLAIM_AMOUNT: u64 = 100_000_000;
+pub const STARTER_OC_CLAIM_AMOUNT: u128 = 100_000_000;
 pub const ECOSYSTEM: &str = MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL;
 
 pub struct StarterInput<'a> {
@@ -21,7 +21,7 @@ pub enum Denial<'a> {
     Liquid(&'a str),
     ClaimedAgent(&'a str),
     ClaimedPlayer(&'a str),
-    Treasury(u64),
+    Treasury(u128),
 }
 
 impl fmt::Display for Denial<'_> {
@@ -55,11 +55,11 @@ pub trait StarterRead {
     fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn reserved_supplier(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn manufactured(&mut self, id: &str) -> Result<bool, Self::Error>;
-    fn liquid(&mut self, id: &str) -> Result<u64, Self::Error>;
+    fn liquid(&mut self, id: &str) -> Result<u128, Self::Error>;
     fn claimed_agent(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn claimed_player(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn claimed_key(&mut self, key: &str) -> Result<bool, Self::Error>;
-    fn treasury(&mut self) -> Result<u64, Self::Error>;
+    fn treasury(&mut self) -> Result<u128, Self::Error>;
     fn startup_supply(&mut self) -> Result<bool, Self::Error>;
 }
 
@@ -146,7 +146,7 @@ impl StarterRead for &WorldState {
     fn manufactured(&mut self, id: &str) -> Result<bool, Self::Error> {
         Ok(self.is_manufactured_agent(id))
     }
-    fn liquid(&mut self, id: &str) -> Result<u64, Self::Error> {
+    fn liquid(&mut self, id: &str) -> Result<u128, Self::Error> {
         Ok(self
             .main_token_balances
             .get(id)
@@ -167,7 +167,7 @@ impl StarterRead for &WorldState {
             .values()
             .any(|claim| claim.public_key.as_deref() == Some(key)))
     }
-    fn treasury(&mut self) -> Result<u64, Self::Error> {
+    fn treasury(&mut self) -> Result<u128, Self::Error> {
         Ok(self
             .main_token_treasury_balances
             .get(ECOSYSTEM)
@@ -179,6 +179,7 @@ impl StarterRead for &WorldState {
     }
 }
 
+#[allow(clippy::useless_conversion)]
 pub fn hot_starter_claim(
     mut state: &WorldState,
     action_id: ActionId,
@@ -191,7 +192,7 @@ pub fn hot_starter_claim(
             agent_id: input.agent.into(),
             player_id: input.player.into(),
             public_key: input.key.map(str::to_owned),
-            amount: STARTER_OC_CLAIM_AMOUNT,
+            amount: STARTER_OC_CLAIM_AMOUNT.try_into().unwrap_or_default(),
             claimed_at: state.time,
             source_treasury_bucket_id: input.source.map(str::to_owned),
         },

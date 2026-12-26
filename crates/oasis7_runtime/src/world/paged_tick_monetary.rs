@@ -317,7 +317,7 @@ impl StarterRows<'_> {
             )?;
             pay_lookup(count, &key, ctx)?;
             let growth =
-                MapGrowth::prepare::<String, Update<u64>, _>(count, other.nodes.as_ref(), ctx)?;
+                MapGrowth::prepare::<String, Update<u128>, _>(count, other.nodes.as_ref(), ctx)?;
             let fee = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
             let mut update = Update::new(&key, Admitted::new(value, fee), ctx)?;
             growth.apply(&mut other.nodes);

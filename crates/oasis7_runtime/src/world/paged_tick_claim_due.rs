@@ -81,7 +81,7 @@ impl<C: FnMut() -> bool> ClaimDueRead for PaidDue<'_, '_, '_, '_, C> {
     fn funding(
         &mut self,
         claim: &AgentClaimState,
-        amount: u64,
+        amount: u128,
     ) -> Result<Option<AgentClaimFundingSplit>> {
         let account = self.tokens.account(&claim.claim_owner_id, self.ctx)?;
         // Quote failures format only fixed text and bounded integer fields.
@@ -460,6 +460,7 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
         })
     }
 
+    #[allow(clippy::useless_conversion)]
     fn event(
         &mut self,
         source: &AgentClaimState,
@@ -478,9 +479,9 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
                 target_agent_id: target,
                 settled_at_epoch: self.epoch,
                 charged_epochs,
-                amount,
-                restricted_spent_amount: funding.restricted_amount,
-                liquid_spent_amount: funding.liquid_amount,
+                amount: amount.try_into().unwrap_or_default(),
+                restricted_spent_amount: funding.restricted_amount.try_into().unwrap_or_default(),
+                liquid_spent_amount: funding.liquid_amount.try_into().unwrap_or_default(),
                 upkeep_paid_through_epoch: self.epoch,
             },
             ClaimDue::Grace {
@@ -492,7 +493,7 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
                 target_agent_id: target,
                 delinquent_since_epoch: delinquent,
                 grace_deadline_epoch: deadline,
-                upkeep_arrears_amount: arrears,
+                upkeep_arrears_amount: arrears.try_into().unwrap_or_default(),
             },
             ClaimDue::IdleWarning { forced } => DomainEventParts::AgentClaimIdleWarning {
                 claimer_agent_id: actor,

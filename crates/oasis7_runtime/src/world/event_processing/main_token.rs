@@ -88,6 +88,7 @@ impl World {
         event
     }
 
+    #[allow(clippy::useless_conversion)]
     fn build_main_token_bridge_distributions_for_settlement(
         &self,
         read: &SettlementRead<'_>,
@@ -125,8 +126,11 @@ impl World {
             .iter()
             .try_fold(0u64, |n, row| n.checked_add(row.awarded_points))
             .ok_or("bridge awarded points overflow")?;
+        let bridge_budget_wire = bridge_budget
+            .try_into()
+            .map_err(|_| "main token bridge budget overflow".to_string())?;
         let (total_amount, raw_distributions) =
-            distribute_main_token_bridge_budget(bridge_budget, eligible.as_slice());
+            distribute_main_token_bridge_budget(bridge_budget_wire, eligible.as_slice());
         let mut distributions = Vec::with_capacity(raw_distributions.len());
         for item in raw_distributions {
             let account_id = self.resolve_main_token_bridge_account_id_for_node(&item.node_id)?;
@@ -587,6 +591,7 @@ impl MonetaryEvaluator<'_> {
             .map_err(|_| format!("effective inflation rate out of range: {clamped}"))
     }
 
+    #[allow(clippy::useless_conversion)]
     fn resolve_main_token_epoch_issued_amount(
         &self,
         config: &MainTokenConfig,
@@ -597,7 +602,8 @@ impl MonetaryEvaluator<'_> {
         if policy.epochs_per_year == 0 {
             return Err("inflation_policy.epochs_per_year must be > 0".to_string());
         }
-        let numerator = u128::from(supply.circulating_supply)
+        let numerator = supply
+            .circulating_supply
             .checked_mul(u128::from(inflation_rate_bps))
             .ok_or_else(|| {
                 format!(
@@ -610,11 +616,10 @@ impl MonetaryEvaluator<'_> {
         if denominator == 0 {
             return Err("main token issuance denominator cannot be zero".to_string());
         }
-        let mut issued = u64::try_from(numerator / denominator).map_err(|_| {
-            "main token issuance amount conversion overflow while converting to u64".to_string()
-        })?;
+        let mut issued = numerator / denominator;
 
         if let Some(max_supply) = config.max_supply {
+            let max_supply = into_u128(max_supply);
             if supply.total_supply > max_supply {
                 return Err(format!(
                     "main token total_supply already exceeds max_supply: total={} max={}",
@@ -624,7 +629,9 @@ impl MonetaryEvaluator<'_> {
             let remaining = max_supply.saturating_sub(supply.total_supply);
             issued = issued.min(remaining);
         }
-        Ok(issued)
+        issued.try_into().map_err(|_| {
+            "main token issuance amount conversion overflow while converting to u64".to_string()
+        })
     }
 
     fn resolve_main_token_epoch_split_amounts(
@@ -987,6 +994,11 @@ impl MonetaryEvaluator<'_> {
         event
     }
 }
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 fn distribute_main_token_bridge_budget(
     total_budget: u64,
     settlements: &[NodeSettlement],

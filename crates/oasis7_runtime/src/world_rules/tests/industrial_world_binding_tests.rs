@@ -1,3 +1,7 @@
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
 use super::*;
 
 fn bound_event(request: &str, command: WorldRuleCommandV1, binding: &str) -> DomainEvent {
@@ -237,7 +241,7 @@ fn world_root_identity_conflict_blocks_delivery_then_freezes_expired_refund_unti
     assert!(!order(world.state(), &id).refund_pending);
     assert_eq!(
         world.state().main_token_balances["owner"].liquid_balance,
-        liquid + order(world.state(), &id).quote.upfront_liquid
+        liquid + into_u128(order(world.state(), &id).quote.upfront_liquid)
     );
     let refunded = world.state().main_token_balances["owner"].liquid_balance;
     world.step().unwrap();

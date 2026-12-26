@@ -16,7 +16,7 @@ impl ClaimDueRead for HotClaimDueRead<'_> {
     fn funding(
         &mut self,
         claim: &AgentClaimState,
-        amount: u64,
+        amount: u128,
     ) -> Result<Option<AgentClaimFundingSplit>, Self::Error> {
         Ok(split_agent_claim_spend(
             claim.slot_index,
@@ -127,6 +127,7 @@ impl World {
             .transpose()
     }
 
+    #[allow(clippy::useless_conversion)]
     fn claim_due_event(
         &self,
         epoch: u64,
@@ -144,9 +145,9 @@ impl World {
                 target_agent_id: claim.target_agent_id.clone(),
                 settled_at_epoch: epoch,
                 charged_epochs,
-                amount,
-                restricted_spent_amount: funding.restricted_amount,
-                liquid_spent_amount: funding.liquid_amount,
+                amount: amount.try_into().unwrap_or_default(),
+                restricted_spent_amount: funding.restricted_amount.try_into().unwrap_or_default(),
+                liquid_spent_amount: funding.liquid_amount.try_into().unwrap_or_default(),
                 upkeep_paid_through_epoch: epoch,
             },
             ClaimDue::Grace {
@@ -158,7 +159,7 @@ impl World {
                 target_agent_id: claim.target_agent_id.clone(),
                 delinquent_since_epoch: delinquent,
                 grace_deadline_epoch: deadline,
-                upkeep_arrears_amount: arrears,
+                upkeep_arrears_amount: arrears.try_into().unwrap_or_default(),
             },
             ClaimDue::IdleWarning { forced } => DomainEvent::AgentClaimIdleWarning {
                 claimer_agent_id: claim.claim_owner_id.clone(),
@@ -176,9 +177,17 @@ impl World {
                         claimer_agent_id: claim.claim_owner_id.clone(),
                         target_agent_id: claim.target_agent_id.clone(),
                         released_at_epoch: epoch,
-                        refunded_bond_amount: amounts.refunded,
-                        refunded_bond_restricted_amount: amounts.split.restricted_amount,
-                        refunded_bond_liquid_amount: amounts.split.liquid_amount,
+                        refunded_bond_amount: amounts.refunded.try_into().unwrap_or_default(),
+                        refunded_bond_restricted_amount: amounts
+                            .split
+                            .restricted_amount
+                            .try_into()
+                            .unwrap_or_default(),
+                        refunded_bond_liquid_amount: amounts
+                            .split
+                            .liquid_amount
+                            .try_into()
+                            .unwrap_or_default(),
                         refunded_bond_restricted_sink: refund_sink.sink,
                         refunded_bond_restricted_sink_bucket_id: refund_sink
                             .treasury_bucket_id
@@ -190,12 +199,23 @@ impl World {
                             target_agent_id: claim.target_agent_id.clone(),
                             reclaimed_at_epoch: epoch,
                             reason: reason.into(),
-                            upkeep_arrears_amount: arrears,
-                            collected_upkeep_amount: amounts.collected,
-                            penalty_amount: amounts.penalty,
-                            refunded_bond_amount: amounts.refunded,
-                            refunded_bond_restricted_amount: amounts.split.restricted_amount,
-                            refunded_bond_liquid_amount: amounts.split.liquid_amount,
+                            upkeep_arrears_amount: arrears.try_into().unwrap_or_default(),
+                            collected_upkeep_amount: amounts
+                                .collected
+                                .try_into()
+                                .unwrap_or_default(),
+                            penalty_amount: amounts.penalty.try_into().unwrap_or_default(),
+                            refunded_bond_amount: amounts.refunded.try_into().unwrap_or_default(),
+                            refunded_bond_restricted_amount: amounts
+                                .split
+                                .restricted_amount
+                                .try_into()
+                                .unwrap_or_default(),
+                            refunded_bond_liquid_amount: amounts
+                                .split
+                                .liquid_amount
+                                .try_into()
+                                .unwrap_or_default(),
                             refunded_bond_restricted_sink: refund_sink.sink,
                             refunded_bond_restricted_sink_bucket_id: refund_sink
                                 .treasury_bucket_id

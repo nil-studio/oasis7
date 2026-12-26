@@ -12,7 +12,11 @@ impl World {
     ) -> MainTokenEconomyAuditReport {
         let mint_total = self.state.main_token_supply.total_issued;
         let burn_total = self.state.main_token_supply.total_burned;
-        let net_flow = i128::from(mint_total) - i128::from(burn_total);
+        let net_flow = if mint_total >= burn_total {
+            i128::try_from(mint_total - burn_total).unwrap_or(i128::MAX)
+        } else {
+            -i128::try_from(burn_total - mint_total).unwrap_or(i128::MAX)
+        };
         let issued_this_epoch = self
             .state
             .main_token_epoch_issuance_records
@@ -24,7 +28,9 @@ impl World {
             .main_token_treasury_distribution_records
             .values()
             .filter(|record| record.distributed_epoch == epoch_index)
-            .fold(0_u64, |acc, record| acc.saturating_add(record.total_amount));
+            .fold(0_u128, |acc, record| {
+                acc.saturating_add(record.total_amount)
+            });
 
         let total_supply = self.state.main_token_supply.total_supply.max(1);
         let positive_net_flow = mint_total.saturating_sub(burn_total);
@@ -100,13 +106,11 @@ impl World {
         Ok(report)
     }
 
-    fn main_token_audit_ratio_bps(numerator: u64, denominator: u64) -> u32 {
+    fn main_token_audit_ratio_bps(numerator: u128, denominator: u128) -> u32 {
         if denominator == 0 {
             return 0;
         }
-        let ratio = u128::from(numerator)
-            .saturating_mul(10_000)
-            .saturating_div(u128::from(denominator));
+        let ratio = numerator.saturating_mul(10_000).saturating_div(denominator);
         ratio.min(10_000) as u32
     }
 }

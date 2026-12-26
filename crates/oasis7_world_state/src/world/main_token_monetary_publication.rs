@@ -10,6 +10,11 @@ use super::super::{
 };
 use super::economy_data_publication::SparseMapProjection;
 
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
+
 #[derive(Debug)]
 pub struct PreparedMainTokenMonetaryEvent {
     event: DomainEvent,
@@ -21,7 +26,7 @@ pub struct PreparedMainTokenMonetaryEvent {
     claim_nonces: BTreeMap<String, u64>,
     transfer_nonces: BTreeMap<String, u64>,
     issuance_records: BTreeMap<u64, MainTokenEpochIssuanceRecord>,
-    treasury_balances: BTreeMap<String, u64>,
+    treasury_balances: BTreeMap<String, u128>,
     world_materials: BTreeMap<String, i64>,
 }
 
@@ -44,14 +49,14 @@ pub struct MonetaryRead<'a> {
     pub edits: &'a MonetaryEdits,
     pub supply: &'a MainTokenSupplyState,
     pub account: &'a dyn Fn(&str) -> Option<&'a MainTokenAccountBalance>,
-    pub treasury: &'a dyn Fn(&str) -> Option<u64>,
+    pub treasury: &'a dyn Fn(&str) -> Option<u128>,
     pub pending_ledger: bool,
 }
 
 pub struct MonetaryDelta {
     pub supply: Option<MainTokenSupplyState>,
     pub accounts: BTreeMap<String, MainTokenAccountBalance>,
-    pub treasury: BTreeMap<String, u64>,
+    pub treasury: BTreeMap<String, u128>,
     pub edits: MonetaryEdits,
 }
 impl<'a> MonetaryRead<'a> {
@@ -183,20 +188,33 @@ impl PreparedMainTokenMonetaryEvent {
             DomainEvent::MainTokenGenesisInitialized {
                 total_supply,
                 allocations,
-            } => out.prepare_genesis(read, *total_supply, allocations)?,
+            } => out.prepare_genesis(read, into_u128(*total_supply), allocations)?,
             DomainEvent::MainTokenVestingClaimed {
                 bucket_id,
                 beneficiary,
                 amount,
                 nonce,
-            } => out.prepare_vesting(read, bucket_id, beneficiary, *amount, *nonce, now)?,
+            } => out.prepare_vesting(
+                read,
+                bucket_id,
+                beneficiary,
+                into_u128(*amount),
+                *nonce,
+                now,
+            )?,
             DomainEvent::MainTokenTransferred {
                 from_account_id,
                 to_account_id,
                 amount,
                 nonce,
                 ..
-            } => out.prepare_transfer(read, from_account_id, to_account_id, *amount, *nonce)?,
+            } => out.prepare_transfer(
+                read,
+                from_account_id,
+                to_account_id,
+                into_u128(*amount),
+                *nonce,
+            )?,
             DomainEvent::MainTokenTreasuryFunded {
                 funding_id,
                 funder_account_id,
@@ -209,7 +227,7 @@ impl PreparedMainTokenMonetaryEvent {
                 funding_id,
                 funder_account_id,
                 target_bucket_id,
-                *amount,
+                into_u128(*amount),
                 *nonce,
             )?,
             DomainEvent::MainTokenEpochIssued {
@@ -224,18 +242,24 @@ impl PreparedMainTokenMonetaryEvent {
                 read,
                 *epoch_index,
                 *inflation_rate_bps,
-                *issued_amount,
-                *staking_reward_amount,
-                *node_service_reward_amount,
-                *ecosystem_pool_amount,
-                *security_reserve_amount,
+                into_u128(*issued_amount),
+                into_u128(*staking_reward_amount),
+                into_u128(*node_service_reward_amount),
+                into_u128(*ecosystem_pool_amount),
+                into_u128(*security_reserve_amount),
             )?,
             DomainEvent::MainTokenFeeSettled {
                 fee_kind,
                 amount,
                 burn_amount,
                 treasury_amount,
-            } => out.prepare_fee(read, *fee_kind, *amount, *burn_amount, *treasury_amount)?,
+            } => out.prepare_fee(
+                read,
+                *fee_kind,
+                into_u128(*amount),
+                into_u128(*burn_amount),
+                into_u128(*treasury_amount),
+            )?,
             _ => {
                 return Err(invalid(
                     "main-token monetary preparation requires a monetary event",
@@ -253,7 +277,7 @@ impl PreparedMainTokenMonetaryEvent {
     fn prepare_genesis(
         &mut self,
         read: &MonetaryRead<'_>,
-        total_supply: u64,
+        total_supply: u128,
         allocations: &[MainTokenGenesisAllocationBucketState],
     ) -> Result<(), WorldError> {
         if total_supply == 0 {
@@ -285,8 +309,8 @@ impl PreparedMainTokenMonetaryEvent {
             return Err(invalid("main token supply already initialized"));
         }
         let mut ratio_sum = 0_u64;
-        let mut allocated_sum = 0_u64;
-        let mut recipient_vested = BTreeMap::<String, u64>::new();
+        let mut allocated_sum = 0_u128;
+        let mut recipient_vested = BTreeMap::<String, u128>::new();
         for allocation in allocations {
             if allocation.bucket_id.trim().is_empty() {
                 return Err(invalid("main token allocation bucket_id cannot be empty"));
@@ -322,8 +346,9 @@ impl PreparedMainTokenMonetaryEvent {
                     allocation.bucket_id
                 )));
             }
+            let allocated_amount = into_u128(allocation.allocated_amount);
             ratio_sum = ratio_sum.saturating_add(u64::from(allocation.ratio_bps));
-            allocated_sum = allocated_sum.saturating_add(allocation.allocated_amount);
+            allocated_sum = allocated_sum.saturating_add(allocated_amount);
             if self
                 .genesis_buckets
                 .insert(allocation.bucket_id.clone(), allocation.clone())
@@ -338,13 +363,13 @@ impl PreparedMainTokenMonetaryEvent {
                 super::super::state::apply_domain_event_main_token::helpers::add_main_token_treasury_balance(
                     &mut self.treasury_balances,
                     treasury_bucket,
-                    allocation.allocated_amount,
+                    allocated_amount,
                 )?;
             } else {
                 recipient_vested
                     .entry(allocation.recipient.clone())
-                    .and_modify(|value| *value = value.saturating_add(allocation.allocated_amount))
-                    .or_insert(allocation.allocated_amount);
+                    .and_modify(|value| *value = value.saturating_add(allocated_amount))
+                    .or_insert(allocated_amount);
             }
         }
         if ratio_sum != 10_000 {
@@ -382,12 +407,13 @@ impl PreparedMainTokenMonetaryEvent {
         Ok(())
     }
 
+    #[allow(clippy::useless_conversion)]
     fn prepare_vesting(
         &mut self,
         read: &MonetaryRead<'_>,
         bucket_id: &str,
         beneficiary: &str,
-        amount: u64,
+        amount: u128,
         nonce: u64,
         now: WorldTime,
     ) -> Result<(), WorldError> {
@@ -427,8 +453,10 @@ impl PreparedMainTokenMonetaryEvent {
                 bucket.recipient
             )));
         }
-        let releasable = super::super::main_token::main_token_bucket_unlocked_amount(&bucket, now)
-            .saturating_sub(bucket.claimed_amount);
+        let releasable = into_u128(
+            super::super::main_token::main_token_bucket_unlocked_amount(&bucket, now)
+                .saturating_sub(bucket.claimed_amount),
+        );
         if releasable == 0 {
             return Err(invalid(format!(
                 "main token vesting has no releasable amount: bucket={bucket_id} epoch={now}"
@@ -452,12 +480,15 @@ impl PreparedMainTokenMonetaryEvent {
         }
         account.vested_balance -= amount;
         account.liquid_balance = account.liquid_balance.checked_add(amount).ok_or_else(|| invalid(format!("main token liquid balance overflow: beneficiary={beneficiary} current={} claim={amount}", account.liquid_balance)))?;
-        bucket.claimed_amount = bucket.claimed_amount.checked_add(amount).ok_or_else(|| {
-            invalid(format!(
-                "main token claimed amount overflow: bucket={bucket_id} current={} claim={amount}",
-                bucket.claimed_amount
-            ))
-        })?;
+        bucket.claimed_amount = into_u128(bucket.claimed_amount)
+            .checked_add(amount)
+            .and_then(|v| v.try_into().ok())
+            .ok_or_else(|| {
+                invalid(format!(
+                    "main token claimed amount overflow: bucket={bucket_id} current={} claim={amount}",
+                    bucket.claimed_amount
+                ))
+            })?;
         if bucket.claimed_amount > bucket.allocated_amount {
             return Err(invalid(format!(
                 "main token claimed exceeds allocation: bucket={bucket_id} claimed={} allocated={}",
@@ -493,7 +524,7 @@ impl PreparedMainTokenMonetaryEvent {
         read: &MonetaryRead<'_>,
         from: &str,
         to: &str,
-        amount: u64,
+        amount: u128,
         nonce: u64,
     ) -> Result<(), WorldError> {
         let from = from.trim();
@@ -567,14 +598,13 @@ impl PreparedMainTokenMonetaryEvent {
         Ok(())
     }
 
-    // dark: #10864
     fn prepare_fund_treasury(
         &mut self,
         read: &MonetaryRead<'_>,
         funding_id: &str,
         funder_account_id: &str,
         target_bucket_id: &str,
-        amount: u64,
+        amount: u128,
         nonce: u64,
     ) -> Result<(), WorldError> {
         let funding_id = funding_id.trim();
@@ -666,11 +696,11 @@ impl PreparedMainTokenMonetaryEvent {
         read: &MonetaryRead<'_>,
         epoch: u64,
         rate: u32,
-        issued: u64,
-        staking: u64,
-        node: u64,
-        ecosystem: u64,
-        security: u64,
+        issued: u128,
+        staking: u128,
+        node: u128,
+        ecosystem: u128,
+        security: u128,
     ) -> Result<(), WorldError> {
         if read.issued(epoch) {
             return Err(invalid(format!(
@@ -697,7 +727,7 @@ impl PreparedMainTokenMonetaryEvent {
             ))
         })?;
         if let Some(max) = read.config(epoch).max_supply
-            && supply.total_supply > max
+            && supply.total_supply > into_u128(max)
         {
             return Err(invalid(format!(
                 "main token total_supply exceeds max_supply: next={} max={max}",
@@ -748,9 +778,9 @@ impl PreparedMainTokenMonetaryEvent {
         &mut self,
         read: &MonetaryRead<'_>,
         kind: super::super::MainTokenFeeKind,
-        amount: u64,
-        burn: u64,
-        treasury: u64,
+        amount: u128,
+        burn: u128,
+        treasury: u128,
     ) -> Result<(), WorldError> {
         if amount == 0 {
             return Err(invalid("main token fee amount must be > 0"));
@@ -949,10 +979,17 @@ impl PreparedMainTokenMonetaryEvent {
         if self.treasury_balances.is_empty() {
             out.serialize_field(
                 "main_token_treasury_balances",
-                &state.main_token_treasury_balances,
+                &crate::world::economy_data_publication::DecimalU128MapView(
+                    &state.main_token_treasury_balances,
+                ),
             )
         } else {
-            out.serialize_field("main_token_treasury_balances", &self.treasury_balances)
+            out.serialize_field(
+                "main_token_treasury_balances",
+                &crate::world::economy_data_publication::DecimalU128MapView(
+                    &self.treasury_balances,
+                ),
+            )
         }
     }
     pub fn serialize_claim_nonces<S: SerializeStruct>(

@@ -1,3 +1,7 @@
+#[inline]
+fn into_u128<T: Into<u128>>(v: T) -> u128 {
+    v.into()
+}
 use super::*;
 
 #[test]
@@ -111,7 +115,7 @@ fn production_hardened_genesis_plan_matches_frozen_10b_sheet() {
 
     assert_eq!(
         world.main_token_supply().total_supply,
-        FROZEN_MAIN_TOKEN_INITIAL_SUPPLY
+        into_u128(FROZEN_MAIN_TOKEN_INITIAL_SUPPLY)
     );
     assert_eq!(world.main_token_supply().circulating_supply, 0);
     assert_eq!(
@@ -917,7 +921,7 @@ fn direct_treasury_genesis_buckets_fund_day0_starter_oc_and_slot1_claim_with_zer
 
     assert_eq!(
         world.main_token_supply().total_supply,
-        FROZEN_MAIN_TOKEN_INITIAL_SUPPLY
+        into_u128(FROZEN_MAIN_TOKEN_INITIAL_SUPPLY)
     );
     assert_eq!(world.main_token_supply().circulating_supply, 0);
     assert!(

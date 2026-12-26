@@ -275,14 +275,14 @@ fn multi_distribution_shared_account_and_token_overflow_contract_is_stable() {
 
     let mut account_overflow = world.clone();
     account_overflow
-        .set_main_token_account_balance(&shared_account, u64::MAX, 0)
+        .set_main_token_account_balance(&shared_account, u128::MAX, 0)
         .unwrap();
     assert_error(account_overflow, shared.clone(), "bridge account overflow");
 
     let mut circulating_overflow = world.clone();
     circulating_overflow.set_main_token_supply(MainTokenSupplyState {
-        total_supply: u64::MAX,
-        circulating_supply: u64::MAX,
+        total_supply: u128::MAX,
+        circulating_supply: u128::MAX,
         total_issued: 0,
         total_burned: 0,
     });

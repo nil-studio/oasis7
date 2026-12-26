@@ -10,7 +10,7 @@ use oasis7_agent_api::world_action::GeoPos;
 const OWNER: &str = "owner";
 const TARGET: &str = "target";
 
-fn fixture(liquid: Option<u64>, liveops: u64) -> WorldState {
+fn fixture(liquid: Option<u128>, liveops: u128) -> WorldState {
     let mut state = WorldState::default();
     for agent in [OWNER, TARGET] {
         state.agents.insert(
@@ -55,6 +55,7 @@ fn read(state: &WorldState) -> ClaimMonetaryRead<'_> {
     }
 }
 
+#[allow(clippy::useless_conversion)]
 fn acquired(state: &WorldState, version: u8) -> DomainEvent {
     let quote = agent_claim_quote(0, 0).unwrap();
     let read = read(state);
@@ -67,9 +68,9 @@ fn acquired(state: &WorldState, version: u8) -> DomainEvent {
         quote.slot_index,
         liquid,
         restricted + auto,
-        quote.activation_fee_amount,
-        quote.claim_bond_amount,
-        quote.upkeep_per_epoch,
+        into_u128(quote.activation_fee_amount),
+        into_u128(quote.claim_bond_amount),
+        into_u128(quote.upkeep_per_epoch),
     )
     .unwrap();
     DomainEvent::AgentClaimed {
@@ -82,14 +83,18 @@ fn acquired(state: &WorldState, version: u8) -> DomainEvent {
         activation_fee_burn_amount: quote.activation_fee_burn_amount,
         activation_fee_treasury_amount: quote.activation_fee_treasury_amount,
         claim_bond_amount: quote.claim_bond_amount,
-        upfront_restricted_spent_amount: funding.upfront.restricted_amount,
-        upfront_liquid_spent_amount: funding.upfront.liquid_amount,
-        auto_issued_restricted_amount: auto,
+        upfront_restricted_spent_amount: funding.upfront.restricted_amount.try_into().unwrap(),
+        upfront_liquid_spent_amount: funding.upfront.liquid_amount.try_into().unwrap(),
+        auto_issued_restricted_amount: auto.try_into().unwrap(),
         auto_issued_restricted_source_treasury_bucket_id: (auto > 0
             && funding.claim_bond.restricted_amount > 0)
             .then(|| LIVEOPS.into()),
-        claim_bond_locked_restricted_amount: funding.claim_bond.restricted_amount,
-        claim_bond_locked_liquid_amount: funding.claim_bond.liquid_amount,
+        claim_bond_locked_restricted_amount: funding
+            .claim_bond
+            .restricted_amount
+            .try_into()
+            .unwrap(),
+        claim_bond_locked_liquid_amount: funding.claim_bond.liquid_amount.try_into().unwrap(),
         upkeep_per_epoch: quote.upkeep_per_epoch,
         claimed_at_epoch: 5,
         upkeep_paid_through_epoch: 5,
@@ -168,10 +173,10 @@ fn exact_native_provenance_and_monetary_overflow_order_remains_unchanged() {
     let mut state = fixture(Some(1_000), 0);
     let event = acquired(&state, 1);
     state.main_token_supply.circulating_supply = 0;
-    state.main_token_supply.total_burned = u64::MAX;
+    state.main_token_supply.total_burned = u128::MAX;
     state
         .main_token_treasury_balances
-        .insert(ECOSYSTEM.into(), u64::MAX);
+        .insert(ECOSYSTEM.into(), u128::MAX);
     assert_rejected(
         &state,
         &event,
@@ -183,7 +188,7 @@ fn exact_native_provenance_and_monetary_overflow_order_remains_unchanged() {
         &event,
         &format!(
             "main token total_burned overflow: current={} burn=50",
-            u64::MAX
+            u128::MAX
         ),
     );
     state.main_token_supply.total_burned = 9;
@@ -203,7 +208,7 @@ fn exact_native_provenance_and_monetary_overflow_order_remains_unchanged() {
         unreachable!();
     };
     *auto_issued_restricted_amount = 0;
-    state.main_token_supply.circulating_supply = u64::MAX;
+    state.main_token_supply.circulating_supply = u128::MAX;
     let source = Some(LIVEOPS);
     assert_rejected(
         &state,
@@ -218,7 +223,7 @@ fn exact_native_provenance_and_monetary_overflow_order_remains_unchanged() {
         &event,
         &format!(
             "main token circulating supply overflow: current={} amount=325",
-            u64::MAX
+            u128::MAX
         ),
     );
 }

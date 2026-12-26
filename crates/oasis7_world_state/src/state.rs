@@ -661,7 +661,7 @@ pub struct WorldState {
     pub restricted_starter_claim_grants: BTreeMap<String, RestrictedStarterClaimGrantState>,
     pub main_token_genesis_buckets: BTreeMap<String, MainTokenGenesisAllocationBucketState>,
     pub main_token_epoch_issuance_records: BTreeMap<u64, MainTokenEpochIssuanceRecord>,
-    pub main_token_treasury_balances: BTreeMap<String, u64>,
+    pub main_token_treasury_balances: BTreeMap<String, u128>,
     pub main_token_claim_nonces: BTreeMap<String, u64>,
     pub main_token_transfer_nonces: BTreeMap<String, u64>,
     pub main_token_scheduled_policy_updates: BTreeMap<u64, MainTokenScheduledPolicyUpdate>,
