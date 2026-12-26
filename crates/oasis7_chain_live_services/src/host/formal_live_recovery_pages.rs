@@ -1,13 +1,13 @@
 //! Bounded numeric private files; each page is independently verified from C0.
-use oasis7_world_service::formal_read::FormalReadHistoryPageV1;
+use crate::oasis7_world_service::formal_read::FormalReadHistoryPageV1;
 use std::path::{Path, PathBuf};
-pub(super) struct RecoveryPages {
+pub struct RecoveryPages {
     directory: PathBuf,
     next: u64,
     exhausted: bool,
 }
 impl RecoveryPages {
-    pub(super) fn open(path: &Path) -> Result<Self, String> {
+    pub fn open(path: &Path) -> Result<Self, String> {
         super::super::super::controlled_live_config::require_private_owned(path, true)?;
         Ok(Self {
             directory: path.into(),

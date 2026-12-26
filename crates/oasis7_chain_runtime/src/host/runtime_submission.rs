@@ -1,29 +1,18 @@
 //! Runtime submissions only. Signed WorldService intent bytes bypass this module.
+#[allow(unused_imports)]
+pub(crate) use oasis7_chain_live_services::runtime_submission::{
+    encode_action, encode_token, next_submit_action_id, write_submit_json_response,
+};
+
 #[cfg(test)]
 use oasis7_world_service::consensus_action_payload::{
     ConsensusActionAuthEnvelope, ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
 };
 
-pub(crate) use oasis7_chain_host_services::runtime_submission::{
-    encode_action, encode_token, next_submit_action_id,
-};
-
-pub(crate) fn write_submit_json_response<T: serde::Serialize>(
-    stream: &mut std::net::TcpStream,
-    status_code: u16,
-    payload: &T,
-    label: &str,
-    head_only: bool,
-) -> Result<(), String> {
-    let body = serde_json::to_vec_pretty(payload)
-        .map_err(|err| format!("failed to encode {label}: {err}"))?;
-    super::write_json_response(stream, status_code, body.as_slice(), head_only)
-        .map_err(|err| format!("failed to write {label}: {err}"))
-}
-
 // The submitted bytes are an immutable test oracle. Never feed a re-encoding
 // back to the node or use structural decoding as authorization.
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn check_canonical_submission(original: &[u8], signed_token: bool) {
     check_submission(original, signed_token, None);
 }

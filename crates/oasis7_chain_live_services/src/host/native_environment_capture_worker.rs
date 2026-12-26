@@ -4,12 +4,12 @@ use oasis7_wasm_executor::bounded_worker::NativeEnvironmentVerifierV1;
 use std::fs::{File, Metadata};
 use std::sync::Arc;
 #[derive(Clone, Copy)]
-pub(super) enum CaptureModeV1 {
+pub enum CaptureModeV1 {
     Ordinary,
     BoundWorker,
 }
-pub(super) struct CapturedNativeEnvironmentV1 {
-    pub(super) descriptor: NativeExecutionEnvironmentV1,
+pub struct CapturedNativeEnvironmentV1 {
+    pub descriptor: NativeExecutionEnvironmentV1,
     executable: File,
     executable_before: Metadata,
     libraries: Vec<(String, File, Metadata)>,
@@ -52,7 +52,7 @@ impl CapturedNativeEnvironmentV1 {
 /// The single original capture implementation serves both ordinary Frozen
 /// capture and the bound child's pre/post checks; original component wire,
 /// chunk/hash algorithm, build inputs and stability rules remain shared.
-pub(super) fn capture_pinned_v1(
+pub fn capture_pinned_v1(
     mode: CaptureModeV1,
     mut sink: impl FnMut(&str, &[u8]) -> Result<(), String>,
 ) -> Result<CapturedNativeEnvironmentV1, String> {
@@ -128,12 +128,12 @@ pub(super) fn capture_pinned_v1(
 }
 /// A verifier is for one invocation. Any error consumes the current step.
 #[derive(Default)]
-pub(crate) struct ActualNativeVerifierV1 {
+pub struct ActualNativeVerifierV1 {
     used: bool,
     active: Option<Arc<blake3::Hash>>,
 }
 
-pub(crate) struct NativeInvocationGuardV1 {
+pub struct NativeInvocationGuardV1 {
     binding: Arc<blake3::Hash>,
     pins: CapturedNativeEnvironmentV1,
 }

@@ -4,9 +4,9 @@ use super::{
     maybe_handle_module_release_attestation_submit_request,
     parse_module_release_attestation_submit_request,
 };
-use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
-use oasis7_runtime::Action;
-use oasis7_world_service::consensus_action_payload::{
+use crate::oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+use crate::oasis7_runtime::Action;
+use crate::oasis7_world_service::consensus_action_payload::{
     ConsensusActionPayloadBody, decode_consensus_action_payload,
 };
 use std::io::Read;

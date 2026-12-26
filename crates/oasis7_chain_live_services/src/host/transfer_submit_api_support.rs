@@ -1,10 +1,10 @@
 use super::*;
 
-pub(super) use oasis7_client_api::auth_field_support::{
+pub use oasis7_client_api::auth_field_support::{
     normalize_public_key_field, normalize_required_field,
 };
 
-pub(in super::super) fn parse_http_target(request_bytes: &[u8]) -> Result<String, String> {
+pub fn parse_http_target(request_bytes: &[u8]) -> Result<String, String> {
     let request = std::str::from_utf8(request_bytes)
         .map_err(|_| "invalid HTTP request: non UTF-8 payload".to_string())?;
     let line = request
@@ -18,7 +18,7 @@ pub(in super::super) fn parse_http_target(request_bytes: &[u8]) -> Result<String
     Ok(target.to_string())
 }
 
-pub(in super::super) fn parse_query_params(target: &str) -> BTreeMap<String, String> {
+pub fn parse_query_params(target: &str) -> BTreeMap<String, String> {
     let mut params = BTreeMap::new();
     let query = match target.split_once('?') {
         Some((_, query)) => query,
@@ -43,9 +43,7 @@ pub(in super::super) fn parse_query_params(target: &str) -> BTreeMap<String, Str
     params
 }
 
-pub(in super::super) fn parse_transfer_lifecycle_status(
-    raw: &str,
-) -> Option<TransferLifecycleStatus> {
+pub fn parse_transfer_lifecycle_status(raw: &str) -> Option<TransferLifecycleStatus> {
     TransferLifecycleStatus::parse_str(raw)
 }
 
@@ -86,11 +84,11 @@ fn hex_value(raw: u8) -> Option<u8> {
     }
 }
 
-pub(super) fn normalize_signature_field(raw: &str, label: &str) -> Result<String, String> {
+pub fn normalize_signature_field(raw: &str, label: &str) -> Result<String, String> {
     normalize_required_field(raw, label)
 }
 
-pub(super) fn normalize_account_id(raw: &str, field: &str) -> Result<String, String> {
+pub fn normalize_account_id(raw: &str, field: &str) -> Result<String, String> {
     let account_id = raw.trim();
     if account_id.is_empty() {
         return Err(format!("transfer {field} cannot be empty"));
@@ -108,15 +106,15 @@ pub(super) fn normalize_account_id(raw: &str, field: &str) -> Result<String, Str
     Ok(account_id.to_string())
 }
 
-pub(super) fn is_allowed_account_id_byte(byte: u8) -> bool {
+pub fn is_allowed_account_id_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'-' | b'_' | b'.')
 }
 
-pub(super) fn next_transfer_action_id() -> Result<u64, String> {
+pub fn next_transfer_action_id() -> Result<u64, String> {
     super::super::runtime_submission::next_submit_action_id(&NEXT_TRANSFER_ACTION_ID, "transfer")
 }
 
-pub(super) fn build_transfer_submit_action_payload(
+pub fn build_transfer_submit_action_payload(
     request: &ChainTransferSubmitRequest,
 ) -> Result<Vec<u8>, String> {
     let action = build_transfer_submit_action(request);
@@ -126,7 +124,7 @@ pub(super) fn build_transfer_submit_action_payload(
     )
 }
 
-pub(super) fn build_transfer_submit_action(request: &ChainTransferSubmitRequest) -> Action {
+pub fn build_transfer_submit_action(request: &ChainTransferSubmitRequest) -> Action {
     Action::TransferMainToken {
         from_account_id: request.from_account_id.clone(),
         to_account_id: request.to_account_id.clone(),
@@ -146,7 +144,7 @@ pub(super) fn build_transfer_submit_action(request: &ChainTransferSubmitRequest)
     }
 }
 
-pub(super) fn build_transfer_submit_auth_proof(
+pub fn build_transfer_submit_auth_proof(
     request: &ChainTransferSubmitRequest,
 ) -> MainTokenActionAuthProof {
     MainTokenActionAuthProof {
@@ -159,7 +157,7 @@ pub(super) fn build_transfer_submit_auth_proof(
     }
 }
 
-pub(super) fn map_transfer_auth_error(error: MainTokenActionAuthError) -> (String, String) {
+pub fn map_transfer_auth_error(error: MainTokenActionAuthError) -> (String, String) {
     match error {
         MainTokenActionAuthError::InvalidSignature(message) => {
             (TRANSFER_ERROR_INVALID_SIGNATURE.to_string(), message)
@@ -174,7 +172,7 @@ pub(super) fn map_transfer_auth_error(error: MainTokenActionAuthError) -> (Strin
     }
 }
 
-pub(super) fn write_transfer_submit_error(
+pub fn write_transfer_submit_error(
     stream: &mut TcpStream,
     status_code: u16,
     error_code: &str,
@@ -190,43 +188,14 @@ pub(super) fn write_transfer_submit_error(
     )
 }
 
-pub(super) fn lock_transfer_tracker() -> std::sync::MutexGuard<'static, TransferTracker> {
+pub fn lock_transfer_tracker() -> std::sync::MutexGuard<'static, TransferTracker> {
     let tracker = TRANSFER_TRACKER.get_or_init(|| Mutex::new(TransferTracker::default()));
     tracker
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-pub(super) fn with_transfer_tracker<T>(f: impl FnOnce(&mut TransferTracker) -> T) -> T {
+pub fn with_transfer_tracker<T>(f: impl FnOnce(&mut TransferTracker) -> T) -> T {
     let mut tracker = lock_transfer_tracker();
     f(&mut tracker)
-}
-
-#[test]
-fn transfer_submission_keeps_signed_memo_in_paid_catalog() {
-    use oasis7_runtime::main_token_account_id_from_node_public_key;
-    use oasis7_world_service::consensus_action_payload::sign_main_token_runtime_action_auth;
-
-    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
-    let public = hex::encode(key.verifying_key().to_bytes());
-    let recipient = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
-    let mut request: ChainTransferSubmitRequest = serde_json::from_value(serde_json::json!({
-        "from_account_id": main_token_account_id_from_node_public_key(&public),
-        "to_account_id": main_token_account_id_from_node_public_key(&hex::encode(recipient.verifying_key().to_bytes())),
-        "amount": 7, "nonce": 2, "memo": "transfer fixture",
-        "public_key": public, "signature": ""
-    })).unwrap();
-    request.signature = sign_main_token_runtime_action_auth(
-        &build_transfer_submit_action(&request),
-        &request.from_account_id,
-        &request.public_key,
-        &hex::encode(key.to_bytes()),
-    )
-    .unwrap()
-    .signature
-    .unwrap();
-    let bytes = build_transfer_submit_action_payload(&request).unwrap();
-    request.memo = Some("changed".into());
-    assert!(verify_transfer_submit_request_auth(&request).is_err());
-    super::super::runtime_submission::check_canonical_submission(&bytes, true);
 }

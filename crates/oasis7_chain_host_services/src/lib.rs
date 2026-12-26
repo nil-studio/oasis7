@@ -87,3 +87,7 @@ pub use runtime_file_io::write_bytes_atomic;
 // dark: #8601 connects private pre-CAS classification to Runtime batch admission.
 #[allow(dead_code)]
 pub mod stage_s1_intent_classification;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub use {oasis7_node, oasis7_runtime, oasis7_world_service};

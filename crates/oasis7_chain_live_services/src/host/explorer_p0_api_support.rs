@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 
 use super::explorer_p0_store::{EXPLORER_STORE, ExplorerStore};
 
-pub(super) fn build_tx_hash(
+pub fn build_tx_hash(
     action_id: u64,
     from_account_id: &str,
     to_account_id: &str,
@@ -22,15 +22,14 @@ pub(super) fn build_tx_hash(
     format!("0x{}", hex::encode(hasher.finalize()))
 }
 
-pub(super) fn lock_store() -> std::sync::MutexGuard<'static, ExplorerStore> {
+pub fn lock_store() -> std::sync::MutexGuard<'static, ExplorerStore> {
     EXPLORER_STORE
         .get_or_init(|| Mutex::new(ExplorerStore::default()))
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-#[cfg(test)]
-pub(super) fn reset_store_for_tests() {
+pub fn reset_store_for_tests() {
     let mut store = lock_store();
     store.persistence_path = None;
     store.loaded = false;

@@ -45,6 +45,7 @@ getrandom = "0.4"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oasis7_chain_node_ops = { path = "../oasis7_chain_node_ops" }
 oasis7_chain_host_services = { path = "../oasis7_chain_host_services" }
+oasis7_chain_live_services = { path = "../oasis7_chain_live_services" }
 oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
 oasis7_executable_image = { path = "../oasis7_executable_image", optional = true }
 oasis7_game_client = { path = "../oasis7_game_client" }

@@ -1,13 +1,13 @@
 //! Opt-in phase timings contain only execution positions and elapsed durations.
 use std::time::Instant;
 
-pub(super) struct FormalExecutionTiming {
+pub struct FormalExecutionTiming {
     clocks: Option<(Instant, Instant)>,
     position: u64,
     operation: &'static str,
 }
 impl FormalExecutionTiming {
-    pub(super) fn begin(operation: &'static str, position: u64) -> Self {
+    pub fn begin(operation: &'static str, position: u64) -> Self {
         let clocks = (std::env::var_os("OASIS7_FORMAL_EXECUTION_TIMING").as_deref()
             == Some(std::ffi::OsStr::new("1")))
         .then(|| {
@@ -24,7 +24,7 @@ impl FormalExecutionTiming {
         }
     }
     /// Observe an existing operation without reading or serializing its payload.
-    pub(super) fn step<T, E: std::fmt::Display>(
+    pub fn step<T, E: std::fmt::Display>(
         &self,
         phase: &'static str,
         digest: Option<&str>,
@@ -58,7 +58,7 @@ impl FormalExecutionTiming {
         }
         result
     }
-    pub(super) fn material(
+    pub fn material(
         &self,
         phase: &'static str,
         digest: &str,
@@ -72,7 +72,7 @@ impl FormalExecutionTiming {
             );
         }
     }
-    pub(super) fn mark(&mut self, phase: &'static str) {
+    pub fn mark(&mut self, phase: &'static str) {
         if let Some((start, last)) = &mut self.clocks {
             let now = Instant::now();
             eprintln!(

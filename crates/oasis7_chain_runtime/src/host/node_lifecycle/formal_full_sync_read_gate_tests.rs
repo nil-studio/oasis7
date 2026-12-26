@@ -1023,7 +1023,9 @@ pub(crate) mod network_fixture;
 
 #[test]
 fn ordinary_v3_configuration_binds_existing_trust_and_node_key_without_rpc() {
-    use crate::formal_live_config::FormalLiveReadAuthorizationV3;
+    use crate::formal_live_config::{
+        FormalLiveReadAuthorizationExt, FormalLiveReadAuthorizationV3,
+    };
     let (_, trust, _, _, _) = full_sync_fixture();
     let fixture = issue_lease_fixture(trust.initial_trust.clone(), now_ms());
     let config = FormalLiveReadAuthorizationV3 {

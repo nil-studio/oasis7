@@ -1,5 +1,6 @@
 //! Canonical candidate only. The caller must separately validate reserved
 //! identity, uniqueness and the commit root. No Runtime authority is inferred.
+use crate::oasis7_runtime::ProviderBackedBootstrapAuthorityV1 as Authority;
 use oasis7_consensus::replicated_execution_input::{
     NodeReplicatedExecutionInputV1 as Input, PROVIDER_BACKED_BOOTSTRAP_EXECUTION_INPUT_KIND,
     REPLICATED_EXECUTION_INPUT_VERSION,
@@ -8,7 +9,6 @@ use oasis7_proto::{
     budgeted_cbor::{CborSpan, DecodeError, DecodeFrame, DecodeResult, decode_budgeted_cbor_root},
     memory_budget::{MemoryBudget, PaidValue, ReservedValue},
 };
-use oasis7_runtime::ProviderBackedBootstrapAuthorityV1 as Authority;
 use oasis7_wasm_abi::CanonicalCborWorkV1;
 use oasis7_world_state::control_page_cbor::BootstrapFieldV1;
 
@@ -52,7 +52,7 @@ fn authority(f: &mut DecodeFrame<'_, '_>, span: CborSpan, depth: usize) -> Decod
 
 // dark: #8598 — until the Stage S1 canonical producer and committed input scan cut over.
 #[allow(dead_code)]
-pub(super) fn decode(
+pub fn decode(
     raw: &ReservedValue<Vec<u8>>,
     height: u64,
     memory: &MemoryBudget,

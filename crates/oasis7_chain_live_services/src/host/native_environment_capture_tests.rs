@@ -67,42 +67,6 @@ fn native_environment_original_loaded_bytes_verify() {
     );
 }
 
-#[test]
-#[cfg(all(target_os = "linux", feature = "wasmtime"))]
-fn native_environment_accepts_actual_deterministic_wasm_instantiation() {
-    use oasis7_wasm_abi::{ModuleCallRequest, ModuleLimits, ModuleSandbox};
-    use sha2::{Digest, Sha256};
-    // (module (memory (export "memory") 2) (data (i32.const 0) "x"))
-    // A data segment exercises Wasmtime's heap-image construction. Missing
-    // alloc is detected AFTER actual instantiation, not during compilation.
-    let wasm = b"\0asm\x01\0\0\0\x05\x03\x01\0\x02\x07\x0a\x01\x06memory\x02\0\x0b\x07\x01\0\x41\0\x0b\x01x";
-    let mut executor = crate::controlled_execution_policy::GuardedExecutionPolicy::current()
-        .executor()
-        .unwrap();
-    let failure = executor
-        .call(&ModuleCallRequest {
-            module_id: "original-environment-proof".into(),
-            wasm_hash: hex::encode(Sha256::digest(wasm)),
-            trace_id: "original-environment-proof".into(),
-            entrypoint: "call".into(),
-            input: vec![],
-            limits: ModuleLimits {
-                max_mem_bytes: 2 * 64 * 1024,
-                ..Default::default()
-            },
-            wasm_bytes: std::sync::Arc::from(wasm.as_slice()),
-        })
-        .unwrap_err();
-    assert!(
-        failure.detail.contains("missing alloc export"),
-        "{failure:?}"
-    );
-    capture_and_verify_original();
-    // Keep the compiled module cache alive through capture, so a retained CoW
-    // backing file could not disappear merely because the request returned.
-    drop(executor);
-}
-
 #[cfg(target_os = "linux")]
 fn capture_and_verify_original() -> NativeExecutionEnvironmentV1 {
     let mut random = [0u8; 16];

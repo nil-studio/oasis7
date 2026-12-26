@@ -1130,6 +1130,7 @@
     "oasis7_chain_runtime",
     "oasis7_chain_node_ops",
     "oasis7_chain_host_services",
+    "oasis7_chain_live_services",
     "oasis7_executable_image",
     "oasis7_client_cli",
     "oasis7_client_dev_test_tools",
@@ -2719,8 +2720,8 @@
   },
   "generated_inputs": [
     {
-      "package": "oasis7_chain_runtime",
-      "producer": "crates/oasis7_chain_runtime/build.rs",
+      "package": "oasis7_chain_live_services",
+      "producer": "crates/oasis7_chain_live_services/build.rs",
       "producer_sha256": "3b1b763f29d475bc8381cd3217751b4ea8ad1b40532b07dc9b1903fa5573d48a",
       "outputs": [
         "native-build-metadata.txt",
@@ -2731,8 +2732,8 @@
   ],
   "reviewed_member_build_scripts": [
     {
-      "package": "oasis7_chain_runtime",
-      "script": "crates/oasis7_chain_runtime/build.rs",
+      "package": "oasis7_chain_live_services",
+      "script": "crates/oasis7_chain_live_services/build.rs",
       "sha256": "3b1b763f29d475bc8381cd3217751b4ea8ad1b40532b07dc9b1903fa5573d48a"
     },
     {
@@ -3306,6 +3307,9 @@
     },
     "oasis7_node_types": {
       "ordinary_package": true
+    },
+    "oasis7_chain_live_services": {
+      "ordinary_package": true
     }
   },
   "package_groups": {
@@ -3597,6 +3601,10 @@
       "formal_process"
     ],
     "oasis7_node_types": [
+      "oasis7_required",
+      "formal_process"
+    ],
+    "oasis7_chain_live_services": [
       "oasis7_required",
       "formal_process"
     ]

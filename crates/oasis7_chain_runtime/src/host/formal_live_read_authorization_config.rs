@@ -6,44 +6,37 @@ use super::super::formal_live_service::full_sync_read_gate::{
     validate_full_sync_read_mode_gate_pair,
 };
 use ed25519_dalek::SigningKey;
+use oasis7_chain_live_services::formal_live_config::{
+    FormalLiveReadAuthorizationV3, FormalLiveReadEvidenceMtlsV1, ValidatedFormalLiveConfigV1,
+};
 use oasis7_distfs::controlled_authority::formal::{
     InitialActivationTrustV1,
-    full_sync_issuer::{
-        FullSyncIssuerAnchorV3, SignedFullSyncIssuerPolicyV2, SignedFullSyncIssuerPolicyV3,
-        VerifiedFullSyncIssuerPolicyV2, VerifiedFullSyncIssuerPolicyV3,
-    },
+    full_sync_issuer::{VerifiedFullSyncIssuerPolicyV2, VerifiedFullSyncIssuerPolicyV3},
 };
-use serde::{Deserialize, Serialize};
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::Path, sync::Arc};
 use zeroize::Zeroizing;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct FormalLiveReadAuthorizationV3 {
-    pub evidence_endpoint: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence_mtls: Option<FormalLiveReadEvidenceMtlsV1>,
-    pub signed_v2_policy: SignedFullSyncIssuerPolicyV2,
-    pub signed_v3_policy: SignedFullSyncIssuerPolicyV3,
-    pub minimum_anchor: FullSyncIssuerAnchorV3,
+trait FormalLiveReadEvidenceMtlsExt {
+    fn build(&self, endpoint: &str) -> Result<RemoteFullSyncReadEvidenceSourceV3, String>;
 }
 
-/// Explicit transport authentication for an independently provisioned issuer.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct FormalLiveReadEvidenceMtlsV1 {
-    pub server_ca_file: PathBuf,
-    pub client_identity_file: PathBuf,
-}
-
-impl FormalLiveReadEvidenceMtlsV1 {
-    pub(super) fn build(
+pub(crate) trait FormalLiveReadAuthorizationExt {
+    fn build(
         &self,
-        endpoint: &str,
-    ) -> Result<RemoteFullSyncReadEvidenceSourceV3, String> {
+        trust: &InitialActivationTrustV1,
+        provider: &SigningKey,
+    ) -> Result<FullSyncV3ReadGateConfig, String>;
+}
+
+pub(crate) trait FormalLiveReadGateExt {
+    fn build_full_sync_read_gate(
+        &self,
+        provider: &SigningKey,
+    ) -> Result<Option<FullSyncV3ReadGateConfig>, String>;
+}
+
+impl FormalLiveReadEvidenceMtlsExt for FormalLiveReadEvidenceMtlsV1 {
+    fn build(&self, endpoint: &str) -> Result<RemoteFullSyncReadEvidenceSourceV3, String> {
         const MAX_PEM_BYTES: u64 = 64 * 1024;
         let read_private = |path: &Path| -> Result<Vec<u8>, String> {
             if !path.is_absolute() {
@@ -61,11 +54,11 @@ impl FormalLiveReadEvidenceMtlsV1 {
     }
 }
 
-impl FormalLiveReadAuthorizationV3 {
+impl FormalLiveReadAuthorizationExt for FormalLiveReadAuthorizationV3 {
     /// Bind to the already loaded trust and actual Node identity, never a
     /// second key path or an endpoint-provided replacement policy. Construction
     /// performs no RPC and does not assert that the deployment is qualified.
-    pub(crate) fn build(
+    fn build(
         &self,
         trust: &InitialActivationTrustV1,
         provider: &SigningKey,
@@ -88,10 +81,10 @@ impl FormalLiveReadAuthorizationV3 {
     }
 }
 
-impl super::ValidatedFormalLiveConfigV1 {
+impl FormalLiveReadGateExt for ValidatedFormalLiveConfigV1 {
     /// Assemble optional dependencies only after enforcing the configured mode.
     /// The runtime still validates the pair before creating its listener.
-    pub(crate) fn build_full_sync_read_gate(
+    fn build_full_sync_read_gate(
         &self,
         provider: &SigningKey,
     ) -> Result<Option<FullSyncV3ReadGateConfig>, String> {

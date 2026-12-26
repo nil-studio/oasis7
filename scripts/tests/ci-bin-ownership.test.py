@@ -611,7 +611,6 @@ class Ownership(unittest.TestCase):
         self.assertIn('pub mod persist;', (owner / 'mod.rs').read_text())
         root = ROOT / 'crates/oasis7_chain_runtime/src/host'
         paths = (
-            'execution_bridge/simulator_mirror.rs',
             'execution_bridge/driver.rs',
             'execution_bridge/driver_bft.rs',
             'execution_bridge/driver_bft_v2.rs',
@@ -629,7 +628,10 @@ class Ownership(unittest.TestCase):
             self.assertNotIn('oasis7::simulator::WorldJournal', source, path)
         source = (root / 'execution_bridge/tests/simulator_driver.rs').read_text()
         self.assertIn('fn chain_native_composite_archive_has_one_type_identity_and_original_json_wire()', source)
-        mirror = (root / 'execution_bridge/simulator_mirror.rs').read_text()
+        mirror = (ROOT / 'crates/oasis7_chain_live_services/src/execution_persistence/simulator_mirror.rs').read_text()
+        self.assertNotIn('oasis7::simulator::WorldKernel', mirror)
+        self.assertNotIn('oasis7::simulator::WorldSnapshot', mirror)
+        self.assertNotIn('oasis7::simulator::WorldJournal', mirror)
         self.assertIn('use oasis7_runtime_world_host::simulator_archive::kernel_host::WorldKernel;', mirror)
 
     def test_agent_memory_original_store_and_real_llm_consumers_share_native_l2_owner(self):
@@ -759,8 +761,9 @@ class Ownership(unittest.TestCase):
         """Keep the real Gameplay/Starter/Chat consumer paths on their canonical owners."""
         chain = ROOT / 'crates/oasis7_chain_runtime/src/host'
         client = ROOT / 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client'
-        for relative in ('gameplay_submit_api.rs', 'execution_bridge/tests/world_service.rs'):
-            source = (chain / relative).read_text()
+        for full_p in (ROOT / 'crates/oasis7_chain_live_services/src/host/gameplay_submit_api.rs', chain / 'execution_bridge/tests/world_service.rs'):
+            relative = str(full_p.relative_to(ROOT))
+            source = full_p.read_text()
             self.assertNotIn('oasis7::world_service::', source, relative)
             self.assertIn('oasis7_world_service::', source, relative)
         for relative in ('preview_world_init.rs', 'execution_bridge/tests/participant_ordinary_starter.rs'):

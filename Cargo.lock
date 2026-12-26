@@ -5799,6 +5799,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_chain_live_services"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "hex",
+ "libc",
+ "oasis7_agent_api",
+ "oasis7_cas",
+ "oasis7_chain_host_services",
+ "oasis7_chain_node_ops",
+ "oasis7_client_api",
+ "oasis7_consensus",
+ "oasis7_distfs",
+ "oasis7_executable_image",
+ "oasis7_formal_protocol",
+ "oasis7_observability",
+ "oasis7_proto",
+ "oasis7_runtime_world_host",
+ "oasis7_wasm_abi",
+ "oasis7_wasm_executor",
+ "oasis7_world_projection",
+ "oasis7_world_state",
+ "serde",
+ "serde_cbor_2",
+ "serde_ignored",
+ "serde_json",
+ "sha2 0.11.0",
+ "toml 1.1.6+spec-1.1.0",
+ "tracing",
+]
+
+[[package]]
 name = "oasis7_chain_node_ops"
 version = "0.1.0"
 dependencies = [
@@ -5868,6 +5902,7 @@ dependencies = [
  "oasis7_bft_protocol",
  "oasis7_cas",
  "oasis7_chain_host_services",
+ "oasis7_chain_live_services",
  "oasis7_chain_node_ops",
  "oasis7_client_api",
  "oasis7_consensus",

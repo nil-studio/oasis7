@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use oasis7_node::NodeCommittedActionBatch;
-use oasis7_runtime::Action;
-use oasis7_world_service::consensus_action_payload::{
+use crate::oasis7_node::NodeCommittedActionBatch;
+use crate::oasis7_runtime::Action;
+use crate::oasis7_world_service::consensus_action_payload::{
     ConsensusActionPayloadBody, decode_consensus_action_payload,
 };
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use super::{
     ExplorerSearchResponse, ExplorerTxItem, ExplorerTxResponse, ExplorerTxsResponse,
 };
 
-pub(super) static EXPLORER_STORE: OnceLock<Mutex<ExplorerStore>> = OnceLock::new();
+pub static EXPLORER_STORE: OnceLock<Mutex<ExplorerStore>> = OnceLock::new();
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ExplorerStoreSnapshot {
@@ -30,16 +30,16 @@ struct ExplorerStoreSnapshot {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct ExplorerStore {
-    pub(super) persistence_path: Option<PathBuf>,
-    pub(super) loaded: bool,
-    pub(super) blocks_by_height: BTreeMap<u64, ExplorerBlockItem>,
-    pub(super) txs_by_hash: BTreeMap<String, ExplorerTxItem>,
-    pub(super) tx_hash_by_action_id: BTreeMap<u64, String>,
+pub struct ExplorerStore {
+    pub persistence_path: Option<PathBuf>,
+    pub loaded: bool,
+    pub blocks_by_height: BTreeMap<u64, ExplorerBlockItem>,
+    pub txs_by_hash: BTreeMap<String, ExplorerTxItem>,
+    pub tx_hash_by_action_id: BTreeMap<u64, String>,
 }
 
 impl ExplorerStore {
-    pub(super) fn configure_persistence_path(&mut self, execution_world_dir: &Path) {
+    pub fn configure_persistence_path(&mut self, execution_world_dir: &Path) {
         let path = execution_world_dir.join(EXPLORER_INDEX_FILE);
         if let Some(existing) = self.persistence_path.as_ref() {
             if existing == &path {
@@ -54,7 +54,7 @@ impl ExplorerStore {
         self.tx_hash_by_action_id.clear();
     }
 
-    pub(super) fn ensure_loaded(&mut self) {
+    pub fn ensure_loaded(&mut self) {
         if self.loaded {
             return;
         }
@@ -184,7 +184,7 @@ impl ExplorerStore {
         Ok(())
     }
 
-    pub(super) fn record_transfer_accepted(
+    pub fn record_transfer_accepted(
         &mut self,
         action_id: u64,
         request: &ChainTransferSubmitRequest,
@@ -255,7 +255,7 @@ impl ExplorerStore {
         let _ = self.persist();
     }
 
-    pub(super) fn ingest_batches(&mut self, batches: &[NodeCommittedActionBatch]) {
+    pub fn ingest_batches(&mut self, batches: &[NodeCommittedActionBatch]) {
         self.ensure_loaded();
         if batches.is_empty() {
             return;
@@ -404,7 +404,7 @@ impl ExplorerStore {
         let _ = self.persist();
     }
 
-    pub(super) fn refresh_lifecycle_by_time(&mut self, now_ms: i64) {
+    pub fn refresh_lifecycle_by_time(&mut self, now_ms: i64) {
         self.ensure_loaded();
         const TRANSFER_PENDING_AFTER_MS: i64 = 800;
         const TRANSFER_TIMEOUT_MS: i64 = 30_000;
@@ -435,7 +435,7 @@ impl ExplorerStore {
         }
     }
 
-    pub(super) fn query_blocks(&self, limit: usize, cursor: usize) -> ExplorerBlocksResponse {
+    pub fn query_blocks(&self, limit: usize, cursor: usize) -> ExplorerBlocksResponse {
         let total = self.blocks_by_height.len();
         let bounded_cursor = cursor.min(total);
         let items = self
@@ -464,11 +464,7 @@ impl ExplorerStore {
         }
     }
 
-    pub(super) fn query_block(
-        &self,
-        height: Option<u64>,
-        hash: Option<&str>,
-    ) -> ExplorerBlockResponse {
+    pub fn query_block(&self, height: Option<u64>, hash: Option<&str>) -> ExplorerBlockResponse {
         let block = if let Some(height) = height {
             self.blocks_by_height.get(&height).cloned()
         } else if let Some(hash) = hash {
@@ -501,7 +497,7 @@ impl ExplorerStore {
         }
     }
 
-    pub(super) fn query_txs(
+    pub fn query_txs(
         &self,
         account_filter: Option<&str>,
         status_filter: Option<TransferLifecycleStatus>,
@@ -566,11 +562,7 @@ impl ExplorerStore {
         }
     }
 
-    pub(super) fn query_tx(
-        &self,
-        tx_hash: Option<&str>,
-        action_id: Option<u64>,
-    ) -> ExplorerTxResponse {
+    pub fn query_tx(&self, tx_hash: Option<&str>, action_id: Option<u64>) -> ExplorerTxResponse {
         let resolved_tx_hash = tx_hash.map(ToOwned::to_owned).or_else(|| {
             action_id.and_then(|action_id| self.tx_hash_by_action_id.get(&action_id).cloned())
         });
@@ -600,7 +592,7 @@ impl ExplorerStore {
         }
     }
 
-    pub(super) fn query_search(&self, q: &str) -> ExplorerSearchResponse {
+    pub fn query_search(&self, q: &str) -> ExplorerSearchResponse {
         let query = q.trim();
         let query_lower = query.to_ascii_lowercase();
         let mut dedup = BTreeSet::<String>::new();
@@ -733,7 +725,7 @@ impl ExplorerStore {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
