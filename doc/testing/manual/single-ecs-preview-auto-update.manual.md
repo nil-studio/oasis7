@@ -163,7 +163,7 @@ gh workflow run ecs-packages.yml --ref main \
 真实验收需在授权的一台现有 Preview ECS 记录一次真实 CI→OSS→自动更新：source/run/intent、归档 SHA256、各组件前后版本、原世界身份、公开 API/Web/Skill、连续世界推进与最终状态。破坏性故障在隔离环境测试。缺 bucket/role/机器配置或授权时保留待验收，不能用本地测试或发包成功代签。
 
 
-安装器中断后若只写入部分 updater unit，先确认 timer 未运行并暂停它，在相同维护锁内核对两个 unit 的内容/来源。只移除本次未完成安装生成的 `oasis7-preview-update.service` 和 `.timer`，执行 daemon-reload，再重跑安装；不删除游戏 unit、世界或 release。已有安装需要升级时先停 timer并保留旧 updater 版本与单位配置，同一锁内替换确认的 updater unit，然后安装新版本，失败恢复原单位配置。安装器不会覆盖未知已有 unit。
+安装器中断后若只写入部分 updater unit，先确认 timer 未运行并暂停它，在相同维护锁内核对两个 unit 的内容/来源。只移除本次未完成安装生成的 `oasis7-preview-update.service` 和 `.timer`，执行 daemon-reload，再重跑安装；不删除游戏 unit、世界或 release。已有安装需要升级更新器及随包激活协调器时，直接执行一条命令 `sudo /opt/oasis7-preview-updater-venv/bin/python scripts/ecs-preview-install.py --config /etc/oasis7-preview/updater.json --upgrade`：安装器会在同一 `deploy.lock` 维护锁内自动暂停活跃 timer、安装新版本目录、同步 `updater.json` 中指向旧安装目录的 `verifier_command`（保留 `.previous` 备份）、原子替换确认属于 Oasis7 Preview 的 updater unit、自动补齐 `<player-service>` 只读日志组 drop-in 与标准 `/etc/nginx/conf.d/oasis7-ops-logs-zones.conf` 限流区、按需仅在缺附加组时平滑重启 `<player-service>`（不触碰 chain 服务），并同锁调用新 `package-ecs-skills.py activate` 生效托管 Nginx 路由及恢复 timer；任一步失败均自动回滚原 unit、Nginx 片段/限流区与配置，安装器绝不覆盖未知已有 unit。
 
 
 ## 主机接管预检
@@ -266,15 +266,15 @@ sudo bash -euc '
 
 锁路径与更新器配置一致；shell 持有同一独占锁并将 fd 9 传入工具，不嵌套独立取锁。命令应直接运行，不能再套一个已持锁但未传 fd 的父进程。工具核对正在运行的 launcher 字节与此 release 一致，拒绝用待升级版本代替当前版本。初始化及公网校验成功后，才能启用 timer；失败时恢复首次接管前保存的站点配置/include，检查并 reload，保留原游戏版本且不启用 timer。这是一次性接管步骤，后续升级和回退不再单独调用 activate。
 
-工具将精确路径 alias 到此 release 的文件，稳定 URL 使用 `no-cache`；仅 GET / HEAD。正式入口为 `/skills/oasis7-play/SKILL.md`，引用保留相对路径；`/skills/` 和 `/skills/oasis7-play/` 转至发现页，旧 `/skills/oasis7.md` 转至正式入口。它不开放任意文件目录或 API。
+工具将精确 Skill 路径 alias 到此 release 的文件（稳定 URL 使用 `no-cache`，仅 GET / HEAD；正式入口为 `/skills/oasis7-play/SKILL.md`，引用保留相对路径，`/skills/` 和 `/skills/oasis7-play/` 转至发现页，旧 `/skills/oasis7.md` 转至正式入口），并在核对运行中 `oasis7_game_launcher` 未启用 `--disable-log-download` 且监听数值回环地址、所属 `server {}` 未手工定义同名路由时，自动在同一托管 include 内维护 `GET`-only 的 `/api/ops/logs/sources` 与 `/api/ops/logs/download` 回环限流代理路由（自动识别外层 `oasis7_ops_logs_req`/`oasis7_ops_logs_conn` 限流区）。它不开放任意文件目录或 `/api/` 泛代理。
 
-写入使用原子替换，旧 include 保存在同目录 `.previous`；随后 `nginx -t`、reload 并从公网逐字节核对 Skill、全部引用、清单和发现页。reload 返回时旧 worker 可能仍在响应，因此激活验证最多等待 20 秒收敛；仅对版本字节不匹配或 HTTP 502 / 503 / 504 重试，每次重新验证整套文件，不能拼接多次局部成功。重定向、其他 HTTP 错误或 TLS / 连接错误立即失败，慢响应同样受总时限约束；独立 `verify` 命令仍单次严格校验。
+写入使用原子替换，旧 include 保存在同目录 `.previous`；随后 `nginx -t`、reload 并在等待回环监听就绪后从公网逐字节核对 Skill、全部引用、清单、发现页及（开启日志下载时）`/api/ops/logs/sources` 诊断路由穿透响应。reload 返回时旧 worker 可能仍在响应，因此激活验证最多等待 20 秒收敛；仅对旧 worker 内容不匹配、旧 worker Nginx 404/429 或 HTTP 502 / 503 / 504 重试（Bearer 鉴权模式单次识别 `401` JSON 即通过，不消耗防爆破计数），不能拼接多次局部成功。重定向、其他终端 HTTP 错误或 TLS / 连接错误立即失败，慢响应同样受总时限约束；独立 `verify` 命令仍单次严格校验静态 Skill 集合。
 
 任一步失败都恢复旧 include、检查并 reload；回滚失败保留实际错误，不能宣称发布成功。失败期间不把旧 Skill 视为新游戏版本验收通过。
 
-后续每次自动升级由固定验证器检查公开准入接口、运行程序、Web/Skill 和真实签名世界推进。代理策略变更仍在相同维护锁内独立验证，不借部署扩大 API 白名单。
+后续每次自动升级由固定验证器检查公开准入接口、运行程序、Web/Skill 和真实签名世界推进。代理策略变更仍在相同维护锁内独立验证，不借部署扩大玩家公开 API 白名单。
 
-Skill 文件由同 source 的 Git 对象组装到 `web-dist/skills/`，清单、发现页和文件哈希受整包 `SHA256SUMS` 约束。协调器调用受信安装的 Skill 工具并继承已持锁 fd，原子更新精确 GET/HEAD alias、检查 Nginx、reload 并核对公网文件，失败恢复原 include。正式入口为 `/skills/oasis7-play/SKILL.md`，引用保持相对路径；旧 URL 的跳转只服务现有玩家链接，不构成旧部署入口。独立只读诊断可运行已安装工具的 `verify --release <已核验release> --expected-source <完整SHA> --origin <公开HTTPS源>`，不能用其成功代替完整部署验收。
+Skill 文件由同 source 的 Git 对象组装到 `web-dist/skills/`，清单、发现页和文件哈希受整包 `SHA256SUMS` 约束。协调器调用受信安装的 Skill 工具并继承已持锁 fd，原子更新托管 Nginx include、检查 Nginx、reload 并核对公网文件与诊断路由，失败恢复原 include。正式入口为 `/skills/oasis7-play/SKILL.md`，引用保持相对路径；旧 URL 的跳转只服务现有玩家链接，不构成旧部署入口。独立只读诊断可运行已安装工具的 `verify --release <已核验release> --expected-source <完整SHA> --origin <公开HTTPS源>`，不能用其成功代替完整部署验收。
 
 ## 授权、身份与恢复边界
 
@@ -297,21 +297,30 @@ Candidate native jobs run archive/capacity preview with `save=false`. Confirm ac
 <a id="ecs-preview-log-download-manual"></a>
 ## 受控诊断日志下载配置
 
-本节落实 [受控诊断日志下载合同](../../engineering/workflow/package-source-security.md#ecs-preview-diagnostic-log-download)（Trace refs: O7-REQ-7107f503-1527-4287-b502-177296c42f7e；运行时代码实现与默认开启演进见 [#11004](https://github.com/nil-studio/oasis7/issues/11004) 与 [#11046](https://github.com/nil-studio/oasis7/issues/11046)）。`oasis7_game_launcher` 默认开启诊断日志下载路由（无需修改原 `ExecStart` 启动参数，传入 `--disable-log-download` 可一键关闭）；未设置 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256` 时直接靠四层限流与自动脱敏保护支持免 Token 下载，设置后自动切换为 Bearer Token 强鉴权。主机侧只需补充只读日志组与精确限流 Nginx 路由即可对外可用；不要为日志下载扩大 ECS 实例只读 OSS RAM 角色或开放 `/api/` 泛代理。
+本节落实 [受控诊断日志下载合同](../../engineering/workflow/package-source-security.md#ecs-preview-diagnostic-log-download)（Trace refs: O7-REQ-7107f503-1527-4287-b502-177296c42f7e；运行时实现、默认开启与部署激活自动化见 [#11004](https://github.com/nil-studio/oasis7/issues/11004)、[#11046](https://github.com/nil-studio/oasis7/issues/11046) 与 [#11145](https://github.com/nil-studio/oasis7/issues/11145)）。`oasis7_game_launcher` 默认开启诊断日志下载路由（无需修改原 `ExecStart` 启动参数，传入 `--disable-log-download` 可一键关闭）；未设置 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256` 时直接靠四层限流与自动脱敏保护支持免 Token 下载，设置后自动切换为 Bearer Token 强鉴权。不要为日志下载扩大 ECS 实例只读 OSS RAM 角色或开放 `/api/` 泛代理。
 
-### 1. 配置最小只读日志组（及可选 Bearer Token 摘要文件）
+### 1. 一键自动部署与已有主机平滑升级（推荐）
 
-通过 systemd drop-in 为 `<player-service>`（示例 `oasis7-preview-player.service`）补充只读系统日志组 `systemd-journal` 与 `adm`，保持非 root 运行用户、`NoNewPrivileges=true` 与 `oasis7-preview-chain.service` 进程不变：
+新装或升级已有 ECS Preview 宿主机更新器时，无需手工编辑 Nginx 站点文件或手写 systemd drop-in，直接在宿主机执行一条命令即可自动完成全部接线：
 
-```ini
-# /etc/systemd/system/oasis7-preview-player.service.d/log-download.conf
-[Service]
-SupplementaryGroups=systemd-journal adm
-# 可选：若需启用 Bearer Token 鉴权，取消下一行注释
-# EnvironmentFile=/etc/oasis7-preview/log-download.env
+```bash
+# 已有主机平滑升级（自动配置只读日志组 drop-in、下发 conf.d 限流区、同步 verifier_command 并同锁激活 Nginx 路由）
+sudo /opt/oasis7-preview-updater-venv/bin/python scripts/ecs-preview-install.py \
+  --config /etc/oasis7-preview/updater.json --upgrade
+
+# 首次接管主机（已完成 Nginx include bootstrap 后）一键安装、激活并启用 timer
+sudo /opt/oasis7-preview-updater-venv/bin/python scripts/ecs-preview-install.py \
+  --config /etc/oasis7-preview/updater.json --activate --enable
 ```
 
-如需额外启用 Bearer Token 鉴权，在运维终端生成至少 32 字节的高熵随机 Token，仅将其 64 位小写十六进制 SHA-256 摘要写入 `0600` 环境文件（一旦设置了非空 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256` 但格式非法或为弱值，Launcher 会按 Fail-Closed 拒绝启动，不会静默回退为免鉴权）：
+该命令在同一 `deploy.lock` 维护锁内自动完成：
+1. 检测本机 `/etc/group` 中存在的 `systemd-journal`、`adm` 只读系统日志组，幂等写入 `/etc/systemd/system/<player-service>.d/oasis7-log-download.conf`（`SupplementaryGroups=...`，传 `--no-log-groups` 可跳过），并仅在运行中 `<player-service>` 进程尚未持有目标组 GID 时平滑重启 `<player-service>`（不触碰 `oasis7-preview-chain.service`）。
+2. 当标准 `/etc/nginx/conf.d/*.conf` 被 Nginx `http {}` 引用时，自动写入 `/etc/nginx/conf.d/oasis7-ops-logs-zones.conf`（`oasis7_ops_logs_req` / `oasis7_ops_logs_conn`）并通过 `nginx -t` 校验。
+3. 调用 `package-ecs-skills.py activate` 在托管 include（如 `/etc/nginx/snippets/oasis7-skills.conf`）中自动同步指向运行中 `oasis7_game_launcher` 数值回环地址的 `/api/ops/logs/{sources,download}` 精确 `GET`-only 代理路由，并在每次后续自动更新/回滚时自动维护。
+
+### 2. 可选自定义配置（Bearer Token 鉴权、自定义源映射或非托管 Nginx 参考）
+
+如需在默认自动配置的 `oasis7-log-download.conf` 之外额外启用 Bearer Token 强鉴权，在运维终端生成至少 32 字节的高熵随机 Token，仅将其 64 位小写十六进制 SHA-256 摘要写入 `0600` 环境文件并通过独立 drop-in（如 `oasis7-log-download-auth.conf`）挂载 `EnvironmentFile=/etc/oasis7-preview/log-download.env`（一旦设置了非空 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256` 但格式非法或为弱值，Launcher 会按 Fail-Closed 拒绝启动，不会静默回退为免鉴权）：
 
 ```bash
 TOKEN="$(openssl rand -hex 32)"
@@ -323,18 +332,16 @@ sudo install -m 0600 /dev/null /etc/oasis7-preview/log-download.env
 printf 'OASIS7_LOG_DOWNLOAD_TOKEN_SHA256=%s\n' "$DIGEST" | sudo tee /etc/oasis7-preview/log-download.env >/dev/null
 ```
 
-若本机服务名或链 `runtime.log` 路径与默认单机 Preview 约定不同，可配置 root 所有的非符号链接普通文件 `/etc/oasis7-preview/log-download.json`（`0644` 或 `0600`）并通过 `--log-download-config /etc/oasis7-preview/log-download.json`（以及可选 `--log-download-rate-per-10m 6`、`--log-download-max-raw-mib 32`）覆盖白名单源绑定；配置只允许绑定 `chain`、`launcher`、`gateway`、`updater`、`nginx_access`、`nginx_error` 六类固定源，不能暴露 `*.env`、`*.key`、`node-keypair.toml` 或 `private/`。如需临时关闭日志下载，在 `ExecStart` 追加 `--disable-log-download` 并在维护锁内执行 `systemctl daemon-reload` 与重启 `<player-service>` 即可恢复 `404`。
+若本机服务名或链 `runtime.log` 路径与默认单机 Preview 约定不同，可配置 root 所有的非符号链接普通文件 `/etc/oasis7-preview/log-download.json`（`0644` 或 `0600`）并通过 `--log-download-config /etc/oasis7-preview/log-download.json`（以及可选 `--log-download-rate-per-10m 6`、`--log-download-max-raw-mib 32`）覆盖白名单源绑定；配置只允许绑定 `chain`、`launcher`、`gateway`、`updater`、`nginx_access`、`nginx_error` 六类固定源，不能暴露 `*.env`、`*.key`、`node-keypair.toml` 或 `private/`。如需临时关闭日志下载，在 `ExecStart` 追加 `--disable-log-download`，在维护锁内重启 `<player-service>` 并运行一次 `package-ecs-skills.py activate`（或随下一次更新切换），托管 include 会自动移除 `/api/ops/logs/*` 代理块并恢复 `404`。
 
-### 2. 配置 Nginx 精确路由与边缘限流
-
-在 Nginx `http` 层级定义专用请求速率与并发连接限流区，并在现有 HTTPS `server` 内仅添加以下两条精确 `location`（替换本机实际 Launcher 静态 HTTP 监听端口，示例 `4173`；保留 `/api/` 默认拒绝）：
+若宿主机未使用托管 Nginx include（或管理员已在当前 `server {}` 外层手工维护该路由，此时 `package-ecs-skills.py` 会自动跳过重复生成），外层配置须与自动生成的安全边界完全一致（仅 `GET`、精确 `= /api/ops/logs/{sources,download}`、数值回环 `proxy_pass`、`limit_rate 2m`、`proxy_buffering off`、`X-Real-IP $remote_addr` 并清空 `X-Forwarded-For`/`X-Forwarded-Host`）：
 
 ```nginx
-# http {} 层级
+# http {} 层级（标准布局由 /etc/nginx/conf.d/oasis7-ops-logs-zones.conf 自动管理）
 limit_req_zone $binary_remote_addr zone=oasis7_ops_logs_req:1m rate=6r/m;
 limit_conn_zone $binary_remote_addr zone=oasis7_ops_logs_conn:1m;
 
-# HTTPS server {} 层级
+# HTTPS server {} 层级（标准布局由 /etc/nginx/snippets/oasis7-skills.conf 自动管理）
 location = /api/ops/logs/sources {
     if ($request_method != "GET") { return 405; }
     limit_req zone=oasis7_ops_logs_req burst=2 nodelay;
@@ -346,6 +353,7 @@ location = /api/ops/logs/sources {
     proxy_set_header X-Forwarded-Host "";
     proxy_set_header X-Forwarded-Proto https;
     proxy_cache off;
+    proxy_read_timeout 15s;
 }
 
 location = /api/ops/logs/download {
@@ -367,8 +375,6 @@ location = /api/ops/logs/download {
     proxy_send_timeout 30s;
 }
 ```
-
-先备份站点配置，在同一维护锁内完成 `nginx -t` 与 reload，失败恢复原配置。
 
 ### 3. 下载验证与关闭开关
 

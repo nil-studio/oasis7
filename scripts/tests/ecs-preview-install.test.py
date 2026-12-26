@@ -99,6 +99,134 @@ print('installed player policy passed')
             with self.subTest(path=path), self.assertRaises(ValueError):
                 installer.units(Path(path), Path("/etc/updater.json"), Path("/usr/bin/python3"))
 
+    def test_upgrade_syncs_verifier_configures_log_groups_zones_activates_and_rolls_back(self):
+        import ecs_preview_update as updater
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            dest, unit_dir, nginx_root = root / "opt-updater", root / "systemd", root / "nginx"
+            old_ver = dest / ("0" * 64)
+            for d in (old_ver, unit_dir, nginx_root / "snippets", nginx_root / "conf.d", root / "releases/r1/bin", root / "components", root / "proc/4242"):
+                d.mkdir(parents=True, exist_ok=True)
+            (old_ver / "ecs-preview-verify.py").write_text("# old verifier\n")
+            include = nginx_root / "snippets/oasis7-skills.conf"
+            include.write_text("# existing skill include\n")
+            release = root / "releases/r1"
+            (release / "bin/oasis7_game_launcher").write_bytes(b"launcher-bin")
+            (release / "manifest.json").write_text(json.dumps({"source": "a" * 40}))
+            player_link = root / "components/player"
+            player_link.symlink_to(release / "bin/oasis7_game_launcher")
+            proc = root / "proc"
+            (proc / "4242/status").write_text("Name:\tlauncher\nGid:\t1000\t1000\t1000\t1000\nGroups:\t1000\n")
+            python_bin, config_path = Path(sys.executable), root / "updater.json"
+            conf = json.loads((ROOT / "scripts/ecs-preview-config.example.json").read_text())
+            conf.update(releases_dir=str(root / "releases"), state_dir=str(root / "state"),
+                        lock_path=str(root / "state/deploy.lock"), compatibility_file=str(root / "compat.json"),
+                        verifier_command=[str(python_bin), str(old_ver / "ecs-preview-verify.py"), "--config", str(config_path)])
+            conf["components"]["player"]["path"] = str(player_link)
+            conf["skill"]["nginx_include"] = str(include)
+            config_path.write_text(json.dumps(conf, indent=2) + "\n")
+            config_path.chmod(0o600)
+            old_service = "# Oasis7 Preview compatible release updater\n[Service]\nExecStart=/old\n"
+            old_timer = "# Poll Oasis7 Preview release channel\n[Timer]\nOnBootSec=60s\n"
+            (unit_dir / "oasis7-preview-update.service").write_text(old_service)
+            (unit_dir / "oasis7-preview-update.timer").write_text(old_timer)
+
+            commands, fail_mode = [], [None]
+            def runner(cmd, **kwargs):
+                commands.append((list(cmd), dict(kwargs)))
+                if cmd[:3] == ["systemctl", "is-active", "--quiet"]:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="")
+                if cmd[:2] == ["systemctl", "show"]:
+                    if fail_mode[0] == "show":
+                        raise subprocess.CalledProcessError(1, cmd)
+                    return subprocess.CompletedProcess(cmd, 0, stdout="4242\n")
+                if cmd == ["nginx", "-T"]:
+                    dump = f"http {{ include {nginx_root / 'conf.d'}/*.conf; server {{ include {include}; }} }}\n"
+                    return subprocess.CompletedProcess(cmd, 0, stdout=dump)
+                if len(cmd) >= 3 and cmd[2] == "activate":
+                    if fail_mode[0] == "activate":
+                        raise subprocess.CalledProcessError(1, cmd)
+                    include.write_text("limit_req zone=oasis7_ops_logs_req burst=2 nodelay;\n")
+                    return subprocess.CompletedProcess(cmd, 0, stdout="activated\n")
+                if cmd == ["systemctl", "start", "oasis7-preview-update.timer"] and fail_mode[0] == "timer_start":
+                    fail_mode[0] = None  # fail main start; allow rollback recovery start
+                    raise subprocess.CalledProcessError(1, cmd)
+                return subprocess.CompletedProcess(cmd, 0, stdout="")
+
+            with patch.object(updater, "trusted_path"), \
+                 patch.object(updater, "preflight"), \
+                 patch.object(installer, "discover_readonly_log_groups", return_value=(["systemd-journal", "adm"], {101, 4})):
+                with self.assertRaisesRegex(ValueError, "updater units already exist"):
+                    installer.install_locked(copy.deepcopy(conf), config_path, dest, unit_dir, python_bin, False,
+                                             upgrade=False, proc=proc, runner=runner)
+
+                bad_conf = copy.deepcopy(conf)
+                bad_conf["skill"]["nginx_include"] = str(nginx_root / "snippets/../oasis7-skills.conf")
+                with self.assertRaisesRegex(ValueError, "normalized absolute path"):
+                    installer.install_locked(bad_conf, config_path, dest, unit_dir, python_bin, False,
+                                             upgrade=True, proc=proc, runner=runner)
+
+                (unit_dir / "oasis7-preview-update.service").write_text("[Unit]\nDescription=Unrelated custom service\n")
+                with self.assertRaisesRegex(ValueError, "non-Oasis7 unit"):
+                    installer.install_locked(copy.deepcopy(conf), config_path, dest, unit_dir, python_bin, False,
+                                             upgrade=True, proc=proc, runner=runner)
+                (unit_dir / "oasis7-preview-update.service").write_text(old_service)
+
+                # systemctl show failure before drop-in creation leaves no partial .d directory.
+                fail_mode[0] = "show"
+                with self.assertRaises(subprocess.CalledProcessError):
+                    installer.install_locked(copy.deepcopy(conf), config_path, dest, unit_dir, python_bin, False,
+                                             upgrade=True, proc=proc, runner=runner)
+                self.assertFalse((unit_dir / "oasis7-preview-player.service.d").exists())
+
+                # Post-activate failure rolls back BOTH oasis7-skills.conf and conf.d zones and reloads Nginx.
+                original_config_bytes = config_path.read_bytes()
+                for mode in ("activate", "timer_start"):
+                    commands.clear()
+                    fail_mode[0] = mode
+                    with self.subTest(fail_mode=mode), self.assertRaises(subprocess.CalledProcessError):
+                        installer.install_locked(copy.deepcopy(conf), config_path, dest, unit_dir, python_bin, False,
+                                                 upgrade=True, lock_fd=9, proc=proc, runner=runner)
+                    self.assertEqual(include.read_text(), "# existing skill include\n")
+                    self.assertFalse((nginx_root / "conf.d/oasis7-ops-logs-zones.conf").exists())
+                    self.assertEqual((unit_dir / "oasis7-preview-update.service").read_text(), old_service)
+                    self.assertEqual(config_path.read_bytes(), original_config_bytes)
+                    self.assertEqual(config_path.stat().st_mode & 0o777, 0o600)
+                    self.assertFalse((unit_dir / "oasis7-preview-player.service.d").exists())
+                    cmd_list = [c for c, _ in commands]
+                    self.assertIn(["systemctl", "reload", "nginx"], cmd_list)
+                    self.assertIn(["systemctl", "start", "oasis7-preview-update.timer"], cmd_list)
+
+                # Successful upgrade configures drop-in, zones, verifier_command, restarts only player, and activates.
+                commands.clear()
+                fail_mode[0] = None
+                version = installer.install_locked(copy.deepcopy(conf), config_path, dest, unit_dir, python_bin, False,
+                                                   upgrade=True, lock_fd=9, proc=proc, runner=runner)
+                updated_conf = json.loads(config_path.read_text())
+                self.assertEqual(updated_conf["verifier_command"][1], str(version / "ecs-preview-verify.py"))
+                self.assertEqual(config_path.stat().st_mode & 0o777, 0o600)
+                self.assertTrue(config_path.with_name("updater.json.previous").is_file())
+                dropin = unit_dir / "oasis7-preview-player.service.d/oasis7-log-download.conf"
+                self.assertIn("SupplementaryGroups=systemd-journal adm\n", dropin.read_text())
+                zones = nginx_root / "conf.d/oasis7-ops-logs-zones.conf"
+                self.assertIn("zone=oasis7_ops_logs_req:1m", zones.read_text())
+                self.assertIn("zone=oasis7_ops_logs_conn:1m", zones.read_text())
+                cmd_list = [c for c, _ in commands]
+                self.assertIn(["systemctl", "stop", "oasis7-preview-update.timer"], cmd_list)
+                self.assertIn(["systemctl", "restart", "oasis7-preview-player.service"], cmd_list)
+                self.assertNotIn(["systemctl", "restart", "oasis7-preview-chain.service"], cmd_list)
+                activate_calls = [(c, kw) for c, kw in commands if len(c) >= 3 and c[2] == "activate"]
+                self.assertEqual(len(activate_calls), 1)
+                self.assertEqual(activate_calls[0][1].get("pass_fds"), (9,))
+                self.assertIn(["systemctl", "start", "oasis7-preview-update.timer"], cmd_list)
+
+                # Re-running when process already holds supplementary GIDs skips player restart.
+                (proc / "4242/status").write_text("Name:\tlauncher\nGid:\t1000\t1000\nGroups:\t4 101 1000\n")
+                commands.clear()
+                installer.install_locked(copy.deepcopy(updated_conf), config_path, dest, unit_dir, python_bin, False,
+                                         upgrade=True, lock_fd=9, proc=proc, runner=runner)
+                self.assertNotIn(["systemctl", "restart", "oasis7-preview-player.service"], [c for c, _ in commands])
+
 
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
