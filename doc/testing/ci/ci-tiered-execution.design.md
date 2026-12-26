@@ -48,7 +48,7 @@ Rust 变化覆盖自身及需要验证的反向消费者，删除和重命名覆
 
 **按需双树 Cargo Oracle（条件性后续，不预建）。** 对存量没有合格候选或无法证明净收益的冗余 feature forwarding 子集，不建设新解析器或多树核验。未来有真实高价值样本且现有有限结构规则不足时，先独立审读最小子集和净收益，再决定是否启用。Stage 1 保持 `ci-runtime`、现有五分钟预算、固定 Git blob/标准库，不安装/运行 Cargo、恢复 registry、联网或切换重镜像；只允许可证明的有限声明事实推导，未知保留原安全计划，纯文档/脚本不新增 Rust job。外部 lock 不变不是 feature 或编译身份等价证明，禁止完整 resolver 重写。
 
-若确需 Stage 3，对账器及全部依赖模块从 `policy_sha` 提取至独立 `$authority`，按[受信接缝](ci-engine-and-policy-decoupling.design.md#precise-selection-authority-handoff)隔离启动；现有候选 `cargo-dev-architecture.py` profile 步骤和只含 report SHA 的输出不能充当独立证明。仅在外部锁/工具链及依赖来源固定时，从必要旧树及 tested 树物化隔离只读输入（`$RUNNER_TEMP`），复用同轮受控只读 registry/cache，以固定 Cargo `--offline --locked` 及实际 root/target/profile/feature/kind/host-target 配置核验；不得执行候选代码作为解析证明。缺失依赖、未知配置、外部变化不获收窄资格。核验范围由可信旧安全合同和拟省略边界独立决定，包括可能被漏选的根/配置；相同命令、架构规则 pass、单次 all-features 或 `--no-deps` 不代表完整 resolved graph。
+若确需 Stage 3，对账器及全部依赖模块从 `policy_sha` 提取至独立 `$authority`，按[受信接缝](ci-engine-and-policy-decoupling.design.md#precise-selection-authority-handoff)隔离启动；现有候选 `oasis7-ci check-graph --architecture-rules`（取代已随 `#9990` 退役的 `cargo-dev-architecture.py`）profile 步骤和只含 report SHA 的输出不能充当独立证明。仅在外部锁/工具链及依赖来源固定时，从必要旧树及 tested 树物化隔离只读输入（`$RUNNER_TEMP`），复用同轮受控只读 registry/cache，以固定 Cargo `--offline --locked` 及实际 root/target/profile/feature/kind/host-target 配置核验；不得执行候选代码作为解析证明。缺失依赖、未知配置、外部变化不获收窄资格。核验范围由可信旧安全合同和拟省略边界独立决定，包括可能被漏选的根/配置；相同命令、架构规则 pass、单次 all-features 或 `--no-deps` 不代表完整 resolved graph。
 
 **版本、结果及止损。** 各独立目标合同先经实际固定树回放、正负例及 hosted 净收益验证，再通过可信版本启用；仅增加内部计划契约或纯机制推导不必等待共用 select，涉及新增顶层 workflow 输出或共享投影时按共用 select 及共享文件单飞顺序实施。旧基线不支持时保持原范围。对需要独立 Oracle 的计划，受信 Gate 必须验证必要核验真实成功、结构化证据覆盖应查集合且身份一致；当轮 Stage 3 失配、缺证、跳过或错误身份直接使 required-gate 失败，不在同一静态 DAG 动态补跑已 skipped 兄弟 job。Stage 1 可静态回退；Stage 3 失败只能通过新提交或受信策略回退触发新一次完整安全运行，不能以同轮窄计划通过或原参数盲目重跑代签。保持 periodic-full/candidate-full、发布、安全义务；任何新增核验/缓存/排队/编译成本计入总净收益，不能以历史绿灯、mock/no-run 或未测分钟数承诺收益。
 
@@ -106,8 +106,8 @@ Trace refs: O7-REQ-7d1dab3c-451e-4915-bf76-5bd28c117371；承接[可生成工作
 
 | 事实 | 唯一维护处 | 生成器的使用方式 |
 | --- | --- | --- |
-| 两个 job 的公共结构、固定 action revision、Python 版本及 job 顺序 | 拟新增 `scripts/ci-contract-jobs.py` | Python 3.12 标准库的不可变 job 描述和公共渲染函数；首轮只登记 `operational_contracts`、`packaging_contracts` |
-| 组集合、输入影响、风险与 profile 选择 | 现有 `scripts/ci-required-scope.json` 和 `plan-rust-required-scope.py` | 只核对两个组已存在；job ID 由组名的下划线转连字符、选择输出由 `run_<group>` 推导，不复制选择策略 |
+| 两个 job 的公共结构、固定 action revision、Python 版本及 job 顺序 | 现有 `scripts/ci-contract-jobs.py` | Python 3.12 标准库的不可变 job 描述和公共渲染函数；首轮只登记 `operational_contracts`、`packaging_contracts` |
+| 组集合、输入影响、风险与 profile 选择 | 现有 `scripts/ci-required-scope.json` 和 `tools/oasis7-ci` 原生 planner（取代已随 `#10028` 退役的 `plan-rust-required-scope.py`） | 只核对两个组已存在；job ID 由组名的下划线转连字符、选择输出由 `run_<group>` 推导，不复制选择策略 |
 | 测试命令及其行为 | 现有 `scripts/ci-tests.sh` 与所属合同 | 保留 `required --group <group> --repo-root "$GITHUB_WORKSPACE"` 调用，不把测试清单搬入生成器 |
 | GitHub 实际执行内容 | 提交的 `.github/workflows/rust.yml` | GitHub 直接执行 YAML；生成器只在开发与一致性验证时运行，不在 workflow 启动时动态改写 DAG |
 | 可信选择、必要结果与发布资格 | 事件 BASE 的 planner、结果汇总及完整结果合同 | 沿用既有来源和定义摘要，不以“生成一致”签认选测或发布 |
