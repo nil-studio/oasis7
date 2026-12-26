@@ -610,7 +610,7 @@ export function TargetsPanel(props) {
       />
       <Show when={activeCategory() === "all" || activeCategory() === "agent" || (activeCategory() === "alerts" && displayedAgents().length > 0)}>
         <div>
-          <div class="panel__title panel__title--spaced">{tr(locale(), "行动体", "Agents")}</div>
+          <div class={activeCategory() === "agent" ? "panel__title panel__title--spaced sr-only" : "panel__title panel__title--spaced"}>{tr(locale(), "行动体", "Agents")}</div>
           <div class="list">
             <Show
               when={displayedAgents().length > 0}
@@ -690,7 +690,7 @@ export function TargetsPanel(props) {
                         {`${tr(locale(), "地点", "Location")}: ${resolveLocationLabel(agent().location_id)} · ${tr(locale(), "资源", "Resources")}: ${formatReadableCardResources(agent().resources, locale(), props.renderResourceSummary)}`}
                       </div>
                       <AgentActivitySurface activity={agent().activity} locale={locale()} />
-                      <Show when={status().kind !== "bound_current" && status().detail}><div class="list-item__meta">{status().detail}</div></Show>
+                      <Show when={!status().isCurrentSessionAgent && status().kind !== "current" && status().kind !== "bound_current" && status().detail}><div class={isSelectedTarget("agent", agent().id) ? "list-item__meta" : "list-item__meta sr-only"}>{status().detail}</div></Show>
                     </button>
                   );
                 }}
@@ -701,7 +701,7 @@ export function TargetsPanel(props) {
       </Show>
       <Show when={activeCategory() === "all" || activeCategory() === "location" || (activeCategory() === "alerts" && displayedLocations().length > 0)}>
         <div>
-          <div class="panel__title panel__title--spaced">{tr(locale(), "地点", "Locations")}</div>
+          <div class={activeCategory() === "location" ? "panel__title panel__title--spaced sr-only" : "panel__title panel__title--spaced"}>{tr(locale(), "地点", "Locations")}</div>
           <div class="list">
             <Show
               when={displayedLocations().length > 0}
@@ -817,7 +817,7 @@ export function TargetsPanel(props) {
       </Show>
       <Show when={hasPublishedModules() && (activeCategory() === "all" || activeCategory() === "facility" || (activeCategory() === "alerts" && displayedModules().length > 0))}>
         <div>
-          <div class="panel__title panel__title--spaced">{tr(locale(), "设施", "Facilities")}</div>
+          <div class={activeCategory() === "facility" ? "panel__title panel__title--spaced sr-only" : "panel__title panel__title--spaced"}>{tr(locale(), "设施", "Facilities")}</div>
           <div class="list">
             <Show
               when={displayedModules().length > 0}

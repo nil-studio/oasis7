@@ -727,7 +727,7 @@ export function InteractionPanel(props) {
             </Badge>
           </div>
         </details>
-        <AgentContextLite model={selectedAgentContextModel()} locale={locale()} fixtureMetadata={selectedAgentContextFixtureMetadata()} />
+        <AgentContextLite model={selectedAgentContextModel()} locale={locale()} fixtureMetadata={selectedAgentContextFixtureMetadata()} compactWhenPartial={true} />
         <InteractionAdvancedPanels
           locale={locale}
           PanelSection={PanelSection}

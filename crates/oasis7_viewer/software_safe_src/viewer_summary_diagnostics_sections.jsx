@@ -286,16 +286,35 @@ export function RuntimeTransportAndExecutionLanes(props) {
         </details>
       </Show>
 
-      <PanelSection title={tr(locale(), "执行通道", "Execution Lanes")}>
+      <details
+        class="diagnostic diagnostics-telemetry-disclosure"
+        data-testid="diagnostics-execution-lanes-disclosure"
+        open={Boolean(debugContext()?.provider_check_error || debugContext()?.fallback_reason || debugContext()?.provider_check_fallback_reason) ? true : undefined}
+      >
+        <summary>
+          <span>{tr(locale(), "执行通道", "Execution Lanes")}</span>
+          <Badge class="badge badge--diagnostic">
+            {debugContext()
+              ? (isZh() ? `${debugContext().provider_mode || "默认通道"}` : `${debugContext().provider_mode || "default"}`)
+              : tr(locale(), "按需核查", "on demand")}
+          </Badge>
+        </summary>
+        <div class="stack flow-top">
         <Show
           when={debugContext()}
           fallback={
             <EmptyState>
-              {tr(
-                locale(),
-                "先选中一个行动体，才能查看当前执行通道元数据。",
-                "Select an agent to inspect the current execution-lane metadata.",
-              )}
+              {state.selectedKind === "agent" && state.selectedId
+                ? tr(
+                    locale(),
+                    "当前行动体未上报独立执行通道探测元数据。",
+                    "No execution-lane probe metadata published for the selected agent.",
+                  )
+                : tr(
+                    locale(),
+                    "先选中一个行动体，才能查看当前执行通道元数据。",
+                    "Select an agent to inspect the current execution-lane metadata.",
+                  )}
             </EmptyState>
           }
         >
@@ -364,7 +383,8 @@ export function RuntimeTransportAndExecutionLanes(props) {
             );
           }}
         </Show>
-      </PanelSection>
+        </div>
+      </details>
     </>
   );
 }

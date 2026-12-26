@@ -275,83 +275,6 @@ export function WorldDiagnosticsSection(props) {
           </Badge>
         </div>
       </Show>
-      <PanelSection title={tr(locale(), "会话阶梯", "Session Ladder")}>
-        <Show when={!isZh()}>
-          <EmptyState>{authSurface().currentTierReason}</EmptyState>
-        </Show>
-        <div class="event-list diagnostics-ladder-list">
-          <For each={authSurface().tiers}>
-            {(tier) => (
-              <EventCard
-                title={isZh() ? TIER_TITLE_ZH[tier.id] || tier.label : tier.label}
-                badge={isZh() ? TIER_STATUS_ZH[tier.status] || tier.status : tier.status}
-                badgeClass={tierBadgeClass(tier.status)}
-                meta={isZh() ? localizeTierReasonZh(tier.id, tier.reason) : tier.reason}
-              />
-            )}
-          </For>
-        </div>
-        <div class="badge-row">
-          <Badge class={authSurface().capabilities.prompt_control.enabled ? "badge badge--good" : "badge badge--warn"}>
-            {isZh()
-              ? `提示词控制：${authSurface().capabilities.prompt_control.enabled ? "已启用" : CAPABILITY_CODE_ZH[authSurface().capabilities.prompt_control.code] || authSurface().capabilities.prompt_control.code || "受限"}`
-              : `prompt=${authSurface().capabilities.prompt_control.enabled ? "enabled" : authSurface().capabilities.prompt_control.code}`}
-          </Badge>
-          <Badge class={authSurface().capabilities.agent_chat.enabled ? "badge badge--good" : "badge badge--warn"}>
-            {isZh()
-              ? `对话通道：${authSurface().capabilities.agent_chat.enabled ? "已启用" : CAPABILITY_CODE_ZH[authSurface().capabilities.agent_chat.code] || authSurface().capabilities.agent_chat.code || "受限"}`
-              : `chat=${authSurface().capabilities.agent_chat.enabled ? "enabled" : authSurface().capabilities.agent_chat.code}`}
-          </Badge>
-          <Badge class={mainTokenCap().enabled ? "badge badge--good" : "badge badge--warn"}>
-            {isZh()
-              ? `主代币转账：${CAPABILITY_CODE_ZH[mainTokenCode()] || mainTokenCode()}`
-              : `mainToken=${mainTokenCode()}`}
-          </Badge>
-        </div>
-        <Show when={!isZh()}>
-          <EmptyState>{authSurface().reconnect}</EmptyState>
-        </Show>
-      </PanelSection>
-      <Show when={hostedActionMatrixView().length > 0}>
-        <PanelSection title={tr(locale(), "托管动作矩阵", "Hosted Action Matrix")}>
-          <EmptyState>
-            {tr(
-              locale(),
-              "这里是启动器导出的托管公开加入真值面。质检应直接读取这些动作编号，而不是只靠按钮状态推断。",
-              "This is the hosted public-join truth surface exported by the launcher. QA should read these action ids directly instead of inferring from button state alone.",
-            )}
-          </EmptyState>
-          <div class="event-list">
-            <For each={hostedActionMatrixView()}>
-              {(item) => (
-                <EventCard
-                  title={item.actionId}
-                  badge={item.enabled ? tr(locale(), "已启用", "enabled") : item.code || tr(locale(), "受阻", "blocked")}
-                  badgeClass={item.enabled ? "badge badge--good" : "badge badge--warn"}
-                  meta={isZh() ? `所需权限：${item.requiredAuth} · 可用性：${item.availability}` : `required_auth=${item.requiredAuth} · availability=${item.availability}`}
-                >
-                  <EmptyState>{item.reason || "-"}</EmptyState>
-                  <Show when={item.capabilityReason && item.capabilityReason !== item.reason}>
-                    <EmptyState>{isZh() ? `观察器判定：${item.capabilityReason}` : `viewer=${item.capabilityReason}`}</EmptyState>
-                  </Show>
-                </EventCard>
-              )}
-            </For>
-          </div>
-        </PanelSection>
-      </Show>
-      <div class="summary-grid">
-        <MetricCard label={tr(locale(), "提示词反馈", "Prompt Feedback")} value={feedbackStageLabel(promptFeedback()?.stage)}>
-          <Show when={promptFeedbackDisplay()}>
-            <Badge class={promptFeedbackDisplay().badgeClass}>{promptFeedbackDisplay().label}</Badge>
-          </Show>
-        </MetricCard>
-        <MetricCard label={tr(locale(), "聊天反馈", "Chat Feedback")} value={feedbackStageLabel(chatFeedback()?.stage)}>
-          <Show when={chatFeedbackDisplay()}>
-            <Badge class={chatFeedbackDisplay().badgeClass}>{chatFeedbackDisplay().label}</Badge>
-          </Show>
-        </MetricCard>
-      </div>
       <div>
         <div class="diagnostics-recent-events__head">
           <div class="panel__title panel__title--spaced">{tr(locale(), "最近事件", "Recent Events")}</div>
@@ -379,6 +302,109 @@ export function WorldDiagnosticsSection(props) {
           </Show>
         </div>
       </div>
+      <details
+        class="diagnostic diagnostics-telemetry-disclosure"
+        data-testid="diagnostics-idle-feedback-disclosure"
+        open={Boolean(promptFeedback() || chatFeedback()) ? true : undefined}
+      >
+        <summary>
+          <span>{tr(locale(), "指令与提示词通道回执", "Command & Prompt Channel Feedback")}</span>
+          <Badge class="badge badge--diagnostic">
+            {`${feedbackStageLabel(chatFeedback()?.stage)} · ${feedbackStageLabel(promptFeedback()?.stage)}`}
+          </Badge>
+        </summary>
+        <div class="summary-grid flow-top">
+          <MetricCard label={tr(locale(), "提示词反馈", "Prompt Feedback")} value={feedbackStageLabel(promptFeedback()?.stage)}>
+            <Show when={promptFeedbackDisplay()}>
+              <Badge class={promptFeedbackDisplay().badgeClass}>{promptFeedbackDisplay().label}</Badge>
+            </Show>
+          </MetricCard>
+          <MetricCard label={tr(locale(), "聊天反馈", "Chat Feedback")} value={feedbackStageLabel(chatFeedback()?.stage)}>
+            <Show when={chatFeedbackDisplay()}>
+              <Badge class={chatFeedbackDisplay().badgeClass}>{chatFeedbackDisplay().label}</Badge>
+            </Show>
+          </MetricCard>
+        </div>
+      </details>
+      <details class="diagnostic diagnostics-telemetry-disclosure" data-testid="diagnostics-session-ladder-disclosure">
+        <summary>
+          <span>{tr(locale(), "会话阶梯", "Session Ladder")}</span>
+          <Badge class="badge badge--diagnostic">
+            {isZh() ? TIER_TITLE_ZH[authSurface().currentTier] || authSurface().currentTier : authSurface().currentTier}
+          </Badge>
+        </summary>
+        <div class="stack flow-top">
+          <Show when={!isZh()}>
+            <EmptyState>{authSurface().currentTierReason}</EmptyState>
+          </Show>
+          <div class="event-list diagnostics-ladder-list">
+            <For each={authSurface().tiers}>
+              {(tier) => (
+                <EventCard
+                  title={isZh() ? TIER_TITLE_ZH[tier.id] || tier.label : tier.label}
+                  badge={isZh() ? TIER_STATUS_ZH[tier.status] || tier.status : tier.status}
+                  badgeClass={tierBadgeClass(tier.status)}
+                  meta={isZh() ? localizeTierReasonZh(tier.id, tier.reason) : tier.reason}
+                />
+              )}
+            </For>
+          </div>
+          <div class="badge-row">
+            <Badge class={authSurface().capabilities.prompt_control.enabled ? "badge badge--good" : "badge badge--warn"}>
+              {isZh()
+                ? `提示词控制：${authSurface().capabilities.prompt_control.enabled ? "已启用" : CAPABILITY_CODE_ZH[authSurface().capabilities.prompt_control.code] || authSurface().capabilities.prompt_control.code || "受限"}`
+                : `prompt=${authSurface().capabilities.prompt_control.enabled ? "enabled" : authSurface().capabilities.prompt_control.code}`}
+            </Badge>
+            <Badge class={authSurface().capabilities.agent_chat.enabled ? "badge badge--good" : "badge badge--warn"}>
+              {isZh()
+                ? `对话通道：${authSurface().capabilities.agent_chat.enabled ? "已启用" : CAPABILITY_CODE_ZH[authSurface().capabilities.agent_chat.code] || authSurface().capabilities.agent_chat.code || "受限"}`
+                : `chat=${authSurface().capabilities.agent_chat.enabled ? "enabled" : authSurface().capabilities.agent_chat.code}`}
+            </Badge>
+            <Badge class={mainTokenCap().enabled ? "badge badge--good" : "badge badge--warn"}>
+              {isZh()
+                ? `主代币转账：${CAPABILITY_CODE_ZH[mainTokenCode()] || mainTokenCode()}`
+                : `mainToken=${mainTokenCode()}`}
+            </Badge>
+          </div>
+          <Show when={!isZh()}>
+            <EmptyState>{authSurface().reconnect}</EmptyState>
+          </Show>
+        </div>
+      </details>
+      <Show when={hostedActionMatrixView().length > 0}>
+        <details class="diagnostic diagnostics-telemetry-disclosure" data-testid="diagnostics-hosted-matrix-disclosure">
+          <summary>
+            <span>{tr(locale(), "托管动作矩阵", "Hosted Action Matrix")}</span>
+            <Badge class="badge badge--diagnostic">{`${hostedActionMatrixView().length}`}</Badge>
+          </summary>
+          <div class="stack flow-top">
+            <EmptyState>
+              {tr(
+                locale(),
+                "这里是启动器导出的托管公开加入真值面。质检应直接读取这些动作编号，而不是只靠按钮状态推断。",
+                "This is the hosted public-join truth surface exported by the launcher. QA should read these action ids directly instead of inferring from button state alone.",
+              )}
+            </EmptyState>
+            <div class="event-list">
+              <For each={hostedActionMatrixView()}>
+                {(item) => (
+                  <EventCard
+                    title={item.actionId}
+                    badge={item.enabled ? tr(locale(), "已启用", "enabled") : item.code || tr(locale(), "受阻", "blocked")}
+                    badgeClass={item.enabled ? "badge badge--good" : "badge badge--warn"}
+                    meta={isZh() ? `所需权限：${item.requiredAuth} · 可用性：${item.availability}` : `required_auth=${item.requiredAuth} · availability=${item.availability}`}
+                  >
+                    <EmptyState>{item.reason || "-"}</EmptyState>
+                    <Show when={item.capabilityReason && item.capabilityReason !== item.reason}>
+                      <EmptyState>{isZh() ? `观察器判定：${item.capabilityReason}` : `viewer=${item.capabilityReason}`}</EmptyState>
+                    </Show>
+                  </EventCard>
+                )}
+              </For>
+            </div>
+          </div>
+        </details>
+      </Show>
     </>
   );
 }

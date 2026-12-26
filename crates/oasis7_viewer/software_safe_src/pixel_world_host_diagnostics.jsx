@@ -136,7 +136,7 @@ export function PixelWorldHostDiagnostics(props) {
           }}
         >
           <summary class="pixel-world-focus-drawer__summary">
-            <span>{tr(locale(), "电影视图诊断", "Cinematic Diagnostics")}</span>
+            <span>{tr(locale(), "世界与舞台状态", "World & Stage Status")}</span>
             <button
               type="button"
               class="pixel-world-focus-drawer__close"
@@ -158,9 +158,10 @@ export function PixelWorldHostDiagnostics(props) {
                   {isZh() ? `世界 Tick ${renderState().world_tick}` : `tick=${renderState().world_tick}`}
                 </span>
               </Show>
-              <span class="badge">{isZh() ? `渲染状态：${RENDERER_STATUS_ZH[rendererStatus()] || rendererStatus()}` : `renderer=${rendererStatus()}`}</span>
-              <span class="badge">{isZh() ? `图形引擎：${RUNTIME_SOURCE_ZH[runtimeSource()] || runtimeSource()}` : `runtime=${runtimeSource()}`}</span>
-              <span class="badge">{isZh() ? `派生定位：${derivedCount(renderState().agents)}` : `derived_positions=${derivedCount(renderState().agents)}`}</span>
+              <span class="badge badge--accent">{isZh() ? `站点 ${visualState().locations.length} · 行动体 ${visualState().agents.length} · 干线 ${visualState().links.length}` : `locs=${visualState().locations.length} · agents=${visualState().agents.length} · links=${visualState().links.length}`}</span>
+              <span class={rendererStatus() === "ready" ? "badge badge--good" : "badge badge--warn"}>{isZh() ? `渲染状态：${RENDERER_STATUS_ZH[rendererStatus()] || rendererStatus()}` : `renderer=${rendererStatus()}`}</span>
+              <span class={rendererStatus() === "ready" && !rendererFatal() ? "badge sr-only" : "badge"}>{isZh() ? `图形引擎：${RUNTIME_SOURCE_ZH[runtimeSource()] || runtimeSource()}` : `runtime=${runtimeSource()}`}</span>
+              <span class={rendererStatus() === "ready" && !rendererFatal() ? "badge sr-only" : "badge"}>{isZh() ? `派生定位：${derivedCount(renderState().agents)}` : `derived_positions=${derivedCount(renderState().agents)}`}</span>
               <Show when={rendererFatal()}><span class="badge badge--warn">{rendererFatal().code}</span></Show>
             </div>
             <div class="toolbar toolbar--spaced">
