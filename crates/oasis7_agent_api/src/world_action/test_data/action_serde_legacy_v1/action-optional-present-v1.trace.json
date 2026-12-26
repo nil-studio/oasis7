@@ -20,14 +20,14 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "application_payload_hash": "hash-sentinel",
         "asset_id": "asset-sentinel",
         "chain_id": "chain-sentinel",
         "client_request_id": "request-sentinel",
         "fee_asset_id": "fee-sentinel",
         "from_account_id": "",
-        "max_fee": 17,
+        "max_fee": "17",
         "memo": "memo-sentinel",
         "network_id": "network-sentinel",
         "nonce": 0,
@@ -55,7 +55,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -100,7 +100,7 @@
     {
       "op": "field",
       "name": "max_fee",
-      "value": 17
+      "value": "17"
     },
     {
       "op": "field",

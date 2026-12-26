@@ -21,7 +21,7 @@ fn vest() -> Action {
         nonce: 1,
     }
 }
-fn send(from: &str, to: &str, amount: u64, nonce: u64) -> Action {
+fn send(from: &str, to: &str, amount: u128, nonce: u64) -> Action {
     Action::TransferMainToken {
         from_account_id: from.into(),
         to_account_id: to.into(),

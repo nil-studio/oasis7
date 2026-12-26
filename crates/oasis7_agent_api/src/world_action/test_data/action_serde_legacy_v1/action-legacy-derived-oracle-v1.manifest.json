@@ -5,47 +5,47 @@
   "fixtures": {
     "all_variants": {
       "json": {
-        "byte_len": 15028,
+        "byte_len": 15036,
         "file": "action-all-variants-v1.json",
-        "sha256": "0e86a01132e40093efa71728d31793598a15ba0d25462f7a6174c86db9ba3066"
+        "sha256": "9226f4e22f1ca48e3db7edb0939006ad7215bd9e4055c4e54ea2732da18b3c2d"
       },
       "ordinary_cbor": {
-        "byte_len": 12002,
+        "byte_len": 12006,
         "file": "action-all-variants-v1.cbor",
-        "sha256": "b09a9384a4b17152b6f9b486042c6624e871c34053a54687d191f1c19994eb8d"
+        "sha256": "af199831c0566512a6638846d2baee5c18d5056da6594ea037773068b020ac43"
       },
       "packed_cbor": {
-        "byte_len": 1829,
+        "byte_len": 1833,
         "file": "action-all-variants-v1.packed.cbor",
-        "sha256": "dc5d86961cb6a35239e60c39af46315e39959d4a96f21f706c7fcf0578ad60b8"
+        "sha256": "b733d3d1b396e8a5e9053e5ebe2f78c08cc1e6c24fa96034399c3ca08d94b65f"
       }
     },
     "all_variants_public_serde_trace": {
-      "byte_len": 107686,
+      "byte_len": 107702,
       "file": "action-all-variants-v1.trace.json",
-      "sha256": "0f0629b782dbb1f4d0463ba806c6a69445deed8b14e819fa61736d6ea8b2323a"
+      "sha256": "009e494c3f5de7c81f9cdec4f8eeaa545295c90ccfaa1ab294dc7feddd9e6b0c"
     },
     "optional_present": {
       "json": {
-        "byte_len": 871,
+        "byte_len": 875,
         "file": "action-optional-present-v1.json",
-        "sha256": "0a123605448703fb04cd03dd884bfddc31304f385db51d4dfeb2821c8451198a"
+        "sha256": "8ce3c05151d705810bc311e7094a4cad219492ee429e9469597ecc299d9d4b83"
       },
       "ordinary_cbor": {
-        "byte_len": 711,
+        "byte_len": 714,
         "file": "action-optional-present-v1.cbor",
-        "sha256": "8cf84c5a2b8c9afd0cdd09da523faed3ea3453475fa5955408a9bf92436c9c85"
+        "sha256": "f00112f3da2d675ac3c22914a33917a0e6796dde2e5422b3c7c91c60548194e8"
       },
       "packed_cbor": {
-        "byte_len": 265,
+        "byte_len": 268,
         "file": "action-optional-present-v1.packed.cbor",
-        "sha256": "579fd956ab171f66929e62de795213e151ac28283d3bc9d0e4b7d62739aa6a48"
+        "sha256": "b55a445449a3f58237c45199a93db6e3f2f85f3e517ffd00b46c730fe8b46437"
       }
     },
     "optional_present_public_serde_trace": {
-      "byte_len": 6138,
+      "byte_len": 6146,
       "file": "action-optional-present-v1.trace.json",
-      "sha256": "0baf08df64cfee8f4212302fec0087de5e416cd317895b3250f281ff80009f89"
+      "sha256": "b0a413f65d0377b013fdeed79ffc14c9bb2be88fe2716d15bcbc913b5b10af73"
     }
   },
   "format_version": 1,

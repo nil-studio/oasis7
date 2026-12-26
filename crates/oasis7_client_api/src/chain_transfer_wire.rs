@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// Transitional alias for `Action::TransferMainToken` wire amounts, widened
 /// from `u64` to `u128` alongside `Action` in #10866.
-pub type MainTokenWireAmount = u64;
+pub type MainTokenWireAmount = u128;
 
 pub mod decimal_u128_wire {
     use serde::{

@@ -805,7 +805,7 @@ fn restricted_grant_issue_records_metadata_and_moves_treasury_to_restricted_bala
 }
 
 fn assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
-    amount: u64,
+    amount: u128,
     issuance_reason: &str,
     expires_at_epoch: u64,
     expected_post_claim_balance: u128,

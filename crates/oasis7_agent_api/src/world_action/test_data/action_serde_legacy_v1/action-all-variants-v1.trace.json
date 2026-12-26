@@ -2919,7 +2919,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "from_account_id": "",
         "nonce": 0,
         "to_account_id": ""
@@ -2943,7 +2943,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",
@@ -3069,7 +3069,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "fee_kind": "gas_base_fee"
       }
     },
@@ -3086,7 +3086,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "struct_end"
@@ -3270,7 +3270,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "controller_account_id": "",
         "top_up_id": ""
       }
@@ -3293,7 +3293,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "struct_end"
@@ -3323,7 +3323,7 @@
       "op": "field",
       "name": "data",
       "value": {
-        "amount": 0,
+        "amount": "0",
         "beneficiary_account_id": "",
         "expires_at_epoch": 0,
         "issuance_reason": "",
@@ -3348,7 +3348,7 @@
     {
       "op": "field",
       "name": "amount",
-      "value": 0
+      "value": "0"
     },
     {
       "op": "field",

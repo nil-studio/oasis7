@@ -276,7 +276,7 @@ impl MonetaryEvaluator<'_> {
                 funding_id.as_str(),
                 funder_account_id.as_str(),
                 target_bucket_id.as_str(),
-                *amount,
+                u128::from(*amount),
                 *nonce,
                 memo.as_deref(),
             )),
@@ -776,7 +776,7 @@ impl MonetaryEvaluator<'_> {
         &mut self,
         action_id: ActionId,
         fee_kind: MainTokenFeeKind,
-        amount: u64,
+        amount: u128,
     ) -> DomainEvent {
         if !self.read.has_genesis() {
             return DomainEvent::ActionRejected {
@@ -838,7 +838,7 @@ impl MonetaryEvaluator<'_> {
         action_id: ActionId,
         from_account_id: &str,
         to_account_id: &str,
-        amount: u64,
+        amount: u128,
         nonce: u64,
         asset_id: Option<&str>,
         memo: Option<&str>,
@@ -917,7 +917,7 @@ impl MonetaryEvaluator<'_> {
         funding_id: &str,
         funder_account_id: &str,
         target_bucket_id: &str,
-        amount: u64,
+        amount: u128,
         nonce: u64,
         memo: Option<&str>,
     ) -> DomainEvent {

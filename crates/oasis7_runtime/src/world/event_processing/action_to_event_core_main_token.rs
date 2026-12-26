@@ -140,7 +140,7 @@ impl Decision<'_> {
         action_id: ActionId,
         controller_account_id: &str,
         top_up_id: &str,
-        amount: u64,
+        amount: u128,
     ) -> DomainEvent {
         let Some(registry) = self.registry else {
             return DomainEvent::ActionRejected {
@@ -264,7 +264,7 @@ impl Decision<'_> {
         action_id: ActionId,
         issuer_account_id: &str,
         beneficiary_account_id: &str,
-        amount: u64,
+        amount: u128,
         issuance_reason: &str,
         expires_at_epoch: u64,
     ) -> DomainEvent {

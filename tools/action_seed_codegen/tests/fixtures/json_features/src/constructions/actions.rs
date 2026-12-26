@@ -259,7 +259,7 @@ impl Fixture for oasis7_agent_api::world_action::Action {
         f(Self::TransferMainToken {
             from_account_id: <String as Fixture>::fixture(),
             to_account_id: <String as Fixture>::fixture(),
-            amount: <u64 as Fixture>::fixture(),
+            amount: <u128 as Fixture>::fixture(),
             nonce: <u64 as Fixture>::fixture(),
             asset_id: <Option<String> as Fixture>::fixture(),
             memo: <Option<String> as Fixture>::fixture(),
@@ -268,7 +268,7 @@ impl Fixture for oasis7_agent_api::world_action::Action {
             tx_version: <Option<u8> as Fixture>::fixture(),
             tx_type: <Option<String> as Fixture>::fixture(),
             valid_until_unix_ms: <Option<i64> as Fixture>::fixture(),
-            max_fee: <Option<u64> as Fixture>::fixture(),
+            max_fee: <Option<u128> as Fixture>::fixture(),
             fee_asset_id: <Option<String> as Fixture>::fixture(),
             application_payload_hash: <Option<String> as Fixture>::fixture(),
             client_request_id: <Option<String> as Fixture>::fixture(),
@@ -279,7 +279,7 @@ impl Fixture for oasis7_agent_api::world_action::Action {
         });
         f(Self::SettleMainTokenFee {
             fee_kind: <oasis7_agent_api::world_action::MainTokenFeeKind as Fixture>::fixture(),
-            amount: <u64 as Fixture>::fixture(),
+            amount: <u128 as Fixture>::fixture(),
         });
         f(Self::UpdateMainTokenPolicy {
             proposal_id: <u64 as Fixture>::fixture(),
@@ -293,12 +293,12 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
         f(Self::TopUpRestrictedStarterClaimLiveopsPool {
             controller_account_id: <String as Fixture>::fixture(),
             top_up_id: <String as Fixture>::fixture(),
-            amount: <u64 as Fixture>::fixture(),
+            amount: <u128 as Fixture>::fixture(),
         });
         f(Self::IssueRestrictedStarterClaimGrant {
             issuer_account_id: <String as Fixture>::fixture(),
             beneficiary_account_id: <String as Fixture>::fixture(),
-            amount: <u64 as Fixture>::fixture(),
+            amount: <u128 as Fixture>::fixture(),
             issuance_reason: <String as Fixture>::fixture(),
             expires_at_epoch: <u64 as Fixture>::fixture(),
         });

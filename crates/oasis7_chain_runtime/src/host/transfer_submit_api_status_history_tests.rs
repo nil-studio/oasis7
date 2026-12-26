@@ -10,7 +10,7 @@ fn tracked_transfer_for_history(
         action_id,
         from_account_id: "player:a".to_string(),
         to_account_id: format!("player:{action_id}"),
-        amount: action_id,
+        amount: u128::from(action_id),
         nonce: action_id,
         asset_id: None,
         memo: None,

@@ -90,7 +90,8 @@ struct DistributeMainTokenTreasurySigningData<'a> {
 struct TopUpRestrictedStarterClaimLiveopsPoolSigningData<'a> {
     controller_account_id: &'a str,
     top_up_id: &'a str,
-    amount: u64,
+    #[serde(with = "crate::chain_transfer_wire::decimal_u128_wire")]
+    amount: u128,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -751,12 +752,12 @@ mod compatibility_tests {
         "c7a149783d4d97d4b36f6f97ae43eb71af7fe595b7f717d329c96be3e58fdc29";
     const BROWSER_V1_PUBLIC_KEY: &str =
         "fded5085f1e8099257b7bfb2346eb6bd4194c3351d8f97686b18cfcc5969e0a3";
-    const BROWSER_V1_SIGNATURE: &str = "octransferauth:v1:9200ab505c80b5d27fb1a4e79624a083f2047669404d8c7d562e7d6b7da9154fcf7b85e96ab4c02bd5f2910845e4a7ce791d87398e0e3b9004bb022749d6830b";
+    const BROWSER_V1_SIGNATURE: &str = "octransferauth:v1:339f5cb4fb637d1e9951cb8fe412f9ead2c2595447bdb7ecbf24fd5524487aa53325d626d18390fb5b19b5ec2e5efc621f2e71ab203ee80407d20ae6e476fc0e";
     const V2_PRIVATE_KEY: &str = "1111111111111111111111111111111111111111111111111111111111111111";
     const V2_PUBLIC_KEY: &str = "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737";
     const V2_TO_ACCOUNT: &str =
         "oc:pk:204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21";
-    const V2_SIGNATURE: &str = "octransferauth:v2:4c4a7f577c06ed0f1c07966b445de2b271201c779a3224fff4cd66d2ca413b1fbafa609c20023312abeba9a16cfbbc9418d03d2c810e5b3ae4aa20427cbaca0b";
+    const V2_SIGNATURE: &str = "octransferauth:v2:3fd629a44b16b1be40f20354756d1823aaf07d612c9823dc61a6505a9615e808f58f039f38a5d60cfccd8cc354bf01f61ca1a1d3723a5585b2a45bd2870d9e02";
 
     fn browser_v1_action() -> runtime::Action {
         runtime::Action::TransferMainToken {
@@ -804,7 +805,7 @@ mod compatibility_tests {
         let action = browser_v1_action();
         let account_id = format!("oc:pk:{BROWSER_V1_PUBLIC_KEY}");
         let expected_payload = format!(
-            r#"{{"version":1,"operation":"transfer_main_token","account_id":"{account_id}","public_key":"{BROWSER_V1_PUBLIC_KEY}","action":{{"type":"TransferMainToken","data":{{"from_account_id":"{account_id}","to_account_id":"oc:pk:1111111111111111111111111111111111111111111111111111111111111111","amount":1,"nonce":1}}}}}}"#,
+            r#"{{"version":1,"operation":"transfer_main_token","account_id":"{account_id}","public_key":"{BROWSER_V1_PUBLIC_KEY}","action":{{"type":"TransferMainToken","data":{{"from_account_id":"{account_id}","to_account_id":"oc:pk:1111111111111111111111111111111111111111111111111111111111111111","amount":"1","nonce":1}}}}}}"#,
         );
         let payload = build_main_token_action_signing_payload(
             &action,
@@ -883,7 +884,7 @@ mod compatibility_tests {
         let action = v2_action();
         let account_id = format!("oc:pk:{V2_PUBLIC_KEY}");
         let expected_payload = format!(
-            r#"{{"version":1,"operation":"transfer_main_token","account_id":"{account_id}","public_key":"{V2_PUBLIC_KEY}","action":{{"type":"TransferMainToken","data":{{"from_account_id":"{account_id}","to_account_id":"{V2_TO_ACCOUNT}","amount":9,"nonce":4,"asset_id":"main_token","memo":"bridge:deposit:alpha","chain_id":"oasis7-main","network_id":"prod","tx_version":2,"tx_type":"asset_transfer","valid_until_unix_ms":1900000000000,"max_fee":42,"fee_asset_id":"main_token","application_payload_hash":"sha256:payload-alpha","client_request_id":"client-alpha"}}}}}}"#,
+            r#"{{"version":1,"operation":"transfer_main_token","account_id":"{account_id}","public_key":"{V2_PUBLIC_KEY}","action":{{"type":"TransferMainToken","data":{{"from_account_id":"{account_id}","to_account_id":"{V2_TO_ACCOUNT}","amount":"9","nonce":4,"asset_id":"main_token","memo":"bridge:deposit:alpha","chain_id":"oasis7-main","network_id":"prod","tx_version":2,"tx_type":"asset_transfer","valid_until_unix_ms":1900000000000,"max_fee":"42","fee_asset_id":"main_token","application_payload_hash":"sha256:payload-alpha","client_request_id":"client-alpha"}}}}}}"#,
         );
         let payload =
             build_main_token_action_signing_payload(&action, account_id.as_str(), V2_PUBLIC_KEY)
