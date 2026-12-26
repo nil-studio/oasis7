@@ -77,9 +77,11 @@ fn production_chain_manifest_has_no_umbrella_edge_and_retains_original_qa() {
         "the composite world kernel QA type must belong to its native owner"
     );
     assert!(
-        std::any::type_name::<oasis7_world_service::client::RemoteWorldServiceClient>()
-            .starts_with("oasis7_world_service::"),
-        "the world-service QA client type must belong to its native owner"
+        std::any::type_name::<
+            oasis7_runtime_host::hosted_service_probes::HeadlessCanonicalProviderHost,
+        >()
+        .starts_with("oasis7_runtime_host::"),
+        "the headless canonical provider QA host must belong to its native owner"
     );
     for feature in ["wasmtime", "test_tier_required", "test_tier_full"] {
         for dependency in manifest["features"][feature]
