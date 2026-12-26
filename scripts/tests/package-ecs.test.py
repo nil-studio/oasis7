@@ -316,6 +316,61 @@ class PackageTests(unittest.TestCase):
                     "next_action": "unavailable"})
                 self.assertNotIn(secret, json.dumps(result))
 
+    def test_smoke_owner_recovery_blocker_is_allowlisted_and_blocks_without_retry(self):
+        import time
+        module_spec = importlib.util.spec_from_file_location(
+            "ecs_cold_entry_owner_blocker_test", ROOT / "scripts/package-ecs-cold-entry-smoke.py")
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            smoke = module.Smoke({}, Path(directory), time.monotonic() + 10)
+            secret = "private-account/operation/secret"
+            for reason, state in (
+                ("owner_outcome_unknown", "unknown"),
+                ("owner_rate_limited", "unknown"),
+                ("owner_service_unavailable", "unknown"),
+                ("owner_authentication_required", "action_required"),
+                ("owner_request_refused", "blocked"),
+                ("owner_receipt_validation_failed", "blocked"),
+                ("owner_local_or_protocol_failure", "blocked"),
+            ):
+                next_action = ("explicit_fresh_login" if state == "action_required"
+                               else "query_original_owner_operation")
+                smoke.begin_cold_entry_attempt()
+                smoke.record_cold_entry_result(0, json.dumps({
+                    "stage": "starter", "state": state, "next_action": next_action,
+                    "blocker": reason, "operation_id": secret, "error": secret}).encode())
+                receipt = smoke.write_failure_receipt()
+                self.assertEqual(receipt["last_result"]["owner_recovery_blocker"], reason)
+                self.assertNotIn(secret, json.dumps(receipt))
+            for code, stage, state, next_action, blocker in (
+                (0, "starter", "blocked", "query_original_owner_operation", secret),
+                (0, "starter", "blocked", "query_original_owner_operation", []),
+                (0, "starter", "blocked", "query_original_owner_operation", "owner_receipt_validation_failed: " + secret),
+                (0, "registration", "blocked", "query_original_owner_operation", "owner_receipt_validation_failed"),
+                (0, "starter", "confirmed", "query_original_owner_operation", "owner_receipt_validation_failed"),
+                (0, "starter", "blocked", "explicit_fresh_login", "owner_receipt_validation_failed"),
+                (1, "starter", "blocked", "query_original_owner_operation", "owner_receipt_validation_failed"),
+            ):
+                smoke.record_cold_entry_result(code, json.dumps({
+                    "stage": stage, "state": state, "next_action": next_action, "blocker": blocker}).encode())
+                receipt = smoke.write_failure_receipt()
+                self.assertNotIn("owner_recovery_blocker", receipt["last_result"])
+                self.assertNotIn(secret, json.dumps(receipt))
+            smoke.record_cold_entry_result(0, b'{"stage":"task","state":"blocked","next_action":"restore_original_history"}')
+            self.assertEqual(smoke.last_result["next_action"], "restore_original_history")
+            smoke.record_cold_entry_result(0, b'{"stage":"task","state":"blocked","next_action":"query_original_owner_operation","blocker":"owner_receipt_validation_failed"}')
+            self.assertEqual(smoke.last_result["owner_recovery_blocker"], "owner_receipt_validation_failed")
+            smoke.begin_cold_entry_attempt()
+            self.assertNotIn("owner_recovery_blocker", smoke.last_result)
+            with patch.object(smoke, "command", return_value=(
+                0, b'{"stage":"starter","state":"blocked","next_action":"query_original_owner_operation","blocker":"owner_receipt_validation_failed"}')) as command:
+                with self.assertRaisesRegex(RuntimeError, "requires explicit authorized action"):
+                    smoke.recover_cold_entry(["same-original"])
+                command.assert_called_once_with(["same-original"], private=True)
+                self.assertEqual(smoke.write_failure_receipt()["last_result"]["owner_recovery_blocker"],
+                                 "owner_receipt_validation_failed")
+
     def test_smoke_failure_receipt_resets_stale_result_and_counts_attempts(self):
         import time
         module_spec = importlib.util.spec_from_file_location(
