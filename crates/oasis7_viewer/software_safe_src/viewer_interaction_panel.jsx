@@ -664,13 +664,56 @@ export function InteractionPanel(props) {
           </EmptyState>
         </Show>
         <details class="diagnostic command-surface__capability-details">
-          <summary>{tr(locale(), "能力诊断", "Capability Diagnostics")}</summary>
+          <summary class="diagnostic-summary-row">
+            <span>{tr(locale(), "能力诊断", "Capability Diagnostics")}</span>
+            <span
+              class={`badge ${chatControlsEnabled() && promptControlsEnabled() ? "badge--good" : chatControlsEnabled() ? "badge--diagnostic" : "badge--warn"} diagnostic-summary-row__pill`}
+              data-testid="capability-diagnostics-summary-pill"
+            >
+              {chatControlsEnabled() && promptControlsEnabled()
+                ? tr(locale(), "聊天与提示词就绪", "Chat & Prompt Ready")
+                : chatControlsEnabled()
+                  ? tr(
+                    locale(),
+                    promptCapability().code === "prompt_protocol_negotiating" ? "聊天就绪 · 提示词协商中" : "聊天就绪 · 提示词受限",
+                    promptCapability().code === "prompt_protocol_negotiating" ? "Chat Ready · Prompt Negotiating" : "Chat Ready · Prompt Limited",
+                  )
+                  : tr(locale(), "控制受限", "Controls Limited")}
+            </span>
+          </summary>
+          <div class="badge-row command-surface__capability-human-row">
+            <Badge class={chatControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
+              {chatControlsEnabled()
+                ? tr(locale(), "聊天指令: 已开放", "Chat: Ready")
+                : tr(locale(), "聊天指令: 受限", "Chat: Limited")}
+            </Badge>
+            <Badge class={promptControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
+              {promptControlsEnabled()
+                ? tr(locale(), "提示词覆盖: 已开放", "Prompt: Ready")
+                : promptCapability().code === "prompt_protocol_negotiating"
+                  ? tr(locale(), "提示词覆盖: 协议协商中", "Prompt: Negotiating")
+                  : tr(locale(), "提示词覆盖: 未就绪", "Prompt: Blocked")}
+            </Badge>
+            <Badge class={mainTokenTransferCapability().enabled ? "badge badge--good" : "badge"}>
+              {tr(locale(), `资产通道: ${assetLaneStatusText()}`, `Asset Lane: ${assetLaneStatusText()}`)}
+            </Badge>
+          </div>
           <div class="badge-row command-surface__capability-row command-surface__diagnostic-strip">
-            <Badge class="badge badge--diagnostic">{`tier=${authSurface().currentTier}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`player=${core.state.auth.playerId || "-"}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`source=${authSurface().source || "-"}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`boundPlayer=${binding()?.playerId || "-"}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`boundKey=${binding()?.publicKey ? `${binding().publicKey.slice(0, 10)}…` : "-"}`}</Badge>
+            <Show when={authSurface().currentTier}>
+              <Badge class="badge badge--diagnostic">{`tier=${authSurface().currentTier}`}</Badge>
+            </Show>
+            <Show when={core.state.auth.playerId}>
+              <Badge class="badge badge--diagnostic">{`player=${core.state.auth.playerId}`}</Badge>
+            </Show>
+            <Show when={authSurface().source}>
+              <Badge class="badge badge--diagnostic">{`source=${authSurface().source}`}</Badge>
+            </Show>
+            <Show when={binding()?.playerId}>
+              <Badge class="badge badge--diagnostic">{`boundPlayer=${binding().playerId}`}</Badge>
+            </Show>
+            <Show when={binding()?.publicKey}>
+              <Badge class="badge badge--diagnostic">{`boundKey=${binding().publicKey.slice(0, 10)}…`}</Badge>
+            </Show>
             <Badge class={promptControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
               {`prompt=${promptControlsEnabled() ? "enabled" : promptCapability().code || "agent_not_bound"}`}
             </Badge>

@@ -42,6 +42,16 @@ export function AgentContextLite(props) {
   const identity = () => model().identity || {};
   const decisionFields = () => [model().objective, model().nextMove, model().blocker, model().playerLeverage];
   const decisionUnavailable = () => decisionFields().some((field) => field?.state !== "published" || !field?.value);
+  const allDecisionUnavailable = () => decisionFields().every((field) => field?.state !== "published" || !field?.value);
+  const allRuntimeUnavailable = () =>
+    isAgent()
+    && (!model().state?.kind || model().state.kind === "unavailable" || model().state.kind === "unknown")
+    && (!model().freshness?.kind || ["unavailable", "unknown", "current"].includes(model().freshness.kind))
+    && (!model().activity?.kind || model().activity.kind === "unavailable")
+    && allDecisionUnavailable()
+    && intent().kind === "unavailable"
+    && model().feedback?.kind !== "status"
+    && !model().unavailableReason;
   const ariaLabel = () => isAgent()
     ? copy(locale(), "Agent 上下文", "Agent Context")
     : copy(locale(), "实体上下文", "Entity Context");
@@ -53,6 +63,7 @@ export function AgentContextLite(props) {
       aria-label={ariaLabel()}
       data-agent-context-kind={model().kind || "unknown"}
       data-agent-context-compact={!isAgent() || (decisionUnavailable() && intent().kind === "unavailable") ? "true" : undefined}
+      data-agent-context-all-unavailable={allRuntimeUnavailable() ? "true" : undefined}
       data-agent-context-intent={intent().kind || "unavailable"}
       data-agent-context-receipt={receipt().present ? "present" : receipt().state || "none"}
       data-agent-context-fixture={props.fixtureMetadata?.mode}
@@ -62,7 +73,12 @@ export function AgentContextLite(props) {
       data-agent-context-fixture-schema={props.fixtureMetadata?.schema}
     >
       <div class="agent-context-lite__heading panel__title">
-        {ariaLabel()}
+        <span>{ariaLabel()}</span>
+        <Show when={allRuntimeUnavailable()}>
+          <span class="badge agent-context-lite__pending-pill" data-testid="agent-context-pending-pill">
+            {copy(locale(), "运行时决策与意图待同步", "Runtime intent projection pending")}
+          </span>
+        </Show>
       </div>
       <div
         class="agent-context-lite__identity agent-context-lite__group"

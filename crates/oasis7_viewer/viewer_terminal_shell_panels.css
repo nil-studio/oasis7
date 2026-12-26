@@ -1095,25 +1095,13 @@
 
 /* Round 12: World Feed category filter pills, logical Tick badges, anchor entity locate buttons & wide-desktop viewport room */
 @media (min-width: 1241px) {
-  [data-viewer-overlay="feed"][open] {
-    max-height: min(66vh, 594px);
-  }
-  [data-viewer-overlay="feed"][open] > .world-feed__summary {
-    padding: 9px 13px 7px;
-    gap: 4px;
-  }
+  [data-viewer-overlay="feed"][open] { max-height: min(55vh, 488px); }
+  [data-viewer-overlay="feed"][open] > .world-feed__summary { padding: 8px 13px 6px; gap: 3px; }
   [data-viewer-overlay="feed"][open] > .world-feed__summary .panel__eyebrow,
-  [data-viewer-overlay="feed"][open] > .world-feed__summary .panel__meta-copy {
-    display: none;
-  }
-  [data-viewer-overlay="feed"][open] .world-feed__body {
-    padding: 8px 13px 11px;
-    gap: 7px;
-  }
-  [data-viewer-overlay="feed"][open] .world-feed__event {
-    padding: 8px 10px;
-    gap: 4px;
-  }
+  [data-viewer-overlay="feed"][open] > .world-feed__summary .panel__meta-copy,
+  [data-viewer-overlay="feed"][open] > .world-feed__summary .world-feed__latest { display: none; }
+  [data-viewer-overlay="feed"][open] .world-feed__body { padding: 7px 13px 10px; gap: 6px; }
+  [data-viewer-overlay="feed"][open] .world-feed__event { padding: 7px 10px; gap: 3px; }
 }
 
 .world-feed__filters {

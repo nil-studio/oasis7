@@ -1170,3 +1170,28 @@
   button:not(:disabled):hover,
   .pixel-world-command-cell--next:active { transform: none; }
 }
+/* Round 36: World Feed & Command Advanced/Diagnostics convergence */
+.world-feed__event-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: nowrap; }
+.world-feed__event-header .event-card__title { flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.35; }
+.world-feed__event-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: #94a3b8; }
+.world-feed__order-pill { margin-left: auto; }
+.world-feed__sector-pulse { padding-top: 4px; border-top: 1px solid rgba(148, 163, 184, 0.16); gap: 5px; }
+.diagnostic > summary.diagnostic-summary-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.diagnostic > summary.diagnostic-summary-row > span:first-child::before { content: "▸ "; opacity: 0.72; }
+.diagnostic[open] > summary.diagnostic-summary-row > span:first-child::before { content: "▾ "; }
+[data-viewer-overlay="feed"][open] .world-feed__events { max-height: 204px; overflow-y: auto; padding-right: 3px; }
+.diagnostic-summary-row__pill { margin-left: auto; font-size: 11px; padding: 2px 8px; }
+.diagnostic .command-surface__advanced-panel, .diagnostic .command-surface__prompt-panel, .diagnostic .command-surface__asset-panel { padding: 6px 2px 2px; border: 0; background: transparent; box-shadow: none; }
+.diagnostic .command-surface__advanced-panel > .panel__header, .diagnostic .command-surface__prompt-panel > .panel__header, .diagnostic .command-surface__asset-panel > .panel__header { display: none; }
+.command-surface__capability-human-row { margin-top: 8px; gap: 6px; }
+.command-surface__capability-details .command-surface__diagnostic-strip { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(148, 163, 184, 0.18); opacity: 0.82; }
+.command-surface .agent-context-lite[data-agent-context-all-unavailable="true"] { padding: 7px 11px; gap: 0; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.2); background: rgba(12, 20, 24, 0.52); }
+.command-surface .agent-context-lite[data-agent-context-all-unavailable="true"] .agent-context-lite__heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; font-size: 12px; color: #cbd5e1; }
+.command-surface .agent-context-lite[data-agent-context-all-unavailable="true"] .agent-context-lite__group { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.viewer-module-details--compact { display: flex; flex-direction: column; gap: 4px; padding: 8px 11px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.2); background: rgba(10, 18, 22, 0.62); }
+.viewer-module-details__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.viewer-module-details__heading { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; }
+.details-world-scale-footer { display: flex; flex-direction: column; gap: 6px; padding: 9px 11px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.18); background: rgba(10, 18, 22, 0.48); }
+.details-world-scale-footer__row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
+.details-world-scale-footer__title { font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #94a3b8; }
+.details-world-scale-footer__meta { margin: 0; font-size: 11.5px; color: #94a3b8; }
