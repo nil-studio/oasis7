@@ -1,7 +1,7 @@
 import { createSignal, For, Show } from 'solid-js';
 import { worldViewPosition, worldViewRelations } from './pixel_world_world_view.js';
 
-function formatMetricCoordinateCm(rawCm) {
+export function formatMetricCoordinateCm(rawCm) {
   const numeric = Number(rawCm);
   if (!Number.isFinite(numeric)) {
     return null;
@@ -11,6 +11,17 @@ function formatMetricCoordinateCm(rawCm) {
     return `${(numeric / 100000).toFixed(1)} km`;
   }
   return `${(numeric / 100).toFixed(1).replace(/\.0$/, '')} m`;
+}
+
+export function formatCompactPositionPair(point) {
+  if (!point) return null;
+  const xNum = Number(point.x_cm);
+  const yNum = Number(point.y_cm);
+  if (!Number.isFinite(xNum) || !Number.isFinite(yNum)) return null;
+  if (Math.max(Math.abs(xNum), Math.abs(yNum)) >= 100000) {
+    return `${(xNum / 100000).toFixed(1)}, ${(yNum / 100000).toFixed(1)} km`;
+  }
+  return `${(xNum / 100).toFixed(1).replace(/\.0$/, '')}, ${(yNum / 100).toFixed(1).replace(/\.0$/, '')} m`;
 }
 
 function formatReadablePositionSummary(point) {
@@ -34,12 +45,15 @@ export function PixelWorldEntityInspector(props) {
       <strong>{entity().label || entity().entity_id}</strong>
       <span class="pixel-world-entity-inspection__badge">{props.text('只读观察','Read-only observation')}</span>
     </div>
-    <p class="pixel-world-entity-inspection__meta">{props.geometryLabel(entity().provenance?.geometry_source)} · {props.freshnessLabel(entity().provenance?.freshness)}</p>
+    <p class="pixel-world-entity-inspection__meta">{props.kindLabel ? `${props.kindLabel(entity().kind)} · ` : ''}{props.geometryLabel(entity().provenance?.geometry_source)} · {props.freshnessLabel(entity().provenance?.freshness)}</p>
     <Show when={point()} fallback={<p>{props.text('没有当前可信位置；不提供地图定位。','No current trusted position; map location unavailable.')}</p>}>
       <Show when={readablePosition()}>
         {(metric) => <p class="pixel-world-entity-inspection__metric" data-testid="inspector-metric-position">{props.text('世界位置','World position')}: {metric()}</p>}
       </Show>
-      <p class="pixel-world-entity-inspection__raw">{props.text('显示坐标','Display coordinates')}: {point()?.x_cm}, {point()?.y_cm}, {point()?.z_cm} cm</p>
+      <details class="pixel-world-entity-inspection__raw-disclosure" data-testid="inspector-raw-cm-disclosure">
+        <summary>{props.text('查看原始厘米坐标','View raw cm coordinates')}</summary>
+        <p class="pixel-world-entity-inspection__raw">{props.text('显示坐标','Display coordinates')}: {point()?.x_cm}, {point()?.y_cm}, {point()?.z_cm} cm</p>
+      </details>
     </Show>
   </section></Show>;
 }

@@ -65,7 +65,7 @@ export function buildControlProofAgencyDisplayModel(proof = {}) {
       used: memory.used_for_decision === true, hint: pretty(memory.correction_hint),
       entries: Array.isArray(memory.entries) ? memory.entries.filter((entry) => text(entry?.id) && text(entry?.summary)).map((entry) => ({ id: entry.id, summary: entry.summary })) : [],
       sources: Array.isArray(memory.sources) ? memory.sources.filter(record).map((source) => ({
-        id: text(source.memory_id), receipt: text(source.origin_receipt_id), corrections: strings(source.correction_refs),
+        id: text(source.memory_id), receipt: text(source.origin_receipt_id), corrections: strings(source.corrections),
       })) : [],
     } : null,
     corrections,
@@ -94,6 +94,7 @@ export function ControlProofPanel(props) {
     if (raw === "receipt identity does not match the accepted intent") return tr("回执身份与已受理的玩家意图不匹配。", raw);
     return raw;
   };
+  const hasPrimaryIntentEvidence = () => Boolean(model().intentId || model().status !== "unavailable" || model().reason);
   const hasSecondaryEvidence = () => model().status !== "unavailable"
     || Boolean(model().receiptId || model().prediction || model().stakes || model().alternatives.length
       || model().evidence.length || model().correctionRefs.length || model().interruptionRefs.length
@@ -110,14 +111,22 @@ export function ControlProofPanel(props) {
     <div class="event-card__meta">{tr("玩家意图、Agent 预测与运行时世界结果分别展示。", "Player intent, Agent predictions and runtime world results are shown separately.")}</div>
     <Show when={props.fixture}><div class="feedback-detail">{tr("展示测试样本：不代表真实运行时执行。", "Display fixture: no runtime execution evidence.")}</div></Show>
     <div class="feedback-summary">{model().status === "unavailable" ? tr("详细因果证明尚不可用；请读取运行时下一步。", "Detailed causal proof is unavailable; read the runtime next step.") : status()}</div>
-    <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
-      <Metric label={tr("玩家意图", "Player Intent")} value={value(proof().intent)} />
-      <Metric label={tr("意图身份", "Intent identity")} value={value(model().intentId)} />
-      <Metric label={tr("世界结果", "Actual world result")} value={model().status === "unavailable" ? unavailable() : joined(model().actual)} />
-      <Metric label={tr("记录的决定 / 约束原因", "Recorded decision / constraint reason")} value={value(model().reason)} />
-      <Metric label={tr("恢复动作", "Recovery Move")} value={value(proof().recovery)} />
-      <Metric label={tr("下一步", "Next Move")} value={value(model().nextStep)} />
-    </div>
+    <details class="diagnostic control-proof__primary-details" data-testid="control-proof-primary-details" open={hasPrimaryIntentEvidence()}>
+      <summary class="control-proof__audit-summary">
+        <span>{tr("意图与世界回执核心槽位", "Primary intent & world receipt slots")}</span>
+        <span class="badge">{hasPrimaryIntentEvidence() ? tr("已关联意图", "Intent linked") : tr("尚未提交意图 · 6 项槽位", "No intent yet · 6 slots")}</span>
+      </summary>
+      <div class="control-proof__audit-body stack">
+        <div class="summary-grid" style={{ "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
+          <Metric label={tr("玩家意图", "Player Intent")} value={value(proof().intent)} />
+          <Metric label={tr("意图身份", "Intent identity")} value={value(model().intentId)} />
+          <Metric label={tr("世界结果", "Actual world result")} value={model().status === "unavailable" ? unavailable() : joined(model().actual)} />
+          <Metric label={tr("记录的决定 / 约束原因", "Recorded decision / constraint reason")} value={value(model().reason)} />
+          <Metric label={tr("恢复动作", "Recovery Move")} value={value(proof().recovery)} />
+          <Metric label={tr("下一步", "Next Move")} value={value(model().nextStep)} />
+        </div>
+      </div>
+    </details>
     <Show when={model().status === "unavailable"}><div class="feedback-detail">{unavailableReasonText()}</div></Show>
     <details class="diagnostic control-proof__audit-details" data-testid="control-proof-audit-details" open={hasSecondaryEvidence()}>
       <summary class="control-proof__audit-summary">

@@ -1,6 +1,7 @@
 import { localeCode, tr } from "./viewer_i18n.js";
 import { createHostedMapAdmission } from "./viewer_hosted_map_admission.js";
 import { WorldDiagnosticsSection } from "./viewer_world_diagnostics_section.jsx";
+import { AttractionAndProgressionProofSections, CapabilityEconomicsDisclosureSection, RuntimeTransportAndExecutionLanes } from "./viewer_summary_diagnostics_sections.jsx";
 import {
   CalloutCard,
   ClaimAgentChoiceCard,
@@ -334,6 +335,15 @@ function WorldSummaryPanel(props = {}) {
       tr(locale(), `近期事件 ${state.recentEvents.length}`, `events=${state.recentEvents.length}`),
     ];
   };
+  const gameplaySummaryBadges = () => {
+    const gp = gameplaySummary();
+    if (!gp) return [tr(locale(), "等待玩法快照", "awaiting snapshot")];
+    const actionsCount = visibleGameplayActionsForPanels(gp).length;
+    return [
+      gameplayStageLabel(gp.stageStatus, locale()),
+      tr(locale(), `动作 ${actionsCount} 项`, `actions=${actionsCount}`),
+    ];
+  };
 
   return (
     <div data-viewer-overlay="world-summary">
@@ -364,7 +374,7 @@ function WorldSummaryPanel(props = {}) {
             {tr(locale(), "世界棋盘上方已保留目标、下一步和回执；这里展开看完整状态机与经济明细。", "The world board already carries objective, next move, and receipt; expand here for the full state machine and economy details.")}
           </span>
         </div>
-        <Badge>{diagnosticsSummaryBadges().join(" · ")}</Badge>
+        <Badge class="badge badge--accent">{gameplaySummaryBadges().join(" · ")}</Badge>
       </summary>
       <div class="stack flow-top">
         <PanelSection
@@ -399,128 +409,7 @@ function WorldSummaryPanel(props = {}) {
                 onAction={renderGameplayAction}
               />
               <ControlProofPanel proof={gameplay().controlProof} locale={locale()} tr={tr} fixture={viewerVisualFixtureNameFromQuery() === "control_proof_applied"} />
-              <PanelSection
-                title={tr(locale(), "吸引力证明", "Attraction Proof")}
-                eyebrow={tr(locale(), "首局 0–30 分钟体验", "TASK-GAME-076: 0-30 Minutes")}
-                meta={tr(locale(), "只从 canonical player_gameplay 派生首局吸引力证据；缺失项会显示为等待或未验证。", "Derives first-session attraction evidence only from canonical player_gameplay; missing signals stay waiting or unverified.")}
-              >
-                <div class="badge-row">
-                  <Badge>{(() => { const v = gameplay().attractionProof?.verdict || "unverified"; return v === "unverified" ? tr(locale(), "待验证", "unverified") : v === "verified" ? tr(locale(), "已验证", "verified") : v; })()}</Badge>
-                </div>
-                <div class="feedback-summary">
-                  {gameplay().attractionProof?.summary
-                    || tr(locale(), "等待吸引力证据发布。", "Waiting for attraction proof.")}
-                </div>
-                <div class="summary-grid">
-                  <MetricCard
-                    label={tr(locale(), "我造成了什么", "What I caused")}
-                    value={gameplay().attractionProof?.whatICaused || tr(locale(), "等待玩家导致的世界变化", "waiting for player-caused world change")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "新选择", "New option")}
-                    value={gameplay().attractionProof?.newOption || tr(locale(), "等待新选择", "waiting for new option")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "为什么继续", "Why continue")}
-                    value={gameplay().attractionProof?.whyContinue || tr(locale(), "等待下一分支", "waiting for next branch")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "等待代价", "Waiting cost")}
-                    value={gameplay().attractionProof?.waitingCost || tr(locale(), "等待 / 未验证", "waiting/unverified")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "恢复", "Recovery")}
-                    value={gameplay().attractionProof?.recovery || tr(locale(), "等待恢复路径", "waiting for recovery path")}
-                  />
-                </div>
-              </PanelSection>
-              <PanelSection
-                title={tr(locale(), "玩家能动性动词", "Agency Moves")}
-                eyebrow={tr(locale(), "核心能动性 · 打断 / 重排 / 纠偏", "P1: Interrupt / Reprioritize / Correct")}
-                meta={tr(locale(), "只展示已由玩法快照发布或可从现有状态推导的能动性入口，不在 viewer 里伪造新动作。", "Shows only agency entries published by the gameplay snapshot or derived from current state; the viewer does not invent new actions.")}
-              >
-                <div class="feedback-summary">
-                  {gameplay().agencyMoves?.summary
-                    || tr(locale(), "等待玩家能动性动词发布。", "Waiting for player agency moves.")}
-                </div>
-                <div class="summary-grid">
-                  <MetricCard
-                    label={tr(locale(), "打断", "Interrupt")}
-                    value={gameplay().agencyMoves?.interrupt || tr(locale(), "未验证", "unverified")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "重排", "Reprioritize")}
-                    value={gameplay().agencyMoves?.reprioritize || tr(locale(), "未验证", "unverified")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "纠偏", "Correction")}
-                    value={gameplay().agencyMoves?.correction || tr(locale(), "等待替代意图", "waiting for replacement intent")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "交接结果", "Handoff")}
-                    value={gameplay().agencyMoves?.handoff || tr(locale(), "等待新旧意图交接", "waiting for handoff")}
-                  />
-                </div>
-              </PanelSection>
-              <PanelSection
-                title={tr(locale(), "首胜与反刷", "First Win & Anti-Grind")}
-                eyebrow={tr(locale(), "首场工业破局与杠杆验证", "P1: Small-Player First Industrial Win")}
-                meta={tr(locale(), "把玩家动作、世界变化和 leverage 类型放在一起，避免首胜只变成产量数字。", "Pairs player action, world change, and leverage class so the first win is not reduced to output volume.")}
-              >
-                <div class="feedback-summary">
-                  {gameplay().progressionProof?.summary
-                    || tr(locale(), "等待首胜与反刷证据发布。", "Waiting for first-win and anti-grind evidence.")}
-                </div>
-                <div class="summary-grid">
-                  <MetricCard
-                    label={tr(locale(), "首胜目标", "First Win")}
-                    value={gameplay().progressionProof?.firstWinGoal || tr(locale(), "待发布", "not published")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "玩家动作", "Player Action")}
-                    value={gameplay().progressionProof?.playerAction || tr(locale(), "待提交", "not submitted")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "世界变化", "World Change")}
-                    value={gameplay().progressionProof?.worldChange || tr(locale(), "待回执", "waiting for receipt")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "反刷 leverage", "Anti-Grind Leverage")}
-                    value={gameplay().progressionProof?.antiGrind || tr(locale(), "待验证", "unverified")}
-                    detail={gameplay().progressionProof?.leverageVerdict}
-                  />
-                </div>
-              </PanelSection>
-              <PanelSection
-                title={tr(locale(), "成熟世界承接", "Mature-World Continuation")}
-                eyebrow={tr(locale(), "P2: 修复 / 重建 / 转向", "P2: Repair / Rebuild / Pivot")}
-                meta={tr(locale(), "呈现世界变复杂之后，小玩家是否仍有独立承接路径和可复盘短故事。", "Shows whether small players retain independent continuation paths and replayable story evidence after the world becomes complex.")}
-              >
-                <div class="feedback-summary">
-                  {gameplay().matureWorldContinuation?.summary
-                    || tr(locale(), "等待成熟世界承接证据发布。", "Waiting for mature-world continuation evidence.")}
-                </div>
-                <div class="summary-grid">
-                  <MetricCard
-                    label={tr(locale(), "依赖状态", "Dependency")}
-                    value={gameplay().matureWorldContinuation?.dependencyStatus || tr(locale(), "未验证", "unverified")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "恢复路径", "Recovery Path")}
-                    value={gameplay().matureWorldContinuation?.recoveryPath || tr(locale(), "等待运行时指引", "waiting for runtime guidance")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "分享回放", "Share Replay")}
-                    value={gameplay().shareReplay?.snippet || tr(locale(), "等待可复盘片段", "waiting for replayable snippet")}
-                    detail={gameplay().shareReplay?.summary}
-                  />
-                </div>
-                <RecoveryOptionComparisonPanel
-                  continuation={gameplay().matureWorldContinuation}
-                  locale={locale()}
-                  tr={tr}
-                />
-              </PanelSection>
+              <AttractionAndProgressionProofSections gameplay={gameplay()} locale={locale()} />
               <EventCard
                 title={tr(locale(), "已接受意图", "Accepted Intent")}
                 badge={gameplay().acceptedIntentScope || gameplay().executionStateLabel || "-"}
@@ -570,7 +459,7 @@ function WorldSummaryPanel(props = {}) {
               </EventCard>
               <EventCard
                 title={gameplay().goalTitle || tr(locale(), "当前目标", "Current Goal")}
-                badge={gameplay().progressPercent == null ? "n/a" : `${gameplay().progressPercent}%`}
+                badge={gameplay().progressPercent == null ? tr(locale(), "待发布", "pending") : `${gameplay().progressPercent}%`}
                 badgeClass="badge badge--accent"
                 meta={gameplay().objective || tr(locale(), "当前还没有目标说明。", "No objective text yet.")}
               >
@@ -601,8 +490,8 @@ function WorldSummaryPanel(props = {}) {
                 </Show>
                 <Show when={gameplay().entityCounts}>
                   <div class="badge-row">
-                    <Badge>{`agents=${gameplay().entityCounts.agents}`}</Badge>
-                    <Badge>{`locations=${gameplay().entityCounts.locations}`}</Badge>
+                    <Badge>{tr(locale(), `行动体 ${gameplay().entityCounts.agents}`, `agents=${gameplay().entityCounts.agents}`)}</Badge>
+                    <Badge>{tr(locale(), `地点 ${gameplay().entityCounts.locations}`, `locations=${gameplay().entityCounts.locations}`)}</Badge>
                   </div>
                 </Show>
               </EventCard>
@@ -628,37 +517,7 @@ function WorldSummaryPanel(props = {}) {
                   </EventCard>
                 )}
               </Show>
-              <PanelSection
-                title={tr(locale(), "能力经济可读性", "Capability Economics")}
-                eyebrow={tr(locale(), "下一步会带来什么", "What The Next Move Changes")}
-                meta={tr(locale(), "把当前玩法拆成投入、产出、新用途、操作指引和下一步效果，帮助玩家判断现在该补资源、推进一步，还是换目标。", "Break the current loop into input, output, new use, action guidance, and next effect so the player can choose whether to refill resources, advance one step, or switch targets.")}
-              >
-                <div class="summary-grid">
-                  <MetricCard
-                    label={tr(locale(), "投入", "Input")}
-                    value={gameplay().economicSurface?.input || tr(locale(), "待发布", "not published")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "产出", "Output")}
-                    value={gameplay().economicSurface?.output || tr(locale(), "待发布", "not published")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "新用途", "New Use")}
-                    value={gameplay().economicSurface?.unlockedValue || tr(locale(), "待发布", "not published")}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "下一步操作指引", "Next Action Guidance")}
-                    value={gameplay().economicSurface?.repairAction || tr(locale(), "待发布", "not published")}
-                    detail={gameplay().economicSurface?.blockerLabel
-                      ? tr(locale(), `当前阻塞归类: ${gameplay().economicSurface.blockerLabel}`, `Current blocker class: ${gameplay().economicSurface.blockerLabel}`)
-                      : null}
-                  />
-                  <MetricCard
-                    label={tr(locale(), "下一步价值", "Next Value")}
-                    value={gameplay().economicSurface?.nextValue || tr(locale(), "待发布", "not published")}
-                  />
-                </div>
-              </PanelSection>
+              <CapabilityEconomicsDisclosureSection gameplay={gameplay()} locale={locale()} />
               <IndustrialStarterOutcomeCard profile={gameplay().industrialStarterProfile} locale={locale} />
               <MicroDepotFacilitiesPanel
                 facilities={gameplay().microDepotFacilities}
@@ -909,72 +768,7 @@ function WorldSummaryPanel(props = {}) {
         </summary>
         <div class="panel__body stack">
           <DirectorEntryCard controller={props.directorController} locale={locale} onRequest={props.onRequestDirector} />
-          <div class="badge-row">
-            <Badge>{`ws=${state.wsUrl || "-"}`}</Badge>
-            <Badge>{`entryReason=${state.viewerReason || "-"}`}</Badge>
-            <Badge>{`renderer=${state.renderer || "n/a"}`}</Badge>
-            <Badge>{`controlProfile=${state.controlProfile}`}</Badge>
-          </div>
-          <PanelSection title={tr(locale(), "执行通道", "Execution Lanes")}>
-            <Show
-              when={core.selectedAgentExecutionDebugContext()}
-              fallback={
-                <EmptyState>
-                  {tr(
-                    locale(),
-                    "先选中一个行动体，才能查看当前执行通道元数据。",
-                    "Select an agent to inspect the current execution-lane metadata.",
-                  )}
-                </EmptyState>
-              }
-            >
-              {(debug) => (
-                <>
-                  <div class="badge-row">
-                    <Badge class="badge badge--accent">selected agent lane</Badge>
-                    <Badge>{`provider=${debug().provider_mode || "-"}`}</Badge>
-                    <Badge>{`mode=${debug().execution_mode || "-"}`}</Badge>
-                    <Badge>{`env=${debug().environment_class || "-"}`}</Badge>
-                  </div>
-                  <div class="badge-row">
-                    <Badge>{`obs=${debug().observation_schema_version || "-"}`}</Badge>
-                    <Badge>{`act=${debug().action_schema_version || "-"}`}</Badge>
-                    <Badge>{`agentProfile=${debug().agent_profile || "-"}`}</Badge>
-                    <Badge>{`providerFallback=${debug().fallback_reason || "-"}`}</Badge>
-                  </div>
-                  <EmptyState class="flow-lift--tight">
-                    {tr(
-                      locale(),
-                      "上面的通道徽标表示 phase-1 期望执行契约；下面的提供方检查徽标表示 runtime_live 基于 /v1/provider/info 和 /v1/provider/health 的真实探测结果。",
-                      "Lane badges show the expected phase-1 execution contract. Provider check badges below show the actual runtime_live probe against /v1/provider/info and /v1/provider/health.",
-                    )}
-                  </EmptyState>
-                  <div class="badge-row">
-                    <Badge class="badge badge--accent">provider check</Badge>
-                    <Badge>{`status=${debug().provider_check_status || "-"}`}</Badge>
-                    <Badge>{`source=${debug().provider_check_source || "-"}`}</Badge>
-                    <Badge>{`fallback=${debug().provider_check_fallback_reason || "-"}`}</Badge>
-                  </div>
-                  <Show
-                    when={
-                      debug().provider_check_error
-                      || debug().provider_reported_capabilities?.length
-                      || debug().provider_reported_supported_action_sets?.length
-                    }
-                  >
-                    <div class="badge-row">
-                      <Badge>{`actualCaps=${(debug().provider_reported_capabilities || []).join(",") || "-"}`}</Badge>
-                      <Badge>
-                        {`actualActions=${(debug().provider_reported_supported_action_sets || []).join(",") || "-"}`}
-                      </Badge>
-                      <Badge>{`checkError=${debug().provider_check_error || "-"}`}</Badge>
-                    </div>
-                  </Show>
-                  <JsonBlock value={debug()} />
-                </>
-              )}
-            </Show>
-          </PanelSection>
+          <RuntimeTransportAndExecutionLanes locale={locale} state={state} selectedDebugContext={() => core.selectedAgentExecutionDebugContext()} />
           <WorldDiagnosticsSection
             locale={locale}
             authSurface={authSurface}
