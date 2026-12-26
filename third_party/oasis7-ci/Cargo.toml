@@ -23,3 +23,9 @@ path = "tests/cli_contracts.rs"
 opt-level = 0
 debug = false
 overflow-checks = false
+
+[profile.prebuilt]
+# Pre-baked container binary profile: full codegen optimization for multi-GB archive/JSON/graph
+# workloads inside GHCR ci-base images without impacting cold-offline `[profile.release]` bootstrap.
+inherits = "release"
+opt-level = 2
