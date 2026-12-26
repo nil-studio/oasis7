@@ -1,4 +1,5 @@
 use super::{parse_marker_name, publish_immutable};
+use crate::submit_api_test_support::assert_non_empty_debug_err;
 use std::{
     fs,
     path::PathBuf,
@@ -44,19 +45,19 @@ impl Drop for PrivateTempRoot {
 #[test]
 fn durable_set_marker_names_are_canonical_and_bounded() {
     assert_eq!(parse_marker_name("00000000000000000001.cbor").unwrap(), 1);
-    assert_durable_set_activation_err(
+    assert_non_empty_debug_err(
         &parse_marker_name("00000000000000000000.cbor"),
         "parse_marker_name(\"00000000000000000000.cbor\")",
     );
-    assert_durable_set_activation_err(
+    assert_non_empty_debug_err(
         &parse_marker_name("1.cbor"),
         "parse_marker_name(\"1.cbor\")",
     );
-    assert_durable_set_activation_err(
+    assert_non_empty_debug_err(
         &parse_marker_name("00000000000000000001.json"),
         "parse_marker_name(\"00000000000000000001.json\")",
     );
-    assert_durable_set_activation_err(
+    assert_non_empty_debug_err(
         &parse_marker_name("18446744073709551616.cbor"),
         "parse_marker_name(\"18446744073709551616.cbor\")",
     );
@@ -82,20 +83,4 @@ fn durable_set_marker_publication_is_immutable_and_retryable() {
     assert_eq!(fs::read(&path).unwrap().as_slice(), original.as_slice());
     assert!(!publish_immutable(&directory, &path, b"conflicting marker").unwrap());
     assert_eq!(fs::read(&path).unwrap().as_slice(), original.as_slice());
-}
-
-fn assert_durable_set_activation_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

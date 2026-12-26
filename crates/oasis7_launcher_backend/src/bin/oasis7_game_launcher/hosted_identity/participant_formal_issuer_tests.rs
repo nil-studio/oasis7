@@ -1,6 +1,7 @@
 //! Exercise real signed loopback requests and the normal reservation journal.
 //! Native World recomputation is tested at the formal dispatcher.
 use super::*;
+use crate::test_support::assert_non_empty_debug_err;
 use formal_issuer::*;
 use oasis7_client_api::world_service::FormalReadAnchorRefV1;
 
@@ -592,7 +593,7 @@ fn owner_read_requires_the_exact_committed_publication_and_configured_verifier()
         wrong_record,
         wrong_authority,
     ] {
-        assert_formal_issuer_err(
+        assert_non_empty_debug_err(
             &s.store
                 .transaction(|tx| configured.current_owner_anchor(tx, &stale)),
             "s.store .transaction(|tx| configured.current_owner_anchor(tx, &stale))",
@@ -602,12 +603,12 @@ fn owner_read_requires_the_exact_committed_publication_and_configured_verifier()
         .transaction(|tx| configured.current_owner_anchor(tx, &anchor))
         .unwrap();
     let legacy = entry("http://127.0.0.1:9".into());
-    assert_formal_issuer_err(
+    assert_non_empty_debug_err(
         &s.store
             .transaction(|tx| legacy.current_owner_anchor(tx, &anchor)),
         "s.store .transaction(|tx| legacy.current_owner_anchor(tx, &anchor))",
     );
-    assert_formal_issuer_err(
+    assert_non_empty_debug_err(
         &s.store.transaction(|tx| legacy.require_legacy_policy(tx)),
         "s.store .transaction(|tx| legacy.require_legacy_policy(tx))",
     );
@@ -964,7 +965,7 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
         fixed_commit: None,
         deadline_unix_ms: None,
     };
-    assert_formal_issuer_err(
+    assert_non_empty_debug_err(
         &s.store
             .transaction(|tx| ordinary.require_ordinary_control(tx, &read)),
         "s.store .transaction(|tx| ordinary.require_ordinary_control(tx, &read))",
@@ -977,7 +978,7 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
     let e = s.participant_entry.as_mut().unwrap();
     e.owner_control_enabled = true;
     e.executor_control_enabled = true;
-    assert_formal_issuer_err(
+    assert_non_empty_debug_err(
         &s.store
             .transaction(|tx| e.require_ordinary_control(tx, &read)),
         "s.store .transaction(|tx| e.require_ordinary_control(tx, &read))",
@@ -1001,7 +1002,7 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
     assert_eq!(phases["executor_control"], false);
     // If a different process has just committed the first publication, the
     // old process must fail its second check before dispatching an action.
-    assert_formal_issuer_err(
+    assert_non_empty_debug_err(
         &s.store
             .transaction(|tx| ordinary.require_ordinary_control(tx, &read)),
         "s.store .transaction(|tx| ordinary.require_ordinary_control(tx, &read))",
@@ -1151,19 +1152,3 @@ use owner_operations::{
     check_executor_setup, check_setup_signatures, executor_submit, executor_task, goal_proof,
     goal_receipt, goal_submit, signed_task,
 };
-
-fn assert_formal_issuer_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}

@@ -1,5 +1,6 @@
 //! Original owner-operation fixtures and initial executor setup checks.
 use super::*;
+use crate::test_support::assert_non_empty_debug_err;
 use oasis7_client_api::world_service::private_goal::{
     PreparedGoalReceiptV1, SignedGoalPrepareV1, prepared_goal_commitment, sign_goal_prepare,
 };
@@ -394,7 +395,7 @@ pub(super) fn check_setup_signatures(
         .as_mut()
         .unwrap()
         .active_goal_reference = None;
-    assert_formal_owner_err(
+    assert_non_empty_debug_err(
         &validate_setup(&stale, &payload),
         "validate_setup(&stale, &payload)",
     );
@@ -435,7 +436,7 @@ pub(super) fn check_setup_signatures(
             proof.validate_against(access, observed).unwrap();
             check_context_signatures(access, observed, &proof);
             proof.publication.anchor.position += 1;
-            assert_formal_owner_err(
+            assert_non_empty_debug_err(
                 &proof.validate_against(access, observed),
                 "proof.validate_against(access, observed)",
             );
@@ -446,13 +447,13 @@ pub(super) fn check_setup_signatures(
                 &hex::encode([8; 32]),
             )
             .unwrap();
-            assert_formal_owner_err(
+            assert_non_empty_debug_err(
                 &proof.validate_against(access, observed),
                 "proof.validate_against(access, observed)",
             );
             let mut late = observed.clone();
             late.logical_tick = 51;
-            assert_formal_owner_err(
+            assert_non_empty_debug_err(
                 &validate_setup(&late, &executor_submit(case).1.signed_payload),
                 "validate_setup(&late, &executor_submit(case).1.signed_payload)",
             );
@@ -460,7 +461,7 @@ pub(super) fn check_setup_signatures(
         }
         _ => unreachable!(),
     }
-    assert_formal_owner_err(
+    assert_non_empty_debug_err(
         &validate_setup(observed, &payload),
         "validate_setup(observed, &payload)",
     );
@@ -490,18 +491,18 @@ fn check_context_signatures(
     };
     q.validate_against(access, observed).unwrap();
     q.prepare.request.client_operation_id.push('2');
-    assert_formal_owner_err(
+    assert_non_empty_debug_err(
         &q.validate_against(access, observed),
         "q.validate_against(access, observed)",
     );
     q.prepare = sign(original.clone(), 8);
-    assert_formal_owner_err(
+    assert_non_empty_debug_err(
         &q.validate_against(access, observed),
         "q.validate_against(access, observed)",
     );
     original.fence.task_revision.0 += 1;
     q.prepare = sign(original.clone(), 17);
-    assert_formal_owner_err(
+    assert_non_empty_debug_err(
         &q.validate_against(access, observed),
         "q.validate_against(access, observed)",
     );
@@ -509,24 +510,8 @@ fn check_context_signatures(
     original.authority_mode = None;
     original.schema_revision = 1;
     q.prepare = sign(original, 17);
-    assert_formal_owner_err(
+    assert_non_empty_debug_err(
         &q.validate_against(access, observed),
         "q.validate_against(access, observed)",
     );
-}
-
-fn assert_formal_owner_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

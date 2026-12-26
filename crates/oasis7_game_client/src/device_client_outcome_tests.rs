@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::assert_non_empty_debug_err;
 use oasis7_agent_api::game::{GameTaskControlV1, TaskContextIdentityV1};
 
 fn control() -> GameTaskControlV1 {
@@ -67,12 +68,12 @@ fn expired_retirement_requires_strict_expiry_and_current_complete_active_fence()
     context.validate().unwrap();
     assert!(validate_expired_retirement(&context, Some(&context.fence), 17).is_ok());
     for tick in [0, 15, 16] {
-        assert_device_client_outcome_err(
+        assert_non_empty_debug_err(
             &validate_expired_retirement(&context, Some(&context.fence), tick),
             "validate_expired_retirement(&context, Some(&context.fence), tick)",
         );
     }
-    assert_device_client_outcome_err(
+    assert_non_empty_debug_err(
         &validate_expired_retirement(&context, None, 17),
         "validate_expired_retirement(&context, None, 17)",
     );
@@ -90,14 +91,14 @@ fn expired_retirement_requires_strict_expiry_and_current_complete_active_fence()
             json!("99")
         };
         let changed: GameTaskFenceV1 = serde_json::from_value(value).unwrap();
-        assert_device_client_outcome_err(
+        assert_non_empty_debug_err(
             &validate_expired_retirement(&context, Some(&changed), 17),
             field,
         );
     }
     let mut stopped = context.clone();
     stopped.fence.task_status = oasis7_agent_api::game::GameTaskStatusV1::Suspended;
-    assert_device_client_outcome_err(
+    assert_non_empty_debug_err(
         &validate_expired_retirement(&stopped, Some(&stopped.fence), 17),
         "validate_expired_retirement(&stopped, Some(&stopped.fence), 17)",
     );
@@ -432,20 +433,4 @@ fn operation_storage_obeys_the_existing_platform_contract() {
         }
     }
     assert!(!root.exists());
-}
-
-fn assert_device_client_outcome_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

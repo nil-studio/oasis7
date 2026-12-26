@@ -32,6 +32,9 @@ mod balances_api;
 #[path = "host/cli.rs"]
 mod cli;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/formal_live_test_artifact_identity.rs"]
+pub(crate) mod formal_live_test_artifact_identity;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
 #[path = "host/submit_api_test_support.rs"]
 mod submit_api_test_support;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]

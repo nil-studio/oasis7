@@ -9,6 +9,7 @@ use super::{
     planner,
     store::Store,
 };
+use crate::submit_api_test_support::assert_non_empty_debug_err;
 fn safe_blocker_class(blocker: Option<&str>) -> &'static str {
     let Some(blocker) = blocker else {
         return "none";
@@ -149,17 +150,17 @@ fn operation_store_real_stop_readback_cas_identity_and_reserved_resources() {
         package_upgrade: None,
     };
     let mut store = Store::open(&root).unwrap();
-    assert_node_operations_err(&Store::open(&root), "Store::open(&root)");
+    assert_non_empty_debug_err(&Store::open(&root), "Store::open(&root)");
     let record = store
         .admit(planner::plan(request.clone()).unwrap())
         .unwrap();
     let mut other = request.clone();
     other.operation_id = "stop-two".into();
-    assert_node_operations_err(
+    assert_non_empty_debug_err(
         &store.admit(planner::plan(other).unwrap()),
         "store.admit(planner::plan(other).unwrap())",
     );
-    assert_node_operations_err(
+    assert_non_empty_debug_err(
         &executor::resume(&mut store, "stop-one", 9),
         "executor::resume(&mut store, \"stop-one\", 9)",
     );
@@ -188,7 +189,7 @@ fn operation_store_real_stop_readback_cas_identity_and_reserved_resources() {
     let mut changed = duplicate.clone();
     changed.request.kind = Kind::Restart;
     changed.request_digest = io::digest(&changed.request).unwrap();
-    assert_node_operations_err(&reopened.admit(changed), "reopened.admit(changed)");
+    assert_non_empty_debug_err(&reopened.admit(changed), "reopened.admit(changed)");
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -242,11 +243,11 @@ fn operation_cancel_before_or_without_native_admission_keeps_process_running() {
 #[test]
 fn operation_cli_tail_help_and_strict_options() {
     assert!(super::run(["plan", "--help"].into_iter()).is_ok());
-    assert_node_operations_err(
+    assert_non_empty_debug_err(
         &super::run(["resume", "--store", "--id", "x"].into_iter()),
         "super::run([\"resume\", \"--store\", \"--id\", \"x\"].into_iter())",
     );
-    assert_node_operations_err(
+    assert_non_empty_debug_err(
         &super::run(["validator-replace"].into_iter()),
         "super::run([\"validator-replace\"].into_iter())",
     );
@@ -408,7 +409,7 @@ fn operation_lost_ledger_query_only_recovery_keeps_original_goal_and_old_instanc
     );
     let mut changed = request;
     changed.kind = Kind::Restart;
-    assert_node_operations_err(
+    assert_non_empty_debug_err(
         &super::recover::reconstruct(changed),
         "super::recover::reconstruct(changed)",
     );
@@ -475,7 +476,7 @@ fn operation_lost_ledger_missing_native_receipt_remains_unknown_without_signal()
     conflicting.request_json = conflicting
         .request_json
         .replace("recover-unknown", "different-request");
-    assert_node_operations_err(
+    assert_non_empty_debug_err(
         &management::bind(&config, &conflicting),
         "management::bind(&config, &conflicting)",
     );
@@ -644,19 +645,3 @@ fn critical_replica_removal_is_refused_before_any_operation_is_admitted() {
 
 #[path = "migration_and_status_tests.rs"]
 mod migration_and_status_tests;
-
-fn assert_node_operations_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}

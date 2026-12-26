@@ -1,5 +1,6 @@
 //! Run only this test in each child so unrelated tests cannot change its mappings.
 use super::*;
+use crate::submit_api_test_support::assert_non_empty_debug_err;
 use std::{
     io::{Read, Write},
     os::fd::{AsRawFd, FromRawFd},
@@ -41,7 +42,7 @@ fn ordinary_parent() {
         .encode()
         .unwrap();
     let mut verifier = ActualNativeVerifierV1::default();
-    assert_capture_worker_err(
+    assert_non_empty_debug_err(
         &verifier.before(&descriptor),
         "verifier.before(&descriptor)",
     );
@@ -63,14 +64,14 @@ fn sealed_child() {
         .take((1 << 20) + 1)
         .read_to_end(&mut descriptor)
         .unwrap();
-    assert_capture_worker_err(
+    assert_non_empty_debug_err(
         &super::super::capture(|_, _| Ok(())),
         "super::super::capture(|_, _| Ok(()))",
     );
     let mut wrong = NativeExecutionEnvironmentV1::decode(&descriptor).unwrap();
     wrong.components[0].content_digest = "00".repeat(32);
     let wrong = wrong.encode().unwrap();
-    assert_capture_worker_err(
+    assert_non_empty_debug_err(
         &ActualNativeVerifierV1::default().before(&wrong),
         "ActualNativeVerifierV1::default().before(&wrong)",
     );
@@ -78,11 +79,11 @@ fn sealed_child() {
     let mut verifier = ActualNativeVerifierV1::default();
     let guard = verifier.before(&descriptor).unwrap();
     verifier.after(&descriptor, &guard).unwrap();
-    assert_capture_worker_err(
+    assert_non_empty_debug_err(
         &verifier.after(&descriptor, &guard),
         "verifier.after(&descriptor, &guard)",
     );
-    assert_capture_worker_err(
+    assert_non_empty_debug_err(
         &verifier.before(&descriptor),
         "verifier.before(&descriptor)",
     );
@@ -94,18 +95,18 @@ fn sealed_child() {
         crossed.after(&descriptor, &guard),
         Err("native-bound descriptor changed")
     );
-    assert_capture_worker_err(
+    assert_non_empty_debug_err(
         &crossed.after(&descriptor, &own),
         "crossed.after(&descriptor, &own)",
     );
 
     let mut changed = ActualNativeVerifierV1::default();
     let pins = changed.before(&descriptor).unwrap();
-    assert_capture_worker_err(
+    assert_non_empty_debug_err(
         &changed.after(&wrong, &pins),
         "changed.after(&wrong, &pins)",
     );
-    assert_capture_worker_err(
+    assert_non_empty_debug_err(
         &changed.after(&descriptor, &pins),
         "changed.after(&descriptor, &pins)",
     );
@@ -152,21 +153,5 @@ fn sealed_worker_verifies_actual_image() {
             println!("verified-stage-{stage}");
         }
         _ => panic!("native capture tests require an isolated child"),
-    }
-}
-
-fn assert_capture_worker_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: &str,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
     }
 }

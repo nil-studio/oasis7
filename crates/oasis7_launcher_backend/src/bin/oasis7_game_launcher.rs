@@ -903,3 +903,7 @@ mod environment_contract_tests;
 #[cfg(test)]
 #[path = "oasis7_game_launcher/ops_log_download_http_tests.rs"]
 mod ops_log_download_http_tests;
+
+#[cfg(test)]
+#[path = "oasis7_game_launcher/test_support.rs"]
+pub(crate) mod test_support;
