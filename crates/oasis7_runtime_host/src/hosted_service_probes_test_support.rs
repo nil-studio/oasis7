@@ -3,6 +3,12 @@
     dead_code,
     reason = "Headless required-tier test probes are consumed by cross-crate conformance suites"
 )]
+#[path = "headless_canonical_provider_host.rs"]
+mod headless_canonical_provider_host;
+pub use headless_canonical_provider_host::{
+    HeadlessCanonicalProviderHost, HeadlessCanonicalProviderHostConfig,
+};
+
 use crate::agent_execution::continuous_agent_harness::{
     ContinuousAgentRequestContextV1, ContinuousAgentResponseContextV1, ContinuousAgentTurnContextV1,
 };

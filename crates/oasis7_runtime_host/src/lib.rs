@@ -22,6 +22,8 @@ pub use oasis7_runtime_world_host::gameplay_actions;
 pub use oasis7_runtime_world_host::gameplay_service;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod harness_authority;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod hosted_service_cognition_primitives;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test_tier_required")))]
 #[doc(hidden)]
 #[path = "hosted_service_probes_test_support.rs"]

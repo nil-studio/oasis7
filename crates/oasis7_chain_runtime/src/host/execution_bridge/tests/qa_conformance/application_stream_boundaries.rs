@@ -179,6 +179,14 @@ impl Session {
         drained?;
         served
     }
+    pub(super) fn close_io_error(self) -> Option<std::io::Error> {
+        match self.close() {
+            Err(oasis7_runtime_host::viewer::ViewerRuntimeLiveServerError::Io(error)) => {
+                Some(error)
+            }
+            _ => None,
+        }
+    }
 }
 #[test]
 fn real_tcp_session_close_drains_responses_queued_before_eof() {
@@ -338,7 +346,10 @@ fn slow_consumer(shared: Arc<Mutex<ViewerRuntimeLiveServer>>) {
     let late_response_drained =
         outstanding_complete || observer.snapshot_ordered(Duration::from_secs(2), false);
     let observer_result = observer.close();
-    application_stream_budget_diagnostics::dump(&samples);
+    application_stream_budget_diagnostics::dump_captured(
+        ViewerRuntimeLiveServer::test_take_stream_budget_diagnostics(),
+        &samples,
+    );
     println!(
         "slow_consumer_actual primed={primed} requests={requests} sustained_mutex_contention={backpressure} kernel_queue_pressure={queue_pressure} maximum_queued_bytes={maximum_queued} late_response_drained={late_response_drained} samples={} selection_elapsed_ms={} offender_result={offender_result:?} observer_result={observer_result:?} baseline={baseline}",
         samples.len(),
@@ -925,12 +936,15 @@ fn checkpoint_publication_fairness(
     checkpoint_service_cleanup::wait_until_held(root);
     let joined = observer.close();
     let service_joined = checkpoint_service_cleanup::join(shared, root);
-    application_stream_budget_diagnostics::dump(&[serde_json::json!({
-        "diagnostic_started_us":diagnostic_started, "diagnostic_finished_us":diagnostic_finished,
-        "response_within_150ms":responsive && elapsed <= Duration::from_millis(150),
-        "original_response_complete":responsive, "under_pressure":false,
-        "useful_elapsed_us":elapsed.as_micros().min(u64::MAX as u128) as u64,
-    })]);
+    application_stream_budget_diagnostics::dump_captured(
+        ViewerRuntimeLiveServer::test_take_stream_budget_diagnostics(),
+        &[serde_json::json!({
+            "diagnostic_started_us":diagnostic_started, "diagnostic_finished_us":diagnostic_finished,
+            "response_within_150ms":responsive && elapsed <= Duration::from_millis(150),
+            "original_response_complete":responsive, "under_pressure":false,
+            "useful_elapsed_us":elapsed.as_micros().min(u64::MAX as u128) as u64,
+        })],
+    );
     drop(release);
     assert!(primed);
     assert!(

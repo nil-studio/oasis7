@@ -1,6 +1,5 @@
 use super::*;
 use crate::simulator::ContinuousAgentRequestContextV1;
-use oasis7_wasm_abi::CapabilitySubject;
 
 /// Return the payer/account bound by Runtime to this provider invocation.
 /// `agent_subject` identifies the execution subject, but it is not an
@@ -9,30 +8,7 @@ use oasis7_wasm_abi::CapabilitySubject;
 pub(super) fn provider_payer_id(
     request: &ContinuousAgentRequestContextV1,
 ) -> Result<String, String> {
-    let invocation = request
-        .base_decision_request
-        .capability_invocation_context
-        .as_ref()
-        .ok_or_else(|| {
-            "Runtime provider invocation is missing its payer authority context".to_string()
-        })?;
-    let CapabilitySubject::Agent {
-        agent_id,
-        owner_binding,
-        ..
-    } = &invocation.subject
-    else {
-        return Err("Runtime provider invocation subject is not an Agent".to_string());
-    };
-    if agent_id != &request.agent_subject {
-        return Err(
-            "Runtime provider invocation subject does not match the request Agent".to_string(),
-        );
-    }
-    if owner_binding.trim().is_empty() {
-        return Err("Runtime provider invocation owner binding is empty".to_string());
-    }
-    Ok(owner_binding.clone())
+    crate::hosted_service_cognition_primitives::provider_payer_id(request)
 }
 
 /// Re-project the invocation through Runtime before using its owner binding

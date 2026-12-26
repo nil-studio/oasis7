@@ -34,15 +34,24 @@ pub(super) fn verify_fresh(client: &RemoteWorldServiceClient) {
 }
 
 pub(super) fn preflight(client: &RemoteWorldServiceClient, root: &std::path::Path) {
-    let mut preflight = ViewerRuntimeLiveServer::new(application_hosted::server_config(
-        client,
-        false,
-        Duration::from_secs(60),
-        Some(root.join("preflight-private-lineage.json")),
-    ))
-    .unwrap();
+    let mut connection = client.config().clone();
+    connection.scope_id = "agent:agent-a".into();
+    let mut preflight =
+        oasis7_runtime_host::hosted_service_probes::HeadlessCanonicalProviderHost::new(
+            oasis7_runtime_host::hosted_service_probes::HeadlessCanonicalProviderHostConfig {
+                world_service: Some(connection),
+                world_service_agent_signer: Some(
+                    oasis7_world_service::client::WorldServiceAgentSignerConfig {
+                        private_key_hex: hex::encode([8u8; 32]),
+                        delegation_generation: 1,
+                    },
+                ),
+                provider_lineage_store: Some(root.join("preflight-private-lineage.json")),
+            },
+        )
+        .unwrap();
     let context = preflight
-        .test_prepare_canonical_provider_response(
+        .prepare_canonical_provider_response(
             "agent-a",
             oasis7_simulator::Action::MoveAgent {
                 agent_id: "agent-a".into(),

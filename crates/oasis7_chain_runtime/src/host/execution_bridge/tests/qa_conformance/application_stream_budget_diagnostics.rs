@@ -46,11 +46,6 @@ pub(super) fn relay(output: &std::process::Output) {
     relay_stream(&output.stdout);
     relay_stream(&output.stderr);
 }
-pub(super) fn dump(samples: &[serde_json::Value]) {
-    let evidence =
-        oasis7_runtime_host::viewer::ViewerRuntimeLiveServer::test_take_stream_budget_diagnostics();
-    dump_captured(evidence, samples);
-}
 pub(super) fn dump_captured(mut evidence: serde_json::Value, samples: &[serde_json::Value]) {
     // Keep every actual sample independently of ring saturation or try_lock drops.
     for (index, sample) in samples.iter().enumerate() {
