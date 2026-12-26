@@ -181,10 +181,12 @@ impl SessionHost<'_, '_> {
         };
         current
             .filter(|row| {
-                row.active
-                    && row.active_session_epoch == authenticated.active_session_epoch
-                    && row.session_pubkey == authenticated.session_pubkey
-                    && row.certificate_digest == authenticated.certificate_digest
+                // A prepared transport read cannot cross a commit, even when
+                // the same delegation key and epoch remain active.
+                row == authenticated
+                    && row.active
+                    && row.current_tick == parent.append.tip().tick()
+                    && row.cumulative_quota_spend <= row.max_quota_spend
                     && row.allowed_scope_mask
                         & oasis7_proto::orthogonal_intent::SCOPE_PROJECTION_READ
                         != 0

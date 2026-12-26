@@ -20,6 +20,8 @@ use std::{
 struct ArchiveRecovery {
     selected: ArchiveInventoryV2,
     require_heads: bool,
+    #[cfg(target_os = "linux")]
+    retry_seal: bool,
 }
 
 struct RecoverySource<'a> {
@@ -164,6 +166,8 @@ impl AnchoredWriter {
             ArchiveRecovery {
                 selected,
                 require_heads: false,
+                #[cfg(target_os = "linux")]
+                retry_seal: false,
             },
             memory,
             work,
@@ -198,10 +202,40 @@ impl AnchoredWriter {
             ArchiveRecovery {
                 selected,
                 require_heads: true,
+                #[cfg(target_os = "linux")]
+                retry_seal: false,
             },
             memory,
             work,
             fence,
+            apply,
+        )
+    }
+
+    /// A local publication interrupted after ARCHIVE_HEAD can be
+    /// retried only from its empty sealed successor. Check both proposed
+    /// projections and the active segment before any repair or unlink.
+    #[cfg(target_os = "linux")]
+    pub fn recover_interrupted_local_checkpoint(
+        directory_name: &OsStr,
+        scope: WalScope,
+        selected: ArchiveInventoryV2,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        lock: &super::sequencer::LocalFlockSequencer,
+        apply: impl FnMut([u8; 16], [u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
+    ) -> io::Result<(Self, [u8; 32])> {
+        Self::recover_selected_using(
+            directory_name,
+            scope,
+            ArchiveRecovery {
+                selected,
+                require_heads: false,
+                retry_seal: true,
+            },
+            memory,
+            work,
+            WalFence::Local(lock),
             apply,
         )
     }
@@ -255,6 +289,8 @@ impl AnchoredWriter {
             memory,
             adopt_complete_suffix,
         } = input;
+        #[cfg(target_os = "linux")]
+        let retry_seal = archive.is_some_and(|a| a.retry_seal);
         let require_heads = archive.is_some_and(|archive| archive.require_heads);
         let archive = archive.map(|archive| archive.selected);
         let (fence_visits, fence_bytes) = fence.binding_check_work();
@@ -462,6 +498,46 @@ impl AnchoredWriter {
                         permit.check(parent, scope.wire, None)?;
                         check_selected_inventory(&directory, scope, selected, true)?;
                         checkpoint_heads::check_cold(parent, scope, selected)?;
+                    }
+                    #[cfg(target_os = "linux")]
+                    if retry_seal {
+                        let selected = archive.ok_or_else(invalid)?;
+                        if pending.rotation
+                            || pending.next_segment
+                            || scan.repair
+                            || latest != guard
+                            || guard != Guard::initial(header)
+                            || file.metadata()?.len() != PREFIX_LEN
+                            || header.base_tick <= selected.checkpoint_tick()
+                            || header.previous <= selected.retired_up_to_index()
+                        {
+                            return Err(invalid());
+                        }
+                        let (visits, bytes) = checkpoint_heads::cold_check_work(parent);
+                        charge(
+                            work,
+                            visits + fence_visits + 8,
+                            bytes + fence_bytes + 4 * ARCHIVE_INVENTORY_LEN as u64 + 4 * PREFIX_LEN,
+                        )?;
+                        permit.check(parent, scope.wire, None)?;
+                        check_selected_inventory(&directory, scope, selected, true)?;
+                        let mut named = open_regular(&segment_path(&directory, index), false)?;
+                        if named.metadata()?.len() != PREFIX_LEN
+                            || read_prefix(&mut named, scope, index)? != (header, guard)
+                        {
+                            return Err(invalid());
+                        }
+                        let intended = checkpoint_heads::interrupted_projection(
+                            parent, scope, selected, header, work,
+                        )?;
+                        if pending.archive
+                            && ArchiveInventoryV2::read_named(
+                                &directory.join(ARCHIVE_INVENTORY_TEMP),
+                                scope,
+                            )? != intended
+                        {
+                            return Err(invalid());
+                        }
                     }
                     // All preceding segments and the entire newest suffix have
                     // passed callbacks before any repair or writer is exposed.

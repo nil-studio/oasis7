@@ -44,3 +44,6 @@ mod anchored_checkpoint_seal;
 
 // dark: #8601
 pub mod archived_wal_scan;
+
+#[cfg(target_os = "linux")]
+mod anchored_local_archive;
