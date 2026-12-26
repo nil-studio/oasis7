@@ -795,5 +795,28 @@ fn feedback_rate_limit_keeps_distinct_identities_separate() {
     );
 }
 
+#[test]
+fn feedback_root_path_and_token_validation_reject_short_overlap_and_traversal() {
+    assert!(!is_feedback_root_path("feedback/records/root.json"));
+    assert!(!is_feedback_root_path("feedback/records//root.json"));
+    assert!(is_feedback_root_path("feedback/records/fb-123/root.json"));
+
+    assert!(extract_feedback_id_from_root_path("feedback/records/root.json").is_err());
+    assert!(extract_feedback_id_from_root_path("feedback/records//root.json").is_err());
+    assert!(extract_feedback_id_from_root_path("feedback/records/./root.json").is_err());
+    assert!(extract_feedback_id_from_root_path("feedback/records/../root.json").is_err());
+    assert_eq!(
+        extract_feedback_id_from_root_path("feedback/records/fb-123/root.json").expect("valid id"),
+        "fb-123"
+    );
+
+    for bad in [".", "..", " fb-1", "fb-1 ", "fb\0id", "fb\nid"] {
+        assert!(
+            validate_token(bad, "feedback_id").is_err(),
+            "expected invalid token {bad:?} to be rejected"
+        );
+    }
+}
+
 #[path = "nonce_identity_tests.rs"]
 mod nonce_identity;

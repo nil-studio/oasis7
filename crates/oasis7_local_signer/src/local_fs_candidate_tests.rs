@@ -315,3 +315,69 @@ fn assert_local_fs_candidate_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn write_private_new_unlinks_created_file_when_write_or_sync_fails() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let target = dir.path().join("private.key");
+    let result = super::write_private_new_with_writer(&target, |file| {
+        file.write_all(b"partial")?;
+        Err(std::io::Error::other("simulated sync failure"))
+    });
+    assert_local_fs_candidate_err(&result, "failed write_private_new_with_writer");
+    assert!(
+        !target.exists(),
+        "failed write_private_new must not leave partial target behind"
+    );
+}
+
+#[test]
+fn atomic_publish_cleans_up_unlinked_stage_file_on_pre_link_or_drift_failure() {
+    use nix::unistd::{Gid, Uid};
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let uid = Uid::effective().as_raw();
+    let gid = Gid::effective().as_raw();
+
+    // Case 1: create-only hard_link fails because target already exists.
+    let existing = dir.path().join("existing.json");
+    std::fs::write(&existing, b"original").expect("seed existing");
+    let create_only_res = super::atomic_publish(
+        &existing,
+        b"replacement",
+        super::PublishOptions {
+            owner_uid: uid,
+            owner_gid: gid,
+            mode: 0o600,
+            replace: false,
+        },
+    );
+    assert_local_fs_candidate_err(&create_only_res, "create-only publish onto existing target");
+
+    // Case 2: replace fails on symlink target drift.
+    let symlink_target = dir.path().join("drift.json");
+    symlink(&existing, &symlink_target).expect("create symlink");
+    let replace_res = super::atomic_publish(
+        &symlink_target,
+        b"replacement",
+        super::PublishOptions {
+            owner_uid: uid,
+            owner_gid: gid,
+            mode: 0o600,
+            replace: true,
+        },
+    );
+    assert!(matches!(replace_res, Err(SignerError::InstallationDrift)));
+
+    let leftover_stages: Vec<_> = std::fs::read_dir(dir.path())
+        .expect("read_dir")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".stage-"))
+        .collect();
+    assert!(
+        leftover_stages.is_empty(),
+        "expected zero orphan staging files, found {leftover_stages:?}"
+    );
+}

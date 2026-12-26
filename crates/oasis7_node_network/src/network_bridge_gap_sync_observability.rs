@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::network_bridge_gap_sync_budget::{short_node_error, summarize_fetch_commit_routes};
 use crate::replication::{FetchCommitRequest, FetchCommitResponse};
@@ -75,7 +75,7 @@ impl GapSyncFetchCommitRouteObserver {
     }
 
     pub(super) fn finish(mut self) -> NodeReplicationGapSyncRouteSnapshot {
-        self.snapshot.elapsed_ms = self.started_at.elapsed().as_millis() as u64;
+        self.snapshot.elapsed_ms = saturating_elapsed_ms(self.started_at.elapsed());
         self.snapshot
     }
 
@@ -120,4 +120,20 @@ pub(super) fn split_provider_route_timeout_ms(
     let remaining_provider_routes = remaining_provider_routes.max(1) as u64;
     let divided = retry_budget_ms / remaining_provider_routes;
     divided.max(min_timeout_ms).min(retry_budget_ms)
+}
+
+fn saturating_elapsed_ms(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod gap_sync_observability_tests {
+    use super::saturating_elapsed_ms;
+    use std::time::Duration;
+
+    #[test]
+    fn saturating_elapsed_ms_clamps_u128_overflow_to_u64_max() {
+        assert_eq!(saturating_elapsed_ms(Duration::from_millis(275)), 275);
+        assert_eq!(saturating_elapsed_ms(Duration::MAX), u64::MAX);
+    }
 }
