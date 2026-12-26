@@ -2,9 +2,8 @@ use super::ViewerLiveDecisionMode;
 use super::control_plane::{RuntimeLlmSidecar, runtime_provider_settings_from_env};
 use super::location_id_for_pos;
 use super::power_projection::runtime_storage_power_statuses;
-use super::support::{
-    FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID, formal_release_default_seed_location_for_pos,
-};
+use super::support::FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID;
+use crate::bootstrap::formal_release_default_seed_location_for_pos;
 use crate::geometry::{GeoPos, space_distance_cm};
 #[cfg(test)]
 #[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
