@@ -123,7 +123,6 @@ pub fn configure_sizing() -> SizingArm {
         eprintln!("protected-charge={}", arm.to_string_lossy());
     }
     if let Some(arm) = std::env::var_os("OASIS7_BENCH_PROTECTED_RESERVE") {
-        assert!(SIZING.get().is_none());
         assert!(arm == "split" || arm == "paired");
         assert_eq!(CHARGE.get(), Some(true));
         assert!(RESERVE.replace(Some(arm == "paired")).is_none());
@@ -146,6 +145,11 @@ pub fn configure_sizing() -> SizingArm {
         }
         assert!(DEBIT_RUN.replace(Some(arm != "scalar")).is_none());
         eprintln!("debit-run={}", arm.to_string_lossy());
+    }
+    // Only compare frame paths with sizing enabled when both arms also
+    // pin the same grouped, reused work floor. Reject partial combinations.
+    if RESERVE.get().is_some() && SIZING.get().is_some() {
+        assert!(reuse_debit_floor());
     }
     SizingArm(PhantomData)
 }

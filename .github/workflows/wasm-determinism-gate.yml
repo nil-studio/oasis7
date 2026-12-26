@@ -333,8 +333,8 @@ jobs:
             exit 1
           fi
           if [[ "$BOUNDARY" == true && ( "$SIGNAL" != true || "$ADAPTER" == true ||
-                ( "$RESERVE" == true && "$SIZING" == true ) ) ]]; then
-            echo "::error::Advancing boundary requires signal and at most one sizing or reserve variant"
+                ( "$RESERVE" == true && "$SIZING" == true && "$DEBIT_FLOORS" != true ) ) ]]; then
+            echo "::error::Boundary requires signal, no adapter and pinned floors for combined sizing and reserve"
             exit 1
           fi
           if [[ "$ADAPTER" == true && ( "$CHARGE" != true || "$SIGNAL" != true || "$RESERVE" == true ) ]]; then
@@ -575,7 +575,7 @@ jobs:
                 if [[ "$name" == candidate* ]]; then dispatch=grouped; fi
                 if [[ "${DEBIT_FLOORS:-false}" == true ]]; then
                   dispatch=checked
-                  if [[ "$name" == candidate* ]]; then dispatch=reuse; fi
+                  if [[ "$RESERVE" == true || "$name" == candidate* ]]; then dispatch=reuse; fi
                 fi
                 arm=fast
                 set -- "$@" "--setenv=OASIS7_BENCH_DEBIT_RUN=$dispatch"
@@ -1086,7 +1086,7 @@ jobs:
               k = row["scenario_id"]
               calls = h["batches"]
               if debit_floors and calls:
-                  require(debit_run and h.get("reused_floor") is candidate, k)
+                  require(debit_run and h.get("reused_floor") is (reserve or candidate), k)
               else:
                   require("reused_floor" not in h, k)
               if not debit_run or not calls:
@@ -1287,7 +1287,7 @@ jobs:
                   require(len(row["host_ticks"]) == 64, k)
                   for h, b in zip(row["host_ticks"], ref["host_ticks"], strict=True):
                       branch = "paired_reserve" if reserve else ("fast_sizing" if direct_sizing else "direct_charge")
-                      if debit_run:
+                      if debit_run and not reserve:
                           branch = "reused_floor" if debit_floors else "grouped_debits"
                       def counters(tick):
                           return {f:v for f,v in tick.items() if not f.endswith("_ns")
@@ -1367,6 +1367,29 @@ jobs:
                       check_sizing_arm(h, candidate, k)
                       check_debit_run(h, candidate, row)
 
+          def frame_profile(ticks):
+              # Count runs from the codec contract. Each array has one long
+              # run plus two runs per byte. Encoded octets take four debits.
+              pairs = single = double = arrays = 0
+              for h in ticks:
+                  n, calls = h["artifact_bytes"], h["batches"]
+                  wide, rem = divmod(h["artifact_work_calls"] - 7*n - 8*calls, 4)
+                  require(not rem and 0 <= wide <= n, "invalid work mix")
+                  require(h["debit_coverage"][0] == calls + 2*n, "invalid run count")
+                  arrays += calls
+                  pairs += n
+                  single += n - wide
+                  double += wide
+              def avg(time, count):
+                  samples = sum(h[count] for h in ticks)
+                  require(samples > 0 and all(type(h[time]) is int and h[time] >= 0 for h in ticks), time)
+                  return sum(h[time] for h in ticks) / samples
+              return dict(array_runs=arrays, runs_2=pairs, runs_4=single, runs_8=double,
+                          work_ns=avg("sampled_work_ns","sampled_work_calls"),
+                          admission_ns=avg("sampled_frame_reserve_ns","sampled_frames"),
+                          release_ns=avg("sampled_frame_release_ns","sampled_frame_releases"),
+                          clock_ns=avg("sampled_clock_ns","sampled_frames"))
+
           def boundary_report(env, groups, keys):
               cases = {k.replace("_r256_", "_r257_"):k for k in keys}
               require(len(cases) == 4 and cases.keys().isdisjoint(keys), "boundary cases")
@@ -1409,7 +1432,13 @@ jobs:
                                   groups[kind][name][old]["host_ticks"],group[name][k]["host_ticks"],strict=True))
                           costs[arm] = {f: diff(f) for f in ("batches","preparation_work_calls",
                               "artifact_work_calls","request_artifact_ns","request_sizing_ns")}
-                      result.setdefault(k,{})[kind] = dict(at_limit=before,over_limit=after,traced_delta=costs)
+                      entry = dict(at_limit=before,over_limit=after,traced_delta=costs)
+                      if reserve and debit_floors and group["base"][k]["node_count"]:
+                          entry["traced_frames"] = {
+                              size: {arm:frame_profile(source[name][key]["host_ticks"])
+                                     for arm,name in (("split","base"),("paired","measurements"))}
+                              for size,source,key in (("256",groups[kind],old),("257",group,k))}
+                      result.setdefault(k,{})[kind] = entry
               Path("boundary.json").write_text(json.dumps(result,indent=2))
               with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as output:
                   print("### Advancing across 256 rows (untraced p95 change)",file=output)
@@ -1544,6 +1573,8 @@ jobs:
                       label = "Preparation adapter, scoped vs inline with direct debits and pinned AOT"
                   if reserve:
                       label = "Host reservation, split vs paired with direct debits and pinned AOT"
+                  if reserve and debit_floors:
+                      label = "Split vs paired admission with grouped debits and floor reuse. See boundary.json for traced frame samples by callback."
                   if bound:
                       label = "Full vs source reference, pinned AOT. Logical request bytes stay fixed. See transport.json for file and source bytes"
                   print(f"### {label}, untraced ABBA (diagnostic only)", file=output)
