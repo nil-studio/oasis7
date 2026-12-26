@@ -110,7 +110,7 @@ pub const fn retained_stability_window_after_pitstop(
 }
 
 /// Computes the exact integer ceiling of `hardware_part` units needed to raise durability
-/// from `durability_before_ppm` to `target_durability_ppm` (clamped to `1_000_000 ppm`).
+/// from `durability_before_ppm` to `target_durability_ppm` (clamped to `0..=1_000_000 ppm`).
 pub fn required_hardware_parts_for_repair_gap(
     durability_before_ppm: i64,
     target_durability_ppm: i64,
@@ -119,10 +119,10 @@ pub fn required_hardware_parts_for_repair_gap(
         return Err("durability_before_out_of_range");
     }
     let clamped_target = target_durability_ppm.clamp(0, FACTORY_MAX_DURABILITY_PPM);
-    let gap = clamped_target.saturating_sub(durability_before_ppm);
-    if gap == 0 {
+    if clamped_target <= durability_before_ppm {
         return Ok(0);
     }
+    let gap = clamped_target - durability_before_ppm;
     let step = u64::try_from(HARDWARE_PART_REPAIR_STEP_PPM).map_err(|_| "invalid_repair_step")?;
     let gap_u64 = u64::try_from(gap).map_err(|_| "negative_repair_gap")?;
     i64::try_from(gap_u64.div_ceil(step)).map_err(|_| "repair_parts_overflow")
@@ -369,6 +369,11 @@ mod tests {
 
     #[test]
     fn repair_gap_parts_ceiling_and_legacy_refine_isolation_are_exact() {
+        assert_eq!(
+            required_hardware_parts_for_repair_gap(850_000, 800_000),
+            Ok(0)
+        );
+        assert_eq!(required_hardware_parts_for_repair_gap(850_000, -50), Ok(0));
         assert_eq!(
             required_hardware_parts_for_repair_gap(800_000, 800_000),
             Ok(0)

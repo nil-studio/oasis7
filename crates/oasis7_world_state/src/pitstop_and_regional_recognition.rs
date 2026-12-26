@@ -7,8 +7,9 @@
 //!   100% byte-identical.
 //! - Under `Phase4PlayabilityRuleModeV1::ActiveV1`, planned maintenance in the healthy
 //!   durability band (`>= 300_000 ppm`) retains `100%` of `same_recipe_repeat_count`
-//!   (and `50%` `floor` in `150_000..300_000 ppm`) across pause/repair/resume while
-//!   emitting a single auditable `MaintenanceTurnaroundReceiptV1`.
+//!   (and `50%` `floor` in `150_000..300_000 ppm`) across pause/repair/resume — applying
+//!   the retention reduction once per pit-stop without double-halving across pause +
+//!   maintenance — while emitting a single auditable `MaintenanceTurnaroundReceiptV1`.
 //! - When downstream recipient `B` actually consumes a matched regional supply delivery
 //!   from supplier `A` in manufacturing settlement (`supplier != consumer`), records
 //!   replay-idempotent, per-epoch capped regional supply recognition credit and emits a
@@ -19,7 +20,8 @@ use std::fmt;
 
 use oasis7_agent_api::phase4_playability_escort::{
     FACTORY_MAX_DURABILITY_PPM, HARDWARE_PART_REPAIR_STEP_PPM, MaintenanceTurnaroundReceiptV1,
-    Phase4PlayabilityRuleModeV1, retained_stability_window_after_pitstop,
+    PITSTOP_RETENTION_FULL_BPS, PITSTOP_RETENTION_ZERO_BPS, Phase4PlayabilityRuleModeV1,
+    pitstop_stability_retention_bps, retained_stability_window_after_pitstop,
 };
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +42,9 @@ pub const REGIONAL_SUPPLY_MAX_CREDITED_UNITS_PER_EPOCH_PAIR: u64 = 12;
 
 /// Applies a factory pause transition with rule-gated stability-window (`W`) retention.
 ///
+/// If the factory is already `Paused` under `ActiveV1`, repeated pause calls do not
+/// re-apply the warning-band `50%` factor (only breakdown `< 150_000 ppm` zeros `W`).
+///
 /// Returns `(next_production_state, stability_window_retained_bps)`.
 pub fn pause_factory_production_with_pitstop_mode(
     production: &FactoryProductionState,
@@ -52,11 +57,20 @@ pub fn pause_factory_production_with_pitstop_mode(
         return (legacy, 0);
     }
 
-    let (retained_w, retained_bps) = retained_stability_window_after_pitstop(
-        mode,
-        durability_before_ppm,
-        production.same_recipe_repeat_count,
-    );
+    let (retained_w, retained_bps) = if production.status == FactoryProductionStatus::Paused {
+        let bps = pitstop_stability_retention_bps(mode, durability_before_ppm);
+        if bps == PITSTOP_RETENTION_ZERO_BPS {
+            (0, PITSTOP_RETENTION_ZERO_BPS)
+        } else {
+            (production.same_recipe_repeat_count, bps)
+        }
+    } else {
+        retained_stability_window_after_pitstop(
+            mode,
+            durability_before_ppm,
+            production.same_recipe_repeat_count,
+        )
+    };
     let keep_recipe_lineage = retained_w > 0;
     let next = FactoryProductionState {
         status: FactoryProductionStatus::Paused,
@@ -92,6 +106,11 @@ pub struct MaintenanceTurnaroundInputV1<'a> {
     pub factory_id: &'a str,
     pub operator_agent_id: &'a str,
     pub production_before: &'a FactoryProductionState,
+    /// Optional pre-pause `same_recipe_repeat_count` captured when entering `Paused` for this
+    /// pit-stop so `MaintenanceTurnaroundReceiptV1` reports the original pre-pitstop window.
+    /// When `None` and `production_before.status == Paused`, the pause step already applied any
+    /// yellow-band reduction, so maintenance preserves the paused window without halving again.
+    pub pre_pause_stability_window: Option<u32>,
     pub durability_before_ppm: i64,
     pub parts_consumed: i64,
     pub settled_at_tick: u64,
@@ -118,12 +137,37 @@ pub fn evaluate_maintenance_turnaround_v1(
         .saturating_add(repair_delta)
         .min(FACTORY_MAX_DURABILITY_PPM);
 
-    let stability_window_before = input.production_before.same_recipe_repeat_count;
-    let (retained_w, retained_bps) = retained_stability_window_after_pitstop(
-        input.mode,
-        input.durability_before_ppm,
-        stability_window_before,
-    );
+    let (stability_window_before, retained_w, retained_bps) =
+        if let Some(pre_pause_w) = input.pre_pause_stability_window {
+            let (w_after, bps) = retained_stability_window_after_pitstop(
+                input.mode,
+                input.durability_before_ppm,
+                pre_pause_w,
+            );
+            (pre_pause_w, w_after, bps)
+        } else if input.production_before.status == FactoryProductionStatus::Paused {
+            let paused_w = input.production_before.same_recipe_repeat_count;
+            let bps = pitstop_stability_retention_bps(input.mode, input.durability_before_ppm);
+            if bps == PITSTOP_RETENTION_ZERO_BPS {
+                (paused_w, 0, PITSTOP_RETENTION_ZERO_BPS)
+            } else {
+                let effective_bps = if paused_w > 0 {
+                    PITSTOP_RETENTION_FULL_BPS
+                } else {
+                    bps
+                };
+                (paused_w, paused_w, effective_bps)
+            }
+        } else {
+            let before_w = input.production_before.same_recipe_repeat_count;
+            let (w_after, bps) = retained_stability_window_after_pitstop(
+                input.mode,
+                input.durability_before_ppm,
+                before_w,
+            );
+            (before_w, w_after, bps)
+        };
+
     let keep_recipe_lineage = retained_w > 0;
     let mut production_after = input.production_before.clone();
     production_after.same_recipe_repeat_count = retained_w;

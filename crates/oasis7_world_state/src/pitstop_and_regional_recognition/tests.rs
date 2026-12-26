@@ -74,6 +74,7 @@ fn active_v1_healthy_pitstop_retains_full_stability_window_and_emits_receipt() {
             factory_id: "factory.smelter.mk1",
             operator_agent_id: "agent-alpha",
             production_before: &paused,
+            pre_pause_stability_window: Some(before.same_recipe_repeat_count),
             durability_before_ppm: 300_000,
             parts_consumed: 4,
             settled_at_tick: 42,
@@ -92,26 +93,55 @@ fn active_v1_healthy_pitstop_retains_full_stability_window_and_emits_receipt() {
 }
 
 #[test]
-fn active_v1_warning_and_breakdown_bands_retain_half_or_zero_cleanly() {
+fn active_v1_warning_and_breakdown_bands_retain_half_or_zero_once_per_pitstop() {
     let before_seven = sample_running_production(7);
     let mode = Phase4PlayabilityRuleModeV1::ActiveV1;
 
-    // Yellow band (200_000 ppm): floor(7 * 5000 / 10000) = 3 -> stable line (>= 3) preserved!
-    let (after_yellow, dur_yellow, receipt_yellow) =
+    // Yellow band (200_000 ppm) pause -> maintain sequence must apply 50% only ONCE (7 -> 3, NOT 7 -> 3 -> 1)!
+    let (paused_yellow, pause_yellow_bps) =
+        pause_factory_production_with_pitstop_mode(&before_seven, 200_000, mode);
+    assert_eq!(pause_yellow_bps, 5_000);
+    assert_eq!(paused_yellow.same_recipe_repeat_count, 3);
+    // Repeated pause while already Paused never double-halves W.
+    let (repaused_yellow, _) =
+        pause_factory_production_with_pitstop_mode(&paused_yellow, 200_000, mode);
+    assert_eq!(repaused_yellow.same_recipe_repeat_count, 3);
+
+    // Pause -> maintain with pre_pause_stability_window reports original 7 -> 3 (5_000 bps).
+    let (after_paused_with_origin, dur_yellow, receipt_yellow) =
         evaluate_maintenance_turnaround_v1(&MaintenanceTurnaroundInputV1 {
             factory_id: "factory.smelter.mk1",
             operator_agent_id: "agent-alpha",
-            production_before: &before_seven,
+            production_before: &paused_yellow,
+            pre_pause_stability_window: Some(before_seven.same_recipe_repeat_count),
             durability_before_ppm: 200_000,
             parts_consumed: 6,
             settled_at_tick: 55,
             mode,
         })
-        .expect("yellow turnaround");
+        .expect("yellow paused turnaround with origin");
     assert_eq!(dur_yellow, 350_000);
-    assert_eq!(after_yellow.same_recipe_repeat_count, 3);
-    assert!(after_yellow.last_completed_recipe_id.is_some());
+    assert_eq!(after_paused_with_origin.same_recipe_repeat_count, 3);
+    assert!(after_paused_with_origin.last_completed_recipe_id.is_some());
+    assert_eq!(receipt_yellow.stability_window_before, 7);
+    assert_eq!(receipt_yellow.stability_window_after, 3);
     assert_eq!(receipt_yellow.stability_window_retained_bps, 5_000);
+
+    // Pause -> maintain without pre_pause_stability_window also preserves W = 3 (no double halving).
+    let (after_paused_no_origin, _, receipt_no_origin) =
+        evaluate_maintenance_turnaround_v1(&MaintenanceTurnaroundInputV1 {
+            factory_id: "factory.smelter.mk1",
+            operator_agent_id: "agent-alpha",
+            production_before: &paused_yellow,
+            pre_pause_stability_window: None,
+            durability_before_ppm: 200_000,
+            parts_consumed: 6,
+            settled_at_tick: 55,
+            mode,
+        })
+        .expect("yellow paused turnaround without origin");
+    assert_eq!(after_paused_no_origin.same_recipe_repeat_count, 3);
+    assert_eq!(receipt_no_origin.stability_window_after, 3);
 
     // Yellow band when W = 1 -> floor(0.5) = 0 -> clears recipe lineage cleanly.
     let before_one = sample_running_production(1);
@@ -119,6 +149,7 @@ fn active_v1_warning_and_breakdown_bands_retain_half_or_zero_cleanly() {
         factory_id: "factory.smelter.mk1",
         operator_agent_id: "agent-alpha",
         production_before: &before_one,
+        pre_pause_stability_window: None,
         durability_before_ppm: 150_000,
         parts_consumed: 2,
         settled_at_tick: 56,
@@ -135,6 +166,7 @@ fn active_v1_warning_and_breakdown_bands_retain_half_or_zero_cleanly() {
             factory_id: "factory.smelter.mk1",
             operator_agent_id: "agent-alpha",
             production_before: &before_seven,
+            pre_pause_stability_window: None,
             durability_before_ppm: 149_999,
             parts_consumed: 2,
             settled_at_tick: 60,
@@ -150,6 +182,7 @@ fn active_v1_warning_and_breakdown_bands_retain_half_or_zero_cleanly() {
             factory_id: "factory.smelter.mk1",
             operator_agent_id: "agent-alpha",
             production_before: &before_seven,
+            pre_pause_stability_window: None,
             durability_before_ppm: 990_000,
             parts_consumed: 2,
             settled_at_tick: 61,
