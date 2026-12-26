@@ -5,7 +5,7 @@ use oasis7_proto::memory_budget::requested_btree_bytes;
 use oasis7_world_state::state::{RecipePathError, plan_recipe_path_amounts};
 use std::{cmp::Ordering, collections::BTreeSet, fmt};
 
-pub(crate) enum BindingRejection<'a> {
+pub enum BindingRejection<'a> {
     DuplicateRoute(&'a str),
     Count { routes: usize, kinds: usize },
     Missing(&'a str),
@@ -41,14 +41,14 @@ impl fmt::Display for BindingRejection<'_> {
     }
 }
 
-pub(crate) struct RecipeBindings<R> {
-    pub(crate) routes: Vec<String>,
-    pub(crate) paths: Vec<String>,
+pub struct RecipeBindings<R> {
+    pub routes: Vec<String>,
+    pub paths: Vec<String>,
     _fee: R,
 }
 
 impl<R> RecipeBindings<R> {
-    pub(crate) fn verify<'a, 'state, S: RecipeRead<'state>>(
+    pub fn verify<'a, 'state, S: RecipeRead<'state>>(
         &'a self,
         ledger: &'a MaterialLedgerId,
         consume: &'a [MaterialStack],
@@ -94,7 +94,7 @@ fn pay_lookup<'a, S: RecipeRead<'a>>(
     read.charge(visits, visits.saturating_mul(key.len() as u64))
 }
 
-pub(crate) fn bindings<'a, S: RecipeRead<'a>>(
+pub fn bindings<'a, S: RecipeRead<'a>>(
     input: RecipeRequest<'a>,
     ledger: &MaterialLedgerId,
     consume: &[MaterialStack],
@@ -219,7 +219,7 @@ pub(crate) fn bindings<'a, S: RecipeRead<'a>>(
         let _scratch = read.reserve(hash_scratch)?;
         route_ids
             .iter()
-            .filter_map(|id| super::logistics_path_id(std::slice::from_ref(id)))
+            .filter_map(|id| crate::world::logistics::logistics_path_id(std::slice::from_ref(id)))
             .collect()
     } else {
         let mut ids = input.path_ids.to_vec();

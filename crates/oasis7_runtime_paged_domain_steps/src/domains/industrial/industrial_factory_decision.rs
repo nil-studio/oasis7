@@ -11,14 +11,14 @@ use oasis7_wasm_abi::ModuleOutput;
 
 /// Outcome of interpreting a decoded `FactoryBuildDecision` against a base spec.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum FactoryBuildModuleOutcome {
+pub enum FactoryBuildModuleOutcome {
     Rejected(RejectReason),
     CandidateSpec(FactoryModuleSpec),
 }
 
 /// Validate that the factory module output carries no side-effect intents and
 /// decode its single `FactoryBuildDecision` emit.
-pub(crate) fn decode_factory_build_decision(
+pub fn decode_factory_build_decision(
     output: &ModuleOutput,
 ) -> Result<FactoryBuildDecision, String> {
     if !output.effects.is_empty() {
@@ -34,7 +34,7 @@ pub(crate) fn decode_factory_build_decision(
 /// - When `decision.accepted`, clones `base_spec` and overrides `build_cost`
 ///   only if `decision.consume` is non-empty and `build_time_ticks` only if
 ///   `decision.duration_ticks > 0`.
-pub(crate) fn interpret_factory_build_decision(
+pub fn interpret_factory_build_decision(
     base_spec: &FactoryModuleSpec,
     decision: FactoryBuildDecision,
 ) -> FactoryBuildModuleOutcome {
@@ -60,7 +60,7 @@ pub(crate) fn interpret_factory_build_decision(
 }
 
 /// Decode and interpret a `ModuleOutput` for `Action::BuildFactoryWithModule`.
-pub(crate) fn resolve_factory_build_output(
+pub fn resolve_factory_build_output(
     base_spec: &FactoryModuleSpec,
     output: &ModuleOutput,
 ) -> Result<FactoryBuildModuleOutcome, String> {

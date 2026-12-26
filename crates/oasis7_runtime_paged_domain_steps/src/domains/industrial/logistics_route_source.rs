@@ -1,18 +1,15 @@
 use std::{cmp::Ordering, convert::Infallible};
 
-use super::{
-    MATERIAL_TRANSFER_MAX_DISTANCE_KM, material_transit_loss_amount,
-    material_transit_loss_bps_for_kind, material_transit_ticks,
+use super::logistics_helpers::{
+    MATERIAL_TRANSFER_MAX_DISTANCE_KM, material_transit_loss_amount, material_transit_ticks,
 };
-use crate::{
-    MaterialLedgerId, MaterialTransitPriority, RejectReason, World, state::LogisticsRouteV1,
-};
+use crate::{MaterialLedgerId, MaterialTransitPriority, RejectReason, state::LogisticsRouteV1};
 
 const MAX_HOPS: usize = 8;
 const MAX_PATH_SEARCHES: usize = 4_096;
 
 #[derive(Clone, Copy)]
-pub(crate) struct Route<'a> {
+pub struct Route<'a> {
     /// The map key is authoritative even when a stored row has an older ID.
     pub id: &'a str,
     pub row: &'a LogisticsRouteV1,
@@ -21,7 +18,7 @@ pub(crate) struct Route<'a> {
 }
 
 impl Route<'_> {
-    pub(super) fn is_available(self, amount: i64) -> bool {
+    pub fn is_available(self, amount: i64) -> bool {
         self.available
             && self.row.capacity_units > 0
             && self.reserved_capacity.saturating_add(amount) <= self.row.capacity_units
@@ -30,7 +27,7 @@ impl Route<'_> {
 
 /// One immutable read of the logistics graph at a specific candidate. The
 /// iterator visits each current outer key once, in ascending key order.
-pub(crate) trait RouteSource {
+pub trait RouteSource {
     fn route_count(&self) -> usize;
     fn route(&self, key: &str) -> Option<Route<'_>>;
     fn charge_route_lookup<E>(
@@ -51,32 +48,7 @@ pub(crate) trait RouteSource {
     fn loss_bps(&self, kind: &str) -> i64;
 }
 
-impl RouteSource for World {
-    fn route_count(&self) -> usize {
-        self.state.logistics_routes.len()
-    }
-
-    fn route(&self, key: &str) -> Option<Route<'_>> {
-        self.state
-            .logistics_routes
-            .get_key_value(key)
-            .map(base_route)
-    }
-
-    fn routes(&self) -> impl Iterator<Item = Route<'_>> {
-        self.state.logistics_routes.iter().map(base_route)
-    }
-
-    fn profile_count(&self) -> usize {
-        self.state.material_profiles.len()
-    }
-
-    fn loss_bps(&self, kind: &str) -> i64 {
-        material_transit_loss_bps_for_kind(self, kind)
-    }
-}
-
-fn base_route<'a>((id, row): (&'a String, &'a LogisticsRouteV1)) -> Route<'a> {
+pub fn base_route<'a>((id, row): (&'a String, &'a LogisticsRouteV1)) -> Route<'a> {
     Route {
         id,
         row,
@@ -86,13 +58,13 @@ fn base_route<'a>((id, row): (&'a String, &'a LogisticsRouteV1)) -> Route<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum RequestedRoutes<'a> {
+pub enum RequestedRoutes<'a> {
     List(&'a [String]),
     Single(&'a str),
 }
 
 impl<'a> RequestedRoutes<'a> {
-    pub(super) fn new(list: &'a [String], legacy: Option<&'a str>) -> Self {
+    pub fn new(list: &'a [String], legacy: Option<&'a str>) -> Self {
         match legacy {
             Some(id) if list.is_empty() => Self::Single(id),
             _ => Self::List(list),
@@ -115,7 +87,7 @@ impl<'a> RequestedRoutes<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct RoutePath<'a> {
+pub struct RoutePath<'a> {
     edges: [Option<Route<'a>>; MAX_HOPS],
     len: usize,
 }
@@ -138,23 +110,23 @@ impl<'a> RoutePath<'a> {
         self.edges[self.len] = None;
     }
 
-    pub(super) fn edges(self) -> impl Iterator<Item = Route<'a>> {
+    pub fn edges(self) -> impl Iterator<Item = Route<'a>> {
         self.edges.into_iter().take(self.len).flatten()
     }
 
-    pub(super) fn first(&self) -> Option<Route<'a>> {
+    pub fn first(&self) -> Option<Route<'a>> {
         self.edges[0]
     }
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct PathCost {
-    pub(super) distance_km: i64,
-    pub(super) tariff: i64,
+pub struct PathCost {
+    pub distance_km: i64,
+    pub tariff: i64,
     loss: i64,
 }
 
-pub(crate) struct PathInput<'a> {
+pub struct PathInput<'a> {
     pub from: &'a MaterialLedgerId,
     pub to: &'a MaterialLedgerId,
     pub kind: &'a str,
@@ -166,7 +138,7 @@ pub(crate) struct PathInput<'a> {
     pub auto_reroute: bool,
 }
 
-pub(crate) struct BorrowedPathPlan<'a> {
+pub struct BorrowedPathPlan<'a> {
     pub kind: &'a str,
     pub priority: Option<MaterialTransitPriority>,
     pub distance_km: i64,
@@ -176,12 +148,12 @@ pub(crate) struct BorrowedPathPlan<'a> {
 }
 
 impl<'a> BorrowedPathPlan<'a> {
-    pub(crate) fn route_ids(&self) -> impl Iterator<Item = &'a str> {
+    pub fn route_ids(&self) -> impl Iterator<Item = &'a str> {
         self.path.edges().map(|route| route.id)
     }
 }
 
-pub(crate) enum PathRejection<'a> {
+pub enum PathRejection<'a> {
     Reason(&'static str),
     MissingRoute(&'a str),
     LegacyTupleMismatch(&'a str),
@@ -207,14 +179,14 @@ impl From<PathRejection<'_>> for RejectReason {
     }
 }
 
-pub(super) fn unmetered<T>(result: Result<T, Infallible>) -> T {
+pub fn unmetered<T>(result: Result<T, Infallible>) -> T {
     match result {
         Ok(value) => value,
         Err(never) => match never {},
     }
 }
 
-pub(crate) fn charge_lookup<E>(
+pub fn charge_lookup<E>(
     len: usize,
     key: &str,
     meter: &mut impl FnMut(u64, u64) -> Result<(), E>,
@@ -261,7 +233,7 @@ fn charge_edge<E>(
     )
 }
 
-pub(super) fn requested_path<'a, E>(
+pub fn requested_path<'a, E>(
     source: &'a impl RouteSource,
     input: &PathInput<'_>,
     requested: RequestedRoutes<'_>,
@@ -310,7 +282,7 @@ fn visited<E>(
     Ok(false)
 }
 
-pub(super) fn path_cost<E>(
+pub fn path_cost<E>(
     source: &impl RouteSource,
     path: RoutePath<'_>,
     amount: i64,
@@ -465,7 +437,7 @@ impl<'a> Search<'a, '_> {
 const NO_PATH: PathRejection<'static> =
     PathRejection::Reason("no available logistics path to destination");
 
-pub(crate) fn resolve<'a, E>(
+pub fn resolve<'a, E>(
     source: &'a impl RouteSource,
     input: &PathInput<'a>,
     mut meter: impl FnMut(u64, u64) -> Result<(), E>,

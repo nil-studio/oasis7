@@ -6731,6 +6731,7 @@ dependencies = [
  "oasis7_local_wal",
  "oasis7_proto",
  "oasis7_runtime_kernel",
+ "oasis7_runtime_paged_domain_steps",
  "oasis7_runtime_paged_plan",
  "oasis7_wasm_abi",
  "oasis7_wasm_executor",
@@ -6805,6 +6806,27 @@ dependencies = [
  "oasis7_wasm_materializer",
  "oasis7_wasm_router",
  "oasis7_wasm_store",
+ "oasis7_world_incremental",
+ "oasis7_world_state",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+ "sha2 0.11.0",
+]
+
+[[package]]
+name = "oasis7_runtime_paged_domain_steps"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "oasis7_agent_api",
+ "oasis7_client_api",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "oasis7_runtime_kernel",
+ "oasis7_runtime_paged_plan",
+ "oasis7_wasm_abi",
+ "oasis7_wasm_executor",
  "oasis7_world_incremental",
  "oasis7_world_state",
  "serde",

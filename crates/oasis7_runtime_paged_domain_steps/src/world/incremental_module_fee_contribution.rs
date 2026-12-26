@@ -126,7 +126,7 @@ where
         Ok(())
     })
 }
-pub(super) fn apply_charge<M, R, E, C, W, CW>(
+pub fn apply_charge<M, R, E, C, W, CW>(
     charge: &ModuleRuntimeChargeEvent,
     agents: &ReservedValue<AgentSubtreeStructureQualificationV1>,
     now: u64,

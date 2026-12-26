@@ -29,7 +29,7 @@ fn btree(entries: usize) -> Result<usize> {
 
 /// Call only with a closed native serde model and the repository's
 /// pinned JSON allocation layout. Allow one extra small scalar map member.
-pub(super) fn admit_json_render<T: Serialize, C: FnMut() -> bool>(
+pub fn admit_json_render<T: Serialize, C: FnMut() -> bool>(
     source: &T,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
@@ -72,7 +72,7 @@ pub(super) fn admit_json_render<T: Serialize, C: FnMut() -> bool>(
     Ok(fee)
 }
 
-pub(super) fn retain_json_image<C: FnMut() -> bool>(
+pub fn retain_json_image<C: FnMut() -> bool>(
     mut phase: MemoryReservation,
     value: Value,
     ctx: &mut ControlPageContext<'_, C>,
@@ -111,7 +111,7 @@ fn live_children<C: FnMut() -> bool>(
     }
 }
 
-pub(super) fn same_json<C: FnMut() -> bool>(
+pub fn same_json<C: FnMut() -> bool>(
     raw: &Value,
     native: &Value,
     depth: usize,

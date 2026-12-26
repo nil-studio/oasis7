@@ -18,7 +18,7 @@ use oasis7_world_incremental::{
     },
 };
 
-pub(super) fn contribute_move<
+pub fn contribute_move<
     R: MerkleNodeReader,
     V: ValueNodeReader,
     W: ValueNodeWriter,

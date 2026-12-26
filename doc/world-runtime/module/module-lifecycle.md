@@ -502,7 +502,7 @@ artifact_identity_hash = H("oasis7/module-artifact-identity/v1",
 
 定长数组的前两项为 Hash32，各编码为 32 字节 CBOR 字节串。后三项按 Id 原文编码为文本，保留 `modsig:ed25519:v1:` 前缀。这里的签名属于已发布的工件原件，激活自身的签名与最终性证明仍在 core 之外。读取者还须逐项匹配模块清单、工件实际字节及激活记录，核对历史签名者公钥与[发布授权][r3]。验证 Ed25519 签名沿用[原签名前像](../../../crates/oasis7_wasm_abi/src/module_artifact_identity_payload.rs)，其中散列仍用原文本，禁止改签上述数组。
 
-[内置清单的 identity_hash](../../../crates/oasis7_wasm_materializer/src/builtin_identity_sync/candidate_partial.rs) 仅对 `module_id:source_hash:build_manifest_hash` 的 UTF-8 字节计算 SHA-256。[读取器](../../../crates/oasis7_runtime/src/builtin_wasm_identity_manifest.rs)另按 wasm_hash 取签名。该三项摘要及 `identity_hash_v1` 兼容分支均不能满足新计划的签名身份要求，旧记录沿用其原版本策略。
+[内置清单的 identity_hash](../../../crates/oasis7_wasm_materializer/src/builtin_identity_sync/candidate_partial.rs) 仅对 `module_id:source_hash:build_manifest_hash` 的 UTF-8 字节计算 SHA-256。[读取器](../../../crates/oasis7_runtime_paged_domain_steps/src/builtin_wasm_identity_manifest.rs)另按 wasm_hash 取签名。该三项摘要及 `identity_hash_v1` 兼容分支均不能满足新计划的签名身份要求，旧记录沿用其原版本策略。
 
 编码向量取 source_hash 为 32 个 `00` 字节、build_manifest_hash 为 32 个 `01` 字节、signature_scheme 为 `ed25519`、artifact_signature 为 `modsig:ed25519:v1:` 后接 128 个 ASCII `0`。此占位签名只检验编码，不授予信任。
 

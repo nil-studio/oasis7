@@ -12,7 +12,6 @@ use oasis7_wasm_abi::{
     ModuleContext, ModuleKind, ModuleOutput, ModuleSandbox,
 };
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 
 use super::World;
 pub(crate) use super::economy_scheduling::{
@@ -29,49 +28,11 @@ use crate::{
     MaterialLedgerId, ModuleRole, RejectReason, WorldError, WorldEventBody,
 };
 
-pub(crate) const FACTORY_BUILD_DECISION_EMIT_KIND: &str = "economy.factory_build_decision";
-pub(crate) const RECIPE_EXECUTION_PLAN_EMIT_KIND: &str = "economy.recipe_execution_plan";
-pub(crate) const PRODUCT_VALIDATION_EMIT_KIND: &str = "economy.product_validation";
-
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct ProductValidationModuleCallRequest {
-    pub(crate) product_id: String,
-    pub(crate) stack: MaterialStack,
-    pub(crate) deterministic_seed: u64,
-    pub(crate) kind: String,
-    pub(crate) amount: i64,
-}
-
-#[expect(
-    clippy::large_enum_variant,
-    reason = "Action resolution variants preserve the existing runtime error/API shape; boxing would change callers."
-)]
-pub(crate) enum EconomyActionResolution {
-    Resolved(Action),
-    Rejected(RejectReason),
-}
-
-pub(crate) fn decode_emit<T: DeserializeOwned>(
-    output: &ModuleOutput,
-    expected_emit_kind: &str,
-) -> Result<T, String> {
-    let mut matches = output
-        .emits
-        .iter()
-        .filter(|emit| emit.kind == expected_emit_kind);
-    let Some(first) = matches.next() else {
-        return Err(format!(
-            "missing {expected_emit_kind} emit in module output"
-        ));
-    };
-    if matches.next().is_some() {
-        return Err(format!(
-            "multiple {expected_emit_kind} emits in module output"
-        ));
-    }
-    serde_json::from_value(first.payload.clone())
-        .map_err(|err| format!("decode {expected_emit_kind} failed: {err}"))
-}
+#[allow(unused_imports)]
+pub(crate) use oasis7_runtime_paged_domain_steps::economy_emit::{
+    EconomyActionResolution, FACTORY_BUILD_DECISION_EMIT_KIND, PRODUCT_VALIDATION_EMIT_KIND,
+    ProductValidationModuleCallRequest, RECIPE_EXECUTION_PLAN_EMIT_KIND, decode_emit,
+};
 
 impl World {
     // ---------------------------------------------------------------------

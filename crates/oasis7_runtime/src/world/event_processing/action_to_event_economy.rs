@@ -5,7 +5,6 @@ use super::super::super::MaterialMarketQuote;
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-const BOTTLENECK_TAG_KINDS: &[&str] = &["iron_ingot", "copper_wire", "control_chip", "motor_mk1"];
 impl World {
     #[cfg(test)]
     #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
@@ -324,4 +323,5 @@ pub(crate) fn ensure_profile_field_whitelist<T: serde::Serialize>(
     )
 }
 
+#[allow(unused_imports)]
 pub(crate) use action_to_event_economy_support::recipe_stage_gate_allowed;

@@ -5,8 +5,8 @@
 //! the #6136 commitment mapping and #6141 staged-install acceptance close.
 
 pub(crate) mod economic_contract_admission;
-pub(crate) mod economic_contract_settlement;
-pub mod escrow_adapter;
+pub(crate) use oasis7_runtime_paged_domain_steps::domains::institutions::economic_contract_settlement;
+pub use oasis7_runtime_paged_domain_steps::domains::institutions::escrow_adapter;
 pub(crate) mod gameplay_alliance_admission;
 pub(crate) mod gameplay_meta_admission;
 pub(crate) mod gameplay_proposal_admission;
@@ -16,7 +16,7 @@ mod governance_candidate_projection;
 mod governance_identity_penalty;
 mod governance_membership;
 mod governance_projection;
-pub(crate) mod governance_proposal_transition;
+pub(crate) use oasis7_runtime_paged_domain_steps::domains::institutions::governance_proposal_transition;
 pub(crate) mod governance_publication;
 mod governance_quote;
 pub(crate) mod governance_registry_publication;
