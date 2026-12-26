@@ -69,7 +69,7 @@ fn pin_view<C: FnMut() -> bool>(
             },
             &memory,
         )
-        .map_err(io::Error::other)?;
+        .map_err(|e| io::Error::other(format!("{e:?}")))?;
     let cid = *blake3::Hash::from_hex(&manifest)
         .map_err(io::Error::other)?
         .as_bytes();
@@ -211,7 +211,7 @@ impl FactoryHost<'_> {
                 },
                 &mut sealed,
             )
-            .map_err(io::Error::other)?;
+            .map_err(|e| io::Error::other(format!("{e:?}")))?;
             rows.push(ArchiveSegmentV1 {
                 first_tick: info.first_tick,
                 last_tick: info.last_tick,
@@ -243,10 +243,10 @@ impl FactoryHost<'_> {
             previous.map(|p| p.archive_manifest_digest()),
             rows,
         )
-        .map_err(io::Error::other)?;
+        .map_err(|e| io::Error::other(format!("{e:?}")))?;
         let digest = store
             .persist_archive_manifest(PIN_SCOPE, &manifest, MAX_SEGMENTS, &memory)
-            .map_err(io::Error::other)?;
+            .map_err(|e| io::Error::other(format!("{e:?}")))?;
         let selected = boundary.ok_or_else(invalid)?.prepare_archive_inventory(
             digest,
             base.ok_or_else(invalid)?,
@@ -258,7 +258,7 @@ impl FactoryHost<'_> {
             selected,
             &memory,
             work,
-            |frame, parent_ledger, _| {
+            |frame, parent_ledger, row| {
                 let original = ctx
                     .decode_stage_s1_original_record(
                         &frame.payload,
@@ -270,7 +270,17 @@ impl FactoryHost<'_> {
                         limits,
                     )
                     .map_err(io::Error::other)?;
-                Ok(original.metadata().ledger)
+                let meta = original.metadata();
+                if frame.tick == row.first_tick {
+                    let parent = historical_view(meta.parent_roots, &self.pages, ctx)?;
+                    local_archive::verify_checkpoint(
+                        &store,
+                        row.base_checkpoint_cid,
+                        parent.roots(),
+                        ctx,
+                    )?;
+                }
+                Ok(meta.ledger)
             },
         )?;
         writer.publish_archive_with_checkpoint_heads(selected, work, WalFence::Local(lock))?;
@@ -304,7 +314,38 @@ impl FactoryHost<'_> {
         }
         // The archive owns its own CAS. Neither game assets nor any
         // pinned checkpoint, manifest or compressed original are GC targets.
-        store.prune_orphan_blobs().map_err(io::Error::other)?;
+        let required = [
+            selected.archive_manifest_digest(),
+            selected.latest_checkpoint_cid(),
+        ]
+        .into_iter()
+        .chain(
+            manifest
+                .segments()
+                .iter()
+                .flat_map(|r| [r.base_checkpoint_cid, r.bundle.cid]),
+        );
+        // Maintenance is optional under pressure. Never consume recovery's
+        // remaining work budget or poison a healthy recovered control page.
+        let mut gc = oasis7_cas::ArchiveGcWork {
+            operations: 256_000_000,
+            bytes: 1 << 30,
+        };
+        if store
+            .prune_archive_orphans(
+                PIN_SCOPE,
+                MAX_CHUNKS,
+                required,
+                ctx.memory_budget(),
+                &mut gc,
+            )?
+            .is_none()
+        {
+            eprintln!(
+                "Stage S1 archive GC deferred by budget at checkpoint {}, retrying on next checkpoint or restart",
+                selected.checkpoint_tick()
+            );
+        }
         Ok(())
     }
 }

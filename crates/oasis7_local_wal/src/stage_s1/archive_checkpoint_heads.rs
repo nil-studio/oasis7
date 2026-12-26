@@ -124,6 +124,51 @@ pub(in super::super) fn check_cold(
     Ok(())
 }
 
+/// The first rename must have published a valid projection of this
+/// precise sealed successor. The other name may still be the old one.
+/// Neither name is ever used to select a recovery base.
+#[cfg(target_os = "linux")]
+pub(in super::super) fn interrupted_projection(
+    parent: &Path,
+    scope: WalScope,
+    current: ArchiveInventoryV2,
+    active: super::super::anchored_metadata::Header,
+    work: &mut super::super::anchored_writer::AnchorRecoveryWork,
+) -> io::Result<ArchiveInventoryV2> {
+    use super::super::archive_inventory::RetiredArchivePrefix;
+    let raw = read(&parent.join(HEADS[0].name))?.ok_or_else(invalid)?;
+    let retired = RetiredArchivePrefix {
+        segment: active.previous,
+        tick: active.base_tick,
+        epoch: active.base_epoch,
+        ledger: active.base_ledger,
+        seal: active.previous_seal,
+    };
+    let intended = ArchiveInventoryV2::for_sealed_segment(
+        scope,
+        active,
+        retired,
+        raw[52..84].try_into().map_err(|_| invalid())?,
+        raw[84..116].try_into().map_err(|_| invalid())?,
+        work,
+    )?;
+    if raw != HEADS[0].image(scope, intended) {
+        return Err(invalid());
+    }
+    let other = read(&parent.join(HEADS[1].name))?.ok_or_else(invalid)?;
+    if other != HEADS[1].image(scope, current) && other != HEADS[1].image(scope, intended) {
+        return Err(invalid());
+    }
+    for head in HEADS {
+        if read(&parent.join(head.temporary))?
+            .is_some_and(|bytes| bytes != head.image(scope, intended))
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(intended)
+}
+
 /// Trial checkpoint projections can be ahead after an interruption. Admit
 /// only the current Inventory or the exact intended retry before writing.
 pub(super) fn publish(

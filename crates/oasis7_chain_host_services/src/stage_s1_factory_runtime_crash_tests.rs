@@ -33,6 +33,15 @@ fn indexed_archive_replays_signed_history_after_sigkill_and_three_checkpoints() 
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn indexed_archive_requires_the_previous_namespace_before_advancing() {
+    let dir =
+        CaseDirectory(std::env::temp_dir().join(format!("o7-archive-pin-{}", std::process::id())));
+    fs::create_dir(&dir.0).unwrap();
+    run(&dir.0, ChildMode::Commit, false, true);
+}
+
 fn exercise_indexed(name: &str, tls: bool, archive: bool) {
     if let Some(mode) = std::env::var_os(MODE) {
         return run(
@@ -136,6 +145,24 @@ fn exercise_indexed(name: &str, tls: bool, archive: bool) {
                 let mut rejected = spawn("reject");
                 assert!(rejected.0.wait().unwrap().success());
                 assert_eq!(before, wal_bytes(&wal));
+                if path.ends_with("LATEST_CHECKPOINT") {
+                    // A rejected trial must not have repaired an unrelated
+                    // torn active tail before discovering the missing head.
+                    use std::io::Write;
+                    let tail = wal.join("wal_00000000000000000004.seg");
+                    let original = fs::read(&tail).unwrap();
+                    fs::OpenOptions::new()
+                        .append(true)
+                        .open(&tail)
+                        .unwrap()
+                        .write_all(&[0])
+                        .unwrap();
+                    let torn = wal_bytes(&wal);
+                    let mut rejected = spawn("reject");
+                    assert!(rejected.0.wait().unwrap().success());
+                    assert_eq!(wal_bytes(&wal), torn);
+                    fs::write(tail, original).unwrap();
+                }
                 fs::rename(hidden, path).unwrap();
             }
         }
@@ -489,6 +516,21 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool, archive: bool) {
         for (i, r) in receipts.iter().enumerate() {
             assert_eq!(r.client_seq.get(), i as u64 + 2);
             assert_eq!(r.commit_tick.get(), 2);
+        }
+        #[cfg(target_os = "linux")]
+        if archive && !_tls {
+            let name = root.join("archive/pin_scopes/archive/namespace-0.json");
+            let heads =
+                || ["ARCHIVE_HEAD", "LATEST_CHECKPOINT"].map(|n| fs::read(root.join(n)).unwrap());
+            let current = heads();
+            let segment = wal.join("wal_00000000000000000002.seg");
+            let raw = fs::read(&segment).unwrap();
+            fs::rename(name, dir.join("missing-genesis")).unwrap();
+            assert!(host.checkpoint_local(&mut work, limits, &mut ctx).is_err());
+            assert!(host.owner.writer.is_poisoned());
+            assert_eq!(heads(), current);
+            assert_eq!(fs::read(segment).unwrap(), raw);
+            return;
         }
         #[cfg(target_os = "linux")]
         if archive {

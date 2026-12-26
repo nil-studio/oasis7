@@ -123,7 +123,7 @@ pub fn verify_checkpoint<C: FnMut() -> bool>(
                 charge_work: &mut |v, b| ctx.charge_work(v, b).map_err(io::Error::other),
             },
         )
-        .map_err(io::Error::other)?;
+        .map_err(|e| io::Error::other(format!("{e:?}")))?;
     CheckpointNamespacePrefix {
         byte_len: image.byte_len,
         blake3: image.blake3,
@@ -171,7 +171,7 @@ pub fn retained_manifest(
                 },
             },
         )
-        .map_err(io::Error::other)?;
+        .map_err(|e| io::Error::other(format!("{e:?}")))?;
     work.bytes += physical;
     if manifest.segments().len() as u64 != count
         || manifest.head_end_tick() != selected.checkpoint_tick()
@@ -224,7 +224,7 @@ pub fn scan_prefix(
                 )
             },
         )
-        .map_err(io::Error::other)?;
+        .map_err(|e| io::Error::other(format!("{e:?}")))?;
     }
     work.bytes += physical;
     if !selected.matches_replayed_prefix(
@@ -319,19 +319,15 @@ pub(crate) fn recover_local(
                 );
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                let cut = AnchoredWriter::recover_selected_archive_paid_linked(
+                return AnchoredWriter::recover_interrupted_local_checkpoint(
                     name,
                     scope,
                     selected,
                     memory,
                     work,
-                    fence,
+                    lock,
                     |world, parent, frame| apply(world, parent, frame, None),
-                )?;
-                if cut.0.has_pending_local_seal() {
-                    return Ok(cut);
-                }
-                return Err(error);
+                );
             }
             Err(error) => return Err(error),
             _ => return Err(io::Error::other("moved local archive")),
