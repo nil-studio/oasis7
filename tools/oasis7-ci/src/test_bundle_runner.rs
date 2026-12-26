@@ -24,6 +24,7 @@ use crate::test_bundle_partition::{
 use crate::test_bundle_planner::filter_bundle_entries;
 
 const SUMMARY_LINE_CAP: usize = 4096;
+const OVER_60S_THRESHOLD: Duration = Duration::from_secs(60);
 static OWNER_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn format_utc_iso8601_now() -> String {
@@ -56,30 +57,75 @@ struct LibtestLineCapture {
     summary: Option<(usize, usize, usize)>,
     over_60s_tests: Vec<String>,
     output_bytes: u64,
+    serial_threshold: Option<Duration>,
+    serial_active: Option<(String, Instant)>,
+    serial_line_claimed: bool,
 }
 
 impl LibtestLineCapture {
-    fn inspect_complete_line(&mut self) {
+    fn with_serial_threshold(serial_threshold: Option<Duration>) -> Self {
+        Self { serial_threshold, ..Self::default() }
+    }
+
+    fn record_over_60s_test(&mut self, name: String) {
+        if !self.over_60s_tests.contains(&name) {
+            self.over_60s_tests.push(name);
+        }
+    }
+
+    fn close_serial_active(&mut self, now: Instant) {
+        if let Some((prev_name, started_at)) = self.serial_active.take()
+            && let Some(thresh) = self.serial_threshold
+            && now.saturating_duration_since(started_at) >= thresh
+        {
+            self.record_over_60s_test(prev_name);
+        }
+    }
+
+    fn maybe_claim_serial_start(&mut self, now: Instant) {
+        if self.serial_threshold.is_none() || self.discard_line || self.serial_line_claimed {
+            return;
+        }
+        if let Some((name, is_ignored)) = parse_serial_test_start(&self.line) {
+            self.close_serial_active(now);
+            self.serial_line_claimed = true;
+            if !is_ignored {
+                self.serial_active = Some((name, now));
+            }
+        }
+    }
+
+    fn inspect_complete_line(&mut self, now: Instant) {
         if self.discard_line {
             return;
+        }
+        if self.serial_line_claimed && parse_serial_test_start(&self.line).is_some_and(|(_, ig)| ig) {
+            self.serial_active = None;
+        }
+        if self.line == b"failures:" || contains_subslice(&self.line, b"test result:") {
+            self.close_serial_active(now);
         }
         if contains_subslice(&self.line, b"test result:") {
             self.summary = parse_libtest_ok_summary(&self.line);
         } else if contains_subslice(&self.line, b"has been running for over 60 seconds")
             && let Some(name) = parse_libtest_over_60s_test(&self.line)
-            && !self.over_60s_tests.contains(&name)
         {
-            self.over_60s_tests.push(name);
+            self.record_over_60s_test(name);
         }
     }
 
     fn feed(&mut self, chunk: &[u8]) {
+        self.feed_at(chunk, Instant::now());
+    }
+
+    fn feed_at(&mut self, chunk: &[u8], now: Instant) {
         self.output_bytes = self.output_bytes.saturating_add(chunk.len() as u64);
         let parts: Vec<&[u8]> = chunk.split(|&b| b == b'\n').collect();
         for (idx, part) in parts.iter().enumerate() {
             let trimmed = part.strip_suffix(b"\r").unwrap_or(part);
             if !self.discard_line && self.line.len() + trimmed.len() <= SUMMARY_LINE_CAP {
                 self.line.extend_from_slice(trimmed);
+                self.maybe_claim_serial_start(now);
             } else {
                 if contains_subslice(&self.line, b"test result:") || contains_subslice(trimmed, b"test result:") {
                     self.summary = None;
@@ -88,16 +134,23 @@ impl LibtestLineCapture {
                 self.discard_line = true;
             }
             if idx + 1 < parts.len() {
-                self.inspect_complete_line();
+                self.inspect_complete_line(now);
                 self.line.clear();
                 self.discard_line = false;
+                self.serial_line_claimed = false;
             }
         }
     }
 
     fn finish(&mut self) {
-        self.inspect_complete_line();
+        self.finish_at(Instant::now());
+    }
+
+    fn finish_at(&mut self, now: Instant) {
+        self.inspect_complete_line(now);
+        self.close_serial_active(now);
         self.line.clear();
+        self.serial_line_claimed = false;
     }
 }
 
@@ -105,10 +158,54 @@ fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && haystack.len() >= needle.len() && haystack.windows(needle.len()).any(|w| w == needle)
 }
 
+fn normalize_libtest_case_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let base = trimmed.strip_suffix(" - should panic").unwrap_or(trimmed).trim();
+    if base.is_empty() || base.chars().any(char::is_whitespace) { None } else { Some(base.to_string()) }
+}
+
 fn parse_libtest_over_60s_test(line: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(line).ok()?.trim();
-    let name = text.strip_prefix("test ")?.strip_suffix(" has been running for over 60 seconds")?.trim();
-    if name.is_empty() || name.chars().any(char::is_whitespace) { None } else { Some(name.to_string()) }
+    let raw = text.strip_prefix("test ")?.strip_suffix(" has been running for over 60 seconds")?;
+    normalize_libtest_case_name(raw)
+}
+
+fn parse_serial_test_start(line: &[u8]) -> Option<(String, bool)> {
+    let text = std::str::from_utf8(line).ok()?;
+    let (raw_name, after_dots) = text.strip_prefix("test ")?.split_once(" ... ")?;
+    let name = normalize_libtest_case_name(raw_name)?;
+    let rem = after_dots.trim();
+    Some((name, rem == "ignored" || rem.starts_with("ignored, ")))
+}
+
+fn effective_libtest_threads(default_threads: usize, entry: &RunnableTestEntry) -> usize {
+    let mut th = default_threads.max(1);
+    if let Some(raw) = entry.env.get("RUST_TEST_THREADS")
+        && let Ok(parsed) = raw.trim().parse::<usize>()
+        && parsed >= 1
+    {
+        th = parsed;
+    }
+    let mut i = 0usize;
+    while i < entry.args.len() {
+        let arg = entry.args[i].as_str();
+        if let Some(val) = arg.strip_prefix("--test-threads=") {
+            if let Ok(parsed) = val.trim().parse::<usize>()
+                && parsed >= 1
+            {
+                th = parsed;
+            }
+        } else if arg == "--test-threads"
+            && let Some(val) = entry.args.get(i + 1)
+            && let Ok(parsed) = val.trim().parse::<usize>()
+            && parsed >= 1
+        {
+            th = parsed;
+            i += 1;
+        }
+        i += 1;
+    }
+    th
 }
 
 fn parse_libtest_ok_summary(line: &[u8]) -> Option<(usize, usize, usize)> {
@@ -501,7 +598,15 @@ fn run_single_child(
     let child_stdout = child.stdout.take().ok_or("child stdout pipe missing")?;
     let child_stderr = child.stderr.take().ok_or("child stderr pipe missing")?;
 
-    let (out_cap, err_cap) = (Arc::new(Mutex::new(LibtestLineCapture::default())), Arc::new(Mutex::new(LibtestLineCapture::default())));
+    let serial_threshold = if effective_libtest_threads(threads, &item.entry) == 1 {
+        Some(OVER_60S_THRESHOLD)
+    } else {
+        None
+    };
+    let (out_cap, err_cap) = (
+        Arc::new(Mutex::new(LibtestLineCapture::with_serial_threshold(serial_threshold))),
+        Arc::new(Mutex::new(LibtestLineCapture::default())),
+    );
     let read_err: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
     let spawn_reader = |mut pipe: Box<dyn Read + Send>,
@@ -571,8 +676,9 @@ fn run_single_child(
         }
         thread::sleep(Duration::from_millis(8));
     }
+    let child_exec_elapsed = started.elapsed();
 
-    if started.elapsed() >= timeout_dur {
+    if child_exec_elapsed >= timeout_dur {
         timed_out = true;
     }
     if exit_status.is_none() {
@@ -593,6 +699,13 @@ fn run_single_child(
             if !slow.contains(t) {
                 slow.push(t.clone());
             }
+        }
+        if serial_threshold.is_some()
+            && slow.is_empty()
+            && item.entry.expected_count == Some(1)
+            && child_exec_elapsed >= OVER_60S_THRESHOLD
+        {
+            slow.push(extract_exact_case_arg(&item.entry.args).unwrap_or(item.entry.name.as_str()).to_string());
         }
         (og.summary, og.output_bytes.saturating_add(eg.output_bytes), slow)
     };
@@ -871,5 +984,71 @@ pub(crate) fn cmd_run_shard(args: &[String]) -> i32 {
             eprintln!("error: {err}");
             1
         }
+    }
+}
+
+fn extract_exact_case_arg(args: &[String]) -> Option<&str> {
+    let mut has_exact = false;
+    let mut skip_next = false;
+    let mut positional: Option<&str> = None;
+    for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        match arg.as_str() {
+            "--exact" => has_exact = true,
+            "--skip" | "--test-threads" | "--format" | "--color" | "--logfile" => skip_next = true,
+            s if s.starts_with('-') => {}
+            s => positional = Some(s),
+        }
+    }
+    if has_exact { positional } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serial_capture_tracks_slow_nocapture_ignored_and_should_panic_cases() {
+        let t0 = Instant::now();
+        let mut cap = LibtestLineCapture::with_serial_threshold(Some(Duration::from_secs(60)));
+        cap.feed_at(b"\nrunning 4 tests\ntest mod_a::fast_case ... ", t0);
+        cap.feed_at(b"ok\ntest mod_a::ign_case ... ignored, reason\ntest mod_a::tricky_slow ... ", t0 + Duration::from_secs(1));
+        cap.feed_at(b"ok\nstill running inside nocapture\n", t0 + Duration::from_secs(2));
+        cap.feed_at(b"ok\ntest mod_a::panic_slow - should panic ... ", t0 + Duration::from_secs(62));
+        cap.feed_at(b"ok\n\ntest result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\n", t0 + Duration::from_secs(123));
+        cap.finish_at(t0 + Duration::from_secs(190));
+
+        assert_eq!(cap.summary, Some((3, 0, 1)));
+        assert_eq!(cap.over_60s_tests, vec!["mod_a::tricky_slow".to_string(), "mod_a::panic_slow".to_string()]);
+    }
+
+    #[test]
+    fn effective_threads_respects_env_and_cli_overrides() {
+        let mut entry = RunnableTestEntry {
+            suite: "ordinary".to_string(),
+            name: "u".to_string(),
+            binary: "b".to_string(),
+            binary_path: "bin/b".to_string(),
+            args: Vec::new(),
+            cwd: ".".to_string(),
+            expected_count: Some(1),
+            exclusive: false,
+            timeout_seconds: 600,
+            mode: "batch".to_string(),
+            env: BTreeMap::new(),
+            partition: None,
+            shard: None,
+            estimated_ms: None,
+        };
+        assert_eq!(effective_libtest_threads(2, &entry), 2);
+        entry.env.insert("RUST_TEST_THREADS".to_string(), "1".to_string());
+        assert_eq!(effective_libtest_threads(2, &entry), 1);
+        entry.args = vec!["--test-threads=4".to_string()];
+        assert_eq!(effective_libtest_threads(2, &entry), 4);
+        entry.args = vec!["--test-threads".to_string(), "1".to_string()];
+        assert_eq!(effective_libtest_threads(2, &entry), 1);
     }
 }
