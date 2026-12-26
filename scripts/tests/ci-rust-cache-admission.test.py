@@ -1182,6 +1182,15 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
             maint.RETIRED_NAMESPACES,
             unrotated_image_namespaces=self.INITIAL_IMAGE_NAMESPACES | {first_gen_ns},
         )
+        # Negative #2d: ordinary-cache.yml bumps digest without admission update.
+        drifted_producer = dict(workflow_texts)
+        drifted_producer['ordinary-cache.yml'] = drifted_producer['ordinary-cache.yml'].replace(
+            'ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616',
+            'ci-ordinary-image-' + 'f' * 64,
+        )
+        with self.assertRaisesRegex(AssertionError, "writer 'ordinary-image' shared-key"):
+            self.validate_all_workflow_rust_cache_steps(drifted_producer, admission.FAMILIES)
+
         with self.assertRaisesRegex(AssertionError, 'unrotated 1st-gen image namespaces are not active'):
             self.assert_registry_parity(
                 admission.FAMILIES,
@@ -1190,6 +1199,45 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
                 maint.RETIRED_NAMESPACES,
                 unrotated_image_namespaces=self.INITIAL_IMAGE_NAMESPACES | {first_gen_ns},
             )
+
+
+class OrdinaryCacheWorkflowAdmissionTests(AdmissionTests):
+    def test_ordinary_cache_workflow_admits_trusted_push_and_schedule_only(self):
+        namespace, _, job = admission.FAMILIES['ordinary-image']
+        expected_image = admission.ORDINARY_IMAGE_REPOSITORY + '@sha256:' + namespace.removeprefix('ci-ordinary-image-')
+        wf_path = '.github/workflows/ordinary-cache.yml'
+        base_env = self.environment | {
+            'OASIS7_DEPENDENCY_CACHE_FAMILY': 'ordinary-image',
+            'ORDINARY_BUILD_IMAGE': expected_image,
+            'GITHUB_JOB': job,
+            'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/{wf_path}@refs/heads/main',
+            'INPUT_SHARED-KEY': namespace,
+            'INPUT_CACHE-PROVIDER': 'github',
+        }
+        for event in ('push', 'schedule'):
+            self.run.update(event=event, path=wf_path)
+            with self.subTest(event=event):
+                report = admission.check_archive(self.archive, base_env | {'GITHUB_EVENT_NAME': event}, self.api)
+                self.assertTrue(report['allowed'], report)
+
+        for bad_event in ('workflow_run', 'workflow_dispatch', 'pull_request'):
+            self.run.update(event=bad_event, path=wf_path)
+            with self.subTest(bad_event=bad_event):
+                report = admission.check_archive(self.archive, base_env | {'GITHUB_EVENT_NAME': bad_event}, self.api)
+                self.assertFalse(report['allowed'], report)
+
+        self.run.update(event='push', path=wf_path)
+        for bad_override in (
+            {'GITHUB_JOB': 'cache-maintenance'},
+            {'GITHUB_JOB': 'ordinary-dependency-warmup'},
+            {'GITHUB_REF': 'refs/pull/1/merge'},
+            {'GITHUB_WORKFLOW_SHA': 'a' * 40},
+            {'ORDINARY_BUILD_IMAGE': expected_image[:-1] + ('0' if expected_image.endswith('6') else '6')},
+            {'INPUT_CACHE-PROVIDER': 'other'},
+        ):
+            with self.subTest(bad_override=bad_override):
+                report = admission.check_archive(self.archive, base_env | {'GITHUB_EVENT_NAME': 'push'} | bad_override, self.api)
+                self.assertFalse(report['allowed'], report)
 
 
 if __name__ == '__main__':

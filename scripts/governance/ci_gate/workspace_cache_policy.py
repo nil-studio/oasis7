@@ -22,6 +22,7 @@ WORKSPACE_CACHE_POLICY: dict[str, Any] = {
     "dependency_reserve_workflows": [
         ".github/workflows/rust.yml",
         ".github/workflows/rust-full.yml",
+        ".github/workflows/ordinary-cache.yml",
         ".github/workflows/rust-cache.yml",
     ],
     "ordinary_retry_job": "ordinary-cache-retry",
@@ -56,7 +57,7 @@ WORKSPACE_CACHE_POLICY: dict[str, Any] = {
         },
         "ordinary": {
             "max_upload_bytes": 5 * (1024 ** 3) // 4,
-            "staging_bytes": 8 * (1024 ** 3),
+            "staging_bytes": 11 * (1024 ** 3),
             "keep_generations": 2,
         },
         "ecs": {

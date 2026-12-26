@@ -3759,8 +3759,10 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                     print(artifact['message'].get('rendered', ''), end='', flush=True)
                 if cache_state is not None and not cache_state.get('error'):
                     try:
-                        cache_record(cache_state, artifact, ordinary_baseline=(scope == 'ordinary' and variant in
-                            ('viewer', 'required', 'snapshot-tests', 'viewer-snapshot-tests')))
+                        cache_record(cache_state, artifact, ordinary_baseline=(scope == 'ordinary' and (
+                            logical_variant in ('viewer', 'default-production-viewer', 'required',
+                                                'snapshot-tests', 'viewer-snapshot-tests')
+                            or variant == _WASM_WORKER_LOGICAL)))
                     except (OSError, ValueError, KeyError, TypeError) as error:
                         cache_state['error'] = str(error)
                 if artifact.get('reason') == 'compiler-artifact':
@@ -6850,8 +6852,6 @@ def main():
             github_output=args.github_output, timeout_seconds=args.wait_timeout_seconds,)
         return
     if args.action == 'warm-ordinary-dependencies':
-        if not args.plan:
-            parser.error('warm-ordinary-dependencies requires --plan')
         warm_ordinary_dependencies(plan)
         return
     if args.action == 'ordinary-image-preflight':

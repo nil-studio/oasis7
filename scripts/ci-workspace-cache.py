@@ -56,7 +56,7 @@ class _NativeCacheArchive:
         return json.loads(proc.stdout)
 
     @classmethod
-    def archive_manifest(cls, raw_bytes: bytes, max_bytes: int = 10 * 1024 ** 3) -> dict:
+    def archive_manifest(cls, raw_bytes: bytes, max_bytes: int = 12 * 1024 ** 3) -> dict:
         if len(raw_bytes) > cls.MANIFEST_BYTES:
             raise ValueError('cache manifest exceeds its byte limit')
         with tempfile.TemporaryDirectory(prefix='oasis7-manifest-chk-') as td:
@@ -65,16 +65,16 @@ class _NativeCacheArchive:
         return json.loads(raw_bytes.decode('utf-8'))
 
     @classmethod
-    def pack_archive(cls, staged: Path, destination: Path, max_bytes: int = 10 * 1024 ** 3, *, compact: bool = False) -> dict:
+    def pack_archive(cls, staged: Path, destination: Path, max_bytes: int = 12 * 1024 ** 3, *, compact: bool = False) -> dict:
         return cls._invoke('pack', '--staged', str(staged), '--archive', str(destination), '--max-bytes', str(int(max_bytes)),
                            *(('--compact',) if compact else ()), non_compact_pack=not compact)
 
     @classmethod
-    def unpack_archive(cls, archive_path: Path, destination: Path, max_bytes: int = 10 * 1024 ** 3) -> dict:
+    def unpack_archive(cls, archive_path: Path, destination: Path, max_bytes: int = 12 * 1024 ** 3) -> dict:
         return cls._invoke('unpack', '--archive', str(archive_path), '--destination', str(destination), '--max-bytes', str(int(max_bytes)))
 
     @classmethod
-    def unpack_and_restore(cls, archive_path: Path, destination: Path, root: Path, max_bytes: int = 10 * 1024 ** 3,
+    def unpack_and_restore(cls, archive_path: Path, destination: Path, root: Path, max_bytes: int = 12 * 1024 ** 3,
                            *, consume_source: bool = False, unrelated_members=()) -> dict:
         cmd = [str(policy._oasis7_ci_bin()), 'cache-archive', 'unpack-restore',
                '--archive', str(archive_path), '--destination', str(destination),
@@ -102,7 +102,7 @@ ARCHIVE_NAME = archive.COMPACT_ARCHIVE_NAME
 def _invoke_ws(subcmd: str, args: list[str], *, td: Path) -> dict:
     overrides = {
         'cache_schema': units.CACHE_SCHEMA, 'workflows': list(WORKFLOWS),
-        'dependency_reserve_workflows': [*WORKFLOWS, '.github/workflows/rust-cache.yml'],
+        'dependency_reserve_workflows': [*WORKFLOWS, '.github/workflows/ordinary-cache.yml', '.github/workflows/rust-cache.yml'],
         'writers': dict(WRITERS), 'versions': {'ecs': 'v2', **VERSIONS},
         'active_writer_pipeline_jobs': [WRITERS['ordinary'], 'ordinary-dependency-warmup',
                                         'cache-bootstrap-maintenance', 'cache-maintenance', 'ordinary-cache-retry'],
@@ -264,7 +264,8 @@ def dependency_reserve(api, entries, pending, report):
     runs_with_jobs = []
     try:
         for run in api.list_active_runs():
-            if run.get('head_branch') != 'main' or run['path'] not in (*WORKFLOWS, '.github/workflows/rust-cache.yml'):
+            if run.get('head_branch') != 'main' or run['path'] not in (
+                    *WORKFLOWS, '.github/workflows/ordinary-cache.yml', '.github/workflows/rust-cache.yml'):
                 continue
             jobs = []
             for page in range(1, 11):

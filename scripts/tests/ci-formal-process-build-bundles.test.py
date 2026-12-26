@@ -553,8 +553,10 @@ class BuildAndBundles(unittest.TestCase):
             config = root / 'suites.json'
             config.write_text(json.dumps(dict(suites={}, legacy_ignored_filters={},
                                              environment_formal_batches={}, shell_tests={})))
-            variants = ('viewer', 'required', 'required-isolated-oasis7_launcher_backend',
-                        'snapshot-tests', 'viewer-snapshot-tests', 'required-full-fast-0')
+            variants = ('viewer', 'default-production-viewer', 'required',
+                        'required-isolated-oasis7_launcher_backend',
+                        'snapshot-tests', 'viewer-snapshot-tests',
+                        artifacts._WASM_WORKER_LOGICAL, 'required-full-fast-0')
             messages, fingerprints = [], []
             for index, variant in enumerate(variants):
                 unit_hash = f'{index + 1:016x}'
@@ -583,7 +585,7 @@ class BuildAndBundles(unittest.TestCase):
             for scope in ('ordinary', 'formal', 'storage', 'all'):
                 commands = [(name, ['test'], []) for name in variants]
                 if scope == 'ordinary':
-                    commands[1:3] = [('required', ['test', '-p', 'cache_local', '-p',
+                    commands[2:4] = [('required', ['test', '-p', 'cache_local', '-p',
                                                    'oasis7_launcher_backend', '--tests', '--no-run'], [])]
                 with self.subTest(scope=scope), \
                      patch.object(artifacts, 'ROOT', root), patch.object(artifacts, 'CONFIG', config), \
@@ -602,8 +604,7 @@ class BuildAndBundles(unittest.TestCase):
                     self.assertTrue(state['complete'])
                     self.assertEqual(state['directories'], fingerprints)
                     if scope == 'ordinary':
-                        self.assertEqual(state['ordinary_baseline_units'],
-                                         [fingerprints[0], fingerprints[1], fingerprints[3], fingerprints[4]])
+                        self.assertEqual(state['ordinary_baseline_units'], fingerprints[:-1])
                     else:
                         self.assertNotIn('ordinary_baseline_units', state)
 

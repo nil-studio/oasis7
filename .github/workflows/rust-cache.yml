@@ -192,7 +192,7 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' &&
        (inputs.run_mode == 'full' || inputs.run_mode == 'image-native')))
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 30
     container:
       image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
       credentials:

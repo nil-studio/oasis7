@@ -106,6 +106,10 @@ class Workspace(unittest.TestCase):
             dict(name='rust-image-component-cache (support, image)', status='in_progress'),
             dict(name='web-wasm-cache', status='completed')])
         self.assertEqual(cache.dependency_reserve(client, entries, False, {}), 1506000000)
+        client.list_active_runs.return_value = [dict(id=2, head_branch='main', path='.github/workflows/ordinary-cache.yml')]
+        client.request.return_value = dict(total_count=1, jobs=[
+            dict(name='oasis7-test-build-trusted', status='in_progress')])
+        self.assertEqual(cache.dependency_reserve(client, entries, False, {}), 564388573)
         client.list_active_runs.side_effect = ValueError('partial inventory')
         reserve = cache.policy.DEPENDENCY_ROTATION_HEADROOM_BYTES
         self.assertEqual(cache.dependency_reserve(client, entries, False, {}), reserve)
@@ -262,7 +266,10 @@ class Workspace(unittest.TestCase):
         self.assertNotIn('actions/cache/save', ws_candidate)
         self.assertNotIn('ci-workspace-cache.py stage', ws_candidate)
         self.assertIn('cancel-in-progress: false', producer)
-        self.assertIn('save-if: false', producer)
+        self.assertIn('python3 scripts/ci-rust-cache-admission.py install-release', producer)
+        self.assertIn('OASIS7_DEPENDENCY_CACHE_FAMILY: ordinary-image', producer)
+        self.assertIn("ORDINARY_DEPENDENCY_PENDING: ${{ steps.ordinary-dependencies.outputs.cache-hit != 'true' }}", producer)
+        self.assertIn('python3 scripts/ci-test-artifacts.py warm-ordinary-dependencies', producer)
         self.assertIn("outputs.cache_confirmed != 'true'", producer)
         self.assertIn('exit 1', producer)
 
