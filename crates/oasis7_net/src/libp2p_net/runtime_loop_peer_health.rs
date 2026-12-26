@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(test)]
 use libp2p::Multiaddr;
@@ -367,7 +367,7 @@ pub(in crate::libp2p_net) fn refresh_peer_manager_healths(
     {
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_millis() as i64)
+            .map(saturating_unix_duration_ms)
             .unwrap_or(0);
         let mut guard = event_block_artifacts
             .lock()
@@ -439,5 +439,24 @@ pub(in crate::libp2p_net) fn enforce_peer_manager_quarantine(
         } else {
             pending_quarantine_disconnects.remove(&peer_id);
         }
+    }
+}
+
+fn saturating_unix_duration_ms(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
+#[cfg(test)]
+mod peer_health_timestamp_tests {
+    use super::saturating_unix_duration_ms;
+    use std::time::Duration;
+
+    #[test]
+    fn saturating_unix_duration_ms_clamps_overflow_without_negative_wrap() {
+        assert_eq!(
+            saturating_unix_duration_ms(Duration::from_millis(1_700_000_000_000)),
+            1_700_000_000_000
+        );
+        assert_eq!(saturating_unix_duration_ms(Duration::MAX), i64::MAX);
     }
 }

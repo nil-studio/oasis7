@@ -1040,6 +1040,11 @@ fn validate_token(value: &str, field: &str) -> Result<(), WorldError> {
             reason: format!("{field} cannot be empty"),
         });
     }
+    if value != normalized {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!("{field} cannot contain leading or trailing whitespace"),
+        });
+    }
     if normalized.len() > MAX_TOKEN_LEN {
         return Err(WorldError::DistributedValidationFailed {
             reason: format!(
@@ -1049,9 +1054,19 @@ fn validate_token(value: &str, field: &str) -> Result<(), WorldError> {
             ),
         });
     }
+    if matches!(normalized, "." | "..") {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!("{field} cannot be relative path segment"),
+        });
+    }
     if normalized.contains('/') || normalized.contains('\\') {
         return Err(WorldError::DistributedValidationFailed {
             reason: format!("{field} cannot contain path separators"),
+        });
+    }
+    if normalized.chars().any(char::is_control) {
+        return Err(WorldError::DistributedValidationFailed {
+            reason: format!("{field} cannot contain control characters"),
         });
     }
     Ok(())
@@ -1125,19 +1140,23 @@ fn feedback_audit_path_timestamp_ms(path: &str) -> Option<i64> {
 }
 
 fn is_feedback_root_path(path: &str) -> bool {
-    path.starts_with(format!("{FEEDBACK_NAMESPACE}/{FEEDBACK_RECORDS_DIR}/").as_str())
-        && path.ends_with("/root.json")
+    let prefix = format!("{FEEDBACK_NAMESPACE}/{FEEDBACK_RECORDS_DIR}/");
+    path.strip_prefix(prefix.as_str())
+        .and_then(|rest| rest.strip_suffix("/root.json"))
+        .is_some_and(|inner| !inner.is_empty())
 }
 
 fn extract_feedback_id_from_root_path(path: &str) -> Result<String, WorldError> {
     let prefix = format!("{FEEDBACK_NAMESPACE}/{FEEDBACK_RECORDS_DIR}/");
-    let suffix = "/root.json";
-    if !path.starts_with(prefix.as_str()) || !path.ends_with(suffix) {
+    let Some(inner) = path
+        .strip_prefix(prefix.as_str())
+        .and_then(|rest| rest.strip_suffix("/root.json"))
+        .filter(|inner| !inner.is_empty())
+    else {
         return Err(WorldError::DistributedValidationFailed {
             reason: format!("invalid feedback root path: {path}"),
         });
-    }
-    let inner = &path[prefix.len()..path.len() - suffix.len()];
+    };
     validate_token(inner, "feedback_id")?;
     Ok(inner.to_string())
 }

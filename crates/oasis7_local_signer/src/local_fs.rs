@@ -603,7 +603,29 @@ fn read_open_candidate(file: File, max_bytes: usize) -> Result<Vec<u8>, SignerEr
     }
 }
 
+struct StagingCleanupGuard<'a> {
+    path: Option<&'a Path>,
+}
+
+impl Drop for StagingCleanupGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 pub(crate) fn write_private_new(path: &Path, bytes: &[u8]) -> Result<(), SignerError> {
+    write_private_new_with_writer(path, |file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    })
+}
+
+pub(crate) fn write_private_new_with_writer<F>(path: &Path, writer: F) -> Result<(), SignerError>
+where
+    F: FnOnce(&mut fs::File) -> std::io::Result<()>,
+{
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -614,8 +636,11 @@ pub(crate) fn write_private_new(path: &Path, bytes: &[u8]) -> Result<(), SignerE
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
     }
     let mut file = options.open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
+    if let Err(error) = writer(&mut file) {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(error.into());
+    }
     Ok(())
 }
 
@@ -674,6 +699,9 @@ where
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
         let mut file = options.open(&staging)?;
+        let mut staging_guard = StagingCleanupGuard {
+            path: Some(&staging),
+        };
         file.write_all(bytes)?;
         file.sync_all()?;
         fchown(
@@ -699,8 +727,10 @@ where
                 Err(error) => return Err(SignerError::PersistenceFailed(error)),
             }
             fs::rename(&staging, path)?;
+            staging_guard.path = None;
         } else {
             fs::hard_link(&staging, path)?;
+            staging_guard.path = None;
             after_create_only_link()?;
             fs::remove_file(&staging)?;
         }

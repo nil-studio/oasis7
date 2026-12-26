@@ -174,10 +174,36 @@ impl CommandWal {
     pub fn commit(&mut self, frame: &WalFrame) -> io::Result<()> {
         self.commit_with_sync(frame, |file| file.sync_data())
     }
+    #[cfg(all(test, unix))]
+    pub(crate) fn set_length_for_test(&mut self, length: u64) {
+        self.length = length;
+    }
+    #[cfg(all(test, unix))]
+    pub(crate) fn segment_for_test(&self) -> u64 {
+        self.segment
+    }
     pub(super) fn commit_with_sync(
         &mut self,
         frame: &WalFrame,
+        sync: impl FnMut(&File) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.commit_with_sync_and_dir_sync(frame, sync, |directory| {
+            #[cfg(unix)]
+            {
+                sync_directory(directory)
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = directory;
+                Ok(())
+            }
+        })
+    }
+    pub(crate) fn commit_with_sync_and_dir_sync(
+        &mut self,
+        frame: &WalFrame,
         mut sync: impl FnMut(&File) -> io::Result<()>,
+        mut dir_sync: impl FnMut(&Path) -> io::Result<()>,
     ) -> io::Result<()> {
         if self.poisoned {
             return Err(invalid("WAL requires recovery"));
@@ -191,25 +217,40 @@ impl CommandWal {
             return Err(invalid("noncontinuous WAL tick"));
         }
         let bytes = frame.encode()?;
+        let frame_len = u64::try_from(bytes.len()).map_err(|_| invalid("frame length overflow"))?;
         self.poisoned = true;
-        if self.length + bytes.len() as u64 > SEGMENT_BYTES {
-            self.segment = self
+        if self
+            .length
+            .checked_add(frame_len)
+            .is_none_or(|next| next > SEGMENT_BYTES)
+        {
+            let next_segment = self
                 .segment
                 .checked_add(1)
                 .ok_or_else(|| invalid("segment exhausted"))?;
-            let path = self.directory.join(format!("wal_{:020}.seg", self.segment));
-            self.file = OpenOptions::new()
+            let path = self.directory.join(format!("wal_{next_segment:020}.seg"));
+            let new_file = OpenOptions::new()
                 .read(true)
                 .write(true)
                 .create_new(true)
-                .open(path)?;
-            #[cfg(unix)]
-            sync_directory(&self.directory)?;
+                .open(&path)?;
+            if let Err(error) = dir_sync(&self.directory) {
+                drop(new_file);
+                let _ = std::fs::remove_file(&path);
+                #[cfg(unix)]
+                let _ = sync_directory(&self.directory);
+                return Err(error);
+            }
+            self.segment = next_segment;
+            self.file = new_file;
             self.length = 0;
         }
         self.file.write_all(&bytes)?;
         sync(&self.file)?;
-        self.length += bytes.len() as u64;
+        self.length = self
+            .length
+            .checked_add(frame_len)
+            .ok_or_else(|| invalid("segment length overflow"))?;
         self.last_tick = frame.tick;
         self.poisoned = false;
         Ok(())
