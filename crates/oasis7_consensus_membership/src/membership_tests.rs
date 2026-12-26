@@ -591,3 +591,63 @@ fn sync_key_revocations_with_policy_rejects_duplicate_normalized_signer_public_k
     };
     assert!(reason.contains("duplicate signer public key"));
 }
+
+#[test]
+fn in_memory_membership_audit_store_recovers_and_clears_mutex_poison() {
+    use crate::{
+        InMemoryMembershipAuditStore, MembershipAuditStore, MembershipSnapshotAuditOutcome,
+        MembershipSnapshotAuditRecord,
+    };
+    let store = InMemoryMembershipAuditStore::new();
+    let initial = MembershipSnapshotAuditRecord {
+        world_id: "w-poison".to_string(),
+        requester_id: Some("seq-1".to_string()),
+        requested_at_ms: Some(100),
+        signature_key_id: Some("k1".to_string()),
+        outcome: MembershipSnapshotAuditOutcome::Applied,
+        reason: "ok".to_string(),
+    };
+    store.append(&initial).expect("append initial audit record");
+
+    let store_for_panic = store.clone();
+    let join_res = std::thread::spawn(move || {
+        let _guard = store_for_panic.records.lock().expect("acquire audit lock");
+        panic!("simulated audit lock holder panic");
+    })
+    .join();
+    assert!(join_res.is_err());
+    assert!(store.records.is_poisoned());
+
+    let listed = store
+        .list("w-poison")
+        .expect("list recovers from poisoned audit mutex");
+    assert_eq!(listed.len(), 1);
+    assert!(!store.records.is_poisoned());
+
+    let follow_up = MembershipSnapshotAuditRecord {
+        world_id: "w-poison".to_string(),
+        requester_id: None,
+        requested_at_ms: Some(200),
+        signature_key_id: None,
+        outcome: MembershipSnapshotAuditOutcome::MissingSnapshot,
+        reason: "after-recovery".to_string(),
+    };
+    store
+        .append(&follow_up)
+        .expect("append succeeds cleanly after poison clearance");
+    assert_eq!(store.list("w-poison").expect("list two records").len(), 2);
+}
+
+#[test]
+fn file_audit_store_rejects_world_id_containing_nul_byte() {
+    use crate::{FileMembershipAuditStore, MembershipAuditStore};
+
+    let store = FileMembershipAuditStore::new(std::env::temp_dir().join("oasis7-nul-world-check"));
+    let err = store
+        .list("world\0bad")
+        .expect_err("world_id with NUL byte should fail validation");
+    let WorldError::DistributedValidationFailed { reason } = err else {
+        panic!("expected DistributedValidationFailed, got {err:?}");
+    };
+    assert!(reason.contains("invalid path segment"));
+}

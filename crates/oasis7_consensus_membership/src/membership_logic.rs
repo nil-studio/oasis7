@@ -105,7 +105,7 @@ pub(super) fn normalized_world_id(raw: &str) -> Result<String, WorldError> {
             reason: "membership world_id cannot be empty".to_string(),
         });
     }
-    if normalized.contains('/') || normalized.contains('\\') || normalized.contains("..") {
+    if normalized.contains(['/', '\\', '\0']) || normalized.contains("..") {
         return Err(WorldError::DistributedValidationFailed {
             reason: format!("membership world_id contains invalid path segment: {normalized}"),
         });
