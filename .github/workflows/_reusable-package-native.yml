@@ -580,7 +580,8 @@ jobs:
           if-no-files-found: error
 
   package-native-trusted:
-    cache-mode: write
+    # Inherit the caller's cache limit. GitHub validates both jobs before
+    # evaluating trusted_writer, including when the caller is read-only.
     permissions:
       contents: read
       actions: read
