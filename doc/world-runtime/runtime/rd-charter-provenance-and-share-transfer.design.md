@@ -32,6 +32,7 @@ R&D 必须服从原 Agent/owner 当前授权、来源使用许可和工作消费
 | [AC-WR-CR-003][r13]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 新epoch及组织变化后完整原件/永久provenance与旧权利不丢 | [rd-charter-membership-epochs][r17] | 受权历史归档、source/rights/许可消费者 | 不以摘要或现代表代签历史 |
 | [AC-RD-09][r15] | 4epoch变更边界和独立新成果不洗旧权益 | [rd-charter-membership-epochs][r17] | 原工业lineage与来源authority | 不改名绕过容量或另开旧池 |
 | [AC-RD-10][r16] | 完整canonical wire及每phase全程序/关闭成本可行 | [rd-capacity](#rd-capacity) | 原Module ABI/codec、metering及source proof、实际处理能力 | 不假定raw128KiB能直接装256KiB封套 |
+| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905; O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 2–3人轻量化 `duo-expedition-rd-preset-v1` 共签互认免预锁双审预算、有异议按需补保升级、`BlueprintEditionV1` 两实例同根降耗许可及 v2 托管换槽预留边界 | [轻量化双人合研快车道](#rd-duo-fast-track-and-blueprint-edition) | [轻量化合研玩法政策](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#duo-expedition-rd-preset-v1)、许可/准入 instance | 不削弱16方完整章程保障；v2有偿换槽在v1保持禁用 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -182,6 +183,15 @@ permanent 不承诺所有节点无限在线，也不能被“已归档”解释�
 初审/复核/final 区分保存。合法初审无合格申诉，或复核截止前未被有效替代时按原政策 final；复核请求本身不撤销原结论。`C+300` 只在查全原案、初审/复核、有效和解、final 及账本后执行中性尾部：有权结论继续，已证明无改变原条款的有效结论时解除程序保全，按原已验证基线处理、原路释放未用预算。final 与硬尾部共用唯一 case resolution effect；已 final 且结清的案件到硬尾部只读返回原结果，不再执行第二次处分/结清。必要来源仍缺失则明确阻断对应新交接；未知提交/结果转恢复，不伪称无结论、重复开窗或罚任何一方。
 
 RD 原案处理原贡献/使用权/初始分配证据；许可案处理其原 fee unit、数量、范围、应付/支付/开放等义务。许可只据已验证 charter/转让更正其本地未付投影，不能裁定新科研贡献或改原 bps；RD 不改许可原 `N/C` 或代签生产 receipt。客观 canonical 纠错可追加并使消费者重验，但不创建第二个有损重审或把已关闭原窗口刷新。转错程序返回原对象/管辖/截止，用户仍须在原期限内登记；转介不新增保全。
+
+<a id="rd-duo-fast-track-and-blueprint-edition"></a>
+### 5.7 轻量化 2–3 人合研快车道（`duo-expedition-rd-preset-v1`）、`BlueprintEditionV1` 与 v2 托管换槽钩子（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905; O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。承接 [REQ-WR-CR-003][r4]、[REQ-WR-GR-010][r5] 与[轻量化 2–3 人科考合研快车道政策](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#duo-expedition-rd-preset-v1)，在同一 L2 RD module 家族内提供低门槛小队执行档位，严守 §4 最多两 instance 同根闭包：
+
+1. **紧凑状态包络与双桶独立收尾 + 按需争议费用 hold**：`duo-expedition-rd-preset-v1` 固定 `m in 2..=3` 自然主体、`epoch = 1`、`work_units <= 8`、`slots <= 3`、`current body <= 16 KiB`，仅接受三档枚举权重模板（`5000/5000`、`7000/3000`、`3400/3300/3300`）。激活时严格遵循 §6.2 双桶隔离，同时锁定正常共签执行桶 `rd_fast_operational_hold`（上限 `1 激活 + 8 开工 + 8 结果 + 3 停止 + 1 关闭/通知 + 3 共签 + 1 首次交接 = 25` 次逻辑迁移）与不可挪用的小队独立收尾桶 `rd_fast_closure_hold`（覆盖最多 `8` 工作终态核对 + `3` 角色关闭 + `8` 来源目录封存 + `3` 费用/来源释放 + `3` 槽保存 + 关闭/终态/交接/收尾 receipt 各 `1` + `1` 次 `CompactClosedEpoch` = `30` 次，向上预留 `32` 次独立 closure 迁移）；两桶合计 `25 + 32 = 57` 次逻辑迁移，按 §9.1 两 invoke 上界计 `58710 Data + 456 Electricity`（约为 16 方全程序预留 `1046480 Data + 8128 Electricity` 的 `5.6%`）。在 `[N, C)` 内若全体 `m` 方提交绑定同一贡献/来源目录摘要的 `CoSignUncontestedAttributionV1` 且必要来源均已 `verified`，直接同根产出 `RdAllocationSourceV1 (handoff_ready)` 并释放未用 `rd_fast_operational_hold`，随后由独立受保护的 `rd_fast_closure_hold` 完成来源封存、`CompactClosedEpoch` 归档、工作名额腾退及最终尾款返还；若任一方在 `[N, C)` 内调用 `RegisterCase` 提起异议，必须同事务补锁争议程序增量预算 `rd_dispute_escalation_hold` 后才实例化 `RdAttributionCaseV1` 与随机 panel 抽取，杜绝零成本恶意拖延或无收尾资金悬置。
+2. **`BlueprintEditionV1` 联合署名与有界制造降耗消费**：当 `RdAllocationSourceV1` 与受治理工业配方准入结合建立许可池时，同根生成不可变 `BlueprintEditionV1 { charter_id, lineage_id, co_author_principals, efficiency_discount_bps, edition_serial }`（`efficiency_discount_bps` 由已准入配方 profile 封顶于 `0..=1000` bps 且服从 checked 整数向上取整守恒下界）。原署名贡献方及取得有效 `industrial-license` 的被许可方在排产时只读引用该已提交冻结记录享受声明的电耗/工艺损耗减免，不触发每批生产的第三次 RD module invoke，也不改变历史作者身份或个人一般声誉。
+3. **`EscrowedRdSlotSwapV2` 托管换槽演进边界**：v1 继续硬性拒绝附价款的份额转让；预留的 `EscrowedRdSlotSwapV2` 接口要求未来仅在主链 `OC` 制度托管白名单显式开通后，以 `RD instance + License instance` 同根验证“受让人托管价款释放 + 原整槽 `current_holder/rights_revision` 原子翻转”（仍禁止拆槽、合槽或擦除历次程序当事集合），未开通前任何携带 `consideration_oc > 0` 的请求在 preflight 直接返回 `unsupported_paid_transfer_v1`。
 
 ## 6. 接口与数据合同
 
@@ -349,6 +359,7 @@ K_case = m × (1受理/并案 + 16初审证据 + 16复核证据 + 1程序主张)
 | [AC-WR-CR-003][r13]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [rd-charter-membership-epochs][r17] | 新epoch及组织变化后完整原件/永久provenance与旧权利不丢 | [RD09][r12]：受众取回完整旧原件、同pool/E与第5阶段拒绝；同候选真实source/consumer | 原目录/正文/历史读、原case截止与付款对账 | 不以摘要或现代表代签历史 |
 | [AC-RD-09][r15] | [rd-charter-membership-epochs][r17] | 4epoch变更边界和独立新成果不洗旧权益 | [RD09][r12]：同scope改名/真正独立lineage正反例、旧阶段未闭合；同候选真实source/consumer | 拒绝/原件与独立来源、实际world容量 | 不改名绕过容量或另开旧池 |
 | [AC-RD-10][r16] | [rd-capacity](#rd-capacity) | 完整canonical wire及每phase全程序/关闭成本可行 | [RD10][r8]：16方/512证据/两invoke封套、compact再激活、最大集中输入与超限；同候选真实source/consumer | 真实编码长度/费用独立算表、全量程序/closure及原件 | 不假定raw128KiB能直接装256KiB封套 |
+| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905; O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [轻量化双人合研快车道](#rd-duo-fast-track-and-blueprint-edition) | 2–3人预设模板、全员共签免双审预锁、异议按实补保升级、`BlueprintEditionV1` 有界降耗及 v1 有偿换槽拒绝 | 扩展 [RD03][r10] 与 [RD06][r11]：验证 `25+32=57` 步快车道运行与独立收尾双桶预算守恒、少签一方不提前放行、异议补锁升级 panel、`BlueprintEditionV1` 不触发第三次 invoke 及 `consideration_oc > 0` 拒绝 | 快车道激活/共签/交接回执、费用 hold 释放账单与两实例调用计数 | 目标设计未实现；不代签 v2 主链 OC 托管换槽或多人合作意愿实测 |
 
 ## 12. 决策、风险与复核触发
 
