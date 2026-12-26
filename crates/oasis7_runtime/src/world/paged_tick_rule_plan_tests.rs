@@ -12,8 +12,10 @@ use crate::{
         paid_rule_budget_scope::runtime_adapter::PaidRuleFailureKind,
     },
 };
+#[cfg(feature = "test_tier_full")]
+pub(in crate::world) use fixture::lock_rule_plan_heavy_test;
 pub(in crate::world) use fixture::{
-    MAX_OWNED, bootstrap_paged_owner, lock_rule_plan_heavy_test, raw_worker, with_installed_worker,
+    MAX_OWNED, bootstrap_paged_owner, raw_worker, with_installed_worker,
 };
 use fixture::{
     PowerLedgerDomain, RuleGuestKind, SubscriberMode, TwoGroupGovernedWorld,
