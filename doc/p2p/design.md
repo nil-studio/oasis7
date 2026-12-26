@@ -101,13 +101,13 @@ runtime/P2P拥有机制；ops拥有同窗口部署事实；QA拥有组合证据�
 
 ## 4. 边界与结构
 
-代码归属按消费者需要分层：`oasis7_cas` 拥有本地内容寻址存储、编码、pin、文件索引及其存储探针；`oasis7_formal_protocol` 拥有可离线验证的 formal 协议类型、签名、证明和信任锚算法，不依赖本地 CAS、压缩或端点服务；`oasis7_distfs_formal_storage`（`#10482`）承载正式存储、business pack 与 issuer 组合能力；`oasis7_distfs` 保留持久化协调、复制、端点、传输与恢复接线，并重导出同一份类型保持消费者兼容；`oasis7_node_network`（`#10594`）承载从 `oasis7_node` 抽出的 `network_bridge`、`libp2p_replication_network` 与 BFT v3 对等传输/私有交换子域。客户端证明消费者直接依赖纯协议库，纯 CAS 消费者直接依赖 CAS 库。
+代码归属按消费者需要分层：`oasis7_cas` 拥有本地内容寻址存储、编码、pin、文件索引及其存储探针；`oasis7_formal_protocol` 拥有可离线验证的 formal 协议类型、签名、证明和信任锚算法，不依赖本地 CAS、压缩或端点服务；`oasis7_distfs_formal_storage`（`#10482`）承载正式存储、business pack 与 issuer 组合能力；`oasis7_distfs` 保留持久化协调、复制、端点、传输与恢复接线，并重导出同一份类型保持消费者兼容；`oasis7_node_network`（`#10594`）承载从 `oasis7_node` 抽出的 `network_bridge`、`libp2p_replication_network` 与 BFT v3 对等传输/私有交换子域；`oasis7_node_replication`（`#10328`）承载复制协调与检查点存储；`oasis7_node_types`（`#10940`）承载节点/BFT v3 共享类型、成员校验与纯时钟/治理辅助函数。客户端证明消费者直接依赖纯协议库，纯 CAS 消费者直接依赖 CAS 库。
 
 共享、版本化的 BFT V2 validator-set、proposer schedule、QC 验证以及正式 target/handoff/execution commitment 属于 `oasis7_formal_bft` 的纯证明合同，供 engineering 与正式调用方复用；`oasis7_consensus` 保留共识状态机、签名 journal 和持久化，并在原 `tendermint_v2` 路径重导出同一份协议类型与验证器。
 
 客户端普通依赖闭包不得因此带入 CAS、World、Node 或执行后端。拆分不改变编码、hash domain、落盘路径、回退顺序或权威接纳规则；native 恢复证据仍由实际恢复校验产生，不能用公开的未校验构造器替代。
 
-net 拥有底层 transport/peer/DHT，`oasis7_node_network` 承载节点网络桥接、libp2p 复制网络与 BFT 对等传输；consensus 拥有 proposer/attestation/action-root；存储域由 cas/distfs_formal_storage/distfs 分担本地 CAS/challenge、正式存储与分布式 replication；node/chain-runtime 拥有 commit 后执行/恢复接线；proto 仅共享 wire；wasm_abi 是 manifest/runtime ABI 单一来源。公开服务只能供应 hash/proof 材料，不能投票或写 canonical。
+net 拥有底层 transport/peer/DHT，`oasis7_node_network` 承载节点网络桥接、libp2p 复制网络与 BFT 对等传输；consensus 拥有 proposer/attestation/action-root；存储域由 cas/distfs_formal_storage/distfs 分担本地 CAS/challenge、正式存储与分布式 replication；node/node_types/node_replication/chain-runtime/chain_node_ops 拥有 commit 后执行/恢复与节点生命周期接线；proto 仅共享 wire；wasm_abi 是 manifest/runtime ABI 单一来源。公开服务只能供应 hash/proof 材料，不能投票或写 canonical。
 
 ### 4.1 子层职责、历史边界与专题导航
 

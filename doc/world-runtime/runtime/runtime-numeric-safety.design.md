@@ -21,7 +21,7 @@
 | Node engine/recovery | `crates/oasis7_node/src/pos_state_store.rs` 及 PosNodeEngine 路径 | height/slot/gap/snapshot 后继值受检；不可表示的 snapshot 拒绝启动。 |
 | Replication | `crates/oasis7_node_replication/src/replication.rs` | writer position 返回 `Result`；local commit 构造透传错误。 |
 | Sequencer/lease | `crates/oasis7_consensus/src/sequencer_mainloop.rs`、`crates/oasis7_consensus_membership/src/lease.rs` | slot/height/term/expiry 先计算，成功后才更新权威状态。 |
-| Membership/clock | `membership_reconciliation.rs`、`membership_recovery/stores.rs`、`dht.rs`、`crates/oasis7_node_types/src/runtime_util.rs`、`crates/oasis7_node/src/runtime_util.rs`、`crates/oasis7_net_core/src/util.rs` | schedule expiry 在写前受检；Duration 窄化按接口选择失败或显式 clamp。net 时钟的边界与测试由下文 `numeric-clock-clamp` 条款维护。 |
+| Membership/clock | `membership_reconciliation.rs`、`membership_recovery/stores.rs`、`dht.rs`、`crates/oasis7_node_types/src/runtime_util.rs`（`crates/oasis7_node/src/runtime_util.rs` 仅重导出并保留 `lock_state`）、`crates/oasis7_net_core/src/util.rs` | schedule expiry 在写前受检；Duration 窄化按接口选择失败或显式 clamp。net 时钟的边界与测试由下文 `numeric-clock-clamp` 条款维护。 |
 | PoS ratio/required stake | `crates/oasis7_proto/src/distributed_pos.rs`、`crates/oasis7_consensus/src/pos.rs`、`crates/oasis7_node_replication/src/pos_validation.rs` | `> 1/2` 判定不通过可能溢出的乘法实现；required stake 以加宽计算和可失败窄化保持三层一致。 |
 | Membership retry/replay | `crates/oasis7_consensus_membership/src/membership_recovery/types.rs`、`mod.rs`、`replay.rs` | retry/backoff、调度/cooldown 与计数/容量后继值先受检；阈值/比率比较保持数学语义；失败不部分持久化。 |
 | Governance archive/audit | `membership_recovery/replay_archive.rs`、`replay_archive_tiered.rs`、`replay_audit.rs` | drill、retention、offload、rollback 与 alert window 的时间/计数异常在状态更新前显式失败。 |
