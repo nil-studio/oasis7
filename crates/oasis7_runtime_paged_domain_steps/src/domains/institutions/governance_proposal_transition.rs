@@ -5,13 +5,12 @@
 //! `Proposal`, allocate diagnostics, or install anything.
 
 use crate::{
-    GovernanceEvent, Proposal, ProposalDecision, ProposalId, ProposalStatus, World, WorldError,
-    WorldTime,
+    GovernanceEvent, Proposal, ProposalDecision, ProposalId, ProposalStatus, WorldError, WorldTime,
 };
 use oasis7_world_state::manifest::{Manifest, ManifestPatch};
 
 #[derive(Clone, Copy)]
-pub(crate) enum ProposalTransitionInput<'a> {
+pub enum ProposalTransitionInput<'a> {
     Proposed {
         proposal_id: ProposalId,
         author: &'a str,
@@ -45,10 +44,7 @@ pub(crate) enum ProposalTransitionInput<'a> {
 impl<'a> ProposalTransitionInput<'a> {
     /// Extracts the supported event fields only after the caller's work gate.
     /// A paid consumer should use this before looking up the proposal key.
-    pub(crate) fn from_event<E, F>(
-        event: &'a GovernanceEvent,
-        work: &mut F,
-    ) -> Result<Option<Self>, E>
+    pub fn from_event<E, F>(event: &'a GovernanceEvent, work: &mut F) -> Result<Option<Self>, E>
     where
         F: FnMut(ProposalTransitionWork<'a>) -> Result<(), E>,
     {
@@ -110,7 +106,7 @@ impl<'a> ProposalTransitionInput<'a> {
         })
     }
 
-    pub(crate) const fn proposal_id(self) -> ProposalId {
+    pub const fn proposal_id(self) -> ProposalId {
         match self {
             Self::Proposed { proposal_id, .. }
             | Self::ShadowReport { proposal_id, .. }
@@ -125,7 +121,7 @@ impl<'a> ProposalTransitionInput<'a> {
 /// Text-comparison callbacks receive the exact borrowed operands so a paid
 /// consumer can charge their real byte lengths before comparing them.
 #[derive(Clone, Copy)]
-pub(crate) enum ProposalTransitionWork<'a> {
+pub enum ProposalTransitionWork<'a> {
     InspectInput,
     ReadProposalPresence,
     ReadProposalFields,
@@ -138,7 +134,7 @@ pub(crate) enum ProposalTransitionWork<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ProposalStatusKind {
+pub enum ProposalStatusKind {
     Proposed,
     Shadowed,
     Approved,
@@ -147,7 +143,7 @@ pub(crate) enum ProposalStatusKind {
 }
 
 impl ProposalStatusKind {
-    pub(crate) const fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Proposed => "proposed",
             Self::Shadowed => "shadowed",
@@ -159,7 +155,7 @@ impl ProposalStatusKind {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum ProposalStatusView<'a> {
+pub enum ProposalStatusView<'a> {
     Proposed,
     Shadowed {
         manifest_hash: &'a str,
@@ -177,7 +173,7 @@ pub(crate) enum ProposalStatusView<'a> {
 }
 
 impl<'a> ProposalStatusView<'a> {
-    pub(crate) const fn kind(self) -> ProposalStatusKind {
+    pub const fn kind(self) -> ProposalStatusKind {
         match self {
             Self::Proposed => ProposalStatusKind::Proposed,
             Self::Shadowed { .. } => ProposalStatusKind::Shadowed,
@@ -228,23 +224,23 @@ impl<'a> ProposalStatusView<'a> {
 
 /// Exhaustive borrowed view of the current `Proposal` wire/state fields.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ProposalFields<'a> {
-    pub(crate) id: ProposalId,
-    pub(crate) author: &'a str,
-    pub(crate) base_manifest_hash: &'a str,
-    pub(crate) manifest: &'a Manifest,
-    pub(crate) patch: &'a Option<ManifestPatch>,
-    pub(crate) queued_at_tick: Option<WorldTime>,
-    pub(crate) not_before_tick: Option<WorldTime>,
-    pub(crate) activate_epoch: Option<u64>,
-    pub(crate) timelock_ticks: u64,
-    pub(crate) status: ProposalStatusView<'a>,
+pub struct ProposalFields<'a> {
+    pub id: ProposalId,
+    pub author: &'a str,
+    pub base_manifest_hash: &'a str,
+    pub manifest: &'a Manifest,
+    pub patch: &'a Option<ManifestPatch>,
+    pub queued_at_tick: Option<WorldTime>,
+    pub not_before_tick: Option<WorldTime>,
+    pub activate_epoch: Option<u64>,
+    pub timelock_ticks: u64,
+    pub status: ProposalStatusView<'a>,
 }
 
 impl ProposalFields<'_> {
     /// Materialization belongs to the ordinary Hot adapter. A paid consumer
     /// should build through its charged generated `ProposalParts` port.
-    pub(crate) fn into_hot_proposal(self) -> Proposal {
+    pub fn into_hot_proposal(self) -> Proposal {
         Proposal {
             id: self.id,
             author: self.author.to_owned(),
@@ -261,25 +257,25 @@ impl ProposalFields<'_> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ProposalAllocatorUpdate {
-    pub(crate) next_proposal_id: ProposalId,
-    pub(crate) next_proposal_id_era: u64,
+pub struct ProposalAllocatorUpdate {
+    pub next_proposal_id: ProposalId,
+    pub next_proposal_id_era: u64,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ProposalTransitionPlan<'a> {
-    pub(crate) fields: ProposalFields<'a>,
+pub struct ProposalTransitionPlan<'a> {
+    pub fields: ProposalFields<'a>,
     allocator_update: Option<ProposalAllocatorUpdate>,
 }
 
 impl ProposalTransitionPlan<'_> {
-    pub(crate) const fn allocator_update(self) -> Option<ProposalAllocatorUpdate> {
+    pub const fn allocator_update(self) -> Option<ProposalAllocatorUpdate> {
         self.allocator_update
     }
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum ProposalTransitionFailure<'a> {
+pub enum ProposalTransitionFailure<'a> {
     NotFound {
         proposal_id: ProposalId,
     },
@@ -301,7 +297,7 @@ pub(crate) enum ProposalTransitionFailure<'a> {
 }
 
 impl ProposalTransitionFailure<'_> {
-    pub(crate) fn into_hot_world_error(self) -> WorldError {
+    pub fn into_hot_world_error(self) -> WorldError {
         match self {
             Self::NotFound { proposal_id } => WorldError::ProposalNotFound { proposal_id },
             Self::InvalidState {
@@ -340,7 +336,7 @@ impl ProposalTransitionFailure<'_> {
 /// Plans one existing proposal reducer transition without cloning its graph.
 /// The outer error is meter/cancellation failure; the inner error is ordinary
 /// proposal business rejection, preserving the distinction for paid callers.
-pub(crate) fn plan_proposal_transition<'a, E, F>(
+pub fn plan_proposal_transition<'a, E, F>(
     input: ProposalTransitionInput<'a>,
     previous: Option<&'a Proposal>,
     next_proposal_id: ProposalId,
@@ -360,7 +356,10 @@ where
         } => {
             work(ProposalTransitionWork::PreviewProposalAllocator)?;
             let (allocated, preview_next_id, preview_next_era) =
-                World::preview_next_proposal_id(next_proposal_id, next_proposal_id_era);
+                crate::paged_errors::preview_rolling_sequence_id(
+                    next_proposal_id,
+                    next_proposal_id_era,
+                );
             let allocator_update = if allocated == proposal_id {
                 ProposalAllocatorUpdate {
                     next_proposal_id: preview_next_id,
@@ -552,6 +551,6 @@ fn fields_from_proposal(proposal: &Proposal) -> ProposalFields<'_> {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "governance_proposal_transition_tests.rs"]
 mod tests;

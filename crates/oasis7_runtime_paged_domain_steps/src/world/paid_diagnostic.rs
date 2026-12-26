@@ -40,7 +40,7 @@ impl Write for Fixed<'_> {
     }
 }
 
-pub(crate) fn measure(
+pub fn measure(
     args: fmt::Arguments<'_>,
     charge: impl FnMut(u64, usize) -> Result<(), PagedActionError>,
     label: &'static str,
@@ -60,7 +60,7 @@ pub(crate) fn measure(
     Ok(counter.length)
 }
 
-pub(crate) fn write(
+pub fn write(
     args: fmt::Arguments<'_>,
     length: usize,
     label: &'static str,
@@ -73,7 +73,7 @@ pub(crate) fn write(
     Ok(text)
 }
 
-pub(crate) fn prepare<C: FnMut() -> bool>(
+pub fn prepare<C: FnMut() -> bool>(
     args: fmt::Arguments<'_>,
     inline_bytes: usize,
     maximum: usize,

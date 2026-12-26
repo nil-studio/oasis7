@@ -95,7 +95,7 @@
   - `crates/oasis7_world_state_records/src/events.rs`
   - `crates/oasis7_world_state/src/state.rs`
   - `crates/oasis7_runtime/src/world/release_manifest.rs`
-  - `crates/oasis7_runtime/src/builtin_wasm_identity_manifest.rs`
+  - `crates/oasis7_runtime_paged_domain_steps/src/builtin_wasm_identity_manifest.rs`
   - `crates/oasis7_runtime/src/{m1,m4,m5}_builtin_wasm_artifact.rs`
   - `crates/oasis7_runtime_kernel/src/builtin_wasm_materializer.rs`
   - `crates/oasis7_wasm_materializer/src/builtin_identity_sync.rs`

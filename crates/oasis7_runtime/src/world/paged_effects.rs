@@ -9,41 +9,14 @@ use std::{fmt::Write as _, io::Write, mem::size_of};
 
 #[path = "paged_effects_receipt.rs"]
 mod receipt;
+pub use oasis7_runtime_paged_domain_steps::paged_errors::PagedEffectFailure;
+pub(super) use oasis7_runtime_paged_domain_steps::paged_errors::stage_error;
 pub(in crate::world::paged_actions) use receipt::validate_binding as validate_replayed_receipt_binding;
 pub(super) use receipt::{
     PreparedAuditBatch, PreparedAuditData, ReadyAuditBatch, ReceiptAllocations,
 };
 pub(super) use receipt::{ReadyMixedReceiptChanges, ReceiptFrameState};
 use receipt::{ReadyReceiptFrame, ReceiptIo};
-#[derive(Debug)]
-pub struct PagedEffectFailure(StageError);
-#[cfg(test)]
-impl PagedEffectFailure {
-    pub(in crate::world) fn world_error(&self) -> Option<&WorldError> {
-        match &self.0 {
-            StageError::World(error) | StageError::PaidWorld { error, .. } => Some(error),
-            _ => None,
-        }
-    }
-}
-impl std::fmt::Display for PagedEffectFailure {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(&self.0, f)
-    }
-}
-impl std::error::Error for PagedEffectFailure {}
-
-pub(super) fn stage_error(error: StageError) -> PagedActionError {
-    match error {
-        StageError::Worker(error) => PagedActionError::Worker(error),
-        error => PagedActionError::Effects(PagedEffectFailure(error)),
-    }
-}
-impl From<StageError> for PagedActionError {
-    fn from(error: StageError) -> Self {
-        stage_error(error)
-    }
-}
 pub enum PagedEffectRequest<'a> {
     Emit {
         kind: &'a str,

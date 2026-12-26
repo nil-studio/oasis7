@@ -12,7 +12,7 @@ use oasis7_wasm_abi::ModuleOutput;
 
 /// Validate that the product module output carries no side-effect intents and
 /// decode its single `ProductValidationDecision` emit.
-pub(crate) fn decode_product_validation_decision(
+pub fn decode_product_validation_decision(
     output: &ModuleOutput,
 ) -> Result<ProductValidationDecision, String> {
     if !output.effects.is_empty() {
@@ -29,7 +29,7 @@ pub(crate) fn decode_product_validation_decision(
 ///   note in order prefixed with `"product module denied: "`.
 /// - When `decision.accepted`, resolves into `Action::ValidateProduct` preserving
 ///   original `requester_agent_id`, `module_id`, `stack`, and `decision`.
-pub(crate) fn interpret_product_validation_decision(
+pub fn interpret_product_validation_decision(
     requester_agent_id: &str,
     module_id: &str,
     stack: &MaterialStack,
@@ -56,7 +56,7 @@ pub(crate) fn interpret_product_validation_decision(
 }
 
 /// Decode and interpret a `ModuleOutput` for `Action::ValidateProductWithModule`.
-pub(crate) fn resolve_product_validation_output(
+pub fn resolve_product_validation_output(
     requester_agent_id: &str,
     module_id: &str,
     stack: &MaterialStack,

@@ -1,9 +1,7 @@
 //! One provisional effect event prefix; no World or durable permission escapes.
 use super::World;
 use crate::{CausedBy, TickConsensusRecord, WorldError, WorldEvent, WorldEventBody};
-use oasis7_proto::memory_budget::{
-    MemoryBudget, MemoryClass, MemoryLimitExceeded, MemoryReservation, ReservedValue,
-};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use std::mem::size_of;
 
@@ -18,58 +16,8 @@ mod memory;
 #[path = "effect_event_replay.rs"]
 pub(super) mod replay;
 
-#[derive(Debug)]
-pub(crate) enum StageError {
-    Invalid(&'static str),
-    Memory(MemoryLimitExceeded),
-    Control(ControlPageError),
-    World(WorldError),
-    PaidWorld {
-        error: WorldError,
-        _fee: MemoryReservation,
-    },
-    Signer(crate::signer::ReceiptAdmissionError),
-    Worker(crate::world::capability_authorization_command_stage::PaidCommandWorkerFailure),
-}
-impl std::fmt::Display for StageError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Invalid(message) => f.write_str(message),
-            Self::Memory(error) => std::fmt::Display::fmt(error, f),
-            Self::Control(error) => std::fmt::Display::fmt(error, f),
-            Self::World(error) | Self::PaidWorld { error, .. } => write!(f, "{error:?}"),
-            Self::Signer(error) => std::fmt::Display::fmt(error, f),
-            Self::Worker(error) => write!(f, "{error:?}"),
-        }
-    }
-}
-
-pub(crate) fn paid_world_error(
-    error: WorldError,
-    fee: MemoryReservation,
-) -> super::paged_actions::PagedActionError {
-    StageError::PaidWorld { error, _fee: fee }.into()
-}
-impl From<MemoryLimitExceeded> for StageError {
-    fn from(e: MemoryLimitExceeded) -> Self {
-        Self::Memory(e)
-    }
-}
-impl From<ControlPageError> for StageError {
-    fn from(e: ControlPageError) -> Self {
-        Self::Control(e)
-    }
-}
-impl From<WorldError> for StageError {
-    fn from(e: WorldError) -> Self {
-        Self::World(e)
-    }
-}
-impl From<crate::signer::ReceiptAdmissionError> for StageError {
-    fn from(e: crate::signer::ReceiptAdmissionError) -> Self {
-        Self::Signer(e)
-    }
-}
+#[allow(unused_imports)]
+pub(crate) use oasis7_runtime_paged_domain_steps::paged_errors::{StageError, paid_world_error};
 type StageResult<T> = Result<T, StageError>;
 fn add(a: usize, b: usize) -> StageResult<usize> {
     a.checked_add(b)

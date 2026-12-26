@@ -17,19 +17,7 @@ use oasis7_wasm_executor::bounded_worker::{
 use oasis7_world_state::control_page_cbor::ControlPageError;
 use std::mem::size_of;
 
-#[derive(Debug)]
-pub struct PaidRuleWorkerFailure {
-    failure: RegexWorkerErrorV2<MemoryReservation>,
-    _fee: MemoryReservation,
-}
-impl PaidRuleWorkerFailure {
-    pub fn failure(&self) -> &RegexWorkerErrorV2<MemoryReservation> {
-        &self.failure
-    }
-    pub(in crate::world) fn reserved_owned_bytes(&self) -> usize {
-        self._fee.bytes()
-    }
-}
+pub use oasis7_runtime_paged_domain_steps::paged_errors::PaidRuleWorkerFailure;
 
 pub(in crate::world) enum PaidRegexOutcome {
     Values(RegexResultsV1<MemoryReservation>),
@@ -157,10 +145,10 @@ where
             let _ = control.with_control::<()>(|_, _, _, _| {
                 Err(ControlPageError::Invalid("Rule regex provider failed"))
             });
-            Err(PagedActionError::RuleWorker(PaidRuleWorkerFailure {
+            Err(PagedActionError::RuleWorker(PaidRuleWorkerFailure::new(
                 failure,
-                _fee: failure_fee,
-            }))
+                failure_fee,
+            )))
         }
     }
 }

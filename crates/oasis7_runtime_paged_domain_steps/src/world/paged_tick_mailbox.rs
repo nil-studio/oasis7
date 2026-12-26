@@ -38,7 +38,7 @@ fn capacity(required: usize) -> Result<usize> {
 
 /// Every dynamic allocation has one distinct backing charge. Values precede
 /// graph fees, and both buffers precede their backing charges on drop.
-pub(super) struct MailboxDelta {
+pub struct MailboxDelta {
     values: VecDeque<DomainEvent>,
     graph_fees: Vec<MemoryReservation>,
     event_backing: MemoryReservation,
@@ -46,7 +46,7 @@ pub(super) struct MailboxDelta {
     _holder: MemoryReservation,
 }
 impl MailboxDelta {
-    pub(super) fn new<C: FnMut() -> bool>(
+    pub fn new<C: FnMut() -> bool>(
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self> {
@@ -63,10 +63,7 @@ impl MailboxDelta {
             _holder: holder,
         })
     }
-    pub(super) fn pay_drop<C: FnMut() -> bool>(
-        &self,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<()> {
+    pub fn pay_drop<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<()> {
         self.check(ctx)?;
         ctx.charge_work(amount(add(self.values.len(), 1)?)?, 0)?;
         for value in &self.values {
@@ -74,8 +71,11 @@ impl MailboxDelta {
         }
         Ok(())
     }
-    pub(super) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.values.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
     }
     fn check<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<()> {
         ctx.qualify_owned_control_allocations()?;
@@ -139,7 +139,7 @@ impl MailboxDelta {
         Ok(Some((replacement, fee)))
     }
 
-    pub(super) fn prepare_append<C: FnMut() -> bool>(
+    pub fn prepare_append<C: FnMut() -> bool>(
         &self,
         source: &DomainEvent,
         maximum: usize,
@@ -160,14 +160,14 @@ impl MailboxDelta {
     }
 }
 
-pub(super) struct PreparedMailboxAppend {
+pub struct PreparedMailboxAppend {
     events: Option<(VecDeque<DomainEvent>, MemoryReservation)>,
     ledger: Option<(Vec<MemoryReservation>, MemoryReservation)>,
     event: PreparedTickMailboxEvent,
 }
 
 impl PreparedMailboxAppend {
-    pub(super) fn apply(self, target: &mut MailboxDelta) {
+    pub fn apply(self, target: &mut MailboxDelta) {
         if let Some((mut replacement, fee)) = self.events {
             replacement.append(&mut target.values);
             drop(std::mem::replace(&mut target.values, replacement));
@@ -195,22 +195,19 @@ type MailboxProjectionParts<'a> = (
     (&'a [DomainEvent], &'a [DomainEvent]),
 );
 
-pub(in crate::world) struct MailboxRead<'a> {
+pub struct MailboxRead<'a> {
     base: &'a VecDeque<DomainEvent>,
     delta: Option<&'a MailboxDelta>,
 }
 impl<'a> MailboxRead<'a> {
-    pub(super) fn new(base: &'a VecDeque<DomainEvent>, delta: Option<&'a MailboxDelta>) -> Self {
+    pub fn new(base: &'a VecDeque<DomainEvent>, delta: Option<&'a MailboxDelta>) -> Self {
         Self { base, delta }
     }
-    pub(in crate::world) fn len<C: FnMut() -> bool>(
-        &self,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<usize> {
+    pub fn len<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<usize> {
         ctx.charge_work(1, 0)?;
         add(self.base.len(), self.delta.map_or(0, MailboxDelta::len))
     }
-    pub(in crate::world) fn get<C: FnMut() -> bool>(
+    pub fn get<C: FnMut() -> bool>(
         &self,
         ordinal: usize,
         ctx: &mut ControlPageContext<'_, C>,
@@ -223,7 +220,7 @@ impl<'a> MailboxRead<'a> {
             .delta
             .and_then(|delta| delta.values.get(ordinal - self.base.len())))
     }
-    pub(super) fn projection_parts<C: FnMut() -> bool>(
+    pub fn projection_parts<C: FnMut() -> bool>(
         &self,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<MailboxProjectionParts<'a>> {
@@ -237,7 +234,7 @@ impl<'a> MailboxRead<'a> {
                 .map_or((&[][..], &[][..]), |delta| delta.values.as_slices()),
         ))
     }
-    pub(super) fn cursor(&self) -> MailboxCursor<'a> {
+    pub fn cursor(&self) -> MailboxCursor<'a> {
         MailboxCursor {
             view: Self {
                 base: self.base,
@@ -247,12 +244,12 @@ impl<'a> MailboxRead<'a> {
         }
     }
 }
-pub(super) struct MailboxCursor<'a> {
+pub struct MailboxCursor<'a> {
     view: MailboxRead<'a>,
     next: usize,
 }
 impl<'a> MailboxCursor<'a> {
-    pub(super) fn next<C: FnMut() -> bool>(
+    pub fn next<C: FnMut() -> bool>(
         &mut self,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<&'a DomainEvent>> {
@@ -264,7 +261,7 @@ impl<'a> MailboxCursor<'a> {
     }
 }
 impl MailboxDelta {
-    pub(super) fn prepare_handoff(
+    pub fn prepare_handoff(
         mut self,
         prefix: usize,
         prior: usize,

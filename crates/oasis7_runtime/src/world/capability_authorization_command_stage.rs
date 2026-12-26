@@ -45,6 +45,7 @@ mod indexed_visual;
 #[allow(dead_code)]
 #[path = "capability_authorization_module_raw.rs"]
 pub(in crate::world) mod module_raw;
+#[allow(unused_imports)]
 pub use indexed_sandbox::PaidCommandWorkerFailure;
 pub(in crate::world) use indexed_sandbox::raw::PaidRawModuleFailure;
 #[cfg(all(test, feature = "test_tier_full"))]

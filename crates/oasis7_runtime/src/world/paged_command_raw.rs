@@ -8,8 +8,7 @@ use oasis7_wasm_abi::{
     module_raw_output::{ModuleRawOutputSinkV1, validate_module_output_limits_v1},
 };
 use oasis7_wasm_executor::bounded_worker::{
-    BoundedWorkerSandboxV1, WorkerExecutableV1, WorkerExecutionErrorV1, WorkerHostFailureV1,
-    WorkerLimitsV1,
+    BoundedWorkerSandboxV1, WorkerExecutableV1, WorkerExecutionErrorV1, WorkerLimitsV1,
 };
 use oasis7_world_state::control_page_cbor::PaidModuleOutput;
 use std::sync::atomic::AtomicBool;
@@ -102,17 +101,7 @@ enum RawConsumer {
     Ordinary,
 }
 
-/// The genuine worker Host category remains typed and owns its diagnostic fee.
-#[derive(Debug)]
-pub struct PaidCommandWorkerFailure {
-    failure: WorkerHostFailureV1,
-    _fee: MemoryReservation,
-}
-impl PaidCommandWorkerFailure {
-    pub fn failure(&self) -> &WorkerHostFailureV1 {
-        &self.failure
-    }
-}
+pub use oasis7_runtime_paged_domain_steps::paged_errors::PaidCommandWorkerFailure;
 struct InvocationAllocator<'b, 'a, 'tx, 'ctx, R: MerkleNodeReader, W, C> {
     control: &'b IndexedCommandControl<'a, 'tx, 'ctx, R, W, C>,
 }
@@ -400,12 +389,9 @@ fn run_raw<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut()
         return Err(WorldError::JournalMismatch.into());
     }
     match result {
-        Err(WorkerExecutionErrorV1::Host(failure)) => {
-            Err(StageError::Worker(PaidCommandWorkerFailure {
-                failure,
-                _fee: failure_fee,
-            }))
-        }
+        Err(WorkerExecutionErrorV1::Host(failure)) => Err(StageError::Worker(
+            PaidCommandWorkerFailure::new(failure, failure_fee),
+        )),
         Err(WorkerExecutionErrorV1::Vm(failure)) => {
             if sink.entered {
                 return Err(StageError::Invalid("VM failure after command raw output"));

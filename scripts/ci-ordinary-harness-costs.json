@@ -911,6 +911,15 @@
         "elapsed_ms": 6000
       },
       {
+        "package": "oasis7_runtime_paged_domain_steps",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime_paged_domain_steps",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 6000
+      },
+      {
         "package": "oasis7_runtime_paged_plan",
         "target_kind": "lib",
         "target_name": "oasis7_runtime_paged_plan",

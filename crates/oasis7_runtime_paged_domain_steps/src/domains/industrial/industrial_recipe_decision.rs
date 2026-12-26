@@ -15,9 +15,7 @@ use oasis7_wasm_abi::ModuleOutput;
 
 /// Validate that the recipe module output carries no side-effect intents and
 /// decode its single `RecipeExecutionPlan` emit.
-pub(crate) fn decode_recipe_execution_plan(
-    output: &ModuleOutput,
-) -> Result<RecipeExecutionPlan, String> {
+pub fn decode_recipe_execution_plan(output: &ModuleOutput) -> Result<RecipeExecutionPlan, String> {
     if !output.effects.is_empty() {
         return Err("recipe module output must not contain effects".to_string());
     }
@@ -34,7 +32,7 @@ pub(crate) fn decode_recipe_execution_plan(
 /// 3. Otherwise -> `Resolved(Action::ScheduleRecipe)` with empty
 ///    `logistics_route_ids` and `logistics_path_ids` (distinct from direct
 ///    `Action::ScheduleRecipe` submissions which retain caller logistics).
-pub(crate) fn interpret_recipe_execution_plan(
+pub fn interpret_recipe_execution_plan(
     requester_agent_id: &str,
     factory_id: &str,
     recipe_id: &str,
@@ -65,7 +63,7 @@ pub(crate) fn interpret_recipe_execution_plan(
 }
 
 /// Decode and interpret a `ModuleOutput` for `Action::ScheduleRecipeWithModule`.
-pub(crate) fn resolve_recipe_execution_output(
+pub fn resolve_recipe_execution_output(
     requester_agent_id: &str,
     factory_id: &str,
     recipe_id: &str,

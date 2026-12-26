@@ -14,31 +14,11 @@ use super::transition::{
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct NextTickClock;
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct TickClockDelta {
-    next_tick: u64,
-}
-
-impl TickClockDelta {
-    pub(in crate::world) fn unchanged(now: u64) -> Self {
-        Self { next_tick: now }
-    }
-    /// The ordinary step's existing clock rule, shared by both execution
-    /// backends. This value alone conveys no parent or execution qualification.
-    pub(in crate::world) fn ordinary_after(before: u64) -> Self {
-        Self {
-            next_tick: before.saturating_add(1),
-        }
-    }
-
-    pub(in crate::world) fn time(self) -> u64 {
-        self.next_tick
-    }
-}
+pub(crate) use oasis7_runtime_paged_domain_steps::paged_errors::TickClockDelta;
 
 impl SubsystemDelta for TickClockDelta {
     fn apply_infallible(self, ctx: &mut RootInstallContext<'_>) {
-        ctx.state_mut().time = self.next_tick;
+        ctx.state_mut().time = self.time();
     }
 }
 
