@@ -334,6 +334,10 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；O7-REQ-be254f99-9b66-4
 
 本政策的正式来源、完整预算与生效证据按领域合同实施；[处置验收手册](../../testing/manual/agent-economic-disposition-acceptance.manual.md)分别验证正常转让、五门槛单变量失败、资金/期间/责任原账、已存在 Agent 退休报废、控制与私有历史、并发及原结果恢复。设计与静态账例不代表这些操作已实现、已运行或获准公开使用。
 
+#### 2.5.4 流动 OC 非氪金协作托管与受限启动金硬隔离（目标设计，当前实现状态：未实现）
+
+当后续受治理模块开放[非氪金 `OC` 协作托管白名单](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-coordination-whitelist)（结果悬赏 `OutcomeBountyEscrowV1`、风暴互助准备金 `StormMutualAidEscrowV1` 与零特权公共设施/编年史冠名赞助 `CommemorativeSponsorshipV1`）时，资金与资格边界严格服从两条硬隔离：（1）**受限启动金零外溢**：`restricted_starter_claim_balance` 永久锁死在 `slot-1 claim + slot-1 upkeep` 窄用途内，严禁充当任一协作托管本金、悬赏押金或冠名赞助（必须在准入前以 `restricted_balance_not_eligible_for_escrow` 拒绝，防止通过自发悬赏或互助池把受限补贴洗成 `liquid OC`）；（2）**流动收益不抵扣扩槽实绩**：玩家通过真实履约赚取的 `liquid OC`（`u128 / decimals=9`）可用于支付合法的 `activation fee / claim bond / upkeep` 或机体转让对价，但绝不替代 `slot-2/3` 所需的 `agent_acquisition` 实质工业净履约门槛、工业船体制造前置或 `NFR-AGC-6` 槽位上限。
+
 ## 3. AI System Requirements (If Applicable)
 - Tool Requirements: 不适用（本专题不新增 AI 模型能力，仅涉及 gameplay 规则、账本 bucket 与状态机）。
 - Evaluation Strategy: 不适用。
@@ -463,6 +467,7 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；O7-REQ-be254f99-9b66-4
 | DEC-AGC-019 | 将默认 Agent 控制列表限定为当前账号绑定或当前玩家绑定待同步 Agent；其他账号已绑定 Agent 与未绑定 Agent 默认不展示在控制列表中 | 把世界里第一个 Agent 继续当作当前账号的 implicit primary Agent；或把其他账号/未绑定 Agent 混进“我的 Agent”列表再用 badge 解释；或把 `player_id` 直接等同于 `claim_owner_id` | 换账号后的第一屏应服务“我的下一步”，不是调试 shared-world 全量实体。隐藏其他账号与未绑定 Agent 可以避免 ownership 误读；共享世界活动感后续应通过地图实体、世界事件或只读 world layer 呈现，不能借 Agent 控制列表补。 |
 | DEC-AGC-020 | 将首个 `slot-1` claim 从“成本确认”提升为“候选 agent 路线选择”，在 canonical quote 中加入候选差异理由 | 只展示费用、余额、cap、cooldown，让玩家先付出承诺成本再自己猜 agent 用途 | 2026-07-08 gameplay slice 指出首个 claim 是玩家第一次带成本的重大承诺；缺少候选差异会削弱路线判断、角色代入和早期 ownership。 |
 | DEC-AGC-021 | 将 claim quote 从“能否支付 upfront”扩展为“能否持续持有”的 runway 判断 | 只展示 activation fee、bond、upkeep 与 grace/cooldown 倒计时 | upkeep 是持续占有成本；玩家需要在确认前知道当前余额还能撑几轮，以及是否应该先补资金、等待或降低扩张节奏。 |
+| DEC-AGC-022 | 开放流动 `liquid OC` 非氪金协作托管白名单时，保持 `restricted` 启动金严禁入池、悬赏/冠名 `OC` 流水严禁折算 `reputation_tier` 扩槽资格（目标设计，未实现） | 允许 `restricted` 支付公共互助池；或允许高额 `OC` 悬赏直接解锁 `slot-2/3` 资格 | 前者会打开受限补贴洗钱套现通道，后者会让高资产账号绕过工业履约直接买满舰队槽位，违背 `GRI-C04/C08` 非氪金隔离。 |
 
 ### 6.1 首聊价值预览的独立验收
 

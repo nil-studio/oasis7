@@ -65,6 +65,7 @@
   - 不构建资源美术资产（图标/模型）分发管线。
   - 不改动既有 `wasm-1` ABI 版本。
   - 不提供同 ID profile patch、完整授权到期/替代框架、既有能力受控退出或任意经济消费冻结。
+  - 不借制成品 `ModuleReleaseSubmit`（`ProductProfileV1 / RecipeProfileV1 / FactoryProfileV1`）旁路激活 `SC-32` 社会制度试点（详见 [SC-32 和平共建制度样板串行目录](../runtime/sc32-institution-wasm-vertical-exemplar.design.md#sc32-peacetime-institution-catalog)）：制成品发布管线与 `inst.storm_insurance_pool.v1`、`inst.corridor_dividend_charter.v1`、`inst.sector_megaproject_syndicate.v1` 三大和平制度模块严格分轨；后者必须先通过 `SC-32` 受治理唯一试点排他门（`pilot_exclusivity_violation` 守卫），且星区巨构银团里程碑若引用自定义公共设施型号，只能绑定已按本合同 `Shadow -> required_roles Approve -> Apply`（含生产 `ed25519` 签名与 `AC-6` 禁同 ID 覆盖）正式落账的 `FactoryProfileV1`，严禁在众筹结算时动态免审注入新工厂/配方 profile。
 
 ## 3. AI System Requirements (If Applicable)
 - Tool Requirements: 不适用。
@@ -124,6 +125,7 @@
 | DEC-PPE-002 | 新增 `FactoryProfileV1` 作为治理数据 | 仅复用 `FactoryModuleSpec` | 需要独立治理版本与回放追踪。 |
 | DEC-PPE-003 | 继续使用 `required_roles` 多角色审批 | 自动审批 | 保持安全边界与治理审计要求。 |
 | DEC-PPE-004 | profile 发布禁止覆盖既有 ID（Shadow/Apply 双重拒绝） | 允许同 ID 覆盖（仅差异拒绝或幂等放行） | 防止隐式覆盖导致回放歧义与治理绕过，拒绝策略更可审计。 |
+| DEC-PPE-005 | 制成品 Profile 发布闭环与 `SC-32` 和平共建制度 WASM 样板保持严格双轨正交，巨构制度只能引用已 `Applied` 的 `FactoryProfileV1`（目标设计，未实现） | 允许玩家在提交 `ModuleReleaseSubmit` 时一并开启自建保险池/分红宪章/巨构银团制度权限 | 制成品数值准入（`Product/Recipe/Factory`）与多主体托管分账制度（`SC-32` 单试点串行纪律）风险域完全不同，双轨正交可防止借物品发布绕过唯一试点排他门与 `KernelEscrowAdapter` 守恒审计。 |
 
 ### 产品授权与验收来源
 - 产品承诺由 [`受治理的区域能力与扩展`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md) §2.1/§2.2、REQ-WR-GR-002/003 与 AC-WR-GR-002/003 提供；本合同只细化玩家发布实体的专业执行边界。

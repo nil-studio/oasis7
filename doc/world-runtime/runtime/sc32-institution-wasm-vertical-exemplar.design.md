@@ -43,6 +43,7 @@ Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3, O7-REQ-f081f96d-f95a-45
 | [SC32-budgetcommit][r4]；Trace refs: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a | 全适用入口的 `preview`、`stale`、`deny`、`no_effect` 零扣费；accepted 效果、预算扣减与 receipt 同根单次原子结算；重试/重连/恢复/回放不双扣且不发 replay credit | [全入口免费门与单根原子单次结算][r15] | `TrustedCommandStage` / `ExecutionTransaction`、`CapabilityBudgetAccount` | 外部系统物理端到端送达仍走提交后 Outbox 至少一次投递加幂等键 |
 | [REQ-DWE-001][r5]；Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607 | 同构件不同 `instance_id` 并行执行不串写，命令目录、授权、状态读写、事件与回执统一绑定 `(world_id, module_id, instance_id)` 及受治理版本摘要，缺证或越界原子零效果拒绝 | [双实例精确寻址与确定性准入][r13] | `oasis7_wasm_abi` 目标信封、P2P 排序输入与验证者确定性重执行 | 单机 fixture root 一致不代签多验证者 BFT 全链路组合证据 |
 | [REQ-DCS-002][r6]；Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4 | 提交后外部效果经 `(world_id, execution_receipt_id, effect_id)` 持久 Outbox 去重、同键异载荷 `effect_id_conflict` fail-closed、回放不重发，持久 `StatusUnknown` 遵守 G1 代际围栏核对原件 | [提交后 Durable Outbox 与代际恢复][r16] | `oasis7_cas` / G1 代际提交判定、P2P 跨节点状态同步 | 本地 Outbox 恢复与回放测试不代签跨验证人切换组合验收 |
+| [SC32-pilot][r2]；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a | 在 `P3-1..P3-4` 收口且严守单试点串行排他门（`pilot_exclusivity_violation`）与 `War=Defer` 前提下，定义风暴互助保险池、走廊通行分红宪章与星区减灾/共享精炼巨构银团三大和平共建制度样板 | [和平共建制度样板串行目录](#sc32-peacetime-institution-catalog) | 受治理激活提案、`KernelEscrowAdapter`、`SparseTableSchemaV1` 与 `DurableEffectOutboxRecordV1` | 目标设计未实现；绝不并发绕过唯一试点门，不新增 `WorldState` 顶层字段 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -236,6 +237,17 @@ Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3, O7-REQ-f081f96d-f95a-45
 
 > **熔断与后续批量迁移门禁**：只有在 `P3-1`～`P3-4` 全部合入、`institution-migration-v1` 报告达标且治理批准唯一试点 activation boundary 后，才允许按同一模板（先 `Dark`/`Adapter` 落位，再以 `<= 600` LOC 独立 `Cutover` 切换受治理入口）分批冻结并排空被选中制度的旧写入路径；在那之前，严禁在 `domains/institutions/` 中启动面向 44 个存量制度文件的无锚点大搬迁。
 
+<a id="sc32-peacetime-institution-catalog"></a>
+### 10.3 P3-4 收口后的三大和平共建 WASM 制度样板串行目录（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3; O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a。承接 [SC32-institution][r1] 与 [SC32-pilot][r2]：为填补 `War=Defer` 和平期第 14 天至第 30+ 天的多人协作终局空白，同时绝对服从 §5.1 第 4 项**单试点串行排他纪律**（任何未获治理单独激活或试图越过唯一试点排他门的并发激活一律以 `pilot_not_activated / pilot_exclusivity_violation` 零副作用拒绝），在 `P3-1..P3-4` 基础设施与首发唯一 `Compatibility keep` 试点治理边界验证收口后（不改变 `EconomicContract` / `Alliance` 双候选互斥门，也不并发激活两类存量 `Compatibility keep` 制度），后续面向玩家的和平共建扩展模块按以下串行目录逐个独立提案准入与验收（前一样板未完成受治理上线与对账前不并发准入下一模板），且全部零新增 `WorldState` 顶层字段、100% 复用 `SparseTableSchemaV1` + 层二 `KernelEscrowAdapter` + `DurableEffectOutboxRecordV1`：
+
+| 串行序位与命名空间 | 和平期终局协作场景 | 层三 WASM 状态与命令（`<= 4 KiB` 信封） | 层二 `KernelEscrowAdapter` 守恒与防滥用红线 |
+| --- | --- | --- | --- |
+| **样板 ①：风暴互助保险池**（`inst.storm_insurance_pool.v1`） | 多玩家在 `CrisisInstanceV2` 空间风暴前共建区域备件/`liquid OC` 互助池，对冲逆行保供折旧风险 | 命令：`open_pool`、`contribute_reserve`、`claim_verified_storm_loss`、`close_and_refund`；状态：池纪元、受保区域、出资份额与已消费损失回执根 | 仅消费同窗口真实风暴战损/紧急信标权威回执（单回执谱系全局至多理赔 1 次）；理赔总额超池时按 `floor` 同比清分 + 稳定余数序，零赤字增发；到期未用余额原路退回，`restricted` 启动金禁入 |
+| **样板 ②：走廊通行分红宪章**（`inst.corridor_dividend_charter.v1`） | 多方合资建设/补给公共 `MicroDepot` 与跨碎块接力走廊，按实收自愿服务费自动透明分账 | 命令：`register_charter`、`pledge_corridor_stock`、`distribute_checkpoint_dividend`、`retire_charter`；状态：固定 `bps` 权益表（总和恒为 `10000`）、检查点待分账水位 | 分红仅来源于自愿选用该托管走廊/微仓服务产生并已锁入 `escrow_holds` 的实收资源或 `liquid OC`（基础份额 `floor(pool * bps_i / 10000)`，整除余数最小单位按 `(remainder_desc, subject_id_asc)` 确定性逐一分配，确保 `sum(distributed_i) == pool` 零尘埃丢失守恒）；**严禁封锁公共坐标自由通行或向未使用该设施的路过机体强征过路费** |
+| **样板 ③：星区减灾护盾/共享精炼巨构银团**（`inst.sector_megaproject_syndicate.v1`） | 全星区玩家/组织分阶段众筹高成本公共减灾信标阵列或重型共享精炼枢纽，形成和平软赛季高潮 | 命令：`propose_megaproject`、`commit_milestone_lot`、`verify_milestone_cut`、`abort_and_release`；状态：`M1..Mk` 阶段物料/`Data`/`Electricity` 托管进度、截止 Tick 与共建者铭牌表 | 每阶段物理物料与能源足额锁入 `escrow_holds` 后方可推进里程碑；任一阶段逾 `T_deadline` 未达标则未消耗托管物 `100%` 原路 `Release` 退回原出资方；建成仅激活已获治理准入的公共设施实例与只读共建铭牌，不授予私人垄断否决权或治理票权放大 |
+
 ## 11. 验证设计与可追溯性
 
 以下验证场景定义 `P3-1`～`P3-4` 实施时的确定性验收矩阵（当前状态均为 `target`，在代码切片落地前不代表测试目标符号已存在于工作区；分层遵循 [`testing` PRD](../../testing/prd.md#testing-sc-1) 与 [`testing-manual.md`][r7]）：
@@ -262,6 +274,7 @@ Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3, O7-REQ-f081f96d-f95a-45
 | [SC32-budgetcommit][r4]；Trace refs: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a | [全入口免费门与单根原子单次结算][r15] | 全正式入口 `preview/stale/deny/no_effect` 零扣费；accepted 效果、预算扣减、托管交割与 receipt 同根恰好结算一次，重试/回放零双扣零赠予 | [系统测试手册][r7]；按 `SC32-VERIFY-003` 在 `test_tier_required` + `test_tier_full` 覆盖双入口免费门、prepare 故障注入、并发重试与日志回放 | 失败路径零账本变化快照、唯一 `InstitutionExecutionReceiptV1` 与回放前后预算/资源精确对账 | 外部异构系统物理端到端执行不在单机事务边界内承诺物理 exactly-once |
 | [REQ-DWE-001][r5]；Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607 | [双实例精确寻址与确定性准入][r13] | 同 artifact 双实例命令、目录、状态与回执以 `(world_id, module_id, instance_id)` 完全隔离，缺证或错实例在沙箱前原子拒绝 | [系统测试手册][r7]；按 `SC32-VERIFY-001` 在 `test_tier_required` + `test_tier_full` 运行双实例交叉命令、错实例令牌负例与确定性重放 | 双实例稀疏状态树根、错实例拒绝码与重执行 `state_root` 等价证明 | 单节点确定性测试不代签 Stage S2 多验证人 BFT 联调证据 |
 | [REQ-DCS-002][r6]；Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4 | [提交后 Durable Outbox 与代际恢复][r16] | `(world_id, execution_receipt_id, effect_id)` 同键去重、异载荷 `effect_id_conflict` 熔断、崩溃恢复重投未确认项、回放零重发且 `StatusUnknown` 严守 G1 围栏 | [系统测试手册][r7]；按 `SC32-VERIFY-004` 在 `test_tier_full` 注入同键重投、篡改冲突、崩溃重启、日志后缀回放与 G1 `StatusUnknown` 故障窗 | Outbox 账本快照、`effect_id_conflict` 拒绝审计、重启/回放投递计数与 G1 恢复原件记录 | 本地崩溃恢复夹具不代签跨节点网络分区与验证人切换验收 |
+| [SC32-pilot][r2]；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a | [和平共建制度样板串行目录](#sc32-peacetime-institution-catalog) | 三大和平制度样板严守 `P3-1..P3-4` 前置与单试点串行排他门，托管理赔/分红/巨构退回逐币种与逐物料 100% 守恒且不封锁公共自由通行 | 扩展 [受治理扩展生命周期手册][r8]（`GEL-M01/M05/M06`）与 [系统测试手册][r7]：在 `P3-4` 收口后依次校验并发激活 `pilot_exclusivity_violation`、超池 `floor` 理赔、分红余数守恒与巨构逾期原路退回；未执行 | 样板守恒对账单、排他门拒绝回执与快照回放 `state_root` 一致性记录 | 目标设计未实现；不在 `P3-4` 与治理激活批准前提前开放线上入口 |
 
 ## 12. 决策、长期风险与未决问题
 

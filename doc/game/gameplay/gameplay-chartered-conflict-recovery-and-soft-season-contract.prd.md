@@ -117,6 +117,14 @@ Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339；[CC-005](../../product
 
 同一主体可选择不参加下一窗口而继续独立生产、取回和恢复；旧成果与历史保持可读。世界 identity、因果时间线、Agent 身份、个人 credential、可转移价值和未结义务不重置、不换世界、不由管理员选择性没收。规则变化只对新窗口/新明确接受的承诺适用，不能追溯降低旧成本、改结果来源或抹除旧失败。
 
+<a id="peacetime-chapter-endgame-policy"></a>
+### 7.1 War=Defer 和平篇章全星区共同挑战与零清档结章政策（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168; O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339。承接产品层[和平期软赛季共同建设篇章](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#peacetime-soft-season-chapters)：在 `War=Defer` 期间，软赛季以零战斗的**和平篇章（`PeacetimeChapterWindowV1`）**组织跨周终局目标：
+
+1. **三类可核公共里程碑来源**：篇章计分仅消费同窗口已确认的权威世界回执——（a）符合 `CC-003` 的区域风暴灾后恢复项目已达成里程碑回执；（b）跨四碎块公共 `MicroDepot` / `CorridorTemplateV1` 的实质工业净交付回执（同源回执谱系全局至多计入 1 次，自循环与对倒回流计为 `0`）；（c）受治理 `SC-32` 星区减灾/共享精炼巨构阶段完工回执。
+2. **零删档跨章衔接与纪念物交付**：篇章到期只冻结当期 `ChapterMonumentArchiveV1`（落地为星区公共历史纪念碑铭牌、制度宪章档案页及可由客户端零服务端导出的 `ChronicleCardV1` 篇章印记），在途的制造批次、`CorridorTemplateV1` 检查点合同、托管押金、老兵 `OperationalDoctrineCardV1` 与未结恢复义务均按原截止无缝跨越章节边界，绝不触发资产清零、重复退款或基于排名的算力/票权/产率特权膨胀。
+
 ## 8. 玩家验收与证据
 
 独立方法见[冲突、tenure 与软赛季验收手册](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#conflict-scope)。
