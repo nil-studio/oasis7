@@ -2101,7 +2101,13 @@ def artifact_logical_name(variant, package, target, test, plan=None, *, viewer_b
     if variant == 'storage-libs':
         return 'storage-lib-' + name
     if variant.startswith(('required-full-fast-', 'required-risk-')):
-        return variant + '-' + artifact_logical_name('required', package, target, test, plan=plan, viewer_batched=False)
+        logical = variant + '-' + artifact_logical_name('required', package, target, test, plan=plan, viewer_batched=False)
+        # USTAR final name fields are limited to 100 bytes. Keep the existing
+        # logical/path identity contract and leave representable names unchanged.
+        encoded = logical.encode('utf-8')
+        if len(encoded) > 100:
+            return variant + '-long-' + hashlib.sha256(encoded).hexdigest()
+        return logical
     if variant.startswith('required-fast-'):
         return artifact_logical_name('required', package, target, test, plan=plan, viewer_batched=False)
     if variant not in ('required', 'formal-required'):
