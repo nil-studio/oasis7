@@ -264,6 +264,7 @@ describe("Round 38 Normal View & Cinematic View redundancy streamlining", () => 
 
     expect(panelsCss).toContain('[data-viewer-shell="player-fullscreen"] [data-viewer-overlay="feed"]:not([open])');
     expect(panelsCss).toContain('#viewer-decision-area[data-decision-collapsed="true"]');
+    expect(panelsCss).toMatch(/\.pixel-world-decision-collapse-btn\s*\{[^}]*pointer-events:\s*auto/);
     expect(panelsCss).toContain('[data-viewer-overlay="world-hud"].pixel-world-host--focus .pixel-world-canvas__selection .pixel-world-canvas__selection-action { display: none; }');
     expect(panelsCss).toContain('.pixel-world-host--focus:has(#viewer-focus-command-drawer[open])[data-viewer-overlay="world-hud"] .pixel-world-canvas__selection');
     expect(bridgeJs).toContain("!isFocusViewActive && Boolean(renderState?.selection) && !pointerPoint && !hoverSelection");

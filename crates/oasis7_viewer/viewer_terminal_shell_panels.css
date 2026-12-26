@@ -1017,7 +1017,7 @@
 .pixel-world-decision-collapse-btn {
   appearance: none; padding: 2px 8px; min-height: 22px; border-radius: 999px;
   border: 1px solid rgba(148, 163, 184, 0.34); background: rgba(15, 23, 32, 0.72);
-  color: #cbd5e1; font-size: 11px; font-weight: 600; cursor: pointer;
+  color: #cbd5e1; font-size: 11px; font-weight: 600; cursor: pointer; pointer-events: auto;
 }
 .pixel-world-decision-collapse-btn:hover, .pixel-world-decision-collapse-btn:focus-visible {
   border-color: rgba(110, 231, 183, 0.65); color: #f0fdf4; background: rgba(20, 44, 38, 0.82);
