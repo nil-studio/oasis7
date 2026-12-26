@@ -233,6 +233,8 @@
   "ordinary_artifact_delivery_version": 2,
   "ordinary_artifact_isolated_packages": [
     "oasis7_launcher_backend",
+    "oasis7_runtime_host",
+    "oasis7_world_service",
     "scenario_test_runner"
   ],
   "ordinary_runtime_observer_package": "oasis7_runtime",

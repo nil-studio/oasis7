@@ -41,6 +41,15 @@ Decision 本身只记录一次选择，不产生 sink、credit、conversion、`W
 
 只有 profile 明示且材料身份变化后，产出因果、质量、power、时间、byproduct、terminal 与 value class 全部不变，才可保留 pinned recipe 并建立一个 child decision。任一因果项变化或玩家换配方时，必须建立 parent-linked 新 candidate、从 `W=0` 开始；旧 receipt、reservation、queue priority、actual、delivery、progression 与 reward 不迁移。
 
+<a id="standing-substitution-policy-and-salvage-note"></a>
+### 4.1 站点级单指令常驻异料替代策略与试产回执（目标设计，当前实现状态：未实现）
+
+在人机有损委托架构下，若每次标准原料短缺都要求玩家在线手动串行点击 4 步事务（`Confirm -> Convert -> ApplyBinding -> StartRoot`），将导致离线断粮停机或沦为高频审批微操。目标合同在不跳过 `decision` 与 `conversion` 底层原子守恒的前提下，支持设施 owner 按站点或生产 root 预先设定有界**单指令常驻替代策略（`StandingSubstitutionPolicyV1`）**：
+
+- **`allow_profile_substitutes = forbidden`（默认严格档）**：完全维持现行行为，任何异料或跨源替代均不自动执行，缺料时保持安全等待或生成两难请示卡。
+- **`allow_profile_substitutes = conservative_same_causal`（同因果保稳档）**：当标准输入断供达到预设 `stall_trigger_ticks` 时，允许受权 Agent 在玩家预先锁定的额外损耗上限 `max_extra_loss_bps` 与附加电耗上限 `max_extra_power_units` 内，自动选用已验证的同料异源（`same_material_source`）或全产出因果不变的显式 profile 替代料完成单批次衔接，保留当前 `W` 稳定窗口。
+- **`allow_profile_substitutes = opportunistic_profile_blend`（有损应急试产档）**：允许受权 Agent 在断供超阈值且代价不越过预设红线时，调用 profile 已声明的有损异料转换与受控新候选切流维持产线运转；结算后向三元组结果电报输出一条确定性**异料试产与余料回收摘要（`SubstitutionAdaptationNoteV1`）**，列明实际消耗比例、入库站点残余缓冲槽的可复用 `residual` 余料批次及对比停机空等挽回的工期差值。任何超出上限、规则未声明、品质/托管未知或跨 `owner_generation` 的策略自动失权并 fail-closed 停机请示。
+
 ## 5. Sink 前后与失败恢复
 
 首个不可逆 sink 前，`blocked / expired / quarantine / unknown` 或 recipe 不接受的 `degraded` batch 不得进入 join；`degraded` 只有 profile 明示接受该等级时才可成为候选。到达顺序、同名材料或旧 preview 不能替代 fresh applicability。

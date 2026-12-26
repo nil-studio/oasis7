@@ -124,6 +124,17 @@ fn publication(
 
 #[test]
 fn reopen_control_batch_from_disk_requires_the_exact_original_and_both_pins() {
+    std::thread::Builder::new()
+        .name("participant-control-reopen-batch".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(check_reopen_control_batch_from_disk_requires_the_exact_original_and_both_pins)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[inline(never)]
+fn check_reopen_control_batch_from_disk_requires_the_exact_original_and_both_pins() {
     let (root, mut hook, origin, commands) = open_registered();
     let input = original(&origin, &commands);
     let preview = hook.inspect_control_original(&input).unwrap();
@@ -247,6 +258,19 @@ fn next_frames(
 
 #[test]
 fn reopen_two_control_commits_checks_the_terminal_before_returning_a_historical_grant() {
+    std::thread::Builder::new()
+        .name("participant-control-reopen-two".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(
+            check_reopen_two_control_commits_checks_the_terminal_before_returning_a_historical_grant,
+        )
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[inline(never)]
+fn check_reopen_two_control_commits_checks_the_terminal_before_returning_a_historical_grant() {
     let (root, hook, origin, commands) = open_registered();
     drop(hook);
     let release = ReleaseSecurityPolicy::default();

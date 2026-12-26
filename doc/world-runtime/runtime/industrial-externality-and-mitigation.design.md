@@ -21,6 +21,7 @@
 | --- | --- | --- | --- | --- |
 | [可选外部性 profile 与 legacy 边界][r1]；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244 | 仅显式 profile 启用；scope/authority 缺失、过期或不可核验时 unknown/blocked；不取得区域或治理权。 | [Profile与授权模型][r2] | M4 profile、当前授权；[配方生命周期](industrial-work-graph-and-recipe-lifecycle.design.md#recipe-lifecycle) | 不推断污染数值、不默认启用 legacy、不扩大局部 mitigation。 |
 | [外部性处置与其他事实隔离][r3]；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | preview 只读、submit fresh；生产/处置独立且单次；WIP/transit/buffer/terminal 保留身份义务，不改 quality/custody/byproduct/maintenance/settlement/W。 | [联合结果及处置协议][r4] | [工作图与 ChildRefV1](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-identity)、[工作处置][r5]；资源/物流/终端 authority | 不用普通工业 receipt 代签外部性；不宣称长时、区域影响或完整 current evidence。 |
+| [外部性处置与其他事实隔离][r3]；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244; O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | 显式 profile 下空间选址缓解压力耦合与 `RunHotShortWindow / ContainedWithByproductCapture` 姿态的确定性副产捕集联合结算；缓冲满容或缺证 fail-closed。 | [选址耦合与副产捕集](#externality-byproduct-capture-design) | M4 副产缓冲账本、[选址双原型合同](../../game/gameplay/gameplay-industrial-factory-site-selection-contract.prd.md#spatial-site-archetypes-and-tradeoff-receipt) | 不创设区域治理权，不改主产物 quality/custody 或未声明 legacy 配方。 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -100,6 +101,15 @@ M4 产生有出处的 profile、局部 impact/mitigation 计算及支持的动�
 
 处置选择至多一次不意味着 hold 后永远不能完成：选择记录不可改写，后续每个合法履行/释放有独立 transition 和 receipt，明确引用同一选择。与正常完成竞争时，工作节点 revision 的条件提交只能接受一个有效分支，另一分支读原结果或冲突；不能同时完成与退款。改变 profile/authority 后实际义务不明时保留状态并阻断该工作，不能自动推出外部性“已消失”。
 
+<a id="externality-byproduct-capture-design"></a>
+### 5.4 选址耦合与主动缓解副产捕集联合结算（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244; O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3。承接 [可选外部性 profile][r1]、[外部性处置隔离][r3]、[外部性副产捕集玩法姿态](../../game/gameplay/gameplay-industrial-externality-contract.prd.md#externality-byproduct-capture-posture)与[工厂选址双空间原型](../../game/gameplay/gameplay-industrial-factory-site-selection-contract.prd.md#spatial-site-archetypes-and-tradeoff-receipt)：
+
+1. **空间选址压力与 `SiteTradeoffReceiptV1` 只读关联**：近矿口采选站（`ProximityExtractionSite`）与走廊终端枢纽站（`CorridorTerminalHubSite`）在同区块共享 `MitigationCapacityV1` 池时，按各自站点绑定的有效 `ExternalityProfileV1` 扣减缓解配额；`BuildFactory` 固化的 `SiteTradeoffReceiptV1` 仅供排产预览与三元组电报核对选址因果，不绕过提交时对 `MitigationCapacityV1.total_available` 的新鲜校验。
+2. **显式副产捕集规则（`ByproductCaptureRuleV1`）**：仅当 `ExternalityProfileV1` 显式携带可选子结构 `ByproductCaptureRuleV1 { posture_mode: RunHotShortWindow | ContainedWithByproductCapture, capture_numerator, capture_denominator, captured_material_kind, target_site_buffer_slot, extra_electricity_cost, overflow_policy }`（正整数 checked 有理比例，缺省为 `None`）时，调用方或受权 `StandingPolicy` 才可在预览与提交中选择两种姿态。`RunHotShortWindow` 按该 profile 声明的短窗高配额消费 `MitigationCapacityV1` 且不生成捕集批次；`ContainedWithByproductCapture` 必须在首个不可逆 sink 前同时锁足额外捕集电力与目标站点专用副产缓冲余量。
+3. **同事务联合落账与主产物隔离**：采用 `ContainedWithByproductCapture` 且生产完成满足 `contained` 条件时，`commit_externality_disposition` 在 §5.2 同一权威事务内原子提交主产物 `production result`、`ExternalityDispositionV1` 及有界次级原料入库记录 `captured_byproduct_lot_ref`（如入账站点缓冲槽的 `slag` 或再生 `resin_precursor`）。主产物的数量、quality/custody、稳定窗口 `W` 与终端交割义务保持完全独立；目标缓冲余量不足或电力/授权漂移时，按 `overflow_policy` 在首 sink 前 fail-closed 拒绝或转入已声明的 `held_pending_disposition`，严禁静默丢弃副产、透支容量或铸造区域治理信用。
+
 ## 6. 接口与数据合同
 
 | 接口 | producer → consumer | 身份 / 输入输出 | 顺序、失败与兼容 |
@@ -172,6 +182,7 @@ snapshot+journal 同时保留 profile binding、全部被引用 profile 版本�
 | --- | --- | --- | --- | --- | --- |
 | [可选外部性 profile 与 legacy 边界][r1]；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244 | [Profile与授权模型][r2] | 显式启用、scope/authority fail-closed、局部授权及 legacy 隔离。 | `EXT-VERIFY-001`；SC-33 required 固定 candidate/profile 与各入口同源观察；按[测试手册][r9]扩展本节定义的真实提交/恢复场景。 | 实施 PR 的真实 profile/submit、前后摘要及各消费者证据。 | 不证明污染/区域模拟、治理资格或 release readiness。 |
 | [外部性处置与其他事实隔离][r3]；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | [联合结果及处置协议][r4] | preview/fresh submit、分层单次结果、旧工作与其他事实守恒。 | `EXT-VERIFY-001`、`002`、`003`；原 required 的故障/恢复/重复/parity，完整保留根 SC 的条件；按[测试手册][r9]扩展本节定义的真实提交/恢复场景。 | 实施 PR 的工作图、容量及各域 receipt 对账和实际 CI。 | 本文未运行验收；普通工业测试不代签新增 facet，单节点不代签长时/区域影响。 |
+| [外部性处置与其他事实隔离][r3]；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244; O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | [选址耦合与副产捕集](#externality-byproduct-capture-design) | 双姿态显式 profile 门控、确定性整数捕集入账、缓冲满容 fail-closed 与主产物/治理权零污染。 | `EXT-VERIFY-001`、`002`；按[测试手册][r9]对成对姿态（`RunHotShortWindow` vs `ContainedWithByproductCapture`）、满缓冲拒绝与重放幂等对账。 | 实施 PR 的联合事务账本、`captured_byproduct_lot_ref` 与回放哈希断言。 | 目标设计未实现；不代签环境扩散模型或真人选址偏好。 |
 
 ## 12. 决策、长期风险与未决问题
 

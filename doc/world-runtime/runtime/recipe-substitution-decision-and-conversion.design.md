@@ -28,6 +28,7 @@
 | [替代因果与防套利][r2]；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | 全产出因果不变才保留 pinned recipe/child decision，其余新 candidate W=0；首 sink 后仅受支持单次处置，切换/拆分/重试不套利。 | [因果与存量][r8] | M4 量化/残余、recipe causal fingerprint、cutover/DispositionPlanV1 | 不迁移旧 receipt、hold、顺位、W、delivery 或 reward。 |
 | [替代因果与防套利][r2]；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | 全产出因果不变才保留 pinned recipe/child decision，其余新 candidate W=0；首 sink 后仅受支持单次处置，切换/拆分/重试不套利。 | [转换][r6] | M4 量化/残余、recipe causal fingerprint、cutover/DispositionPlanV1 | 不迁移旧 receipt、hold、顺位、W、delivery 或 reward。 |
 | [替代因果与防套利][r2]；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | 全产出因果不变才保留 pinned recipe/child decision，其余新 candidate W=0；首 sink 后仅受支持单次处置，切换/拆分/重试不套利。 | [恢复][r5] | M4 量化/残余、recipe causal fingerprint、cutover/DispositionPlanV1 | 不迁移旧 receipt、hold、顺位、W、delivery 或 reward。 |
+| [替代决定与实际 conversion 分离][r1]；Trace refs: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868; O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0; O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | 站点级常驻替代策略单指令授权在底层仍完整落盘独立 `SubstitutionDecisionV1`、`ConversionSettlementV1` 与残余批次，越界或轮换 generation 立即 fail-closed。 | [单指令常驻替代编排](#standing-substitution-delegation) | `StandingPolicy` 授权代际、工业工作图与三元组电报投影 | 不跳过 fresh 校验，不自动推导未声明替代比例或跨族保留 W。 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -144,6 +145,15 @@ decision 不是资源预留或永不过期的执行权；后续转换/排产仍�
 
 首 sink 后当前原生显式支持 baseline 声明的 `Terminate`：关联准确原 job、保留已消费材料和电力的 loss，移除原 pending commitment 并只写一次处置 receipt；不退款、不生成产物。未声明或未实现的 Hold/rework/return/salvage 均拒绝，不能用普通暂停伪造安全 WIP 迁移。已完成的 job 不能再终止；终止的未 sink 绑定可以释放仍未消费的托管量，但任何仍有效的新 root 绑定继续阻止释放。
 
+<a id="standing-substitution-delegation"></a>
+### 6.3 站点级单指令常驻替代授权与原子编排（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868; O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0; O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152。承接 [合法替代][r3]、[决定与转换分离][r1]、[替代因果][r2] 与[站点级单指令常驻异料替代玩法合同](../../game/gameplay/gameplay-industrial-raw-material-qualification-substitution-contract.prd.md#standing-substitution-policy-and-salvage-note)，为消除玩家逐批手点四次命令的操作税，Runtime 在不削弱 §5.2–§5.4 任何守恒与隔离不变量的前提下提供受权组合编排契约：
+
+1. **策略委托模型（`StandingSubstitutionPolicyV1`）**：绑定 `(world_id, site_or_root_id, owner_id, owner_generation, policy_revision)`，显式固定 `mode: Forbidden | ConservativeSameCausal | OpportunisticProfileBlend`（缺省 `Forbidden`）、白名单 `allowed_rule_refs`、单批额外损耗上限 `max_extra_loss_bps`、额外电力上限 `max_extra_power_units` 与触发阈值 `stall_trigger_ticks`。`owner_generation` 变更、撤权或策略到期时立即自动失效，不跨主继承。
+2. **单事务内部多记录完整落盘（`ExecuteAuthorizedSubstitutionAndStartV1`）**：当受权 Agent 命中策略触发条件提请执行时，Runtime 在同一确定性世界事务内按固定顺序重新执行新鲜候选求值与上限核验，并依次生成独立的 `SubstitutionDecisionV1`（`effect_role = substitution_decision`）、（当 `conversion_mode = required` 时）独立的 `ConversionOperationV1 / ConversionSettlementV1`（`effect_role = conversion_settlement`，含唯一 `residual` 账本落位）、`ApplyParentBindingV1`（同因果）或受控 `Cutover`（因果改变且 `mode = OpportunisticProfileBlend`，按规则重置或继承目标窗口），最后衔接 `StartRoot`。任一子步骤前置漂移、超出损耗/电耗红线或缓冲不足时，整笔组合事务无副作用原子拒绝（零半扣减、零隐式降级）。
+3. **试产与余料归因投影（`SubstitutionAdaptationNoteV1`）**：组合结算成功后输出紧凑只读摘要（引用 `decision_ref`、`conversion_settlement_ref`、实际替代比例、回收至站点残余槽的 `residual_lot_ref` 及避免空等的基准工期差），供离线归来三元组结果电报消费，不铸造额外凭空库存或绕过反拆分舍入域。
+
 ## 7. 状态、事务与持久化
 
 <a id="substitution-persistence"></a>
@@ -206,6 +216,7 @@ decision-only 事务只写选择、child、幂等与 decision receipt。每次�
 | [root-sc30-subcause][r2]；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | [因果][r8] | 全因果判定、cutover 新身份/W=0、sink 后有界处置，拆分/切换不套利。 | [系统测试手册][r4]；按本文场景 SUB-VERIFY-003、004、005；完整因果维度与原 SC-30 full 范围；专用合同回归由实现提供，本文仅规定验收。 | 旧/新工作图、disposition、receipt/数量/进度及恢复对账 | 不宣称当前可玩、正式网络或 release readiness。 |
 | [root-sc30-subcause][r2]；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | [转换][r6] | 全因果判定、cutover 新身份/W=0、sink 后有界处置，拆分/切换不套利。 | [系统测试手册][r4]；按本文场景 SUB-VERIFY-003、004、005；完整因果维度与原 SC-30 full 范围；专用合同回归由实现提供，本文仅规定验收。 | 旧/新工作图、disposition、receipt/数量/进度及恢复对账 | 不宣称当前可玩、正式网络或 release readiness。 |
 | [root-sc30-subcause][r2]；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | [恢复][r5] | 全因果判定、cutover 新身份/W=0、sink 后有界处置，拆分/切换不套利。 | [系统测试手册][r4]；按本文场景 SUB-VERIFY-003、004、005；完整因果维度与原 SC-30 full 范围；专用合同回归由实现提供，本文仅规定验收。 | 旧/新工作图、disposition、receipt/数量/进度及恢复对账 | 不宣称当前可玩、正式网络或 release readiness。 |
+| [root-sc30-subsettle][r1]；Trace refs: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868; O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0; O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | [单指令常驻替代编排](#standing-substitution-delegation) | 常驻策略在上限内单次原子生成独立 decision/conversion/binding 记录，越界或轮换 `owner_generation` 零副作用拒绝。 | [系统测试手册][r4]；扩展 SUB-VERIFY-002..005 覆盖三档策略模式、损耗超限回退、`owner_generation` 轮换隔离及 `SubstitutionAdaptationNoteV1` 残余对账。 | 组合事务前后账本、独立 linked receipts 与重放一致性快照 | 目标设计未实现；不代签真人策略配置门槛验收。 |
 
 ## 12. 决策、长期风险与未决问题
 

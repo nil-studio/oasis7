@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::assert_non_empty_debug_err;
 #[test]
 fn forwarding_headers_only_count_when_loopback_proxy_is_explicitly_trusted() {
     let headers =
@@ -15,7 +16,7 @@ fn forwarding_headers_only_count_when_loopback_proxy_is_explicitly_trusted() {
         identity_source("198.51.100.6".parse().unwrap(), true, headers).unwrap(),
         "198.51.100.6"
     );
-    assert_identity_request_security_err(
+    assert_non_empty_debug_err(
         &identity_source(
             "127.0.0.1".parse().unwrap(),
             true,
@@ -23,7 +24,7 @@ fn forwarding_headers_only_count_when_loopback_proxy_is_explicitly_trusted() {
         ),
         "identity_source( \"127.0.0.1\".parse().unwrap(), true, \"POST / HTTP/1.1...",
     );
-    assert_identity_request_security_err(
+    assert_non_empty_debug_err(
         &identity_source(
             "127.0.0.1".parse().unwrap(),
             true,
@@ -38,15 +39,15 @@ fn forwarding_headers_only_count_when_loopback_proxy_is_explicitly_trusted() {
 }
 #[test]
 fn ambiguous_and_oversized_request_framing_is_rejected() {
-    assert_identity_request_security_err(
+    assert_non_empty_debug_err(
         &parse_content_length("POST / HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 2"),
         "parse_content_length(\"POST / HTTP/1.1\\r\\nContent-Length: 2\\r\\nContent...",
     );
-    assert_identity_request_security_err(
+    assert_non_empty_debug_err(
         &parse_content_length("POST / HTTP/1.1\r\nTransfer-Encoding: chunked"),
         "parse_content_length(\"POST / HTTP/1.1\\r\\nTransfer-Encoding: chunked\")",
     );
-    assert_identity_request_security_err(
+    assert_non_empty_debug_err(
         &parse_content_length("POST / HTTP/1.1\r\nContent-Length: 65537"),
         "parse_content_length(\"POST / HTTP/1.1\\r\\nContent-Length: 65537\")",
     );
@@ -64,20 +65,4 @@ fn connection_budget_rejects_queue_growth_and_releases_permits() {
     assert!(budget.try_acquire().is_none());
     drop(permits);
     assert!(budget.try_acquire().is_some());
-}
-
-fn assert_identity_request_security_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

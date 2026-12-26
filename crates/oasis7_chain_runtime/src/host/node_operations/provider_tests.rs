@@ -1,4 +1,5 @@
 use super::*;
+use crate::submit_api_test_support::assert_non_empty_debug_err;
 use std::path::PathBuf;
 
 struct FakeAgentRunner {
@@ -402,7 +403,7 @@ fn lost_ssh_reply_is_recovered_by_same_action_query_without_redelivery() {
             .is_none()
     );
     request.mode = AgentModeV1::Apply;
-    assert_node_ops_provider_err(
+    assert_non_empty_debug_err(
         &exchange_with(&target(), &request, &mut fake),
         "exchange_with(&target(), &request, &mut fake)",
     );
@@ -453,7 +454,7 @@ fn durable_agent_recovers_lost_reply_by_query_without_repeating_native_stop() {
             .is_none()
     );
     request.mode = AgentModeV1::Apply;
-    assert_node_ops_provider_err(
+    assert_non_empty_debug_err(
         &exchange_with(&target, &request, &mut transport),
         "exchange_with(&target, &request, &mut transport)",
     );
@@ -530,7 +531,7 @@ fn durable_agent_rejects_stale_generation_before_effect_or_intent() {
         effect_count: 0,
     };
 
-    assert_node_ops_provider_err(
+    assert_non_empty_debug_err(
         &Agent::with_runner(request.clone(), &mut runner),
         "Agent::with_runner(request.clone(), &mut runner)",
     );
@@ -575,7 +576,7 @@ fn late_stop_action_cannot_stop_a_replacement_incarnation() {
         effect_count: 0,
     };
 
-    assert_node_ops_provider_err(
+    assert_non_empty_debug_err(
         &Agent::with_runner(request.clone(), &mut runner),
         "Agent::with_runner(request.clone(), &mut runner)",
     );
@@ -625,32 +626,16 @@ fn managed_unit_profile_rejects_extra_commands_dependencies_and_wrong_service_us
         "User=root\n",
     ] {
         let unsafe_contents = exact.replace("ExecStart=", &format!("{unsafe_line}ExecStart="));
-        assert_node_ops_provider_err(
+        assert_non_empty_debug_err(
             &validate_unit_contents(&target, &unsafe_contents),
             "validate_unit_contents(&target, &unsafe_contents)",
         );
     }
-    assert_node_ops_provider_err(
+    assert_non_empty_debug_err(
         &validate_unit_contents(
             &target,
             &exact.replace("[Service]\n", "[Service]\nExecStart=/bin/true\n"),
         ),
         "validate_unit_contents( &target, &exact.replace(\"[Service]\\n\", \"[Serv...",
     );
-}
-
-fn assert_node_ops_provider_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

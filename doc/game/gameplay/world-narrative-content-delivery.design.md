@@ -21,6 +21,8 @@
 | --- | --- | --- | --- | --- |
 | [REQ-WR-NARRATIVE-001][r2]；Trace refs: O7-REQ-5bde78bc-7ce9-48f3-820b-8415dc02ee00 | 世界介绍准确表达已采纳舞台与玩家/Agent 位置 | [世界前提文本][r20] | 产品原世界前提；Site/Viewer 各自采用入口 | 不采纳小说专有事实，不表示具身或当前发行可用 |
 | [REQ-WR-NARRATIVE-002][r3]；Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f | 事实叙事保留对象、承诺、选择和真实后果，不凭摘要增加世界事实 | [叙事事实边界][r21] | game 原历史义务；Runtime 的合法记录与因果 | 不新增历史类别、叙事生成器或完整历史系统 |
+| [REQ-WR-NARRATIVE-002][r3]；Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f | 边疆异象深勘生成 100% 绑定权威世界字段的双语受控科考日志 `SurveyFieldNoteV1`，零虚构人物剧情与零收益承诺 | [模板化边疆科考日志](#frontier-survey-field-notes) | `BeltSurveySiteV1` 深勘回执与受控模板字典 | 不引入小说 2076 人物、随机传闻或未证实背景故事 |
+| [REQ-WR-FI-003](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003)；Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e | 先驱窗口存续期私有储量摘要与公共安全危险警示严格分层，零对手方路线/余额泄露 | [模板化边疆科考日志](#frontier-survey-field-notes) | 公开观察门控与 `PioneerWindowV1` 状态转换 | 不创造新的情报读取权限或实时侦察旁路 |
 | [REQ-AGENT-STAGE-001][r12]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 当前目标、相关对象、阻塞、下一步与原结果可读 | [Viewer 内容][r22] | Viewer 原舞台、目标和回执消费者 | 不重排界面，不由环境动态补个人进度 |
 | [REQ-AGENT-STAGE-002][r13]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 当前、最近已知、未知和冲突的信息保留来源与时效 | [知识与时序][r18] | 原观察范围、授权和权威重验 | 不创建侦察、情报购买、公开 baseline 或新的读取资格 |
 | [REQ-AGENT-SURFACE-003][r6]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 个人结果、公共环境和当前观察焦点分别表达 | [人称与归属][r27] | 当前身份、原操作与可见性 | 不披露他人私有反馈，不以人称授予控制权 |
@@ -260,6 +262,14 @@ oasis7 是一款 AI Agent 文明模拟游戏。
 
 校正删除无来源的“保护聚落”、合作关系和玩家功劳；保留已知生命周期与严重度。没有原始地点就不补“聚落”或地图标记。若后来取得真实个人因果，先沿原 receipt 核对主体与结果，再更新该结果的表达，不修改这条环境记录为另一事实。因果信息缺失与不存在因果是不同结论。
 
+<a id="frontier-survey-field-notes"></a>
+### 3.12 基于真实世界事实的模板化边疆科考日志（`SurveyFieldNoteV1`）（目标设计，当前实现状态：未实现）
+
+Trace refs: O7-REQ-5bde78bc-7ce9-48f3-820b-8415dc02ee00; O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f; O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e。承接 [REQ-WR-NARRATIVE-001][r2]、[REQ-WR-NARRATIVE-002][r3] 与 [REQ-WR-FI-003](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003)。为使向外星带勘探不仅返回冰冷坐标数字、同时严守 §1“不编写固定 NPC、分支对白或借小说补齐世界事实”的铁律，边疆异象点（[`BeltSurveySiteV1`](../../world-simulator/scenario/chunked-fragment-generation.design.md#frontier-survey-sites-and-pioneer-window)）在深勘揭晓或 `PioneerWindowV1` 到期沉淀为公共 baseline 时，可派生**纯事实参数化科考日志（`SurveyFieldNoteV1`）**：
+
+- **100% 权威字段插槽与反虚构红线**：每个模板插槽（`{chunk_coord}`、`{anomaly_kind}`、`{mineral_band}`、`{public_hazard_tier}`、`{recorded_storm_count}`、`{pioneer_expires_at_tick}`、`{settled_depot_plaque_count}`）必须一对一取自同一已提交世界快照或深勘 receipt；严禁出现小说《绿洲 2076》专有人名/年代、虚构外星遗迹传说、拟人情绪独白或未经确认的收益许诺。
+- **受众分层与隐私裁剪**：先驱窗口存续期内，持有人私有读面展示完整 `mineral_band` 与剩余窗口刻度（例如中文模板：`“科考记录 · 区块 {chunk_coord} 已确认【休眠信标残骸】（已记录风暴经过 {recorded_storm_count} 次，可回收硬件批次档位：{mineral_band}）。先驱开发窗口有效至 Tick {pioneer_expires_at_tick}，逾期未推进将转入星区公共地理基线。”` / English: `"Survey Note · Chunk {chunk_coord} confirmed [Dormant Beacon Hulk] ({recorded_storm_count} recorded storm transits; hardware salvage band: {mineral_band}). Pioneer window valid until Tick {pioneer_expires_at_tick} before entering public baseline."`）；同期公共读面仅按 `REQ-WR-FI-003` 发布最低公共安全警示（例如：`“星区安全基线 · 区块 {chunk_coord} 已登记辐射/热扰动等级 {public_hazard_tier}，实时储量与作业状态需有效勘探或授权读取。”`），绝不泄露首发勘探者路线终点、余额或私有库存。
+
 ## 4. 制作规格与交付物
 
 <a id="narrative-delivery-index"></a>
@@ -305,6 +315,8 @@ oasis7 是一款 AI Agent 文明模拟游戏。
 | --- | --- | --- | --- | --- | --- |
 | [REQ-WR-NARRATIVE-001][r2]；Trace refs: O7-REQ-5bde78bc-7ce9-48f3-820b-8415dc02ee00 | [世界前提文本][r20] | 原设定和玩家位置准确，未采纳小说特有事实 | [NARRATIVE-PREMISE](world-narrative-content-delivery.manual.md#narrative-premise-check)：固定产品原文与 P01–P06、组合短文逐句核对；静态内容层 | 当前 PR 的文本审读与源版本 | 游戏内新导语接入、具身能力与发行可用性 |
 | [REQ-WR-NARRATIVE-002][r3]；Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f | [叙事事实边界][r21] | 摘要每项断言可追溯，不创造关系/功劳/世界状态 | [NARRATIVE-FACT][r10]：正常、未知、误归因纠正逐句对照输入与缺失项；静态审校，集成另取同候选合法读面 | 原 PR 的断言对照与实际消费证据 | 全历史系统、生成叙事质量或全部事件类型 |
+| [REQ-WR-NARRATIVE-002][r3]；Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f | [模板化边疆科考日志](#frontier-survey-field-notes) | `SurveyFieldNoteV1` 插槽 100% 回链权威快照、零小说人名或未证实情节 | [NARRATIVE-FACT][r10]：逐插槽核对 `BeltSurveySiteV1` 深勘回执文案，注入小说 2076 词汇断言被拒 | 实施 PR 的双语模板快照与事实对照审校表 | 目标设计未实现；不代签真人探索沉浸感验收 |
+| [REQ-WR-FI-003](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003)；Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e | [模板化边疆科考日志](#frontier-survey-field-notes) | 先驱窗口私有读面与公共安全危险基线文案严格受众隔离，零对手方私有键外泄 | [NARRATIVE-FACT][r10]：成对核对持有人私有科考记录与公共星区安全警示文案，注入私有路线/余额插槽断言被拒 | 实施 PR 的受众裁剪断言与公共基线快照 | 目标设计未实现；不代签实时商业情报市场 |
 | [REQ-AGENT-STAGE-001][r12]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [Viewer 内容][r22] | 读者分清环境、当前目标与原结果 | [NARRATIVE-READER](world-narrative-content-delivery.manual.md#narrative-reader-check)：按 PW-READABILITY 的实际候选、语言与原始回答方法选择本范围场景 | 消费 PR 的真实页面与理解记录 | 静态样例不能代签目标玩家理解或全部舞台 |
 | [REQ-AGENT-STAGE-002][r13]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [知识与时序][r18] | 当前/历史/未知/冲突和读取范围不混同 | [NARRATIVE-KNOWLEDGE](world-narrative-content-delivery.manual.md#narrative-knowledge-check)：Feed 状态与单事件 freshness 交叉审校，实际变更再沿 PW-FRESHNESS | 静态对照；实施 PR 的同候选投影和恢复证据 | 授权、真实 Runtime 重验与全入口验证 |
 | [REQ-AGENT-SURFACE-003][r6]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [人称与归属][r27] | 观察焦点、本人结果与公共事件不互换 | [NARRATIVE-FACT][r10]：样例 C、A 操作切 B、其他 owner/匿名输入；实际路径沿 PW-IDENTITY | 原 PR 的校正文案；实际隔离证据 | 仅文字审校不证明服务器权限和多人隔离 |

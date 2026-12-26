@@ -480,7 +480,13 @@ def verify_mainnet_readonly_upload():
 
 verify_mainnet_readonly_upload()
 
-assert "  package-native-trusted:\n    cache-mode: write\n" in reusable_native, "missing trusted native cache writer"
+# Both jobs are validated for each caller before the trusted_writer condition.
+assert not re.search(r"^\s*cache-mode\s*:", reusable_native, re.M), "native jobs must inherit caller cache limits"
+assert "    if: ${{ inputs.trusted_writer }}" in reusable_native.split("  package-native-trusted:\n", 1)[1]
+assert "    if: ${{ !inputs.trusted_writer }}" in reusable_native.split("  package-native:\n", 1)[1]
+assert "\ncache-mode: read\n" in testnet.split("\njobs:\n", 1)[0], "testnet default must stay read-only"
+candidate_job = testnet.split("  package-native:\n", 1)[1].split("  package-native-trusted:\n", 1)[0]
+assert not re.search(r"^    cache-mode\s*:", candidate_job, re.M), "candidate must inherit read-only cache"
 assert "  package-native-trusted:\n    cache-mode: write\n" in testnet, "missing trusted native cache writer on caller"
 assert "trusted_writer: true" in testnet.split("  package-native-trusted:\n", 1)[1].split("  package-installers:\n", 1)[0]
 assert "github.workflow_sha == github.sha" in testnet, "writer must bind trusted workflow revision"

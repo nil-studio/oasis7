@@ -1,4 +1,5 @@
 use super::*;
+use crate::submit_api_test_support::assert_non_empty_debug_err;
 #[path = "membership_cli_formal_watch_tests.rs"]
 mod formal_watch;
 #[path = "membership_cli_watch_tests.rs"]
@@ -8,19 +9,19 @@ mod watch_tcp;
 fn parser_requires_explicit_state_subject_and_finite_polling() {
     assert!(parse(["--help"].into_iter()).unwrap().is_none());
     assert!(parse(["status", "--help"].into_iter()).unwrap().is_none());
-    assert_membership_cli_err(
+    assert_non_empty_debug_err(
         &parse(["status"].into_iter()),
         "parse([\"status\"].into_iter())",
     );
-    assert_membership_cli_err(
+    assert_non_empty_debug_err(
         &parse(["wait", "--node-id", "node", "--state", "bft-applied"].into_iter()),
         "parse([\"wait\", \"--node-id\", \"node\", \"--state\", \"bft-applied\"].into_it...",
     );
-    assert_membership_cli_err(
+    assert_non_empty_debug_err(
         &parse(["watch", "--interval-ms", "0"].into_iter()),
         "parse([\"watch\", \"--interval-ms\", \"0\"].into_iter())",
     );
-    assert_membership_cli_err(
+    assert_non_empty_debug_err(
         &parse(["list", "--timeout-ms", "--cursor"].into_iter()),
         "parse([\"list\", \"--timeout-ms\", \"--cursor\"].into_iter())",
     );
@@ -48,7 +49,7 @@ fn validator_help_dispatches_before_runtime_configuration() {
             .unwrap()
             .is_ok()
     );
-    assert_membership_cli_err(
+    assert_non_empty_debug_err(
         &super::super::identity_receipt::dispatch(["validator", "status"].into_iter()).unwrap(),
         "super::super::identity_receipt::dispatch([\"validator\", \"status\"].into...",
     );
@@ -139,20 +140,4 @@ fn wait_uses_resolved_membership_and_observation_never_invents_effective_height(
         observed_condition_digest(&response, Some("node")).unwrap()
     );
     assert!(reached(&response, "node", "effective")); // identity remains eligible, key changed
-}
-
-fn assert_membership_cli_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
 }

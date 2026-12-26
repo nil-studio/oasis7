@@ -122,7 +122,7 @@ fn qualified_task_prefix_then_restart_at_debit_and_query_original_after_delivery
     // budget as the formal service tests, without changing production threads.
     std::thread::Builder::new()
         .name("participant-production-restart".into())
-        .stack_size(8 * 1024 * 1024)
+        .stack_size(32 * 1024 * 1024)
         .spawn(check_production_restart)
         .unwrap()
         .join()
