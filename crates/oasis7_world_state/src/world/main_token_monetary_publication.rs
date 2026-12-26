@@ -598,7 +598,6 @@ impl PreparedMainTokenMonetaryEvent {
         Ok(())
     }
 
-    // dark: #10864
     fn prepare_fund_treasury(
         &mut self,
         read: &MonetaryRead<'_>,
