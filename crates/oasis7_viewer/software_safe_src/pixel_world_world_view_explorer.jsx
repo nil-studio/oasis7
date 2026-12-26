@@ -1,5 +1,5 @@
 import { PixelWorldEvolutionExplorer } from "./pixel_world_world_view_evolution.jsx";
-import { PixelWorldEntityInspector, PixelWorldRouteExplorer } from "./pixel_world_world_view_inspector.jsx";
+import { formatCompactPositionPair, PixelWorldEntityInspector, PixelWorldRouteExplorer } from "./pixel_world_world_view_inspector.jsx";
 import { createEffect, createSignal, For, Show } from 'solid-js';
 import { worldViewPosition, worldViewRelations } from './pixel_world_world_view.js';
 
@@ -9,15 +9,57 @@ export function PixelWorldWorldViewExplorer(props) {
   const [search,setSearch] = createSignal('');
   const [following,setFollowing] = createSignal(null);
   const [inspected,setInspected] = createSignal(null);
+  const [kindFilter,setKindFilter] = createSignal('all');
   let searchInputRef = null;
   const view = () => props.state?.view;
   const entities = () => view()?.entities || [];
   const routes = () => worldViewRelations(view());
-  const kindLabel = kind => ({agent:text('智能体','Agent'),location:text('地点','Location'),factory:text('设施','Facility')})[kind] || text('对象','Object');
+  const kindLabel = kind => ({agent:text('行动体','Agent'),location:text('地点','Location'),factory:text('设施','Facility')})[kind] || text('对象','Object');
   const geometryLabel = source => ({authoritative:text('权威位置','Authoritative position'),location_derived:text('地点派生','Derived from location'),relationship_layout:text('关系布局','Relationship layout')})[source] || text('位置未知','Position unknown');
   const freshnessLabel = freshness => ({current:text('当前','Current'),last_known:text('最近已知','Last known'),conflict:text('冲突','Conflict'),expired:text('已过期','Expired')})[props.state?.stale && freshness === 'current' ? 'last_known' : freshness] || text('时效未知','Freshness unknown');
   const position = entity => worldViewPosition(entity,view(),props.state?.stale, true);
   const followPosition = entity => entity?.kind === 'agent' ? worldViewPosition(entity,view(),props.state?.stale) : null;
+
+  const kindBuckets = () => {
+    const counts = { agent: 0, location: 0, factory: 0, other: 0 };
+    for (const item of entities()) {
+      if (item.kind === 'agent' || item.kind === 'location' || item.kind === 'factory') counts[item.kind] += 1;
+      else counts.other += 1;
+    }
+    return counts;
+  };
+  const filterOptions = () => {
+    const c = kindBuckets();
+    const opts = [];
+    if (c.agent > 0) opts.push({ id: 'agent', label: text(`行动体 ${c.agent}`, `Agents ${c.agent}`) });
+    if (c.location > 0) opts.push({ id: 'location', label: text(`地点 ${c.location}`, `Locations ${c.location}`) });
+    if (c.factory > 0) opts.push({ id: 'factory', label: text(`设施 ${c.factory}`, `Facilities ${c.factory}`) });
+    if (c.other > 0) opts.push({ id: 'other', label: text(`其他 ${c.other}`, `Other ${c.other}`) });
+    return opts.length >= 2 ? [{ id: 'all', label: text(`全部 ${entities().length}`, `All ${entities().length}`) }, ...opts] : [];
+  };
+  const effectiveKindFilter = () => {
+    const current = kindFilter();
+    if (current === 'all') return 'all';
+    const c = kindBuckets();
+    return (c[current] || 0) > 0 ? current : 'all';
+  };
+  const visibleEntities = () => {
+    const filter = effectiveKindFilter();
+    if (filter === 'all') return entities();
+    if (filter === 'other') return entities().filter(e => e.kind !== 'agent' && e.kind !== 'location' && e.kind !== 'factory');
+    return entities().filter(e => e.kind === filter);
+  };
+  const headerBreakdown = () => {
+    const c = kindBuckets();
+    const parts = [];
+    if (c.agent > 0) parts.push(text(`${c.agent} 行动体`, `${c.agent} agents`));
+    if (c.location > 0) parts.push(text(`${c.location} 地点`, `${c.location} locations`));
+    if (c.factory > 0) parts.push(text(`${c.factory} 设施`, `${c.factory} facilities`));
+    if (c.other > 0) parts.push(text(`${c.other} 对象`, `${c.other} objects`));
+    if (routes().length > 0) parts.push(text(`${routes().length} 路线`, `${routes().length} routes`));
+    return parts.join(' · ');
+  };
+
   createEffect(() => {
     const id = following();
     if (!id) return;
@@ -45,9 +87,9 @@ export function PixelWorldWorldViewExplorer(props) {
     <div class="pixel-world-exploration__header">
       <div class="pixel-world-exploration__header-meta">
         <span class="pixel-world-exploration__eyebrow">{text('空间导航','Spatial Explorer')}</span>
-        <Show when={entities().length > 0 || routes().length > 0}>
-          <span class="pixel-world-exploration__counts">
-            {entities().length} {text('对象','objects')}{routes().length > 0 ? ` · ${routes().length} ${text('路线','routes')}` : ''}
+        <Show when={headerBreakdown()}>
+          <span class="pixel-world-exploration__counts" data-testid="exploration-kind-breakdown">
+            {headerBreakdown()}
           </span>
         </Show>
       </div>
@@ -81,7 +123,7 @@ export function PixelWorldWorldViewExplorer(props) {
       <div class="pixel-world-exploration__form-actions">
         <button type="submit" class="pixel-world-exploration__submit">{text('搜索','Search')}</button>
         <button type="button" data-query-overview onClick={()=>{setFollowing(null);props.onOverview?.();}}>{text('总览当前查询结果','Overview query results')}</button>
-        <button type="button" onClick={()=>{setSearch('');setFollowing(null);props.onFollow?.(null);props.onReturnTarget?.();}}>{text('返回主目标','Return to target')}</button>
+        <button type="button" onClick={()=>{setSearch('');setKindFilter('all');setFollowing(null);props.onFollow?.(null);props.onReturnTarget?.();}}>{text('返回主目标','Return to target')}</button>
       </div>
     </form>
     <p class="pixel-world-exploration__status" role="status">{props.queryStatus==='pending' ? text('搜索已接收；等待当前读取结束…','Search accepted; waiting for the current read…') : props.queryStatus==='unavailable' ? text('搜索不可用，请重新提交','Search unavailable; submit again') : props.state?.loading ? text('正在读取授权范围…','Reading authorized scope…') : props.state?.stale ? text('最近已知；当前范围读取失败','Last known; scope refresh failed') : view()?.completeness === 'complete' ? text('当前查询范围完整','Current query scope complete') : view()?.completeness === 'partial' ? text('当前查询范围不完整','Current query scope partial') : text('查询范围完整性未知','Query scope completeness unknown')}
@@ -101,13 +143,31 @@ export function PixelWorldWorldViewExplorer(props) {
       {props.state.changes.filter(value=>value.world_deleted).length} {text('个对象已确认从世界移除','objects confirmed removed from the world')} · {props.state.changes.filter(value=>!value.world_deleted).length} {text('个记录离开当前查询；不代表世界删除','records left this query; world deletion is not implied')}
     </p></Show>
     <Show when={props.state?.notice === 'event_feed_unavailable'}><p>{text('当前世界动态中没有此事件；未跳转到其他事件。','This event is absent from the current world feed.')}</p></Show>
+    <PixelWorldEntityInspector view={view()} selection={props.selection || inspected()} stale={props.state?.stale}
+      text={text} kindLabel={kindLabel} geometryLabel={geometryLabel} freshnessLabel={freshnessLabel}/>
+    <Show when={filterOptions().length > 0}>
+      <div class="pixel-world-exploration__filters" role="group" aria-label={text('对象类别筛选','Filter objects by category')} data-testid="exploration-kind-filters">
+        <For each={filterOptions()}>{option => (
+          <button
+            type="button"
+            class="pixel-world-exploration__filter-pill"
+            data-testid={`exploration-kind-filter-${option.id}`}
+            aria-pressed={effectiveKindFilter() === option.id}
+            onClick={() => setKindFilter(option.id)}
+          >
+            {option.label}
+          </button>
+        )}</For>
+      </div>
+    </Show>
     <ul aria-label={text('获准对象与重叠候选','Authorized objects and overlapping candidates')}>
-      <For each={entities()}>{entity => {
+      <For each={visibleEntities()}>{entity => {
         const activeRef = () => props.selection || inspected();
         const isSelected = () => activeRef()?.kind === entity.kind && activeRef()?.id === entity.entity_id;
+        const compactCoords = () => formatCompactPositionPair(position(entity));
         return <li class={isSelected() ? 'pixel-world-exploration__item pixel-world-exploration__item--selected' : 'pixel-world-exploration__item'}>
           <button type="button" class="pixel-world-exploration__entity-btn" onClick={()=>select(entity)}>{entity.label || entity.entity_id}</button>
-          <span class="pixel-world-exploration__entity-meta">{kindLabel(entity.kind)} · {freshnessLabel(entity.provenance?.freshness)}{entity.provenance?.geometry_source === 'location_derived' ? text(' · 地点派生位置',' · Location derived position') : ''}</span>
+          <span class="pixel-world-exploration__entity-meta">{kindLabel(entity.kind)}{compactCoords() ? ` · ${compactCoords()}` : ''} · {freshnessLabel(entity.provenance?.freshness)}{entity.provenance?.geometry_source === 'location_derived' ? text(' · 地点派生',' · Derived') : ''}</span>
           <div class="pixel-world-exploration__entity-actions">
             <button type="button" disabled={!position(entity)} onClick={()=>{select(entity);setFollowing(null);props.onFollow?.(null);props.onLocate?.({kind:entity.kind,id:entity.entity_id},position(entity));}}>{text('定位','Locate')}</button>
             <button type="button" disabled={!regionBounds(entity)} onClick={()=>{select(entity);setFollowing(null);props.onFollow?.(null);props.onLocate?.({kind:entity.kind,id:entity.entity_id},position(entity));props.onQuery?.({bounds:regionBounds(entity)});}}>{text('查看周边区域','Explore region')}</button>
@@ -118,8 +178,6 @@ export function PixelWorldWorldViewExplorer(props) {
       }}</For>
     </ul>
     <PixelWorldEvolutionExplorer selection={props.selection} view={view()} stale={props.state?.stale} text={text} freshnessLabel={freshnessLabel} onSelect={props.onSelect} onLocate={props.onLocate} onDrilldown={props.onDrilldown} onEventFeed={props.onEventFeed}/>
-    <PixelWorldEntityInspector view={view()} selection={props.selection || inspected()} stale={props.state?.stale}
-      text={text} geometryLabel={geometryLabel} freshnessLabel={freshnessLabel}/>
     <PixelWorldRouteExplorer view={view()} stale={props.state?.stale} text={text} freshnessLabel={freshnessLabel}
       onSelect={ref=>{setInspected(ref);props.onSelect?.(ref);}} onLocate={props.onLocate}/>
   </section>;

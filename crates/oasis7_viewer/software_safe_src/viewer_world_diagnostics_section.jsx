@@ -113,8 +113,19 @@ function formatRecentEventTitle(event, isZh) {
   return isZh ? "运行时事件" : "unknown";
 }
 
-function readableAgentLabel(state, agentId, isZh) {
-  if (!agentId) return "-";
+const RUNTIME_STATUS_ZH = {
+  guest: "访客只读",
+  ready: "已就绪",
+  active: "已就绪",
+  registered: "已注册",
+  pending: "注册中",
+  rebind_retrying: "重绑重试中",
+  rebind_registering: "重绑注册中",
+  disconnected: "未连接",
+};
+
+function readableAgentLabel(state, agentId, isZh, emptyFallback = null) {
+  if (!agentId) return emptyFallback ?? (isZh ? "未绑定" : "none");
   if (!isZh) return agentId;
   const name = state.snapshot?.model?.agents?.[agentId]?.name;
   return typeof name === "string" && name.trim() && name.trim() !== agentId ? `${name.trim()} (${agentId})` : agentId;
@@ -149,41 +160,50 @@ export function WorldDiagnosticsSection(props) {
 
   return (
     <>
-      <Show
-        when={isZh()}
-        fallback={
-          <div class="badge-row">
-            <Badge class={state.auth.available ? "badge badge--good" : "badge badge--warn"}>{authStatusText()}</Badge>
-            <Badge class="badge badge--accent">{`tier=${authSurface().currentTier}`}</Badge>
-            <Badge>{`source=${authSurface().source}`}</Badge>
-            <Badge>{`deploymentHint=${authSurface().deploymentHint}`}</Badge>
-            <Badge>{`player=${state.auth.playerId || "-"}`}</Badge>
-            <Badge>{`pubkey=${state.auth.publicKey ? `${state.auth.publicKey.slice(0, 10)}…` : "-"}`}</Badge>
-            <Badge>{`epoch=${state.auth.sessionEpoch == null ? "-" : state.auth.sessionEpoch}`}</Badge>
-            <Badge>{`runtime=${state.auth.runtimeStatus || "-"}`}</Badge>
-            <Badge>{`boundAgent=${state.auth.boundAgentId || "-"}`}</Badge>
-            <Badge>{`requestedAgent=${state.auth.pendingRequestedAgentId || "-"}`}</Badge>
-            <Badge>{state.auth.pendingForceRebind ? "rebind=forcing" : "rebind=idle"}</Badge>
-          </div>
-        }
-      >
-        <div class="badge-row">
-          <Badge class={state.auth.available ? "badge badge--good" : "badge badge--warn"}>{authStatusText()}</Badge>
-          <Badge class="badge badge--accent">{`会话层级：${TIER_TITLE_ZH[authSurface().currentTier] || authSurface().currentTier}`}</Badge>
-          <Badge>{`绑定行动体：${readableAgentLabel(state, state.auth.boundAgentId, true)}`}</Badge>
-          <Badge>{`运行时：${state.auth.runtimeStatus === "ready" ? "已就绪" : state.auth.runtimeStatus || "-"}`}</Badge>
+      <div class="badge-row">
+        <Badge class={state.auth.available ? "badge badge--good" : "badge badge--warn"}>{authStatusText()}</Badge>
+        <Badge class="badge badge--accent">
+          {isZh()
+            ? `会话层级：${TIER_TITLE_ZH[authSurface().currentTier] || authSurface().currentTier}`
+            : `tier=${authSurface().currentTier}`}
+        </Badge>
+        <Badge>
+          {isZh()
+            ? `绑定行动体：${readableAgentLabel(state, state.auth.boundAgentId, true, "未绑定")}`
+            : `boundAgent=${readableAgentLabel(state, state.auth.boundAgentId, false, "none")}`}
+        </Badge>
+        <Badge>
+          {isZh()
+            ? `运行时：${(state.auth.runtimeStatus && RUNTIME_STATUS_ZH[state.auth.runtimeStatus]) || state.auth.runtimeStatus || "待机"}`
+            : `runtime=${state.auth.runtimeStatus || "idle"}`}
+        </Badge>
+      </div>
+      <details class="diagnostic diagnostics-telemetry-disclosure" data-testid="diagnostics-auth-telemetry">
+        <summary>
+          {isZh()
+            ? `底层会话与重绑遥测（玩家 ${state.auth.playerId || "未分配"}${state.auth.sessionEpoch != null ? ` · 纪元 ${state.auth.sessionEpoch}` : ""}）`
+            : `Low-level session & rebind telemetry (player ${state.auth.playerId || "unassigned"}${state.auth.sessionEpoch != null ? ` · epoch ${state.auth.sessionEpoch}` : ""})`}
+        </summary>
+        <div class="badge-row diagnostics-telemetry-disclosure__badges">
+          <Badge>{isZh() ? `来源：${authSurface().source || "默认"}` : `source=${authSurface().source || "default"}`}</Badge>
+          <Badge>{isZh() ? `部署模式：${authSurface().deploymentHint || "本地"}` : `deploymentHint=${authSurface().deploymentHint || "local"}`}</Badge>
+          <Show when={state.auth.publicKey}>
+            <Badge>{isZh() ? `公钥：${state.auth.publicKey.slice(0, 10)}…` : `pubkey=${state.auth.publicKey.slice(0, 10)}…`}</Badge>
+          </Show>
+          <Show when={state.auth.pendingRequestedAgentId}>
+            <Badge>
+              {isZh()
+                ? `请求切换目标：${readableAgentLabel(state, state.auth.pendingRequestedAgentId, true)}`
+                : `requestedAgent=${state.auth.pendingRequestedAgentId}`}
+            </Badge>
+          </Show>
+          <Badge>
+            {state.auth.pendingForceRebind
+              ? tr(locale(), "重绑状态：强制切换中", "rebind=forcing")
+              : tr(locale(), "重绑状态：空闲", "rebind=idle")}
+          </Badge>
         </div>
-        <details class="diagnostic diagnostics-telemetry-disclosure" data-testid="diagnostics-auth-telemetry">
-          <summary>{`底层会话与重绑遥测（玩家 ${state.auth.playerId || "未分配"} · 纪元 ${state.auth.sessionEpoch ?? "-"}）`}</summary>
-          <div class="badge-row diagnostics-telemetry-disclosure__badges">
-            <Badge>{`来源：${authSurface().source || "-"}`}</Badge>
-            <Badge>{`部署模式：${authSurface().deploymentHint || "-"}`}</Badge>
-            <Badge>{`公钥：${state.auth.publicKey ? `${state.auth.publicKey.slice(0, 10)}…` : "-"}`}</Badge>
-            <Badge>{`请求切换目标：${readableAgentLabel(state, state.auth.pendingRequestedAgentId, true)}`}</Badge>
-            <Badge>{state.auth.pendingForceRebind ? "重绑状态：强制切换中" : "重绑状态：空闲"}</Badge>
-          </div>
-        </details>
-      </Show>
+      </details>
       <div class="toolbar">
         <Show when={state.auth.available && state.auth.source !== LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE}>
           <button
