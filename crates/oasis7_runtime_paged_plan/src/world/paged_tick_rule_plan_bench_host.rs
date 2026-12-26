@@ -30,6 +30,8 @@ pub struct HostTick {
     grouped_debits: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reused_floor: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checked_short_runs: Option<u64>,
     // Runs, width hits and covered bytes. Only the isolated comparison
     // publishes this tuple, so existing sizing arms retain their schema.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -93,9 +95,16 @@ pub struct HostTick {
     prefix_root: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FloorMode {
+    Checked,
+    Reuse,
+    Tiered,
+}
+
 thread_local! {
     static REUSE: Cell<(u64,u64,u64)> = const { Cell::new((0,0,0)) };
-    static FLOOR_REUSE: Cell<Option<bool>> = const { Cell::new(None) };
+    static FLOOR_MODE: Cell<Option<FloorMode>> = const { Cell::new(None) };
     static DEBIT_RUN: Cell<Option<bool>> = const { Cell::new(None) };
     static ADAPTER: Cell<Option<bool>> = const { Cell::new(None) };
     static RESERVE: Cell<Option<bool>> = const { Cell::new(None) };
@@ -138,18 +147,27 @@ pub fn configure_sizing() -> SizingArm {
     }
     if let Some(arm) = std::env::var_os("OASIS7_BENCH_DEBIT_RUN") {
         assert!(grouped_sizing());
-        if arm == "checked" || arm == "reuse" {
-            assert!(FLOOR_REUSE.replace(Some(arm == "reuse")).is_none());
+        let mode = if arm == "tiered" {
+            assert_eq!(RESERVE.get(), Some(true));
+            Some(FloorMode::Tiered)
+        } else if arm == "checked" {
+            Some(FloorMode::Checked)
+        } else if arm == "reuse" {
+            Some(FloorMode::Reuse)
         } else {
             assert!(arm == "scalar" || arm == "grouped");
-        }
+            None
+        };
+        assert!(FLOOR_MODE.replace(mode).is_none());
         assert!(DEBIT_RUN.replace(Some(arm != "scalar")).is_none());
         eprintln!("debit-run={}", arm.to_string_lossy());
     }
-    // Only compare frame paths with sizing enabled when both arms also
-    // pin the same grouped, reused work floor. Reject partial combinations.
+    // Combined probes must pin grouped floor reuse for long runs.
     if RESERVE.get().is_some() && SIZING.get().is_some() {
-        assert!(reuse_debit_floor());
+        assert!(matches!(
+            FLOOR_MODE.get(),
+            Some(FloorMode::Reuse | FloorMode::Tiered)
+        ));
     }
     SizingArm(PhantomData)
 }
@@ -171,27 +189,39 @@ pub fn scalar_debits() -> bool {
     DEBIT_RUN.get() == Some(false)
 }
 
-pub fn reuse_debit_floor() -> bool {
-    FLOOR_REUSE.get() == Some(true)
+#[inline]
+pub fn reuse_debit_floor(debits: usize) -> bool {
+    match FLOOR_MODE.get() {
+        Some(FloorMode::Reuse) => true,
+        // Keep the IO borrow grouped even for pairs. Only the floor
+        // precheck changes, never the logical work or cancellation polls.
+        Some(FloorMode::Tiered) => debits >= 4,
+        _ => false,
+    }
 }
 
-pub fn record_grouped_run(reused: bool) {
-    record_run(true, reused);
+pub fn record_grouped_run(debits: usize, reused: bool) {
+    record_run(true, debits, reused);
 }
 
 pub fn record_work_run(grouped: bool) {
-    record_run(grouped, false);
+    record_run(grouped, 0, false);
 }
 
-fn record_run(grouped: bool, reused: bool) {
+fn record_run(grouped: bool, debits: usize, reused: bool) {
     ACTIVE.with_borrow_mut(|slot| {
         if let Some(tick) = slot {
             if let Some(expected) = DEBIT_RUN.get() {
                 assert_eq!(grouped, expected);
                 tick.grouped_debits = Some(grouped);
-                if let Some(expected) = FLOOR_REUSE.get() {
-                    assert_eq!(reused, expected);
-                    tick.reused_floor = Some(reused);
+                if let Some(mode) = FLOOR_MODE.get() {
+                    if mode == FloorMode::Tiered {
+                        assert_eq!(reused, debits >= 4);
+                        *tick.checked_short_runs.get_or_insert(0) += u64::from(!reused);
+                    } else {
+                        assert_eq!(reused, mode == FloorMode::Reuse);
+                    }
+                    tick.reused_floor = Some(tick.reused_floor.unwrap_or(false) || reused);
                 }
             }
             tick.work_runs += 1;
@@ -214,7 +244,7 @@ impl Drop for SizingArm {
         RESERVE.set(None);
         ADAPTER.set(None);
         DEBIT_RUN.set(None);
-        FLOOR_REUSE.set(None);
+        FLOOR_MODE.set(None);
     }
 }
 

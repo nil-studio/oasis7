@@ -291,6 +291,7 @@ jobs:
       ADAPTER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-adapter]') }}
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       DEBIT_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-runs]') }}
+      TIERED: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-tiered-floors]') }}
       DEBIT_FLOORS: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-floors]') }}
       SIZING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sizing]') }}
       CATALOG: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-catalog]') }}
@@ -322,6 +323,10 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
+            exit 1
+          fi
+          if [[ "$TIERED" == true && ( "$RESERVE" != true || "$DEBIT_FLOORS" != true ) ]]; then
+            echo "::error::Tiered runs require paired reservation and grouped floor checks"
             exit 1
           fi
           if [[ "$DEBIT_FLOORS" == true && "$DEBIT_RUN" != true ]]; then
@@ -576,6 +581,7 @@ jobs:
                 if [[ "${DEBIT_FLOORS:-false}" == true ]]; then
                   dispatch=checked
                   if [[ "$RESERVE" == true || "$name" == candidate* ]]; then dispatch=reuse; fi
+                  if [[ "${TIERED:-false}" == true && "$name" == candidate* ]]; then dispatch=tiered; fi
                 fi
                 arm=fast
                 set -- "$@" "--setenv=OASIS7_BENCH_DEBIT_RUN=$dispatch"
@@ -586,7 +592,7 @@ jobs:
               if [[ "$SIZING" == true || "$name" == candidate* ]]; then debit=direct; fi
               if [[ "$RESERVE" == true ]]; then
                 debit=direct
-                if [[ "$name" == candidate* ]]; then reserve=paired; fi
+                if [[ "${TIERED:-false}" == true || "$name" == candidate* ]]; then reserve=paired; fi
                 set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_RESERVE=$reserve"
               fi
               if [[ "$ADAPTER" == true ]]; then
@@ -927,11 +933,14 @@ jobs:
                               assert b["direct_charge"] is True, k
                           if "paired_reserve" in a or "paired_reserve" in b:
                               assert os.environ.get("RESERVE") == "true", k
-                              assert a["paired_reserve"] is False and b["paired_reserve"] is True, k
+                              assert a["paired_reserve"] is (os.environ.get("TIERED") == "true"), k
+                              assert b["paired_reserve"] is True, k
                           if "inline_adapter" in a or "inline_adapter" in b:
                               assert os.environ.get("ADAPTER") == "true", k
                               assert a["inline_adapter"] is False and b["inline_adapter"] is True, k
                           arms = ("direct_charge","paired_reserve","inline_adapter","fast_sizing","grouped_debits","reused_floor")
+                          if os.environ.get("TIERED") == "true":
+                              arms += ("checked_short_runs",)
                           assert {f:v for f,v in a.items() if not f.endswith("_ns") and f not in arms} == {
                               f:v for f,v in b.items() if not f.endswith("_ns") and f not in arms}, k
                   else:
@@ -1069,6 +1078,10 @@ jobs:
           debit_run = os.environ.get("DEBIT_RUN") == "true"
           debit_floors = os.environ.get("DEBIT_FLOORS") == "true"
 
+          tiered = os.environ.get("TIERED") == "true"
+          reserve_labels = ("reuse","tiered") if tiered else ("split","paired")
+          reserve_runs = tuple(zip(reserve_labels, ("base","measurements"), strict=True))
+
           def check_frames(h, candidate, key):
               n = h["frame_calls"]
               samples = (n + 256) // 257
@@ -1080,11 +1093,18 @@ jobs:
               if h["batches"]:
                   require(n > 0 and h.get("direct_charge") is True, key)
               if h.get("indexed_reservations",0) or h["batches"]:
-                  require(h["indexed_reservations"] >= n and h.get("paired_reserve") is candidate, key)
+                  require(h["indexed_reservations"] >= n and h.get("paired_reserve") is (tiered or candidate), key)
 
           def check_debit_run(h, candidate, row):
               k = row["scenario_id"]
               calls = h["batches"]
+              if tiered and candidate and calls:
+                  # Each fixture byte has one two-visit run. The array
+                  # prefix and each encoded octet have at least four debits.
+                  checked = h.get("checked_short_runs")
+                  require(reserve and debit_floors and type(checked) is int and checked == h["artifact_bytes"] > 0, k)
+              else:
+                  require("checked_short_runs" not in h, k)
               if debit_floors and calls:
                   require(debit_run and h.get("reused_floor") is (reserve or candidate), k)
               else:
@@ -1287,7 +1307,9 @@ jobs:
                   require(len(row["host_ticks"]) == 64, k)
                   for h, b in zip(row["host_ticks"], ref["host_ticks"], strict=True):
                       branch = "paired_reserve" if reserve else ("fast_sizing" if direct_sizing else "direct_charge")
-                      if debit_run and not reserve:
+                      if tiered:
+                          branch = "checked_short_runs"
+                      elif debit_run and not reserve:
                           branch = "reused_floor" if debit_floors else "grouped_debits"
                       def counters(tick):
                           return {f:v for f,v in tick.items() if not f.endswith("_ns")
@@ -1436,7 +1458,7 @@ jobs:
                       if reserve and debit_floors and group["base"][k]["node_count"]:
                           entry["traced_frames"] = {
                               size: {arm:frame_profile(source[name][key]["host_ticks"])
-                                     for arm,name in (("split","base"),("paired","measurements"))}
+                                     for arm,name in reserve_runs}
                               for size,source,key in (("256",groups[kind],old),("257",group,k))}
                       result.setdefault(k,{})[kind] = entry
               Path("boundary.json").write_text(json.dumps(result,indent=2))
@@ -1548,7 +1570,7 @@ jobs:
                       if adapter:
                           left, right = "scoped", "inline"
                       if reserve:
-                          left, right = "split", "paired"
+                          left, right = reserve_labels
                       if bound:
                           left, right = "full", "reference"
                       for prefix in ("","traced_"):
@@ -1575,6 +1597,8 @@ jobs:
                       label = "Host reservation, split vs paired with direct debits and pinned AOT"
                   if reserve and debit_floors:
                       label = "Split vs paired admission with grouped debits and floor reuse. See boundary.json for traced frame samples by callback."
+                  if tiered:
+                      label = "All runs vs runs of four or more debits reusing the floor, paired admission on both sides"
                   if bound:
                       label = "Full vs source reference, pinned AOT. Logical request bytes stay fixed. See transport.json for file and source bytes"
                   print(f"### {label}, untraced ABBA (diagnostic only)", file=output)
@@ -1588,7 +1612,7 @@ jobs:
                       print("Frame admission includes the allocation debit. Release times only drop. Clock is an empty span. Do not sum samples.",file=output)
                       print("| Arm | Work | Frame admission | Release | Clock |",file=output)
                       print("|---|---:|---:|---:|---:|",file=output)
-                      for arm,name in (("split","base"),("paired","measurements")):
+                      for arm,name in reserve_runs:
                           ticks = [h for r in runs[name].values() for h in r["host_ticks"]]
                           def avg(time,count):
                               return sum(h[time] for h in ticks)/sum(h[count] for h in ticks)
