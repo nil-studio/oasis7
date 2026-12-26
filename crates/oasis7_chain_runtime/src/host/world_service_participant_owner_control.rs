@@ -86,10 +86,11 @@ pub(super) fn read(
     };
     // Leave space for the identity transport's world_response wrapper without
     // increasing either existing HTTP boundary.
+    let max_bytes = if industry { 240 * 1024 } else { 60 * 1024 };
     if serde_json::to_vec(&signed)
         .map_err(|e| e.to_string())?
         .len()
-        > 60 * 1024
+        > max_bytes
     {
         return Err("bounded participant owner observation too large".into());
     }

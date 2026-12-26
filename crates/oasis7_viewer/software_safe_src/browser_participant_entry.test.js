@@ -227,6 +227,8 @@ describe("browser participant entry", () => {
     expect(await request("formal_task_read")).toBe(response);
     await expect(request("formal_executor_submit")).rejects.toMatchObject({ code: "participant_response_limit" });
     await expect(request("formal_executor_bind")).rejects.toMatchObject({ code: "participant_response_limit" });
+    expect(await gateway.gatewayCall("/participant/owner-view", { response_profile: "owner_industry_v1" })).toBe(response);
+    await expect(gateway.gatewayCall("/participant/owner-view", { response_profile: "owner_control_v1" })).rejects.toMatchObject({ code: "participant_response_limit" });
   });
   it("uses cookie+CSRF on fixed same-origin routes and preserves raw signed JSON", async () => {
     const rawReply = '{"api_version":2,"ok":true,"world_response":{"height":18446744073709551615}}';
