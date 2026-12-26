@@ -59,6 +59,19 @@ pub(crate) fn bound(
         None => request,
     })
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn remaining_before_deadline(
+    deadline: Instant,
+    expired_error: &'static str,
+) -> std::result::Result<Duration, String> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        Err(expired_error.into())
+    } else {
+        Ok(left)
+    }
+}
 /// Advance only this test's deadline clock after a real protocol phase arrives.
 /// Production always uses Instant; other test threads never inherit this override.
 #[cfg(test)]

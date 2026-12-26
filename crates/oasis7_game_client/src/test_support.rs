@@ -49,3 +49,7 @@ pub(crate) fn sample_world_identity() -> crate::WorldIdentity {
         genesis_digest: "genesis".into(),
     }
 }
+
+pub(crate) fn repeated_blake3_digest(ch: char) -> String {
+    format!("blake3:{}", ch.to_string().repeat(64))
+}

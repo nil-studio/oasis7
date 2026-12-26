@@ -3,10 +3,6 @@
 use super::super::now_ms;
 use super::*;
 
-fn unavailable() -> StoreError {
-    reject("participant_unavailable")
-}
-
 impl ParticipantEntry {
     pub(super) fn binding_request(
         &self,

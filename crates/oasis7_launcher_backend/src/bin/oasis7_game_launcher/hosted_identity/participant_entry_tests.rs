@@ -30,7 +30,7 @@ fn owner(key: u8, operation: &str) -> SignedReadRequest<GameParticipantRegisterV
     )
     .unwrap()
 }
-fn entry(endpoint: String) -> ParticipantEntry {
+pub(super) fn entry(endpoint: String) -> ParticipantEntry {
     ParticipantEntry::new(
         EntryTrust {
             endpoint,
