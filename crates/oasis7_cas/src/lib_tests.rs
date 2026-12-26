@@ -591,3 +591,24 @@ fn file_store_rejects_invalid_paths() {
 
 #[path = "lib_if_match_and_compression_tests.rs"]
 mod if_match_and_compression_tests;
+
+#[test]
+fn normalize_file_path_rejects_backslash_and_nul_bytes() {
+    for invalid in [
+        "foo\\..\\bar",
+        "C:\\Windows\\System32",
+        "foo\0bar",
+        "\\server\\share",
+    ] {
+        let err =
+            super::normalize_file_path(invalid).expect_err("must reject invalid separator or NUL");
+        assert!(matches!(
+            err,
+            WorldError::DistributedValidationFailed { .. }
+        ));
+    }
+    assert_eq!(
+        super::normalize_file_path("a/./b/c.bin").expect("valid relative POSIX path"),
+        "a/b/c.bin"
+    );
+}

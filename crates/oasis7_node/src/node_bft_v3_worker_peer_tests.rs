@@ -275,3 +275,12 @@ fn assert_bft_v3_worker_peer_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn remaining_history_request_capacity_saturates_at_and_above_page_limit() {
+    assert_eq!(remaining_history_request_capacity(0), 64);
+    assert_eq!(remaining_history_request_capacity(63), 1);
+    assert_eq!(remaining_history_request_capacity(64), 0);
+    assert_eq!(remaining_history_request_capacity(65), 0);
+    assert_eq!(remaining_history_request_capacity(usize::MAX), 0);
+}
