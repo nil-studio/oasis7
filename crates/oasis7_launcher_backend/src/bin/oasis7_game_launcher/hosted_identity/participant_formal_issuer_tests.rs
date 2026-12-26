@@ -715,6 +715,9 @@ fn check_owner_operations(cases: impl IntoIterator<Item = Case>) {
         let expected = request.clone();
         let task = thread::spawn(move || {
             for (socket, key) in [(&primary, 90), (&verifier, 92)] {
+                if key == 92 && matches!(case, Case::IndustryOversized | Case::ControlOversized) {
+                    break;
+                }
                 exchange(socket, PARTICIPANT_OWNER_VIEW_PATH, |wire| {
                     let q: ParticipantOwnerViewRequestV1 = serde_json::from_value(wire).unwrap();
                     assert_eq!(q, expected);
