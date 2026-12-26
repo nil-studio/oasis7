@@ -29,6 +29,14 @@ impl From<PortError> for PaidRuleBudgetError {
     }
 }
 
+// Let the benchmark replay a codec run through the concrete control page.
+// The scalar comparator still invokes the allocator for each debit.
+#[cfg(any(test, feature = "test-support"))]
+pub(in crate::world) trait PreparationDebitRun {
+    type Output;
+    fn replay(self, debit: impl FnMut(u64, u64) -> Result<(), ControlPageError>) -> Self::Output;
+}
+
 /// Abstract control-page backing so rule-plan accounting runs identically on a
 /// full `ControlPageContext` or inside `RestrictedControlWork` while a physical
 /// `ControlBudgetFloor` is locked for FIFO, due jobs, and commit preparation.
@@ -41,11 +49,8 @@ pub(in crate::world) trait PaidControlBacking {
     // Only consecutive codec work. No IO, frame, cancellation port or
     // application callback may be invoked by the run between its debits.
     #[cfg(any(test, feature = "test-support"))]
-    fn with_preparation_debits<T>(
-        &mut self,
-        run: impl FnOnce(&mut dyn FnMut(u64, u64) -> Result<(), ControlPageError>) -> T,
-    ) -> T {
-        run(&mut |visits, bytes| self.charge_work(visits, bytes))
+    fn with_preparation_debits<T: PreparationDebitRun>(&mut self, run: T) -> T::Output {
+        run.replay(|visits, bytes| self.charge_work(visits, bytes))
     }
 
     fn charge_work_at_depth(

@@ -222,6 +222,40 @@ impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+struct PrepareRun<'r, 'a, 'b, B, C> {
+    backing: &'r PrepareStreamBacking<'a, 'b, B>,
+    run: oasis7_wasm_abi::CanonicalCborWorkRun<'r, C>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<B: PaidControlBacking, C: FnMut() -> bool> super::PreparationDebitRun
+    for PrepareRun<'_, '_, '_, B, C>
+{
+    type Output = Result<(), CanonicalCborStreamError>;
+
+    #[inline]
+    fn replay(
+        self,
+        mut debit: impl FnMut(u64, u64) -> Result<(), ControlPageError>,
+    ) -> Self::Output {
+        let backing = self.backing;
+        self.run.replay(|v, b| {
+            if backing.is_stopped() {
+                backing.record::<()>(Err(PortError::Cancelled.into()));
+                return Err(CanonicalCborStreamError::Cancelled);
+            }
+            let _sample = host::sample_work(backing.adapter);
+            let result = PaidRuleBudgetScope::<B>::checked_work(backing.stop, || debit(v, b));
+            backing
+                .record(result)
+                .ok_or(CanonicalCborStreamError::ResourceLimited(
+                    "rule request preparation work",
+                ))
+        })
+    }
+}
+
 impl<'a, 'b, B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'a, 'b, B> {
     type Charge = MemoryReservation;
 
@@ -261,24 +295,14 @@ impl<'a, 'b, B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBack
         // This backing is private to prepare_paid_call_shared. Its codec
         // predicate reads only the independent stop flags. Keep every
         // entry check, physical debit and post-debit stop check in order.
-        host::record_work_run();
+        if host::scalar_debits() {
+            host::record_work_run(false);
+            return run.replay(|v, b| self.charge_work(v, b));
+        }
         self.scope
             .borrow_mut()
             .backing_mut()
-            .with_preparation_debits(|debit| {
-                run.replay(|v, b| {
-                    if self.is_stopped() {
-                        self.record::<()>(Err(PortError::Cancelled.into()));
-                        return Err(CanonicalCborStreamError::Cancelled);
-                    }
-                    let _sample = host::sample_work(self.adapter);
-                    let result = PaidRuleBudgetScope::<B>::checked_work(self.stop, || debit(v, b));
-                    self.record(result)
-                        .ok_or(CanonicalCborStreamError::ResourceLimited(
-                            "rule request preparation work",
-                        ))
-                })
-            })
+            .with_preparation_debits(PrepareRun { backing: self, run })
     }
 
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
