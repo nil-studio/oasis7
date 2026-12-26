@@ -42,8 +42,7 @@ enum Wire {
     Null,
 }
 
-#[test]
-fn signed_native_evidence_arrays_lend_only_matching_rows_in_original_order() {
+fn assert_signed_native_evidence_arrays_wire_case(wire: Wire) {
     let directory = Directory::new();
     let memory = MemoryBudget::new(32 << 20, 8 << 20).unwrap();
     let setup = incremental::setup_with_memory(memory.clone());
@@ -64,9 +63,8 @@ fn signed_native_evidence_arrays_lend_only_matching_rows_in_original_order() {
         json!({"status":"committed", "receipt_id":"receipt:m"}),
     ];
     let receipt = json!({"receipt_id":"receipt:z", "receipt_digest":"digest:z"});
-    let base_source = native_source();
-    for wire in [Wire::Arrays, Wire::Empty, Wire::Null] {
-        let mut source = base_source.clone();
+    let mut source = native_source();
+    {
         match wire {
             Wire::Arrays => {
                 source["commit_records"] = json!(marker_rows);
@@ -391,4 +389,19 @@ fn signed_native_evidence_arrays_lend_only_matching_rows_in_original_order() {
             ));
         });
     }
+}
+
+#[test]
+fn signed_native_evidence_arrays_lend_only_matching_rows_in_original_order() {
+    assert_signed_native_evidence_arrays_wire_case(Wire::Arrays);
+}
+
+#[test]
+fn signed_native_evidence_empty_arrays_lend_no_rows() {
+    assert_signed_native_evidence_arrays_wire_case(Wire::Empty);
+}
+
+#[test]
+fn signed_native_evidence_null_root_container_is_rejected_and_aborts_guard() {
+    assert_signed_native_evidence_arrays_wire_case(Wire::Null);
 }

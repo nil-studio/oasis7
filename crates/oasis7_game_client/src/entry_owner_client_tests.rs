@@ -350,8 +350,11 @@ fn starter_receipt_requires_real_matching_agent_owner_and_positive_claim() {
         deadline_unix_ms: None,
         signed_payload: payload,
     };
-    let receipt = json!({"claim":{"agent_id":"agent","player_id":"owner","public_key":signed.subject_public_key,"amount":100,"claimed_at":0}});
+    let receipt = json!({"claim":{"agent_id":"agent","player_id":"owner","public_key":signed.subject_public_key,"amount":"10000000000000000000","claimed_at":0}});
     validate_owner_receipt(&request, 1, &receipt).unwrap();
+    let mut legacy_num = receipt.clone();
+    legacy_num["claim"]["amount"] = json!(100);
+    validate_owner_receipt(&request, 1, &legacy_num).unwrap();
     let mut with_events = receipt.clone();
     with_events["events"] = json!([]);
     validate_owner_receipt(&request, 1, &with_events).unwrap();
@@ -360,6 +363,8 @@ fn starter_receipt_requires_real_matching_agent_owner_and_positive_claim() {
         ("player_id", json!("other")),
         ("public_key", json!(key(22))),
         ("amount", json!(0)),
+        ("amount", json!("0")),
+        ("amount", json!("01")),
     ] {
         let mut changed = receipt.clone();
         changed["claim"][field] = value;
