@@ -565,7 +565,7 @@ new_key_proof: <oasis7_agent_api::world_action::BootstrapFinalityKeyRotationProo
             funding_id: <String as Fixture>::fixture(),
             funder_account_id: <String as Fixture>::fixture(),
             target_bucket_id: <String as Fixture>::fixture(),
-            amount: <u64 as Fixture>::fixture(),
+            amount: <u128 as Fixture>::fixture(),
             nonce: <u64 as Fixture>::fixture(),
             memo: <Option<String> as Fixture>::fixture(),
         });

@@ -21,13 +21,13 @@
     },
     "main_token_epoch_issuance_records": {
       "17": {
-        "ecosystem_pool_amount": 0,
+        "ecosystem_pool_amount": "0",
         "epoch_index": 17,
         "inflation_rate_bps": 1,
-        "issued_amount": 2,
-        "node_service_reward_amount": 1,
-        "security_reserve_amount": 0,
-        "staking_reward_amount": 1
+        "issued_amount": "2",
+        "node_service_reward_amount": "1",
+        "security_reserve_amount": "0",
+        "staking_reward_amount": "1"
       }
     },
     "main_token_node_points_bridge_records": {
@@ -35,7 +35,7 @@
         "distributions": [],
         "epoch_index": 17,
         "settlement_hash": "h",
-        "total_amount": 1
+        "total_amount": "1"
       }
     },
     "main_token_scheduled_policy_updates": {
@@ -56,7 +56,7 @@
             "stake_feedback_gain_bps": 1000,
             "target_stake_ratio_bps": 6000
           },
-          "initial_supply": 0,
+          "initial_supply": "0",
           "issuance_split": {
             "ecosystem_pool_bps": 1500,
             "node_service_reward_bps": 2000,
@@ -328,10 +328,10 @@
     "main_token_node_points_bridge_records": {},
     "main_token_scheduled_policy_updates": {},
     "main_token_supply": {
-      "circulating_supply": 0,
-      "total_burned": 0,
-      "total_issued": 0,
-      "total_supply": 0
+      "circulating_supply": "0",
+      "total_burned": "0",
+      "total_issued": "0",
+      "total_supply": "0"
     },
     "main_token_transfer_nonces": {},
     "main_token_treasury_balances": {},
@@ -477,10 +477,10 @@
     "main_token_node_points_bridge_records": {},
     "main_token_scheduled_policy_updates": {},
     "main_token_supply": {
-      "circulating_supply": 0,
-      "total_burned": 0,
-      "total_issued": 0,
-      "total_supply": 0
+      "circulating_supply": "0",
+      "total_burned": "0",
+      "total_issued": "0",
+      "total_supply": "0"
     },
     "main_token_transfer_nonces": {},
     "main_token_treasury_balances": {},
@@ -627,10 +627,10 @@
     "main_token_node_points_bridge_records": {},
     "main_token_scheduled_policy_updates": {},
     "main_token_supply": {
-      "circulating_supply": 0,
-      "total_burned": 0,
-      "total_issued": 0,
-      "total_supply": 0
+      "circulating_supply": "0",
+      "total_burned": "0",
+      "total_issued": "0",
+      "total_supply": "0"
     },
     "main_token_transfer_nonces": {},
     "main_token_treasury_balances": {},
