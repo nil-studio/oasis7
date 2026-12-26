@@ -523,6 +523,10 @@ fn run_child(dir: &Path, mode: &str) {
         stale.session_pubkey = certificate.session_pubkey;
         let mut mismatched = active;
         mismatched.certificate_digest[0] ^= 1;
+        let mut earlier = active;
+        earlier.current_tick -= 1;
+        let mut wrong_quota = active;
+        wrong_quota.max_quota_spend ^= 1;
         let mut other_world = world_id;
         other_world[0] ^= 1;
         for (id, key, auth, epoch) in [
@@ -530,6 +534,8 @@ fn run_child(dir: &Path, mode: &str) {
             (world_id, [0; 32], active, 0),
             (world_id, actor, stale, 0),
             (world_id, actor, mismatched, 0),
+            (world_id, actor, earlier, 0),
+            (world_id, actor, wrong_quota, 0),
             (world_id, actor, active, 2),
         ] {
             assert!(matches!(

@@ -354,3 +354,85 @@ fn session_resource_query_requires_projection_scope_live_epoch_and_view_domain()
         );
     }
 }
+
+#[test]
+fn signed_views_and_blob_refresh_reject_detached_session_evidence() {
+    use oasis7_client_api::world_service::VIEW_PATH;
+    struct Detached<'a>(&'a World, fn(&mut SessionAuthorityView));
+
+    impl OrthogonalSessionWorld for Detached<'_> {
+        fn session_world_identity(&self) -> (&str, Option<&str>) {
+            self.0.session_world_identity()
+        }
+
+        fn session_authority_view_at_host_tick(
+            &self,
+            world: [u8; 16],
+            actor: [u8; 32],
+            tick: u64,
+        ) -> std::result::Result<Option<SessionAuthorityView>, String> {
+            let mut row = self
+                .0
+                .session_authority_view_at_host_tick(world, actor, tick)?;
+            if let Some(view) = row.as_mut() {
+                (self.1)(view);
+            }
+            Ok(row)
+        }
+
+        fn as_dyn_session_world(&self) -> &dyn OrthogonalSessionWorld {
+            self
+        }
+    }
+
+    let f = Fixture::new();
+    let current = WorldAuthority::at_host_tick(&f.world, 2).unwrap();
+    let cert = f.cert.encode();
+    let presign = raw(PRESIGN_PATH, f.request(), 8);
+    let ticket = current.authorize_blob(&presign, &cert).unwrap();
+    let request = BlobReadRequest {
+        world_wire_id: f.cert.world_id,
+        actor_pubkey: f.cert.actor_id,
+        session_epoch: f.cert.session_epoch,
+        nonce: 1.into(),
+        cid: f.request().cid,
+        byte_len: f.request().byte_len,
+    };
+    let read = raw(&blob_read_path(&request.cid), &request, 8);
+    let download = current.authorize_blob_read(&read, &cert).unwrap();
+    let view = raw(
+        VIEW_PATH,
+        SessionViewRequest {
+            world_wire_id: f.cert.world_id,
+            actor_pubkey: f.cert.actor_id,
+            session_epoch: f.cert.session_epoch,
+            nonce: 1.into(),
+            agent_id: "agent".into(),
+        },
+        8,
+    );
+    current.authorize_session_view(&view, &cert).unwrap();
+    let cases = [
+        Detached(&f.world, |row| row.current_tick -= 1),
+        Detached(&f.world, |row| row.allowed_scope_mask |= SCOPE_GAMEPLAY),
+        Detached(&f.world, |row| row.max_quota_spend ^= 1),
+    ];
+    for detached in cases {
+        let invalid = WorldAuthority::at_host_tick(&detached, 2).unwrap();
+        let reason = invalid.authorize_session_view(&view, &cert).unwrap_err();
+        assert_eq!(invalid.refresh_blob(&ticket).unwrap_err(), reason);
+        assert_eq!(invalid.refresh_blob_read(&download).unwrap_err(), reason);
+        assert_eq!(
+            invalid.authorize_blob_read(&read, &cert).err().unwrap(),
+            reason
+        );
+        assert_eq!(
+            invalid.authorize_blob(&presign, &cert).err().unwrap(),
+            reason
+        );
+    }
+    // A legitimate later host height must still refresh the same CAS ticket.
+    let later = WorldAuthority::at_host_tick(&f.world, 3).unwrap();
+    later.refresh_blob(&ticket).unwrap();
+    later.refresh_blob_read(&download).unwrap();
+}

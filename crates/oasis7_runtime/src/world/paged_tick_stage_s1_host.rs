@@ -37,8 +37,10 @@ fn execution(e: QueueFailure) -> Error {
     }
 }
 
+#[cfg(any(test, not(target_os = "linux")))]
+use crate::stage_s1::anchored_writer::AnchoredWriter;
 use crate::stage_s1::{
-    anchored_writer::{AnchoredWriter, WalFence, WalScope},
+    anchored_writer::{WalFence, WalScope},
     archived_originals::check_stage_s1_original_root_transition,
     dedup_table::{DedupCheckpointBinding, DedupTable},
 };
@@ -243,52 +245,102 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             tick: 0,
             ledger: [0; 32],
         };
-        let (writer, ledger) = AnchoredWriter::recover_genesis_paid_linked(
-            directory,
-            scope,
-            binding.ledger,
-            &memory,
-            work,
-            fence,
-            |world, parent_ledger, frame| {
-                let identity = Identity {
-                    tick: frame.tick,
-                    leader_epoch: frame.epoch,
-                    parent_ledger,
-                };
-                let limits = profile();
-                let original = ctx
-                    .decode_stage_s1_original_record(&frame.payload, identity, limits.original)
-                    .map_err(io::Error::other)?;
-                ctx.check_stage_s1_original_authority_events(&original, world)
-                    .map_err(io::Error::other)?;
-                let previous = ctx.root_digest(self.roots()).map_err(io::Error::other)?;
-                let digest = check_stage_s1_original_root_transition(
-                    ctx,
-                    &memory,
-                    &original.metadata(),
-                    previous,
-                    self.roots(),
-                )?;
-                self.apply_factory_frame(
-                    Frame {
-                        world,
-                        identity,
-                        binding: &mut binding,
-                        table: &mut table,
-                        source: Source::Physical(&original, &frame.payload),
-                    },
-                    limits,
-                    storage,
-                    ctx,
-                    intent_receipt,
-                )
-                .map_err(|_| io::Error::other("factory frame reexecution"))?;
-                if ctx.root_digest(self.roots()).map_err(io::Error::other)? != digest {
-                    return Err(io::Error::other("factory replay roots"));
+        #[cfg(target_os = "linux")]
+        let wire = oasis7_proto::orthogonal_intent::world_wire_id(&manifest.world_id, name);
+        #[cfg(target_os = "linux")]
+        use crate::stage_s1::local_archive::{self, ArchiveFrame};
+        let mut apply = |world: [u8; 16],
+                         parent_ledger: [u8; 32],
+                         frame: &crate::stage_s1::command_wal::WalFrame,
+                         #[cfg(target_os = "linux")] archive: Option<ArchiveFrame<'_>>|
+         -> io::Result<[u8; 32]> {
+            let identity = Identity {
+                tick: frame.tick,
+                leader_epoch: frame.epoch,
+                parent_ledger,
+            };
+            let limits = profile();
+            let original = ctx
+                .decode_stage_s1_original_record(&frame.payload, identity, limits.original)
+                .map_err(io::Error::other)?;
+            ctx.check_stage_s1_original_authority_events(&original, world)
+                .map_err(io::Error::other)?;
+            let previous = ctx.root_digest(self.roots()).map_err(io::Error::other)?;
+            let digest = check_stage_s1_original_root_transition(
+                ctx,
+                &memory,
+                &original.metadata(),
+                previous,
+                self.roots(),
+            )?;
+            #[cfg(target_os = "linux")]
+            if let Some(ref evidence) = archive {
+                let row = evidence.row;
+                if frame.tick == row.first_tick {
+                    if frame.tick == 1 && row.start_root != previous {
+                        return Err(io::Error::other("archive genesis RootSet"));
+                    }
+                    local_archive::verify_checkpoint(
+                        evidence.store,
+                        row.base_checkpoint_cid,
+                        self.roots(),
+                        ctx,
+                    )?;
                 }
-                Ok(binding.ledger)
+                if frame.tick == row.last_tick
+                    && (local_archive::root(original.metadata().state_root)? != row.end_root
+                        || local_archive::root(original.metadata().receipts_root)?
+                            != row.end_receipts_root)
+                {
+                    return Err(io::Error::other("archive original endpoint"));
+                }
+            }
+            self.apply_factory_frame(
+                Frame {
+                    world,
+                    identity,
+                    binding: &mut binding,
+                    table: &mut table,
+                    source: Source::Physical(&original, &frame.payload),
+                },
+                limits,
+                storage,
+                ctx,
+                intent_receipt,
+            )
+            .map_err(|_| io::Error::other("factory frame reexecution"))?;
+            if ctx.root_digest(self.roots()).map_err(io::Error::other)? != digest {
+                return Err(io::Error::other("factory replay roots"));
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(evidence) = archive
+                && frame.tick == evidence.selected.checkpoint_tick()
+            {
+                local_archive::verify_checkpoint(
+                    evidence.store,
+                    evidence.selected.latest_checkpoint_cid(),
+                    self.roots(),
+                    ctx,
+                )?;
+            }
+            Ok(binding.ledger)
+        };
+        #[cfg(target_os = "linux")]
+        let (writer, ledger) = local_archive::recover_local(
+            FactoryGenesis {
+                directory,
+                scope,
+                fence,
+                work,
             },
+            wire,
+            &memory,
+            &mut apply,
+        )
+        .map_err(Error::History)?;
+        #[cfg(not(target_os = "linux"))]
+        let (writer, ledger) = AnchoredWriter::recover_genesis_paid_linked(
+            directory, scope, [0; 32], &memory, work, fence, &mut apply,
         )
         .map_err(Error::History)?;
         if writer.last_tick() != binding.tick || ledger != binding.ledger {

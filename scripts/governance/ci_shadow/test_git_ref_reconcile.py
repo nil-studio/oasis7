@@ -73,8 +73,11 @@ class GitRefReconcileTests(unittest.TestCase):
     def test_retired_package_permit_in_policy_toml_allows_candidate_deletion(self) -> None:
         from ci_shadow import run_git_ref_reconcile
 
-        prebuilt = Path("/working_dir/c_ae6e052d57ad46c5/tmp/oasis7-ci-pr1f/release/oasis7-ci")
-        bin_arg = prebuilt if prebuilt.is_file() else None
+        # Resolve against the real workspace. The synthetic policy repository
+        # below intentionally contains neither the CI sources nor a tool bundle.
+        from ci_shadow.git_ref_reconcile import _resolve_oasis7_ci_binary
+
+        bin_arg = _resolve_oasis7_ci_binary(REPO_ROOT)
 
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"

@@ -106,3 +106,8 @@ enable_rust_planner = true
 enable_evidence_compile_dedup = true
 enable_tier2_dual_pool = true
 enable_rust_selection_output = true
+
+# #10572 / #8603. The subsequent consumer cutover must remove this permit
+# together with the old package. No change to the current test inventory.
+[package_overrides.oasis7_legacy_viewer_host]
+retired = true

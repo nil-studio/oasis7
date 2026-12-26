@@ -14,7 +14,7 @@ use std::{
 const LENGTH: usize = 152;
 const DOMAIN: &[u8] = b"oasis7.stage-s1.archive-head.v1";
 pub(super) const WORK: (u64, u64) = (68, (16 * LENGTH) as u64);
-pub(super) const CHECK_WORK: (u64, u64) = (12, (4 * LENGTH) as u64);
+pub(in super::super) const CHECK_WORK: (u64, u64) = (12, (4 * LENGTH) as u64);
 const HEADS: [CheckpointHead; 2] = [
     CheckpointHead {
         name: "ARCHIVE_HEAD",
@@ -64,7 +64,7 @@ fn read(path: &Path) -> io::Result<Option<[u8; LENGTH]>> {
     Ok(Some(bytes))
 }
 
-pub(super) fn check(
+pub(in super::super) fn check(
     parent: &Path,
     scope: WalScope,
     inventory: ArchiveInventoryV2,

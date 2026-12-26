@@ -219,26 +219,22 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
     );
     assert_eq!(work.frames, frames);
     drop(pressure);
+    let small_io = || ValueIoBudget {
+        nodes_remaining: 1000,
+        read_bytes_remaining: 16 << 20,
+        write_bytes_remaining: 16 << 20,
+    };
+    let short_work = || CanonicalCborWorkV1 {
+        visits_remaining: 262_144 - 1,
+        bytes_remaining: 64 << 20,
+        max_depth: 64,
+        max_map_keys: 64,
+        max_key_bytes: 512,
+    };
     {
-        let mut io = ValueIoBudget {
-            nodes_remaining: 1000,
-            read_bytes_remaining: 16 << 20,
-            write_bytes_remaining: 16 << 20,
-        };
-        let mut short = ControlPageContext::new(
-            &memory,
-            &mut io,
-            CanonicalCborWorkV1 {
-                visits_remaining: 262_144 - 1,
-                bytes_remaining: 64 << 20,
-                max_depth: 64,
-                max_map_keys: 64,
-                max_key_bytes: 512,
-            },
-            1000,
-            no_stop,
-        )
-        .unwrap();
+        let mut io = small_io();
+        let mut short =
+            ControlPageContext::new(&memory, &mut io, short_work(), 1000, no_stop).unwrap();
         let Err(err) =
             host.signed_resume_response(&authorized, &public, &secret, work, limits, &mut short)
         else {
@@ -282,6 +278,41 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
             hex::encode(&raw),
             hex::encode(&certificate)
         );
+        // Leave room for the native carrier and reply, but not the Host's
+        // 64-record signing scratch. This must not consume a WAL scan or
+        // turn a retryable admission refusal into a storage outage.
+        let remaining = 1 << 20;
+        let pressure = memory
+            .reserve(limit - admitted - remaining, MemoryClass::Ordinary)
+            .unwrap();
+        let before_refusal = (work.frames, work.bytes, work.metadata_ops);
+        let rejected = tls_sequence(&http, &[wire.as_bytes().to_vec()], work, limits, ctx);
+        let rejected = std::str::from_utf8(&rejected[0]).unwrap();
+        assert!(
+            rejected.starts_with("HTTP/1.1 429 Rejected\r\n"),
+            "{rejected}"
+        );
+        assert!(rejected.contains("\r\nRetry-After: 1\r\n"));
+        assert!(rejected.ends_with("\r\n\r\n"));
+        assert_eq!((work.frames, work.bytes, work.metadata_ops), before_refusal);
+        drop(pressure);
+        assert_eq!(memory.used(), admitted);
+        // A poisoned control context cannot be retried on this writer cut.
+        let mut io = small_io();
+        let mut short =
+            ControlPageContext::new(&memory, &mut io, short_work(), 1000, no_stop).unwrap();
+        let unavailable =
+            tls_sequence(&http, &[wire.as_bytes().to_vec()], work, limits, &mut short);
+        let unavailable = std::str::from_utf8(&unavailable[0]).unwrap();
+        assert!(
+            unavailable.starts_with("HTTP/1.1 503 Rejected\r\n"),
+            "{unavailable}"
+        );
+        assert!(!unavailable.contains("Retry-After:"));
+        assert!(unavailable.ends_with("\r\n\r\n"));
+        assert!(short.is_poisoned());
+        assert_eq!((work.frames, work.bytes, work.metadata_ops), before_refusal);
+        assert_eq!(memory.used(), admitted);
         let mut input = wire.as_bytes();
         let reply = http.prepare(&mut input, work, limits, ctx).unwrap();
         assert!(input.is_empty());

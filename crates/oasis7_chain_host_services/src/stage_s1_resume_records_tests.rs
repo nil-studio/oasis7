@@ -65,18 +65,37 @@ fn resume_only_retains_the_latest_window_and_releases_the_record_credit() {
 }
 
 #[test]
+fn resume_keeps_a_contiguous_retained_suffix_without_reconstructing_the_prefix() {
+    let mut host = Fixture::new();
+    let second = host.encoded(host.world, 2, 4, "retained");
+    let (receipt, _) = commit_original(&mut host, 1, 2, &second, [0; 32], 0);
+    host.record_watermark(1, 1, [9; 32]);
+    host.record_watermark(1, 2, receipt.receipt_hash);
+    let (tick, result) = resume(&mut host, 1).unwrap();
+    assert_eq!(tick, 1);
+    assert_eq!(result.last_committed_seq.unwrap().get(), 2);
+    assert_eq!(result.records, [receipt]);
+    assert!(!host.owner.writer.is_poisoned());
+}
+
+#[test]
 fn resume_rejects_a_bad_suffix_or_an_inconsistent_watermark() {
-    for case in ["duplicate", "link", "hash", "wire"] {
+    for case in ["duplicate", "link", "hash", "wire", "gap", "short"] {
         let mut host = Fixture::new();
         let first = host.encoded(host.world, 1, 4, "first");
         let second = host.encoded(host.world, 2, 4, "second");
         let (receipt, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32], 0);
         host.record_watermark(1, 1, receipt.receipt_hash);
-        let seq = if case == "duplicate" { 1 } else { 2 };
-        let wire = if matches!(case, "duplicate" | "wire") {
-            &first
-        } else {
-            &second
+        let seq = match case {
+            "duplicate" => 1,
+            "gap" => 3,
+            _ => 2,
+        };
+        let third = host.encoded(host.world, 3, 4, "third");
+        let wire = match case {
+            "duplicate" | "wire" => &first,
+            "gap" => &third,
+            _ => &second,
         };
         let parent = if case == "link" { [0xff; 32] } else { ledger };
         let (head, _) = commit_original(&mut host, 2, seq, wire, parent, 0);
@@ -90,8 +109,14 @@ fn resume_rejects_a_bad_suffix_or_an_inconsistent_watermark() {
                     head.receipt_hash
                 },
             );
+        } else if case == "gap" {
+            host.record_watermark(2, 2, [9; 32]);
+            host.record_watermark(2, 3, head.receipt_hash);
         } else {
             host.bind_fixture_tip(2);
+        }
+        if case == "short" {
+            host.record_watermark(2, 3, [9; 32]);
         }
         let before = host.memory.used();
         assert!(

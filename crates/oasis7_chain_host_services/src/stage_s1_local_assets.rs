@@ -1,11 +1,12 @@
 //! This profile starts from an asset-free formal genesis and retains all
-//! committed inputs. Only a complete unarchived WAL is a recovery source.
+//! committed inputs. Scan every archived original and the live WAL tail.
 use super::super::{AnchorRecoveryWork, ControlPageContext, FactoryHost, StageS1OriginalLimits};
 use crate::stage_s1_intent_classification::PreflightError;
 use oasis7_cas::verified_retention::{
     BlobDescriptor, MAX_VERIFIED_BLOBS, Recovery, RetentionCheckpoint,
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
+use oasis7_runtime::stage_s1::FactoryHistory;
 use oasis7_world_state::control_page_cbor::StageS1OriginalExpectation;
 use std::io;
 
@@ -38,7 +39,7 @@ pub(in crate::stage_s1_intent_classification) fn collect<C: FnMut() -> bool>(
     ctx.contribute(|ctx| -> Result<(), PreflightError> {
         parent
             .append
-            .scan_committed_linked(&memory, work, fence, |frame, parent_ledger| {
+            .scan_factory_history(&memory, work, fence, |frame, parent_ledger| {
                 let original = ctx
                     .decode_stage_s1_original_record(
                         &frame.payload,
