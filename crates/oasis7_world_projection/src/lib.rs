@@ -63,6 +63,7 @@ pub mod codec;
 pub mod dilemma_inbox;
 pub mod fleet_coordination;
 pub mod formal_read;
+pub mod frontier_survey_projection;
 pub mod original_formatter;
 pub mod outcome_dispatch;
 pub mod owner_budget_quote;
