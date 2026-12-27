@@ -117,12 +117,24 @@ async function browserCheck(mf,alex,sam,b1,prod) {
     await page.getByText('not found',{exact:true}).waitFor();
     assert.ok(visits.slice(before).some(([route,status])=>route===prod && status===404));
     assert.doesNotMatch(await page.innerText('body'),/Online account/);
-    await other.reload();
+    // Chrome can evict a no-store page. Exercise the persisted event branch
+    // explicitly as well, without assuming the back navigation used memory.
+    const cleared = await other.evaluate(() => {
+      dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+      return document.body.childElementCount === 0;
+    });
+    assert.equal(cleared,true);
+    const reload = other.waitForResponse(res => res.url()===gateway+prod && res.status()===404);
+    await other.evaluate(() => {
+      dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+    });
+    await reload;
+    await other.getByText('not found',{exact:true}).waitFor();
     assert.doesNotMatch(await other.innerText('body'),/Online account/);
     await page.goto(gateway+index);
     assert.equal(await link(page,prod).count(),0);
     assert.equal(await link(page,b1).count(),1);
-    console.log('Chrome gateway navigation, history and independent tabs passed');
+    console.log('Chrome navigation, history, simulated persisted restoration and independent tabs passed');
   } finally {
     await browser.close();
   }
