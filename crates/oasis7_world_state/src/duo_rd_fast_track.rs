@@ -444,14 +444,14 @@ impl DuoRdFastTrackLedgerV1 {
         {
             return Err(DuoRdContractErrorV1::InvalidPrincipalRoster);
         }
-        let Some(slot) = charter.work_units.get_mut(unit_index as usize) else {
+        let Some(existing_slot) = charter.work_units.get(unit_index as usize) else {
             return Err(DuoRdContractErrorV1::InvalidWorkUnitTransition);
         };
-        if !matches!(slot, DuoRdWorkUnitStatusV1::Unexecuted) {
+        if !matches!(existing_slot, DuoRdWorkUnitStatusV1::Unexecuted) {
             return Err(DuoRdContractErrorV1::InvalidWorkUnitTransition);
         }
         spend_operational_transitions(charter, 1)?;
-        *slot = DuoRdWorkUnitStatusV1::InProgress {
+        charter.work_units[unit_index as usize] = DuoRdWorkUnitStatusV1::InProgress {
             principal_id: principal_id.to_string(),
             started_at_tick: current_tick,
         };
