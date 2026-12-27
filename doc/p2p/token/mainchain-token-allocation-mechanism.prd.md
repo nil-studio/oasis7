@@ -55,9 +55,9 @@
 ```rust
 MainTokenConfig {
   symbol: String,                // 默认 "OC"
-  decimals: u8,                  // 默认 9
-  initial_supply: u64,
-  max_supply: Option<u64>,
+  decimals: u8,                  // 默认 9（1 OC = 10^9 最小原子单位）
+  initial_supply: u128,          // 默认冻结值 10_000_000_000_000_000_000（10B OC）
+  max_supply: Option<u128>,
   inflation_policy: MainTokenInflationPolicy,
   issuance_split: MainTokenIssuanceSplitPolicy,
   burn_policy: MainTokenBurnPolicy,
@@ -70,7 +70,7 @@ MainTokenConfig {
   - `min_rate_bps <= base_rate_bps <= max_rate_bps`；
   - `epochs_per_year > 0`；
   - `max_supply >= initial_supply`（若设置）。
-  - 当前链上代币的正式产品命名固定为“绿洲币 / Oasis Coin”；`symbol` 字段当前承接 runtime symbol/ticker 语义，现行默认值为 `OC`；公钥派生账户前缀同步为 `oc:pk:`。
+  - 当前链上代币的正式产品命名固定为“绿洲币 / Oasis Coin”；`symbol` 字段当前承接 runtime symbol/ticker 语义，现行默认值为 `OC`；公钥派生账户前缀同步为 `oc:pk:`；主链账本、供应量、金库、转账、vesting 与节点积分桥接金额统一采用 `u128` 最小原子单位（`decimals = 9`，`1 OC = 10^9`），JSON/API 线协议使用规范十进制字符串无损编码（反序列化兼容无符号整数字面量）。
 
 ### 2) 动作与事件
 ```rust

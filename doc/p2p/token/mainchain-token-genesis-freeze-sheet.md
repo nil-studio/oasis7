@@ -17,7 +17,7 @@
   - custody recipient `vested_balance` / `treasury:<bucket_id>` direct `main_token_treasury_balances`
 
 ## 1. Freeze Gates
-- Gate-1: `main_token_config.initial_supply` 已冻结为 `10,000,000,000 OC`；若未来需要调整，必须重开治理专题并重跑 formal freeze / QA gate。
+- Gate-1: `main_token_config.initial_supply` 已冻结为 `10,000,000,000 OC`（`decimals = 9` 下对应 `FROZEN_MAIN_TOKEN_INITIAL_SUPPLY = 10_000_000_000_000_000_000_u128` 最小原子单位）；若未来需要调整，必须重开治理专题并重跑 formal freeze / QA gate。
 - Gate-2: 所有 bucket `ratio_bps` 总和必须保持 `10000`。
 - Gate-3: 所有 bucket `genesis_liquid` 继续固定为 `0`；创世后只允许通过 `ClaimMainTokenVesting` 转成 liquid。
 - Gate-4: 所有 `recipient_account_id` / multisig 地址在真实 mint 前必须从 slot 升级为具体链上账户，否则 QA 结论最多为 `conditional_draft_only`。
@@ -30,7 +30,7 @@
 - Step-4: event 应用后，每个普通/托管账户 recipient 的 `vested_balance` 为其名下所有 bucket 的 `allocated_amount` 聚合值；若后续治理决议启用 `treasury:<bucket_id>` 直通金库分桶（须满足 `cliff_epochs == 0 && linear_unlock_epochs == 0`），其 `allocated_amount` 直接聚合写入 `main_token_treasury_balances[bucket_id]` 且保持全网初始 `circulating_supply = 0`。
 
 ## 2A. Frozen Reference Amounts At `10,000,000,000 OC`
-- 当前 `initial_supply` 冻结值：`10,000,000,000 OC`
+- 当前 `initial_supply` 冻结值：`10,000,000,000 OC`（`10_000_000_000_000_000_000` 原子单位，`u128`，`decimals = 9`，下表每 `1 OC = 10^9` 原子单位）
 - 当前首 12 个月非团队外部释放边界：
   - 目标：`100,000,000~200,000,000 OC`
   - 硬上限：`500,000,000 OC`

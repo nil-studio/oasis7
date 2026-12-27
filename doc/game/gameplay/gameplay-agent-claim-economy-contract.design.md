@@ -76,10 +76,11 @@ Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385
   - `runway`: 扣除 upfront 后，当前 eligible balance 还能覆盖多少个完整 upkeep epoch。
   - `reclaim risk`: 低 runway 时预计进入 grace / forced reclaim 的风险提示。
   - `recommended top-up or wait`: 若 runway 低于阈值，提示先补足余额、等待收入或暂缓扩张。
-- runtime v1 暂定默认值（用于 canonical 实现与测试，不等于最终平衡定价承诺）：
-  - `base activation fee = 100`
-  - `base claim bond = 200`
-  - `base upkeep = 25`
+- runtime v1 暂定默认值（按 `u128` + `decimals = 9` / `1 OC = 10^9` 原子单位计账，槽位倍率按整 `OC` 量子逐项向上取整；用于 canonical 实现与测试，不等于最终平衡定价承诺）：
+  - `base activation fee = 100 OC`（`100_000_000_000` 原子单位）
+  - `base claim bond = 200 OC`（`200_000_000_000` 原子单位）
+  - `base upkeep = 25 OC`（`25_000_000_000` 原子单位；首聊 `STARTER_OC_CLAIM_AMOUNT = 100_000_000 = 0.1 OC < 25 OC`）
+  - `slot-1 / slot-2 / slot-3 upfront = 325 / 488 / 650 OC`（`325_000_000_000 / 488_000_000_000 / 650_000_000_000` 原子单位）
   - `activation fee burn split = 50%`
 - 槽位曲线：
   - `slot-1 multiplier = 1.0`
