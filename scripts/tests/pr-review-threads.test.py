@@ -50,9 +50,9 @@ class PaginationTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 1)
 
 class WaitCiTests(unittest.TestCase):
-    def test_wait_ci_contract(self):
-        path = Path(__file__).resolve().parents[1] / 'governance/tests/wait-pr-ci.test.py'
-        test_spec = importlib.util.spec_from_file_location('wait_ci_contract', path)
+    def _run_governance_subsuite(self, rel_path, label):
+        path = Path(__file__).resolve().parents[1] / rel_path
+        test_spec = importlib.util.spec_from_file_location(label, path)
         module = importlib.util.module_from_spec(test_spec)
         with patch.dict(sys.modules, {test_spec.name: module}):
             test_spec.loader.exec_module(module)
@@ -64,7 +64,13 @@ class WaitCiTests(unittest.TestCase):
             self.assertTrue(result.wasSuccessful(), stream.getvalue())
             self.assertEqual(result.testsRun, expected)
             self.assertFalse(result.skipped, stream.getvalue())
-        print(f'wait_pr_ci_subsuite=scripts/governance/tests/wait-pr-ci.test.py cases={result.testsRun}', flush=True)
+        print(f'{label}_subsuite=scripts/{rel_path} cases={result.testsRun}', flush=True)
+
+    def test_wait_ci_contract(self):
+        self._run_governance_subsuite('governance/tests/wait-pr-ci.test.py', 'wait_pr_ci')
+
+    def test_local_command_guard_contract(self):
+        self._run_governance_subsuite('governance/tests/local-command-guard.test.py', 'local_command_guard')
 
 
 
