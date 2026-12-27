@@ -3,10 +3,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
 
+use oasis7_ops_tools::{sha256_hex, write_bytes_atomic_with_label};
 use oasis7_runtime_world_host::simulator_archive::kernel_host::initialize_kernel;
 use oasis7_simulator::{WorldConfig, WorldInitConfig, WorldScenario};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CliOptions {
@@ -101,68 +101,6 @@ fn public_manifest_entry_count(bytes: &[u8]) -> Result<usize, String> {
         .map(|entries| entries.len())
         .filter(|count| *count > 0)
         .ok_or_else(|| "public manifest must be a non-empty JSON array".to_string())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hex::encode(hasher.finalize())
-}
-
-fn write_bytes_atomic_with_label(
-    path: &std::path::Path,
-    bytes: &[u8],
-    label: &str,
-) -> Result<(), String> {
-    use std::io::Write;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
-
-    let parent = match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir,
-        _ => std::path::Path::new("."),
-    };
-    std::fs::create_dir_all(parent).map_err(|err| {
-        format!(
-            "create {label} parent dir {} failed: {err}",
-            parent.display()
-        )
-    })?;
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| format!("write {label} {} failed: missing file name", path.display()))?;
-    let pid = std::process::id();
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let seq = NEXT_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let temp_path = parent.join(format!(".{file_name}.tmp.{pid}.{nanos}.{seq}"));
-
-    let write_result = (|| -> std::io::Result<()> {
-        let mut temp_file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)?;
-        temp_file.write_all(bytes)?;
-        temp_file.sync_all()?;
-        drop(temp_file);
-        std::fs::rename(&temp_path, path)?;
-        #[cfg(unix)]
-        if let Ok(dir) = std::fs::File::open(parent) {
-            let _ = dir.sync_all();
-        }
-        Ok(())
-    })();
-
-    if let Err(err) = write_result {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(format!("write {label} {} failed: {err}", path.display()));
-    }
-    Ok(())
 }
 
 fn write_pretty_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {

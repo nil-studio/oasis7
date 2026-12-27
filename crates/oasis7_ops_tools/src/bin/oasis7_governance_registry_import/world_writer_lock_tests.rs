@@ -2,17 +2,9 @@ use super::{CliOptions, run_import};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 fn temp_dir() -> PathBuf {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("duration")
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "oasis7-governance-import-writer-lock-{}-{unique}",
-        std::process::id()
-    ))
+    oasis7_ops_tools::unique_temp_dir("governance-import", "writer-lock", false)
 }
 
 fn world_lock_dir(world_dir: &Path) -> PathBuf {

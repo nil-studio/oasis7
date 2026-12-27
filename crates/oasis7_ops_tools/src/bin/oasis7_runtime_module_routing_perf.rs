@@ -3,13 +3,13 @@ use std::hint::black_box;
 use std::process;
 use std::time::Instant;
 
+use oasis7_ops_tools::sha256_hex;
 use oasis7_runtime::{
     Action, ActionEnvelope, DomainEvent, Journal, ModuleAbiContract, ModuleArtifactIdentity,
     ModuleKind, ModuleLimits, ModuleManifest, ModuleRecord, ModuleRegistry, ModuleRole,
     ModuleSubscription, ModuleSubscriptionStage, PolicySet, World, WorldEvent, WorldEventBody,
 };
 use oasis7_wasm_abi::{ModuleCallFailure, ModuleCallRequest, ModuleOutput, ModuleSandbox};
-use sha2::{Digest, Sha256};
 
 const MODULE_COUNT: usize = 192;
 const ITERATIONS: usize = 80;
@@ -213,12 +213,6 @@ fn identity_hash_artifact_identity(wasm_hash: &str, module_id: &str) -> ModuleAr
         signature_scheme: IDENTITY_HASH_SIGNATURE_SCHEME.to_string(),
         artifact_signature: format!("{IDENTITY_HASH_SIGNATURE_PREFIX}{identity_hash}"),
     }
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hex::encode(hasher.finalize())
 }
 
 fn pos(x: i64, y: i64) -> oasis7_agent_api::world_action::GeoPos {

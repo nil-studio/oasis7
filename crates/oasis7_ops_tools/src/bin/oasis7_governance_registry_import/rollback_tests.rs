@@ -1,13 +1,8 @@
 use super::*;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 fn temp_dir(prefix: &str) -> PathBuf {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("duration")
-        .as_nanos();
-    std::env::temp_dir().join(format!("oasis7-governance-import-{prefix}-{unique}"))
+    oasis7_ops_tools::unique_temp_dir("governance-import", prefix, false)
 }
 
 fn governed_manifest(on_call_key: &str, governance_key: &str) -> Vec<serde_json::Value> {
