@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use wasm_bindgen::prelude::*;
 use worker::{Env, Method, Request, Response};
 
+mod manage;
 mod target;
 
 const REQUEST: &str = "oasis7.accounts.directory.read.v1";
@@ -27,6 +28,8 @@ type Outcome<T> = Result<T, &'static str>;
 
 #[wasm_bindgen(module = "/platform/environment_rpc.mjs")]
 extern "C" {
+    #[wasm_bindgen(catch, js_name = sealOperation)]
+    async fn seal_operation(secret: &str, payload: &str) -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = openOperation)]
     async fn open_operation(secret: &str, wire: &str) -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = directoryKeyFingerprint)]
@@ -36,7 +39,12 @@ extern "C" {
     #[wasm_bindgen(catch, js_name = openDirectory)]
     async fn open(secret: &str, domain: &str, wire: &str) -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = readDirectory)]
-    async fn rpc(env: &JsValue, binding: &str, wire: &str) -> Result<String, JsValue>;
+    async fn rpc(
+        env: &JsValue,
+        binding: &str,
+        wire: &str,
+        operation: bool,
+    ) -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = checkDirectoryFence)]
     fn check_fence(
         state: &JsValue,
@@ -172,16 +180,75 @@ impl Gateway {
     }
 }
 
-async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<String> {
+fn random_id() -> Outcome<[u8; 16]> {
+    let nonce = crate::native::nonce()?;
+    let id =
+        u128::from_str_radix(nonce.get(..32).ok_or(UNAVAILABLE)?, 16).map_err(|_| UNAVAILABLE)?;
+    Ok(id.to_be_bytes())
+}
+
+async fn site_key(
+    env: &Env,
+    gateway: &Gateway,
+    pending: &super::PendingRead<'_>,
+) -> Outcome<String> {
+    let (binding, _) = pending.destination();
+    let material = service_key(
+        env,
+        &format!("{binding}_KEY"),
+        &pending.selection.env.service_key_sha256,
+    )
+    .await?;
+    if gateway.catalog.0.environments.iter().any(|other| {
+        other.binding != binding
+            && secret(env, &format!("{}_KEY", other.binding)).as_ref() == Some(&material)
+    }) {
+        return Err(INVALID);
+    }
+    Ok(material)
+}
+
+struct Output {
+    status: u16,
+    body: String,
+    html: bool,
+}
+impl Output {
+    fn html(body: String) -> Self {
+        Self {
+            status: 200,
+            body,
+            html: true,
+        }
+    }
+}
+
+async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<Output> {
     let url = req.url().map_err(|_| NOT_FOUND)?;
-    if req.method() != Method::Get || url.query().is_some() || url.fragment().is_some() {
+    if url.query().is_some() || url.fragment().is_some() {
         return Err(NOT_FOUND);
     }
     let path = url
         .path()
         .strip_prefix("/_private/gateway")
         .ok_or(NOT_FOUND)?;
+    // The public read-only stub only forwards /_private/gateway/accounts/...
+    let manage = path.strip_prefix("/manage/");
+    let write = req.method() == Method::Post;
+    if req.method() != Method::Get && (!write || manage.is_none()) {
+        return Err(NOT_FOUND);
+    }
     let gateway = Gateway::load(raw, env)?;
+    let body = if write {
+        crate::platform::bounded(req.inner(), 16384, js_sys::Date::now() + 5000.0)
+            .await
+            .map_err(|_| "invalid_arguments")?
+            .as_string()
+            .ok_or("invalid_arguments")?
+    } else {
+        String::new()
+    };
+    let content_type = hdr(req, "Content-Type")?.unwrap_or_default();
     let origin = hdr(req, "Origin")?;
     let site = hdr(req, "Sec-Fetch-Site")?;
     let token = hdr(req, "Cf-Access-Jwt-Assertion")?;
@@ -195,7 +262,7 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<String> {
         DirectoryLocale::English
     };
     let ctx = AdminHttpContext {
-        is_write: false,
+        is_write: write,
         url_origin: &url.origin().ascii_serialization(),
         origin_header: origin.as_deref(),
         sec_fetch_site: site.as_deref(),
@@ -211,32 +278,26 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<String> {
     .await
     .ok_or(UNAUTHORIZED)?;
     gateway.fence.guard(raw, env, None)?;
+    let verify = |j: &super::AdminJwk, i: &[u8], s: &[u8]| j.kid() == kid && i == input && s == sig;
+    if let Some(path) = manage {
+        let post = super::write::Post {
+            context: &ctx,
+            path_and_query: &format!("/{path}"),
+            content_type: &content_type,
+            body: &body,
+        };
+        return manage::dispatch(raw, env, &gateway, post, locale, verify).await;
+    }
     let page = gateway
         .catalog
-        .get(&gateway.trust, &ctx, path, now(), |j, i, s| {
-            j.kid() == kid && i == input && s == sig
-        })?;
+        .get(&gateway.trust, &ctx, path, now(), verify)?;
     let selection = match page {
-        Page::Index(list) => return Ok(list.render(locale)),
+        Page::Index(list) => return Ok(Output::html(list.render(locale))),
         Page::Detail(selection) => selection,
     };
-    let nonce = crate::native::nonce()?;
-    let id =
-        u128::from_str_radix(nonce.get(..32).ok_or(UNAVAILABLE)?, 16).map_err(|_| UNAVAILABLE)?;
-    let pending = selection.begin(id.to_be_bytes(), now())?;
+    let pending = selection.begin(random_id()?, now())?;
     let (binding, scope) = pending.destination();
-    let material = service_key(
-        env,
-        &format!("{binding}_KEY"),
-        &pending.selection.env.service_key_sha256,
-    )
-    .await?;
-    if gateway.catalog.0.environments.iter().any(|other| {
-        other.binding != binding
-            && secret(env, &format!("{}_KEY", other.binding)).as_ref() == Some(&material)
-    }) {
-        return Err(INVALID);
-    }
+    let material = site_key(env, &gateway, &pending).await?;
     let request = Read {
         gateway: gateway.catalog.0.origin.clone(),
         scope: scope.clone(),
@@ -249,7 +310,9 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<String> {
     if now() >= scope.expires_at_unix {
         return Err(UNAVAILABLE);
     }
-    let result = rpc(env, binding, &wire).await.map_err(|_| UNAVAILABLE)?;
+    let result = rpc(env, binding, &wire, false)
+        .await
+        .map_err(|_| UNAVAILABLE)?;
     if result.len() > 131072 {
         return Err(UNAVAILABLE);
     }
@@ -261,14 +324,16 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<String> {
         return Err(UNAVAILABLE);
     }
     let current = Gateway::load(raw, env)?;
-    pending.finish(
-        &current.catalog,
-        &current.trust,
-        &reply.request.scope,
-        &reply.directory,
-        now(),
-        locale,
-    )
+    pending
+        .finish(
+            &current.catalog,
+            &current.trust,
+            &reply.request.scope,
+            &reply.directory,
+            now(),
+            locale,
+        )
+        .map(Output::html)
 }
 
 /// Only the isolated gateway stub or the named directory service can reach these DO paths.
@@ -280,10 +345,19 @@ pub(crate) async fn private(raw: &JsValue, env: &Env, req: Request) -> worker::R
             Err(_) => Response::error("unavailable", 503),
         };
     }
-    let (status, body) = match gateway(raw, env, &req).await {
-        Ok(html) => (200, html),
+    let (status, body): (u16, String) = match gateway(raw, env, &req).await {
+        Ok(out) => {
+            return sec_resp(Response::ok(out.body)?, out.status, out.html)
+                .map_err(|_| worker::Error::RustError("unavailable".into()));
+        }
+        Err(
+            "invalid_arguments"
+            | "request_denied"
+            | "environment_mismatch"
+            | "confirmation_required",
+        ) => (400, "invalid form".into()),
         Err(UNAUTHORIZED) => (401, "unauthorized".into()),
-        Err("admin_forbidden" | "origin_denied") => (403, "forbidden".into()),
+        Err("admin_forbidden" | "origin_denied" | "csrf_denied") => (403, "forbidden".into()),
         Err(NOT_FOUND) => (404, "not found".into()),
         Err(_) => (503, "unavailable".into()),
     };

@@ -4,35 +4,42 @@ use super::{Ledger, Outcome, Read, Site, UNAVAILABLE};
 use crate::account_service::{
     admin::environments::write::{Change, target::owned_receipt, valid_operation},
     admin_http::credentials::Credentials,
-    dynamic::{AdminMutationOutcome, AuditReceipt, NonSecretManifestExport},
+    dynamic::{AdminMutationOutcome, AuditReceipt, NonSecretGrantEntry, NonSecretManifestExport},
     platform::now,
 };
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Call {
+pub(in super::super) struct Call {
     pub request: Read,
     pub operation: Operation,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Operation {
+pub(in super::super) enum Operation {
     Change { change: Change },
     Receipt { operation_id: String },
     Export {},
+    Inspect { maintenance: bool },
 }
 
-#[derive(Serialize)]
-struct Response<'a> {
-    request: &'a Read,
-    result: ResultBody,
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in super::super) struct Answer {
+    pub request: Read,
+    pub result: ResultBody,
 }
 
-#[derive(Serialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-enum ResultBody {
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub(in super::super) enum ResultBody {
+    Inspected {
+        directory: super::DirectorySnapshot,
+        grants: Option<Vec<NonSecretGrantEntry>>,
+        export: bool,
+    },
     Committed {
         receipt: AuditReceipt,
     },
@@ -41,7 +48,7 @@ enum ResultBody {
     },
     Rejected {
         operation_id: String,
-        code: &'static str,
+        code: String,
     },
     Lookup {
         operation_id: String,
@@ -71,6 +78,14 @@ impl Operation {
                     receipt,
                 }
             }
+            Self::Inspect { maintenance } => ResultBody::Inspected {
+                directory: ledger.state.directory_snapshot(&site.config),
+                grants: (maintenance
+                    && ledger.state.is_dynamic()
+                    && site.reader.maintainers.contains(&scope.subject))
+                .then(|| ledger.state.non_secret_grants(&site.config)),
+                export: site.reader.exporters.contains(&scope.subject),
+            },
             Self::Export {} => {
                 if !site.reader.exporters.contains(&scope.subject) {
                     return Err(UNAVAILABLE);
@@ -87,8 +102,8 @@ impl Operation {
                 }
             }
         };
-        serde_json::to_string(&Response {
-            request: &site.request,
+        serde_json::to_string(&Answer {
+            request: site.request.clone(),
             result,
         })
         .map_err(|_| UNAVAILABLE)
@@ -98,28 +113,39 @@ impl Operation {
 // Only a definitive refusal before CAS gets a signed rejection. A transport,
 // storage or signing failure requires looking up the original operation ID.
 fn rejected(operation_id: String, code: &'static str) -> Outcome<ResultBody> {
-    match code {
-        "invalid_arguments"
-        | "invalid_expiry"
-        | "version_conflict"
-        | "operation_conflict"
-        | "credential_unavailable"
-        | "unknown_account"
-        | "duplicate_account"
-        | "unchanged"
-        | "account_capacity_exhausted"
-        | "grant_capacity_exhausted"
-        | "state_capacity_exhausted"
-        | "migration_required"
-        | "unknown_caller"
-        | "caller_unavailable"
-        | "grant_scope_immutable"
-        | "unknown_grant"
-        | "grant_unavailable"
-        | "grant_expansion_denied"
-        | "account_grant_retired" => Ok(ResultBody::Rejected { operation_id, code }),
-        _ => Err(UNAVAILABLE),
+    if known_rejection(code) {
+        Ok(ResultBody::Rejected {
+            operation_id,
+            code: code.into(),
+        })
+    } else {
+        Err(UNAVAILABLE)
     }
+}
+
+pub(in super::super) fn known_rejection(code: &str) -> bool {
+    matches!(
+        code,
+        "invalid_arguments"
+            | "invalid_expiry"
+            | "version_conflict"
+            | "operation_conflict"
+            | "credential_unavailable"
+            | "unknown_account"
+            | "duplicate_account"
+            | "unchanged"
+            | "account_capacity_exhausted"
+            | "grant_capacity_exhausted"
+            | "state_capacity_exhausted"
+            | "migration_required"
+            | "unknown_caller"
+            | "caller_unavailable"
+            | "grant_scope_immutable"
+            | "unknown_grant"
+            | "grant_unavailable"
+            | "grant_expansion_denied"
+            | "account_grant_retired"
+    )
 }
 
 async fn apply(site: &Site<'_>, ledger: &mut Ledger, change: Change) -> Outcome<ResultBody> {
