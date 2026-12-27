@@ -253,25 +253,25 @@ fn compile_into(
         fs::create_dir_all(&out_dir).map_err(|e| run.io(e))?;
         let out_path = out_dir.join(format!("{module_id}.wasm"));
 
-        if let Some(compiler_path) = module_source_env_non_empty("COMPILER") {
-            compile_via_custom_command(
-                Path::new(compiler_path.as_str()),
+        match source_builder(module_source_env_non_empty("COMPILER"), MANIFEST_DIR)? {
+            SourceBuilder::Custom(compiler_path) => compile_via_custom_command(
+                &compiler_path,
                 module_id,
-                workspace_dir.as_path(),
-                source_package.manifest_path.as_str(),
-                out_path.as_path(),
-                sandbox_tmp_dir.as_path(),
+                &workspace_dir,
+                &source_package.manifest_path,
+                &out_path,
+                &sandbox_tmp_dir,
                 run,
-            )?;
-        } else {
-            compile_via_default_script(
+            )?,
+            SourceBuilder::Development(script) => compile_via_default_script(
+                &script,
                 module_id,
-                workspace_dir.as_path(),
-                source_package.manifest_path.as_str(),
-                out_dir.as_path(),
-                sandbox_tmp_dir.as_path(),
+                &workspace_dir,
+                &source_package.manifest_path,
+                &out_dir,
+                &sandbox_tmp_dir,
                 run,
-            )?;
+            )?,
         }
 
         (run.progress)(1, 0)?;
@@ -420,6 +420,7 @@ cid="$(owned "$1")"
     .is_ok_and(|status| status.success())
 }
 fn compile_via_default_script(
+    script_path: &Path,
     module_id: &str,
     workspace_dir: &Path,
     manifest_path: &str,
@@ -427,13 +428,12 @@ fn compile_via_default_script(
     sandbox_tmp_dir: &Path,
     run: &mut Run<'_>,
 ) -> Result<(), WorldError> {
-    let script_path = repo_root().join("scripts").join("build-wasm-module.sh");
     let manifest_abs = workspace_dir.join(manifest_path);
 
     let lease = run.limit.map(|_| builder_lease());
     let mut command = match &lease {
-        Some(id) => metered_builder(&script_path, id),
-        None => Command::new(script_path.as_path()),
+        Some(id) => metered_builder(script_path, id),
+        None => Command::new(script_path),
     };
     command
         .current_dir(workspace_dir)
@@ -639,8 +639,35 @@ fn temp_source_workspace(module_id: &str) -> PathBuf {
     ))
 }
 
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+#[cfg(oasis7_ecs_packaged)]
+const MANIFEST_DIR: Option<&str> = None;
+#[cfg(not(oasis7_ecs_packaged))]
+const MANIFEST_DIR: Option<&str> = Some(env!("CARGO_MANIFEST_DIR"));
+
+enum SourceBuilder {
+    Custom(PathBuf),
+    Development(PathBuf),
+}
+
+fn source_builder(
+    compiler: Option<String>,
+    manifest: Option<&str>,
+) -> Result<SourceBuilder, WorldError> {
+    // The source workspace contains caller-supplied files. Packaged builds
+    // must never resolve a compiler relative to it, via PATH or via a checkout.
+    if let Some(compiler) = compiler {
+        let path = PathBuf::from(compiler);
+        if manifest.is_none() && (!path.is_absolute() || !path.is_file()) {
+            return Err(unavailable());
+        }
+        return Ok(SourceBuilder::Custom(path));
+    }
+    let root = Path::new(manifest.ok_or_else(unavailable)?)
+        .join("..")
+        .join("..");
+    Ok(SourceBuilder::Development(
+        root.join("scripts/build-wasm-module.sh"),
+    ))
 }
 
 #[cfg(test)]
@@ -649,6 +676,31 @@ mod tests {
     use std::sync::Mutex;
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn packaged_compiler_requires_explicit_absolute_file() {
+        use super::{SourceBuilder, WorldError, source_builder};
+        let executable = std::env::current_exe().unwrap();
+        for candidate in [
+            None,
+            Some("compiler".to_owned()),
+            Some("./scripts/build-wasm-module.sh".to_owned()),
+            Some(executable.join("missing").display().to_string()),
+        ] {
+            assert!(matches!(
+                source_builder(candidate, None),
+                Err(WorldError::Unavailable(_))
+            ));
+        }
+        assert!(matches!(
+            source_builder(Some(executable.display().to_string()), None),
+            Ok(SourceBuilder::Custom(path)) if path == executable
+        ));
+        assert!(matches!(
+            source_builder(None, Some("dev")),
+            Ok(SourceBuilder::Development(_))
+        ));
+    }
 
     #[test]
     fn module_source_env_non_empty_reads_oasis7_value() {

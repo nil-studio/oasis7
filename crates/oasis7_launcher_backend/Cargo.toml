@@ -59,6 +59,9 @@ hosted-custody = [
 openssl = "0.10"
 oasis7_hosted_access = { path = "../oasis7_hosted_access", features = ["test-support"] }
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(oasis7_ecs_packaged)'] }
+
 [package.metadata.ci]
 schema_version = 1
 ring = "L3"

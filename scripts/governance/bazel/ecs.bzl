@@ -53,6 +53,10 @@ def ecs_crate(node, data):
         "-Ccodegen-units=16",
         "-Cstrip=symbols",
     ]
+    # These deployed consumers must never retain a builder's source path.
+    # Keep the flag independent of feature unification and of developer Cargo builds.
+    if name in ["oasis7_runtime_kernel", "oasis7_world_service", "oasis7_launcher_backend"]:
+        flags.append("--cfg=oasis7_ecs_packaged")
     deps = data["deps"] + ["//" + path + ":lib" for path in node["local"].values()]
     aliases = _aliases(data, "deps")
     for alias, path in node["local"].items():

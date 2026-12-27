@@ -48,3 +48,12 @@ crate.annotation(
     repositories = ["crates"],
     allow_build_script_to_detect_nonhermetic_paths = True,
 )
+# Resolve Cargo's manifest directory when the script runs in its own sandbox.
+# The build-script compiler runs in a different, temporary execroot.
+crate.annotation(
+    crate = "libsqlite3-sys",
+    version = "0.41.0",
+    repositories = ["crates"],
+    patches = ["//:libsqlite3-sys.patch"],
+    patch_args = ["-p1"],
+)

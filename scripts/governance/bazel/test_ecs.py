@@ -103,11 +103,14 @@ class ProductionGraph(unittest.TestCase):
                      for call in ast.walk(module) if isinstance(call, ast.Call)
                      and ast.unparse(call.func) == "crate.annotation"]
         packages = ecs.manifest(self.out / "resolved/Cargo.lock")["package"]
-        for name in ("aws-lc-sys", "openssl-sys"):
+        for name in ("aws-lc-sys", "openssl-sys", "libsqlite3-sys"):
             pins = {item["version"] for item in packages if item["name"] == name}
             rule, = [item for item in overrides if item["crate"] == name]
             self.assertEqual(pins, {rule["version"]})
             self.assertEqual(rule["repositories"], ["crates"])
+            if name == "libsqlite3-sys":
+                self.assertEqual(rule["patches"], ["//:libsqlite3-sys.patch"])
+                self.assertTrue((self.out / "libsqlite3-sys.patch").is_file())
             if name == "aws-lc-sys":
                 self.assertEqual(rule["build_script_tools"], ["//:aws_lc_cc"])
                 self.assertIn("CC_x86_64_unknown_linux_gnu", rule["build_script_env"])

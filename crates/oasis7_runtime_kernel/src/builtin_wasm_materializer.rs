@@ -5,7 +5,7 @@ use super::WorldError;
 use oasis7_wasm_materializer::MaterializeError;
 
 pub fn builtin_wasm_distfs_root() -> PathBuf {
-    oasis7_wasm_materializer::builtin_wasm_distfs_root(&repo_root())
+    oasis7_wasm_materializer::builtin_wasm_distfs_root(&resource_root())
 }
 
 pub fn load_builtin_wasm_with_fetch_fallback(
@@ -13,11 +13,21 @@ pub fn load_builtin_wasm_with_fetch_fallback(
     expected_hashes: &[&str],
     distfs_root: &Path,
 ) -> Result<Vec<u8>, WorldError> {
+    #[cfg(oasis7_ecs_packaged)]
+    for key in ["FETCHER", "COMPILER"] {
+        if oasis7_wasm_materializer::builtin_wasm_env_non_empty(key)
+            .is_some_and(|value| !Path::new(&value).is_absolute())
+        {
+            return Err(WorldError::Io(format!(
+                "OASIS7_BUILTIN_WASM_{key} must be an absolute path"
+            )));
+        }
+    }
     oasis7_wasm_materializer::load_builtin_wasm_with_fetch_fallback(
         module_id,
         expected_hashes,
         distfs_root,
-        &repo_root(),
+        &resource_root(),
     )
     .map_err(materialize_world_error)
 }
@@ -103,7 +113,29 @@ fn materialize_world_error(error: MaterializeError) -> WorldError {
     }
 }
 
-fn repo_root() -> PathBuf {
+#[cfg(oasis7_ecs_packaged)]
+fn resource_root() -> PathBuf {
+    packaged_root(std::env::current_exe().ok().as_deref())
+}
+
+#[cfg(any(oasis7_ecs_packaged, all(test, unix)))]
+fn packaged_root(executable: Option<&Path>) -> PathBuf {
+    // The ECS assembler installs programs as <bundle>/bin/<program>. Never
+    // search the working directory or the parent of an arbitrary executable.
+    // A non-directory sentinel disables implicit scripts and temporary files
+    // outside that layout, while still allowing an explicit DistFS root.
+    executable
+        .filter(|exe| exe.is_absolute())
+        .and_then(Path::parent)
+        .filter(|dir| dir.ends_with("bin"))
+        .and_then(Path::parent)
+        .filter(|bundle| bundle.parent().is_some())
+        .unwrap_or_else(|| Path::new("/dev/null"))
+        .to_path_buf()
+}
+
+#[cfg(not(oasis7_ecs_packaged))]
+fn resource_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
 }
 
@@ -114,6 +146,23 @@ mod tests {
     const _: () = {
         let _ = parse_builtin_module_ids_manifest;
     };
+
+    #[cfg(unix)]
+    #[test]
+    fn packaged_resources_require_a_known_installation() {
+        assert_eq!(
+            packaged_root(Some(Path::new("/opt/oasis7/bin/oasis7_chain_runtime"))),
+            Path::new("/opt/oasis7")
+        );
+        for path in [
+            None,
+            Some("bin/launcher"),
+            Some("/tmp/launcher"),
+            Some("/bin/launcher"),
+        ] {
+            assert_eq!(packaged_root(path.map(Path::new)), Path::new("/dev/null"));
+        }
+    }
 
     #[test]
     fn adapter_failures_preserve_runtime_error_contracts() {

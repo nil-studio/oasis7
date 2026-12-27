@@ -1648,7 +1648,7 @@ class PlannerTests(unittest.TestCase):
 
     def test_ecs_bazel_inputs_route_all_consumers_and_reject_unknown_rules(self):
         prefix = 'scripts/governance/bazel/'
-        names = ('.bazelversion', 'BUILD.bazel', 'MODULE.bazel', 'MODULE.bazel.lock', 'ecs.bzl')
+        names = ('.bazelversion', 'BUILD.bazel', 'MODULE.bazel', 'MODULE.bazel.lock', 'ecs.bzl', 'libsqlite3-sys.patch')
         for name in names:
             self.write(prefix + name)
         self.commit()

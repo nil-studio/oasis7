@@ -741,13 +741,15 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
     cache = matches[0]
     inputs = values(cache[2], 10)
     sync_digest = 'f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616'
+    sync_abi_hex = '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e'
     if name == 'release_gate_runtime_sync' and '    container:' in body:
-        key = 'ci-ordinary-image-' + sync_digest
+        key = 'ci-ordinary-image-' + sync_abi_hex
         assert inputs['shared-key'] == key
         assert ('image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:' + sync_digest) in body
         assert 'ci-shared-native-trusted-v4' not in body
         assert '!job.container.id' not in body
         assert 'preflight "$EXPECTED_SHA"' in body[:cache.start()]
+        assert '--verify-compile-abi rust-ordinary-builder' in body[:cache.start()]
         assert inputs['save-if'] == inputs['cache-on-failure'] == 'false'
     elif name in ('release_gate_runtime_core', 'release_gate_runtime_support') and '    container:' in body:
         assert not image_sync
@@ -1053,7 +1055,7 @@ for workflow in (release,):
                     pass
                 else:
                     raise AssertionError('wrong package image or compile ABI accepted')
-    assert cache_identity(workflow, 'release_gate_runtime_sync')['shared-key'] == 'ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616'
+    assert cache_identity(workflow, 'release_gate_runtime_sync')['shared-key'] == 'ci-ordinary-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e'
     assert "save-if: false" in job_body(workflow, 'release_gate_runtime_sync')
     assert "    cache-mode: read\n" in job_body(workflow, 'release_gate_runtime_sync')
 for wf_label, wf_text, allow_candidate in (
@@ -1537,6 +1539,7 @@ if "Select runtime sync image" in release or "Select runtime core image" in rele
 # The whole sync job now executes in the fixed image; old toolchains still take
 # the original host path. Validate preflight order before any source execution.
 sync_pin = 'f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616'
+sync_abi_hex = '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e'
 
 def sync_container_contract(workflow):
     body = job_body(workflow, 'release_gate_runtime_sync')
@@ -1565,8 +1568,11 @@ def sync_container_contract(workflow):
     assert protected_tools.count('safe.directory') == 2
     assert 'git config --global --add safe.directory "$GITHUB_WORKSPACE"' in protected_tools
     assert 'git config --global --add safe.directory /home/runner/work/oasis7/oasis7' in protected_tools
+    assert 'git show "${GITHUB_WORKFLOW_SHA}:scripts/ci-release-web-image.py" > "$tools/ci-release-web-image.py"' in protected_tools
     assert protected_tools.index("stat -c '%d:%i'") < protected_tools.index('git config --global') < protected_tools.index('git show ')
     assert steps.count('preflight "$EXPECTED_SHA"') == 1
+    assert steps.count('--verify-compile-abi rust-ordinary-builder') == 1
+    assert ('          shared-key: ci-ordinary-image-' + sync_abi_hex + '\n') in steps
     assert 'Select runtime sync image' not in steps and 'GHCR_TOKEN:' not in steps
     for title in ('Configure mold for Linux host linking', 'Install pinned Rust toolchain', 'Install Linux system dependencies'):
         assert title not in steps
@@ -1600,7 +1606,7 @@ for workflow in (release,):
         workflow.replace(sync_pin, '0' * 64),
         workflow.replace('timeout-minutes: 35', 'timeout-minutes: 36'),
         workflow.replace('contents: read\n      packages: read\n', 'contents: write\n      packages: read\n'),
-        workflow.replace('ci-ordinary-image-' + sync_pin, 'ci-shared-native-trusted-v4'),
+        workflow.replace('ci-ordinary-image-' + sync_abi_hex, 'ci-shared-native-trusted-v4'),
         workflow.replace('          save-if: false', '          save-if: true'),
         workflow.replace('run: bash ./scripts/package-release-gate-aggregate.sh', 'run: true'),
         workflow.replace('RUST_TOOLCHAIN: ${{ needs.plan.outputs.runtimeSyncToolchain }}', 'RUST_TOOLCHAIN: 1.96.0'),
