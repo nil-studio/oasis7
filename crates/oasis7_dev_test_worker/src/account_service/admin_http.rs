@@ -270,7 +270,7 @@ impl<'a> AdminCtx<'a> {
     }
 }
 
-fn parse_body(ct: &str, text: &str) -> Result<BTreeMap<String, String>, &'static str> {
+pub(super) fn parse_body(ct: &str, text: &str) -> Result<BTreeMap<String, String>, &'static str> {
     let mut out = BTreeMap::new();
     if ct == "application/json" {
         let obj: BTreeMap<String, Value> =
@@ -316,9 +316,9 @@ fn parse_body(ct: &str, text: &str) -> Result<BTreeMap<String, String>, &'static
     Ok(out)
 }
 
-type PendingSeal = (String, u64, String);
+pub(super) type PendingSeal = (String, u64, String);
 
-fn parse_mutation(
+pub(super) fn parse_mutation(
     c: &Config,
     st: &State,
     f: &BTreeMap<String, String>,
