@@ -56,6 +56,62 @@ mod core_tests;
 mod governance_tests;
 
 #[test]
+fn unbound_claim_rejects_starter_sized_balance_without_liveops_funding() {
+    const STARTER: u128 = 100_000_000;
+    let mut world = World::new();
+    for id in ["claimer", "target"] {
+        world.submit_action(Action::RegisterAgent {
+            agent_id: id.into(),
+            pos: crate::tests::pos(0, 0),
+        });
+    }
+    world.step().expect("register unbound claim actors");
+    // This independent control reaches slot-1 funding without an existing
+    // starter binding or an industrial-delivery prerequisite.
+    world.set_main_token_supply(MainTokenSupplyState {
+        total_supply: STARTER,
+        circulating_supply: STARTER,
+        ..MainTokenSupplyState::default()
+    });
+    world
+        .set_main_token_account_balance("claimer", STARTER, 0)
+        .expect("seed the same liquid amount as the starter grant");
+    assert!(!world.state().starter_oc_claims.contains_key("claimer"));
+    assert_eq!(
+        world.main_token_treasury_balance(
+            MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
+        ),
+        0
+    );
+    let before = world.main_token_supply().clone();
+    let request = world.submit_action(Action::ClaimAgent {
+        claimer_agent_id: "claimer".into(),
+        target_agent_id: "target".into(),
+    });
+    world.step().expect("reject the unaffordable unbound claim");
+    let reason = world
+        .journal()
+        .events
+        .iter()
+        .find_map(|event| match &event.body {
+            WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason })
+                if *action_id == request =>
+            {
+                Some(reason)
+            }
+            _ => None,
+        })
+        .expect("exact unbound claim rejection");
+    assert!(
+        matches!(reason, RejectReason::RuleDenied { notes } if notes.iter().any(|note| note.contains("slot-1 eligible claim balance insufficient: eligible=100000000 liquid=100000000 restricted=0 amount=325000000000"))),
+        "{reason:?}"
+    );
+    assert!(world.agent_claim("target").is_none());
+    assert_eq!(world.main_token_liquid_balance("claimer"), STARTER);
+    assert_eq!(world.main_token_supply(), &before);
+}
+
+#[test]
 fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_claim() {
     const STARTER: u128 = 100_000_000;
     const ECOSYSTEM: u128 = 1_500_000_000_000_000_000;
@@ -127,13 +183,25 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
     w.step().expect("reject the unaffordable claim");
     assert!(w.agent_claim("t").is_none());
     assert_eq!(w.main_token_liquid_balance("c"), STARTER);
-    assert!(w.journal().events.iter().any(|event| matches!(
-        &event.body,
-        WorldEventBody::Domain(DomainEvent::ActionRejected {
-            action_id,
-            reason: RejectReason::RuleDenied { notes },
-        }) if *action_id == rejected_claim && notes.iter().any(|note| note.contains("eligible claim balance insufficient"))
-    )));
+    // A real starter is already bound. An ordinary second actor is rejected
+    // by the industrial-delivery rule before any funding quote is evaluated.
+    let reason = w
+        .journal()
+        .events
+        .iter()
+        .find_map(|event| match &event.body {
+            WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason })
+                if *action_id == rejected_claim =>
+            {
+                Some(reason)
+            }
+            _ => None,
+        })
+        .expect("exact bound starter claim rejection");
+    assert!(
+        matches!(reason, RejectReason::RuleDenied { notes } if notes.iter().any(|note| note == "additional_agent_requires_industrial_delivery")),
+        "{reason:?}"
+    );
 
     // Issuance uses circulating, not total, supply. Release the other six
     // allocations through the real vesting action; issuance stays in treasury.
