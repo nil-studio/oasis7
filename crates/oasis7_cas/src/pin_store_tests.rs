@@ -116,6 +116,40 @@ fn pin_verification_rejects_symlink_and_shared_file_carriers() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn list_pin_scope_shards_rejects_dangling_and_live_symlink_scope_dirs() {
+    use std::os::unix::fs::symlink;
+    let scratch = Scratch::new();
+    let store = LocalCasStore::new(&scratch.0);
+    assert!(
+        store
+            .list_pin_scope_shards("absent-scope")
+            .expect("truly absent scope returns empty list")
+            .is_empty()
+    );
+
+    let scopes_root = scratch.0.join(PIN_SCOPES_DIR);
+    fs::create_dir_all(&scopes_root).unwrap();
+
+    let dangling_scope = scopes_root.join("dangling-scope");
+    symlink(scratch.0.join("missing-target"), &dangling_scope).unwrap();
+    assert!(matches!(
+        store.list_pin_scope_shards("dangling-scope"),
+        Err(WorldError::DistributedValidationFailed { .. })
+    ));
+
+    let external_dir = scratch.0.join("external-scope");
+    fs::create_dir_all(&external_dir).unwrap();
+    fs::write(external_dir.join("height-1.json"), b"{\"pins\":[]}").unwrap();
+    let live_symlink_scope = scopes_root.join("live-symlink-scope");
+    symlink(&external_dir, &live_symlink_scope).unwrap();
+    assert!(matches!(
+        store.list_pin_scope_shards("live-symlink-scope"),
+        Err(WorldError::DistributedValidationFailed { .. })
+    ));
+}
+
 fn assert_pin_store_err<T, E: std::fmt::Debug>(
     result: &std::result::Result<T, E>,
     context: impl std::fmt::Display,

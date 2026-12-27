@@ -404,6 +404,28 @@ fn validate_staging_output(output: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn build_candidate_set_record(
+    set: &str,
+    identity_file: String,
+    identity_bytes: &[u8],
+    hash_file: String,
+    hashes: &str,
+    manifest: &IdentityManifest,
+) -> Result<CandidateSet, String> {
+    let first = manifest
+        .modules
+        .first()
+        .ok_or_else(|| format!("candidate module set {set} is empty"))?;
+    Ok(CandidateSet {
+        identity_file,
+        identity_sha256: sha256_hex(identity_bytes),
+        hash_file,
+        hash_sha256: sha256_hex(hashes.as_bytes()),
+        module_count: manifest.modules.len(),
+        build_manifest_hash: first.build_manifest_hash.clone(),
+    })
+}
+
 fn prepare(root: &Path, metadata: &Path, output: &Path) -> Result<(), String> {
     if ci_active(env::var("CI").ok().as_deref())
         || ci_active(env::var("GITHUB_ACTIONS").ok().as_deref())
@@ -413,9 +435,6 @@ fn prepare(root: &Path, metadata: &Path, output: &Path) -> Result<(), String> {
     }
     frozen(root)?;
     known_receipts(root, metadata, true)?;
-    if output.exists() {
-        return Err("candidate staging output already exists".into());
-    }
     let stage = output.with_extension(format!("prepare-{}", std::process::id()));
     validate_staging_output(output)?;
     validate_staging_output(&stage)?;
@@ -455,14 +474,14 @@ fn prepare(root: &Path, metadata: &Path, output: &Path) -> Result<(), String> {
             fs::write(stage.join(&identity_file), &identity).map_err(|e| e.to_string())?;
             sets.insert(
                 set.into(),
-                CandidateSet {
+                build_candidate_set_record(
+                    set,
                     identity_file,
-                    identity_sha256: sha256_hex(&identity),
+                    &identity,
                     hash_file,
-                    hash_sha256: sha256_hex(hashes.as_bytes()),
-                    module_count: manifest.modules.len(),
-                    build_manifest_hash: manifest.modules[0].build_manifest_hash.clone(),
-                },
+                    &hashes,
+                    &manifest,
+                )?,
             );
         }
         let baseline = Descriptor {
@@ -880,5 +899,52 @@ mod tests {
             );
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn empty_candidate_module_set_and_dangling_output_return_errors_without_panicking() {
+        let (_, baseline) = fixture();
+        let empty_manifest = IdentityManifest {
+            purpose: Some(PURPOSE.into()),
+            schema_version: 2,
+            module_set: "m1".into(),
+            build_recipe: baseline.build_recipe.clone(),
+            modules: Vec::new(),
+        };
+        let err = build_candidate_set_record(
+            "m1",
+            "m1.identity.json".into(),
+            b"{}\n",
+            "m1.sha256".into(),
+            "",
+            &empty_manifest,
+        )
+        .expect_err("empty module set must return an error rather than panicking");
+        assert_eq!(err, "candidate module set m1 is empty");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let dir = std::env::temp_dir()
+                .canonicalize()
+                .unwrap()
+                .join(format!("oasis7-candidate-dangling-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            let dangling = dir.join("prepared");
+            symlink(dir.join("missing-target"), &dangling).unwrap();
+            assert_eq!(
+                validate_staging_output(&dangling).unwrap_err(),
+                "candidate staging ancestor is a symlink"
+            );
+            assert!(!fs::read_dir(&dir).unwrap().any(|entry| {
+                entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .contains("prepare-")
+            }));
+            fs::remove_dir_all(dir).unwrap();
+        }
     }
 }

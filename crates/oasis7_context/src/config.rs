@@ -28,6 +28,19 @@ pub fn load() -> Result<LocalConfig> {
             })?)
             .join(".config")
         };
+    load_from_base(&base)
+}
+fn is_absent_config_dir(base: &Path, parent: &Path) -> bool {
+    match std::fs::symlink_metadata(parent) {
+        Ok(_) => false,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => !matches!(
+            std::fs::symlink_metadata(base),
+            Ok(meta) if meta.file_type().is_symlink() && !base.exists()
+        ),
+        Err(_) => false,
+    }
+}
+fn load_from_base(base: &Path) -> Result<LocalConfig> {
     if !base.is_absolute() {
         return Err(ContextError::new(
             "INVALID_INPUT",
@@ -38,7 +51,7 @@ pub fn load() -> Result<LocalConfig> {
     let parent = path.parent().unwrap();
     let directory = match crate::fs::Directory::open(parent) {
         Ok(d) => d,
-        Err(_e) if !parent.exists() => return Ok(LocalConfig::default()),
+        Err(_e) if is_absent_config_dir(base, parent) => return Ok(LocalConfig::default()),
         Err(e) => return Err(e),
     };
     let bytes = match directory.read("context.json", crate::model::MAX_METADATA_BYTES) {
@@ -77,4 +90,39 @@ pub fn select_root(explicit: Option<&Path>, config: &LocalConfig) -> Result<Path
         return Err(ContextError::new("UNSAFE_PATH", "root must be absolute"));
     }
     Ok(root)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn load_from_base_allows_absent_dirs_but_rejects_dangling_and_live_symlinks() {
+        let temp = tempfile::tempdir().unwrap();
+        let absent_base = temp.path().join("absent-xdg");
+        let cfg = load_from_base(&absent_base).expect("absent XDG dir falls back to default");
+        assert!(cfg.default_root.is_none());
+
+        let existing_base = temp.path().join("existing-xdg");
+        std::fs::create_dir(&existing_base).unwrap();
+        let cfg =
+            load_from_base(&existing_base).expect("absent oasis7 subdir falls back to default");
+        assert!(cfg.default_root.is_none());
+
+        symlink(
+            temp.path().join("missing-target"),
+            existing_base.join("oasis7"),
+        )
+        .unwrap();
+        let err = load_from_base(&existing_base).expect_err("dangling oasis7 symlink must fail");
+        assert_eq!(err.code, "UNSAFE_PATH");
+
+        let dangling_base = temp.path().join("dangling-xdg");
+        symlink(temp.path().join("missing-xdg-target"), &dangling_base).unwrap();
+        assert!(
+            load_from_base(&dangling_base).is_err(),
+            "dangling XDG_CONFIG_HOME symlink must not silently default"
+        );
+    }
 }

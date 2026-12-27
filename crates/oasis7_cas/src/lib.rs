@@ -252,6 +252,8 @@ pub fn blake3_hex(bytes: &[u8]) -> String {
 #[doc(hidden)]
 pub fn validate_hash(content_hash: &str) -> Result<(), WorldError> {
     if content_hash.is_empty()
+        || content_hash == "."
+        || content_hash.contains('\0')
         || content_hash.contains('/')
         || content_hash.contains('\\')
         || content_hash.contains("..")
