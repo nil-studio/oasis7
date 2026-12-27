@@ -471,12 +471,12 @@ fn apply_profile_guardrails_reroutes_patrol_wait_to_move() {
 }
 
 #[test]
-fn validate_profile_accepts_oasis7_and_rejects_removed_profile_alias() {
+fn validate_profile_accepts_default_and_rejects_unsupported_profile() {
     assert_eq!(validate_profile(Some(DEFAULT_PROVIDER_AGENT_PROFILE)), None);
     assert_eq!(
-        validate_profile(Some("legacy_p0_low_freq_npc")),
+        validate_profile(Some("unsupported_custom_profile")),
         Some(format!(
-            "unsupported agent_profile `legacy_p0_low_freq_npc`; expected {DEFAULT_PROVIDER_AGENT_PROFILE}"
+            "unsupported agent_profile `unsupported_custom_profile`; expected {DEFAULT_PROVIDER_AGENT_PROFILE}"
         ))
     );
 }

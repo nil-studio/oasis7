@@ -236,7 +236,7 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
             "--release-config" => {
                 return Err(format!("`{arg}` is no longer supported: {REMOVAL_HINT}"));
             }
-            "--topology" | "--no-node" | "--viewer-no-consensus-gate" => {
+            "--topology" | "--no-node" => {
                 return Err(format!("`{arg}` is no longer supported: {REMOVAL_HINT}"));
             }
             _ if arg.starts_with("--node-")
@@ -319,7 +319,7 @@ Agent writes additionally require both OASIS7_WORLD_SERVICE_AGENT_PRIVATE_KEY\n\
   and OASIS7_WORLD_SERVICE_AGENT_DELEGATION_GENERATION; read identity never grants Agent write authority.\n\
 {service_help}\n\n\
 Removed:\n\
-  --release-config, --runtime-world, all --node-*, --topology, --triad-*, --reward-runtime-*, --no-node, --viewer-no-consensus-gate\n\
+  --release-config, --runtime-world, all --node-*, --topology, --triad-*, --reward-runtime-*, --no-node\n\
   -> use oasis7_chain_runtime separately for node operations"
     );
 }
