@@ -32,7 +32,7 @@ fn production_hardened_main_token_config_freezes_10b_supply() {
     assert_eq!(config.max_supply, None);
 }
 
-fn frozen_supply_genesis_sheet_fixture() -> Vec<MainTokenGenesisAllocationPlan> {
+pub(super) fn frozen_supply_genesis_sheet_fixture() -> Vec<MainTokenGenesisAllocationPlan> {
     vec![
         MainTokenGenesisAllocationPlan {
             bucket_id: "team_long_term_vesting".to_string(),
@@ -1155,59 +1155,4 @@ fn main_token_treasury_funded_event_debits_liquid_circulating_credits_treasury_a
     );
     assert_eq!(world.main_token_liquid_balance("funder-1"), 350);
     assert_eq!(world.main_token_supply().circulating_supply, 350);
-}
-
-#[test]
-fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_claim() {
-    let mut w = World::new();
-    let mut cfg = production_hardened_main_token_config();
-    cfg.inflation_policy.epochs_per_year = 1;
-    w.set_main_token_config(cfg);
-    for id in ["c", "t"] {
-        let pos = crate::tests::pos(0, 0);
-        w.submit_action(Action::RegisterAgent {
-            agent_id: id.into(),
-            pos,
-        });
-    }
-    let mut allocations = frozen_supply_genesis_sheet_fixture();
-    allocations[4].recipient = "treasury:ecosystem_pool".into();
-    w.submit_action(Action::InitializeMainTokenGenesis { allocations });
-    let pk = Some("k1".into());
-    w.submit_action(Action::ClaimStarterOc {
-        agent_id: "c".into(),
-        player_id: "p1".into(),
-        public_key: pk,
-    });
-    w.submit_action(Action::ClaimAgent {
-        claimer_agent_id: "c".into(),
-        target_agent_id: "t".into(),
-    });
-    for _ in 0..5 {
-        w.step().unwrap();
-    }
-    assert_eq!(w.main_token_liquid_balance("c"), 100_000_000);
-    assert!(100_000_000 < crate::agent_claims::AGENT_CLAIM_BASE_UPKEEP_PER_EPOCH);
-    assert!(w.agent_claim("t").is_none());
-    let mut issued = 0_u128;
-    for e in 1..=9 {
-        w.submit_action(Action::ApplyMainTokenEpochIssuance {
-            epoch_index: e,
-            actual_stake_ratio_bps: 0,
-        });
-        w.step().unwrap();
-        let r = w.main_token_epoch_issuance_record(e).unwrap();
-        let sum = r.staking_reward_amount + r.node_service_reward_amount;
-        assert_eq!(
-            sum + r.ecosystem_pool_amount + r.security_reserve_amount,
-            r.issued_amount
-        );
-        issued += r.issued_amount;
-    }
-    let s = w.main_token_supply();
-    assert!(s.total_supply > u128::from(u64::MAX) && s.total_issued == issued);
-    assert_eq!(
-        s.total_supply,
-        FROZEN_MAIN_TOKEN_INITIAL_SUPPLY + issued - s.total_burned
-    );
 }

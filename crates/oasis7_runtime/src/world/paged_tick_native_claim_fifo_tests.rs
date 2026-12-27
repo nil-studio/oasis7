@@ -95,7 +95,7 @@ fn native_claim_quotes_reputation_after_same_tick_settlement() {
     source.state.reputation_scores.insert(CREATOR.into(), 9);
     source.state.main_token_supply = MainTokenSupplyState {
         total_supply: 1_000_000_000_000,
-        total_issued: 1000,
+        total_issued: 1_000_000_000_000,
         circulating_supply: 1_000_000_000_000,
         ..Default::default()
     };

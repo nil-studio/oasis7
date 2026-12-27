@@ -772,7 +772,7 @@ fn restricted_grant_issue_records_metadata_and_moves_treasury_to_restricted_bala
     assert_eq!(grant.status, RestrictedStarterClaimGrantStatus::Issued);
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
-        325 * OC * OC
+        325 * OC
     );
     assert_eq!(
         world.main_token_treasury_balance(
@@ -1093,6 +1093,6 @@ fn controller_registry_update_can_enable_restricted_grant_admin_before_issue() {
     );
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
-        325
+        325 * OC
     );
 }
