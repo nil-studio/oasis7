@@ -1151,6 +1151,7 @@ export function PixelWorldZoomTierControls(props) {
         </Show>
         <Show when={typeof props.onTogglePureTheater === "function"}>
           <button
+            id="viewer-focus-maximize"
             type="button"
             class={`pixel-world-zoom-preset-btn pixel-world-director-btn${props.maximized?.() ? " pixel-world-director-btn--pure-active" : ""}`}
             data-testid="cinematic-director-pure-toggle"

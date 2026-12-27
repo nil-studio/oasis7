@@ -740,6 +740,33 @@ pub(crate) fn build_render_state(input: &Value) -> Value {
     let active_intent_target =
         intent_projection::project_active_intent_target(input, &world_bounds, &agents);
     let presentation = obj(input, "presentation");
+    let mut presentation_out = Map::new();
+    presentation_out.insert(
+        "world_bounds_label".to_string(),
+        obj(presentation, "world_bounds_label").clone(),
+    );
+    presentation_out.insert(
+        "marker_truth_note".to_string(),
+        obj(presentation, "marker_truth_note").clone(),
+    );
+    if let Some(filter) = str_key(presentation, "legend_filter")
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != "all")
+    {
+        presentation_out.insert(
+            "legend_filter".to_string(),
+            Value::String(filter.to_string()),
+        );
+    }
+    if let Some(density) = str_key(presentation, "density_mode")
+        .map(str::trim)
+        .filter(|value| matches!(*value, "clean" | "rich"))
+    {
+        presentation_out.insert(
+            "density_mode".to_string(),
+            Value::String(density.to_string()),
+        );
+    }
     json!({
         "locale": locale,
         "exploration_mode": input.get("worldView").is_some(),
@@ -770,10 +797,7 @@ pub(crate) fn build_render_state(input: &Value) -> Value {
         "recommended_target": recommended_target,
         "active_intent_target": active_intent_target,
         "commercial_surface": commercial_surface,
-        "presentation": {
-            "world_bounds_label": obj(presentation, "world_bounds_label").clone(),
-            "marker_truth_note": obj(presentation, "marker_truth_note").clone(),
-        },
+        "presentation": Value::Object(presentation_out),
     })
 }
 

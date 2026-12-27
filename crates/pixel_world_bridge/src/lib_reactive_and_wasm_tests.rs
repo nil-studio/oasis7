@@ -377,6 +377,7 @@ fn assert_unchanged_render_snapshot_preserves_render_state_and_processes_input()
 
     let snapshot = SharedSnapshot {
         mounted: false,
+        mount_epoch: 0,
         render: RenderSnapshot::Unchanged,
         input_events: vec![InputEvent::PointerDown {
             x: 100.0,
@@ -386,6 +387,7 @@ fn assert_unchanged_render_snapshot_preserves_render_state_and_processes_input()
     };
     let SharedSnapshot {
         mounted,
+        mount_epoch: _,
         render,
         input_events,
     } = snapshot;

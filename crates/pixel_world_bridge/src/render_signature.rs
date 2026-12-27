@@ -72,6 +72,8 @@ fn render_signature(render_state: Option<&RenderState>, mode: RenderSignatureMod
 
     if matches!(mode, RenderSignatureMode::Content) {
         render_state.locale.hash(&mut hasher);
+        render_state.presentation.legend_filter.hash(&mut hasher);
+        render_state.presentation.density_mode.hash(&mut hasher);
     }
 
     render_state.world_bounds.is_some().hash(&mut hasher);

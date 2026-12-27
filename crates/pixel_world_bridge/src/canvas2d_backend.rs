@@ -137,6 +137,16 @@ pub(crate) fn detect_canvas_backend(canvas: &HtmlCanvasElement) -> Result<Backen
             &JsValue::from_str("antialias"),
             &JsValue::from_bool(false),
         );
+        let _ = Reflect::set(
+            &options,
+            &JsValue::from_str("depth"),
+            &JsValue::from_bool(true),
+        );
+        let _ = Reflect::set(
+            &options,
+            &JsValue::from_str("stencil"),
+            &JsValue::from_bool(true),
+        );
         if let Ok(Some(_webgl2)) = canvas.get_context_with_context_options("webgl2", &options) {
             mark_canvas_backend_dom(canvas, BackendMode::WebGl2);
             return Ok(BackendMode::WebGl2);

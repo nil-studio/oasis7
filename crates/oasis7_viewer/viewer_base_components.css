@@ -212,6 +212,10 @@
   padding: 7px;
   pointer-events: auto;
 }
+.pixel-world-host--focus > .pixel-world-focus-controls {
+  position: absolute; top: 16px; right: 16px; z-index: 120;
+  grid-column: auto; grid-row: auto; width: max-content; height: auto;
+}
 .pixel-world-focus-controls button,
 .pixel-world-focus-entry button {
   min-height: 34px;

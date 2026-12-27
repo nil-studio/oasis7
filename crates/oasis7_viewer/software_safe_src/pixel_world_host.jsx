@@ -206,9 +206,7 @@ export function PixelWorldCanvasRenderer(props) {
   });
   createEffect(() => {
     props.renderInput?.();
-    if (!canvasRef) {
-      return;
-    }
+    if (!canvasRef) return;
     props.onCanvasUpdate?.();
     requestAnimationFrame(() => applyPixelWorldMobileSelectionSafeArea(canvasRef?.closest(".pixel-world-canvas")));
   });
@@ -722,6 +720,8 @@ export function PixelWorldHost(props) {
   const rendererRoute = resolvePixelWorldRendererRoute();
   const [coreRevision, setCoreRevision] = createSignal(0);
   const [worldRevision, setWorldRevision] = createSignal(0);
+  const [legendFilter, setLegendFilter] = createSignal(null);
+  const [densityMode, setDensityMode] = createSignal("auto");
   const spatial = createPixelWorldSpatialController({core,enabled:()=>core.state.viewerProtocol?.capabilities?.includes("world_view"),
     getLocale:locale,getRenderState:()=>rustRenderState()});
   if (pixelWorldTestApiEnabled()) {
@@ -743,10 +743,20 @@ export function PixelWorldHost(props) {
     const currentLocale = locale();
     const currentSelection = spatial.selection();
     const currentNavigation = navigation();
-    try { return untrack(() => projectPixelWorldRenderInput({...buildPixelWorldRenderInput(currentLocale),
-      ...(spatialState.view ? {worldView:spatialState.view,worldViewStale:spatialState.stale} : {}),
-      ...(currentSelection ? {selectedKind:currentSelection.kind,selectedId:currentSelection.id} : {}),
-      navigation:currentNavigation}));
+    const activeLegendFilter = legendFilter();
+    const activeDensityMode = densityMode();
+    try { return untrack(() => {
+      const baseInput = buildPixelWorldRenderInput(currentLocale);
+      const extraPresentation = {
+        ...(activeLegendFilter ? { legend_filter: activeLegendFilter } : {}),
+        ...(activeDensityMode && activeDensityMode !== "auto" ? { density_mode: activeDensityMode } : {}),
+      };
+      return projectPixelWorldRenderInput({...baseInput,
+        presentation: { ...baseInput.presentation, ...extraPresentation },
+        ...(spatialState.view ? {worldView:spatialState.view,worldViewStale:spatialState.stale} : {}),
+        ...(currentSelection ? {selectedKind:currentSelection.kind,selectedId:currentSelection.id} : {}),
+        navigation:currentNavigation});
+    });
     } catch (error) {
       return {fatal:{code:"pixel_world_display_capacity",message:String(error?.message || error)}};
     }
@@ -812,6 +822,11 @@ export function PixelWorldHost(props) {
   }
   function toggleMaximized() {
     setPersistentMaximized(!maximized());
+    queueMicrotask(() => {
+      const anchor = document.getElementById("viewer-focus-maximize")
+        || document.querySelector(".pixel-world-focus-more-controls > summary");
+      anchor?.focus?.();
+    });
   }
   const focusController = createPixelWorldFocusController({
     focusMode,
@@ -888,15 +903,18 @@ export function PixelWorldHost(props) {
     const generation = ++resetCameraGeneration;
     userAdjustedCamera = false;
     setBaselineCamera(null);
+    spatial.pauseFollow();
     if (spatialSupported()) {
-      void spatial.query({}).then((view) => {
-        if (view && generation === resetCameraGeneration && !userAdjustedCamera) {
+      void Promise.resolve(spatial.query({})).catch(() => null).then((view) => {
+        if (generation !== resetCameraGeneration || userAdjustedCamera) return;
+        if (view) {
           spatial.overview();
+          if (spatial.overviewStatus?.() !== "unavailable") return;
         }
+        adapter().fitWorldBounds();
       });
       return;
     }
-    spatial.pauseFollow();
     adapter().resetCamera();
   }
   function handleCanvasMount(canvas) {
@@ -933,8 +951,22 @@ export function PixelWorldHost(props) {
       adapter().panToRatio(Math.min(1, Math.max(0, Number(detail.pos.x_cm) / bw)), Math.min(1, Math.max(0, Number(detail.pos.y_cm) / bd)));
       if (detail.ref?.kind && detail.ref?.id) adapter().simulateSelect(detail.ref);
     };
+    const onLegendFilter = (ev) => {
+      const next = typeof ev?.detail?.layer === "string" && ev.detail.layer.trim() ? ev.detail.layer.trim() : null;
+      setLegendFilter(next === "all" ? null : next);
+    };
+    const onDensityMode = (ev) => {
+      const rawMode = typeof ev?.detail?.mode === "string" ? ev.detail.mode.trim().toLowerCase() : "auto";
+      setDensityMode(rawMode === "clean" || rawMode === "rich" ? rawMode : "auto");
+    };
     window.addEventListener("oasis7:pixel-world-pan-to-entity", onPanToEntity);
-    onCleanup(() => window.removeEventListener("oasis7:pixel-world-pan-to-entity", onPanToEntity));
+    window.addEventListener("oasis7:pixel-world-legend-filter", onLegendFilter);
+    window.addEventListener("oasis7:pixel-world-density-mode", onDensityMode);
+    onCleanup(() => {
+      window.removeEventListener("oasis7:pixel-world-pan-to-entity", onPanToEntity);
+      window.removeEventListener("oasis7:pixel-world-legend-filter", onLegendFilter);
+      window.removeEventListener("oasis7:pixel-world-density-mode", onDensityMode);
+    });
   });
   if (props.onAdmissionSurface) {
     // Report readiness from the same controller that authorizes map selection.
@@ -971,7 +1003,7 @@ export function PixelWorldHost(props) {
   const handleClearSelection = () => { setHoverSelection(null); spatial.clearSelection?.(); core.clearSelection?.(); setCoreRevision((n) => n + 1); setWorldRevision((n) => n + 1); };
   createEffect(() => { const rs = renderState(), sel = rs?.selection; if (rs && sel && (sel.kind === "site_beacon" || sel.kind === "spatial_crisis") && selectedEntity()?.kind === sel.kind && selectedEntity()?.id === sel.id && isSelectionStaleAgainstWorld(sel, rs)) untrack(handleClearSelection); });
   createEffect(() => {
-    worldViewState(); navigation(); spatial.selection();
+    locale(); legendFilter(); densityMode(); worldViewState(); navigation(); spatial.selection();
     untrack(() => runtimeController.scheduleIfMountedReady());
   });
   return (

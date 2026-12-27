@@ -957,7 +957,7 @@
     font-size: 11px;
     line-height: 1.2;
   }
-  .pixel-world-focus-controls { grid-column: 1 / -1; grid-row: 6; display: grid; grid-template-columns: minmax(0, 1fr); align-self: stretch; gap: 6px; padding: 6px; width: auto; }
+  .pixel-world-focus-hud .pixel-world-focus-controls { grid-column: 1 / -1; grid-row: 6; display: grid; grid-template-columns: minmax(0, 1fr); align-self: stretch; gap: 6px; padding: 6px; width: auto; }
   .pixel-world-focus-controls > button, .pixel-world-focus-more-controls summary, .pixel-world-focus-more-controls > button { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 10px; font-size: 12px; }
   .pixel-world-focus-more-controls { display: block; width: 100%; }
   .pixel-world-focus-more-controls summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none; border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 6px; background: rgba(148, 163, 184, 0.08); color: var(--muted); font-weight: 700; }

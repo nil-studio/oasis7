@@ -151,7 +151,7 @@ pub(crate) fn process_input_event(runtime: &mut BevyRuntimeState, event: InputEv
         InputEvent::Wheel { delta_y } => {
             let factor = if delta_y < 0.0 { 1.12 } else { 0.89 };
             let max_zoom = max_zoom_for_runtime(runtime);
-            runtime.camera.zoom = clamp(runtime.camera.zoom * factor, 0.6, max_zoom);
+            runtime.camera.zoom = clamp(runtime.camera.zoom * factor, MIN_CAMERA_ZOOM, max_zoom);
             runtime.camera_user_override = true;
             navigation::retire_overview_after_manual_camera(runtime);
             runtime.active_follow_target = None;
@@ -163,7 +163,7 @@ pub(crate) fn process_input_event(runtime: &mut BevyRuntimeState, event: InputEv
         InputEvent::SetZoom { zoom } => {
             if zoom.is_finite() {
                 let max_zoom = max_zoom_for_runtime(runtime);
-                runtime.camera.zoom = clamp(zoom, 0.6, max_zoom);
+                runtime.camera.zoom = clamp(zoom, MIN_CAMERA_ZOOM, max_zoom);
                 runtime.camera_user_override = true;
                 navigation::retire_overview_after_manual_camera(runtime);
                 runtime.active_follow_target = None;
@@ -193,7 +193,7 @@ pub(crate) fn process_input_event(runtime: &mut BevyRuntimeState, event: InputEv
         InputEvent::FocusSelection { kind, id, zoom } => {
             if let Some(target_zoom) = zoom.filter(|z| z.is_finite()) {
                 let max_zoom = max_zoom_for_runtime(runtime);
-                runtime.camera.zoom = clamp(target_zoom, 0.6, max_zoom);
+                runtime.camera.zoom = clamp(target_zoom, MIN_CAMERA_ZOOM, max_zoom);
             }
             navigation::retire_overview_after_manual_camera(runtime);
             runtime.active_follow_target = None;
@@ -236,9 +236,11 @@ pub(crate) fn sync_external_state(
     let snapshot = shared_snapshot(runtime.render_version);
     let SharedSnapshot {
         mounted,
+        mount_epoch,
         render,
         input_events,
     } = snapshot;
+    sync_mount_epoch_reset(&mut runtime, mount_epoch);
     apply_external_render_snapshot(&mut runtime, mounted, render);
 
     let has_input = !input_events.is_empty();
