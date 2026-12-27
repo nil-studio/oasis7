@@ -16,11 +16,11 @@ use std::collections::BTreeMap;
 use wasm_bindgen::JsValue;
 use worker::{Env, Headers, Method, Request, Response, Url};
 
-fn hdr(req: &Request, name: &str) -> Result<Option<String>, &'static str> {
+pub(super) fn hdr(req: &Request, name: &str) -> Result<Option<String>, &'static str> {
     req.headers().get(name).map_err(|_| "request_denied")
 }
 
-fn sec_resp(resp: Response, status: u16, html: bool) -> Result<Response, &'static str> {
+pub(super) fn sec_resp(resp: Response, status: u16, html: bool) -> Result<Response, &'static str> {
     let h = Headers::new();
     let csp = if html {
         "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
@@ -46,6 +46,35 @@ fn sec_resp(resp: Response, status: u16, html: bool) -> Result<Response, &'stati
         h.set(k, v).map_err(|_| "response_unavailable")?;
     }
     Ok(resp.with_headers(h).with_status(status))
+}
+
+pub(super) async fn verified_signature(
+    trust: Option<&super::config::AdminTrust>,
+    jwt: Option<&str>,
+    auth: Option<&str>,
+) -> Option<(String, Vec<u8>, Vec<u8>)> {
+    let mut pre = None;
+    if let (Some(trust), Some(tok)) = (trust, jwt)
+        && auth.is_none_or(|v| v.trim().is_empty())
+        && tok.len() <= 8192
+        && let [p0, p1, p2] = tok.split('.').collect::<Vec<_>>().as_slice()
+        && let (Ok(hb), Ok(sig)) = (
+            admin::decode_base64url_nopad(p0),
+            admin::decode_base64url_nopad(p2),
+        )
+        && let Ok(hv) = oasis7_agent_api::game::parse_bounded_json::<Value>(&hb, 1024)
+        && let Some(jwk) = trust
+            .public_jwks
+            .iter()
+            .find(|k| Some(k.kid()) == hv["kid"].as_str() && Some(k.alg()) == hv["alg"].as_str())
+        && let Ok(jwk_json) = serde_json::to_string(jwk)
+    {
+        let inp = &tok.as_bytes()[..p0.len() + 1 + p1.len()];
+        if js_admin::verify_jws(&jwk_json, inp, &sig).await.as_bool() == Some(true) {
+            pre = Some((jwk.kid().to_owned(), inp.to_vec(), sig));
+        }
+    }
+    pre
 }
 
 struct AdminCtx<'a> {
@@ -82,26 +111,7 @@ impl<'a> AdminCtx<'a> {
             hdr(req, "Cf-Access-Authenticated-User-Email")?,
             hdr(req, "Authorization")?,
         );
-        let mut pre = None;
-        if let (Some(trust), Some(tok)) = (config.admin.as_ref(), jwt.as_deref())
-            && auth.as_deref().is_none_or(|v| v.trim().is_empty())
-            && tok.len() <= 8192
-            && let [p0, p1, p2] = tok.split('.').collect::<Vec<_>>().as_slice()
-            && let (Ok(hb), Ok(sig)) = (
-                admin::decode_base64url_nopad(p0),
-                admin::decode_base64url_nopad(p2),
-            )
-            && let Ok(hv) = oasis7_agent_api::game::parse_bounded_json::<Value>(&hb, 1024)
-            && let Some(jwk) = trust.public_jwks.iter().find(|k| {
-                Some(k.kid()) == hv["kid"].as_str() && Some(k.alg()) == hv["alg"].as_str()
-            })
-            && let Ok(jwk_json) = serde_json::to_string(jwk)
-        {
-            let inp = &tok.as_bytes()[..p0.len() + 1 + p1.len()];
-            if js_admin::verify_jws(&jwk_json, inp, &sig).await.as_bool() == Some(true) {
-                pre = Some((jwk.kid().to_owned(), inp.to_vec(), sig));
-            }
-        }
+        let pre = verified_signature(config.admin.as_ref(), jwt.as_deref(), auth.as_deref()).await;
         let http_ctx = AdminHttpContext {
             is_write,
             url_origin: &u_orig,

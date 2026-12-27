@@ -26,10 +26,10 @@ fn registry() -> Value {
     json!({"issuer":ISSUER,"audience":AUDIENCE,"origin":ORIGIN,"revision":4,
     "environments":[
         {"id":"technical-preview-b1","name":"B1 <test>","binding":"ACCOUNT_ENV_ONE","service_id":"one",
-        "lifecycle_version":2,"expires_at_unix":600,"status":"active",
+        "service_key_sha256":"ab".repeat(32),"lifecycle_version":2,"expires_at_unix":600,"status":"active",
         "members":{"alex":"maintainer","sam":"reader"}},
         {"id":"production","name":"Online","binding":"ACCOUNT_ENV_TWO","service_id":"two",
-        "lifecycle_version":7,"expires_at_unix":900,"status":"active",
+        "service_key_sha256":"cd".repeat(32),"lifecycle_version":7,"expires_at_unix":900,"status":"active",
         "members":{"alex":"reader"}}
     ]})
 }
@@ -189,6 +189,7 @@ fn invalid_registry_or_stale_revision_fails_closed() {
     for (key, value) in [
         ("name", json!("online")),
         ("binding", json!("ACCOUNT_ENV_TWO")),
+        ("service_key_sha256", json!("cd".repeat(32))),
         ("binding", json!("https://other.example.test")),
         ("url", json!("other")),
         ("id", json!("production")),

@@ -1,11 +1,12 @@
 //! Derived non-secret metadata only. No authority, mutation, or transport.
 use super::config::{Config, bounded};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 mod directory_view;
 pub(super) use directory_view::DirectoryLocale;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct DirectoryEntry {
     account_ref: String,
     account_id: String,
@@ -16,7 +17,8 @@ pub(super) struct DirectoryEntry {
     disabled: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct DirectorySnapshot {
     policy_generation: u64,
     accounts: Vec<DirectoryEntry>,
@@ -63,6 +65,25 @@ impl DirectoryEntry {
 }
 
 impl DirectorySnapshot {
+    pub(super) fn valid_projection(&self) -> bool {
+        let mut refs = std::collections::BTreeSet::new();
+        self.policy_generation > 0
+            && self.accounts.len() <= 32
+            && self.accounts.iter().all(|a| {
+                refs.insert(&a.account_ref)
+                    && a.credential_version > 0
+                    && [
+                        &a.account_ref,
+                        &a.account_id,
+                        &a.alias,
+                        &a.provider,
+                        &a.environment,
+                    ]
+                    .iter()
+                    .all(|value| bounded(value, 128))
+            })
+    }
+
     pub(super) fn from_entries(policy_generation: u64, accounts: Vec<DirectoryEntry>) -> Self {
         Self {
             policy_generation,

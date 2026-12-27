@@ -1,5 +1,6 @@
 //! Standalone account selection. No game authority, client, or outbound transport.
 mod admin;
+pub(crate) use admin::environments::adapter::private;
 mod admin_http;
 mod admin_view;
 mod config;
