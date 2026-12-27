@@ -30,3 +30,21 @@ http_archive(
     strip_prefix = "mold-3.0.0-x86_64-linux",
     url = "https://github.com/rui314/mold/releases/download/v3.0.0/mold-3.0.0-x86_64-linux.tar.gz",
 )
+# Preserve the pinned crate's explicit per-source -O0 after cc-rs appends
+# the C toolchain's optimization flags. Never disable the upstream check.
+crate.annotation(
+    crate = "aws-lc-sys",
+    version = "0.44.0",
+    repositories = ["crates"],
+    gen_build_script = "on",
+    build_script_tools = ["//:aws_lc_cc"],
+    build_script_env = {"CC_x86_64_unknown_linux_gnu": "$(execpath @@//:aws_lc_cc)"},
+)
+# pkg-config reports /usr/include from libssl-dev in the verified ECS image.
+# Keep every other build script subject to rules_rust's absolute-path check.
+crate.annotation(
+    crate = "openssl-sys",
+    version = "0.9.118",
+    repositories = ["crates"],
+    allow_build_script_to_detect_nonhermetic_paths = True,
+)

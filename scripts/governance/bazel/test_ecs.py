@@ -1,4 +1,5 @@
 """Offline build-graph contracts. Run with python3 -B scripts/governance/bazel/test_ecs.py."""
+import ast
 import json
 from pathlib import Path
 import tempfile
@@ -94,6 +95,24 @@ class ProductionGraph(unittest.TestCase):
             ecs.linux_dependencies({"target": {"cfg(future)": {"dependencies": {"new": "1"}}}}, {})
         with self.assertRaisesRegex(ValueError, "unknown feature"):
             ecs.enabled_edges({"package": {"name": "a"}}, {}, {"missing"})
+
+    def test_native_build_exceptions_match_the_locked_dependencies(self):
+        # A version bump requires rechecking the system header and compiler contracts.
+        module = ast.parse((self.out / "MODULE.bazel").read_text())
+        overrides = [dict((arg.arg, ast.literal_eval(arg.value)) for arg in call.keywords)
+                     for call in ast.walk(module) if isinstance(call, ast.Call)
+                     and ast.unparse(call.func) == "crate.annotation"]
+        packages = ecs.manifest(self.out / "resolved/Cargo.lock")["package"]
+        for name in ("aws-lc-sys", "openssl-sys"):
+            pins = {item["version"] for item in packages if item["name"] == name}
+            rule, = [item for item in overrides if item["crate"] == name]
+            self.assertEqual(pins, {rule["version"]})
+            self.assertEqual(rule["repositories"], ["crates"])
+            if name == "aws-lc-sys":
+                self.assertEqual(rule["build_script_tools"], ["//:aws_lc_cc"])
+                self.assertIn("CC_x86_64_unknown_linux_gnu", rule["build_script_env"])
+        self.assertEqual([item["crate"] for item in overrides
+                          if item.get("allow_build_script_to_detect_nonhermetic_paths")], ["openssl-sys"])
 
     def test_selected_program_does_not_recompute_capabilities(self):
         for target in ecs.TARGETS:
