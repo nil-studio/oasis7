@@ -135,7 +135,7 @@ Trace refs: O7-REQ-0ca67e20-ffdf-4741-aa8f-b7d827a8f11c, O7-REQ-46fb6d36-e9c9-41
   - AC-4 (PRD-WORLD_RUNTIME-014): 任意 GC 中断、部分写入或 pin set 构建失败都不得破坏当前已提交 index 引用的 latest、rollback-safe 与外部 pin 完整闭包；系统必须进入 `degraded` 并保留恢复所需数据。`StatusUnknown` 还须保护候选闭包并停止旧 World 发布，不得把降级等同未提交。
   - AC-5 (PRD-WORLD_RUNTIME-014): 对 retention policy 明确保留的任意目标高度 `H`，系统必须能从最近 checkpoint + canonical replay log 重建出与 `execution_records/H` 一致的 `execution_state_root`。正式世界的目标集合为全部合法高度；本地窗口样本通过不证明该完整集合通过。
   - AC-6 (PRD-WORLD_RUNTIME-015): status / metrics 输出必须暴露 `storage_profile`、`effective_budget`、`bytes_by_dir`、`retained_heights`、`checkpoint_count`、`replay_summary`、`last_gc_result`、`last_gc_error`、`degraded_reason`，并可被 launcher 或脚本直接采样，无需额外扫描内部目录。
-  - AC-6.1 (PRD-WORLD_RUNTIME-015): `oasis7_chain_runtime`、`oasis7_game_launcher`、`oasis7_web_launcher` 与 launcher UI 必须暴露同名 profile 枚举输入，并沿进程边界无损透传到链运行时。bundle 入口 `run-game.sh`、`run-web-launcher.sh`、`run-chain-runtime.sh` 必须共享同一 `OASIS7_CHAIN_STORAGE_PROFILE` 覆盖通道，且未设置时继承各自二进制默认值，不在 shell 中重复硬编码默认 profile。
+  - AC-6.1 (PRD-WORLD_RUNTIME-015): `oasis7_chain_runtime`、`oasis7_game_launcher` 与 launcher UI（原 `oasis7_web_launcher` 已随 #10571 退役）必须暴露同名 profile 枚举输入，并沿进程边界无损透传到链运行时。现行 bundle 入口 `run-game.sh`、`run-chain-runtime.sh`（原 `run-web-launcher.sh` 已随 #10571 退役，打包脚本显式清理旧 wrapper）必须共享同一 `OASIS7_CHAIN_STORAGE_PROFILE` 覆盖通道，且未设置时继承各自二进制默认值，不在 shell 中重复硬编码默认 profile。
   - AC-7 (PRD-WORLD_RUNTIME-015): `snapshot.json` 在 `2500` heights 样本下 `<= 512 KiB`；旧 `tick_consensus_records` 通过 archive index 可按区间读取并通过链路校验。
 - AC-8 (PRD-WORLD_RUNTIME-013/014/015): required/full 测试矩阵中必须包含 footprint 上限、restart recovery、GC fail-safe、profile 切换、archive 读取与 retained-height replay 回归，并分别判定下文 G1、G2、G3 及其交叉边界，不能用一个汇总恢复成功结果替代。
 
