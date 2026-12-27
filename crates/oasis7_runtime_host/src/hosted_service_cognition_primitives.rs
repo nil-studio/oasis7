@@ -55,11 +55,6 @@ pub struct ProviderDecisionSettings {
 }
 
 pub fn provider_settings_from_env() -> Result<Option<ProviderDecisionSettings>, String> {
-    if std::env::var_os("OASIS7_AGENT_PROVIDER_MODE").is_some() {
-        return Err(
-            "OASIS7_AGENT_PROVIDER_MODE was retired; use OASIS7_AGENT_DECISION_SOURCE".to_string(),
-        );
-    }
     let decision_source = std::env::var("OASIS7_AGENT_DECISION_SOURCE").unwrap_or_default();
     let decision_source = decision_source.trim();
     if decision_source.is_empty() {

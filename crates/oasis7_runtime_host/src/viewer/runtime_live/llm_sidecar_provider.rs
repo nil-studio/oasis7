@@ -145,11 +145,6 @@ fn parse_provider_host_port(authority: &str) -> Option<(&str, &str)> {
 
 pub(in crate::viewer::runtime_live) fn provider_settings_from_env()
 -> Result<Option<ProviderDecisionSettings>, String> {
-    if std::env::var_os("OASIS7_AGENT_PROVIDER_MODE").is_some() {
-        return Err(format!(
-            "OASIS7_AGENT_PROVIDER_MODE was retired; use {VIEWER_AGENT_DECISION_SOURCE_ENV}"
-        ));
-    }
     let decision_source = std::env::var(VIEWER_AGENT_DECISION_SOURCE_ENV).unwrap_or_default();
     let decision_source = decision_source.trim();
     if decision_source.is_empty() {

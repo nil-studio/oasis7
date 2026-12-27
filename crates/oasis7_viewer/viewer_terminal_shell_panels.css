@@ -1051,7 +1051,7 @@
 }
 .pixel-world-canvas__legend-toggle:hover, .pixel-world-canvas__legend-toggle:focus-visible { color: #f0fdf4; background: rgba(148, 163, 184, 0.14); }
 .pixel-world-canvas__legend--collapsed { padding: 3px 8px; }
-[data-viewer-overlay="world-hud"].pixel-world-host--focus .pixel-world-canvas__selection .pixel-world-canvas__selection-action { display: none; }
+[data-viewer-overlay="world-hud"].pixel-world-host--focus:has(#viewer-focus-command-drawer[open]) .pixel-world-canvas__selection .pixel-world-canvas__selection-action { display: none; }
 @media (min-width: 901px) {
   [data-viewer-shell="player-fullscreen"] .pixel-world-host--focus .pixel-world-focus-hud {
     grid-template-columns: max-content minmax(240px, 1.25fr) minmax(132px, 0.52fr) minmax(112px, 0.44fr) minmax(112px, 0.44fr) max-content;

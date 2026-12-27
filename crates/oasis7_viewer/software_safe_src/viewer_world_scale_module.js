@@ -210,7 +210,7 @@ export function createViewerWorldScaleModule({
 
   function detectRendererMeta() {
     const params = getSearchParams();
-    const reasonFromQuery = params.get("viewer_reason") || params.get("software_safe_reason");
+    const reasonFromQuery = params.get("viewer_reason");
     const meta = {
       renderMode: viewerRenderMode,
       rendererClass: "none",

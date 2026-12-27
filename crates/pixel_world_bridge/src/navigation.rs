@@ -251,7 +251,7 @@ pub(super) fn apply_pending_fit_bounds(runtime: &mut BevyRuntimeState, width: f6
     };
     let zoom = ((width - 64.0) / (c - a))
         .min((height - 64.0) / (d - b))
-        .clamp(0.6, MAX_EXPLORATION_ZOOM);
+        .clamp(MIN_CAMERA_ZOOM, MAX_EXPLORATION_ZOOM);
     runtime.camera.zoom = zoom;
     runtime.camera.pan_x_px = -((a + c) / 2.0 - width / 2.0) * zoom;
     runtime.camera.pan_y_px = -((b + d) / 2.0 - height / 2.0) * zoom;

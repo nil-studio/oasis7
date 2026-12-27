@@ -1,3 +1,6 @@
+import { createSignal } from "solid-js";
+import { readExpandedCssSync } from "./test_support/read_expanded_css.js";
+import { seedDomHudPillObstacles } from "./pixel_world_zoom_lod.js";
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -776,5 +779,151 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     });
     expect(screen.getByTestId("pixel-world-camera-controls")).toHaveAttribute("data-camera-modified", "false");
     expect(core.state.lastError).toBe("transport: transient warning");
+  });
+
+  it("falls back to fitWorldBounds when world_view reset query fails or overview is budget-limited", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+
+    window.history.replaceState({}, "", "/software_safe.html?test_api=1&connect=0&locale=zh");
+    const core = await import("./legacy_core.js");
+    const { PixelWorldHost } = await import("./pixel_world_host.jsx");
+    let nextWorldViewResponse = async () => {
+      throw new Error("ws disconnected");
+    };
+    const querySpy = vi.spyOn(core, "requestWorldView").mockImplementation((...args) => nextWorldViewResponse(...args));
+    try {
+      core.setViewerLocale("zh");
+      core.injectSnapshot(sampleSnapshot());
+      core.state.viewerProtocol = { negotiated: true, capabilities: ["world_view"] };
+
+      const view = render(() => <PixelWorldHost locale="zh" />);
+      testHarness.activeCleanup = view.unmount;
+      await waitFor(() => {
+        expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      });
+
+      // Case 1: world_view query rejects / returns null -> falls back to local fitWorldBounds().
+      fireEvent.click(screen.getByTestId("pixel-world-camera-reset"));
+      await waitFor(() => {
+        expect(runtimeMock.fitWorldCalls).toBe(1);
+      });
+
+      // Case 2: world_view query returns partial/budget-limited view -> overviewStatus becomes 'unavailable' and falls back to fitWorldBounds().
+      nextWorldViewResponse = async () => ({
+        schema_version: 1,
+        world_id: core.state.worldId || "world-1",
+        scope_id: "player:player-one",
+        source_cut: "cut-1",
+        request_generation: "q-2",
+        completeness: "partial",
+        budget_limited: true,
+        entities: [],
+      });
+      fireEvent.click(screen.getByTestId("pixel-world-camera-reset"));
+      await waitFor(() => {
+        expect(runtimeMock.fitWorldCalls).toBe(2);
+      });
+    } finally {
+      querySpy.mockRestore();
+    }
+  });
+
+  it("schedules immediate renderer updates on live locale, legend_filter, and density_mode changes and restores Pure Theater focus", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+
+    window.history.replaceState({}, "", "/software_safe.html?test_api=1&connect=0&locale=zh");
+    const core = await import("./legacy_core.js");
+    const { PixelWorldHost } = await import("./pixel_world_host.jsx");
+    core.setViewerLocale("zh");
+    core.injectSnapshot(sampleSnapshot());
+
+    const [hostLocale, setHostLocale] = createSignal("zh");
+    const view = render(() => <PixelWorldHost locale={hostLocale()} />);
+    testHarness.activeCleanup = view.unmount;
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+
+    // B4: Controlled locale switch without snapshot tick immediately schedules WASM update with new locale.
+    const updatesBeforeLocale = runtimeMock.updateCalls;
+    setHostLocale("en");
+    await waitFor(() => {
+      expect(runtimeMock.updateCalls).toBeGreaterThan(updatesBeforeLocale);
+      expect(runtimeMock.lastUpdatedState?.locale).toBe("en");
+    });
+
+    // A2: Legend filter and density mode CustomEvents flow into renderState.presentation and schedule updates.
+    const updatesBeforeLegend = runtimeMock.updateCalls;
+    window.dispatchEvent(new CustomEvent("oasis7:pixel-world-legend-filter", { detail: { layer: "facility" } }));
+    await waitFor(() => {
+      expect(runtimeMock.updateCalls).toBeGreaterThan(updatesBeforeLegend);
+      expect(runtimeMock.lastUpdatedState?.presentation?.legend_filter).toBe("facility");
+    });
+
+    const updatesBeforeDensity = runtimeMock.updateCalls;
+    window.dispatchEvent(new CustomEvent("oasis7:pixel-world-density-mode", { detail: { mode: "clean" } }));
+    await waitFor(() => {
+      expect(runtimeMock.updateCalls).toBeGreaterThan(updatesBeforeDensity);
+      expect(runtimeMock.lastUpdatedState?.presentation?.density_mode).toBe("clean");
+    });
+
+    // U2 & U3: Cinematic selection Command action opens drawer when closed, and Pure Theater toggle restores focus to #viewer-focus-maximize.
+    fireEvent.click(screen.getByRole("button", { name: "Cinematic View" }));
+    await waitFor(() => {
+      expect(document.body.classList.contains("pixel-world-focus-active")).toBe(true);
+    });
+    const pureBtn = document.getElementById("viewer-focus-maximize");
+    expect(pureBtn).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Maximize" }));
+    await waitFor(() => {
+      expect(document.body.classList.contains("pixel-world-focus-maximized")).toBe(true);
+      expect(document.activeElement).toBe(pureBtn);
+    });
+    fireEvent.click(pureBtn);
+    await waitFor(() => {
+      expect(document.body.classList.contains("pixel-world-focus-maximized")).toBe(false);
+      expect(document.activeElement).toBe(pureBtn);
+    });
+
+    core.applySelection({ kind: "agent", id: "agent-0" });
+    core.requestRender();
+    const openCmdBtn = await screen.findByTestId("pixel-world-selection-open-command");
+    fireEvent.click(openCmdBtn);
+    expect(document.getElementById("viewer-focus-command-drawer")).toHaveProperty("open", true);
+  });
+
+  it("enforces standalone focus-exit positioning, mobile degraded-detail visibility, and expanded HUD pill obstacle selectors", () => {
+    const baseCss = readExpandedCssSync("viewer_base.css");
+    const terminalCss = readExpandedCssSync("viewer_terminal_shell.css");
+
+    // B1: Standalone .pixel-world-host--focus > .pixel-world-focus-controls stays pinned at top-right z-index 120.
+    expect(baseCss).toMatch(/\.pixel-world-host--focus\s*>\s*\.pixel-world-focus-controls\s*\{[^}]*position:\s*absolute;[^}]*top:\s*16px;[^}]*right:\s*16px;[^}]*z-index:\s*120;/s);
+    expect(baseCss).toContain(".pixel-world-focus-hud .pixel-world-focus-controls");
+
+    // U1: Mobile detail hiding applies only while data-renderer-state="booting", keeping degraded unavailable details visible.
+    expect(terminalCss).toContain('[data-viewer-overlay="renderer-unavailable"][data-renderer-state="booting"] .pixel-world-render-unavailable__detail');
+    expect(terminalCss).not.toMatch(/(?:^|\n)\s*\.pixel-world-render-unavailable__detail\s*\{\s*display:\s*none;/);
+
+    // U2: Selection command action in focus mode is hidden only when #viewer-focus-command-drawer[open] is open.
+    expect(terminalCss).toContain('[data-viewer-overlay="world-hud"].pixel-world-host--focus:has(#viewer-focus-command-drawer[open]) .pixel-world-canvas__selection .pixel-world-canvas__selection-action { display: none; }');
+
+    // U4: seedDomHudPillObstacles records open exploration disclosure and Cinematic HUD cards.
+    const canvas = document.createElement("canvas");
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1280, bottom: 720, width: 1280, height: 720 });
+    const disclosure = document.createElement("details");
+    disclosure.className = "pixel-world-exploration-disclosure";
+    disclosure.setAttribute("open", "");
+    disclosure.getBoundingClientRect = () => ({ left: 16, top: 96, right: 320, bottom: 360, width: 304, height: 264 });
+    const focusRail = document.createElement("div");
+    focusRail.className = "pixel-world-focus-rail";
+    focusRail.getBoundingClientRect = () => ({ left: 16, top: 120, right: 240, bottom: 300, width: 224, height: 180 });
+    document.body.append(canvas, disclosure, focusRail);
+
+    const rects = seedDomHudPillObstacles([], canvas, 1280, 720);
+    expect(rects.some((r) => r.left === 12 && r.top === 92)).toBe(true);
+    expect(rects.some((r) => r.left === 12 && r.top === 116)).toBe(true);
   });
 });

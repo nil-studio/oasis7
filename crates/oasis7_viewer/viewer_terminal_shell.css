@@ -473,7 +473,7 @@
     max-width: calc(100vw - 20px);
   }
 
-  .pixel-world-render-unavailable__detail {
+  [data-viewer-overlay="renderer-unavailable"][data-renderer-state="booting"] .pixel-world-render-unavailable__detail {
     display: none;
   }
 

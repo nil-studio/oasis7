@@ -10,6 +10,8 @@ const runtimeMock = vi.hoisted(() => ({
   mountResults: [],
   mountCalls: 0,
   updateCalls: 0,
+  fitWorldCalls: 0,
+  lastUpdatedState: null,
   onEvent: null,
   camera: { zoom: 1, pan_x_px: 0, pan_y_px: 0 },
 }));
@@ -47,8 +49,9 @@ vi.mock("./pixel_world_runtime_loader.js", async () => ({
             fatal,
           };
         },
-        update() {
+        update(nextState) {
           runtimeMock.updateCalls += 1;
+          runtimeMock.lastUpdatedState = nextState;
           if (runtimeMock.deriveRenderState) {
             return {
               status: "ready",
@@ -75,6 +78,12 @@ vi.mock("./pixel_world_runtime_loader.js", async () => ({
         resetCamera() {
           runtimeMock.camera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
           onEvent?.({ type: "camera_state_changed", camera: { ...runtimeMock.camera } });
+        },
+        fitWorldBounds() {
+          runtimeMock.fitWorldCalls += 1;
+          runtimeMock.camera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
+          onEvent?.({ type: "camera_state_changed", camera: { ...runtimeMock.camera } });
+          return true;
         },
       },
     };
@@ -436,6 +445,8 @@ beforeEach(() => {
   runtimeMock.mountResults = [];
   runtimeMock.mountCalls = 0;
   runtimeMock.updateCalls = 0;
+  runtimeMock.fitWorldCalls = 0;
+  runtimeMock.lastUpdatedState = null;
   runtimeMock.onEvent = null;
   runtimeMock.camera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
   canvasContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({});

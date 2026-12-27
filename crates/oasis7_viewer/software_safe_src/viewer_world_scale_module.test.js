@@ -37,6 +37,18 @@ describe("viewer world scale module", () => {
     const module = createWorldScaleModule({ uiLocale: "en" }, search);
     expect(module.detectRendererMeta().renderMode).toBe("viewer");
   });
+  it("reads viewer_reason and ignores retired query aliases", () => {
+    expect(
+      createWorldScaleModule({ uiLocale: "en" }, "?viewer_reason=launcher_open").detectRendererMeta()
+        .viewerReason,
+    ).toBe("launcher_open");
+    const defaultReason = createWorldScaleModule({ uiLocale: "en" }, "").detectRendererMeta()
+      .viewerReason;
+    expect(
+      createWorldScaleModule({ uiLocale: "en" }, "?software_safe_reason=retired").detectRendererMeta()
+        .viewerReason,
+    ).toBe(defaultReason);
+  });
   it("does not expose negative zero in centimeter labels", () => {
     const state = {
       snapshot: { model: { locations: {} } },

@@ -157,12 +157,10 @@ impl<'de> Deserialize<'de> for DecimalU64 {
 }
 
 /// Lossless JSON and CBOR decimal representation for 128-bit token amounts (`decimals = 9`).
-// dark: #10865
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DecimalU128(pub u128);
 
 impl DecimalU128 {
-    // dark: #10865
     pub const fn get(self) -> u128 {
         self.0
     }

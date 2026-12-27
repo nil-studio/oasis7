@@ -193,7 +193,7 @@ function projectOnce(input, markerLimit) {
     display_budget: budgetMeta,
     gameplay: gameplayDto,
     ...source.selected && { selected: copy(source.selected, entity) },
-    ...source.presentation && { presentation: copy(source.presentation, fields("world_bounds_label marker_truth_note")) },
+    ...source.presentation && { presentation: copy(source.presentation, fields("world_bounds_label marker_truth_note legend_filter density_mode")) },
     ...worldView && { worldView },
     ...source.navigation && { navigation: copy(source.navigation) },
     ...settledLandmarkStamps.length > 0 && { settled_landmark_stamps: settledLandmarkStamps },

@@ -858,10 +858,9 @@ class RealCargoArchiveTests(unittest.TestCase):
             ecs._prune_closed_custom_build_observers(checkout, pm_state, pm_tracker)
             self.assertEqual(pm_state['input_owners']['base/Cargo.toml'], ['base/build.rs'])
 
-    def test_fixed_rustc_gate_and_profile_config_preserve_freshness_across_job_counts_and_probe(self):
-        pkg_spec = importlib.util.spec_from_file_location('package_ecs', ROOT / 'scripts/package-ecs.py')
-        package_ecs = importlib.util.module_from_spec(pkg_spec)
-        pkg_spec.loader.exec_module(package_ecs)
+    def test_historical_speed_profile_preserves_freshness_across_job_counts_and_probe(self):
+        # Keep the old archive reader regression independent of the active
+        # Bazel package entry. Only this offline fixture uses the legacy profile.
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()
             checkout, target, cache = base / 'checkout', base / 'checkout/target', base / 'cache'
@@ -890,14 +889,15 @@ class RealCargoArchiveTests(unittest.TestCase):
             subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=checkout,
                            env=raw_env, check=True, capture_output=True)
 
-            cfg = package_ecs.ecs_cargo_config_args('speed')
+            cfg = ['--config', 'profile.ecs.lto="off"', '--config',
+                   'profile.ecs.package.oasis7_game_client.opt-level=2']
             main_cmd = ['cargo', 'build', '--offline', '--locked', '--profile', 'ecs', *cfg,
                         '-p', 'oasis7_game_client', '--bin', 'oasis7_game_client', '--target-dir', str(target)]
             probe_cmd = ['cargo', 'build', '--offline', '--locked', '--profile', 'ecs', *cfg,
                          '-p', 'oasis7_game_client', '--example', 'cold_entry_probe', '--target-dir', str(target)]
 
             with patch.object(ecs, 'ROOT', checkout):
-                env4 = dict(package_ecs.prepare_compiler_environment(raw_env, root=checkout), CARGO_BUILD_JOBS='4')
+                env4 = dict(raw_env, CARGO_BUILD_JOBS='4')
                 producer_state = base / 'producer/state.json'
                 import contextlib, io as _io
                 captured = _io.StringIO()
@@ -910,7 +910,7 @@ class RealCargoArchiveTests(unittest.TestCase):
                 self.assertEqual(units_by_name['oasis7_runtime_kernel']['profile']['opt_level'], '3')
                 self.assertEqual(units_by_name['oasis7_game_client']['profile']['opt_level'], '2')
 
-                # Probe with identical config + fixed wrapper reuses 100% of library units without rebuilding.
+                # Probe with identical profile reuses 100% of library units without rebuilding.
                 probe_state = base / 'probe/state.json'
                 ecs.build(probe_cmd, env4, probe_state)
                 probe_units = {
@@ -920,7 +920,7 @@ class RealCargoArchiveTests(unittest.TestCase):
                 self.assertTrue(probe_units[('oasis7_runtime_kernel', ('lib',))])
                 self.assertTrue(probe_units[('oasis7_game_client', ('lib',))])
 
-                # Stage archive, wipe target + gate dir, restore, and build under jobs=2 and jobs=1 -> 100% Fresh.
+                # Stage archive, wipe target, restore, and build under jobs=2 and jobs=1 -> 100% Fresh.
                 with patch.object(ecs, 'identity', return_value={'key': KEY}), \
                      patch.object(ecs, 'api_client', return_value=(maintenance, capacity_api())):
                     staged = {'save': False}
@@ -928,13 +928,12 @@ class RealCargoArchiveTests(unittest.TestCase):
                                     10_000_000_000, staged)
                 self.assertIs(staged.get('would_save'), True, staged)
                 shutil.rmtree(target)
-                shutil.rmtree(runner_temp / 'oasis7-ecs-rustc-gate', ignore_errors=True)
                 restored = {}
                 ecs.restore_cache(SimpleNamespace(cache=cache, requested_key=KEY,
                                                   matched_key=KEY, cache_hit='true'), restored)
                 self.assertTrue(restored['restored'], restored)
                 for jobs in ('2', '1'):
-                    env_j = dict(package_ecs.prepare_compiler_environment(raw_env, root=checkout), CARGO_BUILD_JOBS=jobs)
+                    env_j = dict(raw_env, CARGO_BUILD_JOBS=jobs)
                     c_state = base / f'consumer-{jobs}/state.json'
                     ecs.build(main_cmd, env_j, c_state)
                     c_doc = json.loads(c_state.with_name('ecs-units.json').read_text())
