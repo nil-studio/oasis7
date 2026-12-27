@@ -695,8 +695,8 @@ module_fee_burn_bps:u32,
 owned_struct!(oasis7_agent_api::world_action::MainTokenConfig,{
 symbol:String,
 decimals:u8,
-initial_supply:u64,
-max_supply:Option<u64>,
+initial_supply:u128,
+max_supply:Option<u128>,
 inflation_policy:oasis7_agent_api::world_action::MainTokenInflationPolicy,
 issuance_split:oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy,
 burn_policy:oasis7_agent_api::world_action::MainTokenBurnPolicy,
@@ -759,7 +759,7 @@ amount:u128,
 // Source: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenTreasuryDistribution
 owned_struct!(oasis7_agent_api::world_action::MainTokenTreasuryDistribution,{
 account_id:String,
-amount:u64,
+amount:u128,
 });
 
 // Source: crates/oasis7_world_state_records/src/manifest.rs :: Manifest

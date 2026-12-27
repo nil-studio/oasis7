@@ -542,8 +542,8 @@ impl Fixture for oasis7_agent_api::world_action::MainTokenConfig {
         Self {
             symbol: <String as Fixture>::fixture(),
             decimals: <u8 as Fixture>::fixture(),
-            initial_supply: <u64 as Fixture>::fixture(),
-            max_supply: <Option<u64> as Fixture>::fixture(),
+            initial_supply: <u128 as Fixture>::fixture(),
+            max_supply: <Option<u128> as Fixture>::fixture(),
             inflation_policy:
                 <oasis7_agent_api::world_action::MainTokenInflationPolicy as Fixture>::fixture(),
             issuance_split:
@@ -626,7 +626,7 @@ impl Fixture for oasis7_agent_api::world_action::MainTokenTreasuryDistribution {
     fn fixture() -> Self {
         Self {
             account_id: <String as Fixture>::fixture(),
-            amount: <u64 as Fixture>::fixture(),
+            amount: <u128 as Fixture>::fixture(),
         }
     }
 }

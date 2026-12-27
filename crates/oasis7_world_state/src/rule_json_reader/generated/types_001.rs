@@ -11,8 +11,8 @@ json_struct!(oasis7_agent_api::world_action::MainTokenBurnPolicy, "MainTokenBurn
 json_struct!(oasis7_agent_api::world_action::MainTokenConfig, "MainTokenConfig", false {
     symbol:("symbol",String,required,required),
     decimals:("decimals",u8,required,required),
-    initial_supply:("initial_supply",u64,required,required),
-    max_supply:("max_supply",Option<u64>,default,required),
+    initial_supply:("initial_supply",u128,required,required),
+    max_supply:("max_supply",Option<u128>,default,default),
     inflation_policy:("inflation_policy",oasis7_agent_api::world_action::MainTokenInflationPolicy,required,required),
     issuance_split:("issuance_split",oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy,required,required),
     burn_policy:("burn_policy",oasis7_agent_api::world_action::MainTokenBurnPolicy,required,required),
@@ -56,7 +56,7 @@ json_struct!(oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy, "Main
 // Source: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenTreasuryDistribution
 json_struct!(oasis7_agent_api::world_action::MainTokenTreasuryDistribution, "MainTokenTreasuryDistribution", false {
     account_id:("account_id",String,required,required),
-    amount:("amount",u64,required,required),
+    amount:("amount",u128,required,required),
 });
 
 // Source: crates/oasis7_agent_api/src/economy.rs :: MaterialDefaultPriority

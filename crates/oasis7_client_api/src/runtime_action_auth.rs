@@ -105,7 +105,8 @@ struct FundMainTokenTreasurySigningData<'a> {
     funding_id: &'a str,
     funder_account_id: &'a str,
     target_bucket_id: &'a str,
-    amount: u64,
+    #[serde(with = "crate::chain_transfer_wire::decimal_u128_wire")]
+    amount: u128,
     nonce: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     memo: Option<&'a str>,

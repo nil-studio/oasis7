@@ -19,8 +19,10 @@ use serde::{Deserialize, Serialize};
 pub struct MainTokenConfig {
     pub symbol: String,
     pub decimals: u8,
-    pub initial_supply: u64,
-    pub max_supply: Option<u64>,
+    #[serde(with = "crate::decimal_u128_wire")]
+    pub initial_supply: u128,
+    #[serde(default, with = "crate::decimal_u128_wire::option")]
+    pub max_supply: Option<u128>,
     pub inflation_policy: MainTokenInflationPolicy,
     pub issuance_split: MainTokenIssuanceSplitPolicy,
     pub burn_policy: MainTokenBurnPolicy,
@@ -64,7 +66,8 @@ pub struct MainTokenGenesisAllocationPlan {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct MainTokenTreasuryDistribution {
     pub account_id: String,
-    pub amount: u64,
+    #[serde(with = "crate::decimal_u128_wire")]
+    pub amount: u128,
 }
 
 impl Default for MainTokenConfig {

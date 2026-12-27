@@ -5,25 +5,25 @@
   "fixtures": {
     "all_variants": {
       "json": {
-        "byte_len": 15036,
+        "byte_len": 15038,
         "file": "action-all-variants-v1.json",
-        "sha256": "9226f4e22f1ca48e3db7edb0939006ad7215bd9e4055c4e54ea2732da18b3c2d"
+        "sha256": "2e035fd7689fb3d50ea0d4fca40493d96985c3bfaf41468f8f2ee3145baf948c"
       },
       "ordinary_cbor": {
-        "byte_len": 12006,
+        "byte_len": 12007,
         "file": "action-all-variants-v1.cbor",
-        "sha256": "af199831c0566512a6638846d2baee5c18d5056da6594ea037773068b020ac43"
+        "sha256": "14f0dec6ebd92b6e371cd3d114c967702ac4fdbc7109daa8f180134a94528980"
       },
       "packed_cbor": {
-        "byte_len": 1833,
+        "byte_len": 1834,
         "file": "action-all-variants-v1.packed.cbor",
-        "sha256": "b733d3d1b396e8a5e9053e5ebe2f78c08cc1e6c24fa96034399c3ca08d94b65f"
+        "sha256": "29eb6376c6e79149baaa25febed3d0188fb0334adf933336ed5e3e95abb16e27"
       }
     },
     "all_variants_public_serde_trace": {
-      "byte_len": 107702,
+      "byte_len": 107706,
       "file": "action-all-variants-v1.trace.json",
-      "sha256": "009e494c3f5de7c81f9cdec4f8eeaa545295c90ccfaa1ab294dc7feddd9e6b0c"
+      "sha256": "c07d6a75395da7878225c1d0c0a91fd9cb2b715f29dfaedd39d0b070a9dcf31c"
     },
     "optional_present": {
       "json": {

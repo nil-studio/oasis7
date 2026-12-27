@@ -406,8 +406,8 @@ decode_struct!(
 decode_struct!(oasis7_agent_api::world_action::MainTokenConfig, roundtrip_main_token_config {
     symbol: ("symbol", String, required),
     decimals: ("decimals", u8, required),
-    initial_supply: ("initial_supply", u64, required),
-    max_supply: ("max_supply", Option<u64>, default),
+    initial_supply: ("initial_supply", u128, required),
+    max_supply: ("max_supply", Option<u128>, default),
     inflation_policy: (
         "inflation_policy",
         oasis7_agent_api::world_action::MainTokenInflationPolicy,
@@ -463,7 +463,7 @@ decode_struct!(
     oasis7_agent_api::world_action::MainTokenTreasuryDistribution,
     roundtrip_main_token_treasury_distribution {
         account_id: ("account_id", String, required),
-        amount: ("amount", u64, required),
+        amount: ("amount", u128, required),
     }
 );
 

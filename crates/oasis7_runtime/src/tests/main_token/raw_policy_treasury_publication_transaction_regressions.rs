@@ -350,12 +350,12 @@ fn full_policy_and_treasury_validation_priority_table_is_nonmutating() {
                 ..
             } = event
             {
-                *total_amount = u128::from(u64::MAX);
-                distributions[0].amount = u64::MAX;
+                *total_amount = u128::MAX;
+                distributions[0].amount = u128::MAX;
                 distributions[1].amount = 1;
             }
         },
-        "sum",
+        "sum overflow",
     );
     treasury_case(
         |event| {

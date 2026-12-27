@@ -9,11 +9,11 @@
   "generator_sha256": "8e8dfa779b59d76aa332cd4ee375b52fcb2709093c695c84c6c46b2da6111050",
   "legacy_test_log_sha256": "0475f087dbab91f71fc6590c40862878af67550bd4a9f80ce9b796fc5d7ae46c",
   "files": {
-    "domain-event-all-variants-v1.cbor": "b1126b35ff27f22dd0b399cae1fbabc92af1ef4e6ee26c355c8a558d8050c5fd",
+    "domain-event-all-variants-v1.cbor": "1007fff2c115be82fa002c12d088432e89bdcde2c5bd13c3f6b8669cf330e28b",
     "domain-event-all-variants-v1.debug.json": "4ec0d123cb742e02f646c8adc914f884b8ec6ad3ac86f000a58b0f4ade1e20f4",
-    "domain-event-all-variants-v1.manifest.json": "300ae7de5a6a979d765990a16e87c1378fb4aec7a3ab95a81600a295765c68ff",
-    "domain-event-all-variants-v1.trace.json": "9a50ea5090f5211ad731e0b9668c3f4115b28ed4423080fd78294d5cb5fc2ab5",
-    "domain-event-all-variants-v1.packed.cbor": "3eaa649ba08b47335356a373ffa3bf09111cecb5ce4f2ddbccd2d1510ca2edd0",
-    "domain-event-all-variants-v1.json": "7034bdba0438c2e3c62771f2a0e286476a1a848ada9067227932e44750538515"
+    "domain-event-all-variants-v1.manifest.json": "bf455fa771176775362eb06fb98579796b300d1ce6e0a374e47e064dfa9d976a",
+    "domain-event-all-variants-v1.trace.json": "953c1527fb51881a9055457742ddc67147780e2ec9d752109be5aaa447030a50",
+    "domain-event-all-variants-v1.packed.cbor": "48f89efb5c3a01f452cefeb5e7d2ae5306d3fd8ca467ed49c537e51a6625f4a7",
+    "domain-event-all-variants-v1.json": "5174b86faf860cba4d8cb2996d5b34066d6b825991c2a3c82933a3bbf7884f95"
   }
 }
