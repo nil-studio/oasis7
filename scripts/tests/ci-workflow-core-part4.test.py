@@ -1057,6 +1057,40 @@ class RulePlanShortTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     scope["frame_profile"]([dict(h,**bad)])
 
+    def test_fixed_run_requires_request_sampling_and_matching_executed_groups(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-fixed-run]')", job)
+        guard = job[job.index('          if [[ "${FIXED_RUN:-false}"'):job.index('          if [[ "$TIERED"')]
+        env = dict(os.environ,FIXED_RUN="true",REQUEST_SAMPLING="true",POOL_HINT="false",RUN_SAMPLING="true",
+                   TIERED="false",SIZING="true",CHARGE="true",RESERVE="true",ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
+        for flag in ("REQUEST_SAMPLING","RUN_SAMPLING","RESERVE","DEBIT_FLOORS","TIERED","POOL_HINT"):
+            other = "false" if env[flag] == "true" else "true"
+            self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:other},capture_output=True).returncode,0)
+        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        verify = job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
+        cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n'+verify+'\n}\nmeasure "$1"'
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d)/"arm.txt"
+            for name in ("base","base1","candidate1","candidate2","base2","candidate"):
+                fixed = name.startswith("candidate")
+                trace = name in ("base","candidate")
+                stamp = "request-sampling traced=true plain=false" if trace else "request-sampling traced=false plain=true"
+                proof = "fixed-run groups=17 plain=false" if trace else "fixed-run groups=0 plain=true"
+                def check(marker,evidence):
+                    log.write_text(f"{marker}\n{evidence}\nrequest-width-hits=2 reused-bytes=16 work-runs=17\n")
+                    return subprocess.run(["bash","-ec",cmd,"_",name],env={**env,"log":str(log)},capture_output=True,text=True)
+                good = check(stamp,proof if fixed else "")
+                self.assertEqual(good.returncode,0,(name,good.stderr))
+                self.assertEqual(good.stdout.splitlines(),[
+                    "--setenv=OASIS7_BENCH_DEBIT_RUN="+("fixed-run" if fixed else "request-sampling"),
+                    "--setenv=OASIS7_BENCH_REQUEST_SIZING=fast","--setenv=OASIS7_BENCH_PROTECTED_RESERVE=paired",
+                    "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct"])
+                for bad in ("",stamp.replace("request-","run-"),stamp+"\npool-hint groups=0 changes=0 plain=true"):
+                    self.assertNotEqual(check(bad,proof if fixed else "").returncode,0)
+                self.assertNotEqual(check(stamp,"" if fixed else proof).returncode,0)
+                if fixed:
+                    self.assertNotEqual(check(stamp,proof.replace("groups=","groups=9")).returncode,0)
+
     def test_request_sampling_requires_distinct_observers_and_identical_debit_modes(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[compare-request-sampling]')", job)
