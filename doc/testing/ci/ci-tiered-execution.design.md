@@ -874,7 +874,7 @@ raw 大小不能代替压缩结果。ordinary 最多执行三次本地完整单�
 <a id="bazel-native-graph"></a>
 ### Bazel 原生构建图与交付边界
 
-Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7、O7-REQ-50b155b6-f08c-4783-a7c8-7a20f0bfa968、O7-REQ-afda920e-abb8-4509-aae7-9641217e3115。
+Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7、O7-REQ-50b155b6-f08c-4783-a7c8-7a20f0bfa968、O7-REQ-afda920e-abb8-4509-aae7-9641217e3115。承接[控制面与执行分工](ci-control-plane-and-artifacts.prd.md#req-ci-pkg-001)和[镜像隔离要求](ci-control-plane-and-artifacts.prd.md#req-ci-img-001)。
 
 本节定义[原生目标要求](ci-tiered-execution.prd.md#ci-native-build)的目标设计。当前 ECS 仍使用下节的 Cargo 归档。按消费者切换，未迁移入口保持原有行为。
 
