@@ -81,7 +81,7 @@ Trace refs: O7-REQ-a805d965-b040-44ba-9af1-68ca3c96b2d8；要求声明见[开发
 <a id="local-cargo-dev-isolation"></a>
 ### 4.4 本地开发态 Cargo 包装与确定性构建隔离
 
-- **Per-Worktree 原生 Target 与 sccache 加速（`cargo-dev.sh` / `cargo-dev-lib.sh`）**：`scripts/cargo-dev.sh` 为本地开发态 `check/test/run/build` 注入轻量开发 profile 参数并在检测到可用 `sccache` 时自动启用编译缓存复用，其余情况统一清理外部干扰包装器（`env -u RUSTC_WRAPPER cargo ...`）。包装器不篡改 `CARGO_TARGET_DIR`、不建立跨工作区软链接或外部租约表，默认使用各 worktree 自身的 `target/` 以依赖 Cargo 原生文件锁保证隔离。
+- **Per-Worktree 原生 Target、sccache 加速与非 CI 120s 超时熔断（`cargo-dev.sh` / `cargo-dev-lib.sh`）**：`scripts/cargo-dev.sh` 为本地开发态 `check/test/run/build` 注入轻量开发 profile 参数并在检测到可用 `sccache` 时自动启用编译缓存复用，其余情况统一清理外部干扰包装器（`env -u RUSTC_WRAPPER cargo ...`）。在非 GitHub CI 环境（`GITHUB_ACTIONS != true` 且 `CI != 1|true`）且未显式设置 `OASIS7_ALLOW_HEAVY_LOCAL=1` 时，`cargo-dev.sh` 对 `build/check/test/clippy/bench/doc`（不含长驻起服 `run`）默认启用 `OASIS7_CARGO_DEV_TIMEOUT_SECS=120`（2 分钟）硬超时中断（退出码 `124`）并输出交由 PR CI 验证的明确提示。包装器不篡改 `CARGO_TARGET_DIR`、不建立跨工作区软链接或外部租约表，默认使用各 worktree 自身的 `target/` 以依赖 Cargo 原生文件锁保证隔离。
 - **CI 与确定性发布围栏隔离**：`scripts/cargo-dev-lib.sh` 为本地 smoke/playtest/regression 脚本提供 `oasis7_cargo_dev` helper，但在检测到 `CI=1`、`CI=true` 或 `OASIS7_FORCE_RAW_CARGO=1` 时自动回退到原始 Cargo 语义；所有要求 `CARGO_TARGET_DIR` 为空的 deterministic WASM 与正式 release 构建链路严禁经过 `cargo-dev.sh`。
 
 <a id="pr-review-and-silent-ci-wait"></a>
@@ -96,16 +96,17 @@ Trace refs: O7-REQ-a805d965-b040-44ba-9af1-68ca3c96b2d8；要求声明见[开发
     {"code":3,"status":"feedback","pr":42,"feedback":{"kind":"review","review_state":"COMMENTED","author":"reviewer","excerpt":"inline review comment"},"feedback_count":1}
 
 <a id="explicit-local-check-and-no-implicit-hook"></a>
-### 4.6 显式本地检查规划与零隐式 Hook 边界
+### 4.6 显式本地检查规划、零隐式 Git Hook 与 Agent 本地重型命令守卫
 
 - **零隐式 Commit Hook**：仓库不提供也不安装任何 `.git/hooks/pre-commit` 脚本（历史 `scripts/pre-commit.sh` 与 `scripts/fix-precommit.sh` 已彻底退役），普通 `git commit` 零编译、零格式化、零暂存区隐式修改，保障单分支多步原子提交顺畅演进。
-- **同源变更范围本地预检（`scripts/check-local.py`）**：开发者在成批推送或提 PR 前显式运行 `python3 scripts/check-local.py --profile quick` 或 `--profile affected`。工具只读比对工作区/分支相对基线的变更路径集合，复用与云端 CI 同源的范围分类规则生成最小必跑本地检查计划，同时附带非阻断 `workflow_advisory` 切片体量提示；显式格式修复独立使用 `env -u RUSTC_WRAPPER cargo fmt --all`。
+- **同源变更范围本地预检（`scripts/check-local.py`）**：开发者在成批推送或提 PR 前显式运行 `python3 scripts/check-local.py --profile quick` 或 `--profile affected --dry-run`。工具只读比对工作区/分支相对基线的变更路径集合，复用与云端 CI 同源的范围分类规则生成最小必跑本地检查计划，同时附带非阻断 `workflow_advisory` 切片体量提示；显式格式修复独立使用 `env -u RUSTC_WRAPPER cargo fmt --all`。
+- **Agent `PreToolUse` 重型命令守卫（`scripts/governance/local-command-guard.py` / `.agents/hooks.json`）**：在非 GitHub CI 环境且未显式设置 `OASIS7_ALLOW_HEAVY_LOCAL=1` 时，对 `gh run watch` / `gh pr checks --watch`、直接调用 `scripts/ci-tests.sh`、不带 `--dry-run` 的 `check-local.py --profile affected|formal`、无文件过滤的全量 `test:ui`、无过滤/批量串跑 `ci-workflow*.test.py` 及 `--workspace`/`--all-targets`/`test_tier_full`/多包 Cargo 构建执行 `0s` 前置拒绝，并对放行的本地构建与测试命令（豁免 `wait-pr-ci.py`、守护态 `IsDaemon` 及运维部署命令；纯静态基线 `quick`/`doc-governance-check.sh` 保留 `600s` 窗口）自动注入进程组级 `120s` 硬超时中断与 PR CI 委派提示。
 
 ## 5. 验证与回归保护
 
 - **工作区生命周期与资源保护回归**：[`scripts/tests/new-task-worktree.test.sh`](../../scripts/tests/new-task-worktree.test.sh)、[`scripts/tests/worktree-gc-report.test.sh`](../../scripts/tests/worktree-gc-report.test.sh) 与 [`scripts/tests/resource-cleanup-executor.test.py`](../../scripts/tests/resource-cleanup-executor.test.py)（在隔离临时真实 Git 仓库与子模块夹具中覆盖引导失败保留、幂等恢复、只读盘点、未推送/脏文件/并发进程阻断与 CAS 分支删除）。
 - **隔离 Harness 与本地 Cargo 包装回归**：[`scripts/tests/worktree-harness-contract.test.sh`](../../scripts/tests/worktree-harness-contract.test.sh)、[`scripts/tests/worktree-harness-lifecycle.test.sh`](../../scripts/tests/worktree-harness-lifecycle.test.sh)、[`scripts/tests/worktree-harness-lifecycle-races.test.sh`](../../scripts/tests/worktree-harness-lifecycle-races.test.sh)、[`scripts/tests/cargo-dev-lib.test.sh`](../../scripts/tests/cargo-dev-lib.test.sh)、[`scripts/tests/cargo-dev-sccache.test.sh`](../../scripts/tests/cargo-dev-sccache.test.sh) 与 [`scripts/tests/cargo-dev-worktree-isolation.test.sh`](../../scripts/tests/cargo-dev-worktree-isolation.test.sh)。
-- **PR 协同与显式本地检查回归**：[`scripts/tests/pr-review-threads.test.py`](../../scripts/tests/pr-review-threads.test.py)、[`scripts/governance/tests/wait-pr-ci.test.py`](../../scripts/governance/tests/wait-pr-ci.test.py)、[`scripts/tests/ci-local-check.test.py`](../../scripts/tests/ci-local-check.test.py) 与 [`scripts/tests/ci-local-check-plan.test.py`](../../scripts/tests/ci-local-check-plan.test.py)。
+- **PR 协同与显式本地检查回归**：[`scripts/tests/pr-review-threads.test.py`](../../scripts/tests/pr-review-threads.test.py)、[`scripts/governance/tests/wait-pr-ci.test.py`](../../scripts/governance/tests/wait-pr-ci.test.py)、[`scripts/governance/tests/local-command-guard.test.py`](../../scripts/governance/tests/local-command-guard.test.py)、[`scripts/tests/ci-local-check.test.py`](../../scripts/tests/ci-local-check.test.py) 与 [`scripts/tests/ci-local-check-plan.test.py`](../../scripts/tests/ci-local-check-plan.test.py)。
 
 ## 6. 设计决策、未决边界与长期风险
 
