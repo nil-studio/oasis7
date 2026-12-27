@@ -6,11 +6,19 @@ export {default, DevTestAccounts} from './entry.mjs';
 export class AccountDirectory extends WorkerEntrypoint {
   async readDirectory(wire) {
     if (typeof wire !== 'string' || wire.length > 4096) return null;
-    const ns = this.env.DEV_TEST_ACCOUNTS;
-    const target = ns.get(ns.idFromName('account-service-v1'));
-    const res = await target.fetch('https://directory.invalid/_private/account-directory', {
-      method: 'POST', body: wire,
-    });
-    return res.status === 200 ? res.text() : null;
+    return send(this.env, 'account-directory', wire);
   }
+  async runOperation(wire) {
+    if (typeof wire !== 'string' || wire.length > 65657) return null;
+    return send(this.env, 'account-operation', wire);
+  }
+}
+
+async function send(env, path, wire) {
+  const ns = env.DEV_TEST_ACCOUNTS;
+  const target = ns.get(ns.idFromName('account-service-v1'));
+  const res = await target.fetch('https://directory.invalid/_private/' + path, {
+    method: 'POST', body: wire,
+  });
+  return res.status === 200 ? res.text() : null;
 }

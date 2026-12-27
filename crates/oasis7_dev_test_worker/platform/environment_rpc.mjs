@@ -23,6 +23,33 @@ export async function openDirectory(secret, domain, wire) {
   if (!valid) throw Error('invalid envelope');
   return body;
 }
+// Protect credential-bearing commands even if the static binding is misdirected.
+// The transport key is domain-separated from read authentication and the site vault.
+const operationDomain = 'oasis7.accounts.operation.v1';
+async function operationKey(secret, usage) {
+  const base = await crypto.subtle.importKey('raw', bytes(secret), 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({
+    name:'HKDF', hash:'SHA-256', salt:encode(operationDomain), info:encode('request encryption'),
+  }, base, {name:'AES-GCM', length:256}, false, [usage]);
+}
+export async function sealOperation(secret, body) {
+  const input = encode(body);
+  if (input.length > 32768) throw Error('request too large');
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({name:'AES-GCM', iv},
+    await operationKey(secret, 'encrypt'), input);
+  return signDirectory(secret, operationDomain, hex(iv) + hex(ciphertext));
+}
+export async function openOperation(secret, wire) {
+  if (wire.length > 65657) throw Error('request too large');
+  const payload = await openDirectory(secret, operationDomain, wire);
+  if (payload.length < 56 || payload.length % 2 || !/^[0-9a-f]+$/.test(payload))
+    throw Error('invalid envelope');
+  const data = Uint8Array.from(payload.match(/../g), h => parseInt(h, 16));
+  const body = await crypto.subtle.decrypt({name:'AES-GCM', iv:data.subarray(0,12)},
+    await operationKey(secret, 'decrypt'), data.subarray(12));
+  return new TextDecoder('utf-8', {fatal:true}).decode(body);
+}
 export async function readDirectory(env, binding, wire) {
   let timer;
   try {
