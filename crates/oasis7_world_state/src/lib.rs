@@ -233,6 +233,8 @@ pub mod pitstop_and_regional_recognition;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod regional_charter_sink;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod spatial_tradeoff_and_substitution;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod state;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod subsurface_discovery;
