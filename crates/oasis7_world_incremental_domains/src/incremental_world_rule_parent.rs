@@ -23,7 +23,7 @@ pub(crate) use std::{
     io::{self, Cursor, Write},
 };
 
-pub(crate) fn descriptor() -> Result<FieldDescriptor, ValueTreeError> {
+pub fn descriptor() -> Result<FieldDescriptor, ValueTreeError> {
     WORLD_STATE_FIELDS
         .iter()
         .copied()
