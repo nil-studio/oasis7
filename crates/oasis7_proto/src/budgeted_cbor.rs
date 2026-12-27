@@ -2,7 +2,6 @@
 //! The frame is not an allocator sandbox for arbitrary Rust callbacks.
 /// Lossless canonical decimal `u128` wire wrapper compatible with definite CBOR
 /// re-serialization verification (`decode_budgeted_cbor_root`) and JS `JSON.parse`.
-// dark: #10865
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DecimalU128(pub u128);
 
@@ -19,7 +18,6 @@ impl From<u64> for DecimalU128 {
 }
 
 impl DecimalU128 {
-    // dark: #10865
     pub const fn get(self) -> u128 {
         self.0
     }
@@ -67,7 +65,6 @@ impl<'de> serde::Deserialize<'de> for DecimalU128 {
     }
 }
 
-// dark: #10865
 pub fn parse_canonical_decimal_u128(text: &str) -> Result<u128, &'static str> {
     let bytes = text.as_bytes();
     if bytes.is_empty() || bytes.len() > 39 {
@@ -284,7 +281,6 @@ impl<'b> DecodeFrame<'b, '_> {
             _ => Err(invalid()),
         }
     }
-    // dark: #10865
     pub fn decimal_u128(&mut self, s: CborSpan, depth: usize) -> DecodeResult<u128> {
         let raw = self.text(s, depth)?;
         parse_canonical_decimal_u128(raw).map_err(|_| invalid())
@@ -544,7 +540,6 @@ impl<'b> DecodeFrame<'b, '_> {
         }
         Ok((m, n))
     }
-    // dark: #10865
     pub fn u128_scalar(&mut self, s: CborSpan, depth: usize) -> DecodeResult<u128> {
         let (m, n, at) = self.head(s.start, depth)?;
         match m {
