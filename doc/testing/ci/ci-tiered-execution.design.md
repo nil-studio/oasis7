@@ -908,7 +908,7 @@ Bazel 经标准缓存协议访问受控网关，由网关访问私有 R2 Standar
 ### ECS workspace artifact cache
 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7; [cache capacity requirement](ci-tiered-execution.prd.md#ci-formal-cache-budget). Product applicability: N/A; this is build-cache capacity policy, not a player-facing requirement.
 
-ECS 原生任务使用 `scripts/governance/bazel/ecs.py`，按 Cargo 清单和锁文件生成隔离工作区。依赖图仅对选定的 Linux 目标生效。工具链和模块锁定，更新锁文件是显式维护操作。打包器从全新导出目录按清单取文件，要求 ELF 链接器标识、执行权限与实际组件相符。原生和探针构建分别保存经过筛选的事件摘要。托管运行及性能仍需真实工作流证据。
+ECS 原生任务使用 `scripts/governance/bazel/ecs.py`，按 Cargo 清单和锁文件生成隔离工作区。依赖图仅对选定的 Linux 目标生效。工具链和模块锁定，更新锁文件是显式维护操作。打包器从全新导出目录按清单取文件，要求 ELF 链接器标识、执行权限与实际组件相符。同时需要 session_worker 和 chain_runtime 时，先以最多两个并发动作构建其余程序，再在同一个工作区单独构建 chain_runtime，并发为一。共享依赖由 Bazel 复用。任一阶段失败均中止，不导出部分程序。原生、独立链程序阶段和探针分别保存经过筛选的事件摘要。托管运行及性能仍需真实工作流证据。
 
 `native` 与 `native-trusted` 都使用 `cache-mode: none`，不再恢复、保存、预留或清理 `ecs-workspace-v2` 和原生依赖缓存。精确镜像、编译 ABI、来源分流与只读权限仍须核验。历史归档继续计入仓库实际库存，已有维护器的保留和删除约束照常适用。`scripts/ci-ecs-cache.py` 只供历史格式及受信回归验证，不得接入新发布流程。远端动作缓存接入前，依靠本次作业内 Bazel 复用，跨 Runner 不假设有可用缓存。
 

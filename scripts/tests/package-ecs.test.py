@@ -1186,6 +1186,39 @@ class PackageTests(unittest.TestCase):
                     call.assert_called_once()
                     self.assertFalse(out.exists())
 
+    def test_bazel_serializes_chain_after_worker_and_never_exports_on_failure(self):
+        spec = importlib.util.spec_from_file_location("ecs_bazel", ROOT / "scripts/governance/bazel/ecs.py")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        chain, worker, client = "oasis7_chain_runtime", "oasis7_session_worker", "oasis7_game_client"
+        labels = {name: "//bin:" + name for name in (chain, worker, client)}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for targets in ([chain], [worker, client], [chain, worker], [chain, worker, client]):
+                selected = {key: labels[key] for key in targets}
+                split = chain in targets and worker in targets
+                with patch.object(builder, "execute_build") as run:
+                    builder.build_selected(root, selected, jobs=4, bazel="/pinned/bazel")
+                self.assertEqual(run.call_count, 2 if split else 1)
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertIn("--jobs=2", commands[0])
+                if split:
+                    self.assertNotIn(labels[chain], commands[0])
+                    self.assertIn("--jobs=1", commands[1])
+                    self.assertEqual(commands[1][-1], labels[chain])
+                self.assertCountEqual([s for cmd in commands for s in cmd if s.startswith("//")],
+                                      list(selected.values()))
+            args = argparse.Namespace(action="build", target=list(labels), jobs=2, bazel="bazel")
+            failure = subprocess.CalledProcessError(7, "bazel")
+            for phases in ([failure], [None, failure]):
+                with patch.object(subprocess, "check_output", return_value="bazel 9.3.3"), \
+                        patch.object(builder, "execute_build", side_effect=phases) as run, \
+                        patch.object(builder, "export_outputs") as export:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        builder.run_bazel(args, root, labels)
+                    self.assertEqual(run.call_count, len(phases))
+                    export.assert_not_called()
+
     def test_bazel_reports_only_numeric_metrics_and_preserves_failure(self):
         spec = importlib.util.spec_from_file_location("ecs_bazel", ROOT / "scripts/governance/bazel/ecs.py")
         builder = importlib.util.module_from_spec(spec)
@@ -1194,7 +1227,8 @@ class PackageTests(unittest.TestCase):
             root = Path(directory)
             reports = root / "reports"
             reports.mkdir()
-            for status, kind, target in [(0, "native", "oasis7_game_client"), (7, "probe", "cold_entry_probe")]:
+            for status, kind, target in [(0, "native", "oasis7_game_client"), (7, "probe", "cold_entry_probe"),
+                                         (0, "chain", "oasis7_chain_runtime")]:
                 def execute(command, **kwargs):
                     events = Path(command[-1].split("=", 1)[1])
                     self.assertNotIn(reports, events.parents)
@@ -1211,7 +1245,8 @@ class PackageTests(unittest.TestCase):
                             builder.execute_build(["bazel", "build"], root / "workspace", {target})
                         self.assertEqual(failure.exception.returncode, status)
                     else:
-                        builder.execute_build(["bazel", "build"], root / "workspace", {target})
+                        builder.execute_build(["bazel", "build"], root / "workspace", {target},
+                                              chain_stage=kind == "chain")
                 data = json.loads((reports / f"bazel-{kind}.json").read_text())
                 self.assertGreaterEqual(data.pop("elapsed_ms"), 0)
                 self.assertEqual(data, {"schema": 1, "exit_code": status, "targets": 1, "actionsCreated": 36,

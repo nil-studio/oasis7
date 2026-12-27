@@ -325,7 +325,7 @@ def bazel_args(action, selected, *, jobs=2, bazel="bazel"):
                "--host_jvm_args=-XX:ActiveProcessorCount=2", "--host_jvm_args=-XX:+UseSerialGC"]
     command.extend([verb, "--lockfile_mode=" + mode])
     if verb != "query":
-        # Two simultaneous high-RSS compiles fit the ECS 16 GiB runner.
+        # The two largest crates are separated by build_selected below.
         command.extend(["--compilation_mode=opt", f"--jobs={min(jobs, 2)}", "--nostamp"])
     if verb == "build":
         return command + selected
@@ -388,7 +388,21 @@ def build_counters(events):
     return {}
 
 
-def execute_build(command, out, selected):
+def build_selected(out, selected, *, jobs, bazel):
+    # The host and chain are independent roots. Their concurrent rustc
+    # processes exhausted a 16 GiB runner. Keep the same output base and
+    # configuration so the second invocation reuses shared actions.
+    chain = "oasis7_chain_runtime"
+    split = chain in selected and "oasis7_session_worker" in selected
+    first = {name: label for name, label in selected.items() if not split or name != chain}
+    command = bazel_args("build", list(first.values()), jobs=jobs, bazel=bazel)
+    execute_build(command, out, first)
+    if split:
+        command = bazel_args("build", [selected[chain]], jobs=1, bazel=bazel)
+        execute_build(command, out, {chain: selected[chain]}, chain_stage=True)
+
+
+def execute_build(command, out, selected, *, chain_stage=False):
     reports = os.environ.get("OASIS7_ECS_REPORT_DIR")
     if not reports:
         subprocess.run(command, cwd=out, check=True, stdout=sys.stderr)
@@ -408,6 +422,8 @@ def execute_build(command, out, selected):
             if not folder.is_absolute() or folder.is_symlink() or not folder.is_dir():
                 raise ValueError("invalid report path")
             name = "bazel-probe.json" if set(selected) == {PROBE} else "bazel-native.json"
+            if chain_stage:
+                name = "bazel-chain.json"
             with (folder / name).open("x", encoding="utf-8") as dest:
                 json.dump(summary, dest, sort_keys=True)
         except (OSError, ValueError, AttributeError, TypeError):
@@ -426,10 +442,10 @@ def run_bazel(args, out, labels):
     selected = {k: labels[k] for k in sorted(args.target or labels)}
     # Keep Bazel's external repositories outside the Cargo checkout. Placing
     # them below target/ makes Cargo mistake their manifests for members.
-    command = bazel_args(args.action, list(selected.values()), jobs=args.jobs, bazel=args.bazel)
     if args.action == "build":
-        execute_build(command, out, selected)
+        build_selected(out, selected, jobs=args.jobs, bazel=args.bazel)
     else:
+        command = bazel_args(args.action, list(selected.values()), jobs=args.jobs, bazel=args.bazel)
         subprocess.run(command, cwd=out, check=True)
     if args.action == "lock":
         # Only an explicit maintainer command changes the tracked module lock.

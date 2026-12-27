@@ -335,6 +335,7 @@ jobs:
             ${{ steps.image-timings.outputs.path }}/ecs-time.txt
             ${{ steps.image-timings.outputs.path }}/ecs-resources.json
             ${{ steps.image-timings.outputs.path }}/bazel-native.json
+            ${{ steps.image-timings.outputs.path }}/bazel-chain.json
             ${{ steps.image-timings.outputs.path }}/bazel-probe.json
           if-no-files-found: ignore
 

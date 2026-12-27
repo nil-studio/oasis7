@@ -123,7 +123,7 @@ python3 scripts/package-ecs.py assemble --package-profile ecs-hosted --native ou
 
 ## 日常发包与观察
 
-在 GitHub `ECS Server Package` 入口选择可信 main，使用默认 `ecs` 并明确打开 `publish_preview`。可用 `native_build_jobs` 请求 Bazel 并行度，原生任务实际并发上限为 2。未启用发布时只输出 Actions artifact。
+在 GitHub `ECS Server Package` 入口选择可信 main，使用默认 `ecs` 并明确打开 `publish_preview`。可用 `native_build_jobs` 请求 Bazel 并行度，原生任务实际并发上限为 2。与 session_worker 同时选中时，chain_runtime 在其他程序完成后单独构建，并发为 1，检查 `bazel-chain.json` 获取该阶段的摘要。未启用发布时只输出 Actions artifact。
 
 ```bash
 gh workflow run ecs-packages.yml --ref main -f publish_preview=true

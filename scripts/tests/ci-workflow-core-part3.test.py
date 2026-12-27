@@ -679,7 +679,7 @@ class WorkflowCorePart3(unittest.TestCase):
         files = upload.split('          path: |\n', 1)[1].split('          if-no-files-found:', 1)[0]
         self.assertEqual(textwrap.dedent(files).splitlines(), [
             '${{ steps.image-timings.outputs.path }}/' + f
-            for f in ('ecs-time.txt', 'ecs-resources.json', 'bazel-native.json', 'bazel-probe.json')])
+            for f in ('ecs-time.txt', 'ecs-resources.json', 'bazel-native.json', 'bazel-chain.json', 'bazel-probe.json')])
 
 
 if __name__ == '__main__':
