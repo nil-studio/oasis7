@@ -131,7 +131,7 @@ E01～E03 是本地表现分类，不是 Runtime 事件、wire 枚举或新的�
 S00～S02 只有一个内容版本，不按中文/英文复制声波；相应设置文案有双语正文。实际生成器由 Viewer owner 放入原构建输入，版本修改同时更新本表与监听者；未经审阅不以本地系统提示音或第三方网址代替。
 
 <a id="audio-phase4-observatory-microcues-and-origin-pref"></a>
-### 6.3 工业观测台离散微音效扩展（`S03–S05`）与同源本地开关记忆（目标设计，当前实现状态：未实现）
+### 6.3 工业观测台离散微音效扩展（`S03–S05`）与同源本地开关记忆（当前实现状态：已实现待验证，见 `#11107` / `#11133`）
 
 Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34; O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；承接 [REQ-AGENT-SURFACE-006][r18] 与 [REQ-AGENT-SURFACE-001][r19]，接收 gameplay [`§7.12`](../../game/gameplay/gameplay-top-level-design.design.md#wave-d0-progressive-disclosure-and-pitstop-contracts)。在严守 §4–§5 **默认关闭、零持续 BGM、重连/回放零补播洪泛、5 秒滚动窗口至多 `2` 次限流及 §9.1 静音 100% 信息等价** 不变量的前提下，定义 v2 离散听觉仪式感增强目标合同：
 

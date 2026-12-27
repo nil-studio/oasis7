@@ -55,7 +55,9 @@ pub use recipe_quote::{
     resolve_world_liquidity_preset_pacing_params, resolve_world_recipe_pacing_params,
 };
 pub use subsurface_mask::{
-    M4_SUBSURFACE_DISCOVERY_STATE_KEY, SUBSURFACE_HIDDEN_ORACLE_FIELDS,
+    M4_REGIONAL_SUPPLY_RECOGNITION_STATE_KEY, M4_SUBSURFACE_DISCOVERY_STATE_KEY,
+    RegionalSupplyDownstreamUseInputV1, RegionalSupplyRecognitionLedgerV1,
+    RegionalSupplyRecognitionReceiptV1, SUBSURFACE_HIDDEN_ORACLE_FIELDS,
     SubsurfaceDiscoveryOutcomeV1, SubsurfaceDiscoveryRegistryV1, SubsurfaceDiscoveryRuleVersionV1,
     SubsurfaceDiscoverySlotV1, SubsurfaceDiscoveryTriggerKindV1, SubsurfaceMaskedRecipeQuoteV1,
     SubsurfacePocketRevealedV1, SubsurfacePublicMaskV1, SubsurfaceRevealedSummaryV1,

@@ -245,7 +245,7 @@
 - 行为漂移风险：`wait` 被改写为动作可能改变资源曲线；通过“最小动作 + 回归测试”控制影响范围。
 - 可观测性噪声风险：回执过多可能污染 prompt；通过仅在“决策类型发生变化”时回灌降低噪声。
 
-## LFO12 目标增补：只读续航/排产离散风险档位与玩家可控待命姿态（目标设计，当前实现状态：未实现）
+## LFO12 目标增补：只读续航/排产离散风险档位与玩家可控待命姿态（当前实现状态：已实现待验证，见 `#11107` / `#11114` / `#11133`）
 
 - **背景与目标**：消除离线委托期间 LLM 因缺少实时边际收益/电力续航摘要而反复触发欠压停机，以及玩家明确下令“原地待命保电”却被 LFO11 无条件静默改写为 `harvest_radiation(max_amount=1)` 的意图违背感（承接 `O7-REQ-fffbfcf7-4ab2-46b5-9771-bc14276f9521` 与 `O7-REQ-bdf9e6ce-431b-4bbc-a1d0-4eaecab050e1`）。
 - **只读离散档位投射（面向升级后的 observation schema 版本，不宣称现行 `oc_dual_obs_v1` 已携带）**：将 `power_survival_quote` 与当前站点主配方输入输出裕度压缩为紧凑只读离散枚举 `power_runway_band: surplus | tight | deficit | stall_imminent`（附 `survival_runway_ticks`）与 `recipe_margin_band: ready | input_shortfall | output_backpressured | poor_power_tradeoff`，使模型无需多轮试错扣费即可在单步观测内识别欠压风险。

@@ -60,7 +60,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 > - **输入字段必填提示边界：** 各表“业务提示/当前差异”中的必填标注均为业务/视觉提示；视觉必填提示不宣称源码已有 HTML `required` 属性。
 
 <a id="quote-progressive-disclosure-tiers"></a>
-### 6.0 里程碑驱动的报价单四阶渐进披露边界（目标设计，当前实现状态：未实现）
+### 6.0 里程碑驱动的报价单四阶渐进披露边界（当前实现状态：已实现待验证，见 `#11107` / `#11133`）
 
 Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51; O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64；承接 [REQ-FIRST-INDUSTRIAL-003][r1] 与 [REQ-AGENT-SURFACE-002][r13]，对齐 [`Viewer §8.8 四阶渐进披露矩阵`](viewer-gameplay-release-experience-overhaul.design.md#viewer-tier0-to-tier3-progressive-disclosure)。为避免新玩家在首局 15 分钟内直接面对 10 张后端调试风格的原始参数表单，正式玩家默认视图按权威玩法里程碑分阶暴露 `R-QUOTE-01`–`R-QUOTE-10`（开启 `Expert / Full Audit` 审计开关时仍可全量直达）：
 

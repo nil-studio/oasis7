@@ -10,6 +10,7 @@ enum RegistrationSource<'a> {
 struct RunnerRoster<'a> {
     ids: Vec<String>,
     memory_model: Option<&'a WorldModel>,
+    phase4_mode: oasis7_agent_api::phase4_playability_escort::Phase4PlayabilityRuleModeV1,
 }
 
 impl<'a> RunnerRoster<'a> {
@@ -17,6 +18,7 @@ impl<'a> RunnerRoster<'a> {
         Self {
             ids: world.state().agents.keys().cloned().collect(),
             memory_model: seed,
+            phase4_mode: world.phase4_playability_rule_mode(),
         }
     }
 
@@ -24,6 +26,7 @@ impl<'a> RunnerRoster<'a> {
         Self {
             ids: facts.roster.agents.keys().cloned().collect(),
             memory_model: facts.seed.as_deref(),
+            phase4_mode: Default::default(),
         }
     }
 
@@ -323,6 +326,12 @@ impl RuntimeLlmSidecar {
                         .map_err(|err| format!("llm init failed for {}: {:?}", agent_id, err))?;
                     let mut behavior =
                         LlmAgentBehavior::new(agent_id.clone(), config.clone(), client);
+                    if roster.phase4_mode.is_active() {
+                        behavior.set_phase4_playability_escort(
+                            roster.phase4_mode,
+                            oasis7_agent_api::phase4_playability_escort::IdlePostureV1::TrickleHarvest,
+                        );
+                    }
                     let profile = self.prompt_profiles.get(agent_id.as_str());
                     behavior.apply_prompt_overrides(
                         profile.and_then(|profile| profile.system_prompt_override.clone()),

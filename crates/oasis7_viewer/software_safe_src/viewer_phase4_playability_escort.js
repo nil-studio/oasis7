@@ -1,3 +1,4 @@
+import { normalizeIndustrialStarterProfile } from "./industrial_starter_outcome.js";
 import { createViewerUserPreferencesStore } from "./viewer_user_preferences_store.js";
 
 export const PHASE4_EXPERT_AUDIT_STORAGE_PREFIX = "oasis7.viewer.expert_full_audit";
@@ -25,7 +26,8 @@ function clampVolumePct(raw) {
 
 export function resolveGameplayProgressionTier(state) {
   const gp = state?.snapshot?.player_gameplay || state?.playerGameplay || {};
-  const starterOutcome = state?.starterIndustrialOutcome || gp?.starter_industrial_outcome || null;
+  const normalizedStarter = normalizeIndustrialStarterProfile(gp?.starter_industrial_feasibility, gp?.gameplay_capability?.energy_loop);
+  const starterOutcome = normalizedStarter || state?.starterIndustrialOutcome || gp?.starter_industrial_outcome || null;
   const charter = gp?.regional_charter || null;
   const charterVerified = String(
     gp?.regional_charter_lane_status || charter?.lane_status || "",
@@ -52,6 +54,7 @@ export function resolveGameplayProgressionTier(state) {
   );
   const hasCharterDemand = Boolean(charter && (charter.material_kind || charter.demanded_material));
   const hasBeaconsOrDepots = (Array.isArray(gp?.readable_site_beacons) && gp.readable_site_beacons.length > 0)
+    || (Array.isArray(gp?.visible_spatial_crises) && gp.visible_spatial_crises.length > 0)
     || (Array.isArray(gp?.micro_depot_facilities) && gp.micro_depot_facilities.length > 0);
   if (
     controlledSitesCount >= 2
@@ -66,6 +69,7 @@ export function resolveGameplayProgressionTier(state) {
   const firstSettled = Boolean(
     starterOutcome?.settled
     || gp?.first_product_settled
+    || gp?.gameplay_capability?.energy_loop?.first_product_settled
     || Number(gp?.completed_recipe_jobs || 0) >= 1,
   );
   const hasSensorPack = typeof gp?.sensor_pack_remaining_service_units === "number"
@@ -422,7 +426,16 @@ export function createObservatoryAudioCueController({
 }
 
 export function classifyMicroDepotVisualStatus(depot) {
-  const raw = String(depot?.status ?? "").trim().toLowerCase();
+  if (depot?.status_unknown === true) return "unknown";
+  if (depot?.status == null) {
+    const lim = Number(depot?.throughput_limit_units_per_epoch ?? depot?.throughputLimitUnitsPerEpoch);
+    const upkeep = depot?.upkeep_paid ?? depot?.upkeepPaid;
+    if ((Number.isFinite(lim) && lim > 0) || typeof upkeep === "boolean") {
+      return upkeep === false ? "degraded" : "active";
+    }
+    return "unknown";
+  }
+  const raw = String(depot.status).trim().toLowerCase();
   if (!raw || raw === "unknown" || raw === "unverified" || raw === "pending_verification") {
     return "unknown";
   }
@@ -534,4 +547,33 @@ export function drawActiveRelayCorridorArrows(context, renderState, projectWorld
     drawn += 1;
   }
   return drawn;
+}
+
+export function resolvePhase4DiscreteCueSignals(state) {
+  const gp = state?.snapshot?.player_gameplay || state?.playerGameplay || {};
+  const starter = normalizeIndustrialStarterProfile(
+    gp?.starter_industrial_feasibility,
+    gp?.gameplay_capability?.energy_loop,
+  );
+  const jobId = starter?.settled?.jobId
+    ?? state?.starterIndustrialOutcome?.settled?.jobId
+    ?? gp?.starter_industrial_outcome?.settled?.jobId
+    ?? null;
+  const pocketReveals = Array.isArray(gp?.subsurface_pocket_reveals)
+    ? gp.subsurface_pocket_reveals
+    : (Array.isArray(gp?.subsurface_reveals) ? gp.subsurface_reveals : []);
+  const validReveals = pocketReveals.filter((r) => r && typeof r === "object" && r.site_id);
+  const latestReveal = validReveals[validReveals.length - 1] || null;
+  const crises = Array.isArray(gp?.visible_spatial_crises)
+    ? gp.visible_spatial_crises
+    : (Array.isArray(gp?.visibleSpatialCrises)
+      ? gp.visibleSpatialCrises
+      : (Array.isArray(gp?.readable_spatial_crises) ? gp.readable_spatial_crises : []));
+  const forecast = crises.find((c) => String(c?.phase || c?.status || "").trim().toLowerCase() === "forecast");
+  const crisisId = forecast?.crisis_id || forecast?.id || null;
+  return {
+    s03Key: jobId != null ? `s03:${jobId}` : "",
+    s04Key: latestReveal ? `s04:${latestReveal.site_id}:${validReveals.length}` : "",
+    s05Key: crisisId ? `s05:${crisisId}` : "",
+  };
 }

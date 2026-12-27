@@ -46,6 +46,11 @@ import {
   isCanvasEntityWithinVisibleStage,
   resolveSemanticZoomProfile,
 } from "./pixel_world_zoom_lod.js";
+import {
+  classifyMicroDepotVisualStatus,
+  drawActiveRelayCorridorArrows,
+  drawUnknownMicroDepotGlyph,
+} from "./viewer_phase4_playability_escort.js";
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -544,6 +549,12 @@ export function drawStageAwareMicroDepotHalos(
   for (const [idx, depot] of (renderState.micro_depot_facilities || []).entries()) {
     const pt = toCanvasPoint(depot.pos, bounds, width, height, cameraState);
     if (!pt) continue;
+    if (classifyMicroDepotVisualStatus(depot) === "unknown") {
+      const locId = depot.location_id || depot.locationId || null;
+      const hi = Boolean(locId && ((sel?.kind === "location" && sel?.id === locId) || (hoverSelection?.kind === "location" && hoverSelection?.id === locId)));
+      drawUnknownMicroDepotGlyph(context, pt, hi);
+      continue;
+    }
     const radiusCm = Number(depot.service_radius_cm ?? depot.serviceRadiusCm) || 600000;
     const radiusPx = computeWorldProjectedRadiusPx(depot.pos, radiusCm, bounds, width, height, cameraState);
     const rem = Number(depot.throughput_remaining_units ?? depot.throughputRemainingUnits);
@@ -837,4 +848,5 @@ export function drawStageAwareSupplyRoutes(
       }
     }
   }
+  drawActiveRelayCorridorArrows(context, renderState, (pos) => toCanvasPoint(pos, bounds, width, height, cameraState));
 }

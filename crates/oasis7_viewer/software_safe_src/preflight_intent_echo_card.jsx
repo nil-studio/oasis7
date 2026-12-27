@@ -1,3 +1,5 @@
+import { InlineHelpTip } from "./viewer_ui_cards.jsx";
+import { getPhase4MidgameHelpUnit } from "./viewer_phase4_playability_escort.js";
 import { For, Show, createSignal } from "solid-js";
 import { RISK_POSTURE_OPTIONS, deriveLiveWorldRevision, resolvePreFlightEchoView } from "./preflight_intent_echo_model.js";
 
@@ -42,6 +44,7 @@ export function PreFlightIntentEchoCard(props) {
         >
           <div class="badge-row">
             <span class="badge" data-preflight-draft-badge>{echo().draftPhaseLabel}</span>
+            {(() => { const h = getPhase4MidgameHelpUnit("H07", props.locale); return <InlineHelpTip id={h.id} locale={props.locale} label={h.label} title={h.title} lines={h.lines} />; })()}
             <Show when={echo().isStale}>
               <span class="badge badge--warn" data-preflight-stale-badge role="status">
                 {echo().staleBadgeLabel}

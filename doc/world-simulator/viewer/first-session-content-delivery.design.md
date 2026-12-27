@@ -72,7 +72,7 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 | C07：匹配的 owner-bound 正量铁锭结算与持久 milestone | “第一笔铁锭已结算。”先显示已结算产出、实际投入、已发布能源与归属，再给原回执定位；成功强调只用于这个有限成果。 | [成果卡源码][r1]、[R-GAME-18][r20]；同一 Action Receipt | 现有卡展示 `consume/produce/powerRequired`，不保证所有副产物/能源细目已投影；来源缺项保留内容缺口，不用图稿补值。 |
 | C08：真实后继资格已开放 | 源码已有：“下一候选：Assembler MK1。具备候选资格，建造仍需满足当前材料、用电与授权条件。”结合已满足条件/真实缺口选择查看、比较或当前合法建设动作。 | [现有成果卡][r1]、[后继阅读边界](viewer-gameplay-release-experience-overhaul.design.md#83-成果与后继目标的阅读边界) | 不把候选当建成；只读卡不因文案增加提交。稳定与交付继续分开。 |
 | C09：离场、重入或观察焦点变化 | 回来先展示已保留成果、当前目标、待决请求与当前合法下一步；读取旧成果时使用摘要，避免再次庆祝为新产出。原结果的对象保持不变。 | [回访边界][r19]、[个人反馈][r37]；原 Next Move/Receipt | 关闭页面不取消旧请求；不复活旧授权，不承诺离线收益。 |
-| C10（目标设计，未实现）：C07/C08 首笔铁锭已确认结算后首次桥接常驻委托 | “第一笔手动产线已跑通。接下来你无需逐批守在屏幕前——可以为 Agent 设定常驻生产方针与风险护栏，让它在你离线时自主推进并在遇阻时汇总结算战报。”提供可随时跳过的“了解有损方针委托”入口，不自动开启模型或代签授权。 | [出征三行复诵](viewer-gameplay-release-experience-overhaul.design.md#viewer-lossy-command-echo-and-outcome-dispatch)、[中期帮助 H07](viewer-localization-and-context-help.design.md#midgame-context-help-units) | 仅作单次可跳过心智过渡提示；无可用模型或未签发授权时保留手动“由我提交”主路径，不强制切换自动托管。 |
+| C10（已随 `#11107` 落地，待 `#11048` 实机验证）：C07/C08 首笔铁锭已确认结算后首次桥接常驻委托 | “第一笔手动产线已跑通。接下来你无需逐批守在屏幕前——可以为 Agent 设定常驻生产方针与风险护栏，让它在你离线时自主推进并在遇阻时汇总结算战报。”提供可随时跳过的“了解有损方针委托”入口，不自动开启模型或代签授权。 | [出征三行复诵](viewer-gameplay-release-experience-overhaul.design.md#viewer-lossy-command-echo-and-outcome-dispatch)、[中期帮助 H07](viewer-localization-and-context-help.design.md#midgame-context-help-units) | 仅作单次可跳过心智过渡提示；无可用模型或未签发授权时保留手动“由我提交”主路径，不强制切换自动托管。 |
 
 <a id="outcome-attribution"></a>
 ### 3.3 成果、归属与后继

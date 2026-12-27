@@ -369,7 +369,7 @@ Trace ID: O7-REQ-fffbfcf7-4ab2-46b5-9771-bc14276f9521
 
 Trace ID: O7-REQ-bdf9e6ce-431b-4bbc-a1d0-4eaecab050e1
 
-旧 builtin lane 的 execute_until 内嵌 wait/wait_ticks 按已选最小动作改写继续推进。
+旧 builtin lane 的 execute_until 内嵌 wait/wait_ticks 默认（`TrickleHarvest`）按已选最小动作改写继续推进；启用 `#11107` `LFO12` 护航规则后隔离亏电旧 `RefineCompound` 并在显式选定 `IdlePostureV1::TrueStandby` 时尊重逐拍有界真实待命（`StallImminent` 除外）。
 
 见上文边界注：[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-nested-wait) / [独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-nested-wait)；仅限 LFO11 已解析的内嵌等待；不是 provider 失败 fallback，也不是 native durable Wait。
 

@@ -178,7 +178,7 @@ Trace ID: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3
 - 系统设计状态：已覆盖
 - 系统设计依据：[观察到生效的权威重验](../../world-simulator/viewer/external-agent-world-view.design.md#view-admission)承接只读/预览/高后果生效和安全控制，查询/适配保留来源与竞态语义。
 - 实现状态：部分实现
-- 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)。
+- 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)；并随 [#11107](https://github.com/nil-studio/oasis7/issues/11107)（[PR #11133](https://github.com/nil-studio/oasis7/pull/11133) 及切流切片）在 [`pixel_world_stage_density.js`](../../../crates/oasis7_viewer/software_safe_src/pixel_world_stage_density.js) 与 [`viewer_phase4_playability_escort.js`](../../../crates/oasis7_viewer/software_safe_src/viewer_phase4_playability_escort.js) 落地未知状态 `MicroDepot` 石板灰虚线框 `?` 防误判图元及已激活权威 `StandingPolicyRelayEdgeV1` 接力走廊方向虚线箭头。
 - 剩余范围：真实Context/fence/控制版本接线、原结果恢复、权限/提交竞态与客户端验收。
 - 验收：[AC-AGENT-STAGE-002](#ac-agent-stage-002)。
 
