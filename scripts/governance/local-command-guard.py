@@ -18,7 +18,7 @@ QUICK_BASELINE_TIMEOUT_SECS = 600
 KILL_GRACE_SECS = 5.0
 
 HEREDOC_START_RE = re.compile(r"""<<-?\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z0-9_]+))""")
-INLINE_ALLOW_RE = re.compile(r"(?:^|[;&|()\n]\s*|\benv\s+)OASIS7_ALLOW_HEAVY_LOCAL=1\b")
+ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*")
 SAFE_DATA_PROGS = frozenset({
     "cat", "chmod", "cp", "cut", "date", "diff", "dirname", "du", "echo", "expr",
     "false", "file", "find", "gcalendar", "gdocs", "gdrive", "git", "grep",
@@ -40,14 +40,39 @@ HEAVY_CI_SINGLE_SUITES = frozenset({
 })
 
 
-def is_ci_or_unlocked(env: dict[str, str] | None = None, command_line: str = "") -> bool:
+def is_ci_or_unlocked(env: dict[str, str] | None = None) -> bool:
     source = os.environ if env is None else env
     if source.get("GITHUB_ACTIONS") == "true" or source.get("CI") in ("1", "true"):
         return True
     if source.get("OASIS7_ALLOW_HEAVY_LOCAL") == "1":
         return True
-    if command_line and INLINE_ALLOW_RE.search(strip_heredocs(command_line)):
-        return True
+    return False
+
+
+def segment_has_inline_allow(tokens: list[str]) -> bool:
+    idx = 0
+    n = len(tokens)
+    while idx < n:
+        tok = tokens[idx]
+        if tok == "OASIS7_ALLOW_HEAVY_LOCAL=1":
+            return True
+        if ENV_ASSIGN_RE.match(tok):
+            idx += 1
+            continue
+        if os.path.basename(tok) == "env":
+            idx += 1
+            while idx < n:
+                t = tokens[idx]
+                if t == "OASIS7_ALLOW_HEAVY_LOCAL=1":
+                    return True
+                if t in ("-u", "--unset", "-C", "--chdir") and idx + 1 < n:
+                    idx += 2
+                elif t.startswith("-") or ENV_ASSIGN_RE.match(t):
+                    idx += 1
+                else:
+                    break
+            continue
+        break
     return False
 
 
@@ -238,6 +263,100 @@ def option_value(tokens: list[str], flag: str) -> str | None:
     return None
 
 
+def extract_shell_c_payload(prog: str, rest: list[str]) -> str | None:
+    if prog not in ("bash", "sh"):
+        return None
+    idx = 0
+    while idx < len(rest):
+        tok = rest[idx]
+        if tok == "--":
+            break
+        if tok in ("-o", "+o") and idx + 1 < len(rest):
+            idx += 2
+            continue
+        if tok.startswith("-") and not tok.startswith("--") and "c" in tok[1:]:
+            return rest[idx + 1] if idx + 1 < len(rest) else None
+        if tok.startswith("-") or tok.startswith("+"):
+            idx += 1
+            continue
+        break
+    return None
+
+
+def resolve_script_invocation(prog: str, tokens: list[str], rest: list[str]) -> tuple[str, str, list[str]]:
+    script_token = tokens[0]
+    script_args = rest
+    if prog in ("bash", "sh") or prog.startswith("python"):
+        script_token = ""
+        for idx, tok in enumerate(rest):
+            if tok in ("-c", "-m", "-"):
+                script_token = tok
+                script_args = rest[idx + 1 :]
+                break
+            if tok.startswith("-"):
+                continue
+            script_token = tok
+            script_args = rest[idx + 1 :]
+            break
+    script_base = os.path.basename(script_token) if script_token not in ("", "-c", "-m", "-") else ""
+    return script_token, script_base, script_args
+
+
+def classify_standalone_guard_invocation(
+    segments: list[list[str]],
+    *,
+    is_daemon: bool,
+    env: dict[str, str] | None,
+) -> dict[str, object] | None:
+    if len(segments) != 1:
+        return None
+    tokens = unwrap_command_tokens(segments[0])
+    if not tokens:
+        return None
+    prog = os.path.basename(tokens[0])
+    _, script_base, script_args = resolve_script_invocation(prog, tokens, tokens[1:])
+    if script_base != "local-command-guard.py":
+        return None
+    if not script_args:
+        return {"action": "allow"}
+    mode = script_args[0]
+    if mode in ("--antigravity-hook", "-h", "--help"):
+        return {"action": "allow"}
+    if mode in ("--shell-timeout", "--exec-timeout") and len(script_args) >= 2:
+        try:
+            outer_timeout = float(script_args[1])
+        except ValueError:
+            return {
+                "action": "deny",
+                "reason": "[LOCAL-GUARD] Invalid timeout passed to `local-command-guard.py`.",
+            }
+        remainder = script_args[2:]
+        if remainder and remainder[0] == "--":
+            remainder = remainder[1:]
+        inner_cmd = (
+            remainder[0]
+            if mode == "--shell-timeout" and len(remainder) == 1
+            else " ".join(shlex.quote(part) for part in remainder)
+        )
+        inner_verdict = classify_command_line(inner_cmd, is_daemon=is_daemon, env=env)
+        if inner_verdict["action"] == "deny":
+            return inner_verdict
+        budget = float(inner_verdict.get("timeout", QUICK_BASELINE_TIMEOUT_SECS))
+        if outer_timeout <= 0 or outer_timeout > budget:
+            return {
+                "action": "deny",
+                "reason": (
+                    f"[LOCAL-GUARD] `local-command-guard.py` timeout ({outer_timeout:g}s) exceeds "
+                    f"allowed non-CI budget ({budget:g}s)."
+                ),
+            }
+        return {"action": "allow"}
+    return {
+        "action": "deny",
+        "reason": "[LOCAL-GUARD] Unrecognized `local-command-guard.py` invocation outside GitHub CI.",
+    }
+
+
 def classify_command_line(
     command_line: str,
     *,
@@ -247,33 +366,43 @@ def classify_command_line(
     """Return {'action': 'allow'|'deny'|'wrap', 'reason'?: str, 'timeout'?: int}."""
     if not command_line or not command_line.strip():
         return {"action": "allow"}
-    if "local-command-guard.py" in command_line:
-        return {"action": "allow"}
-    if is_ci_or_unlocked(env=env, command_line=command_line):
+    if is_ci_or_unlocked(env=env):
         return {"action": "allow"}
 
     segments = split_shell_segments(command_line)
     if not segments:
         return {"action": "allow"}
 
+    standalone_guard = classify_standalone_guard_invocation(segments, is_daemon=is_daemon, env=env)
+    if standalone_guard is not None:
+        return standalone_guard
+
     ci_test_files: list[str] = []
     needs_120s_wrap = False
-    needs_300s_wrap = False
+    needs_quick_baseline_wrap = False
     has_wait_pr_ci = False
+    exported_allow_heavy = False
 
     for raw_seg in segments:
+        if raw_seg[0] == "export" and "OASIS7_ALLOW_HEAVY_LOCAL=1" in raw_seg[1:]:
+            exported_allow_heavy = True
+            continue
+        if exported_allow_heavy or segment_has_inline_allow(raw_seg):
+            continue
+
         tokens = unwrap_command_tokens(raw_seg)
         if not tokens:
             continue
         prog = os.path.basename(tokens[0])
         rest = tokens[1:]
 
-        if prog in ("bash", "sh") and len(rest) >= 2 and rest[0] in ("-c", "-lc"):
-            nested = classify_command_line(rest[1], is_daemon=is_daemon, env=env)
+        shell_c_payload = extract_shell_c_payload(prog, rest)
+        if shell_c_payload is not None:
+            nested = classify_command_line(shell_c_payload, is_daemon=is_daemon, env=env)
             if nested["action"] == "deny":
                 return nested
             if nested.get("timeout") == QUICK_BASELINE_TIMEOUT_SECS:
-                needs_300s_wrap = True
+                needs_quick_baseline_wrap = True
             elif nested["action"] == "wrap":
                 needs_120s_wrap = True
             continue
@@ -301,21 +430,15 @@ def classify_command_line(
             continue
 
         # Locate target script if invoked via bash/sh/python/python3.
-        script_token = tokens[0]
-        script_args = rest
-        if prog in ("bash", "sh") or prog.startswith("python"):
-            script_token = ""
-            for idx, tok in enumerate(rest):
-                if tok in ("-c", "-m", "-"):
-                    script_token = tok
-                    script_args = rest[idx + 1 :]
-                    break
-                if tok.startswith("-"):
-                    continue
-                script_token = tok
-                script_args = rest[idx + 1 :]
-                break
-        script_base = os.path.basename(script_token) if script_token not in ("", "-c", "-m", "-") else ""
+        script_token, script_base, script_args = resolve_script_invocation(prog, tokens, rest)
+
+        if script_base == "local-command-guard.py":
+            return {
+                "action": "deny",
+                "reason": (
+                    "[LOCAL-GUARD] `local-command-guard.py` cannot be chained with other commands outside GitHub CI."
+                ),
+            }
 
         if script_base == "wait-pr-ci.py":
             has_wait_pr_ci = True
@@ -347,11 +470,11 @@ def classify_command_line(
                     ),
                 }
             if prof == "quick":
-                needs_300s_wrap = True
+                needs_quick_baseline_wrap = True
             continue
 
         if script_base == "doc-governance-check.sh":
-            needs_300s_wrap = True
+            needs_quick_baseline_wrap = True
             continue
 
         # Cargo and cargo-dev.sh
@@ -459,11 +582,30 @@ def classify_command_line(
             ),
         }
 
+    if has_wait_pr_ci and (needs_120s_wrap or needs_quick_baseline_wrap):
+        return {
+            "action": "deny",
+            "reason": (
+                "[LOCAL-GUARD] Do not chain `wait-pr-ci.py` with local build, test, or baseline check commands "
+                "in a single shell invocation (which would bypass local command timeouts). "
+                "Run `wait-pr-ci.py` as its own standalone command."
+            ),
+        }
+    if needs_120s_wrap and needs_quick_baseline_wrap:
+        return {
+            "action": "deny",
+            "reason": (
+                "[LOCAL-GUARD] Do not mix 120s-budgeted local build/test commands with 600s static baseline checks "
+                "(`check-local.py --profile quick` or `doc-governance-check.sh`) in a single compound command. "
+                "Run the build/test command and the static baseline check in separate commands."
+            ),
+        }
+
     if is_daemon or has_wait_pr_ci:
         return {"action": "allow"}
-    if needs_120s_wrap and not needs_300s_wrap:
+    if needs_120s_wrap:
         return {"action": "wrap", "timeout": DEFAULT_TIMEOUT_SECS}
-    if needs_300s_wrap:
+    if needs_quick_baseline_wrap:
         return {"action": "wrap", "timeout": QUICK_BASELINE_TIMEOUT_SECS}
     return {"action": "allow"}
 
@@ -498,7 +640,7 @@ def terminate_process_group(proc: subprocess.Popen[bytes]) -> None:
 
 
 def run_with_timeout(argv: list[str], timeout_secs: float, label: str) -> int:
-    if is_ci_or_unlocked(command_line=label) or timeout_secs <= 0:
+    if is_ci_or_unlocked() or timeout_secs <= 0:
         completed = subprocess.run(argv)
         return completed.returncode if completed.returncode >= 0 else 128 - completed.returncode
 

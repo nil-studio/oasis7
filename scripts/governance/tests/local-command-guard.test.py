@@ -144,8 +144,50 @@ class LocalCommandGuardTests(unittest.TestCase):
         for baseline_cmd in (
             "python3 scripts/check-local.py --profile quick",
             "./scripts/doc-governance-check.sh",
+            "git status -sb && python3 scripts/check-local.py --profile quick",
         ):
             self.assertEqual(self.classify(baseline_cmd), {"action": "wrap", "timeout": 600})
+            wrapped_baseline = guard.build_wrapped_command(baseline_cmd, 600)
+            self.assertEqual(self.classify(wrapped_baseline)["action"], "allow")
+
+    def test_blocks_guard_mention_and_mixed_budget_compound_bypasses(self):
+        bypass_cases = [
+            # Mentioning local-command-guard.py in search/comments/tests must not bypass guard.
+            ("rg -n local-command-guard.py scripts/; cargo test --workspace", "Cargo"),
+            ("echo local-command-guard.py && gh run watch 123", "wait-pr-ci.py"),
+            # Forged wrapper inflating 120s budget or wrapping denied command must be rejected.
+            (
+                "python3 scripts/governance/local-command-guard.py --shell-timeout 600 -- 'cargo check -p pixel_world_bridge'",
+                "exceeds allowed non-CI budget",
+            ),
+            (
+                "python3 scripts/governance/local-command-guard.py --shell-timeout 120 -- 'cargo test --workspace'",
+                "Cargo",
+            ),
+            # Quoted OASIS7_ALLOW_HEAVY_LOCAL=1 or prior-segment inline env must not unlock later segments.
+            ("rg '; OASIS7_ALLOW_HEAVY_LOCAL=1' scripts/; cargo test --workspace", "Cargo"),
+            ("OASIS7_ALLOW_HEAVY_LOCAL=1 true && cargo test --workspace", "Cargo"),
+            # Mixing 120s build/test with 600s quick baseline or unbounded wait-pr-ci.py must be rejected.
+            (
+                "cargo check -p oasis7_proto && python3 scripts/check-local.py --profile quick",
+                "Do not mix 120s-budgeted",
+            ),
+            (
+                "cargo check -p oasis7_proto && python3 scripts/governance/wait-pr-ci.py --pr 11207 --head-sha " + "a" * 40 + " --json",
+                "Do not chain `wait-pr-ci.py`",
+            ),
+        ]
+        for cmd, expected_hint in bypass_cases:
+            with self.subTest(cmd=cmd):
+                verdict = self.classify(cmd)
+                self.assertEqual(verdict["action"], "deny", f"expected deny for {cmd!r}, got {verdict}")
+                self.assertIn(expected_hint, str(verdict.get("reason", "")))
+
+        # Running local-command-guard.test.py itself still gets the 120s test watchdog.
+        self.assertEqual(
+            self.classify("python3 scripts/governance/tests/local-command-guard.test.py -v"),
+            {"action": "wrap", "timeout": 120},
+        )
 
     def test_watchdog_aborts_process_group_and_emits_hint_outside_ci(self):
         pid_file = ROOT / "target_guard_test_child.pid"
