@@ -26,6 +26,9 @@ serde_cbor = { package = "serde_cbor_2", version = "0.13", features = ["unsealed
 blake3 = "1"
 ed25519-dalek = { version = "3", features = ["rand_core"] }
 
+[build-dependencies]
+toml = "1.1.6"
+
 [package.metadata.ci]
 schema_version = 1
 ring = "L1"
