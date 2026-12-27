@@ -497,8 +497,11 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     }
     if (globalThis.IntersectionObserver) {
       visibilityObserver = new IntersectionObserver((entries) => {
-        canvasVisible = entries.some((entry) => entry.isIntersecting);
-        if (canTick()) resume(); else stopAnimationLoop();
+        const nextVisible = entries.some((entry) => entry.isIntersecting);
+        if (nextVisible === canvasVisible) return;
+        canvasVisible = nextVisible;
+        if (canvasVisible) resume();
+        else if (!canTick()) stopAnimationLoop();
       });
       visibilityObserver.observe(canvas);
       disposers.push(() => visibilityObserver?.disconnect());
