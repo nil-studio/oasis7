@@ -167,18 +167,21 @@ fn paid_cold_receipt_membership_uses_native_markers_and_exact_signed_pairs() {
     world.assert_paid_committed_receipt_exact_pair_for_test(&committed);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn paid_cold_receipt_membership_rejects_wrong_digest_registry_entry() {
     let (world, committed) = cached_paid_committed_receipt_world();
     world.assert_paid_committed_receipt_wrong_digest_for_test(&committed);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn paid_cold_receipt_membership_rejects_invalid_unmatched_marker() {
     let (world, committed) = cached_paid_committed_receipt_world();
     world.assert_paid_committed_receipt_unmatched_marker_for_test(&committed);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn paid_cold_receipt_membership_rejects_invalid_receipt_before_marker() {
     let (world, committed) = cached_paid_committed_receipt_world();
