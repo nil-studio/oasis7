@@ -300,6 +300,10 @@ MANAGED_ROOT_OR_CONFIG_INPUTS = {
 }
 
 MANAGED_SCRIPTS_STRUCTURED_INPUTS = {
+    # The packaging workflow calls a Python driver to generate the Rust
+    # production graph. Keep this list exact so new rules require review.
+    **{f'scripts/governance/bazel/{name}': ('actions-repo', 'python-repo', 'rust-repo')
+       for name in ('.bazelversion', 'BUILD.bazel', 'MODULE.bazel', 'MODULE.bazel.lock', 'ecs.bzl', 'libsqlite3-sys.patch')},
     'scripts/ecs-preview-compatibility.example.json': ('actions-repo', 'python-repo'),
     'scripts/ecs-preview-config.example.json': ('actions-repo', 'python-repo'),
     'scripts/fixtures/oasis7-governance-root.v1.json': ('actions-repo', 'python-repo'),

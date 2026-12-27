@@ -1,0 +1,43 @@
+# Binary links use the same pinned version and checksum as setup-linux-mold.
+exports_files(["config/chain-pos-defaults.env", "Cargo.toml", "Cargo.lock", "resolved/Cargo.toml", "resolved/Cargo.lock"])
+
+genrule(
+    name = "mold_ld",
+    srcs = ["@mold//:bin/mold"],
+    outs = ["ld.mold"],
+    cmd = "cp $< $@ && chmod +x $@",
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "mold_driver",
+    outs = ["ecs-mold-gcc"],
+    cmd = """cat > $@ <<'SH'
+#!/bin/sh
+set -eu
+exec gcc -B"$${0%/*}/" "$$@" -fuse-ld=mold
+SH
+chmod +x $@""",
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "aws_lc_cc",
+    outs = ["aws-lc-cc"],
+    cmd = """cat > $@ <<'SH'
+#!/bin/sh
+set -eu
+for arg do
+    case "$$arg" in
+        */jitterentropy-library/src/*.c)
+            exec /usr/bin/gcc "$$@" -O0 ;;
+    esac
+done
+exec /usr/bin/gcc "$$@"
+SH
+chmod +x $@""",
+    executable = True,
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["libsqlite3-sys.patch"])
