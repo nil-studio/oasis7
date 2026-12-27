@@ -479,13 +479,13 @@ describe("pixel world host", () => {
 
   it("shows the explicit unavailable surface when renderer deferral is requested", async () => {
     const { core } = await renderPixelWorldHost(sampleSnapshot(), "?test_api=1&connect=0&locale=en&pixel_world_renderer=defer");
-    await waitFor(() => { expect(screen.getByText("Graphics unavailable in this browser")).toBeInTheDocument(); });
+    await waitFor(() => { expect(screen.getByText("World graphics deferred by route")).toBeInTheDocument(); });
     expect(runtimeMock.mountCalls).toBe(0); expect(screen.getByText("World Command Board")).toBeInTheDocument();
     expect(screen.getAllByText(/pixel_world_renderer_deferred/i).length).toBeGreaterThan(0);
-    expect(document.querySelector('[data-viewer-overlay="renderer-unavailable"]')).toHaveTextContent("Graphics unavailable in this browser");
+    expect(document.querySelector('[data-viewer-overlay="renderer-unavailable"]')).toHaveTextContent("World graphics deferred by route");
     expect(document.querySelector('.pixel-world-render-diagnostics[data-renderer-state="unavailable"]')).toHaveTextContent("pixel_world_renderer_deferred");
     expect(screen.queryByText("Recover sustainable capability")).not.toBeInTheDocument(); expect(screen.queryByText("Build smelter mk1")).not.toBeInTheDocument(); expect(screen.queryByText("Action Receipt")).not.toBeInTheDocument();
-    const diagnostics = screen.getByText("Renderer Diagnostics").closest("details"); expect(diagnostics.open).toBe(false); expect(screen.getByText("Graphics unavailable in this browser")).toBeInTheDocument();
+    const diagnostics = screen.getByText("Renderer Diagnostics").closest("details"); expect(diagnostics.open).toBe(false); expect(screen.getByText("World graphics deferred by route")).toBeInTheDocument();
     screen.getByRole("button", { name: "Reattach Embedded Renderer" }).click();
     await waitFor(() => { expect(screen.getAllByText(/pixel_world_render_state_unavailable/i).length).toBeGreaterThan(0); });
     expect(runtimeMock.mountCalls).toBe(0); expect(document.querySelectorAll(".pixel-world-fragment-terrain")).toHaveLength(0);
@@ -636,7 +636,7 @@ describe("pixel world host", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Graphics unavailable in this browser")).toBeInTheDocument();
+      expect(screen.getByText("World graphics deferred by route")).toBeInTheDocument();
     });
 
     const fallback = document.querySelector('[data-viewer-overlay="renderer-unavailable"]');
@@ -650,7 +650,7 @@ describe("pixel world host", () => {
   it("reattaches the deferred renderer only after explicit retry", async () => {
     runtimeMock.deriveRenderState = vi.fn((input) => buildTestRustRenderState(input));
     const { core } = await renderPixelWorldHost(sampleSnapshot(), "?test_api=1&connect=0&locale=en&pixel_world_renderer=defer");
-    await waitFor(() => { expect(screen.getByText("Graphics unavailable in this browser")).toBeInTheDocument(); });
+    await waitFor(() => { expect(screen.getByText("World graphics deferred by route")).toBeInTheDocument(); });
     expect(runtimeMock.mountCalls).toBe(0); expect(document.querySelector("#pixel-world-embedded-runtime-canvas")).toBeNull();
     screen.getByRole("button", { name: "Retry Renderer" }).click();
     await waitFor(() => { expect(screen.getByText("Recover sustainable capability")).toBeInTheDocument(); });

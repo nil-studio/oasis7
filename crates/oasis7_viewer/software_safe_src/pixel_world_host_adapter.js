@@ -6,6 +6,15 @@ function snapshotTick(snapshot) {
   const tick = Number(snapshot.time);
   return Number.isFinite(tick) ? Math.max(0, Math.floor(tick)) : null;
 }
+function normalizeBridgeStatus(rawStatus, fatal = null) {
+  if (fatal || rawStatus === "fallback" || rawStatus === "unavailable") {
+    return "unavailable";
+  }
+  if (rawStatus === "booting" || rawStatus === "detached") {
+    return rawStatus;
+  }
+  return "ready";
+}
 export function createPixelWorldHostAdapter({
   onSelectEntity,
   onHoverEntity,
@@ -19,6 +28,8 @@ export function createPixelWorldHostAdapter({
   const detached = () => ({ status: "detached", renderState: null, selection: null, fatal: null });
   let runtimeSource = "detached";
   let runtimeModuleUrl = null;
+  let activeBackend = null;
+  let awaitingFirstFrameConfirm = false;
   let deriveRenderState = null;
   let lastSignature = null, lastReady = null;
   function displaySignature(input) {
@@ -99,7 +110,7 @@ export function createPixelWorldHostAdapter({
   return {
     async mount(canvas, renderInput) {
       const attempt = ++generation;
-      lastSignature = null; lastReady = null;
+      lastSignature = null; lastReady = null; activeBackend = null; awaitingFirstFrameConfirm = false;
       bridge?.unmount();
       bridge = null;
       deriveRenderState = null;
@@ -111,6 +122,7 @@ export function createPixelWorldHostAdapter({
           if (event?.type === "navigation_result") { onNavigationResult?.(event); return; }
           if (event?.type === "first_frame_presented") { onFirstFramePresented?.(event); return; }
           if (event?.type === "canvas_ready") {
+            if (event?.backend) activeBackend = event.backend;
             return;
           }
           if (event?.type === "select_entity") {
@@ -144,6 +156,7 @@ export function createPixelWorldHostAdapter({
           selection: null,
           fatal,
           renderState: null,
+          backend: null,
           runtimeSource,
           runtimeModuleUrl,
         };
@@ -152,15 +165,19 @@ export function createPixelWorldHostAdapter({
       try {
         const result = await runtime.bridge.mount(canvas, mountedRenderState);
         if (!isCurrent()) { runtime.bridge.unmount(); return detached(); }
-        const awaitingFirstFrame = result?.status === "ready" && !result?.fatal && result?.first_frame_presented === false;
+        const fatal = result?.fatal || null;
+        const normalizedStatus = normalizeBridgeStatus(result?.status, fatal);
+        activeBackend = result?.backend || activeBackend || canvas?.getAttribute?.("data-renderer-backend") || null;
+        const awaitingFirstFrame = normalizedStatus === "ready" && !fatal && result?.first_frame_presented === false;
+        awaitingFirstFrameConfirm = awaitingFirstFrame;
         return remember(renderInput, {
-          status: awaitingFirstFrame ? "booting" : (result?.status || "ready"),
+          status: awaitingFirstFrame ? "booting" : normalizedStatus,
           awaitingFirstFrame,
           mountEpoch: result?.mount_epoch ?? null,
-          backend: result?.backend || null,
+          backend: activeBackend,
           selection: mountedRenderState.selection,
-          fatal: result?.fatal || null,
-          renderState: mountedRenderState,
+          fatal,
+          renderState: fatal ? null : mountedRenderState,
           runtimeSource,
           runtimeModuleUrl,
         });
@@ -168,42 +185,51 @@ export function createPixelWorldHostAdapter({
         if (!isCurrent()) { runtime.bridge.unmount(); return detached(); }
         const fatal = { code: "pixel_world_webgl2_unavailable", message: error instanceof Error ? error.message : String(error || "embedded WebGL2 renderer mount failed") };
         onFatal?.(fatal);
-        return { status: "unavailable", selection: null, fatal, renderState: null, runtimeSource, runtimeModuleUrl };
+        return { status: "unavailable", selection: null, fatal, renderState: null, backend: null, runtimeSource, runtimeModuleUrl };
       }
     },
     confirmFirstFrame(renderInput, readyResult) {
+      awaitingFirstFrameConfirm = false;
+      if (readyResult?.backend) activeBackend = readyResult.backend;
       return remember(renderInput, readyResult);
     },
     update(renderInput) {
-      if (lastReady && displaySignature(renderInput) === lastSignature) {
+      if (!awaitingFirstFrameConfirm && lastReady && displaySignature(renderInput) === lastSignature) {
         return {...lastReady, renderState:withWorldTickReadout(lastReady.renderState, renderInput)};
       }
       lastSignature = null; lastReady = null;
       const derived = deriveRenderStateOrUnavailable(renderInput);
       if (!derived.renderState) {
         const result = bridge?.update(null) || { status: "unavailable", fatal: derived.fatal };
+        const fatal = result?.fatal || derived.fatal;
         return {
-          status: result?.status || "unavailable",
+          status: normalizeBridgeStatus(result?.status, fatal),
           selection: null,
-          fatal: result?.fatal || derived.fatal,
+          fatal,
           renderState: null,
+          backend: activeBackend,
           runtimeSource,
           runtimeModuleUrl,
         };
       }
       const nextRenderState = derived.renderState;
       const result = bridge?.update(nextRenderState) || { status: "detached" };
+      const fatal = result?.fatal || null;
+      const normalized = normalizeBridgeStatus(result?.status, fatal);
+      const status = awaitingFirstFrameConfirm && normalized === "ready" && !fatal ? "booting" : normalized;
       return remember(renderInput, {
-        status: result?.status || "ready",
+        status,
+        awaitingFirstFrame: status === "booting" && awaitingFirstFrameConfirm,
         selection: nextRenderState.selection,
-        fatal: result?.fatal || null,
-        renderState: nextRenderState,
+        fatal,
+        renderState: fatal ? null : nextRenderState,
+        backend: result?.backend || activeBackend,
         runtimeSource,
         runtimeModuleUrl,
       });
     },
     unmount() {
-      lastSignature = null; lastReady = null;
+      lastSignature = null; lastReady = null; activeBackend = null; awaitingFirstFrameConfirm = false;
       generation += 1;
       const result = bridge?.unmount() || { status: "detached" };
       bridge = null;
@@ -238,6 +264,9 @@ export function createPixelWorldHostAdapter({
     simulateFatal(message) { onFatal?.(typeof message === "object" ? message : { code: "pixel_world_renderer_fatal", message: String(message || "renderer fatal") }); },
     runtimeSource() {
       return runtimeSource;
+    },
+    runtimeBackend() {
+      return activeBackend;
     },
     runtimeModuleUrl() {
       return runtimeModuleUrl;

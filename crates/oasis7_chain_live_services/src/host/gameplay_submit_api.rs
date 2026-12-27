@@ -90,17 +90,6 @@ impl ChainGameplaySubmitResponse {
             error: None,
         }
     }
-
-    fn error(error_code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            ok: false,
-            action_id: None,
-            consensus_action_payload_hash: None,
-            submitted_at_unix_ms: None,
-            error_code: Some(error_code.into()),
-            error: Some(message.into()),
-        }
-    }
 }
 
 pub fn maybe_handle_gameplay_submit_request(
@@ -359,8 +348,13 @@ fn write_gameplay_submit_error(
     error_code: &str,
     error: &str,
 ) -> Result<(), String> {
-    let payload = ChainGameplaySubmitResponse::error(error_code, error);
-    write_gameplay_submit_json_response(stream, status_code, &payload)
+    super::runtime_submission::write_action_submit_error(
+        stream,
+        status_code,
+        error_code,
+        error,
+        "gameplay submit json response",
+    )
 }
 
 fn write_gameplay_submit_json_response(

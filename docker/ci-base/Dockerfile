@@ -47,22 +47,27 @@ RUN --network=none bash -euo pipefail -c '\
     rm -rf /tmp/oasis7-ci-input /tmp/oasis7-ci-bundle /tmp/oasis7-ci-cache \
       /tmp/oasis7-ci-empty-cargo-home /tmp/oasis7-ci-bootstrap-cargo-home /tmp/oasis7-ci-unused-cache'
 
-FROM ${UBUNTU_BASE} AS runtime
+FROM ${UBUNTU_BASE} AS runtime-base
 COPY --from=node-tools /usr/local/bin/node /usr/local/bin/node
-COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
 COPY runtime-packages.txt /tmp/ci-packages.txt
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && xargs apt-get install -y --no-install-recommends </tmp/ci-packages.txt \
     && rm -rf /var/lib/apt/lists/* /tmp/ci-packages.txt
 
-FROM runtime AS build
+FROM runtime-base AS runtime
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
+
+FROM runtime-base AS build-base
 COPY build-packages.txt /tmp/ci-packages.txt
 RUN apt-get update \
     && xargs apt-get install -y --no-install-recommends </tmp/ci-packages.txt \
     && rm -rf /var/lib/apt/lists/* /tmp/ci-packages.txt
 
-FROM runtime AS browser
+FROM build-base AS build
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
+
+FROM runtime-base AS browser
 COPY --from=node-tools /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=browser-tools package.json package-lock.json /opt/oasis7-browser/
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/oasis7-playwright
@@ -71,9 +76,10 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && npm ci --prefix /opt/oasis7-browser --ignore-scripts \
     && node "$OASIS7_PLAYWRIGHT_MODULE/cli.js" install chromium --with-deps --only-shell \
     && rm -rf /var/lib/apt/lists/* /root/.npm
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
 
 # Build on Ubuntu so Git and its transport helpers use the consumer ABI.
-FROM build AS git-tools
+FROM build-base AS git-tools
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libcurl4-openssl-dev libexpat1-dev xz-utils zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -84,7 +90,7 @@ RUN curl -fsSL --retry 3 https://www.kernel.org/pub/software/scm/git/git-2.56.1.
     && make -j"$(nproc)" prefix=/usr/local NO_RUST=YesPlease NO_TCLTK=YesPlease NO_GETTEXT=YesPlease NO_PERL=YesPlease all \
     && make prefix=/usr/local NO_RUST=YesPlease NO_TCLTK=YesPlease NO_GETTEXT=YesPlease NO_PERL=YesPlease DESTDIR=/tmp/git-install install
 
-FROM build AS rust-build
+FROM build-base AS rust-build-base
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ruby \
     && rm -rf /var/lib/apt/lists/*
@@ -106,12 +112,16 @@ RUN rustup set auto-self-update disable \
     && rustup target add "$OASIS7_WASM_TARGET" --toolchain "$OASIS7_WASM_TOOLCHAIN" \
     && rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"
 
-FROM rust-build AS rust-wasm-build
+FROM rust-build-base AS rust-build
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
+
+FROM rust-build-base AS rust-wasm-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends clang llvm \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
 
-FROM build AS codeql-rust
+FROM build-base AS codeql-rust
 COPY codeql-rust-packages.txt /tmp/ci-packages.txt
 RUN apt-get update \
     && xargs apt-get install -y --no-install-recommends </tmp/ci-packages.txt \
@@ -123,8 +133,9 @@ ENV RUSTUP_HOME=/opt/oasis7-rust/rustup
 ENV PATH=/opt/oasis7-rust/bin:$PATH
 ENV RUSTUP_TOOLCHAIN=${CODEQL_RUST_TOOLCHAIN}
 ENV RUSTUP_AUTO_INSTALL=0
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
 
-FROM runtime AS api-runtime
+FROM runtime-base AS api-runtime
 RUN curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
       --proto '=https' --proto-redir '=https' \
       https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_linux_amd64.tar.gz \
@@ -133,17 +144,19 @@ RUN curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 
     && tar -xOzf /tmp/gh.tar.gz gh_2.105.0_linux_amd64/bin/gh >/tmp/gh \
     && install -m 0755 /tmp/gh /usr/local/bin/gh \
     && rm -f /tmp/gh /tmp/gh.tar.gz
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
 
 # Official Linux/amd64 CLI image containing Docker 28.5.2 and Buildx 0.29.1.
 FROM docker:28.5.2-cli@sha256:cd58b396e427d1ee8cddcc3f3b7e8d8c2ba45755c5dd5b821b6e615e1ccf4586 AS docker-cli-tools
 
-FROM rust-build AS rust-ordinary-builder
+FROM rust-build-base AS rust-ordinary-builder
 COPY --from=docker-cli-tools --chown=0:0 --chmod=0755 /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli-tools --chown=0:0 --chmod=0755 /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
 
 FROM ${WEB_NODE_BASE} AS web-node-tools
 
-FROM rust-build AS rust-viewer
+FROM rust-build-base AS rust-viewer-base
 COPY --from=node-tools /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=viewer-browser . /opt/oasis7-viewer-browser/
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
@@ -162,24 +175,28 @@ RUN bash -euo pipefail -c '\
     mv /tmp/oasis7-viewer-browser/chrome /opt/oasis7-viewer-browser/chrome; \
     rm -rf /tmp/oasis7-viewer-browser /tmp/oasis7-viewer-archives /var/lib/apt/lists/* /root/.npm'
 
+FROM rust-viewer-base AS rust-viewer
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
+
 # The trusted extended regression runner uses the original external Docker
 # daemon for the canonical WASM build. This image contains only the clients.
-FROM rust-build AS rust-full-regression
+FROM rust-build-base AS rust-full-regression
 COPY --from=web-node-tools /usr/local/bin/node /opt/oasis7-node26/bin/node
 COPY --from=web-node-tools /usr/local/lib/node_modules/npm /opt/oasis7-node26/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node26/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node26/bin/npx \
     && install -d -m 0755 /.cache \
     && install -d -m 0700 -o 1001 -g 1001 /.cache/oasis7
-COPY --from=rust-ordinary-builder /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=rust-ordinary-builder /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
+COPY --from=docker-cli-tools --chown=0:0 --chmod=0755 /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli-tools --chown=0:0 --chmod=0755 /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
 RUN apt-get update \
     && apt-get install -y --no-install-recommends clang llvm \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
 
 # Release Web uses Node26 for browser tooling and the release CLI,
 # retaining the headed Xvfb gate and explicit CLI installation path.
-FROM rust-viewer AS rust-release-web
+FROM rust-viewer-base AS rust-release-web
 COPY --from=web-node-tools /usr/local/bin/node /opt/oasis7-node26/bin/node
 COPY --from=web-node-tools /usr/local/lib/node_modules/npm /opt/oasis7-node26/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node26/bin/npm \
@@ -187,3 +204,4 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node26/bin/npm \
     && apt-get update \
     && apt-get install -y --no-install-recommends netcat-openbsd xvfb xauth \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci

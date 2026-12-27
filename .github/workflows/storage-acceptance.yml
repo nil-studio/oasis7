@@ -206,7 +206,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-components-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+          shared-key: ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false

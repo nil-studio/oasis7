@@ -6,3 +6,4 @@ mkdir .build-lock 2>/dev/null || { echo 'another package build is running' >&2; 
 trap 'rmdir .build-lock' EXIT
 env -u RUSTC_WRAPPER CARGO_INCREMENTAL=0 worker-build --release --no-opt -- --locked
 cp platform/entry.mjs build/entry.mjs
+cp platform/environment_target.mjs build/environment_target.mjs

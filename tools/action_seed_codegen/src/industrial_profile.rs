@@ -27,8 +27,9 @@ impl Drop for Bootstrap {
 /// producer runs. Normal generation may temporarily satisfy that module edge;
 /// checks and inspections still require the committed generated output.
 pub(super) fn bootstrap(root: &Path, check: bool, inspect: bool) -> Result<Bootstrap, String> {
-    let path =
-        root.join("crates/oasis7_world_state/src/world_rules/industrial_profile_generated.rs");
+    let path = root.join(
+        "crates/oasis7_world_state_owned_graph/src/world_rules/industrial_profile_generated.rs",
+    );
     if (check || inspect) && !path.is_file() {
         return Err(format!(
             "industrial profile output missing: {}",
@@ -201,7 +202,7 @@ fn quote_serialize_closure_fingerprint_with_model(
 }
 
 fn quote_view(root: &Path) -> Result<String, String> {
-    let path = root.join("crates/oasis7_world_state/src/world_rules/industrial.rs");
+    let path = root.join("crates/oasis7_world_state_owned_graph/src/world_rules/industrial.rs");
     let source = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let file = super::parse_rust_file(&source).map_err(|error| error.to_string())?;
     let closure_fingerprint = quote_serialize_closure_fingerprint(root)?;
@@ -321,7 +322,7 @@ fn quote_view(root: &Path) -> Result<String, String> {
     declaration.push_str("}\n");
     constructor.push_str("} }\n}\n");
     Ok(format!(
-        "// Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1\n// INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: {closure_fingerprint}\nuse super::*;\n{declaration}{constructor}"
+        "// Source: crates/oasis7_world_state_owned_graph/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1\n// INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: {closure_fingerprint}\nuse super::*;\n{declaration}{constructor}"
     ))
 }
 
@@ -792,7 +793,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     );
     syn::parse_file(&source).map_err(|error| error.to_string())?;
     super::emitter::save_generated(
-        &root.join("crates/oasis7_world_state/src/world_rules/industrial_profile_generated.rs"),
+        &root.join(
+            "crates/oasis7_world_state_owned_graph/src/world_rules/industrial_profile_generated.rs",
+        ),
         &source,
         check,
     )
@@ -812,8 +815,9 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let path =
-            root.join("crates/oasis7_world_state/src/world_rules/industrial_profile_generated.rs");
+        let path = root.join(
+            "crates/oasis7_world_state_owned_graph/src/world_rules/industrial_profile_generated.rs",
+        );
         assert!(bootstrap(&root, true, false).is_err());
         assert!(!path.exists());
         assert!(bootstrap(&root, false, true).is_err());

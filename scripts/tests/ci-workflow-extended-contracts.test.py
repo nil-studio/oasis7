@@ -245,23 +245,11 @@ def component_image_cache_writer(job, families, readers=JOBS, planner=None):
                 'viewer': ('ci-rust-viewer-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64',),
                 'support': ('ci-rust-package-runtime-e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa',),
                 'net': ('ci-rust-wasm-build-7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163',),
-                'native': (
-                    'ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
-                    'ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
-                ),
-                'node': (
-                    'ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
-                    'ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
-                ),
+                'native': ('ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',),
+                'node': ('ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',),
             }.get(profile, ())
-            base_ns = row['image'].rsplit('/', 1)[1].replace('@sha256:', '-')
-            allowed_row_ns = (
-                (base_ns, base_ns.replace('ci-rust-build-', 'ci-rust-build-components-', 1), *_profile_abi_ns)
-                if family == 'rust-image-components'
-                else (base_ns, *_profile_abi_ns)
-            )
-            assert row['namespace'] in allowed_row_ns
-            allowed_reader_ns = {row['namespace'], *_profile_abi_ns}
+            assert row['namespace'] in _profile_abi_ns
+            allowed_reader_ns = {row['namespace']}
             if name in ('viewer-js-required', 'viewer-performance-report'):
                 assert ("needs.select.outputs.viewer_image_compatible == 'true' && '"
                         + row['image'] + "' || ''") in reader
@@ -884,7 +872,7 @@ class WorkflowExtendedContracts(unittest.TestCase):
                 self.assertIn(text, writer.split('    steps:', 1)[0])
                 self.assertIn(text, reader.split('    steps:', 1)[0])
             self.assertIn('!(', reader.split('    steps:', 1)[0])
-            if scope.startswith('formal-') and ('RUST_FORMAL_BUILD_IMAGE:' in writer or 'OASIS7_FORMAL_BUILD_IMAGE:' in writer):
+            if scope.startswith('formal-') and 'OASIS7_FORMAL_BUILD_IMAGE:' in writer:
                 boundary = f'      - name: Identify {scope} workspace cache'
                 self.assertEqual(reader.count(boundary), 1)
                 self.assertEqual(writer.count(boundary), 1)
@@ -892,11 +880,16 @@ class WorkflowExtendedContracts(unittest.TestCase):
                 image = writer.split(boundary)[1]
                 self.assertNotIn('Install native libraries', legacy)
                 self.assertEqual(legacy.strip(), image.strip())
-                self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', reader)
+                self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', writer)
+                self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', reader)
                 self.assertNotIn('OASIS7_FORMAL_BUILD_IMAGE:', reader)
                 self.assertNotIn('RUST_FORMAL_COMPILE_ABI:', reader.split('    steps:', 1)[0])
                 if 'FORMAL_CANDIDATE_IMAGE:' in reader:
-                    self.assertTrue('RUST_FORMAL_BUILD_IMAGE=%s' in reader or 'OASIS7_FORMAL_BUILD_IMAGE=%s' in reader)
+                    self.assertIn('OASIS7_FORMAL_BUILD_IMAGE=%s', reader)
+                    self.assertIn(
+                        'RUST_FORMAL_COMPILE_ABI=sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+                        reader,
+                    )
                 self.assertIn('Verify the trusted Formal image and workspace', writer)
             else:
                 self.assertEqual(comparable_source_steps(reader_name).strip(), comparable_source_steps(writer_name).strip())
@@ -939,6 +932,8 @@ class WorkflowExtendedContracts(unittest.TestCase):
                 r'^  ((?:CARGO|RUST|OASIS7_WASM)[A-Z0-9_]*): (.+)$', block, re.M)))
         self.assertEqual(environments[0], environments[1],
                          'shared dependency contexts require the same pinned compiler and Cargo/WASM environment')
+        ordinary_abi_hex = '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e'
+        full_abi_hex = '7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163'
         for name, job in JOBS.items():
             if 'save-if: false' in job and 'Swatinem/rust-cache@' in job:
                 if name in ('viewer-js-required', 'viewer-performance-report'):
@@ -947,12 +942,9 @@ class WorkflowExtendedContracts(unittest.TestCase):
                 if name in ('oasis7-test-build-candidate', 'oasis7-required') and '    container:' in job and 'ci-ordinary-image-' in job:
                     tdig = re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:([0-9a-f]{64})$', JOBS['oasis7-test-build-trusted'], re.M)
                     self.assertIsNotNone(tdig)
-                    allowed_ord_hexes = (tdig[1], '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e')
-                    self.assertTrue(
-                        any(
-                            f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{h}' || 'ci-shared-native-trusted-v4' }}}}\n" in job
-                            for h in allowed_ord_hexes
-                        ),
+                    self.assertIn(
+                        f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{ordinary_abi_hex}' || 'ci-shared-native-trusted-v4' }}}}\n",
+                        job,
                         name,
                     )
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
@@ -962,31 +954,22 @@ class WorkflowExtendedContracts(unittest.TestCase):
                     image = re.search(r'(?m)^(?:          image=|      image: )ghcr[.]io/nil-studio/oasis7/ci-rust-full-regression@sha256:([0-9a-f]{64})$', job)
                     self.assertIsNotNone(image)
                     keys = re.findall(r'(?m)^          shared-key: ([^\n]+)$', job)
-                    allowed_full_keys = (
-                        [f'ci-rust-full-regression-{image[1]}-native-v1'],
-                        ['ci-rust-full-regression-7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163-native-v1'],
-                    )
-                    self.assertIn(keys, allowed_full_keys)
+                    self.assertEqual(keys, [f'ci-rust-full-regression-{full_abi_hex}-native-v1'])
                     self.assertIn('save-if: false\n', job)
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job)
                     continue
                 if name in ('windows-local-wal', 'windows-client-libraries'):
                     self.assertTrue(any(f'shared-key: {k}\n' in job for k in ('ci-rust-windows-qualification-v1', 'ci-rust-windows-local-wal-v1', 'ci-shared-native-trusted-v4')), name); continue
                 component = re.fullmatch(r'formal-(debug|endpoint)-build(?:-trusted)?', name)
-                allowed_namespaces = {f'ci-formal-{component[1]}-deps-trusted-v1' if component else 'ci-shared-native-trusted-v4'}
-                if component and ('RUST_FORMAL_BUILD_IMAGE:' in job or 'OASIS7_FORMAL_BUILD_IMAGE:' in job or 'FORMAL_CANDIDATE_IMAGE:' in job):
+                namespace = f'ci-formal-{component[1]}-deps-trusted-v1' if component else 'ci-shared-native-trusted-v4'
+                if component and ('OASIS7_FORMAL_BUILD_IMAGE:' in job or 'FORMAL_CANDIDATE_IMAGE:' in job):
                     image = re.search(r'(?m)^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$',
                                       JOBS['formal-debug-build-trusted'])
                     self.assertIsNotNone(image)
                     if not name.endswith('-trusted'):
                         self.assertIn('FORMAL_CANDIDATE_IMAGE: *formal-candidate-image', job)
-                    allowed_namespaces = {
-                        f'ci-formal-{component[1]}-deps-image-{image[1]}',
-                        f'ci-formal-{component[1]}-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
-                    }
-                ns_override = rust_image_cache_namespace(name, job)
-                expected_set = {ns_override} if ns_override else allowed_namespaces
-                self.assertTrue(any(f'shared-key: {ns}\n' in job for ns in expected_set), name)
+                    namespace = f'ci-formal-{component[1]}-deps-image-{ordinary_abi_hex}'
+                self.assertIn('shared-key: ' + (rust_image_cache_namespace(name, job) or namespace) + '\n', job, name)
                 self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
         self.assertNotIn('ordinary-required-v2', WORKFLOW)
 
@@ -1020,10 +1003,10 @@ class WorkflowExtendedContracts(unittest.TestCase):
                     viewer_cache_kind(job)
                 elif name == 'oasis7-required' and 'ci-ordinary-image-' in job:
                     tdig = re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:([0-9a-f]{64})$', JOBS['oasis7-test-build-trusted'], re.M)
-                    self.assertTrue(tdig and any(
-                        f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{cand}' || 'ci-shared-native-trusted-v4' }}}}\n" in job
-                        for cand in (tdig[1], '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e')
-                    ))
+                    self.assertTrue(
+                        tdig
+                        and f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e' || 'ci-shared-native-trusted-v4' }}}}\n" in job
+                    )
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job)
                 else:
                     namespace = rust_image_cache_namespace(name, job) or 'ci-shared-native-trusted-v4'

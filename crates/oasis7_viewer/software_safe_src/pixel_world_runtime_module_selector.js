@@ -5,12 +5,30 @@ function resolveBackendModuleUrl() {
   return new URL("webgl2/pixel_world_bridge.js", import.meta.url).href;
 }
 
+function defaultImportBackendModule() {
+  const customLoader = globalThis.__OASIS7_PIXEL_WORLD_BACKEND_MODULE_LOADER__;
+  if (typeof customLoader === "function") {
+    return Promise.resolve().then(() => customLoader(resolveBackendModuleUrl()));
+  }
+  return import(/* @vite-ignore */ resolveBackendModuleUrl());
+}
+
 async function loadRuntimeModule() {
   if (!runtimeModulePromise) {
-    runtimeModulePromise = import(/* @vite-ignore */ resolveBackendModuleUrl()).then((module) => {
-      runtimeModule = module;
-      return module;
-    });
+    const attempt = defaultImportBackendModule()
+      .then((module) => {
+        if (runtimeModulePromise === attempt) {
+          runtimeModule = module;
+        }
+        return module;
+      })
+      .catch((error) => {
+        if (runtimeModulePromise === attempt) {
+          runtimeModulePromise = null;
+        }
+        throw error;
+      });
+    runtimeModulePromise = attempt;
   }
   return runtimeModulePromise;
 }
@@ -30,7 +48,7 @@ export function derivePixelWorldRenderState(input) {
 }
 
 export function readPixelWorldDisplayMetrics() {
-  return runtimeModule?.readPixelWorldDisplayMetrics?.() || {status:"uninitialized"};
+  return runtimeModule?.readPixelWorldDisplayMetrics?.() || { status: "uninitialized" };
 }
 
 export default async function initPixelWorldBridgeSelector() {
@@ -47,5 +65,5 @@ export function __resetPixelWorldRuntimeModuleForTest() {
 }
 
 export function readPixelWorldLinearMemoryCapacity() {
-  return runtimeModule?.readPixelWorldLinearMemoryCapacity?.() || {status:"uninitialized"};
+  return runtimeModule?.readPixelWorldLinearMemoryCapacity?.() || { status: "uninitialized" };
 }

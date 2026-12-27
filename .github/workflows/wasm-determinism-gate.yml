@@ -291,6 +291,7 @@ jobs:
       ADAPTER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-adapter]') }}
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       DEBIT_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-runs]') }}
+      POOL_HINT: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-pool-hint]') }}
       RUN_SAMPLING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-run-sampling]') }}
       TIERED: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-tiered-floors]') }}
       DEBIT_FLOORS: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-floors]') }}
@@ -324,6 +325,10 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
+            exit 1
+          fi
+          if [[ "$POOL_HINT" == true && "$RUN_SAMPLING" != true ]]; then
+            echo "::error::Pool comparison requires [compare-run-sampling] on both arms"
             exit 1
           fi
           if [[ "$RUN_SAMPLING" == true && ( "$RESERVE" != true || "$DEBIT_FLOORS" != true || "$TIERED" == true ) ]]; then
@@ -446,6 +451,9 @@ jobs:
               | tee output/rule-plan/charge-tests.txt
             grep -Eq 'test result: ok. [1-9][0-9]* passed; 0 failed' output/rule-plan/charge-tests.txt
             if [[ "$DEBIT_FLOORS" == true ]]; then
+              if [[ "$POOL_HINT" == true ]]; then
+                grep -Fq 'protected_charge_pool_hint_rechecks_live_capacity_and_pool_identity ... ok' output/rule-plan/charge-tests.txt
+              fi
               grep -Fq 'protected_charge_run_matches_individual_admissions ... ok' output/rule-plan/charge-tests.txt
               grep -Fq 'protected_charge_run_revalidates_after_context_changes ... ok' output/rule-plan/charge-tests.txt
             fi
@@ -501,6 +509,7 @@ jobs:
           sparse-checkout: |
             /crates/oasis7_proto/src/memory_budget.rs
             /crates/oasis7_world_state/src/control_page_protected.rs
+            /crates/oasis7_world_state_control/src/control_page_protected.rs
             /crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs
       - name: Build a matched control with only the three budget sources reverted
         id: control
@@ -515,8 +524,12 @@ jobs:
           control="$RUNNER_TEMP/rule-plan-control"
           mkdir "$control"
           git checkout-index --all --prefix="$control/"
+          # Use the control source paired with the pool API. Only the
+          # historical pinned tail experiment predates the crate split.
+          page=crates/oasis7_world_state_control/src/control_page_protected.rs
+          if [[ "$NATIVE_TAIL" == true ]]; then page=crates/oasis7_world_state/src/control_page_protected.rs; fi
           sources=(crates/oasis7_proto/src/memory_budget.rs
-                   crates/oasis7_world_state/src/control_page_protected.rs
+                   "$page"
                    crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs)
           for src in "${sources[@]}"; do
             cp "rule-plan-base/$src" "$control/$src"
@@ -547,7 +560,7 @@ jobs:
 
           path = Path(sys.argv[1])
           src = path.read_bytes()
-          if hashlib.sha256(src).hexdigest() != "19466424d38455db846d5a45438302ad1f1df4a0087529dc4cba9b621bea4ed7":
+          if hashlib.sha256(src).hexdigest() != "3d917842f143b78a17c71bfe7d3a7fdfebb94b7f4db98cf2c2f2589ad623b735":
               raise SystemExit("unexpected zero-floor source")
           # Only the borrowed floor. Owned zero, ordinary, and recovery stay untouched.
           src = src.replace(b"        self.admit(0, MemoryClass::Ordinary)?;", b"""        let admission_limit = self.0.limit - self.0.recovery_reserve;
@@ -556,7 +569,7 @@ jobs:
                       return Err(MemoryLimitExceeded { requested: 0, used, admission_limit });
                   }""")
           src = src.replace(b"self.0.fetch_sub(0, Ordering::AcqRel);", b"let _ = self.0;")
-          if hashlib.sha256(src).hexdigest() != "ef20135e7e96b6032b7da587f3b05c63515d3a73e72821e2e84bb703f7ac17b5":
+          if hashlib.sha256(src).hexdigest() != "3af0e8a781ebd4875cdc47de3a2d41ac7c766e796dade7200ae9122699d8d3d1":
               raise SystemExit("unexpected zero-floor probe")
           path.write_bytes(src)
           PY
@@ -588,6 +601,10 @@ jobs:
                   if [[ "$RESERVE" == true || "$name" == candidate* ]]; then dispatch=reuse; fi
                   if [[ "${TIERED:-false}" == true && "$name" == candidate* ]]; then dispatch=tiered; fi
                   if [[ "${RUN_SAMPLING:-false}" == true && "$name" == candidate* ]]; then dispatch=run-sampling; fi
+                  if [[ "${POOL_HINT:-false}" == true ]]; then
+                    dispatch=run-sampling
+                    if [[ "$name" == candidate* ]]; then dispatch=pool-hint; fi
+                  fi
                 fi
                 arm=fast
                 set -- "$@" "--setenv=OASIS7_BENCH_DEBIT_RUN=$dispatch"
@@ -657,7 +674,22 @@ jobs:
             if [[ "$RUN_SAMPLING" == true ]]; then
               local observed
               observed=$(sed -n '/^run-sampling /p' "$log")
-              case "$name" in
+              local sample="$name"
+              if [[ "${POOL_HINT:-false}" == true ]]; then
+                local evidence runs
+                evidence=$(sed -n '/^pool-hint /p' "$log")
+                case "$name" in
+                  candidate)
+                    runs=$(sed -n 's/^request-width-hits=.* work-runs=//p' "$log")
+                    [[ "$runs" =~ ^[1-9][0-9]*$ ]]
+                    [[ "$evidence" =~ ^pool-hint\ groups=$runs\ changes=[0-9]+\ plain=(true|false)$ ]]
+                    ;;
+                  candidate1|candidate2) test "$evidence" = "pool-hint groups=0 changes=0 plain=true" ;;
+                  base|base1|base2) test -z "$evidence"; sample="candidate${name#base}" ;;
+                  *) exit 1 ;;
+                esac
+              fi
+              case "$sample" in
                 candidate) [[ "$observed" =~ ^run-sampling\ traced=true\ plain=(true|false)$ ]] ;;
                 candidate1|candidate2) test "$observed" = "run-sampling traced=false plain=true" ;;
                 base|base1|base2) test -z "$observed" ;;
@@ -1101,6 +1133,10 @@ jobs:
           reserve_labels = ("reuse","tiered") if tiered else ("split","paired")
           if run_sampling:
               reserve_labels = ("reuse","run_sampling")
+          pool_hint = os.environ.get("POOL_HINT") == "true"
+          if pool_hint:
+              require(run_sampling, "pool hint comparison")
+              reserve_labels = ("run_sampling","pool_hint")
           reserve_runs = tuple(zip(reserve_labels, ("base","measurements"), strict=True))
 
           def check_frames(h, candidate, key):
@@ -1628,6 +1664,8 @@ jobs:
                       label = "All runs vs runs of four or more debits reusing the floor, paired admission on both sides"
                   if run_sampling:
                       label = "Per-debit vs per-run capture detection with paired admission and floor reuse"
+                  if pool_hint:
+                      label = "Fresh load vs previous counter as CAS operand, verified zero-byte admissions on both sides"
                   if bound:
                       label = "Full vs source reference, pinned AOT. Logical request bytes stay fixed. See transport.json for file and source bytes"
                   print(f"### {label}, untraced ABBA (diagnostic only)", file=output)

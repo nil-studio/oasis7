@@ -46,6 +46,9 @@ default = ["wasmtime"]
 wasmtime = ["oasis7_runtime/wasmtime"]
 test_tier_full = ["oasis7_runtime/test_tier_full"]
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(oasis7_ecs_packaged)'] }
+
 [package.metadata.ci]
 schema_version = 1
 ring = "L2"

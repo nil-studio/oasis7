@@ -196,28 +196,12 @@ impl TransferTracker {
 
     pub fn refresh_lifecycle_by_time(&mut self, now_ms: i64) {
         for item in self.by_action_id.values_mut() {
-            match item.status {
-                TransferLifecycleStatus::Accepted => {
-                    if now_ms.saturating_sub(item.submitted_at_unix_ms) >= TRANSFER_TIMEOUT_MS {
-                        item.status = TransferLifecycleStatus::Timeout;
-                        item.updated_at_unix_ms = now_ms;
-                    } else if now_ms.saturating_sub(item.submitted_at_unix_ms)
-                        >= TRANSFER_PENDING_AFTER_MS
-                    {
-                        item.status = TransferLifecycleStatus::Pending;
-                        item.updated_at_unix_ms = now_ms;
-                    }
-                }
-                TransferLifecycleStatus::Pending => {
-                    if now_ms.saturating_sub(item.submitted_at_unix_ms) >= TRANSFER_TIMEOUT_MS {
-                        item.status = TransferLifecycleStatus::Timeout;
-                        item.updated_at_unix_ms = now_ms;
-                    }
-                }
-                TransferLifecycleStatus::Confirmed
-                | TransferLifecycleStatus::Failed
-                | TransferLifecycleStatus::Timeout => {}
-            }
+            advance_transfer_lifecycle_status(
+                &mut item.status,
+                item.submitted_at_unix_ms,
+                &mut item.updated_at_unix_ms,
+                now_ms,
+            );
         }
     }
 
@@ -478,5 +462,33 @@ pub fn summarize_transfer_latency_samples(
         max_latency_ms: samples.last().copied(),
         p50_latency_ms: percentile(50),
         p95_latency_ms: percentile(95),
+    }
+}
+
+pub(crate) fn advance_transfer_lifecycle_status(
+    status: &mut TransferLifecycleStatus,
+    submitted_at_unix_ms: i64,
+    updated_at_unix_ms: &mut i64,
+    now_ms: i64,
+) {
+    let elapsed_ms = now_ms.saturating_sub(submitted_at_unix_ms);
+    match status {
+        TransferLifecycleStatus::Accepted if elapsed_ms >= TRANSFER_TIMEOUT_MS => {
+            *status = TransferLifecycleStatus::Timeout;
+            *updated_at_unix_ms = now_ms;
+        }
+        TransferLifecycleStatus::Accepted if elapsed_ms >= TRANSFER_PENDING_AFTER_MS => {
+            *status = TransferLifecycleStatus::Pending;
+            *updated_at_unix_ms = now_ms;
+        }
+        TransferLifecycleStatus::Pending if elapsed_ms >= TRANSFER_TIMEOUT_MS => {
+            *status = TransferLifecycleStatus::Timeout;
+            *updated_at_unix_ms = now_ms;
+        }
+        TransferLifecycleStatus::Accepted
+        | TransferLifecycleStatus::Pending
+        | TransferLifecycleStatus::Confirmed
+        | TransferLifecycleStatus::Failed
+        | TransferLifecycleStatus::Timeout => {}
     }
 }

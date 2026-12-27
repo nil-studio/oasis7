@@ -1,0 +1,66 @@
+// Worker-only primitives. No request headers, endpoint URLs, or keys cross a binding.
+const encode = text => new TextEncoder().encode(text);
+const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+function bytes(value) {
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) throw Error('invalid material');
+  return Uint8Array.from(value.match(/../g), h => parseInt(h, 16));
+}
+function key(secret, usage) {
+  return crypto.subtle.importKey('raw', bytes(secret), {name:'HMAC', hash:'SHA-256'}, false, [usage]);
+}
+export async function directoryKeyFingerprint(secret) {
+  return hex(await crypto.subtle.digest('SHA-256', bytes(secret)));
+}
+export async function signDirectory(secret, domain, body) {
+  const tag = await crypto.subtle.sign('HMAC', await key(secret, 'sign'), encode(domain + '\n' + body));
+  return hex(tag) + '\n' + body;
+}
+export async function openDirectory(secret, domain, wire) {
+  if (wire[64] !== '\n') throw Error('invalid envelope');
+  const body = wire.slice(65);
+  const valid = await crypto.subtle.verify('HMAC', await key(secret, 'verify'),
+    bytes(wire.slice(0,64)), encode(domain + '\n' + body));
+  if (!valid) throw Error('invalid envelope');
+  return body;
+}
+export async function readDirectory(env, binding, wire) {
+  let timer;
+  try {
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error('unavailable')), 5000);
+    });
+    const reply = await Promise.race([env[binding].readDirectory(wire), deadline]);
+    if (typeof reply !== 'string' || reply.length > 131072) throw Error('unavailable');
+    return reply;
+  } finally { clearTimeout(timer); }
+}
+
+// Each gateway/target actor owns a single revision fence. Version and replay writes
+// are synchronous with respect to its other requests. Never evict a live receipt.
+export function checkDirectoryFence(state, actor, env, revision, digest, nonce, expires, now) {
+  const ns = env.DEV_TEST_ACCOUNTS;
+  if (!state.id.equals(ns.idFromName(actor))) throw Error('wrong actor');
+  const db = state.storage.sql;
+  state.storage.transactionSync(() => {
+    const first = !db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='directory_fence'").toArray().length;
+    if (first) {
+      if (revision !== '1') throw Error('missing history');
+      db.exec("CREATE TABLE directory_fence (id INTEGER PRIMARY KEY, revision TEXT NOT NULL, digest TEXT NOT NULL)");
+      db.exec("CREATE TABLE directory_reads (id TEXT PRIMARY KEY, expiry INTEGER NOT NULL)");
+      db.exec("INSERT INTO directory_fence VALUES (1, ?, ?)", revision, digest);
+    }
+    const row = db.exec("SELECT revision, digest FROM directory_fence WHERE id=1").one();
+    if (!/^[1-9][0-9]{0,19}$/.test(row.revision) || !/^[0-9a-f]{64}$/.test(row.digest)
+      || BigInt(row.revision) > BigInt(revision)
+      || (row.revision === revision && row.digest !== digest)) throw Error('version conflict');
+    if (row.revision !== revision) {
+      db.exec("UPDATE directory_fence SET revision=?, digest=? WHERE id=1", revision, digest);
+    }
+    if (nonce) {
+      db.exec("DELETE FROM directory_reads WHERE expiry <= ?", now);
+      if (expires <= now || db.exec("SELECT COUNT(*) AS n FROM directory_reads").one().n >= 512)
+        throw Error('unavailable');
+      db.exec("INSERT INTO directory_reads VALUES (?, ?)", nonce, expires);
+    }
+  });
+}

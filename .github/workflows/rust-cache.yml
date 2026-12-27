@@ -214,6 +214,7 @@ jobs:
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          /usr/bin/python3 -I scripts/ci-release-web-image.py --verify-compile-abi rust-build
       - name: Configure mold for Linux host linking
         uses: ./.github/actions/setup-linux-mold
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -223,7 +224,7 @@ jobs:
         id: cache-idempotency
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-build-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
       - name: Stabilize Rust cache toolchains
         if: steps.cache-idempotency.outputs.skip != 'true'
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
@@ -240,7 +241,7 @@ jobs:
           OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-rust-build-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+          shared-key: ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github
@@ -252,8 +253,8 @@ jobs:
           env -u RUSTC_WRAPPER cargo test --locked -p pixel_world_bridge --lib --no-run
           env -u RUSTC_WRAPPER cargo check --locked -p pixel_world_bridge --target wasm32-unknown-unknown
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_game_client --lib
-          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_records --lib
-          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_records --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_owned_graph -p oasis7_world_state_records --lib
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_owned_graph -p oasis7_world_state_records --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --features test_tier_full --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_incremental -p oasis7_world_incremental_core -p oasis7_world_incremental_runtime --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_incremental -p oasis7_world_incremental_core -p oasis7_world_incremental_runtime --tests
@@ -285,7 +286,7 @@ jobs:
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core -p oasis7_net_core --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core -p oasis7_net_core --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core --target wasm32-unknown-unknown --lib
-          env -u RUSTC_WRAPPER cargo check --locked --target wasm32-unknown-unknown --lib -p oasis7_agent_harness -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_records -p oasis7_viewer_codec -p oasis7_viewer_runtime -p oasis7_world_incremental -p oasis7_world_incremental_core -p oasis7_world_incremental_runtime -p oasis7_net_core
+          env -u RUSTC_WRAPPER cargo check --locked --target wasm32-unknown-unknown --lib -p oasis7_agent_harness -p oasis7_world_state -p oasis7_world_state_effects -p oasis7_world_state_owned_graph -p oasis7_world_state_records -p oasis7_viewer_codec -p oasis7_viewer_runtime -p oasis7_world_incremental -p oasis7_world_incremental_core -p oasis7_world_incremental_runtime -p oasis7_net_core
 
   rust-image-component-cache:
     cache-mode: write
@@ -307,25 +308,25 @@ jobs:
           - profile: native
             family: rust-image-components
             image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
-            namespace: ci-rust-build-components-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+            namespace: ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
             options: ''
             mold-dir: ''
           - profile: net
             family: rust-image-net
             image: ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:89efcdde2602461c01aa48a2b9043fe2caf42b8a4c8233beef8aaa4bd55ee1ae
-            namespace: ci-rust-wasm-build-89efcdde2602461c01aa48a2b9043fe2caf42b8a4c8233beef8aaa4bd55ee1ae
+            namespace: ci-rust-wasm-build-7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163
             options: --user 1001:1001
             mold-dir: oasis7-net-mold
           - profile: support
             family: rust-image-support
             image: ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e
-            namespace: ci-rust-package-runtime-48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e
+            namespace: ci-rust-package-runtime-e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa
             options: ''
             mold-dir: ''
           - profile: viewer
             family: rust-image-viewer
             image: ghcr.io/nil-studio/oasis7/ci-rust-viewer@sha256:ab5aea13d7826812d51effa260df85bffaae9c57643b128067167f991aa72f55
-            namespace: ci-rust-viewer-ab5aea13d7826812d51effa260df85bffaae9c57643b128067167f991aa72f55
+            namespace: ci-rust-viewer-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64
             options: --user 1001:1001 --init
             mold-dir: oasis7-viewer-mold
     runs-on: ubuntu-24.04
@@ -347,11 +348,21 @@ jobs:
       - name: Trust the checked-out workspace path in the job container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify current main cache source
+        env:
+          IMAGE_CACHE_PROFILE: ${{ matrix.profile }}
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          case "$IMAGE_CACHE_PROFILE" in
+            native) abi_target=rust-build ;;
+            net) abi_target=rust-wasm-build ;;
+            support) abi_target=rust-package-runtime ;;
+            viewer) abi_target=rust-viewer ;;
+            *) echo "unknown image cache profile: $IMAGE_CACHE_PROFILE" >&2; exit 2 ;;
+          esac
+          /usr/bin/python3 -I scripts/ci-release-web-image.py --verify-compile-abi "$abi_target"
       - name: Configure mold for Linux host linking
         uses: ./.github/actions/setup-linux-mold
         with:

@@ -3,10 +3,10 @@ use std::net::TcpStream;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use crate::explorer_p0_api::explorer_p0_api_support::{self, build_tx_hash, paginate_iter};
 use crate::oasis7_node::NodeRuntime;
 use crate::oasis7_runtime::{EconomicContractState, EconomicContractStatus};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 const EXPLORER_ADDRESS_PATH: &str = "/v1/chain/explorer/address";
 const EXPLORER_CONTRACTS_PATH: &str = "/v1/chain/explorer/contracts";
@@ -389,7 +389,8 @@ fn handle_explorer_address(
         return Ok(true);
     }
 
-    let (cursor, total, next_cursor, page_items) = paginate(tx_items, limit, cursor);
+    let (cursor, total, next_cursor, page_items) =
+        paginate_iter(tx_items.into_iter(), limit, cursor);
     let balance = balance.unwrap_or_default();
     let response = ExplorerAddressResponse {
         ok: true,
@@ -466,7 +467,7 @@ fn handle_explorer_contracts(
         .collect::<Vec<ExplorerContractListItem>>();
     items.sort_by(|left, right| left.contract_id.cmp(&right.contract_id));
 
-    let (cursor, total, next_cursor, page_items) = paginate(items, limit, cursor);
+    let (cursor, total, next_cursor, page_items) = paginate_iter(items.into_iter(), limit, cursor);
     let response = ExplorerContractsResponse {
         ok: true,
         observed_at_unix_ms: super::super::now_unix_ms(),
@@ -687,7 +688,8 @@ fn handle_explorer_assets(
             .then_with(|| left.account_id.cmp(&right.account_id))
     });
 
-    let (cursor, total, next_cursor, page_items) = paginate(holders, limit, cursor);
+    let (cursor, total, next_cursor, page_items) =
+        paginate_iter(holders.into_iter(), limit, cursor);
     let supply = world.main_token_supply();
     let config = world.main_token_config();
     let response = ExplorerAssetsResponse {
@@ -808,7 +810,8 @@ fn handle_explorer_mempool(
         .map(record_to_tx_item)
         .collect::<Vec<ExplorerTransferTxItem>>();
 
-    let (cursor, total, next_cursor, page_items) = paginate(filtered, limit, cursor);
+    let (cursor, total, next_cursor, page_items) =
+        paginate_iter(filtered.into_iter(), limit, cursor);
     let response = ExplorerMempoolResponse {
         ok: true,
         observed_at_unix_ms: super::super::now_unix_ms(),
@@ -828,20 +831,13 @@ fn handle_explorer_mempool(
 }
 
 fn parse_page_params(params: &BTreeMap<String, String>) -> Result<(usize, usize), String> {
-    let limit = params
-        .get("limit")
-        .and_then(|raw| raw.parse::<usize>().ok())
-        .map(|value| value.clamp(1, super::MAX_HISTORY_LIMIT))
-        .unwrap_or(super::DEFAULT_HISTORY_LIMIT);
-
-    let cursor = match params.get("cursor") {
-        Some(raw) => raw
-            .parse::<usize>()
-            .map_err(|_| "query parameter cursor must be a non-negative integer".to_string())?,
-        None => 0,
-    };
-
-    Ok((limit, cursor))
+    explorer_p0_api_support::parse_page_params(
+        params,
+        super::DEFAULT_HISTORY_LIMIT,
+        super::MAX_HISTORY_LIMIT,
+        false,
+        "query parameter cursor must be a non-negative integer",
+    )
 }
 
 fn parse_mempool_status_filter(raw: &str) -> Option<MempoolStatusFilter> {
@@ -904,47 +900,6 @@ fn contract_to_list_item(contract: &EconomicContractState) -> ExplorerContractLi
             contract.settlement_amount
         ),
     }
-}
-
-fn paginate<T>(
-    items: Vec<T>,
-    limit: usize,
-    cursor: usize,
-) -> (usize, usize, Option<usize>, Vec<T>) {
-    let total = items.len();
-    let bounded_cursor = cursor.min(total);
-    let mut iter = items.into_iter().skip(bounded_cursor);
-    let mut page = Vec::new();
-    for _ in 0..limit {
-        let Some(item) = iter.next() else {
-            break;
-        };
-        page.push(item);
-    }
-    let next_cursor = if bounded_cursor + page.len() < total {
-        Some(bounded_cursor + page.len())
-    } else {
-        None
-    };
-    (bounded_cursor, total, next_cursor, page)
-}
-
-fn build_tx_hash(
-    action_id: u64,
-    from_account_id: &str,
-    to_account_id: &str,
-    amount: super::MainTokenWireAmount,
-    nonce: u64,
-) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(action_id.to_be_bytes());
-    hasher.update(from_account_id.as_bytes());
-    hasher.update([0]);
-    hasher.update(to_account_id.as_bytes());
-    hasher.update([0]);
-    hasher.update(amount.to_be_bytes());
-    hasher.update(nonce.to_be_bytes());
-    format!("0x{}", hex::encode(hasher.finalize()))
 }
 
 impl MempoolStatusFilter {

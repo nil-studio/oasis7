@@ -193,7 +193,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ${{ job.container.id && 'ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616' || 'ci-shared-native-trusted-v4' }}
+          shared-key: ${{ job.container.id && 'ci-ordinary-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e' || 'ci-shared-native-trusted-v4' }}
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github
@@ -539,6 +539,7 @@ jobs:
           rustup target list --toolchain "$OASIS7_WASM_TOOLCHAIN" --installed | grep -Fx "$OASIS7_WASM_TARGET"
           pkg-config --exists wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
           zstd --version
+          /usr/bin/python3 -I scripts/ci-release-web-image.py --verify-compile-abi rust-ordinary-builder
           cat > "$RUNNER_TEMP/ordinary-image-cwd.bash" <<'ORDINARY_CWD'
           export ORDINARY_ARTIFACT_CHECKOUT=/home/runner/work/oasis7/oasis7
           cd -- "$ORDINARY_ARTIFACT_CHECKOUT" || exit 1
@@ -588,7 +589,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         with:
           lookup-only: ${{ github.job == 'ordinary-dependency-warmup' }}
-          shared-key: ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616
+          shared-key: ci-ordinary-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github
@@ -963,7 +964,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616
+          shared-key: ci-ordinary-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github

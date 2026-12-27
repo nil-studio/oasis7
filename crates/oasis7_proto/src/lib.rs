@@ -37,6 +37,9 @@ pub mod memory_budget;
 #[cfg(test)]
 mod cbor_compatibility_tests;
 
+#[cfg(test)]
+mod reader_qualification_tests;
+
 pub mod cbor_decode_preflight;
 
 pub mod orthogonal_intent;

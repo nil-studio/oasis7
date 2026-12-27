@@ -702,7 +702,7 @@ jobs:
               'oasis7_simulator', 'oasis7_wasm_executor', 'oasis7_wasm_materializer',
               'oasis7_wasm_orchestrator',
               'oasis7_wasm_router', 'oasis7_wasm_store', 'oasis7_world_incremental', 'oasis7_world_incremental_core', 'oasis7_world_incremental_runtime',
-              'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob', 'oasis7_world_state', 'oasis7_world_state_control', 'oasis7_world_state_effects', 'oasis7_world_state_records',
+              'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob', 'oasis7_world_state', 'oasis7_world_state_control', 'oasis7_world_state_effects', 'oasis7_world_state_owned_graph', 'oasis7_world_state_records',
           }
           def client_path_relevant(path):
               return (
@@ -1206,7 +1206,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_build@@
+          shared-key: ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -1736,7 +1736,8 @@ jobs:
                   else:
                       raise SystemExit('candidate Formal image must not access the Docker daemon')
           PY_SOCKET
-          printf 'RUST_FORMAL_BUILD_IMAGE=%s\n' "$FORMAL_CANDIDATE_IMAGE" >> "$GITHUB_ENV"
+          printf 'OASIS7_FORMAL_BUILD_IMAGE=%s\n' "$FORMAL_CANDIDATE_IMAGE" >> "$GITHUB_ENV"
+          printf 'RUST_FORMAL_COMPILE_ABI=sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e\n' >> "$GITHUB_ENV"
       - *linux-mold-tools-checkout
       - &formal-endpoint-configure-linux-mold
         name: Configure mold for Linux host linking
@@ -1797,7 +1798,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
           save-if: false
-          shared-key: ci-formal-endpoint-deps-image-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_build@@
+          shared-key: ci-formal-endpoint-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
           cache-on-failure: false
@@ -1920,7 +1921,8 @@ jobs:
       run:
         shell: bash
     env:
-      RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image
+      OASIS7_FORMAL_BUILD_IMAGE: *formal-trusted-image
+      RUST_FORMAL_COMPILE_ABI: sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
       CARGO_PROFILE_DEV_OPT_LEVEL: "0"
       CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "true"
       CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "true"
@@ -1960,7 +1962,7 @@ jobs:
           persist-credentials: false
       - &formal-verify-image
         name: Verify the trusted Formal image and workspace
-        if: env.RUST_FORMAL_BUILD_IMAGE != '' && env.FORMAL_CANDIDATE_IMAGE == ''
+        if: env.OASIS7_FORMAL_BUILD_IMAGE != '' && env.FORMAL_CANDIDATE_IMAGE == ''
         env:
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
@@ -1996,6 +1998,7 @@ jobs:
           rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
           rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
           pkg-config --modversion wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+          /usr/bin/python3 -I scripts/ci-release-web-image.py --verify-compile-abi rust-build
       - *formal-endpoint-download-selection-artifact
       - *formal-endpoint-download-authority-artifact
       - *formal-endpoint-report-formal-endpoint-workspace-cache-capacity
@@ -2016,7 +2019,7 @@ jobs:
         env:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
-          shared-key: ci-formal-endpoint-deps-image-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_build@@
+          shared-key: ci-formal-endpoint-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           cache-provider: github
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
@@ -2038,7 +2041,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-formal-endpoint-deps-image-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_build@@
+          shared-key: ci-formal-endpoint-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           cache-provider: github
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
@@ -2217,7 +2220,7 @@ jobs:
       run:
         shell: bash
     env:
-      RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image
+      OASIS7_FORMAL_BUILD_IMAGE: *formal-trusted-image
     steps: *formal-merge-steps
 
   cache-maintenance:
@@ -2470,7 +2473,7 @@ jobs:
              matrix.partition == 'native-2' || matrix.partition == 'native-3'))
         with:
           save-if: false
-          shared-key: ${{ job.container.id && 'ci-ordinary-image-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_ordinary_builder@@' || 'ci-shared-native-trusted-v4' }}
+          shared-key: ${{ job.container.id && 'ci-ordinary-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e' || 'ci-shared-native-trusted-v4' }}
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github
@@ -2616,7 +2619,7 @@ jobs:
       run:
         shell: bash
     env:
-      RUST_FORMAL_BUILD_IMAGE: ${{ needs.formal-test-build-trusted.result == 'success' && '@@OASIS7_CI:IMAGE:ci_rust_build@@' || '' }}
+      OASIS7_FORMAL_BUILD_IMAGE: ${{ needs.formal-test-build-trusted.result == 'success' && '@@OASIS7_CI:IMAGE:ci_rust_build@@' || '' }}
       FORMAL_CANDIDATE_IMAGE: ${{ needs.formal-test-build.result == 'success' && '@@OASIS7_CI:IMAGE:ci_rust_build@@' || '' }}
     steps:
       - name: Verify candidate Formal container isolation
@@ -2646,14 +2649,15 @@ jobs:
                   else:
                       raise SystemExit('candidate Formal image must not access the Docker daemon')
           PY_SOCKET
-          printf 'RUST_FORMAL_BUILD_IMAGE=%s\n' "$FORMAL_CANDIDATE_IMAGE" >> "$GITHUB_ENV"
+          printf 'OASIS7_FORMAL_BUILD_IMAGE=%s\n' "$FORMAL_CANDIDATE_IMAGE" >> "$GITHUB_ENV"
+          printf 'RUST_FORMAL_COMPILE_ABI=sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e\n' >> "$GITHUB_ENV"
       - uses: @@OASIS7_CI:CHECKOUT_ACTION@@ # v7.0.1
         with:
           ref: ${{ needs.select.outputs.tested_sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify the trusted Formal image and workspace
-        if: env.RUST_FORMAL_BUILD_IMAGE != '' && env.FORMAL_CANDIDATE_IMAGE == ''
+        if: env.OASIS7_FORMAL_BUILD_IMAGE != '' && env.FORMAL_CANDIDATE_IMAGE == ''
         env:
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
@@ -2689,6 +2693,7 @@ jobs:
           rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
           rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
           pkg-config --modversion wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+          /usr/bin/python3 -I scripts/ci-release-web-image.py --verify-compile-abi rust-build
       - name: Verify the candidate Formal image and workspace
         if: env.FORMAL_CANDIDATE_IMAGE != ''
         env:
@@ -2732,7 +2737,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "${RUST_FORMAL_BUILD_IMAGE:-}"
+          test -n "${OASIS7_FORMAL_BUILD_IMAGE:-}"
           test "$USE_PREBUILT" = true
           export HOME=/tmp
           exec python3 scripts/ci-test-artifacts.py run --plan "$RUNNER_TEMP/selection.json" --formal-config "$RUNNER_TEMP/ci-authority/ci-formal-process-suites.json" --bundle "$RUNNER_TEMP/native-tests" --shard "$SHARD" --results output/formal-process/results.jsonl
@@ -2861,7 +2866,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-components-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_build@@
+          shared-key: ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -2974,7 +2979,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-components-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_build@@
+          shared-key: ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3052,7 +3057,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-wasm-build-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_wasm_build@@
+          shared-key: ci-rust-wasm-build-7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3212,7 +3217,7 @@ jobs:
            fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)
         with:
           save-if: false
-          shared-key: ${{ env.VIEWER_IMAGE_COMPATIBLE == 'true' && 'ci-rust-viewer-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_viewer@@' || 'release-packages-web-wasm-trusted-v3' }}
+          shared-key: ${{ env.VIEWER_IMAGE_COMPATIBLE == 'true' && 'ci-rust-viewer-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64' || 'release-packages-web-wasm-trusted-v3' }}
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST
           cache-on-failure: false
@@ -3503,7 +3508,7 @@ jobs:
         if: matrix.execution == 'image' || matrix.execution == 'image-action-seed' || matrix.execution == 'image-rest'
         with:
           save-if: false
-          shared-key: ci-rust-package-runtime-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_package_runtime@@
+          shared-key: ci-rust-package-runtime-e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3511,7 +3516,7 @@ jobs:
         if: matrix.execution == 'signer-image'
         with:
           save-if: false
-          shared-key: ci-rust-build-components-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_build@@
+          shared-key: ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3696,7 +3701,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_build@@
+          shared-key: ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false

@@ -331,8 +331,8 @@ fn runtime_gameplay_action_claim_enforces_actor_and_player_control_before_storin
     server
         .world
         .set_main_token_supply(crate::runtime::MainTokenSupplyState {
-            total_supply: 1_000,
-            circulating_supply: 1_000,
+            total_supply: 1_000_000_000_000,
+            circulating_supply: 1_000_000_000_000,
             ..crate::runtime::MainTokenSupplyState::default()
         });
     server
@@ -341,7 +341,12 @@ fn runtime_gameplay_action_claim_enforces_actor_and_player_control_before_storin
         .expect("set reputation");
     server
         .world
-        .set_main_token_account_balance_with_restricted(claimer_agent_id.as_str(), 0, 0, 650)
+        .set_main_token_account_balance_with_restricted(
+            claimer_agent_id.as_str(),
+            0,
+            0,
+            650 * 1_000_000_000,
+        )
         .expect("seed slot-1 claim balance");
     for target in ["agent-claim-target", "agent-claim-bound-other"] {
         server

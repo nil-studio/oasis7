@@ -160,12 +160,9 @@ def rust_image_cache_namespace(name, job):
     assert image, f'Rust cache readers require the pinned {target} image'
     assert '          save-if: false\n' in job, 'Rust image consumers may only read cache'
     prefix = 'ci-rust-build-components-' if name in ('node', 'consensus', 'distfs') else f'ci-{target}-'
-    allowed_hexes = {image.group(1)} | ({_RUST_TARGET_COMPILE_ABIS[target]} if target in _RUST_TARGET_COMPILE_ABIS else set())
-    for h in allowed_hexes:
-        candidate_ns = prefix + h
-        if f'shared-key: {candidate_ns}\n' in job:
-            return candidate_ns
-    return prefix + image.group(1)
+    expected_ns = prefix + _RUST_TARGET_COMPILE_ABIS[target]
+    assert f'shared-key: {expected_ns}\n' in job, f'{name} must use ABI-decoupled shared-key {expected_ns}'
+    return expected_ns
 
 
 def selected_source_steps(name):
@@ -846,10 +843,62 @@ pathlib.Path(a.output).write_text(json.dumps(plan)); pathlib.Path(a.github_outpu
                                 result.stdout + result.stderr)
 
 
+    def test_ecs_bazel_production_graph(self):
+        # Exercise both production variants in ordinary workflow governance.
+        # Analysis of the actual Bazel toolchain belongs to the Linux build.
+        subprocess.run([sys.executable, '-B', 'scripts/governance/bazel/test_ecs.py'],
+                       cwd=ROOT, check=True, timeout=60)
+
+    def assert_cacheless_ecs_native(self, jobs):
+        # The trusted baseline executes this contract from main even when the
+        # candidate is the first consumer of the Bazel build graph.
+        self.assertNotIn('cache-maintenance', jobs)
+        for name, condition in (
+            ('native', "(github.ref != 'refs/heads/main' || github.workflow_sha != github.sha)"),
+            ('native-trusted', "github.ref == 'refs/heads/main' && github.workflow_sha == github.sha"),
+        ):
+            job = jobs[name]
+            self.assertEqual(re.findall(r'^    if: (.*)$', job, re.M),
+                             ["needs.plan.outputs.native == 'true' && " + condition])
+            self.assertEqual(re.findall(r'^    cache-mode: (.*)$', job, re.M), ['none'])
+            self.assertEqual(re.findall(r'^    permissions:\n(.*?)(?=^    [\w-]+:|\Z)', job, re.M | re.S),
+                             ['      contents: read\n      actions: read\n      packages: read\n'])
+            self.assertNotRegex(job, r'(?i)Swatinem/rust-cache|actions/cache|ci-ecs-cache|--cache-state|'
+                                     r'GH_TOKEN\s*:|ACTIONS_RUNTIME_TOKEN|--remote_cache|--remote_executor')
+            self.assertRegex(job, r'(?m)^ +python3 scripts/package-ecs\.py native --bazel "\$RUNNER_TEMP/bazel" ')
+
+    def test_cacheless_ecs_native_requires_both_read_only_roles(self):
+        def role(condition):
+            return ("    if: needs.plan.outputs.native == 'true' && " + condition +
+                    "\n    cache-mode: none\n    permissions:\n      contents: read\n"
+                    "      actions: read\n      packages: read\n    steps:\n"
+                    '      - run: |\n          python3 scripts/package-ecs.py native --bazel "$RUNNER_TEMP/bazel" --out out\n')
+        candidate = role("(github.ref != 'refs/heads/main' || github.workflow_sha != github.sha)")
+        trusted = role("github.ref == 'refs/heads/main' && github.workflow_sha == github.sha")
+        jobs = {'native': candidate, 'native-trusted': trusted}
+        self.assert_cacheless_ecs_native(jobs)
+        for name, original in jobs.items():
+            for invalid in (
+                original.replace('cache-mode: none', 'cache-mode: write'),
+                original.replace('actions: read', 'actions: write'),
+                original.replace('packages: read', 'packages: read\n\n      id-token: write'),
+                original.replace('packages: read', 'packages: read\n    # note\n      contents: write'),
+                original.replace(' --bazel ', ' --other '),
+                original + '      - uses: actions/cache/save@v4\n',
+                original + '      - uses: Swatinem/rust-cache@v2\n',
+                original + '        GH_TOKEN : secret\n',
+                trusted if name == 'native' else candidate,
+            ):
+                with self.subTest(name=name, invalid=invalid), self.assertRaises(AssertionError):
+                    self.assert_cacheless_ecs_native({**jobs, name: invalid})
+
     def test_dependency_save_requires_success_and_current_trusted_source(self):
         ecs_jobs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
         _, shared_writer = self.shared_cache_workflow()
         targets = [('native', ecs_jobs['native']), ('native-trusted', ecs_jobs['native-trusted'])]
+        if any('    cache-mode: none\n' in job for _, job in targets):
+            self.assert_cacheless_ecs_native(ecs_jobs)
+            targets = []
         if shared_writer is not None: targets.insert(0, ('shared-native-cache', shared_writer))
         for name, job in targets:
             caches = [step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)

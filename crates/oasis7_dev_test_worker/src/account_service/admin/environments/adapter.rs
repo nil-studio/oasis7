@@ -1,0 +1,288 @@
+//! Internal DO adapter. Public ingress never forwards the private prefix.
+//! Service credentials are deployment secrets and are never part of the wire format.
+use super::{
+    AdminHttpContext, AdminTrust, Catalog, DirectoryLocale, DirectorySnapshot, INVALID, NOT_FOUND,
+    Page, ReadScope, UNAUTHORIZED, UNAVAILABLE, bounded, parse_bounded_json,
+};
+use crate::account_service::{
+    admin_http::{hdr, sec_resp, verified_signature},
+    config::key,
+    platform::{now, secret},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use wasm_bindgen::prelude::*;
+use worker::{Env, Method, Request, Response};
+
+mod target;
+
+const REQUEST: &str = "oasis7.accounts.directory.read.v1";
+const REPLY: &str = "oasis7.accounts.directory.result.v1";
+const GATEWAY: &str = "account-gateway-v1";
+const TARGET: &str = "account-service-v1";
+const RPC_URL: &str = "https://directory.invalid/_private/account-directory";
+type Outcome<T> = Result<T, &'static str>;
+
+#[wasm_bindgen(module = "/platform/environment_rpc.mjs")]
+extern "C" {
+    #[wasm_bindgen(catch, js_name = directoryKeyFingerprint)]
+    async fn fingerprint(secret: &str) -> Result<String, JsValue>;
+    #[wasm_bindgen(catch, js_name = signDirectory)]
+    async fn sign(secret: &str, domain: &str, body: &str) -> Result<String, JsValue>;
+    #[wasm_bindgen(catch, js_name = openDirectory)]
+    async fn open(secret: &str, domain: &str, wire: &str) -> Result<String, JsValue>;
+    #[wasm_bindgen(catch, js_name = readDirectory)]
+    async fn rpc(env: &JsValue, binding: &str, wire: &str) -> Result<String, JsValue>;
+    #[wasm_bindgen(catch, js_name = checkDirectoryFence)]
+    fn check_fence(
+        state: &JsValue,
+        actor: &str,
+        env: &JsValue,
+        revision: &str,
+        digest: &str,
+        nonce: &str,
+        expires: f64,
+        now: f64,
+    ) -> Result<(), JsValue>;
+}
+
+// With a fixed action and no user payload, authenticate the entire typed command.
+// Scope names the Access issuer, original subject, receiving environment and service.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Read {
+    gateway: String,
+    scope: ReadScope,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reply {
+    request: Read,
+    directory: DirectorySnapshot,
+}
+
+fn required(env: &Env, name: &str) -> Outcome<String> {
+    secret(env, name).filter(|s| !s.is_empty()).ok_or(INVALID)
+}
+
+async fn service_key(env: &Env, name: &str, pin: &str) -> Outcome<String> {
+    let material = required(env, name)?;
+    if !key(&material)
+        || material.bytes().all(|b| b == b'0')
+        || fingerprint(&material).await.map_err(|_| INVALID)? != pin
+    {
+        return Err(INVALID);
+    }
+    Ok(material)
+}
+
+struct Fence {
+    actor: &'static str,
+    revision: u64,
+    digest: String,
+}
+
+impl Fence {
+    fn new(actor: &'static str, revision: u64, fields: &[&str]) -> Outcome<Self> {
+        if revision == 0 {
+            return Err(INVALID);
+        }
+        let mut hash = blake3::Hasher::new();
+        for field in fields {
+            hash.update(&(field.len() as u64).to_le_bytes());
+            hash.update(field.as_bytes());
+        }
+        Ok(Self {
+            actor,
+            revision,
+            digest: hash.finalize().to_hex().to_string(),
+        })
+    }
+
+    fn guard(&self, raw: &JsValue, env: &Env, read: Option<&ReadScope>) -> Outcome<()> {
+        let (nonce, expires) = match read {
+            Some(scope) => (
+                u128::from_be_bytes(scope.request_id).to_string(),
+                scope.expires_at_unix,
+            ),
+            None => (String::new(), 0),
+        };
+        check_fence(
+            raw,
+            self.actor,
+            env,
+            &self.revision.to_string(),
+            &self.digest,
+            &nonce,
+            expires as f64,
+            now() as f64,
+        )
+        .map_err(|_| UNAVAILABLE)
+    }
+}
+
+struct Gateway {
+    catalog: Catalog,
+    trust: AdminTrust,
+    fence: Fence,
+}
+
+impl Gateway {
+    fn load(raw: &JsValue, env: &Env) -> Outcome<Self> {
+        let catalog_raw = required(env, "ACCOUNT_GATEWAY_CATALOG")?;
+        let trust_raw = required(env, "ACCOUNT_GATEWAY_TRUST")?;
+        let version = required(env, "ACCOUNT_GATEWAY_REVISION")?
+            .parse::<u64>()
+            .map_err(|_| INVALID)?;
+        let catalog = Catalog::load(catalog_raw.as_bytes(), version)?;
+        let trust: AdminTrust =
+            parse_bounded_json(trust_raw.as_bytes(), 16384).map_err(|_| INVALID)?;
+        let mut kids = BTreeSet::new();
+        if trust.credential_kek_secret.is_some()
+            || trust.principals.is_empty()
+            || trust.principals.len() > 16
+            || trust.public_jwks.is_empty()
+            || trust.public_jwks.len() > 8
+            || trust
+                .public_jwks
+                .iter()
+                .any(|j| !j.valid() || !kids.insert(j.kid()))
+            || trust.principals.iter().any(|p| {
+                p.email
+                    .as_ref()
+                    .is_some_and(|s| !bounded(s, 128) || !s.contains('@'))
+            })
+        {
+            return Err(INVALID);
+        }
+        // Pin the complete authorization revision even when one target is offline.
+        // The catalog carries unique service fingerprints, never their secret values.
+        let fence = Fence::new(GATEWAY, version, &[&catalog_raw, &trust_raw])?;
+        fence.guard(raw, env, None)?;
+        Ok(Self {
+            catalog,
+            trust,
+            fence,
+        })
+    }
+}
+
+async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<String> {
+    let url = req.url().map_err(|_| NOT_FOUND)?;
+    if req.method() != Method::Get || url.query().is_some() || url.fragment().is_some() {
+        return Err(NOT_FOUND);
+    }
+    let path = url
+        .path()
+        .strip_prefix("/_private/gateway")
+        .ok_or(NOT_FOUND)?;
+    let gateway = Gateway::load(raw, env)?;
+    let origin = hdr(req, "Origin")?;
+    let site = hdr(req, "Sec-Fetch-Site")?;
+    let token = hdr(req, "Cf-Access-Jwt-Assertion")?;
+    let email = hdr(req, "Cf-Access-Authenticated-User-Email")?;
+    let auth = hdr(req, "Authorization")?;
+    let locale = if hdr(req, "Accept-Language")?
+        .is_some_and(|lang| lang.to_ascii_lowercase().starts_with("zh"))
+    {
+        DirectoryLocale::Chinese
+    } else {
+        DirectoryLocale::English
+    };
+    let ctx = AdminHttpContext {
+        is_write: false,
+        url_origin: &url.origin().ascii_serialization(),
+        origin_header: origin.as_deref(),
+        sec_fetch_site: site.as_deref(),
+        access_jwt: token.as_deref(),
+        unverified_email_header: email.as_deref(),
+        authorization_header: auth.as_deref(),
+    };
+    let (kid, input, sig) = verified_signature(
+        Some(&gateway.trust),
+        ctx.access_jwt,
+        ctx.authorization_header,
+    )
+    .await
+    .ok_or(UNAUTHORIZED)?;
+    gateway.fence.guard(raw, env, None)?;
+    let page = gateway
+        .catalog
+        .get(&gateway.trust, &ctx, path, now(), |j, i, s| {
+            j.kid() == kid && i == input && s == sig
+        })?;
+    let selection = match page {
+        Page::Index(list) => return Ok(list.render(locale)),
+        Page::Detail(selection) => selection,
+    };
+    let nonce = crate::native::nonce()?;
+    let id =
+        u128::from_str_radix(nonce.get(..32).ok_or(UNAVAILABLE)?, 16).map_err(|_| UNAVAILABLE)?;
+    let pending = selection.begin(id.to_be_bytes(), now())?;
+    let (binding, scope) = pending.destination();
+    let material = service_key(
+        env,
+        &format!("{binding}_KEY"),
+        &pending.selection.env.service_key_sha256,
+    )
+    .await?;
+    if gateway.catalog.0.environments.iter().any(|other| {
+        other.binding != binding
+            && secret(env, &format!("{}_KEY", other.binding)).as_ref() == Some(&material)
+    }) {
+        return Err(INVALID);
+    }
+    let request = Read {
+        gateway: gateway.catalog.0.origin.clone(),
+        scope: scope.clone(),
+    };
+    let body = serde_json::to_string(&request).map_err(|_| UNAVAILABLE)?;
+    let wire = sign(&material, REQUEST, &body)
+        .await
+        .map_err(|_| UNAVAILABLE)?;
+    gateway.fence.guard(raw, env, None)?;
+    if now() >= scope.expires_at_unix {
+        return Err(UNAVAILABLE);
+    }
+    let result = rpc(env, binding, &wire).await.map_err(|_| UNAVAILABLE)?;
+    if result.len() > 131072 {
+        return Err(UNAVAILABLE);
+    }
+    let payload = open(&material, REPLY, &result)
+        .await
+        .map_err(|_| UNAVAILABLE)?;
+    let reply: Reply = parse_bounded_json(payload.as_bytes(), 131072).map_err(|_| UNAVAILABLE)?;
+    if reply.request.gateway != request.gateway || !reply.directory.valid_projection() {
+        return Err(UNAVAILABLE);
+    }
+    let current = Gateway::load(raw, env)?;
+    pending.finish(
+        &current.catalog,
+        &current.trust,
+        &reply.request.scope,
+        &reply.directory,
+        now(),
+        locale,
+    )
+}
+
+/// Only the isolated gateway stub or the named directory service can reach these DO paths.
+pub(crate) async fn private(raw: &JsValue, env: &Env, req: Request) -> worker::Result<Response> {
+    let url = req.url()?;
+    if url.as_str() == RPC_URL && req.method() == Method::Post {
+        return match target::read(raw, env, &req).await {
+            Ok(wire) => Response::ok(wire),
+            Err(_) => Response::error("unavailable", 503),
+        };
+    }
+    let (status, body) = match gateway(raw, env, &req).await {
+        Ok(html) => (200, html),
+        Err(UNAUTHORIZED) => (401, "unauthorized".into()),
+        Err("admin_forbidden" | "origin_denied") => (403, "forbidden".into()),
+        Err(NOT_FOUND) => (404, "not found".into()),
+        Err(_) => (503, "unavailable".into()),
+    };
+    sec_resp(Response::ok(body)?, status, true)
+        .map_err(|_| worker::Error::RustError("unavailable".into()))
+}

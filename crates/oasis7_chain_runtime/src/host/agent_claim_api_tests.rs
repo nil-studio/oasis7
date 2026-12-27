@@ -72,7 +72,7 @@ fn configure_claim_world() -> World {
         .set_agent_reputation_score("alice", 0)
         .expect("set reputation");
     world.set_main_token_supply(MainTokenSupplyState {
-        total_supply: 325,
+        total_supply: 325_000_000_000,
         circulating_supply: 0,
         ..MainTokenSupplyState::default()
     });
@@ -91,7 +91,7 @@ fn auto_funding_claim_world_dir() -> PathBuf {
     world
         .set_main_token_treasury_balance(
             oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
-            325,
+            325_000_000_000,
         )
         .expect("seed dedicated pool");
     world.step().expect("persist auto-funding world state root");
@@ -208,7 +208,7 @@ fn agent_claim_submit_handler_previews_slot_1_auto_funding() {
             .preview
             .as_ref()
             .and_then(|preview| preview.auto_issued_restricted_amount),
-        Some(325)
+        Some(325_000_000_000)
     );
     assert_eq!(
         response

@@ -125,7 +125,8 @@ fn first_construction_parts_borrow_optional_actions_and_text_lists() {
 fn bootstrap_is_exclusive_to_normal_generation() {
     let root = std::env::temp_dir().join(format!("o7-owned-bootstrap-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let path = root.join("crates/oasis7_world_state/src/typed_owned_graph/generated/mod.rs");
+    let path =
+        root.join("crates/oasis7_world_state_owned_graph/src/typed_owned_graph/generated/mod.rs");
     assert!(
         bootstrap(&root, true, false)
             .unwrap_err()
@@ -175,7 +176,8 @@ fn body_parts_cover_every_real_payload_and_do_not_invent_heapless_lifetimes() {
 #[test]
 fn exact_legacy_index_migration_restores_failure_but_never_a_new_index() {
     let root = std::env::temp_dir().join(format!("o7-owned-migration-{}", std::process::id()));
-    let directory = root.join("crates/oasis7_world_state/src/typed_owned_graph/generated");
+    let directory =
+        root.join("crates/oasis7_world_state_owned_graph/src/typed_owned_graph/generated");
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("mod.rs");
     let legacy = directory.join("parts.rs");
@@ -629,7 +631,7 @@ fn admission_freeze_actual_model_uses_the_public_state_outlet() {
         let model = load_model();
         assert_eq!(
             model.types["ModuleAdmissionFreeze"].0,
-            Path::new("crates/oasis7_world_state/src/state/module_admission_freeze.rs")
+            Path::new("crates/oasis7_world_state_owned_graph/src/state/module_admission_freeze.rs")
         );
         assert_eq!(
             model.name("ModuleAdmissionFreeze").unwrap(),

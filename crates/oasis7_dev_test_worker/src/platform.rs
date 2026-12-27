@@ -66,10 +66,19 @@ impl DurableObject for DevTestAccounts {
         }
     }
     async fn fetch(&self, request: Request) -> Result<Response> {
+        // Only internal stubs can call these routes. Gateway reads can overlap while
+        // waiting on distinct services. A target read shares the account actor's lock.
+        let url = request.url()?;
+        if url.path().starts_with("/_private/gateway/") {
+            return crate::account_service::private(&self.raw, &self.env, request).await;
+        }
         if self.busy.replace(true) {
             return Response::error("request_in_flight", 409);
         }
         let _busy = Busy(&self.busy);
+        if url.path() == "/_private/account-directory" {
+            return crate::account_service::private(&self.raw, &self.env, request).await;
+        }
         match self.handle(request).await {
             Ok(r) => Ok(r),
             Err(code) => {

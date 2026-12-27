@@ -192,12 +192,15 @@ class AdmissionTests(unittest.TestCase):
 
     def test_formal_image_dependency_writers_require_their_exact_role_source_and_namespace(self):
         self.run.update(event='schedule', path='.github/workflows/rust.yml')
+        image = admission.expected_published_image('rust-build')
+        abi = admission.expected_compile_abi_digest('rust-build')
         for component, other in (('debug', 'endpoint'), ('endpoint', 'debug')):
             family = f'formal-{component}-image'
             namespace, workflow, job = admission.FAMILIES[family]
-            image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.rsplit('-image-', 1)[1]
             environment = self.environment | {
-                'OASIS7_DEPENDENCY_CACHE_FAMILY': family, 'RUST_FORMAL_BUILD_IMAGE': image,
+                'OASIS7_DEPENDENCY_CACHE_FAMILY': family,
+                'OASIS7_FORMAL_BUILD_IMAGE': image,
+                'RUST_FORMAL_COMPILE_ABI': abi,
                 'GITHUB_JOB': job, 'GITHUB_EVENT_NAME': 'schedule',
                 'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/{workflow}@refs/heads/main',
                 'INPUT_SHARED-KEY': namespace, 'INPUT_CACHE-PROVIDER': 'github',
@@ -206,8 +209,10 @@ class AdmissionTests(unittest.TestCase):
             self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
             for override in ({'GITHUB_JOB': f'formal-{other}-build-trusted'},
                              {'INPUT_SHARED-KEY': f'ci-formal-{component}-deps-trusted-v1'},
-                             {'INPUT_SHARED-KEY': admission.FAMILIES[f'formal-{other}-image'][0]},
-                             {'RUST_FORMAL_BUILD_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')},
+                             {'INPUT_SHARED-KEY': f'ci-formal-{component}-deps-image-' + image.rsplit('@sha256:', 1)[1]},
+                             {'OASIS7_FORMAL_BUILD_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')},
+                             {'RUST_FORMAL_COMPILE_ABI': abi[:-1] + ('1' if abi.endswith('0') else '0')},
+                             {'RUST_FORMAL_BUILD_IMAGE': image},
                              {'INPUT_CACHE-PROVIDER': 'other'}, {'GITHUB_EVENT_NAME': 'push'},
                              {'GITHUB_WORKSPACE': str(self.root)}):
                 with self.subTest(component=component, override=override):
@@ -254,10 +259,10 @@ class AdmissionTests(unittest.TestCase):
             self.api,
         )['allowed'])
         images = {
-            'rust-image-components': 'ci-rust-build-components-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
-            'rust-image-net': 'ci-rust-wasm-build-89efcdde2602461c01aa48a2b9043fe2caf42b8a4c8233beef8aaa4bd55ee1ae',
-            'rust-image-support': 'ci-rust-package-runtime-48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e',
-            'rust-image-viewer': 'ci-rust-viewer-ab5aea13d7826812d51effa260df85bffaae9c57643b128067167f991aa72f55',
+            'rust-image-components': 'ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+            'rust-image-net': 'ci-rust-wasm-build-7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163',
+            'rust-image-support': 'ci-rust-package-runtime-e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa',
+            'rust-image-viewer': 'ci-rust-viewer-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64',
         }
         event = self.root / 'component-image-event.json'
         for family, namespace in images.items():
@@ -372,7 +377,7 @@ class AdmissionTests(unittest.TestCase):
 
     def test_component_image_writer_rejects_a_different_actual_checkout(self):
         family = 'rust-image-components'
-        namespace = 'ci-rust-build-components-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c'
+        namespace = admission.FAMILIES[family][0]
         environment = self.environment | {'OASIS7_DEPENDENCY_CACHE_FAMILY': family,
             'INPUT_SHARED-KEY': namespace, 'GITHUB_JOB': 'rust-image-component-cache'}
         self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
@@ -450,8 +455,7 @@ class AdmissionTests(unittest.TestCase):
 
     def test_ordinary_image_writer_requires_exact_source_job_image_and_mode(self):
         namespace, workflow, job = admission.FAMILIES['ordinary-image']
-        image = getattr(admission, 'ORDINARY_IMAGE_REPOSITORY',
-                        'ghcr.io/nil-studio/oasis7/ci-rust-build') + '@sha256:' + namespace.removeprefix('ci-ordinary-image-')
+        image = admission.expected_published_image('rust-ordinary-builder')
         environment = self.environment | {
             'OASIS7_DEPENDENCY_CACHE_FAMILY': 'ordinary-image',
             'GITHUB_JOB': job, 'GITHUB_WORKFLOW_REF': 'nil-studio/oasis7/' + workflow + '@refs/heads/main',
@@ -504,7 +508,8 @@ class AdmissionTests(unittest.TestCase):
                 self.assertFalse(admission.check_archive(self.archive, full_env, self.api)['allowed'])
                 self.api.list_caches.assert_not_called()
         formal_ns, _, formal_job = admission.FAMILIES['formal-debug-image']
-        formal_img = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + formal_ns.rsplit('-image-', 1)[1]
+        formal_img = admission.expected_published_image('rust-build')
+        formal_abi = admission.expected_compile_abi_digest('rust-build')
         formal_env = self.environment | {
             'OASIS7_DEPENDENCY_CACHE_FAMILY': 'formal-debug-image',
             'GITHUB_JOB': formal_job,
@@ -512,7 +517,8 @@ class AdmissionTests(unittest.TestCase):
             'GITHUB_EVENT_NAME': 'schedule',
             'INPUT_SHARED-KEY': formal_ns,
             'INPUT_CACHE-PROVIDER': 'github',
-            'RUST_FORMAL_BUILD_IMAGE': formal_img,
+            'OASIS7_FORMAL_BUILD_IMAGE': formal_img,
+            'RUST_FORMAL_COMPILE_ABI': formal_abi,
         }
         self.run['path'] = full_wf
         self.run['event'] = 'schedule'
@@ -1112,22 +1118,11 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
                     for resolved_fam, resolved_key in pairs:
                         if resolved_fam not in families:
                             raise AssertionError(f'{wf_name}:{job_name}: unknown admission family {resolved_fam!r}')
-                        expected_keys = {families[resolved_fam][0]}
-                        if resolved_fam == 'formal-endpoint-image':
-                            expected_keys.add(
-                                'ci-formal-endpoint-deps-image-'
-                                + admission.expected_compile_abi_digest('rust-build').removeprefix('sha256:')
-                            )
-                        elif resolved_fam == 'full-regression':
-                            expected_keys.add(
-                                'ci-rust-full-regression-'
-                                + admission.expected_compile_abi_digest('rust-full-regression').removeprefix('sha256:')
-                                + '-native-v1'
-                            )
-                        if resolved_key not in expected_keys:
+                        expected_key = families[resolved_fam][0]
+                        if resolved_key != expected_key:
                             raise AssertionError(
-                                f'{wf_name}:{job_name}: writer {resolved_fam!r} shared-key {resolved_key!r} not in '
-                                f'admission {sorted(expected_keys)!r}'
+                                f'{wf_name}:{job_name}: writer {resolved_fam!r} shared-key {resolved_key!r} != '
+                                f'admission {expected_key!r}'
                             )
                         writers_checked += 1
             if matched_occurrences != expected_occurrences:
@@ -1162,7 +1157,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         drifted_ordinary['_reusable-rust-ordinary-builds.yml'] = drifted_ordinary[
             '_reusable-rust-ordinary-builds.yml'
         ].replace(
-            'ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616',
+            'ci-ordinary-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
             'ci-ordinary-image-' + 'f' * 64,
         )
         with self.assertRaisesRegex(AssertionError, "writer 'ordinary-image' shared-key"):
@@ -1173,7 +1168,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         drifted_formal['_reusable-rust-formal-debug-builds.yml'] = drifted_formal[
             '_reusable-rust-formal-debug-builds.yml'
         ].replace(
-            'ci-formal-debug-deps-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
+            'ci-formal-debug-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
             'ci-formal-debug-deps-image-' + 'd' * 64,
         )
         with self.assertRaisesRegex(AssertionError, "writer 'formal-debug-image' shared-key"):
@@ -1217,7 +1212,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         # Negative #2d: ordinary-cache.yml bumps digest without admission update.
         drifted_producer = dict(workflow_texts)
         drifted_producer['ordinary-cache.yml'] = drifted_producer['ordinary-cache.yml'].replace(
-            'ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616',
+            'ci-ordinary-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
             'ci-ordinary-image-' + 'f' * 64,
         )
         with self.assertRaisesRegex(AssertionError, "writer 'ordinary-image' shared-key"):
@@ -1236,7 +1231,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
 class OrdinaryCacheWorkflowAdmissionTests(AdmissionTests):
     def test_ordinary_cache_workflow_admits_trusted_push_and_schedule_only(self):
         namespace, _, job = admission.FAMILIES['ordinary-image']
-        expected_image = admission.ORDINARY_IMAGE_REPOSITORY + '@sha256:' + namespace.removeprefix('ci-ordinary-image-')
+        expected_image = admission.expected_published_image('rust-ordinary-builder')
         wf_path = '.github/workflows/ordinary-cache.yml'
         base_env = self.environment | {
             'OASIS7_DEPENDENCY_CACHE_FAMILY': 'ordinary-image',

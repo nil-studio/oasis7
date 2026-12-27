@@ -799,7 +799,7 @@ fn protected_charge_run_matches_individual_admissions() {
             .flat_map(|at| [(0, at), (1, at), (2, at)])
             .chain((3..=11).map(|mode| (mode, 0)))
         {
-            let run = |reuse: bool| {
+            let run = |reuse: bool, hinted: bool| {
                 let pool = MemoryBudget::new(65536, 4096).unwrap();
                 let mut q = io();
                 let trace = RefCell::new(Vec::new());
@@ -855,7 +855,10 @@ fn protected_charge_run_matches_individual_admissions() {
                     }
                     log
                 };
-                let log = if reuse {
+                let mut hint = OrdinaryZeroHint::default();
+                let log = if hinted {
+                    exercise(&mut ctx.protected_work_run_with_hint(bound, Some(&mut hint)))
+                } else if reuse {
                     exercise(&mut ctx.protected_work_run(bound))
                 } else {
                     exercise(&mut |v, b| ctx.charge_protected_work(&bound, v, b))
@@ -873,9 +876,37 @@ fn protected_charge_run_matches_individual_admissions() {
                 assert_eq!(pool.used(), 0);
                 (outcome, trace.into_inner())
             };
-            assert_eq!(run(true), run(false), "mode {mode}, poll {at}");
+            let baseline = run(false, false);
+            assert_eq!(run(true, false), baseline, "mode {mode}, poll {at}");
+            assert_eq!(run(true, true), baseline, "hint mode {mode}, poll {at}");
         }
     }
+}
+
+#[test]
+fn protected_charge_pool_hint_rechecks_live_capacity_and_pool_identity() {
+    let large = MemoryBudget::new(64, 16).unwrap();
+    let small = MemoryBudget::new(16, 4).unwrap();
+    let mut hint = OrdinaryZeroHint::default();
+    assert_eq!(hint.observed_changes(), None);
+    drop(hint.borrow(&large).unwrap());
+    let held = large.reserve(48, MemoryClass::Ordinary).unwrap();
+    drop(hint.borrow(&large).unwrap());
+    assert_eq!(hint.observed_changes(), Some(1));
+    // A valid counter from another pool can be above this pool's limit.
+    drop(hint.borrow(&small).unwrap());
+    let pressure = large.reserve(1, MemoryClass::Recovery).unwrap();
+    assert_eq!(
+        hint.borrow(&large).unwrap_err(),
+        large.borrow_ordinary_zero().unwrap_err()
+    );
+    assert_eq!(hint.observed_changes(), Some(2));
+    drop(pressure);
+    drop(hint.borrow(&large).unwrap());
+    drop(held);
+    drop(hint.borrow(&large).unwrap());
+    assert_eq!(large.used(), 0);
+    assert_eq!(small.used(), 0);
 }
 
 #[test]

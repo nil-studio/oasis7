@@ -32,7 +32,7 @@ fn production_hardened_main_token_config_freezes_10b_supply() {
     assert_eq!(config.max_supply, None);
 }
 
-fn frozen_supply_genesis_sheet_fixture() -> Vec<MainTokenGenesisAllocationPlan> {
+pub(super) fn frozen_supply_genesis_sheet_fixture() -> Vec<MainTokenGenesisAllocationPlan> {
     vec![
         MainTokenGenesisAllocationPlan {
             bucket_id: "team_long_term_vesting".to_string(),
@@ -118,68 +118,69 @@ fn production_hardened_genesis_plan_matches_frozen_10b_sheet() {
         into_u128(FROZEN_MAIN_TOKEN_INITIAL_SUPPLY)
     );
     assert_eq!(world.main_token_supply().circulating_supply, 0);
+    const OC: u128 = 1_000_000_000;
     assert_eq!(
         world
             .main_token_genesis_bucket("team_long_term_vesting")
             .expect("team bucket")
             .allocated_amount,
-        2_000_000_000
+        2_000_000_000 * OC
     );
     assert_eq!(
         world
             .main_token_genesis_bucket("early_contributor_reward_reserve")
             .expect("reward bucket")
             .allocated_amount,
-        1_500_000_000
+        1_500_000_000 * OC
     );
     assert_eq!(
         world
             .main_token_genesis_bucket("node_service_genesis_custody")
             .expect("node service bucket")
             .allocated_amount,
-        2_000_000_000
+        2_000_000_000 * OC
     );
     assert_eq!(
         world
             .main_token_genesis_bucket("staking_genesis_custody")
             .expect("staking bucket")
             .allocated_amount,
-        1_500_000_000
+        1_500_000_000 * OC
     );
     assert_eq!(
         world
             .main_token_genesis_bucket("ecosystem_governance_reserve")
             .expect("ecosystem bucket")
             .allocated_amount,
-        1_500_000_000
+        1_500_000_000 * OC
     );
     assert_eq!(
         world
             .main_token_genesis_bucket("security_reserve_emergency")
             .expect("security bucket")
             .allocated_amount,
-        1_000_000_000
+        1_000_000_000 * OC
     );
     assert_eq!(
         world
             .main_token_genesis_bucket("foundation_ops_reserve")
             .expect("ops bucket")
             .allocated_amount,
-        500_000_000
+        500_000_000 * OC
     );
     assert_eq!(
         world
             .main_token_account_balance("protocol:team-core-vesting")
             .expect("team account")
             .vested_balance,
-        2_000_000_000
+        2_000_000_000 * OC
     );
     assert_eq!(
         world
             .main_token_account_balance("protocol:early-contributor-reward")
             .expect("reward account")
             .vested_balance,
-        1_500_000_000
+        1_500_000_000 * OC
     );
 }
 
@@ -936,15 +937,16 @@ fn direct_treasury_genesis_buckets_fund_day0_starter_oc_and_slot1_claim_with_zer
             .liquid_balance,
         0
     );
+    const OC: u128 = 1_000_000_000;
     assert_eq!(
         world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
-        1_000_000_000
+        1_000_000_000 * OC
     );
     assert_eq!(
         world.main_token_treasury_balance(
             MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
         ),
-        500_000_000
+        500_000_000 * OC
     );
 
     // Day-0 Starter OC claim succeeds directly from ecosystem_pool.
@@ -976,14 +978,14 @@ fn direct_treasury_genesis_buckets_fund_day0_starter_oc_and_slot1_claim_with_zer
         world.main_token_treasury_balance(
             MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
         ),
-        500_000_000 - 325
+        (500_000_000 - 325) * OC
     );
-    // Ecosystem pool paid 100_000_000 starter OC and received 50 activation treasury + 25 upkeep.
+    // Ecosystem pool paid 100_000_000 (0.1 OC) starter OC and received 50 OC activation treasury + 25 OC upkeep.
     assert_eq!(
         world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
-        900_000_075
+        1_000_000_000 * OC - 100_000_000 + 75 * OC
     );
-    assert_eq!(world.main_token_supply().total_burned, 50);
+    assert_eq!(world.main_token_supply().total_burned, 50 * OC);
     assert_eq!(world.main_token_supply().circulating_supply, 100_000_000);
 }
 

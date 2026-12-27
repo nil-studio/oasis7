@@ -128,7 +128,8 @@ jobs:
                   else:
                       raise SystemExit('candidate Formal image must not access the Docker daemon')
           PY_SOCKET
-          printf 'RUST_FORMAL_BUILD_IMAGE=%s\n' "$FORMAL_CANDIDATE_IMAGE" >> "$GITHUB_ENV"
+          printf 'OASIS7_FORMAL_BUILD_IMAGE=%s\n' "$FORMAL_CANDIDATE_IMAGE" >> "$GITHUB_ENV"
+          printf 'RUST_FORMAL_COMPILE_ABI=sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e\n' >> "$GITHUB_ENV"
       - name: Check out workflow linker setup
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -195,7 +196,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
           save-if: false
-          shared-key: ci-formal-debug-deps-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+          shared-key: ci-formal-debug-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
           cache-on-failure: false
@@ -442,7 +443,8 @@ jobs:
       run:
         shell: bash
     env:
-      RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image
+      OASIS7_FORMAL_BUILD_IMAGE: *formal-trusted-image
+      RUST_FORMAL_COMPILE_ABI: sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
       CARGO_PROFILE_DEV_OPT_LEVEL: "0"
       CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "true"
       CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "true"
@@ -472,7 +474,7 @@ jobs:
           persist-credentials: false
       - &formal-verify-image
         name: Verify the trusted Formal image and workspace
-        if: env.RUST_FORMAL_BUILD_IMAGE != '' && env.FORMAL_CANDIDATE_IMAGE == ''
+        if: env.OASIS7_FORMAL_BUILD_IMAGE != '' && env.FORMAL_CANDIDATE_IMAGE == ''
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           TESTED_SHA: ${{ inputs.tested_sha }}
@@ -508,6 +510,7 @@ jobs:
           rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
           rustup target list --installed --toolchain "$OASIS7_WASM_TOOLCHAIN" | grep -Fx "$OASIS7_WASM_TARGET"
           pkg-config --modversion wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+          /usr/bin/python3 -I scripts/ci-release-web-image.py --verify-compile-abi rust-build
       - *formal-debug-download-selection-artifact
       - *formal-debug-download-authority-artifact
       - *formal-debug-report-formal-debug-workspace-cache-capacity
@@ -528,7 +531,7 @@ jobs:
         env:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
-          shared-key: ci-formal-debug-deps-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+          shared-key: ci-formal-debug-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           cache-provider: github
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
@@ -550,7 +553,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-formal-debug-deps-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+          shared-key: ci-formal-debug-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           cache-provider: github
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS

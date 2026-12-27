@@ -1,5 +1,6 @@
 const PIXEL_WORLD_RUNTIME_CANVAS_ID = "pixel-world-embedded-runtime-canvas";
 const RETAINED_SLOT_KEY = "__OASIS7_RETAINED_PIXEL_WORLD_WEBGL_CANVAS__";
+const BOUND_SINGLETON_KEY = "__OASIS7_BOUND_PIXEL_WORLD_WEBGL_SINGLETON__";
 
 function slotHost() {
   return typeof window !== "undefined" && window ? window : globalThis;
@@ -13,22 +14,44 @@ function writeRetainedWebglCanvas(canvas) {
   slotHost()[RETAINED_SLOT_KEY] = canvas || null;
 }
 
-export function rememberBoundPixelWorldWebglCanvas(canvas, explicitBackend = null) {
-  if (!canvas || canvas.tagName !== "CANVAS" || canvas.__oasis7ContextLost) {
-    return;
+function readBoundSingletonWebglCanvas() {
+  return slotHost()[BOUND_SINGLETON_KEY] || null;
+}
+
+function writeBoundSingletonWebglCanvas(canvas) {
+  slotHost()[BOUND_SINGLETON_KEY] = canvas || null;
+}
+
+function isWebglBackendCanvas(canvas, explicitBackend = null) {
+  if (!canvas || canvas.tagName !== "CANVAS") {
+    return false;
   }
   const backend = explicitBackend || canvas.getAttribute?.("data-renderer-backend");
-  const isBoundWebgl = backend === "webgl2"
+  return backend === "webgl2"
     || (backend !== "canvas2d" && canvas.getAttribute?.("alt") === "Pixel World Embedded Runtime");
-  if (!isBoundWebgl) {
+}
+
+export function recordBoundPixelWorldWebglSingleton(canvas, explicitBackend = null) {
+  if (!isWebglBackendCanvas(canvas, explicitBackend)) {
     return;
   }
+  if (!readBoundSingletonWebglCanvas()) {
+    writeBoundSingletonWebglCanvas(canvas);
+  }
+}
+
+export function rememberBoundPixelWorldWebglCanvas(canvas, explicitBackend = null) {
+  if (!isWebglBackendCanvas(canvas, explicitBackend) || canvas.__oasis7ContextLost) {
+    return;
+  }
+  recordBoundPixelWorldWebglSingleton(canvas, explicitBackend);
   writeRetainedWebglCanvas(canvas);
 }
 
 export function invalidateBoundPixelWorldWebglCanvas(canvas) {
   if (canvas) {
     canvas.__oasis7ContextLost = true;
+    recordBoundPixelWorldWebglSingleton(canvas);
   }
   const retained = readRetainedWebglCanvas();
   if (!canvas || retained === canvas) {
@@ -37,12 +60,11 @@ export function invalidateBoundPixelWorldWebglCanvas(canvas) {
 }
 
 export function hasOtherBoundPixelWorldWebglCanvas(canvas) {
-  const retained = readRetainedWebglCanvas();
+  const singleton = readBoundSingletonWebglCanvas() || readRetainedWebglCanvas();
   return Boolean(
-    retained
-    && !retained.__oasis7ContextLost
+    singleton
     && canvas
-    && retained !== canvas,
+    && singleton !== canvas,
   );
 }
 
@@ -102,4 +124,5 @@ export function observePixelWorldStageCanvasSlot(container, getActiveCanvas, { o
 
 export function __resetRetainedPixelWorldCanvasForTest() {
   writeRetainedWebglCanvas(null);
+  writeBoundSingletonWebglCanvas(null);
 }

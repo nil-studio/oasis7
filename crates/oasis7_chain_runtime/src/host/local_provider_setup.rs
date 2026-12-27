@@ -431,10 +431,11 @@ mod tests {
             2,
             "funding must preserve baseline tick 2"
         );
-        assert_eq!(world.main_token_config().initial_supply, 325);
-        assert_eq!(world.main_token_supply().total_supply, 325);
-        assert_eq!(world.main_token_supply().circulating_supply, 325);
-        assert_eq!(world.main_token_liquid_balance("starter-agent-0"), 325);
+        const S325: u128 = 325_000_000_000;
+        assert_eq!(world.main_token_config().initial_supply, S325);
+        assert_eq!(world.main_token_supply().total_supply, S325);
+        assert_eq!(world.main_token_supply().circulating_supply, S325);
+        assert_eq!(world.main_token_liquid_balance("starter-agent-0"), S325);
         assert_eq!(
             world.main_token_last_claim_nonce("starter-agent-0"),
             Some(1)
@@ -453,11 +454,11 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(matches!(
             funding_events.as_slice(),
-            [DomainEvent::MainTokenGenesisInitialized { total_supply: 325, allocations },
+            [DomainEvent::MainTokenGenesisInitialized { total_supply: 325_000_000_000, allocations },
                 DomainEvent::MainTokenVestingClaimed {
                     bucket_id,
                     beneficiary,
-                    amount: 325,
+                    amount: 325_000_000_000,
                     nonce: 1,
                 }]
             if allocations.len() == 1
@@ -484,7 +485,7 @@ mod tests {
         world.submit_action(Action::TransferMainToken {
             from_account_id: "starter-agent-0".to_string(),
             to_account_id: "local-test-recipient".to_string(),
-            amount: 325,
+            amount: 325_000_000_000,
             nonce: 1,
             asset_id: Some("main_token".to_string()),
             memo: Some("w3-local-post-spend-restart".to_string()),
@@ -507,7 +508,7 @@ mod tests {
         assert_eq!(restarted.main_token_liquid_balance("starter-agent-0"), 0);
         assert_eq!(
             restarted.main_token_liquid_balance("local-test-recipient"),
-            325
+            325_000_000_000
         );
         let journal_len_after_spend = restarted.journal().events.len();
         ensure_local_test_provider_authority(&options, world_dir.as_path())
@@ -518,7 +519,7 @@ mod tests {
         assert_eq!(reused.main_token_liquid_balance("starter-agent-0"), 0);
         assert_eq!(
             reused.main_token_liquid_balance("local-test-recipient"),
-            325
+            325_000_000_000
         );
         let mut mismatched_options = options.clone();
         mismatched_options.local_test_provider_finality_block_hash =

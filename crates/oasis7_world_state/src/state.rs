@@ -7,13 +7,11 @@ use oasis7_agent_api::{
     world_action::{ModuleInstallTarget, ResourceKind},
     world_entity::ModuleVisualEntity,
 };
-use oasis7_wasm_abi::ModuleManifest;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::agent_cell::{AgentCell, AgentIntentV2};
 use super::error::WorldError;
-use super::events::ModuleProfileChanges;
 use super::events::{DomainEvent, IndustryStage, MaterialTransitPriority};
 use super::formal_retained_history::FormalRetainedHistoryRootV1;
 use super::gameplay_state::{
@@ -175,67 +173,7 @@ pub struct FactoryState {
     pub built_at: WorldTime,
 }
 
-/// In-flight factory construction tracked by job id.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct FactoryBuildJobState {
-    pub job_id: ActionId,
-    pub builder_agent_id: String,
-    pub site_id: String,
-    pub spec: FactoryModuleSpec,
-    #[serde(default = "default_world_material_ledger")]
-    pub consume_ledger: MaterialLedgerId,
-    pub ready_at: WorldTime,
-    /// Build event contract discriminator; zero is legacy replay only.
-    #[serde(default)]
-    pub contract_version: u8,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub site_authority_revision: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub site_location_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub location_anchor_revision: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub construction_power_obligation: Option<FactoryBuildPowerObligationV1>,
-}
-
-/// In-flight recipe execution tracked by job id.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RecipeJobState {
-    /// Present only for native industrial escrow commitments. Recovery must
-    /// retain this link even when the referenced graph authority is unavailable.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub industrial_root_ref: Option<oasis7_agent_api::world_action::IndustrialRefV1>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub emergency_power_world_binding: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub committed_recipe_origin: Option<crate::CommittedRecipeOrigin>,
-    pub job_id: ActionId,
-    pub requester_agent_id: String,
-    pub factory_id: String,
-    pub recipe_id: String,
-    pub accepted_batches: u32,
-    pub consume: Vec<MaterialStack>,
-    pub produce: Vec<MaterialStack>,
-    pub byproducts: Vec<MaterialStack>,
-    pub power_required: i64,
-    /// Electricity payer committed at recipe start.  Optional for snapshot
-    /// compatibility with pre-owner-power jobs; such legacy jobs are not
-    /// newly admitted but can still be inspected/replayed safely.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub power_owner_agent_id: Option<String>,
-    pub duration_ticks: u32,
-    #[serde(default = "default_world_material_ledger")]
-    pub consume_ledger: MaterialLedgerId,
-    #[serde(default = "default_world_material_ledger")]
-    pub output_ledger: MaterialLedgerId,
-    #[serde(default)]
-    pub bottleneck_tags: Vec<String>,
-    #[serde(default)]
-    pub logistics_route_ids: Vec<String>,
-    #[serde(default)]
-    pub logistics_path_ids: Vec<String>,
-    pub ready_at: WorldTime,
-}
+pub use oasis7_world_state_owned_graph::state::{FactoryBuildJobState, RecipeJobState};
 
 /// In-flight material transit tracked by job id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -363,136 +301,10 @@ pub struct ModuleArtifactBidState {
     pub bid_at: WorldTime,
 }
 
-/// Installed module instance tracked independently from global module_id activation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ModuleInstanceState {
-    pub instance_id: String,
-    pub module_id: String,
-    pub module_version: String,
-    #[serde(default)]
-    pub wasm_hash: String,
-    pub owner_agent_id: String,
-    #[serde(default)]
-    pub install_target: ModuleInstallTarget,
-    #[serde(default)]
-    pub active: bool,
-    #[serde(default)]
-    pub installed_at: WorldTime,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum ModuleReleaseRequestStatus {
-    #[default]
-    Requested,
-    Shadowed,
-    PartiallyApproved,
-    Approved,
-    Rejected,
-    Applied,
-}
-
-/// One rebuild attestation submitted for a module release request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ModuleReleaseAttestationState {
-    pub request_id: u64,
-    pub signer_node_id: String,
-    pub platform: String,
-    pub submitted_by_agent_id: String,
-    pub build_manifest_hash: String,
-    pub source_hash: String,
-    pub wasm_hash: String,
-    pub proof_cid: String,
-    #[serde(default)]
-    pub builder_image_digest: String,
-    #[serde(default)]
-    pub container_platform: String,
-    #[serde(default)]
-    pub canonicalizer_version: String,
-    #[serde(default)]
-    pub submitted_at: WorldTime,
-}
-
-/// Module release request tracked through governance closure.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ModuleReleaseRequestState {
-    pub request_id: u64,
-    pub requester_agent_id: String,
-    pub manifest: ModuleManifest,
-    pub activate: bool,
-    #[serde(default)]
-    pub install_target: ModuleInstallTarget,
-    #[serde(default)]
-    pub profile_changes: ModuleProfileChanges,
-    #[serde(default = "default_module_release_required_roles")]
-    pub required_roles: Vec<String>,
-    #[serde(default)]
-    pub role_approvals: BTreeMap<String, String>,
-    #[serde(default)]
-    pub attestations: BTreeMap<String, ModuleReleaseAttestationState>,
-    #[serde(default)]
-    pub status: ModuleReleaseRequestStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shadow_manifest_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub applied_manifest_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub applied_proposal_id: Option<ProposalId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rejected_reason: Option<String>,
-    #[serde(default)]
-    pub created_at: WorldTime,
-    #[serde(default)]
-    pub updated_at: WorldTime,
-}
-
-/// Durable truth for the latest accepted product validation. Player-facing
-/// presentation joins this with the current governed profile and industry stage.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LastProductValidationState {
-    pub product_id: String,
-    pub tradable: bool,
-}
-
-/// Persistent mapping from module release request lifecycle to release manifest lifecycle.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ModuleReleaseManifestMappingState {
-    pub request_id: u64,
-    pub release_id: String,
-    pub module_id: String,
-    #[serde(default)]
-    pub attestation_count: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub release_wasm_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub release_source_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub release_build_manifest_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub release_builder_image_digest: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub release_container_platform: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub release_canonicalizer_version: Option<String>,
-    #[serde(default)]
-    pub attestation_platforms: Vec<String>,
-    #[serde(default)]
-    pub attestation_proof_cids: Vec<String>,
-    #[serde(default)]
-    pub receipt_evidence_conflict: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shadow_manifest_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub applied_manifest_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub applied_proposal_id: Option<ProposalId>,
-    #[serde(default)]
-    pub status: ModuleReleaseRequestStatus,
-    #[serde(default)]
-    pub created_at: WorldTime,
-    #[serde(default)]
-    pub updated_at: WorldTime,
-}
+pub use oasis7_world_state_owned_graph::state::{
+    LastProductValidationState, ModuleInstanceState, ModuleReleaseAttestationState,
+    ModuleReleaseManifestMappingState, ModuleReleaseRequestState, ModuleReleaseRequestStatus,
+};
 
 /// Visit the canonical mailbox recipients for a domain event in delivery
 /// order. This is routing DATA only: it does not require that an actor exists

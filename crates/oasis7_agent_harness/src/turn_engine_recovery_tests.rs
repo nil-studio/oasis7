@@ -1,3 +1,4 @@
+use super::tests::context;
 use super::{TurnEngine, TurnEngineError, TurnRequest};
 use crate::actor::tests::request;
 use crate::authority::test_support::FixtureAuthority;
@@ -7,25 +8,11 @@ use crate::{
 };
 use oasis7_agent_api::{
     CognitionError, ContinuousAgentRequestContextV1, ContinuousAgentResponseContextV1,
-    ContinuousAgentTurnContextV1, DecisionResponse, Digest32, FeedbackEnvelopeV1, GoalSnapshotV1,
-    MemoryContextSnapshotV1,
+    DecisionResponse, Digest32, FeedbackEnvelopeV1,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-
-fn context(request: &ContinuousAgentRequestContextV1) -> ContinuousAgentTurnContextV1 {
-    ContinuousAgentTurnContextV1 {
-        agent_id: request.agent_subject.clone(),
-        agent_session_id: request.agent_session_id.clone(),
-        agent_turn_id: request.agent_turn_id.clone(),
-        decision_request_id: request.decision_request_id.clone(),
-        request_digest: request.request_digest.clone(),
-        memory_snapshot: MemoryContextSnapshotV1::empty("turn_private"),
-        goal_snapshot: GoalSnapshotV1::empty(),
-        continuation: None,
-    }
-}
 
 struct CountingWaitProvider(Arc<AtomicUsize>);
 
