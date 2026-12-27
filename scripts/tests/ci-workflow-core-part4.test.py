@@ -1057,6 +1057,38 @@ class RulePlanShortTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     scope["frame_profile"]([dict(h,**bad)])
 
+    def test_pool_hint_requires_matching_groups_and_capture_on_both_sides(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-pool-hint]')", job)
+        guard = job[job.index('          if [[ "$POOL_HINT"'):job.index('          if [[ "$TIERED"')]
+        env = dict(os.environ,POOL_HINT="true",RUN_SAMPLING="true",TIERED="false",SIZING="true",CHARGE="true",
+                   RESERVE="true",ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
+        for flag in ("RUN_SAMPLING","RESERVE","DEBIT_FLOORS"):
+            self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:"false"},capture_output=True).returncode,0)
+        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        verify = job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
+        cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n'+verify+'\n}\nmeasure "$1"'
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d)/"arm.txt"
+            for name in ("base","base1","candidate1","candidate2","base2","candidate"):
+                hint = name.startswith("candidate")
+                trace = name in ("base","candidate")
+                stamp = "run-sampling traced=true plain=false" if trace else "run-sampling traced=false plain=true"
+                proof = "pool-hint groups=17 changes=2 plain=false" if trace else "pool-hint groups=0 changes=0 plain=true"
+                def check(marker, evidence):
+                    log.write_text(f"{marker}\n{evidence}\nrequest-width-hits=2 reused-bytes=16 work-runs=17\n")
+                    return subprocess.run(["bash","-ec",cmd,"_",name],env={**env,"log":str(log)},capture_output=True,text=True)
+                good = check(stamp,proof if hint else "")
+                self.assertEqual(good.returncode,0,(name,good.stderr))
+                self.assertEqual(good.stdout.splitlines(),[
+                    "--setenv=OASIS7_BENCH_DEBIT_RUN="+("pool-hint" if hint else "run-sampling"),
+                    "--setenv=OASIS7_BENCH_REQUEST_SIZING=fast","--setenv=OASIS7_BENCH_PROTECTED_RESERVE=paired",
+                    "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct"])
+                self.assertNotEqual(check("",proof if hint else "").returncode,0)
+                self.assertNotEqual(check(stamp,"" if hint else proof).returncode,0)
+                if hint:
+                    self.assertNotEqual(check(stamp,proof.replace("groups=","groups=9")).returncode,0)
+
     def test_run_sampling_pins_debits_and_checks_actual_capture_state(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[compare-run-sampling]')", job)
@@ -1251,6 +1283,10 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertEqual(job.count(opt_in), 2)
         self.assertIn("      - crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs", raw)
         self.assertIn("git checkout-index --all", job)
+        page = "crates/oasis7_world_state_control/src/control_page_protected.rs"
+        self.assertIn("/"+page,job)
+        self.assertIn("page="+page,job)
+        self.assertIn('"$page"',job.split("sources=(")[1].split(")")[0])
         self.assertIn('test "$(git -C rule-plan-base rev-parse HEAD)" = "$BASE_SHA"', job)
         self.assertIn('if [[ "$COMPARE" == true ]]', job)
         self.assertIn('base1 candidate1 candidate2 base2', job)
