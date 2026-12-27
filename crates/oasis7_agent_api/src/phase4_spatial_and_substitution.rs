@@ -306,17 +306,33 @@ pub enum ExternalityByproductErrorV1 {
     ArithmeticOverflow,
 }
 
+/// Input parameters for [`evaluate_byproduct_capture_posture_v1`].
+#[derive(Debug, Clone)]
+pub struct ByproductCaptureEvalInputV1<'a> {
+    pub mode: Phase4SpatialIndustrialRuleModeV1,
+    pub operation_id: &'a str,
+    pub rule: Option<&'a ByproductCaptureRuleV1>,
+    pub posture: ExternalityMitigationPostureV1,
+    pub primary_output_qty: u64,
+    pub available_mitigation_capacity: u64,
+    pub available_extra_electricity: u64,
+    pub available_site_buffer_capacity: u64,
+}
+
 /// Pure checked evaluation of `RunHotShortWindow` vs `ContainedWithByproductCapture`.
 pub fn evaluate_byproduct_capture_posture_v1(
-    mode: Phase4SpatialIndustrialRuleModeV1,
-    operation_id: &str,
-    rule: Option<&ByproductCaptureRuleV1>,
-    posture: ExternalityMitigationPostureV1,
-    primary_output_qty: u64,
-    available_mitigation_capacity: u64,
-    available_extra_electricity: u64,
-    available_site_buffer_capacity: u64,
+    input: &ByproductCaptureEvalInputV1<'_>,
 ) -> Result<ByproductCaptureSettlementV1, ExternalityByproductErrorV1> {
+    let ByproductCaptureEvalInputV1 {
+        mode,
+        operation_id,
+        rule,
+        posture,
+        primary_output_qty,
+        available_mitigation_capacity,
+        available_extra_electricity,
+        available_site_buffer_capacity,
+    } = *input;
     if !mode.is_active() {
         return Err(ExternalityByproductErrorV1::LegacyDisabled);
     }
@@ -645,44 +661,44 @@ mod tests {
             contained_mitigation_cost: 10,
             overflow_policy: ByproductOverflowPolicyV1::RejectBeforeFirstSink,
         };
-        let hot = evaluate_byproduct_capture_posture_v1(
-            Phase4SpatialIndustrialRuleModeV1::ActiveV1,
-            "op-hot",
-            Some(&rule),
-            ExternalityMitigationPostureV1::RunHotShortWindow,
-            10,
-            30,
-            0,
-            0,
-        )
+        let hot = evaluate_byproduct_capture_posture_v1(&ByproductCaptureEvalInputV1 {
+            mode: Phase4SpatialIndustrialRuleModeV1::ActiveV1,
+            operation_id: "op-hot",
+            rule: Some(&rule),
+            posture: ExternalityMitigationPostureV1::RunHotShortWindow,
+            primary_output_qty: 10,
+            available_mitigation_capacity: 30,
+            available_extra_electricity: 0,
+            available_site_buffer_capacity: 0,
+        })
         .unwrap();
         assert_eq!(hot.captured_qty, 0);
         assert_eq!(hot.mitigation_capacity_consumed, 25);
 
-        let cap = evaluate_byproduct_capture_posture_v1(
-            Phase4SpatialIndustrialRuleModeV1::ActiveV1,
-            "op-cap",
-            Some(&rule),
-            ExternalityMitigationPostureV1::ContainedWithByproductCapture,
-            10,
-            30,
-            8,
-            15,
-        )
+        let cap = evaluate_byproduct_capture_posture_v1(&ByproductCaptureEvalInputV1 {
+            mode: Phase4SpatialIndustrialRuleModeV1::ActiveV1,
+            operation_id: "op-cap",
+            rule: Some(&rule),
+            posture: ExternalityMitigationPostureV1::ContainedWithByproductCapture,
+            primary_output_qty: 10,
+            available_mitigation_capacity: 30,
+            available_extra_electricity: 8,
+            available_site_buffer_capacity: 15,
+        })
         .unwrap();
         assert_eq!(cap.captured_qty, 15);
         assert_eq!(cap.primary_output_qty_unchanged, 10);
         assert!(matches!(
-            evaluate_byproduct_capture_posture_v1(
-                Phase4SpatialIndustrialRuleModeV1::ActiveV1,
-                "op-full",
-                Some(&rule),
-                ExternalityMitigationPostureV1::ContainedWithByproductCapture,
-                10,
-                30,
-                8,
-                14,
-            ),
+            evaluate_byproduct_capture_posture_v1(&ByproductCaptureEvalInputV1 {
+                mode: Phase4SpatialIndustrialRuleModeV1::ActiveV1,
+                operation_id: "op-full",
+                rule: Some(&rule),
+                posture: ExternalityMitigationPostureV1::ContainedWithByproductCapture,
+                primary_output_qty: 10,
+                available_mitigation_capacity: 30,
+                available_extra_electricity: 8,
+                available_site_buffer_capacity: 14,
+            }),
             Err(
                 ExternalityByproductErrorV1::BufferCapacityOverflowRejected {
                     required: 15,

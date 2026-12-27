@@ -1,14 +1,13 @@
+use super::*;
 use Phase4SpatialSubstitutionErrorV1 as E;
 use oasis7_agent_api::phase4_spatial_and_substitution::{
     AuthorizedSubstitutionRuleSpecV1, ByproductCaptureDispositionKindV1, ByproductCaptureRuleV1,
     ByproductOverflowPolicyV1, ExternalityByproductErrorV1, ExternalityMitigationPostureV1,
     Phase4SpatialIndustrialRuleModeV1::ActiveV1, RecipeLifecycleCutoverStateV1,
     SAME_FAMILY_SUCCESSOR_CONTINUITY_BPS, SiteTopologyCandidateInputV1, SpatialSiteArchetypeV1,
-    StandingSubstitutionModeV1, StandingSubstitutionPolicyV1,
+    StandingSubstitutionPolicyV1,
 };
-use oasis7_agent_api::recipe_substitution::{SubstitutionResidualV1, SubstitutionRoundingV1};
-
-use super::*;
+use serde_json::json;
 
 fn cand(
     id: &str,
@@ -169,44 +168,14 @@ fn site_tradeoff_and_externality_byproduct_capture_preserve_conservation_and_ide
 #[test]
 fn standing_substitution_and_same_family_half_w_enforce_conservation_and_anti_wash() {
     let mut ledger = Phase4SpatialSubstitutionLedgerV1::new(ActiveV1);
-    ledger
-        .install_standing_substitution_policy_v1(StandingSubstitutionPolicyV1 {
-            policy_id: "pol.sub.1".into(),
-            world_id: "w.1".into(),
-            site_or_root_id: "s.hub".into(),
-            owner_id: "agent-a".into(),
-            owner_generation: 3,
-            policy_revision: 1,
-            mode: StandingSubstitutionModeV1::ConservativeSameCausal,
-            allowed_rule_refs: vec!["rule.copper_alt.v1".into()],
-            max_extra_loss_bps: 1_500,
-            max_extra_power_units: 6,
-            stall_trigger_ticks: 4,
-            expires_at_tick: Some(200),
-            revoked: false,
-        })
-        .unwrap();
+    let pol: StandingSubstitutionPolicyV1 = serde_json::from_value(json!({"policy_id":"pol.sub.1","world_id":"w.1","site_or_root_id":"s.hub","owner_id":"agent-a","owner_generation":3,"policy_revision":1,"mode":"conservative_same_causal","allowed_rule_refs":["rule.copper_alt.v1"],"max_extra_loss_bps":1500,"max_extra_power_units":6,"stall_trigger_ticks":4,"expires_at_tick":200,"revoked":false})).unwrap();
+    ledger.install_standing_substitution_policy_v1(pol).unwrap();
     ledger.source_lot_balances.insert("lot.src.1".into(), 30);
     ledger
         .site_residual_buffer_caps
         .insert("s.hub:residual".into(), 10);
 
-    let mut rule = AuthorizedSubstitutionRuleSpecV1 {
-        rule_ref: "rule.copper_alt.v1".into(),
-        recipe_id: "recipe.wire.v1".into(),
-        source_material: "sulfide_concentrate".into(),
-        target_material: "copper_feed".into(),
-        ratio_numerator: 2,
-        ratio_denominator: 1,
-        executable_target_quantum: 2,
-        rounding: SubstitutionRoundingV1::Exact,
-        residual_policy: SubstitutionResidualV1::Retain,
-        source_loss_numerator: 1,
-        source_loss_denominator: 5,
-        extra_power_units: 4,
-        conversion_required: true,
-        causal_impact_changed: false,
-    };
+    let mut rule: AuthorizedSubstitutionRuleSpecV1 = serde_json::from_value(json!({"rule_ref":"rule.copper_alt.v1","recipe_id":"recipe.wire.v1","source_material":"sulfide_concentrate","target_material":"copper_feed","ratio_numerator":2,"ratio_denominator":1,"executable_target_quantum":2,"rounding":"exact","residual_policy":"retain","source_loss_numerator":1,"source_loss_denominator":5,"extra_power_units":4,"conversion_required":true,"causal_impact_changed":false})).unwrap();
 
     let bad_gen = ExecuteAuthorizedSubstitutionInputV1 {
         request_id: "req.bad.gen",
@@ -245,6 +214,15 @@ fn standing_substitution_and_same_family_half_w_enforce_conservation_and_anti_wa
     assert_eq!(ledger.source_lot_balances["lot.src.1"], 5);
     assert_eq!(ledger.site_residual_buffers["s.hub:residual"], 3);
     assert_eq!(ledger.target_slot_balances["s.hub:copper_feed"], 10);
+    let over_offer = ExecuteAuthorizedSubstitutionInputV1 {
+        request_id: "req.over",
+        offered_source_lot_qty: 25,
+        ..ok_in
+    };
+    assert!(matches!(
+        ledger.execute_authorized_substitution_and_start_v1(&over_offer),
+        Err(E::InsufficientSourceLot { .. })
+    ));
 
     rule.causal_impact_changed = true;
     let causal_in = ExecuteAuthorizedSubstitutionInputV1 {
@@ -292,7 +270,15 @@ fn standing_substitution_and_same_family_half_w_enforce_conservation_and_anti_wa
     let (prod_v3, rec2) = ledger
         .apply_same_family_successor_cutover_v1(&prod_v2, &c2)
         .unwrap();
-    assert_eq!(rec2.stability_window_after, 0);
-    assert!(!rec2.inherited_half_window);
-    assert_eq!(prod_v3.same_recipe_repeat_count, 0);
+    assert_eq!(
+        (
+            rec2.stability_window_after,
+            prod_v3.same_recipe_repeat_count
+        ),
+        (0, 0)
+    );
+    let (prod_retry, _) = ledger
+        .apply_same_family_successor_cutover_v1(&prod_v3, &c1)
+        .unwrap();
+    assert_eq!(prod_retry.same_recipe_repeat_count, 0);
 }

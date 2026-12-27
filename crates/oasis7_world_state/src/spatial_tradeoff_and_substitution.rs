@@ -12,9 +12,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use oasis7_agent_api::phase4_spatial_and_substitution::{
-    AuthorizedSubstitutionRuleSpecV1, ByproductCaptureDispositionKindV1, ByproductCaptureRuleV1,
-    ByproductCaptureSettlementV1, ExternalityByproductErrorV1, ExternalityMitigationPostureV1,
-    PHASE4_BPS_DENOMINATOR, Phase4SpatialIndustrialRuleModeV1, RecipeLifecycleCutoverStateV1,
+    AuthorizedSubstitutionRuleSpecV1, ByproductCaptureDispositionKindV1,
+    ByproductCaptureEvalInputV1, ByproductCaptureRuleV1, ByproductCaptureSettlementV1,
+    ExternalityByproductErrorV1, ExternalityMitigationPostureV1, PHASE4_BPS_DENOMINATOR,
+    Phase4SpatialIndustrialRuleModeV1, RecipeLifecycleCutoverStateV1,
     SameFamilySuccessorCutoverCheckV1, SiteTopologyCandidateInputV1,
     SiteTradeoffEvaluationOutcomeV1, SiteTradeoffReceiptV1, StandingSubstitutionModeV1,
     StandingSubstitutionPolicyV1, SubstitutionAdaptationNoteV1,
@@ -152,7 +153,7 @@ pub struct ExecuteAuthorizedSubstitutionInputV1<'a> {
 }
 
 /// Input command for [`Phase4SpatialSubstitutionLedgerV1::apply_same_family_successor_cutover_v1`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ApplySameFamilySuccessorCutoverInputV1<'a> {
     pub cutover_id: &'a str,
     pub factory_id: &'a str,
@@ -284,7 +285,7 @@ pub struct Phase4SpatialSubstitutionLedgerV1 {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub factory_recipe_lineage: BTreeMap<String, FactoryRecipeWindowLineageV1>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub successor_cutover_receipts: BTreeMap<String, SameFamilySuccessorCutoverReceiptV1>,
+    pub successor_cutover_receipts: BTreeMap<String, (String, SameFamilySuccessorCutoverReceiptV1)>,
 }
 
 impl Phase4SpatialSubstitutionLedgerV1 {
@@ -379,17 +380,35 @@ impl Phase4SpatialSubstitutionLedgerV1 {
             0
         };
 
-        let settlement = evaluate_byproduct_capture_posture_v1(
-            self.mode,
+        let settlement = evaluate_byproduct_capture_posture_v1(&ByproductCaptureEvalInputV1 {
+            mode: self.mode,
             operation_id,
             rule,
             posture,
             primary_output_qty,
-            pool_avail,
+            available_mitigation_capacity: pool_avail,
             available_extra_electricity,
-            buf_rem,
-        )
+            available_site_buffer_capacity: buf_rem,
+        })
         .map_err(|source| Phase4SpatialSubstitutionErrorV1::ExternalityRejected { source })?;
+
+        let next_byproduct_buf = match settlement.disposition {
+            ByproductCaptureDispositionKindV1::CapturedToSiteBuffer
+                if settlement.captured_qty > 0 =>
+            {
+                if let Some(slot) = &settlement.target_site_buffer_slot {
+                    let cur = self.site_byproduct_buffers.get(slot).copied().unwrap_or(0);
+                    Some((
+                        slot.clone(),
+                        cur.checked_add(settlement.captured_qty)
+                            .ok_or(Phase4SpatialSubstitutionErrorV1::ArithmeticOverflow)?,
+                    ))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
 
         self.mitigation_pools_available.insert(
             mitigation_pool_id.to_string(),
@@ -398,11 +417,8 @@ impl Phase4SpatialSubstitutionLedgerV1 {
         match settlement.disposition {
             ByproductCaptureDispositionKindV1::ShortWindowUncaptured => {}
             ByproductCaptureDispositionKindV1::CapturedToSiteBuffer => {
-                if settlement.captured_qty > 0
-                    && let Some(slot) = &settlement.target_site_buffer_slot
-                {
-                    *self.site_byproduct_buffers.entry(slot.clone()).or_insert(0) +=
-                        settlement.captured_qty;
+                if let Some((slot, next_val)) = next_byproduct_buf {
+                    self.site_byproduct_buffers.insert(slot, next_val);
                 }
             }
             ByproductCaptureDispositionKindV1::HeldPendingDisposition => {
@@ -642,15 +658,20 @@ impl Phase4SpatialSubstitutionLedgerV1 {
             .get(input.source_lot_id)
             .copied()
             .unwrap_or(input.offered_source_lot_qty);
-        let effective_lot_avail = ledger_lot_avail.min(input.offered_source_lot_qty);
-        if effective_lot_avail < required_source_qty {
+        if input.offered_source_lot_qty < required_source_qty {
             return Err(Phase4SpatialSubstitutionErrorV1::InsufficientSourceLot {
                 required: required_source_qty,
-                available: effective_lot_avail,
+                available: input.offered_source_lot_qty,
+            });
+        }
+        if ledger_lot_avail < input.offered_source_lot_qty {
+            return Err(Phase4SpatialSubstitutionErrorV1::InsufficientSourceLot {
+                required: input.offered_source_lot_qty,
+                available: ledger_lot_avail,
             });
         }
         let residual_qty = input.offered_source_lot_qty - required_source_qty;
-        if residual_qty > 0 {
+        let next_residual_balance = if residual_qty > 0 {
             if rule.residual_policy == SubstitutionResidualV1::Reject {
                 return Err(Phase4SpatialSubstitutionErrorV1::ResidualNotPermitted {
                     residual_qty,
@@ -673,23 +694,33 @@ impl Phase4SpatialSubstitutionLedgerV1 {
                     available: rem,
                 });
             }
-        }
-
-        // All preconditions verified — commit atomic ledger updates & distinct linked records.
+            Some(
+                used.checked_add(residual_qty)
+                    .ok_or(Phase4SpatialSubstitutionErrorV1::ArithmeticOverflow)?,
+            )
+        } else {
+            None
+        };
+        let target_slot_key = format!("{}:{}", input.site_or_root_id, rule.target_material);
+        let cur_target_balance = self
+            .target_slot_balances
+            .get(&target_slot_key)
+            .copied()
+            .unwrap_or(0);
+        let next_target_balance = cur_target_balance
+            .checked_add(input.target_qty)
+            .ok_or(Phase4SpatialSubstitutionErrorV1::ArithmeticOverflow)?;
         let remaining_in_source_lot = ledger_lot_avail - input.offered_source_lot_qty;
+
+        // All preconditions & checked balances verified — commit atomic ledger updates & distinct linked records.
         self.source_lot_balances
             .insert(input.source_lot_id.to_string(), remaining_in_source_lot);
-        if residual_qty > 0 {
-            *self
-                .site_residual_buffers
-                .entry(input.residual_buffer_slot.to_string())
-                .or_insert(0) += residual_qty;
+        if let Some(next_res) = next_residual_balance {
+            self.site_residual_buffers
+                .insert(input.residual_buffer_slot.to_string(), next_res);
         }
-        let target_slot_key = format!("{}:{}", input.site_or_root_id, rule.target_material);
-        *self
-            .target_slot_balances
-            .entry(target_slot_key)
-            .or_insert(0) += input.target_qty;
+        self.target_slot_balances
+            .insert(target_slot_key, next_target_balance);
 
         let decision_id = format!("sub-dec:{}", input.request_id);
         let residual_lot_ref = (residual_qty > 0).then(|| {
@@ -789,17 +820,10 @@ impl Phase4SpatialSubstitutionLedgerV1 {
                 });
             }
         }
-        if let Some(existing) = self.successor_cutover_receipts.get(input.cutover_id) {
-            if existing.factory_id == input.factory_id
-                && existing.parent_recipe_id == input.parent_recipe_id
-                && existing.successor_recipe_id == input.successor_recipe_id
-            {
-                let mut next = production.clone();
-                next.same_recipe_repeat_count = existing.stability_window_after;
-                next.last_completed_recipe_id = (existing.stability_window_after > 0)
-                    .then(|| input.successor_recipe_id.to_string());
-                next.last_completed_canonical_snapshot = None;
-                return Ok((next, existing.clone()));
+        let cut_fp = hash_semantic_json(input);
+        if let Some((prior_fp, existing)) = self.successor_cutover_receipts.get(input.cutover_id) {
+            if prior_fp == &cut_fp {
+                return Ok((production.clone(), existing.clone()));
             }
             return Err(Phase4SpatialSubstitutionErrorV1::IdentityConflict {
                 key: input.cutover_id.to_string(),
@@ -866,7 +890,7 @@ impl Phase4SpatialSubstitutionLedgerV1 {
             settled_at_tick: input.settled_at_tick,
         };
         self.successor_cutover_receipts
-            .insert(input.cutover_id.to_string(), receipt.clone());
+            .insert(input.cutover_id.to_string(), (cut_fp, receipt.clone()));
         Ok((next_prod, receipt))
     }
 
