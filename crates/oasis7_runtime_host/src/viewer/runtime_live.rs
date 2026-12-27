@@ -116,9 +116,9 @@ mod market_quote_decision;
 #[cfg(test)]
 mod module_visual_driver;
 mod owner_read;
+pub(crate) mod phase4_wave1_host;
 mod player_agency_projection;
 mod player_gameplay;
-pub(crate) mod phase4_wave1_host;
 mod player_snapshot;
 #[path = "runtime_live/power_projection.rs"]
 mod power_projection;

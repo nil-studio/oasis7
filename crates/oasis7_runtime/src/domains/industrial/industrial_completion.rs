@@ -191,6 +191,7 @@ impl World {
         });
         let mut emitted = Vec::with_capacity(due_builds.len());
         for job in due_builds {
+            let (fid, sid) = (job.spec.factory_id.clone(), job.site_id.clone());
             self.append_event(
                 WorldEventBody::Domain(DomainEvent::FactoryBuilt {
                     job_id: job.job_id,
@@ -203,6 +204,7 @@ impl World {
             if let Some(event) = self.journal.events.last() {
                 emitted.push(event.clone());
             }
+            self.on_factory_built_record_site_tradeoff(&fid, &sid)?;
         }
         let binding = self.world_rule_binding();
         let mut due_recipes: Vec<_> = self

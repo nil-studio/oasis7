@@ -192,7 +192,7 @@ mod direct_module_output_transaction;
 mod domain_event_publication_classification_gate;
 #[cfg(feature = "test_tier_full")]
 mod economic_contract_publication_transaction_regressions;
-mod economy;
+pub(crate) mod economy;
 #[cfg(feature = "test_tier_full")]
 mod economy_bootstrap;
 #[cfg(feature = "test_tier_full")]
