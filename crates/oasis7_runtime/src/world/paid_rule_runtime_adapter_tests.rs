@@ -517,7 +517,7 @@ fn capability_gating_rejects_fixture_path_and_accepts_sealed_or_native_bound_fd(
 fn preparation_adapter_preserves_first_error_and_stop_boundaries() {
     use std::cell::Cell;
     for mode in 0..=5 {
-        let run = |inline| {
+        let run = |adapter, capture| {
             let memory = MemoryBudget::new(1 << 20, 0).unwrap();
             let mut io = quota();
             let stop = AtomicBool::new(false);
@@ -547,7 +547,8 @@ fn preparation_adapter_preserves_first_error_and_stop_boundaries() {
                     stop: &stop,
                     worker_stop: &worker,
                     first: RefCell::new(None),
-                    adapter: Some(inline),
+                    adapter,
+                    capture,
                 };
                 armed.set(true);
                 stop.store(mode == 1, Ordering::Release);
@@ -595,7 +596,11 @@ fn preparation_adapter_preserves_first_error_and_stop_boundaries() {
                 left.bytes_remaining,
             )
         };
-        assert_eq!(run(false), run(true));
+        let expected = run(Some(false), None);
+        assert_eq!(expected, run(Some(true), None));
+        assert_eq!(expected, run(None, Some(false)));
+        let _trace = host::Capture::begin();
+        assert_eq!(expected, run(None, Some(true)));
     }
 }
 

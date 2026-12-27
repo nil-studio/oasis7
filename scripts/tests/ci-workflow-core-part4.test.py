@@ -1057,6 +1057,36 @@ class RulePlanShortTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     scope["frame_profile"]([dict(h,**bad)])
 
+    def test_request_sampling_requires_distinct_observers_and_identical_debit_modes(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-request-sampling]')", job)
+        guard = job[job.index('          if [[ "${REQUEST_SAMPLING:-false}"'):job.index('          if [[ "$TIERED"')]
+        env = dict(os.environ,REQUEST_SAMPLING="true",POOL_HINT="false",RUN_SAMPLING="true",TIERED="false",
+                   SIZING="true",CHARGE="true",RESERVE="true",ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
+        for flag in ("RUN_SAMPLING","RESERVE","DEBIT_FLOORS","TIERED","POOL_HINT"):
+            other = "false" if env[flag] == "true" else "true"
+            self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:other},capture_output=True).returncode,0)
+        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        verify = job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
+        cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n'+verify+'\n}\nmeasure "$1"'
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d)/"arm.txt"
+            for name in ("base","base1","candidate1","candidate2","base2","candidate"):
+                mode,wrong = ("request-sampling","run-sampling") if name.startswith("candidate") else ("run-sampling","request-sampling")
+                states = (" traced=true plain=false"," traced=false plain=true")
+                stamp,invalid = states if name in ("base","candidate") else states[::-1]
+                def check(marker):
+                    log.write_text(marker+"\n")
+                    return subprocess.run(["bash","-ec",cmd,"_",name],env={**env,"log":str(log)},capture_output=True,text=True)
+                good = check(mode+stamp)
+                self.assertEqual(good.returncode,0,(name,good.stderr))
+                self.assertEqual(good.stdout.splitlines(),[
+                    "--setenv=OASIS7_BENCH_DEBIT_RUN="+mode,
+                    "--setenv=OASIS7_BENCH_REQUEST_SIZING=fast","--setenv=OASIS7_BENCH_PROTECTED_RESERVE=paired",
+                    "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct"])
+                for bad in ("",wrong+stamp,mode+invalid,mode+stamp+"\n"+wrong+stamp):
+                    self.assertNotEqual(check(bad).returncode,0,(name,bad))
+
     def test_pool_hint_requires_matching_groups_and_capture_on_both_sides(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[compare-pool-hint]')", job)

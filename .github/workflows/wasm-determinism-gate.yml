@@ -291,6 +291,7 @@ jobs:
       ADAPTER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-adapter]') }}
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       DEBIT_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-runs]') }}
+      REQUEST_SAMPLING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sampling]') }}
       POOL_HINT: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-pool-hint]') }}
       RUN_SAMPLING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-run-sampling]') }}
       TIERED: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-tiered-floors]') }}
@@ -325,6 +326,10 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
+            exit 1
+          fi
+          if [[ "${REQUEST_SAMPLING:-false}" == true && ( "$RUN_SAMPLING" != true || "$POOL_HINT" == true ) ]]; then
+            echo "::error::Request sampling requires [compare-run-sampling] without pool hints"
             exit 1
           fi
           if [[ "$POOL_HINT" == true && "$RUN_SAMPLING" != true ]]; then
@@ -604,6 +609,9 @@ jobs:
                   if [[ "${POOL_HINT:-false}" == true ]]; then
                     dispatch=run-sampling
                     if [[ "$name" == candidate* ]]; then dispatch=pool-hint; fi
+                  elif [[ "${REQUEST_SAMPLING:-false}" == true ]]; then
+                    dispatch=run-sampling
+                    if [[ "$name" == candidate* ]]; then dispatch=request-sampling; fi
                   fi
                 fi
                 arm=fast
@@ -686,6 +694,18 @@ jobs:
                     ;;
                   candidate1|candidate2) test "$evidence" = "pool-hint groups=0 changes=0 plain=true" ;;
                   base|base1|base2) test -z "$evidence"; sample="candidate${name#base}" ;;
+                  *) exit 1 ;;
+                esac
+              fi
+              if [[ "${REQUEST_SAMPLING:-false}" == true ]]; then
+                local request
+                request=$(sed -n '/^request-sampling /p' "$log")
+                case "$name" in
+                  candidate|candidate1|candidate2)
+                    test -z "$observed"
+                    observed="${request/#request-sampling /run-sampling }"
+                    ;;
+                  base|base1|base2) test -z "$request"; sample="candidate${name#base}" ;;
                   *) exit 1 ;;
                 esac
               fi
@@ -1137,6 +1157,10 @@ jobs:
           if pool_hint:
               require(run_sampling, "pool hint comparison")
               reserve_labels = ("run_sampling","pool_hint")
+          request_sampling = os.environ.get("REQUEST_SAMPLING") == "true"
+          if request_sampling:
+              require(run_sampling and not pool_hint, "request sampling comparison")
+              reserve_labels = ("run_sampling","request_sampling")
           reserve_runs = tuple(zip(reserve_labels, ("base","measurements"), strict=True))
 
           def check_frames(h, candidate, key):
@@ -1666,6 +1690,8 @@ jobs:
                       label = "Per-debit vs per-run capture detection with paired admission and floor reuse"
                   if pool_hint:
                       label = "Fresh load vs previous counter as CAS operand, verified zero-byte admissions on both sides"
+                  if request_sampling:
+                      label = "Per-run vs per-request observation with paired admission and floor reuse"
                   if bound:
                       label = "Full vs source reference, pinned AOT. Logical request bytes stay fixed. See transport.json for file and source bytes"
                   print(f"### {label}, untraced ABBA (diagnostic only)", file=output)

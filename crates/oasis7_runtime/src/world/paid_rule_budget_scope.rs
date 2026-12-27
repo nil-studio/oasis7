@@ -35,6 +35,9 @@ impl From<PortError> for PaidRuleBudgetError {
 pub(in crate::world) trait PreparationDebitRun {
     type Output;
     fn debit_count(&self) -> usize;
+    fn request_sampling(&self) -> Option<bool> {
+        None
+    }
     fn replay(self, debit: impl FnMut(u64, u64) -> Result<(), ControlPageError>) -> Self::Output;
 }
 

@@ -192,6 +192,8 @@ pub(super) struct PrepareStreamBacking<'a, 'b, B> {
     pub(super) first: RefCell<Option<PaidRuleBudgetError>>,
     #[cfg(any(test, feature = "test-support"))]
     adapter: Option<bool>,
+    #[cfg(any(test, feature = "test-support"))]
+    capture: Option<bool>,
 }
 
 impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
@@ -235,13 +237,18 @@ impl<B: PaidControlBacking, C: FnMut() -> bool> super::PreparationDebitRun
     type Output = Result<(), CanonicalCborStreamError>;
 
     #[inline]
+    fn request_sampling(&self) -> Option<bool> {
+        self.backing.capture
+    }
+
+    #[inline]
     fn debit_count(&self) -> usize {
         self.run.debit_count()
     }
 
     #[inline]
     fn replay(self, debit: impl FnMut(u64, u64) -> Result<(), ControlPageError>) -> Self::Output {
-        if host::sample_debit_run() {
+        if self.backing.capture.unwrap_or_else(host::sample_debit_run) {
             self.replay_with_sampling::<true>(debit)
         } else {
             self.replay_with_sampling::<false>(debit)
@@ -292,6 +299,9 @@ impl<'a, 'b, B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBack
         &self,
         bytes: usize,
     ) -> Result<impl Sized + use<'a, 'b, B>, CanonicalCborStreamError> {
+        if self.capture == Some(false) {
+            return self.reserve(bytes).map(host::unobserved_frame);
+        }
         host::meter_frame(|| self.reserve(bytes))
     }
 
@@ -312,13 +322,13 @@ impl<'a, 'b, B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBack
         &self,
         run: oasis7_wasm_abi::CanonicalCborWorkRun<'_, C>,
     ) -> Result<(), CanonicalCborStreamError> {
-        if !host::grouped_sizing() {
+        if self.capture.is_none() && !host::grouped_sizing() {
             return run.replay(|v, b| self.charge_work(v, b));
         }
         // This backing is private to prepare_paid_call_shared. Its codec
         // predicate reads only the independent stop flags. Keep every
         // entry check, physical debit and post-debit stop check in order.
-        if host::scalar_debits() {
+        if self.capture.is_none() && host::scalar_debits() {
             host::record_work_run(false);
             return run.replay(|v, b| self.charge_work(v, b));
         }
@@ -334,7 +344,9 @@ impl<'a, 'b, B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBack
             return Err(CanonicalCborStreamError::Cancelled);
         }
         #[cfg(any(test, feature = "test-support"))]
-        host::reserve();
+        if self.capture != Some(false) {
+            host::reserve();
+        }
         let reserved = self
             .scope
             .borrow_mut()
@@ -351,7 +363,11 @@ impl<'a, 'b, B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBack
             return Err(CanonicalCborStreamError::Cancelled);
         }
         #[cfg(any(test, feature = "test-support"))]
-        let _sample = host::sample_work(self.adapter);
+        let _sample = if self.capture == Some(false) {
+            None
+        } else {
+            host::sample_work(self.adapter)
+        };
         #[cfg(any(test, feature = "test-support"))]
         if self.adapter == Some(true) {
             let charged = self
@@ -690,6 +706,8 @@ impl<'a> PaidSerialRuleRunner<'a> {
             first: RefCell::new(None),
             #[cfg(any(test, feature = "test-support"))]
             adapter: host::adapter_arm(),
+            #[cfg(any(test, feature = "test-support"))]
+            capture: host::request_sampling(),
         };
         let prepared = {
             let mut stream = CanonicalCborStreamContextV1::new(&backing, restricted_work, || {
