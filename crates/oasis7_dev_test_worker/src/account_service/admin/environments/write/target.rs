@@ -166,11 +166,17 @@ impl Prepared {
         credential_ready: impl Fn(&CredentialSource, u64, &str) -> bool,
     ) -> Result<AdminMutationOutcome> {
         target.check(state, &self.scope, now)?;
-        if self.seal.is_some() {
-            return Err("credential_unavailable");
-        }
-        if check_operation(state, &self.scope, &self.request)? != self.previously_committed {
-            return Err("version_conflict");
+        // An overlapping request may have committed while this one was sealing.
+        // Let apply_admin verify the exact command digest and return its receipt.
+        // Only a new write needs a sealed credential, and an observed receipt
+        // must never disappear and become a new write.
+        if !check_operation(state, &self.scope, &self.request)? {
+            if self.previously_committed {
+                return Err("version_conflict");
+            }
+            if self.seal.is_some() {
+                return Err("credential_unavailable");
+            }
         }
         state.apply_admin(
             target.config,

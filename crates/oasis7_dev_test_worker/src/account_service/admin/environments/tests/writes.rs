@@ -474,6 +474,79 @@ fn credential_retries_use_the_existing_slot_and_do_not_reseal_or_accept_changed_
 }
 
 #[test]
+fn overlapping_submissions_recover_the_first_receipt_only_for_identical_commands() {
+    let sites = sites();
+    let allowed = ["alex".into()];
+    for (action, args) in [
+        (AuditAction::UpdateAlias, "account_ref=A&alias=original"),
+        (
+            AuditAction::RotateCredential,
+            "account_ref=A&sealed_material=original",
+        ),
+    ] {
+        let (cfg, mut state) = directory();
+        let site = target(&cfg, &allowed);
+        let text = body(&form(&sites, B1, action, 10), args);
+        let prepare = |state: &State, value: &str, nonce: u8| {
+            let (mut scope, change) =
+                submit(&sites, "alex", B1, &text.replace("original", value)).unwrap();
+            scope.request_id = [nonce; 16];
+            site.prepare(state, &scope, change, 203).unwrap()
+        };
+        let mut first = prepare(&state, "original", 1);
+        let mut concurrent = prepare(&state, "original", 2);
+        let conflicting = prepare(&state, "different", 3);
+        let not_yet_sealed = prepare(&state, "original", 4);
+        if action == AuditAction::RotateCredential {
+            let unsealed = prepare(&state, "original", 6);
+            let before = state.encode().unwrap();
+            assert_eq!(
+                unsealed.apply(&site, &mut state, 203, |_, _, _| true).err(),
+                Some("credential_unavailable")
+            );
+            assert_eq!(state.encode().unwrap(), before);
+        }
+        // Both copies may have already done asynchronous work before either commits.
+        assert_eq!(
+            first.take_seal().is_some(),
+            action == AuditAction::RotateCredential
+        );
+        assert_eq!(
+            concurrent.take_seal().is_some(),
+            action == AuditAction::RotateCredential
+        );
+        let winner = first.apply(&site, &mut state, 204, |_, _, _| true).unwrap();
+        assert!(matches!(winner, AdminMutationOutcome::Committed(_)));
+        let after = state.encode().unwrap();
+        for duplicate in [concurrent, not_yet_sealed] {
+            let outcome = duplicate
+                .apply(&site, &mut state, 205, |_, _, _| {
+                    panic!("an existing operation must not stage another credential")
+                })
+                .unwrap();
+            assert!(matches!(outcome, AdminMutationOutcome::AlreadyCommitted(_)));
+            assert_eq!(outcome.receipt(), winner.receipt());
+        }
+        assert_eq!(
+            conflicting
+                .apply(&site, &mut state, 205, |_, _, _| false)
+                .err(),
+            Some("operation_conflict")
+        );
+        assert_eq!(state.encode().unwrap(), after);
+
+        // Once a receipt was observed, a missing record must never turn into a fresh write.
+        let seen = prepare(&state, "original", 5);
+        let (_, mut rollback) = directory();
+        assert_eq!(
+            seen.apply(&site, &mut rollback, 206, |_, _, _| true).err(),
+            Some("version_conflict")
+        );
+        assert_eq!(rollback.generation(), 3);
+    }
+}
+
+#[test]
 fn local_authority_and_expiry_are_rechecked_after_sealing() {
     let sites = sites();
     let (cfg, mut state) = directory();
