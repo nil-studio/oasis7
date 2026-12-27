@@ -13,10 +13,11 @@ pub(crate) fn desired_frame(css: DVec2, dpr: f64) -> Option<UVec2> {
     if !css.is_finite() || css.min_element() <= 0. || !dpr.is_finite() || dpr <= 0. {
         return None;
     }
-    Some(UVec2::new(
+    let frame = UVec2::new(
         (css.x as f64 * dpr).floor() as u32,
         (css.y as f64 * dpr).floor() as u32,
-    ))
+    );
+    (frame.min_element() > 0).then_some(frame)
 }
 
 pub(super) fn sync_canvas_backing(mut windows: Query<&mut Window, With<PrimaryWindow>>) {
@@ -311,6 +312,8 @@ mod tests {
             Some(UVec2::new(780, 1688))
         );
         assert!(desired_frame(DVec2::ZERO, 2.).is_none());
+        assert!(desired_frame(DVec2::new(0.4, 540.), 1.).is_none());
+        assert!(desired_frame(DVec2::new(960., 0.35), 2.).is_none());
         // Real browser failure: CSS=1440x1000, backing=1440x1000,
         // while Winit logical dimensions were 720x500 at DPR2.
         let layout = canvas_css_layout(DVec2::new(1440., 1000.), UVec2::new(1440, 1000)).unwrap();

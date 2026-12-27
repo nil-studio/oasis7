@@ -8,14 +8,20 @@ const RENDERER_STATUS_ZH = {
   ready: "运行就绪",
   loading: "加载中",
   booting: "初始化中",
-  fallback: "轻量回退",
   unavailable: "不可用",
 };
 
 const RUNTIME_SOURCE_ZH = {
   wasm_bindgen_runtime: "WASM 实时桥接",
   surface_unavailable: "图形表面不可用",
+  detached: "未挂载",
+  deferred: "按路由推迟",
   stub_runtime: "占位运行时",
+};
+
+const RENDERER_BACKEND_ZH = {
+  webgl2: "WebGL2",
+  canvas2d: "Canvas2D（2D 回退）",
 };
 
 export function describePixelWorldStageFallback({
@@ -74,6 +80,20 @@ export function describePixelWorldStageFallback({
       retryLabel: rendererReloadLabel,
     };
   }
+  if (rendererFatal?.code === "pixel_world_renderer_deferred") {
+    return {
+      tone: "degraded",
+      badge: tr(locale, "按需加载画面", "Graphics Deferred"),
+      title: tr(locale, "世界画面已按路由推迟加载", "World graphics deferred by route"),
+      detail: tr(
+        locale,
+        "当前入口按路由参数暂未挂载世界画布；点击重试即可立即加载画面，「目标」与「指令」面板仍可正常使用。",
+        "World canvas mounting was deferred by the current route; click Retry Renderer to load graphics now, or continue via Targets and Command.",
+      ),
+      targetsLabel: tr(locale, "选择目标 →", "Open Targets →"),
+      retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+    };
+  }
   if (rendererFatal?.code === "pixel_world_first_frame_timeout") {
     return {
       tone: "degraded",
@@ -126,6 +146,7 @@ export function PixelWorldHostDiagnostics(props) {
   const visualState = () => props.visualState();
   const rendererStatus = () => props.rendererStatus();
   const runtimeSource = () => props.runtimeSource();
+  const rendererBackend = () => props.rendererBackend?.() || null;
   const cameraState = () => props.cameraState();
   const hoverSelection = () => props.hoverSelection();
   const rendererFatal = () => props.rendererFatal();
@@ -137,7 +158,7 @@ export function PixelWorldHostDiagnostics(props) {
   return (
     <>
       <Show when={!focusMode() || !maximized()}>
-        <details class="diagnostic pixel-world-render-diagnostics" data-renderer-state={rendererStatus()}>
+        <details class="diagnostic pixel-world-render-diagnostics" data-renderer-state={rendererStatus()} data-renderer-backend={rendererBackend() || undefined}>
           <summary>{tr(locale(), "Renderer 诊断", "Renderer Diagnostics")}</summary>
           <div class="pixel-world-host__toolbar badge-row">
             <span class="badge badge--accent">{isZh() ? `地点 ${visualState().locations.length}` : `locations=${visualState().locations.length}`}</span>
@@ -154,6 +175,9 @@ export function PixelWorldHostDiagnostics(props) {
             <span class="badge">{visualState().worldBounds ? tr(locale(), "世界边界：已就绪", "world_bounds=ready") : tr(locale(), "世界边界：缺失", "world_bounds=missing")}</span>
             <span class="badge">{isZh() ? `渲染状态：${RENDERER_STATUS_ZH[rendererStatus()] || rendererStatus()}` : `renderer=${rendererStatus()}`}</span>
             <span class="badge">{isZh() ? `图形引擎：${RUNTIME_SOURCE_ZH[runtimeSource()] || runtimeSource()}` : `runtime=${runtimeSource()}`}</span>
+            <Show when={rendererBackend()}>
+              {(backend) => <span class="badge" data-testid="pixel-world-diagnostics-backend">{isZh() ? `渲染后端：${RENDERER_BACKEND_ZH[backend()] || backend()}` : `backend=${backend()}`}</span>}
+            </Show>
             <Show when={cameraState()}><span class="badge">{isZh() ? `缩放 ${Math.round(cameraState().zoom * 100)}%` : `zoom=${cameraState().zoom.toFixed(2)}`}</span></Show>
             <Show when={cameraState()}><span class="badge">{isZh() ? `平移 ${cameraState().pan_x_px}, ${cameraState().pan_y_px}` : `pan=${cameraState().pan_x_px},${cameraState().pan_y_px}`}</span></Show>
             <Show when={hoverSelection()}><span class="badge">{isZh() ? `悬停 ${hoverSelection().kind}/${hoverSelection().id}` : `hover=${hoverSelection().kind}/${hoverSelection().id}`}</span></Show>
@@ -206,6 +230,9 @@ export function PixelWorldHostDiagnostics(props) {
               <span class="badge badge--accent">{isZh() ? `站点 ${visualState().locations.length} · 行动体 ${visualState().agents.length} · 干线 ${visualState().links.length}` : `locs=${visualState().locations.length} · agents=${visualState().agents.length} · links=${visualState().links.length}`}</span>
               <span class={rendererStatus() === "ready" ? "badge badge--good" : "badge badge--warn"}>{isZh() ? `渲染状态：${RENDERER_STATUS_ZH[rendererStatus()] || rendererStatus()}` : `renderer=${rendererStatus()}`}</span>
               <span class={rendererStatus() === "ready" && !rendererFatal() ? "badge sr-only" : "badge"}>{isZh() ? `图形引擎：${RUNTIME_SOURCE_ZH[runtimeSource()] || runtimeSource()}` : `runtime=${runtimeSource()}`}</span>
+              <Show when={rendererBackend()}>
+                {(backend) => <span class="badge">{isZh() ? `渲染后端：${RENDERER_BACKEND_ZH[backend()] || backend()}` : `backend=${backend()}`}</span>}
+              </Show>
               <span class={rendererStatus() === "ready" && !rendererFatal() ? "badge sr-only" : "badge"}>{isZh() ? `派生定位：${derivedCount(renderState().agents)}` : `derived_positions=${derivedCount(renderState().agents)}`}</span>
               <Show when={rendererFatal()}><span class="badge badge--warn">{rendererFatal().code}</span></Show>
             </div>
