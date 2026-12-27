@@ -196,10 +196,21 @@ def compute_live_compile_abi(
     rustc_runner=None,
 ) -> dict:
     """Collect the deterministic Compilation ABI closure inside a CI container."""
-    if os_release_path.is_symlink() or not os_release_path.is_file():
-        raise ValueError("missing or symlinked /etc/os-release for compile ABI probe")
+    if os_release_path.is_symlink():
+        canonical_target = os_release_path.parent.parent / "usr/lib/os-release"
+        try:
+            resolved_os_release = os_release_path.resolve(strict=True)
+        except OSError as exc:
+            raise ValueError("broken /etc/os-release symlink for compile ABI probe") from exc
+        if canonical_target.is_symlink() or not canonical_target.is_file() or resolved_os_release != canonical_target.resolve(strict=True):
+            raise ValueError("unexpected /etc/os-release symlink target for compile ABI probe")
+        os_release_file = resolved_os_release
+    else:
+        if not os_release_path.is_file():
+            raise ValueError("missing /etc/os-release for compile ABI probe")
+        os_release_file = os_release_path
     os_fields: dict[str, str] = {}
-    for raw_line in os_release_path.read_text(encoding="utf-8").splitlines():
+    for raw_line in os_release_file.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue

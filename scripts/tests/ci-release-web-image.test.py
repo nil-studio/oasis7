@@ -601,6 +601,22 @@ class CompileAbiProbeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Compilation ABI mismatch"):
                 M.verify_live_compile_abi("rust-build", **probe_kwargs())
 
+            # Standard freedesktop/Ubuntu /etc/os-release -> ../usr/lib/os-release symlink must pass,
+            # while non-canonical symlink redirection must still fail closed.
+            (root / "etc").mkdir()
+            (root / "usr/lib").mkdir(parents=True)
+            (root / "usr/lib/os-release").write_text('ID=ubuntu\nVERSION_ID="24.04"\n', encoding="utf-8")
+            ubuntu_symlink = root / "etc/os-release"
+            ubuntu_symlink.symlink_to("../usr/lib/os-release")
+            self.assertEqual(
+                M.compute_live_compile_abi_digest(**dict(probe_kwargs(), os_release_path=ubuntu_symlink)),
+                baseline,
+            )
+            rogue_symlink = root / "etc/os-release-rogue"
+            rogue_symlink.symlink_to(os_release)
+            with self.assertRaisesRegex(ValueError, "unexpected /etc/os-release symlink target"):
+                M.compute_live_compile_abi_digest(**dict(probe_kwargs(), os_release_path=rogue_symlink))
+
             # Symlink tampering on toolchains_root must fail closed.
             link_toolchains = root / "toolchains-link"
             link_toolchains.symlink_to(toolchains_root)
