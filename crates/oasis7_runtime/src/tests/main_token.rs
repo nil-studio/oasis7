@@ -102,7 +102,8 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
         player_id: "p1".into(),
         public_key: Some("k1".into()),
     });
-    w.step().expect("claim starter from the initialized treasury");
+    w.step()
+        .expect("claim starter from the initialized treasury");
     assert_eq!(w.main_token_liquid_balance("c"), STARTER);
     let starter = &w.state().starter_oc_claims["c"];
     assert_eq!(starter.amount, STARTER);
@@ -140,14 +141,14 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
         .iter()
         .filter(|a| a.recipient != "treasury:ecosystem_pool")
     {
-        let expected =
-            FROZEN_MAIN_TOKEN_INITIAL_SUPPLY * u128::from(allocation.ratio_bps) / 10_000;
+        let expected = FROZEN_MAIN_TOKEN_INITIAL_SUPPLY * u128::from(allocation.ratio_bps) / 10_000;
         w.submit_action(Action::ClaimMainTokenVesting {
             bucket_id: allocation.bucket_id.clone(),
             beneficiary: allocation.recipient.clone(),
             nonce: 1,
         });
-        w.step().expect("release fixture allocation into circulation");
+        w.step()
+            .expect("release fixture allocation into circulation");
         assert_eq!(w.main_token_liquid_balance(&allocation.recipient), expected);
         assert_eq!(
             w.main_token_genesis_bucket(&allocation.bucket_id)
