@@ -580,7 +580,10 @@ impl Phase4SpatialSubstitutionLedgerV1 {
                 reason: "zero_quantity_ratio_quantum_or_loss_denominator".to_string(),
             });
         }
-        if input.target_qty % rule.executable_target_quantum != 0 {
+        if !input
+            .target_qty
+            .is_multiple_of(rule.executable_target_quantum)
+        {
             return Err(Phase4SpatialSubstitutionErrorV1::QuantizationBlocked);
         }
         if rule.extra_power_units > policy.max_extra_power_units {
@@ -604,7 +607,7 @@ impl Phase4SpatialSubstitutionLedgerV1 {
         let den = u128::from(rule.ratio_denominator);
         let base_source_u128 = match rule.rounding {
             SubstitutionRoundingV1::Exact => {
-                if raw_num % den != 0 {
+                if !raw_num.is_multiple_of(den) {
                     return Err(Phase4SpatialSubstitutionErrorV1::QuantizationBlocked);
                 }
                 raw_num / den
@@ -615,7 +618,7 @@ impl Phase4SpatialSubstitutionLedgerV1 {
             .checked_mul(u128::from(rule.source_loss_numerator))
             .ok_or(Phase4SpatialSubstitutionErrorV1::ArithmeticOverflow)?;
         let loss_den = u128::from(rule.source_loss_denominator);
-        if loss_num % loss_den != 0 {
+        if !loss_num.is_multiple_of(loss_den) {
             return Err(Phase4SpatialSubstitutionErrorV1::QuantizationBlocked);
         }
         let explicit_loss_u128 = loss_num / loss_den;
