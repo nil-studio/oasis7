@@ -4,6 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process;
 
 use oasis7_hosted_access::auth_storage::ExclusiveDirectoryProcessLock;
+use oasis7_ops_tools::{
+    PublicManifest, parse_required_cli_value as parse_required_value, sha256_hex,
+    validate_manifest_signer_fields,
+};
 use oasis7_runtime::{
     GovernanceFinalitySignerRegistry, GovernanceMainTokenControllerRegistry,
     GovernanceThresholdSignerPolicy, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
@@ -12,7 +16,6 @@ use oasis7_runtime::{
     RollbackAuthorityRole, World,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 const DEFAULT_FINALITY_SLOT_ID: &str = "governance.finality.v1";
 const DEFAULT_GENESIS_CONTROLLER_ACCOUNT_ID: &str = "msig.genesis.v1";
@@ -46,21 +49,6 @@ struct PublicManifestEntry {
     threshold: Option<u16>,
     #[serde(default)]
     oc_account_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(untagged)]
-enum PublicManifest {
-    Entries(Vec<PublicManifestEntry>),
-    Document { entries: Vec<PublicManifestEntry> },
-}
-
-impl PublicManifest {
-    fn into_entries(self) -> Vec<PublicManifestEntry> {
-        match self {
-            Self::Entries(entries) | Self::Document { entries } => entries,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,7 +110,7 @@ fn run_import(options: CliOptions) -> Result<ImportSummary, String> {
             options.public_manifest.display()
         )
     })?;
-    let manifest: PublicManifest =
+    let manifest: PublicManifest<PublicManifestEntry> =
         serde_json::from_slice(manifest_bytes.as_slice()).map_err(|err| {
             format!(
                 "decode public manifest {} failed: {err}",
@@ -407,9 +395,7 @@ fn validate_manifest_entry(entry: &PublicManifestEntry) -> Result<(), String> {
             entry.slot_id, signer_label, entry.scheme
         ));
     }
-    let slot_id = entry.slot_id.trim();
-    let public_key_hex = entry.public_key_hex.trim();
-    if slot_id.is_empty() || public_key_hex.is_empty() {
+    if entry.slot_id.trim().is_empty() || entry.public_key_hex.trim().is_empty() {
         return Err("manifest entry slot_id/public_key_hex cannot be empty".to_string());
     }
     if signer_label.trim().is_empty() {
@@ -418,18 +404,13 @@ fn validate_manifest_entry(entry: &PublicManifestEntry) -> Result<(), String> {
             entry.slot_id
         ));
     }
-    if public_key_hex.len() != 64 || !public_key_hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
-        return Err(format!(
-            "manifest entry public_key_hex must be 32-byte hex slot_id={} signer_id={}",
-            entry.slot_id, signer_label
-        ));
-    }
-    if entry.threshold.is_some_and(|value| value == 0) {
-        return Err(format!(
-            "manifest entry threshold must be > 0 slot_id={} signer_id={}",
-            entry.slot_id, signer_label
-        ));
-    }
+    validate_manifest_signer_fields(
+        &entry.slot_id,
+        signer_label,
+        &entry.scheme,
+        &entry.public_key_hex,
+        entry.threshold,
+    )?;
     if entry.stake.is_some_and(|value| value == 0) {
         return Err(format!(
             "manifest entry stake must be > 0 slot_id={} signer_id={}",
@@ -456,10 +437,7 @@ fn entry_validator_id(entry: &PublicManifestEntry) -> Result<String, String> {
 }
 
 fn hash_json<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
-    let bytes = serde_json::to_vec(value)?;
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    Ok(hex::encode(hasher.finalize()))
+    Ok(sha256_hex(&serde_json::to_vec(value)?))
 }
 
 fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, String> {
@@ -510,15 +488,6 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
     })
 }
 
-fn parse_required_value<'a>(
-    iter: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
-    flag: &str,
-) -> Result<String, String> {
-    iter.next()
-        .map(|value| value.to_string())
-        .ok_or_else(|| format!("{flag} requires a value"))
-}
-
 fn print_help() {
     eprintln!(
         "Usage: oasis7_governance_registry_import --world-dir <dir> --public-manifest <file> [--finality-slot-id <slot>] [--controller-threshold <n>]"
@@ -532,14 +501,9 @@ fn print_help() {
 mod tests {
     use super::{parse_options, run_import};
     use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_dir(prefix: &str) -> PathBuf {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("duration")
-            .as_nanos();
-        std::env::temp_dir().join(format!("oasis7-governance-import-{prefix}-{unique}"))
+        oasis7_ops_tools::unique_temp_dir("governance-import", prefix, false)
     }
 
     fn governed_fixture(mut value: serde_json::Value) -> serde_json::Value {

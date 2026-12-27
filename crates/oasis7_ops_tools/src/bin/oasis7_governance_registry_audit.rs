@@ -3,6 +3,10 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process;
 
+use oasis7_ops_tools::{
+    PublicManifest, parse_required_cli_value as parse_required_value,
+    validate_manifest_signer_fields,
+};
 use oasis7_runtime::{
     MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL, MAIN_TOKEN_TREASURY_BUCKET_SECURITY_RESERVE,
     MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD,
@@ -38,21 +42,6 @@ struct PublicManifestEntry {
     public_key_hex: String,
     #[serde(default)]
     threshold: Option<u16>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(untagged)]
-enum PublicManifest {
-    Entries(Vec<PublicManifestEntry>),
-    Document { entries: Vec<PublicManifestEntry> },
-}
-
-impl PublicManifest {
-    fn into_entries(self) -> Vec<PublicManifestEntry> {
-        match self {
-            Self::Entries(entries) | Self::Document { entries } => entries,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -361,7 +350,7 @@ fn load_manifest_slot_expectations(
 ) -> Result<BTreeMap<String, ManifestSlotExpectation>, String> {
     let bytes = std::fs::read(path)
         .map_err(|err| format!("read public manifest {} failed: {err}", path.display()))?;
-    let entries = serde_json::from_slice::<PublicManifest>(bytes.as_slice())
+    let entries = serde_json::from_slice::<PublicManifest<PublicManifestEntry>>(bytes.as_slice())
         .map_err(|err| format!("decode public manifest {} failed: {err}", path.display()))?
         .into_entries();
     let mut slots = BTreeMap::new();
@@ -393,26 +382,13 @@ fn validate_manifest_entry(entry: &PublicManifestEntry) -> Result<(), String> {
     if entry.slot_id.trim().is_empty() || entry.signer_id.trim().is_empty() {
         return Err("manifest entry slot_id/signer_id cannot be empty".to_string());
     }
-    if !entry.scheme.trim().eq_ignore_ascii_case("ed25519") {
-        return Err(format!(
-            "unsupported signer scheme slot_id={} signer_id={} scheme={}",
-            entry.slot_id, entry.signer_id, entry.scheme
-        ));
-    }
-    let public_key_hex = entry.public_key_hex.trim();
-    if public_key_hex.len() != 64 || !public_key_hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
-        return Err(format!(
-            "manifest entry public_key_hex must be 32-byte hex slot_id={} signer_id={}",
-            entry.slot_id, entry.signer_id
-        ));
-    }
-    if entry.threshold.is_some_and(|value| value == 0) {
-        return Err(format!(
-            "manifest entry threshold must be > 0 slot_id={} signer_id={}",
-            entry.slot_id, entry.signer_id
-        ));
-    }
-    Ok(())
+    validate_manifest_signer_fields(
+        &entry.slot_id,
+        &entry.signer_id,
+        &entry.scheme,
+        &entry.public_key_hex,
+        entry.threshold,
+    )
 }
 
 fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, String> {
@@ -467,15 +443,6 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
         strict_manifest_match,
         require_single_failure_tolerance,
     })
-}
-
-fn parse_required_value<'a>(
-    iter: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
-    flag: &str,
-) -> Result<String, String> {
-    iter.next()
-        .map(|value| value.to_string())
-        .ok_or_else(|| format!("{flag} requires a value"))
 }
 
 fn print_help() {
