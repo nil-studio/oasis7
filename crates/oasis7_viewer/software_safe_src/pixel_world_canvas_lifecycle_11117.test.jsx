@@ -925,5 +925,170 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     const rects = seedDomHudPillObstacles([], canvas, 1280, 720);
     expect(rects.some((r) => r.left === 12 && r.top === 92)).toBe(true);
     expect(rects.some((r) => r.left === 12 && r.top === 116)).toBe(true);
+
+    // Wave 5 B3, U1 & U3 CSS contracts:
+    expect(terminalCss).toContain(".pixel-world-canvas__surface { touch-action: none; -webkit-user-select: none; user-select: none; }");
+    expect(terminalCss).toContain('[data-viewer-overlay="world-hud"].pixel-world-host--focus > .pixel-world-canvas { z-index: auto; }');
+    expect(terminalCss).toContain("body.pixel-world-focus-active [data-hotspot-tooltip] { z-index: 125; right: 96px; top: 112px; }");
+    expect(terminalCss).toContain('.pixel-world-canvas__camera-controls[data-camera-modified="true"]');
+  });
+
+  it("replays locale, legend_filter, and density_mode mutations triggered while async adapter.mount is in flight", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+    let resolveMount;
+    runtimeMock.mountGates = [new Promise((resolve) => { resolveMount = resolve; })];
+    runtimeMock.mountResults = [
+      {
+        status: "ready",
+        backend: "webgl2",
+        mount_epoch: 15,
+        first_frame_presented: false,
+        fatal: null,
+      },
+    ];
+
+    window.history.replaceState({}, "", "/software_safe.html?test_api=1&connect=0&locale=zh");
+    const core = await import("./legacy_core.js");
+    const { PixelWorldHost } = await import("./pixel_world_host.jsx");
+    core.setViewerLocale("zh");
+    core.injectSnapshot(sampleSnapshot());
+
+    const [hostLocale, setHostLocale] = createSignal("zh");
+    const view = render(() => <PixelWorldHost locale={hostLocale()} />);
+    testHarness.activeCleanup = view.unmount;
+
+    // Wait until waitForRuntimeCanvasAttachment finishes and adapter.mount() is awaiting mountGates[0].
+    await waitFor(() => {
+      expect(runtimeMock.mountCalls).toBe(1);
+    });
+    expect(runtimeMock.updateCalls).toBe(0);
+
+    // Mutate locale, legend filter, and density mode DURING the async mount window before pendingFirstFrame exists.
+    setHostLocale("en");
+    window.dispatchEvent(new CustomEvent("oasis7:pixel-world-legend-filter", { detail: { layer: "agent" } }));
+    window.dispatchEvent(new CustomEvent("oasis7:pixel-world-density-mode", { detail: { mode: "rich" } }));
+
+    resolveMount();
+    await waitFor(() => {
+      expect(runtimeMock.updateCalls).toBeGreaterThanOrEqual(1);
+      expect(runtimeMock.lastUpdatedState?.locale).toBe("en");
+      expect(runtimeMock.lastUpdatedState?.presentation?.legend_filter).toBe("agent");
+      expect(runtimeMock.lastUpdatedState?.presentation?.density_mode).toBe("rich");
+    });
+
+    const canvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+    canvas.width = 1920;
+    canvas.height = 1080;
+    runtimeMock.onEvent?.({ type: "first_frame_presented", backend: "webgl2", mount_epoch: 15, render_version: 2 });
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+  });
+
+  it("syncs controlled legend/density across remounts & Cinematic View, falls back on target_missing overview, and clears unavailable selection notice", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+
+    window.history.replaceState({}, "", "/software_safe.html?test_api=1&connect=0&locale=zh");
+    const core = await import("./legacy_core.js");
+    const { PixelWorldCanvasRenderer, PixelWorldHost } = await import("./pixel_world_host.jsx");
+    const querySpy = vi.spyOn(core, "requestWorldView").mockImplementation(async (query) => ({
+      world_id: core.state.worldId || "W",
+      scope_id: "S",
+      source_cut: "cut-9",
+      request_generation: query.request_generation,
+      completeness: "complete",
+      relations: [],
+      entities: [
+        {
+          kind: "agent",
+          entity_id: "agent-0",
+          label: "Agent 0",
+          position: { x_cm: "1200", y_cm: "1600", z_cm: "0" },
+          provenance: { geometry_source: "authoritative", freshness: "current", valid_at_source_cut: "cut-9" },
+        },
+      ],
+    }));
+
+    try {
+      core.setViewerLocale("zh");
+      core.injectSnapshot(sampleSnapshot());
+      core.state.viewerProtocol = { negotiated: true, capabilities: ["world_view"] };
+
+      const view = render(() => <PixelWorldHost locale="zh" />);
+      testHarness.activeCleanup = view.unmount;
+      await waitFor(() => {
+        expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      });
+
+      // B4: Controlled legendFilter survives fatal/retry remount and exposes a reset escape pill in Cinematic View.
+      window.dispatchEvent(new CustomEvent("oasis7:pixel-world-legend-filter", { detail: { layer: "facility" } }));
+      window.dispatchEvent(new CustomEvent("oasis7:pixel-world-density-mode", { detail: { mode: "clean" } }));
+      await waitFor(() => {
+        expect(document.querySelector("[data-pixel-world-legend='true']")).toHaveAttribute("data-active-legend-filter", "facility");
+        expect(screen.getByTestId("pixel-world-density-cycle")).toHaveAttribute("data-density-mode", "clean");
+      });
+      fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+      await waitFor(() => {
+        expect(document.querySelector("[data-pixel-world-legend='true']")).toBeNull();
+      });
+      fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+      await waitFor(() => {
+        expect(document.querySelector("[data-pixel-world-legend='true']")).toHaveAttribute("data-active-legend-filter", "facility");
+        expect(screen.getByTestId("pixel-world-density-cycle")).toHaveAttribute("data-density-mode", "clean");
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "电影视图" }));
+      const cinematicReset = await screen.findByTestId("pixel-world-focus-legend-reset");
+      fireEvent.click(cinematicReset);
+      await waitFor(() => {
+        expect(screen.queryByTestId("pixel-world-focus-legend-reset")).toBeNull();
+        expect(runtimeMock.lastUpdatedState?.presentation?.legend_filter).toBeUndefined();
+      });
+      fireEvent.click(document.getElementById("viewer-focus-exit"));
+
+      // A2: Overview navigation_result with target_missing falls back to fitWorldBounds().
+      const fitCallsBefore = runtimeMock.fitWorldCalls;
+      fireEvent.click(screen.getByTestId("pixel-world-camera-reset"));
+      await waitFor(() => {
+        expect(runtimeMock.deriveRenderState.mock.lastCall?.[0]?.navigation?.request_id).toBeTruthy();
+      });
+      const navId = runtimeMock.deriveRenderState.mock.lastCall[0].navigation.request_id;
+      runtimeMock.onEvent?.({ type: "navigation_result", request_id: navId, status: "target_missing" });
+      await waitFor(() => {
+        expect(runtimeMock.fitWorldCalls).toBe(fitCallsBefore + 1);
+      });
+    } finally {
+      querySpy.mockRestore();
+    }
+
+    // U2: Unavailable selection status renders a dismiss button and responds to Escape on the canvas.
+    testHarness.activeCleanup?.();
+    testHarness.activeCleanup = null;
+    const [selStatus, setSelStatus] = createSignal("unavailable");
+    const onClearSelection = vi.fn(() => setSelStatus(null));
+    const standalone = render(() => (
+      <PixelWorldCanvasRenderer
+        locale={() => "zh"}
+        rendererStatus={() => "ready"}
+        renderInput={() => ({})}
+        renderState={() => ({ agents: [], locations: [], links: [], visual_hotspots: [] })}
+        selection={() => null}
+        selectionStatus={selStatus}
+        onClearSelection={onClearSelection}
+      />
+    ));
+    testHarness.activeCleanup = standalone.unmount;
+
+    expect(document.querySelector('[data-world-selection-status="unavailable"]')).not.toBeNull();
+    const clearBtn = screen.getByTestId("pixel-world-selection-clear");
+    const standaloneCanvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+    fireEvent.keyDown(standaloneCanvas, { key: "Escape" });
+    expect(onClearSelection).toHaveBeenCalledTimes(1);
+    setSelStatus("unavailable");
+    fireEvent.click(screen.getByTestId("pixel-world-selection-clear"));
+    expect(onClearSelection).toHaveBeenCalledTimes(2);
+    expect(clearBtn).toBeDefined();
   });
 });

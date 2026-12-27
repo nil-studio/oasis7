@@ -123,9 +123,11 @@ export function createPixelWorldHostRuntimeController({
   setCoreRevision,
   hoverSelection,
   hoveredHotspot,
+  onScopeChangedReset,
   firstFrameTimeoutMs,
 }) {
   let mountedCanvas = null;
+  let mountInFlight = false;
   let removeContextListener = () => {};
   let scopeReadPending = null;
   let scopeRetryTimer = null;
@@ -428,83 +430,91 @@ export function createPixelWorldHostRuntimeController({
       return;
     }
     syncBootingRuntimeMeta();
-    const attached = await waitForRuntimeCanvasAttachment(canvas);
-    if (!rendererAttemptIsCurrent(canvas, generation)) return;
-    if (!attached) {
-      adapter().simulateFatal({
-        code: "pixel_world_renderer_canvas_detached",
-        message: "pixel world runtime canvas never became queryable in document",
-      });
-      return;
-    }
-    const surfaceFatal = probePixelWorldWebgl2Surface(canvas);
-    if (surfaceFatal) { adapter().simulateFatal(surfaceFatal); return; }
-    const presentedScope = spatial.scope();
-    const presentedView = worldViewState().view;
-    const input = renderInput();
-    const result = await adapter().mount(canvas, input);
-    if (!rendererAttemptIsCurrent(canvas, generation)) return;
-    if (!isActiveRuntimeCanvasConnected(canvas)) {
-      onCanvasDetach(canvas);
-      return;
-    }
-    const mountedBackend = resolveActiveBackend(canvas, result?.backend);
-    if (!result?.fatal && mountedBackend === "webgl2") {
-      recordBoundPixelWorldWebglSingleton(canvas, mountedBackend);
-    }
-    if (result?.awaitingFirstFrame && !result?.fatal) {
-      pendingFirstFrame = {
-        generation,
-        canvas,
-        mountEpoch: result.mountEpoch,
-        input,
-        result,
-        presentedView,
-        presentedScope,
-        pausedWhileHidden: false,
-      };
-      const nextSource = result?.runtimeSource || adapter().runtimeSource();
-      const nextUrl = result?.runtimeModuleUrl || adapter().runtimeModuleUrl();
-      setRustRenderState(null);
-      setRendererStatus("booting");
-      setRuntimeSource(nextSource);
-      setRendererBackend?.(mountedBackend);
-      writeRuntimeMeta({
-        runtimeStatus: "booting",
-        runtimeSource: nextSource,
-        runtimeModuleUrl: nextUrl,
-        camera: cameraState(),
-        fatal: null,
-      });
-      if (rendererUpdatePending) {
-        rendererUpdatePending = false;
-        const latestInput = renderInput();
-        const latestResult = adapter().update(latestInput);
-        if (latestResult?.fatal) {
-          clearFirstFrameWatch();
-          setRendererFatal(latestResult.fatal);
-          return;
-        }
-        pendingFirstFrame = {
-          ...pendingFirstFrame,
-          input: latestInput,
-          result: { ...pendingFirstFrame.result, ...latestResult, status: "booting", awaitingFirstFrame: true },
-          presentedView: worldViewState().view,
-          presentedScope: spatial.scope(),
-        };
+    mountInFlight = true;
+    try {
+      const attached = await waitForRuntimeCanvasAttachment(canvas);
+      if (!rendererAttemptIsCurrent(canvas, generation)) return;
+      if (!attached) {
+        adapter().simulateFatal({
+          code: "pixel_world_renderer_canvas_detached",
+          message: "pixel world runtime canvas never became queryable in document",
+        });
+        return;
       }
-      const timeoutMs = resolveFirstFrameTimeoutMs(firstFrameTimeoutMs);
-      installFirstFrameWatchdog(canvas, generation, timeoutMs);
-      return;
+      const surfaceFatal = probePixelWorldWebgl2Surface(canvas);
+      if (surfaceFatal) { adapter().simulateFatal(surfaceFatal); return; }
+      let activeScope = spatial.scope();
+      let activeView = worldViewState().view;
+      let activeInput = renderInput();
+      let activeResult = await adapter().mount(canvas, activeInput);
+      if (!rendererAttemptIsCurrent(canvas, generation)) return;
+      if (!isActiveRuntimeCanvasConnected(canvas)) {
+        onCanvasDetach(canvas);
+        return;
+      }
+      const mountedBackend = resolveActiveBackend(canvas, activeResult?.backend);
+      if (!activeResult?.fatal && mountedBackend === "webgl2") {
+        recordBoundPixelWorldWebglSingleton(canvas, mountedBackend);
+      }
+      if (!activeResult?.fatal) {
+        const latestScope = spatial.scope();
+        const latestView = worldViewState().view;
+        const latestInput = renderInput();
+        if (rendererUpdatePending || latestInput !== activeInput || latestView !== activeView || latestScope !== activeScope) {
+          rendererUpdatePending = false;
+          const latestResult = adapter().update(latestInput);
+          if (latestResult?.fatal) {
+            clearFirstFrameWatch();
+            setRendererFatal(latestResult.fatal);
+            return;
+          }
+          activeScope = latestScope;
+          activeView = latestView;
+          activeInput = latestInput;
+          activeResult = activeResult?.awaitingFirstFrame
+            ? { ...activeResult, ...latestResult, status: "booting", awaitingFirstFrame: true }
+            : { ...activeResult, ...latestResult };
+        }
+      }
+      if (activeResult?.awaitingFirstFrame && !activeResult?.fatal) {
+        pendingFirstFrame = {
+          generation,
+          canvas,
+          mountEpoch: activeResult.mountEpoch,
+          input: activeInput,
+          result: activeResult,
+          presentedView: activeView,
+          presentedScope: activeScope,
+          pausedWhileHidden: false,
+        };
+        const nextSource = activeResult?.runtimeSource || adapter().runtimeSource();
+        const nextUrl = activeResult?.runtimeModuleUrl || adapter().runtimeModuleUrl();
+        setRustRenderState(null);
+        setRendererStatus("booting");
+        setRuntimeSource(nextSource);
+        setRendererBackend?.(mountedBackend);
+        writeRuntimeMeta({
+          runtimeStatus: "booting",
+          runtimeSource: nextSource,
+          runtimeModuleUrl: nextUrl,
+          camera: cameraState(),
+          fatal: null,
+        });
+        const timeoutMs = resolveFirstFrameTimeoutMs(firstFrameTimeoutMs);
+        installFirstFrameWatchdog(canvas, generation, timeoutMs);
+        return;
+      }
+      finalizeReadyPresentation({
+        canvas,
+        input: activeInput,
+        result: activeResult,
+        presentedView: activeView,
+        presentedScope: activeScope,
+        backend: mountedBackend,
+      });
+    } finally {
+      if (generation === rendererAttemptGeneration) mountInFlight = false;
     }
-    finalizeReadyPresentation({
-      canvas,
-      input,
-      result,
-      presentedView,
-      presentedScope,
-      backend: mountedBackend,
-    });
   }
 
   function attemptScopeSnapshotRecovery(scope, { manual = false } = {}) {
@@ -660,7 +670,7 @@ export function createPixelWorldHostRuntimeController({
         scopeReadExhausted = false;
         core.state.selectedKind = null; core.state.selectedId = null; core.state.selectedObject = null;
         adapter().simulateFatal({ code: "pixel_world_scope_changed", message: "Display authorization changed. Waiting for a new authorized snapshot." });
-        setRetainedSurface(null); setCameraState(null);
+        setRetainedSurface(null); setCameraState(null); onScopeChangedReset?.();
       }
       setCoreRevision((revision) => revision + 1);
       if (scope.blocked) {
@@ -687,6 +697,7 @@ export function createPixelWorldHostRuntimeController({
 
   function dispose() {
     hostActive = false;
+    mountInFlight = false;
     clearFirstFrameWatch();
     clearScopeRetryTimer();
     scopeReadPending = null;
@@ -700,7 +711,7 @@ export function createPixelWorldHostRuntimeController({
   }
 
   function scheduleIfMountedReady() {
-    if (mountedCanvas && (rendererStatus() === "ready" || pendingFirstFrame !== null)) {
+    if (mountedCanvas && (rendererStatus() === "ready" || pendingFirstFrame !== null || mountInFlight)) {
       scheduleRendererUpdate();
     }
   }

@@ -324,6 +324,9 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
   let removeCanvasListeners = () => {};
   let dragState = null;
   let suppressNextClick = false;
+  let hasHoverSignal = false;
+  let lastHoveredEntity = null;
+  let lastClickSelectedEntity = null;
   let lastAmbientTickMs = Number.NEGATIVE_INFINITY;
   let reducedMotion = false;
   let documentVisible = true;
@@ -335,8 +338,13 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
 
   const runtime = new activeModule.PixelWorldBridge(
     (event) => {
-      if (mountedCanvas && event?.type === "hover_entity") {
-        mountedCanvas.style.cursor = event.selection ? "pointer" : "grab";
+      if (event?.type === "hover_entity") {
+        hasHoverSignal = true;
+        lastHoveredEntity = event.selection && event.selection.kind !== "hotspot" ? event.selection : null;
+        if (mountedCanvas) mountedCanvas.style.cursor = event.selection ? "pointer" : "grab";
+      }
+      if (event?.type === "select_entity" && event.selection?.kind && event.selection?.id) {
+        lastClickSelectedEntity = event.selection;
       }
       if (event?.type === "first_frame_presented") {
         firstFrameConfirmed = true;
@@ -537,6 +545,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
         moved: false,
       };
       suppressNextClick = false;
+      lastClickSelectedEntity = null;
       canvas.style.cursor = "grabbing";
       canvas.setPointerCapture?.(event.pointerId);
       pendingResetRequestId = null;
@@ -565,6 +574,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       syncRuntime();
       // Accessible DOM controls can set hover without changing Rust's hover
       // key. Leaving the canvas clears that presentation state as well.
+      lastHoveredEntity = null;
       onEvent?.({ type: "hover_entity", selection: null });
     };
 
@@ -600,6 +610,17 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       syncRuntime();
     };
 
+    const onDblClick = (event) => {
+      const point = toCanvasPoint(canvas, event);
+      if (!point || suppressNextClick) return;
+      if (hasHoverSignal && !lastHoveredEntity && !lastClickSelectedEntity) return;
+      const target = lastHoveredEntity || lastClickSelectedEntity || lastRenderState?.selection;
+      if (!target?.kind || !target?.id || target.kind === "hotspot") return;
+      if (applyZoomInspectSelection(target)) {
+        event.preventDefault();
+      }
+    };
+
     const bind = (name, handler, options) => {
       canvas.addEventListener(name, handler, options);
       disposers.push(() => canvas.removeEventListener(name, handler, options));
@@ -612,6 +633,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     bind("pointercancel", onPointerUp);
     bind("wheel", onWheel, { passive: false });
     bind("click", onClick);
+    bind("dblclick", onDblClick);
 
     canvas.style.cursor = "grab";
     removeCanvasListeners = () => {
@@ -622,6 +644,21 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     };
   }
 
+  function applyZoomInspectSelection(selection) {
+    const target = selection?.kind && selection?.id ? selection : lastRenderState?.selection;
+    if (!mountedCanvas || !targetExistsInRenderState(lastRenderState, target)) return false;
+    pendingResetRequestId = null;
+    pendingPostResetState = null;
+    const currentZoom = Number(lastCamera.zoom) || 1;
+    const nextZoom = currentZoom < 1.85 ? 2.0 : currentZoom < 2.65 ? 2.8 : 1.0;
+    if (typeof runtime.focus_selection === "function") {
+      runtime.focus_selection(target.kind, target.id, nextZoom);
+    }
+    syncRuntime();
+    wakeWebglLoop();
+    return true;
+  }
+
   return {
     mount(canvas, renderState) {
       mountedMemoryLease = null;
@@ -630,6 +667,9 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       pendingResetRequestId = null;
       pendingPostResetState = null;
       lastCamera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
+      hasHoverSignal = false;
+      lastHoveredEntity = null;
+      lastClickSelectedEntity = null;
       firstFrameConfirmed = false;
       const result = runtime.mount(canvas, renderState);
       if (result?.status === "ready" || result?.status === "booting") {
@@ -753,18 +793,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       return true;
     },
     zoomInspectSelection(selection) {
-      const target = selection?.kind && selection?.id ? selection : lastRenderState?.selection;
-      if (!mountedCanvas || !targetExistsInRenderState(lastRenderState, target)) return false;
-      pendingResetRequestId = null;
-      pendingPostResetState = null;
-      const currentZoom = Number(lastCamera.zoom) || 1;
-      const nextZoom = currentZoom < 1.85 ? 2.0 : currentZoom < 2.65 ? 2.8 : 1.0;
-      if (typeof runtime.focus_selection === "function") {
-        runtime.focus_selection(target.kind, target.id, nextZoom);
-      }
-      syncRuntime();
-      wakeWebglLoop();
-      return true;
+      return applyZoomInspectSelection(selection);
     },
     fitWorldBounds() {
       if (!mountedCanvas || !lastRenderState) return false;

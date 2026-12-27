@@ -129,6 +129,7 @@ export function PixelWorldRendererTargets(props) {
     aria-label={`${isZh() ? '选择' : 'Select'} ${kind === 'agent' ? pixelWorldReadableAgentLabel(entity(), entity().id, isZh()) : kind === 'module_visual' ? pixelWorldReadableModuleLabel(entity(), entity().id, isZh()) : entity().label || entity().id}`}
     style={rendererEntityTargetStyle(entity(),state().worldBounds,props.stageSize(),props.cameraState?.(),kind === 'module_visual' ? moduleOffsets().get(entity().id) : undefined, props.rendererSize?.())}
     onClick={() => props.onSelect({kind,id:entity().id})}
+    onDblClick={(event) => { event.preventDefault(); props.onZoomInspectSelection?.({ kind, id: entity().id }); }}
     onPointerDown={forwardRendererTargetPointer}
     onMouseEnter={() => props.onHover({kind,id:entity().id})}
     onMouseLeave={() => props.onHover(null)} />; }}</For>;

@@ -170,7 +170,8 @@ export function PixelWorldHostVisualLayer(props) {
 }
 
 export function PixelWorldCanvasLegend(props) {
-  const [activeFilter, setActiveFilter] = createSignal(null);
+  const [localActiveFilter, setLocalActiveFilter] = createSignal(null);
+  const activeFilter = () => (typeof props.activeFilter === "function" ? props.activeFilter() : localActiveFilter());
   const [collapsed, setCollapsed] = createSignal(false);
   const readState = () => (typeof props.renderState === "function" ? props.renderState() : props.renderState) || null;
   const countFor = (layer) => {
@@ -188,7 +189,8 @@ export function PixelWorldCanvasLegend(props) {
   };
   const toggleLayer = (layer) => {
     const next = activeFilter() === layer ? null : layer;
-    setActiveFilter(next);
+    setLocalActiveFilter(next);
+    props.onChangeFilter?.(next);
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("oasis7:pixel-world-legend-filter", { detail: { layer: next } }));
     }
