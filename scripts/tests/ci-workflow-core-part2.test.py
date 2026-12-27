@@ -339,10 +339,12 @@ class WorkflowCorePart2(unittest.TestCase):
         self.assertNotIn('rustup toolchain install', job)
         self.assertIn('$(git rev-parse HEAD)', job)
         self.assertIn('build --scope ordinary --plan', job)
+        ordinary_abi_hex = '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e'
+        self.assertIn('/usr/bin/python3 -I scripts/ci-release-web-image.py --verify-compile-abi rust-ordinary-builder\n', job)
         caches = rust_cache_steps(job)
         self.assertEqual(len(caches), 1)
         cache = caches[0]
-        self.assertIn('shared-key: ci-ordinary-image-' + digest, cache)
+        self.assertIn('shared-key: ci-ordinary-image-' + ordinary_abi_hex, cache)
         self.assertIn('add-rust-environment-hash-key: true', cache)
         self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', cache)
         self.assertIn('cache-provider: github', cache)
@@ -385,7 +387,7 @@ class WorkflowCorePart2(unittest.TestCase):
         )
         candidate_cache = rust_cache_steps(candidate)[0]
         self.assertIn(
-            f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{digest}' || 'ci-shared-native-trusted-v4' }}}}\n",
+            f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{ordinary_abi_hex}' || 'ci-shared-native-trusted-v4' }}}}\n",
             candidate_cache,
         )
         self.assertIn('save-if: false', candidate_cache)

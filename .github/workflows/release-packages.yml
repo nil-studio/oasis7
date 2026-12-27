@@ -484,6 +484,7 @@ jobs:
           git show "${GITHUB_WORKFLOW_SHA}:scripts/package-release-runtime-sync-container.py" > "$tools/package-release-runtime-sync-container.py"
           git show "${GITHUB_WORKFLOW_SHA}:scripts/ci-test-artifacts.py" > "$tools/ci-test-artifacts.py"
           git show "${GITHUB_WORKFLOW_SHA}:scripts/package-runtime-sync-check.sh" > "$tools/package-runtime-sync-check.sh"
+          git show "${GITHUB_WORKFLOW_SHA}:scripts/ci-release-web-image.py" > "$tools/ci-release-web-image.py"
           python3 .github/actions/setup-linux-mold/setup.py
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -498,7 +499,10 @@ jobs:
       - name: Verify the planned runtime sync job container
         env:
           EXPECTED_SHA: ${{ needs.plan.outputs.checkoutSha }}
-        run: python3 "$RUNNER_TEMP/runtime-sync-tools/package-release-runtime-sync-container.py" preflight "$EXPECTED_SHA"
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/runtime-sync-tools/package-release-runtime-sync-container.py" preflight "$EXPECTED_SHA"
+          /usr/bin/python3 -I "$RUNNER_TEMP/runtime-sync-tools/ci-release-web-image.py" --verify-compile-abi rust-ordinary-builder
       - name: Normalize Rust cache toolchains
         if: hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
         shell: bash
@@ -506,7 +510,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
         with:
-          shared-key: ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616
+          shared-key: ci-ordinary-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           save-if: false
           cache-on-failure: false
           add-rust-environment-hash-key: true
