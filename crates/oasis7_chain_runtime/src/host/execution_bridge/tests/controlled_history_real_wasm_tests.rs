@@ -65,7 +65,9 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
         dir.join("store"),
         state,
         world,
-        Box::new(WasmExecutor::new(WasmExecutorConfig::default()).unwrap()),
+        Box::new(
+            WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap(),
+        ),
         32,
         32,
         4,
