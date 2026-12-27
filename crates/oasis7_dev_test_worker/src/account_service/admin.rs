@@ -4,8 +4,6 @@ use super::config::{AdminJwk, AdminRole, AdminTrust, bounded, key};
 use serde::Deserialize;
 use subtle::ConstantTimeEq;
 
-// dark: #11149 Read-only gateway contract, not routed by the single-site administrator.
-#[allow(dead_code)]
 pub(super) mod environments;
 
 const MAX_JWT_BYTES: usize = 8192;

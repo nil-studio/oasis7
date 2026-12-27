@@ -1,0 +1,31 @@
+# Isolated sample. Bind a protected hostname only after configuring Access.
+name = "oasis7-account-gateway-sample"
+main = "build/account_gateway.mjs"
+compatibility_date = "2026-10-25"
+workers_dev = false
+preview_urls = false
+routes = []
+
+[durable_objects.code_update_strategy]
+mode = "immediate"
+
+[[durable_objects.bindings]]
+name = "DEV_TEST_ACCOUNTS"
+class_name = "DevTestAccounts"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DevTestAccounts"]
+
+[[services]]
+binding = "ACCOUNT_ENV_ONE"
+service = "oasis7-directory-sample-one"
+entrypoint = "AccountDirectory"
+
+[[services]]
+binding = "ACCOUNT_ENV_TWO"
+service = "oasis7-directory-sample-two"
+entrypoint = "AccountDirectory"
+
+[observability]
+enabled = false
