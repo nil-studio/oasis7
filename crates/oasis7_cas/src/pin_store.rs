@@ -240,8 +240,15 @@ impl LocalCasStore {
     /// Lists the published JSON shard ids in one pin scope.
     pub fn list_pin_scope_shards(&self, scope: &str) -> Result<Vec<String>, WorldError> {
         let path = self.pin_scope_dir(scope)?;
-        if !path.exists() {
-            return Ok(Vec::new());
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_dir() => {}
+            Ok(_) => {
+                return Err(WorldError::DistributedValidationFailed {
+                    reason: format!("pin scope carrier is not a directory: {scope}"),
+                });
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(err) => return Err(err.into()),
         }
         let mut shards = Vec::new();
         for entry in fs::read_dir(path)? {
