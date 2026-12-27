@@ -590,9 +590,12 @@ for path in workflow_paths:
     image = re.search(r"image: \$\{\{ matrix\.os == 'ubuntu-24\.04' && '(ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64}))' \|\| '' \}\}", native)
     if image:
         linux_images.append(image[1])
+        rust_build_abi_hex = "55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e"
         profile = "${{ inputs.build_profile }}" if path.name == "testnet-packages.yml" else "packaging"
-        assert linux_key["key"] == f"oasis7-package-native-linux-x64-{profile}-image-{image[2]}"
-        assert "RUST_PACKAGE_NATIVE_IMAGE: " + image[1] in linux[0]
+        assert linux_key["key"] == f"oasis7-package-native-linux-x64-{profile}-image-{rust_build_abi_hex}"
+        assert "RUST_PACKAGE_NATIVE_IMAGE" not in linux[0]
+        assert "OASIS7_PACKAGE_NATIVE_IMAGE: " + image[1] in linux[0]
+        assert "RUST_PACKAGE_NATIVE_COMPILE_ABI: sha256:" + rust_build_abi_hex in linux[0]
         assert "steps.source-toolchain.outputs.image_toolchain == 'true'" in linux[0]
         assert "cache-provider: github" in linux[0]
         assert "options: --user 1001:1001 --init" in native
@@ -749,7 +752,8 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
     elif name in ('release_gate_runtime_core', 'release_gate_runtime_support') and '    container:' in body:
         assert not image_sync
         package_digest = '48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e'
-        family = 'ci-package-runtime-image-' + package_digest
+        package_abi_hex = 'e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa'
+        family = 'ci-package-runtime-image-' + package_abi_hex
         assert inputs['shared-key'] == "${{ job.container.id && '" + family + "' || 'ci-shared-native-trusted-v4' }}"
         assert ("image: ${{ needs.plan.outputs.runtimePackageImage == 'true' && "
                 "'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:" + package_digest + "' || '' }}") in body
@@ -794,7 +798,8 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
                 ecs: "ecs-web", testnet: "testnet-web",
                 release: "release-web",
             }[workflow]
-            assert inputs.get("shared-key") == prefix + "-ci-rust-build-" + image[1]
+            rust_build_abi_hex = "55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e"
+            assert inputs.get("shared-key") == prefix + "-ci-rust-build-" + rust_build_abi_hex
             assert inputs.get("save-if") == "false" and inputs.get("cache-on-failure") == "false"
             assert inputs.get("add-rust-environment-hash-key") == "true"
             assert 'cargo +"$RUST_TOOLCHAIN" --version' in before_cache
@@ -814,6 +819,8 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
         toolchains.add(default)
     web_image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b'
     web_image_source = 'a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033'
+    web_abi = 'sha256:8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64'
+    web_abi_hex = web_abi.removeprefix('sha256:')
     image_lane = (name == 'web-wasm-cache' and '      image: ' + web_image + '\n' in body) or image_web
     if image_lane:
         before_cache = body[:cache.start()]
@@ -824,6 +831,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
             source = '$EXPECTED_WORKFLOW_SHA'
             assert 'EXPECTED_WORKFLOW_SHA: ${{ github.workflow_sha }}' in before_cache
             assert 'RUST_RELEASE_WEB_IMAGE' not in body.split('    steps:', 1)[0]
+            assert 'RUST_RELEASE_WEB_COMPILE_ABI' not in body.split('    steps:', 1)[0]
             assert inputs.get('save-if') == 'false'
         else:
             source = '$GITHUB_SHA'
@@ -833,8 +841,10 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
         assert 'run(["rustc", "+" + version, "--version"], rust_env)' in helper
         assert 'if "wasm32-unknown-unknown" not in targets.splitlines():' in helper
         assert 'RUSTUP_AUTO_INSTALL="0"' in helper
-        assert env['RUST_RELEASE_WEB_IMAGE'] == web_image
-        assert inputs['shared-key'] == 'ci-rust-release-web-' + web_image.split('@sha256:')[1]
+        assert 'RUST_RELEASE_WEB_IMAGE' not in env
+        assert env['OASIS7_RELEASE_WEB_IMAGE'] == web_image
+        assert env['RUST_RELEASE_WEB_COMPILE_ABI'] == web_abi
+        assert inputs['shared-key'] == 'ci-rust-release-web-' + web_abi_hex
         assert inputs['add-rust-environment-hash-key'] == 'true'
         assert inputs['env-vars'] == 'CARGO CC CFLAGS CXX CMAKE RUST'
         compiler = declared_env((root / '.github/workflows/rust.yml').read_text().split('\njobs:\n', 1)[0], 0)
@@ -940,14 +950,16 @@ def check_repository_cache_budgets(workflows):
                 for role in ('debug', 'endpoint')
             }
             image_bound = {role for role, body in formal.items()
-                           if 'RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image' in body}
+                           if 'RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image' in body
+                           or 'OASIS7_FORMAL_BUILD_IMAGE: *formal-trusted-image' in body}
             if image_bound:
                 assert image_bound == set(formal), 'both Formal cache producers must use the same image'
                 pinned = re.search(r'^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$', formal['debug'], re.M)
                 assert pinned, 'Formal cache budget must be bound to a fixed image'
+                allowed_formal_hexes = {pinned[1], '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e'}
                 for role, body in formal.items():
                     assert f'OASIS7_DEPENDENCY_CACHE_FAMILY: formal-{role}-image' in body
-                    assert f'shared-key: ci-formal-{role}-deps-image-{pinned[1]}' in body
+                    assert any(f'shared-key: ci-formal-{role}-deps-image-{h}' in body for h in allowed_formal_hexes)
                     assert budget_assignment.findall(body) == [(' ' * 10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)]
         if name == 'rust-full.yml':
             writer = job_body(text, 'full-regression')
@@ -1035,15 +1047,19 @@ for workflow in (release,):
     for name in ('release_gate_runtime_core', 'release_gate_runtime_support'):
         if '    container:' in job_body(workflow, name):
             image = cache_identity(workflow, name, image_package=True)
-            assert image['shared-key'] == 'ci-package-runtime-image-48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e'
+            assert image['shared-key'] == 'ci-package-runtime-image-e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa'
             with_image = job_body(workflow, name)
-            invalid = workflow.replace(with_image, with_image.replace('48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e', '0' * 64))
-            try:
-                cache_identity(invalid, name, image_package=True)
-            except AssertionError:
-                pass
-            else:
-                raise AssertionError('wrong package image accepted')
+            for bad_hex in (
+                '48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e',
+                'e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa',
+            ):
+                invalid = workflow.replace(with_image, with_image.replace(bad_hex, '0' * 64))
+                try:
+                    cache_identity(invalid, name, image_package=True)
+                except AssertionError:
+                    pass
+                else:
+                    raise AssertionError('wrong package image or compile ABI accepted')
     assert cache_identity(workflow, 'release_gate_runtime_sync')['shared-key'] == 'ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616'
     assert "save-if: false" in job_body(workflow, 'release_gate_runtime_sync')
     assert "    cache-mode: read\n" in job_body(workflow, 'release_gate_runtime_sync')
@@ -1089,7 +1105,7 @@ web_identity = cache_identity(native_cache, "web-wasm-cache")
 legacy_web_identity = cache_identity(release, "release_gate_web")
 assert legacy_web_identity["shared-key"] == "release-packages-web-wasm-trusted-v3"
 new_web_image = web_identity["image"] is not None
-assert web_identity["shared-key"] == ('ci-rust-release-web-' + web_identity['image'] if new_web_image
+assert web_identity["shared-key"] == ('ci-rust-release-web-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64' if new_web_image
                                       else 'release-packages-web-wasm-trusted-v3')
 if new_web_image:
     for workflow in (release,):
@@ -1125,10 +1141,14 @@ for workflow, names in ((release, ("release_gate_web",)),
                 r"'ghcr\.io/nil-studio/oasis7/ci-rust-viewer@sha256:([0-9a-f]{64})' \|\| '' \}\}$", header)
             assert image, (name, "Viewer image and historical host fallback must share the compatibility decision")
             assert "      VIEWER_IMAGE_COMPATIBLE: ${{ needs.select.outputs.viewer_image_compatible }}\n" in header
-            assert identity["shared-key"] == (
-                "${{ env.VIEWER_IMAGE_COMPATIBLE == 'true' && 'ci-rust-viewer-" + image[1]
+            allowed_viewer_keys = {
+                "${{ env.VIEWER_IMAGE_COMPATIBLE == 'true' && 'ci-rust-viewer-" + h
                 + "' || 'release-packages-web-wasm-trusted-v3' }}"
-            ), (name, "Viewer image cache must use only its digest namespace")
+                for h in (image[1], '8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64')
+            }
+            assert identity["shared-key"] in allowed_viewer_keys, (
+                name, "Viewer image cache must use only its digest or compile ABI namespace"
+            )
             assert "cache-mode: write" not in header and "\ncache-mode: read\n" in workflow
             assert "actions/cache/save@" not in body and "OASIS7_DEPENDENCY_CACHE_" not in body
             identity["shared-key"] = legacy_web_identity["shared-key"]

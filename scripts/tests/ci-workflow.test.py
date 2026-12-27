@@ -142,6 +142,13 @@ def validate_mold_checkout_reuse(tools, setup, source):
     assert guards(source) == ["${{ " + fallback + " }}"], 'only the identical nonempty source may skip checkout'
 
 
+_RUST_TARGET_COMPILE_ABIS = {
+    'rust-build': '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+    'rust-wasm-build': '7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163',
+    'rust-package-runtime': 'e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa',
+}
+
+
 def rust_image_cache_namespace(name, job):
     if name not in ('node', 'consensus', 'distfs', 'rust-baseline', 'rust-architecture', 'pixel-world-bridge', 'net', 'scenario-regression', 'launcher-web', 'custody-native-contracts', 'custody-native', 'custody-wasm-production', 'workspace-support-other', 'cargo-tooling-contracts') or '    container:' not in job:
         return None
@@ -152,7 +159,13 @@ def rust_image_cache_namespace(name, job):
                       + r'@sha256:([0-9a-f]{64})$', job, re.M)
     assert image, f'Rust cache readers require the pinned {target} image'
     assert '          save-if: false\n' in job, 'Rust image consumers may only read cache'
-    return f'ci-rust-build-components-{image.group(1)}' if name in ('node', 'consensus', 'distfs') else f'ci-{target}-{image.group(1)}'
+    prefix = 'ci-rust-build-components-' if name in ('node', 'consensus', 'distfs') else f'ci-{target}-'
+    allowed_hexes = {image.group(1)} | ({_RUST_TARGET_COMPILE_ABIS[target]} if target in _RUST_TARGET_COMPILE_ABIS else set())
+    for h in allowed_hexes:
+        candidate_ns = prefix + h
+        if f'shared-key: {candidate_ns}\n' in job:
+            return candidate_ns
+    return prefix + image.group(1)
 
 
 def selected_source_steps(name):

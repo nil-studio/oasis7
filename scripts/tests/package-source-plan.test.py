@@ -128,8 +128,9 @@ for name in ("testnet-packages", "release-packages"):
         for cache in re.findall(r"uses: Swatinem/rust-cache@[^\n]+\n(.*?)(?=      - |\Z)", workflow, re.S):
             image_cache = re.search(r"shared-key: oasis7-package-native-linux-x64-\$\{\{ inputs\.build_profile \}\}-image-([0-9a-f]{64})", cache)
             if name == "testnet-packages" and image_cache:
-                image = "ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:" + image_cache[1]
-                assert f"RUST_PACKAGE_NATIVE_IMAGE: {image}" in cache
+                assert "OASIS7_PACKAGE_NATIVE_IMAGE:" in cache
+                assert f"RUST_PACKAGE_NATIVE_COMPILE_ABI: sha256:{image_cache[1]}" in cache
+                assert "RUST_PACKAGE_NATIVE_IMAGE:" not in cache
                 assert "OASIS7_DEPENDENCY_CACHE_FAMILY: testnet-linux-image" in cache
                 assert "NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}" in cache
                 assert "save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.job == 'package-native-trusted' && steps.linux-package-cache-write.outputs.save == 'true' }}" in cache
@@ -137,6 +138,12 @@ for name in ("testnet-packages", "release-packages"):
                 assert "save-if: ${{ job.status == 'success' && github.job == 'package-native-trusted' && steps.linux-package-cache-write.outputs.save == 'true' }}" in cache
             else:
                 assert "save-if: false" in cache
+import importlib.util as _pkg_importlib
+_img_spec = _pkg_importlib.spec_from_file_location("ci_release_web_image", repo / "scripts/ci-release-web-image.py")
+_img_mod = _pkg_importlib.module_from_spec(_img_spec)
+_img_spec.loader.exec_module(_img_mod)
+_rust_build_abi = _img_mod.PUBLISHED_CI_BASE_IMAGES["rust-build"]["compile_abi_digest"]
+_rust_build_abi_hex = _rust_build_abi.removeprefix("sha256:")
 for workflow in ("release", "testnet"):
     native_yaml = (repo / ".github/workflows" / (workflow + "-packages.yml")).read_text()
     native = re.search(r"(?ms)^  package-native:\n.*?(?=^  [a-z][a-z0-9_-]+:|\Z)", native_yaml)[0]
@@ -154,13 +161,15 @@ for workflow in ("release", "testnet"):
         assert "packages: read" in native_body and "timeout-minutes: 180" in native_body
         assert "sudo apt-get " not in native_body and "        volumes:" not in native_body
         assert "name: Install pinned Rust toolchain\n        if: runner.os != 'Linux'" in native_body
-        assert "RUST_PACKAGE_NATIVE_IMAGE: " + image[0] in native_body
+        assert "OASIS7_PACKAGE_NATIVE_IMAGE: " + image[0] in native_body
+        assert "RUST_PACKAGE_NATIVE_COMPILE_ABI: " + _rust_build_abi in native_body
+        assert "RUST_PACKAGE_NATIVE_IMAGE:" not in native_body
         assert "INPUT_SHARED-KEY" not in native_body
         if workflow != "mainnet":
             assert "steps.dependency-cache-tools.outputs.guard_ready" in native_body
         if workflow == "release":
-            assert (f"shared-key: oasis7-package-native-linux-x64-packaging-image-{image[1]}" in native
-                    or f"linux_cache_shared_key: oasis7-package-native-linux-x64-packaging-image-{image[1]}" in native)
+            assert (f"shared-key: oasis7-package-native-linux-x64-packaging-image-{_rust_build_abi_hex}" in native
+                    or f"linux_cache_shared_key: oasis7-package-native-linux-x64-packaging-image-{_rust_build_abi_hex}" in native)
             assert "OASIS7_DEPENDENCY_CACHE_FAMILY: release-linux-image" in native_body or "linux_cache_family: release-linux-image" in native
             assert "dpkg-deb --version" in native_body
         elif workflow == "testnet":

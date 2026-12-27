@@ -1617,9 +1617,13 @@ class PackageTests(unittest.TestCase):
         self.assertIn("OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.image-dependency-cache-tools.outputs.python }}", image_cache)
         self.assertIn("save-if: ${{ job.status == 'success' && steps.image-dependency-cache-tools.outputs.guard_ready == 'true' && github.job == 'native-trusted' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha }}", image_cache)
         trusted = text.split("  native-trusted:\n", 1)[1].split("  cache-maintenance:\n", 1)[0]
-        digest = re.search(r'ci-rust-build@sha256:([0-9a-f]{64})', candidate).group(1)
-        self.assertIn("RUST_ECS_NATIVE_IMAGE: *ecs-native-trusted-image", candidate)
-        self.assertIn(f"ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-{digest}", candidate)
+        abi_hex = "55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e"
+        self.assertRegex(candidate, r"ci-rust-build@sha256:[0-9a-f]{64}")
+        self.assertNotIn("RUST_ECS_NATIVE_IMAGE:", candidate)
+        self.assertIn("OASIS7_ECS_NATIVE_IMAGE: *ecs-native-trusted-image", candidate)
+        self.assertIn(f"RUST_ECS_COMPILE_ABI: sha256:{abi_hex}", candidate)
+        self.assertIn(f"ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-{abi_hex}", candidate)
+        self.assertIn("python3 scripts/ci-release-web-image.py --verify-compile-abi rust-build", candidate)
         self.assertIn("container: *ecs-native-container", trusted)
         self.assertIn("env: *ecs-native-image-environment", trusted)
         for step in ("ecs-cache-identity", "ecs-cache-stage", "ecs-cache-observe"):

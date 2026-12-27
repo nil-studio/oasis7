@@ -423,7 +423,8 @@ jobs:
       run:
         shell: bash
     env:
-      RUST_RELEASE_WEB_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b
+      OASIS7_RELEASE_WEB_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b
+      RUST_RELEASE_WEB_COMPILE_ABI: sha256:8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -445,7 +446,7 @@ jobs:
         id: cache-idempotency
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-release-web-bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b
+        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-release-web-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64
       - name: Install viewer web dependencies
         if: steps.cache-idempotency.outputs.skip != 'true'
         run: npm ci --prefix crates/oasis7_viewer
@@ -466,7 +467,7 @@ jobs:
           OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-rust-release-web-bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b
+          shared-key: ci-rust-release-web-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST
           save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}

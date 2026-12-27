@@ -289,17 +289,21 @@ class WorkflowCorePart6(unittest.TestCase):
         for name in ('formal-endpoint-build-trusted', 'formal-test-build-trusted'):
             self.assertTrue('container: *formal-trusted-container' in JOBS[name]
                             or 'container: &formal-trusted-container' in JOBS[name])
-            self.assertIn('RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image', JOBS[name])
+            self.assertTrue('RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image' in JOBS[name]
+                            or 'OASIS7_FORMAL_BUILD_IMAGE: *formal-trusted-image' in JOBS[name])
         trusted = "needs.formal-test-build-trusted.result == 'success'"
         candidate = "needs.formal-test-build.result == 'success'"
         self.assertIn(f"      image: {image[1]}\n", verifier)
         self.assertIn(f"FORMAL_CANDIDATE_IMAGE: ${{{{ {candidate} && '{image[1]}' || '' }}}}", verifier)
-        self.assertIn(f"RUST_FORMAL_BUILD_IMAGE: ${{{{ {trusted} && '{image[1]}' || '' }}}}", verifier)
-        self.assertIn('RUST_FORMAL_BUILD_IMAGE=%s', verifier)
+        formal_verifier_var = 'OASIS7_FORMAL_BUILD_IMAGE' if 'OASIS7_FORMAL_BUILD_IMAGE:' in verifier else 'RUST_FORMAL_BUILD_IMAGE'
+        self.assertIn(f"{formal_verifier_var}: ${{{{ {trusted} && '{image[1]}' || '' }}}}", verifier)
+        self.assertIn(f'{formal_verifier_var}=%s', verifier)
         for name in ('formal-debug-build', 'formal-endpoint-build', 'formal-test-build'):
             job = JOBS[name]
             self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', job.split('    steps:', 1)[0])
-            self.assertIn('RUST_FORMAL_BUILD_IMAGE=%s', job)
+            self.assertNotIn('OASIS7_FORMAL_BUILD_IMAGE:', job.split('    steps:', 1)[0])
+            self.assertNotIn('RUST_FORMAL_COMPILE_ABI:', job.split('    steps:', 1)[0])
+            self.assertTrue('RUST_FORMAL_BUILD_IMAGE=%s' in job or 'OASIS7_FORMAL_BUILD_IMAGE=%s' in job)
             self.assertIn('FORMAL_CANDIDATE_IMAGE: *formal-candidate-image', job)
             self.assertIn('Verify the candidate Formal image and workspace', job)
             self.assertNotIn('actions: write', job)
@@ -318,7 +322,8 @@ class WorkflowCorePart6(unittest.TestCase):
                 binary.write_text('#!/bin/sh\n' + body + '\n')
                 binary.chmod(0o755)
             env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
-                       RUNNER_TEMP=str(root), WITNESS=str(witness), RUST_FORMAL_BUILD_IMAGE=image[1],
+                       RUNNER_TEMP=str(root), WITNESS=str(witness),
+                       RUST_FORMAL_BUILD_IMAGE=image[1], OASIS7_FORMAL_BUILD_IMAGE=image[1],
                        SHARD='runtime-protocol', USE_PREBUILT='true')
             result = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)

@@ -165,11 +165,18 @@ def workspace_support_image_matrix(job):
     apt = [step for step in steps if 'scripts/ci-apt-install.py' in step]
     assert len(apt) == 1 and "        if: matrix.execution == 'host'\n" in apt[0]
     caches = [step for step in steps if 'Swatinem/rust-cache@' in step]
+    rust_build_abi = '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e'
     keys = {'host': 'ci-shared-native-trusted-v4',
-            'image': 'ci-rust-build-' + container[2]}
+            'image': ('ci-rust-build-' + container[2], 'ci-rust-build-' + rust_build_abi)}
     if container[1]:
-        keys['signer-image'] = ('ci-rust-build-' + container[1], 'ci-rust-build-components-' + container[1])
+        keys['signer-image'] = (
+            'ci-rust-build-' + container[1],
+            'ci-rust-build-components-' + container[1],
+            'ci-rust-build-' + rust_build_abi,
+            'ci-rust-build-components-' + rust_build_abi,
+        )
     assert len(caches) == len(keys)
+    matched_image_key = None
     for mode, key in keys.items():
         expected_if = (
             "        if: matrix.execution == 'image' || matrix.execution == 'image-action-seed' || matrix.execution == 'image-rest'\n"
@@ -178,10 +185,13 @@ def workspace_support_image_matrix(job):
         matching = [step for step in caches if expected_if in step]
         assert len(matching) == 1
         allowed = key if isinstance(key, tuple) else (key,)
-        assert any(f'          shared-key: {item}\n' in matching[0] for item in allowed)
+        hit = next((item for item in allowed if f'          shared-key: {item}\n' in matching[0]), None)
+        assert hit is not None
+        if mode == 'image':
+            matched_image_key = hit
         assert '          save-if: false\n' in matching[0]
         assert '          add-rust-environment-hash-key: true\n' in matching[0]
-    return keys['image']
+    return matched_image_key
 
 
 def rust_image_cache_namespace(name, job):
@@ -194,7 +204,15 @@ def rust_image_cache_namespace(name, job):
                       + r'@sha256:([0-9a-f]{64})$', job, re.M)
     assert image, f'Rust cache readers require the pinned {target} image'
     assert '          save-if: false\n' in job, 'Rust image consumers may only read cache'
-    return f'ci-rust-build-components-{image.group(1)}' if name in ('node', 'consensus', 'distfs') else f'ci-{target}-{image.group(1)}'
+    prefix = 'ci-rust-build-components-' if name in ('node', 'consensus', 'distfs') else f'ci-{target}-'
+    abi_hex = {
+        'rust-build': '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+        'rust-wasm-build': '7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163',
+    }.get(target)
+    for h in ({image.group(1), abi_hex} - {None}):
+        if f'shared-key: {prefix}{h}\n' in job:
+            return f'{prefix}{h}'
+    return f'{prefix}{image.group(1)}'
 
 
 def selected_source_steps(name):
@@ -298,6 +316,7 @@ def validate_fixture_service_leaf(leaf, build):
         assert forbidden not in build
 
 def validate_prebaked_oasis7_ci_base(dockerfile, build):
+    copy_line = 'COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n'
     for required in (
             'ARG OASIS7_CI_RUST_BASE=rust:1.96.0-bookworm',
             'FROM ${OASIS7_CI_RUST_BASE} AS oasis7-ci-rust-tools\n',
@@ -312,10 +331,25 @@ def validate_prebaked_oasis7_ci_base(dockerfile, build):
             '--verify-manifest-bin-sha',
             'install -m 0755 "$bin_path" "/opt/oasis7-ci/$OASIS7_CI_VERSION/bin/oasis7-ci"',
             'install -m 0444 /tmp/oasis7-ci-bundle/RELEASE_MANIFEST.json "/opt/oasis7-ci/$OASIS7_CI_VERSION/RELEASE_MANIFEST.json"',
+            copy_line):
+        assert required in dockerfile, required
+    if 'FROM ${UBUNTU_BASE} AS runtime-base\n' in dockerfile:
+        assert 'FROM ${UBUNTU_BASE} AS runtime-base\nCOPY --from=node-tools /usr/local/bin/node /usr/local/bin/node\n' in dockerfile
+        assert copy_line not in dockerfile.split('FROM ${UBUNTU_BASE} AS runtime-base\n', 1)[1].split('\nFROM ', 1)[0]
+        leaf_targets = (
+            'runtime', 'build', 'browser', 'rust-build', 'rust-wasm-build',
+            'codeql-rust', 'api-runtime', 'rust-ordinary-builder',
+            'rust-viewer', 'rust-full-regression', 'rust-release-web',
+        )
+        for tgt in leaf_targets:
+            stage_match = re.search(rf'(?ms)^FROM [^\n]+ AS {re.escape(tgt)}\n(.*?)(?=^FROM |\Z)', dockerfile)
+            assert stage_match and copy_line in stage_match.group(1), f'target stage {tgt} missing leaf {copy_line.strip()}'
+    else:
+        assert (
             'FROM ${UBUNTU_BASE} AS runtime\n'
             'COPY --from=node-tools /usr/local/bin/node /usr/local/bin/node\n'
-            'COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n'):
-        assert required in dockerfile, required
+            + copy_line
+        ) in dockerfile
     for required in (
             '--build-context "oasis7-ci-source=$oasis7_ci_context"',
             '--build-arg "OASIS7_CI_RUST_BASE=${oasis7_ci_rust_base}@${oasis7_ci_rust_digest}"',
@@ -449,8 +483,13 @@ class WorkflowCorePart9(unittest.TestCase):
                                                    check=False).returncode, 0)
         else:
             self.assertIn('Pull the fixed image for the canonical Provider', producer)
-        self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', writer)
-        self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', candidate)
+        full_abi = '7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163'
+        matched_full_hex = next(
+            (h for h in (pin, full_abi) if f'shared-key: ci-rust-full-regression-{h}-native-v1' in writer),
+            None,
+        )
+        self.assertIsNotNone(matched_full_hex)
+        self.assertIn(f'shared-key: ci-rust-full-regression-{matched_full_hex}-native-v1', candidate)
         self.assertIn('save-if: false', candidate)
         self.assertIn('shard:\n          - core\n          - support\n          - wasmtime', writer)
         self.assertIn('fail-fast: false', writer)
@@ -577,12 +616,17 @@ class WorkflowCorePart9(unittest.TestCase):
             self.assertIn("['npm', 'ci', '--prefix', 'crates/oasis7_viewer']", launcher)
             self.assertIn("['./scripts/ci-rust-governance-report.sh', '--out-dir', 'output/rust-governance']", launcher)
             self.assertIn('save-if: false', caches[0])
-            self.assertIn('shared-key: ci-rust-full-regression-' + image[1] + '-native-v1', caches[0])
+            matched_fb_hex = next(
+                (h for h in (image[1], '7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163')
+                 if f'shared-key: ci-rust-full-regression-{h}-native-v1' in caches[0]),
+                None,
+            )
+            self.assertIsNotNone(matched_fb_hex)
             self.assertNotIn('name: Install system deps', writer)
             self.assertIn('name: Install system deps', candidate)
             writer = writer.replace(caches[0], caches[0].replace(
-                'ci-rust-full-regression-' + image[1] + '-native-v1', 'ci-shared-native-trusted-v4'), 1)
-            caches[0] = caches[0].replace('ci-rust-full-regression-' + image[1] + '-native-v1', 'ci-shared-native-trusted-v4')
+                f'ci-rust-full-regression-{matched_fb_hex}-native-v1', 'ci-shared-native-trusted-v4'), 1)
+            caches[0] = caches[0].replace(f'ci-rust-full-regression-{matched_fb_hex}-native-v1', 'ci-shared-native-trusted-v4')
             writer = re.sub(r'      - name: Pull the fixed trusted full regression image\n.*?(?=      - name: Install viewer web dependencies in the fixed image)',
                             '', writer, flags=re.S)
             writer = writer.replace('Install viewer web dependencies in the fixed image', 'Install viewer web dependencies')
@@ -741,11 +785,11 @@ class WorkflowCorePart9(unittest.TestCase):
                 (dockerfile, base_build + '\n--privileged\n')):
             with self.assertRaises(AssertionError):
                 validate_prebaked_oasis7_ci_base(invalid_df, invalid_bs)
-        if re.search(r'^FROM build AS codeql-rust$', dockerfile, re.M):
+        if re.search(r'^FROM build(?:-base)? AS codeql-rust$', dockerfile, re.M):
             targets.append('codeql-rust')
-        if re.search(r'^FROM runtime AS api-runtime$', dockerfile, re.M):
+        if re.search(r'^FROM runtime(?:-base)? AS api-runtime$', dockerfile, re.M):
             targets.append('api-runtime')
-        if re.search(r'^FROM rust-build AS rust-ordinary-builder$', dockerfile, re.M):
+        if re.search(r'^FROM rust-build(?:-base)? AS rust-ordinary-builder$', dockerfile, re.M):
             targets.append('rust-ordinary-builder')
             self.assertRegex(dockerfile, r'(?m)^FROM docker:[0-9]+[.][0-9]+[.][0-9]+-cli@sha256:[0-9a-f]{64} AS docker-cli-tools$')
         # Retired leaf must not reappear; surviving images retain Node26/tools.
@@ -753,19 +797,19 @@ class WorkflowCorePart9(unittest.TestCase):
         node_arg = 'WEB_NODE_BASE'
         self.assertIn(f'ARG {node_arg}=node:26-bookworm-slim', dockerfile)
         self.assertIn('FROM ${' + node_arg + '} AS ' + node_stage + '\n', dockerfile)
-        full_parent = 'rust-build'
+        full_parent = 'rust-build-base' if 'FROM rust-build-base AS rust-full-regression\n' in dockerfile else 'rust-build'
         self.assertNotIn('rust-custody-wasm', dockerfile)
         self.assertNotIn('rust-custody-wasm', ci_base)
         self.assertNotIn('rust-custody-wasm', (ROOT / 'docker/ci-base/build.sh').read_text())
         self.assertNotIn('custody-node-tools', dockerfile)
-        tool_leaf = dockerfile.split('FROM rust-build AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
+        tool_leaf = dockerfile.split(f'FROM {full_parent} AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
         for tool in ('/usr/local/bin/node /opt/oasis7-node26/bin/node',
                      '/usr/local/lib/node_modules/npm /opt/oasis7-node26/lib/node_modules/npm'):
             self.assertIn(f'COPY --from={node_stage} {tool}', tool_leaf)
         self.assertIn('install -d -m 0700 -o 1001 -g 1001 /.cache/oasis7', tool_leaf)
         self.assertIn('ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/oasis7-node26/bin/npm', tool_leaf)
         self.assertIn('ln -s ../lib/node_modules/npm/bin/npx-cli.js /opt/oasis7-node26/bin/npx', tool_leaf)
-        if re.search(r'^FROM rust-build AS rust-viewer$', dockerfile, re.M):
+        if re.search(r'^FROM rust-build(?:-base)? AS rust-viewer(?:-base)?$', dockerfile, re.M):
             targets.append('rust-viewer')
             self.assertIn('activate --prebuilt --browser agent', (ROOT / 'docker/ci-base/build.sh').read_text())
             self.assertIn('COPY --from=viewer-browser . /opt/oasis7-viewer-browser/', dockerfile)
@@ -773,12 +817,13 @@ class WorkflowCorePart9(unittest.TestCase):
         targets.append('rust-full-regression')
         full_leaf = dockerfile.split(f'FROM {full_parent} AS rust-full-regression\n', 1)[1].split('\nFROM ', 1)[0]
         self.assertIn('apt-get install -y --no-install-recommends clang llvm', full_leaf)
-        self.assertIn('COPY --from=rust-ordinary-builder /usr/local/bin/docker /usr/local/bin/docker', full_leaf)
-        self.assertIn('COPY --from=rust-ordinary-builder /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx', full_leaf)
+        self.assertRegex(full_leaf, r'COPY --from=(?:rust-ordinary-builder|docker-cli-tools)(?: --chown=0:0 --chmod=0755)? /usr/local/bin/docker /usr/local/bin/docker')
+        self.assertRegex(full_leaf, r'COPY --from=(?:rust-ordinary-builder|docker-cli-tools)(?: --chown=0:0 --chmod=0755)? /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx')
         self.assertNotIn('dockerd', full_leaf)
-        if re.search(r'^FROM rust-viewer AS rust-release-web$', dockerfile, re.M):
+        viewer_parent = 'rust-viewer-base' if 'FROM rust-viewer-base AS rust-release-web\n' in dockerfile else 'rust-viewer'
+        if re.search(rf'^FROM {viewer_parent} AS rust-release-web$', dockerfile, re.M):
             targets.append('rust-release-web')
-            leaf = dockerfile.split('FROM rust-viewer AS rust-release-web\n', 1)[1].split('\nFROM ', 1)[0]
+            leaf = dockerfile.split(f'FROM {viewer_parent} AS rust-release-web\n', 1)[1].split('\nFROM ', 1)[0]
             self.assertIn(f'COPY --from={node_stage} /usr/local/bin/node /opt/oasis7-node26/bin/node', leaf)
             self.assertIn('netcat-openbsd xvfb xauth', leaf)
             smoke = (ROOT / 'docker/ci-base/build.sh').read_text().split('if [[ "$target" == rust-release-web ]]; then', 1)[1]
@@ -954,7 +999,7 @@ class WorkflowCorePart9(unittest.TestCase):
         if 'scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in writer:
             launcher = (ROOT / 'scripts/ci-trusted-full-regression.py').read_text()
             dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
-            self.assertIn('FROM rust-build AS rust-full-regression\n', dockerfile)
+            self.assertRegex(dockerfile, r'(?m)^FROM rust-build(?:-base)? AS rust-full-regression$')
             self.assertIn('apt-get install -y --no-install-recommends clang llvm', dockerfile)
             for tool in ('clang --print-targets | grep -w wasm32', 'llvm-ar --version'):
                 self.assertLess(launcher.index(tool), launcher.index("['./scripts/ci-tests.sh', 'full-extended']"))

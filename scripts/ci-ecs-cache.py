@@ -403,6 +403,7 @@ def identity():
                                       if (key.startswith(('CARGO_', 'RUST', 'CC_', 'CXX_', 'AR_', 'PKG_CONFIG'))
                                           or key in ('CC', 'CXX', 'AR', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS',
                                                      'LDFLAGS', 'LIBRARY_PATH', 'CPATH'))
+                                      and not key.endswith('_IMAGE')
                                       and key not in ('CARGO_BUILD_JOBS', 'CARGO_TERM_COLOR', 'CARGO_NET_RETRY')},
                          files={name: units.digest(ROOT / name) for name in sorted(files)})
     digest = hashlib.sha256(json.dumps(configuration, sort_keys=True).encode()).hexdigest()

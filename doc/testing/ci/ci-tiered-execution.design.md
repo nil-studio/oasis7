@@ -936,6 +936,10 @@ Ubuntu 24.04 x64 的系统清单逐项对应固定 agent-browser 的全部依赖
 
 普通三个浏览器消费者保持只读缓存。`rust-cache.yml / browser-archive-cache` 是独立的 main schedule/manual-full writer，只准备和验证下载物，不代替产品测试。保存绑定 event/workflow/实际 checkout/REST run 身份，复用小工具缓存的实际归档测量、完整 all-ref 容量检查、30 GB 仓库预算和 2.5 GiB 依赖轮换保留；身份或容量未知只跳过可选保存。归档单份有界，版本升级才改变 key，不按 PR、source 或 run 保存相同下载物。候选首次安装、合入后 seed 和真实 reader 命中分别记录；缓存不承诺消除必要 APT 索引访问，也不承诺固定加速比例。
 
+### 容器编译缓存的编译 ABI 指纹解耦
+
+Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；承接[正式缓存容量与保留](ci-tiered-execution.prd.md#ci-formal-cache-budget)与[基础镜像编译 ABI 指纹解耦](ci-base-images.design.md#基础镜像编译-abi-指纹与运行容器摘要解耦)（#11170）。容器化 `Swatinem/rust-cache` 命名空间、`RUST_*_COMPILE_ABI`、`ecs-workspace-v2` 与 `formal-*-workspace-v1` 使用 `PUBLISHED_CI_BASE_IMAGES[<target>]["compile_abi_digest"]` 作为 64-hex ABI 后缀，将精确运行容器见证移至非 `RUST_` 前缀变量（`ORDINARY_BUILD_IMAGE` 与 `OASIS7_*_IMAGE`），避免非编译层镜像重发（如 `/opt/oasis7-ci` 升级）误触发跨族缓存集体冷编译；同时由 `ci-rust-cache-admission.py` 核验可信写入者的精确运行镜像 `digest`，并由容器前置 `--verify-compile-abi` 实时校验容器内编译器与 `-dev` 系统包闭包。
+
 [r1]: ci-tiered-execution.prd.md#ci-formal-process
 [r2]: ../../../testing-manual.md#ci-dependency-installation-validation
 [r3]: ci-tiered-execution.prd.md#ci-generated-contract-jobs

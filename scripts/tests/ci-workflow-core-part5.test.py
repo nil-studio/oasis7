@@ -112,9 +112,12 @@ def viewer_cache_kind(job):
     web = common | {'shared-key': 'release-packages-web-wasm-trusted-v3',
                     'env-vars': 'CARGO CC CFLAGS CXX CMAKE RUST'}
     if digest := viewer_image_digest(job):
-        expected_key = ("${{ env.VIEWER_IMAGE_COMPATIBLE == 'true' && 'ci-rust-viewer-" + digest
-                        + "' || 'release-packages-web-wasm-trusted-v3' }}")
-        assert inputs.get('shared-key') == expected_key, 'Viewer image and host cache identities must stay isolated'
+        allowed_keys = {
+            "${{ env.VIEWER_IMAGE_COMPATIBLE == 'true' && 'ci-rust-viewer-" + h
+            + "' || 'release-packages-web-wasm-trusted-v3' }}"
+            for h in (digest, '8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64')
+        }
+        assert inputs.get('shared-key') in allowed_keys, 'Viewer image and host cache identities must stay isolated'
         inputs['shared-key'] = web['shared-key']
     assert inputs in (native, web), 'unknown or incomplete Viewer cache configuration'
     assert 'cache-mode: write' not in job
@@ -302,13 +305,17 @@ class WorkflowCorePart5(unittest.TestCase):
         self.assertNotIn('needs:', header)
         image = '    container:' in header
         image_ref = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b'
+        abi_ref = 'sha256:8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64'
         if image:
             self.assertIn('      image: ' + image_ref + '\n', header)
             self.assertIn('      options: --user 1001:1001 --init\n', header)
             self.assertNotIn('volumes:', header)
             self.assertNotIn('privileged', header)
-            self.assertEqual(header.split('    env:\n', 1)[1],
-                             '      RUST_RELEASE_WEB_IMAGE: ' + image_ref + '\n')
+            self.assertEqual(
+                header.split('    env:\n', 1)[1],
+                '      OASIS7_RELEASE_WEB_IMAGE: ' + image_ref + '\n'
+                '      RUST_RELEASE_WEB_COMPILE_ABI: ' + abi_ref + '\n',
+            )
         else:
             self.assertNotIn('env:', header)
         self.assertNotIn('web-wasm-cache', WORKFLOW)
@@ -377,7 +384,7 @@ class WorkflowCorePart5(unittest.TestCase):
         with_body = cache.split('        with:\n', 1)[1]
         inputs = re.findall(r'^          ([\w-]+): (.+)$', with_body, re.M)
         self.assertEqual(len(inputs), len(with_body.strip().splitlines()))
-        expected_inputs = {'shared-key': ('ci-rust-release-web-' + image_ref.split('@sha256:')[1] if image else 'release-packages-web-wasm-trusted-v3'),
+        expected_inputs = {'shared-key': ('ci-rust-release-web-' + abi_ref.removeprefix('sha256:') if image else 'release-packages-web-wasm-trusted-v3'),
                            'cache-provider': 'github', 'cache-on-failure': 'false',
                            'save-if': '${{ ' + save + ' }}'}
         if image:
@@ -555,7 +562,8 @@ class WorkflowCorePart5(unittest.TestCase):
                     actual.replace('          cache-provider: github', '          cache-provider: github\n          cache-targets: false'),
                     actual.replace(guard, '') + guard,
                     actual.replace(guard, guard.replace('        run:', '        continue-on-error: true\n        run:')),
-                    actual.replace('RUST_RELEASE_WEB_IMAGE:', 'UNRELATED_IMAGE:')):
+                    actual.replace('OASIS7_RELEASE_WEB_IMAGE:', 'UNRELATED_IMAGE:'),
+                    actual.replace('RUST_RELEASE_WEB_COMPILE_ABI:', 'UNRELATED_ABI:')):
                 with self.subTest(image_mutation=broken), self.assertRaises(AssertionError):
                     self.assert_web_cache_writer(assembled(broken), release)
 

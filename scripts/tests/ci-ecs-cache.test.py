@@ -196,9 +196,12 @@ class EcsCacheTests(unittest.TestCase):
                 self.assertEqual(ecs.identity()['prefix'], baseline['prefix'])
                 self.assertTrue(ecs.identity()['key'].endswith('-' + source[0]))
                 with patch.dict(os.environ, CARGO_BUILD_JOBS='1', CARGO_TERM_COLOR='never',
-                                ECS_CACHE_REPOSITORY_BUDGET_BYTES='20000000000'):
+                                ECS_CACHE_REPOSITORY_BUDGET_BYTES='20000000000',
+                                OASIS7_ECS_NATIVE_IMAGE='ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + 'e' * 64,
+                                RUST_ECS_NATIVE_IMAGE='ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + 'f' * 64):
                     self.assertEqual(ecs.identity()['prefix'], baseline['prefix'])
                 for variable in ('RUSTFLAGS', 'CARGO_PROFILE_ECS_OPT_LEVEL', 'PKG_CONFIG_PATH',
+                                 'RUST_ECS_COMPILE_ABI',
                                  'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER',
                                  'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER'):
                     with self.subTest(variable=variable), patch.dict(os.environ, {variable: 'changed'}):

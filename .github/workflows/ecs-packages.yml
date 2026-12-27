@@ -136,6 +136,7 @@ jobs:
       - run: npm ci --prefix crates/oasis7_viewer
       - name: Verify the preinstalled Rust and WASM target
         run: |
+          python3 scripts/ci-release-web-image.py --verify-compile-abi rust-build
           cargo +"$RUST_TOOLCHAIN" --version
           rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
       - name: Normalize Rust cache toolchains
@@ -145,7 +146,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
         with:
-          shared-key: ecs-web-ci-rust-build-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+          shared-key: ecs-web-ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           add-rust-environment-hash-key: true
           save-if: false
           cache-on-failure: false
@@ -182,9 +183,10 @@ jobs:
     env: &ecs-native-image-environment
       ECS_COMPONENTS: ${{ needs.plan.outputs.components }}
       ECS_PROFILE: ${{ inputs.package_profile }}
-      # The workspace cache hashes the complete Rust configuration, including this digest.
-      RUST_ECS_NATIVE_IMAGE: *ecs-native-trusted-image
-      ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+      # Keep exact container image witness outside RUST_* while hashing compile ABI.
+      OASIS7_ECS_NATIVE_IMAGE: *ecs-native-trusted-image
+      RUST_ECS_COMPILE_ABI: sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
+      ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
       OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
       CARGO_PROFILE_ECS_LTO: 'off'
     steps: &native-steps
@@ -208,6 +210,7 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          python3 scripts/ci-release-web-image.py --verify-compile-abi rust-build
           test "$(command -v rustc)" = /opt/oasis7-rust/bin/rustc
           test "$(rustc --version | cut -d' ' -f2)" = "$RUST_TOOLCHAIN"
           test "$(cargo --version | cut -d' ' -f2)" = "$RUST_TOOLCHAIN"

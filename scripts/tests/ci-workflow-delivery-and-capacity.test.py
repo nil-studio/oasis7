@@ -144,11 +144,21 @@ def workspace_support_image_matrix(job):
     apt = [step for step in steps if 'scripts/ci-apt-install.py' in step]
     assert len(apt) == 1 and "        if: matrix.execution == 'host'\n" in apt[0]
     caches = [step for step in steps if 'Swatinem/rust-cache@' in step]
+    _abi_map = {
+        'ci-rust-build': '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+        'ci-rust-package-runtime': 'e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa',
+    }
     keys = {'host': 'ci-shared-native-trusted-v4',
-            'image': f'{container[2]}-{container[3]}'}
+            'image': (f'{container[2]}-{container[3]}', f'{container[2]}-{_abi_map[container[2]]}')}
     if container[1]:
-        keys['signer-image'] = ('ci-rust-build-' + container[1], 'ci-rust-build-components-' + container[1])
+        keys['signer-image'] = (
+            'ci-rust-build-' + container[1],
+            'ci-rust-build-components-' + container[1],
+            'ci-rust-build-' + _abi_map['ci-rust-build'],
+            'ci-rust-build-components-' + _abi_map['ci-rust-build'],
+        )
     assert len(caches) == len(keys)
+    matched_image_key = None
     for mode, key in keys.items():
         expected_if = (
             "        if: matrix.execution == 'image' || matrix.execution == 'image-action-seed' || matrix.execution == 'image-rest'\n"
@@ -157,10 +167,13 @@ def workspace_support_image_matrix(job):
         matching = [step for step in caches if expected_if in step]
         assert len(matching) == 1
         allowed = key if isinstance(key, tuple) else (key,)
-        assert any(f'          shared-key: {item}\n' in matching[0] for item in allowed)
+        hit = next((item for item in allowed if f'          shared-key: {item}\n' in matching[0]), None)
+        assert hit is not None
+        if mode == 'image':
+            matched_image_key = hit
         assert '          save-if: false\n' in matching[0]
         assert '          add-rust-environment-hash-key: true\n' in matching[0]
-    return keys['image']
+    return matched_image_key
 
 
 def rust_image_cache_namespace(name, job):
@@ -173,7 +186,15 @@ def rust_image_cache_namespace(name, job):
                       + r'@sha256:([0-9a-f]{64})$', job, re.M)
     assert image, f'Rust cache readers require the pinned {target} image'
     assert '          save-if: false\n' in job, 'Rust image consumers may only read cache'
-    return f'ci-{target}-{image.group(1)}'
+    abi_hex = {
+        'rust-build': '55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+        'rust-wasm-build': '7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163',
+    }.get(target)
+    prefix = 'ci-rust-build-components-' if name in ('node', 'consensus', 'distfs') else f'ci-{target}-'
+    for h in ({image.group(1), abi_hex} - {None}):
+        if f'shared-key: {prefix}{h}\n' in job:
+            return f'{prefix}{h}'
+    return f'{prefix}{image.group(1)}'
 
 
 def effective_job_condition(condition, values, ancestor_results, *, cancelled=False):
@@ -386,7 +407,7 @@ class AptWorkflow(unittest.TestCase):
         if ('scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in JOBS['full-regression']
                 or 'full-regression-provider' in JOBS):
             dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
-            self.assertIn('FROM rust-build AS rust-full-regression\n', dockerfile)
+            self.assertRegex(dockerfile, r'(?m)^FROM rust-build(?:-base)? AS rust-full-regression$')
             self.assertIn('apt-get install -y --no-install-recommends clang llvm', dockerfile)
             self.assertLessEqual(set(self.NATIVE), set((ROOT / 'docker/ci-base/build-packages.txt').read_text().splitlines()))
         else:
