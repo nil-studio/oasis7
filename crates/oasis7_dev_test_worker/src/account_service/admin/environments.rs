@@ -8,6 +8,7 @@ use oasis7_agent_api::game::parse_bounded_json;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(in crate::account_service) mod adapter;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -43,6 +44,7 @@ struct Environment {
     name: String,
     binding: String,
     service_id: String,
+    service_key_sha256: String,
     lifecycle_version: u64,
     expires_at_unix: u64,
     status: Status,
@@ -109,6 +111,7 @@ impl Catalog {
         let mut ids = BTreeSet::new();
         let mut names = BTreeSet::new();
         let mut bindings = BTreeSet::new();
+        let mut identities = BTreeSet::new();
         for env in &registry.environments {
             if !valid_id(&env.id)
                 || !bounded(&env.name, 128)
@@ -117,6 +120,8 @@ impl Catalog {
                 || env.lifecycle_version == 0
                 || env.expires_at_unix == 0
                 || !bounded(&env.service_id, 128)
+                || !crate::account_service::config::key(&env.service_key_sha256)
+                || !identities.insert(&env.service_key_sha256)
                 || env.members.len() > 16
                 || env
                     .members

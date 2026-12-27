@@ -134,7 +134,7 @@ impl AdminJwk {
             Self::Ec { alg, .. } | Self::Rsa { alg, .. } => alg,
         }
     }
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         match self {
             Self::Ec {
                 kid,
