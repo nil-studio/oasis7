@@ -7,13 +7,11 @@ import json
 import os
 from pathlib import Path
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
 
-# The native cache scans all source inputs. Helpers must not create producer-only
-# __pycache__ files before cache_begin that a clean consumer cannot restore.
+# Manifest generation and packaging must not add files to the checkout.
 sys.dont_write_bytecode = True
 
 PACKAGES = {
@@ -46,80 +44,7 @@ ECS_ORCHESTRATION_OPT2_PACKAGES = (
     "oasis7_world_state",
     "oasis7_world_state_records",
 )
-# High-RSS workspace crates (>250s compile duration in #51748083609) bounded to
-# at most 2 concurrent rustc processes (with light crates paused while 2 heavy
-# crates overlap) so CARGO_BUILD_JOBS=4 saturates 4 vCPUs within 16 GB RAM.
-ECS_HEAVY_RUSTC_PACKAGES = (
-    "oasis7_chain_node_ops",
-    "oasis7_chain_runtime",
-    "oasis7_client_api",
-    "oasis7_game_client",
-    "oasis7_launcher_backend",
-    "oasis7_runtime_host",
-    "oasis7_runtime",
-    "oasis7_runtime_world_host",
-    "oasis7_world_projection",
-    "oasis7_world_service",
-    "oasis7_world_state",
-    "oasis7_world_state_records",
-)
-_ECS_RUSTC_GATE_SCRIPT = r"""#!/bin/bash
-set -euo pipefail
-compiler=${1:?missing Rust compiler}
-shift
-if [[ -z "${CARGO_PKG_NAME:-}" ]]; then
-    exec "$compiler" "$@"
-fi
-crate_name=
-for arg in "$@"; do
-    case "$arg" in
-        --crate-name) crate_name=pending ;;
-        --crate-name=*) crate_name=${arg#*=} ;;
-        *) if [[ "$crate_name" == pending ]]; then crate_name=$arg; fi ;;
-    esac
-done
-if [[ -z "$crate_name" || "$crate_name" == "___" || "$crate_name" == "build_script_build" ]]; then
-    exec "$compiler" "$@"
-fi
-gate_dir=${OASIS7_ECS_RUSTC_GATE_DIR:?}
-is_heavy=false
-case " ${OASIS7_ECS_HEAVY_RUSTC_PACKAGES:-} " in
-    *" $CARGO_PKG_NAME "*) is_heavy=true ;;
-esac
-# Lock acquisition DAG: heavy-slot-2 -> turnstile -> light-gate.
-# heavy-slot-1 is only ever acquired via non-blocking `flock -n -x`, preventing cycles.
-# Use dynamic FDs (`{var}>>`, always >= 10 and unused) so Cargo's inherited
-# `CARGO_MAKEFLAGS` jobserver pipe FDs (commonly 3..9) are never clobbered.
-if [[ "$is_heavy" == true ]]; then
-    exec {slot1_fd}>>"$gate_dir/heavy-slot-1"
-    if flock -n -x "$slot1_fd"; then
-        exec "$compiler" "$@"
-    fi
-    exec {slot2_fd}>>"$gate_dir/heavy-slot-2"
-    flock -x "$slot2_fd"
-    if flock -n -x "$slot1_fd"; then
-        flock -u "$slot2_fd"
-        exec {slot2_fd}>&-
-        exec "$compiler" "$@"
-    fi
-    exec {slot1_fd}>&-
-    exec {turnstile_fd}>>"$gate_dir/turnstile"
-    exec {light_fd}>>"$gate_dir/light-gate"
-    flock -x "$turnstile_fd"
-    flock -x "$light_fd"
-    flock -u "$turnstile_fd"
-    exec {turnstile_fd}>&-
-    exec "$compiler" "$@"
-else
-    exec {turnstile_fd}>>"$gate_dir/turnstile"
-    exec {light_fd}>>"$gate_dir/light-gate"
-    flock -x "$turnstile_fd"
-    flock -s "$light_fd"
-    flock -u "$turnstile_fd"
-    exec {turnstile_fd}>&-
-    exec "$compiler" "$@"
-fi
-"""
+
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("ecs_skill_release", ROOT / "scripts/package-ecs-skills.py")
 skills = importlib.util.module_from_spec(spec)
@@ -176,125 +101,40 @@ def dispatch_plan(inputs):
                 web="web" in selected, smoke=set(CORE).issubset(selected), preview=preview)
 
 
-def ecs_cargo_config_args(optimization="speed"):
-    if optimization not in OPTIMIZATIONS:
-        raise ValueError("unknown native optimization")
-    # Cargo `lto = false` still runs intra-crate thin-local LTO across 16 CGUs;
-    # `lto = "off"` truly disables it.
-    args = ["--config", 'profile.ecs.lto="off"']
-    if optimization == "size":
-        args.extend(["--config", 'profile.ecs.opt-level="s"', "--config", 'profile.ecs.package."*".opt-level=3'])
-    else:
-        for pkg in ECS_ORCHESTRATION_OPT2_PACKAGES:
-            args.extend(["--config", f"profile.ecs.package.{pkg}.opt-level=2"])
-    return args
-
-
-def cargo_command(selected, optimization="speed"):
-    programs = [name for name in PACKAGES if name in selected]
-    if not programs:
-        raise ValueError("native stage requires at least one executable")
-    command = ["cargo", "build", "--locked", "--timings", "--profile", "ecs", *ecs_cargo_config_args(optimization)]
-    for package in dict.fromkeys(PACKAGES[name] for name in programs):
-        command.extend(["-p", package])
-    for name in programs:
-        command.extend(["--bin", "oasis7_" + name])
+def bazel_command(args, binaries, stage):
+    if not binaries or len(set(binaries)) != len(binaries):
+        raise ValueError("expected distinct native executables")
+    if tuple(binaries) != ("cold_entry_probe",) and set(binaries) - set(BINS):
+        raise ValueError("probe must be built separately from ECS binaries")
+    command = [sys.executable, "-B", str(ROOT / "scripts/governance/bazel/ecs.py"), "build",
+               "--bazel", args.bazel, "--jobs", str(args.jobs), "--optimization", args.native_optimization,
+               "--output-dir", str(stage)]
+    if args.package_profile == "ecs-hosted" and "cold_entry_probe" not in binaries:
+        command.append("--hosted")
+    for binary in binaries:
+        command.extend(["--target", binary])
     return command
 
 
-def cold_entry_probe_command(optimization="speed"):
-    command = ["cargo", "build", "--locked", "--profile", "ecs", *ecs_cargo_config_args(optimization)]
-    for package in PACKAGES.values():
-        command.extend(["-p", package])
-    command.extend(["--example", "cold_entry_probe"])
-    return command
-
-
-def _reject_symlink_chain(path: Path):
-    for candidate in (path, *path.parents):
-        if stat.S_ISLNK(os.lstat(candidate).st_mode):
-            raise ValueError(f"refusing symlinked ECS compiler gate path component: {candidate}")
-
-
-def prepare_compiler_environment(base_env, *, root=ROOT):
-    env = dict(base_env)
-    env.pop("RUSTC_WRAPPER", None)
-    env.pop("RUSTC_WORKSPACE_WRAPPER", None)
-    if sys.platform != "linux" or shutil.which("flock") is None or shutil.which("bash") is None:
-        return env
-    resolved_root = root.resolve()
-    resolved_target = Path(env.get("CARGO_TARGET_DIR", root / "target")).resolve()
-    runner_temp = env.get("RUNNER_TEMP", "").strip()
-    if runner_temp:
-        raw_base = Path(runner_temp)
-        try:
-            base_stat = os.lstat(raw_base)
-        except OSError as exc:
-            raise ValueError("RUNNER_TEMP for ECS compiler gate must be an existing directory") from exc
-        if stat.S_ISLNK(base_stat.st_mode) or not stat.S_ISDIR(base_stat.st_mode):
-            raise ValueError("RUNNER_TEMP for ECS compiler gate must be a non-symlink directory")
-        _reject_symlink_chain(raw_base)
-        gate_base = raw_base.resolve()
-        gate_dir = gate_base / "oasis7-ecs-rustc-gate"
-    else:
-        raw_base = Path(tempfile.gettempdir())
-        _reject_symlink_chain(raw_base)
-        gate_base = raw_base.resolve()
-        gate_dir = gate_base / f"oasis7-ecs-rustc-gate-{os.geteuid()}"
-    if any(gate_dir.is_relative_to(b) or b.is_relative_to(gate_dir) for b in (resolved_root, resolved_target)):
-        raise ValueError("ECS compiler gate directory must stay outside checkout and target")
-    if gate_dir.is_symlink():
-        raise ValueError("refusing symlinked ECS compiler gate directory")
-    gate_dir.mkdir(mode=0o700, exist_ok=True)
-    dir_fd = os.open(gate_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        dir_stat = os.fstat(dir_fd)
-        if not stat.S_ISDIR(dir_stat.st_mode) or dir_stat.st_uid != os.geteuid():
-            raise ValueError("ECS compiler gate directory has unexpected ownership or file type")
-        os.fchmod(dir_fd, 0o700)
-        for lock_name in ("heavy-slot-1", "heavy-slot-2", "turnstile", "light-gate"):
-            try:
-                lk_stat = os.stat(lock_name, dir_fd=dir_fd, follow_symlinks=False)
-            except FileNotFoundError:
-                continue
-            if not stat.S_ISREG(lk_stat.st_mode) or lk_stat.st_uid != os.geteuid():
-                raise ValueError(f"ECS compiler gate lockfile {lock_name!r} must be a regular file owned by current user")
-        wrapper = gate_dir / "rustc-gate"
-        needs_write = True
-        try:
-            w_stat = os.stat("rustc-gate", dir_fd=dir_fd, follow_symlinks=False)
-        except FileNotFoundError:
-            w_stat = None
-        if w_stat is not None:
-            if stat.S_ISLNK(w_stat.st_mode):
-                raise ValueError("refusing symlinked ECS compiler gate script")
-            if not stat.S_ISREG(w_stat.st_mode) or w_stat.st_uid != os.geteuid():
-                raise ValueError("ECS compiler gate script has unexpected ownership or file type")
-            if (w_stat.st_mode & 0o777) == 0o700:
-                w_fd = os.open("rustc-gate", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
-                with os.fdopen(w_fd, "r", encoding="utf-8") as handle:
-                    if handle.read() == _ECS_RUSTC_GATE_SCRIPT:
-                        needs_write = False
-        if needs_write:
-            fd, tmp_raw = tempfile.mkstemp(prefix=".rustc-gate-", dir=gate_dir)
-            tmp_name = Path(tmp_raw).name
-            try:
-                os.fchmod(fd, 0o700)
-                with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                    handle.write(_ECS_RUSTC_GATE_SCRIPT)
-                os.replace(tmp_name, "rustc-gate", src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-            except Exception:
-                try:
-                    os.unlink(tmp_name, dir_fd=dir_fd)
-                except FileNotFoundError:
-                    pass
-                raise
-    finally:
-        os.close(dir_fd)
-    env["RUSTC_WORKSPACE_WRAPPER"] = str(wrapper)
-    env["OASIS7_ECS_RUSTC_GATE_DIR"] = str(gate_dir)
-    env["OASIS7_ECS_HEAVY_RUSTC_PACKAGES"] = " ".join(ECS_HEAVY_RUSTC_PACKAGES)
-    return env
+def build_bazel(args, binaries, stage):
+    # Only an explicit program selection and package mode may affect this graph.
+    # Never inspect target/ecs or accept a caller's compiler wrappers.
+    env = {key: value for key, value in os.environ.items()
+           if key not in {"OASIS7_ECS_VIEWER_MODE", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
+                          "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_DIR"}
+           and not key.startswith(("AWS_", "R2_", "SCCACHE_"))}
+    result = subprocess.run(bazel_command(args, binaries, stage), cwd=ROOT, env=env,
+                            check=True, text=True, stdout=subprocess.PIPE)
+    expected = {name: str(stage / name) for name in binaries}
+    if (json.loads(result.stdout) != expected or stage.is_symlink() or not stage.is_dir()
+            or {path.name for path in stage.iterdir()} != set(binaries)):
+        raise ValueError("unexpected Bazel ECS output inventory")
+    for name in binaries:
+        path = stage / name
+        regular(path)
+        mode = path.stat().st_mode
+        if not mode & 0o100 or mode & 0o7022 or not os.access(path, os.X_OK):
+            raise ValueError(f"unsafe executable mode for {name}")
 
 
 def check_viewer_mode(binary, hosted):
@@ -313,7 +153,8 @@ def main():
     parser.add_argument("--native-optimization", choices=OPTIMIZATIONS, default="speed")
     parser.add_argument("--components", help="custom comma-separated selection: " + ",".join(ALL))
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--cache-state", type=Path, help="optional complete workspace Cargo unit state outside checkout")
+    parser.add_argument("--bazel", default="bazel", help="Bazel executable on PATH or absolute path")
+    parser.add_argument("--jobs", type=int, choices=(1, 2, 4), default=4)
     parser.add_argument("--native", type=Path)
     parser.add_argument("--web", type=Path)
     args = parser.parse_args()
@@ -330,13 +171,13 @@ def main():
     if args.mode == "cold-entry-probe":
         if args.out.exists() or args.out.is_symlink():
             raise FileExistsError(f"refusing to overwrite existing probe output: {args.out}")
-        env = prepare_compiler_environment(os.environ, root=ROOT)
-        env.pop("OASIS7_ECS_VIEWER_MODE", None)
-        subprocess.run(cold_entry_probe_command(args.native_optimization), cwd=ROOT, env=env, check=True)
-        probe_src = Path(env.get("CARGO_TARGET_DIR", ROOT / "target")) / "ecs/examples/cold_entry_probe"
-        regular(probe_src)
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(probe_src, args.out)
+        with tempfile.TemporaryDirectory(dir=args.out.parent) as temp:
+            stage = Path(temp).absolute() / "probe"
+            build_bazel(args, ["cold_entry_probe"], stage)
+            # Exclusive installation beside the final output. This helper is
+            # passed only to the smoke job, never to package assembly.
+            os.link(stage / "cold_entry_probe", args.out)
         return
     components = args.components.split(",") if args.components is not None else None
     try:
@@ -358,36 +199,26 @@ def main():
         identity["native_optimization"] = "size"
     if hosted:
         identity["viewer_mode"] = "hosted"
+    if args.mode == "native":
+        if not bins:
+            parser.error("native stage requires at least one executable")
+        if args.out.exists() or args.out.is_symlink():
+            raise FileExistsError(f"refusing to overwrite existing stage: {args.out}")
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=args.out.parent) as temp:
+            stage = Path(temp).absolute() / "native"
+            build_bazel(args, bins, stage)
+            files = {}
+            for name in bins:
+                source = stage / name
+                if name == "oasis7_session_worker":
+                    check_viewer_mode(source, hosted)
+                files[name] = {"sha256": digest(source), "mode": source.stat().st_mode & 0o777}
+            (stage / "native.json").write_text(json.dumps({**identity, "files": files}, indent=2) + "\n")
+            stage.rename(args.out)
+        return
     # Never merge a new package with stale output from another source.
     args.out.mkdir(parents=True, exist_ok=False)
-    if args.mode == "native":
-        env = prepare_compiler_environment(os.environ, root=ROOT)
-        # Do not inherit a caller's compile-time specialization in a normal
-        # package (including a custom session worker selection).
-        env.pop("OASIS7_ECS_VIEWER_MODE", None)
-        if hosted:
-            env["OASIS7_ECS_VIEWER_MODE"] = "hosted"
-        command = cargo_command(selected, args.native_optimization)
-        if args.cache_state and not hosted and not compact:
-            spec = importlib.util.spec_from_file_location("ecs_cache", ROOT / "scripts/ci-ecs-cache.py")
-            cache = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(cache)
-            cache.build(command, env, args.cache_state)
-        else:
-            subprocess.run(command, cwd=ROOT, env=env, check=True)
-        target = Path(env.get("CARGO_TARGET_DIR", ROOT / "target")) / "ecs"
-        files = {}
-        for name in bins:
-            source = target / name
-            regular(source)
-            if name == "oasis7_session_worker":
-                if not source.stat().st_mode & 0o100 or source.stat().st_mode & 0o7022:
-                    raise ValueError("unsafe worker executable mode")
-                check_viewer_mode(source, hosted)
-            shutil.copy2(source, args.out / name)
-            files[name] = {"sha256": digest(source), "mode": source.stat().st_mode & 0o777}
-        (args.out / "native.json").write_text(json.dumps({**identity, "files": files}, indent=2) + "\n")
-        return
     if bins:
         regular(args.native / "native.json")
         if args.native.is_symlink() or {path.name for path in args.native.iterdir()} != {"native.json", *bins}:

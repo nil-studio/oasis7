@@ -123,7 +123,7 @@ python3 scripts/package-ecs.py assemble --package-profile ecs-hosted --native ou
 
 ## 日常发包与观察
 
-在 GitHub `ECS Server Package` 入口选择可信 main，使用默认 `ecs` 并明确打开 `publish_preview`。可用 `native_build_jobs` 设置 Cargo 并行度。未启用发布时只输出 Actions artifact。
+在 GitHub `ECS Server Package` 入口选择可信 main，使用默认 `ecs` 并明确打开 `publish_preview`。可用 `native_build_jobs` 请求 Bazel 并行度，原生任务实际并发上限为 2。未启用发布时只输出 Actions artifact。
 
 ```bash
 gh workflow run ecs-packages.yml --ref main -f publish_preview=true
@@ -286,13 +286,11 @@ DevLocal participant 的 prepare、身份快照、finalize、原 genesis 绑定�
 
 ## 打包与缓存诊断
 
-ECS 包保留同 source 的四个运行程序、Web、Skill、BUILDINFO、manifest、兼容输入证明和完整校验和，不包含世界、身份密钥或自动初始化操作。Actions artifact 作为构建诊断及来源证据保留，不再作为日常人工转包入口。`native_build_jobs=1/2/4`（默认 `4`）与受控测量仅用于同 SHA 构建诊断，测量任务不推进频道。`ecs-native-timings` 记录 Cargo timing、耗时、CPU、RSS、主机/cgroup 内存及缓存观测；缺失指标保持未知，不能把最大单进程 RSS 当总内存峰值。
+ECS 包保留同 source 的四个运行程序、Web、Skill、BUILDINFO、manifest、兼容输入证明和完整校验和，不包含世界、身份密钥或自动初始化操作。Actions artifact 作为构建诊断及来源证据保留，不再作为日常人工转包入口。选择 `native_build_jobs=1/2/4`（默认请求 4）时，实际执行上限分别为 1、2、2。固定版本 Bazel 在原生任务内构建所选程序，冷入场探针独立交付。只有指定的原生组件进入 native.json，组装时逐文件验证来源、权限、摘要及模式。托管模式还需验证离线拒绝且未创建本地世界。
 
-Retain actual trusted main native producer and compatible consumer run/job links, requested/restored keys, cache-hit, Cargo unit Fresh/rebuilt, transfer durations, and raw/compressed bytes. Inspect cache reports in `ecs-native-timings`; a cache miss or rejection must still perform the full native build. Exercise added, removed and renamed source inputs for conservative invalidation. Limits are 6 GiB logical staging, 6 GiB remote main family and two compatible generations; inventory failures or exhausted limits skip saving.
+诊断时先检查所选程序、工具链和源码版本，再查看 `ecs-native-timings` 中的耗时、CPU、RSS、主机与 cgroup 内存以及经筛选的 Bazel 构建事件摘要。区分程序构建与探针构建。未记录的指标保持未知，不能把最大单进程 RSS 当总内存峰值。镜像或 Bazel 校验失败、程序缺失、非预期链接器、输出权限不安全或冷入场失败均停止交付。
 
-Inspect the live quota, configured and effective budgets, capacity basis, complete usage across all refs/families, measured archive bytes and conservative outer upload bound. A live positive integer quota is converted conservatively to decimal bytes. Only recognized quota-access denial without rate limiting may use an explicitly configured, independently verified repository budget; the report must still identify the live quota as unknown. Other quota failures, an absent verified fallback or insufficient capacity skip saving without changing settings or deleting caches. See the [capacity policy and configuration source](../ci/ci-tiered-execution.design.md#ecs-workspace-artifact-cache). Concurrent writers and later dependency-cache post-job saves can change capacity after this point-in-time guard, so it does not reserve space atomically.
-
-Candidate native jobs run archive/capacity preview with `save=false`. Confirm actual trusted main uploads through the separate `observe-save` report and a subsequent compatible consumer; preview, a successful action or local tests alone do not establish cross-run reuse. Record pending remote evidence explicitly.
+ECS 原生作业关闭 GitHub Actions 缓存，不再恢复或上传 Cargo workspace 归档。Web 阶段仍使用自己的依赖准备流程。排障时关闭发布，保存运行链接、源码与镜像版本及实际失败步骤。不得通过复用其他运行的产物或跳过冷入场继续发布。
 
 <a id="ecs-preview-log-download-manual"></a>
 ## 受控诊断日志下载配置

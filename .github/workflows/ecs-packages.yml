@@ -47,7 +47,7 @@ on:
         type: boolean
         default: false
       native_build_jobs:
-        description: Native Cargo jobs (1/2/4 for comparison)
+        description: Requested native jobs (Bazel caps heavy builds at two)
         type: choice
         required: true
         default: '4'
@@ -69,9 +69,6 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_NET_RETRY: 10
   RUST_TOOLCHAIN: 1.96.0
-  # Configured repository cache budget: 30 GB (decimal bytes).
-  # GitHub cache limits and billing budgets must also allow this capacity.
-  ECS_CACHE_REPOSITORY_BUDGET_BYTES: '30000000000'
 
 jobs:
   plan:
@@ -166,7 +163,7 @@ jobs:
     if: needs.plan.outputs.native == 'true' && (github.ref != 'refs/heads/main' || github.workflow_sha != github.sha)
     runs-on: ubuntu-24.04
     timeout-minutes: 135
-    cache-mode: read
+    cache-mode: none
     permissions:
       contents: read
       actions: read
@@ -186,9 +183,7 @@ jobs:
       # Keep exact container image witness outside RUST_* while hashing compile ABI.
       OASIS7_ECS_NATIVE_IMAGE: *ecs-native-trusted-image
       RUST_ECS_COMPILE_ABI: sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
-      ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
-      OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
-      CARGO_PROFILE_ECS_LTO: 'off'
+      ECS_BUILD_JOBS: ${{ inputs.native_build_jobs || '4' }}
     steps: &native-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -216,81 +211,28 @@ jobs:
           test "$(cargo --version | cut -d' ' -f2)" = "$RUST_TOOLCHAIN"
           pkg-config --modversion x11 xi xcursor xrandr xinerama alsa libudev
           /usr/bin/time --version
-          printf 'mold=%s/oasis7-ecs-native-mold\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
-      - name: Configure mold for Linux host linking
-        uses: ./.github/actions/setup-linux-mold
-        with:
-          install-dir: ${{ steps.native-environment.outputs.mold }}
-      - name: Preflight ECS workspace cache capacity
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci-ecs-cache.py preflight --report "$RUNNER_TEMP/ecs-cache-preflight.json"
-      - name: Normalize Rust cache toolchains
-        if: hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
-        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
-      - name: Restore candidate image dependencies without saving
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: github.job == 'native' && hashFiles('scripts/ci-rust-cache-toolchains.py') != ''
-        with:
-          shared-key: ${{ env.ECS_NATIVE_DEPENDENCY_NAMESPACE }}
-          cache-provider: github
-          save-if: false
-          cache-on-failure: false
-      - name: Install trusted image dependency cache admission
-        id: image-dependency-cache-tools
-        if: github.job == 'native-trusted'
-        continue-on-error: true
-        run: /usr/bin/python3 scripts/ci-rust-cache-admission.py install-release
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: github.job == 'native-trusted' && hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.image-dependency-cache-tools.outputs.guard_ready == 'true'
-        env:
-          NODE_OPTIONS: ${{ steps.image-dependency-cache-tools.outputs.node_options }}
-          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.image-dependency-cache-tools.outputs.python }}
-          OASIS7_DEPENDENCY_CACHE_FAMILY: ecs-image
-          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.ECS_CACHE_REPOSITORY_BUDGET_BYTES }}
-          GH_TOKEN: ${{ github.token }}
-        with:
-          shared-key: ${{ env.ECS_NATIVE_DEPENDENCY_NAMESPACE }}
-          cache-provider: github
-          save-if: ${{ job.status == 'success' && steps.image-dependency-cache-tools.outputs.guard_ready == 'true' && github.job == 'native-trusted' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha }}
-          cache-on-failure: false
-      - name: Identify ECS workspace cache
-        id: ecs-cache-identity
-        # Only the standard program set owns the rotating workspace cache.
-        if: needs.plan.outputs.standard_programs == 'true'
-        continue-on-error: true
+          for tool in gcc perl readelf; do command -v "$tool"; done
+      - name: Install verified Bazel for Linux x86_64
         run: |
-          printf 'archive=%s/ecs-workspace-cache/workspace-units.tar.zst\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
-          python3 scripts/ci-ecs-cache.py identity
-      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4
-        id: ecs-workspace-cache
-        if: steps.ecs-cache-identity.outputs.key != ''
-        continue-on-error: true
-        with:
-          path: ${{ steps.ecs-cache-identity.outputs.archive }}
-          key: ${{ steps.ecs-cache-identity.outputs.key }}
-          restore-keys: ${{ steps.ecs-cache-identity.outputs.prefix }}
-      - name: Validate ECS workspace cache
-        if: steps.ecs-cache-identity.outputs.key != ''
-        continue-on-error: true
-        env:
-          ECS_REQUESTED_KEY: ${{ steps.ecs-cache-identity.outputs.key }}
-          ECS_MATCHED_KEY: ${{ steps.ecs-workspace-cache.outputs.cache-matched-key }}
-          ECS_CACHE_HIT: ${{ steps.ecs-workspace-cache.outputs.cache-hit }}
-        run: |
-          python3 scripts/ci-ecs-cache.py restore --cache "$RUNNER_TEMP/ecs-workspace-cache" \
-            --report "$RUNNER_TEMP/ecs-cache-restore.json" --requested-key "$ECS_REQUESTED_KEY" \
-            --matched-key "$ECS_MATCHED_KEY" --cache-hit "$ECS_CACHE_HIT"
+          set -euo pipefail
+          test "$(cat scripts/governance/bazel/.bazelversion)" = 9.3.3
+          test "$(uname -m)" = x86_64
+          binary=$(mktemp "$RUNNER_TEMP/bazel.XXXXXX")
+          trap 'rm -f -- "$binary"' EXIT
+          curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 --max-time 120 \
+            --proto '=https' --proto-redir '=https' \
+            https://releases.bazel.build/9.3.3/release/bazel-9.3.3-linux-x86_64 -o "$binary"
+          printf '%s  %s\n' 24f30faa845410547a4fdeaa8d083e2eb9e95438b996ca76a0102ff8ef171334 "$binary" | sha256sum --check -
+          install -m 0755 -- "$binary" "$RUNNER_TEMP/bazel"
+          "$RUNNER_TEMP/bazel" --version
       - name: Compile ECS service and game client binaries
         shell: bash
-        env:
-          # Keep this step-local so jobs=1/2/4 restore the same Rust cache.
-          CARGO_BUILD_JOBS: ${{ inputs.native_build_jobs || '4' }}
         run: |
+          set -euo pipefail
           resource_dir="$RUNNER_TEMP/ecs-reports"
           mkdir -p "$resource_dir"
-          printf 'ECS native build: jobs=%s\n' "$CARGO_BUILD_JOBS"
+          export OASIS7_ECS_REPORT_DIR="$resource_dir"
+          printf 'ECS native build: requested jobs=%s (maximum 2)\n' "$ECS_BUILD_JOBS"
           python3 scripts/package-ecs-resource-monitor.py --out "$resource_dir/ecs-resources.json" &
           resource_monitor=$!
           finish_resources() {
@@ -304,8 +246,8 @@ jobs:
           }
           trap finish_resources EXIT
           /usr/bin/time -v -o "$resource_dir/ecs-time.txt" \
-            python3 scripts/package-ecs.py native --package-profile "$ECS_PROFILE" --native-optimization "$ECS_OPTIMIZATION" \
-              --components "$ECS_COMPONENTS" --out "$RUNNER_TEMP/ecs-native" --cache-state "$RUNNER_TEMP/ecs-cache-state.json"
+            python3 scripts/package-ecs.py native --bazel "$RUNNER_TEMP/bazel" --jobs "$ECS_BUILD_JOBS" --package-profile "$ECS_PROFILE" --native-optimization "$ECS_OPTIMIZATION" \
+              --components "$ECS_COMPONENTS" --out "$RUNNER_TEMP/ecs-native"
       - name: Verify the hosted Viewer rejects offline startup
         if: inputs.package_profile == 'ecs-hosted'
         shell: bash
@@ -354,11 +296,10 @@ jobs:
       - name: Compile actual cold entry integration probe
         if: needs.plan.outputs.smoke == 'true'
         id: cold-entry-probe
-        env:
-          CARGO_BUILD_JOBS: ${{ inputs.native_build_jobs || '4' }}
         run: |
-          rm -rf "$RUNNER_TEMP/ecs-cold-entry-probe"
-          python3 scripts/package-ecs.py cold-entry-probe --native-optimization "$ECS_OPTIMIZATION" \
+          set -euo pipefail
+          export OASIS7_ECS_REPORT_DIR="$RUNNER_TEMP/ecs-reports"
+          python3 scripts/package-ecs.py cold-entry-probe --bazel "$RUNNER_TEMP/bazel" --jobs "$ECS_BUILD_JOBS" --native-optimization "$ECS_OPTIMIZATION" \
             --out "$RUNNER_TEMP/ecs-cold-entry-probe/cold_entry_probe"
           printf 'binary=%s/ecs-cold-entry-probe/cold_entry_probe\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
       - name: Stage separate cold entry probe
@@ -368,40 +309,6 @@ jobs:
           name: ecs-cold-entry-probe-stage
           path: ${{ steps.cold-entry-probe.outputs.binary }}
           if-no-files-found: error
-      - name: Stage ECS workspace cache
-        id: ecs-cache-stage
-        if: needs.plan.outputs.standard_programs == 'true' && (github.job != 'native-trusted' || steps.ecs-workspace-cache.outputs.cache-hit != 'true')
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ECS_CACHE_PREVIEW: ${{ github.job != 'native-trusted' }}
-        shell: bash
-        run: |
-          args=()
-          if [[ "$ECS_CACHE_PREVIEW" == 'true' ]]; then
-            args+=(--preview)
-          fi
-          python3 scripts/ci-ecs-cache.py stage "${args[@]}" \
-            --cache "$RUNNER_TEMP/ecs-workspace-cache" --state "$RUNNER_TEMP/ecs-cache-state.json" \
-            --report "$RUNNER_TEMP/ecs-cache-stage.json"
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v4
-        id: ecs-cache-save
-        if: github.job == 'native-trusted' && steps.ecs-cache-stage.outputs.save == 'true'
-        continue-on-error: true
-        with:
-          path: ${{ steps.ecs-cache-identity.outputs.archive }}
-          key: ${{ steps.ecs-cache-identity.outputs.key }}
-      - name: Confirm ECS workspace cache save
-        id: ecs-cache-observe
-        if: >-
-          github.job == 'native-trusted' && needs.plan.outputs.standard_programs == 'true' &&
-          ((steps.ecs-cache-stage.outputs.save == 'true' && steps.ecs-cache-save.outcome == 'success') ||
-           steps.ecs-workspace-cache.outputs.cache-hit == 'true')
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ECS_CACHE_KEY: ${{ steps.ecs-cache-identity.outputs.key }}
-        run: python3 scripts/ci-ecs-cache.py observe-save --key "$ECS_CACHE_KEY" --report "$RUNNER_TEMP/ecs-cache-save.json"
       - run: |
           mkdir -p output
           tar -C "$RUNNER_TEMP/ecs-native" -czf output/native.tar.gz .
@@ -411,38 +318,28 @@ jobs:
           path: output/native.tar.gz
           if-no-files-found: error
       - id: image-timings
-        name: Stage the original native timing evidence for image upload
+        name: Locate native reports in the job container
         if: always()
         continue-on-error: true
         run: |
-          root=$(mktemp -d "$RUNNER_TEMP/ecs-native-timings.XXXXXX")
-          mkdir -p "$root/oasis7/oasis7/target" "$root/_temp"
-          if [[ -d target/cargo-timings ]]; then
-            cp -r -- target/cargo-timings "$root/oasis7/oasis7/target/"
-          fi
-          for evidence in "$RUNNER_TEMP"/ecs-reports "$RUNNER_TEMP"/ecs-cache-*.json "$RUNNER_TEMP"/ecs-units.json; do
-            if [[ -e "$evidence" ]]; then cp -r -- "$evidence" "$root/_temp/"; fi
-          done
-          printf 'path=%s\n' "$(realpath -- "$root")" >> "$GITHUB_OUTPUT"
-      - name: Upload image native Cargo timings
+          printf 'path=%s/ecs-reports\n' "$(realpath -- "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
+      - name: Upload native build resource and Bazel summaries
         if: always() && steps.image-timings.outputs.path != ''
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ecs-native-timings
-          path: ${{ steps.image-timings.outputs.path }}
+          path: |
+            ${{ steps.image-timings.outputs.path }}/ecs-time.txt
+            ${{ steps.image-timings.outputs.path }}/ecs-resources.json
+            ${{ steps.image-timings.outputs.path }}/bazel-native.json
+            ${{ steps.image-timings.outputs.path }}/bazel-probe.json
           if-no-files-found: ignore
 
   native-trusted:
     needs: plan
-    outputs:
-      cache_key: ${{ steps.ecs-cache-identity.outputs.key }}
-      cache_confirmed: ${{ steps.ecs-cache-observe.outputs.saved_confirmed }}
-    concurrency:
-      group: ecs-workspace-cache-main-writer
-      cancel-in-progress: false
     if: needs.plan.outputs.native == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha
-    cache-mode: write
+    cache-mode: none
     runs-on: ubuntu-24.04
     timeout-minutes: 135
     permissions:
@@ -455,54 +352,6 @@ jobs:
         shell: bash
     env: *ecs-native-image-environment
     steps: *native-steps
-
-  cache-maintenance:
-    needs: native-trusted
-    if: >-
-      always() && !cancelled() && needs.native-trusted.result == 'success' &&
-      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha && github.event_name == 'workflow_dispatch'
-    cache-mode: none
-    permissions:
-      contents: read
-      actions: write
-      packages: read
-    concurrency:
-      group: ci-cache-maintenance-main
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      options: --user 1001:1001 --init
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Verify the preinstalled Python and prepare the cache maintenance planner
-        run: |
-          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
-          python3 scripts/ci-cache-maintenance.py --check-planner
-      - name: Recover rotation headroom and retain confirmed ECS generations
-        env:
-          CACHE_MAINTENANCE_TOKEN: ${{ github.token }}
-          CI_CACHE_REPOSITORY_BUDGET_BYTES: ${{ env.ECS_CACHE_REPOSITORY_BUDGET_BYTES }}
-          NATIVE_RESULT: ${{ needs.native-trusted.result }}
-          CURRENT_CACHE_CONFIRMED: ${{ needs.native-trusted.outputs.cache_confirmed }}
-          CURRENT_CACHE_KEY: ${{ needs.native-trusted.outputs.cache_key }}
-        shell: bash
-        run: |
-          args=()
-          if [[ "$NATIVE_RESULT" == success && "$CURRENT_CACHE_CONFIRMED" == true ]]; then
-            args+=(--current-key "$CURRENT_CACHE_KEY")
-          fi
-          python3 scripts/ci-cache-maintenance.py --recover --apply "${args[@]}"
 
   package:
     needs: [plan, web, native, native-trusted]

@@ -218,7 +218,6 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'web': 18,
                 'native': 135,
                 'native-trusted': 135,
-                'cache-maintenance': 5,
                 'package': 20,
                 'await-preview-full': 190,
                 'publish-preview': 10,

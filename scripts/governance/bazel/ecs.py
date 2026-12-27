@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 
 HERE = Path(__file__).resolve().parent
@@ -361,6 +362,59 @@ def export_outputs(out, base, selected, destination):
     return {name: str(destination / name) for name in selected}
 
 
+def build_counters(events):
+    """Project only bounded numeric BuildMetrics. Never forward event data."""
+    if not events.is_file() or events.is_symlink():
+        return {}
+    with events.open("rb") as stream:
+        for line in stream:
+            if b'"buildMetrics"' not in line:
+                continue
+            metrics = json.loads(line).get("buildMetrics", {})
+            counts = {}
+            for section, names in [
+                ("actionSummary", ("actionsCreated", "actionsExecuted")),
+                ("timingMetrics", ("cpuTimeInMs", "wallTimeInMs")),
+            ]:
+                for name in names:
+                    value = metrics.get(section, {}).get(name)
+                    # Protobuf JSON represents int64 fields as decimal strings.
+                    if isinstance(value, str) and len(value) <= 19 and value.isascii() and value.isdecimal():
+                        value = int(value)
+                    if type(value) is int and 0 <= value < 2 ** 63:
+                        counts[name] = value
+            if counts:
+                return counts
+    return {}
+
+
+def execute_build(command, out, selected):
+    reports = os.environ.get("OASIS7_ECS_REPORT_DIR")
+    if not reports:
+        subprocess.run(command, cwd=out, check=True, stdout=sys.stderr)
+        return
+    # Do not write the raw BEP into a workflow artifact directory, even on
+    # failure. Its command lines, environment and diagnostics can be sensitive.
+    with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
+        events = Path(scratch) / "events.jsonl"
+        started = time.monotonic_ns()
+        result = subprocess.run([*command, f"--build_event_json_file={events}"],
+                                cwd=out, check=False, stdout=sys.stderr)
+        summary = {"schema": 1, "exit_code": result.returncode, "targets": len(selected),
+                   "elapsed_ms": (time.monotonic_ns() - started) // 1_000_000}
+        try:
+            summary.update(build_counters(events))
+            folder = Path(reports)
+            if not folder.is_absolute() or folder.is_symlink() or not folder.is_dir():
+                raise ValueError("invalid report path")
+            name = "bazel-probe.json" if set(selected) == {PROBE} else "bazel-native.json"
+            with (folder / name).open("x", encoding="utf-8") as dest:
+                json.dump(summary, dest, sort_keys=True)
+        except (OSError, ValueError, AttributeError, TypeError):
+            print("::warning::Could not record Bazel build summary", file=sys.stderr)
+        result.check_returncode()
+
+
 def run_bazel(args, out, labels):
     if args.action == "check":
         print(json.dumps(labels, sort_keys=True))
@@ -373,8 +427,10 @@ def run_bazel(args, out, labels):
     # Keep Bazel's external repositories outside the Cargo checkout. Placing
     # them below target/ makes Cargo mistake their manifests for members.
     command = bazel_args(args.action, list(selected.values()), jobs=args.jobs, bazel=args.bazel)
-    subprocess.run(command, cwd=out, check=True,
-                   stdout=sys.stderr if args.action == "build" else None)
+    if args.action == "build":
+        execute_build(command, out, selected)
+    else:
+        subprocess.run(command, cwd=out, check=True)
     if args.action == "lock":
         # Only an explicit maintainer command changes the tracked module lock.
         shutil.copyfile(out / "MODULE.bazel.lock", HERE / "MODULE.bazel.lock")

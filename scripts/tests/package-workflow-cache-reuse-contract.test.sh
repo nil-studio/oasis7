@@ -914,8 +914,6 @@ budget_entries = {
     '_reusable-ordinary-cache-retry.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 0),
     'rust-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
                        4 if 'windows-qualification-cache:' in (root / '.github/workflows/rust-cache.yml').read_text() else 3),
-    'ecs-packages.yml': ('ECS_CACHE_REPOSITORY_BUDGET_BYTES',
-                         1 if 'container: &ecs-native-container' in ecs else 2),
     'release-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
                              0 if 'uses: ./.github/workflows/_reusable-package-native.yml' in (root / '.github/workflows/release-packages.yml').read_text() else 2),
     'testnet-packages.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 0),
@@ -967,10 +965,6 @@ def check_repository_cache_budgets(workflows):
             assert budget_assignment.findall(writer) == [(' ' * 10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)]
             assert not budget_assignment.findall(job_body(text, 'candidate-full-regression'))
         expected += [(10, 'OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES', reference)] * dependency_steps
-        if name == 'ecs-packages.yml':
-            expected.append((10, 'CI_CACHE_REPOSITORY_BUDGET_BYTES', reference))
-            maintenance = job_body(text, 'cache-maintenance')
-            assert 'CI_CACHE_REPOSITORY_BUDGET_BYTES: ' + reference in maintenance
         actual = [(len(indent), key, value.strip().strip("\"'"))
                   for indent, key, value in budget_assignment.findall(text)]
         assert sorted(actual) == sorted(expected), (name, 'budget override or broken forwarding', actual)
@@ -1031,9 +1025,8 @@ for name, (variable, dependency_steps) in budget_entries.items():
 reject_budget_mutation({name: text.replace(repository_budget, '10000000000')
                         for name, text in budget_workflows.items()}, 'all entrypoints consistently wrong')
 reject_budget_mutation(budget_workflows | {
-    'ecs-packages.yml': budget_workflows['ecs-packages.yml'].replace(
-        'CI_CACHE_REPOSITORY_BUDGET_BYTES: ${{ env.ECS_CACHE_REPOSITORY_BUDGET_BYTES }}',
-        'CI_CACHE_REPOSITORY_BUDGET_BYTES: "10000000000"')}, 'stale ECS maintenance bridge')
+    'ecs-packages.yml': ecs.replace('\njobs:\n', '  ECS_CACHE_REPOSITORY_BUDGET_BYTES: "30000000000"\n\njobs:\n', 1)
+}, 'retired ECS writer budget')
 reject_budget_mutation(budget_workflows | {
     'unregistered-budget.yml': 'env:\n  CI_CACHE_REPOSITORY_BUDGET_BYTES: "30000000000"\n'},
     'new budget-bearing workflow')
@@ -1325,33 +1318,54 @@ else:
     assert "OASIS7_DEPENDENCY_CACHE_FAMILY: testnet-linux" in testnet_linux
 assert "cache-provider: github" in testnet_linux
 
+# ECS Native uses Bazel. The Web job still reads its isolated image cache.
+# Neither native job may inherit the workflow's default read mode or write
+# the former artifact/dependency caches through a maintenance step.
+def check_ecs_native_cache_isolation(workflow):
+    for retired in ("  cache-maintenance:", "ci-cache-maintenance.py", "ci-ecs-cache.py",
+                    "ecs-workspace-cache", "ECS_NATIVE_DEPENDENCY_NAMESPACE",
+                    "CACHE_REPOSITORY_BUDGET_BYTES", "--repository-budget-bytes"):
+        assert retired not in workflow, retired
+    for name in ("native", "native-trusted"):
+        body = caller_job_body(workflow, name)
+        assert re.findall(r"^    cache-mode: (.+)$", body, re.M) == ["none"], name
+        permissions = re.findall(r"^    permissions:\n((?:      [^\n]+\n)+)", body, re.M)
+        assert permissions == ["      contents: read\n      actions: read\n      packages: read\n"], name
+        for forbidden in ("Swatinem/rust-cache@", "actions/cache", "ci-rust-cache-toolchains.py",
+                          "ci-rust-cache-admission.py", "OASIS7_DEPENDENCY_CACHE_", "GH_TOKEN:"):
+            assert forbidden not in body, (name, forbidden)
+    native = caller_job_body(workflow, "native")
+    assert "    steps: &native-steps\n" in native
+    assert "    steps: *native-steps\n" in caller_job_body(workflow, "native-trusted")
+    for subcommand in ("native", "cold-entry-probe"):
+        assert f'python3 scripts/package-ecs.py {subcommand} --bazel "$RUNNER_TEMP/bazel" --jobs "$ECS_BUILD_JOBS"' in native
+
+
+check_ecs_native_cache_isolation(ecs)
+for name in ("native", "native-trusted"):
+    original = caller_job_body(ecs, name)
+    for before, after in (
+        ("    cache-mode: none\n", ""),
+        ("cache-mode: none", "cache-mode: read"),
+        ("cache-mode: none", "cache-mode: write"),
+        ("actions: read", "actions: write"),
+    ):
+        damaged = original.replace(before, after, 1)
+        try:
+            check_ecs_native_cache_isolation(ecs.replace(original, damaged, 1))
+        except AssertionError:
+            continue
+        raise AssertionError((name, "ECS Native cache regression accepted", after))
+
 # An older planned tag may not contain the normalizer. Both the normalizer and
 # its new cache step must then be skipped while the original cold build remains.
 normalizer = "scripts/ci-rust-cache-toolchains.py"
 for workflow, names in ((release, (*native_gates, "release_gate_web", "build-web-dist")),
-                        (testnet, ("build-web-dist",)), (ecs, ("web", "native"))):
+                        (testnet, ("build-web-dist",)), (ecs, ("web",))):
     for name in names:
         body = job_body(workflow, name)
         steps = re.findall(r"^      - (.*?)(?=^      - |\Z)", body, re.M | re.S)
         guarded = [step for step in steps if normalizer in step or "Swatinem/rust-cache@" in step]
-        if workflow == ecs and name == "native":
-            assert len(guarded) == 3, "ECS shared native steps require one normalizer and two exclusive cache paths"
-            normal, candidate, image = guarded
-            assert f"if: hashFiles('{normalizer}') != ''" in normal
-            assert f"if: github.job == 'native' && hashFiles('{normalizer}') != ''" in candidate
-            assert "save-if: false" in candidate
-            if 'container: &ecs-native-container' in body:
-                assert '"$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"' in normal
-                assert "shared-key: ${{ env.ECS_NATIVE_DEPENDENCY_NAMESPACE }}" in candidate
-                assert "cache-provider: github" in candidate
-                assert "GH_TOKEN" not in candidate
-            else:
-                assert "if [[ \"$GITHUB_JOB\" == 'native-trusted' ]]; then" in normal
-                assert 'toolchains+=("$OASIS7_WASM_TOOLCHAIN")' in normal
-                assert "shared-key: oasis7-ecs-native-linux-ecs-v2" in candidate
-            assert f"if: github.job == 'native-trusted' && hashFiles('{normalizer}') != '' && steps.image-dependency-cache-tools.outputs.guard_ready == 'true'" in image
-            assert "NODE_OPTIONS: ${{ steps.image-dependency-cache-tools.outputs.node_options }}" in image
-            continue
         web_image_reader = (name == 'release_gate_web' and '    container:' in body)
         if web_image_reader:
             assert len(guarded) == 3, (name, 'one host normalizer and exclusive host/image cache steps')

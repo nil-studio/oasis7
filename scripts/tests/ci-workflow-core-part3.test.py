@@ -421,8 +421,8 @@ class WorkflowCorePart3(unittest.TestCase):
             ('full/maintenance', FULL_JOBS['cache-maintenance']),
             ('release/bootstrap', release['cache-bootstrap-maintenance']),
             ('release/maintenance', release['cache-maintenance']),
-            ('ecs/maintenance', ecs['cache-maintenance']),
         )
+        self.assertNotIn('cache-maintenance', ecs)
         for name, job in maintenance_jobs:
             with self.subTest(job=name):
                 generated = name.startswith(('rust/', 'full/'))
@@ -492,8 +492,7 @@ class WorkflowCorePart3(unittest.TestCase):
             self.assertIn('<--apply>', result.stdout)
 
     def test_recovery_selection_preserves_success_cancellation_and_trust_boundaries(self):
-        ecs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
-        for scope, job in (('rust', JOBS['cache-maintenance']), ('ecs', ecs['cache-maintenance'])):
+        for scope, job in (('rust', JOBS['cache-maintenance']), ('full', FULL_JOBS['cache-maintenance'])):
             header = job.split('    steps:', 1)[0]
             condition = header.split('    if:', 1)[1].split('    cache-mode:', 1)[0].strip().removeprefix('>-')
             for ordinary in ('success', 'failure', 'cancelled', 'skipped'):
@@ -501,10 +500,10 @@ class WorkflowCorePart3(unittest.TestCase):
                     for confirmed in ('true', 'false', ''):
                         for cancelled in (False, True):
                             for event, ref, mode, matching_workflow, trusted in (
-                                    ('push', 'refs/heads/main', '', True, scope == 'rust'),
-                                    ('schedule', 'refs/heads/main', '', True, scope == 'rust'),
+                                    ('push', 'refs/heads/main', '', True, True),
+                                    ('schedule', 'refs/heads/main', '', True, True),
                                     ('workflow_dispatch', 'refs/heads/main', 'full', True, True),
-                                    ('workflow_dispatch', 'refs/heads/main', 'other', True, scope == 'ecs'),
+                                    ('workflow_dispatch', 'refs/heads/main', 'other', True, False),
                                     ('pull_request', 'refs/pull/1/merge', '', True, False),
                                     ('push', 'refs/heads/topic', '', True, False),
                                     ('workflow_dispatch', 'refs/heads/main', 'full', False, False)):
@@ -513,11 +512,9 @@ class WorkflowCorePart3(unittest.TestCase):
                                     'needs.oasis7-test-build-trusted.result': ordinary,
                                     'needs.formal-debug-build-trusted.result': formal,
                                     'needs.formal-endpoint-build-trusted.result': formal,
-                                    'needs.native-trusted.result': ordinary,
                                     'needs.oasis7-test-build-trusted.outputs.cache_confirmed': confirmed,
                                     'needs.formal-debug-build-trusted.outputs.cache_confirmed': confirmed,
                                     'needs.formal-endpoint-build-trusted.outputs.cache_confirmed': confirmed,
-                                    'needs.native-trusted.outputs.cache_confirmed': confirmed,
                                     'needs.select.outputs.trusted_source': str(ref == 'refs/heads/main').lower(),
                                     'fromJSON(needs.select.outputs.plan).execution_profile': '',
                                     'fromJSON(needs.select.outputs.plan).fast_plan_version': 0,
@@ -531,7 +528,7 @@ class WorkflowCorePart3(unittest.TestCase):
                                 for token, value in values.items():
                                     expression = expression.replace(token, repr(value))
                                 expression = re.sub(r'!(?!=)', 'not ', expression.replace('&&', ' and ').replace('||', ' or '))
-                                success = ordinary == 'success' or (scope == 'rust' and formal == 'success')
+                                success = ordinary == 'success' or formal == 'success'
                                 with self.subTest(scope=scope, ordinary=ordinary, formal=formal,
                                                   confirmed=confirmed, cancelled=cancelled, event=event, ref=ref):
                                     actual = eval(' '.join(expression.split()), {'__builtins__': {}}, {})
@@ -625,35 +622,63 @@ class WorkflowCorePart3(unittest.TestCase):
                                     actual = eval(' '.join(condition.split()), {'__builtins__': {}}, {})
                                     self.assertEqual(actual, select == 'success' and not cancelled and trusted and selected)
 
-    def test_ecs_maintenance_recovers_after_native_success_without_a_new_save(self):
-        ecs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
-        writer, job = ecs['native-trusted'], ecs['cache-maintenance']
-        self.assertIn('needs: native-trusted', job)
-        self.assertIn("needs.native-trusted.result == 'success'", job)
-        self.assertIn('always() && !cancelled()', job.split('    steps:', 1)[0])
-        self.assertNotIn('needs.native-trusted.outputs.cache_confirmed', job.split('    steps:', 1)[0])
-        self.assertIn('group: ci-cache-maintenance-main', job)
-        self.assertIn('cache-mode: none', job)
-        self.assertIn('actions: write', job)
-        self.assertIn('ci-cache-maintenance.py --recover --apply "${args[@]}"', job)
-        self.assertIn('CI_CACHE_REPOSITORY_BUDGET_BYTES: ${{ env.ECS_CACHE_REPOSITORY_BUDGET_BYTES }}', job)
-        self.assertIn("steps.ecs-workspace-cache.outputs.cache-hit == 'true'", writer)
-        self.assertIn('cache_confirmed: ${{ steps.ecs-cache-observe.outputs.saved_confirmed }}', writer)
-        self.assertNotIn('cache-maintenance', ecs['package'].split('    steps:', 1)[0])
-        for name, body in ecs.items():
-            if name != 'cache-maintenance':
-                self.assertNotIn('actions: write', body, name)
-        script = textwrap.dedent(job.split('        run: |\n', 1)[1])
-        stub = 'python3() { printf "<%s>\\n" "$@"; };\n'
-        for result in ('success', 'failure'):
-            for confirmed in ('true', 'false', ''):
-                output = subprocess.run(['bash', '-c', stub + script], text=True, capture_output=True,
-                                        env=dict(os.environ, NATIVE_RESULT=result,
-                                                 CURRENT_CACHE_CONFIRMED=confirmed, CURRENT_CACHE_KEY='ecs-key'))
-                self.assertEqual(output.returncode, 0, output.stderr)
-                self.assertIn('<--recover>', output.stdout)
-                self.assertIn('<--apply>', output.stdout)
-                self.assertEqual('<ecs-key>' in output.stdout, result == 'success' and confirmed == 'true')
+    def test_ecs_packaging_has_no_archive_writer_or_maintenance_authority(self):
+        workflow = (ROOT / '.github/workflows/ecs-packages.yml').read_text()
+        self.assertNotRegex(workflow, r'(?i)cache-maintenance|CACHE_MAINTENANCE_TOKEN|actions\s*:\s*write|'
+                                      r'ECS_CACHE_REPOSITORY_BUDGET_BYTES|ecs-workspace-cache|ci-ecs-cache|'
+                                      r'cache_confirmed|cache_key:|cache-mode:\s*write')
+        jobs = workflow_jobs(workflow)
+        self.assertIn('needs: [plan, web, native, native-trusted]', jobs['package'].split('    steps:', 1)[0])
+        for name in ('native', 'native-trusted'):
+            self.assertIn('cache-mode: none', jobs[name])
+            self.assertNotIn('cache-on-failure', jobs[name])
+            self.assertNotIn('actions/cache', jobs[name])
+
+    def test_ecs_bazel_checks_the_tool_before_build_and_exports_only_summaries(self):
+        jobs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
+        image = tomllib.loads((ROOT / 'ci/policy.toml').read_text())['images']['ci_rust_build']
+        self.assertIn('image: &ecs-native-trusted-image ' + image + '\n', jobs['native'])
+        self.assertIn('container: *ecs-native-container\n', jobs['native-trusted'])
+        self.assertIn('env: *ecs-native-image-environment\n', jobs['native-trusted'])
+        self.assertIn("ECS_BUILD_JOBS: ${{ inputs.native_build_jobs || '4' }}\n", jobs['native'])
+        self.assertEqual(jobs['native'].split('    steps:\n')[1].strip(),
+                         jobs['native-trusted'].split('    steps:\n')[1].strip())
+        steps = re.findall(r'^      - .*?(?=^      - |\Z)', jobs['native'], re.M | re.S)
+
+        def step(token):
+            match, = [entry for entry in steps if token in entry]
+            return match
+
+        abi = step('scripts/ci-release-web-image.py --verify-compile-abi rust-build')
+        installer = step('https://releases.bazel.build/')
+        native = step('python3 scripts/package-ecs.py native ')
+        probe = step('python3 scripts/package-ecs.py cold-entry-probe ')
+        self.assertLess(steps.index(abi), steps.index(installer))
+        self.assertLess(steps.index(installer), steps.index(native))
+        self.assertLess(steps.index(native), steps.index(probe))
+        for required in (abi, installer, native, probe):
+            self.assertIn('set -euo pipefail', required)
+            self.assertNotIn('continue-on-error:', required)
+            if required != probe:
+                self.assertNotRegex(required, r'(?m)^        if:')
+        self.assertIn("if: needs.plan.outputs.smoke == 'true'", probe)
+        version = (ROOT / 'scripts/governance/bazel/.bazelversion').read_text().strip()
+        self.assertEqual(version, '9.3.3')
+        url = f'https://releases.bazel.build/{version}/release/bazel-{version}-linux-x86_64 -o "$binary"'
+        digest = '24f30faa845410547a4fdeaa8d083e2eb9e95438b996ca76a0102ff8ef171334 "$binary" | sha256sum --check -'
+        self.assertLess(installer.index(url), installer.index(digest))
+        self.assertLess(installer.index(digest), installer.index('install -m 0755 -- "$binary" "$RUNNER_TEMP/bazel"'))
+        self.assertIn('scripts/package-ecs-resource-monitor.py --out "$resource_dir/ecs-resources.json"', native)
+        self.assertIn('/usr/bin/time -v -o "$resource_dir/ecs-time.txt"', native)
+        self.assertIn('exit "$build_status"', native)
+        for build in (native, probe):
+            self.assertIn('export OASIS7_ECS_REPORT_DIR=', build)
+        upload = step('name: ecs-native-timings')
+        self.assertIn("if: always() && steps.image-timings.outputs.path != ''", upload)
+        files = upload.split('          path: |\n', 1)[1].split('          if-no-files-found:', 1)[0]
+        self.assertEqual(textwrap.dedent(files).splitlines(), [
+            '${{ steps.image-timings.outputs.path }}/' + f
+            for f in ('ecs-time.txt', 'ecs-resources.json', 'bazel-native.json', 'bazel-probe.json')])
 
 
 if __name__ == '__main__':
