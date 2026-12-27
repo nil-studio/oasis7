@@ -227,6 +227,16 @@ jobs:
           printf '%s  %s\n' 24f30faa845410547a4fdeaa8d083e2eb9e95438b996ca76a0102ff8ef171334 "$binary" | sha256sum --check -
           install -m 0755 -- "$binary" "$RUNNER_TEMP/bazel"
           "$RUNNER_TEMP/bazel" --version
+      - name: Check private cache access before compilation
+        if: github.job == 'native-trusted' && github.ref_protected && job.services.bazelcache.id
+        env:
+          CACHE_MODE: ${{ vars.ECS_BAZEL_R2_MODE }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test ! -w /var/run/docker.sock
+          test ! -w /run/docker.sock
+          python3 -B scripts/governance/bazel/r2.py "$CACHE_MODE"
       - name: Compile ECS service and game client binaries
         shell: bash
         run: |
@@ -319,6 +329,9 @@ jobs:
           name: ecs-native-stage
           path: output/native.tar.gz
           if-no-files-found: error
+      - name: Report private cache backend reads
+        if: always() && github.job == 'native-trusted' && env.OASIS7_ECS_BAZEL_CACHE
+        run: python3 -B scripts/governance/bazel/r2.py counters
       - id: image-timings
         name: Locate native reports in the job container
         if: always()
@@ -349,6 +362,30 @@ jobs:
       contents: read
       actions: read
       packages: read
+    environment: ecs-bazel-r2
+    # No host ports, shared volumes or credentials in the build container.
+    # The environment is restricted to main. The repository variable defaults off.
+    services:
+      bazelcache:
+        image: ${{ github.repository == 'nil-studio/oasis7' && github.ref_protected && (vars.ECS_BAZEL_R2_MODE == 'write' || vars.ECS_BAZEL_R2_MODE == 'read') && 'buchgr/bazel-remote-cache@sha256:87e3154281d0eda7fa722758eb566282b0f0a139b9e6eaca2ec9bffe1f7bbc18' || '' }}
+        options: --memory=448m --cpus=1 --cap-drop=ALL --security-opt=no-new-privileges
+        env:
+          GOMEMLIMIT: 288MiB
+          GOMAXPROCS: '2'
+          BAZEL_REMOTE_MAX_SIZE: '3'
+          BAZEL_REMOTE_NUM_UPLOADERS: ${{ vars.ECS_BAZEL_R2_MODE == 'write' && '6' || '0' }}
+          BAZEL_REMOTE_MAX_QUEUED_UPLOADS: '512'
+          BAZEL_REMOTE_ACCESS_LOG_LEVEL: none
+          BAZEL_REMOTE_ENABLE_ENDPOINT_METRICS: 'true'
+          BAZEL_REMOTE_GRPC_ADDRESS: ${{ secrets.R2_ENDPOINT && secrets.R2_ACCESS_KEY_ID && secrets.R2_SECRET_ACCESS_KEY && ':9092' || 'none' }}
+          BAZEL_REMOTE_S3_BUCKET: ${{ secrets.R2_ENDPOINT && secrets.R2_ACCESS_KEY_ID && secrets.R2_SECRET_ACCESS_KEY && 'oasis7-ecs-bazel-cache' || '' }}
+          BAZEL_REMOTE_S3_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          BAZEL_REMOTE_S3_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          BAZEL_REMOTE_S3_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          BAZEL_REMOTE_S3_AUTH_METHOD: access_key
+          BAZEL_REMOTE_S3_BUCKET_LOOKUP_TYPE: path
+          BAZEL_REMOTE_S3_REGION: auto
+          BAZEL_REMOTE_S3_PREFIX: ecs/${{ env.RUST_ECS_COMPILE_ABI }}/${{ vars.ECS_BAZEL_R2_NAMESPACE || 'v1' }}
     container: *ecs-native-container
     defaults:
       run:

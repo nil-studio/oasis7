@@ -1219,6 +1219,65 @@ class PackageTests(unittest.TestCase):
                     self.assertEqual(run.call_count, len(phases))
                     export.assert_not_called()
 
+    def test_bazel_r2_channel_and_probe(self):
+        def load(name):
+            spec = importlib.util.spec_from_file_location(name, ROOT / f"scripts/governance/bazel/{name}.py")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+
+        builder, cache = load("ecs"), load("r2")
+        trusted = dict(GITHUB_JOB="native-trusted", GITHUB_REF="refs/heads/main",
+                       GITHUB_REF_PROTECTED="true", GITHUB_REPOSITORY="nil-studio/oasis7",
+                       OASIS7_ECS_BAZEL_CACHE="write")
+        for key, value in (("GITHUB_JOB", "native"), ("GITHUB_REF", "refs/pull/1/merge"),
+                           ("GITHUB_REF_PROTECTED", "false"), ("GITHUB_REPOSITORY", "fork/oasis7"),
+                           ("OASIS7_ECS_BAZEL_CACHE", "https://other.invalid")):
+            with patch.dict(os.environ, {**trusted, key: value}, clear=True):
+                self.assertNotIn("--remote", " ".join(builder.bazel_args("build", ["//:a"])))
+        for mode in ("write", "read"):
+            with patch.dict(os.environ, {**trusted, "OASIS7_ECS_BAZEL_CACHE": mode}, clear=True):
+                args = builder.bazel_args("build", ["//:a"])
+                self.assertIn("--remote_cache=grpc://bazelcache:9092", args)
+                self.assertIn("--remote_download_outputs=all", args)
+                self.assertIn("--remote_verify_downloads", args)
+                self.assertIn("--remote_upload_local_results=" + str(mode == "write").lower(), args)
+                self.assertNotIn("--remote", " ".join(builder.bazel_args("query", ["//:a"])))
+        with patch.object(cache.socket, "create_connection", return_value=unittest.mock.MagicMock()):
+            for mode, responses, expected in (
+                ("write", [(404, b""), (200, b"")], "cold"),
+                ("write", [(404, b""), (403, b"")], "rejected"),
+                ("read", [(404, b"")], "cold"),
+                ("read", [(200, cache.WITNESS)], "warm"),
+                ("write", [(200, b"corrupt")], "invalid"),
+                ("read", [(403, b"")], "unavailable"),
+            ):
+                with patch.object(cache, "request", side_effect=responses) as request:
+                    self.assertEqual(cache.probe(mode), expected)
+                    self.assertEqual([c.args[0] for c in request.call_args_list],
+                                     ["GET", "PUT"] if len(responses) == 2 else ["GET"])
+        with tempfile.TemporaryDirectory() as directory:
+            env = Path(directory) / "job"
+            with patch("sys.stdout", io.StringIO()), patch.dict(os.environ, GITHUB_ENV=str(env)), patch.object(cache, "probe", side_effect=[
+                TimeoutError(), "invalid", "rejected", "unavailable", "warm"
+            ]):
+                for _ in range(4):
+                    cache.main("write")
+                    self.assertFalse(env.exists())
+                cache.main("read")
+                self.assertEqual(env.read_text(), "OASIS7_ECS_BAZEL_CACHE=read\n")
+            events = Path(directory) / "events"
+            events.write_text(json.dumps({"buildMetrics": {"actionSummary": {"runnerCount": [
+                {"name": "remote cache hit", "count": 75}, {"name": "action cache hit", "count": 982},
+                {"name": "disk cache hit", "count": 6}, {"name": "secret", "count": 49}]}}}))
+            self.assertEqual(builder.build_counters(events), {"remoteCacheHits": 75})
+        with patch.object(cache.http.client, "HTTPConnection") as conn:
+            response = conn.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b"bazel_remote_s3_cache_hits 18\nbazel_remote_s3_cache_misses 2\nprivate"
+            self.assertEqual(cache.counters(), (18, 2))
+            conn.return_value.close.assert_called_once()
+
     def test_bazel_reports_only_numeric_metrics_and_preserves_failure(self):
         spec = importlib.util.spec_from_file_location("ecs_bazel", ROOT / "scripts/governance/bazel/ecs.py")
         builder = importlib.util.module_from_spec(spec)
@@ -1493,7 +1552,21 @@ class PackageTests(unittest.TestCase):
         # Use the same YAML parser as the repository workflow contracts.
         text = workflow.read_text()
         self.assertNotIn("ref_or_sha", text)
-        self.assertNotIn("secrets.", text)
+        gateway = text.split("  native-trusted:\n", 1)[1].split("    container: *ecs-native-container", 1)[0]
+        self.assertIn("environment: ecs-bazel-r2", gateway)
+        self.assertIn("    services:\n      bazelcache:", gateway)
+        self.assertIn("github.ref_protected &&", gateway)
+        self.assertRegex(gateway, r"buchgr/bazel-remote-cache@sha256:[a-f0-9]{64}")
+        self.assertIn("env.RUST_ECS_COMPILE_ABI", gateway)
+        self.assertIn("vars.ECS_BAZEL_R2_MODE == 'write' && '6' || '0'", gateway)
+        self.assertNotRegex(gateway, r"ports:|volumes:|--privileged|--network")
+        self.assertNotIn("secrets.", text.replace(gateway, ""))
+        service = gateway.split("      bazelcache:", 1)[1].split("        env:\n", 1)[1]
+        self.assertEqual(set(re.findall(r"secrets\.(\w+)", service)),
+                         {"R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"})
+        for key in ("ENDPOINT", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"):
+            self.assertIn("BAZEL_REMOTE_S3_" + key + ": ${{ secrets.R2_" + key + " }}", service)
+        self.assertIn("github.job == 'native-trusted' && github.ref_protected && job.services.bazelcache.id", text)
         self.assertNotIn("contents: write", text)
         self.assertIn("needs: [plan, web, native, native-trusted]", text)
         self.assertIn("--web output/web", text)

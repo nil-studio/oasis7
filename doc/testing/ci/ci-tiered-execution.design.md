@@ -910,7 +910,14 @@ Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7; [cache capacity require
 
 ECS 原生任务使用 `scripts/governance/bazel/ecs.py`，按 Cargo 清单和锁文件生成隔离工作区。依赖图仅对选定的 Linux 目标生效。工具链和模块锁定，更新锁文件是显式维护操作。打包器从全新导出目录按清单取文件，要求 ELF 链接器标识、执行权限与实际组件相符。同时需要 session_worker 和 chain_runtime 时，先以最多两个并发动作构建其余程序，再在同一个工作区单独构建 chain_runtime，并发为一。共享依赖由 Bazel 复用。任一阶段失败均中止，不导出部分程序。原生、独立链程序阶段和探针分别保存经过筛选的事件摘要。托管运行及性能仍需真实工作流证据。
 
-`native` 与 `native-trusted` 都使用 `cache-mode: none`，不再恢复、保存、预留或清理 `ecs-workspace-v2` 和原生依赖缓存。精确镜像、编译 ABI、来源分流与只读权限仍须核验。历史归档继续计入仓库实际库存，已有维护器的保留和删除约束照常适用。`scripts/ci-ecs-cache.py` 只供历史格式及受信回归验证，不得接入新发布流程。远端动作缓存接入前，依靠本次作业内 Bazel 复用，跨 Runner 不假设有可用缓存。
+`native` 与 `native-trusted` 都使用 `cache-mode: none`，不再恢复、保存、预留或清理 `ecs-workspace-v2` 和原生依赖缓存。精确镜像、编译 ABI、来源分流与只读权限仍须核验。历史归档继续计入仓库实际库存，已有维护器的保留和删除约束照常适用。`scripts/ci-ecs-cache.py` 只供历史格式及受信回归验证，不得接入新发布流程。未启用远端动作缓存时，仅依靠本次作业内 Bazel 复用。
+
+**私有 R2 的启用、停写与复测**
+
+- 在 GitHub 环境 `ecs-bazel-r2` 中限定唯一部署分支 `main`，仅在该环境保存 `R2_ENDPOINT`（主机名）、`R2_ACCESS_KEY_ID` 与 `R2_SECRET_ACCESS_KEY`。凭据只授权私有 Standard 桶 `oasis7-ecs-bazel-cache` 的对象读写，禁止改用仓库级密钥。使用上文的生命周期规则。
+- 仓库变量 `ECS_BAZEL_R2_MODE` 缺失或为 `off` 时跳过服务。受保护 main 上 `write` 启用读写，`read` 同时关闭 Bazel 上传与网关上传器。只有可信任务使用此服务，其他来源不启用远端。网关为固定 Linux amd64 摘要的 bazel-remote v2.6.4，S3 前缀按编译 ABI 和仓库变量 `ECS_BAZEL_R2_NAMESPACE`（默认 `v1`）隔离。轮换时先停用并等待旧任务退出，换用新的唯一小写字母数字名称，再恢复写入。
+- 预检不可用或读回内容不符时不传远端参数。运行中由 Bazel 校验完整输出并处理缓存缺失，禁用远端重试，编译错误直接失败。镜像拉取和容器创建先于工作流步骤，若平台初始化失败，设置 `off` 后重跑原 SHA。不得把构建失败归为缓存故障并忽略。
+- 用空前缀在 `write` 下执行 ECS Server Package，关闭 Preview。完成后切至 `read`，在新 Runner 重新运行同一 SHA、镜像与选择。核对见证从 cold 变为 warm、S3 命中超过见证读取、首段 `bazel-native.json` 的 `remoteCacheHits` 非零及实际产物校验。分别报告原生任务和整轮耗时。网关向 S3 异步上传，单次 PUT、后续 chain/probe 的本机复用或见证本身均不能证明目标已跨机复用。网关 GET 计数含见证且未覆盖所有请求，费用与库存以 R2 账单和桶指标为准。
 
 ### Controlled graceful-stop deadline regression
 The runtime-protocol suite registers one real-owner controlled regression for admission and Node-worker budget consumption. With a short test-only timeout, a held admission gate must return retained Pending before release without creating a late worker; a later retry keeps the same owner and exactly one worker until real completion. Join-only Pending, unstarted/already-stopped stop(0), poison and cleanup failure remain distinct. This regression does not increase any existing caller or production stop timeout. Artificial blocking proves this mechanism rather than any historical CI root cause; measured return overruns include OS scheduling. No diagnostic workflow, observer or production timeout is enabled by this registration.
