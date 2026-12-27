@@ -175,7 +175,7 @@ fn standing_substitution_and_same_family_half_w_enforce_conservation_and_anti_wa
         .site_residual_buffer_caps
         .insert("s.hub:residual".into(), 10);
 
-    let mut rule: AuthorizedSubstitutionRuleSpecV1 = serde_json::from_value(json!({"rule_ref":"rule.copper_alt.v1","recipe_id":"recipe.wire.v1","source_material":"sulfide_concentrate","target_material":"copper_feed","ratio_numerator":2,"ratio_denominator":1,"executable_target_quantum":2,"rounding":"exact","residual_policy":"retain","source_loss_numerator":1,"source_loss_denominator":5,"extra_power_units":4,"conversion_required":true,"causal_impact_changed":false})).unwrap();
+    let rule: AuthorizedSubstitutionRuleSpecV1 = serde_json::from_value(json!({"rule_ref":"rule.copper_alt.v1","recipe_id":"recipe.wire.v1","source_material":"sulfide_concentrate","target_material":"copper_feed","ratio_numerator":2,"ratio_denominator":1,"executable_target_quantum":2,"rounding":"exact","residual_policy":"retain","source_loss_numerator":1,"source_loss_denominator":5,"extra_power_units":4,"conversion_required":true,"causal_impact_changed":false})).unwrap();
 
     let bad_gen = ExecuteAuthorizedSubstitutionInputV1 {
         request_id: "req.bad.gen",
@@ -224,10 +224,11 @@ fn standing_substitution_and_same_family_half_w_enforce_conservation_and_anti_wa
         Err(E::InsufficientSourceLot { .. })
     ));
 
-    rule.causal_impact_changed = true;
+    let mut causal_rule = rule.clone();
+    causal_rule.causal_impact_changed = true;
     let causal_in = ExecuteAuthorizedSubstitutionInputV1 {
         request_id: "req.causal.reject",
-        rule: &rule,
+        rule: &causal_rule,
         ..ok_in
     };
     assert!(matches!(
