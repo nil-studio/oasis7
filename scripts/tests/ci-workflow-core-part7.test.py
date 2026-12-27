@@ -108,7 +108,7 @@ class WorkflowCorePart7(unittest.TestCase):
                 environment = re.search(r'^    env:\n((?:      .*\n)+)', job, re.M)
                 self.assertIsNotNone(environment, name)
                 image = suffix == '-trusted' and ('RUST_FORMAL_BUILD_IMAGE:' in job or 'OASIS7_FORMAL_BUILD_IMAGE:' in job)
-                values = dict(re.findall(r'^      ([A-Z_]+): (.*)$', environment[1], re.M))
+                values = dict(re.findall(r'^      ([A-Z0-9_]+): (.*)$', environment[1], re.M))
                 if image:
                     if 'OASIS7_FORMAL_BUILD_IMAGE' in values:
                         self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', values)
