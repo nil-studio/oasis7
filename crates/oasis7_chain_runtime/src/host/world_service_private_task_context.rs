@@ -382,10 +382,10 @@ pub(super) fn process(
     if projection::handles(path) {
         return projection::process(service, store, path, body, before_delivery);
     }
-    if path == oasis7_world_service::task_recipe_quote::TASK_RECIPE_QUOTE_PATH {
+    if path == oasis7_client_api::world_service::task_recipe_quote::TASK_RECIPE_QUOTE_PATH {
         return recipe_quote::process(service, store, body, before_delivery);
     }
-    if path == oasis7_world_service::task_factory_quote::TASK_FACTORY_QUOTE_PATH {
+    if path == oasis7_client_api::world_service::task_factory_quote::TASK_FACTORY_QUOTE_PATH {
         return factory_quote::process(service, store, body, before_delivery);
     }
     if matches!(path, TASK_CONTEXT_READ_PATH | TASK_CONTEXT_LIVE_READ_PATH) {

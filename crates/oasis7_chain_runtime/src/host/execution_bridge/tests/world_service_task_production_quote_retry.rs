@@ -1,8 +1,10 @@
+use oasis7_client_api::world_service::task_recipe_quote::{
+    TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteRequestV1, TaskRecipeQuoteV1,
+};
 use oasis7_world_service::{
     SignedReadRequest, WorldIdentity,
     authority::{request_digest, sign_read_request, sign_service_response},
     client::{RemoteWorldServiceClient, WorldServiceClientConfig, WorldServiceClientError},
-    task_recipe_quote::{TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteRequestV1, TaskRecipeQuoteV1},
 };
 use std::{
     sync::mpsc,

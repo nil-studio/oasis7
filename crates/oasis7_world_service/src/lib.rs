@@ -70,11 +70,6 @@ pub mod private_key_file {
     pub use oasis7_client_storage::private_key_file::read_private_key_file;
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub mod task_factory_quote;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod task_recipe_quote;
-
 #[cfg(test)]
 mod game_client_conformance;
 
