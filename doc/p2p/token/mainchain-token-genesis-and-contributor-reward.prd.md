@@ -8,7 +8,7 @@
 - Problem Statement: oasis7 已具备主链 Token 创世分配、锁仓领取与 treasury 分发能力，但此前尚未冻结“创世怎么分、谁控制多少、绝对总量是多少、何时释放、早期玩家是否发币”的统一口径。若继续口头决策，容易在 limited playable technical preview 阶段过早流通、单人过度控盘，或误滑向 `play-to-earn`。
 - Proposed Solution: 冻结一版 producer-owned 初始分配与早期贡献奖励 PRD，明确 `10000 bps` 创世分配表、当前 `main_token_config.initial_supply = 10,000,000,000 OC`、项目战略控制比例、创始人个人直持上限、低流通门禁，以及 limited preview 阶段仅凭已完成最终 actual-value review、确认实际发放金额的 canonical README contributor reward ledger 批准记录执行 reserve 发放；贡献资格、证据分类和 review taxonomy 由 [reward pack PRD](../../readme/governance/readme-limited-preview-contributor-reward-pack.prd.md)、[reward ledger PRD](../../readme/governance/readme-limited-preview-contributor-reward-ledger.prd.md) 及其执行文档定义。本 PRD 保留反空投 / P2E 护栏，并映射到现有 runtime 创世/金库能力。
 - Success Criteria:
-  - SC-1: 创世分配表明确写出 `10000 bps` 总量分配、bucket、控制主体、锁仓方式与释放路径，且当前 `main_token_config.initial_supply` 固定为 `10,000,000,000 OC`。
+  - SC-1: 创世分配表明确写出 `10000 bps` 总量分配、bucket、控制主体、锁仓方式与释放路径，且当前 `main_token_config.initial_supply` 固定为 `10,000,000,000 OC`（`decimals = 9` 下对应 `10_000_000_000_000_000_000_u128` 最小原子单位）。
   - SC-2: 项目战略控制口径固定为 `5000 bps`，其中单人直接受益控制目标 `500~1000 bps`、硬上限 `1500 bps`。
   - SC-3: 协议奖励池口径固定为 `3500 bps`，且不得被计入创始人或团队可自由处置库存。
   - SC-4: 创世液态流通硬上限 `500 bps`；按 `10,000,000,000 OC` 口径，首 12 个月非团队外部释放目标为 `100,000,000~200,000,000 OC`、硬上限 `500,000,000 OC`。

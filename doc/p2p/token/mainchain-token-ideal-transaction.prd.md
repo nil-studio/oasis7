@@ -48,6 +48,8 @@ This remains a display obligation: JSON metadata tests do not verify native/wasm
 }
 ```
 
+`amount` 与 `max_fee` 以主链 `OC` 最小原子单位（`u128`，`decimals = 9`，`1 OC = 10^9`）计价；JSON 线协议统一序列化为规范十进制字符串（如 `"42000000000"`），反序列化同时接受规范十进制字符串与非负整数字面量。
+
 ## 3. AI System Requirements (If Applicable)
 
 不适用。本专题不引入 AI 模型能力；它只定义链上 Token transfer 的签名 metadata 合同与可审计展示边界。

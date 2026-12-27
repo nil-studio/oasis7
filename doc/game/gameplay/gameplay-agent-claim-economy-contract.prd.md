@@ -171,7 +171,7 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 ### 2.2 Cold-Start Resource Boundary
 
 - `restricted starter claim balance`: 只服务 `slot-1` claim / upkeep 的受限 main-token bucket；它可以通过 dedicated pool 自动补足首个 `slot-1` upfront 缺口，但不能转账、提现、用于普通资产动作，refund 也必须保留 restricted provenance。
-- `starter OC`: 有效 Agent 控制绑定建立后的一次性首聊解锁与初始 liquid OC 授予；它不建立经济认领。就 starter OC 这一道 gate 而言，非零 liquid OC **或**已有 `starter_oc_claims` 记录均可通过；只有 liquid OC 为零且确认没有该记录时才受阻。领取记录已存在后，即使 liquid OC 后续用尽，也不能重新把该 gate 解释成未解锁。通过此 gate 不替代有效会话、Agent 控制权、LLM 可用性等独立前提，也不授予重复领取资格。零 liquid OC 的 cold-start 动作链可为 `claim_first_agent -> claim_starter_oc -> first agent chat`。
+- `starter OC`: 有效 Agent 控制绑定建立后的一次性首聊解锁与初始 liquid OC 授予（当前 runtime `STARTER_OC_CLAIM_AMOUNT = 100_000_000` 原子单位，即 `decimals = 9` 下 `0.1 OC`，严格小于单期维护费 `25 OC`）；它不建立经济认领。就 starter OC 这一道 gate 而言，非零 liquid OC **或**已有 `starter_oc_claims` 记录均可通过；只有 liquid OC 为零且确认没有该记录时才受阻。领取记录已存在后，即使 liquid OC 后续用尽，也不能重新把该 gate 解释成未解锁。通过此 gate 不替代有效会话、Agent 控制权、LLM 可用性等独立前提，也不授予重复领取资格。零 liquid OC 的 cold-start 动作链可为 `claim_first_agent -> claim_starter_oc -> first agent chat`。
 - 两者不得混写：`restricted starter claim balance` 解决“能否付出首个 agent claim 承诺成本”，`starter OC` 解决“首个 agent 已存在后，是否已完成 LLM/agent agency 对话的首聊解锁”。starter OC 不是免费 agent claim、不是通用补贴，也不是 `slot-1` claim/upkeep 的 restricted bucket。
 - 平衡口径仍未冻结：`starter OC` 的授予额度、实际消耗模型、滥用边界，以及未来是否要把 chat 重新绑定到可耗尽预算，需要后续基于真实 cold-start 样本单独复核；当前文档只冻结资源边界、runtime 现状和首读路由。
 
@@ -274,7 +274,7 @@ Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928；承接产品 [REQ-WR-A
 
 采用情境来源后，本节与普通 claim 消费[同一取得用途](#agent-acquisition-context-source)的当前已验证档位，不建立制造专用声誉值或第二份额度。报价、确认预留与最终交付均重验同一主体/用途来源及上面的去重集合；旧全局分数、缺失默认值、换 Agent 或组织代表不能增加容量。资格失效时沿本节原有待交付、截止、报废与退款规则处理，已投入、原责任和既有 Agent 保持可追溯。
 
-制造报价的 `slot_index = 已有去重 Agent 数 + 未终结制造预留数 + 1`，至少为 `2`。使用既有逐项向上取整规则时，slot-2 为激活费 `150`、押金 `300`、首期/每期 upkeep `38`，确认需预留 `488` liquid OC；slot-3 分别为 `200/400/50`，预留 `650`。这些金额由[现有 claim 计价函数][r1]派生，不另调现有基础费率；制造适配器必须将本节有效经营规模交给它，不能直接沿用只统计经济 claim 的旧调用。受限 starter bucket 与自动补足恒为零。
+制造报价的 `slot_index = 已有去重 Agent 数 + 未终结制造预留数 + 1`，至少为 `2`。所有金额在链上与 runtime 账本中按 `u128` 最小原子单位（`decimals = 9`，`1 OC = 10^9`）计价，并在槽位倍率缩放时按整 `OC`（`10^9` 原子单位量子）逐项向上取整：slot-2 为激活费 `150 OC`（`150_000_000_000`）、押金 `300 OC`（`300_000_000_000`）、首期/每期 upkeep `38 OC`（`38_000_000_000`），确认需预留 `488` liquid OC（`488_000_000_000`）；slot-3 分别为 `200/400/50 OC`，预留 `650` liquid OC（`650_000_000_000`）；前端 `oasis7_viewer` 通过 `BigInt` 无损读取规范十进制字符串并格式化为可读 `OC` 数值。这些金额由[现有 claim 计价函数][r1]派生，不另调现有基础费率；制造适配器必须将本节有效经营规模交给它，不能直接沿用只统计经济 claim 的旧调用。受限 starter bucket 与自动补足恒为零。
 
 冻结的槽位和价格不会因为另一份 claim 释放而降价、重开 slot-1 支持或自动换受益人。交付时以当前集合和原预留再检查 cap；声誉降档、控制关系丢失或禁止取得时进入有期限的待交付，而非越限创建。启用本政策后，制造确认、普通 ClaimAgent 及所有新增取得入口必须使用同一个“主绑定 Agent ∪ 经济 claim targets ∪ 在途制造目标”的去重容量守卫，以本次取得后的集合核对 cap；制造交付将预留替换为真实 Agent，不释放一个可被重复认领占用的名额。对集合内同一既有目标建立经济 claim 不重复计人数，但仍需其原有资格和经济规则。普通 claim 的既有计价与历史义务不在此迁移；新容量守卫必须独立存在，不能只修报价函数或在预留期起效。
 

@@ -44,7 +44,7 @@
 - 创始人个人直持：不单列独立大 bucket；如需个人受益，必须内嵌在 `team_long_term_vesting` 受益人表内并继续受 `500~1000 bps` 目标区间与 `1500 bps` 硬上限约束。
 
 ### 3.2A 创世绝对总量冻结（TIGR-9）
-- 当前冻结值：`main_token_config.initial_supply = 10,000,000,000 OC`
+- 当前冻结值：`main_token_config.initial_supply = 10,000,000,000 OC`（`decimals = 9` / `u128` 账本下为 `10_000_000_000_000_000_000` 最小原子单位，各 bucket 链上 `allocated_amount` 按 `1 OC = 10^9` 原子单位计账）
 - 对应首年非团队外部释放边界：
   - 目标：`100,000,000~200,000,000 OC`
   - 硬上限：`500,000,000 OC`

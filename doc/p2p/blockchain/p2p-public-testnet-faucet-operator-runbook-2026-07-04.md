@@ -67,6 +67,8 @@ OASIS7_PUBLIC_TESTNET_FAUCET_COOLDOWN_SECS=3600
 OASIS7_PUBLIC_TESTNET_FAUCET_REQUEST_TIMEOUT_SECS=10
 ```
 
+Note on `decimals = 9` (`u128`) amount units: `oasis7_testnet_faucet` parses `--amount` / `OASIS7_PUBLIC_TESTNET_FAUCET_AMOUNT` in `u128` atomic units (`1 OC = 1_000_000_000` atomic units; human-readable `<number>OC` input such as `1OC` or `0.1OC` is also accepted by CLI parsers). The historical `1000000` value above equals `0.001 OC`; set `1000000000` (or `1OC`) when configuring a `1 OC` per-claim guarded testnet faucet drip.
+
 ## Start Or Restart
 Install and start the systemd service:
 

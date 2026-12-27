@@ -16,7 +16,7 @@ Trace refs: O7-REQ-585609e7-ee93-4315-b9c7-fe58857164b4, O7-REQ-1bd30efb-22b7-40
 - 治理审计层：策略更新和 treasury 分发必须绑定 Approved/Applied proposal；以 `distribution_id` 记录幂等审计。
 
 ## 3. 关键接口 / 入口
-- token 发行模型
+- token 发行模型（全链路 `u128` 账本与 `decimals = 9` / `1 OC = 10^9` 原子量纲，JSON/API 线协议经 `oasis7_agent_api::decimal_u128_wire` 输出规范十进制字符串以消除 JS `Number.MAX_SAFE_INTEGER` 截断）
 - 分配对象与比例
 - `World::node_main_token_account` / `World::bind_node_main_token_account`
 - `Action::InitializeMainTokenGenesis`（支持托管账户 `vested_balance` 与规范 `treasury:<bucket_id>` 零锁仓直通金库桶）
