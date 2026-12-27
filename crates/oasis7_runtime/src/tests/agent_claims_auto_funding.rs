@@ -9,6 +9,8 @@ fn register_agent(world: &mut World, agent_id: &str) {
     world.step().expect("register agent");
 }
 
+const OC: u128 = 1_000_000_000;
+
 fn setup_claim_world_with_treasury(
     treasury_balance: u128,
     alice_liquid_balance: u128,
@@ -48,7 +50,7 @@ fn setup_claim_world_with_treasury(
 
 #[test]
 fn first_slot_claim_auto_funds_shortfall_from_dedicated_pool_without_approval() {
-    let mut world = setup_claim_world_with_treasury(225, 100, 0);
+    let mut world = setup_claim_world_with_treasury(225 * OC, 100 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -59,9 +61,9 @@ fn first_slot_claim_auto_funds_shortfall_from_dedicated_pool_without_approval() 
     let claim = world.agent_claim("bob").expect("claim exists");
     assert_eq!(claim.claim_owner_id, "alice");
     assert_eq!(claim.slot_index, 1);
-    assert_eq!(claim.upfront_restricted_spent_amount, 225);
-    assert_eq!(claim.upfront_liquid_spent_amount, 100);
-    assert_eq!(claim.claim_bond_locked_restricted_amount, 125);
+    assert_eq!(claim.upfront_restricted_spent_amount, 225 * OC);
+    assert_eq!(claim.upfront_liquid_spent_amount, 100 * OC);
+    assert_eq!(claim.claim_bond_locked_restricted_amount, 125 * OC);
     assert_eq!(
         claim
             .claim_bond_restricted_source_treasury_bucket_id
@@ -86,7 +88,7 @@ fn first_slot_claim_auto_funds_shortfall_from_dedicated_pool_without_approval() 
             auto_issued_restricted_source_treasury_bucket_id,
             ..
         }) => {
-            assert_eq!(*auto_issued_restricted_amount, 225);
+            assert_eq!(*auto_issued_restricted_amount, 225 * OC);
             assert_eq!(
                 auto_issued_restricted_source_treasury_bucket_id.as_deref(),
                 Some(MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL)
@@ -98,7 +100,7 @@ fn first_slot_claim_auto_funds_shortfall_from_dedicated_pool_without_approval() 
 
 #[test]
 fn auto_funded_restricted_bond_refund_returns_to_dedicated_pool_on_release() {
-    let mut world = setup_claim_world_with_treasury(225, 100, 0);
+    let mut world = setup_claim_world_with_treasury(225 * OC, 100 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -147,7 +149,7 @@ fn auto_funded_restricted_bond_refund_returns_to_dedicated_pool_on_release() {
             refunded_bond_restricted_sink_bucket_id,
             ..
         }) => {
-            assert_eq!(*refunded_bond_restricted_amount, 125);
+            assert_eq!(*refunded_bond_restricted_amount, 125 * OC);
             assert_eq!(
                 *refunded_bond_restricted_sink,
                 RestrictedStarterClaimRefundSink::SourceTreasuryBucket

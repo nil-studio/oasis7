@@ -70,11 +70,12 @@ fn admin(enable: bool) -> Action {
         },
     }
 }
+const OC: u128 = 1_000_000_000;
 fn topup() -> Action {
     Action::TopUpRestrictedStarterClaimLiveopsPool {
         controller_account_id: "liveops".into(),
         top_up_id: " pool-1 ".into(),
-        amount: 800,
+        amount: 800 * OC,
     }
 }
 fn issue(amount: u128) -> Action {
@@ -96,8 +97,8 @@ fn revoke() -> Action {
 fn ready() -> World {
     let mut w = fixture(0, 0);
     configure_restricted_grant_registry(&mut w, &["liveops"], &[]);
-    w.state.main_token_supply.total_supply = 2000;
-    w.set_main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL, 2000)
+    w.state.main_token_supply.total_supply = 2000 * OC;
+    w.set_main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL, 2000 * OC)
         .unwrap();
     w
 }
@@ -109,10 +110,10 @@ fn controller_topup_replay_revoke_and_reissue_follow_fifo() {
         admin(true),
         topup(),
         topup(),
-        issue(400),
-        issue(200),
+        issue(400 * OC),
+        issue(200 * OC),
         revoke(),
-        issue(250),
+        issue(250 * OC),
         admin(false),
     ] {
         w.submit_action(action);
@@ -122,16 +123,16 @@ fn controller_topup_replay_revoke_and_reissue_follow_fifo() {
         let s = &prefix.state;
         assert_eq!(
             s.main_token_treasury_balances[MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL],
-            1200
+            1200 * OC
         );
-        assert_eq!(s.main_token_treasury_balances[LIVEOPS], 550);
+        assert_eq!(s.main_token_treasury_balances[LIVEOPS], 550 * OC);
         assert_eq!(
             s.main_token_balances["owner"].restricted_starter_claim_balance,
-            250
+            250 * OC
         );
         assert_eq!(
             s.restricted_starter_claim_grants["owner"].issued_amount,
-            250
+            250 * OC
         );
         assert_eq!(
             s.restricted_starter_claim_liveops_pool_top_up_records.len(),
@@ -155,7 +156,7 @@ fn newly_issued_grant_funds_slot_one_and_locked_bond_prevents_reissue() {
     for action in [
         admin(true),
         topup(),
-        issue(700),
+        issue(700 * OC),
         Action::ClaimAgent {
             claimer_agent_id: "owner".into(),
             target_agent_id: "target".into(),
@@ -164,12 +165,12 @@ fn newly_issued_grant_funds_slot_one_and_locked_bond_prevents_reissue() {
     ] {
         w.submit_action(action);
     }
-    let last = w.submit_action(issue(50));
+    let last = w.submit_action(issue(50 * OC));
     compare(w, last, |prefix, events| {
         assert!(prefix.agent_claim("target").is_some());
         assert_eq!(
             prefix.state.restricted_starter_claim_grants["owner"].issued_amount,
-            700
+            700 * OC
         );
         assert!(matches!(
             events.last().unwrap().body,
@@ -181,13 +182,13 @@ fn newly_issued_grant_funds_slot_one_and_locked_bond_prevents_reissue() {
 #[test]
 fn grant_expiry_flows_into_the_claim_epoch_and_consensus() {
     let mut world = ready();
-    for action in [admin(true), topup(), issue(400)] {
+    for action in [admin(true), topup(), issue(400 * OC)] {
         world.submit_action(action);
     }
     world.step_with_modules(&mut NoModule).unwrap();
     assert_eq!(
         world.state.restricted_starter_claim_grants["owner"].issued_amount,
-        400
+        400 * OC
     );
     world.state.time = world.governance_execution_policy.epoch_length_ticks.max(1) * 10 - 1;
     super::tails::compare(world, |hot, events| {

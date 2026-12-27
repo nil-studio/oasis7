@@ -9,6 +9,7 @@ use oasis7_agent_api::world_action::GeoPos;
 
 const OWNER: &str = "owner";
 const TARGET: &str = "target";
+const OC: u128 = 1_000_000_000;
 
 fn fixture(liquid: Option<u128>, liveops: u128) -> WorldState {
     let mut state = WorldState::default();
@@ -19,10 +20,10 @@ fn fixture(liquid: Option<u128>, liveops: u128) -> WorldState {
         );
     }
     state.main_token_supply = MainTokenSupplyState {
-        total_supply: liquid.unwrap_or_default() + liveops + 40,
+        total_supply: liquid.unwrap_or_default() + liveops + 40 * OC,
         circulating_supply: liquid.unwrap_or_default(),
-        total_issued: liquid.unwrap_or_default() + liveops + 40,
-        total_burned: 9,
+        total_issued: liquid.unwrap_or_default() + liveops + 40 * OC,
+        total_burned: 9 * OC,
     };
     if let Some(liquid_balance) = liquid {
         state.main_token_balances.insert(
@@ -30,8 +31,8 @@ fn fixture(liquid: Option<u128>, liveops: u128) -> WorldState {
             MainTokenAccountBalance {
                 account_id: "persisted-alias".into(),
                 liquid_balance,
-                vested_balance: 21,
-                restricted_starter_claim_balance: 13,
+                vested_balance: 21 * OC,
+                restricted_starter_claim_balance: 13 * OC,
             },
         );
     }
@@ -40,7 +41,7 @@ fn fixture(liquid: Option<u128>, liveops: u128) -> WorldState {
         .insert(LIVEOPS.into(), liveops);
     state
         .main_token_treasury_balances
-        .insert(ECOSYSTEM.into(), 40);
+        .insert(ECOSYSTEM.into(), 40 * OC);
     state.materials.insert("ore".into(), 5);
     state
 }
@@ -104,7 +105,7 @@ fn acquired(state: &WorldState, version: u8) -> DomainEvent {
 #[test]
 fn both_native_acquisition_versions_install_exact_checked_token_plan() {
     for version in [0, 1] {
-        for (liquid, liveops) in [(Some(1_000), 0), (None, 1_000)] {
+        for (liquid, liveops) in [(Some(1_000 * OC), 0), (None, 1_000 * OC)] {
             let state = fixture(liquid, liveops);
             let event = acquired(&state, version);
             let plan = prepare_agent_claim_monetary_replay(&event, read(&state)).unwrap();
@@ -127,8 +128,8 @@ fn both_native_acquisition_versions_install_exact_checked_token_plan() {
                 hot.main_token_treasury_balances[ECOSYSTEM],
                 plan.ecosystem_after
             );
-            assert_eq!(hot.main_token_supply.total_burned, 59);
-            assert_eq!(hot.main_token_treasury_balances[ECOSYSTEM], 115);
+            assert_eq!(hot.main_token_supply.total_burned, 59 * OC);
+            assert_eq!(hot.main_token_treasury_balances[ECOSYSTEM], 115 * OC);
             assert_eq!(hot.agents[OWNER].last_active, 7);
             assert_eq!(hot.material_ledgers[&MaterialLedgerId::World]["ore"], 5);
             assert_eq!(hot.agent_claim_last_processed_epoch, 5);
@@ -138,12 +139,12 @@ fn both_native_acquisition_versions_install_exact_checked_token_plan() {
             );
             if liquid.is_some() {
                 assert_eq!(actual.account_id, "persisted-alias");
-                assert_eq!(actual.vested_balance, 21);
-                assert_eq!(actual.liquid_balance, 688);
+                assert_eq!(actual.vested_balance, 21 * OC);
+                assert_eq!(actual.liquid_balance, 688 * OC);
                 assert_eq!(plan.liveops_after, None);
             } else {
                 assert_eq!(actual.account_id, OWNER);
-                assert_eq!(plan.liveops_after, Some(675));
+                assert_eq!(plan.liveops_after, Some(675 * OC));
                 assert_eq!(hot.main_token_supply.circulating_supply, 0);
             }
             assert!(state.agent_claims.is_empty());
@@ -165,7 +166,7 @@ fn assert_rejected(state: &WorldState, event: &DomainEvent, reason: &str) {
 
 #[test]
 fn exact_native_provenance_and_monetary_overflow_order_remains_unchanged() {
-    let mut state = fixture(Some(1_000), 0);
+    let mut state = fixture(Some(1_000 * OC), 0);
     let event = acquired(&state, 1);
     state.main_token_supply.circulating_supply = 0;
     state.main_token_supply.total_burned = u128::MAX;
@@ -175,25 +176,25 @@ fn exact_native_provenance_and_monetary_overflow_order_remains_unchanged() {
     assert_rejected(
         &state,
         &event,
-        "main token circulating supply insufficient: circulating=0 amount=325",
+        "main token circulating supply insufficient: circulating=0 amount=325000000000",
     );
-    state.main_token_supply.circulating_supply = 1_000;
+    state.main_token_supply.circulating_supply = 1_000 * OC;
     assert_rejected(
         &state,
         &event,
         &format!(
-            "main token total_burned overflow: current={} burn=50",
+            "main token total_burned overflow: current={} burn=50000000000",
             u128::MAX
         ),
     );
-    state.main_token_supply.total_burned = 9;
+    state.main_token_supply.total_burned = 9 * OC;
     assert_rejected(
         &state,
         &event,
-        &format!("main token treasury overflow: bucket={ECOSYSTEM} amount=75"),
+        &format!("main token treasury overflow: bucket={ECOSYSTEM} amount=75000000000"),
     );
 
-    let mut state = fixture(None, 1_000);
+    let mut state = fixture(None, 1_000 * OC);
     let mut event = acquired(&state, 1);
     let DomainEvent::AgentClaimed {
         auto_issued_restricted_amount,
@@ -209,7 +210,7 @@ fn exact_native_provenance_and_monetary_overflow_order_remains_unchanged() {
         &state,
         &event,
         &format!(
-            "agent claim auto funding mismatch: target={TARGET} expected_amount=325 actual_amount=0 expected_bucket={source:?} actual_bucket={source:?}"
+            "agent claim auto funding mismatch: target={TARGET} expected_amount=325000000000 actual_amount=0 expected_bucket={source:?} actual_bucket={source:?}"
         ),
     );
     let event = acquired(&state, 1);
@@ -217,7 +218,7 @@ fn exact_native_provenance_and_monetary_overflow_order_remains_unchanged() {
         &state,
         &event,
         &format!(
-            "main token circulating supply overflow: current={} amount=325",
+            "main token circulating supply overflow: current={} amount=325000000000",
             u128::MAX
         ),
     );

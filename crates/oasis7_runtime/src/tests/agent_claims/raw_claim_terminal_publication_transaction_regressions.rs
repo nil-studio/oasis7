@@ -28,7 +28,7 @@ fn reclaimed(event: &DomainEvent) -> bool {
 }
 
 fn release_fixture() -> (World, DomainEvent) {
-    let mut world = setup_claim_world(2_000, 0);
+    let mut world = setup_claim_world(2_000 * OC, 0);
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".into(),
         target_agent_id: "bob".into(),
@@ -56,7 +56,7 @@ fn release_fixture() -> (World, DomainEvent) {
 }
 
 fn reclaim_fixture() -> (World, DomainEvent) {
-    let mut world = setup_claim_world(325, 0);
+    let mut world = setup_claim_world(325 * OC, 0);
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".into(),
         target_agent_id: "bob".into(),
@@ -97,15 +97,18 @@ fn terminal_from(mut world: World, release: bool) -> (World, DomainEvent) {
 }
 
 fn source_release_fixture() -> (World, DomainEvent) {
-    terminal_from(setup_claim_world_with_treasury(225, 100, 0), true)
+    terminal_from(setup_claim_world_with_treasury(225 * OC, 100 * OC, 0), true)
 }
 
 fn source_reclaim_fixture() -> (World, DomainEvent) {
-    terminal_from(setup_claim_world_with_treasury(225, 100, 0), false)
+    terminal_from(
+        setup_claim_world_with_treasury(225 * OC, 100 * OC, 0),
+        false,
+    )
 }
 
 fn beneficiary_release_fixture() -> (World, DomainEvent) {
-    terminal_from(setup_claim_world_with_balances(0, 325, 0), true)
+    terminal_from(setup_claim_world_with_balances(0, 325 * OC, 0), true)
 }
 
 fn zero_reclaim_fixture() -> (World, DomainEvent) {
@@ -122,10 +125,10 @@ fn zero_reclaim_fixture() -> (World, DomainEvent) {
     {
         *upkeep_arrears_amount = 0;
         *collected_upkeep_amount = 0;
-        *penalty_amount = 40;
-        *refunded_bond_amount = 160;
+        *penalty_amount = 40 * OC;
+        *refunded_bond_amount = 160 * OC;
         *refunded_bond_restricted_amount = 0;
-        *refunded_bond_liquid_amount = 160;
+        *refunded_bond_liquid_amount = 160 * OC;
     }
     (world, event)
 }

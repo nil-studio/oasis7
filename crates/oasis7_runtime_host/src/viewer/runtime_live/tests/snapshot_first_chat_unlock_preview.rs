@@ -170,12 +170,12 @@ fn first_chat_unlock_preview_distinguishes_registration_from_economic_claims() {
     });
     world.step().expect("register economic claim target");
     world.set_main_token_supply(crate::runtime::MainTokenSupplyState {
-        total_supply: 1_000,
-        circulating_supply: 1_000,
+        total_supply: 1_000_000_000_000,
+        circulating_supply: 1_000_000_000_000,
         ..crate::runtime::MainTokenSupplyState::default()
     });
     world
-        .set_main_token_account_balance_with_restricted(agent_id, 0, 0, 1_000)
+        .set_main_token_account_balance_with_restricted(agent_id, 0, 0, 1_000_000_000_000)
         .expect("fund economic claim without unlocking liquid-OC gate");
     world.submit_action(crate::runtime::Action::ClaimAgent {
         claimer_agent_id: agent_id.to_string(),

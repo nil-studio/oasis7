@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn first_agent_claim_is_non_free_and_locks_bond() {
-    let mut world = setup_claim_world(1_000, 0);
+    let mut world = setup_claim_world(1_000 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -21,7 +21,7 @@ fn first_agent_claim_is_non_free_and_locks_bond() {
     let upfront_amount = claim_upfront_amount(claim);
     assert_eq!(
         world.main_token_liquid_balance("alice"),
-        1_000 - upfront_amount
+        1_000 * OC - upfront_amount
     );
     assert_eq!(
         world.main_token_treasury_balance("ecosystem_pool"),
@@ -29,10 +29,10 @@ fn first_agent_claim_is_non_free_and_locks_bond() {
     );
     assert_eq!(
         world.main_token_supply().total_supply,
-        1_000 - claim.activation_fee_burn_amount
+        1_000 * OC - claim.activation_fee_burn_amount
     );
     assert_eq!(
         world.main_token_supply().circulating_supply,
-        1_000 - upfront_amount
+        1_000 * OC - upfront_amount
     );
 }

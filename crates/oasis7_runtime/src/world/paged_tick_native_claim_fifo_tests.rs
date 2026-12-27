@@ -94,16 +94,16 @@ fn native_claim_quotes_reputation_after_same_tick_settlement() {
     source.state.resources.insert(kind, 11);
     source.state.reputation_scores.insert(CREATOR.into(), 9);
     source.state.main_token_supply = MainTokenSupplyState {
-        total_supply: 1000,
+        total_supply: 1_000_000_000_000,
         total_issued: 1000,
-        circulating_supply: 1000,
+        circulating_supply: 1_000_000_000_000,
         ..Default::default()
     };
     source.state.main_token_balances.insert(
         CREATOR.into(),
         MainTokenAccountBalance {
             account_id: CREATOR.into(),
-            liquid_balance: 1000,
+            liquid_balance: 1_000_000_000_000,
             ..Default::default()
         },
     );
