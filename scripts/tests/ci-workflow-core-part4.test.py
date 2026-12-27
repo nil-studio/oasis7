@@ -1057,6 +1057,36 @@ class RulePlanShortTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     scope["frame_profile"]([dict(h,**bad)])
 
+    def test_run_sampling_pins_debits_and_checks_actual_capture_state(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-run-sampling]')", job)
+        check = self.load_probe(job)["check_host_counters"]
+        idle = dict(batches=0, plan_ns=1)
+        check(dict(idle,plan_ns=2),idle,"idle")
+        with self.assertRaises(ValueError):
+            check(dict(idle,direct_charge=True),idle,"idle")
+        guard = job[job.index('          if [[ "$RUN_SAMPLING"'):job.index('          if [[ "$TIERED"')]
+        env = dict(os.environ,RUN_SAMPLING="true",TIERED="false",SIZING="true",CHARGE="true",RESERVE="true",
+                   ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
+        for flag,value in (("RESERVE","false"),("DEBIT_FLOORS","false"),("TIERED","true")):
+            self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:value},capture_output=True).returncode,0)
+        block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
+        verify = job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
+        for name in ("base","base1","candidate1","candidate2","base2","candidate"):
+            flags = subprocess.check_output(["bash","-ec",guard+'measure() { local name=$1; shift\n' +
+                block + '\n printf "%s\\n" "$@"; }\nmeasure "$1"',"_",name],text=True,env=env).splitlines()
+            candidate = name.startswith("candidate")
+            self.assertEqual(flags, ["--setenv=OASIS7_BENCH_DEBIT_RUN="+("run-sampling" if candidate else "reuse"),
+                "--setenv=OASIS7_BENCH_REQUEST_SIZING=fast","--setenv=OASIS7_BENCH_PROTECTED_RESERVE=paired",
+                "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct"])
+            for log,valid in (("",not candidate),("run-sampling traced=true plain=false",name=="candidate"),
+                              ("run-sampling traced=true plain=true",name=="candidate"),
+                              ("run-sampling traced=false plain=true",candidate and name!="candidate"),
+                              ("run-sampling traced=false plain=false",False)):
+                ret = subprocess.run(["bash","-ec",'check() { local log=/dev/stdin\n'+verify+'\n}\ncheck'],
+                                     input=log,text=True,env={**env,"name":name})
+                self.assertEqual(ret.returncode==0,valid,(name,log))
+
     def test_tiered_floors_pin_paired_admission_and_count_short_runs(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[compare-tiered-floors]')", job)

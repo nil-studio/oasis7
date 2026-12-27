@@ -240,17 +240,35 @@ impl<B: PaidControlBacking, C: FnMut() -> bool> super::PreparationDebitRun
     }
 
     #[inline]
-    fn replay(
+    fn replay(self, debit: impl FnMut(u64, u64) -> Result<(), ControlPageError>) -> Self::Output {
+        if host::sample_debit_run() {
+            self.replay_with_sampling::<true>(debit)
+        } else {
+            self.replay_with_sampling::<false>(debit)
+        }
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<B: PaidControlBacking, C: FnMut() -> bool> PrepareRun<'_, '_, '_, B, C> {
+    // Select once per group. Keep the physical debit, cancellation checks
+    // and first-error handling identical in both specializations.
+    #[inline]
+    fn replay_with_sampling<const SAMPLE: bool>(
         self,
         mut debit: impl FnMut(u64, u64) -> Result<(), ControlPageError>,
-    ) -> Self::Output {
+    ) -> Result<(), CanonicalCborStreamError> {
         let backing = self.backing;
         self.run.replay(|v, b| {
             if backing.is_stopped() {
                 backing.record::<()>(Err(PortError::Cancelled.into()));
                 return Err(CanonicalCborStreamError::Cancelled);
             }
-            let _sample = host::sample_work(backing.adapter);
+            let _sample = if SAMPLE {
+                host::sample_work(backing.adapter)
+            } else {
+                None
+            };
             let result = PaidRuleBudgetScope::<B>::checked_work(backing.stop, || debit(v, b));
             backing
                 .record(result)
