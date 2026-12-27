@@ -9,7 +9,7 @@ use crate::oasis7_world_service::consensus_action_payload::{
     MainTokenActionParticipantSignature, verify_main_token_runtime_action_auth,
 };
 use oasis7_client_api::auth_field_support::normalize_required_field;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 const MAIN_TOKEN_SUBMIT_PATH: &str = "/v1/chain/main-token/submit";
 const MAIN_TOKEN_ERROR_INVALID_REQUEST: &str = "invalid_request";
@@ -50,40 +50,7 @@ enum MainTokenSubmitRequest {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChainMainTokenSubmitResponse {
-    pub ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub action_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub submitted_at_unix_ms: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error_code: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-impl ChainMainTokenSubmitResponse {
-    fn success(action_id: u64, submitted_at_unix_ms: i64) -> Self {
-        Self {
-            ok: true,
-            action_id: Some(action_id),
-            submitted_at_unix_ms: Some(submitted_at_unix_ms),
-            error_code: None,
-            error: None,
-        }
-    }
-
-    fn error(error_code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            ok: false,
-            action_id: None,
-            submitted_at_unix_ms: None,
-            error_code: Some(error_code.into()),
-            error: Some(message.into()),
-        }
-    }
-}
+pub type ChainMainTokenSubmitResponse = super::runtime_submission::ChainActionSubmitResponse;
 
 pub fn maybe_handle_main_token_submit_request(
     stream: &mut TcpStream,
@@ -173,7 +140,13 @@ fn handle_main_token_submit(
     }
 
     let response = ChainMainTokenSubmitResponse::success(action_id, super::now_unix_ms());
-    write_main_token_submit_json_response(stream, 200, &response)
+    super::runtime_submission::write_submit_json_response(
+        stream,
+        200,
+        &response,
+        "main token submit response",
+        false,
+    )
 }
 
 fn parse_main_token_submit_request(body: &[u8]) -> Result<MainTokenSubmitRequest, String> {
@@ -321,20 +294,11 @@ fn write_main_token_submit_error(
     error_code: &str,
     error: &str,
 ) -> Result<(), String> {
-    let payload = ChainMainTokenSubmitResponse::error(error_code, error);
-    write_main_token_submit_json_response(stream, status_code, &payload)
-}
-
-fn write_main_token_submit_json_response(
-    stream: &mut TcpStream,
-    status_code: u16,
-    payload: &ChainMainTokenSubmitResponse,
-) -> Result<(), String> {
-    super::runtime_submission::write_submit_json_response(
+    super::runtime_submission::write_action_submit_error(
         stream,
         status_code,
-        payload,
+        error_code,
+        error,
         "main token submit response",
-        false,
     )
 }

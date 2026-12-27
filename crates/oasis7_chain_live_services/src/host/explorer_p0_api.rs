@@ -13,7 +13,7 @@ use super::transfer_submit_api::{
 use explorer_p0_api_support::lock_store;
 
 #[path = "explorer_p0_api_support.rs"]
-mod explorer_p0_api_support;
+pub(crate) mod explorer_p0_api_support;
 #[path = "explorer_p0_store.rs"]
 mod explorer_p0_store;
 
@@ -470,20 +470,13 @@ fn write_json<T: Serialize>(
 }
 
 fn parse_page_params(params: &BTreeMap<String, String>) -> Result<(usize, usize), String> {
-    let limit = match params.get("limit") {
-        Some(raw) => raw
-            .parse::<usize>()
-            .map_err(|_| "query parameter limit must be an integer".to_string())?
-            .clamp(1, EXPLORER_MAX_LIMIT),
-        None => EXPLORER_DEFAULT_LIMIT,
-    };
-    let cursor = match params.get("cursor") {
-        Some(raw) => raw
-            .parse::<usize>()
-            .map_err(|_| "query parameter cursor must be an integer".to_string())?,
-        None => 0,
-    };
-    Ok((limit, cursor))
+    explorer_p0_api_support::parse_page_params(
+        params,
+        EXPLORER_DEFAULT_LIMIT,
+        EXPLORER_MAX_LIMIT,
+        true,
+        "query parameter cursor must be an integer",
+    )
 }
 
 #[doc(hidden)]

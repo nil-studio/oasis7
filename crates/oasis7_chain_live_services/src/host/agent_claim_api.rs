@@ -76,17 +76,6 @@ impl ChainAgentClaimActionResponse {
             error: None,
         }
     }
-
-    fn error(error_code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            ok: false,
-            action_id: None,
-            submitted_at_unix_ms: None,
-            preview: None,
-            error_code: Some(error_code.into()),
-            error: Some(message.into()),
-        }
-    }
 }
 
 #[expect(
@@ -338,11 +327,7 @@ pub fn build_runtime_action_payload(action: Action) -> Result<Vec<u8>, String> {
 }
 
 fn next_agent_claim_action_id() -> Result<u64, String> {
-    let action_id = NEXT_AGENT_CLAIM_ACTION_ID.fetch_add(1, Ordering::Relaxed);
-    if action_id == 0 {
-        return Err("agent claim action id allocator exhausted".to_string());
-    }
-    Ok(action_id)
+    super::runtime_submission::next_submit_action_id(&NEXT_AGENT_CLAIM_ACTION_ID, "agent claim")
 }
 
 fn write_agent_claim_error(
@@ -351,8 +336,13 @@ fn write_agent_claim_error(
     error_code: &str,
     error: &str,
 ) -> Result<(), String> {
-    let payload = ChainAgentClaimActionResponse::error(error_code, error);
-    write_agent_claim_json_response(stream, status_code, &payload)
+    super::runtime_submission::write_action_submit_error(
+        stream,
+        status_code,
+        error_code,
+        error,
+        "agent claim response",
+    )
 }
 
 fn write_agent_claim_json_response(
@@ -360,10 +350,13 @@ fn write_agent_claim_json_response(
     status_code: u16,
     payload: &ChainAgentClaimActionResponse,
 ) -> Result<(), String> {
-    let body = serde_json::to_vec_pretty(payload)
-        .map_err(|err| format!("failed to encode agent claim response: {err}"))?;
-    super::write_json_response(stream, status_code, body.as_slice(), false)
-        .map_err(|err| format!("failed to write agent claim response: {err}"))
+    super::runtime_submission::write_submit_json_response(
+        stream,
+        status_code,
+        payload,
+        "agent claim response",
+        false,
+    )
 }
 
 #[doc(hidden)]
