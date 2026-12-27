@@ -29,6 +29,9 @@ hmac = "0.13"
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_wasm_router = { path = "../oasis7_wasm_router" }
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(oasis7_ecs_packaged)'] }
+
 [package.metadata.ci]
 schema_version = 1
 ring = "L2"
