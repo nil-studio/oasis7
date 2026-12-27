@@ -250,6 +250,8 @@ Snapshot artifact 使用明确版本的 `oasis7.runtime.snapshot-delta.v1\0` env
 
 新增 `NativeExecutionEnvironment` artifact role 指向 ClosedRecord 内的小型、规范编码 descriptor；其外部 chunk 引用使用独立 typed walker，不能伪装成已包含在 ClosedRecord 内的普通 references。每个组件绑定原文件总长、完整内容 hash 和有序 chunk；descriptor 保存真实 target/OS/arch，组件包括原 loaded executable、实际已加载的文件依赖及原 features/toolchain/Cargo.lock 构建材料。每块上限 1 MiB，descriptor 上限 1 MiB，单个执行环境上限 4 GiB，不扩大原 ClosedRecord、对象、RPC 上限。
 
+原生构建证据的目标格式采用显式版本与无歧义的字段边界，标识真实构建器、目标、启用特性、有效编译选项及影响编译的包装器。工具链原始版本输出和实际锁文件分别保留。不得根据恢复机器的当前环境重建原证据，也不得把缺失字段默认为另一构建器的配置。更换构建器或证据编码会产生新的环境身份。既有描述符按保存的原字节核验，不重写旧环境，不允许新环境接管要求原环境继续执行的世界。
+
 新 activation schema 2、新 record schema 5/6、Frozen schema 3 明确要求此 role；旧 schema 的身份及 verifier 保持原合同。新世界初始化配置 schema 2 在外部批准前捕获完整 descriptor，激活时须再次匹配原 descriptor；签 Frozen 前逐批向 P/R 各自 stage 并由各自本地耐久读回。stage 每批最多 8 块/8 MiB，verify 每步最多 8 块，跨步持同一内核读 pin，重启重新验证。完成进度在本次 freeze/prepare 消费后释放，不作为永久“已归档”缓存；stage 和 verifier 都不授世界写入或服务资格。
 
 Linux 捕获固定 loaded-image 和 mapped backing-file FD，前后核对文件身份及映像清单；inode/device 只用于本次核对，不进入逻辑 descriptor 身份。原生环境不匹配、映像已被替换/删除、依赖不可读或平台无法提供完整原文件时返回 Unavailable。当前 macOS dyld shared-cache 原闭包不支持此捕获入口，不能仅保留主 executable 冒充完成。匿名 JIT 是由已保留原 WASM 与原 engine 派生的运行态；新受控 engine 禁用 memory-init CoW 文件映像，不能按任意 memfd 名称忽略可能的原依赖。该选择写入执行策略 profile 3 的原 CBOR（`memory_init_cow:false`），不改变正式世界的协议 profile version 2。
