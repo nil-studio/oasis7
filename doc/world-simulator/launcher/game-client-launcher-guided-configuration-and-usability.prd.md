@@ -53,7 +53,7 @@ game 的正常路径。按钮 handler→状态刷新→保存/展示分别贯通
 
 ### 接口与数据来源
 
-- 行为事实来自 `oasis7_client_launcher` 的语言状态、配置问题收集、launcher 状态、self-guided 组件及其既有 native/Web 表现层；具体字段、CTA 和存储细节保持现有兼容性，缺陷修复须满足上面的草稿/确认值边界。
+- 行为事实基线源自历史 `oasis7_client_launcher`（已随 `#7326`/`#7419` 退役；现行启动器宿主为无头 `oasis7_game_launcher`，唯一图形界面为 Web viewer）的语言状态、配置问题收集、launcher 状态、self-guided 组件及其既有表现层参考边界；具体字段、CTA 和存储细节保持现有兼容性，缺陷修复须满足上面的草稿/确认值边界。
 - 角色值中的 `observer` 仅表示当前配置/状态语义，不构成 node admission、验证者资格、公开链访问、结算或数据完整性证明。
 - 本文不新增 API、GUI Agent 动作、CLI 参数、遥测、DOM、轮询、数据保留或 runtime 接口。
 

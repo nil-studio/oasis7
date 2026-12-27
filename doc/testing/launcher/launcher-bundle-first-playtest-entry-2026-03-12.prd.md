@@ -9,7 +9,7 @@
 ## 范围
 - 覆盖 `scripts/run-launcher-stack.sh --bundle-dir`、`scripts/run-producer-playtest.sh`、`scripts/run-game-test-ab.sh` 在启动器 bundle-first 场景中的职责划分。
 - 覆盖 `testing-manual.md`、启动器人工测试清单、`doc/testing/launcher/README.md` 与 `doc/testing/prd.index.md` 的回写要求；可变任务状态回到 PR、实际验证记录与 Git 历史追溯。
-- 不覆盖 `oasis7_game_launcher` / `oasis7_web_launcher` 的业务功能扩展，也不新增独立第四条自动化链路。
+- 不覆盖 `oasis7_game_launcher`（历史 `oasis7_web_launcher` 已随 `#10571` 退役）的业务功能扩展，也不新增独立第四条自动化链路。
 
 ## 接口 / 数据
 - PRD 主入口: `doc/testing/launcher/launcher-bundle-first-playtest-entry-2026-03-12.prd.md`
@@ -70,7 +70,7 @@
   - `doc/testing/prd.index.md`、`doc/testing/README.md`、`doc/engineering/evidence/retired-devlog-summary.md` 与 PR 与实际验证记录 回写追溯。
 - Out of Scope:
   - 不移除 `run-launcher-stack.sh` 源码模式。
-  - 不改造 `oasis7_game_launcher` / `oasis7_web_launcher` 参数协议。
+  - 不改造 `oasis7_game_launcher`（历史 `oasis7_web_launcher` 已随 `#10571` 退役）参数协议。
   - 不新建独立的第三套 bundle 专用自动化脚本。
   - 不新增统一 wrapper；当前先精简文档与 operator-facing 菜单。
 - Acceptance Criteria:
