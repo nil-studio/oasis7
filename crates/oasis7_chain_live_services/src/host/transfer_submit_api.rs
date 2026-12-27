@@ -55,6 +55,7 @@ static TRANSFER_TRACKER: OnceLock<Mutex<TransferTracker>> = OnceLock::new();
 
 #[path = "transfer_submit_api_tracker.rs"]
 pub mod tracker;
+pub(crate) use tracker::advance_transfer_lifecycle_status;
 use tracker::*;
 pub use tracker::{
     TrackedTransfer, summarize_transfer_latency_samples, try_build_chain_transfer_metrics_status,
