@@ -7,11 +7,10 @@
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib node_runtime_execution_driver_uses_storage_profile_checkpoint_interval -- --nocapture
 OASIS7_CHAIN_STORAGE_PROFILE=release_default bash -x <bundle>/run-game.sh --help
-OASIS7_CHAIN_STORAGE_PROFILE=soak_forensics bash -x <bundle>/run-web-launcher.sh --help
 OASIS7_CHAIN_STORAGE_PROFILE=dev_local bash -x <bundle>/run-chain-runtime.sh --help
 ```
 - 说明：
-  - 用于 `TASK-WORLD_RUNTIME-033` 的 storage profile / bundle wrapper 一致性核验；原 `scripts/oasis7-runtime-storage-gate.sh` 已由 #7446 移除，不再作为现行可执行命令，当前覆盖仅计入实际可运行且同义的检查，缺失项标为待验证（保留原目录/GC/状态及恢复要求，不新设门禁）；
+  - 用于 `TASK-WORLD_RUNTIME-033` 的 storage profile / bundle wrapper 一致性核验；原 `scripts/oasis7-runtime-storage-gate.sh` 已由 #7446 移除，原 `<bundle>/run-web-launcher.sh`（`soak_forensics` 样本）已随 `#10571` 退役并由打包脚本清理，均不再作为现行可执行命令，当前覆盖仅计入实际可运行且同义的检查，缺失项标为待验证（保留原目录/GC/状态及恢复要求，不新设门禁）；
   - 若验证真实 `release_default` cadence，优先对比 `<64` 与 `>=64` 两个采样点，确认 `full_log_only -> checkpoint_plus_log` 切换；
   - 若验证 bundle 入口，只需保留 `bash -x` trace 作为“wrapper 实际注入了正确 profile 参数”的证据；
   - 历史参考证据（固定版本历史样本，不代签当前候选）：
