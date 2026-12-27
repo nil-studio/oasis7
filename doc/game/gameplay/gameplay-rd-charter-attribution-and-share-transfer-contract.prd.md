@@ -78,7 +78,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；上游：[CR-003](../.
 原工作本身、过去已付、旧来源权利争议和旧程序不因归档或新epoch被重新执行/重算/续窗。因未知提交、源结果或合法最终结论尚不能核定而无法安全归档时，新epoch等待精确原件恢复，不能将未知当“已关闭”腾容量；这不授予任一参与者无限增加保全或收费权。
 
 <a id="duo-expedition-rd-preset-v1"></a>
-### 2.4 轻量化 2–3 人科考合研快车道与降耗蓝图印记：`duo-expedition-rd-preset-v1`（目标设计，当前实现状态：未实现）
+### 2.4 轻量化 2–3 人科考合研快车道与降耗蓝图印记：`duo-expedition-rd-preset-v1`（当前实现状态：规则门控已实现待实机验证，见 `#11108` / `#11188`）
 
 Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905; O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47；上游：[CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) 与 [GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)。16 方 64 人名册与 `C+300` 双审完整章程适用于大型组织联盟，但对占日常合作主流的 2–3 人小队（如“侦察玩家提供边疆异象深勘样本 + 工业玩家提供试验熔炉与电力”）而言，预先冻结 805 步争议程序准备金会直接超出早期研究收益（§7）。为此在同一制度家族内增设可选轻量化预设 `duo-expedition-rd-preset-v1`，不替代完整 16 方企业章程：
 

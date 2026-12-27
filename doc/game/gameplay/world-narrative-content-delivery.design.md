@@ -263,7 +263,7 @@ oasis7 是一款 AI Agent 文明模拟游戏。
 校正删除无来源的“保护聚落”、合作关系和玩家功劳；保留已知生命周期与严重度。没有原始地点就不补“聚落”或地图标记。若后来取得真实个人因果，先沿原 receipt 核对主体与结果，再更新该结果的表达，不修改这条环境记录为另一事实。因果信息缺失与不存在因果是不同结论。
 
 <a id="frontier-survey-field-notes"></a>
-### 3.12 基于真实世界事实的模板化边疆科考日志（`SurveyFieldNoteV1`）（目标设计，当前实现状态：未实现）
+### 3.12 基于真实世界事实的模板化边疆科考日志（`SurveyFieldNoteV1`）（当前实现状态：规则门控已实现待实机验证，见 `#11108` / `#11188`）
 
 Trace refs: O7-REQ-5bde78bc-7ce9-48f3-820b-8415dc02ee00; O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f; O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e。承接 [REQ-WR-NARRATIVE-001][r2]、[REQ-WR-NARRATIVE-002][r3] 与 [REQ-WR-FI-003](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003)。为使向外星带勘探不仅返回冰冷坐标数字、同时严守 §1“不编写固定 NPC、分支对白或借小说补齐世界事实”的铁律，边疆异象点（[`BeltSurveySiteV1`](../../world-simulator/scenario/chunked-fragment-generation.design.md#frontier-survey-sites-and-pioneer-window)）在深勘揭晓或 `PioneerWindowV1` 到期沉淀为公共 baseline 时，可派生**纯事实参数化科考日志（`SurveyFieldNoteV1`）**：
 

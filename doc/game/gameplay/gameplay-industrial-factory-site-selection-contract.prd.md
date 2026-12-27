@@ -27,7 +27,7 @@
 每个候选至少展示：站点/地点/chunk 与 owner/作用域前置；输入来源到工厂的有效 path/edge；产物到目的账本或 terminal 的有效 path/edge；capacity、预计 loss、power、输入/输出 buffer、terminal fit；建设成本、仍占用价值、首个工业目标关联、未来扩张/换线机会成本、primary blocker、`next_action`、`next_recheck` 与 recommendation reason。`build_at_site` 只有在 profile 与所需事实均可证明时可选择；其他候选只能显示为解释性 blocker 或 advisory，不得静默降级为可建。
 
 <a id="spatial-site-archetypes-and-tradeoff-receipt"></a>
-### 2.1 双空间选址原型与 `SiteTradeoffReceiptV1`（目标设计，当前实现状态：未实现）
+### 2.1 双空间选址原型与 `SiteTradeoffReceiptV1`（当前实现状态：规则门控已实现待实机验证，见 `#11108` / `#11167`）
 
 为避免 `BuildFactory` 退化为同质坐标的“仅校验能否扣款”，在同一工业目标与权威快照下，目标选址预览至少将合法候选归纳为两类具有真实物理反差的空间拓扑原型，并在建成回执中固化玩家当时的空间取舍：
 

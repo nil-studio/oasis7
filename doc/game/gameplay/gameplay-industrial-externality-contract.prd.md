@@ -23,7 +23,7 @@
 `production`、`externality/mitigation` 与 `delivery/terminal` 是独立事实：外部性处置不能改变主产物数量/质量，production receipt 不能冒充 mitigation、cleanup 或 terminal settlement。只有 profile 明确的 boundary 才能产生对应 progression；本合同不授予 regional credit、治理资格或危机 containment 权利。
 
 <a id="externality-byproduct-capture-posture"></a>
-### 2.1 风险—副产捕集双姿态取舍（目标设计，当前实现状态：未实现）
+### 2.1 风险—副产捕集双姿态取舍（当前实现状态：规则门控已实现待实机验证，见 `#11108` / `#11167`）
 
 在严守 `unknown/blocked` 保守拒单、无 profile legacy 零漂移且不创设任何区域治理权的前提下，若配方/工厂的 `industrial_externality` profile 显式声明支持副产捕集规则（`byproduct_capture_rule`），玩家与受权常驻方针可在排产前于两类运营姿态间作出正向经济博弈，使主动缓解不再只是零回报的合规纯税负：
 

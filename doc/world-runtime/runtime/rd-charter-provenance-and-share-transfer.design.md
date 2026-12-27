@@ -185,7 +185,7 @@ permanent 不承诺所有节点无限在线，也不能被“已归档”解释�
 RD 原案处理原贡献/使用权/初始分配证据；许可案处理其原 fee unit、数量、范围、应付/支付/开放等义务。许可只据已验证 charter/转让更正其本地未付投影，不能裁定新科研贡献或改原 bps；RD 不改许可原 `N/C` 或代签生产 receipt。客观 canonical 纠错可追加并使消费者重验，但不创建第二个有损重审或把已关闭原窗口刷新。转错程序返回原对象/管辖/截止，用户仍须在原期限内登记；转介不新增保全。
 
 <a id="rd-duo-fast-track-and-blueprint-edition"></a>
-### 5.7 轻量化 2–3 人合研快车道（`duo-expedition-rd-preset-v1`）、`BlueprintEditionV1` 与 v2 托管换槽钩子（目标设计，当前实现状态：未实现）
+### 5.7 轻量化 2–3 人合研快车道（`duo-expedition-rd-preset-v1`）、`BlueprintEditionV1` 与 v2 托管换槽钩子（当前实现状态：规则门控已实现待实机验证，见 `#11108` / `#11188`，v2 有偿换槽维持禁用）
 
 Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905; O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。承接 [REQ-WR-CR-003][r4]、[REQ-WR-GR-010][r5] 与[轻量化 2–3 人科考合研快车道政策](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#duo-expedition-rd-preset-v1)，在同一 L2 RD module 家族内提供低门槛小队执行档位，严守 §4 最多两 instance 同根闭包：
 

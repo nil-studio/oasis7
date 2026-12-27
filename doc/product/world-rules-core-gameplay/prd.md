@@ -873,7 +873,7 @@ Trace ID: O7-REQ-ff33b61a-c81c-46f8-8e34-928af72858ef
 - 专业需求接收：[REQ-FRFR-1](../../world-simulator/scenario/chunked-fragment-generation.prd.md#req-frfr-1) 至 [REQ-FRFR-4](../../world-simulator/scenario/chunked-fragment-generation.prd.md#req-frfr-4)；能力与来源、下一机会时间、下一机会目标量。 具体后端、周期、预算与事件算法仍归原专业 owner，不是产品新增算法。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 实现与验证依据：2026-10-17 固定候选静态复核：已确认kernel能力/数量/未来tick计算及live disabled/unavailable入口；其他profile与真实网络读面、当前用例执行仍缺。 源码/测试定位：[fragment_refill_quote.rs:11–107][wrcg-url-2]；[fragment_refill_preview.rs:50–119](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/fragment_refill_preview.rs#L50-L119)；[fragment_replenishment_quote.rs:66–132](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/tests/fragment_replenishment_quote.rs#L66-L132)。测试定义不等于执行通过；本次未运行业务测试，同候选 CI 的业务测试组 skipped，不能代签本卡验收。
+- 实现与验证依据：2026-10-17 固定候选静态复核：已确认kernel能力/数量/未来tick计算及live disabled/unavailable入口；其他profile与真实网络读面、当前用例执行仍缺。 源码/测试定位：[fragment_refill_quote.rs:11–107][wrcg-url-2]；[fragment_refill_preview.rs:50–119](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/fragment_refill_preview.rs#L50-L119)；[fragment_replenishment_quote.rs:66–132](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/tests/fragment_replenishment_quote.rs#L66-L132)。测试定义不等于执行通过；本次未运行业务测试，同候选 CI 的业务测试组 skipped，不能代签本卡验收。（2026-12-27 增量登记 `#11108` / `#11188` 联网权威补种签名摘要 `AuthoritativeReplenishBandV1` 缺省 fail-closed 校验与快照插槽绑定双语 `SurveyFieldNoteV1`）
 - 剩余范围：同 [§6.1 共同边界][d2]。
 
 <a id="source-replenishment-effect-recheck"></a>

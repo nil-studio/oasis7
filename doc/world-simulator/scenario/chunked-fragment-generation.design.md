@@ -155,7 +155,7 @@ Trace refs: [O7-REQ-dcbc5b97-bbfb-4345-b411-926bd9dff3d9](../../product/world-ru
 named scenario 初始快照投影的完整性、world-service 的权威碎片投影与 live 补种执行均不由本设计宣称完成；相关能力改变时，simulator、Viewer 与 world-service 维护者需复核来源和执行边界。当前验证不证明真实网络服务、浏览器实际游玩、任意中间快照恢复或性能阈值。
 
 <a id="frontier-survey-sites-and-pioneer-window"></a>
-## 7. 种子派生边疆异象勘探点（`BeltSurveySiteV1`）与限时先驱窗口（`PioneerWindowV1`）（目标设计，当前实现状态：未实现）
+## 7. 种子派生边疆异象勘探点（`BeltSurveySiteV1`）与限时先驱窗口（`PioneerWindowV1`）（当前实现状态：规则门控已实现待实机验证，见 `#11108` / `#11188`）
 
 Trace refs: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636; O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2; O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e; O7-REQ-ff33b61a-c81c-46f8-8e34-928af72858ef。承接 [REQ-WR-FI-001](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-001)、[REQ-WR-FI-002](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-002)、[REQ-WR-FI-003](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003) 与 [补种事实切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)。为使第 2–7 天的星带向外探索具备高辨识度空间目标与“侦察—重工”异步玩家分工，在严守同世界确定性回放与非主权边界的前提下定义边疆异象分块扩展契约：
 

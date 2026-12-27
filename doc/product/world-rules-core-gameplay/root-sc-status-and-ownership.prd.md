@@ -657,7 +657,7 @@ Trace ID: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[Profile与授权模型](../../world-runtime/runtime/industrial-externality-and-mitigation.design.md#externality-profile)。
-- 实现与验证依据：已读当前default/builtin profile→plan→recipe写链；没有工业外部性scope/authority分支。radiation source、crisis containment和标签不能代替该可选facet。 [dispatcher](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/event_processing.rs#L379-L478) 及 [`B-e27f` SC-33 共同外部性链][d1]。
+- 实现与验证依据：已读当前default/builtin profile→plan→recipe写链；没有工业外部性scope/authority分支。radiation source、crisis containment和标签不能代替该可选facet。 [dispatcher](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/event_processing.rs#L379-L478) 及 [`B-e27f` SC-33 共同外部性链][d1]。（2026-12-27 增量登记 `#11108` / `#11167` 双空间选址 `SiteTradeoffReceiptV1`、外部性副产捕集双姿态、站点级常驻替代与同族后继配方 `50% W` 单次继承规则门控状态机及宿主投影）
 - 剩余范围：明确industrial_externality/operational_mitigation profile才启用：实际RecipeProfile/FactoryProfile及内置M4 plan没有此facet与启用consumer；legacy无profile不变：现有legacy仍运行是邻域既有事实；没有引入新facet后的分支/兼容合同，不能用未实施即未变化作partial；scope/authority缺失过期unknown/blocked且不授区域治理权：当前排程guard处理普通工厂/配方/材料/电力，不读取mitigation authority，无法对声明该profile的case作要求的判断。 跟踪：[Refs #4862][r8]。
 
 <a id="root-sc33-extdispose"></a>
