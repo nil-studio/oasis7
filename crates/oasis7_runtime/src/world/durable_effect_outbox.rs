@@ -690,8 +690,6 @@ impl World {
 }
 
 impl TrustedCommandStage<'_> {
-    // dark: #11023 — wired into SC-32 institution WASM exemplar command execution in P3-4.
-    #[allow(dead_code)]
     pub(crate) fn stage_durable_effect_outbox_specs(
         &mut self,
         specs: &[DurableEffectOutboxSpecV1],

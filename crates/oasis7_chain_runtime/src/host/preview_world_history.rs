@@ -40,7 +40,7 @@ struct Envelope {
     version: u8,
     world_id: String,
     node_id: String,
-    record: oasis7_distfs::FileReplicationRecord,
+    record: oasis7_cas::FileReplicationRecord,
     payload: Vec<u8>,
     public_key_hex: Option<String>,
     signature_hex: Option<String>,
@@ -50,7 +50,7 @@ struct SigningPayload<'a> {
     version: u8,
     world_id: &'a str,
     node_id: &'a str,
-    record: &'a oasis7_distfs::FileReplicationRecord,
+    record: &'a oasis7_cas::FileReplicationRecord,
     payload: &'a [u8],
     public_key_hex: Option<&'a str>,
 }

@@ -203,7 +203,7 @@ pub(crate) fn read_published_input(
         .rule_published_input(target, limits, query, deadline, cancelled)
 }
 
-/// dark: #9415. Retain an earlier publication only after verifying the
+/// Retain an earlier publication only after verifying the
 /// entire suffix to the requested target. Never search for a matching copy.
 pub(crate) fn read_published_input_at(
     validated: &ValidatedFormalLiveConfigV1,

@@ -260,7 +260,6 @@ impl<W: Write> Write for OutputU128<'_, W> {
     }
 }
 
-// dark: #10865
 pub fn read_identity_u128_amounts<R: ValueNodeReader>(
     root: &[u8; 32],
     key: &WorldFieldKeyV1,
@@ -289,7 +288,6 @@ pub fn read_identity_u128_amounts<R: ValueNodeReader>(
     Ok((identity_bytes, amounts))
 }
 
-// dark: #10865
 pub fn read_identity_u128_amounts_record_v1<R: ValueNodeReader>(
     root: &[u8; 32],
     key: &WorldFieldKeyV1,
