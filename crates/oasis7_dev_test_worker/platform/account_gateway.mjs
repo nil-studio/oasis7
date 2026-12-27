@@ -34,8 +34,9 @@ function navigationResponse(html, response) {
     addEventListener('pagehide', () => document.body.replaceChildren());
     addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   </script>`;
-  if (!html.endsWith('</body></html>')) return deny(503);
-  return new Response(html.slice(0, -'</body></html>'.length) + guard + '</body></html>', {headers});
+  const trimmed = html.trimEnd();
+  if (!trimmed.endsWith('</body></html>')) return deny(503);
+  return new Response(trimmed.slice(0, -'</body></html>'.length) + guard + '</body></html>', {headers});
 }
 
 export default {

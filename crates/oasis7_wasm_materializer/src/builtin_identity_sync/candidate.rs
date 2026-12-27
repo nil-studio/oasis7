@@ -883,22 +883,17 @@ mod tests {
 
     #[test]
     fn candidate_bytes_rejects_dot_parent_empty_nul_and_separators() {
-        let dir = std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
-            .join(format!("oasis7-candidate-bytes-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let temp = ScopedCandidateTempDir::new("oasis7-candidate-bytes");
+        let dir = &temp.0;
         fs::write(dir.join("valid.json"), b"{}").unwrap();
-        assert_eq!(bytes(&dir, "valid.json").unwrap(), b"{}");
+        assert_eq!(bytes(dir, "valid.json").unwrap(), b"{}");
         for bad in ["", ".", "..", "a/b", "a\\b", "a\0b"] {
             assert_eq!(
-                bytes(&dir, bad).unwrap_err(),
+                bytes(dir, bad).unwrap_err(),
                 "candidate baseline path must be an exact filename",
                 "expected {bad:?} to be rejected"
             );
         }
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -925,26 +920,43 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::symlink;
-            let dir = std::env::temp_dir()
-                .canonicalize()
-                .unwrap()
-                .join(format!("oasis7-candidate-dangling-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).unwrap();
+            let temp = ScopedCandidateTempDir::new("oasis7-candidate-dangling");
+            let dir = &temp.0;
             let dangling = dir.join("prepared");
             symlink(dir.join("missing-target"), &dangling).unwrap();
             assert_eq!(
                 validate_staging_output(&dangling).unwrap_err(),
                 "candidate staging ancestor is a symlink"
             );
-            assert!(!fs::read_dir(&dir).unwrap().any(|entry| {
+            assert!(!fs::read_dir(dir).unwrap().any(|entry| {
                 entry
                     .unwrap()
                     .file_name()
                     .to_string_lossy()
                     .contains("prepare-")
             }));
-            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    struct ScopedCandidateTempDir(PathBuf);
+
+    impl ScopedCandidateTempDir {
+        fn new(prefix: &str) -> Self {
+            static NEXT_NONCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let nonce = NEXT_NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let path = std::env::temp_dir()
+                .canonicalize()
+                .unwrap()
+                .join(format!("{prefix}-{}-{nonce}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for ScopedCandidateTempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
         }
     }
 }

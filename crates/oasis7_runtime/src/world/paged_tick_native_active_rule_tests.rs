@@ -136,7 +136,8 @@ fn actual_pre_action_prices_and_dispatches_the_selected_family() {
         }
         let mut hot = source.clone();
         let start = hot.journal.events.len();
-        let mut oracle = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
+        let mut oracle =
+            WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
         hot.step_with_modules(&mut oracle).unwrap();
         let events = &hot.journal.events[start..];
         let mut end = events
@@ -271,7 +272,8 @@ fn two_moves_then_a_body_rewrite_preserve_both_latest_fields_for_the_next_move()
     );
     let mut hot = source.clone();
     let start = hot.journal.events.len();
-    let mut oracle = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
+    let mut oracle =
+        WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
     hot.step_with_modules(&mut oracle).unwrap();
     let events = &hot.journal.events[start..];
     let end = events

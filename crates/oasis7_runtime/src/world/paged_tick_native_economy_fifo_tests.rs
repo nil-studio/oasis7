@@ -98,7 +98,8 @@ fn compare_call(
     let last = world.submit_action(action);
     let mut hot = world.clone();
     let start = hot.journal.events.len();
-    let mut sandbox = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
+    let mut sandbox =
+        WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
     hot.step_with_modules(&mut sandbox).unwrap();
     let events = &hot.journal.events[start..];
     let end = events
@@ -328,7 +329,8 @@ fn sealed_due_product_attempt_is_checkpointed_before_module_and_matches_hot_thro
         );
         let mut hot = source.clone();
         let begin = hot.journal.events.len();
-        let mut sandbox = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
+        let mut sandbox =
+            WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
         hot.step_with_modules(&mut sandbox).unwrap();
         let events = &hot.journal.events[begin..];
         let terminal=events.iter().position(|e|matches!(&e.body,
