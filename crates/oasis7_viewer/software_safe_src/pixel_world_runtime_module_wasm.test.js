@@ -986,15 +986,16 @@ describe("pixel world wasm runtime bridge", () => {
 
       bridge.mount(canvas, { exploration_mode: false, agents: [], locations: [] });
       expect(instance.tick).toHaveBeenCalledTimes(1);
+      const baseMs = performance.now();
 
       // Scrolled below the fold before first frame presents: pre-first-frame rAF tick must still proceed.
       observerCallback?.([{ isIntersecting: false }]);
-      expect(harness.runNext(200)).toBe(true);
+      expect(harness.runNext(baseMs + 200)).toBe(true);
       expect(instance.tick).toHaveBeenCalledTimes(2);
 
       // Once first_frame_presented arrives while still off-screen, continuous ambient rAF loop stops.
       instance.onEvent?.({ type: "first_frame_presented", backend: "canvas2d", mount_epoch: 1, render_version: 1 });
-      expect(harness.runNext(400)).toBe(false);
+      expect(harness.runNext(baseMs + 400)).toBe(false);
       expect(instance.tick).toHaveBeenCalledTimes(2);
 
       // Discrete update and resize syncs still execute off-screen so backing buffer & state never go stale.
@@ -1007,7 +1008,7 @@ describe("pixel world wasm runtime bridge", () => {
       // Scrolling back into the viewport resumes the ambient rAF loop.
       observerCallback?.([{ isIntersecting: true }]);
       expect(instance.tick).toHaveBeenCalledTimes(5);
-      expect(harness.runNext(600)).toBe(true);
+      expect(harness.runNext(baseMs + 600)).toBe(true);
       expect(instance.tick).toHaveBeenCalledTimes(6);
       bridge.unmount();
     } finally {
