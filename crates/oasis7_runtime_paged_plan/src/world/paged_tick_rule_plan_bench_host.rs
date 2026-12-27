@@ -105,6 +105,8 @@ enum FloorMode {
 thread_local! {
     static REUSE: Cell<(u64,u64,u64)> = const { Cell::new((0,0,0)) };
     static FLOOR_MODE: Cell<Option<FloorMode>> = const { Cell::new(None) };
+    // None outside the probe. Record the two observed capture states once.
+    static RUN_SAMPLING: Cell<Option<(bool, bool)>> = const { Cell::new(None) };
     static DEBIT_RUN: Cell<Option<bool>> = const { Cell::new(None) };
     static ADAPTER: Cell<Option<bool>> = const { Cell::new(None) };
     static RESERVE: Cell<Option<bool>> = const { Cell::new(None) };
@@ -147,7 +149,11 @@ pub fn configure_sizing() -> SizingArm {
     }
     if let Some(arm) = std::env::var_os("OASIS7_BENCH_DEBIT_RUN") {
         assert!(grouped_sizing());
-        let mode = if arm == "tiered" {
+        let mode = if arm == "run-sampling" {
+            assert_eq!(RESERVE.get(), Some(true));
+            assert!(RUN_SAMPLING.replace(Some((false, false))).is_none());
+            Some(FloorMode::Reuse)
+        } else if arm == "tiered" {
             assert_eq!(RESERVE.get(), Some(true));
             Some(FloorMode::Tiered)
         } else if arm == "checked" {
@@ -200,6 +206,20 @@ pub fn reuse_debit_floor(debits: usize) -> bool {
     }
 }
 
+// Capture belongs to the enclosing synchronous Tick. The private codec
+// replay cannot start or finish one. Never cache cancellation or budget state.
+#[inline]
+pub fn sample_debit_run() -> bool {
+    let Some((traced, plain)) = RUN_SAMPLING.get() else {
+        return true;
+    };
+    let active = ACTIVE.with_borrow(Option::is_some);
+    if (active && !traced) || (!active && !plain) {
+        RUN_SAMPLING.set(Some((traced || active, plain || !active)));
+    }
+    active
+}
+
 pub fn record_grouped_run(debits: usize, reused: bool) {
     record_run(true, debits, reused);
 }
@@ -245,6 +265,9 @@ impl Drop for SizingArm {
         ADAPTER.set(None);
         DEBIT_RUN.set(None);
         FLOOR_MODE.set(None);
+        if let Some((traced, plain)) = RUN_SAMPLING.take() {
+            eprintln!("run-sampling traced={traced} plain={plain}");
+        }
     }
 }
 
@@ -562,6 +585,31 @@ pub fn sample_work(adapter: Option<bool>) -> Option<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_sampling_tracks_capture_and_resets_between_scopes() {
+        assert!(sample_debit_run());
+        let arm = SizingArm(PhantomData);
+        RUN_SAMPLING.set(Some((false, false)));
+        assert!(!sample_debit_run());
+        let capture = Capture::begin();
+        for i in 1..=2043 {
+            assert!(sample_debit_run());
+            assert_eq!(sample_work(Some(false)).is_some(), i % 1021 == 0);
+        }
+        let tick = capture.finish();
+        assert_eq!(tick.preparation_work_calls, 2043);
+        assert_eq!(tick.sampled_work_calls, 2);
+        assert_eq!(tick.inline_adapter, Some(false));
+        assert!(!sample_debit_run());
+        let aborted = Capture::begin();
+        assert!(sample_debit_run());
+        drop(aborted);
+        assert!(!sample_debit_run());
+        assert_eq!(RUN_SAMPLING.get(), Some((true, true)));
+        drop(arm);
+        assert!(sample_debit_run());
+    }
 
     #[test]
     fn evidence_is_lazy_and_matches_the_captured_tick() {
