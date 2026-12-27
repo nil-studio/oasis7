@@ -21,10 +21,14 @@ const REPLY: &str = "oasis7.accounts.directory.result.v1";
 const GATEWAY: &str = "account-gateway-v1";
 const TARGET: &str = "account-service-v1";
 const RPC_URL: &str = "https://directory.invalid/_private/account-directory";
+const OP_URL: &str = "https://directory.invalid/_private/account-operation";
+const OP_REPLY: &str = "oasis7.accounts.operation.result.v1";
 type Outcome<T> = Result<T, &'static str>;
 
 #[wasm_bindgen(module = "/platform/environment_rpc.mjs")]
 extern "C" {
+    #[wasm_bindgen(catch, js_name = openOperation)]
+    async fn open_operation(secret: &str, wire: &str) -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = directoryKeyFingerprint)]
     async fn fingerprint(secret: &str) -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = signDirectory)]
@@ -48,7 +52,7 @@ extern "C" {
 
 // With a fixed action and no user payload, authenticate the entire typed command.
 // Scope names the Access issuer, original subject, receiving environment and service.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Read {
     gateway: String,
@@ -270,8 +274,8 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<String> {
 /// Only the isolated gateway stub or the named directory service can reach these DO paths.
 pub(crate) async fn private(raw: &JsValue, env: &Env, req: Request) -> worker::Result<Response> {
     let url = req.url()?;
-    if url.as_str() == RPC_URL && req.method() == Method::Post {
-        return match target::read(raw, env, &req).await {
+    if matches!(url.as_str(), RPC_URL | OP_URL) && req.method() == Method::Post {
+        return match target::handle(raw, env, &req, url.as_str() == OP_URL).await {
             Ok(wire) => Response::ok(wire),
             Err(_) => Response::error("unavailable", 503),
         };

@@ -1,24 +1,18 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createHash} from 'node:crypto';
+import {worker,fixture,root,issuer,gateway,token,fingerprint} from './fixtures/account-sites.mjs';
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {resolve, dirname} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
 import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
 import {signDirectory, openDirectory} from '../platform/environment_rpc.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const now = () => Math.floor(Date.now() / 1000);
-const gateway = 'https://gateway.example.test';
-const issuer = 'https://team.cloudflareaccess.com';
 const audience = 'isolated-gateway';
 const index = '/accounts/admin';
 const path = id => index + '/environments/' + id;
-const token = '98'.repeat(32);
 const requestDomain = 'oasis7.accounts.directory.read.v1';
 const replyDomain = 'oasis7.accounts.directory.result.v1';
-const fingerprint = key => createHash('sha256').update(Buffer.from(key,'hex')).digest('hex');
 
 // The negative-test RPC caller is separate from the actual gateway module.
 const harness = `
@@ -28,44 +22,6 @@ export default {
     return result ? new Response(result) : new Response('',{status:503});
   }
 };`;
-
-function worker(name, bindings, entry, serviceBindings = {}) {
-  const module = (file, type = 'ESModule') => ({type, path: resolve(root, 'build', file)});
-  return {
-    name, modulesRoot: root, compatibilityDate: '2026-10-25', cf: false,
-    modules: [...entry, module('index.js'), module('index_bg.wasm','CompiledWasm')],
-    durableObjects: {DEV_TEST_ACCOUNTS:{className:'DevTestAccounts',useSQLite:true}},
-    bindings, serviceBindings,
-    outboundService: () => { throw Error('no external network'); },
-  };
-}
-
-function fixture(site, secret, alias, expiry) {
-  const {id, service_id, lifecycle_version, binding} = site;
-  const origin = 'https://' + id + '.example.test';
-  const policy = {
-    version:1, generation:1, service_id, environment:id, origin, max_calls:10,
-    expires_at_unix:expiry,
-    credentials:[{caller_id:'caller',token_secret:'ACCOUNT_SERVICE_TOKEN',expires_at_unix:expiry,revoked:false}],
-    accounts:{A:{account_id:'id-'+id,alias,environment:id,provider:'generic',
-      credential_secret:'ACCOUNT_SERVICE_MATERIAL',credential_version:1,disabled:false}},
-    grants:[{grant_ref:'grant-A',caller_id:'caller',account_ref:'A',authorization_version:1,
-      expires_at_unix:expiry,enabled:true}],
-  };
-  site.service_key_sha256 = fingerprint(secret);
-  const reader = {gateway,issuer,revision:1,environment:id,service_id,lifecycle_version,
-    service_key_sha256:site.service_key_sha256,
-    subjects:['alex'],enabled:true};
-  return {id,origin,binding,reader,secret,policy,build() {
-    return worker(id,{
-      ACCOUNT_SERVICE_ENVIRONMENT:id,ACCOUNT_SERVICE_POLICY:JSON.stringify(policy),
-      ACCOUNT_SERVICE_TOKEN:token,ACCOUNT_SERVICE_MATERIAL:'LOCAL_CANARY',
-      ACCOUNT_DIRECTORY_READER:JSON.stringify(reader),ACCOUNT_DIRECTORY_KEY:this.secret,
-    },['environment_target.mjs','entry.mjs'].map(file => ({
-      path:resolve(root,'build',file),type:'ESModule',
-    })));
-  }};
-}
 
 // Chrome drives the built gateway. Only the Access edge is simulated here.
 // Route every browser request locally, including favicon and error requests.
