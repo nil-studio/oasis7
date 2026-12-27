@@ -280,6 +280,10 @@ impl TlsBodyIo {
 
 #[cfg(test)]
 mod tests {
+    fn is_full_regression_tier() -> bool {
+        std::env::var_os("OASIS7_FULL_SHARD").is_some()
+    }
+
     use super::super::super::local_io;
     use super::super::operation_ledger::{Identity, Policy};
     use super::*;
@@ -353,7 +357,7 @@ mod tests {
         local_io::private_dir(&dir).unwrap();
         let policy = Policy {
             api_version: "oasis7.formal-full-sync-transfer-policy/v1".into(),
-            attempt_timeout_ms: if cfg!(feature = "test_tier_full") {
+            attempt_timeout_ms: if is_full_regression_tier() {
                 60_000
             } else {
                 10_000
@@ -364,7 +368,7 @@ mod tests {
             max_proof_pages: 2,
             max_proof_bytes: 1024,
             max_inflight_requests: 1,
-            reopen_timeout_ms: if cfg!(feature = "test_tier_full") {
+            reopen_timeout_ms: if is_full_regression_tier() {
                 15_000
             } else {
                 1_000
@@ -384,11 +388,7 @@ mod tests {
             ServerName::try_from("localhost").unwrap(),
             Arc::new(client),
             attempt.deadline(),
-            Duration::from_secs(if cfg!(feature = "test_tier_full") {
-                15
-            } else {
-                2
-            }),
+            Duration::from_secs(if is_full_regression_tier() { 15 } else { 2 }),
         )
         .unwrap();
         assert_eq!(
@@ -577,7 +577,7 @@ mod tests {
         local_io::private_dir(&dir).unwrap();
         let policy = Policy {
             api_version: "oasis7.formal-full-sync-transfer-policy/v1".into(),
-            attempt_timeout_ms: if cfg!(feature = "test_tier_full") {
+            attempt_timeout_ms: if is_full_regression_tier() {
                 60_000
             } else {
                 10_000
@@ -588,7 +588,7 @@ mod tests {
             max_proof_pages: 2,
             max_proof_bytes: 1024,
             max_inflight_requests: 1,
-            reopen_timeout_ms: if cfg!(feature = "test_tier_full") {
+            reopen_timeout_ms: if is_full_regression_tier() {
                 15_000
             } else {
                 1_000
@@ -611,7 +611,7 @@ mod tests {
                 path: "/v1/test",
                 body: b"request",
                 response_bound: 128,
-                request_timeout: Duration::from_secs(if cfg!(feature = "test_tier_full") {
+                request_timeout: Duration::from_secs(if is_full_regression_tier() {
                     15
                 } else {
                     2
@@ -672,7 +672,7 @@ mod tests {
             local_io::private_dir(&dir).unwrap();
             let policy = Policy {
                 api_version: "oasis7.formal-full-sync-transfer-policy/v1".into(),
-                attempt_timeout_ms: if cfg!(feature = "test_tier_full") {
+                attempt_timeout_ms: if is_full_regression_tier() {
                     60_000
                 } else {
                     10_000
@@ -683,7 +683,7 @@ mod tests {
                 max_proof_pages: 1,
                 max_proof_bytes: 1024,
                 max_inflight_requests: 1,
-                reopen_timeout_ms: if cfg!(feature = "test_tier_full") {
+                reopen_timeout_ms: if is_full_regression_tier() {
                     15_000
                 } else {
                     1_000
@@ -707,7 +707,7 @@ mod tests {
                 path: oasis7_client_api::world_service::VIEW_PATH,
                 signed_body: b"request",
                 response_bound: 128,
-                request_timeout: Duration::from_secs(if cfg!(feature = "test_tier_full") {
+                request_timeout: Duration::from_secs(if is_full_regression_tier() {
                     15
                 } else {
                     2

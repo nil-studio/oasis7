@@ -662,11 +662,16 @@ pub(super) fn budgeted_shipping_cli_native_takeover_keeps_original_unknown_charg
         live["formal_full_state_sync"]["operation"]["attempt_state"],
         "active"
     );
+    let expected_attempt_timeout_ms = if cfg!(feature = "test_tier_full") {
+        60_000
+    } else {
+        10_000
+    };
     assert!(
         live["formal_full_state_sync"]["operation"]["remaining_ms"]
             .as_u64()
             .unwrap()
-            <= 10000
+            <= expected_attempt_timeout_ms
     );
     assert_full_sync_op_lifecycle_err(
         &process::lock(&fixture.node.identity.data_dir),
