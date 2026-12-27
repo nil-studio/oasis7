@@ -928,4 +928,91 @@ describe("pixel world wasm runtime bridge", () => {
     bridge.unmount();
   });
 
+
+  it("clears rejected selector import promise so transient backend module fetch failures recover on retry", async () => {
+    const selector = await import("./pixel_world_runtime_module_selector.js");
+    selector.__resetPixelWorldRuntimeModuleForTest();
+    let attempts = 0;
+    const mockBridge = { status: "ready" };
+    globalThis.__OASIS7_PIXEL_WORLD_BACKEND_MODULE_LOADER__ = async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error("transient_cdn_module_error");
+      }
+      return {
+        createPixelWorldBridge: vi.fn(async () => mockBridge),
+        derivePixelWorldRenderState: vi.fn((input) => ({ derived: true, input })),
+      };
+    };
+    try {
+      await expect(selector.createPixelWorldBridge({})).rejects.toThrow("transient_cdn_module_error");
+      expect(attempts).toBe(1);
+      await expect(selector.createPixelWorldBridge({})).resolves.toBe(mockBridge);
+      expect(attempts).toBe(2);
+      expect(selector.derivePixelWorldRenderState({ tick: 9 })).toEqual({
+        derived: true,
+        input: { tick: 9 },
+      });
+    } finally {
+      delete globalThis.__OASIS7_PIXEL_WORLD_BACKEND_MODULE_LOADER__;
+      selector.__resetPixelWorldRuntimeModuleForTest();
+    }
+  });
+
+  it("allows pre-first-frame ticks and discrete update/resize syncs while off-screen and throttles post-first-frame ambient rAF loop", async () => {
+    const harness = animationHarness();
+    const originalIO = globalThis.IntersectionObserver;
+    let observerCallback = null;
+    globalThis.IntersectionObserver = class {
+      constructor(cb) {
+        observerCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    };
+    runtimeState.mountImpl = () => ({
+      status: "ready",
+      backend: "canvas2d",
+      mount_epoch: 1,
+      first_frame_presented: false,
+    });
+    try {
+      const { createPixelWorldBridge } = await import("./pixel_world_runtime_module_wasm.js");
+      const bridge = await createPixelWorldBridge({});
+      const instance = runtimeState.instances.at(-1);
+      const canvas = document.createElement("canvas");
+      let rectWidth = 960;
+      canvas.getBoundingClientRect = () => ({ width: rectWidth, height: 540, left: 0, top: 0, right: rectWidth, bottom: 540 });
+
+      bridge.mount(canvas, { exploration_mode: false, agents: [], locations: [] });
+      expect(instance.tick).toHaveBeenCalledTimes(1);
+
+      // Scrolled below the fold before first frame presents: pre-first-frame rAF tick must still proceed.
+      observerCallback?.([{ isIntersecting: false }]);
+      expect(harness.runNext(200)).toBe(true);
+      expect(instance.tick).toHaveBeenCalledTimes(2);
+
+      // Once first_frame_presented arrives while still off-screen, continuous ambient rAF loop stops.
+      instance.onEvent?.({ type: "first_frame_presented", backend: "canvas2d", mount_epoch: 1, render_version: 1 });
+      expect(harness.runNext(400)).toBe(false);
+      expect(instance.tick).toHaveBeenCalledTimes(2);
+
+      // Discrete update and resize syncs still execute off-screen so backing buffer & state never go stale.
+      bridge.update({ exploration_mode: false, world_tick: 3, agents: [], locations: [] });
+      expect(instance.tick).toHaveBeenCalledTimes(3);
+      rectWidth = 1024;
+      globalThis.dispatchEvent(new Event("resize"));
+      expect(instance.tick).toHaveBeenCalledTimes(4);
+
+      // Scrolling back into the viewport resumes the ambient rAF loop.
+      observerCallback?.([{ isIntersecting: true }]);
+      expect(instance.tick).toHaveBeenCalledTimes(5);
+      expect(harness.runNext(600)).toBe(true);
+      expect(instance.tick).toHaveBeenCalledTimes(6);
+      bridge.unmount();
+    } finally {
+      if (originalIO === undefined) delete globalThis.IntersectionObserver;
+      else globalThis.IntersectionObserver = originalIO;
+    }
+  });
 });

@@ -6,6 +6,7 @@ import { applyPixelWorldRendererRoute } from "./pixel_world_renderer_route.js";
 import { pixelWorldTestApiEnabled } from "./pixel_world_visual_fixture.js";
 import {
   invalidateBoundPixelWorldWebglCanvas,
+  recordBoundPixelWorldWebglSingleton,
   rememberBoundPixelWorldWebglCanvas,
 } from "./pixel_world_canvas_surface_slot.js";
 
@@ -61,7 +62,8 @@ function isCanvasVisiblyRenderable(canvas) {
   const hasRealLayoutEngine = (document.body?.getBoundingClientRect?.().width || 0) > 0;
   if (hasRealLayoutEngine && typeof canvas.getBoundingClientRect === "function") {
     const rect = canvas.getBoundingClientRect();
-    if (!(rect.width > 0 && rect.height > 0)) {
+    const dpr = Number(globalThis.devicePixelRatio) > 0 ? Number(globalThis.devicePixelRatio) : 1;
+    if (!(Math.floor(rect.width * dpr) >= 1 && Math.floor(rect.height * dpr) >= 1)) {
       return false;
     }
   }
@@ -76,6 +78,25 @@ async function waitForRuntimeCanvasAttachment(canvas) {
     await new Promise((resolve) => requestAnimationFrame(() => resolve()));
   }
   return false;
+}
+
+function writeRuntimeMeta(meta) {
+  untrack(() => {
+    core.updatePixelWorldRuntimeMeta(meta);
+  });
+}
+
+function clearHostOwnedLastError() {
+  if (typeof core.state?.lastError === "string" && core.state.lastError.startsWith("pixel_world_host:")) {
+    core.state.lastError = null;
+  }
+}
+
+function canAttemptPassiveScopeRecovery() {
+  return Boolean(
+    core.state.viewerProtocol?.negotiated === true
+    || core.state.viewerProtocol?.capabilities?.includes("world_view"),
+  );
 }
 
 export function createPixelWorldHostRuntimeController({
@@ -93,6 +114,7 @@ export function createPixelWorldHostRuntimeController({
   setRendererFatal,
   runtimeSource,
   setRuntimeSource,
+  setRendererBackend,
   cameraState,
   setCameraState,
   setRetainedSurface,
@@ -121,6 +143,22 @@ export function createPixelWorldHostRuntimeController({
   const rendererAttemptIsCurrent = (canvas, generation) => (
     generation === rendererAttemptGeneration && mountedCanvas === canvas
   );
+
+  function syncBootingRuntimeMeta() {
+    untrack(() => {
+      setRendererFatal(null);
+      setRendererStatus("booting");
+      setRuntimeSource("loading");
+      setRendererBackend?.(null);
+      writeRuntimeMeta({
+        runtimeStatus: "booting",
+        runtimeSource: "loading",
+        runtimeModuleUrl: adapter().runtimeModuleUrl(),
+        camera: cameraState(),
+        fatal: null,
+      });
+    });
+  }
 
   function clearScopeRetryTimer() {
     if (scopeRetryTimer !== null) {
@@ -179,6 +217,13 @@ export function createPixelWorldHostRuntimeController({
     };
   }
 
+  function resolveActiveBackend(canvas, resultBackend = null) {
+    return resultBackend
+      || adapter().runtimeBackend?.()
+      || canvas?.getAttribute?.("data-renderer-backend")
+      || null;
+  }
+
   function applyRendererUpdate() {
     if (rendererStatus() === "unavailable") return;
     if (mountedCanvas && !isActiveRuntimeCanvasConnected(mountedCanvas)) {
@@ -191,14 +236,20 @@ export function createPixelWorldHostRuntimeController({
     const input = renderInput();
     const result = adapter().update(input);
     if (generation !== rendererAttemptGeneration) return;
+    const nextStatus = result?.status || "ready";
+    const isHealthyReady = nextStatus === "ready" && !result?.fatal;
+    if (isHealthyReady) {
+      clearHostOwnedLastError();
+    }
     if (result?.fatal) setRendererFatal(result.fatal);
     if (result?.renderState) setRetainedSurface(null);
     setRustRenderState(result?.renderState || null);
-    spatial.present(presentedView, result?.status === "ready" && !result?.fatal ? result?.renderState : null, presentedScope);
-    setRendererStatus(result?.status || "ready");
+    spatial.present(presentedView, isHealthyReady ? result?.renderState : null, presentedScope);
+    setRendererStatus(nextStatus);
     setRuntimeSource(result?.runtimeSource || adapter().runtimeSource());
-    core.updatePixelWorldRuntimeMeta({
-      runtimeStatus: result?.status || "ready",
+    setRendererBackend?.(isHealthyReady ? resolveActiveBackend(mountedCanvas, result?.backend) : null);
+    writeRuntimeMeta({
+      runtimeStatus: nextStatus,
       runtimeSource: result?.runtimeSource || adapter().runtimeSource(),
       runtimeModuleUrl: result?.runtimeModuleUrl || adapter().runtimeModuleUrl(),
       camera: cameraState(),
@@ -240,25 +291,32 @@ export function createPixelWorldHostRuntimeController({
     presentedScope,
     backend,
   }) {
-    if (result?.status === "ready" && !result?.fatal && (backend === "webgl2" || canvas?.getAttribute?.("data-renderer-backend") === "webgl2")) {
-      rememberBoundPixelWorldWebglCanvas(canvas, backend);
+    const nextStatus = result?.status || "ready";
+    const isHealthyReady = nextStatus === "ready" && !result?.fatal;
+    const resolvedBackend = resolveActiveBackend(canvas, backend);
+    if (isHealthyReady) {
+      clearHostOwnedLastError();
+      if (resolvedBackend === "webgl2") {
+        rememberBoundPixelWorldWebglCanvas(canvas, resolvedBackend);
+      }
     }
     if (result?.fatal) setRendererFatal(result.fatal);
     if (result?.renderState) setRetainedSurface(null);
     setRustRenderState(result?.renderState || null);
-    spatial.present(presentedView, result?.status === "ready" && !result?.fatal ? result?.renderState : null, presentedScope);
-    setRendererStatus(result?.status || "ready");
+    spatial.present(presentedView, isHealthyReady ? result?.renderState : null, presentedScope);
+    setRendererStatus(nextStatus);
     const nextSource = result?.runtimeSource || adapter().runtimeSource();
     const nextUrl = result?.runtimeModuleUrl || adapter().runtimeModuleUrl();
     setRuntimeSource(nextSource);
-    core.updatePixelWorldRuntimeMeta({
-      runtimeStatus: result?.status || "ready",
+    setRendererBackend?.(isHealthyReady ? resolvedBackend : null);
+    writeRuntimeMeta({
+      runtimeStatus: nextStatus,
       runtimeSource: nextSource,
       runtimeModuleUrl: nextUrl,
       camera: cameraState(),
       fatal: result?.fatal || null,
     });
-    if (result?.status === "ready" && !result?.fatal && rendererUpdatePending) {
+    if (isHealthyReady && rendererUpdatePending) {
       rendererUpdatePending = false;
       applyRendererUpdate();
     }
@@ -323,6 +381,10 @@ export function createPixelWorldHostRuntimeController({
             pendingFirstFrame.pausedWhileHidden = true;
             return;
           }
+          const timedOutBackend = resolveActiveBackend(canvas, pendingFirstFrame?.result?.backend);
+          if (timedOutBackend === "webgl2") {
+            invalidateBoundPixelWorldWebglCanvas(canvas);
+          }
           clearFirstFrameWatch();
           adapter().simulateFatal({
             code: "pixel_world_first_frame_timeout",
@@ -356,23 +418,23 @@ export function createPixelWorldHostRuntimeController({
   }
 
   async function setReadyMode(canvas = mountedCanvas, generation = rendererAttemptGeneration) {
-    if (scopeGuard.check().blocked || !rendererAttemptIsCurrent(canvas, generation)) return;
+    if (untrack(() => scopeGuard.check()).blocked || !rendererAttemptIsCurrent(canvas, generation)) return;
     clearFirstFrameWatch();
     if (!canvas) {
-      const fatal = { code: "pixel_world_renderer_mount_missing_canvas", message: "pixel world canvas is not mounted yet" };
-      setRendererFatal(fatal); setRendererStatus("unavailable"); setRuntimeSource("detached");
-      setRustRenderState(null); spatial.present(null, null);
-      core.updatePixelWorldRuntimeMeta({ runtimeStatus: "unavailable", runtimeSource: "detached", runtimeModuleUrl: null, camera: null, fatal });
+      adapter().simulateFatal({
+        code: "pixel_world_renderer_mount_missing_canvas",
+        message: "pixel world canvas is not mounted yet",
+      });
       return;
     }
-    setRendererFatal(null); setRendererStatus("booting"); setRuntimeSource("loading");
+    syncBootingRuntimeMeta();
     const attached = await waitForRuntimeCanvasAttachment(canvas);
     if (!rendererAttemptIsCurrent(canvas, generation)) return;
     if (!attached) {
-      const fatal = { code: "pixel_world_renderer_canvas_detached", message: "pixel world runtime canvas never became queryable in document" };
-      setRendererFatal(fatal); setRendererStatus("unavailable"); setRuntimeSource("detached");
-      setRustRenderState(null); spatial.present(null, null);
-      core.updatePixelWorldRuntimeMeta({ runtimeStatus: "unavailable", runtimeSource: "detached", runtimeModuleUrl: null, camera: cameraState(), fatal });
+      adapter().simulateFatal({
+        code: "pixel_world_renderer_canvas_detached",
+        message: "pixel world runtime canvas never became queryable in document",
+      });
       return;
     }
     const surfaceFatal = probePixelWorldWebgl2Surface(canvas);
@@ -386,22 +448,11 @@ export function createPixelWorldHostRuntimeController({
       onCanvasDetach(canvas);
       return;
     }
-    if (!result?.fatal && (result?.backend === "webgl2" || canvas?.getAttribute?.("data-renderer-backend") === "webgl2")) {
-      rememberBoundPixelWorldWebglCanvas(canvas, result?.backend || null);
+    const mountedBackend = resolveActiveBackend(canvas, result?.backend);
+    if (!result?.fatal && mountedBackend === "webgl2") {
+      recordBoundPixelWorldWebglSingleton(canvas, mountedBackend);
     }
     if (result?.awaitingFirstFrame && !result?.fatal) {
-      const nextSource = result?.runtimeSource || adapter().runtimeSource();
-      const nextUrl = result?.runtimeModuleUrl || adapter().runtimeModuleUrl();
-      setRustRenderState(null);
-      setRendererStatus("booting");
-      setRuntimeSource(nextSource);
-      core.updatePixelWorldRuntimeMeta({
-        runtimeStatus: "booting",
-        runtimeSource: nextSource,
-        runtimeModuleUrl: nextUrl,
-        camera: cameraState(),
-        fatal: null,
-      });
       pendingFirstFrame = {
         generation,
         canvas,
@@ -412,6 +463,19 @@ export function createPixelWorldHostRuntimeController({
         presentedScope,
         pausedWhileHidden: false,
       };
+      const nextSource = result?.runtimeSource || adapter().runtimeSource();
+      const nextUrl = result?.runtimeModuleUrl || adapter().runtimeModuleUrl();
+      setRustRenderState(null);
+      setRendererStatus("booting");
+      setRuntimeSource(nextSource);
+      setRendererBackend?.(mountedBackend);
+      writeRuntimeMeta({
+        runtimeStatus: "booting",
+        runtimeSource: nextSource,
+        runtimeModuleUrl: nextUrl,
+        camera: cameraState(),
+        fatal: null,
+      });
       if (rendererUpdatePending) {
         rendererUpdatePending = false;
         const latestInput = renderInput();
@@ -439,13 +503,13 @@ export function createPixelWorldHostRuntimeController({
       result,
       presentedView,
       presentedScope,
-      backend: result?.backend || null,
+      backend: mountedBackend,
     });
   }
 
-  function attemptScopeSnapshotRecovery(scope) {
-    if (!hostActive || !scope.blocked || scopeReadExhausted) return;
-    if (!core.state.viewerProtocol?.capabilities?.includes("world_view")) return;
+  function attemptScopeSnapshotRecovery(scope, { manual = false } = {}) {
+    if (!hostActive || !scope.blocked || (!manual && scopeReadExhausted)) return;
+    if (!manual && !canAttemptPassiveScopeRecovery()) return;
     if (scopeReadPending === scope.scope || scopeRetryTimer !== null) return;
     if (scopeRetryScope !== scope.scope) {
       scopeRetryScope = scope.scope;
@@ -474,11 +538,12 @@ export function createPixelWorldHostRuntimeController({
       if (!latest.blocked || latest.scope !== expected || latest.generation !== expectedGeneration) {
         return;
       }
-      if (core.state.connectionStatus && core.state.connectionStatus !== "connected") {
+      const connStatus = core.state.connectionStatus;
+      if (!manual && connStatus === "connecting") {
         return;
       }
       const delays = resolveScopeRetryDelaysMs();
-      if (scopeRetryCount < delays.length) {
+      if (!manual && (!connStatus || connStatus === "connected") && scopeRetryCount < delays.length) {
         const delayMs = delays[scopeRetryCount];
         scopeRetryCount += 1;
         scopeRetryTimer = setTimeout(() => {
@@ -512,7 +577,7 @@ export function createPixelWorldHostRuntimeController({
           message: "Display authorization changed. Waiting for a new authorized snapshot.",
         };
         setRendererFatal(syncingFatal);
-        core.updatePixelWorldRuntimeMeta({
+        writeRuntimeMeta({
           runtimeStatus: "unavailable",
           runtimeSource: runtimeSource(),
           runtimeModuleUrl: adapter().runtimeModuleUrl(),
@@ -520,7 +585,7 @@ export function createPixelWorldHostRuntimeController({
           fatal: syncingFatal,
         });
       }
-      attemptScopeSnapshotRecovery(blockedScope);
+      attemptScopeSnapshotRecovery(blockedScope, { manual: true });
       core.requestRender();
       return;
     }
@@ -530,29 +595,31 @@ export function createPixelWorldHostRuntimeController({
     if (rendererUpdateFrame !== null) cancelAnimationFrame(rendererUpdateFrame);
     rendererUpdateFrame = null;
     const generation = ++rendererAttemptGeneration;
-    setRendererFatal(null); setRendererStatus("booting"); setRuntimeSource("loading");
+    syncBootingRuntimeMeta();
     if (canvas) void setReadyMode(canvas, generation);
   }
 
   function onCanvasMount(canvas) {
-    if (mountedCanvas === canvas && (untrack(rendererStatus) === "ready" || pendingFirstFrame !== null)) {
-      return;
-    }
-    clearFirstFrameWatch();
-    const replacingReadyCanvas = mountedCanvas !== null && mountedCanvas !== canvas && untrack(rendererStatus) === "ready";
-    mountedCanvas = canvas;
-    attachContextListener(canvas);
-    if (rendererUpdateFrame !== null) cancelAnimationFrame(rendererUpdateFrame);
-    rendererUpdateFrame = null;
-    const generation = ++rendererAttemptGeneration;
-    if (replacingReadyCanvas || untrack(rendererStatus) !== "ready") {
-      if (replacingReadyCanvas) {
-        setRendererStatus("booting");
-        setRustRenderState(null);
-        spatial.present(null, null);
+    untrack(() => {
+      if (mountedCanvas === canvas && (rendererStatus() === "ready" || pendingFirstFrame !== null)) {
+        return;
       }
-      void setReadyMode(canvas, generation);
-    }
+      clearFirstFrameWatch();
+      const replacingReadyCanvas = mountedCanvas !== null && mountedCanvas !== canvas && rendererStatus() === "ready";
+      mountedCanvas = canvas;
+      attachContextListener(canvas);
+      if (rendererUpdateFrame !== null) cancelAnimationFrame(rendererUpdateFrame);
+      rendererUpdateFrame = null;
+      const generation = ++rendererAttemptGeneration;
+      if (replacingReadyCanvas || rendererStatus() !== "ready") {
+        if (replacingReadyCanvas) {
+          syncBootingRuntimeMeta();
+          setRustRenderState(null);
+          spatial.present(null, null);
+        }
+        void setReadyMode(canvas, generation);
+      }
+    });
   }
 
   function onCanvasCleanup(canvas) {
@@ -564,8 +631,7 @@ export function createPixelWorldHostRuntimeController({
 
   function onCanvasDetach(canvas) {
     if (!hostActive || canvas !== mountedCanvas) return;
-    const status = untrack(rendererStatus);
-    if (status === "unavailable" || status === "fallback") return;
+    if (untrack(rendererStatus) === "unavailable") return;
     clearFirstFrameWatch();
     releaseMountedCanvasBinding();
     adapter().simulateFatal({
@@ -575,14 +641,14 @@ export function createPixelWorldHostRuntimeController({
   }
 
   function mountRuntimeLifecycle(registerCleanup) {
-    applyPixelWorldRendererRoute(rendererRoute, core.updatePixelWorldRuntimeMeta);
+    applyPixelWorldRendererRoute(rendererRoute, writeRuntimeMeta);
     const handleKeyDown = (event) => focusController.handleKeyDown(event);
     window.addEventListener("keydown", handleKeyDown);
     registerCleanup(() => window.removeEventListener("keydown", handleKeyDown));
     const unsubscribeRenderHook = core.subscribeRenderHook?.((invalidation) => {
       const scope = scopeGuard.check();
       if (scope.scope !== spatial.scope()) {
-        if (scope.changed) { clearFirstFrameWatch(); setRendererStatus("unavailable"); setRustRenderState(null); spatial.present(null, null); }
+        if (scope.changed) { clearFirstFrameWatch(); setRendererFatal({ code: "pixel_world_scope_changed", message: "Display authorization changed. Waiting for a new authorized snapshot." }); setRendererStatus("unavailable"); setRendererBackend?.(null); setRustRenderState(null); spatial.present(null, null); }
         spatial.resetScope();
       }
       if (scope.changed) {
@@ -628,8 +694,9 @@ export function createPixelWorldHostRuntimeController({
     rendererUpdateFrame = null;
     rendererAttemptGeneration += 1;
     releaseMountedCanvasBinding();
+    setRendererBackend?.(null);
     adapter().unmount();
-    core.updatePixelWorldRuntimeMeta({ runtimeStatus: "detached", runtimeSource: "detached", runtimeModuleUrl: null, camera: null, fatal: null });
+    writeRuntimeMeta({ runtimeStatus: "detached", runtimeSource: "detached", runtimeModuleUrl: null, camera: null, fatal: null });
   }
 
   function scheduleIfMountedReady() {

@@ -758,6 +758,7 @@ export function PixelWorldHost(props) {
   const renderState = () => rustRenderState();
   const visualState = () => pixelWorldVisualState(renderState());
   const [rendererStatus, setRendererStatus, rendererFatal, setRendererFatal, runtimeSource, setRuntimeSource] = createPixelWorldRendererRouteSignals(rendererRoute, createSignal);
+  const [rendererBackend, setRendererBackend] = createSignal(null);
   const [hoverSelection, setHoverSelection] = createSignal(null);
   const [cameraState, setCameraState] = createSignal(null);
   const [baselineCamera, setBaselineCamera] = createSignal(null);
@@ -838,36 +839,22 @@ export function PixelWorldHost(props) {
     },
     onFatal(fatal, nextCameraState) {
       if (nextCameraState) {
-        if (!baselineCamera() || !userAdjustedCamera) {
-          setBaselineCamera(nextCameraState);
-        }
+        if (!baselineCamera() || !userAdjustedCamera) setBaselineCamera(nextCameraState);
         setCameraState(nextCameraState);
         spatial.cameraChanged(nextCameraState);
-        core.updatePixelWorldRuntimeMeta({
-          runtimeStatus: rendererStatus(),
-          runtimeSource: runtimeSource(),
-          runtimeModuleUrl: adapter().runtimeModuleUrl(),
-          camera: nextCameraState,
-          fatal: rendererFatal(),
-        });
+        untrack(() => core.updatePixelWorldRuntimeMeta({ runtimeStatus: rendererStatus(), runtimeSource: runtimeSource(), runtimeModuleUrl: adapter().runtimeModuleUrl(), camera: nextCameraState, fatal: rendererFatal() }));
         return;
       }
       setRetainedSurface(previous => untrack(renderState)?.commercial_surface || previous);
       runtimeController.bumpGeneration();
       adapter().unmount();
-      setHoverSelection(null);
-      setBaselineCamera(null);
-      setRendererFatal(fatal);
-      setRendererStatus("unavailable");
-      setRuntimeSource(fatal?.code === "pixel_world_webgl2_unavailable" ? "surface_unavailable" : runtimeSource());
+      userAdjustedCamera = false;
+      setHoverSelection(null); setBaselineCamera(null); setCameraState(null);
+      const detachedCode = fatal?.code === "pixel_world_renderer_mount_missing_canvas" || fatal?.code === "pixel_world_renderer_canvas_detached";
+      setRendererFatal(fatal); setRendererStatus("unavailable"); setRendererBackend(null);
+      setRuntimeSource(fatal?.code === "pixel_world_webgl2_unavailable" ? "surface_unavailable" : detachedCode ? "detached" : runtimeSource());
       setRustRenderState(null); spatial.present(null, null);
-      core.updatePixelWorldRuntimeMeta({
-        runtimeStatus: "unavailable",
-        runtimeSource: runtimeSource(),
-        runtimeModuleUrl: adapter().runtimeModuleUrl(),
-        camera: cameraState(),
-        fatal,
-      });
+      untrack(() => core.updatePixelWorldRuntimeMeta({ runtimeStatus: "unavailable", runtimeSource: runtimeSource(), runtimeModuleUrl: adapter().runtimeModuleUrl(), camera: null, fatal }));
       // Scope invalidation clears display data while the transport stays live.
       if (fatal?.code !== "pixel_world_scope_changed") {
         core.reportFatalError(fatal.message, "pixel_world_host");
@@ -877,7 +864,7 @@ export function PixelWorldHost(props) {
   const runtimeController = createPixelWorldHostRuntimeController({
     adapter, spatial, scopeGuard, worldViewState, renderInput, rendererRoute,
     visualFixtureName, focusController, rendererStatus, setRendererStatus,
-    rendererFatal, setRendererFatal, runtimeSource, setRuntimeSource,
+    rendererFatal, setRendererFatal, runtimeSource, setRuntimeSource, setRendererBackend,
     cameraState, setCameraState, setRetainedSurface, setRustRenderState,
     setWorldRevision, setCoreRevision, hoverSelection, hoveredHotspot,
   });
@@ -915,8 +902,18 @@ export function PixelWorldHost(props) {
   function handleCanvasMount(canvas) {
     if (canvas && !canvas.__oasis7ManualCameraFlagBound) {
       canvas.__oasis7ManualCameraFlagBound = true;
+      let dragOrigin = null;
+      const clearOrigin = () => { dragOrigin = null; };
       canvas.addEventListener("wheel", lockBaselineBeforeManualCamera, { passive: true });
-      canvas.addEventListener("pointerdown", lockBaselineBeforeManualCamera, { passive: true });
+      canvas.addEventListener("pointerdown", (e) => { dragOrigin = { id: e.pointerId, x: e.clientX, y: e.clientY }; }, { passive: true });
+      canvas.addEventListener("pointermove", (e) => {
+        if (dragOrigin && dragOrigin.id === e.pointerId && Math.hypot(e.clientX - dragOrigin.x, e.clientY - dragOrigin.y) > 4) {
+          dragOrigin = null;
+          lockBaselineBeforeManualCamera();
+        }
+      }, { passive: true });
+      canvas.addEventListener("pointerup", clearOrigin, { passive: true });
+      canvas.addEventListener("pointercancel", clearOrigin, { passive: true });
     }
     runtimeController.onCanvasMount(canvas);
   }
@@ -959,6 +956,12 @@ export function PixelWorldHost(props) {
     document.body.classList.toggle("pixel-world-focus-active", active);
     document.body.classList.toggle("pixel-world-focus-maximized", pure);
     window.dispatchEvent(new CustomEvent("oasis7:pixel-world-cinematic-state", { detail: { active, maximized: pure } }));
+  });
+  createEffect(() => {
+    const fatalCode = rendererFatal()?.code;
+    if (focusMode() && rendererStatus() === "unavailable" && fatalCode && fatalCode !== "pixel_world_scope_changed") {
+      untrack(() => focusController.exitFocusMode());
+    }
   });
   onCleanup(() => {
     document.body.classList.remove("pixel-world-focus-active");
@@ -1021,28 +1024,10 @@ export function PixelWorldHost(props) {
           </button>
       </div>
       <Show when={focusMode() && renderState()}>
-        <Show when={!maximized() && shouldShowFocusCinematic(renderState())}>
-          <PixelWorldFocusCinematicBanner
-            locale={locale}
-            renderState={renderState}
-          />
-        </Show>
-        <PixelWorldFocusHud
-          locale={locale}
-          renderState={renderState}
-          commandOpen={commandDrawerOpen}
-          diagnosticsOpen={diagnosticsDrawerOpen}
-          onExit={focusController.exitFocusMode}
-          onOpenCommand={focusController.toggleCommandDrawer}
-          onOpenDiagnostics={focusController.toggleDiagnosticsDrawer}
-          onToggleMaximized={toggleMaximized}
-          maximized={maximized}
-        />
+        <Show when={!maximized() && shouldShowFocusCinematic(renderState())}><PixelWorldFocusCinematicBanner locale={locale} renderState={renderState} /></Show>
+        <PixelWorldFocusHud locale={locale} renderState={renderState} commandOpen={commandDrawerOpen} diagnosticsOpen={diagnosticsDrawerOpen} onExit={focusController.exitFocusMode} onOpenCommand={focusController.toggleCommandDrawer} onOpenDiagnostics={focusController.toggleDiagnosticsDrawer} onToggleMaximized={toggleMaximized} maximized={maximized} />
         <Show when={!maximized()}>
-          <PixelWorldFocusRail
-            locale={locale}
-            renderState={renderState}
-          />
+          <PixelWorldFocusRail locale={locale} renderState={renderState} />
           <PixelWorldFocusMinimapCard
             locale={locale}
             renderState={renderState}
@@ -1056,7 +1041,7 @@ export function PixelWorldHost(props) {
       <Show when={renderState()}>
         <PixelWorldCommercialHud locale={locale} renderState={renderState} focusMode={focusMode}/>
       </Show>
-      <Show when={rendererStatus() !== "fallback" && rendererStatus() !== "unavailable"}>
+      <Show when={rendererStatus() !== "unavailable"}>
         <PixelWorldCanvasRenderer
           locale={locale}
           rendererStatus={rendererStatus}
@@ -1093,6 +1078,11 @@ export function PixelWorldHost(props) {
           onCanvasDetach={(canvas) => runtimeController.onCanvasDetach(canvas)}
         />
       </Show>
+      <Show when={focusMode() && !renderState()}>
+        <div class="pixel-world-focus-controls" aria-label={tr(locale(), "电影视图控制", "Cinematic controls")}>
+          <button id="viewer-focus-exit" type="button" class="pixel-world-focus-control pixel-world-focus-control--quiet" onClick={focusController.exitFocusMode}>{tr(locale(), "退出电影视图", "Exit Cinematic")}</button>
+        </div>
+      </Show>
       <Show when={!renderState()}>
         <div
           id={rendererStatus() === "unavailable" ? PIXEL_WORLD_RENDERER_UNAVAILABLE_MESSAGE_ID : undefined}
@@ -1106,7 +1096,7 @@ export function PixelWorldHost(props) {
             <PixelWorldActionReceipt locale={locale} surface={surface} />
           </>}</Show>
           <div class="pixel-world-render-unavailable__header"><span class={`pixel-world-render-unavailable__badge pixel-world-render-unavailable__badge--${stageFallback().tone}`}>{stageFallback().badge}</span></div>
-          {rendererStatus() === "unavailable" ? <><div class="pixel-world-render-unavailable__title">{stageFallback().title}</div><Show when={stageFallback().detail}><div class="pixel-world-render-unavailable__detail">{stageFallback().detail}</div></Show><Show when={settledLandmarkSummaryFromStage(renderState(), renderInput(), locale())}>{(summary) => <div class="pixel-world-render-unavailable__detail" data-testid="pixel-world-landmark-fallback-summary">{summary()}</div>}</Show><div class="pixel-world-render-unavailable__actions"><Show when={stageFallback().tone === "degraded"}><a class="pixel-world-render-unavailable__action-link" data-testid="pixel-world-degraded-open-targets" href="#viewer-targets-panel" onClick={focusViewerAnchor}>{stageFallback().targetsLabel}</a></Show><button type="button" class="pixel-world-render-unavailable__retry" onClick={requestReadyMode}>{stageFallback().retryLabel}</button></div></> : <><div class="pixel-world-render-unavailable__title" role="status" aria-live="polite" data-world-resource-stage={resourceStage()}>{stageFallback().resourceCopy}</div><div class="pixel-world-render-unavailable__detail">{stageFallback().derivingCopy}</div></>}
+          {rendererStatus() === "unavailable" ? <><div class="pixel-world-render-unavailable__title">{stageFallback().title}</div><Show when={stageFallback().detail}><div class="pixel-world-render-unavailable__detail">{stageFallback().detail}</div></Show><Show when={settledLandmarkSummaryFromStage(renderState(), renderInput(), locale())}>{(summary) => <div class="pixel-world-render-unavailable__detail" data-testid="pixel-world-landmark-fallback-summary">{summary()}</div>}</Show><div class="pixel-world-render-unavailable__actions"><Show when={stageFallback().tone === "degraded"}><a class="pixel-world-render-unavailable__action-link" data-testid="pixel-world-degraded-open-targets" href="#viewer-targets-panel" onClick={(e) => { if (focusMode()) focusController.exitFocusMode(); focusViewerAnchor(e); }}>{stageFallback().targetsLabel}</a></Show><button type="button" class="pixel-world-render-unavailable__retry" onClick={requestReadyMode}>{stageFallback().retryLabel}</button></div></> : <><div class="pixel-world-render-unavailable__title" role="status" aria-live="polite" data-world-resource-stage={resourceStage()}>{stageFallback().resourceCopy}</div><div class="pixel-world-render-unavailable__detail">{stageFallback().derivingCopy}</div></>}
         </div>
       </Show>
       <Show when={focusMode() && renderState()?.commercial_surface}>
@@ -1157,7 +1147,7 @@ export function PixelWorldHost(props) {
       </Show>
       <PixelWorldHostDiagnostics
         locale={locale} renderState={renderState} visualState={visualState}
-        rendererStatus={rendererStatus} runtimeSource={runtimeSource} cameraState={cameraState}
+        rendererStatus={rendererStatus} runtimeSource={runtimeSource} rendererBackend={rendererBackend} cameraState={cameraState}
         hoverSelection={hoverSelection} rendererFatal={rendererFatal}
         rendererNeedsReload={rendererNeedsReload} rendererReloadLabel={rendererReloadLabel}
         requestReadyMode={requestReadyMode} simulateFatal={simulateFatal}

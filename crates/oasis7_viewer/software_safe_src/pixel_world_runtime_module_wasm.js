@@ -328,6 +328,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
   let reducedMotion = false;
   let documentVisible = true;
   let canvasVisible = true;
+  let firstFrameConfirmed = false;
   let visibilityObserver = null;
   let removeLifecycleListeners = () => {};
   let animationGeneration = 0;
@@ -338,7 +339,9 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
         mountedCanvas.style.cursor = event.selection ? "pointer" : "grab";
       }
       if (event?.type === "first_frame_presented") {
+        firstFrameConfirmed = true;
         clearPostMountWakeTimer();
+        if (!canvasVisible) stopAnimationLoop();
       }
       if (event?.type === "camera_state_changed" && event.camera) {
         lastCamera = {
@@ -353,7 +356,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
           queueMicrotask(() => {
             if (mountedCanvas && lastRenderState === restoreState) {
               runtime.update(restoreState);
-              syncRuntime();
+              syncRuntime({ allowOffscreen: true });
             }
           });
         }
@@ -375,12 +378,14 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
   }
 
   function canTick() {
-    return documentVisible && canvasVisible;
+    return documentVisible && (canvasVisible || !firstFrameConfirmed);
   }
 
-  function syncRuntime() {
-    if (!canTick()) return;
+  function syncRuntime({ allowOffscreen = false } = {}) {
+    if (!documentVisible) return false;
+    if (!canvasVisible && !allowOffscreen && firstFrameConfirmed) return false;
     runtime.tick(performance.now());
+    return true;
   }
 
   let wakingWebglLoop = false;
@@ -479,8 +484,8 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       const rect = canvas.getBoundingClientRect?.();
       const nextSignature = `${rect?.width ?? 0}x${rect?.height ?? 0}@${globalThis.devicePixelRatio ?? 1}`;
       if (nextSignature === lastResizeSignature) return;
+      if (!syncRuntime({ allowOffscreen: true })) return;
       lastResizeSignature = nextSignature;
-      syncRuntime();
       wakeWebglLoop();
     };
     globalThis.addEventListener?.("resize", onResize);
@@ -493,7 +498,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     if (globalThis.IntersectionObserver) {
       visibilityObserver = new IntersectionObserver((entries) => {
         canvasVisible = entries.some((entry) => entry.isIntersecting);
-        if (canvasVisible) resume(); else stopAnimationLoop();
+        if (canTick()) resume(); else stopAnimationLoop();
       });
       visibilityObserver.observe(canvas);
       disposers.push(() => visibilityObserver?.disconnect());
@@ -622,14 +627,16 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       pendingResetRequestId = null;
       pendingPostResetState = null;
       lastCamera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
+      firstFrameConfirmed = false;
       const result = runtime.mount(canvas, renderState);
       if (result?.status === "ready" || result?.status === "booting") {
+        firstFrameConfirmed = result?.first_frame_presented !== false;
         memoryLease = {sequence:++memoryLeaseSequence};
         mountedMemoryLease = memoryLease;
         attachCanvasListeners(canvas);
         attachLifecycleHooks(canvas);
         clearPostMountWakeTimer();
-        syncRuntime();
+        syncRuntime({ allowOffscreen: true });
         wakeWebglLoop();
         if (result?.first_frame_presented === false) {
           postMountWakeTimer = setTimeout(() => {
@@ -666,18 +673,19 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
             mode: "overview",
           },
         });
-        syncRuntime();
+        syncRuntime({ allowOffscreen: true });
         wakeWebglLoop();
         return result;
       }
       pendingResetRequestId = null;
       pendingPostResetState = null;
       const result = runtime.update(renderState);
-      syncRuntime();
+      syncRuntime({ allowOffscreen: true });
       wakeWebglLoop();
       return result;
     },
     unmount() {
+      firstFrameConfirmed = false;
       if (mountedMemoryLease === memoryLease) mountedMemoryLease = null;
       clearPostMountWakeTimer();
       stopAnimationLoop();

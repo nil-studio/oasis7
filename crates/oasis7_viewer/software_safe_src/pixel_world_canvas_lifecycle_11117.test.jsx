@@ -278,15 +278,47 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
     expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
     expect(core.state.pixelWorldFatal?.code).toBe("pixel_world_first_frame_timeout");
 
-    // Retry re-adopts the already-bound WebGL2 canvas and succeeds once the bridge presents a frame.
+    // WebGL2 first_frame_timeout invalidates the wedged WebGL2 canvas slot while preserving singleton tracking,
+    // so retry mounts a fresh replacement canvas probed for Canvas2D fallback without locking a second WebGL2 context.
+    const slot = await import("./pixel_world_canvas_surface_slot.js");
+    const loader = await import("./pixel_world_runtime_loader.js");
+    expect(boundBeforeFirstFrame.__oasis7ContextLost).toBe(true);
+
+    const webglGetContextCalls = [];
+    testHarness.canvasContextSpy.mockImplementation(function mockCtx(kind) {
+      if (this !== boundBeforeFirstFrame && kind === "webgl2") {
+        webglGetContextCalls.push(this);
+      }
+      return { fillRect: () => {}, clearRect: () => {} };
+    });
+
     globalThis.__OASIS7_PIXEL_WORLD_FIRST_FRAME_TIMEOUT_MS__ = 2000;
+    runtimeMock.mountGates = [Promise.resolve()];
+    runtimeMock.mountResults = [
+      {
+        status: "ready",
+        backend: "canvas2d",
+        mount_epoch: 12,
+        first_frame_presented: true,
+        fatal: null,
+      },
+    ];
     fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
 
     await waitFor(() => {
       expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
       expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
     });
-    expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBe(boundBeforeFirstFrame);
+    const retriedCanvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+    expect(retriedCanvas).not.toBeNull();
+    expect(retriedCanvas).not.toBe(boundBeforeFirstFrame);
+    expect(slot.hasOtherBoundPixelWorldWebglCanvas(retriedCanvas)).toBe(true);
+    expect(webglGetContextCalls).toHaveLength(0);
+    expect(loader.probePixelWorldCanvasSurface(retriedCanvas, { search: "" })).toEqual({
+      backend: "canvas2d",
+      fatal: null,
+    });
+    expect(screen.getByTestId("pixel-world-diagnostics-backend")).toHaveTextContent("渲染后端：Canvas2D（2D 回退）");
   });
 
   it("detects unexpected active canvas detachment, revokes ready state, and recovers drawing on retry", async () => {
@@ -488,5 +520,261 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
       expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
       expect(document.getElementById("pixel-world-embedded-runtime-canvas")).toBe(initialCanvas);
     });
+  });
+
+  it("preserves Cinematic View exit escape during scope_changed and auto-exits focusMode on degraded renderer failures", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+
+    const { core } = await renderPixelWorldHost(
+      sampleSnapshot(),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+    );
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "电影视图" }));
+    await waitFor(() => {
+      expect(document.body.classList.contains("pixel-world-focus-active")).toBe(true);
+    });
+    const pureBtn = document.getElementById("viewer-focus-maximize");
+    if (pureBtn) {
+      fireEvent.click(pureBtn);
+      expect(document.body.classList.contains("pixel-world-focus-maximized")).toBe(true);
+    }
+
+    // Transient scope_changed clears renderState while keeping #viewer-focus-exit available as an escape hatch.
+    core.state.auth.authorityEpoch = 2;
+    core.requestRender();
+    await waitFor(() => {
+      expect(core.state.pixelWorldFatal?.code).toBe("pixel_world_scope_changed");
+    });
+    const escapeBtn = document.getElementById("viewer-focus-exit");
+    expect(escapeBtn).not.toBeNull();
+    fireEvent.click(escapeBtn);
+    await waitFor(() => {
+      expect(document.body.classList.contains("pixel-world-focus-active")).toBe(false);
+      expect(document.body.classList.contains("pixel-world-focus-maximized")).toBe(false);
+    });
+
+    // Re-authorize scope and re-enter Cinematic View, then verify degraded fatal auto-exits focusMode.
+    vi.spyOn(core, "requestScopeSnapshot").mockResolvedValueOnce(sampleSnapshot());
+    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "电影视图" }));
+    await waitFor(() => {
+      expect(document.body.classList.contains("pixel-world-focus-active")).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+    await waitFor(() => {
+      expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
+      expect(document.body.classList.contains("pixel-world-focus-active")).toBe(false);
+      expect(document.querySelector("[data-world-focus='false']")).not.toBeNull();
+    });
+  });
+
+  it("recovers scope_changed automatically on negotiated sessions without world_view capability and fails fast on manual retry while disconnected", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+    let scopeSnapshotSpy;
+
+    const { core } = await renderPixelWorldHost(
+      sampleSnapshot(),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+      {
+        setupCore(c) {
+          c.state.connectionStatus = "connected";
+          c.state.viewerProtocol.negotiated = true;
+          c.state.viewerProtocol.capabilities = [];
+          scopeSnapshotSpy = vi.spyOn(c, "requestScopeSnapshot");
+        },
+      },
+    );
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+    });
+
+    // Negotiated server without world_view capability still auto-recovers scope_changed via RequestScopeSnapshot.
+    scopeSnapshotSpy.mockResolvedValueOnce(sampleSnapshot());
+    core.state.auth.authorityEpoch = 4;
+    core.requestRender();
+
+    await waitFor(() => {
+      expect(scopeSnapshotSpy).toHaveBeenCalledTimes(1);
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+    });
+
+    // Disconnected terminal state fails fast on manual Retry instead of hanging in scope_changed syncing state.
+    core.state.connectionStatus = "disconnected";
+    core.state.viewerProtocol.negotiated = false;
+    scopeSnapshotSpy.mockClear();
+    scopeSnapshotSpy.mockRejectedValueOnce(new Error("WebSocket is not connected"));
+
+    core.state.auth.authorityEpoch = 5;
+    core.requestRender();
+    await waitFor(() => {
+      expect(core.state.pixelWorldFatal?.code).toBe("pixel_world_scope_changed");
+    });
+    expect(scopeSnapshotSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    await waitFor(() => {
+      expect(scopeSnapshotSpy).toHaveBeenCalledTimes(1);
+      expect(core.state.pixelWorldFatal?.code).toBe("pixel_world_scope_snapshot_failed");
+      expect(screen.getByText("未能获取最新授权范围快照")).toBeInTheDocument();
+    });
+  });
+
+  it("pauses first-frame timeout watchdog on sub-pixel layout dimensions (< 1 physical pixel) until layout expands", async () => {
+    useTestRustRenderState();
+    globalThis.__OASIS7_PIXEL_WORLD_FIRST_FRAME_TIMEOUT_MS__ = 55;
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+    runtimeMock.mountGates = [Promise.resolve()];
+    runtimeMock.mountResults = [
+      {
+        status: "ready",
+        backend: "webgl2",
+        mount_epoch: 31,
+        first_frame_presented: false,
+        fatal: null,
+      },
+    ];
+
+    const originalBodyRect = document.body.getBoundingClientRect;
+    const originalDpr = globalThis.devicePixelRatio;
+    document.body.getBoundingClientRect = () => ({ width: 1280, height: 800, left: 0, top: 0, right: 1280, bottom: 800 });
+    Object.defineProperty(globalThis, "devicePixelRatio", { configurable: true, value: 1 });
+
+    try {
+      const { core } = await renderPixelWorldHost(
+        sampleSnapshot(),
+        "?test_api=1&connect=0&locale=zh",
+        "zh",
+      );
+      // renderPixelWorldHost resets body.innerHTML, keep body layout stub active.
+      document.body.getBoundingClientRect = () => ({ width: 1280, height: 800, left: 0, top: 0, right: 1280, bottom: 800 });
+
+      const canvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+      let canvasWidth = 0.4;
+      canvas.getBoundingClientRect = () => ({ width: canvasWidth, height: 540, left: 0, top: 0, right: canvasWidth, bottom: 540 });
+
+      await waitFor(() => {
+        expect(runtimeMock.mountCalls).toBe(1);
+      });
+      canvas.width = 960;
+      canvas.height = 540;
+
+      await new Promise((resolve) => setTimeout(resolve, 140));
+      expect(core.state.pixelWorldFatal).toBeNull();
+      expect(core.state.pixelWorldRuntimeStatus).toBe("booting");
+
+      canvasWidth = 960;
+      runtimeMock.onEvent?.({
+        type: "first_frame_presented",
+        backend: "webgl2",
+        mount_epoch: 31,
+        render_version: 2,
+      });
+
+      await waitFor(() => {
+        expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+        expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+      });
+    } finally {
+      document.body.getBoundingClientRect = originalBodyRect;
+      Object.defineProperty(globalThis, "devicePixelRatio", { configurable: true, value: originalDpr });
+    }
+  });
+
+  it("converges booting runtime meta, drag-threshold camera baseline lock, active backend diagnostics, and host-owned lastError cleanup", async () => {
+    useTestRustRenderState();
+    runtimeMock.sourceOverride = "wasm_bindgen_runtime";
+    let releaseMount;
+    runtimeMock.mountGates = [new Promise((resolve) => { releaseMount = resolve; })];
+    runtimeMock.mountResults = [
+      {
+        status: "ready",
+        backend: "webgl2",
+        mount_epoch: 41,
+        first_frame_presented: true,
+        fatal: null,
+      },
+    ];
+
+    const { core } = await renderPixelWorldHost(
+      sampleSnapshot(),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+    );
+
+    // A1: core.state immediately reflects booting/loading while async bridge mount is in flight.
+    await waitFor(() => {
+      expect(core.state.pixelWorldRuntimeStatus).toBe("booting");
+      expect(core.state.pixelWorldRuntimeSource).toBe("loading");
+      expect(core.state.pixelWorldFatal).toBeNull();
+    });
+
+    releaseMount();
+    await waitFor(() => {
+      expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+    });
+
+    // A3: Diagnostics surfaces active backend label accurately.
+    expect(screen.getByTestId("pixel-world-diagnostics-backend")).toHaveTextContent("渲染后端：WebGL2");
+
+    // A2: 0px click on canvas must NOT lock pre-fit default camera as user-modified baseline.
+    runtimeMock.onEvent?.({ type: "camera_state_changed", camera: { zoom: 1, pan_x_px: 0, pan_y_px: 0 } });
+    const canvas = document.getElementById("pixel-world-embedded-runtime-canvas");
+    const toolbar = screen.getByTestId("pixel-world-camera-controls");
+    fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 40, clientY: 40 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 40, clientY: 40 });
+
+    // Auto-fitted camera update arrives after 0px click: baseline tracks auto-fit so cameraModified stays false.
+    runtimeMock.onEvent?.({ type: "camera_state_changed", camera: { zoom: 0.78, pan_x_px: 36, pan_y_px: -18 } });
+    await waitFor(() => {
+      expect(core.state.pixelWorldCamera?.zoom).toBe(0.78);
+    });
+    expect(toolbar).toHaveAttribute("data-camera-modified", "false");
+
+    // > 4px drag locks baselineCamera so subsequent pan/zoom marks data-camera-modified="true".
+    fireEvent.pointerDown(canvas, { pointerId: 2, clientX: 40, clientY: 40 });
+    fireEvent.pointerMove(canvas, { pointerId: 2, clientX: 55, clientY: 40 });
+    fireEvent.pointerUp(canvas, { pointerId: 2, clientX: 55, clientY: 40 });
+    runtimeMock.onEvent?.({ type: "camera_state_changed", camera: { zoom: 0.78, pan_x_px: 64, pan_y_px: -18 } });
+    await waitFor(() => {
+      expect(toolbar).toHaveAttribute("data-camera-modified", "true");
+    });
+
+    // A4: Fatal sets pixel_world_host:* lastError, and recovery to ready clears host-owned lastError while preserving external errors.
+    fireEvent.click(screen.getByRole("button", { name: "模拟 Renderer Fatal" }));
+    await waitFor(() => {
+      expect(core.state.pixelWorldRuntimeStatus).toBe("unavailable");
+      expect(String(core.state.lastError || "")).toContain("pixel_world_host:");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "重试 Renderer" }));
+    await waitFor(() => {
+      expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+    });
+    expect(core.state.lastError).toBeNull();
+
+    // Non-host lastError is preserved across ready updates, and manual camera flag was reset across fatal recovery.
+    core.state.lastError = "transport: transient warning";
+    runtimeMock.onEvent?.({ type: "camera_state_changed", camera: { zoom: 1, pan_x_px: 0, pan_y_px: 0 } });
+    runtimeMock.onEvent?.({ type: "camera_state_changed", camera: { zoom: 0.82, pan_x_px: 12, pan_y_px: 8 } });
+    await waitFor(() => {
+      expect(core.state.pixelWorldCamera?.zoom).toBe(0.82);
+    });
+    expect(screen.getByTestId("pixel-world-camera-controls")).toHaveAttribute("data-camera-modified", "false");
+    expect(core.state.lastError).toBe("transport: transient warning");
   });
 });
