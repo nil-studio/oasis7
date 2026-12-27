@@ -132,6 +132,62 @@ impl MemoryBudget {
     }
 }
 
+/// A comparison operand for a sequence of zero-byte admissions. It never
+/// represents a reservation. Even a hint from a different pool must match
+/// this pool's current counter and satisfy this pool's ordinary limit.
+#[derive(Default)]
+pub struct OrdinaryZeroHint {
+    expected: Option<usize>,
+    changes: u64,
+}
+
+impl OrdinaryZeroHint {
+    /// Counter mismatches, excluding spurious weak failures. None until
+    /// the first successful admission. Does not measure all contention.
+    pub fn observed_changes(&self) -> Option<u64> {
+        self.expected.map(|_| self.changes)
+    }
+
+    #[inline]
+    pub fn borrow<'a>(
+        &mut self,
+        budget: &'a MemoryBudget,
+    ) -> Result<BorrowedZeroFloor<'a>, MemoryLimitExceeded> {
+        let pool = &budget.0;
+        let limit = pool.limit - pool.recovery_reserve;
+        let mut used = self
+            .expected
+            .filter(|&n| n <= limit)
+            .unwrap_or_else(|| budget.used());
+        loop {
+            if used > limit {
+                return Err(MemoryLimitExceeded {
+                    requested: 0,
+                    used,
+                    admission_limit: limit,
+                });
+            }
+            // Retain the original successful RMW and the guard's release.
+            // A concurrent change supplies a fresh Acquire observation.
+            match pool
+                .used
+                .compare_exchange_weak(used, used, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => {
+                    self.expected = Some(used);
+                    return Ok(BorrowedZeroFloor(&pool.used));
+                }
+                Err(actual) => {
+                    if actual != used {
+                        self.changes = self.changes.saturating_add(1);
+                    }
+                    used = actual;
+                }
+            }
+        }
+    }
+}
+
 /// The pool must outlive the scope. This cannot own, split or hand off bytes.
 #[derive(Debug)]
 pub struct BorrowedZeroFloor<'a>(&'a AtomicUsize);
