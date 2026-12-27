@@ -3,7 +3,6 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 /// Format a `u128` as canonical decimal ASCII into `buf` without heap allocation.
-// dark: #10866
 #[inline]
 pub fn format_decimal_u128_stack(mut value: u128, buf: &mut [u8; 39]) -> &str {
     let mut start = buf.len();
@@ -20,7 +19,6 @@ pub fn format_decimal_u128_stack(mut value: u128, buf: &mut [u8; 39]) -> &str {
 
 /// Stack-only canonical decimal / unsigned integer `u128` wire wrapper shared
 /// by `#[serde(with = "...")]` and `rule_json_reader`.
-// dark: #10866
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DecimalU128Wire(pub u128);
 
@@ -82,13 +80,11 @@ impl<'de> Deserialize<'de> for DecimalU128Wire {
     }
 }
 
-// dark: #10866
 pub fn serialize<S: Serializer>(value: &u128, serializer: S) -> Result<S::Ok, S::Error> {
     let mut digits = [0u8; 39];
     serializer.serialize_str(format_decimal_u128_stack(*value, &mut digits))
 }
 
-// dark: #10866
 pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u128, D::Error> {
     DecimalU128Wire::deserialize(deserializer).map(|wrapped| wrapped.0)
 }
@@ -96,7 +92,6 @@ pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u128, D
 pub mod ref_wire {
     use super::{Serializer, format_decimal_u128_stack};
 
-    // dark: #10866
     pub fn serialize<S: Serializer>(value: &&u128, serializer: S) -> Result<S::Ok, S::Error> {
         let mut digits = [0u8; 39];
         serializer.serialize_str(format_decimal_u128_stack(**value, &mut digits))
@@ -109,7 +104,6 @@ pub mod option {
         format_decimal_u128_stack,
     };
 
-    // dark: #10866
     pub fn serialize<S: Serializer>(
         value: &Option<u128>,
         serializer: S,
@@ -123,7 +117,6 @@ pub mod option {
         }
     }
 
-    // dark: #10866
     pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<u128>, D::Error> {
@@ -134,7 +127,6 @@ pub mod option {
 pub mod option_ref {
     use super::{Serialize, Serializer, format_decimal_u128_stack};
 
-    // dark: #10866
     pub fn serialize<S: Serializer>(
         value: &&Option<u128>,
         serializer: S,

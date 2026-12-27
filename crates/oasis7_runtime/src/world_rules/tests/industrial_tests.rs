@@ -30,7 +30,7 @@ fn manufacturing_quote_is_read_only_complete_and_uses_liquid_slot_two() {
         .unwrap();
     assert_eq!(state, before);
     assert_eq!(q.claim_cost.slot_index, 2);
-    assert_eq!(q.upfront_liquid, 488);
+    assert_eq!(q.upfront_liquid, 488_000_000_000);
     assert_eq!(q.electricity, 48);
     assert_eq!(q.electricity_after_reservation, 0);
     assert_eq!(q.inputs["alloy_plate"], 8);
@@ -41,17 +41,17 @@ fn manufacturing_quote_is_read_only_complete_and_uses_liquid_slot_two() {
         .main_token_balances
         .get_mut("owner")
         .unwrap()
-        .liquid_balance = 487;
+        .liquid_balance = 488_000_000_000 - 1;
     state
         .main_token_balances
         .get_mut("owner")
         .unwrap()
-        .restricted_starter_claim_balance = 10000;
+        .restricted_starter_claim_balance = 10_000_000_000_000;
     assert_err_contains(
         state.agent_manufacturing_quote("owner", "assembly", 10),
         "insufficient_liquid_claim_reservation",
     );
-    let wide_liquid = u128::from(u64::MAX) + 1_000;
+    let wide_liquid = u128::from(u64::MAX) + 1_000_000_000_000;
     state
         .main_token_balances
         .get_mut("owner")
@@ -107,7 +107,7 @@ fn confirmation_reserves_inputs_electricity_liquid_without_identity_or_claim() {
     assert_eq!(order(&state, &id).completed_work_ticks, 0);
     assert_eq!(
         state.main_token_balances["owner"].liquid_balance,
-        before.main_token_balances["owner"].liquid_balance - 488
+        before.main_token_balances["owner"].liquid_balance - 488_000_000_000
     );
     assert_eq!(
         state.agents["owner"]
@@ -364,7 +364,7 @@ fn frozen_slot_price_survives_other_claim_release_and_no_restricted_subsidy() {
     let mut state = industrial_fixture();
     state.agent_claims = fixture().agent_claims;
     let id = reserve(&mut state);
-    assert_eq!(order(&state, &id).quote.upfront_liquid, 650);
+    assert_eq!(order(&state, &id).quote.upfront_liquid, 650_000_000_000);
     state.agent_claims.clear();
     produce(&mut state, &id);
     apply(
@@ -784,7 +784,10 @@ fn blocked_original_source_timeout_retains_refund_and_overflow_cannot_partially_
         .liquid_balance = 0;
     advance(&mut state, &id, 22);
     assert!(!order(&state, &id).refund_pending);
-    assert_eq!(state.main_token_balances["owner"].liquid_balance, 488);
+    assert_eq!(
+        state.main_token_balances["owner"].liquid_balance,
+        488_000_000_000
+    );
 }
 #[cfg(feature = "test_tier_full")]
 #[test]

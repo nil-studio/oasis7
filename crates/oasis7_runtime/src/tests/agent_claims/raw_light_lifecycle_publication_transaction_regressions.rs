@@ -11,7 +11,7 @@ fn claimed(balance: u128) -> World {
 }
 
 fn release() -> (World, DomainEvent) {
-    let world = claimed(2_000);
+    let world = claimed(2_000 * OC);
     let mut state = world.state().clone();
     state
         .agent_claims
@@ -41,7 +41,7 @@ fn release() -> (World, DomainEvent) {
 }
 
 fn tick(idle: bool) -> (World, DomainEvent) {
-    let mut world = claimed(if idle { 2_000 } else { 325 });
+    let mut world = claimed(if idle { 2_000 * OC } else { 325 * OC });
     for _ in 0..400 {
         let before = world.clone();
         let len = world.journal().events.len();

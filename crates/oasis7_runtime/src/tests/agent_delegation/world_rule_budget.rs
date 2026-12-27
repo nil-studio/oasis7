@@ -14,12 +14,12 @@ fn manufacturing_base() -> WorldState {
     world.step().unwrap();
     world.set_agent_reputation_score(AGENT_ID, 25).unwrap();
     world.set_main_token_supply(MainTokenSupplyState {
-        total_supply: 100_000,
-        circulating_supply: 100_000,
+        total_supply: 100_000_000_000_000,
+        circulating_supply: 100_000_000_000_000,
         ..Default::default()
     });
     world
-        .set_main_token_account_balance_with_restricted(AGENT_ID, 100_000, 0, 0)
+        .set_main_token_account_balance_with_restricted(AGENT_ID, 100_000_000_000_000, 0, 0)
         .unwrap();
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: AGENT_ID.into(),

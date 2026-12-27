@@ -168,6 +168,8 @@ fn configure_restricted_grant_registry(
         .expect("set restricted grant admin registry");
 }
 
+const OC: u128 = 1_000_000_000;
+
 fn claim_upfront_amount(claim: &AgentClaimState) -> u128 {
     claim.activation_fee_amount + claim.claim_bond_amount + claim.upkeep_per_epoch
 }
@@ -190,7 +192,7 @@ fn upkeep_settlement_total(world: &World, target_agent_id: &str) -> u128 {
 
 #[test]
 fn concurrent_claim_conflict_charges_only_winner() {
-    let mut world = setup_claim_world(1_000, 0);
+    let mut world = setup_claim_world(1_000 * OC, 0);
     let journal_len_before = world.journal().events.len();
 
     world.submit_action(Action::ClaimAgent {
@@ -207,9 +209,9 @@ fn concurrent_claim_conflict_charges_only_winner() {
     assert_eq!(claim.claim_owner_id, "alice");
     assert_eq!(
         world.main_token_liquid_balance("alice"),
-        1_000 - claim_upfront_amount(claim)
+        1_000 * OC - claim_upfront_amount(claim)
     );
-    assert_eq!(world.main_token_liquid_balance("carol"), 1_000);
+    assert_eq!(world.main_token_liquid_balance("carol"), 1_000 * OC);
     assert_eq!(
         world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
         claim.activation_fee_treasury_amount + claim.upkeep_per_epoch
@@ -245,7 +247,7 @@ fn concurrent_claim_conflict_charges_only_winner() {
 
 #[test]
 fn claimed_agent_rejects_second_owner() {
-    let mut world = setup_claim_world(1_000, 0);
+    let mut world = setup_claim_world(1_000 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -279,7 +281,7 @@ fn claimed_agent_rejects_second_owner() {
 
 #[test]
 fn legacy_reputation_tier_scales_second_slot_and_enforces_claim_cap() {
-    let mut world = setup_claim_world(4_000, 10);
+    let mut world = setup_claim_world(4_000 * OC, 10);
     register_agent(&mut world, "dave");
     register_agent(&mut world, "erin");
 
@@ -331,7 +333,7 @@ fn legacy_reputation_tier_scales_second_slot_and_enforces_claim_cap() {
 
 #[test]
 fn release_refunds_remaining_bond_after_cooldown() {
-    let mut world = setup_claim_world(2_000, 0);
+    let mut world = setup_claim_world(2_000 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -365,7 +367,7 @@ fn release_refunds_remaining_bond_after_cooldown() {
     assert!(world.main_token_liquid_balance("alice") > balance_before_final_step);
     assert_eq!(
         world.main_token_liquid_balance("alice"),
-        2_000 - claim_upfront_amount(&claim) - settled_upkeep + claim.locked_bond_amount
+        2_000 * OC - claim_upfront_amount(&claim) - settled_upkeep + claim.locked_bond_amount
     );
     assert_eq!(
         world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_SLASH),
@@ -386,7 +388,7 @@ fn release_refunds_remaining_bond_after_cooldown() {
 
 #[test]
 fn grace_claim_recovers_when_owner_refills_before_deadline() {
-    let mut world = setup_claim_world(325, 0);
+    let mut world = setup_claim_world(325 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -425,7 +427,7 @@ fn grace_claim_recovers_when_owner_refills_before_deadline() {
 
 #[test]
 fn missed_upkeep_enters_grace_then_forced_reclaim() {
-    let mut world = setup_claim_world(325, 0);
+    let mut world = setup_claim_world(325 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -465,27 +467,27 @@ fn missed_upkeep_enters_grace_then_forced_reclaim() {
         }) => {
             assert_eq!(target_agent_id, "bob");
             assert_eq!(reason, "upkeep_delinquent");
-            assert_eq!(*upkeep_arrears_amount, 75);
-            assert_eq!(*collected_upkeep_amount, 75);
-            assert_eq!(*penalty_amount, 25);
-            assert_eq!(*refunded_bond_amount, 100);
+            assert_eq!(*upkeep_arrears_amount, 75 * OC);
+            assert_eq!(*collected_upkeep_amount, 75 * OC);
+            assert_eq!(*penalty_amount, 25 * OC);
+            assert_eq!(*refunded_bond_amount, 100 * OC);
         }
         other => panic!("expected AgentClaimReclaimed, got {other:?}"),
     }
     assert_eq!(
         world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
-        initial_claim.activation_fee_treasury_amount + initial_claim.upkeep_per_epoch + 75
+        initial_claim.activation_fee_treasury_amount + initial_claim.upkeep_per_epoch + 75 * OC
     );
     assert_eq!(
         world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_SLASH),
-        25
+        25 * OC
     );
-    assert_eq!(world.main_token_liquid_balance("alice"), 100);
+    assert_eq!(world.main_token_liquid_balance("alice"), 100 * OC);
 }
 
 #[test]
 fn idle_claim_emits_warning_then_reclaims() {
-    let mut world = setup_claim_world(2_000, 0);
+    let mut world = setup_claim_world(2_000 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -529,8 +531,8 @@ fn idle_claim_emits_warning_then_reclaims() {
             assert_eq!(reason, "idle_timeout");
             assert_eq!(*upkeep_arrears_amount, 0);
             assert_eq!(*collected_upkeep_amount, 0);
-            assert_eq!(*penalty_amount, 40);
-            assert_eq!(*refunded_bond_amount, 160);
+            assert_eq!(*penalty_amount, 40 * OC);
+            assert_eq!(*refunded_bond_amount, 160 * OC);
         }
         other => panic!("expected AgentClaimReclaimed, got {other:?}"),
     }
@@ -541,17 +543,17 @@ fn idle_claim_emits_warning_then_reclaims() {
     );
     assert_eq!(
         world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_SLASH),
-        40
+        40 * OC
     );
     assert_eq!(
         world.main_token_liquid_balance("alice"),
-        2_000 - claim_upfront_amount(&claim) - settled_upkeep + 160
+        2_000 * OC - claim_upfront_amount(&claim) - settled_upkeep + 160 * OC
     );
 }
 
 #[test]
 fn slot_1_claim_can_spend_restricted_balance() {
-    let mut world = setup_claim_world_with_balances(50, 325, 0);
+    let mut world = setup_claim_world_with_balances(50 * OC, 325 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -562,11 +564,11 @@ fn slot_1_claim_can_spend_restricted_balance() {
         .expect("claim first agent with restricted balance");
 
     let claim = world.agent_claim("bob").expect("claim persisted");
-    assert_eq!(claim.upfront_restricted_spent_amount, 325);
+    assert_eq!(claim.upfront_restricted_spent_amount, 325 * OC);
     assert_eq!(claim.upfront_liquid_spent_amount, 0);
-    assert_eq!(claim.claim_bond_locked_restricted_amount, 200);
+    assert_eq!(claim.claim_bond_locked_restricted_amount, 200 * OC);
     assert_eq!(claim.claim_bond_locked_liquid_amount, 0);
-    assert_eq!(world.main_token_liquid_balance("alice"), 50);
+    assert_eq!(world.main_token_liquid_balance("alice"), 50 * OC);
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
         0
@@ -575,7 +577,7 @@ fn slot_1_claim_can_spend_restricted_balance() {
 
 #[test]
 fn mixed_slot_1_claim_tracks_bond_provenance_and_refunds_back_to_source_buckets() {
-    let mut world = setup_claim_world_with_balances(500, 150, 0);
+    let mut world = setup_claim_world_with_balances(500 * OC, 150 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -583,10 +585,10 @@ fn mixed_slot_1_claim_tracks_bond_provenance_and_refunds_back_to_source_buckets(
     });
     world.step().expect("claim first agent with mixed funding");
     let claim = world.agent_claim("bob").expect("claim exists").clone();
-    assert_eq!(claim.upfront_restricted_spent_amount, 150);
-    assert_eq!(claim.upfront_liquid_spent_amount, 175);
-    assert_eq!(claim.claim_bond_locked_restricted_amount, 50);
-    assert_eq!(claim.claim_bond_locked_liquid_amount, 150);
+    assert_eq!(claim.upfront_restricted_spent_amount, 150 * OC);
+    assert_eq!(claim.upfront_liquid_spent_amount, 175 * OC);
+    assert_eq!(claim.claim_bond_locked_restricted_amount, 50 * OC);
+    assert_eq!(claim.claim_bond_locked_liquid_amount, 150 * OC);
 
     world.submit_action(Action::ReleaseAgentClaim {
         claimer_agent_id: "alice".to_string(),
@@ -601,11 +603,11 @@ fn mixed_slot_1_claim_tracks_bond_provenance_and_refunds_back_to_source_buckets(
     assert!(world.agent_claim("bob").is_none());
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
-        50
+        50 * OC
     );
     assert_eq!(
         world.main_token_liquid_balance("alice"),
-        500 - 175 - upkeep_settlement_total(&world, "bob") + 150
+        500 * OC - 175 * OC - upkeep_settlement_total(&world, "bob") + 150 * OC
     );
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::AgentClaimReleased {
@@ -613,8 +615,8 @@ fn mixed_slot_1_claim_tracks_bond_provenance_and_refunds_back_to_source_buckets(
             refunded_bond_liquid_amount,
             ..
         }) => {
-            assert_eq!(*refunded_bond_restricted_amount, 50);
-            assert_eq!(*refunded_bond_liquid_amount, 150);
+            assert_eq!(*refunded_bond_restricted_amount, 50 * OC);
+            assert_eq!(*refunded_bond_liquid_amount, 150 * OC);
         }
         other => panic!("expected AgentClaimReleased, got {other:?}"),
     }
@@ -627,14 +629,14 @@ fn slot_2_claim_cannot_spend_restricted_balance() {
         crate::agent_claims::split_agent_claim_upfront_funding(
             quote.slot_index,
             0,
-            500,
+            500 * OC,
             into_u128(quote.activation_fee_amount),
             into_u128(quote.claim_bond_amount),
             into_u128(quote.upkeep_per_epoch),
         )
         .is_err()
     );
-    let mut world = setup_claim_world_with_balances(200, 500, 10);
+    let mut world = setup_claim_world_with_balances(200 * OC, 500 * OC, 10);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -671,7 +673,7 @@ fn slot_2_claim_cannot_spend_restricted_balance() {
 
 #[test]
 fn slot_1_upkeep_uses_restricted_balance_before_liquid() {
-    let mut world = setup_claim_world_with_balances(100, 350, 0);
+    let mut world = setup_claim_world_with_balances(100 * OC, 350 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -691,14 +693,14 @@ fn slot_1_upkeep_uses_restricted_balance_before_liquid() {
         world.main_token_restricted_starter_claim_balance("alice"),
         0
     );
-    assert_eq!(world.main_token_liquid_balance("alice"), 100);
+    assert_eq!(world.main_token_liquid_balance("alice"), 100 * OC);
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::AgentClaimUpkeepSettled {
             restricted_spent_amount,
             liquid_spent_amount,
             ..
         }) => {
-            assert_eq!(*restricted_spent_amount, 25);
+            assert_eq!(*restricted_spent_amount, 25 * OC);
             assert_eq!(*liquid_spent_amount, 0);
         }
         other => panic!("expected AgentClaimUpkeepSettled, got {other:?}"),
@@ -707,7 +709,7 @@ fn slot_1_upkeep_uses_restricted_balance_before_liquid() {
 
 #[test]
 fn forced_reclaim_preserves_refund_provenance_after_mixed_funding() {
-    let mut world = setup_claim_world_with_balances(1_000, 150, 0);
+    let mut world = setup_claim_world_with_balances(1_000 * OC, 150 * OC, 0);
 
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".to_string(),
@@ -723,11 +725,11 @@ fn forced_reclaim_preserves_refund_provenance_after_mixed_funding() {
     let settled_upkeep = upkeep_settlement_total(&world, "bob");
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
-        10
+        10 * OC
     );
     assert_eq!(
         world.main_token_liquid_balance("alice"),
-        1_000 - claim.upfront_liquid_spent_amount - settled_upkeep + 150
+        1_000 * OC - claim.upfront_liquid_spent_amount - settled_upkeep + 150 * OC
     );
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::AgentClaimReclaimed {
@@ -735,8 +737,8 @@ fn forced_reclaim_preserves_refund_provenance_after_mixed_funding() {
             refunded_bond_liquid_amount,
             ..
         }) => {
-            assert_eq!(*refunded_bond_restricted_amount, 10);
-            assert_eq!(*refunded_bond_liquid_amount, 150);
+            assert_eq!(*refunded_bond_restricted_amount, 10 * OC);
+            assert_eq!(*refunded_bond_liquid_amount, 150 * OC);
         }
         other => panic!("expected AgentClaimReclaimed, got {other:?}"),
     }
@@ -744,13 +746,13 @@ fn forced_reclaim_preserves_refund_provenance_after_mixed_funding() {
 
 #[test]
 fn restricted_grant_issue_records_metadata_and_moves_treasury_to_restricted_balance() {
-    let mut world = setup_claim_world_with_treasury(1_000, 0, 0);
+    let mut world = setup_claim_world_with_treasury(1_000 * OC, 0, 0);
     allowlist_restricted_grant_admins(&mut world, &["liveops"]);
 
     world.submit_action(Action::IssueRestrictedStarterClaimGrant {
         issuer_account_id: "liveops".to_string(),
         beneficiary_account_id: "alice".to_string(),
-        amount: 325,
+        amount: 325 * OC,
         issuance_reason: "qa_seed".to_string(),
         expires_at_epoch: 5,
     });
@@ -765,20 +767,20 @@ fn restricted_grant_issue_records_metadata_and_moves_treasury_to_restricted_bala
         grant.spend_scope,
         RESTRICTED_STARTER_CLAIM_GRANT_SPEND_SCOPE_SLOT_1_ONLY
     );
-    assert_eq!(grant.issued_amount, 325);
+    assert_eq!(grant.issued_amount, 325 * OC);
     assert_eq!(grant.expires_at_epoch, 5);
     assert_eq!(grant.status, RestrictedStarterClaimGrantStatus::Issued);
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
-        325
+        325 * OC
     );
     assert_eq!(
         world.main_token_treasury_balance(
             MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
         ),
-        675
+        675 * OC
     );
-    assert_eq!(world.main_token_supply().circulating_supply, 325);
+    assert_eq!(world.main_token_supply().circulating_supply, 325 * OC);
 
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::RestrictedStarterClaimGrantIssued {
@@ -796,7 +798,7 @@ fn restricted_grant_issue_records_metadata_and_moves_treasury_to_restricted_bala
                 source_treasury_bucket_id,
                 MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL
             );
-            assert_eq!(*amount, 325);
+            assert_eq!(*amount, 325 * OC);
             assert_eq!(issuance_reason, "qa_seed");
             assert_eq!(*expires_at_epoch, 5);
         }
@@ -811,7 +813,7 @@ fn assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
     expected_post_claim_balance: u128,
     revoke_reason: Option<&str>,
 ) {
-    let mut world = setup_claim_world_with_treasury(1_000, 150, 0);
+    let mut world = setup_claim_world_with_treasury(1_000 * OC, 150 * OC, 0);
     allowlist_restricted_grant_admins(&mut world, &["liveops"]);
 
     world.submit_action(Action::IssueRestrictedStarterClaimGrant {
@@ -829,7 +831,7 @@ fn assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
     });
     world.step().expect("claim using restricted grant");
     let claim = world.agent_claim("bob").expect("claim exists").clone();
-    assert_eq!(claim.claim_bond_locked_restricted_amount, 200);
+    assert_eq!(claim.claim_bond_locked_restricted_amount, 200 * OC);
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
         expected_post_claim_balance
@@ -890,7 +892,7 @@ fn assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
             refunded_bond_restricted_sink_bucket_id,
             ..
         }) => {
-            assert_eq!(*refunded_bond_restricted_amount, 200);
+            assert_eq!(*refunded_bond_restricted_amount, 200 * OC);
             assert_eq!(
                 *refunded_bond_restricted_sink,
                 RestrictedStarterClaimRefundSink::SourceTreasuryBucket
@@ -911,24 +913,24 @@ fn assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
 #[test]
 fn expired_restricted_grant_returns_remaining_balance_and_redirects_release_refund_to_treasury() {
     assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
-        500,
+        500 * OC,
         "preview_allowlist",
         6,
-        175,
+        175 * OC,
         None,
     );
 }
 
 #[test]
 fn expired_restricted_grants_follow_btreemap_account_order() {
-    let mut world = setup_claim_world_with_treasury(1_000, 0, 0);
+    let mut world = setup_claim_world_with_treasury(1_000 * OC, 0, 0);
     allowlist_restricted_grant_admins(&mut world, &["liveops"]);
 
     for beneficiary_account_id in ["zara", "alice", "mike"] {
         world.submit_action(Action::IssueRestrictedStarterClaimGrant {
             issuer_account_id: "liveops".to_string(),
             beneficiary_account_id: beneficiary_account_id.to_string(),
-            amount: 100,
+            amount: 100 * OC,
             issuance_reason: "same_epoch_seed".to_string(),
             expires_at_epoch: 12,
         });
@@ -963,17 +965,17 @@ fn expired_restricted_grants_follow_btreemap_account_order() {
 #[test]
 fn revoked_restricted_grant_returns_spendable_balance_and_redirects_release_refund_to_treasury() {
     assert_terminated_restricted_grant_redirects_release_refund_to_treasury(
-        400,
+        400 * OC,
         "qa_seed",
         10,
-        75,
+        75 * OC,
         Some("campaign_closed"),
     );
 }
 
 #[test]
 fn restricted_grant_issue_and_revoke_enforce_admin_registry_allowlist_before_checks() {
-    let base_world = setup_claim_world_with_treasury(1_000, 0, 0);
+    let base_world = setup_claim_world_with_treasury(1_000 * OC, 0, 0);
     for (configure_registry, revoke_existing, expected_note) in [
         (false, false, "admin registry is not configured"),
         (true, false, "not allowlisted admin"),
@@ -987,7 +989,7 @@ fn restricted_grant_issue_and_revoke_enforce_admin_registry_allowlist_before_che
             world.submit_action(Action::IssueRestrictedStarterClaimGrant {
                 issuer_account_id: "liveops".to_string(),
                 beneficiary_account_id: "alice".to_string(),
-                amount: 325,
+                amount: 325 * OC,
                 issuance_reason: "qa_seed".to_string(),
                 expires_at_epoch: 10,
             });
@@ -1004,7 +1006,7 @@ fn restricted_grant_issue_and_revoke_enforce_admin_registry_allowlist_before_che
             world.submit_action(Action::IssueRestrictedStarterClaimGrant {
                 issuer_account_id: if configure_registry { "qa" } else { "liveops" }.to_string(),
                 beneficiary_account_id: "alice".to_string(),
-                amount: 325,
+                amount: 325 * OC,
                 issuance_reason: "qa_seed".to_string(),
                 expires_at_epoch: if configure_registry { 5 } else { 10 },
             });
@@ -1045,7 +1047,7 @@ fn restricted_grant_issue_and_revoke_enforce_admin_registry_allowlist_before_che
 
 #[test]
 fn controller_registry_update_can_enable_restricted_grant_admin_before_issue() {
-    let mut world = setup_claim_world_with_treasury(1_000, 0, 0);
+    let mut world = setup_claim_world_with_treasury(1_000 * OC, 0, 0);
     configure_restricted_grant_registry(&mut world, &["liveops"], &[]);
 
     world.submit_action(Action::UpdateRestrictedStarterClaimAdminRegistry {
@@ -1059,7 +1061,7 @@ fn controller_registry_update_can_enable_restricted_grant_admin_before_issue() {
     world.submit_action(Action::IssueRestrictedStarterClaimGrant {
         issuer_account_id: "liveops".to_string(),
         beneficiary_account_id: "alice".to_string(),
-        amount: 325,
+        amount: 325 * OC,
         issuance_reason: "qa_seed".to_string(),
         expires_at_epoch: 10,
     });
@@ -1075,7 +1077,7 @@ fn controller_registry_update_can_enable_restricted_grant_admin_before_issue() {
                 ..
             }) if beneficiary_account_id == "alice"
                 && issuer_id == "liveops"
-                && *amount == 325
+                && *amount == 325 * OC
         )
     }));
 
@@ -1091,6 +1093,6 @@ fn controller_registry_update_can_enable_restricted_grant_admin_before_issue() {
     );
     assert_eq!(
         world.main_token_restricted_starter_claim_balance("alice"),
-        325
+        325 * OC
     );
 }

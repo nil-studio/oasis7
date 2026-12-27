@@ -660,13 +660,13 @@ fn compat_snapshot_exposes_player_agent_claim_overview() {
     server
         .world
         .set_main_token_supply(crate::runtime::MainTokenSupplyState {
-            total_supply: 1_000,
-            circulating_supply: 1_000,
+            total_supply: 1_000_000_000_000,
+            circulating_supply: 1_000_000_000_000,
             ..crate::runtime::MainTokenSupplyState::default()
         });
     server
         .world
-        .set_main_token_account_balance(primary_agent_id.as_str(), 1_000, 0)
+        .set_main_token_account_balance(primary_agent_id.as_str(), 1_000_000_000_000, 0)
         .expect("seed main token balance");
     server
         .world
@@ -716,10 +716,10 @@ fn compat_snapshot_exposes_player_agent_claim_overview() {
     assert_eq!(claim.owned_claim_count, 1);
     assert_eq!(claim.current_epoch, snapshot.time);
     assert_eq!(claim.restricted_starter_claim_balance, 0);
-    assert_eq!(claim.slot_1_eligible_claim_balance, 650);
+    assert_eq!(claim.slot_1_eligible_claim_balance, 650_000_000_000);
 
     let quote = claim.next_claim_quote.as_ref().expect("next claim quote");
-    assert_eq!(quote.transferable_liquid_balance, 650);
+    assert_eq!(quote.transferable_liquid_balance, 650_000_000_000);
     assert_eq!(quote.restricted_starter_claim_balance, 0);
     assert_eq!(
         quote.blocked_reason.as_deref(),
@@ -730,7 +730,7 @@ fn compat_snapshot_exposes_player_agent_claim_overview() {
     assert_eq!(owned.target_agent_id, "agent-claim-target");
     assert_eq!(owned.status, "release_cooldown");
     assert_eq!(owned.claim_bond_locked_restricted_amount, 0);
-    assert_eq!(owned.claim_bond_locked_liquid_amount, 200);
+    assert_eq!(owned.claim_bond_locked_liquid_amount, 200_000_000_000);
     assert!(owned.release_ready_in_epochs.is_some());
     assert!(owned.forced_reclaim_in_epochs.is_some());
 }
@@ -763,13 +763,18 @@ fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
     server
         .world
         .set_main_token_supply(crate::runtime::MainTokenSupplyState {
-            total_supply: 650,
-            circulating_supply: 650,
+            total_supply: 650_000_000_000,
+            circulating_supply: 650_000_000_000,
             ..crate::runtime::MainTokenSupplyState::default()
         });
     server
         .world
-        .set_main_token_account_balance_with_restricted(primary_agent_id.as_str(), 0, 0, 650)
+        .set_main_token_account_balance_with_restricted(
+            primary_agent_id.as_str(),
+            0,
+            0,
+            650 * 1_000_000_000,
+        )
         .expect("seed restricted-only claim balance");
     server
         .world
@@ -804,12 +809,12 @@ fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
     let quote = claim.next_claim_quote.as_ref().expect("next claim quote");
     assert_eq!(quote.slot_index, 2);
     assert_eq!(quote.transferable_liquid_balance, 0);
-    assert_eq!(quote.restricted_starter_claim_balance, 325);
+    assert_eq!(quote.restricted_starter_claim_balance, 325_000_000_000);
     assert_eq!(quote.eligible_claim_balance, 0);
     assert_eq!(
         quote.blocked_reason.as_deref(),
         Some(
-            "restricted_balance_not_eligible_for_slot slot=2 liquid=0 restricted=325 required=488"
+            "restricted_balance_not_eligible_for_slot slot=2 liquid=0 restricted=325000000000 required=488000000000"
         )
     );
 }
@@ -838,7 +843,7 @@ fn compat_snapshot_exposes_slot_1_auto_funding_from_dedicated_pool() {
     server
         .world
         .set_main_token_supply(crate::runtime::MainTokenSupplyState {
-            total_supply: 325,
+            total_supply: 325_000_000_000,
             circulating_supply: 0,
             ..crate::runtime::MainTokenSupplyState::default()
         });
@@ -846,7 +851,7 @@ fn compat_snapshot_exposes_slot_1_auto_funding_from_dedicated_pool() {
         .world
         .set_main_token_treasury_balance(
             crate::runtime::MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
-            325,
+            325_000_000_000,
         )
         .expect("seed dedicated pool");
 
@@ -858,13 +863,16 @@ fn compat_snapshot_exposes_slot_1_auto_funding_from_dedicated_pool() {
         .expect("player agent claim snapshot");
     assert_eq!(claim.claimer_agent_id, primary_agent_id);
     assert_eq!(claim.restricted_starter_claim_balance, 0);
-    assert_eq!(claim.slot_1_auto_restricted_starter_claim_amount, 325);
-    assert_eq!(claim.slot_1_eligible_claim_balance, 325);
+    assert_eq!(
+        claim.slot_1_auto_restricted_starter_claim_amount,
+        325 * 1_000_000_000
+    );
+    assert_eq!(claim.slot_1_eligible_claim_balance, 325_000_000_000);
 
     let quote = claim.next_claim_quote.as_ref().expect("next claim quote");
     assert_eq!(quote.slot_index, 1);
-    assert_eq!(quote.auto_restricted_starter_claim_amount, 325);
-    assert_eq!(quote.eligible_claim_balance, 325);
+    assert_eq!(quote.auto_restricted_starter_claim_amount, 325_000_000_000);
+    assert_eq!(quote.eligible_claim_balance, 325_000_000_000);
     assert_eq!(quote.eligible_balance_after, 0);
     assert_eq!(quote.upkeep_runway_epochs, 0);
     assert_eq!(quote.next_upkeep_due_epoch, Some(claim.current_epoch + 1));

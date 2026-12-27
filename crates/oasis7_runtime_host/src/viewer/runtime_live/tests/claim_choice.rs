@@ -123,14 +123,15 @@ fn server_with_candidates(
             ..crate::runtime::GovernanceExecutionPolicy::default()
         })
         .expect("set governance policy");
+    let scaled_balance = u128::from(balance) * 1_000_000_000;
     server.world.set_main_token_supply(MainTokenSupplyState {
-        total_supply: balance.into(),
-        circulating_supply: balance.into(),
+        total_supply: scaled_balance,
+        circulating_supply: scaled_balance,
         ..MainTokenSupplyState::default()
     });
     server
         .world
-        .set_main_token_account_balance(primary_agent_id.as_str(), balance.into(), 0)
+        .set_main_token_account_balance(primary_agent_id.as_str(), scaled_balance, 0)
         .expect("seed main token balance");
 
     (server, primary_agent_id)
