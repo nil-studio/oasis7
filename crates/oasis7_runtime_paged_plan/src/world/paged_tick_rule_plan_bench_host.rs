@@ -108,6 +108,7 @@ thread_local! {
     // Traced groups, counter mismatches and untraced coverage.
     static POOL_HINT: Cell<Option<(u64, u64, bool)>> = const { Cell::new(None) };
     // None outside the probe. Record the two observed capture states once.
+    static REQUEST_SAMPLING: Cell<bool> = const { Cell::new(false) };
     static RUN_SAMPLING: Cell<Option<(bool, bool)>> = const { Cell::new(None) };
     static DEBIT_RUN: Cell<Option<bool>> = const { Cell::new(None) };
     static ADAPTER: Cell<Option<bool>> = const { Cell::new(None) };
@@ -151,7 +152,8 @@ pub fn configure_sizing() -> SizingArm {
     }
     if let Some(arm) = std::env::var_os("OASIS7_BENCH_DEBIT_RUN") {
         assert!(grouped_sizing());
-        let mode = if arm == "run-sampling" || arm == "pool-hint" {
+        let mode = if arm == "run-sampling" || arm == "pool-hint" || arm == "request-sampling" {
+            REQUEST_SAMPLING.set(arm == "request-sampling");
             if arm == "pool-hint" {
                 assert!(POOL_HINT.replace(Some((0, 0, false))).is_none());
             }
@@ -239,6 +241,12 @@ pub fn sample_debit_run() -> bool {
     active
 }
 
+// Only the private synchronous preparation may hold this decision. None keeps
+// the existing per-run policy, including the scalar and pool-hint experiments.
+pub fn request_sampling() -> Option<bool> {
+    REQUEST_SAMPLING.get().then(sample_debit_run)
+}
+
 pub fn record_grouped_run(debits: usize, reused: bool) {
     record_run(true, debits, reused);
 }
@@ -288,7 +296,12 @@ impl Drop for SizingArm {
             eprintln!("pool-hint groups={groups} changes={changes} plain={plain}");
         }
         if let Some((traced, plain)) = RUN_SAMPLING.take() {
-            eprintln!("run-sampling traced={traced} plain={plain}");
+            let mode = if REQUEST_SAMPLING.take() {
+                "request-sampling"
+            } else {
+                "run-sampling"
+            };
+            eprintln!("{mode} traced={traced} plain={plain}");
         }
     }
 }
@@ -554,6 +567,14 @@ impl<T> Drop for MeteredFrame<T> {
     }
 }
 
+pub fn unobserved_frame<T>(charge: T) -> MeteredFrame<T> {
+    MeteredFrame {
+        charge: Some(charge),
+        sampled: false,
+        _local: PhantomData,
+    }
+}
+
 // The reservation includes its own mandatory allocation debit. The separate
 // work samples only cover charge_work calls from the codec. Keep a clock-only
 // reference for interpreting short durations without subtracting percentiles.
@@ -607,6 +628,27 @@ pub fn sample_work(adapter: Option<bool>) -> Option<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_sampling_follows_capture_and_keeps_the_frame_alive() {
+        assert_eq!(request_sampling(), None);
+        let arm = SizingArm(PhantomData);
+        RUN_SAMPLING.set(Some((false, false)));
+        REQUEST_SAMPLING.set(true);
+        assert_eq!(request_sampling(), Some(false));
+        let owner = Rc::new(());
+        let frame = unobserved_frame(owner.clone());
+        assert_eq!(Rc::strong_count(&owner), 2);
+        drop(frame);
+        assert_eq!(Rc::strong_count(&owner), 1);
+        let capture = Capture::begin();
+        assert_eq!(request_sampling(), Some(true));
+        drop(capture);
+        assert_eq!(request_sampling(), Some(false));
+        assert_eq!(RUN_SAMPLING.get(), Some((true, true)));
+        drop(arm);
+        assert_eq!(request_sampling(), None);
+    }
 
     #[test]
     fn run_sampling_tracks_capture_and_resets_between_scopes() {

@@ -294,16 +294,20 @@ where
             return run.replay(|v, b| self.charge_view_work(v, b));
         }
         let count = run.debit_count();
-        let reuse = host::reuse_debit_floor(count);
+        // Request sampling pins grouped floor reuse without pool hints.
+        let capture = run.request_sampling();
+        let reuse = capture.is_some() || host::reuse_debit_floor(count);
         // The codec cancellation predicate only reads stop flags. The page
         // still polls its own callback inside each guarded debit as before.
         let floor = self.work_floor();
         self.control.with_io(|_, _, _, ctx| {
             if reuse {
-                let mut hint =
-                    host::pool_hint().then(oasis7_proto::memory_budget::OrdinaryZeroHint::default);
+                let mut hint = (capture.is_none() && host::pool_hint())
+                    .then(oasis7_proto::memory_budget::OrdinaryZeroHint::default);
                 let mut charge = ctx.protected_work_run_with_hint(floor, hint.as_mut());
-                host::record_grouped_run(count, true);
+                if capture != Some(false) {
+                    host::record_grouped_run(count, true);
+                }
                 let result = run.replay(
                     #[inline(always)]
                     |v, b| {
