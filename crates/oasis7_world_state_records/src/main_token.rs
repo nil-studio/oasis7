@@ -6,6 +6,8 @@ pub const FROZEN_MAIN_TOKEN_INITIAL_SUPPLY: u128 = 10_000_000_000_000_000_000;
 pub const MAIN_TOKEN_BPS_DENOMINATOR: u32 = 10_000;
 pub const MAIN_TOKEN_NODE_ACCOUNT_PREFIX: &str = "oc:pk:";
 pub const MAIN_TOKEN_TREASURY_RECIPIENT_PREFIX: &str = "treasury:";
+pub const MAIN_TOKEN_CONTROLLER_NONCE_KEY_PREFIX: &str = "mtctrl:";
+pub const MAIN_TOKEN_CHAIN_ID_MAX_LEN: usize = 128;
 
 pub const MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD: &str = "staking_reward_pool";
 pub const MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD: &str = "node_service_reward_pool";
@@ -393,6 +395,113 @@ pub fn main_token_bucket_unlocked_amount(
         / u128::from(bucket.linear_unlock_epochs)
 }
 
+pub fn is_allowed_main_token_protocol_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'-' | b'_' | b'.')
+}
+
+pub fn is_reserved_main_token_controller_nonce_key(account_id: &str) -> bool {
+    let trimmed = account_id.trim();
+    trimmed
+        .get(..MAIN_TOKEN_CONTROLLER_NONCE_KEY_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(MAIN_TOKEN_CONTROLLER_NONCE_KEY_PREFIX))
+}
+
+pub fn main_token_controller_nonce_key(controller_account_id: &str) -> Result<String, String> {
+    let trimmed = controller_account_id.trim();
+    if trimmed.is_empty() {
+        return Err("main token controller_account_id cannot be empty".to_string());
+    }
+    if is_reserved_main_token_controller_nonce_key(trimmed) {
+        return Err(format!(
+            "main token controller_account_id cannot start with reserved prefix `{MAIN_TOKEN_CONTROLLER_NONCE_KEY_PREFIX}`: {trimmed}"
+        ));
+    }
+    Ok(format!("{MAIN_TOKEN_CONTROLLER_NONCE_KEY_PREFIX}{trimmed}"))
+}
+
+pub fn validate_main_token_chain_id_format(raw_chain_id: &str) -> Result<&str, String> {
+    let chain_id = raw_chain_id.trim();
+    if chain_id.is_empty() {
+        return Err("main token chain_id cannot be empty".to_string());
+    }
+    if chain_id.eq_ignore_ascii_case("unbound") {
+        return Err("main token chain_id cannot be `unbound`".to_string());
+    }
+    if chain_id.len() > MAIN_TOKEN_CHAIN_ID_MAX_LEN {
+        return Err(format!(
+            "main token chain_id exceeds max length {MAIN_TOKEN_CHAIN_ID_MAX_LEN}"
+        ));
+    }
+    if !chain_id.bytes().all(is_allowed_main_token_protocol_byte) {
+        return Err(
+            "main token chain_id must only contain ASCII letters, digits, ':', '-', '_' or '.'"
+                .to_string(),
+        );
+    }
+    Ok(chain_id)
+}
+
+pub fn validate_main_token_chain_id_binding(
+    expected_chain_id: Option<&str>,
+    action_chain_id: Option<&str>,
+) -> Result<(), String> {
+    let raw = action_chain_id.ok_or_else(|| "main token chain_id is required".to_string())?;
+    let actual = validate_main_token_chain_id_format(raw)?;
+    if let Some(expected_raw) = expected_chain_id {
+        let expected = expected_raw.trim();
+        if !expected.is_empty() && !expected.eq_ignore_ascii_case("unbound") && actual != expected {
+            return Err(format!(
+                "main token chain_id mismatch: expected={expected} actual={actual}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_main_token_deterministic_expiry(
+    committed_at_unix_ms: Option<i64>,
+    valid_until_unix_ms: Option<i64>,
+) -> Result<(), String> {
+    let Some(valid_until) = valid_until_unix_ms else {
+        return Ok(());
+    };
+    if valid_until <= 0 {
+        return Err(format!(
+            "main token valid_until_unix_ms must be > 0, got {valid_until}"
+        ));
+    }
+    if let Some(committed_at) = committed_at_unix_ms
+        && committed_at > 0
+        && valid_until < committed_at
+    {
+        return Err(format!(
+            "main token action expired at deterministic block time: valid_until_unix_ms={valid_until} committed_at_unix_ms={committed_at}"
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate_next_main_token_controller_nonce(
+    last_nonce: Option<u64>,
+    incoming_nonce: u64,
+    controller_account_id: &str,
+) -> Result<u64, String> {
+    let controller = controller_account_id.trim();
+    if controller.is_empty() {
+        return Err("main token controller_account_id cannot be empty".to_string());
+    }
+    if incoming_nonce == 0 {
+        return Err("main token controller_nonce must be > 0".to_string());
+    }
+    let last = last_nonce.unwrap_or(0);
+    if incoming_nonce <= last {
+        return Err(format!(
+            "main token controller_nonce replay: controller_account_id={controller} nonce={incoming_nonce} last_nonce={last}"
+        ));
+    }
+    Ok(incoming_nonce)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -434,5 +543,63 @@ mod tests {
         };
         assert_eq!(main_token_bucket_unlocked_amount(&bucket, 0), 0);
         assert_eq!(main_token_bucket_unlocked_amount(&bucket, 365), 0);
+    }
+
+    #[test]
+    fn public_chain_id_expiry_and_controller_nonce_validators_enforce_domain_bounds() {
+        assert!(validate_main_token_chain_id_binding(Some("oasis7-main"), None).is_err());
+        assert!(validate_main_token_chain_id_binding(Some("oasis7-main"), Some("")).is_err());
+        assert!(
+            validate_main_token_chain_id_binding(Some("oasis7-main"), Some("unbound")).is_err()
+        );
+        assert!(
+            validate_main_token_chain_id_binding(Some("oasis7-main"), Some("bad chain!")).is_err()
+        );
+        let mismatch =
+            validate_main_token_chain_id_binding(Some("oasis7-main"), Some("oasis7-testnet"))
+                .unwrap_err();
+        assert!(mismatch.contains("mismatch"), "{mismatch}");
+        assert_eq!(
+            validate_main_token_chain_id_binding(Some("oasis7-main"), Some("oasis7-main")),
+            Ok(())
+        );
+        assert_eq!(
+            validate_main_token_chain_id_binding(Some("unbound"), Some("oasis7-devnet")),
+            Ok(())
+        );
+
+        assert!(validate_main_token_deterministic_expiry(Some(1_000), Some(0)).is_err());
+        assert!(validate_main_token_deterministic_expiry(Some(1_000), Some(999)).is_err());
+        assert_eq!(
+            validate_main_token_deterministic_expiry(Some(1_000), Some(1_000)),
+            Ok(())
+        );
+        assert_eq!(
+            validate_main_token_deterministic_expiry(Some(1_000), Some(1_001)),
+            Ok(())
+        );
+        assert_eq!(
+            validate_main_token_deterministic_expiry(None, Some(500)),
+            Ok(())
+        );
+
+        assert_eq!(
+            main_token_controller_nonce_key("msig.ecosystem.v1"),
+            Ok("mtctrl:msig.ecosystem.v1".to_string())
+        );
+        assert!(is_reserved_main_token_controller_nonce_key(
+            "mtctrl:msig.ecosystem.v1"
+        ));
+        assert!(main_token_controller_nonce_key("mtctrl:nested").is_err());
+        assert!(validate_next_main_token_controller_nonce(None, 0, "msig.genesis.v1").is_err());
+        assert_eq!(
+            validate_next_main_token_controller_nonce(None, 1, "msig.genesis.v1"),
+            Ok(1)
+        );
+        assert!(validate_next_main_token_controller_nonce(Some(3), 3, "msig.genesis.v1").is_err());
+        assert_eq!(
+            validate_next_main_token_controller_nonce(Some(3), 4, "msig.genesis.v1"),
+            Ok(4)
+        );
     }
 }

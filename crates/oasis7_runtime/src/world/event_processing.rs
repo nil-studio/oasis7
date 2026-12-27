@@ -59,7 +59,9 @@ pub(crate) use oasis7_runtime_kernel::world::action_to_event_policy_contract_rej
 pub(super) mod collect_data_command;
 mod core_policy_root;
 mod main_token;
-pub(in crate::world) use main_token::evaluate_monetary;
+pub(crate) use main_token::evaluate_monetary;
+#[cfg(test)]
+pub(crate) use main_token::main_token_endogenous::evaluate_endogenous_fee_settlement;
 pub(super) mod prepared_governance_events;
 pub(crate) mod publication;
 

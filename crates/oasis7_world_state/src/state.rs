@@ -503,6 +503,29 @@ pub struct WorldState {
 }
 
 impl WorldState {
+    pub fn main_token_controller_last_nonce(&self, controller_account_id: &str) -> Option<u64> {
+        let key =
+            oasis7_world_state_records::main_token_controller_nonce_key(controller_account_id)
+                .ok()?;
+        self.main_token_transfer_nonces.get(&key).copied()
+    }
+
+    pub fn record_main_token_controller_nonce(
+        &mut self,
+        controller_account_id: &str,
+        incoming_nonce: u64,
+    ) -> Result<u64, String> {
+        let key =
+            oasis7_world_state_records::main_token_controller_nonce_key(controller_account_id)?;
+        let accepted = oasis7_world_state_records::validate_next_main_token_controller_nonce(
+            self.main_token_transfer_nonces.get(&key).copied(),
+            incoming_nonce,
+            controller_account_id,
+        )?;
+        self.main_token_transfer_nonces.insert(key, accepted);
+        Ok(accepted)
+    }
+
     pub fn migrate_compat_material_ledgers(&mut self) {
         self.material_ledgers
             .entry(MaterialLedgerId::world())

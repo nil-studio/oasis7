@@ -31,6 +31,16 @@ pub(crate) struct BftGovernanceParentV2 {
     execution: Option<(RuntimeCommittedTickContext, bool)>,
 }
 
+impl BftGovernanceParentV2 {
+    pub(crate) fn active_committed_unix_ms(&self) -> Option<i64> {
+        self.execution
+            .as_ref()
+            .filter(|(_, finished)| !finished)
+            .map(|(ctx, _)| ctx.committed_at_unix_ms)
+            .filter(|&ms| ms > 0)
+    }
+}
+
 /// A process-local typed view over schedule versions. This enum deliberately
 /// has no conversion to V2: the version-specific capability is retained until
 /// the private World execution phase ends.

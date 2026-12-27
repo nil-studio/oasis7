@@ -164,6 +164,8 @@ impl World {
     }
 }
 use super::super::main_token_monetary_publication::{MonetaryDelta, MonetaryEdits, MonetaryRead};
+#[path = "main_token_endogenous.rs"]
+pub(crate) mod main_token_endogenous;
 #[path = "monetary_policy.rs"]
 mod monetary_policy;
 pub(super) fn hot_monetary(world: &World, id: ActionId, action: &Action) -> DomainEvent {
@@ -183,6 +185,10 @@ pub(super) fn hot_monetary(world: &World, id: ActionId, action: &Action) -> Doma
         account: &|key| state.main_token_balances.get(key),
         treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
         pending_ledger: false,
+        expected_chain_id: world.bound_main_token_chain_id(),
+        committed_at_unix_ms: world.committed_tick_unix_ms(),
+        // dark: #11198 — flipped on in PR 3/4 once wire envelopes and callers mandate chain_id.
+        enforce_public_chain_guards: false,
     };
     evaluate_monetary(read, id, action, proposal)
         .expect("monetary action")
@@ -190,7 +196,7 @@ pub(super) fn hot_monetary(world: &World, id: ActionId, action: &Action) -> Doma
 }
 
 /// Both execution paths use the same decision and replay arithmetic.
-pub(in crate::world) fn evaluate_monetary<'a>(
+pub(crate) fn evaluate_monetary<'a>(
     read: MonetaryRead<'a>,
     id: ActionId,
     action: &Action,
@@ -254,6 +260,8 @@ impl MonetaryEvaluator<'_> {
                 nonce,
                 asset_id,
                 memo,
+                chain_id,
+                valid_until_unix_ms,
                 ..
             } => Some(self.evaluate_transfer_main_token_action(
                 action_id,
@@ -263,6 +271,8 @@ impl MonetaryEvaluator<'_> {
                 *nonce,
                 asset_id.as_deref(),
                 memo.as_deref(),
+                chain_id.as_deref(),
+                *valid_until_unix_ms,
             )),
             Action::FundMainTokenTreasury {
                 funding_id,
@@ -842,6 +852,8 @@ impl MonetaryEvaluator<'_> {
         nonce: u64,
         asset_id: Option<&str>,
         memo: Option<&str>,
+        chain_id: Option<&str>,
+        valid_until_unix_ms: Option<i64>,
     ) -> DomainEvent {
         let from_account_id = from_account_id.trim();
         let to_account_id = to_account_id.trim();
@@ -884,6 +896,16 @@ impl MonetaryEvaluator<'_> {
                 action_id,
                 reason: RejectReason::RuleDenied {
                     notes: vec!["nonce must be > 0".to_string()],
+                },
+            };
+        }
+        if let Err(reason) =
+            self.validate_transfer_public_chain_guards(chain_id, valid_until_unix_ms)
+        {
+            return DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::RuleDenied {
+                    notes: vec![format!("main token transfer rejected: {reason}")],
                 },
             };
         }
