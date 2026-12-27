@@ -1,5 +1,5 @@
-// Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1
-// INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: ffd754fdc7981453830a25e0d7d1e2662eb6cce903ae3819d3ff507b55a8132d
+// Source: crates/oasis7_world_state_owned_graph/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1
+// INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: f3bcd70e954efb84481337998f2336c8c9b5bb58c1281be4446198f8547e61a0
 use super::*;
 #[derive(serde::Serialize)]
 pub struct AgentManufacturingQuoteDigestView<'a> {
@@ -19,7 +19,7 @@ pub struct AgentManufacturingQuoteDigestView<'a> {
     pub inputs: &'a BTreeMap<String, i64>,
     pub input_ledger: &'a MaterialLedgerId,
     pub electricity: &'a i64,
-    pub claim_cost: &'a crate::AgentClaimCostQuote,
+    pub claim_cost: &'a AgentClaimCostQuote,
     #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]
     pub upfront_liquid: &'a u128,
     #[serde(with = "oasis7_agent_api::decimal_u128_wire::ref_wire")]

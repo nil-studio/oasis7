@@ -67,70 +67,7 @@ pub trait FactoryBuildStartSource {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct FactoryBuildStart<'a> {
-    pub job_id: ActionId,
-    pub builder: &'a str,
-    pub site_id: &'a str,
-    pub spec: &'a FactoryModuleSpec,
-    pub consume_ledger: &'a MaterialLedgerId,
-    pub ready_at: WorldTime,
-    pub contract_version: &'a Option<u8>,
-    pub site_authority_revision: &'a Option<u64>,
-    pub site_location_id: Option<&'a str>,
-    pub location_anchor_revision: &'a Option<u64>,
-    pub obligation: &'a Option<FactoryBuildPowerObligationV1>,
-}
-
-impl<'a> FactoryBuildStart<'a> {
-    pub fn from_event(event: &'a DomainEvent) -> Option<Self> {
-        let DomainEvent::FactoryBuildStarted {
-            job_id,
-            builder_agent_id,
-            site_id,
-            spec,
-            consume_ledger,
-            ready_at,
-            contract_version,
-            site_authority_revision,
-            site_location_id,
-            location_anchor_revision,
-            construction_power_obligation,
-        } = event
-        else {
-            return None;
-        };
-        Some(Self {
-            job_id: *job_id,
-            builder: builder_agent_id,
-            site_id,
-            spec,
-            consume_ledger,
-            ready_at: *ready_at,
-            contract_version,
-            site_authority_revision,
-            site_location_id: site_location_id.as_deref(),
-            location_anchor_revision,
-            obligation: construction_power_obligation,
-        })
-    }
-
-    pub(crate) fn build_job(self) -> FactoryBuildJobState {
-        FactoryBuildJobState {
-            job_id: self.job_id,
-            builder_agent_id: self.builder.into(),
-            site_id: self.site_id.into(),
-            spec: self.spec.clone(),
-            consume_ledger: self.consume_ledger.clone(),
-            ready_at: self.ready_at,
-            contract_version: self.contract_version.unwrap_or_default(),
-            site_authority_revision: *self.site_authority_revision,
-            site_location_id: self.site_location_id.map(str::to_owned),
-            location_anchor_revision: *self.location_anchor_revision,
-            construction_power_obligation: self.obligation.clone(),
-        }
-    }
-}
+pub use oasis7_world_state_owned_graph::state::industry_transition::factory_build_start::FactoryBuildStart;
 
 /// Detached writes in addition to canonical World material normalization.
 /// A caller applies them only after admitting the full event and latest rows.

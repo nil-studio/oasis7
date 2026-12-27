@@ -25,16 +25,20 @@ impl OwnedTickNormalizedMaterials {
 
     /// Only pre-publication private empty slots may receive these DATA graphs.
     /// All checks, work and same-pool merging precede either value move.
-    pub fn prepare_into_slots<C: FnMut() -> bool>(
+    pub fn prepare_into_slots<
+        'ctx,
+        Ctx: crate::control_page_cbor::OwnedGraphControlContext<'ctx>,
+    >(
         self,
         materials: &mut Balances,
         world: &mut Balances,
         fee: &mut MemoryReservation,
-        ctx: &mut ControlPageContext<'_, C>,
+        ctx: &mut Ctx,
     ) -> Result<()> {
         // Keep the complete value-before-fee owner captured when run
         // rejects before invoking the closure.
-        ctx.run(|ctx| self.prepare_into_slots_inner(materials, world, fee, ctx))
+        ctx.owned_graph_ctx()
+            .run(|ctx| self.prepare_into_slots_inner(materials, world, fee, ctx))
     }
     fn prepare_into_slots_inner<C: FnMut() -> bool>(
         mut self,
@@ -75,15 +79,19 @@ impl OwnedTickMaterialLedgerSkeleton {
     pub fn ledger_count(&self) -> usize {
         self.value.len()
     }
-    pub fn prepare_into_slot<C: FnMut() -> bool>(
+    pub fn prepare_into_slot<
+        'ctx,
+        Ctx: crate::control_page_cbor::OwnedGraphControlContext<'ctx>,
+    >(
         self,
         slot: &mut Ledgers,
         fee: &mut MemoryReservation,
-        ctx: &mut ControlPageContext<'_, C>,
+        ctx: &mut Ctx,
     ) -> Result<()> {
         // Keep the complete value-before-fee owner captured when run
         // rejects before invoking the closure.
-        ctx.run(|ctx| self.prepare_into_slot_inner(slot, fee, ctx))
+        ctx.owned_graph_ctx()
+            .run(|ctx| self.prepare_into_slot_inner(slot, fee, ctx))
     }
     fn prepare_into_slot_inner<C: FnMut() -> bool>(
         mut self,

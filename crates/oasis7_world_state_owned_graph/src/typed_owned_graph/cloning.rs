@@ -43,16 +43,19 @@ impl OwnedTickDomainEvent {
     }
 
     /// Transfer a funded event into a mailbox and its preallocated fee ledger.
-    pub fn append_into_preallocated<C: FnMut() -> bool>(
+    pub fn append_into_preallocated<
+        'ctx,
+        Ctx: crate::control_page_cbor::OwnedGraphControlContext<'ctx>,
+    >(
         self,
         events: &mut std::collections::VecDeque<DomainEvent>,
         graph_fees: &mut Vec<MemoryReservation>,
         event_backing: &MemoryReservation,
         ledger_backing: &MemoryReservation,
-        ctx: &mut ControlPageContext<'_, C>,
+        ctx: &mut Ctx,
     ) -> Result<()> {
         // Moving the whole owner into the helper preserves value-before-fee drop order.
-        ctx.run(|ctx| {
+        ctx.owned_graph_ctx().run(|ctx| {
             self.append_into_preallocated_inner(
                 events,
                 graph_fees,
@@ -90,11 +93,14 @@ impl OwnedTickDomainEvent {
 
     /// Prepay the final event move while the caller holds its detached mailbox
     /// capacity plan. The accepted attempt must install into those same buffers.
-    pub fn prepare_mailbox_install<C: FnMut() -> bool>(
+    pub fn prepare_mailbox_install<
+        'ctx,
+        Ctx: crate::control_page_cbor::OwnedGraphControlContext<'ctx>,
+    >(
         self,
-        ctx: &mut ControlPageContext<'_, C>,
+        ctx: &mut Ctx,
     ) -> Result<PreparedTickMailboxEvent> {
-        ctx.run(|ctx| {
+        ctx.owned_graph_ctx().run(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(
                 2,

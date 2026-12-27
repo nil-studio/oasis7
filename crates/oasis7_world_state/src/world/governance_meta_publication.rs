@@ -478,39 +478,7 @@ impl PreparedMetaProgress {
     }
 }
 
-/// Borrow the exact summary and requester carried by a real ProductValidated event.
-#[derive(Clone, Copy)]
-pub struct ProductValidationFacts<'a> {
-    pub requester: &'a str,
-    pub product_id: &'a str,
-    pub tradable: bool,
-}
-
-impl<'a> ProductValidationFacts<'a> {
-    pub fn from_event(event: &'a DomainEvent) -> Option<Self> {
-        let DomainEvent::ProductValidated {
-            requester_agent_id,
-            stack,
-            tradable,
-            ..
-        } = event
-        else {
-            return None;
-        };
-        Some(Self {
-            requester: requester_agent_id,
-            product_id: &stack.kind,
-            tradable: *tradable,
-        })
-    }
-
-    pub(crate) fn into_summary(self) -> LastProductValidationState {
-        LastProductValidationState {
-            product_id: self.product_id.into(),
-            tradable: self.tradable,
-        }
-    }
-}
+pub use oasis7_world_state_owned_graph::world::governance_meta_publication::ProductValidationFacts;
 
 impl PreparedProductValidation {
     fn prepare(state: &WorldState, event: &DomainEvent, now: WorldTime) -> Self {

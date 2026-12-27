@@ -1289,6 +1289,7 @@ run_selected_workspace_support
                 'crates/oasis7_world_state/src/module_output_wire_json.rs',
                 'crates/oasis7_world_state_effects/src/module_output_wire_json.rs',
                 'crates/oasis7_world_state/src/rule_json_reader/content.rs',
+                'crates/oasis7_world_state_owned_graph/src/rule_json_reader/content.rs',
                 'crates/oasis7_world_state/src/control_page_cbor.rs',
                 'crates/oasis7_world_state/src/control_page_read.rs',
                 'crates/oasis7_world_state/src/indexed_actions.rs',

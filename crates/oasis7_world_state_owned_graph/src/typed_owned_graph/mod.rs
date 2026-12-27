@@ -402,7 +402,8 @@ pub use generated::*;
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     /// Dynamic children of the generated original command retained by the
     /// sparse WorldRule receipt. The receipt itself owns the inline command.
-    pub(crate) fn world_rule_command_clone_bytes(
+    #[doc(hidden)]
+    pub fn world_rule_command_clone_bytes(
         &mut self,
         command: &oasis7_agent_api::world_action::WorldRuleCommandV1,
     ) -> Result<usize> {
@@ -478,5 +479,5 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod tests;

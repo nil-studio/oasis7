@@ -31,7 +31,8 @@ impl Drop for Bootstrap {
 /// Only normal generation may bootstrap its own missing output or migrate its
 /// exact former generated shape. The guard restores a legacy index on failure.
 pub(super) fn bootstrap(root: &Path, check: bool, inspect: bool) -> Result<Bootstrap, String> {
-    let directory = root.join("crates/oasis7_world_state/src/typed_owned_graph/generated");
+    let directory =
+        root.join("crates/oasis7_world_state_owned_graph/src/typed_owned_graph/generated");
     let path = directory.join("mod.rs");
     if (check || inspect) && !path.is_file() {
         return Err(format!(
@@ -103,7 +104,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         .ok_or("owned graph index missing")?
         .push_str("pub(super) mod registration;\n");
     let index = format_source(&files.remove("mod.rs").ok_or("owned graph index missing")?)?;
-    let directory = root.join("crates/oasis7_world_state/src/typed_owned_graph/generated");
+    let directory =
+        root.join("crates/oasis7_world_state_owned_graph/src/typed_owned_graph/generated");
     for (name, source) in files {
         let path = directory.join(name);
         if check {

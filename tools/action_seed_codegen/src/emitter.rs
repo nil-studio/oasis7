@@ -634,6 +634,9 @@ mod shard_tests {
                         .starts_with("crates/oasis7_world_state")
                         || model.types[*name]
                             .0
+                            .starts_with("crates/oasis7_world_state_owned_graph")
+                        || model.types[*name]
+                            .0
                             .starts_with("crates/oasis7_world_state_records")
                 })
                 .cloned()

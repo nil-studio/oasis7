@@ -3,111 +3,16 @@ use super::super::logistics_path_authority::{
     HotRecipeSource, charge_ledgers, charge_recipe_lookup,
 };
 use super::*;
-use crate::{AgentActivityV1, CommittedRecipeOrigin, events::MaterialMarketQuote};
+use crate::AgentActivityV1;
+#[cfg(all(test, feature = "test_tier_full"))]
+use crate::{CommittedRecipeOrigin, events::MaterialMarketQuote};
 use oasis7_agent_api::world_resource::{StockError, checked_resource_remove_v1};
 use oasis7_proto::memory_budget::requested_btree_bytes;
 use std::{fmt, mem::size_of};
 
-#[derive(Clone, Copy)]
-pub struct RecipeStart<'a> {
-    pub emergency_power_obligation: Option<&'a str>,
-    pub committed_recipe_origin: &'a Option<CommittedRecipeOrigin>,
-    pub job_id: ActionId,
-    pub requester: &'a str,
-    pub factory_id: &'a str,
-    pub recipe_id: &'a str,
-    pub accepted_batches: u32,
-    pub consume: &'a Vec<MaterialStack>,
-    pub produce: &'a Vec<MaterialStack>,
-    pub byproducts: &'a Vec<MaterialStack>,
-    pub power_required: i64,
-    pub power_owner: Option<&'a str>,
-    pub duration_ticks: u32,
-    pub consume_ledger: &'a MaterialLedgerId,
-    pub output_ledger: &'a MaterialLedgerId,
-    pub bottleneck_tags: &'a Vec<String>,
-    pub market_quotes: &'a Vec<MaterialMarketQuote>,
-    pub logistics_route_ids: &'a Vec<String>,
-    pub logistics_path_ids: &'a Vec<String>,
-    pub ready_at: WorldTime,
-}
-
-impl<'a> RecipeStart<'a> {
-    pub fn from_event(event: &'a DomainEvent) -> Option<Self> {
-        let DomainEvent::RecipeStarted {
-            emergency_power_obligation,
-            committed_recipe_origin,
-            job_id,
-            requester_agent_id,
-            factory_id,
-            recipe_id,
-            accepted_batches,
-            consume,
-            produce,
-            byproducts,
-            power_required,
-            power_owner_agent_id,
-            duration_ticks,
-            consume_ledger,
-            output_ledger,
-            bottleneck_tags,
-            market_quotes,
-            logistics_route_ids,
-            logistics_path_ids,
-            ready_at,
-        } = event
-        else {
-            return None;
-        };
-        Some(Self {
-            emergency_power_obligation: emergency_power_obligation.as_deref(),
-            committed_recipe_origin,
-            job_id: *job_id,
-            requester: requester_agent_id,
-            factory_id,
-            recipe_id,
-            accepted_batches: *accepted_batches,
-            consume,
-            produce,
-            byproducts,
-            power_required: *power_required,
-            power_owner: power_owner_agent_id.as_deref(),
-            duration_ticks: *duration_ticks,
-            consume_ledger,
-            output_ledger,
-            bottleneck_tags,
-            market_quotes,
-            logistics_route_ids,
-            logistics_path_ids,
-            ready_at: *ready_at,
-        })
-    }
-
-    pub(crate) fn pending(self, owner: &str, emergency_binding: Option<String>) -> RecipeJobState {
-        RecipeJobState {
-            industrial_root_ref: None,
-            emergency_power_world_binding: emergency_binding,
-            committed_recipe_origin: self.committed_recipe_origin.clone(),
-            job_id: self.job_id,
-            requester_agent_id: self.requester.into(),
-            factory_id: self.factory_id.into(),
-            recipe_id: self.recipe_id.into(),
-            accepted_batches: self.accepted_batches,
-            consume: self.consume.clone(),
-            produce: self.produce.clone(),
-            byproducts: self.byproducts.clone(),
-            power_required: self.power_required,
-            power_owner_agent_id: Some(owner.into()),
-            duration_ticks: self.duration_ticks,
-            consume_ledger: self.consume_ledger.clone(),
-            output_ledger: self.output_ledger.clone(),
-            bottleneck_tags: self.bottleneck_tags.clone(),
-            logistics_route_ids: self.logistics_route_ids.clone(),
-            logistics_path_ids: self.logistics_path_ids.clone(),
-            ready_at: self.ready_at,
-        }
-    }
-}
+pub use oasis7_world_state_owned_graph::state::industry_transition::recipe_start::{
+    RecipeStart, RecipeStartJobPlan,
+};
 
 /// Replay reads that can change before the next event. Material balances are
 /// from the normalized World compatibility view for the World ledger.
@@ -143,6 +48,15 @@ pub struct RecipeStartPlan<'a, R> {
     pub active_jobs: u16,
     pub started_at: WorldTime,
     inputs: RecipeInputs<'a, R>,
+}
+
+impl<'a, R> RecipeStartJobPlan<'a> for RecipeStartPlan<'a, R> {
+    fn recipe_start_request(&self) -> RecipeStart<'a> {
+        self.request
+    }
+    fn recipe_start_payer(&self) -> &'a str {
+        self.payer
+    }
 }
 
 impl<R> RecipeStartPlan<'_, R> {

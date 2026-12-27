@@ -7210,6 +7210,7 @@ dependencies = [
  "oasis7_wasm_abi",
  "oasis7_world_state_control",
  "oasis7_world_state_effects",
+ "oasis7_world_state_owned_graph",
  "oasis7_world_state_records",
  "serde",
  "serde_cbor_2",
@@ -7255,6 +7256,24 @@ dependencies = [
  "serde_cbor_2",
  "serde_json",
  "sha2 0.11.0",
+]
+
+[[package]]
+name = "oasis7_world_state_owned_graph"
+version = "0.1.0"
+dependencies = [
+ "oasis7_agent_api",
+ "oasis7_client_api",
+ "oasis7_domain_types",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "oasis7_wasm_abi",
+ "oasis7_world_state_control",
+ "oasis7_world_state_effects",
+ "oasis7_world_state_records",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
 ]
 
 [[package]]

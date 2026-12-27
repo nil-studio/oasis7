@@ -124,22 +124,29 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     /// Fund the exact pending job graph selected by ordinary recipe replay.
     /// Market quotes update industry progress and are not part of this owner.
-    pub fn construct_tick_recipe_start_job<R>(
+    pub fn construct_tick_recipe_start_job<'p, P>(
         &mut self,
-        plan: &crate::state::industry_transition::recipe_start::RecipeStartPlan<'_, R>,
+        plan: &P,
         maximum: usize,
-    ) -> Result<oasis7_proto::memory_budget::ReservedValue<crate::state::RecipeJobState>> {
+    ) -> Result<oasis7_proto::memory_budget::ReservedValue<crate::state::RecipeJobState>>
+    where
+        P: crate::state::industry_transition::recipe_start::RecipeStartJobPlan<'p>,
+    {
         self.construct_bound_recipe_start_job(plan, None, maximum)
     }
-    pub fn construct_bound_recipe_start_job<R>(
+    pub fn construct_bound_recipe_start_job<'p, P>(
         &mut self,
-        plan: &crate::state::industry_transition::recipe_start::RecipeStartPlan<'_, R>,
+        plan: &P,
         binding: Option<&str>,
         maximum: usize,
-    ) -> Result<oasis7_proto::memory_budget::ReservedValue<crate::state::RecipeJobState>> {
+    ) -> Result<oasis7_proto::memory_budget::ReservedValue<crate::state::RecipeJobState>>
+    where
+        P: crate::state::industry_transition::recipe_start::RecipeStartJobPlan<'p>,
+    {
         self.run(|ctx| {
             ctx.qualify_owned_control_allocations()?;
-            let input = plan.request;
+            let input = plan.recipe_start_request();
+            let payer = plan.recipe_start_payer();
             let no_quotes = Vec::new();
             let parts = DomainEventParts::RecipeStarted {
                 emergency_power_obligation: input.emergency_power_obligation,
@@ -153,7 +160,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 produce: input.produce,
                 byproducts: input.byproducts,
                 power_required: input.power_required,
-                power_owner_agent_id: Some(plan.payer),
+                power_owner_agent_id: Some(payer),
                 duration_ticks: input.duration_ticks,
                 consume_ledger: input.consume_ledger,
                 output_ledger: input.output_ledger,
@@ -180,7 +187,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 add(dynamic, len)?,
             )?;
             let fee = reserve(ctx, bytes, maximum)?;
-            Ok(fee.retain(input.pending(plan.payer, binding.map(str::to_owned))))
+            Ok(fee.retain(input.pending(payer, binding.map(str::to_owned))))
         })
     }
 }
