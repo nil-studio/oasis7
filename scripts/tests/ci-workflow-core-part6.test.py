@@ -286,24 +286,34 @@ class WorkflowCorePart6(unittest.TestCase):
         if not image:
             self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', verifier)
             return
-        for name in ('formal-endpoint-build-trusted', 'formal-test-build-trusted'):
+        for name in ('formal-debug-build-trusted', 'formal-endpoint-build-trusted', 'formal-test-build-trusted'):
             self.assertTrue('container: *formal-trusted-container' in JOBS[name]
                             or 'container: &formal-trusted-container' in JOBS[name])
-            self.assertTrue('RUST_FORMAL_BUILD_IMAGE: *formal-trusted-image' in JOBS[name]
-                            or 'OASIS7_FORMAL_BUILD_IMAGE: *formal-trusted-image' in JOBS[name])
+            self.assertIn('OASIS7_FORMAL_BUILD_IMAGE: *formal-trusted-image', JOBS[name])
+            self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', JOBS[name])
+            if name != 'formal-test-build-trusted':
+                self.assertIn(
+                    'RUST_FORMAL_COMPILE_ABI: sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+                    JOBS[name],
+                )
         trusted = "needs.formal-test-build-trusted.result == 'success'"
         candidate = "needs.formal-test-build.result == 'success'"
         self.assertIn(f"      image: {image[1]}\n", verifier)
         self.assertIn(f"FORMAL_CANDIDATE_IMAGE: ${{{{ {candidate} && '{image[1]}' || '' }}}}", verifier)
-        formal_verifier_var = 'OASIS7_FORMAL_BUILD_IMAGE' if 'OASIS7_FORMAL_BUILD_IMAGE:' in verifier else 'RUST_FORMAL_BUILD_IMAGE'
-        self.assertIn(f"{formal_verifier_var}: ${{{{ {trusted} && '{image[1]}' || '' }}}}", verifier)
-        self.assertIn(f'{formal_verifier_var}=%s', verifier)
+        self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', verifier)
+        self.assertIn(f"OASIS7_FORMAL_BUILD_IMAGE: ${{{{ {trusted} && '{image[1]}' || '' }}}}", verifier)
+        self.assertIn('OASIS7_FORMAL_BUILD_IMAGE=%s', verifier)
         for name in ('formal-debug-build', 'formal-endpoint-build', 'formal-test-build'):
             job = JOBS[name]
-            self.assertNotIn('RUST_FORMAL_BUILD_IMAGE:', job.split('    steps:', 1)[0])
+            self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', job)
             self.assertNotIn('OASIS7_FORMAL_BUILD_IMAGE:', job.split('    steps:', 1)[0])
             self.assertNotIn('RUST_FORMAL_COMPILE_ABI:', job.split('    steps:', 1)[0])
-            self.assertTrue('RUST_FORMAL_BUILD_IMAGE=%s' in job or 'OASIS7_FORMAL_BUILD_IMAGE=%s' in job)
+            self.assertIn('OASIS7_FORMAL_BUILD_IMAGE=%s', job)
+            if name != 'formal-test-build':
+                self.assertIn(
+                    'RUST_FORMAL_COMPILE_ABI=sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+                    job,
+                )
             self.assertIn('FORMAL_CANDIDATE_IMAGE: *formal-candidate-image', job)
             self.assertIn('Verify the candidate Formal image and workspace', job)
             self.assertNotIn('actions: write', job)

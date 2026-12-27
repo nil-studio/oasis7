@@ -358,19 +358,18 @@ class PublishedBaseImageParityTests(unittest.TestCase):
             raise AssertionError(
                 f"unmapped image cache families: {sorted(set(image_families) ^ set(cls.FAMILY_IMAGE_TARGETS))}"
             )
+        if set(abi_decoupled_families) != set(cls.FAMILY_IMAGE_TARGETS):
+            raise AssertionError(
+                f"all image cache families must be ABI-decoupled: "
+                f"{sorted(set(abi_decoupled_families) ^ set(cls.FAMILY_IMAGE_TARGETS))}"
+            )
         for fam, ns in image_families.items():
             target = cls.FAMILY_IMAGE_TARGETS[fam]
             expected_abi_hex = published[target]["compile_abi_digest"].removeprefix("sha256:")
-            expected_digest_hex = published[target]["digest"].removeprefix("sha256:")
-            allowed_hexes = (
-                {expected_abi_hex}
-                if fam in abi_decoupled_families
-                else {expected_abi_hex, expected_digest_hex}
-            )
             actual_hex = digest_re.search(ns).group(1)
-            if actual_hex not in allowed_hexes:
+            if actual_hex != expected_abi_hex:
                 raise AssertionError(
-                    f"admission family {fam!r} namespace digest {actual_hex} not in {sorted(allowed_hexes)}"
+                    f"admission family {fam!r} namespace digest {actual_hex} != compile_abi_digest {expected_abi_hex}"
                 )
         return checked_pins
 

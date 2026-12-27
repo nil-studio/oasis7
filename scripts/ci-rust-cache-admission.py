@@ -67,29 +67,29 @@ def expected_compile_abi_digest(target: str) -> str:
 
 
 FAMILIES = {
-    'ordinary-image': ('ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616',
+    'ordinary-image': ('ci-ordinary-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
                        '.github/workflows/rust.yml', 'oasis7-test-build-trusted'),
-    'rust-image-native': ('ci-rust-build-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
+    'rust-image-native': ('ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
                           '.github/workflows/rust-cache.yml',
                           'rust-image-native-cache'),
-    'rust-image-components': ('ci-rust-build-components-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
+    'rust-image-components': ('ci-rust-build-components-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
                              '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
-    'rust-image-net': ('ci-rust-wasm-build-89efcdde2602461c01aa48a2b9043fe2caf42b8a4c8233beef8aaa4bd55ee1ae',
+    'rust-image-net': ('ci-rust-wasm-build-7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163',
                       '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
-    'rust-image-support': ('ci-rust-package-runtime-48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e',
+    'rust-image-support': ('ci-rust-package-runtime-e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa',
                            '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
-    'rust-image-viewer': ('ci-rust-viewer-ab5aea13d7826812d51effa260df85bffaae9c57643b128067167f991aa72f55',
+    'rust-image-viewer': ('ci-rust-viewer-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64',
                           '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
     'windows-qualification': ('ci-rust-windows-qualification-v1',
                               '.github/workflows/rust-cache.yml', 'windows-qualification-cache'),
     'shared-native': ('ci-shared-native-trusted-v4', '.github/workflows/rust-cache.yml', 'shared-native-cache'),
-    'full-regression': ('ci-rust-full-regression-7706cb5aa86ea8bba9b1753a33adcde4d1c0e66e53a07054971d3e7c113680dd-native-v1',
+    'full-regression': ('ci-rust-full-regression-7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163-native-v1',
                         '.github/workflows/rust-full.yml', 'full-regression'),
     'formal-debug': ('ci-formal-debug-deps-trusted-v1', '.github/workflows/rust.yml', 'formal-debug-build-trusted'),
     'formal-endpoint': ('ci-formal-endpoint-deps-trusted-v1', '.github/workflows/rust.yml', 'formal-endpoint-build-trusted'),
-    'formal-debug-image': ('ci-formal-debug-deps-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
+    'formal-debug-image': ('ci-formal-debug-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
                             '.github/workflows/rust.yml', 'formal-debug-build-trusted'),
-    'formal-endpoint-image': ('ci-formal-endpoint-deps-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
+    'formal-endpoint-image': ('ci-formal-endpoint-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
                             '.github/workflows/rust.yml', 'formal-endpoint-build-trusted'),
     'ecs': ('oasis7-ecs-native-linux-ecs-v2', '.github/workflows/ecs-packages.yml', 'native-trusted'),
     'ecs-image': ('oasis7-ecs-native-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
@@ -109,10 +109,8 @@ FAMILIES = {
     'testnet-linux-image': ('oasis7-package-native-linux-x64-packaging-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
                             '.github/workflows/testnet-packages.yml', 'package-native-trusted'),
 }
-# ABI-decoupled namespaces already active in Chore-owned workflows (#11170 PR 1/3).
-ABI_DECOUPLED_FAMILIES = frozenset((
-    'ecs-image', 'release-web-image', 'release-linux-image', 'hosted-login-release', 'testnet-linux-image',
-))
+# All 14 image-bound dependency cache families are strictly decoupled to compile_abi_digest (#11170).
+ABI_DECOUPLED_FAMILIES = frozenset(FAMILY_IMAGE_TARGETS)
 COMPONENT_IMAGE_FAMILIES = frozenset(('rust-image-components', 'rust-image-net', 'rust-image-support', 'rust-image-viewer'))
 PLATFORMS = {name: (('Linux', 'X64'),) for name in FAMILIES}
 PLATFORMS['windows-qualification'] = (('Windows', 'X64'),)
@@ -211,25 +209,13 @@ def trusted_writer(environment, api):
          if environment.get('GITHUB_WORKFLOW_REF') == f'{api.repository}/{wf}@refs/heads/main'),
         None,
     )
-    allowed_shared_keys = {namespace}
-    if family == 'formal-endpoint-image':
-        allowed_shared_keys.add(
-            'ci-formal-endpoint-deps-image-' + expected_compile_abi_digest('rust-build').removeprefix('sha256:')
-        )
-    elif family == 'full-regression':
-        allowed_shared_keys.add(
-            'ci-rust-full-regression-'
-            + expected_compile_abi_digest('rust-full-regression').removeprefix('sha256:')
-            + '-native-v1'
-        )
-    input_shared_key = environment.get('INPUT_SHARED-KEY')
     if (environment.get('GITHUB_ACTIONS') != 'true'
             or (environment.get('RUNNER_OS'), environment.get('RUNNER_ARCH')) not in PLATFORMS[family]
             or environment.get('GITHUB_REF') != maintenance.MAIN_REF
             or environment.get('GITHUB_REPOSITORY') != api.repository
             or environment.get('GITHUB_WORKFLOW_SHA') != sha
             or environment.get('GITHUB_JOB') != job or event not in events
-            or input_shared_key not in allowed_shared_keys
+            or environment.get('INPUT_SHARED-KEY') != namespace
             or matched_workflow is None
             or not re.fullmatch(r'[0-9a-f]{40}', sha) or not re.fullmatch(r'[1-9][0-9]*', run_id)):
         raise AdmissionError('dependency upload requires the current trusted main writer identity')
@@ -272,20 +258,11 @@ def trusted_writer(environment, api):
     if formal_image:
         expected_image = expected_published_image('rust-build')
         expected_abi = expected_compile_abi_digest('rust-build')
-        abi_decoupled_ok = (
-            environment.get('OASIS7_FORMAL_BUILD_IMAGE') == expected_image
-            and environment.get('RUST_FORMAL_COMPILE_ABI') == expected_abi
-            and 'RUST_FORMAL_BUILD_IMAGE' not in environment
-        )
-        legacy_pre_release_ok = (
-            input_shared_key == namespace
-            and environment.get('RUST_FORMAL_BUILD_IMAGE') == expected_image
-            and 'OASIS7_FORMAL_BUILD_IMAGE' not in environment
-            and 'RUST_FORMAL_COMPILE_ABI' not in environment
-        )
-        if ((not abi_decoupled_ok and not legacy_pre_release_ok)
+        if (environment.get('OASIS7_FORMAL_BUILD_IMAGE') != expected_image
+                or environment.get('RUST_FORMAL_COMPILE_ABI') != expected_abi
+                or 'RUST_FORMAL_BUILD_IMAGE' in environment
                 or environment.get('INPUT_CACHE-PROVIDER') != 'github'):
-            raise AdmissionError('Formal dependency upload requires its exact image and GitHub provider')
+            raise AdmissionError('Formal dependency upload requires its exact image, compile ABI, and GitHub provider')
     if family in ('release-linux-image', 'testnet-linux-image'):
         expected_image = expected_published_image('rust-build')
         expected_abi = expected_compile_abi_digest('rust-build')
@@ -348,16 +325,8 @@ def empty_report(environment):
 def full_entry(environment, api):
     config = json.loads(environment.get('STATE_RUST_CACHE_CONFIG', '{}'))
     key = config.get('cacheKey') if isinstance(config, dict) else None
-    allowed_full_ns = {
-        FAMILIES['full-regression'][0],
-        'ci-rust-full-regression-'
-        + expected_compile_abi_digest('rust-full-regression').removeprefix('sha256:')
-        + '-native-v1',
-    }
-    if not isinstance(key, str) or not any(
-        re.fullmatch(re.escape('v0-rust-' + ns + '-Linux-x64-') + r'[0-9a-f]{8}-[0-9a-f]{8}', key)
-        for ns in allowed_full_ns
-    ):
+    prefix = 'v0-rust-' + FAMILIES['full-regression'][0] + '-Linux-x64-'
+    if not isinstance(key, str) or not re.fullmatch(re.escape(prefix) + r'[0-9a-f]{8}-[0-9a-f]{8}', key):
         raise AdmissionError('missing exact Full dependency key')
     return next((row for row in api.list_caches() if row['ref'] == maintenance.MAIN_REF
                  and row['key'] == key and row['size_in_bytes'] > 0), None)

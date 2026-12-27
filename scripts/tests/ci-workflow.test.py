@@ -160,12 +160,9 @@ def rust_image_cache_namespace(name, job):
     assert image, f'Rust cache readers require the pinned {target} image'
     assert '          save-if: false\n' in job, 'Rust image consumers may only read cache'
     prefix = 'ci-rust-build-components-' if name in ('node', 'consensus', 'distfs') else f'ci-{target}-'
-    allowed_hexes = {image.group(1)} | ({_RUST_TARGET_COMPILE_ABIS[target]} if target in _RUST_TARGET_COMPILE_ABIS else set())
-    for h in allowed_hexes:
-        candidate_ns = prefix + h
-        if f'shared-key: {candidate_ns}\n' in job:
-            return candidate_ns
-    return prefix + image.group(1)
+    expected_ns = prefix + _RUST_TARGET_COMPILE_ABIS[target]
+    assert f'shared-key: {expected_ns}\n' in job, f'{name} must use ABI-decoupled shared-key {expected_ns}'
+    return expected_ns
 
 
 def selected_source_steps(name):

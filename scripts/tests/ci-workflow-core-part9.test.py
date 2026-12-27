@@ -484,12 +484,8 @@ class WorkflowCorePart9(unittest.TestCase):
         else:
             self.assertIn('Pull the fixed image for the canonical Provider', producer)
         full_abi = '7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163'
-        matched_full_hex = next(
-            (h for h in (pin, full_abi) if f'shared-key: ci-rust-full-regression-{h}-native-v1' in writer),
-            None,
-        )
-        self.assertIsNotNone(matched_full_hex)
-        self.assertIn(f'shared-key: ci-rust-full-regression-{matched_full_hex}-native-v1', candidate)
+        self.assertIn(f'shared-key: ci-rust-full-regression-{full_abi}-native-v1', writer)
+        self.assertIn(f'shared-key: ci-rust-full-regression-{full_abi}-native-v1', candidate)
         self.assertIn('save-if: false', candidate)
         self.assertIn('shard:\n          - core\n          - support\n          - wasmtime', writer)
         self.assertIn('fail-fast: false', writer)

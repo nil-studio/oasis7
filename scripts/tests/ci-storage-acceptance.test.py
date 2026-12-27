@@ -528,13 +528,22 @@ class Contracts(unittest.TestCase):
         self.assertNotIn('checks: write', build_job)
 
     def test_build_components_reads_warmed_shared_image_cache_namespace(self):
+        import importlib.util
+
+        img_spec = importlib.util.spec_from_file_location(
+            'ci_release_web_image', HERE.parent / 'scripts/ci-release-web-image.py'
+        )
+        img_mod = importlib.util.module_from_spec(img_spec)
+        img_spec.loader.exec_module(img_mod)
+        rust_build_abi_hex = img_mod.PUBLISHED_CI_BASE_IMAGES['rust-build']['compile_abi_digest'].removeprefix('sha256:')
+
         workflow = (HERE.parent / '.github/workflows/storage-acceptance.yml').read_text()
         digest = re.search(
             r'STORAGE_BUILD_IMAGE:\s*&storage-build-image\s+ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})',
             workflow,
         )
         self.assertIsNotNone(digest)
-        namespace = 'ci-rust-build-components-' + digest.group(1)
+        namespace = 'ci-rust-build-components-' + rust_build_abi_hex
         build_job = re.search(
             r'^  build-components:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)',
             workflow.split('\njobs:\n', 1)[1],
