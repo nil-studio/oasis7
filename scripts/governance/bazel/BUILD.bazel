@@ -39,3 +39,5 @@ chmod +x $@""",
     executable = True,
     visibility = ["//visibility:public"],
 )
+
+exports_files(["libsqlite3-sys.patch"])

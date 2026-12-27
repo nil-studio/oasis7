@@ -273,7 +273,7 @@ def prepare(root, out, *, hosted=False, optimization="speed"):
     out.mkdir(parents=True, exist_ok=True)
     for name in ("Cargo.toml", "Cargo.lock"):
         link(root / name, out / name)
-    for name in (".bazelversion", "BUILD.bazel", "MODULE.bazel", "MODULE.bazel.lock", "ecs.bzl"):
+    for name in (".bazelversion", "BUILD.bazel", "MODULE.bazel", "MODULE.bazel.lock", "ecs.bzl", "libsqlite3-sys.patch"):
         shutil.copyfile(HERE / name, out / name)
     (out / "config").mkdir(exist_ok=True)
     link(root / "config/chain-pos-defaults.env", out / "config/chain-pos-defaults.env")
