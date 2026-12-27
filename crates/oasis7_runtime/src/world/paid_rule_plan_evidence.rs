@@ -159,6 +159,8 @@ where
     direct_charge: bool,
     #[cfg(any(test, feature = "test-support"))]
     paired_reserve: Option<bool>,
+    #[cfg(any(test, feature = "test-support"))]
+    fixed_run: bool,
 }
 
 impl<'a, 'io, 'parent, 'ctx, R, W, C> IndexedControlFloorBacking<'a, 'io, 'parent, 'ctx, R, W, C>
@@ -185,6 +187,8 @@ where
             direct_charge: host::direct_charge(),
             #[cfg(any(test, feature = "test-support"))]
             paired_reserve: host::reserve_arm(),
+            #[cfg(any(test, feature = "test-support"))]
+            fixed_run: host::fixed_run(),
         }
     }
 
@@ -296,6 +300,24 @@ where
         let count = run.debit_count();
         // Request sampling pins grouped floor reuse without pool hints.
         let capture = run.request_sampling();
+        // Keep the optional pool hint and dispatch machinery out of the
+        // concrete replay. The control page still owns every cancellation
+        // poll, floor check, debit, admission and guard release.
+        if self.fixed_run {
+            let traced = capture.expect("fixed run requires request sampling");
+            let floor = self.work_floor();
+            return self.control.with_io(|_, _, _, ctx| {
+                let mut charge = ctx.protected_work_run(floor);
+                host::record_fixed_run(traced, count);
+                run.replay(
+                    #[inline(always)]
+                    |v, b| {
+                        self.ensure_healthy()?;
+                        charge(v, b).inspect_err(|_| self.poisoned = true)
+                    },
+                )
+            });
+        }
         let reuse = capture.is_some() || host::reuse_debit_floor(count);
         // The codec cancellation predicate only reads stop flags. The page
         // still polls its own callback inside each guarded debit as before.

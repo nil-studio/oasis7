@@ -108,6 +108,7 @@ thread_local! {
     // Traced groups, counter mismatches and untraced coverage.
     static POOL_HINT: Cell<Option<(u64, u64, bool)>> = const { Cell::new(None) };
     // None outside the probe. Record the two observed capture states once.
+    static FIXED_RUN: Cell<Option<(u64, bool)>> = const { Cell::new(None) };
     static REQUEST_SAMPLING: Cell<bool> = const { Cell::new(false) };
     static RUN_SAMPLING: Cell<Option<(bool, bool)>> = const { Cell::new(None) };
     static DEBIT_RUN: Cell<Option<bool>> = const { Cell::new(None) };
@@ -152,8 +153,15 @@ pub fn configure_sizing() -> SizingArm {
     }
     if let Some(arm) = std::env::var_os("OASIS7_BENCH_DEBIT_RUN") {
         assert!(grouped_sizing());
-        let mode = if arm == "run-sampling" || arm == "pool-hint" || arm == "request-sampling" {
-            REQUEST_SAMPLING.set(arm == "request-sampling");
+        let mode = if arm == "run-sampling"
+            || arm == "pool-hint"
+            || arm == "request-sampling"
+            || arm == "fixed-run"
+        {
+            REQUEST_SAMPLING.set(arm == "request-sampling" || arm == "fixed-run");
+            if arm == "fixed-run" {
+                assert!(FIXED_RUN.replace(Some((0, false))).is_none());
+            }
             if arm == "pool-hint" {
                 assert!(POOL_HINT.replace(Some((0, 0, false))).is_none());
             }
@@ -247,6 +255,22 @@ pub fn request_sampling() -> Option<bool> {
     REQUEST_SAMPLING.get().then(sample_debit_run)
 }
 
+pub fn fixed_run() -> bool {
+    FIXED_RUN.get().is_some()
+}
+
+// Witness entry to the specialized path. Only traced groups are counted.
+#[inline]
+pub fn record_fixed_run(traced: bool, count: usize) {
+    let (groups, plain) = FIXED_RUN.get().expect("fixed run arm");
+    if traced {
+        FIXED_RUN.set(Some((groups + 1, plain)));
+        record_grouped_run(count, true);
+    } else if !plain {
+        FIXED_RUN.set(Some((groups, true)));
+    }
+}
+
 pub fn record_grouped_run(debits: usize, reused: bool) {
     record_run(true, debits, reused);
 }
@@ -294,6 +318,9 @@ impl Drop for SizingArm {
         FLOOR_MODE.set(None);
         if let Some((groups, changes, plain)) = POOL_HINT.take() {
             eprintln!("pool-hint groups={groups} changes={changes} plain={plain}");
+        }
+        if let Some((groups, plain)) = FIXED_RUN.take() {
+            eprintln!("fixed-run groups={groups} plain={plain}");
         }
         if let Some((traced, plain)) = RUN_SAMPLING.take() {
             let mode = if REQUEST_SAMPLING.take() {
@@ -628,6 +655,26 @@ pub fn sample_work(adapter: Option<bool>) -> Option<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_run_records_only_executed_groups_and_resets() {
+        assert!(!fixed_run());
+        let arm = SizingArm(PhantomData);
+        FIXED_RUN.set(Some((0, false)));
+        assert!(fixed_run());
+        record_fixed_run(false, 2);
+        record_fixed_run(false, 8);
+        assert_eq!(FIXED_RUN.get(), Some((0, true)));
+        let capture = Capture::begin();
+        batch(1, 2, 32);
+        record_fixed_run(true, 3);
+        record_fixed_run(true, 4);
+        record_fixed_run(true, 2);
+        assert_eq!(capture.finish().work_runs, 3);
+        assert_eq!(FIXED_RUN.get(), Some((3, true)));
+        drop(arm);
+        assert!(!fixed_run());
+    }
 
     #[test]
     fn request_sampling_follows_capture_and_keeps_the_frame_alive() {
