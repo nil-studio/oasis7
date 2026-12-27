@@ -33,27 +33,9 @@ pub fn world_phase4_frontier_survey_rule_mode(state: &WorldState) -> Phase4DuoRd
         .unwrap_or_default()
 }
 
-/// Lifecycle state of a `PioneerWindowV1`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum PioneerWindowLifecycleV1 {
-    Active,
-    Consumed {
-        consumed_at_tick: u64,
-        consumed_by_owner_id: String,
-        executed_step: PioneerAllowedStepV1,
-    },
-    ExpiredToPublicBaseline {
-        expired_at_tick: u64,
-    },
-}
-
-/// Stored pioneer window record pairing the frozen contract struct with lifecycle disposition.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PioneerWindowRecordV1 {
-    pub window: PioneerWindowV1,
-    pub lifecycle: PioneerWindowLifecycleV1,
-}
+pub use oasis7_agent_api::phase4_duo_rd_and_frontier::{
+    PioneerWindowLifecycleV1, PioneerWindowRecordV1,
+};
 
 /// Input parameters for first `SensorPack` deep survey settlement on an admitted frontier chunk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

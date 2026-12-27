@@ -559,6 +559,28 @@ pub struct PioneerWindowV1 {
     pub transfer_remaining: u8,
 }
 
+/// Lifecycle state of a `PioneerWindowV1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum PioneerWindowLifecycleV1 {
+    Active,
+    Consumed {
+        consumed_at_tick: u64,
+        consumed_by_owner_id: String,
+        executed_step: PioneerAllowedStepV1,
+    },
+    ExpiredToPublicBaseline {
+        expired_at_tick: u64,
+    },
+}
+
+/// Stored pioneer window record pairing the frozen contract struct with lifecycle disposition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PioneerWindowRecordV1 {
+    pub window: PioneerWindowV1,
+    pub lifecycle: PioneerWindowLifecycleV1,
+}
+
 /// Coarse three-band replenishment budget waterline signed by an authoritative service snapshot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

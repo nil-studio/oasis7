@@ -284,16 +284,9 @@ pub fn compute_replenish_band_authority_digest_v1(
     authority_domain_secret: &[u8],
     claims: &ReplenishBandClaimsV1,
 ) -> String {
-    let payload = serde_json::to_vec(claims).unwrap_or_default();
-    let domain_digest = oasis7_agent_api::h_v1(authority_domain_secret);
-    let combined = [
-        domain_digest.as_slice(),
-        b":oasis7.replenish_band.v1:",
-        payload.as_slice(),
-    ]
-    .concat();
-    let tag = oasis7_agent_api::h_v1(&combined);
-    tag.iter().map(|b| format!("{b:02x}")).collect()
+    let secret_tag =
+        oasis7_agent_api::h_v1("oasis7.replenish_band.secret.v1", &authority_domain_secret);
+    oasis7_agent_api::h_v1("oasis7.replenish_band.claims.v1", &(secret_tag, claims)).0
 }
 
 /// Verifies a `SignedReplenishBandEnvelopeV1`, failing closed to `Unavailable` whenever missing,

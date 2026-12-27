@@ -1,9 +1,8 @@
 use oasis7_agent_api::phase4_duo_rd_and_frontier::{
     AuthoritativeReplenishBandV1, BeltAnomalyKindV1, ChunkCoord3iV1, PioneerAllowedStepV1,
-    PublicSafetyHazardTierV1, ReplenishBudgetWaterlineV1, SurveyFieldNoteAudienceV1,
-    derive_belt_survey_site_v1,
+    PioneerWindowLifecycleV1, PioneerWindowRecordV1, PioneerWindowV1, PublicSafetyHazardTierV1,
+    ReplenishBudgetWaterlineV1, SurveyFieldNoteAudienceV1, derive_belt_survey_site_v1,
 };
-use oasis7_world_state::frontier_survey_ledger::{FrontierSurveyLedgerV1, SettleDeepSurveyInputV1};
 
 use super::{
     FRONTIER_SURVEY_FORBIDDEN_PUBLIC_KEYS, ReplenishBandClaimsV1, SignedReplenishBandEnvelopeV1,
@@ -54,34 +53,29 @@ fn pre_survey_projection_masks_hidden_tiers_while_disclosing_radiation_safety_fl
 
 #[test]
 fn survey_field_note_enforces_audience_redaction_slot_binding_and_bans_novel_fiction() {
-    let mut ledger = FrontierSurveyLedgerV1::new_active(515, 1);
-    let anchor = ChunkCoord3iV1::new(0, 0, 0);
     let frontier = ChunkCoord3iV1::new(0, 1, 0);
-    ledger.active_core_chunks.insert(anchor);
-    ledger
-        .admit_adjacent_frontier_chunk_v1(frontier, anchor, true)
-        .expect("admit frontier");
-    ledger
-        .settle_deep_survey_and_issue_pioneer_window_v1(SettleDeepSurveyInputV1 {
-            request_id: "srv-note-1".to_string(),
+    let mut site = derive_belt_survey_site_v1(515, frontier, 1);
+    site.deep_survey_settled = true;
+    let win_rec = PioneerWindowRecordV1 {
+        window: PioneerWindowV1 {
+            site_id: site.site_id.clone(),
             chunk_coord: frontier,
-            explorer_owner_id: "owner-scout".to_string(),
-            has_valid_sensor_pack: true,
+            anomaly_kind: site.hidden_anomaly_kind,
+            holder_owner_id: "owner-scout".to_string(),
             allowed_step: PioneerAllowedStepV1::DuoRdSampleLock,
-            settled_at_tick: 1_900,
-            window_duration_ticks: 176,
-        })
-        .expect("settle at tick 1900 -> expires at Tick 2076");
-
-    let site = ledger.frontier_site(frontier).expect("site");
-    let win_rec = ledger.pioneer_window(frontier);
+            issued_at_tick: 1_900,
+            expires_at_tick: 2_076,
+            transfer_remaining: 1,
+        },
+        lifecycle: PioneerWindowLifecycleV1::Active,
+    };
     let ctx = SurveyFieldNoteContextV1 {
         current_tick: 1_950,
         recorded_storm_count: 3,
         settled_depot_plaque_count: 2,
     };
 
-    let holder_note = project_survey_field_note_v1(site, win_rec, Some("owner-scout"), ctx);
+    let holder_note = project_survey_field_note_v1(&site, Some(&win_rec), Some("owner-scout"), ctx);
     assert_eq!(
         holder_note.audience,
         SurveyFieldNoteAudienceV1::PioneerWindowHolderPrivate
@@ -93,7 +87,8 @@ fn survey_field_note_enforces_audience_redaction_slot_binding_and_bans_novel_fic
     validate_survey_field_note_fact_only_v1(&holder_note)
         .expect("legitimate Tick 2076 must pass non-fiction check");
 
-    let stranger_note = project_survey_field_note_v1(site, win_rec, Some("owner-rival"), ctx);
+    let stranger_note =
+        project_survey_field_note_v1(&site, Some(&win_rec), Some("owner-rival"), ctx);
     assert_eq!(
         stranger_note.audience,
         SurveyFieldNoteAudienceV1::PublicSafetyBaselineOnly
@@ -109,8 +104,8 @@ fn survey_field_note_enforces_audience_redaction_slot_binding_and_bans_novel_fic
     }
 
     let post_expiry_note = project_survey_field_note_v1(
-        site,
-        win_rec,
+        &site,
+        Some(&win_rec),
         None,
         SurveyFieldNoteContextV1 {
             current_tick: 2_080,
