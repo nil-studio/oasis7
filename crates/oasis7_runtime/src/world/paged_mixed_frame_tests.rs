@@ -672,7 +672,8 @@ mod linux_raw {
                 b"mixed-real-worker-prefix",
             ));
             let mut cold = owner(hot.clone(), &p);
-            let mut oracle = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
+            let mut oracle =
+                WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
             let state_key = unique_active_state_key(&hot, &grant.scope.module_id).to_owned();
             let expected1 = hot_command(&mut hot, &grant, &catalog1, &response1, &mut oracle, None);
             assert_eq!(hot.state.module_states[&state_key], marker);
