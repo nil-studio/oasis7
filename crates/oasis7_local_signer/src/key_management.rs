@@ -383,7 +383,30 @@ impl AdminStore {
         if !matches!(old_info.state.as_str(), "active" | "inactive") {
             return Err(SignerError::AuthorizationDenied);
         }
-        // Fail closed first. New keys are never silently substituted into policy or existing grants.
+        self.validate_signer_id(new)?;
+        if new == old {
+            return Err(SignerError::IdConflict);
+        }
+        if old_info.name.is_empty()
+            || old_info.name.len() > 128
+            || !supported_purpose(&old_info.purpose)
+        {
+            return Err(invalid("invalid managed key metadata"));
+        }
+        {
+            let _lock = self.acquire_lock()?;
+            if self
+                .read_maintenance()?
+                .is_some_and(|r| r.phase != "committed")
+            {
+                return Err(SignerError::RecoveryRequired);
+            }
+            reject_catalog_id(self, new)?;
+            if fs::symlink_metadata(self.root.join("keys").join(new)).is_ok() {
+                return Err(SignerError::IdConflict);
+            }
+        }
+        // Fail closed first once target validation succeeds. New keys are never silently substituted into policy or existing grants.
         self.key_set_state(old, "inactive")?;
         let result =
             self.key_create_managed(new, &old_info.purpose, &old_info.name, old_info.exportable)?;
@@ -392,7 +415,7 @@ impl AdminStore {
         c.keys
             .iter_mut()
             .find(|k| k.signer_id == new)
-            .unwrap()
+            .ok_or(SignerError::RecoveryRequired)?
             .rotated_from = Some(old.into());
         self.save_catalog(c, "key-rotate", new)?;
         Ok(KeyInfo {
@@ -648,6 +671,10 @@ impl AdminStore {
             return Err(SignerError::RecoveryRequired);
         };
         reject_catalog_id(self, id)?;
+        let dir = self.root.join("keys").join(id);
+        if fs::symlink_metadata(&dir).is_ok() {
+            return Err(SignerError::IdConflict);
+        }
         for key in fs::read_dir(self.root.join("keys"))? {
             let key = key?;
             let path = key.path();
@@ -662,10 +689,6 @@ impl AdminStore {
             .iter()
             .any(|k| k.public_key_hex == hex::encode(public))
         {
-            return Err(SignerError::IdConflict);
-        }
-        let dir = self.root.join("keys").join(id);
-        if dir.exists() {
             return Err(SignerError::IdConflict);
         }
         // Publish inactive catalog first: interruption cannot expose an uncatalogued imported key to signing.

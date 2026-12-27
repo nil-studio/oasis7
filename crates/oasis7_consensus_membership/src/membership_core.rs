@@ -727,7 +727,7 @@ pub trait MembershipAuditStore {
 
 #[derive(Debug, Clone, Default)]
 pub struct InMemoryMembershipAuditStore {
-    records: Arc<Mutex<Vec<MembershipSnapshotAuditRecord>>>,
+    pub(crate) records: Arc<Mutex<Vec<MembershipSnapshotAuditRecord>>>,
 }
 
 impl InMemoryMembershipAuditStore {
@@ -738,13 +738,25 @@ impl InMemoryMembershipAuditStore {
 
 impl MembershipAuditStore for InMemoryMembershipAuditStore {
     fn append(&self, record: &MembershipSnapshotAuditRecord) -> Result<(), WorldError> {
-        let mut records = self.records.lock().expect("lock membership audit records");
+        let mut records = match self.records.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                self.records.clear_poison();
+                poisoned.into_inner()
+            }
+        };
         records.push(record.clone());
         Ok(())
     }
 
     fn list(&self, world_id: &str) -> Result<Vec<MembershipSnapshotAuditRecord>, WorldError> {
-        let records = self.records.lock().expect("lock membership audit records");
+        let records = match self.records.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                self.records.clear_poison();
+                poisoned.into_inner()
+            }
+        };
         Ok(records
             .iter()
             .filter(|record| record.world_id == world_id)

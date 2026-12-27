@@ -17,13 +17,26 @@ static TRACE_SESSION_ID: OnceLock<String> = OnceLock::new();
 pub const TRACE_SESSION_ID_ENV: &str = "OASIS7_TRACE_SESSION_ID";
 
 #[cfg(not(target_arch = "wasm32"))]
+fn build_default_env_filter(service_name: &str) -> EnvFilter {
+    let trimmed = service_name.trim();
+    if trimmed.is_empty()
+        || trimmed.contains([',', '=', '[', ']'])
+        || trimmed.chars().any(char::is_whitespace)
+    {
+        return EnvFilter::new("oasis7=info,warn");
+    }
+    EnvFilter::try_new(format!("{trimmed}=info,oasis7=info,warn"))
+        .unwrap_or_else(|_| EnvFilter::new("oasis7=info,warn"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn init_tracing(service_name: &str) {
     TRACING_INIT.call_once(|| {
         if tracing::dispatcher::has_been_set() {
             return;
         }
         let filter = EnvFilter::try_from_default_env()
-            .unwrap_or_else(|_| EnvFilter::new(format!("{service_name}=info,oasis7=info,warn")));
+            .unwrap_or_else(|_| build_default_env_filter(service_name));
         let _ = tracing_subscriber::fmt()
             .with_env_filter(filter)
             .with_writer(std::io::stderr)
@@ -70,7 +83,9 @@ pub fn resolve_trace_session_id(process_label: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{emit_stderr_or_event, init_tracing, resolve_trace_session_id};
+    use super::{
+        build_default_env_filter, emit_stderr_or_event, init_tracing, resolve_trace_session_id,
+    };
     use tracing::Level;
 
     #[test]
@@ -101,5 +116,20 @@ mod tests {
         let second = resolve_trace_session_id("oasis7_test");
         assert_eq!(first, second);
         assert!(!first.trim().is_empty());
+    }
+
+    #[test]
+    fn build_default_env_filter_falls_back_safely_on_malformed_service_names() {
+        let valid = build_default_env_filter("oasis7_node");
+        assert_eq!(valid.to_string(), "oasis7_node=info,oasis7=info,warn");
+
+        for malformed in ["", "   ", "bad service", "bad[span", "bad=debug", "a,b"] {
+            let fallback = build_default_env_filter(malformed);
+            assert_eq!(
+                fallback.to_string(),
+                "oasis7=info,warn",
+                "expected safe fallback filter for {malformed:?}"
+            );
+        }
     }
 }
