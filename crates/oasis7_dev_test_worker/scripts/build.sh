@@ -7,3 +7,4 @@ trap 'rmdir .build-lock' EXIT
 env -u RUSTC_WRAPPER CARGO_INCREMENTAL=0 worker-build --release --no-opt -- --locked
 cp platform/entry.mjs build/entry.mjs
 cp platform/environment_target.mjs build/environment_target.mjs
+cp platform/account_gateway.mjs build/account_gateway.mjs

@@ -20,19 +20,12 @@ const requestDomain = 'oasis7.accounts.directory.read.v1';
 const replyDomain = 'oasis7.accounts.directory.result.v1';
 const fingerprint = key => createHash('sha256').update(Buffer.from(key,'hex')).digest('hex');
 
-// Test-only caller of the internal DO and named services. Never packaged for deployment.
+// The negative-test RPC caller is separate from the actual gateway module.
 const harness = `
-export {DevTestAccounts} from './index.js';
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === '/test-rpc') {
-      const result = await env.ACCOUNT_ENV_PREVIEW.readDirectory(await request.text());
-      return result ? new Response(result) : new Response('',{status:503});
-    }
-    url.pathname = '/_private/gateway' + url.pathname;
-    const ns = env.DEV_TEST_ACCOUNTS;
-    return ns.get(ns.idFromName('account-gateway-v1')).fetch(new Request(url,request));
+    const result = await env.ACCOUNT_ENV_PREVIEW.readDirectory(await request.text());
+    return result ? new Response(result) : new Response('',{status:503});
   }
 };`;
 
@@ -74,12 +67,73 @@ function fixture(site, secret, alias, expiry) {
   }};
 }
 
+// Chrome drives the built gateway. Only the Access edge is simulated here.
+// Route every browser request locally, including favicon and error requests.
+async function browserCheck(mf,alex,sam,b1,prod) {
+  const {loadPlaywright,browserExecutablePath,fullBrowserLaunchOptions} =
+    await import('../../../scripts/playwright-module-loader.mjs');
+  const {chromium} = loadPlaywright(import.meta.url);
+  const browser = await chromium.launch({
+    ...fullBrowserLaunchOptions(browserExecutablePath()),
+    ignoreDefaultArgs:['--disable-back-forward-cache'],
+  });
+  try {
+    const context = await browser.newContext({locale:'zh-CN',serviceWorkers:'block'});
+    let identity = alex;
+    const visits = [];
+    await context.route('**/*',async route=>{
+      const req = route.request();
+      const url = new URL(req.url());
+      if (req.method() !== 'GET' || url.origin !== gateway || !req.isNavigationRequest())
+        return route.abort();
+      const headers = await req.allHeaders();
+      headers['cf-access-jwt-assertion'] = identity;
+      const res = await mf.dispatchFetch(req.url(),{headers});
+      visits.push([url.pathname,res.status]);
+      const out = Object.fromEntries(res.headers);
+      delete out['content-length'];
+      await route.fulfill({status:res.status,headers:out,body:await res.text()});
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const link = (tab,path) => tab.locator('a[href="'+path+'"]');
+    await page.goto(gateway+index);
+    await link(page,b1).click();
+    await page.getByText('Preview account',{exact:true}).waitFor();
+    const other = await context.newPage();
+    await other.goto(gateway+prod);
+    await other.getByText('Online account',{exact:true}).waitFor();
+    assert.doesNotMatch(await page.innerText('body'),/Online account/);
+    await link(page,index).click();
+    await link(page,prod).click();
+    await page.getByText('正式环境',{exact:true}).waitFor();
+    await page.reload();
+    assert.match(await page.innerText('body'),/Online account/);
+    await link(page,index).click();
+    // The previous detail must not survive loss of the original identity.
+    identity = sam;
+    const before = visits.length;
+    await page.goBack();
+    await page.getByText('not found',{exact:true}).waitFor();
+    assert.ok(visits.slice(before).some(([route,status])=>route===prod && status===404));
+    assert.doesNotMatch(await page.innerText('body'),/Online account/);
+    await other.reload();
+    assert.doesNotMatch(await other.innerText('body'),/Online account/);
+    await page.goto(gateway+index);
+    assert.equal(await link(page,prod).count(),0);
+    assert.equal(await link(page,b1).count(),1);
+    console.log('Chrome gateway navigation, history and independent tabs passed');
+  } finally {
+    await browser.close();
+  }
+}
+
 test('private account reads isolate two sites and reject stale, misrouted and replayed data',
   {timeout:110000}, async t => {
   const kp = await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
   const {x,y} = await crypto.subtle.exportKey('jwk',kp.publicKey);
   const trust = {access_issuer:issuer,access_audience:audience,
-    principals:['alex','sam'].map(subject=>({subject,role:'admin'})),
+    principals:['alex','sam','empty'].map(subject=>({subject,role:'admin'})),
     public_jwks:[{kty:'EC',kid:'admin',alg:'ES256',crv:'P-256',x,y}]};
   async function jwt(sub, aud = audience) {
     const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -108,11 +162,16 @@ test('private account reads isolate two sites and reject stale, misrouted and re
       ACCOUNT_GATEWAY_CATALOG:JSON.stringify(catalog),ACCOUNT_GATEWAY_TRUST:JSON.stringify(trust),
       ACCOUNT_GATEWAY_REVISION:String(catalog.revision),
       ACCOUNT_ENV_PREVIEW_KEY:key,ACCOUNT_ENV_ONLINE_KEY:online.secret,
-    },[{type:'ESModule',path:resolve(root,'build','test-harness.mjs'),contents:harness}],{
+    },[{type:'ESModule',path:resolve(root,'build','account_gateway.mjs')}],{
       ...(destination ? {ACCOUNT_ENV_PREVIEW:{name:destination,entrypoint:'AccountDirectory'}} : {}),
       ACCOUNT_ENV_ONLINE:{name:online.id,entrypoint:'AccountDirectory'},
     });
-    const workers = [gatewayWorker,preview.build(),online.build()];
+    const caller = {
+      name:'test-caller',modulesRoot:root,compatibilityDate:'2026-10-25',
+      modules:[{type:'ESModule',path:resolve(root,'build','test-caller.mjs'),contents:harness}],
+      serviceBindings:{ACCOUNT_ENV_PREVIEW:{name:preview.id,entrypoint:'AccountDirectory'}},
+    };
+    const workers = [gatewayWorker,preview.build(),online.build(),caller];
     if (staleReply) {
       workers.push({name:'delayed',compatibilityDate:'2026-10-25',modulesRoot:root,
         bindings:{STALE_REPLY:staleReply},modules:[{
@@ -136,6 +195,11 @@ test('private account reads isolate two sites and reject stale, misrouted and re
     const html=await response.text();
     assert.equal(response.status,status,route+' '+html.slice(0,50));
     assert.equal(response.headers.get('cache-control'),'no-store');
+    if (status === 200) {
+      const nonce = html.match(/<script nonce="([a-f0-9-]+)">/)?.[1];
+      assert.ok(nonce && response.headers.get('content-security-policy').includes("'nonce-"+nonce+"'"));
+      assert.doesNotMatch(html, /<form|<input/);
+    }
     for (const str of ['LOCAL_CANARY',token,alex,'ACCOUNT_ENV_',preview.secret,online.secret])
       assert.ok(!html.includes(str));
     return html;
@@ -154,7 +218,22 @@ test('private account reads isolate two sites and reject stale, misrouted and re
     assert.match(await result.text(),/account_service_call/);
   }
   await deploy();
+  for (const route of ['/','/_private/gateway'+index,'/_private/account-directory','/test-rpc',
+    '/mcp','/accounts/mcp',index+'/export',index+'/environments',index+'?site=production',
+    path('production')+'/receipts/123',path('b1'),path('%70roduction')]) {
+    await get(route,404);
+  }
+  for (const method of ['POST','PUT','DELETE','OPTIONS','HEAD']) {
+    const res = await mf.dispatchFetch(gateway+index,{method,headers:{'Cf-Access-Jwt-Assertion':alex}});
+    assert.equal(res.status,404);
+  }
   await get(index,401,'');
+  await get(index,401,'',{'Cf-Access-Authenticated-User-Email':'alex@example.test'});
+  await get(index,403,alex,{'Sec-Fetch-Site':'cross-site'});
+  await get(index,403,alex,{Origin:'https://other.example.test'});
+  const empty = await get(index,200,await jwt('empty'));
+  assert.match(empty,/No accessible environments/);
+  assert.doesNotMatch(empty,/technical-preview-b1|production/);
   await get(index,401,await jwt('alex','site-app'));
   await get(index,401,alex,{Authorization:'Bearer '+token});
   assert.match(await get(index),/production/);
@@ -165,6 +244,9 @@ test('private account reads isolate two sites and reject stale, misrouted and re
   await get(b1,503); // No ledger. A read must not create one.
   await initialize(preview);
   await initialize(online);
+  if (process.env.OASIS7_ACCOUNT_BROWSER_TEST === '1') {
+    await browserCheck(mf,alex,sam,b1,prod);
+  }
   for (const route of [b1,prod,b1]){
     const html=await get(route);
     assert.match(html,route===b1?/Preview account/:/Online account/);
@@ -179,7 +261,8 @@ test('private account reads isolate two sites and reject stale, misrouted and re
   }};
   const sign = scope => signDirectory(preview.secret,requestDomain,JSON.stringify({gateway,scope}));
   const direct = async (wire,status=503)=>{
-    const res=await mf.dispatchFetch(gateway+'/test-rpc',{method:'POST',body:wire});
+    const caller=await mf.getWorker('test-caller');
+    const res=await caller.fetch('https://caller.example.test/',{method:'POST',body:wire});
     assert.equal(res.status,status);return res.text();
   };
   for (const change of [{revision:2},{environment:online.id},{subject:'sam'},{lifecycle_version:1},

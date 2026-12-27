@@ -95,7 +95,7 @@ impl DirectorySnapshot {
         self.policy_generation
     }
 
-    // dark: #11149 Reject a misrouted directory before rendering any row.
+    // Reject a misrouted directory before rendering any row.
     pub(super) fn belongs_to(&self, environment: &str) -> bool {
         self.accounts
             .iter()
