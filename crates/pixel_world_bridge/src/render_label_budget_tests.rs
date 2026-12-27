@@ -504,4 +504,28 @@ fn legend_filter_and_density_mode_filter_labels_and_restore_spotlight_alpha() {
             .abs()
             < 1e-4
     );
+
+    // 4. Rich density mode must never bypass DisplayProfile::labels() hard ceiling (100 Legacy / 200 WorldView).
+    for index in 0..220 {
+        let id = format!("rich-cap-agent-{index:03}");
+        app.world_mut().spawn((
+            Text2d::new(id.clone()),
+            agent_labels::PixelWorldAgentLabel { id },
+        ));
+    }
+    {
+        let mut runtime = app.world_mut().resource_mut::<BevyRuntimeState>();
+        let rs = runtime.render_state.as_mut().unwrap();
+        rs.display_profile = display_profile::DisplayProfile::WorldView;
+        rs.presentation.density_mode = Some("rich".into());
+    }
+    app.update();
+    assert_eq!(visible_texts(&mut app).len(), 200);
+    {
+        let mut runtime = app.world_mut().resource_mut::<BevyRuntimeState>();
+        runtime.render_state.as_mut().unwrap().display_profile =
+            display_profile::DisplayProfile::Legacy;
+    }
+    app.update();
+    assert_eq!(visible_texts(&mut app).len(), 100);
 }

@@ -151,9 +151,10 @@ pub(crate) fn enforce_label_budget(
     let density_mode = state
         .and_then(|s| s.presentation.density_mode.as_deref())
         .map(str::trim);
+    // DisplayProfile::labels() (100 Legacy / 200 WorldView) is a hard ABI/render ceiling;
+    // "rich" lowers producer zoom gating (e.g. Tactical-tier agent labels) while staying capped at base_budget.
     let max_visible_labels = match density_mode {
         Some("clean") => (base_budget / 5).max(8),
-        Some("rich") => base_budget.saturating_mul(2),
         _ => base_budget,
     };
     let active_filter = state
