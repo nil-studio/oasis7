@@ -143,7 +143,7 @@ impl ModuleStore {
     pub fn read_artifact(&self, wasm_hash: &str) -> Result<Vec<u8>, ModuleStoreError> {
         validate_artifact_key(wasm_hash)?;
         let path = self.modules_dir.join(format!("{wasm_hash}.wasm"));
-        Ok(fs::read(path)?)
+        Ok(read_regular_file(&path)?)
     }
 
     pub fn write_meta(&self, manifest: &ModuleManifest) -> Result<PathBuf, ModuleStoreError> {
@@ -174,10 +174,11 @@ impl ModuleStore {
     }
 
     pub fn load_registry(&self) -> Result<ModuleRegistry, ModuleStoreError> {
-        if !self.registry_path.exists() {
-            return Ok(ModuleRegistry::default());
+        match read_regular_file(&self.registry_path) {
+            Ok(bytes) => decode_module_registry(&bytes),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(ModuleRegistry::default()),
+            Err(err) => Err(err.into()),
         }
-        decode_module_registry(&fs::read(&self.registry_path)?)
     }
 
     fn ensure_dirs(&self) -> Result<(), ModuleStoreError> {
@@ -281,8 +282,19 @@ fn unique_tmp_path(path: &Path) -> PathBuf {
     ))
 }
 
+fn read_regular_file(path: &Path) -> io::Result<Vec<u8>> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("store path is not a regular file: {}", path.display()),
+        ));
+    }
+    fs::read(path)
+}
+
 fn read_json_from_path<T: DeserializeOwned>(path: &Path) -> Result<T, ModuleStoreError> {
-    let data = fs::read(path)?;
+    let data = read_regular_file(path)?;
     Ok(serde_json::from_slice(&data)?)
 }
 
@@ -447,5 +459,66 @@ mod tests {
             unix_secs_from_duration(Duration::from_secs(u64::MAX)),
             i64::MAX
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn store_reads_reject_dangling_and_live_symlinks_while_absent_registry_defaults() {
+        use std::os::unix::fs::symlink;
+
+        let dir = temp_dir("oasis7-wasm-store-symlink");
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let store = ModuleStore::new(&dir);
+        assert!(
+            store
+                .load_registry()
+                .expect("absent registry defaults")
+                .records
+                .is_empty()
+        );
+
+        symlink(dir.join("missing.json"), store.registry_path()).expect("create dangling symlink");
+        assert!(matches!(
+            store.load_registry(),
+            Err(ModuleStoreError::Io(_))
+        ));
+        fs::remove_file(store.registry_path()).expect("remove dangling symlink");
+
+        let external_reg = dir.join("external_registry.json");
+        fs::write(
+            &external_reg,
+            b"{\"version\":1,\"updated_at\":0,\"records\":{},\"active\":{}}",
+        )
+        .expect("write external registry");
+        symlink(&external_reg, store.registry_path()).expect("create live registry symlink");
+        assert!(matches!(
+            store.load_registry(),
+            Err(ModuleStoreError::Io(_))
+        ));
+
+        fs::create_dir_all(store.modules_dir()).expect("create modules dir");
+        let external_wasm = dir.join("external.wasm");
+        fs::write(&external_wasm, b"\0asm\x01\0\0\0").expect("write external wasm");
+        symlink(&external_wasm, store.modules_dir().join("abc123.wasm"))
+            .expect("create live artifact symlink");
+        assert!(matches!(
+            store.read_artifact("abc123"),
+            Err(ModuleStoreError::Io(_))
+        ));
+
+        let external_meta = dir.join("external.meta.json");
+        fs::write(
+            &external_meta,
+            serde_json::to_vec(&sample_manifest("abc123")).expect("serialize sample manifest"),
+        )
+        .expect("write external meta");
+        symlink(&external_meta, store.modules_dir().join("abc123.meta.json"))
+            .expect("create live meta symlink");
+        assert!(matches!(
+            store.read_meta("abc123"),
+            Err(ModuleStoreError::Io(_))
+        ));
+
+        let _ = fs::remove_dir_all(dir);
     }
 }
