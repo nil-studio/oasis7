@@ -6,7 +6,10 @@ Only a complete matching tool closure admits the image; historical sources keep
 using the existing host lane. This does not qualify a release or authorize save.
 """
 import argparse
+import hashlib
+import json
 import os
+import platform
 import sys
 import shutil
 import re
@@ -33,97 +36,298 @@ TOOL_INPUTS = (
     "scripts/wasm-bindgen-cli-common.sh",
 )
 SHA = re.compile(r"[0-9a-f]{40}")
+SHA256_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+COMPILE_ABI_SCHEMA = "oasis7-ci-compile-abi-v1"
 
 # Audited single source of truth for published GHCR CI base images consumed by
 # workflows, scripts, derived leaf Dockerfiles, and image-bound cache families.
+# - `digest` pins the exact immutable OCI container manifest executed by jobs.
+# - `compile_abi_digest` pins the in-container Compilation ABI (OS release/arch,
+#   compiler/linker/sysroot/*-dev dpkg closure, installed /opt/oasis7-rust
+#   toolchains/targets/rust-src, and optional package-runtime worker artifacts)
+#   so non-ABI image rotations (such as /opt/oasis7-ci updates) preserve compile
+#   caches while real compiler/header changes rotate cache keys fail-closed.
 # Candidate PRs editing docker/ci-base/** ahead of publication keep these pins
 # unchanged until a main CI Base Images run publishes the new digests.
 PUBLISHED_CI_BASE_IMAGES = {
     "runtime": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-runtime",
         "digest": "sha256:360ba1a153d26a2fecd7dbe156dcb95f136d1fcbe4166694c8ee244ac24376eb",
+        "compile_abi_digest": "sha256:48eaeaafd261ecd767686acdbae78155f1e0f8cfeac983f999481731978035b6",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "build": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-build",
         "digest": "sha256:b8eaeaf4319fe9634544df4a842320f5e44da089b79413cd20c5211efaceaf50",
+        "compile_abi_digest": "sha256:56d28d90f0e612ed71b93bbcfc8e8a3bf7e90e9bf14eb5be8854c6ddab8325f6",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "browser": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-browser",
         "digest": "sha256:f95140b7f26a0681039fc91ac1a0184a985371f221576a1175c65cb513500025",
+        "compile_abi_digest": "sha256:aab5e224c10bbeee4083b2033d42ef0ccfb66c4ad22bea2ba1cfebecd1a78b0a",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "rust-build": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-rust-build",
         "digest": "sha256:986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c",
+        "compile_abi_digest": "sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "rust-wasm-build": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-rust-wasm-build",
         "digest": "sha256:89efcdde2602461c01aa48a2b9043fe2caf42b8a4c8233beef8aaa4bd55ee1ae",
+        "compile_abi_digest": "sha256:7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "codeql-rust": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-codeql-rust",
         "digest": "sha256:55e3f543e336e5906a10faf0772df3e13e50bdd4a63549c1692443096dd9d88f",
+        "compile_abi_digest": "sha256:6919db3a2aa28c220c64ca762199685ab156740406318d45e8402f5bab0510d8",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "api-runtime": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-api-runtime",
         "digest": "sha256:22cdee05602a0f58638c251466f9d16fdc0641567fb7a0a5a4eceef669c695e6",
+        "compile_abi_digest": "sha256:48eaeaafd261ecd767686acdbae78155f1e0f8cfeac983f999481731978035b6",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "rust-ordinary-builder": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder",
         "digest": "sha256:f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616",
+        "compile_abi_digest": "sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "rust-viewer": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-rust-viewer",
         "digest": "sha256:ab5aea13d7826812d51effa260df85bffaae9c57643b128067167f991aa72f55",
+        "compile_abi_digest": "sha256:8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "rust-full-regression": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-rust-full-regression",
         "digest": "sha256:7706cb5aa86ea8bba9b1753a33adcde4d1c0e66e53a07054971d3e7c113680dd",
+        "compile_abi_digest": "sha256:7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "rust-release-web": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-rust-release-web",
         "digest": "sha256:bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b",
+        "compile_abi_digest": "sha256:8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "ecs-oss-publisher": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher",
         "digest": "sha256:47a3717ef485ab93b693cff488503ec837bd459026720ea11792082a563a430d",
+        "compile_abi_digest": "sha256:48eaeaafd261ecd767686acdbae78155f1e0f8cfeac983f999481731978035b6",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "rust-package-runtime": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-rust-package-runtime",
         "digest": "sha256:48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e",
+        "compile_abi_digest": "sha256:e1e6bcfd2b463851b8ced9ac7862a0db2837216abc52221584c78c1c28637caa",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
     "workspace-support-fixture": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-workspace-support-fixture",
         "digest": "sha256:fe4a939d7c4e09f0c93f5d25c2e3bd5db0b8503e28aef04936a229639e6ed3d7",
+        "compile_abi_digest": "sha256:7d867e9328f0bedc09281aed417ef269628afa94665c95430fe8caab12493163",
         "image_source": "a2e101d90ad4f21d618ffe39e9a6ba19f5b4b033",
         "publication_run_id": 51919695244,
     },
 }
+
+
+def is_compile_abi_dpkg_package(pkg_spec: str) -> bool:
+    """Return True iff an installed Debian package participates in Compilation ABI."""
+    base = pkg_spec.split(":", 1)[0]
+    return (
+        base.endswith("-dev")
+        or base in {
+            "build-essential",
+            "cmake",
+            "cmake-data",
+            "libatomic1",
+            "libc6",
+            "make",
+            "pkg-config",
+            "pkgconf",
+            "pkgconf-bin",
+            "wayland-protocols",
+        }
+        or base.startswith((
+            "binutils",
+            "clang",
+            "cpp",
+            "g++",
+            "gcc",
+            "golang",
+            "libbinutils",
+            "libclang",
+            "libgcc-s",
+            "libllvm",
+            "libstdc++",
+            "lld",
+            "llvm",
+        ))
+    )
+
+
+def compute_live_compile_abi(
+    *,
+    os_release_path: Path = Path("/etc/os-release"),
+    arch: str | None = None,
+    dpkg_output: str | None = None,
+    toolchains_root: Path = Path("/opt/oasis7-rust/rustup/toolchains"),
+    package_runtime_artifacts: Path = Path("/opt/oasis7-package-proof/artifacts.json"),
+    rustc_runner=None,
+) -> dict:
+    """Collect the deterministic Compilation ABI closure inside a CI container."""
+    if os_release_path.is_symlink() or not os_release_path.is_file():
+        raise ValueError("missing or symlinked /etc/os-release for compile ABI probe")
+    os_fields: dict[str, str] = {}
+    for raw_line in os_release_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        os_fields[key] = val.strip().strip('"').strip("'")
+    os_id = os_fields.get("ID", "")
+    os_ver = os_fields.get("VERSION_ID", "")
+    machine = platform.machine() if arch is None else arch
+    if not os_id or not os_ver or not machine:
+        raise ValueError("incomplete OS release/architecture identity for compile ABI probe")
+
+    raw_dpkg = (
+        subprocess.check_output(["dpkg-query", "-W"], text=True, timeout=30)
+        if dpkg_output is None
+        else dpkg_output
+    )
+    dpkg_compile: list[str] = []
+    seen_pkgs: set[str] = set()
+    for raw_line in raw_dpkg.splitlines():
+        if not raw_line:
+            continue
+        if "\t" not in raw_line:
+            raise ValueError("malformed dpkg-query -W entry during compile ABI probe")
+        pkg, ver = raw_line.split("\t", 1)
+        pkg, ver = pkg.strip(), ver.strip()
+        if not pkg or not ver or pkg in seen_pkgs:
+            raise ValueError("invalid or duplicate dpkg package entry during compile ABI probe")
+        seen_pkgs.add(pkg)
+        if is_compile_abi_dpkg_package(pkg):
+            dpkg_compile.append(f"{pkg}\t{ver}")
+    if not dpkg_compile:
+        raise ValueError("compile ABI probe observed zero C/system runtime packages")
+
+    toolchains: list[dict] = []
+    if toolchains_root.is_symlink():
+        raise ValueError("toolchains root must not be a symlink")
+    if toolchains_root.exists():
+        if not toolchains_root.is_dir():
+            raise ValueError("toolchains root is not a directory")
+        entries = sorted(toolchains_root.iterdir(), key=lambda p: p.name)
+        for entry in entries:
+            if entry.is_symlink() or not entry.is_dir():
+                raise ValueError(f"invalid toolchain entry in {toolchains_root}: {entry.name}")
+            rustc_bin = entry / "bin/rustc"
+            if rustc_bin.is_symlink() or not rustc_bin.is_file():
+                raise ValueError(f"missing regular rustc binary in toolchain {entry.name}")
+            if rustc_runner is not None:
+                rustc_vv = rustc_runner(rustc_bin).strip()
+            else:
+                rustc_vv = subprocess.check_output(
+                    [str(rustc_bin), "-vV"], text=True, timeout=30
+                ).strip()
+            if not rustc_vv.startswith("rustc ") or "\ncommit-hash: " not in rustc_vv:
+                raise ValueError(f"unexpected rustc -vV output for toolchain {entry.name}")
+            rustlib = entry / "lib/rustlib"
+            if rustlib.is_symlink() or not rustlib.is_dir():
+                raise ValueError(f"missing regular rustlib directory for toolchain {entry.name}")
+            targets = sorted(
+                d.name
+                for d in rustlib.iterdir()
+                if d.is_dir() and not d.is_symlink() and not (d / "lib").is_symlink() and (d / "lib").is_dir()
+            )
+            if not targets:
+                raise ValueError(f"toolchain {entry.name} has zero installed target sysroots")
+            src_lib = rustlib / "src/rust/library"
+            if (rustlib / "src").is_symlink():
+                raise ValueError(f"symlinked rust-src in toolchain {entry.name}")
+            toolchains.append({
+                "name": entry.name,
+                "rust_src": src_lib.is_dir() and not src_lib.is_symlink(),
+                "rustc_vv": rustc_vv,
+                "targets": targets,
+            })
+
+    pkg_artifacts_sha = None
+    if package_runtime_artifacts.is_symlink():
+        raise ValueError("package-runtime artifacts manifest must not be a symlink")
+    if package_runtime_artifacts.exists():
+        if not package_runtime_artifacts.is_file():
+            raise ValueError("package-runtime artifacts manifest is not a regular file")
+        pkg_artifacts_sha = hashlib.sha256(package_runtime_artifacts.read_bytes()).hexdigest()
+
+    return {
+        "schema": COMPILE_ABI_SCHEMA,
+        "os_release": {"arch": machine, "id": os_id, "version_id": os_ver},
+        "dpkg_compile_packages": sorted(dpkg_compile),
+        "rust_toolchains": toolchains,
+        "package_runtime_artifacts_sha256": pkg_artifacts_sha,
+    }
+
+
+def compute_live_compile_abi_digest(**kwargs) -> str:
+    payload = compute_live_compile_abi(**kwargs)
+    return "sha256:" + hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def verify_live_compile_abi(
+    target: str | None = None,
+    *,
+    expected_digest: str | None = None,
+    **kwargs,
+) -> str:
+    if target is not None:
+        meta = PUBLISHED_CI_BASE_IMAGES.get(target)
+        if not isinstance(meta, dict):
+            raise ValueError(f"unknown published CI base image target: {target!r}")
+        manifest_expected = meta.get("compile_abi_digest", "")
+        if not SHA256_DIGEST.fullmatch(str(manifest_expected)):
+            raise ValueError(f"invalid compile_abi_digest configured for target {target!r}")
+        if expected_digest is not None and expected_digest != manifest_expected:
+            raise ValueError(
+                f"expected compile ABI {expected_digest} differs from manifest {target} {manifest_expected}"
+            )
+        expected = manifest_expected
+    elif expected_digest is not None:
+        if not SHA256_DIGEST.fullmatch(expected_digest):
+            raise ValueError(f"invalid expected compile ABI digest: {expected_digest!r}")
+        expected = expected_digest
+    else:
+        raise ValueError("verify_live_compile_abi requires target or expected_digest")
+
+    actual = compute_live_compile_abi_digest(**kwargs)
+    if actual != expected:
+        label = target if target is not None else "explicit"
+        raise ValueError(
+            f"container Compilation ABI mismatch for {label}: live {actual} != expected {expected}"
+        )
+    return actual
 
 
 def compatible(root, image_source, source):
@@ -176,6 +380,7 @@ def preflight(root, source, image_source):
     release = Path("/etc/os-release").read_text()
     if not re.search(r'(?m)^ID=ubuntu$', release) or not re.search(r'(?m)^VERSION_ID="24[.]04"$', release):
         raise ValueError("release Web image requires Ubuntu24.04")
+    verify_live_compile_abi("rust-release-web")
     def run(command, env=None):
         return subprocess.check_output(command, cwd=root, text=True,
                                        env=env, timeout=60).strip()
@@ -223,9 +428,29 @@ def main():
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--image-source")
     parser.add_argument("--preflight", action="store_true")
-    parser.add_argument("--source", required=True)
+    parser.add_argument("--source")
     parser.add_argument("--github-output", type=Path)
+    parser.add_argument("--print-compile-abi", action="store_true")
+    parser.add_argument("--verify-compile-abi")
+    parser.add_argument("--expected-compile-abi")
     args = parser.parse_args()
+    if args.print_compile_abi:
+        digest = compute_live_compile_abi_digest()
+        print(digest)
+        if args.github_output:
+            with args.github_output.open("a") as output:
+                output.write("compile_abi_digest=" + digest + "\n")
+        return
+    if args.verify_compile_abi or args.expected_compile_abi:
+        digest = verify_live_compile_abi(
+            args.verify_compile_abi,
+            expected_digest=args.expected_compile_abi,
+        )
+        target_label = args.verify_compile_abi or "explicit"
+        print(f"compile_abi_verified=true target={target_label} digest={digest}")
+        return
+    if not args.source:
+        parser.error("the following arguments are required: --source")
     if args.preflight:
         preflight(args.repo_root, args.source, args.image_source)
         return

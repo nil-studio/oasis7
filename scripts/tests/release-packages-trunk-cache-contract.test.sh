@@ -160,7 +160,12 @@ testnet_image = re.search(
     testnet_web, re.MULTILINE,
 )
 if testnet_image:
-    assert field(testnet_web, "shared-key", 10) == "testnet-web-ci-rust-build-" + testnet_image[1]
+    import importlib.util as _trunk_importlib
+    _img_spec = _trunk_importlib.spec_from_file_location("ci_release_web_image", root / "scripts/ci-release-web-image.py")
+    _img_mod = _trunk_importlib.module_from_spec(_img_spec)
+    _img_spec.loader.exec_module(_img_mod)
+    _rust_build_abi_hex = _img_mod.PUBLISHED_CI_BASE_IMAGES["rust-build"]["compile_abi_digest"].removeprefix("sha256:")
+    assert field(testnet_web, "shared-key", 10) == "testnet-web-ci-rust-build-" + _rust_build_abi_hex
     assert field(testnet_web, "add-rust-environment-hash-key", 10) == "true"
 else:
     assert "\n    container:" not in testnet_web

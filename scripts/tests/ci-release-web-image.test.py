@@ -94,7 +94,8 @@ class WorkflowRouting(unittest.TestCase):
     WEB_META = M.PUBLISHED_CI_BASE_IMAGES["rust-release-web"]
     IMAGE = WEB_META["repository"] + "@" + WEB_META["digest"]
     IMAGE_SOURCE = WEB_META["image_source"]
-    KEY = "ci-rust-release-web-" + WEB_META["digest"].removeprefix("sha256:")
+    COMPILE_ABI = WEB_META["compile_abi_digest"]
+    KEY = "ci-rust-release-web-" + COMPILE_ABI.removeprefix("sha256:")
 
     @staticmethod
     def job(text, name):
@@ -116,6 +117,7 @@ class WorkflowRouting(unittest.TestCase):
         assert "options: --user 1001:1001 --init\n" in header
         assert "volumes:" not in header and "privileged" not in header
         assert "RUST_RELEASE_WEB_IMAGE:" not in header  # No empty value may poison host fingerprints.
+        assert "RUST_RELEASE_WEB_COMPILE_ABI:" not in header
         assert 'ref: ${{ github.workflow_sha }}' in body
         assert "fetch-depth: ${{ env.RELEASE_WEB_IMAGE_COMPATIBLE == 'true' && '0' || '1' }}" in body
         assert "sparse-checkout: ${{ env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true' && '.github/actions/setup-linux-mold' || '' }}" in body
@@ -127,7 +129,9 @@ class WorkflowRouting(unittest.TestCase):
         assert "if: env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true' && (hashFiles" in body
         cache = body.split('      - name: Restore the matching Release Web image dependency cache\n', 1)[1].split('      - ', 1)[0]
         assert "if: env.RELEASE_WEB_IMAGE_COMPATIBLE == 'true'" in cache
-        assert 'RUST_RELEASE_WEB_IMAGE: ' + cls.IMAGE in cache
+        assert 'OASIS7_RELEASE_WEB_IMAGE: ' + cls.IMAGE in cache
+        assert 'RUST_RELEASE_WEB_COMPILE_ABI: ' + cls.COMPILE_ABI in cache
+        assert 'RUST_RELEASE_WEB_IMAGE:' not in cache
         assert 'shared-key: ' + cls.KEY in cache
         assert 'save-if: false\n' in cache
         assert 'env-vars: CARGO CC CFLAGS CXX CMAKE RUST\n' in cache
@@ -146,6 +150,8 @@ class WorkflowRouting(unittest.TestCase):
                     header = job.split("    steps:", 1)[0]
                     self.assertNotIn('container:', header)
                     self.assertNotIn('RUST_RELEASE_WEB_IMAGE', job)
+                    self.assertNotIn('OASIS7_RELEASE_WEB_IMAGE', job)
+                    self.assertNotIn('RUST_RELEASE_WEB_COMPILE_ABI', job)
                     self.assertNotIn(self.KEY, job)
                     self.assertIn('timeout-minutes: 25\n', header)
                     self.assertIn('shared-key: release-packages-web-wasm-trusted-v3\n', job)
@@ -171,7 +177,9 @@ class WorkflowRouting(unittest.TestCase):
                             job.replace("env.RELEASE_WEB_IMAGE_COMPATIBLE == 'true'", "always()"),
                             job.replace(self.KEY, 'release-packages-web-wasm-trusted-v3'),
                             job.replace('--image-source ' + self.IMAGE_SOURCE, '--image-source ' + '0' * 40),
-                            job.replace("      RELEASE_WEB_IMAGE_COMPATIBLE:", "      RUST_RELEASE_WEB_IMAGE: injected\n      RELEASE_WEB_IMAGE_COMPATIBLE:")):
+                            job.replace(self.COMPILE_ABI, 'sha256:' + '0' * 64),
+                            job.replace("      RELEASE_WEB_IMAGE_COMPATIBLE:", "      RUST_RELEASE_WEB_IMAGE: injected\n      RELEASE_WEB_IMAGE_COMPATIBLE:"),
+                            job.replace("      RELEASE_WEB_IMAGE_COMPATIBLE:", "      RUST_RELEASE_WEB_COMPILE_ABI: injected\n      RELEASE_WEB_IMAGE_COMPATIBLE:")):
                     with self.assertRaises(AssertionError):
                         self.reader_contract(bad)
 
@@ -189,7 +197,9 @@ class WorkflowRouting(unittest.TestCase):
             self.assertIn('uses: ./.github/actions/setup-linux-mold', job)
             return
         self.assertIn('image: ' + self.IMAGE, job)
-        self.assertIn('RUST_RELEASE_WEB_IMAGE: ' + self.IMAGE, job)
+        self.assertIn('OASIS7_RELEASE_WEB_IMAGE: ' + self.IMAGE, job)
+        self.assertIn('RUST_RELEASE_WEB_COMPILE_ABI: ' + self.COMPILE_ABI, job)
+        self.assertNotIn('RUST_RELEASE_WEB_IMAGE:', job)
         self.assertIn('fetch-depth: 0', job)
         self.assertIn('--preflight --image-source ' + self.IMAGE_SOURCE + ' --source', job)
         self.assertIn("github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", job)
@@ -214,6 +224,7 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         "rust-image-net": "rust-wasm-build",
         "rust-image-support": "rust-package-runtime",
         "rust-image-viewer": "rust-viewer",
+        "full-regression": "rust-full-regression",
         "formal-debug-image": "rust-build",
         "formal-endpoint-image": "rust-build",
         "ecs-image": "rust-build",
@@ -264,6 +275,7 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         published: dict,
         production_files: dict[str, str],
         admission_families: dict[str, tuple[str, str, str]],
+        abi_decoupled_families: frozenset[str] = frozenset(),
     ) -> int:
         # 1. Validate manifest schema and verify every entry belongs to ci-base-images.yml matrix.target.
         ci_base_wf = production_files[".github/workflows/ci-base-images.yml"]
@@ -281,6 +293,8 @@ class PublishedBaseImageParityTests(unittest.TestCase):
                 raise AssertionError(f"{target}: repository {meta.get('repository')!r} != {expected_repo!r}")
             if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(meta.get("digest", ""))):
                 raise AssertionError(f"{target}: invalid digest {meta.get('digest')!r}")
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(meta.get("compile_abi_digest", ""))):
+                raise AssertionError(f"{target}: invalid compile_abi_digest {meta.get('compile_abi_digest')!r}")
             if not M.SHA.fullmatch(str(meta.get("image_source", ""))):
                 raise AssertionError(f"{target}: invalid image_source {meta.get('image_source')!r}")
             if type(meta.get("publication_run_id")) is not int or meta["publication_run_id"] <= 0:
@@ -338,7 +352,7 @@ class PublishedBaseImageParityTests(unittest.TestCase):
                 )
 
         # 4. Validate all image-bound cache namespaces in ci-rust-cache-admission.py::FAMILIES.
-        digest_re = re.compile(r"-([0-9a-f]{64})\Z")
+        digest_re = re.compile(r"-([0-9a-f]{64})(?:-native-v1)?\Z")
         image_families = {fam: ns for fam, (ns, _wf, _job) in admission_families.items() if digest_re.search(ns)}
         if set(image_families) != set(cls.FAMILY_IMAGE_TARGETS):
             raise AssertionError(
@@ -346,11 +360,17 @@ class PublishedBaseImageParityTests(unittest.TestCase):
             )
         for fam, ns in image_families.items():
             target = cls.FAMILY_IMAGE_TARGETS[fam]
-            expected_hex = published[target]["digest"].removeprefix("sha256:")
+            expected_abi_hex = published[target]["compile_abi_digest"].removeprefix("sha256:")
+            expected_digest_hex = published[target]["digest"].removeprefix("sha256:")
+            allowed_hexes = (
+                {expected_abi_hex}
+                if fam in abi_decoupled_families
+                else {expected_abi_hex, expected_digest_hex}
+            )
             actual_hex = digest_re.search(ns).group(1)
-            if actual_hex != expected_hex:
+            if actual_hex not in allowed_hexes:
                 raise AssertionError(
-                    f"admission family {fam!r} namespace digest {actual_hex} != {target} {expected_hex}"
+                    f"admission family {fam!r} namespace digest {actual_hex} not in {sorted(allowed_hexes)}"
                 )
         return checked_pins
 
@@ -363,7 +383,10 @@ class PublishedBaseImageParityTests(unittest.TestCase):
 
         prod_files = self.collect_production_files(self.ROOT)
         checked = self.validate_manifest_and_consumers(
-            M.PUBLISHED_CI_BASE_IMAGES, prod_files, admission.FAMILIES
+            M.PUBLISHED_CI_BASE_IMAGES,
+            prod_files,
+            admission.FAMILIES,
+            admission.ABI_DECOUPLED_FAMILIES,
         )
         self.assertGreaterEqual(checked, 60)
 
@@ -374,7 +397,10 @@ class PublishedBaseImageParityTests(unittest.TestCase):
             ".github/workflows/ci-base-images.yml"
         ].replace("workspace-support-fixture]", "workspace-support-fixture, next-gen-experimental]")
         self.validate_manifest_and_consumers(
-            M.PUBLISHED_CI_BASE_IMAGES, candidate_files, admission.FAMILIES
+            M.PUBLISHED_CI_BASE_IMAGES,
+            candidate_files,
+            admission.FAMILIES,
+            admission.ABI_DECOUPLED_FAMILIES,
         )
 
         # Negative #1 (#8355 viewer drift): stale viewer-image-contract image_source in rust.yml / rust-full.yml.
@@ -387,7 +413,10 @@ class PublishedBaseImageParityTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(AssertionError, "viewer-image-contract image_source"):
                 self.validate_manifest_and_consumers(
-                    M.PUBLISHED_CI_BASE_IMAGES, drifted_viewer, admission.FAMILIES
+                    M.PUBLISHED_CI_BASE_IMAGES,
+                    drifted_viewer,
+                    admission.FAMILIES,
+                    admission.ABI_DECOUPLED_FAMILIES,
                 )
 
         # Negative #2: split-string Python script digest drift (e.g. package-release-runtime-container.py).
@@ -397,7 +426,10 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         ].replace("48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e", "f" * 64)
         with self.assertRaisesRegex(AssertionError, "ci-rust-package-runtime pin"):
             self.validate_manifest_and_consumers(
-                M.PUBLISHED_CI_BASE_IMAGES, drifted_py_digest, admission.FAMILIES
+                M.PUBLISHED_CI_BASE_IMAGES,
+                drifted_py_digest,
+                admission.FAMILIES,
+                admission.ABI_DECOUPLED_FAMILIES,
             )
 
         # Negative #3: derived leaf Dockerfile parent digest drift (docker/ci-base/ecs-oss/Dockerfile).
@@ -407,7 +439,10 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         ].replace("22cdee05602a0f58638c251466f9d16fdc0641567fb7a0a5a4eceef669c695e6", "e" * 64)
         with self.assertRaisesRegex(AssertionError, "ci-api-runtime pin"):
             self.validate_manifest_and_consumers(
-                M.PUBLISHED_CI_BASE_IMAGES, drifted_leaf, admission.FAMILIES
+                M.PUBLISHED_CI_BASE_IMAGES,
+                drifted_leaf,
+                admission.FAMILIES,
+                admission.ABI_DECOUPLED_FAMILIES,
             )
 
         # Negative #4: admission cache family digest drift vs PUBLISHED_CI_BASE_IMAGES.
@@ -416,8 +451,162 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         })
         with self.assertRaisesRegex(AssertionError, "admission family 'ordinary-image' namespace digest"):
             self.validate_manifest_and_consumers(
-                M.PUBLISHED_CI_BASE_IMAGES, prod_files, drifted_fam
+                M.PUBLISHED_CI_BASE_IMAGES,
+                prod_files,
+                drifted_fam,
+                admission.ABI_DECOUPLED_FAMILIES,
             )
+
+        # Negative #5: ABI-decoupled family reverting back to raw container image digest fails closed.
+        reverted_ecs = dict(admission.FAMILIES, **{
+            "ecs-image": (
+                "oasis7-ecs-native-image-" + M.PUBLISHED_CI_BASE_IMAGES["rust-build"]["digest"].removeprefix("sha256:"),
+                ".github/workflows/ecs-packages.yml",
+                "native-trusted",
+            )
+        })
+        with self.assertRaisesRegex(AssertionError, "admission family 'ecs-image' namespace digest"):
+            self.validate_manifest_and_consumers(
+                M.PUBLISHED_CI_BASE_IMAGES,
+                prod_files,
+                reverted_ecs,
+                admission.ABI_DECOUPLED_FAMILIES,
+            )
+
+
+class CompileAbiProbeTests(unittest.TestCase):
+    """Verify oasis7-ci-compile-abi-v1 ignores non-compiler layers and fails closed on compiler/library drift."""
+
+    def test_non_compiler_packages_and_oasis7_ci_layers_do_not_drift_compile_abi(self):
+        import shutil
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            os_release = root / "os-release"
+            os_release.write_text('ID=ubuntu\nVERSION_ID="24.04"\n', encoding="utf-8")
+            toolchains_root = root / "rustup/toolchains"
+            tc = toolchains_root / "1.96.0-x86_64-unknown-linux-gnu"
+            (tc / "bin").mkdir(parents=True)
+            (tc / "bin/rustc").write_text("#!/bin/sh\n", encoding="utf-8")
+            (tc / "lib/rustlib/x86_64-unknown-linux-gnu/lib").mkdir(parents=True)
+            (tc / "lib/rustlib/wasm32-unknown-unknown/lib").mkdir(parents=True)
+            pkg_artifacts = root / "package-proof-artifacts.json"
+
+            dpkg_base = (
+                "libc6:amd64\t2.39-0ubuntu8.4\n"
+                "libc6-dev:amd64\t2.39-0ubuntu8.4\n"
+                "gcc-13:amd64\t13.3.0-6ubuntu2~24.04\n"
+                "binutils:amd64\t2.42-4ubuntu2.4\n"
+                "pkg-config:amd64\t1.8.1-2build1\n"
+                "libwayland-dev:amd64\t1.22.0-2.1build1\n"
+                "curl:amd64\t8.5.0-2ubuntu10.6\n"
+                "git:amd64\t1:2.43.0-1ubuntu7.2\n"
+                "gh:amd64\t2.65.0\n"
+                "sudo:amd64\t1.9.15p5-3ubuntu5\n"
+            )
+            rustc_vv = (
+                "rustc 1.96.0 (abc123456 2026-06-01)\n"
+                "binary: rustc\n"
+                "commit-hash: abc1234567890\n"
+                "commit-date: 2026-06-01\n"
+                "host: x86_64-unknown-linux-gnu\n"
+                "release: 1.96.0\n"
+                "LLVM version: 19.1.7\n"
+            )
+            state = {"dpkg": dpkg_base, "rustc_vv": rustc_vv}
+
+            def probe_kwargs():
+                return {
+                    "os_release_path": os_release,
+                    "arch": "x86_64",
+                    "dpkg_output": state["dpkg"],
+                    "toolchains_root": toolchains_root,
+                    "package_runtime_artifacts": pkg_artifacts,
+                    "rustc_runner": lambda _bin: state["rustc_vv"],
+                }
+
+            baseline = M.compute_live_compile_abi_digest(**probe_kwargs())
+            self.assertRegex(baseline, r"^sha256:[0-9a-f]{64}$")
+
+            # Upgrading non-compiler tools (curl, git, gh, sudo, docker-ce-cli, python3, xvfb) MUST NOT change ABI.
+            state["dpkg"] = (
+                dpkg_base
+                .replace("curl:amd64\t8.5.0-2ubuntu10.6", "curl:amd64\t8.9.1-1ubuntu1")
+                .replace("gh:amd64\t2.65.0", "gh:amd64\t2.72.0")
+                + "docker-ce-cli:amd64\t5:28.0.1-1~ubuntu.24.04~noble\n"
+                + "python3:amd64\t3.12.3-0ubuntu2.1\n"
+                + "xvfb:amd64\t2:21.1.12-1ubuntu1.1\n"
+            )
+            self.assertEqual(M.compute_live_compile_abi_digest(**probe_kwargs()), baseline)
+            self.assertEqual(
+                M.verify_live_compile_abi(expected_digest=baseline, **probe_kwargs()),
+                baseline,
+            )
+
+            # Changing any actual compiler, target sysroot, rust-src, package-runtime proof, or -dev/toolchain package MUST rotate ABI & fail closed!
+            for label, mutate, undo in (
+                (
+                    "rustc commit",
+                    lambda: state.__setitem__("rustc_vv", rustc_vv.replace("abc1234567890", "def0987654321")),
+                    lambda: state.__setitem__("rustc_vv", rustc_vv),
+                ),
+                (
+                    "rustup target sysroot",
+                    lambda: shutil.rmtree(tc / "lib/rustlib/wasm32-unknown-unknown"),
+                    lambda: (tc / "lib/rustlib/wasm32-unknown-unknown/lib").mkdir(parents=True),
+                ),
+                (
+                    "rust-src component",
+                    lambda: (tc / "lib/rustlib/src/rust/library").mkdir(parents=True),
+                    lambda: shutil.rmtree(tc / "lib/rustlib/src"),
+                ),
+                (
+                    "package-runtime artifacts",
+                    lambda: pkg_artifacts.write_text('{"worker":"v2"}\n', encoding="utf-8"),
+                    lambda: pkg_artifacts.unlink(),
+                ),
+                (
+                    "libwayland-dev upgrade",
+                    lambda: state.__setitem__(
+                        "dpkg", dpkg_base.replace("libwayland-dev:amd64\t1.22.0-2.1build1", "libwayland-dev:amd64\t1.23.0-1")
+                    ),
+                    lambda: state.__setitem__("dpkg", dpkg_base),
+                ),
+                (
+                    "gcc-13 upgrade",
+                    lambda: state.__setitem__(
+                        "dpkg", dpkg_base.replace("gcc-13:amd64\t13.3.0-6ubuntu2~24.04", "gcc-13:amd64\t13.4.0-1ubuntu1")
+                    ),
+                    lambda: state.__setitem__("dpkg", dpkg_base),
+                ),
+                (
+                    "binutils upgrade",
+                    lambda: state.__setitem__(
+                        "dpkg", dpkg_base.replace("binutils:amd64\t2.42-4ubuntu2.4", "binutils:amd64\t2.43-1ubuntu1")
+                    ),
+                    lambda: state.__setitem__("dpkg", dpkg_base),
+                ),
+            ):
+                state["dpkg"] = dpkg_base
+                try:
+                    mutate()
+                    mutated_digest = M.compute_live_compile_abi_digest(**probe_kwargs())
+                    self.assertNotEqual(mutated_digest, baseline, label)
+                    with self.assertRaisesRegex(ValueError, "Compilation ABI mismatch"):
+                        M.verify_live_compile_abi(expected_digest=baseline, **probe_kwargs())
+                finally:
+                    undo()
+
+            # Target mismatch against PUBLISHED_CI_BASE_IMAGES must fail closed.
+            with self.assertRaisesRegex(ValueError, "Compilation ABI mismatch"):
+                M.verify_live_compile_abi("rust-build", **probe_kwargs())
+
+            # Symlink tampering on toolchains_root must fail closed.
+            link_toolchains = root / "toolchains-link"
+            link_toolchains.symlink_to(toolchains_root)
+            bad_kwargs = dict(probe_kwargs(), toolchains_root=link_toolchains)
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                M.compute_live_compile_abi_digest(**bad_kwargs)
 
 
 

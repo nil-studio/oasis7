@@ -532,6 +532,20 @@ class WorkflowCorePart8(unittest.TestCase):
                         self.assertIn('git config --global --add safe.directory "$GITHUB_WORKSPACE"', stage)
                         self.assertLess(source_index, len(steps) - 1)
                         source_index += 1
+                    if ((filename == '_reusable-package-web-dist.yml' and name == 'build-web-dist')
+                            or (filename == '_reusable-package-native.yml' and name in ('package-native', 'package-native-trusted'))):
+                        stage_abi = steps[source_index]
+                        self.assertIn("name: Stage the executing workflow's compile ABI verifier", stage_abi)
+                        if filename == '_reusable-package-native.yml':
+                            self.assertIn("if: runner.os == 'Linux'", stage_abi)
+                        self.assertIn('WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}', stage_abi)
+                        self.assertIn('test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"', stage_abi)
+                        self.assertIn('git show HEAD:scripts/ci-release-web-image.py > "$helper"', stage_abi)
+                        self.assertIn('test -s "$helper"', stage_abi)
+                        self.assertIn('chmod 700 "$helper"', stage_abi)
+                        self.assertIn('git config --global --add safe.directory "$GITHUB_WORKSPACE"', stage_abi)
+                        self.assertLess(source_index, len(steps) - 1)
+                        source_index += 1
                     self.assertIn('uses: actions/checkout@', steps[source_index])
                     if filename in ('release-packages.yml', '_reusable-package-web-dist.yml') and name == 'build-web-dist':
                         self.assertIn('persist-credentials: false', steps[source_index])

@@ -430,3 +430,13 @@ join要求结构化 `current-source-freshness`、37覆盖、legacy完整性及 `
 ### Wasm determinism collector 消费边界
 
 `collect-wasm-summaries` 使用统一 Ubuntu 24.04 底座的固定 full-regression 叶，保持宿主可见 canonical checkout 的同路径 bind。控制阶段只冻结入口与创建输出目录，随后一次降至 UID1001、实际 Docker socket GID、零 capabilities 与 no-new-privs，连续执行原候选收集、外部 summary staging 和 evidence 校验。候选原始材料在失败时继续上传；收集已完成后的 summary 在后续校验失败时仍保留。原 22 分钟、动态模块集合、recipe/source/raw receipt 和 Darwin 外部证据要求不变；Linux 结果只证明原 conditional-go 门禁，不代签跨宿主闭环。跟踪 #7708。
+
+## 基础镜像编译 ABI 指纹与运行容器摘要解耦
+
+Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；承接[共享产物要求](ci-tiered-execution.prd.md#ci-formal-process)与 #11170。
+
+容器化 CI 作业同时承担两类正交契约：**不可变运行容器锚定（`digest`）**与**编译 ABI 身份（`compile_abi_digest`）**。`container: image: ghcr.io/nil-studio/oasis7/ci-<target>@sha256:<digest>` 及 `ci-rust-cache-admission.py` 的写入者精确镜像见证（`ORDINARY_BUILD_IMAGE`、`OASIS7_ECS_NATIVE_IMAGE`、`OASIS7_RELEASE_WEB_IMAGE`、`OASIS7_PACKAGE_NATIVE_IMAGE`、`OASIS7_FORMAL_BUILD_IMAGE`）继续绑定完整 OCI Manifest `digest`；而跨运行复用的 Rust 依赖缓存（`Swatinem/rust-cache` 13 个镜像族及只读派生键）、`RUST_*_COMPILE_ABI` 环境哈希、`ecs-workspace-v2`（`scripts/ci-ecs-cache.py`）与 `formal-*-workspace-v1` 绑定 `compile_abi_digest`（schema `oasis7-ci-compile-abi-v1`）。
+
+`scripts/ci-release-web-image.py` 作为已发布镜像权威清单（`PUBLISHED_CI_BASE_IMAGES`）同时维护每个目标的 `digest` 与 `compile_abi_digest`，并提供容器内确定性探测器（`--print-compile-abi` / `--verify-compile-abi <target>`）。探测器只采集影响 Cargo/C/C++/WASM 编译产物的真实 ABI 输入：`/etc/os-release`（`ID`、`VERSION_ID`、`uname -m`）、`dpkg-query -W` 中所有编译器/链接器/C 运行时及 `*-dev` 头文件开发包集合、`/opt/oasis7-rust/rustup/toolchains` 下全部已安装 Rust 工具链（`rustc -vV` 含 `commit-hash` 与 `LLVM version`、已安装 target sysroot、`rust-src`），以及 `rust-package-runtime` 的 `/opt/oasis7-package-proof/artifacts.json` SHA-256；显式排除 `/opt/oasis7-ci`、`gh`、`docker-cli` 与 OCI 标签。`docker/ci-base/Dockerfile` 将 `COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci` 置于各目标镜像末尾叶子层，使 `oasis7-ci` 封装升级不击穿 `apt`、`git-tools`、`rustup` 与浏览器层缓存。
+
+仅升级 `/opt/oasis7-ci` 或非编译辅助工具并旋转 GHCR `digest` 时，`compile_abi_digest` 保持不变，编译缓存无需旋转且直接热命中；当底层 `rustc`、target、`gcc`/`clang`、`libc6-dev` 或任意 `*-dev` 包实际变化时，`compile_abi_digest` 自动变化并由 `ci-cache-maintenance.py` 清退旧 64-hex 命名空间。若运行容器真实 ABI 与 `PUBLISHED_CI_BASE_IMAGES` 声明的 `compile_abi_digest` 不一致，前置 `--verify-compile-abi`（含 `release-web` `--preflight`）在任何缓存恢复或上传前确定性 Fail-Closed 拒绝。

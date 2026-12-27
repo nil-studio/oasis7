@@ -568,9 +568,12 @@ class AdmissionTests(unittest.TestCase):
 
     def test_release_web_image_binds_source_mode_provider_and_full_image(self):
         namespace, workflow, job = admission.FAMILIES['release-web-image']
-        image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:' + namespace.removeprefix('ci-rust-release-web-')
+        image = admission.expected_published_image('rust-release-web')
+        abi = admission.expected_compile_abi_digest('rust-release-web')
         environment = self.environment | {
-            'OASIS7_DEPENDENCY_CACHE_FAMILY': 'release-web-image', 'RUST_RELEASE_WEB_IMAGE': image,
+            'OASIS7_DEPENDENCY_CACHE_FAMILY': 'release-web-image',
+            'OASIS7_RELEASE_WEB_IMAGE': image,
+            'RUST_RELEASE_WEB_COMPILE_ABI': abi,
             'GITHUB_JOB': job, 'OASIS7_DEPENDENCY_CACHE_SOURCE_SHA': self.source_sha,
             'INPUT_SHARED-KEY': namespace, 'INPUT_CACHE-PROVIDER': 'github',
         }
@@ -578,8 +581,12 @@ class AdmissionTests(unittest.TestCase):
         self.assertIn(namespace, admission.maintenance.DEPENDENCY_NAMESPACES)
         self.assertIn('release-packages-web-wasm-trusted-v3', admission.maintenance.DEPENDENCY_NAMESPACES)
         for override in (
-                {'RUST_RELEASE_WEB_IMAGE': image.replace('ci-rust-release-web@', 'ci-rust-viewer@')},
-                {'RUST_RELEASE_WEB_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')}, {'RUST_RELEASE_WEB_IMAGE': ''},
+                {'OASIS7_RELEASE_WEB_IMAGE': image.replace('ci-rust-release-web@', 'ci-rust-viewer@')},
+                {'OASIS7_RELEASE_WEB_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')},
+                {'OASIS7_RELEASE_WEB_IMAGE': ''},
+                {'RUST_RELEASE_WEB_COMPILE_ABI': abi[:-1] + ('1' if abi.endswith('0') else '0')},
+                {'RUST_RELEASE_WEB_COMPILE_ABI': ''},
+                {'RUST_RELEASE_WEB_IMAGE': image},
                 {'INPUT_SHARED-KEY': 'release-packages-web-wasm-trusted-v3'},
                 {'GITHUB_JOB': 'release_gate_web'}, {'GITHUB_REF': 'refs/pull/1/merge'},
                 {'GITHUB_WORKFLOW_SHA': '0' * 40}, {'INPUT_CACHE-PROVIDER': 'warpbuild'},
@@ -602,10 +609,13 @@ class AdmissionTests(unittest.TestCase):
 
     def test_ecs_image_writer_requires_frozen_image_source_and_namespace(self):
         namespace, workflow, job = admission.FAMILIES['ecs-image']
-        image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.removeprefix('oasis7-ecs-native-image-')
+        image = admission.expected_published_image('rust-build')
+        abi = admission.expected_compile_abi_digest('rust-build')
         self.run.update(event='workflow_dispatch', path=workflow)
         environment = self.environment | {
-            'OASIS7_DEPENDENCY_CACHE_FAMILY': 'ecs-image', 'RUST_ECS_NATIVE_IMAGE': image,
+            'OASIS7_DEPENDENCY_CACHE_FAMILY': 'ecs-image',
+            'OASIS7_ECS_NATIVE_IMAGE': image,
+            'RUST_ECS_COMPILE_ABI': abi,
             'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_JOB': job,
             'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/{workflow}@refs/heads/main',
             'INPUT_SHARED-KEY': namespace, 'INPUT_CACHE-PROVIDER': 'github',
@@ -613,7 +623,11 @@ class AdmissionTests(unittest.TestCase):
         self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
         self.assertIn(namespace, admission.maintenance.DEPENDENCY_NAMESPACES)
         for override in ({'GITHUB_JOB': 'native'}, {'GITHUB_REF': 'refs/heads/candidate'},
-                         {'RUST_ECS_NATIVE_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')}, {'RUST_ECS_NATIVE_IMAGE': ''},
+                         {'OASIS7_ECS_NATIVE_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')},
+                         {'OASIS7_ECS_NATIVE_IMAGE': ''},
+                         {'RUST_ECS_COMPILE_ABI': abi[:-1] + ('1' if abi.endswith('0') else '0')},
+                         {'RUST_ECS_COMPILE_ABI': ''},
+                         {'RUST_ECS_NATIVE_IMAGE': image},
                          {'INPUT_SHARED-KEY': 'oasis7-ecs-native-linux-ecs-v2'}, {'INPUT_CACHE-PROVIDER': 'buildjet'}):
             with self.subTest(override=override):
                 self.api.list_caches.reset_mock()
@@ -773,12 +787,15 @@ class AdmissionTests(unittest.TestCase):
     def test_package_image_writers_keep_exact_policy_boundaries(self):
         event = self.root / 'package-image-event.json'
         event.write_text(json.dumps({'inputs': {'package_scope': 'linux_only', 'build_profile': 'packaging'}}))
+        image = admission.expected_published_image('rust-build')
+        abi = admission.expected_compile_abi_digest('rust-build')
         for family in ('release-linux-image', 'testnet-linux-image'):
             namespace, workflow, job = admission.FAMILIES[family]
-            image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.rsplit('-image-', 1)[1]
             self.run.update(event='workflow_dispatch', path=workflow)
             environment = self.environment | {
-                'OASIS7_DEPENDENCY_CACHE_FAMILY': family, 'RUST_PACKAGE_NATIVE_IMAGE': image,
+                'OASIS7_DEPENDENCY_CACHE_FAMILY': family,
+                'OASIS7_PACKAGE_NATIVE_IMAGE': image,
+                'RUST_PACKAGE_NATIVE_COMPILE_ABI': abi,
                 'GITHUB_JOB': job, 'GITHUB_EVENT_NAME': 'workflow_dispatch',
                 'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/{workflow}@refs/heads/main',
                 'GITHUB_EVENT_PATH': str(event), 'OASIS7_DEPENDENCY_CACHE_SOURCE_SHA': self.source_sha,
@@ -786,7 +803,11 @@ class AdmissionTests(unittest.TestCase):
             }
             self.assertIn(namespace, admission.maintenance.DEPENDENCY_NAMESPACES)
             self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
-            for override in ({'RUST_PACKAGE_NATIVE_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')},
+            for override in ({'OASIS7_PACKAGE_NATIVE_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')},
+                             {'OASIS7_PACKAGE_NATIVE_IMAGE': ''},
+                             {'RUST_PACKAGE_NATIVE_COMPILE_ABI': abi[:-1] + ('1' if abi.endswith('0') else '0')},
+                             {'RUST_PACKAGE_NATIVE_COMPILE_ABI': ''},
+                             {'RUST_PACKAGE_NATIVE_IMAGE': image},
                              {'INPUT_SHARED-KEY': 'oasis7-package-native-Linux-native-packaging-trusted-v2'},
                              {'INPUT_CACHE-PROVIDER': 'buildjet'},
                              {'OASIS7_DEPENDENCY_CACHE_SOURCE_SHA': 'b' * 40},
@@ -1091,11 +1112,22 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
                     for resolved_fam, resolved_key in pairs:
                         if resolved_fam not in families:
                             raise AssertionError(f'{wf_name}:{job_name}: unknown admission family {resolved_fam!r}')
-                        expected_key = families[resolved_fam][0]
-                        if resolved_key != expected_key:
+                        expected_keys = {families[resolved_fam][0]}
+                        if resolved_fam == 'formal-endpoint-image':
+                            expected_keys.add(
+                                'ci-formal-endpoint-deps-image-'
+                                + admission.expected_compile_abi_digest('rust-build').removeprefix('sha256:')
+                            )
+                        elif resolved_fam == 'full-regression':
+                            expected_keys.add(
+                                'ci-rust-full-regression-'
+                                + admission.expected_compile_abi_digest('rust-full-regression').removeprefix('sha256:')
+                                + '-native-v1'
+                            )
+                        if resolved_key not in expected_keys:
                             raise AssertionError(
-                                f'{wf_name}:{job_name}: writer {resolved_fam!r} shared-key {resolved_key!r} != '
-                                f'admission {expected_key!r}'
+                                f'{wf_name}:{job_name}: writer {resolved_fam!r} shared-key {resolved_key!r} not in '
+                                f'admission {sorted(expected_keys)!r}'
                             )
                         writers_checked += 1
             if matched_occurrences != expected_occurrences:

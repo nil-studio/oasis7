@@ -60,9 +60,9 @@ DEPENDENCY_PLATFORMS = {
         'ci-rust-package-runtime-48e81d11cd3b7f7195d262ecdb86e01effbe3fa6727d6eaebaf496a898ebc46e',
         'ci-rust-viewer-ab5aea13d7826812d51effa260df85bffaae9c57643b128067167f991aa72f55')},
     **{name: frozenset({('Linux', 'x64')}) for name in LEGACY_DEPENDENCY_NAMESPACES},
-    'oasis7-ecs-native-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c':
+    'oasis7-ecs-native-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e':
         frozenset({('Linux', 'x64')}),
-    'hosted-login-linux-x86-64-ci-rust-build-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c':
+    'hosted-login-linux-x86-64-ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e':
         frozenset({('Linux', 'x64')}),
     'ci-formal-debug-deps-trusted-v1': frozenset({('Linux', 'x64')}),
     'ci-formal-endpoint-deps-trusted-v1': frozenset({('Linux', 'x64')}),
@@ -71,10 +71,10 @@ DEPENDENCY_PLATFORMS = {
     'ci-formal-endpoint-deps-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c':
         frozenset({('Linux', 'x64')}),
     'release-packages-web-wasm-trusted-v3': frozenset({('Linux', 'x64')}),
-    'ci-rust-release-web-bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b':
+    'ci-rust-release-web-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64':
         frozenset({('Linux', 'x64')}),
     'oasis7-package-native-Linux-native-packaging-trusted-v2': frozenset({('Linux', 'x64')}),
-    'oasis7-package-native-linux-x64-packaging-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c':
+    'oasis7-package-native-linux-x64-packaging-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e':
         frozenset({('Linux', 'x64')}),
     'ci-rust-windows-qualification-v1': frozenset({('Windows_NT', 'x64')}),
     'release-packages-package-native-Windows-native-trusted-v2': frozenset({('Windows_NT', 'x64')}),
@@ -82,7 +82,7 @@ DEPENDENCY_PLATFORMS = {
         frozenset({('Darwin', 'arm64'), ('Darwin', 'x64')}),
 }
 DEPENDENCY_NAMESPACES = frozenset(DEPENDENCY_PLATFORMS)
-RETIRED_NAMESPACES = {
+_RAW_RETIRED_NAMESPACES = {
     'ci-shared-native-trusted-v3': 'ci-shared-native-trusted-v4',
     'ci-full-regression-trusted-v2': 'ci-shared-native-trusted-v4',
     **{f'release-packages-release-gate-{shard}-trusted-v2': 'ci-shared-native-trusted-v4'
@@ -461,9 +461,17 @@ RETIRED_NAMESPACES = {
     'ci-formal-endpoint-deps-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e':
         'ci-formal-endpoint-deps-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
     'ci-rust-release-web-f89650763c08c7f3020e5af63a1a8b9a35985fad10c13eaf28ce190a3ee415a2':
-        'ci-rust-release-web-bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b',
+        'ci-rust-release-web-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64',
     'oasis7-package-native-linux-x64-packaging-image-ef1f39ade2965e8787b6beaa23716b6cddaa90fb81ec3b6e00c6406c7bd6299e':
-        'oasis7-package-native-linux-x64-packaging-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
+        'oasis7-package-native-linux-x64-packaging-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+    'oasis7-ecs-native-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c':
+        'oasis7-ecs-native-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+    'hosted-login-linux-x86-64-ci-rust-build-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c':
+        'hosted-login-linux-x86-64-ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+    'ci-rust-release-web-bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b':
+        'ci-rust-release-web-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64',
+    'oasis7-package-native-linux-x64-packaging-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c':
+        'oasis7-package-native-linux-x64-packaging-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
 }
 IMAGE_DIGEST_NAMESPACE_SUFFIX = re.compile(r'-[0-9a-f]{64}(?:-native-v1)?\Z', re.ASCII)
 IMAGE_DIGEST_NAMESPACE_TEMPLATE = re.compile(
@@ -486,6 +494,21 @@ def _build_active_image_templates() -> dict[tuple[str, str], str]:
     return {tpl: ns for tpl, ns in mapping.items() if counts[tpl] == 1}
 
 
+def _resolve_retired_namespaces(raw: dict[str, str]) -> dict[str, str]:
+    active_templates = _build_active_image_templates()
+    resolved = {}
+    for old, target in raw.items():
+        match = IMAGE_DIGEST_NAMESPACE_TEMPLATE.fullmatch(target)
+        actual_target = (
+            active_templates.get((match['stem'], match['suffix'] or ''), target)
+            if match else target
+        )
+        if old != actual_target:
+            resolved[old] = actual_target
+    return resolved
+
+
+RETIRED_NAMESPACES = _resolve_retired_namespaces(_RAW_RETIRED_NAMESPACES)
 RETIRED_IMAGE_NAMESPACES = frozenset(
     old for old, new in RETIRED_NAMESPACES.items()
     if IMAGE_DIGEST_NAMESPACE_SUFFIX.search(old) and IMAGE_DIGEST_NAMESPACE_SUFFIX.search(new)

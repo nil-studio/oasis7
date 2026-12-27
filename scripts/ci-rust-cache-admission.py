@@ -30,9 +30,41 @@ _spec = importlib.util.spec_from_file_location('dependency_maintenance',
 maintenance = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(maintenance)
 policy = maintenance.policy
+_img_spec = importlib.util.spec_from_file_location('release_web_image_manifest',
+    Path(__file__).resolve().with_name('ci-release-web-image.py'))
+image_manifest = importlib.util.module_from_spec(_img_spec)
+_img_spec.loader.exec_module(image_manifest)
+PUBLISHED_CI_BASE_IMAGES = image_manifest.PUBLISHED_CI_BASE_IMAGES
 ACTION_REVISION = 'd1527c8f67ef9af357290475d4af4b0fab8f12e0'
 DENIED = 78
 ORDINARY_IMAGE_REPOSITORY = 'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder'
+
+FAMILY_IMAGE_TARGETS = {
+    'ordinary-image': 'rust-ordinary-builder',
+    'rust-image-native': 'rust-build',
+    'rust-image-components': 'rust-build',
+    'rust-image-net': 'rust-wasm-build',
+    'rust-image-support': 'rust-package-runtime',
+    'rust-image-viewer': 'rust-viewer',
+    'full-regression': 'rust-full-regression',
+    'formal-debug-image': 'rust-build',
+    'formal-endpoint-image': 'rust-build',
+    'ecs-image': 'rust-build',
+    'release-web-image': 'rust-release-web',
+    'release-linux-image': 'rust-build',
+    'hosted-login-release': 'rust-build',
+    'testnet-linux-image': 'rust-build',
+}
+
+
+def expected_published_image(target: str) -> str:
+    meta = PUBLISHED_CI_BASE_IMAGES[target]
+    return f"{meta['repository']}@{meta['digest']}"
+
+
+def expected_compile_abi_digest(target: str) -> str:
+    return PUBLISHED_CI_BASE_IMAGES[target]['compile_abi_digest']
+
 
 FAMILIES = {
     'ordinary-image': ('ci-ordinary-image-f040c955c6dc3dec7ab96647b63bdbdb5c7516b3284a8489645e8b5f6f1d6616',
@@ -60,23 +92,27 @@ FAMILIES = {
     'formal-endpoint-image': ('ci-formal-endpoint-deps-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
                             '.github/workflows/rust.yml', 'formal-endpoint-build-trusted'),
     'ecs': ('oasis7-ecs-native-linux-ecs-v2', '.github/workflows/ecs-packages.yml', 'native-trusted'),
-    'ecs-image': ('oasis7-ecs-native-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
+    'ecs-image': ('oasis7-ecs-native-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
                   '.github/workflows/ecs-packages.yml', 'native-trusted'),
-    'release-web-image': ('ci-rust-release-web-bd1204a30a5e493b52468660c30f302baf577a651619967b6c584865e69fd71b',
+    'release-web-image': ('ci-rust-release-web-8b300366a441e7974f531beb9cd5a754c4f9f43d4bb0d81d62cc68930e4b6c64',
                           '.github/workflows/rust-cache.yml', 'web-wasm-cache'),
     'release-web': ('release-packages-web-wasm-trusted-v3', '.github/workflows/rust-cache.yml', 'web-wasm-cache'),
     'release-linux': ('oasis7-package-native-Linux-native-packaging-trusted-v2', '.github/workflows/release-packages.yml', 'package-native'),
-    'release-linux-image': ('oasis7-package-native-linux-x64-packaging-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
+    'release-linux-image': ('oasis7-package-native-linux-x64-packaging-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
                             '.github/workflows/release-packages.yml', 'package-native'),
     'release-windows': ('release-packages-package-native-Windows-native-trusted-v2', '.github/workflows/release-packages.yml', 'package-native'),
     'release-macos': ('release-packages-package-native-macOS-x86_64-apple-darwin-trusted-v2', '.github/workflows/release-packages.yml', 'package-native'),
     'hosted-login-release': (
-        'hosted-login-linux-x86-64-ci-rust-build-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
+        'hosted-login-linux-x86-64-ci-rust-build-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
         '.github/workflows/hosted-login-linux-build.yml', 'warm-linux-release-deps'),
     'testnet-linux': ('oasis7-package-native-Linux-native-packaging-trusted-v2', '.github/workflows/testnet-packages.yml', 'package-native-trusted'),
-    'testnet-linux-image': ('oasis7-package-native-linux-x64-packaging-image-986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c',
+    'testnet-linux-image': ('oasis7-package-native-linux-x64-packaging-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
                             '.github/workflows/testnet-packages.yml', 'package-native-trusted'),
 }
+# ABI-decoupled namespaces already active in Chore-owned workflows (#11170 PR 1/3).
+ABI_DECOUPLED_FAMILIES = frozenset((
+    'ecs-image', 'release-web-image', 'release-linux-image', 'hosted-login-release', 'testnet-linux-image',
+))
 COMPONENT_IMAGE_FAMILIES = frozenset(('rust-image-components', 'rust-image-net', 'rust-image-support', 'rust-image-viewer'))
 PLATFORMS = {name: (('Linux', 'X64'),) for name in FAMILIES}
 PLATFORMS['windows-qualification'] = (('Windows', 'X64'),)
@@ -175,13 +211,25 @@ def trusted_writer(environment, api):
          if environment.get('GITHUB_WORKFLOW_REF') == f'{api.repository}/{wf}@refs/heads/main'),
         None,
     )
+    allowed_shared_keys = {namespace}
+    if family == 'formal-endpoint-image':
+        allowed_shared_keys.add(
+            'ci-formal-endpoint-deps-image-' + expected_compile_abi_digest('rust-build').removeprefix('sha256:')
+        )
+    elif family == 'full-regression':
+        allowed_shared_keys.add(
+            'ci-rust-full-regression-'
+            + expected_compile_abi_digest('rust-full-regression').removeprefix('sha256:')
+            + '-native-v1'
+        )
+    input_shared_key = environment.get('INPUT_SHARED-KEY')
     if (environment.get('GITHUB_ACTIONS') != 'true'
             or (environment.get('RUNNER_OS'), environment.get('RUNNER_ARCH')) not in PLATFORMS[family]
             or environment.get('GITHUB_REF') != maintenance.MAIN_REF
             or environment.get('GITHUB_REPOSITORY') != api.repository
             or environment.get('GITHUB_WORKFLOW_SHA') != sha
             or environment.get('GITHUB_JOB') != job or event not in events
-            or environment.get('INPUT_SHARED-KEY') != namespace
+            or input_shared_key not in allowed_shared_keys
             or matched_workflow is None
             or not re.fullmatch(r'[0-9a-f]{40}', sha) or not re.fullmatch(r'[1-9][0-9]*', run_id)):
         raise AdmissionError('dependency upload requires the current trusted main writer identity')
@@ -201,29 +249,50 @@ def trusted_writer(environment, api):
                 or environment.get('INPUT_CACHE-PROVIDER') != 'github'):
             raise AdmissionError('package dependency upload requires the matching planned main source and GitHub provider')
     if ordinary_image:
-        expected_image = ORDINARY_IMAGE_REPOSITORY + '@sha256:' + namespace.removeprefix('ci-ordinary-image-')
+        expected_image = expected_published_image('rust-ordinary-builder')
         if (environment.get('ORDINARY_BUILD_IMAGE') != expected_image
                 or environment.get('INPUT_CACHE-PROVIDER') != 'github'):
             raise AdmissionError('ordinary dependency upload requires its exact image and GitHub provider')
     if family == 'release-web-image':
-        expected_image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:' + namespace.removeprefix('ci-rust-release-web-')
-        if (environment.get('RUST_RELEASE_WEB_IMAGE') != expected_image
+        expected_image = expected_published_image('rust-release-web')
+        expected_abi = expected_compile_abi_digest('rust-release-web')
+        if (environment.get('OASIS7_RELEASE_WEB_IMAGE') != expected_image
+                or environment.get('RUST_RELEASE_WEB_COMPILE_ABI') != expected_abi
+                or 'RUST_RELEASE_WEB_IMAGE' in environment
                 or environment.get('INPUT_CACHE-PROVIDER') != 'github'):
-            raise AdmissionError('Web dependency upload requires its exact image and GitHub provider')
+            raise AdmissionError('Web dependency upload requires its exact image, compile ABI, and GitHub provider')
     if family == 'ecs-image':
-        expected_image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.removeprefix('oasis7-ecs-native-image-')
-        if (environment.get('RUST_ECS_NATIVE_IMAGE') != expected_image
+        expected_image = expected_published_image('rust-build')
+        expected_abi = expected_compile_abi_digest('rust-build')
+        if (environment.get('OASIS7_ECS_NATIVE_IMAGE') != expected_image
+                or environment.get('RUST_ECS_COMPILE_ABI') != expected_abi
+                or 'RUST_ECS_NATIVE_IMAGE' in environment
                 or environment.get('INPUT_CACHE-PROVIDER') != 'github'):
-            raise AdmissionError('ECS dependency upload requires its exact image and GitHub provider')
+            raise AdmissionError('ECS dependency upload requires its exact image, compile ABI, and GitHub provider')
     if formal_image:
-        expected_image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.rsplit('-image-', 1)[1]
-        if (environment.get('RUST_FORMAL_BUILD_IMAGE') != expected_image
+        expected_image = expected_published_image('rust-build')
+        expected_abi = expected_compile_abi_digest('rust-build')
+        abi_decoupled_ok = (
+            environment.get('OASIS7_FORMAL_BUILD_IMAGE') == expected_image
+            and environment.get('RUST_FORMAL_COMPILE_ABI') == expected_abi
+            and 'RUST_FORMAL_BUILD_IMAGE' not in environment
+        )
+        legacy_pre_release_ok = (
+            input_shared_key == namespace
+            and environment.get('RUST_FORMAL_BUILD_IMAGE') == expected_image
+            and 'OASIS7_FORMAL_BUILD_IMAGE' not in environment
+            and 'RUST_FORMAL_COMPILE_ABI' not in environment
+        )
+        if ((not abi_decoupled_ok and not legacy_pre_release_ok)
                 or environment.get('INPUT_CACHE-PROVIDER') != 'github'):
             raise AdmissionError('Formal dependency upload requires its exact image and GitHub provider')
     if family in ('release-linux-image', 'testnet-linux-image'):
-        expected_image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.rsplit('-image-', 1)[1]
-        if environment.get('RUST_PACKAGE_NATIVE_IMAGE') != expected_image:
-            raise AdmissionError('native package dependency upload requires its exact image')
+        expected_image = expected_published_image('rust-build')
+        expected_abi = expected_compile_abi_digest('rust-build')
+        if (environment.get('OASIS7_PACKAGE_NATIVE_IMAGE') != expected_image
+                or environment.get('RUST_PACKAGE_NATIVE_COMPILE_ABI') != expected_abi
+                or 'RUST_PACKAGE_NATIVE_IMAGE' in environment):
+            raise AdmissionError('native package dependency upload requires its exact image and compile ABI')
     if family == 'full-regression' and (
             environment.get('OASIS7_FULL_SHARD') != 'core'
             or environment.get('INPUT_CACHE-PROVIDER') != 'github'
@@ -279,8 +348,16 @@ def empty_report(environment):
 def full_entry(environment, api):
     config = json.loads(environment.get('STATE_RUST_CACHE_CONFIG', '{}'))
     key = config.get('cacheKey') if isinstance(config, dict) else None
-    prefix = 'v0-rust-' + FAMILIES['full-regression'][0] + '-Linux-x64-'
-    if not isinstance(key, str) or not re.fullmatch(re.escape(prefix) + r'[0-9a-f]{8}-[0-9a-f]{8}', key):
+    allowed_full_ns = {
+        FAMILIES['full-regression'][0],
+        'ci-rust-full-regression-'
+        + expected_compile_abi_digest('rust-full-regression').removeprefix('sha256:')
+        + '-native-v1',
+    }
+    if not isinstance(key, str) or not any(
+        re.fullmatch(re.escape('v0-rust-' + ns + '-Linux-x64-') + r'[0-9a-f]{8}-[0-9a-f]{8}', key)
+        for ns in allowed_full_ns
+    ):
         raise AdmissionError('missing exact Full dependency key')
     return next((row for row in api.list_caches() if row['ref'] == maintenance.MAIN_REF
                  and row['key'] == key and row['size_in_bytes'] > 0), None)

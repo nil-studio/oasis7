@@ -149,6 +149,19 @@ jobs:
         with:
           install-dir: ${{ runner.temp }}/${{ inputs.mold_install_dir_name }}
           cache_read_only: ${{ inputs.mold_cache_read_only }}
+      - name: Stage the executing workflow's compile ABI verifier
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          WORKFLOW_TOOLS_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$WORKFLOW_TOOLS_SHA"
+          helper="$RUNNER_TEMP/oasis7-ci-release-web-image.py"
+          git show HEAD:scripts/ci-release-web-image.py > "$helper"
+          test -s "$helper"
+          chmod 700 "$helper"
       # Omitting sparse-checkout disables it and restores the full business source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -212,6 +225,7 @@ jobs:
             dpkg-deb --version
           fi
           if RUSTUP_AUTO_INSTALL=0 rustup show active-toolchain; then
+            python3 "$RUNNER_TEMP/oasis7-ci-release-web-image.py" --verify-compile-abi rust-build
             echo "image_toolchain=true" >> "$GITHUB_OUTPUT"
           else
             # A historical source pin may be absent from the image.
@@ -246,7 +260,8 @@ jobs:
           NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}
           OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}
           OASIS7_DEPENDENCY_CACHE_FAMILY: ${{ inputs.linux_cache_family }}
-          RUST_PACKAGE_NATIVE_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+          OASIS7_PACKAGE_NATIVE_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:986f7c81db8f49e980a7d2d46851fd73b3df03a2598c1c29003e38bc05b0d29c
+          RUST_PACKAGE_NATIVE_COMPILE_ABI: sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e
           OASIS7_DEPENDENCY_CACHE_SOURCE_SHA: ${{ inputs.checkout_sha }}
           OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
           GH_TOKEN: ${{ github.token }}

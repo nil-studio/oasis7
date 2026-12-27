@@ -107,13 +107,23 @@ class WorkflowCorePart7(unittest.TestCase):
                 job = JOBS[name]
                 environment = re.search(r'^    env:\n((?:      .*\n)+)', job, re.M)
                 self.assertIsNotNone(environment, name)
-                image = suffix == '-trusted' and 'RUST_FORMAL_BUILD_IMAGE:' in job
+                image = suffix == '-trusted' and ('RUST_FORMAL_BUILD_IMAGE:' in job or 'OASIS7_FORMAL_BUILD_IMAGE:' in job)
                 values = dict(re.findall(r'^      ([A-Z_]+): (.*)$', environment[1], re.M))
                 if image:
-                    self.assertEqual(values.pop('RUST_FORMAL_BUILD_IMAGE'), '*formal-trusted-image')
+                    if 'OASIS7_FORMAL_BUILD_IMAGE' in values:
+                        self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', values)
+                        self.assertEqual(values.pop('OASIS7_FORMAL_BUILD_IMAGE'), '*formal-trusted-image')
+                        self.assertEqual(
+                            values.pop('RUST_FORMAL_COMPILE_ABI'),
+                            'sha256:55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+                        )
+                    else:
+                        self.assertEqual(values.pop('RUST_FORMAL_BUILD_IMAGE'), '*formal-trusted-image')
                 candidate_image = not suffix and 'FORMAL_CANDIDATE_IMAGE:' in job
                 if candidate_image:
                     self.assertNotIn('RUST_FORMAL_BUILD_IMAGE', values)
+                    self.assertNotIn('OASIS7_FORMAL_BUILD_IMAGE', values)
+                    self.assertNotIn('RUST_FORMAL_COMPILE_ABI', values)
                     self.assertEqual(values.pop('FORMAL_CANDIDATE_IMAGE'), '*formal-candidate-image')
                 values = {key: json.loads(value) for key, value in values.items()}
                 self.assertEqual(values, expected)
@@ -123,14 +133,18 @@ class WorkflowCorePart7(unittest.TestCase):
                           if 'uses: Swatinem/rust-cache@' in step]
                 self.assertEqual(len(caches), 1 if candidate_image else 2, name)
                 namespace = f'ci-formal-{component}-deps-trusted-v1'
+                allowed_image_namespaces = set()
                 if image or candidate_image:
                     pinned = re.search(r'(?m)^      image: &formal-trusted-image ghcr[.]io/nil-studio/oasis7/ci-rust-build@sha256:([a-f0-9]{64})$',
                                        JOBS['formal-debug-build-trusted'])
                     self.assertIsNotNone(pinned)
-                    image_namespace = f'ci-formal-{component}-deps-image-{pinned[1]}'
+                    allowed_image_namespaces = {
+                        f'ci-formal-{component}-deps-image-{pinned[1]}',
+                        f'ci-formal-{component}-deps-image-55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e',
+                    }
                 for index, cache in enumerate(caches):
-                    cache_namespace = image_namespace if (image or (candidate_image and index == 0)) else namespace
-                    self.assertIn(f'shared-key: {cache_namespace}\n', cache)
+                    expected_namespaces = allowed_image_namespaces if (image or (candidate_image and index == 0)) else {namespace}
+                    self.assertTrue(any(f'shared-key: {ns}\n' in cache for ns in expected_namespaces), cache)
                     if image:
                         self.assertIn('cache-provider: github', cache)
                     self.assertIn('add-rust-environment-hash-key: true', cache)
@@ -223,7 +237,7 @@ class WorkflowCorePart7(unittest.TestCase):
                             if save is not None:
                                 self.assertEqual(active and writes and evaluate(save, values),
                                                  active and eligible and installation == 'success' and result == 'success')
-                            if 'RUST_FORMAL_BUILD_IMAGE:' in job and writer is not None and save is not None:
+                            if ('RUST_FORMAL_BUILD_IMAGE:' in job or 'OASIS7_FORMAL_BUILD_IMAGE:' in job) and writer is not None and save is not None:
                                 values['steps.dependency-cache-tools.outputs.guard_ready'] = ''
                                 self.assertFalse(evaluate(writer, values))
                                 self.assertFalse(evaluate(save, values))

@@ -159,7 +159,12 @@ jobs:
           docker tag "oasis7-ci-${target}:candidate" "$ref"
           docker push "$ref"
           digest=$(docker buildx imagetools inspect "$ref" --format "{{json .Manifest}}" | jq -er .digest)
-          printf "%s@%s\n" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          abi_digest=$(docker image inspect "oasis7-ci-${target}:candidate" --format '{{index .Config.Labels "org.oasis7.ci.compile-abi.digest"}}')
+          if [[ -n "$abi_digest" ]]; then
+            printf "%s@%s compile_abi=%s\n" "$image" "$digest" "$abi_digest" >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf "%s@%s\n" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [[ "$target" == codeql-rust ]]; then
             bytes=$(docker buildx imagetools inspect --raw "$image@$digest" |
               jq -er '[.layers[].size] | select(length > 0) | add')
