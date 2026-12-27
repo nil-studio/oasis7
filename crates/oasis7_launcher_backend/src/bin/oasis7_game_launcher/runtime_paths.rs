@@ -1,6 +1,6 @@
 use super::*;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub(super) fn resolve_viewer_static_dir(raw: &str) -> Result<PathBuf, String> {
     let env_override = resolve_non_empty_env_override(GAME_STATIC_DIR_ENV);
@@ -27,6 +27,21 @@ pub(super) fn resolve_viewer_static_dir_with_override(
         ));
     }
 
+    // The assembled ECS bundle owns web-dist beside bin. Do not let a
+    // directory named "web" in the launcher's working directory shadow it.
+    #[cfg(oasis7_ecs_packaged)]
+    if raw == DEFAULT_VIEWER_STATIC_DIR {
+        return env::current_exe()
+            .ok()
+            .as_deref()
+            .and_then(packaged_viewer_dir)
+            .filter(|path| path.join("index.html").is_file())
+            .ok_or_else(|| {
+                "missing packaged web-dist/index.html; provide --viewer-static-dir <path>"
+                    .to_string()
+            });
+    }
+
     if let Some(dir) = resolve_viewer_static_dir_candidate(raw) {
         return Ok(dir);
     }
@@ -44,8 +59,35 @@ pub(super) fn resolve_viewer_static_dir_with_override(
     ))
 }
 
+#[cfg(any(oasis7_ecs_packaged, all(test, unix)))]
+fn packaged_viewer_dir(executable: &std::path::Path) -> Option<PathBuf> {
+    let bin = executable.parent()?;
+    let bundle = bin.parent()?;
+    (executable.is_absolute() && bin.ends_with("bin") && bundle.parent().is_some())
+        .then(|| bundle.join("web-dist"))
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn packaged_viewer_requires_the_bin_layout() {
+    use std::path::Path;
+    assert_eq!(
+        packaged_viewer_dir(Path::new("/app/bin/oasis7_game_launcher")),
+        Some(PathBuf::from("/app/web-dist"))
+    );
+    for path in ["bin/launcher", "/tmp/launcher", "/bin/launcher"] {
+        assert_eq!(packaged_viewer_dir(Path::new(path)), None);
+    }
+}
+
+#[cfg(oasis7_ecs_packaged)]
 pub(super) fn viewer_dev_dist_candidates() -> Vec<PathBuf> {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    Vec::new()
+}
+
+#[cfg(not(oasis7_ecs_packaged))]
+pub(super) fn viewer_dev_dist_candidates() -> Vec<PathBuf> {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     vec![repo_root.join("oasis7_viewer").join("dist")]
 }
 

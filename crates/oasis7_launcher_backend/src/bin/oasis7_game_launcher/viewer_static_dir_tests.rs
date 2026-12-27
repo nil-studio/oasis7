@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{
@@ -56,9 +56,16 @@ fn resolve_viewer_static_dir_with_override_rejects_missing_env_dir() {
     assert!(err.contains("not found"));
 }
 
+#[cfg(oasis7_ecs_packaged)]
+#[test]
+fn packaged_viewer_never_searches_a_development_checkout() {
+    assert!(viewer_dev_dist_candidates().is_empty());
+}
+
+#[cfg(not(oasis7_ecs_packaged))]
 #[test]
 fn viewer_dev_dist_candidates_only_return_oasis7_path() {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let candidates = viewer_dev_dist_candidates();
 
     assert_eq!(
