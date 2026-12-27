@@ -28,6 +28,9 @@ windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 [dev-dependencies]
 oasis7_cas = { path = "../oasis7_cas" }
 
+[build-dependencies]
+toml = { version = "1.1.6", default-features = false, features = ["parse", "serde", "std"] }
+
 [package.metadata.ci]
 schema_version = 1
 ring = "L1"

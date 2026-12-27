@@ -28,12 +28,14 @@ getrandom.workspace = true
 libc.workspace = true
 
 [build-dependencies]
+toml = { version = "1.1.6", default-features = false, features = ["parse", "serde", "std"] }
 # Host build/proc-macro feature floors so blake3 build-script and shared derives keep one fingerprint (#8828).
 cc = { version = "1", features = ["parallel"] }
 syn = { version = "2", features = ["full", "extra-traits", "fold", "visit", "visit-mut"] }
 syn3 = { package = "syn", version = "3", features = ["full", "extra-traits", "fold", "visit", "visit-mut"] }
 
 [dev-dependencies]
+toml = { version = "1.1.6", default-features = false, features = ["parse", "serde", "std"] }
 # Retained solely for the shared serde_cbor oracle in cbor_compatibility_tests.rs (#8430).
 oasis7_bft_protocol = { path = "../oasis7_bft_protocol" }
 

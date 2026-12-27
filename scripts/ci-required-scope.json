@@ -2722,7 +2722,7 @@
     {
       "package": "oasis7_chain_live_services",
       "producer": "crates/oasis7_chain_live_services/build.rs",
-      "producer_sha256": "3b1b763f29d475bc8381cd3217751b4ea8ad1b40532b07dc9b1903fa5573d48a",
+      "producer_sha256": "c02c16a7ee53eff7f146906fc3a5daea0a80b396d594499255561858fd4cc2f2",
       "outputs": [
         "native-build-metadata.txt",
         "native-toolchain.txt",
@@ -2734,32 +2734,32 @@
     {
       "package": "oasis7_chain_live_services",
       "script": "crates/oasis7_chain_live_services/build.rs",
-      "sha256": "3b1b763f29d475bc8381cd3217751b4ea8ad1b40532b07dc9b1903fa5573d48a"
+      "sha256": "c02c16a7ee53eff7f146906fc3a5daea0a80b396d594499255561858fd4cc2f2"
     },
     {
       "package": "oasis7_proto",
       "script": "crates/oasis7_proto/build.rs",
-      "sha256": "ffedf0263010e4d5681e9bb18a2fb7c389ff92403f8bbd6aef829a5b329baaae"
+      "sha256": "03a2a28a4ae072a644c7d028603db772a04ab55bebcfd202095fb38ec1af244a"
     },
     {
       "package": "oasis7_runtime",
       "script": "crates/oasis7_runtime/build.rs",
-      "sha256": "21ee31c4fcb87b2f17b194cbb33d4f1a0014e25805e1362c8105369fd594f8bb"
+      "sha256": "31da1f0f4597fa4c46769d2db6ddf06ebd970180507098b7d4c69266c42c4162"
     },
     {
       "package": "oasis7_world_state",
       "script": "crates/oasis7_world_state/build.rs",
-      "sha256": "7d74333dcbb4c6df0dee5958d90879f3fbc76f80b747706a493860b974f79d9c"
+      "sha256": "e8e810f31968e810c87475cd6c2f90ee6fba1f83ea80f71b1d067fe840b8b6e5"
     },
     {
       "package": "oasis7_world_state_control",
       "script": "crates/oasis7_world_state_control/build.rs",
-      "sha256": "7d74333dcbb4c6df0dee5958d90879f3fbc76f80b747706a493860b974f79d9c"
+      "sha256": "31da1f0f4597fa4c46769d2db6ddf06ebd970180507098b7d4c69266c42c4162"
     },
     {
       "package": "oasis7_world_state_effects",
       "script": "crates/oasis7_world_state_effects/build.rs",
-      "sha256": "7d74333dcbb4c6df0dee5958d90879f3fbc76f80b747706a493860b974f79d9c"
+      "sha256": "31da1f0f4597fa4c46769d2db6ddf06ebd970180507098b7d4c69266c42c4162"
     }
   ],
   "package_capabilities_version": 1,
