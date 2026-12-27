@@ -1,6 +1,6 @@
 # 客户端启动器反馈（当前 authority）
 
-> **职责与承接边界**：玩家反馈与支持入口统一收敛至正式支持路径与 Web `viewer`；本文承载 `oasis7_web_launcher` `/api/chain/feedback` 代理边界、反馈结果不代签世界成功以及最小诊断脱敏原则。
+> **职责与承接边界**：玩家反馈与支持入口统一收敛至正式支持路径、Web `viewer` 与链端 `/v1/chain/feedback/submit`；本文记录历史启动器反馈入口（`#7419` 退役的 native launcher 与 `#10571` 退役的 `oasis7_web_launcher` `/api/chain/feedback` 代理边界；现行 `oasis7_game_launcher` 不再暴露 `/api/chain/feedback`）、反馈结果不代签世界成功以及最小诊断脱敏原则。
 
 - 对应设计: `doc/world-simulator/launcher/game-client-launcher-feedback.design.md`
 - 历史迁移、验证与 task 状态：GitHub task issue evidence。
@@ -8,20 +8,20 @@
 ## 目标
 
 - 受支持反馈入口提交 `Bug` 或 `Suggestion` 时返回可区分、可诊断的真实结果，且反馈结果不代签可玩性或世界行动成功。
-- 控制面路径经 `oasis7_web_launcher` `/api/chain/feedback` 代理到 chain runtime（`/v1/chain/feedback/submit`），浏览器环境不伪造本地文件保存。
+- 链端权威提交入口为 chain runtime `/v1/chain/feedback/submit`（历史 `oasis7_web_launcher` `/api/chain/feedback` 控制面代理已随 #10571 退役），浏览器环境不伪造本地文件保存。
 - 自动诊断摘要严格执行最小 allowlist 与凭据/私有路径脱敏保护；本文不新增反馈类型、附件、历史检索、远端遥测、权限模型或 runtime 协议。
 
 ## 范围
 
-- 覆盖 `oasis7_web_launcher` 反馈代理边界、反馈结果语义与最小诊断保护原则。
+- 覆盖历史启动器反馈代理边界（已随 #10571 退役）、反馈结果不代签世界事实语义与最小诊断保护原则。
 - 不覆盖 feedback 网络的底层规则、反馈检索、附件、世界状态或视觉方案；这些变化需由对应专题和专业角色另行授权。
 
 ## 当前合同
 
 | 入口 | 当前行为 | 成功/失败结果 | 边界 |
 | --- | --- | --- | --- |
-| native launcher | 主面板 `反馈 / Feedback` 打开独立窗口；字段为类别、标题、描述、输出目录 | 仅在链已 `Ready` 时尝试远端提交；成功呈现 `feedback_id/event_id`。该已就绪路径的远端提交失败时保存本地 JSON，并保留可诊断失败信息 | 链禁用或未就绪时，现有门控拒绝提交且不写本地包；草稿在窗口关闭前保持会话内状态；本地目录不可写或字段无效时显示失败，用户可修正后重试 |
-| Web launcher | Web 反馈窗口校验草稿并请求 `/api/chain/feedback`；控制面再代理 runtime 提交 | 显示结构化成功、校验或代理失败结果；失败后可继续重试 | 浏览器不能落 native 本地反馈包；链不可用时提交受现有可用性门控约束 |
+| native launcher（历史范围，已随 #7419 退役） | 原桌面主面板 `反馈 / Feedback` 打开独立窗口；字段为类别、标题、描述、输出目录 | 原路径仅在链已 `Ready` 时尝试远端提交；成功呈现 `feedback_id/event_id`，远端失败时保存本地 JSON 并保留可诊断失败信息 | 已随 #7419 移除且不恢复本地写入；原门控在链禁用或未就绪时拒绝提交且不写本地包 |
+| Web launcher（历史范围，已随 #10571 退役） | 原 Web 启动器反馈窗口校验草稿并请求 `/api/chain/feedback` 代理至 runtime 提交 | 显示结构化成功、校验或代理失败结果；失败后可继续重试 | 已随 #10571 移除（现行 `oasis7_game_launcher` 不提供 `/api/chain/feedback`）；浏览器不落本地反馈包 |
 
 反馈内容只包含必要文本和已有最小诊断上下文；不得把 LLM 凭据或其他敏感配置写入反馈包或代理请求。
 
@@ -43,7 +43,7 @@
 ## 接口 / 数据
 
 - 链端提交入口：`/v1/chain/feedback/submit`；成功结果可包含 `feedback_id` 与 `event_id`。
-- 现行 Web 代理提交入口：`/api/chain/feedback`，由 `oasis7_launcher_backend` 控制面代理上述 runtime 接口。
+- 历史 Web 启动器代理入口（已随 #10571 退役）：原 `oasis7_web_launcher` 曾通过 `/api/chain/feedback` 代理上述 runtime `/v1/chain/feedback/submit` 接口（现行 `oasis7_game_launcher` 不暴露该代理路由，`oasis7_hosted_access` 仅保留路由策略分类条目）。
 - 历史本地回落包结构（已退役，仅作历史参考）：原 native 路径承载 `kind`、`title`、`description`、`created_at`、最小 allowlist 的 `launcher_config` 与至多 200 行受保护的 `recent_logs`。
 
 ## 已知限制与不作出的承诺

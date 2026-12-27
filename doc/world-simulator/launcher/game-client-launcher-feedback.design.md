@@ -2,7 +2,7 @@
 
 > 对应需求: `doc/world-simulator/launcher/game-client-launcher-feedback.prd.md`
 > 历史迁移、验证与 task 状态：GitHub task issue evidence。
-> **职责与承接边界**：本文承载 `oasis7_web_launcher` `/api/chain/feedback` 控制面代理边界、`#feedback-result-boundary` 上游结果隔离条款及自动诊断最小脱敏规则。
+> **职责与承接边界**：本文承载历史启动器 `/api/chain/feedback` 控制面代理边界（`oasis7_web_launcher` 已随 #10571 退役，现行 `oasis7_game_launcher` 不暴露该代理路由，链端直接入口为 `/v1/chain/feedback/submit`）、`#feedback-result-boundary` 上游结果隔离条款及自动诊断最小脱敏规则。
 
 ## 2.1 需求承接与分配表
 
@@ -16,7 +16,7 @@
 | [F3b 引号路径][r1] | 含空格引号绝对路径按完整值保护 | [F3b 引号路径][r5] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅引号空格绝对路径的完整范围保护专业机制；scope: 仅本行专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
 | [F4 最小摘要][r1] | 配置 allowlist；最近日志至多 200 行，原顺序和保护保持 | [F4 最小摘要][r6] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅 allowlist 配置摘要与 200 行有序裁剪专业机制；scope: 仅本行专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
 | [F4 native 门控][r1] | （历史 native 范围，已随 #7419 退役）原 native Ready 后远端失败才回落，禁用/未就绪无本地保存；不恢复 native 本地写入 | [F4 native 门控][r7] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅保留已随 #7419 退役的桌面 native Ready/fallback 历史边界；scope: 仅本行历史专业机制，现行仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
-| [F4 Web 代理][r1] | 现行 Web 门控与 `oasis7_launcher_backend` 代理结果真实；没有 native 或浏览器本地文件回落 | [F4 Web 代理][r8] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行承载现行 Web 请求/`oasis7_launcher_backend` 代理/无本地回落专业边界；scope: 仅本行专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
+| [F4 Web 代理][r1] | （历史 Web 启动器范围，已随 #10571 退役）原 Web 门控与 `/api/chain/feedback` 代理结果真实；没有 native 或浏览器本地文件回落 | [F4 Web 代理][r8] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行保留已随 #10571 退役的 Web 启动器代理/无本地回落历史专业边界；scope: 仅本行历史专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
 | [F5 独占 writer][r9] | （历史 native 范围，已随 #7419 退役）固定时钟、预存路径和并发不覆盖，失败不误报、不删旧文件；不恢复 native 本地文件回落 | [F5 独占 writer][r10] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅保留已随 #7419 退役的 native 本地文件独占创建历史合同；scope: 仅本行历史专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
 | [REQ-ENTRY-LAUNCH-001](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001)；Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1 | 本地保存/受理只表明反馈路径结果，不代签可玩或世界行动 | [反馈结果边界][r11] | Launcher / 产品 owner / QA | 仅此结果子义务；不覆盖全部 session、配置应用、凭据权限或 F1–F5 算法 |
 
@@ -25,7 +25,7 @@
 1. **交互承载层**：现行 Web 入口以反馈窗口承载 `Bug/Suggestion`、标题与描述草稿（原桌面 egui 独立反馈窗口及输出目录已随 #7419 移除）；主面板只负责发现和打开入口。
 2. **校验与状态层**：提交前验证必填字段；in-flight 与可用性门控防止无效重复请求；成功、校验失败、代理/远端失败均保留可读状态，不因失败关闭草稿。
 3. **历史 native 提交层（已随 #7419 退役，不恢复）**：原桌面 `oasis7_client_launcher` 曾先以 chain `Ready` 门控，通过后请求 `/v1/chain/feedback/submit` 并在远端失败时回落本地反馈包写入，链禁用或未就绪时拒绝提交且不触发本地写入。该 egui 入口与本地文件回落已随 #7419 完整移除，本文仅保留其历史锚点与不覆盖约束供追溯，不得重新启用已退役回落。
-4. **现行 Web 与后端代理提交层**：Web 请求 `/api/chain/feedback`，由 `oasis7_launcher_backend` 控制面代理转发至链端 `/v1/chain/feedback/submit`；链禁用或未就绪时拒绝提交，响应以结构化结果回到窗口，没有浏览器或 native 本地文件写入回落。
+4. **历史 Web 启动器代理提交层（已随 #10571 退役）**：原 `oasis7_web_launcher` 曾接收 `/api/chain/feedback` 并代理转发至链端 `/v1/chain/feedback/submit`（现行 `oasis7_game_launcher` 不暴露该路由，链端直接保留 `/v1/chain/feedback/submit`）；链禁用或未就绪时拒绝提交，没有浏览器或 native 本地文件写入回落。
 
 <a id="feedback-result-boundary"></a>
 ## 表现与控制边界
@@ -42,7 +42,7 @@ Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。仅承接[REQ-ENTRY-LA
 
 ## 代码与协议接点
 
-- 活跃控制面/runtime：`oasis7_launcher_backend` `/api/chain/feedback` -> `/v1/chain/feedback/submit`。
+- 链端提交入口与历史代理接点：chain runtime `/v1/chain/feedback/submit`（原 `oasis7_web_launcher` `/api/chain/feedback` 代理接点已随 #10571 退役）。
 
 本设计保留当前结构，不新增字段、CTA、fallback 或端点。以下为既有诊断保护和本地文件保存所缺的实施边界与验收目标，不声明实现已经修复。
 

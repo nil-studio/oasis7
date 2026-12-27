@@ -399,7 +399,7 @@ P2PARCH6_STORAGE_SSH_PASSWORD='***' \
 ## S9C：P2P 用户模式自动选择验证（P2PARCH-8/P2PARCH-9）
 - 当前状态（2026-04-07）：
   - `P2PARCH-8` 已完成文档冻结：用户层默认只暴露 `自动加入 / 私有安全 / 公网入口` 三档简单模式，底层继续保留 `deployment_mode/node_role` 正式语义。
-  - `P2PARCH-9` 已接通 viewer/launcher UX：`oasis7_web_launcher` 会把 chain runtime 的 P2P recommendation payload 一并透传给 `oasis7_client_launcher`，客户端会展示 requested/recommended/applied user mode、底层 role mapping 和 detection rationale，并为 `public_entry` 提供显式接受/拒绝路径。
+  - `P2PARCH-9` 已接通 viewer/launcher UX（2026-04-07 历史记录曾由已退役 `oasis7_web_launcher` 透传给 `oasis7_client_launcher`，两者分别随 #10571 与 #7419 移除）：现行由 `oasis7_game_launcher`（`oasis7_launcher_backend`）向 Web `viewer` 透传 chain runtime 的 P2P recommendation payload，展示 requested/recommended/applied user mode、底层 role mapping 和 detection rationale，并为 `public_entry` 提供显式接受/拒绝路径。
 - required 验证（本轮 docs-only baseline）：
 ```bash
 rg -n "自动加入|私有安全|公网入口|deployment_mode|node_role|AutoNAT|高风险职责|显式确认" \
