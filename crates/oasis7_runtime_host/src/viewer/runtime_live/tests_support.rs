@@ -112,6 +112,65 @@ pub(super) fn clear_hosted_strong_auth_env() {
     }
 }
 
+pub(super) struct HostedRegistrationEnvRestore {
+    prev_issuer_key: Option<std::ffi::OsString>,
+    prev_ledger_path: Option<std::ffi::OsString>,
+}
+
+impl HostedRegistrationEnvRestore {
+    pub(super) fn set(
+        _held_lock: &oasis7_hosted_access::process_env::ProcessEnvGuard,
+        issuer_public_key: &str,
+        replay_ledger: &std::path::Path,
+    ) -> Self {
+        let prev_issuer_key =
+            std::env::var_os(crate::viewer::HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV);
+        let prev_ledger_path =
+            std::env::var_os(crate::viewer::HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV);
+        // SAFETY: Caller proves ProcessEnvGuard is held for the thread.
+        unsafe {
+            oasis7_hosted_access::process_env::set_var(
+                crate::viewer::HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
+                issuer_public_key,
+            );
+            oasis7_hosted_access::process_env::set_var(
+                crate::viewer::HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV,
+                replay_ledger.as_os_str(),
+            );
+        }
+        Self {
+            prev_issuer_key,
+            prev_ledger_path,
+        }
+    }
+}
+
+impl Drop for HostedRegistrationEnvRestore {
+    fn drop(&mut self) {
+        // SAFETY: Dropped before `_guard: ProcessEnvGuard` due to reverse drop order.
+        unsafe {
+            match self.prev_issuer_key.as_deref() {
+                Some(v) => oasis7_hosted_access::process_env::set_var(
+                    crate::viewer::HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
+                    v,
+                ),
+                None => oasis7_hosted_access::process_env::remove_var(
+                    crate::viewer::HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
+                ),
+            }
+            match self.prev_ledger_path.as_deref() {
+                Some(v) => oasis7_hosted_access::process_env::set_var(
+                    crate::viewer::HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV,
+                    v,
+                ),
+                None => oasis7_hosted_access::process_env::remove_var(
+                    crate::viewer::HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV,
+                ),
+            }
+        }
+    }
+}
+
 pub(super) fn lock_test_hosted_strong_auth_env()
 -> oasis7_hosted_access::process_env::ProcessEnvGuard {
     let guard = oasis7_hosted_access::process_env::lock_process_env();

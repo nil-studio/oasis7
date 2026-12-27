@@ -300,7 +300,10 @@ pub(super) fn driver_for_world(
         root.join("cas"),
         ExecutionBridgeState::default(),
         world,
-        Box::new(WasmExecutor::new(WasmExecutorConfig::default()).expect("executor")),
+        Box::new(
+            WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default())
+                .expect("executor"),
+        ),
         EXECUTION_BRIDGE_DEFAULT_HOT_WINDOW_HEIGHTS,
         EXECUTION_BRIDGE_DEFAULT_CHECKPOINT_INTERVAL_HEIGHTS,
         EXECUTION_BRIDGE_DEFAULT_CHECKPOINT_KEEP_LATEST,
