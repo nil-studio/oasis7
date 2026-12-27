@@ -18,6 +18,11 @@ use crate::WorldState;
 /// Canonical `WorldState::module_states` key storing [`FrontierSurveyLedgerV1`].
 pub const M4_PHASE4_FRONTIER_SURVEY_STATE_KEY: &str = "m4.phase4_frontier_survey.v1";
 
+/// Formats a JSON-object-key-safe canonical coordinate key `"x:y:z"`.
+pub fn chunk_coord_storage_key_v1(coord: ChunkCoord3iV1) -> String {
+    format!("{}:{}:{}", coord.x, coord.y, coord.z)
+}
+
 /// Reads the active [`Phase4DuoRdFrontierRuleModeV1`] for frontier anomaly sites & pioneer windows.
 pub fn world_phase4_frontier_survey_rule_mode(state: &WorldState) -> Phase4DuoRdFrontierRuleModeV1 {
     state
@@ -85,16 +90,16 @@ pub struct PioneerWindowConsumeReceiptV1 {
     pub public_baseline_published: bool,
 }
 
-/// Deterministic ledger for 6-adjacent frontier anomaly sites & `PioneerWindowV1` lifecycles.
+/// Deterministic JSON-round-trippable ledger for 6-adjacent frontier anomaly sites & `PioneerWindowV1`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FrontierSurveyLedgerV1 {
     pub mode: Phase4DuoRdFrontierRuleModeV1,
     pub world_seed: u64,
     pub rules_version: u32,
     pub active_core_chunks: BTreeSet<ChunkCoord3iV1>,
-    pub admitted_site_receipts: BTreeMap<ChunkCoord3iV1, BeltSurveySiteV1>,
-    pub frontier_sites: BTreeMap<ChunkCoord3iV1, BeltSurveySiteV1>,
-    pub pioneer_windows: BTreeMap<ChunkCoord3iV1, PioneerWindowRecordV1>,
+    pub admitted_site_receipts: BTreeMap<String, BeltSurveySiteV1>,
+    pub frontier_sites: BTreeMap<String, BeltSurveySiteV1>,
+    pub pioneer_windows: BTreeMap<String, PioneerWindowRecordV1>,
     pub deep_survey_receipts: BTreeMap<String, (String, PioneerWindowV1)>,
     pub window_transfer_receipts: BTreeMap<String, (String, PioneerWindowV1)>,
     pub window_consume_receipts: BTreeMap<String, (String, PioneerWindowConsumeReceiptV1)>,
@@ -109,6 +114,16 @@ impl FrontierSurveyLedgerV1 {
             rules_version,
             ..Self::default()
         }
+    }
+
+    /// Looks up the authoritative `BeltSurveySiteV1` for `coord`.
+    pub fn frontier_site(&self, coord: ChunkCoord3iV1) -> Option<&BeltSurveySiteV1> {
+        self.frontier_sites.get(&chunk_coord_storage_key_v1(coord))
+    }
+
+    /// Looks up the authoritative `PioneerWindowRecordV1` for `coord`.
+    pub fn pioneer_window(&self, coord: ChunkCoord3iV1) -> Option<&PioneerWindowRecordV1> {
+        self.pioneer_windows.get(&chunk_coord_storage_key_v1(coord))
     }
 
     /// Admits a 6-face-adjacent frontier chunk linked to `anchor_active_chunk` and derives `<= 1` `BeltSurveySiteV1`.
@@ -132,14 +147,15 @@ impl FrontierSurveyLedgerV1 {
         if !has_logistics_and_comms_link_from_anchor {
             return Err(FrontierSurveyErrorV1::LogisticsOrCommsLinkMissing);
         }
-        if let Some(receipt) = self.admitted_site_receipts.get(&frontier_chunk) {
+        let key = chunk_coord_storage_key_v1(frontier_chunk);
+        if let Some(receipt) = self.admitted_site_receipts.get(&key) {
             return Ok(receipt.clone());
         }
         let derived =
             derive_belt_survey_site_v1(self.world_seed, frontier_chunk, self.rules_version);
         self.admitted_site_receipts
-            .insert(frontier_chunk, derived.clone());
-        self.frontier_sites.insert(frontier_chunk, derived.clone());
+            .insert(key.clone(), derived.clone());
+        self.frontier_sites.insert(key, derived.clone());
         Ok(derived)
     }
 
@@ -175,7 +191,8 @@ impl FrontierSurveyLedgerV1 {
             .settled_at_tick
             .checked_add(input.window_duration_ticks)
             .ok_or(FrontierSurveyErrorV1::ArithmeticOverflow)?;
-        let Some(site) = self.frontier_sites.get_mut(&input.chunk_coord) else {
+        let key = chunk_coord_storage_key_v1(input.chunk_coord);
+        let Some(site) = self.frontier_sites.get_mut(&key) else {
             return Err(FrontierSurveyErrorV1::ChunkNotAdmitted);
         };
         if site.deep_survey_settled {
@@ -193,7 +210,7 @@ impl FrontierSurveyLedgerV1 {
             transfer_remaining: 1,
         };
         self.pioneer_windows.insert(
-            input.chunk_coord,
+            key,
             PioneerWindowRecordV1 {
                 window: window.clone(),
                 lifecycle: PioneerWindowLifecycleV1::Active,
@@ -227,7 +244,8 @@ impl FrontierSurveyLedgerV1 {
         {
             return Err(FrontierSurveyErrorV1::RecipientIneligibleForFrontierStep);
         }
-        let Some(record) = self.pioneer_windows.get_mut(&input.chunk_coord) else {
+        let key = chunk_coord_storage_key_v1(input.chunk_coord);
+        let Some(record) = self.pioneer_windows.get_mut(&key) else {
             return Err(FrontierSurveyErrorV1::PioneerWindowNotFound);
         };
         if !matches!(record.lifecycle, PioneerWindowLifecycleV1::Active) {
@@ -286,7 +304,8 @@ impl FrontierSurveyLedgerV1 {
         if request_id.trim().is_empty() {
             return Err(FrontierSurveyErrorV1::PioneerWindowNotActive);
         }
-        let Some(record) = self.pioneer_windows.get_mut(&chunk_coord) else {
+        let key = chunk_coord_storage_key_v1(chunk_coord);
+        let Some(record) = self.pioneer_windows.get_mut(&key) else {
             return Err(FrontierSurveyErrorV1::PioneerWindowNotFound);
         };
         if !matches!(record.lifecycle, PioneerWindowLifecycleV1::Active) {
@@ -307,7 +326,7 @@ impl FrontierSurveyLedgerV1 {
             consumed_by_owner_id: actor_owner_id.to_string(),
             executed_step: requested_step,
         };
-        if let Some(site) = self.frontier_sites.get_mut(&chunk_coord) {
+        if let Some(site) = self.frontier_sites.get_mut(&key) {
             site.public_baseline_published = true;
         }
         let receipt = PioneerWindowConsumeReceiptV1 {
@@ -333,7 +352,8 @@ impl FrontierSurveyLedgerV1 {
         if !self.mode.is_active() {
             return Err(FrontierSurveyErrorV1::LegacyRuleModeDisabled);
         }
-        let Some(record) = self.pioneer_windows.get_mut(&chunk_coord) else {
+        let key = chunk_coord_storage_key_v1(chunk_coord);
+        let Some(record) = self.pioneer_windows.get_mut(&key) else {
             return Err(FrontierSurveyErrorV1::PioneerWindowNotFound);
         };
         if current_tick < record.window.expires_at_tick {
@@ -343,7 +363,7 @@ impl FrontierSurveyLedgerV1 {
             record.lifecycle = PioneerWindowLifecycleV1::ExpiredToPublicBaseline {
                 expired_at_tick: current_tick,
             };
-            if let Some(site) = self.frontier_sites.get_mut(&chunk_coord) {
+            if let Some(site) = self.frontier_sites.get_mut(&key) {
                 site.public_baseline_published = true;
             }
         }

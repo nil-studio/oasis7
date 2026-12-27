@@ -6,8 +6,8 @@ use oasis7_agent_api::phase4_duo_rd_and_frontier::{
 };
 
 use super::{
-    FrontierSurveyLedgerV1, SettleDeepSurveyInputV1, TransferPioneerWindowInputV1,
-    world_phase4_frontier_survey_rule_mode,
+    FrontierSurveyLedgerV1, M4_PHASE4_FRONTIER_SURVEY_STATE_KEY, SettleDeepSurveyInputV1,
+    TransferPioneerWindowInputV1, world_phase4_frontier_survey_rule_mode,
 };
 use crate::WorldState;
 
@@ -18,7 +18,7 @@ fn default_world_state_keeps_frontier_survey_mode_disabled() {
 }
 
 #[test]
-fn frontier_survey_enforces_6_adjacency_and_single_non_extending_pioneer_transfer() {
+fn frontier_survey_enforces_6_adjacency_json_roundtrip_and_single_non_extending_transfer() {
     let mut kinds = BTreeSet::new();
     for x in 1..=32 {
         kinds.insert(
@@ -81,6 +81,15 @@ fn frontier_survey_enforces_6_adjacency_and_single_non_extending_pioneer_transfe
         .expect("first deep survey issues pioneer window");
     assert_eq!(win.expires_at_tick, 680);
     assert_eq!(win.transfer_remaining, 1);
+
+    let raw_json = serde_json::to_vec(&ledger).expect("populated frontier ledger JSON serialize");
+    let decoded: FrontierSurveyLedgerV1 =
+        serde_json::from_slice(&raw_json).expect("populated frontier ledger JSON deserialize");
+    assert_eq!(decoded, ledger);
+    let mut ws = WorldState::default();
+    ws.module_states
+        .insert(M4_PHASE4_FRONTIER_SURVEY_STATE_KEY.to_string(), raw_json);
+    assert!(world_phase4_frontier_survey_rule_mode(&ws).is_active());
 
     let xferred = ledger
         .transfer_pioneer_window_v1(TransferPioneerWindowInputV1 {

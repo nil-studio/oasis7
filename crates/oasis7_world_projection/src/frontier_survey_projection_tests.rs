@@ -73,8 +73,8 @@ fn survey_field_note_enforces_audience_redaction_slot_binding_and_bans_novel_fic
         })
         .expect("settle at tick 1900 -> expires at Tick 2076");
 
-    let site = &ledger.frontier_sites[&frontier];
-    let win_rec = ledger.pioneer_windows.get(&frontier);
+    let site = ledger.frontier_site(frontier).expect("site");
+    let win_rec = ledger.pioneer_window(frontier);
     let ctx = SurveyFieldNoteContextV1 {
         current_tick: 1_950,
         recorded_storm_count: 3,

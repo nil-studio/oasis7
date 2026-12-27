@@ -5,6 +5,8 @@
 //! - Unanimous `[N, C)` co-sign producing `RdAllocationSourceV1 (handoff_ready)` without
 //!   locking a 64-person random jury panel, settling closure from `rd_fast_closure_hold`,
 //!   and refunding unused operational/closure balances to the real payer.
+//! - Post-`C` neutral-tail expiry settlement (`settle_expired_notice_window_neutral_tail_v1`)
+//!   preserving verified baseline without requiring absent signers and releasing all unused holds.
 //! - Same-transaction on-demand dispute escalation hold (`rd_dispute_escalation_hold`).
 //! - Immutable `BlueprintEditionV1` (`0..=1000` bps) and `consideration_oc > 0 ->
 //!   unsupported_paid_transfer_v1` whole-slot transfer boundary.
@@ -107,7 +109,16 @@ pub enum DuoRdCharterPhaseV1 {
     WorkOpen,
     NoticeWindowOpen,
     ClosedHandoffReady,
+    ClosedHandoffBlocked,
     DisputeEscalated,
+}
+
+/// Outcome of post-`C` neutral-tail settlement when `[N, C)` closes without unanimity or dispute.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum DuoRdNeutralTailOutcomeV1 {
+    VerifiedBaselineHandoffReady { allocation: RdAllocationSourceV1 },
+    ClosedHandoffBlocked { charter_id: String, reason: String },
 }
 
 /// On-demand dispute case instantiated only when `rd_dispute_escalation_hold` is locked in `[N, C)`.
@@ -218,6 +229,7 @@ pub struct DuoRdFastTrackLedgerV1 {
     pub charters: BTreeMap<String, DuoRdCharterRecordV1>,
     pub activation_receipts: BTreeMap<String, (String, DuoRdActivationReceiptV1)>,
     pub initial_handoff_sources: BTreeMap<String, RdAllocationSourceV1>,
+    pub neutral_tail_receipts: BTreeMap<String, DuoRdNeutralTailOutcomeV1>,
     pub allocation_sources: BTreeMap<String, RdAllocationSourceV1>,
     pub allocated_lineages: BTreeMap<String, String>,
     pub closed_epoch_archives: BTreeMap<String, CompactClosedEpochArchiveV1>,
@@ -640,19 +652,7 @@ impl DuoRdFastTrackLedgerV1 {
             if self.allocated_lineages.contains_key(&charter_ro.lineage_id) {
                 return Err(DuoRdContractErrorV1::LineageAllocationAlreadyExists);
             }
-            let mut completed_count = 0usize;
-            for unit in &charter_ro.work_units {
-                if let DuoRdWorkUnitStatusV1::Completed {
-                    source_verified, ..
-                } = unit
-                {
-                    if !*source_verified {
-                        return Err(DuoRdContractErrorV1::UnverifiedContributionSource);
-                    }
-                    completed_count += 1;
-                }
-            }
-            if completed_count == 0 {
+            if !all_completed_sources_verified(&charter_ro.work_units) {
                 return Err(DuoRdContractErrorV1::UnverifiedContributionSource);
             }
         }
@@ -683,6 +683,98 @@ impl DuoRdFastTrackLedgerV1 {
             self.total_electricity_fee_spent = next_elec;
             return Ok(None);
         }
+
+        let allocation = self.finalize_uncontested_closure_and_refund(
+            charter_id,
+            Some(principal_id),
+            op_steps_needed,
+            n,
+            current_tick,
+            true,
+        )?;
+        Ok(allocation)
+    }
+
+    /// Settles an expired `[N, C)` notice window (`current_tick >= C`) where no funded dispute
+    /// was registered, preserving the verified baseline without requiring absent signers and
+    /// releasing all unused operational and closure holds back to the real payer.
+    pub fn settle_expired_notice_window_neutral_tail_v1(
+        &mut self,
+        charter_id: &str,
+        current_tick: u64,
+    ) -> Result<DuoRdNeutralTailOutcomeV1, DuoRdContractErrorV1> {
+        if !self.mode.is_active() {
+            return Err(DuoRdContractErrorV1::LegacyRuleModeDisabled);
+        }
+        if let Some(saved) = self.neutral_tail_receipts.get(charter_id) {
+            return Ok(saved.clone());
+        }
+        let charter_ro = self
+            .charters
+            .get(charter_id)
+            .ok_or(DuoRdContractErrorV1::InvalidCharterLifecycleState)?;
+        let (Some(n), Some(c)) = (charter_ro.notice_tick_n, charter_ro.close_deadline_c) else {
+            return Err(DuoRdContractErrorV1::InvalidCharterLifecycleState);
+        };
+        if current_tick < c {
+            return Err(DuoRdContractErrorV1::NoticeWindowClosedOrNotStarted);
+        }
+        if charter_ro.phase != DuoRdCharterPhaseV1::NoticeWindowOpen {
+            return Err(DuoRdContractErrorV1::InvalidCharterLifecycleState);
+        }
+
+        let lineage_conflict = self.allocated_lineages.contains_key(&charter_ro.lineage_id);
+        let sources_ok = all_completed_sources_verified(&charter_ro.work_units);
+        let has_handoff_op = charter_ro.operational_transitions_remaining >= 1;
+        let can_handoff = !lineage_conflict && sources_ok && has_handoff_op;
+        let op_steps = if can_handoff { 1 } else { 0 };
+
+        let maybe_alloc = self.finalize_uncontested_closure_and_refund(
+            charter_id,
+            None,
+            op_steps,
+            n,
+            current_tick,
+            can_handoff,
+        )?;
+        let outcome = if let Some(allocation) = maybe_alloc {
+            DuoRdNeutralTailOutcomeV1::VerifiedBaselineHandoffReady { allocation }
+        } else {
+            let reason = if lineage_conflict {
+                "lineage_allocation_already_exists"
+            } else if !sources_ok {
+                "unverified_or_empty_contribution_baseline"
+            } else {
+                "operational_hold_exhausted_for_handoff"
+            };
+            DuoRdNeutralTailOutcomeV1::ClosedHandoffBlocked {
+                charter_id: charter_id.to_string(),
+                reason: reason.to_string(),
+            }
+        };
+        self.neutral_tail_receipts
+            .insert(charter_id.to_string(), outcome.clone());
+        Ok(outcome)
+    }
+
+    fn finalize_uncontested_closure_and_refund(
+        &mut self,
+        charter_id: &str,
+        finalizing_cosigner: Option<&str>,
+        op_steps_needed: u64,
+        notice_tick_n: u64,
+        current_tick: u64,
+        emit_handoff_ready: bool,
+    ) -> Result<Option<RdAllocationSourceV1>, DuoRdContractErrorV1> {
+        let charter_ro = self
+            .charters
+            .get(charter_id)
+            .ok_or(DuoRdContractErrorV1::InvalidCharterLifecycleState)?;
+        if charter_ro.operational_transitions_remaining < op_steps_needed {
+            return Err(DuoRdContractErrorV1::OperationalHoldExhausted);
+        }
+        let op_data_fee = op_steps_needed * RD_TWO_INVOKE_DATA_PER_TRANSITION;
+        let op_elec_fee = op_steps_needed * RD_TWO_INVOKE_ELECTRICITY_PER_TRANSITION;
 
         let completed_units = charter_ro
             .work_units
@@ -736,42 +828,52 @@ impl DuoRdFastTrackLedgerV1 {
             .charters
             .get_mut(charter_id)
             .ok_or(DuoRdContractErrorV1::InvalidCharterLifecycleState)?;
-        charter.cosigned_principals.insert(principal_id.to_string());
-        charter.finalizing_cosigner_id = Some(principal_id.to_string());
+        if let Some(signer) = finalizing_cosigner {
+            charter.cosigned_principals.insert(signer.to_string());
+            charter.finalizing_cosigner_id = Some(signer.to_string());
+        }
         charter.operational_transitions_remaining = 0;
         charter.operational_data_hold = 0;
         charter.operational_electricity_hold = 0;
         charter.closure_transitions_remaining = 0;
         charter.closure_data_hold = 0;
         charter.closure_electricity_hold = 0;
-        charter.phase = DuoRdCharterPhaseV1::ClosedHandoffReady;
+        charter.phase = if emit_handoff_ready {
+            DuoRdCharterPhaseV1::ClosedHandoffReady
+        } else {
+            DuoRdCharterPhaseV1::ClosedHandoffBlocked
+        };
 
-        let weights = charter.template.weights_bps();
-        let slots = charter
-            .principals
-            .iter()
-            .enumerate()
-            .map(|(idx, p)| DuoRdBenefitSlotV1 {
-                slot_index: idx as u8,
-                initial_principal_id: p.clone(),
-                current_holder_id: p.clone(),
-                share_bps: weights[idx],
-            })
-            .collect();
         let catalog_digest = charter.catalog_digest.clone().unwrap_or_default();
         let lineage_id = charter.lineage_id.clone();
-        let allocation = RdAllocationSourceV1 {
-            charter_id: charter.charter_id.clone(),
-            lineage_id: lineage_id.clone(),
-            preset_id: charter.preset_id.clone(),
-            terms_digest: charter.terms_digest.clone(),
-            catalog_digest: catalog_digest.clone(),
-            notice_tick_n: n,
-            handoff_ready_at_tick: current_tick,
-            slots,
-            rights_revision: 1,
-            handoff_ready: true,
-            jury_panel_locked: false,
+        let maybe_allocation = if emit_handoff_ready {
+            let weights = charter.template.weights_bps();
+            let slots = charter
+                .principals
+                .iter()
+                .enumerate()
+                .map(|(idx, p)| DuoRdBenefitSlotV1 {
+                    slot_index: idx as u8,
+                    initial_principal_id: p.clone(),
+                    current_holder_id: p.clone(),
+                    share_bps: weights[idx],
+                })
+                .collect();
+            Some(RdAllocationSourceV1 {
+                charter_id: charter.charter_id.clone(),
+                lineage_id: lineage_id.clone(),
+                preset_id: charter.preset_id.clone(),
+                terms_digest: charter.terms_digest.clone(),
+                catalog_digest: catalog_digest.clone(),
+                notice_tick_n,
+                handoff_ready_at_tick: current_tick,
+                slots,
+                rights_revision: 1,
+                handoff_ready: true,
+                jury_panel_locked: false,
+            })
+        } else {
+            None
         };
         let archive = CompactClosedEpochArchiveV1 {
             charter_id: charter.charter_id.clone(),
@@ -792,15 +894,17 @@ impl DuoRdFastTrackLedgerV1 {
         }
         self.total_data_fee_spent = next_data_spent;
         self.total_electricity_fee_spent = next_elec_spent;
-        self.allocated_lineages
-            .insert(lineage_id, charter_id.to_string());
         self.closed_epoch_archives
             .insert(charter_id.to_string(), archive);
-        self.initial_handoff_sources
-            .insert(charter_id.to_string(), allocation.clone());
-        self.allocation_sources
-            .insert(charter_id.to_string(), allocation.clone());
-        Ok(Some(allocation))
+        if let Some(ref allocation) = maybe_allocation {
+            self.allocated_lineages
+                .insert(lineage_id, charter_id.to_string());
+            self.initial_handoff_sources
+                .insert(charter_id.to_string(), allocation.clone());
+            self.allocation_sources
+                .insert(charter_id.to_string(), allocation.clone());
+        }
+        Ok(maybe_allocation)
     }
 
     /// Registers an `[N, C)` objection ONLY if `rd_dispute_escalation_hold` is locked in the same transaction.
@@ -1001,6 +1105,22 @@ impl DuoRdFastTrackLedgerV1 {
             .insert(input.request_id, (fp, snapshot.clone()));
         Ok(snapshot)
     }
+}
+
+fn all_completed_sources_verified(units: &[DuoRdWorkUnitStatusV1]) -> bool {
+    let mut completed_count = 0usize;
+    for unit in units {
+        if let DuoRdWorkUnitStatusV1::Completed {
+            source_verified, ..
+        } = unit
+        {
+            if !*source_verified {
+                return false;
+            }
+            completed_count += 1;
+        }
+    }
+    completed_count > 0
 }
 
 fn spend_operational_transitions(

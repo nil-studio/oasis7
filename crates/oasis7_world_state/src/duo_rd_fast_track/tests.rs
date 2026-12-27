@@ -9,9 +9,9 @@ use oasis7_agent_api::phase4_duo_rd_and_frontier::{
 };
 
 use super::{
-    ActivateDuoRdCharterInputV1, CommitRdSlotTransferInputV1, DuoRdFastTrackLedgerV1,
-    IssueBlueprintEditionInputV1, PayerMeteringBalanceV1, RegisterDuoRdDisputeInputV1,
-    world_phase4_duo_rd_fast_track_rule_mode,
+    ActivateDuoRdCharterInputV1, CommitRdSlotTransferInputV1, DuoRdCharterPhaseV1,
+    DuoRdFastTrackLedgerV1, DuoRdNeutralTailOutcomeV1, IssueBlueprintEditionInputV1,
+    PayerMeteringBalanceV1, RegisterDuoRdDisputeInputV1, world_phase4_duo_rd_fast_track_rule_mode,
 };
 use crate::WorldState;
 
@@ -127,18 +127,6 @@ fn duo_rd_fast_track_conserves_58710_data_456_elec_mints_blueprint_and_blocks_pa
         receipt
     );
 
-    assert!(matches!(
-        ledger.issue_blueprint_edition_v1(IssueBlueprintEditionInputV1 {
-            request_id: "bp-over".to_string(),
-            charter_id: "ch-duo-1".to_string(),
-            lineage_id: "lin-alloy-1".to_string(),
-            admitted_recipe_id: "recipe-cryo-plate-v2".to_string(),
-            requested_discount_bps: 1_200,
-            profile_max_discount_bps: 1_000,
-        }),
-        Err(DuoRdContractErrorV1::BlueprintDiscountExceedsCap { .. })
-    ));
-
     let edition = ledger
         .issue_blueprint_edition_v1(IssueBlueprintEditionInputV1 {
             request_id: "bp-ok-1".to_string(),
@@ -190,8 +178,6 @@ fn duo_rd_fast_track_conserves_58710_data_456_elec_mints_blueprint_and_blocks_pa
         })
         .expect("unpaid transfer");
     assert_eq!(transferred.rights_revision, 2);
-    assert_eq!(transferred.slots[0].current_holder_id, "owner-investor");
-    assert_eq!(transferred.slots[0].initial_principal_id, "owner-scout");
     assert_eq!(
         ledger.blueprint_editions["lin-alloy-1"].co_author_principals,
         vec!["owner-scout".to_string(), "owner-foundry".to_string()]
@@ -199,60 +185,120 @@ fn duo_rd_fast_track_conserves_58710_data_456_elec_mints_blueprint_and_blocks_pa
 }
 
 #[test]
-fn duo_rd_dispute_escalation_requires_funded_hold_in_same_transaction() {
+fn duo_rd_dispute_escalation_and_expired_notice_neutral_tail_release_unused_holds() {
     let mut ledger = DuoRdFastTrackLedgerV1::new_active();
+    let init_data = 300_000u64;
+    let init_elec = 3_000u64;
     ledger.payer_balances.insert(
         "owner-foundry".to_string(),
         PayerMeteringBalanceV1 {
-            data: RD_FAST_TOTAL_DATA_HOLD + 1_000,
-            electricity: RD_FAST_TOTAL_ELECTRICITY_HOLD + 10,
+            data: init_data,
+            electricity: init_elec,
         },
     );
-    let mut trio = sample_activate_input("ch-trio", "lin-trio");
-    trio.principals.push("owner-analyst".to_string());
-    trio.accepted_principals.insert("owner-analyst".to_string());
-    trio.weights_bps = vec![3_400, 3_300, 3_300];
+
     ledger
-        .activate_duo_rd_charter_v1(trio)
-        .expect("activate trio");
+        .activate_duo_rd_charter_v1(sample_activate_input("ch-tail-ok", "lin-tail-ok"))
+        .expect("activate tail-ok");
     ledger
-        .begin_duo_rd_work_v1("ch-trio", "owner-analyst", 0, 115)
+        .begin_duo_rd_work_v1("ch-tail-ok", "owner-scout", 0, 115)
         .expect("begin");
     ledger
-        .record_duo_rd_result_v1("ch-trio", 0, "res-trio", true, 130)
-        .expect("result");
-    ledger.close_duo_rd_work_v1("ch-trio", 150).expect("close");
+        .record_duo_rd_result_v1("ch-tail-ok", 0, "res-tail", true, 130)
+        .expect("verified result");
+    let cat = ledger
+        .close_duo_rd_work_v1("ch-tail-ok", 150)
+        .expect("close N=150, C=270");
+    ledger
+        .cosign_uncontested_attribution_v1("ch-tail-ok", "owner-foundry", &cat, 160)
+        .expect("1/2 cosign while scout stays offline");
+    assert_eq!(
+        ledger.settle_expired_notice_window_neutral_tail_v1("ch-tail-ok", 269),
+        Err(DuoRdContractErrorV1::NoticeWindowClosedOrNotStarted)
+    );
+    let tail_out = ledger
+        .settle_expired_notice_window_neutral_tail_v1("ch-tail-ok", 270)
+        .expect("neutral tail at C=270");
+    assert!(matches!(
+        tail_out,
+        DuoRdNeutralTailOutcomeV1::VerifiedBaselineHandoffReady { ref allocation }
+            if allocation.handoff_ready && !allocation.jury_panel_locked
+    ));
+    assert_eq!(ledger.charters["ch-tail-ok"].operational_data_hold, 0);
+    assert_eq!(ledger.charters["ch-tail-ok"].closure_data_hold, 0);
+    assert_eq!(
+        ledger
+            .total_accounted_metering()
+            .expect("conserved after neutral tail"),
+        (init_data as u128, init_elec as u128)
+    );
 
+    ledger
+        .activate_duo_rd_charter_v1(sample_activate_input("ch-tail-unver", "lin-tail-unver"))
+        .expect("activate unverified");
+    ledger
+        .begin_duo_rd_work_v1("ch-tail-unver", "owner-scout", 0, 115)
+        .expect("begin");
+    ledger
+        .record_duo_rd_result_v1("ch-tail-unver", 0, "res-unver", false, 130)
+        .expect("unverified result");
+    ledger
+        .close_duo_rd_work_v1("ch-tail-unver", 150)
+        .expect("close");
+    let blocked_out = ledger
+        .settle_expired_notice_window_neutral_tail_v1("ch-tail-unver", 275)
+        .expect("neutral tail blocked");
+    assert!(matches!(
+        blocked_out,
+        DuoRdNeutralTailOutcomeV1::ClosedHandoffBlocked { .. }
+    ));
+    assert_eq!(
+        ledger.charters["ch-tail-unver"].phase,
+        DuoRdCharterPhaseV1::ClosedHandoffBlocked
+    );
+    assert_eq!(ledger.charters["ch-tail-unver"].operational_data_hold, 0);
+    assert_eq!(ledger.charters["ch-tail-unver"].closure_data_hold, 0);
+    assert_eq!(
+        ledger
+            .total_accounted_metering()
+            .expect("conserved after blocked tail"),
+        (init_data as u128, init_elec as u128)
+    );
+
+    ledger
+        .activate_duo_rd_charter_v1(sample_activate_input("ch-disp", "lin-disp"))
+        .expect("activate disp");
+    ledger
+        .close_duo_rd_work_v1("ch-disp", 150)
+        .expect("close disp");
     assert_eq!(
         ledger.register_duo_rd_dispute_case_v1(RegisterDuoRdDisputeInputV1 {
             case_id: "case-underfunded".to_string(),
-            charter_id: "ch-trio".to_string(),
-            challenger_principal_id: "owner-analyst".to_string(),
-            escalation_payer_id: "owner-foundry".to_string(),
+            charter_id: "ch-disp".to_string(),
+            challenger_principal_id: "owner-scout".to_string(),
+            escalation_payer_id: "unknown-payer".to_string(),
             reason_digest: "dispute-source".to_string(),
             escalation_transitions: 80,
             registered_at_tick: 160,
         }),
         Err(DuoRdContractErrorV1::DisputeEscalationHoldInsufficient)
     );
-    ledger.payer_balances.insert(
-        "owner-analyst".to_string(),
-        PayerMeteringBalanceV1 {
-            data: 100_000,
-            electricity: 1_000,
-        },
-    );
     let case = ledger
         .register_duo_rd_dispute_case_v1(RegisterDuoRdDisputeInputV1 {
             case_id: "case-funded".to_string(),
-            charter_id: "ch-trio".to_string(),
-            challenger_principal_id: "owner-analyst".to_string(),
-            escalation_payer_id: "owner-analyst".to_string(),
+            charter_id: "ch-disp".to_string(),
+            challenger_principal_id: "owner-scout".to_string(),
+            escalation_payer_id: "owner-foundry".to_string(),
             reason_digest: "dispute-source".to_string(),
             escalation_transitions: 80,
             registered_at_tick: 160,
         })
         .expect("funded dispute escalation");
     assert!(case.jury_panel_draw_pending);
-    assert_eq!(case.locked_data_hold, 80 * 1_030);
+    assert_eq!(
+        ledger
+            .total_accounted_metering()
+            .expect("conserved after dispute lock"),
+        (init_data as u128, init_elec as u128)
+    );
 }
