@@ -600,8 +600,11 @@ def _classify_path(
     elif path in WORKERS_POLICY_INPUTS:
         add('javascript-repo', path)
         add('rust-repo', path)
-    elif path == 'crates/oasis7_dev_test_worker/wrangler.toml':
-        # Exact deployment input for the JS ingress and Rust Wasm/DO class.
+    elif path in (
+        'crates/oasis7_dev_test_worker/wrangler.toml',
+        'crates/oasis7_dev_test_worker/wrangler.gateway.example.toml',
+    ):
+        # Exact deployment inputs for the JS ingress and Rust Wasm/DO class.
         # Other TOML remains unregistered; this does not enable any batch.
         add('javascript-repo', path)
         add('rust-repo', path)
