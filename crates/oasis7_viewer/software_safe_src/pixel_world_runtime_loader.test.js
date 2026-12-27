@@ -168,4 +168,31 @@ describe("pixel world runtime loader", () => {
       fallback_render_state: { locale: "en" },
     })).toBeNull();
   });
+
+  it("probes capability on a disposable off-screen canvas without pre-locking the runtime canvas context", () => {
+    const runtimeCanvas = document.createElement("canvas");
+    const loseContext = vi.fn();
+    const touchedCanvases = [];
+    const protoSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function mockProto(kind) {
+      touchedCanvases.push({ canvas: this, kind });
+      if (kind === "webgl2") {
+        return {
+          getExtension: (ext) => (ext === "WEBGL_lose_context" ? { loseContext } : null),
+        };
+      }
+      return null;
+    });
+    try {
+      expect(probePixelWorldCanvasSurface(runtimeCanvas, { search: "" })).toEqual({
+        backend: "webgl2",
+        fatal: null,
+      });
+      expect(touchedCanvases).toHaveLength(1);
+      expect(touchedCanvases[0].canvas).not.toBe(runtimeCanvas);
+      expect(touchedCanvases[0].kind).toBe("webgl2");
+      expect(loseContext).toHaveBeenCalledTimes(1);
+    } finally {
+      protoSpy.mockRestore();
+    }
+  });
 });

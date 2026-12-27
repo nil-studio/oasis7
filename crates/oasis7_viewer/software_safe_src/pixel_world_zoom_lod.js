@@ -211,6 +211,11 @@ export function seedDomHudPillObstacles(placedRects, canvas, width, height) {
     ".pixel-world-command-strip",
     ".pixel-world-canvas__legend",
     "#viewer-world-feed",
+    ".pixel-world-exploration-disclosure[open]",
+    ".pixel-world-focus-hud",
+    ".pixel-world-focus-rail",
+    ".pixel-world-focus-minimap",
+    ".pixel-world-focus-receipt",
     ".pixel-world-focus-hud__objective",
     ".pixel-world-focus-hud__blocker",
   ];
@@ -221,6 +226,11 @@ export function seedDomHudPillObstacles(placedRects, canvas, width, height) {
     ".pixel-world-canvas__camera-controls",
     ".pixel-world-canvas__selection",
     "#viewer-world-feed",
+    ".pixel-world-exploration-disclosure[open]",
+    ".pixel-world-focus-hud",
+    ".pixel-world-focus-rail",
+    ".pixel-world-focus-minimap",
+    ".pixel-world-focus-receipt",
   ]);
   for (const sel of selectors) {
     for (const el of document.querySelectorAll(sel)) {

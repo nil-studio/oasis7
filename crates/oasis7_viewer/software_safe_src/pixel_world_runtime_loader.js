@@ -41,17 +41,33 @@ function isCanvas2dContextAvailable(context2d) {
   );
 }
 
+function resolveCapabilityProbeSurface(canvas) {
+  if (
+    !canvas
+    || Object.prototype.hasOwnProperty.call(canvas, "getContext")
+    || typeof canvas.ownerDocument?.createElement !== "function"
+  ) {
+    return canvas;
+  }
+  return canvas.ownerDocument.createElement("canvas");
+}
+
 export function probePixelWorldCanvasSurface(
   canvas,
   locationRef = typeof window === "undefined" ? null : window.location,
 ) {
+  const probeSurface = resolveCapabilityProbeSurface(canvas);
   let webgl2Error = null;
   if (
     requestedPixelWorldBackendOverride(locationRef) !== "canvas2d"
     && !hasOtherBoundPixelWorldWebglCanvas(canvas)
   ) {
     try {
-      if (canvas?.getContext?.("webgl2", { antialias: false })) {
+      const gl = probeSurface?.getContext?.("webgl2", { antialias: false });
+      if (gl) {
+        if (probeSurface !== canvas) {
+          gl.getExtension?.("WEBGL_lose_context")?.loseContext?.();
+        }
         return { backend: "webgl2", fatal: null };
       }
     } catch (error) {
@@ -59,7 +75,7 @@ export function probePixelWorldCanvasSurface(
     }
   }
   try {
-    const context2d = canvas?.getContext?.("2d");
+    const context2d = probeSurface?.getContext?.("2d");
     if (isCanvas2dContextAvailable(context2d)) {
       return { backend: "canvas2d", fatal: null };
     }

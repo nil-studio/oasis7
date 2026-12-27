@@ -384,3 +384,148 @@ fn spatial_crisis_and_site_beacon_labels_outrank_ambient_entities_and_promote_on
     app.update();
     assert!(visible_texts(&mut app).contains(&"hardware_part · ×4".to_string()));
 }
+
+#[test]
+fn legend_filter_and_density_mode_filter_labels_and_restore_spotlight_alpha() {
+    let mut app = budget_app();
+    app.world_mut().spawn((
+        Text2d::new("selected-agent"),
+        agent_labels::PixelWorldAgentLabel {
+            id: "selected".into(),
+        },
+    ));
+    app.world_mut().spawn((
+        Text2d::new("ambient-agent"),
+        agent_labels::PixelWorldAgentLabel {
+            id: "agent-1".into(),
+        },
+    ));
+    app.world_mut().spawn((
+        Text2d::new("smelter-label"),
+        module_visual_entities::PixelWorldModuleVisualLabel { id: "mod-1".into() },
+    ));
+    let facility_sprite = app
+        .world_mut()
+        .spawn((
+            Sprite::from_color(Color::srgba(0.2, 0.8, 0.6, 1.0), Vec2::splat(14.0)),
+            Transform::from_xyz(0.0, 0.0, MODULE_VISUAL_ENTITY_LAYER_Z),
+        ))
+        .id();
+    let agent_sprite = app
+        .world_mut()
+        .spawn((
+            Sprite::from_color(Color::srgba(0.4, 0.9, 1.0, 1.0), Vec2::splat(14.0)),
+            Transform::from_xyz(12.0, 0.0, AGENT_LAYER_Z),
+        ))
+        .id();
+
+    // 1. Clean density mode at 1.0x zoom suppresses non-selected ambient labels while keeping selected.
+    {
+        let mut runtime = app.world_mut().resource_mut::<BevyRuntimeState>();
+        runtime.camera.zoom = 1.0;
+        runtime
+            .render_state
+            .as_mut()
+            .unwrap()
+            .presentation
+            .density_mode = Some("clean".into());
+    }
+    app.update();
+    assert_eq!(visible_texts(&mut app), vec!["selected-agent".to_string()]);
+
+    // 2. Legend spotlight on "facility" shows facility + selected labels and dims non-facility sprites.
+    {
+        let mut runtime = app.world_mut().resource_mut::<BevyRuntimeState>();
+        runtime
+            .render_state
+            .as_mut()
+            .unwrap()
+            .presentation
+            .density_mode = None;
+        runtime
+            .render_state
+            .as_mut()
+            .unwrap()
+            .presentation
+            .legend_filter = Some("facility".into());
+    }
+    app.update();
+    assert_eq!(
+        visible_texts(&mut app),
+        vec!["selected-agent".to_string(), "smelter-label".to_string()]
+    );
+    assert!(
+        (app.world()
+            .get::<Sprite>(facility_sprite)
+            .unwrap()
+            .color
+            .alpha()
+            - 1.0)
+            .abs()
+            < 1e-4
+    );
+    assert!(
+        (app.world()
+            .get::<Sprite>(agent_sprite)
+            .unwrap()
+            .color
+            .alpha()
+            - SPOTLIGHT_DIM_FACTOR)
+            .abs()
+            < 1e-4
+    );
+
+    // 3. Clearing legend filter restores all labels and restores exact original sprite alpha.
+    {
+        let mut runtime = app.world_mut().resource_mut::<BevyRuntimeState>();
+        runtime
+            .render_state
+            .as_mut()
+            .unwrap()
+            .presentation
+            .legend_filter = None;
+    }
+    app.update();
+    assert_eq!(
+        visible_texts(&mut app),
+        vec![
+            "ambient-agent".to_string(),
+            "selected-agent".to_string(),
+            "smelter-label".to_string(),
+        ]
+    );
+    assert!(
+        (app.world()
+            .get::<Sprite>(agent_sprite)
+            .unwrap()
+            .color
+            .alpha()
+            - 1.0)
+            .abs()
+            < 1e-4
+    );
+
+    // 4. Rich density mode must never bypass DisplayProfile::labels() hard ceiling (100 Legacy / 200 WorldView).
+    for index in 0..220 {
+        let id = format!("rich-cap-agent-{index:03}");
+        app.world_mut().spawn((
+            Text2d::new(id.clone()),
+            agent_labels::PixelWorldAgentLabel { id },
+        ));
+    }
+    {
+        let mut runtime = app.world_mut().resource_mut::<BevyRuntimeState>();
+        let rs = runtime.render_state.as_mut().unwrap();
+        rs.display_profile = display_profile::DisplayProfile::WorldView;
+        rs.presentation.density_mode = Some("rich".into());
+    }
+    app.update();
+    assert_eq!(visible_texts(&mut app).len(), 200);
+    {
+        let mut runtime = app.world_mut().resource_mut::<BevyRuntimeState>();
+        runtime.render_state.as_mut().unwrap().display_profile =
+            display_profile::DisplayProfile::Legacy;
+    }
+    app.update();
+    assert_eq!(visible_texts(&mut app).len(), 100);
+}

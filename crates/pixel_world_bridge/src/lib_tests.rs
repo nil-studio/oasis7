@@ -10,6 +10,7 @@ use wasm_bindgen_test::wasm_bindgen_test;
 
 pub(super) fn sample_render_state_for_camera(selection_kind: &str) -> RenderState {
     RenderState {
+        presentation: RenderPresentation::default(),
         display_profile: display_profile::DisplayProfile::Legacy,
         display_source_cut: None,
         overview_query_context: None,
@@ -82,6 +83,7 @@ fn changed_snapshot(
 ) -> SharedSnapshot {
     SharedSnapshot {
         mounted,
+        mount_epoch: 0,
         render: RenderSnapshot::Changed {
             version: render_version,
             state: render_state.map(Box::new),
@@ -618,3 +620,52 @@ fn desired_frame_rejects_zero_or_invalid_css_boxes_for_first_frame_gate() {
 
 #[path = "lib_reactive_and_wasm_tests.rs"]
 mod reactive_and_wasm_tests;
+
+#[test]
+fn macro_zoom_preset_and_mount_epoch_reset_converge_camera_contract() {
+    let mut state = sample_render_state_for_camera("agent");
+    state.exploration_mode = true;
+    let mut runtime = BevyRuntimeState {
+        mounted: true,
+        mounted_epoch: 1,
+        render_state: Some(state.clone()),
+        render_version: 2,
+        camera_fit_version: 2,
+        last_canvas_css: Some((1280.0, 720.0)),
+        ..Default::default()
+    };
+
+    // 0.5x Macro preset (0.52) must not be clamped to 0.6, and zoom-out floor must honor 0.5.
+    process_input_event(&mut runtime, InputEvent::SetZoom { zoom: 0.52 });
+    assert!((runtime.camera.zoom - 0.52).abs() < 1e-9);
+    process_input_event(&mut runtime, InputEvent::Wheel { delta_y: 120.0 });
+    assert!((runtime.camera.zoom - MIN_CAMERA_ZOOM).abs() < 1e-9);
+
+    runtime.camera.zoom = 2.4;
+    runtime.camera.pan_x_px = 320.0;
+    runtime.camera.pan_y_px = -140.0;
+    runtime.camera_user_override = true;
+    runtime.active_follow_target = Some(FocusTarget {
+        kind: "agent".into(),
+        id: "agent-0".into(),
+    });
+
+    // Remounting exploration_mode on a new mount_epoch resets persistent BevyRuntimeState camera
+    // to match the default camera state emitted by PixelWorldBridge::mount().
+    sync_mount_epoch_reset(&mut runtime, 2);
+    apply_external_render_snapshot(
+        &mut runtime,
+        true,
+        RenderSnapshot::Changed {
+            version: 3,
+            state: Some(Box::new(state)),
+        },
+    );
+    assert_eq!(runtime.mounted_epoch, 2);
+    assert!((runtime.camera.zoom - 1.0).abs() < 1e-9);
+    assert_eq!(runtime.camera.pan_x_px, 0.0);
+    assert_eq!(runtime.camera.pan_y_px, 0.0);
+    assert!(!runtime.camera_user_override);
+    assert_eq!(runtime.active_follow_target, None);
+    assert_eq!(runtime.last_canvas_css, None);
+}

@@ -61,8 +61,20 @@ mod settled_landmark_stamps;
 #[path = "spatial_display.rs"]
 mod spatial_display;
 
+pub(crate) const MIN_CAMERA_ZOOM: f64 = 0.5;
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+struct RenderPresentation {
+    #[serde(default)]
+    legend_filter: Option<String>,
+    #[serde(default)]
+    density_mode: Option<String>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 struct RenderState {
+    #[serde(default)]
+    presentation: RenderPresentation,
     #[serde(default)]
     display_profile: display_profile::DisplayProfile,
     #[serde(default)]
@@ -231,6 +243,7 @@ struct BridgeSharedState {
 struct BevyRuntimeState {
     reduced_motion: bool,
     mounted: bool,
+    mounted_epoch: u64,
     render_state: Option<RenderState>,
     render_version: u64,
     animation_version: u64,
@@ -300,6 +313,7 @@ enum RenderSnapshot {
 #[derive(Default)]
 struct SharedSnapshot {
     mounted: bool,
+    mount_epoch: u64,
     render: RenderSnapshot,
     input_events: Vec<InputEvent>,
 }
@@ -620,6 +634,7 @@ fn shared_snapshot(current_render_version: u64) -> SharedSnapshot {
         };
         SharedSnapshot {
             mounted: shared.mounted,
+            mount_epoch: shared.mount_epoch,
             render,
             input_events: mem::take(&mut shared.input_events),
         }
@@ -635,6 +650,26 @@ fn focus_target_from_render_state(render_state: Option<&RenderState>) -> Option<
         kind: selection.kind.clone(),
         id: selection.id.clone(),
     })
+}
+
+pub(crate) fn sync_mount_epoch_reset(runtime: &mut BevyRuntimeState, mount_epoch: u64) {
+    if mount_epoch == 0 || runtime.mounted_epoch == mount_epoch {
+        return;
+    }
+    runtime.mounted_epoch = mount_epoch;
+    runtime.camera = CameraState::default();
+    runtime.camera_fit_version = 0;
+    runtime.camera_user_override = false;
+    runtime.last_canvas_size = None;
+    runtime.last_canvas_css = None;
+    runtime.last_pixel_layout = None;
+    runtime.active_follow_target = None;
+    runtime.pending_focus_target = None;
+    runtime.pending_fit_bounds = None;
+    runtime.drag_state = None;
+    runtime.overview.retire_seen();
+    runtime.hit_regions_dirty = true;
+    runtime.needs_reconcile = true;
 }
 
 fn apply_external_render_snapshot(

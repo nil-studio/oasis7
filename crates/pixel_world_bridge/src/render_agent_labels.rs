@@ -85,7 +85,17 @@ pub(super) fn reconcile_agent_labels(
             - AGENT_LABEL_ABOVE_MARKER_PX;
         let rect = AgentLabelRect::above_marker(label_x, label_y, &display);
         let priority = agent_label_priority(render_state, agent.id.as_str(), selected_id);
-        if runtime.camera.zoom < AGENT_LABEL_MIN_ZOOM && priority > 1 {
+        let min_zoom = if render_state
+            .presentation
+            .density_mode
+            .as_deref()
+            .is_some_and(|mode| mode.trim() == "rich")
+        {
+            0.82
+        } else {
+            AGENT_LABEL_MIN_ZOOM
+        };
+        if runtime.camera.zoom < min_zoom && priority > 1 {
             continue;
         }
         if accepted_rects
