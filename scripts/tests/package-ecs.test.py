@@ -21,6 +21,24 @@ ecs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ecs)
 
 
+def fake_bazel(source):
+    """Fake only Bazel execution. Exercise real delivery and inventory validation."""
+    def run(command, **kwargs):
+        assert command[0:2] == [sys.executable, "-B"]
+        assert command[2].endswith("/scripts/governance/bazel/ecs.py")
+        assert command[3] == "build" and kwargs["check"]
+        stage = Path(command[command.index("--output-dir") + 1])
+        stage.mkdir()
+        outputs = {}
+        for index, arg in enumerate(command):
+            if arg == "--target":
+                name = command[index + 1]
+                shutil.copy2(source / name, stage / name)
+                outputs[name] = str(stage / name)
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(outputs))
+    return run
+
+
 class PackageTests(unittest.TestCase):
     def test_preview_rollback_cannot_silently_skip_publication_for_a_new_package(self):
         with self.assertRaisesRegex(ValueError, "rollback requires a retained release"):
@@ -883,20 +901,17 @@ class PackageTests(unittest.TestCase):
     def test_actual_cold_entry_gates_bundle_and_probe_stays_out_of_delivery(self):
         workflow = (ROOT / ".github/workflows/ecs-packages.yml").read_text()
         native = workflow.split("  native:\n", 1)[1].split("  native-trusted:\n", 1)[0]
-        self.assertIn("ecs-workspace-cache/workspace-units.tar.zst", native)
-        self.assertNotIn("ecs-workspace-cache/workspace-units.tar.gz", native)
+        self.assertNotIn("ecs-workspace-cache", native)
+        self.assertNotIn("--cache-state", native)
+        self.assertNotIn("ci-ecs-cache.py", native)
         probe = native.split("      - name: Compile actual cold entry integration probe\n", 1)[1].split("      - name:", 1)[0]
         normalized_probe = " ".join(probe.replace("\\\n", " ").split())
         self.assertIn(
-            'python3 scripts/package-ecs.py cold-entry-probe --native-optimization "$ECS_OPTIMIZATION" '
+            'python3 scripts/package-ecs.py cold-entry-probe --bazel "$RUNNER_TEMP/bazel" '
+            '--jobs "$ECS_BUILD_JOBS" --native-optimization "$ECS_OPTIMIZATION" '
             '--out "$RUNNER_TEMP/ecs-cold-entry-probe/cold_entry_probe"',
             normalized_probe,
         )
-        probe_cmd = ecs.cold_entry_probe_command("speed")
-        self.assertEqual(probe_cmd[:5], ["cargo", "build", "--locked", "--profile", "ecs"])
-        self.assertEqual(probe_cmd[-2:], ["--example", "cold_entry_probe"])
-        self.assertEqual([probe_cmd[i + 1] for i, v in enumerate(probe_cmd) if v == "-p"],
-                         list(ecs.PACKAGES.values()))
         self.assertNotIn("continue-on-error", probe)
         self.assertIn("ref: ${{ github.sha }}", native)
         self.assertIn("name: ecs-cold-entry-probe-stage", native)
@@ -960,7 +975,8 @@ class PackageTests(unittest.TestCase):
                         shutil.copyfile(ROOT / "scripts/package-ecs-resource-monitor.py", monitor)
                     result = subprocess.run(
                         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
-                        cwd=root, env=dict(os.environ, CARGO_BUILD_JOBS="2", RUNNER_TEMP=str(root / "runner-temp")),
+                        cwd=root, env=dict(os.environ, ECS_BUILD_JOBS="2", ECS_PROFILE="ecs", ECS_COMPONENTS="web",
+                                          ECS_OPTIMIZATION="speed", RUNNER_TEMP=str(root / "runner-temp")),
                         text=True, capture_output=True, timeout=10,
                     )
                     self.assertEqual(result.returncode, build_status, result.stdout + result.stderr)
@@ -997,11 +1013,12 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(plan["smoke"], set(ecs.CORE) <= set(names))
             self.assertEqual(plan["standard_programs"], set(ecs.PACKAGES).intersection(names) == set(ecs.CORE))
             if plan["native"]:
-                command = ecs.cargo_command(names)
-                self.assertEqual([command[i + 1] for i, v in enumerate(command) if v == "--bin"],
-                                 ["oasis7_" + n for n in names if n in ecs.PACKAGES])
-                self.assertEqual([command[i + 1] for i, v in enumerate(command) if v == "-p"],
-                                 list(dict.fromkeys(ecs.PACKAGES[n] for n in names if n in ecs.PACKAGES)))
+                args = argparse.Namespace(bazel="bazel", jobs=4, native_optimization="speed", package_profile="custom")
+                binaries = ["oasis7_" + n for n in names if n in ecs.PACKAGES]
+                command = ecs.bazel_command(args, binaries, Path("stage"))
+                self.assertEqual([command[i + 1] for i, v in enumerate(command) if v == "--target"], binaries)
+                self.assertNotIn("--hosted", command)
+                self.assertNotIn("cold_entry_probe", command)
                 self.assertNotIn("--features", command)
             if set(ecs.PRESETS["ecs"]) <= set(names):
                 self.assertTrue(ecs.dispatch_plan(dict(inputs, publish_preview=True))["preview"])
@@ -1080,16 +1097,15 @@ class PackageTests(unittest.TestCase):
             ecs.dispatch_plan(dict(custom, native_optimization="invalid"))
 
     def test_native_size_config_and_workflow(self):
-        import tomllib
         workflow = (ROOT / ".github/workflows/ecs-packages.yml").read_text()
         self.assertIn("options: [speed, size]", workflow)
         self.assertIn("default: speed", workflow)
         self.assertIn("options: ['1', '2', '4']", workflow)
         self.assertIn("default: '4'", workflow)
-        self.assertIn("CARGO_PROFILE_ECS_LTO: 'off'", workflow)
-        self.assertEqual(workflow.count("CARGO_BUILD_JOBS: ${{ inputs.native_build_jobs || '4' }}"), 2)
+        self.assertIn("ECS_BUILD_JOBS: ${{ inputs.native_build_jobs || '4' }}", workflow)
+        self.assertEqual(workflow.count('--bazel "$RUNNER_TEMP/bazel" --jobs "$ECS_BUILD_JOBS"'), 2)
         self.assertEqual(workflow.count('--native-optimization "$ECS_OPTIMIZATION"'), 3)
-        for pkg in (*ecs.ECS_ORCHESTRATION_OPT2_PACKAGES, *ecs.ECS_HEAVY_RUSTC_PACKAGES):
+        for pkg in ecs.ECS_ORCHESTRATION_OPT2_PACKAGES:
             self.assertTrue((ROOT / "crates" / pkg / "Cargo.toml").is_file(), pkg)
         for hot_pkg in (
             "oasis7_runtime_kernel",
@@ -1102,249 +1118,140 @@ class PackageTests(unittest.TestCase):
         ):
             self.assertNotIn(hot_pkg, ecs.ECS_ORCHESTRATION_OPT2_PACKAGES)
 
-        speed_cmd = ecs.cargo_command(ecs.CORE, "speed")
-        speed_cfg = speed_cmd[speed_cmd.index("--config"):speed_cmd.index("-p")]
-        self.assertEqual(speed_cfg[::2], ["--config"] * (1 + len(ecs.ECS_ORCHESTRATION_OPT2_PACKAGES)))
-        self.assertEqual(
-            speed_cfg,
-            ecs.cold_entry_probe_command("speed")[5:ecs.cold_entry_probe_command("speed").index("-p")],
-        )
-        self.assertEqual(tomllib.loads("\n".join(speed_cfg[1::2])), {
-            "profile": {
-                "ecs": {
-                    "lto": "off",
-                    "package": {pkg: {"opt-level": 2} for pkg in ecs.ECS_ORCHESTRATION_OPT2_PACKAGES},
-                }
-            }
-        })
+        for optimization in ecs.OPTIMIZATIONS:
+            args = argparse.Namespace(bazel="/runner/bazel", jobs=4, native_optimization=optimization,
+                                      package_profile="ecs-lite")
+            main = ecs.bazel_command(args, ecs.BINS, Path("stage"))
+            probe = ecs.bazel_command(args, ["cold_entry_probe"], Path("stage"))
+            self.assertEqual(main[:main.index("--target")], probe[:probe.index("--target")])
+            self.assertEqual(main[main.index("--optimization") + 1], optimization)
+            self.assertEqual(probe[-2:], ["--target", "cold_entry_probe"])
+            with self.assertRaises(ValueError):
+                ecs.bazel_command(args, [*ecs.BINS, "cold_entry_probe"], Path("stage"))
 
-        compact = ecs.cargo_command(ecs.CORE, "size")
-        config = compact[compact.index("--config"):compact.index("-p")]
-        self.assertEqual(config[::2], ["--config", "--config", "--config"])
-        self.assertEqual(
-            config,
-            ecs.cold_entry_probe_command("size")[5:ecs.cold_entry_probe_command("size").index("-p")],
-        )
-        self.assertEqual(tomllib.loads("\n".join(config[1::2])), {
-            "profile": {"ecs": {"lto": "off", "opt-level": "s", "package": {"*": {"opt-level": 3}}}}
-        })
-
-    @unittest.skipUnless(
-        sys.platform == "linux" and shutil.which("flock") and shutil.which("bash"),
-        "Linux flock compiler concurrency gate",
-    )
-    def test_rustc_gate_bounds_heavy_concurrency_blocks_light_when_dual_heavy_and_rejects_symlinks(self):
+    def test_independent_probe_is_explicit_and_never_reads_cargo_output(self):
         with tempfile.TemporaryDirectory() as directory:
-            base = Path(directory).resolve()
-            checkout = base / "checkout"
-            (checkout / "target/ecs/examples").mkdir(parents=True)
-            runner_temp = base / "runner-temp"
-            runner_temp.mkdir()
-
-            # Unsafe leaf/ancestor symlinks and inside-checkout paths fail closed.
-            sym_temp = base / "sym-runner-temp"
-            sym_temp.symlink_to(runner_temp)
-            with self.assertRaisesRegex(ValueError, "non-symlink"):
-                ecs.prepare_compiler_environment({"RUNNER_TEMP": str(sym_temp)}, root=checkout)
-            (runner_temp / "sub").mkdir()
-            with self.assertRaisesRegex(ValueError, "symlinked"):
-                ecs.prepare_compiler_environment({"RUNNER_TEMP": str(sym_temp / "sub")}, root=checkout)
-            inside_temp = checkout / "inside-temp"
-            inside_temp.mkdir()
-            with self.assertRaisesRegex(ValueError, "outside checkout"):
-                ecs.prepare_compiler_environment({"RUNNER_TEMP": str(inside_temp)}, root=checkout)
-
-            base_env = dict(
-                os.environ,
-                RUNNER_TEMP=str(runner_temp),
-                RUSTC_WRAPPER="/untrusted/sccache",
-                RUSTC_WORKSPACE_WRAPPER="/untrusted/old-wrapper",
-            )
-            env1 = ecs.prepare_compiler_environment(base_env, root=checkout)
-            self.assertNotIn("RUSTC_WRAPPER", env1)
-            wrapper = Path(env1["RUSTC_WORKSPACE_WRAPPER"])
-            self.assertEqual(wrapper, runner_temp / "oasis7-ecs-rustc-gate/rustc-gate")
-            self.assertEqual(wrapper.stat().st_mode & 0o777, 0o700)
-            ino_before = wrapper.stat().st_ino
-            env2 = ecs.prepare_compiler_environment(base_env, root=checkout)
-            self.assertEqual(env2["RUSTC_WORKSPACE_WRAPPER"], str(wrapper))
-            self.assertEqual(wrapper.stat().st_ino, ino_before)
-
-            # Replacing wrapper or a lockfile with a symlink/FIFO fails closed.
-            wrapper.unlink()
-            wrapper.symlink_to("/bin/true")
-            with self.assertRaisesRegex(ValueError, "symlinked"):
-                ecs.prepare_compiler_environment(base_env, root=checkout)
-            wrapper.unlink()
-            fifo_lock = wrapper.parent / "heavy-slot-1"
-            os.mkfifo(fifo_lock)
-            with self.assertRaisesRegex(ValueError, "regular file"):
-                ecs.prepare_compiler_environment(base_env, root=checkout)
-            fifo_lock.unlink()
-            env = ecs.prepare_compiler_environment(base_env, root=checkout)
-
-            # Fake compiler records timestamped enter/exit transitions under an atomic log lock
-            # and optionally checks inherited high-numbered jobserver pipe FDs.
-            trace_log = base / "trace.jsonl"
-            trace_lock = base / "trace.lock"
-            fake_rustc = base / "fake-rustc.py"
-            fake_rustc.write_text(
-                "#!/usr/bin/env python3\n"
-                "import fcntl, json, os, sys, time\n"
-                f"log_path = {str(trace_log)!r}\n"
-                f"lock_path = {str(trace_lock)!r}\n"
-                "pkg = os.environ.get('CARGO_PKG_NAME', '')\n"
-                "role = os.environ.get('FAKE_ROLE', 'light')\n"
-                "dur = float(os.environ.get('FAKE_SLEEP', '0.18'))\n"
-                "check_fds = os.environ.get('FAKE_CHECK_PIPE_FDS', '')\n"
-                "if check_fds:\n"
-                "    rfd, wfd = (int(x) for x in check_fds.split(','))\n"
-                "    tok = os.read(rfd, 1)\n"
-                "    assert tok == b'+', tok\n"
-                "    os.write(wfd, b'+')\n"
-                "def rec(ev):\n"
-                "    with open(lock_path, 'a') as lk:\n"
-                "        fcntl.flock(lk, fcntl.LOCK_EX)\n"
-                "        with open(log_path, 'a', encoding='utf-8') as f:\n"
-                "            f.write(json.dumps({'t': time.monotonic(), 'ev': ev, 'pkg': pkg, 'role': role}) + '\\n')\n"
-                "rec('enter')\n"
-                "if os.environ.get('FAKE_CRASH') == '1':\n"
-                "    time.sleep(0.05)\n"
-                "    rec('exit')\n"
-                "    os._exit(101)\n"
-                "time.sleep(dur)\n"
-                "rec('exit')\n",
-                encoding="utf-8",
-            )
-            fake_rustc.chmod(0o755)
-
-            # High-FD (>=10) Cargo jobserver pipe survives wrapper dynamic FD allocation intact.
-            raw_r, raw_w = os.pipe()
-            hi_r, hi_w = 14, 15
-            os.dup2(raw_r, hi_r, inheritable=True)
-            os.dup2(raw_w, hi_w, inheritable=True)
-            os.close(raw_r)
-            os.close(raw_w)
-            try:
-                os.write(hi_w, b"+")
-                hi_check = subprocess.run(
-                    [str(wrapper), str(fake_rustc), "--crate-name", ecs.ECS_HEAVY_RUSTC_PACKAGES[0], "src/lib.rs"],
-                    env=dict(
-                        env,
-                        CARGO_PKG_NAME=ecs.ECS_HEAVY_RUSTC_PACKAGES[0],
-                        FAKE_ROLE="bypass",
-                        FAKE_SLEEP="0.01",
-                        FAKE_CHECK_PIPE_FDS=f"{hi_r},{hi_w}",
-                    ),
-                    pass_fds=(hi_r, hi_w),
-                    timeout=5,
-                )
-                self.assertEqual(hi_check.returncode, 0)
-                self.assertEqual(os.read(hi_r, 1), b"+")
-            finally:
-                os.close(hi_r)
-                os.close(hi_w)
-
-            # Phase A: 1 crashing heavy + 3 normal heavy + 4 light spawned together.
-            procs = []
-            heavy_names = ecs.ECS_HEAVY_RUSTC_PACKAGES[:4]
-            for idx, hpkg in enumerate(heavy_names):
-                penv = dict(env, CARGO_PKG_NAME=hpkg, FAKE_ROLE="heavy", FAKE_SLEEP="0.22")
-                if idx == 0:
-                    penv["FAKE_CRASH"] = "1"
-                procs.append((idx == 0, subprocess.Popen(
-                    [str(wrapper), str(fake_rustc), "--crate-name", hpkg, "src/lib.rs"],
-                    env=penv,
-                )))
-                if idx == 1:
-                    import time as _t
-                    _t.sleep(0.03)
-            # While 2 heavy slots are contended, build_script_build and ___ must bypass immediately,
-            # while 4 light crates wait until <2 heavy crates are active.
-            for bypass_crate in ("build_script_build", "___"):
-                bypass = subprocess.run(
-                    [str(wrapper), str(fake_rustc), "--crate-name", bypass_crate, "build.rs"],
-                    env=dict(env, CARGO_PKG_NAME=heavy_names[0], FAKE_ROLE="bypass", FAKE_SLEEP="0.01"),
-                    timeout=5,
-                )
-                self.assertEqual(bypass.returncode, 0)
-            for lidx in range(4):
-                lpkg = f"oasis7_light_{lidx}"
-                procs.append((False, subprocess.Popen(
-                    [str(wrapper), str(fake_rustc), "--crate-name", lpkg, "src/lib.rs"],
-                    env=dict(env, CARGO_PKG_NAME=lpkg, FAKE_ROLE="light", FAKE_SLEEP="0.08"),
-                )))
-            for should_crash, proc in procs:
-                rc = proc.wait(timeout=10)
-                self.assertEqual(rc, 101 if should_crash else 0)
-
-            events = [json.loads(line) for line in trace_log.read_text(encoding="utf-8").splitlines()]
-            active_heavy = 0
-            active_light = 0
-            max_heavy = 0
-            saw_dual_heavy = False
-            for ev in events:
-                if ev["role"] == "bypass":
-                    continue
-                delta = 1 if ev["ev"] == "enter" else -1
-                if ev["role"] == "heavy":
-                    active_heavy += delta
-                else:
-                    active_light += delta
-                max_heavy = max(max_heavy, active_heavy)
-                self.assertLessEqual(active_heavy, 2, events)
-                if active_heavy == 2:
-                    saw_dual_heavy = True
-                    self.assertEqual(active_light, 0, f"light compiler ran alongside 2 heavy compilers: {events}")
-            self.assertTrue(saw_dual_heavy, events)
-            self.assertEqual((active_heavy, active_light), (0, 0))
-
-            # Phase B: 1 heavy + 2 light overlap concurrently when only 1 heavy is active.
-            trace_log.unlink()
-            h1 = subprocess.Popen(
-                [str(wrapper), str(fake_rustc), "--crate-name", heavy_names[0], "src/lib.rs"],
-                env=dict(env, CARGO_PKG_NAME=heavy_names[0], FAKE_ROLE="heavy", FAKE_SLEEP="0.25"),
-            )
-            import time as _t
-            _t.sleep(0.04)
-            lights = [
-                subprocess.Popen(
-                    [str(wrapper), str(fake_rustc), "--crate-name", f"light_{i}", "src/lib.rs"],
-                    env=dict(env, CARGO_PKG_NAME=f"light_{i}", FAKE_ROLE="light", FAKE_SLEEP="0.10"),
-                )
-                for i in range(2)
-            ]
-            for p in (h1, *lights):
-                self.assertEqual(p.wait(timeout=10), 0)
-            events_b = [json.loads(line) for line in trace_log.read_text(encoding="utf-8").splitlines()]
-            ah = al = 0
-            saw_mixed_overlap = False
-            for ev in events_b:
-                d = 1 if ev["ev"] == "enter" else -1
-                if ev["role"] == "heavy":
-                    ah += d
-                else:
-                    al += d
-                if ah == 1 and al >= 1:
-                    saw_mixed_overlap = True
-            self.assertTrue(saw_mixed_overlap, events_b)
-
-            # Also exercise cold-entry-probe CLI mode copying target/ecs/examples/cold_entry_probe.
-            probe_bin = checkout / "target/ecs/examples/cold_entry_probe"
-            probe_bin.write_bytes(b"probe-binary")
-            probe_bin.chmod(0o755)
-            probe_out = runner_temp / "ecs-cold-entry-probe/cold_entry_probe"
-            with patch.object(ecs, "ROOT", checkout), \
-                 patch.object(sys, "argv", ["package-ecs.py", "cold-entry-probe", "--native-optimization", "speed", "--out", str(probe_out)]), \
-                 patch.dict(os.environ, RUNNER_TEMP=str(runner_temp), CARGO_TARGET_DIR=str(checkout / "target")), \
-                 patch.object(subprocess, "run") as probe_cargo:
+            parent = Path(directory)
+            source = parent / "cold_entry_probe"
+            source.write_bytes(b"probe-binary")
+            source.chmod(0o755)
+            out = parent / "delivery/cold_entry_probe"
+            argv = ["package-ecs.py", "cold-entry-probe", "--out", str(out),
+                    "--bazel", "/runner/bazel", "--jobs", "1", "--native-optimization", "size"]
+            with patch.object(sys, "argv", argv), patch.dict(os.environ, OASIS7_ECS_VIEWER_MODE="hosted",
+                    RUSTC_WORKSPACE_WRAPPER="bad", AWS_ACCESS_KEY_ID="bad", CARGO_TARGET_DIR="stale"), \
+                    patch.object(subprocess, "run", side_effect=fake_bazel(parent)) as call:
                 ecs.main()
-            self.assertEqual(probe_cargo.call_args.args[0], ecs.cold_entry_probe_command("speed"))
-            self.assertEqual(probe_cargo.call_args.kwargs["env"]["RUSTC_WORKSPACE_WRAPPER"], str(wrapper))
-            self.assertEqual(probe_out.read_bytes(), b"probe-binary")
-            with self.assertRaises(FileExistsError), patch.object(ecs, "ROOT", checkout), \
-                 patch.object(sys, "argv", ["package-ecs.py", "cold-entry-probe", "--out", str(probe_out)]):
-                ecs.main()
+                self.assertEqual(out.read_bytes(), b"probe-binary")
+                with self.assertRaises(FileExistsError):
+                    ecs.main()
+            call.assert_called_once()
+            command = call.call_args.args[0]
+            self.assertEqual(command[4:10], ["--bazel", "/runner/bazel", "--jobs", "1", "--optimization", "size"])
+            self.assertEqual(command[-2:], ["--target", "cold_entry_probe"])
+            self.assertNotIn("--hosted", command)
+            for key in ["OASIS7_ECS_VIEWER_MODE", "RUSTC_WORKSPACE_WRAPPER", "AWS_ACCESS_KEY_ID", "CARGO_TARGET_DIR"]:
+                self.assertNotIn(key, call.call_args.kwargs["env"])
+
+    def test_failed_build_and_unsafe_inventory_never_publish_a_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            name = "oasis7_game_client"
+            source = root / name
+            source.write_bytes(b"fixture")
+            source.chmod(0o755)
+            out = root / "stage"
+            argv = ["ecs", "native", "--package-profile", "custom", "--components", "game_client", "--out", str(out)]
+            for failure in ("build", "foreign", "alias", "extra", "mode"):
+                def execute(command, **kwargs):
+                    if failure == "build":
+                        raise subprocess.CalledProcessError(7, command)
+                    result = fake_bazel(root)(command, **kwargs)
+                    file = Path(json.loads(result.stdout)[name])
+                    if failure == "foreign":
+                        result.stdout = json.dumps({name: str(source)})
+                    elif failure == "alias":
+                        file.unlink()
+                        file.symlink_to(source)
+                    elif failure == "extra":
+                        (file.parent / "extra").touch()
+                    else:
+                        file.chmod(0o777)
+                    return result
+                with self.subTest(failure=failure), patch.object(sys, "argv", argv), \
+                        patch.object(subprocess, "check_output", return_value="a" * 40), \
+                        patch.object(subprocess, "run", side_effect=execute) as call:
+                    with self.assertRaises(subprocess.CalledProcessError if failure == "build" else ValueError):
+                        ecs.main()
+                    call.assert_called_once()
+                    self.assertFalse(out.exists())
+
+    def test_bazel_serializes_chain_after_worker_and_never_exports_on_failure(self):
+        spec = importlib.util.spec_from_file_location("ecs_bazel", ROOT / "scripts/governance/bazel/ecs.py")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        chain, worker, client = "oasis7_chain_runtime", "oasis7_session_worker", "oasis7_game_client"
+        labels = {name: "//bin:" + name for name in (chain, worker, client)}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for targets in ([chain], [worker, client], [chain, worker], [chain, worker, client]):
+                selected = {key: labels[key] for key in targets}
+                split = chain in targets and worker in targets
+                with patch.object(builder, "execute_build") as run:
+                    builder.build_selected(root, selected, jobs=4, bazel="/pinned/bazel")
+                self.assertEqual(run.call_count, 2 if split else 1)
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertIn("--jobs=2", commands[0])
+                if split:
+                    self.assertNotIn(labels[chain], commands[0])
+                    self.assertIn("--jobs=1", commands[1])
+                    self.assertEqual(commands[1][-1], labels[chain])
+                self.assertCountEqual([s for cmd in commands for s in cmd if s.startswith("//")],
+                                      list(selected.values()))
+            args = argparse.Namespace(action="build", target=list(labels), jobs=2, bazel="bazel")
+            failure = subprocess.CalledProcessError(7, "bazel")
+            for phases in ([failure], [None, failure]):
+                with patch.object(subprocess, "check_output", return_value="bazel 9.3.3"), \
+                        patch.object(builder, "execute_build", side_effect=phases) as run, \
+                        patch.object(builder, "export_outputs") as export:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        builder.run_bazel(args, root, labels)
+                    self.assertEqual(run.call_count, len(phases))
+                    export.assert_not_called()
+
+    def test_bazel_reports_only_numeric_metrics_and_preserves_failure(self):
+        spec = importlib.util.spec_from_file_location("ecs_bazel", ROOT / "scripts/governance/bazel/ecs.py")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reports = root / "reports"
+            reports.mkdir()
+            for status, kind, target in [(0, "native", "oasis7_game_client"), (7, "probe", "cold_entry_probe"),
+                                         (0, "chain", "oasis7_chain_runtime")]:
+                def execute(command, **kwargs):
+                    events = Path(command[-1].split("=", 1)[1])
+                    self.assertNotIn(reports, events.parents)
+                    events.write_text(json.dumps({"buildMetrics": {
+                        "actionSummary": {"actionsCreated": "36", "actionsExecuted": 17, "secret": "private"},
+                        "timingMetrics": {"wallTimeInMs": "123", "cpuTimeInMs": "private"},
+                        "environment": "private",
+                    }}))
+                    return subprocess.CompletedProcess(command, status)
+                with patch.dict(os.environ, OASIS7_ECS_REPORT_DIR=str(reports)), \
+                        patch.object(subprocess, "run", side_effect=execute):
+                    if status:
+                        with self.assertRaises(subprocess.CalledProcessError) as failure:
+                            builder.execute_build(["bazel", "build"], root / "workspace", {target})
+                        self.assertEqual(failure.exception.returncode, status)
+                    else:
+                        builder.execute_build(["bazel", "build"], root / "workspace", {target},
+                                              chain_stage=kind == "chain")
+                data = json.loads((reports / f"bazel-{kind}.json").read_text())
+                self.assertGreaterEqual(data.pop("elapsed_ms"), 0)
+                self.assertEqual(data, {"schema": 1, "exit_code": status, "targets": 1, "actionsCreated": 36,
+                                        "actionsExecuted": 17, "wallTimeInMs": 123})
+                self.assertEqual(list(root.iterdir()), [reports])
 
     def test_selected_native_and_assembly_payloads(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1377,8 +1284,6 @@ class PackageTests(unittest.TestCase):
                 args = ["ecs", mode, "--out", str(out), "--package-profile", profile, *stages]
                 if components:
                     args.extend(["--components", components])
-                if mode == "native" and (profile == "ecs-hosted" or "--native-optimization" in stages):
-                    args.extend(["--cache-state", str(root / "unused-cache.json")])
                 # Existing packages must ignore an inherited hosted selector.
                 inherited = "" if profile == "ecs-hosted" else "hosted"
 
@@ -1396,13 +1301,15 @@ class PackageTests(unittest.TestCase):
                         patch.object(subprocess, "check_output", side_effect=command_output), \
                         patch.object(ecs.compatibility, "source_evidence", return_value={}), \
                         patch.object(ecs.skills, "source_files", return_value={"SKILL.md": b"sample"}), \
-                        patch.object(subprocess, "run") as cargo:
+                        patch.object(subprocess, "run", side_effect=fake_bazel(target)) as build:
                     ecs.main()
-                    self.assertEqual(cargo.call_count, int(mode == "native"))
+                    self.assertEqual(build.call_count, int(mode == "native"))
                     if mode == "native":
-                        self.assertIn("--config", cargo.call_args.args[0])
-                        selector = cargo.call_args.kwargs["env"].get("OASIS7_ECS_VIEWER_MODE")
-                        self.assertEqual(selector, "hosted" if profile == "ecs-hosted" else None)
+                        command = build.call_args.args[0]
+                        self.assertEqual("--hosted" in command, profile == "ecs-hosted")
+                        self.assertNotIn("OASIS7_ECS_VIEWER_MODE", build.call_args.kwargs["env"])
+                        self.assertEqual(command[command.index("--optimization") + 1],
+                                         "size" if "--native-optimization" in stages else "speed")
 
             for i, (profile, components) in enumerate([
                 ("full", None), ("ecs-lite", None), ("custom", "web"), ("custom", "skills"),
@@ -1503,15 +1410,14 @@ class PackageTests(unittest.TestCase):
                     return "a" * 40
                 return f"Usage: oasis7_session_worker {command[1]} [options]"
 
-            with patch.object(subprocess, "check_output", side_effect=command_output), patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target.parent), "RUSTC_WRAPPER": "wrong"}), patch.object(subprocess, "run") as cargo:
+            with patch.object(subprocess, "check_output", side_effect=command_output), patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target.parent), "RUSTC_WRAPPER": "wrong"}), patch.object(subprocess, "run", side_effect=fake_bazel(target)) as build:
                 with patch.object(sys, "argv", ["ecs", "native", "--out", str(stage)]):
                     ecs.main()
-                command = cargo.call_args.args[0]
-                self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == "--bin"], list(ecs.BINS))
-                self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == "-p"], ["oasis7_chain_runtime", "oasis7_launcher_backend", "oasis7_runtime_host", "oasis7_game_client"])
-                self.assertNotIn("RUSTC_WRAPPER", cargo.call_args.kwargs["env"])
-                self.assertEqual(command[command.index("--profile") + 1], "ecs")
-                self.assertIn("--timings", command)
+                command = build.call_args.args[0]
+                self.assertEqual([command[i + 1] for i, arg in enumerate(command) if arg == "--target"], list(ecs.BINS))
+                self.assertNotIn("RUSTC_WRAPPER", build.call_args.kwargs["env"])
+                self.assertNotIn("CARGO_TARGET_DIR", build.call_args.kwargs["env"])
+                self.assertEqual(command[4:10], ["--bazel", "bazel", "--jobs", "4", "--optimization", "speed"])
             original = (stage / "native.json").read_text()
             self.assertEqual(json.loads(original)["profile"], "ecs")
 
@@ -1598,7 +1504,7 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("build-game-launcher-bundle", text)
         self.assertNotIn("crates/oasis7_client_launcher", text)
         candidate = text.split("  native:\n", 1)[1].split("  native-trusted:\n", 1)[0]
-        self.assertIn("cache-mode: read", candidate)
+        self.assertIn("cache-mode: none", candidate)
         self.assertIn("contents: read\n      actions: read\n      packages: read", candidate)
         self.assertIn("options: --user 1001:1001 --init", candidate)
         socket = candidate.split("Reject Docker daemon access in candidate native build", 1)[1].split("      - name:", 1)[0]
@@ -1606,30 +1512,29 @@ class PackageTests(unittest.TestCase):
         self.assertIn('test -z "${DOCKER_HOST:-}"', socket)
         self.assertIn("test ! -w /var/run/docker.sock", socket)
         self.assertIn("test ! -w /run/docker.sock", socket)
-        candidate_cache = candidate.split("      - name: Restore candidate image dependencies without saving", 1)[1].split("      - name: Install trusted image dependency cache admission", 1)[0]
-        self.assertIn("if: github.job == 'native' &&", candidate_cache)
-        self.assertIn("shared-key: ${{ env.ECS_NATIVE_DEPENDENCY_NAMESPACE }}", candidate_cache)
-        self.assertIn("save-if: false", candidate_cache)
-        self.assertNotIn("GH_TOKEN", candidate_cache)
-        image_cache = text.split("      - name: Install trusted image dependency cache admission", 1)[1].split("      - name: Identify ECS workspace cache", 1)[0]
-        self.assertIn("run: /usr/bin/python3 scripts/ci-rust-cache-admission.py install-release", image_cache)
-        self.assertIn("NODE_OPTIONS: ${{ steps.image-dependency-cache-tools.outputs.node_options }}", image_cache)
-        self.assertIn("OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.image-dependency-cache-tools.outputs.python }}", image_cache)
-        self.assertIn("save-if: ${{ job.status == 'success' && steps.image-dependency-cache-tools.outputs.guard_ready == 'true' && github.job == 'native-trusted' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha }}", image_cache)
-        trusted = text.split("  native-trusted:\n", 1)[1].split("  cache-maintenance:\n", 1)[0]
+        trusted = text.split("  native-trusted:\n", 1)[1].split("  package:\n", 1)[0]
+        for job in (candidate, trusted):
+            self.assertIn("cache-mode: none", job)
+            self.assertIn("contents: read\n      actions: read\n      packages: read", job)
+            for old in ("ecs-cache-", "ci-ecs-cache.py", "ECS_NATIVE_DEPENDENCY_NAMESPACE",
+                        "ci-rust-cache-admission.py", "rust-cache@", "actions/cache@", "GH_TOKEN"):
+                self.assertNotIn(old, job)
+        self.assertIn("steps: *native-steps", trusted)
+        self.assertIn("github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", trusted)
+        self.assertIn("github.ref != 'refs/heads/main' || github.workflow_sha != github.sha", candidate)
+        self.assertIn("sha256sum --check -", candidate)
+        self.assertIn("scripts/governance/bazel/.bazelversion", candidate)
+        self.assertIn("bazel-native.json", candidate)
+        self.assertIn("bazel-probe.json", candidate)
+        self.assertNotIn("build_event_json_file", candidate)
         abi_hex = "55c476aa5e5905411a062998f4df311356889d867d7f1681a3a4ebe0ed6a582e"
         self.assertRegex(candidate, r"ci-rust-build@sha256:[0-9a-f]{64}")
         self.assertNotIn("RUST_ECS_NATIVE_IMAGE:", candidate)
         self.assertIn("OASIS7_ECS_NATIVE_IMAGE: *ecs-native-trusted-image", candidate)
         self.assertIn(f"RUST_ECS_COMPILE_ABI: sha256:{abi_hex}", candidate)
-        self.assertIn(f"ECS_NATIVE_DEPENDENCY_NAMESPACE: oasis7-ecs-native-image-{abi_hex}", candidate)
         self.assertIn("python3 scripts/ci-release-web-image.py --verify-compile-abi rust-build", candidate)
         self.assertIn("container: *ecs-native-container", trusted)
         self.assertIn("env: *ecs-native-image-environment", trusted)
-        for step in ("ecs-cache-identity", "ecs-cache-stage", "ecs-cache-observe"):
-            header = candidate.split("id: " + step + "\n", 1)[1].split("continue-on-error:", 1)[0]
-            self.assertIn("needs.plan.outputs.standard_programs == 'true'", header)
-        self.assertIn("cache-mode: write", trusted)
         self.assertIn("!cancelled() && needs.plan.result == 'success'", text)
         self.assertIn("needs.plan.outputs.web == 'true' && needs.web.result == 'success'", text)
         self.assertIn("needs.plan.outputs.web == 'false' && needs.web.result == 'skipped'", text)
@@ -1638,20 +1543,13 @@ class PackageTests(unittest.TestCase):
         self.assertIn("needs.native.result == 'skipped' && needs.native-trusted.result == 'success'", text)
         for section in (text.split("  web:\n", 1)[1].split("  native:", 1)[0], text.split("  native:\n", 1)[1].split("  native-trusted:", 1)[0]):
             self.assertIn("needs: plan", section)
-        self.assertEqual(text.count("ref: ${{ github.sha }}"), 7)
+        self.assertEqual(text.count("ref: ${{ github.sha }}"), 6)
         waiter = text.split("  await-preview-full:\n", 1)[1].split("  publish-preview:\n", 1)[0]
         self.assertIn("ref: ${{ github.sha }}", waiter)
         self.assertIn("persist-credentials: false", waiter)
-        maintenance = text.split("  cache-maintenance:\n", 1)[1].split("  package:\n", 1)[0]
-        self.assertIn("needs: native-trusted", maintenance)
-        self.assertIn("always() && !cancelled() && needs.native-trusted.result == 'success'", maintenance)
-        self.assertNotIn("needs.native-trusted.outputs.cache_confirmed", maintenance.split("    steps:", 1)[0])
-        self.assertIn('ci-cache-maintenance.py --recover --apply "${args[@]}"', maintenance)
-        self.assertNotIn("needs.web", maintenance)
-        self.assertIn("ref: ${{ github.sha }}", maintenance)
-        self.assertIn("cache-mode: none", maintenance)
-        self.assertIn("actions: write", maintenance)
-        self.assertEqual(text.count("actions: write"), 1)
+        self.assertNotIn("  cache-maintenance:", text)
+        self.assertNotIn("ci-cache-maintenance.py", text)
+        self.assertNotIn("actions: write", text)
         package_header = text.split("  package:\n", 1)[1].split("    steps:", 1)[0]
         self.assertIn("needs: [plan, web, native, native-trusted]", package_header)
         self.assertNotIn("cache-maintenance", package_header)

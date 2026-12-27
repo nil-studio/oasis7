@@ -257,7 +257,7 @@ class WorkflowCorePart8(unittest.TestCase):
             ),
             'rust-cache.yml': ('web-wasm-cache',
                                'rust-image-native-cache', 'rust-image-component-cache'),
-            'ecs-packages.yml': ('web', 'native', 'native-trusted'),
+            'ecs-packages.yml': ('web',),
             'native-cache-diagnostic.yml': ('diagnose',),
             'storage-acceptance.yml': ('build',),
         }
@@ -289,6 +289,21 @@ class WorkflowCorePart8(unittest.TestCase):
                                        steps.replace('ci-release-web-image.py --preflight', 'ci-release-web-image.py --lookup')):
                             with self.assertRaises(AssertionError):
                                 validate_mold_identity_order(broken, release_web=True)
+
+    def test_ecs_bazel_owns_the_pinned_native_linker(self):
+        jobs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
+        for name in ('native', 'native-trusted'):
+            self.assertNotIn('setup-linux-mold', jobs[name])
+        graph = ROOT / 'scripts/governance/bazel'
+        module = (graph / 'MODULE.bazel').read_text()
+        self.assertIn('sha256 = "6c90d4a474c7c0409dfb575be03a5345878ac14fdba18de8b40fa58c60121189"', module)
+        self.assertIn('releases/download/v3.0.0/mold-3.0.0-x86_64-linux.tar.gz', module)
+        driver = (graph / 'BUILD.bazel').read_text()
+        self.assertIn('srcs = ["@mold//:bin/mold"]', driver)
+        self.assertIn('exec gcc -B"$${0%/*}/" "$$@" -fuse-ld=mold', driver)
+        binary = (graph / 'ecs.bzl').read_text().split('rust_binary(', 1)[1]
+        self.assertIn('compile_data = ["//:mold_driver", "//:mold_ld"]', binary)
+        self.assertIn('"-Clinker=$(execpath //:mold_driver)"', binary)
 
     def test_portable_worker_requires_the_exact_direct_mold_before_archive_identity(self):
         cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text())

@@ -850,8 +850,6 @@ pathlib.Path(a.output).write_text(json.dumps(plan)); pathlib.Path(a.github_outpu
                        cwd=ROOT, check=True, timeout=60)
 
     def assert_cacheless_ecs_native(self, jobs):
-        # The trusted baseline executes this contract from main even when the
-        # candidate is the first consumer of the Bazel build graph.
         self.assertNotIn('cache-maintenance', jobs)
         for name, condition in (
             ('native', "(github.ref != 'refs/heads/main' || github.workflow_sha != github.sha)"),
@@ -864,19 +862,19 @@ pathlib.Path(a.output).write_text(json.dumps(plan)); pathlib.Path(a.github_outpu
             self.assertEqual(re.findall(r'^    permissions:\n(.*?)(?=^    [\w-]+:|\Z)', job, re.M | re.S),
                              ['      contents: read\n      actions: read\n      packages: read\n'])
             self.assertNotRegex(job, r'(?i)Swatinem/rust-cache|actions/cache|ci-ecs-cache|--cache-state|'
-                                     r'GH_TOKEN\s*:|ACTIONS_RUNTIME_TOKEN|--remote_cache|--remote_executor')
-            self.assertRegex(job, r'(?m)^ +python3 scripts/package-ecs\.py native --bazel "\$RUNNER_TEMP/bazel" ')
+                                     r'GH_TOKEN\s*:|ACTIONS_RUNTIME_TOKEN|--remote_cache|--remote_executor|'
+                                     r'setup-linux-mold|ci-rust-cache-|OASIS7_DEPENDENCY_CACHE_|\bcargo\s+build\b')
+            for mode in ('native', 'cold-entry-probe'):
+                command = f'python3 scripts/package-ecs.py {mode} --bazel "$RUNNER_TEMP/bazel" --jobs "$ECS_BUILD_JOBS" '
+                self.assertEqual(job.count(command), 1, name)
+                self.assertRegex(job, r'(?m)^ +' + re.escape(command))
 
     def test_cacheless_ecs_native_requires_both_read_only_roles(self):
-        def role(condition):
-            return ("    if: needs.plan.outputs.native == 'true' && " + condition +
-                    "\n    cache-mode: none\n    permissions:\n      contents: read\n"
-                    "      actions: read\n      packages: read\n    steps:\n"
-                    '      - run: |\n          python3 scripts/package-ecs.py native --bazel "$RUNNER_TEMP/bazel" --out out\n')
-        candidate = role("(github.ref != 'refs/heads/main' || github.workflow_sha != github.sha)")
-        trusted = role("github.ref == 'refs/heads/main' && github.workflow_sha == github.sha")
-        jobs = {'native': candidate, 'native-trusted': trusted}
+        ecs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
+        jobs = {name: ecs[name] for name in ('native', 'native-trusted')}
         self.assert_cacheless_ecs_native(jobs)
+        with self.assertRaises(AssertionError):
+            self.assert_cacheless_ecs_native({**jobs, 'cache-maintenance': ''})
         for name, original in jobs.items():
             for invalid in (
                 original.replace('cache-mode: none', 'cache-mode: write'),
@@ -884,53 +882,42 @@ pathlib.Path(a.output).write_text(json.dumps(plan)); pathlib.Path(a.github_outpu
                 original.replace('packages: read', 'packages: read\n\n      id-token: write'),
                 original.replace('packages: read', 'packages: read\n    # note\n      contents: write'),
                 original.replace(' --bazel ', ' --other '),
+                original.replace('cold-entry-probe --bazel', 'cold-entry-probe --legacy'),
+                original.replace(' --jobs ', ' --other '),
+                original + '        run: cargo build --release\n',
+                original + '        run: bazel build --remote_cache=example\n',
+                original + '      - uses: ./.github/actions/setup-linux-mold\n',
                 original + '      - uses: actions/cache/save@v4\n',
                 original + '      - uses: Swatinem/rust-cache@v2\n',
                 original + '        GH_TOKEN : secret\n',
-                trusted if name == 'native' else candidate,
+                jobs['native-trusted' if name == 'native' else 'native'],
             ):
-                with self.subTest(name=name, invalid=invalid), self.assertRaises(AssertionError):
+                with self.subTest(name=name), self.assertRaises(AssertionError):
                     self.assert_cacheless_ecs_native({**jobs, name: invalid})
 
     def test_dependency_save_requires_success_and_current_trusted_source(self):
         ecs_jobs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
-        _, shared_writer = self.shared_cache_workflow()
-        targets = [('native', ecs_jobs['native']), ('native-trusted', ecs_jobs['native-trusted'])]
-        if any('    cache-mode: none\n' in job for _, job in targets):
-            self.assert_cacheless_ecs_native(ecs_jobs)
-            targets = []
-        if shared_writer is not None: targets.insert(0, ('shared-native-cache', shared_writer))
+        self.assert_cacheless_ecs_native(ecs_jobs)
+        workflow, shared_writer = self.shared_cache_workflow()
+        writers = workflow_jobs(workflow)
+        targets = [(name, writers[name]) for name in ('rust-image-native-cache', 'rust-image-component-cache')]
+        if shared_writer is not None:
+            targets.append(('shared-native-cache', shared_writer))
         for name, job in targets:
             caches = [step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                       if 'uses: Swatinem/rust-cache@' in step]
-            image = name in ('native', 'native-trusted') and len(caches) == 2
-            if image:
-                candidate, cache = caches
-                if 'container: &ecs-native-container' in ecs_jobs['native']:
-                    self.assertIn("if: github.job == 'native' && hashFiles('scripts/ci-rust-cache-toolchains.py') != ''\n", candidate)
-                    self.assertIn('shared-key: ${{ env.ECS_NATIVE_DEPENDENCY_NAMESPACE }}\n', candidate)
-                    self.assertIn('cache-provider: github\n', candidate)
-                    self.assertNotIn('GH_TOKEN:', candidate)
-                else:
-                    self.assertIn("if: github.job == 'native' && hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.dependency-cache-tools.outcome == 'success'\n", candidate)
-                self.assertIn('save-if: false\n', candidate)
-                self.assertIn("if: github.job == 'native-trusted' && hashFiles('scripts/ci-rust-cache-toolchains.py') != '' && steps.image-dependency-cache-tools.outputs.guard_ready == 'true'\n", cache)
-                self.assertIn('NODE_OPTIONS: ${{ steps.image-dependency-cache-tools.outputs.node_options }}', cache)
-                self.assertIn('OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.image-dependency-cache-tools.outputs.python }}', cache)
-                self.assertIn('cache-provider: github\n', cache)
-            else:
-                self.assertEqual(len(caches), 1, name)
-                cache, = caches
+            self.assertEqual(len(caches), 1, name)
+            cache, = caches
             save = re.search(r'          save-if: \$\{\{ (.*?) \}\}', cache)
             self.assertIsNotNone(save, name)
             expression = save.group(1)
             for status in ('success', 'failure', 'cancelled'):
                 for ref in ('refs/heads/main', 'refs/heads/topic', 'refs/pull/1/merge'):
                     for matching_source in (False, True):
-                        for guard in ('true', 'false', '') if image else ('true',):
+                        for guard in ('true', 'false', '') if name != 'shared-native-cache' else ('true',):
                             values = {'job.status': status, 'github.ref': ref, 'github.job': name,
                                       'github.workflow_sha': 'a' if matching_source else 'b', 'github.sha': 'a',
-                                      'steps.image-dependency-cache-tools.outputs.guard_ready': guard}
+                                      'steps.dependency-cache-tools.outputs.guard_ready': guard}
                             predicate = expression
                             for token, value in values.items():
                                 predicate = predicate.replace(token, repr(value))
@@ -938,7 +925,7 @@ pathlib.Path(a.output).write_text(json.dumps(plan)); pathlib.Path(a.github_outpu
                             with self.subTest(job=name, status=status, ref=ref, matching=matching_source, guard=guard):
                                 actual = eval(predicate, {'__builtins__': {}}, {})
                                 self.assertEqual(actual, status == 'success' and ref == 'refs/heads/main'
-                                                 and matching_source and name != 'native' and guard == 'true')
+                                                 and matching_source and guard == 'true')
 
 
     def test_failed_scope_planning_reports_gate_failure_before_artifact_download(self):
