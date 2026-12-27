@@ -1,7 +1,7 @@
 use super::*;
 
 fn claim_fixture() -> (World, DomainEvent) {
-    let base = setup_claim_world_with_balances(250, 75, 0);
+    let base = setup_claim_world_with_balances(250 * OC, 75 * OC, 0);
     let mut action = base.clone();
     action.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".into(),
@@ -22,7 +22,7 @@ fn claim_fixture() -> (World, DomainEvent) {
 }
 
 fn auto_funded_claim_fixture() -> (World, DomainEvent) {
-    let base = setup_claim_world_with_treasury(225, 100, 0);
+    let base = setup_claim_world_with_treasury(225 * OC, 100 * OC, 0);
     let mut action = base.clone();
     action.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".into(),
@@ -43,7 +43,7 @@ fn auto_funded_claim_fixture() -> (World, DomainEvent) {
 }
 
 fn upkeep_fixture() -> (World, DomainEvent) {
-    let mut world = setup_claim_world_with_balances(1_000, 100, 0);
+    let mut world = setup_claim_world_with_balances(1_000 * OC, 100 * OC, 0);
     world.submit_action(Action::ClaimAgent {
         claimer_agent_id: "alice".into(),
         target_agent_id: "bob".into(),

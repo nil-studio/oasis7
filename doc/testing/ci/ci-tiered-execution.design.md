@@ -871,6 +871,40 @@ raw 大小不能代替压缩结果。ordinary 最多执行三次本地完整单�
 
 普通和 Formal 使用共同 workspace 入口及归档、容量策略。准备成本、archive 恢复校验、实际 Cargo fresh/rebuilt 与远端保存确认分开记录。候选可以做只读容量预检和 stat-only 测量，不获得写入或删除权限。首次可信保存、兼容 reader 的实际复用及第三代回收仍须真实 hosted 运行证明；本地 fixture 仅验证机制。
 
+<a id="bazel-native-graph"></a>
+### Bazel 原生构建图与交付边界
+
+Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7、O7-REQ-50b155b6-f08c-4783-a7c8-7a20f0bfa968、O7-REQ-afda920e-abb8-4509-aae7-9641217e3115。承接[控制面与执行分工](ci-control-plane-and-artifacts.prd.md#req-ci-pkg-001)和[镜像隔离要求](ci-control-plane-and-artifacts.prd.md#req-ci-img-001)。
+
+本节定义[原生目标要求](ci-tiered-execution.prd.md#ci-native-build)的目标设计。ECS 原生程序与冷入场探针使用下节的 Bazel 构建。按消费者切换，未迁移入口保持原有行为。
+
+**输入与输出**
+
+1. 固定 Bazel、模块、Rust 工具链、链接器和系统依赖。由 Cargo 清单与锁文件导入依赖，核对 workspace 继承、别名、目标条件、构建依赖、git 修订和本地补丁。编译图分开宿主工具和目标产物。开发工具升级须显式更新锁定输入，普通构建不得在线重选版本。
+2. 每个库、构建脚本、过程宏、链接和测试都是可追踪的目标或动作。脚本输入、生成文件、嵌入资源和运行资源逐项声明。按[依赖资格合同](../../engineering/rust-governance/rust-engineering-contracts.design.md#build-input-qualification)校验实际依赖。禁止以单次全仓 Cargo 调用替代动作图。
+3. 由同一份组件计划驱动 native 与 native-trusted，分别映射到 game_client、game_launcher、session_worker 和 chain_runtime 对应的可执行目标。无原生组件时跳过。单独声明 speed/size、General/HostedOnly、目标平台、分包优化、链接及重包资源需求。重包并发保护在等价约束生效前保留。
+4. 按显式输出清单组装，拒绝越界文件、缺件、多件和不安全权限。保留 native.json 的来源、选择、模式和逐文件摘要。冷入场探针在组装后针对最终发布包执行。Web、Skills、Preview 和 OSS 仍由原交付流程负责。
+
+**身份与信任**
+
+| 用途 | 必须绑定的输入 | 失败处理 |
+|---|---|---|
+| 动作复用 | 实际工具链、编译 ABI、目标配置、输入内容和有效命令 | 变化时重建相应动作，不向所有库注入整仓提交号 |
+| 原生恢复 | [原字节闭包](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#652-原生执行环境的原字节闭包)、版本化构建证据、加载库与执行文件 | 缺失或不匹配拒绝恢复，不用缓存身份代替 |
+| 交付授权 | 精确 OCI 摘要、受信策略、源码与工作流版本、运行及尝试编号、产物清单 | 即使动作命中也须重新检查，不接受外部缓存作为发布凭证 |
+
+**远端存储与故障**
+
+Bazel 经标准缓存协议访问受控网关，由网关访问私有 R2 Standard。动作索引 AC 指向内容存储 CAS。只有受保护 main 作业持有写通道，凭据只交网关。PR 在服务端限制为只读并禁用客户端上传。无法安全授予读取权时禁用远端。不得向候选代码暴露可信网关、长期密钥或可重放的签名链接。
+
+校验所有引用内容。索引指向过期对象、摘要错误或服务超时，都必须丢弃对应命中并在有界等待后本地重建。仅缓存故障可走重建，编译失败、权限违规、凭证不符与测试失败不得当作缓存故障重试放行。初始对象保留 14 天，未完成分片 1 天后中止。独立记录日峰值库存、两类请求与账户共享额度，按实际账单调整。污染时停读写、隔离命名空间并在干净环境重建。
+
+**普通 CI 与退出条件**
+
+由 oasis7-ci 保留可信选测、架构边界、必做清单、覆盖与最终结论。映射到 Bazel 目标后按实际能力隔离 feature 组合。必须当次执行的测试禁用结果复用，核对每个分片实际用例和失败。只读 PR 产生的新输出优先同一调用消费，跨 Job 仍传递本轮校验过的工件。构建事件关联到既有工程指标。
+
+逐个核实 workspace 归档选择、mtime 修复、重复编译判定及清理任务的剩余调用者。ECS 切换后移除专属读写和容量预留，其他消费者继续受原预算约束。切换回归时阻止发布，回退切换提交或使用已核验的历史包，不能静默改用 Cargo 生成另一份结果。
+
 ### ECS workspace artifact cache
 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7; [cache capacity requirement](ci-tiered-execution.prd.md#ci-formal-cache-budget). Product applicability: N/A; this is build-cache capacity policy, not a player-facing requirement.
 

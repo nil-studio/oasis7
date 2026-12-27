@@ -12,13 +12,11 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueIoBudget, ValueNodeReader, ValueNodeWriter},
 };
-#[cfg(test)]
-use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_proto::memory_budget::{MemoryBudget, ReservedValue};
 use oasis7_wasm_abi::CanonicalCborWorkV1;
-use oasis7_world_state_effects::control_page_cbor::{
-    ControlPageContext as EffectsControlPageContext, PagedSnapshotTarget,
-};
+use oasis7_world_state_effects::control_page_cbor::PagedSnapshotTarget;
+use oasis7_world_state_owned_graph::control_page_cbor::ControlPageContext as OwnedGraphControlPageContext;
+pub use oasis7_world_state_owned_graph::control_page_cbor::OwnedGraphControlContext;
 use std::{
     collections::{BTreeMap, VecDeque},
     ops::{Deref, DerefMut},
@@ -67,10 +65,17 @@ impl PagedSnapshotTarget for Snapshot {
 pub type PagedActionSnapshot = GenericPagedActionSnapshot<Snapshot>;
 
 #[repr(transparent)]
-pub struct ControlPageContext<'a, C>(#[doc(hidden)] pub EffectsControlPageContext<'a, C>);
+pub struct ControlPageContext<'a, C>(#[doc(hidden)] pub OwnedGraphControlPageContext<'a, C>);
+
+impl<'a, C: FnMut() -> bool> OwnedGraphControlContext<'a> for ControlPageContext<'a, C> {
+    type Cancelled = C;
+    fn owned_graph_ctx(&mut self) -> &mut OwnedGraphControlPageContext<'a, Self::Cancelled> {
+        &mut self.0
+    }
+}
 
 impl<'a, C> Deref for ControlPageContext<'a, C> {
-    type Target = EffectsControlPageContext<'a, C>;
+    type Target = OwnedGraphControlPageContext<'a, C>;
     fn deref(&self) -> &Self::Target {
         &self.0
     }
@@ -90,7 +95,7 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
         operations: u64,
         cancelled: C,
     ) -> Result<Self> {
-        EffectsControlPageContext::new(memory, io, work, operations, cancelled).map(Self)
+        OwnedGraphControlPageContext::new(memory, io, work, operations, cancelled).map(Self)
     }
 
     pub fn memory_budget(&self) -> &MemoryBudget {
@@ -116,20 +121,20 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
         f: impl FnOnce(&mut Self) -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.0.0.check().map_err(E::from)?;
+            self.0.0.0.check().map_err(E::from)?;
             let value = f(self)?;
-            self.0.0.check().map_err(E::from)?;
+            self.0.0.0.check().map_err(E::from)?;
             Ok(value)
         }));
         match result {
             Ok(result) => {
                 if result.is_err() {
-                    self.0.0.poisoned = true;
+                    self.0.0.0.poisoned = true;
                 }
                 result
             }
             Err(panic) => {
-                self.0.0.poisoned = true;
+                self.0.0.0.poisoned = true;
                 std::panic::resume_unwind(panic)
             }
         }
@@ -153,7 +158,11 @@ pub fn capture_pending_actions<
     input: &VecDeque<ActionEnvelope>,
 ) -> Result<()> {
     oasis7_world_state_effects::control_page_cbor::capture_pending_actions(
-        txn, source, sink, &mut ctx.0, input,
+        txn,
+        source,
+        sink,
+        &mut ctx.0.0,
+        input,
     )
 }
 
@@ -170,7 +179,11 @@ pub fn capture_pending_effects<
     input: &VecDeque<EffectIntent>,
 ) -> Result<()> {
     oasis7_world_state_effects::control_page_cbor::capture_pending_effects(
-        txn, source, sink, &mut ctx.0, input,
+        txn,
+        source,
+        sink,
+        &mut ctx.0.0,
+        input,
     )
 }
 
@@ -182,7 +195,11 @@ pub fn bootstrap_control_queue<M: MerkleNodeReader, W: ValueNodeWriter, C: FnMut
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<RootSetV1>> {
     oasis7_world_state_effects::control_page_cbor::bootstrap_control_queue(
-        parent, input, source, sink, &mut ctx.0,
+        parent,
+        input,
+        source,
+        sink,
+        &mut ctx.0.0,
     )
 }
 
@@ -199,7 +216,11 @@ pub fn edit_control_queue<
     edit: ControlQueueEdit<'_>,
 ) -> Result<Option<ControlQueueLocator>> {
     oasis7_world_state_effects::control_page_cbor::edit_control_queue(
-        tx, source, sink, &mut ctx.0, edit,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        edit,
     )
 }
 
@@ -215,7 +236,12 @@ pub fn indexed_command_authorization_root<
     maximum: usize,
 ) -> Result<[u8; 32]> {
     oasis7_world_state_effects::control_page_cbor::indexed_command_authorization_root(
-        tx, source, &mut ctx.0, view, overlay, maximum,
+        tx,
+        source,
+        &mut ctx.0.0,
+        view,
+        overlay,
+        maximum,
     )
 }
 
@@ -231,7 +257,12 @@ pub fn indexed_effect_authorization_root<
     maximum: usize,
 ) -> Result<[u8; 32]> {
     oasis7_world_state_effects::control_page_cbor::indexed_effect_authorization_root(
-        tx, source, &mut ctx.0, view, closures, maximum,
+        tx,
+        source,
+        &mut ctx.0.0,
+        view,
+        closures,
+        maximum,
     )
 }
 
@@ -248,7 +279,12 @@ pub fn indexed_stage_s1_authorization_root<
     maximum: usize,
 ) -> Result<[u8; 32]> {
     oasis7_world_state_effects::control_page_cbor::indexed_stage_s1_authorization_root(
-        tx, source, &mut ctx.0, view, overlay, maximum,
+        tx,
+        source,
+        &mut ctx.0.0,
+        view,
+        overlay,
+        maximum,
     )
 }
 
@@ -265,7 +301,13 @@ pub fn indexed_mixed_authorization_root<
     maximum: usize,
 ) -> Result<[u8; 32]> {
     oasis7_world_state_effects::control_page_cbor::indexed_mixed_authorization_root(
-        tx, source, &mut ctx.0, view, overlay, closures, maximum,
+        tx,
+        source,
+        &mut ctx.0.0,
+        view,
+        overlay,
+        closures,
+        maximum,
     )
 }
 
@@ -282,7 +324,12 @@ pub fn bootstrap_indexed_effects<
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<RootSetV1>> {
     oasis7_world_state_effects::control_page_cbor::bootstrap_indexed_effects(
-        parent, view, metadata, source, sink, &mut ctx.0,
+        parent,
+        view,
+        metadata,
+        source,
+        sink,
+        &mut ctx.0.0,
     )
 }
 
@@ -300,7 +347,12 @@ pub fn contains_indexed_effect_reference<
     maximum: usize,
 ) -> Result<bool> {
     oasis7_world_state_effects::control_page_cbor::contains_indexed_effect_reference(
-        tx, source, sink, &mut ctx.0, reference, maximum,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        reference,
+        maximum,
     )
 }
 
@@ -319,7 +371,13 @@ pub fn finalize_indexed_command_effects<
     maximum: usize,
 ) -> Result<()> {
     oasis7_world_state_effects::control_page_cbor::finalize_indexed_command_effects(
-        tx, source, sink, &mut ctx.0, audit, links, maximum,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        audit,
+        links,
+        maximum,
     )
 }
 
@@ -329,7 +387,9 @@ pub fn read_effect_owner_metadata<M: MerkleNodeReader, R: ValueNodeReader, C: Fn
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<EffectOwnerMetadata> {
     oasis7_world_state_effects::control_page_cbor::read_effect_owner_metadata(
-        tx, source, &mut ctx.0,
+        tx,
+        source,
+        &mut ctx.0.0,
     )
 }
 
@@ -346,7 +406,11 @@ pub fn write_effect_owner_metadata<
     metadata: EffectOwnerMetadata,
 ) -> Result<()> {
     oasis7_world_state_effects::control_page_cbor::write_effect_owner_metadata(
-        tx, source, sink, &mut ctx.0, metadata,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        metadata,
     )
 }
 
@@ -368,7 +432,7 @@ pub fn append_indexed_effect<
         tx,
         source,
         sink,
-        &mut ctx.0,
+        &mut ctx.0.0,
         intent,
         maximum,
         max_original,
@@ -392,7 +456,7 @@ pub fn dispatch_indexed_effect_front<
         tx,
         source,
         sink,
-        &mut ctx.0,
+        &mut ctx.0.0,
         maximum_inflight,
         max_original,
     )
@@ -413,7 +477,13 @@ pub fn read_indexed_effect_receipt_link<
     maximum: usize,
 ) -> Result<Option<ReservedValue<CapabilityEffectReceiptLink>>> {
     oasis7_world_state_effects::control_page_cbor::read_indexed_effect_receipt_link(
-        tx, source, sink, &mut ctx.0, birth, id, maximum,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        birth,
+        id,
+        maximum,
     )
 }
 
@@ -432,7 +502,13 @@ pub fn remove_indexed_effect_receipt_link<
     maximum: usize,
 ) -> Result<()> {
     oasis7_world_state_effects::control_page_cbor::remove_indexed_effect_receipt_link(
-        tx, source, sink, &mut ctx.0, birth, id, maximum,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        birth,
+        id,
+        maximum,
     )
 }
 
@@ -451,7 +527,13 @@ pub fn remove_indexed_effect_receipt_state<
     maximum: usize,
 ) -> Result<()> {
     oasis7_world_state_effects::control_page_cbor::remove_indexed_effect_receipt_state(
-        tx, source, sink, &mut ctx.0, birth, id, maximum,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        birth,
+        id,
+        maximum,
     )
 }
 
@@ -470,7 +552,13 @@ pub fn remove_indexed_effect_original<
     maximum: usize,
 ) -> Result<()> {
     oasis7_world_state_effects::control_page_cbor::remove_indexed_effect_original(
-        tx, source, sink, &mut ctx.0, birth, id, maximum,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        birth,
+        id,
+        maximum,
     )
 }
 
@@ -489,7 +577,13 @@ pub fn read_indexed_effect_original<
     maximum: usize,
 ) -> Result<Option<ReservedValue<EffectIntent>>> {
     oasis7_world_state_effects::control_page_cbor::read_indexed_effect_original(
-        tx, source, sink, &mut ctx.0, birth, id, maximum,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        birth,
+        id,
+        maximum,
     )
 }
 
@@ -500,7 +594,10 @@ pub fn read_indexed_action_front<M: MerkleNodeReader, R: ValueNodeReader, C: FnM
     maximum: usize,
 ) -> Result<Option<ReservedValue<ActionEnvelope>>> {
     oasis7_world_state_effects::control_page_cbor::read_indexed_action_front(
-        tx, source, &mut ctx.0, maximum,
+        tx,
+        source,
+        &mut ctx.0.0,
+        maximum,
     )
 }
 
@@ -517,7 +614,11 @@ pub fn consume_indexed_action_front<
     maximum: usize,
 ) -> Result<Option<ReservedValue<ActionEnvelope>>> {
     oasis7_world_state_effects::control_page_cbor::consume_indexed_action_front(
-        tx, source, sink, &mut ctx.0, maximum,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        maximum,
     )
 }
 
@@ -538,7 +639,7 @@ pub fn edit_indexed_actions<
         tx,
         source,
         sink,
-        &mut ctx.0,
+        &mut ctx.0.0,
         edit,
         max_record_bytes,
     )
@@ -557,7 +658,12 @@ pub fn bootstrap_indexed_actions<
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<RootSetV1>> {
     oasis7_world_state_effects::control_page_cbor::bootstrap_indexed_actions(
-        parent, actions, metadata, source, sink, &mut ctx.0,
+        parent,
+        actions,
+        metadata,
+        source,
+        sink,
+        &mut ctx.0.0,
     )
 }
 
@@ -567,7 +673,9 @@ pub fn read_action_owner_metadata<M: MerkleNodeReader, R: ValueNodeReader, C: Fn
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ActionOwnerMetadata> {
     oasis7_world_state_effects::control_page_cbor::read_action_owner_metadata(
-        tx, source, &mut ctx.0,
+        tx,
+        source,
+        &mut ctx.0.0,
     )
 }
 
@@ -584,7 +692,11 @@ pub fn write_action_owner_metadata<
     metadata: ActionOwnerMetadata,
 ) -> Result<()> {
     oasis7_world_state_effects::control_page_cbor::write_action_owner_metadata(
-        tx, source, sink, &mut ctx.0, metadata,
+        tx,
+        source,
+        sink,
+        &mut ctx.0.0,
+        metadata,
     )
 }
 
@@ -593,32 +705,23 @@ pub fn indexed_action_count<M: MerkleNodeReader, R: ValueNodeReader, C: FnMut() 
     source: &R,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<u64> {
-    oasis7_world_state_effects::control_page_cbor::indexed_action_count(tx, source, &mut ctx.0)
+    oasis7_world_state_effects::control_page_cbor::indexed_action_count(tx, source, &mut ctx.0.0)
 }
 
-use oasis7_world_state_effects::control_page_cbor::RuleJsonValue;
-pub(crate) use oasis7_world_state_effects::control_page_cbor::RuleJsonValueFailure;
-
-pub(crate) fn read_rule_json_value<'de, D, C>(
-    ctx: &mut ControlPageContext<'_, C>,
-    input: D,
-    diagnostic_source: &serde_json::Value,
-    depth: usize,
-    maximum_owned: usize,
-) -> std::result::Result<RuleJsonValue, RuleJsonValueFailure>
-where
-    D: serde::de::Deserializer<'de, Error = serde_json::Error>,
-    C: FnMut() -> bool,
-{
-    oasis7_world_state_effects::control_page_cbor::read_rule_json_value(
-        &mut ctx.0,
-        input,
-        diagnostic_source,
-        depth,
-        maximum_owned,
-    )
-}
-
-#[path = "typed_owned_graph/mod.rs"]
-mod typed_owned_graph;
-pub use typed_owned_graph::*;
+pub use oasis7_world_state_owned_graph::control_page_cbor::{
+    ActionOverrideRecordParts, CapabilityAuthorizationEventParts, DomainEventParts,
+    EffectIntentParts, EffectOriginParts, EffectReceiptParts, GovernanceEventParts, ManifestParts,
+    ManifestUpdateParts, ModuleAbiContractParts, ModuleAdmissionFreezeParts, ModuleCallCallerParts,
+    ModuleCallFailureParts, ModuleCallInputParts, ModuleCallOriginParts, ModuleContextParts,
+    ModuleEmitEventParts, ModuleEventParts, ModuleInstallTargetParts, ModuleInstanceStateParts,
+    ModuleManifestParts, ModuleRecordParts, ModuleRuntimeChargeEventParts,
+    ModuleSchemaDeclarationsParts, ModuleStateUpdateParts, OwnedRegisteredAgent, OwnedTickAction,
+    OwnedTickBodyState, OwnedTickDomainEvent, OwnedTickEffectIntent, OwnedTickEnvelope,
+    OwnedTickEvent, OwnedTickMaterialLedgerSkeleton, OwnedTickModuleAdmissionFreeze,
+    OwnedTickModuleCallInput, OwnedTickModuleContext, OwnedTickModuleInstallTarget,
+    OwnedTickModuleInstance, OwnedTickModuleManifest, OwnedTickModuleRecord,
+    OwnedTickNormalizedMaterials, OwnedTickProposal, OwnedTickWorldManifest,
+    PolicyDecisionRecordParts, PreparedTickMailboxEvent, ProductValidationDeliveryCursorParts,
+    ProposalParts, ProposalStatusParts, RejectReasonParts, RollbackEventParts,
+    RuleDecisionRecordParts, SnapshotMetaParts, TickEventMeta, TickTextList, WorldEventBodyParts,
+};

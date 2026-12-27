@@ -39,13 +39,22 @@ impl Store {
         &self.dir
     }
     pub fn init(root: &Path, project: &str, display_name: &str) -> Result<Self> {
-        if root.exists() {
-            Self::init_directory(root, Directory::open(root)?, project, display_name)
-        } else {
-            let parent = root
-                .parent()
-                .ok_or_else(|| ContextError::new("UNSAFE_PATH", "root needs parent"))?;
-            Self::init_in_parent(root, &Directory::open(parent)?, project, display_name)
+        if !root.is_absolute() {
+            return Err(ContextError::new("UNSAFE_PATH", "root must be absolute"));
+        }
+        match std::fs::symlink_metadata(root) {
+            Ok(meta) if meta.file_type().is_symlink() => Err(ContextError::new(
+                "UNSAFE_PATH",
+                "symbolic link is not allowed",
+            )),
+            Ok(_) => Self::init_directory(root, Directory::open(root)?, project, display_name),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                let parent = root
+                    .parent()
+                    .ok_or_else(|| ContextError::new("UNSAFE_PATH", "root needs parent"))?;
+                Self::init_in_parent(root, &Directory::open(parent)?, project, display_name)
+            }
+            Err(err) => Err(err.into()),
         }
     }
     fn new_config(root: &Path, project: &str, display_name: &str) -> Result<StoreConfig> {
@@ -693,5 +702,25 @@ mod tests {
                 & 0o777,
             0o600
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn init_rejects_dangling_symlink_root_without_staging_side_effects() {
+        use std::os::unix::fs::symlink;
+        let temp = tempfile::tempdir().unwrap();
+        let dangling_root = temp.path().join("dangling-store");
+        symlink(temp.path().join("nonexistent-target"), &dangling_root).unwrap();
+
+        let err = Store::init(&dangling_root, "test", "Test")
+            .err()
+            .expect("dangling symlink root must be rejected");
+        assert_eq!(err.code, "UNSAFE_PATH");
+
+        let entries: Vec<_> = std::fs::read_dir(temp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["dangling-store"]);
     }
 }

@@ -105,6 +105,8 @@ enum FloorMode {
 thread_local! {
     static REUSE: Cell<(u64,u64,u64)> = const { Cell::new((0,0,0)) };
     static FLOOR_MODE: Cell<Option<FloorMode>> = const { Cell::new(None) };
+    // Traced groups, counter mismatches and untraced coverage.
+    static POOL_HINT: Cell<Option<(u64, u64, bool)>> = const { Cell::new(None) };
     // None outside the probe. Record the two observed capture states once.
     static RUN_SAMPLING: Cell<Option<(bool, bool)>> = const { Cell::new(None) };
     static DEBIT_RUN: Cell<Option<bool>> = const { Cell::new(None) };
@@ -149,7 +151,10 @@ pub fn configure_sizing() -> SizingArm {
     }
     if let Some(arm) = std::env::var_os("OASIS7_BENCH_DEBIT_RUN") {
         assert!(grouped_sizing());
-        let mode = if arm == "run-sampling" {
+        let mode = if arm == "run-sampling" || arm == "pool-hint" {
+            if arm == "pool-hint" {
+                assert!(POOL_HINT.replace(Some((0, 0, false))).is_none());
+            }
             assert_eq!(RESERVE.get(), Some(true));
             assert!(RUN_SAMPLING.replace(Some((false, false))).is_none());
             Some(FloorMode::Reuse)
@@ -203,6 +208,20 @@ pub fn reuse_debit_floor(debits: usize) -> bool {
         // precheck changes, never the logical work or cancellation polls.
         Some(FloorMode::Tiered) => debits >= 4,
         _ => false,
+    }
+}
+
+#[inline]
+pub fn pool_hint() -> bool {
+    POOL_HINT.get().is_some()
+}
+
+pub fn record_pool_hint(changes: u64) {
+    let (groups, total, plain) = POOL_HINT.get().expect("pool hint enabled");
+    if ACTIVE.with_borrow(Option::is_some) {
+        POOL_HINT.set(Some((groups + 1, total + changes, plain)));
+    } else if !plain {
+        POOL_HINT.set(Some((groups, total, true)));
     }
 }
 
@@ -265,6 +284,9 @@ impl Drop for SizingArm {
         ADAPTER.set(None);
         DEBIT_RUN.set(None);
         FLOOR_MODE.set(None);
+        if let Some((groups, changes, plain)) = POOL_HINT.take() {
+            eprintln!("pool-hint groups={groups} changes={changes} plain={plain}");
+        }
         if let Some((traced, plain)) = RUN_SAMPLING.take() {
             eprintln!("run-sampling traced={traced} plain={plain}");
         }

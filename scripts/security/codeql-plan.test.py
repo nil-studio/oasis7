@@ -1646,6 +1646,23 @@ class PlannerTests(unittest.TestCase):
         self.commit()
         self.assertEqual(self.run_plan()['selected_units'], ['actions-repo', 'python-repo', 'javascript-repo'])
 
+    def test_ecs_bazel_inputs_route_all_consumers_and_reject_unknown_rules(self):
+        prefix = 'scripts/governance/bazel/'
+        names = ('.bazelversion', 'BUILD.bazel', 'MODULE.bazel', 'MODULE.bazel.lock', 'ecs.bzl')
+        for name in names:
+            self.write(prefix + name)
+        self.commit()
+        result = self.run_plan()
+        expected = {'actions-repo', 'python-repo', 'rust-repo'}
+        self.assertEqual(set(result['selected_units']), expected)
+        for unit in expected:
+            self.assertEqual(set(result['reasons'][unit]), {prefix + name for name in names})
+        self.base = self.git('rev-parse', 'HEAD')
+        self.write(prefix + 'unreviewed.bzl')
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'unregistered input: .*unreviewed'):
+            self.run_plan()
+
     def test_head_full_tree_has_zero_unregistered_inputs(self):
         repo_root = HERE.parent.parent
         policy = json.loads((HERE / 'codeql-policy.json').read_text())

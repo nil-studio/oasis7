@@ -199,8 +199,8 @@ impl Model {
         let mut model = Self::load(root)?;
         for path in [
             "crates/oasis7_world_state_records/src/agent_claims.rs",
-            "crates/oasis7_world_state/src/state/module_admission_freeze.rs",
-            "crates/oasis7_world_state/src/world_rules/industrial.rs",
+            "crates/oasis7_world_state_owned_graph/src/state/module_admission_freeze.rs",
+            "crates/oasis7_world_state_owned_graph/src/world_rules/industrial.rs",
         ] {
             let relative = Path::new(path);
             let source = std::fs::read_to_string(root.join(relative)).map_err(|e| e.to_string())?;
@@ -249,6 +249,7 @@ impl Model {
             "crates/oasis7_world_state_records/src/industry_records.rs",
             "crates/oasis7_world_state/src/snapshot.rs",
             "crates/oasis7_world_state/src/state.rs",
+            "crates/oasis7_world_state_owned_graph/src/state.rs",
             "crates/oasis7_world_state/src/state/industry_state.rs",
             "crates/oasis7_world_state_records/src/agent_cell.rs",
             "crates/oasis7_world_state_records/src/agent_state.rs",
@@ -257,6 +258,7 @@ impl Model {
             "crates/oasis7_world_state_records/src/reward_asset.rs",
             "crates/oasis7_world_state_records/src/effect.rs",
             "crates/oasis7_world_state_records/src/capability_authorization.rs",
+            "crates/oasis7_world_state_owned_graph/src/lib.rs",
             "crates/oasis7_world_state_records/src/lib.rs",
             "crates/oasis7_world_state/src/lib.rs",
             "crates/oasis7_agent_api/src/world_action.rs",
@@ -360,13 +362,14 @@ impl Model {
                 } else if [
                     "crates/oasis7_world_state_records/src/industry_records.rs",
                     "crates/oasis7_world_state/src/state/industry_state.rs",
-                    "crates/oasis7_world_state/src/state/module_admission_freeze.rs",
+                    "crates/oasis7_world_state_owned_graph/src/state/module_admission_freeze.rs",
                 ]
                 .contains(&p)
                 {
                     format!("crate::state::{n}")
                 } else if let Some(file) = p
                     .strip_prefix("crates/oasis7_world_state/src/")
+                    .or_else(|| p.strip_prefix("crates/oasis7_world_state_owned_graph/src/"))
                     .or_else(|| p.strip_prefix("crates/oasis7_world_state_records/src/"))
                 {
                     let module = file

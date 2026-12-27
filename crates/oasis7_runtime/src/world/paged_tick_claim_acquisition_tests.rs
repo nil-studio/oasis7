@@ -113,7 +113,8 @@ fn order(target: &str, phase: AgentIndustrialPhaseV1) -> AgentIndustrialOrderV1 
 
 #[test]
 fn paid_quote_is_the_actual_native_event_for_liquid_and_liveops_slot_one_funding() {
-    for (liquid, liveops) in [(1_000, 0), (0, 1_000)] {
+    const OC: u128 = 1_000_000_000;
+    for (liquid, liveops) in [(1_000 * OC, 0), (0, 1_000 * OC)] {
         let mut world = fixture(liquid, liveops);
         for action in [
             action("missing-owner", "missing"),
@@ -185,7 +186,7 @@ fn paid_quote_is_the_actual_native_event_for_liquid_and_liveops_slot_one_funding
 
 #[test]
 fn staged_raw_order_aliases_and_claim_rows_use_the_native_distinct_cap_and_root_reason() {
-    let mut world = fixture(1_000, 0);
+    let mut world = fixture(1_000_000_000_000, 0);
     world.state.reputation_scores.insert(OWNER.into(), 25);
     world
         .state
@@ -320,7 +321,7 @@ fn staged_raw_order_aliases_and_claim_rows_use_the_native_distinct_cap_and_root_
 
 #[test]
 fn quote_uses_latest_account_and_inert_rejection_when_the_real_budget_is_short() {
-    let mut world = fixture(0, 1_000);
+    let mut world = fixture(0, 1_000_000_000_000);
     world.submit_action(action(OWNER, TARGET));
     let active = RestrictedStarterClaimGrantState::default();
     with_frame(
@@ -331,7 +332,7 @@ fn quote_uses_latest_account_and_inert_rejection_when_the_real_budget_is_short()
             let grants = [(OWNER, Some(&active))];
             let funded = MainTokenAccountBalance {
                 account_id: OWNER.into(),
-                liquid_balance: 1_000,
+                liquid_balance: 1_000_000_000_000,
                 ..Default::default()
             };
             let accounts = [(OWNER, Some(&funded))];
@@ -382,10 +383,17 @@ fn quote_uses_latest_account_and_inert_rejection_when_the_real_budget_is_short()
 #[test]
 fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_claim_rows() {
     use crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL as ECOSYSTEM;
+    let (starter_amount, topup) = (100_000_000, 488_000_000_000 - 100_000_000);
     let mut world = fixture(0, 0);
-    let starter_amount = 100_000_000;
-    world.state.main_token_supply.total_supply = starter_amount * 2;
-    world.state.main_token_supply.total_issued = starter_amount * 2;
+    let m_bal = MainTokenAccountBalance {
+        account_id: MEMBER.into(),
+        liquid_balance: topup,
+        ..Default::default()
+    };
+    world.state.main_token_balances.insert(MEMBER.into(), m_bal);
+    world.state.main_token_supply.circulating_supply = topup;
+    world.state.main_token_supply.total_supply = topup + starter_amount * 2;
+    world.state.main_token_supply.total_issued = world.state.main_token_supply.total_supply;
     world
         .state
         .main_token_treasury_balances
@@ -426,6 +434,20 @@ fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_c
                 .unwrap();
             assert_eq!(expected, WorldEventBody::Domain(bought.value().clone()));
             hot.state.apply_domain_event(bought.value(), now).unwrap();
+            let transfer = DomainEvent::MainTokenTransferred {
+                from_account_id: MEMBER.into(),
+                to_account_id: OWNER.into(),
+                amount: topup,
+                nonce: 1,
+                asset_id: None,
+                memo: None,
+            };
+            hot.state.apply_domain_event(&transfer, now).unwrap();
+            let (ctrl, tok) = (frame.control, &mut frame.starter_claims);
+            ctrl.with_io(|tx, _, _, ctx| {
+                tx.contribute(|_| tok.apply_recorded_main_token_transfer(&transfer, now, MAX, ctx))
+            })
+            .unwrap();
             let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
             let expected = hot.action_to_event(&front.original).unwrap();
             let event = frame
@@ -507,7 +529,7 @@ fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_c
 
 #[test]
 fn raw_delivered_without_signed_root_rejects_after_money_without_leaking_writes() {
-    let mut world = fixture(1_000, 0);
+    let mut world = fixture(1_000_000_000_000, 0);
     world
         .state
         .world_rules
@@ -565,7 +587,7 @@ fn raw_delivered_without_signed_root_rejects_after_money_without_leaking_writes(
 
 #[test]
 fn late_acquisition_gate_refusal_does_not_publish_sequence_or_token_plan() {
-    let mut world = fixture(1_000, 0);
+    let mut world = fixture(1_000_000_000_000, 0);
     world.submit_action(action(OWNER, TARGET));
     with_frame(
         world,
@@ -601,7 +623,7 @@ fn late_acquisition_gate_refusal_does_not_publish_sequence_or_token_plan() {
 
 #[test]
 fn exhausted_acquisition_sequence_rejects_without_touching_existing_money() {
-    let mut world = fixture(1_000, 0);
+    let mut world = fixture(1_000_000_000_000, 0);
     world
         .state
         .agent_claim_acquisition_sequences

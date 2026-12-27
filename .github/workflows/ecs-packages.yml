@@ -178,6 +178,8 @@ jobs:
       run:
         shell: bash
     env: &ecs-native-image-environment
+      # The job runs as numeric UID 1001, which need not have a passwd entry.
+      USER: oasis7
       ECS_COMPONENTS: ${{ needs.plan.outputs.components }}
       ECS_PROFILE: ${{ inputs.package_profile }}
       # Keep exact container image witness outside RUST_* while hashing compile ABI.

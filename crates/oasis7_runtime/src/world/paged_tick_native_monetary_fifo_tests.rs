@@ -184,7 +184,7 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
 fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_paged_fifo() {
     let mut source = World::new();
     source.set_main_token_config(MainTokenConfig {
-        initial_supply: 500_000_000,
+        initial_supply: 500_000_000_000_000_000,
         ..Default::default()
     });
     for agent_id in ["starter", "claimer", "target"] {
@@ -249,7 +249,7 @@ fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_page
         );
         assert_eq!(
             state.main_token_balances["protocol:team"].vested_balance,
-            250_000_000
+            250_000_000_000_000_000
         );
         assert!(
             !state
@@ -258,14 +258,14 @@ fn direct_treasury_genesis_unblocks_same_tick_starter_oc_and_slot1_claim_in_page
         );
         assert_eq!(
             state.main_token_treasury_balances[crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL],
-            100_000_075
+            200_000_000_000_000_000 - 100_000_000 + 75_000_000_000
         );
         assert_eq!(
             state.main_token_treasury_balances
                 [crate::MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL],
-            50_000_000 - 325
+            50_000_000_000_000_000 - 325_000_000_000
         );
-        assert_eq!(state.main_token_supply.total_burned, 50);
+        assert_eq!(state.main_token_supply.total_burned, 50_000_000_000);
         assert_eq!(state.main_token_supply.circulating_supply, 100_000_000);
         assert_eq!(
             events

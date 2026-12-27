@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-pub const AGENT_CLAIM_BASE_ACTIVATION_FEE_AMOUNT: u128 = 100;
-pub const AGENT_CLAIM_BASE_BOND_AMOUNT: u128 = 200;
-pub const AGENT_CLAIM_BASE_UPKEEP_PER_EPOCH: u128 = 25;
+pub const AGENT_CLAIM_BASE_ACTIVATION_FEE_AMOUNT: u128 = 100_000_000_000;
+pub const AGENT_CLAIM_BASE_BOND_AMOUNT: u128 = 200_000_000_000;
+pub const AGENT_CLAIM_BASE_UPKEEP_PER_EPOCH: u128 = 25_000_000_000;
 pub const AGENT_CLAIM_ACTIVATION_FEE_BURN_BPS: u16 = 5_000;
 pub const AGENT_CLAIM_RELEASE_COOLDOWN_EPOCHS: u64 = 3;
 pub const AGENT_CLAIM_GRACE_EPOCHS: u64 = 2;
@@ -13,6 +13,7 @@ pub const AGENT_CLAIM_TIER1_MIN_REPUTATION_SCORE: i64 = 10;
 pub const AGENT_CLAIM_TIER2_MIN_REPUTATION_SCORE: i64 = 25;
 
 const SLOT_MULTIPLIER_DENOMINATOR: u128 = 10;
+const MAIN_TOKEN_OC_ATOMIC_SCALE: u128 = 1_000_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentClaimCostQuote {
@@ -152,10 +153,11 @@ fn scale_amount_ceil(base: u128, multiplier_numerator: u128) -> Result<u128, Str
     let scaled = base
         .checked_mul(multiplier_numerator)
         .ok_or_else(|| format!("agent claim amount overflow: base={base}"))?;
+    let quantum = SLOT_MULTIPLIER_DENOMINATOR * MAIN_TOKEN_OC_ATOMIC_SCALE;
     scaled
-        .checked_add(SLOT_MULTIPLIER_DENOMINATOR - 1)
+        .checked_add(quantum - 1)
         .ok_or_else(|| format!("agent claim amount ceil overflow: scaled={scaled}"))
-        .map(|value| value / SLOT_MULTIPLIER_DENOMINATOR)
+        .map(|value| (value / quantum) * MAIN_TOKEN_OC_ATOMIC_SCALE)
 }
 
 pub fn agent_claim_eligible_balance(
@@ -423,4 +425,30 @@ pub fn checked_claim_bond_refund(
         restricted_amount: claim_bond_locked_restricted_amount.saturating_sub(restricted_consumed),
         liquid_amount: claim_bond_locked_liquid_amount.saturating_sub(liquid_consumed),
     })
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+    #[test]
+    fn agent_claim_quotes_preserve_10e9_atomic_scale_and_whole_oc_slot_ceiling() {
+        const S: u128 = MAIN_TOKEN_OC_ATOMIC_SCALE;
+        for (n, e) in [
+            (0, (100, 200, 25, 325)),
+            (1, (150, 300, 38, 488)),
+            (2, (200, 400, 50, 650)),
+        ] {
+            let q = agent_claim_quote(25, n).unwrap();
+            let t = q.activation_fee_amount + q.claim_bond_amount + q.upkeep_per_epoch;
+            assert_eq!(
+                (
+                    q.activation_fee_amount,
+                    q.claim_bond_amount,
+                    q.upkeep_per_epoch,
+                    t
+                ),
+                (e.0 * S, e.1 * S, e.2 * S, e.3 * S)
+            );
+        }
+    }
 }

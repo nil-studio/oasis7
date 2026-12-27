@@ -1,7 +1,7 @@
 //! Protect a caller-specified minimum for later work on this same context.
 //! The host owns the policy and the eventual consumer of the reservation.
 use super::{ControlPageContext, ControlPageError, Result, ValueTreeError};
-use oasis7_proto::memory_budget::{MemoryBudget, OrdinaryReservation};
+use oasis7_proto::memory_budget::{MemoryBudget, OrdinaryReservation, OrdinaryZeroHint};
 use std::cell::RefCell;
 
 /// Aggregate lower bounds, never credit. IO and control operations are
@@ -118,7 +118,7 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         if floor.ordinary_bytes != 0 {
             return self.with_protected_work(*floor, |view| view.charge_work(visits, bytes));
         }
-        self.with_zero_floor_debit(floor, false, visits, bytes, |_, _| Ok(()))
+        self.with_zero_floor_debit(floor, false, None, visits, bytes, |_, _| Ok(()))
     }
 
     /// A lazy sequence of individual charges under one immutable floor.
@@ -130,6 +130,17 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         &mut self,
         floor: ControlBudgetFloor,
     ) -> impl FnMut(u64, u64) -> Result<()> + '_ {
+        self.protected_work_run_with_hint(floor, None)
+    }
+
+    /// A hint changes only where the atomic comparison starts. Revalidate
+    /// after the first poll on every charge, including on an admitted run.
+    #[inline]
+    pub fn protected_work_run_with_hint<'a>(
+        &'a mut self,
+        floor: ControlBudgetFloor,
+        mut hint: Option<&'a mut OrdinaryZeroHint>,
+    ) -> impl FnMut(u64, u64) -> Result<()> + 'a {
         let mut admitted = false;
         // Inline the debit itself, not just the constructor. A captured
         // cancellation flag can otherwise leave a call per codec step.
@@ -138,7 +149,14 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
             if floor.ordinary_bytes != 0 {
                 return self.charge_protected_work(&floor, visits, bytes);
             }
-            self.with_zero_floor_debit(&floor, admitted, visits, bytes, |_, _| Ok(()))?;
+            self.with_zero_floor_debit(
+                &floor,
+                admitted,
+                hint.as_deref_mut(),
+                visits,
+                bytes,
+                |_, _| Ok(()),
+            )?;
             admitted = true;
             Ok(())
         }
@@ -151,6 +169,7 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         &mut self,
         floor: &ControlBudgetFloor,
         admitted: bool,
+        hint: Option<&mut OrdinaryZeroHint>,
         visits: u64,
         bytes: u64,
         after: impl FnOnce(&Self, &mut C) -> Result<T>,
@@ -171,7 +190,10 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         if !admitted {
             floor.check_floor(self)?;
         }
-        let held = self.memory.borrow_ordinary_zero()?;
+        let held = match hint {
+            Some(hint) => hint.borrow(self.memory)?,
+            None => self.memory.borrow_ordinary_zero()?,
+        };
         Self::poll_cancelled(&mut cancelled)?;
         floor.check_work(self, visits, bytes)?;
         let work = self.work.as_mut().ok_or(ControlPageError::Poisoned)?;
@@ -198,7 +220,7 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
             self.charge_protected_work(floor, 1, bytes as u64)?;
             return self.with_protected_work(*floor, |r| r.reserve_ordinary(bytes));
         }
-        self.with_zero_floor_debit(floor, false, 1, bytes as u64, |ctx, cancelled| {
+        self.with_zero_floor_debit(floor, false, None, 1, bytes as u64, |ctx, cancelled| {
             // The pool can change in every poll. Re-admit after the debit
             // guard is gone, even for a zero-byte frame. Declare the frame
             // last so failure releases it before the second floor guard.

@@ -383,17 +383,7 @@ fn refreshed_industry_progress(
     progress
 }
 
-/// Borrow the original normalization source from explicit current fields.
-/// A present but empty world ledger retains the original compatibility fallback.
-/// This selects DATA only; it grants no source funding or publication rights.
-pub(crate) fn normalized_material_source<'a>(
-    world: Option<&'a BTreeMap<String, i64>>,
-    compatibility: &'a BTreeMap<String, i64>,
-) -> &'a BTreeMap<String, i64> {
-    world
-        .filter(|ledger| !ledger.is_empty())
-        .unwrap_or(compatibility)
-}
+pub use oasis7_world_state_owned_graph::state::core_policy_transition::normalized_material_source;
 
 fn normalized_materials(state: &WorldState) -> (BTreeMap<String, i64>, BTreeMap<String, i64>) {
     let world = normalized_material_source(
@@ -455,3 +445,74 @@ mod registration_tests;
 #[cfg(test)]
 #[path = "core_policy_transition/body_fields_tests.rs"]
 mod body_fields_tests;
+
+#[cfg(test)]
+mod normalized_materials_owned_graph_tests {
+    use super::*;
+    use crate::control_page_cbor::ControlPageContext;
+    use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_wasm_abi::CanonicalCborWorkV1;
+
+    type Balances = BTreeMap<String, i64>;
+
+    fn work() -> CanonicalCborWorkV1 {
+        CanonicalCborWorkV1 {
+            visits_remaining: 100_000,
+            bytes_remaining: 8 << 20,
+            max_depth: 64,
+            max_map_keys: 1024,
+            max_key_bytes: 1 << 16,
+        }
+    }
+    fn quota() -> ValueIoBudget {
+        ValueIoBudget {
+            nodes_remaining: 100_000,
+            read_bytes_remaining: 8 << 20,
+            write_bytes_remaining: 8 << 20,
+        }
+    }
+    fn balance(value: i64) -> Balances {
+        BTreeMap::from([("ore".to_owned(), value)])
+    }
+
+    #[test]
+    fn normalized_materials_match_original_core_source_for_missing_empty_and_conflicting_world() {
+        for world in [None, Some(Balances::new()), Some(balance(9))] {
+            for compat in [Balances::new(), balance(3)] {
+                let mut original = WorldState {
+                    materials: compat.clone(),
+                    ..Default::default()
+                };
+                if let Some(world) = &world {
+                    original
+                        .material_ledgers
+                        .insert(MaterialLedgerId::world(), world.clone());
+                }
+                let event = DomainEvent::AgentMoved {
+                    agent_id: "absent".into(),
+                    from: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+                    to: oasis7_agent_api::world_action::GeoPos::new(1, 0, 0),
+                };
+                PreparedCorePolicyEvent::prepare(&original, &event, 1)
+                    .unwrap()
+                    .install_infallible(&mut original);
+                let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+                let mut io = quota();
+                let mut ctx =
+                    ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+                let owned = ctx
+                    .construct_tick_normalized_materials(world.as_ref(), &compat, 1 << 20)
+                    .unwrap();
+                assert_eq!(owned.materials(), &original.materials);
+                assert_eq!(
+                    owned.world_materials(),
+                    original
+                        .material_ledgers
+                        .get(&MaterialLedgerId::world())
+                        .unwrap()
+                );
+            }
+        }
+    }
+}

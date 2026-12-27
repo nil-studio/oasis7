@@ -640,6 +640,7 @@ class WorkflowCorePart3(unittest.TestCase):
         self.assertIn('image: &ecs-native-trusted-image ' + image + '\n', jobs['native'])
         self.assertIn('container: *ecs-native-container\n', jobs['native-trusted'])
         self.assertIn('env: *ecs-native-image-environment\n', jobs['native-trusted'])
+        self.assertIn("USER: oasis7\n", jobs['native'])
         self.assertIn("ECS_BUILD_JOBS: ${{ inputs.native_build_jobs || '4' }}\n", jobs['native'])
         self.assertEqual(jobs['native'].split('    steps:\n')[1].strip(),
                          jobs['native-trusted'].split('    steps:\n')[1].strip())

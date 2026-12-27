@@ -53,6 +53,16 @@ fn native_environment_never_claims_incomplete_platform_closure() {
 #[cfg(target_os = "linux")]
 fn native_environment_original_loaded_bytes_verify() {
     let descriptor = capture_and_verify_original();
+    let metadata = descriptor
+        .components
+        .iter()
+        .find(|entry| entry.name == "build/metadata")
+        .unwrap();
+    assert_eq!(metadata.role, NativeEnvironmentRole::BuildMetadata);
+    assert_eq!(
+        metadata.content_digest,
+        blake3::hash(BUILD_METADATA).to_hex().to_string()
+    );
     assert!(
         descriptor
             .components
@@ -85,4 +95,94 @@ fn capture_and_verify_original() -> NativeExecutionEnvironmentV1 {
     })();
     std::fs::remove_dir_all(root).unwrap();
     result.unwrap()
+}
+
+const BUILD_METADATA: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/native-build-metadata.txt"));
+
+#[test]
+fn native_build_inputs_are_versioned_sorted_and_bound_to_the_target() {
+    fn field(data: &str) -> (&str, &str) {
+        let (length, body) = data.split_once(':').unwrap();
+        body.split_at(length.parse().unwrap())
+    }
+
+    let mut remaining = std::str::from_utf8(BUILD_METADATA)
+        .unwrap()
+        .strip_prefix("oasis7.native-build.v2\n")
+        .unwrap();
+    let mut fields = std::collections::BTreeMap::new();
+    let mut previous = "";
+    while !remaining.is_empty() {
+        let (key, rest) = field(remaining);
+        let (value, rest) = field(rest);
+        assert!(key > previous, "duplicate or unsorted input");
+        previous = key;
+        fields.insert(key, value);
+        remaining = rest.strip_prefix('\n').unwrap();
+    }
+    assert_eq!(fields["TARGET"], env!("NATIVE_BUILD_TARGET"));
+    assert_eq!(
+        fields["CARGO_CFG_TARGET_OS"],
+        env!("NATIVE_BUILD_CARGO_CFG_TARGET_OS")
+    );
+    assert_eq!(
+        fields["CARGO_CFG_TARGET_ARCH"],
+        env!("NATIVE_BUILD_CARGO_CFG_TARGET_ARCH")
+    );
+    assert!(fields.contains_key("CARGO_ENCODED_RUSTFLAGS"));
+    match fields["BUILDER"] {
+        "cargo" => assert!(!fields.contains_key("OASIS7_BAZEL_TARGET_FLAGS")),
+        "bazel" => {
+            let _: Vec<String> = serde_json::from_str(fields["OASIS7_BAZEL_TARGET_FLAGS"]).unwrap();
+            assert!(fields["CARGO_ENCODED_RUSTFLAGS"].starts_with("--sysroot=${execroot}/"));
+        }
+        _ => panic!("unknown native build adapter"),
+    }
+}
+
+#[test]
+fn native_descriptor_preserves_legacy_and_versioned_build_bytes_without_substitution() {
+    let legacy = b"PROFILE=release\nTARGET=x86_64-unknown-linux-gnu\n";
+    for (mut original, replacement) in [
+        (legacy.as_slice(), BUILD_METADATA),
+        (BUILD_METADATA, legacy.as_slice()),
+    ] {
+        let mut chunks = std::collections::BTreeMap::new();
+        let mut save = |digest: &str, bytes: &[u8]| {
+            chunks.insert(digest.to_string(), bytes.to_vec());
+            Ok(())
+        };
+        let executable = component(
+            NativeEnvironmentRole::Executable,
+            "loaded-executable",
+            &mut b"image".as_slice(),
+            &mut save,
+        )
+        .unwrap();
+        let metadata = component(
+            NativeEnvironmentRole::BuildMetadata,
+            "build/metadata",
+            &mut original,
+            &mut save,
+        )
+        .unwrap();
+        let digest = metadata.chunks[0].digest.clone();
+        let descriptor = NativeExecutionEnvironmentV1 {
+            schema_version: 1,
+            target: "x86_64-unknown-linux-gnu".into(),
+            arch: "x86_64".into(),
+            os: "linux".into(),
+            components: vec![executable, metadata],
+        };
+        let recovered =
+            NativeExecutionEnvironmentV1::decode(&descriptor.encode().unwrap()).unwrap();
+        assert_eq!(recovered.digest().unwrap(), descriptor.digest().unwrap());
+        recovered.verify(|key| Ok(chunks[key].clone())).unwrap();
+        chunks.insert(digest, replacement.to_vec());
+        assert_eq!(
+            recovered.verify(|key| Ok(chunks[key].clone())).unwrap_err(),
+            "native chunk bytes/hash"
+        );
+    }
 }

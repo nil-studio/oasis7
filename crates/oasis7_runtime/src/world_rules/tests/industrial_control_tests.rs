@@ -9,13 +9,13 @@ fn manufactured_actor_cannot_reuse_unbound_first_claim_to_expand_without_an_orde
         .main_token_balances
         .get_mut("owner")
         .unwrap()
-        .liquid_balance -= 2_000;
+        .liquid_balance -= 2_000_000_000_000;
     for actor in [child.as_str(), "primary"] {
         state
             .main_token_balances
             .entry(actor.to_owned())
             .or_default()
-            .liquid_balance = 1_000;
+            .liquid_balance = 1_000_000_000_000;
     }
     // A legitimate unbound first-claim supplies a complete canonical event;
     // replacing only its actor must not open that route to a manufactured child.

@@ -230,6 +230,16 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
 - `output/formal-process/results.jsonl` 记录每个命令的开始时间、耗时、退出码、超时、测试数和清理状态。只上传此安全摘要；详细输出查看 job 日志，失败世界目录不自动上传。缺摘要、缺产物和构建失败须从 Actions 失败步骤诊断，不能计为通过。
 
 <a id="ci-manual-section-11"></a>
+### Bazel 原生构建切换验收
+
+适用于已接入[原生构建图](ci-tiered-execution.design.md#bazel-native-graph)的入口。未接入时记录缺口，不能用设计或未运行的目标代签。
+
+1. 固定源码、平台、镜像和组件计划。在无历史 target、独立输出目录且关闭远端的 Linux Runner 上执行原生入口。用 Bazel cquery 和 aquery 检查实际配置、输入与输出，核对构建事件中没有隐藏的整包 Cargo 编译。分别构建单项和组合，核对能力一致、无原生组件时跳过。
+2. 覆盖标准与托管、速度与体积配置。篡改组件摘要、权限、来源或运行模式应拒绝组装。对最终包执行冷入场，托管程序离线启动应拒绝且无落盘副作用。按原字节验证旧恢复凭证，替换成新编码或不同构建器的证据须拒绝恢复。核对 4 核、16 GB 运行资源峰值、重包并发和进程退出。
+3. 用隔离命名空间核验可信写、干净 Runner 复用、只读拒写和无凭据重建。构造索引存在但内容缺失、摘要不符及超时，核对重建结果和失败原因。注入真实编译或测试失败，确认门禁失败。检查日志和工件无密钥。
+4. 对 ordinary 核对选测清单、实际执行数、跨任务文件清单及 run 身份。删除一项必做任务或调换来源均须失败。记录未迁移的归档消费者，核实回退后原发布合同仍成立。
+5. 归档运行链接、输入版本、目标清单、验证结论、缓存操作和费用依据。交付回归先停止发布，缓存故障单独停读写。按实际故障范围重新验证。
+
 ### Workspace 缓存容量和滚动验收
 
 - 本地合同：`python3 scripts/tests/ci-formal-process.test.py`、`python3 scripts/tests/ci-cache-policy.test.py`、`python3 scripts/tests/ci-workspace-cache.test.py`、`python3 scripts/tests/ci-ecs-cache.test.py`、`python3 scripts/tests/ci-cache-maintenance.test.py`、`python3 scripts/tests/ci-workflow.test.py`。实际 Cargo fixture 需要 Rust；缺少工具链时明确记录跳过，不能用 synthetic JSON 计数代签真实 fresh。

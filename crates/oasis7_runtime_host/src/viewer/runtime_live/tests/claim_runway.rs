@@ -36,9 +36,10 @@ fn compat_snapshot_quotes_complete_epoch_runway_and_advisory_threshold() {
             ..crate::runtime::GovernanceExecutionPolicy::default()
         })
         .expect("set governance policy");
+    const OC: u128 = 1_000_000_000;
     for (balance, expected_after, expected_runway, expected_warning, expected_action) in [
-        (375, 50, 2, false, "compare_candidates_first"),
-        (374, 49, 1, true, "wait_or_fund_first"),
+        (375 * OC, 50 * OC, 2, false, "compare_candidates_first"),
+        (374 * OC, 49 * OC, 1, true, "wait_or_fund_first"),
     ] {
         server
             .world
@@ -59,8 +60,8 @@ fn compat_snapshot_quotes_complete_epoch_runway_and_advisory_threshold() {
             .and_then(|gameplay| gameplay.agent_claim.as_ref())
             .expect("player agent claim snapshot");
         let quote = claim.next_claim_quote.as_ref().expect("next claim quote");
-        assert_eq!(quote.total_upfront_amount, 325);
-        assert_eq!(quote.upkeep_per_epoch, 25);
+        assert_eq!(quote.total_upfront_amount, 325_000_000_000);
+        assert_eq!(quote.upkeep_per_epoch, 25_000_000_000);
         assert_eq!(quote.grace_epochs, 2);
         assert_eq!(quote.eligible_balance_after, expected_after);
         assert_eq!(quote.upkeep_runway_epochs, expected_runway);

@@ -612,3 +612,24 @@ fn normalize_file_path_rejects_backslash_and_nul_bytes() {
         "a/b/c.bin"
     );
 }
+
+#[test]
+fn validate_hash_rejects_dot_nul_empty_traversal_and_separators() {
+    let dir = temp_dir("validate-hash-guards");
+    let store = LocalCasStore::new(&dir);
+    for invalid in ["", ".", "..", "a..b", "a/b", "a\\b", "abc\0def", "\0"] {
+        assert!(
+            matches!(
+                super::validate_hash(invalid),
+                Err(WorldError::BlobHashInvalid { .. })
+            ),
+            "expected {invalid:?} to fail validate_hash"
+        );
+        assert!(
+            matches!(store.has(invalid), Err(WorldError::BlobHashInvalid { .. })),
+            "expected store.has({invalid:?}) to fail"
+        );
+    }
+    super::validate_hash("deadbeef0123456789abcdef").expect("valid hex digest");
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -300,15 +300,22 @@ where
         let floor = self.work_floor();
         self.control.with_io(|_, _, _, ctx| {
             if reuse {
-                let mut charge = ctx.protected_work_run(floor);
+                let mut hint =
+                    host::pool_hint().then(oasis7_proto::memory_budget::OrdinaryZeroHint::default);
+                let mut charge = ctx.protected_work_run_with_hint(floor, hint.as_mut());
                 host::record_grouped_run(count, true);
-                return run.replay(
+                let result = run.replay(
                     #[inline(always)]
                     |v, b| {
                         self.ensure_healthy()?;
                         charge(v, b).inspect_err(|_| self.poisoned = true)
                     },
                 );
+                drop(charge);
+                if let Some(changes) = hint.and_then(|h| h.observed_changes()) {
+                    host::record_pool_hint(changes);
+                }
+                return result;
             }
             host::record_grouped_run(count, false);
             run.replay(|v, b| {
