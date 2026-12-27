@@ -361,25 +361,17 @@ fn provider_settings_from_env_rejects_legacy_alias_values() {
 }
 
 #[test]
-fn provider_settings_from_env_rejects_legacy_provider_mode_variable() {
+fn provider_settings_from_env_requires_decision_source_even_if_url_is_set() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
     clear_runtime_provider_env();
     // SAFETY: The test holds the process environment lock.
     unsafe {
-        oasis7_hosted_access::process_env::set_var(
-            "OASIS7_AGENT_PROVIDER_MODE",
-            "provider_loopback_http",
-        );
         oasis7_hosted_access::process_env::set_var(
             VIEWER_AGENT_PROVIDER_URL_ENV,
             "http://127.0.0.1:5841",
         );
     }
     let settings = super::control_plane::runtime_provider_settings_from_env();
-    // SAFETY: The test holds the process environment lock.
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var("OASIS7_AGENT_PROVIDER_MODE");
-    }
     clear_runtime_provider_env();
-    assert!(settings.unwrap_err().contains("OASIS7_AGENT_PROVIDER_MODE"));
+    assert_eq!(settings, Ok(None));
 }

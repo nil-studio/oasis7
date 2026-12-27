@@ -411,10 +411,7 @@ fn player_preflight_and_chat_skip_offline_projection_and_preserve_service_fencin
     let _guard = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let _env = ProviderEnvSnapshot::capture(&[
-        "OASIS7_AGENT_PROVIDER_MODE",
-        VIEWER_AGENT_DECISION_SOURCE_ENV,
-    ]);
+    let _env = ProviderEnvSnapshot::capture(&[VIEWER_AGENT_DECISION_SOURCE_ENV]);
     let world = runtime_with_observation_agent();
     let config = WorldConfig::default();
     let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
