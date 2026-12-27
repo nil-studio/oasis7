@@ -1,7 +1,7 @@
 //! Signed factory and recipe quote probes for starter-chain native task execution.
 use super::*;
-use oasis7_world_service::task_factory_quote::*;
-use oasis7_world_service::task_recipe_quote::*;
+use oasis7_client_api::world_service::task_factory_quote::*;
+use oasis7_client_api::world_service::task_recipe_quote::*;
 
 #[expect(
     clippy::too_many_arguments,

@@ -1061,8 +1061,12 @@ fn task_private_route_tag(path: &str) -> &'static str {
         }
         oasis7_world_service::private_task_context::TASK_CONTEXT_READ_PATH => "task_context_read",
         oasis7_world_service::private_task_context::TASK_SNAPSHOT_PATH => "task_snapshot",
-        oasis7_world_service::task_recipe_quote::TASK_RECIPE_QUOTE_PATH => "task_recipe_quote",
-        oasis7_world_service::task_factory_quote::TASK_FACTORY_QUOTE_PATH => "task_factory_quote",
+        oasis7_client_api::world_service::task_recipe_quote::TASK_RECIPE_QUOTE_PATH => {
+            "task_recipe_quote"
+        }
+        oasis7_client_api::world_service::task_factory_quote::TASK_FACTORY_QUOTE_PATH => {
+            "task_factory_quote"
+        }
         oasis7_world_service::private_goal_read::GOAL_PREPARE_PATH => "goal_prepare",
         oasis7_world_service::private_goal_read::GOAL_CURRENT_PATH => "goal_current",
         _ => "other",
