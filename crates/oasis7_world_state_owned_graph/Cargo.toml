@@ -1,0 +1,35 @@
+[package]
+name = "oasis7_world_state_owned_graph"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Bottom-closed paid RuleDecision JSON reader, typed storage-graph admission builders, and owned-graph state/industrial quote records"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+oasis7_world_state_effects = { path = "../oasis7_world_state_effects" }
+oasis7_world_state_records = { path = "../oasis7_world_state_records" }
+oasis7_agent_api = { path = "../oasis7_agent_api" }
+serde = { version = "=1.0.230", features = ["derive"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oasis7_world_state_control = { path = "../oasis7_world_state_control" }
+oasis7_client_api = { path = "../oasis7_client_api" }
+oasis7_domain_types = { path = "../oasis7_domain_types" }
+oasis7_proto = { path = "../oasis7_proto" }
+oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
+serde_json = "=1.0.157"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+serde_cbor = { package = "serde_cbor_2", version = "0.13", features = ["unsealed_read_write"] }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["world-state"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+split_from = "oasis7_world_state"
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

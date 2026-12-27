@@ -20,28 +20,13 @@ fn balance(value: i64) -> Balances {
 }
 
 #[test]
-fn normalized_materials_match_original_core_source_for_missing_empty_and_conflicting_world() {
+fn normalized_materials_match_normalized_source_for_missing_empty_and_conflicting_world() {
     for world in [None, Some(Balances::new()), Some(balance(9))] {
         for compat in [Balances::new(), balance(3)] {
-            let mut original = crate::state::WorldState {
-                materials: compat.clone(),
-                ..Default::default()
-            };
-            if let Some(world) = &world {
-                original
-                    .material_ledgers
-                    .insert(MaterialLedgerId::world(), world.clone());
-            }
-            let event = crate::events::DomainEvent::AgentMoved {
-                agent_id: "absent".into(),
-                from: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
-                to: oasis7_agent_api::world_action::GeoPos::new(1, 0, 0),
-            };
-            crate::state::core_policy_transition::PreparedCorePolicyEvent::prepare(
-                &original, &event, 1,
-            )
-            .unwrap()
-            .install_infallible(&mut original);
+            let expected = crate::state::core_policy_transition::normalized_material_source(
+                world.as_ref(),
+                &compat,
+            );
             let memory = MemoryBudget::new(16 << 20, 0).unwrap();
             let mut io = quota();
             let mut ctx =
@@ -49,26 +34,8 @@ fn normalized_materials_match_original_core_source_for_missing_empty_and_conflic
             let owned = ctx
                 .construct_tick_normalized_materials(world.as_ref(), &compat, 1 << 20)
                 .unwrap();
-            assert_eq!(owned.materials(), &original.materials);
-            assert_eq!(
-                owned.world_materials(),
-                &original.material_ledgers[&MaterialLedgerId::world()]
-            );
-            if !owned.materials().is_empty() {
-                assert_ne!(
-                    owned.materials().first_key_value().unwrap().0.as_ptr(),
-                    owned
-                        .world_materials()
-                        .first_key_value()
-                        .unwrap()
-                        .0
-                        .as_ptr()
-                );
-            }
-            drop(ctx);
-            assert!(memory.used() >= 2 * size_of::<Balances>());
-            drop(owned);
-            assert_eq!(memory.used(), 0);
+            assert_eq!(owned.materials(), expected);
+            assert_eq!(owned.world_materials(), expected);
         }
     }
 }

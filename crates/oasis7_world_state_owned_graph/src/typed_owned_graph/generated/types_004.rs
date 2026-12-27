@@ -20,7 +20,7 @@ gameplay:Option<oasis7_wasm_abi::GameplayContract>,
 declarations:oasis7_wasm_abi::ModuleSchemaDeclarations,
 });
 
-// Source: crates/oasis7_world_state/src/state/module_admission_freeze.rs :: ModuleAdmissionFreeze
+// Source: crates/oasis7_world_state_owned_graph/src/state/module_admission_freeze.rs :: ModuleAdmissionFreeze
 owned_struct!(crate::state::ModuleAdmissionFreeze,{
 module_id:String,
 module_version:String,
@@ -165,7 +165,7 @@ location_id:String,
 },
 });
 
-// Source: crates/oasis7_world_state/src/state.rs :: ModuleInstanceState
+// Source: crates/oasis7_world_state_owned_graph/src/state.rs :: ModuleInstanceState
 owned_struct!(crate::state::ModuleInstanceState,{
 instance_id:String,
 module_id:String,

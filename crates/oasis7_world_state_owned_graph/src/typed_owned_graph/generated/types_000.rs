@@ -610,7 +610,7 @@ forced_idle_reclaim_epochs:u64,
 forced_reclaim_penalty_bps:u16,
 });
 
-// Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentIndustrialOrderV1
+// Source: crates/oasis7_world_state_owned_graph/src/world_rules/industrial.rs :: AgentIndustrialOrderV1
 owned_struct!(crate::world_rules::industrial::AgentIndustrialOrderV1,{
 order_id:String,
 owner_id:String,
@@ -633,7 +633,7 @@ refund_pending:bool,
 refunded_at:Option<u64>,
 });
 
-// Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentIndustrialPhaseV1
+// Source: crates/oasis7_world_state_owned_graph/src/world_rules/industrial.rs :: AgentIndustrialPhaseV1
 owned_enum!(crate::world_rules::industrial::AgentIndustrialPhaseV1,{
 Reserved,
 Producing,
@@ -679,7 +679,7 @@ authority_revision:u64,
 effective_at:u64,
 });
 
-// Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1
+// Source: crates/oasis7_world_state_owned_graph/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1
 owned_struct!(crate::world_rules::industrial::AgentManufacturingQuoteV1,{
 policy_version:u32,
 world_binding:Option<String>,

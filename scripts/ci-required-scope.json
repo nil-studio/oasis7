@@ -97,6 +97,7 @@
     "world-incremental-runtime-lib",
     "world-state-lib",
     "world-state-effects-lib",
+    "world-state-owned-graph-lib",
     "net-core-lib",
     "runtime-paged-plan-lib",
     "runtime-paged-domain-steps-lib"
@@ -690,6 +691,16 @@
         "control_page_cbor::tests::stable_pages_preserve_large_originals_order_and_retained_snapshots"
       ]
     },
+    "world-state-owned-graph-lib": {
+      "package": "oasis7_world_state_owned_graph",
+      "target_kind": "lib",
+      "target_name": "oasis7_world_state_owned_graph",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "control_page_cbor::typed_owned_graph::tests::effect_intent_parts_pay_for_all_origin_shapes"
+      ]
+    },
     "world-state-records-lib": {
       "package": "oasis7_world_state_records",
       "target_kind": "lib",
@@ -962,18 +973,21 @@
         "crates/oasis7_world_state/src/**",
         "crates/oasis7_world_state_control/src/**",
         "crates/oasis7_world_state_effects/src/**",
+        "crates/oasis7_world_state_owned_graph/src/**",
         "crates/oasis7_world_state_records/src/**"
       ],
       "exclude": [
         "crates/oasis7_world_state/src/bin/**",
         "crates/oasis7_world_state_control/src/bin/**",
         "crates/oasis7_world_state_effects/src/bin/**",
+        "crates/oasis7_world_state_owned_graph/src/bin/**",
         "crates/oasis7_world_state_records/src/bin/**"
       ],
       "targets": [
         "world-state-lib",
         "world-state-control-lib",
         "world-state-effects-lib",
+        "world-state-owned-graph-lib",
         "world-state-records-lib",
         "runtime-lib",
         "world-reducers"
@@ -1119,6 +1133,7 @@
     "oasis7_world_state",
     "oasis7_world_state_control",
     "oasis7_world_state_effects",
+    "oasis7_world_state_owned_graph",
     "oasis7_world_state_records",
     "oasis7_world_incremental",
     "oasis7_world_incremental_core",
@@ -3263,6 +3278,9 @@
     "oasis7_world_state_effects": {
       "ordinary_package": true
     },
+    "oasis7_world_state_owned_graph": {
+      "ordinary_package": true
+    },
     "oasis7_world_state_records": {
       "ordinary_package": true
     },
@@ -3346,6 +3364,9 @@
       "oasis7_required"
     ],
     "oasis7_world_state_effects": [
+      "oasis7_required"
+    ],
+    "oasis7_world_state_owned_graph": [
       "oasis7_required"
     ],
     "oasis7_world_state_records": [
@@ -3630,6 +3651,8 @@
       "crates/oasis7_world_state_effects/src/**",
       "crates/oasis7_world_state_effects/build.rs",
       "crates/oasis7_world_state_effects/Cargo.toml",
+      "crates/oasis7_world_state_owned_graph/src/**",
+      "crates/oasis7_world_state_owned_graph/Cargo.toml",
       "crates/oasis7_world_state_records/src/**",
       "crates/oasis7_world_state_records/Cargo.toml",
       "crates/oasis7_formal_execution/src/**",

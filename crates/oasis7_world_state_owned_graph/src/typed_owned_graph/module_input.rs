@@ -148,6 +148,6 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "module_input_tests.rs"]
 mod tests;

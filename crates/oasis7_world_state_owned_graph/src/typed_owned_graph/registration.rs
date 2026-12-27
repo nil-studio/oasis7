@@ -24,13 +24,13 @@ impl OwnedRegisteredAgent {
     /// Append funded DATA only. A replacement queue is fully admitted while
     /// the old buffer remains live; its charge returns only after that buffer
     /// drops. This does not authorize mailbox history or an actor transition.
-    pub fn append_mailbox<C: FnMut() -> bool>(
+    pub fn append_mailbox<'ctx, Ctx: crate::control_page_cbor::OwnedGraphControlContext<'ctx>>(
         &mut self,
-        ctx: &mut ControlPageContext<'_, C>,
+        ctx: &mut Ctx,
         mut event: OwnedTickDomainEvent,
         maximum: usize,
     ) -> Result<()> {
-        ctx.run(|ctx| {
+        ctx.owned_graph_ctx().run(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             if !self._fee.uses_budget(ctx.memory_budget())
                 || !event.fee.uses_budget(ctx.memory_budget())
@@ -260,5 +260,5 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod mailbox_tests;

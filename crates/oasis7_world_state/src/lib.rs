@@ -513,7 +513,7 @@ pub mod snapshot_view {
             source: Arc<R>,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<Self, ControlPageError> {
-            EffectsSnapshotView::new_bounded(roots, source, &mut ctx.0).map(Self)
+            EffectsSnapshotView::new_bounded(roots, source, &mut ctx.0.0).map(Self)
         }
 
         pub fn read_control_page<C: FnMut() -> bool>(
@@ -522,7 +522,7 @@ pub mod snapshot_view {
             index: u64,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ReservedValue<ControlPageData>, ControlPageError> {
-            self.0.read_control_page(family, index, &mut ctx.0)
+            self.0.read_control_page(family, index, &mut ctx.0.0)
         }
 
         pub fn read_action_original<C: FnMut() -> bool>(
@@ -533,7 +533,7 @@ pub mod snapshot_view {
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ReservedValue<ActionEnvelope>, ControlPageError> {
             self.0
-                .read_action_original(page, slot, max_original_bytes, &mut ctx.0)
+                .read_action_original(page, slot, max_original_bytes, &mut ctx.0.0)
         }
 
         pub fn read_effect_original<C: FnMut() -> bool>(
@@ -544,7 +544,7 @@ pub mod snapshot_view {
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ReservedValue<EffectIntent>, ControlPageError> {
             self.0
-                .read_effect_original(page, slot, max_original_bytes, &mut ctx.0)
+                .read_effect_original(page, slot, max_original_bytes, &mut ctx.0.0)
         }
 
         pub fn stream_control_record<C: FnMut() -> bool>(
@@ -554,7 +554,7 @@ pub mod snapshot_view {
             ctx: &mut ControlPageContext<'_, C>,
             out: &mut impl Write,
         ) -> Result<ControlRecordDataCompletion, ControlPageError> {
-            self.0.stream_control_record(page, slot, &mut ctx.0, out)
+            self.0.stream_control_record(page, slot, &mut ctx.0.0, out)
         }
 
         pub fn control_queue_info<C: FnMut() -> bool>(
@@ -562,7 +562,7 @@ pub mod snapshot_view {
             f: ControlFamilyV1,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ControlQueueInfo, ControlPageError> {
-            self.0.control_queue_info(f, &mut ctx.0)
+            self.0.control_queue_info(f, &mut ctx.0.0)
         }
 
         pub fn read_control_queue_page<C: FnMut() -> bool>(
@@ -571,7 +571,7 @@ pub mod snapshot_view {
             page: u64,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ReservedValue<ControlQueuePage>, ControlPageError> {
-            self.0.read_control_queue_page(f, page, &mut ctx.0)
+            self.0.read_control_queue_page(f, page, &mut ctx.0.0)
         }
 
         pub fn stream_control_queue_record<C: FnMut() -> bool>(
@@ -582,7 +582,7 @@ pub mod snapshot_view {
             out: &mut impl Write,
         ) -> Result<ControlRecordDataCompletion, ControlPageError> {
             self.0
-                .stream_control_queue_record(page, locator, &mut ctx.0, out)
+                .stream_control_queue_record(page, locator, &mut ctx.0.0, out)
         }
 
         pub fn open_control_queue<C: FnMut() -> bool>(
@@ -590,7 +590,7 @@ pub mod snapshot_view {
             f: ControlFamilyV1,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<ControlQueueCursor, ControlPageError> {
-            self.0.open_control_queue(f, &mut ctx.0)
+            self.0.open_control_queue(f, &mut ctx.0.0)
         }
 
         pub fn next_control_queue_page<C: FnMut() -> bool>(
@@ -598,7 +598,7 @@ pub mod snapshot_view {
             cursor: &mut ControlQueueCursor,
             ctx: &mut ControlPageContext<'_, C>,
         ) -> Result<Option<ReservedValue<ControlQueuePage>>, ControlPageError> {
-            self.0.next_control_queue_page(cursor, &mut ctx.0)
+            self.0.next_control_queue_page(cursor, &mut ctx.0.0)
         }
 
         pub fn indexed_effect_snapshot<C: FnMut() -> bool>(
@@ -606,7 +606,7 @@ pub mod snapshot_view {
             ctx: &mut ControlPageContext<'_, C>,
             maximum: usize,
         ) -> Result<IndexedEffectSnapshot, ControlPageError> {
-            self.0.indexed_effect_snapshot(&mut ctx.0, maximum)
+            self.0.indexed_effect_snapshot(&mut ctx.0.0, maximum)
         }
 
         pub fn effect_authorization_root_data<C: FnMut() -> bool>(
@@ -616,7 +616,7 @@ pub mod snapshot_view {
             maximum: usize,
         ) -> Result<[u8; 32], ControlPageError> {
             self.0
-                .effect_authorization_root_data(view, &mut ctx.0, maximum)
+                .effect_authorization_root_data(view, &mut ctx.0.0, maximum)
         }
 
         pub fn indexed_action_snapshot<C: FnMut() -> bool>(
@@ -624,7 +624,8 @@ pub mod snapshot_view {
             ctx: &mut ControlPageContext<'_, C>,
             max_output_bytes: usize,
         ) -> Result<IndexedActionSnapshot, ControlPageError> {
-            self.0.indexed_action_snapshot(&mut ctx.0, max_output_bytes)
+            self.0
+                .indexed_action_snapshot(&mut ctx.0.0, max_output_bytes)
         }
     }
 }

@@ -8,7 +8,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     super::validate_semantic_contracts(root, &model, false)?;
     let files = render(&model)?;
     write_files(
-        &root.join("crates/oasis7_world_state/src/rule_json_reader/generated"),
+        &root.join("crates/oasis7_world_state_owned_graph/src/rule_json_reader/generated"),
         files,
         check,
     )

@@ -47,6 +47,7 @@ JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
         'oasis7_world_state',
         'oasis7_world_state_control',
         'oasis7_world_state_effects',
+        'oasis7_world_state_owned_graph',
         'oasis7_world_state_records',
     )
 )
@@ -63,6 +64,7 @@ JSON_FEATURES_DIRECT_EXACT_ESCALATION_PATHS = frozenset((
     'scripts/check-local.py',
     'crates/oasis7_world_state/src/control_page_cbor.rs',
     'crates/oasis7_world_state_effects/src/control_page_cbor.rs',
+    'crates/oasis7_world_state_owned_graph/src/control_page_cbor.rs',
     'crates/oasis7_world_state_control/src/control_page_cbor.rs',
     'crates/oasis7_world_state_control/src/snapshot_view.rs',
     'crates/oasis7_world_state/src/control_page_read.rs',
@@ -73,6 +75,7 @@ JSON_FEATURES_DIRECT_EXACT_ESCALATION_PATHS = frozenset((
     'crates/oasis7_world_state_effects/src/world_event_reader.rs',
     'crates/oasis7_world_state/src/rules.rs',
     'crates/oasis7_world_state_records/src/rules.rs',
+    'crates/oasis7_world_state_owned_graph/src/rules.rs',
 ))
 JSON_FEATURES_EXACT_ESCALATION_PATHS = JSON_FEATURES_DIRECT_EXACT_ESCALATION_PATHS | frozenset((
     'Cargo.toml',
@@ -84,6 +87,7 @@ JSON_FEATURES_DIRECT_ESCALATION_PREFIXES = (
     'crates/oasis7_world_state/src/module_output_wire',
     'crates/oasis7_world_state_effects/src/module_output_wire',
     'crates/oasis7_world_state/src/rule_json_reader',
+    'crates/oasis7_world_state_owned_graph/src/rule_json_reader',
     'crates/oasis7_agent_api/src/world_action/test_data/',
     'fixtures/action_serde_v2/',
 )
