@@ -256,8 +256,11 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<Output> {
     // The dedicated stub selects management only on configured gateways.
     let manage = path.strip_prefix("/manage/");
     let write = req.method() == Method::Post;
+    let platform = path.strip_prefix("/platform/");
     let registry = write && path == "/registry";
-    if req.method() != Method::Get && (!write || (manage.is_none() && !registry)) {
+    if req.method() != Method::Get
+        && (!write || (manage.is_none() && platform.is_none() && !registry))
+    {
         return Err(NOT_FOUND);
     }
     let gateway = Gateway::load(raw, env)?;
@@ -301,6 +304,25 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<Output> {
     .ok_or(UNAUTHORIZED)?;
     let gateway = Gateway::load(raw, env)?;
     let verify = |j: &super::AdminJwk, i: &[u8], s: &[u8]| j.kid() == kid && i == input && s == sig;
+    if let Some(path) = platform {
+        let post = super::write::Post {
+            context: &ctx,
+            path_and_query: &format!("/{path}"),
+            content_type: &content_type,
+            body: &body,
+        };
+        let (subject, expires_at_unix) =
+            gateway
+                .catalog
+                .identity(&gateway.trust, &ctx, now(), verify)?;
+        let actor = super::lifecycle::Principal {
+            subject,
+            issuer: gateway.catalog.0.issuer.clone(),
+            revision: gateway.fence.revision,
+            expires_at_unix,
+        };
+        return registry::platform::dispatch(raw, env, gateway, actor, post, locale).await;
+    }
     if registry {
         if content_type != "application/json" || ctx.sec_fetch_site != Some("same-origin") {
             return Err("request_denied");

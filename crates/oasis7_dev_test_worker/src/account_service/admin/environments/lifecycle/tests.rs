@@ -496,7 +496,26 @@ fn full_journal_keeps_room_to_stop_every_active_slot_and_reload() {
         .err(),
         Some(Error::Capacity)
     );
-    commit(&mut r, cmd(602, "west", 1, Action::Stop {}));
+    let next = |registry: &Registry, id: &str| {
+        registry
+            .scopes(&admin(), 110)
+            .unwrap()
+            .into_iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .next(110)
+    };
+    assert!(next(&r, "east").is_none());
+    assert!(matches!(
+        next(&r, "west"),
+        Some((platform::IntentKind::Stop, 1))
+    ));
+    let stop = reserve(&mut r, cmd(602, "west", 1, Action::Stop {}));
+    assert!(matches!(
+        next(&r, "west"),
+        Some((platform::IntentKind::Reconcile, 1))
+    ));
+    r.reconcile(&admin(), confirmed(&stop), 100).unwrap();
     let r = reload(&r, &inventory()).unwrap();
     for id in ["east", "west"] {
         assert_eq!(r.phase(&admin(), id, 201), Ok(Phase::Disabled));

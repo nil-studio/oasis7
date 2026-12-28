@@ -100,7 +100,7 @@ impl Change {
     }
 }
 
-fn positive(raw: &str) -> Result<u64> {
+pub(super) fn positive(raw: &str) -> Result<u64> {
     let number = raw.parse::<u64>().map_err(|_| INVALID)?;
     if number == 0 || number.to_string() != raw {
         return Err(INVALID);
@@ -233,7 +233,7 @@ impl Selection<'_> {
     }
 }
 
-fn validate_key(secret: &str) -> Result<()> {
+pub(super) fn validate_key(secret: &str) -> Result<()> {
     if key(secret) && secret.bytes().any(|b| b != b'0') {
         Ok(())
     } else {

@@ -168,6 +168,10 @@ impl Policy {
         Ok(current)
     }
 
+    pub(super) fn sources(&self) -> impl Iterator<Item = &Source> {
+        self.inventory.sources.iter()
+    }
+
     pub(super) fn slots(&self) -> impl Iterator<Item = &Slot> {
         self.inventory.slots.iter().filter(|s| s.source.is_some())
     }
