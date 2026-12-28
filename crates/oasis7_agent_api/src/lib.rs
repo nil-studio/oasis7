@@ -67,6 +67,7 @@ pub mod phase3_midgame_economy;
 pub mod phase4_duo_rd_and_frontier;
 pub mod phase4_playability_escort;
 pub mod phase4_spatial_and_substitution;
+pub mod phase4_veteran_corridor_reputation;
 pub mod recipe_substitution;
 pub mod world_industry;
 pub use economy::*;
