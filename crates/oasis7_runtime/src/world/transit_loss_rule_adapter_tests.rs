@@ -252,7 +252,7 @@ fn real_wasmtime_transit_loss_v1_fixture_matches_native_settlement() {
     let req = ModuleCallRequest {
         module_id: TRANSIT_LOSS_V1_MODULE_ID.into(),
         wasm_hash: "6f4ab3f88af73c8391da82e78deeae36702a22b30f70d1f469d8b0ce1fee9fed".into(),
-        wasm_bytes: WASM.to_vec(),
+        wasm_bytes: std::sync::Arc::from(WASM),
         trace_id,
         entrypoint: "call".into(),
         input: encode_canonical_cbor(&input).unwrap(),
