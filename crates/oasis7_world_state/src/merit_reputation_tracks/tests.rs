@@ -121,6 +121,26 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
         rep2.qualified_exchange_counterparties
             .contains(&"p-b".to_string())
     );
+    let mut s1 = leg("syb1", "p-a", "p-s1", "alloy", 50, 10, 180);
+    s1.to_source_owner_id = "own-shared-sybil".into();
+    let mut s2 = leg("syb2", "p-s1", "p-a", "data", 500, 1, 181);
+    s2.from_source_owner_id = "own-shared-sybil".into();
+    let mut s3 = leg("syb3", "p-a", "p-s2", "alloy", 50, 10, 182);
+    s3.to_source_owner_id = "own-shared-sybil".into();
+    let mut s4 = leg("syb4", "p-s2", "p-a", "data", 500, 1, 183);
+    s4.from_source_owner_id = "own-shared-sybil".into();
+    for l in [s1, s2, s3, s4] {
+        ledger.record_exchange_transfer_leg_v1(l).unwrap();
+    }
+    let rep3 = ledger
+        .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
+        .unwrap();
+    assert_eq!(
+        rep3.qualified_exchange_counterparties,
+        vec!["p-b".to_string(), "p-s1".to_string()]
+    );
+    assert_eq!(rep3.total_qualified_independent_sources, 4);
+    assert_eq!(rep3.acquisition_reputation_units_v1(), 20);
 }
 
 #[test]

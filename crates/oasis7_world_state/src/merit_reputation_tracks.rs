@@ -80,6 +80,9 @@ pub struct CrisisStewardSampleV1 {
     pub settled_at_tick: u64,
 }
 
+pub const MAX_QUALIFIED_ACQUISITION_SOURCES_V1: usize = 5;
+pub const ACQUISITION_UNITS_PER_QUALIFIED_SOURCE_V1: i64 = 5;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentAcquisitionQualificationReportV1 {
     pub subject_principal_id: String,
@@ -88,6 +91,17 @@ pub struct AgentAcquisitionQualificationReportV1 {
     pub qualified_sc31_charter_sources: Vec<String>,
     pub qualified_corridor_counterparties: Vec<String>,
     pub total_qualified_independent_sources: usize,
+}
+
+impl AgentAcquisitionQualificationReportV1 {
+    /// Converts qualified independent sources into bounded `agent_acquisition` purpose units
+    /// (`5` units per independent source, capped at `5` sources = `25` units for tier-0/1/2 `0/10/25`).
+    pub fn acquisition_reputation_units_v1(&self) -> i64 {
+        let capped = self
+            .total_qualified_independent_sources
+            .min(MAX_QUALIFIED_ACQUISITION_SOURCES_V1);
+        (capped as i64).saturating_mul(ACQUISITION_UNITS_PER_QUALIFIED_SOURCE_V1)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,6 +282,24 @@ impl MeritReputationLedgerV1 {
             .cloned()
             .collect();
 
+        let mut owners_by_principal: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for l in &gen_scoped_legs {
+            let fo = l.from_source_owner_id.trim();
+            if !fo.is_empty() {
+                owners_by_principal
+                    .entry(l.from_principal_id.clone())
+                    .or_default()
+                    .insert(fo.to_string());
+            }
+            let to = l.to_source_owner_id.trim();
+            if !to.is_empty() {
+                owners_by_principal
+                    .entry(l.to_principal_id.clone())
+                    .or_default()
+                    .insert(to.to_string());
+            }
+        }
+
         let mut counterparties = BTreeSet::new();
         for l in &gen_scoped_legs {
             if l.from_principal_id == subject_principal_id {
@@ -277,6 +309,10 @@ impl MeritReputationLedgerV1 {
             }
         }
 
+        let mut claimed_owners: BTreeSet<String> = owners_by_principal
+            .get(subject_principal_id)
+            .cloned()
+            .unwrap_or_default();
         let mut qualified_exchange = Vec::new();
         for cp in counterparties {
             let cyc_ab =
@@ -296,7 +332,11 @@ impl MeritReputationLedgerV1 {
                 },
             )?;
             if res.qualified {
-                qualified_exchange.push(cp);
+                let cp_owners = owners_by_principal.get(&cp).cloned().unwrap_or_default();
+                if !cp_owners.is_empty() && cp_owners.is_disjoint(&claimed_owners) {
+                    claimed_owners.extend(cp_owners);
+                    qualified_exchange.push(cp);
+                }
             }
         }
 
@@ -335,11 +375,21 @@ impl MeritReputationLedgerV1 {
                 *e = e.saturating_add(c.work_units_delivered);
             }
         }
-        let qualified_corridor: Vec<String> = cor_totals
-            .into_iter()
-            .filter(|(_, w)| *w >= thresh)
-            .map(|(id, _)| id.to_string())
-            .collect();
+        let mut qualified_corridor: Vec<String> = Vec::new();
+        for (id, w) in cor_totals {
+            if w < thresh {
+                continue;
+            }
+            if qualified_exchange.iter().any(|x| x == id) {
+                qualified_corridor.push(id.to_string());
+                continue;
+            }
+            let recv_owners = owners_by_principal.get(id).cloned().unwrap_or_default();
+            if recv_owners.is_disjoint(&claimed_owners) {
+                claimed_owners.extend(recv_owners);
+                qualified_corridor.push(id.to_string());
+            }
+        }
 
         let mut all_independent = BTreeSet::new();
         for x in &qualified_exchange {
