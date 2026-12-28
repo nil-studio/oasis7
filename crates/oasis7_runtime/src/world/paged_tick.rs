@@ -325,7 +325,11 @@ where
             products: product_validation::ProductRows::new(&state.world.state, &state.memory),
             meta_progress: gameplay_meta::MetaProgressRows::new(&state.world.state),
             governance,
-            contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
+            contracts: economic_contracts::ContractRows::new(
+                &state.world.state,
+                state.world.is_sc32_economic_contract_open_frozen(),
+                &state.memory,
+            ),
             data_permissions: data_permissions::PermissionRows::new(
                 &state.world.state,
                 &state.memory,

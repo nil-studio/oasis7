@@ -716,6 +716,185 @@ fn bound_source_with_prefix(invalid_terms: bool, earlier: Option<Action>) -> Wor
     world
 }
 
+#[test]
+fn sc32_economic_contract_pilot_cutover_freezes_new_open_and_drains_legacy_in_hot_and_paged() {
+    use oasis7_world_state::{GovernedSc32PilotActivationV1, Sc32PilotKindV1};
+
+    let cert = |pilot_kind: Sc32PilotKindV1| GovernedSc32PilotActivationV1 {
+        pilot_kind,
+        module_id: "module.sc32.inst_corridor_dividend_charter".into(),
+        module_version: "1.0.0".into(),
+        artifact_hash: "1".repeat(64),
+        manifest_hash: "2".repeat(64),
+        activation_epoch: 1,
+        activated_at_height: 1,
+        governance_proposal_id: 1,
+        admission_frozen: false,
+        frozen_reason: None,
+        updated_at_tick: 0,
+    };
+
+    // 1) Unchosen candidate check: activating `Alliance` keeps native `OpenEconomicContract` 100% live.
+    let mut alliance_world = world(ResourceKind::Electricity);
+    alliance_world.sc32_pilot_activation = Some(cert(Sc32PilotKindV1::Alliance));
+    alliance_world.submit_action(open(ResourceKind::Electricity));
+    let mut alliance_hot = alliance_world.clone();
+    with_frame(
+        alliance_world,
+        || false,
+        |frame, _| {
+            let now = frame.clock.time();
+            alliance_hot.state.time = now;
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let expected = alliance_hot.action_to_event(&front.original).unwrap();
+            let event = frame
+                .contribute_contract_open_or_accept(&front, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                event.value(),
+                DomainEvent::EconomicContractOpened { contract_id, .. } if contract_id == ID
+            ));
+            assert_eq!(expected, WorldEventBody::Domain(event.value().clone()));
+            alliance_hot
+                .state
+                .apply_domain_event(event.value(), now)
+                .unwrap();
+            assert_eq!(
+                &*frame.prefix_state_root(MAX).unwrap(),
+                &alliance_hot.current_state_root_hash().unwrap(),
+            );
+        },
+    );
+
+    // 2) `EconomicContract` pilot cutover: freezes new Open while draining pre-H_act Accept & Settle.
+    let mut source = world(ResourceKind::Electricity);
+    source.state.gameplay_policy.max_open_contracts_per_agent = 8;
+    for (cid, accept_pre_h_act) in [("legacy.open", false), ("legacy.accepted", true)] {
+        source.submit_action(Action::OpenEconomicContract {
+            creator_agent_id: CREATOR.into(),
+            contract_id: cid.into(),
+            counterparty_agent_id: PEER.into(),
+            fulfillment_kind: EconomicContractFulfillmentKind::AtomicExchange,
+            settlement_kind: ResourceKind::Electricity,
+            settlement_amount: 20,
+            reputation_stake: 4,
+            expires_at: 30,
+            description: "pre-H_act contract".into(),
+        });
+        source.step().unwrap();
+        if accept_pre_h_act {
+            source.submit_action(Action::AcceptEconomicContract {
+                accepter_agent_id: PEER.into(),
+                contract_id: cid.into(),
+            });
+            source.step().unwrap();
+        }
+    }
+    source.state.time = 0;
+    source.sc32_pilot_activation = Some(cert(Sc32PilotKindV1::EconomicContract));
+    for action in [
+        Action::OpenEconomicContract {
+            creator_agent_id: CREATOR.into(),
+            contract_id: "post.h.act".into(),
+            counterparty_agent_id: PEER.into(),
+            fulfillment_kind: EconomicContractFulfillmentKind::AtomicExchange,
+            settlement_kind: ResourceKind::Electricity,
+            settlement_amount: 15,
+            reputation_stake: 3,
+            expires_at: 30,
+            description: "post-H_act blocked open".into(),
+        },
+        Action::AcceptEconomicContract {
+            accepter_agent_id: PEER.into(),
+            contract_id: "legacy.open".into(),
+        },
+        Action::SettleEconomicContract {
+            operator_agent_id: CREATOR.into(),
+            contract_id: "legacy.accepted".into(),
+            success: true,
+            notes: "legacy drain".into(),
+        },
+    ] {
+        source.submit_action(action);
+    }
+
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let now = frame.clock.time();
+            hot.state.time = now;
+
+            // Front 0: post-H_act OpenEconomicContract must be rejected identically in Hot & Paged.
+            let f_open = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let exp_open = hot.action_to_event(&f_open.original).unwrap();
+            let ev_open = frame
+                .contribute_contract_open_or_accept(&f_open, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert_eq!(exp_open, WorldEventBody::Domain(ev_open.value().clone()));
+            assert!(matches!(
+                ev_open.value(),
+                DomainEvent::ActionRejected {
+                    reason: RejectReason::RuleDenied { notes },
+                    ..
+                } if notes == &[admission::SC32_PILOT_CUTOVER_OPEN_FROZEN.to_string()]
+            ));
+            hot.state.apply_domain_event(ev_open.value(), now).unwrap();
+            assert!(!hot.state.economic_contracts.contains_key("post.h.act"));
+            assert_eq!(
+                &*frame.prefix_state_root(MAX).unwrap(),
+                &hot.current_state_root_hash().unwrap(),
+            );
+
+            // Front 1: pre-H_act `legacy.open` AcceptEconomicContract drains cleanly.
+            let f_acc = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let exp_acc = hot.action_to_event(&f_acc.original).unwrap();
+            let ev_acc = frame
+                .contribute_contract_open_or_accept(&f_acc, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert_eq!(exp_acc, WorldEventBody::Domain(ev_acc.value().clone()));
+            assert!(matches!(
+                ev_acc.value(),
+                DomainEvent::EconomicContractAccepted { contract_id, .. }
+                    if contract_id == "legacy.open"
+            ));
+            hot.state.apply_domain_event(ev_acc.value(), now).unwrap();
+            assert_eq!(
+                &*frame.prefix_state_root(MAX).unwrap(),
+                &hot.current_state_root_hash().unwrap(),
+            );
+
+            // Front 2: pre-H_act `legacy.accepted` SettleEconomicContract drains cleanly.
+            let f_settle = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let exp_settle = hot.action_to_event(&f_settle.original).unwrap();
+            let ev_settle = frame
+                .contribute_contract_settlement(&f_settle, &[], MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                exp_settle,
+                WorldEventBody::Domain(ev_settle.value().clone())
+            );
+            assert!(matches!(
+                ev_settle.value(),
+                DomainEvent::EconomicContractSettled { contract_id, success: true, .. }
+                    if contract_id == "legacy.accepted"
+            ));
+            hot.state
+                .apply_domain_event(ev_settle.value(), now)
+                .unwrap();
+            assert_eq!(
+                &*frame.prefix_state_root(MAX).unwrap(),
+                &hot.current_state_root_hash().unwrap(),
+            );
+        },
+    );
+}
+
 #[path = "paged_tick_economic_contract_fifo_tests.rs"]
 mod fifo_tests;
 
