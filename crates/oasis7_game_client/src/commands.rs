@@ -4,7 +4,7 @@ use crate::device_client::{Client, pending, print};
 use crate::operation_store::ClientStateKind;
 use serde_json::json;
 use std::{collections::BTreeMap, path::Path};
-const HELP: &str = "oasis7_game_client --config <device.json> <command> [options]\nCommands:\n  schedule-essential --context <context-id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32> --obligation <registered-id>\n  world-rule-key --request <stable-id>\n  world-rule --context <context-id> --request <stable-id> --command <typed-json>\n  describe\n  task\n  goal-snapshot\n  capabilities\n  industry\n  wait --ticks <1..16>\n  context --operation <stable-prepare-id> [--expected-goal-revision <u64>]\n  move --context <prepare-id> --to <x,y,z>\n  transfer --context <prepare-id> --from <ledger> --to <ledger> --material <kind> --amount <positive-i64> --distance-km <nonnegative-i64> --priority <standard|urgent> --routes <route-id,...|direct>\n  quote-build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <canonical-factory-kind>\n  build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <canonical-factory-kind>\n  quote-schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  outcome --context <prepare-id> --reason <executor_aborted|provider_failed|transport_exhausted|context_expired>\n  recover --context <prepare-id>\n  lookup --context <prepare-id> --kind <prefix|action|outcome>\nConfiguration: endpoint, world_id, genesis_digest, agent_id, service_public_key, signer_file, state_directory.\nThe signer is an operator-owned mode-0600 raw 32-byte file; state_directory is a private encrypted operation cache.\nAuthenticated executor: --executor-config <executor.json> <same-command> [same-options]. Public config contains identity, login_operation, executor_vault_directory, service_public_key, full fence, state_directory and optional authority_mode (native_executor_v1; omitted means legacy provider); private unlock only through trusted local stdin. No owner signing or Runtime launch.\nHTTP loopback requires all local listening processes to be trusted. Use authenticated TLS for untrusted multi-user hosts.";
+const HELP: &str = "oasis7_game_client --config <device.json> <command> [options]\nCommands:\n  schedule-essential --context <context-id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32> --obligation <registered-id>\n  world-rule-key --request <stable-id>\n  world-rule --context <context-id> --request <stable-id> --command <typed-json>\n  site-beacon --context <context-id> --command <typed-json>\n  describe\n  task\n  goal-snapshot\n  capabilities\n  industry\n  wait --ticks <1..16>\n  context --operation <stable-prepare-id> [--expected-goal-revision <u64>]\n  move --context <prepare-id> --to <x,y,z>\n  transfer --context <prepare-id> --from <ledger> --to <ledger> --material <kind> --amount <positive-i64> --distance-km <nonnegative-i64> --priority <standard|urgent> --routes <route-id,...|direct>\n  quote-build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <canonical-factory-kind>\n  build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <canonical-factory-kind>\n  quote-schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  outcome --context <prepare-id> --reason <executor_aborted|provider_failed|transport_exhausted|context_expired>\n  recover --context <prepare-id>\n  lookup --context <prepare-id> --kind <prefix|action|outcome>\nConfiguration: endpoint, world_id, genesis_digest, agent_id, service_public_key, signer_file, state_directory.\nThe signer is an operator-owned mode-0600 raw 32-byte file; state_directory is a private encrypted operation cache.\nAuthenticated executor: --executor-config <executor.json> <same-command> [same-options]. Public config contains identity, login_operation, executor_vault_directory, service_public_key, full fence, state_directory and optional authority_mode (native_executor_v1; omitted means legacy provider); private unlock only through trusted local stdin. No owner signing or Runtime launch.\nHTTP loopback requires all local listening processes to be trusted. Use authenticated TLS for untrusted multi-user hosts.";
 
 pub fn run(args: Vec<String>) -> Result<(), String> {
     #[cfg(any(unix, windows))]
@@ -140,6 +140,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         ],
         "world-rule" => &["--context", "--request", "--command"],
         "world-rule-key" => &["--request"],
+        "site-beacon" => &["--context", "--command"],
         "schedule-essential" => &[
             "--context",
             "--factory",
@@ -378,6 +379,13 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
                 command,
             };
             print(&client.submit_action(required("--context")?, action)?)
+        }
+        "site-beacon" => {
+            let command = serde_json::from_str::<
+                oasis7_agent_api::spatial_beacon::SiteBeaconCommandV1,
+            >(required("--command")?)
+            .map_err(|_| "invalid typed site-beacon command")?;
+            print(&client.site_beacon(required("--context")?, &command)?)
         }
         "move" => {
             let operation = required("--context")?;

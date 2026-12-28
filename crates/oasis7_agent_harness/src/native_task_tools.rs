@@ -56,6 +56,11 @@ pub struct WorldRuleArguments {
     pub command: oasis7_agent_api::world_action::WorldRuleCommandV1,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SiteBeaconArguments {
+    pub command: oasis7_agent_api::spatial_beacon::SiteBeaconCommandV1,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
     tag = "tool",
     content = "arguments",
@@ -72,6 +77,7 @@ pub enum NativeTaskTool {
     Schedule(ScheduleArguments),
     ScheduleEssential(ScheduleEssentialArguments),
     WorldRule(Box<WorldRuleArguments>),
+    SiteBeacon(Box<SiteBeaconArguments>),
     Move(MoveArguments),
     Transfer(TransferArguments),
     Wait(WaitArguments),
@@ -91,6 +97,7 @@ impl NativeTaskTool {
                 | Self::Schedule(_)
                 | Self::ScheduleEssential(_)
                 | Self::WorldRule(_)
+                | Self::SiteBeacon(_)
                 | Self::Move(_)
                 | Self::Transfer(_)
                 | Self::Abort(_)
@@ -144,6 +151,9 @@ impl NativeTaskTool {
                     || v.request.trim() != v.request =>
             {
                 Err("invalid world rule request".into())
+            }
+            Self::SiteBeacon(v) => {
+                oasis7_game_client::native_tools::validate_site_beacon_command(&v.command)
             }
             Self::Transfer(v)
                 if !id(&v.from)
@@ -455,6 +465,46 @@ mod tests {
         assert_eq!(
             find("schedule_essential").parameters["properties"]["recipe"]["enum"],
             json!(quotable_recipe_ids())
+        );
+        assert_eq!(
+            find("site_beacon").parameters,
+            build_tool_parameter_schema(SharedGameplayToolId::SiteBeacon)
+        );
+        assert!(
+            NativeTaskTool::parse(
+                "site_beacon",
+                &json!({
+                    "command": {
+                        "op": "cancel_site_beacon",
+                        "request_id": "req-c1",
+                        "site_id": "civic-micro-depot-0",
+                        "beacon_id": "beacon-1",
+                        "expected_revision": 1
+                    }
+                })
+            )
+            .is_ok()
+        );
+        assert!(
+            NativeTaskTool::parse(
+                "site_beacon",
+                &json!({
+                    "command": {
+                        "op": "post_site_beacon",
+                        "request_id": "",
+                        "beacon_id": "beacon-1",
+                        "site_id": "civic-micro-depot-0",
+                        "maker_material_ledger": "site:civic-micro-depot-0",
+                        "side": "sell_material",
+                        "material_kind": "iron_ore",
+                        "qty": 5,
+                        "settlement_currency": "electricity",
+                        "unit_price_electricity_or_oc": 2,
+                        "expires_at_tick": 500
+                    }
+                })
+            )
+            .is_err()
         );
     }
 }

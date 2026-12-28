@@ -9,6 +9,10 @@ use crate::identity_client::{DEFAULT_SELF_GRANT_VALID_TICKS, validate_self_grant
 use oasis7_agent_api::world_action::{
     Action, OrdinaryStarterCommandV1, OrdinaryStarterStatusV1, WorldRuleCommandV1,
 };
+use oasis7_agent_api::world_quote::{
+    ORDINARY_STARTER_PARCEL_FACILITY_ROLES, ordinary_starter_parcel_facility_id,
+    ordinary_starter_slot_index,
+};
 use oasis7_client_storage::machine_seal;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -16,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const SELF_STARTER_GRANT_HELP: &str = "\
 oasis7_game_client --self-dir <0700-dir> starter-status\n\
-oasis7_game_client --self-dir <0700-dir> self-grant --operation <stable-id> --object <id> --action <WorldRule|BuildFactory|ScheduleRecipe|TransferMaterial> --limit <units> [--valid-ticks <N>]\n\
+oasis7_game_client --self-dir <0700-dir> self-grant --operation <stable-id> --object <id> --action <WorldRule|BuildFactory|ScheduleRecipe|TransferMaterial|SiteBeacon> --limit <units> [--valid-ticks <N>]\n\
 oasis7_game_client --self-dir <0700-dir> starter-claim --context <prepare-id> --offer <offer-id> --slot <slot-id> --request-id <stable-id>";
 
 /// Explicit request parameters for `self-grant`.
@@ -234,6 +238,24 @@ pub fn extract_public_micro_depots(site_environments: Option<&Value>) -> Vec<Val
         .collect()
 }
 
+/// Maps canonical per-parcel ordinary-starter facility roles (`smelter`, `rad_power`,
+/// `miner`, `thermal_power`, `assembler`) to their deterministic `factory_id` and `factory_kind`.
+pub fn parcel_facilities_for_slot(slot_id: &str) -> Option<Value> {
+    let index = ordinary_starter_slot_index(slot_id)?;
+    let mut facilities = serde_json::Map::new();
+    for &(role, factory_kind) in ORDINARY_STARTER_PARCEL_FACILITY_ROLES {
+        facilities.insert(
+            role.replace('-', "_"),
+            json!({
+                "role": role,
+                "factory_id": ordinary_starter_parcel_facility_id(role, index),
+                "factory_kind": factory_kind,
+            }),
+        );
+    }
+    Some(Value::Object(facilities))
+}
+
 /// Builds the `ordinary_starter` projection block for `starter-status`, surfacing
 /// rolling frontier ring progress, 300-tick pioneer lease metadata, and public micro-depots.
 pub fn build_ordinary_starter_projection(
@@ -251,6 +273,10 @@ pub fn build_ordinary_starter_projection(
     let total_rings = active_offer.map_or(0, |o| o.total_rings);
     let pioneer_lease_ticks = active_offer.map_or(0, |o| o.pioneer_lease_ticks);
     let lease_until_tick = status.claim.as_ref().and_then(|c| c.lease_until_tick);
+    let parcel_facilities = status
+        .claim
+        .as_ref()
+        .and_then(|c| parcel_facilities_for_slot(&c.slot_id));
     json!({
         "world_binding": status.world_binding,
         "eligible": status.eligible,
@@ -262,6 +288,7 @@ pub fn build_ordinary_starter_projection(
         "pioneer_lease_ticks": pioneer_lease_ticks,
         "lease_until_tick": lease_until_tick,
         "claim": status.claim,
+        "parcel_facilities": parcel_facilities,
         "available_slots": available_slots,
         "public_micro_depots": public_micro_depots,
         "offers": status.offers,
@@ -306,6 +333,7 @@ pub fn enrich_ordinary_starter_slots(
                 "factory_kind": offered.offer.factory_kind,
                 "recipe_id": offered.offer.recipe_id,
                 "location_id": slot.location_id,
+                "parcel_facilities": parcel_facilities_for_slot(&slot.slot_id),
                 "materials": offered.offer.materials,
                 "electricity": {
                     "construction_electricity": slot.construction_electricity,

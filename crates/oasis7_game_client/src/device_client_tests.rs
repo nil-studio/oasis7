@@ -362,6 +362,58 @@ mod native_capability_tests {
     }
 
     #[test]
+    fn industry_projects_site_beacons_sorted_and_bounded() {
+        use oasis7_agent_api::spatial_beacon::{
+            EscrowBeaconSide, EscrowBeaconSlot, EscrowBeaconStatus, EscrowSettlementCurrency,
+            M4_SPATIAL_BEACON_STATE_KEY, SpatialBeaconRegistryV1,
+        };
+        use oasis7_agent_api::world_action::MaterialLedgerId;
+
+        let mut registry = SpatialBeaconRegistryV1::default();
+        for (id, qty) in [("beacon-b", 4), ("beacon-a", 9)] {
+            registry.beacons_by_id.insert(
+                id.into(),
+                EscrowBeaconSlot {
+                    beacon_id: id.into(),
+                    site_id: "civic-micro-depot-0".into(),
+                    location_id: "loc-0".into(),
+                    is_micro_depot: true,
+                    maker_owner_id: "owner-1".into(),
+                    maker_material_ledger: MaterialLedgerId::site("civic-micro-depot-0"),
+                    side: EscrowBeaconSide::SellMaterial,
+                    material_kind: "iron_ore".into(),
+                    initial_qty: qty,
+                    remaining_qty: qty,
+                    settlement_currency: EscrowSettlementCurrency::Electricity,
+                    unit_price_electricity_or_oc: 2,
+                    locked_escrow_balance: qty,
+                    created_at_tick: 10,
+                    expires_at_tick: 500,
+                    revision: 1,
+                    status: EscrowBeaconStatus::Active,
+                },
+            );
+        }
+        let state = json!({
+            "module_states": {
+                M4_SPATIAL_BEACON_STATE_KEY: registry.encode_bytes(),
+            }
+        });
+        let projected = project_site_beacons(&state);
+        assert_eq!(projected["count"], 2);
+        assert_eq!(projected["truncated"], false);
+        assert_eq!(projected["items"][0]["beacon_id"], "beacon-a");
+        assert_eq!(projected["items"][0]["is_micro_depot"], true);
+        assert_eq!(projected["items"][0]["settlement_currency"], "electricity");
+        assert_eq!(projected["items"][0]["status"], "active");
+        assert_eq!(projected["items"][1]["beacon_id"], "beacon-b");
+        assert_eq!(
+            project_site_beacons(&json!({})),
+            json!({"items": [], "count": 0, "truncated": false})
+        );
+    }
+
+    #[test]
     fn rejected_intent_response_serializes_rejection_code_cleanly() {
         let response = IntentResponse::<Value> {
             gameplay_submit_tick: None,
