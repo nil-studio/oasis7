@@ -264,8 +264,7 @@ impl RuntimeLiveSession {
             last_world_service_snapshot: None,
             last_world_service_snapshot_source: None,
             chain_runtime_authoritatively_primed: false,
-            negotiated_protocol:
-                crate::viewer::protocol::NegotiatedViewerProtocol::v1_without_capabilities(),
+            negotiated_protocol: crate::viewer::protocol::NegotiatedViewerProtocol::unnegotiated(),
         }
     }
 

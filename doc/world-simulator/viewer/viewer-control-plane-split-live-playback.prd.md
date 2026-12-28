@@ -11,7 +11,7 @@
 
 ## 范围
 
-- 覆盖 profile、握手、控制请求路由、legacy bridge、timeline、automation 与 Web test API 的动作集合。
+- 覆盖 profile、握手、控制请求路由、timeline、automation 与 Web test API 的动作集合。
 - 玩家动作反馈隔离、业务错误码和 CollectData 预检一致性的实现与验收要求见[动作反馈目标](#player-action-feedback-targets)；它们不改变既有 PromptControl 专属结果合同。
 - 不重写世界规则、共识/P2P 语义、非 live 历史浏览、视觉方向或完整 timeline 架构。
 
@@ -19,18 +19,18 @@
 
 - `ViewerControlProfile::{playback, live}`、`PlaybackControl`、`LiveControl`。
 - `ViewerRequest::{PlaybackControl, LiveControl}` 与 `HelloAck.control_profile`。
-- `window.__AW_TEST__` 的 `controlProfile`、动作描述/发送接口，以及 legacy live handler 的无回退行为。
+- `window.__AW_TEST__` 的 `controlProfile`、动作描述/发送接口，以及 live 控制通道的无回退行为。
 
 ## 当前合同
 
 | profile | 支持控制 | 不支持控制 | 表现要求 |
 | --- | --- | --- | --- |
 | `playback` | `play`、`pause`、`step`、`seek` | — | timeline 与 automation 可按 playback 暴露 seek |
-| `live` | `play`、`pause`、`step` | `seek` / `seek_event` | 当前 Web 控制入口在发送前以通用 unsupported-action 反馈拒绝 seek；legacy live request 收到 seek 时记录并忽略，不回退世界，也不把它报告为连接失败 |
+| `live` | `play`、`pause`、`step` | `seek` / `seek_event` | 当前 Web 控制入口在发送前以通用 unsupported-action 反馈拒绝 seek；live 服务端收到 `PlaybackControl::Seek` 时仅记录并忽略，不回退世界，也不把它报告为连接失败 |
 
-- `HelloAck.control_profile` 是握手后的控制面真值；`ViewerRequest` 分别使用 `PlaybackControl` 与 `LiveControl`。
-- 握手前可暂按 legacy 能力展示；当前 Web 入口不提供 seek 提交，未知或 live profile 的 seek 以发送前通用 unsupported-action 反馈拒绝。
-- legacy `Control` 仅是兼容桥接；若旧调用方仍向 live handler 发送 seek，handler 只记录并忽略该请求，世界保持单调前进。
+- `HelloAck.control_profile` 是 `HelloV2` 握手后的控制面真值；`ViewerRequest` 分别使用 `PlaybackControl` 与 `LiveControl`（旧 v1 `Hello` 与混合 `Control` / `ViewerControl` 通道已退役）。
+- 当前 Web 入口不提供 seek 提交，非 `live` / `playback` 的未知 `controlProfile` 与 live profile 的 seek 均在发送前直接 fail-closed 拒绝。
+- 若调用方仍向 live handler 发送 `PlaybackControl::Seek`，handler 只记录并忽略该请求，世界保持单调前进。
 - live 禁止 seek 只适用于 live 服务，不改变非 live 的历史浏览/回放语义。
 
 <a id="live-control-observation"></a>

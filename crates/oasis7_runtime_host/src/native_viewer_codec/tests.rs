@@ -135,12 +135,14 @@ fn correlated_envelope_preserves_flatten_none_some_and_typed_error() {
 #[test]
 fn request_parser_preserves_success_and_original_errors() {
     for input in [
-        r#"{"type":"control","mode":{"mode":"step","count":2},"request_id":1}"#,
+        r#"{"type":"live_control","mode":{"mode":"step","count":2},"request_id":1}"#,
         r#" {"type":"request_snapshot"} "#,
         "",
         "{",
         r#"{"type":"unknown"}"#,
+        r#"{"type":"live_control"}"#,
         r#"{"type":"control"}"#,
+        r#"{"type":"hello","client":"legacy","version":1}"#,
     ] {
         match (
             request_from_json(input),

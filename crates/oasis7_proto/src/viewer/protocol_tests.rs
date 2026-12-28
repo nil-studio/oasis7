@@ -23,18 +23,32 @@ fn viewer_live_control_request_round_trip() {
 }
 
 #[test]
-fn viewer_control_request_defaults_request_id_to_none_for_compat_payload() {
-    let request = ViewerRequest::Control {
-        mode: ViewerControl::Step { count: 2 },
+fn viewer_live_control_request_omits_none_request_id() {
+    let request = ViewerRequest::LiveControl {
+        mode: LiveControl::Step { count: 2 },
         request_id: None,
     };
     let json = serde_json::to_string(&request).expect("serialize request");
     assert!(!json.contains("request_id"));
     let parsed: ViewerRequest = serde_json::from_str(&json).expect("deserialize request");
-    let ViewerRequest::Control { request_id, .. } = parsed else {
-        panic!("expected control request");
+    let ViewerRequest::LiveControl { request_id, .. } = parsed else {
+        panic!("expected live_control request");
     };
     assert_eq!(request_id, None);
+}
+
+#[test]
+fn viewer_request_rejects_retired_hello_v1_and_mixed_control_tags() {
+    assert!(
+        serde_json::from_str::<ViewerRequest>(r#"{"type":"hello","client":"legacy","version":1}"#)
+            .is_err()
+    );
+    assert!(
+        serde_json::from_str::<ViewerRequest>(
+            r#"{"type":"control","mode":{"mode":"step","count":1}}"#
+        )
+        .is_err()
+    );
 }
 
 #[test]

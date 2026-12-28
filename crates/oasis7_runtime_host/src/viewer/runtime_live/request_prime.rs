@@ -25,9 +25,9 @@ impl ViewerRuntimeLiveServer {
                 ViewerRequest::AuthoritativeRecovery { .. } => {
                     server.config.world_service.is_some()
                 }
-                ViewerRequest::PlaybackControl { .. }
-                | ViewerRequest::LiveControl { .. }
-                | ViewerRequest::Control { .. } => server.config.world_service.is_some(),
+                ViewerRequest::PlaybackControl { .. } | ViewerRequest::LiveControl { .. } => {
+                    server.config.world_service.is_some()
+                }
                 _ => false,
             }
         };

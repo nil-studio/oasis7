@@ -17,7 +17,6 @@ mod refine_quote;
 pub use refine_quote::*;
 mod schedule_recipe_quote;
 pub use schedule_recipe_quote::*;
-mod live_control_conversion;
 mod product_validation_quote;
 #[cfg(test)]
 mod schedule_recipe_quote_tests;
@@ -73,10 +72,6 @@ pub struct HostedStrongAuthGrant {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ViewerRequest {
-    Hello {
-        client: String,
-        version: u32,
-    },
     HelloV2 {
         client: String,
         version: u32,
@@ -118,12 +113,6 @@ pub enum ViewerRequest {
     },
     LiveControl {
         mode: LiveControl,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        request_id: Option<u64>,
-    },
-    // Legacy mixed control channel. Prefer PlaybackControl/LiveControl.
-    Control {
-        mode: ViewerControl,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<u64>,
     },
@@ -555,16 +544,6 @@ pub enum LiveControl {
     Step { count: usize },
 }
 
-// Legacy mixed control channel. Prefer PlaybackControl/LiveControl.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case")]
-pub enum ViewerControl {
-    Pause,
-    Play,
-    Step { count: usize },
-    Seek { tick: u64 },
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[expect(
@@ -724,28 +703,6 @@ pub enum ViewerResponse<Snapshot, Event, DecisionTrace, Metrics, Time> {
     },
 }
 
-impl From<PlaybackControl> for ViewerControl {
-    fn from(value: PlaybackControl) -> Self {
-        match value {
-            PlaybackControl::Pause => Self::Pause,
-            PlaybackControl::Play => Self::Play,
-            PlaybackControl::Step { count } => Self::Step { count },
-            PlaybackControl::Seek { tick } => Self::Seek { tick },
-        }
-    }
-}
-
-impl From<ViewerControl> for PlaybackControl {
-    fn from(value: ViewerControl) -> Self {
-        match value {
-            ViewerControl::Pause => Self::Pause,
-            ViewerControl::Play => Self::Play,
-            ViewerControl::Step { count } => Self::Step { count },
-            ViewerControl::Seek { tick } => Self::Seek { tick },
-        }
-    }
-}
-
 #[cfg(test)]
 mod authoritative_batch_roundtrip_tests;
 #[cfg(test)]
@@ -753,9 +710,6 @@ mod authoritative_challenge_roundtrip_tests;
 #[cfg(test)]
 #[path = "viewer/collect_data_tests.rs"]
 mod collect_data_tests;
-#[cfg(test)]
-#[path = "viewer/control_roundtrip_tests.rs"]
-mod control_roundtrip_tests;
 #[cfg(test)]
 mod market_quote_decision_tests;
 #[cfg(test)]

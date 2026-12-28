@@ -28,7 +28,6 @@ impl ViewerRuntimeLiveServer {
                 ViewerRequest::AuthoritativeRecovery { .. }
                     | ViewerRequest::PlaybackControl { .. }
                     | ViewerRequest::LiveControl { .. }
-                    | ViewerRequest::Control { .. }
             )
             && let Some(Err(error)) = chain_prime.take()
         {
@@ -56,8 +55,7 @@ impl ViewerRuntimeLiveServer {
         if self.authoritative_recovery_write_fence.is_some()
             && !matches!(
                 &request,
-                ViewerRequest::Hello { .. }
-                    | ViewerRequest::HelloV2 { .. }
+                ViewerRequest::HelloV2 { .. }
                     | ViewerRequest::Subscribe { .. }
                     | ViewerRequest::RequestSnapshot
                     | ViewerRequest::RequestScopeSnapshot { .. }
@@ -80,24 +78,6 @@ impl ViewerRuntimeLiveServer {
             }
             ViewerRequest::CanonicalAgentOwnerRead { request } => {
                 self.handle_owner_read(request, session, writer)?;
-            }
-            ViewerRequest::Hello { version: _, .. } => {
-                session.negotiated_protocol =
-                    crate::viewer::protocol::NegotiatedViewerProtocol::v1_without_capabilities();
-                let capabilities = Vec::new();
-                send_response(
-                    writer,
-                    &ViewerResponse::HelloAck {
-                        server: "oasis7".to_string(),
-                        version: VIEWER_PROTOCOL_VERSION,
-                        min_version: 1,
-                        max_version: VIEWER_PROTOCOL_VERSION,
-                        capabilities,
-                        world_id: self.config.world_id.clone(),
-                        control_profile: ViewerControlProfile::Live,
-                        authority_epoch: None,
-                    },
-                )?;
             }
             ViewerRequest::HelloV2 {
                 version,
@@ -490,14 +470,6 @@ impl ViewerRuntimeLiveServer {
             }
             ViewerRequest::LiveControl { mode, request_id } => {
                 self.apply_control_mode(mode, request_id, session, writer)?;
-            }
-            ViewerRequest::Control { mode, request_id } => {
-                self.apply_playback_control_in_live_mode(
-                    PlaybackControl::from(mode),
-                    request_id,
-                    session,
-                    writer,
-                )?;
             }
             ViewerRequest::PromptControl { command } => {
                 use crate::viewer::PromptControlCommand;

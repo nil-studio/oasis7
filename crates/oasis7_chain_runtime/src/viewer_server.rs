@@ -192,7 +192,7 @@ impl<'a> ViewerSession<'a> {
                     },
                 )?;
             }
-            ViewerRequest::Hello { .. } | ViewerRequest::HelloV2 { .. } => {
+            ViewerRequest::HelloV2 { .. } => {
                 let response = ViewerResponse::HelloAck {
                     server: "oasis7".to_string(),
                     version: VIEWER_PROTOCOL_VERSION,
@@ -293,10 +293,6 @@ impl<'a> ViewerSession<'a> {
                         ),
                     },
                 )?;
-            }
-            ViewerRequest::Control { mode, request_id } => {
-                // Legacy compatibility: map mixed control channel into playback semantics.
-                self.handle_playback_control(PlaybackControl::from(mode), request_id, writer)?
             }
             ViewerRequest::PromptControl { .. } => {
                 send_response(
