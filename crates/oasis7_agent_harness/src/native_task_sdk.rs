@@ -399,6 +399,11 @@ impl NativeTaskHost for SdkNativeTaskHost {
                 effect = Some(state(&result));
                 serde_json::to_value(result).map_err(|_| "native result encoding failed")?
             }
+            NativeTaskTool::SiteBeacon(v) => {
+                let result = self.client.site_beacon(operation, &v.command)?;
+                effect = Some(state(&result));
+                serde_json::to_value(result).map_err(|_| "native result encoding failed")?
+            }
             NativeTaskTool::Move(v) => {
                 let [x, y, z] = v.to;
                 let result = self.client.submit_action(

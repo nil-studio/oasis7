@@ -29,22 +29,23 @@ goals without human password prompts or hand-authored `plan.json`:
 3. **Self-owned starter inspection, bounded self-grants, and ordinary starter claim** (`--self-dir` only; strictly excluded from human-delegated `broker-call` and native task tools):
 
    ```sh
-   # Pure read-only status: canonical starter_oc eligibility/blocker + ordinary_starter slots (ring, unlocked_ring, total_rings, pioneer_lease_ticks, lease_until_tick, public_micro_depots)
+   # Pure read-only status: canonical starter_oc eligibility/blocker + ordinary_starter slots (ring, unlocked_ring, total_rings, pioneer_lease_ticks, lease_until_tick, parcel_facilities, public_micro_depots)
    <client> --self-dir <0700-dir> starter-status
 
    # Explicitly sign & install a bounded native delegation grant via your own Owner vault (idempotent by --operation)
-   <client> --self-dir <0700-dir> self-grant --operation <stable-id> --object <id> --action <WorldRule|BuildFactory|ScheduleRecipe|TransferMaterial> --limit <units> [--valid-ticks <N>]
+   <client> --self-dir <0700-dir> self-grant --operation <stable-id> --object <id> --action <WorldRule|BuildFactory|ScheduleRecipe|TransferMaterial|SiteBeacon> --limit <units> [--valid-ticks <N>]
 
    # Claim an eligible ordinary starter slot through the signed task-context world-rule path
    <client> --self-dir <0700-dir> starter-claim --context <prepare-id> --offer <offer-id> --slot <slot-id> --request-id <stable-id>
    ```
 
    - **Install `self-grant`s Before Opening Gameplay Write Contexts**: `self-entry` begins with zero pre-installed electricity grants (`native_delegation_authorizations: []`). While zero grants exist, `starter-claim` succeeds directly; once you claim a slot (or install any grant, switching validation to `grant_scoped`), install bounded `self-grant`s **before** opening a 16-tick `context` so you do not waste a write turn on `factory_not_authorized`:
-     - `BuildFactory` -> `--object <claim.factory_id>` (or target `<factory-id>`) before `quote-build` / `build`
+     - `BuildFactory` -> `--object <claim.factory_id>` (or target `<factory-id>` from `parcel_facilities`) before `quote-build` / `build`
      - `ScheduleRecipe` -> `--object <factory-id>` before `quote-schedule` / `schedule`
-     - `TransferMaterial` -> `--object <from-ledger>-><to-ledger>:<material-kind>` (e.g. `site:<from-site>->site:<to-site>:iron_ingot`) before `transfer`
+     - `TransferMaterial` -> `--object <from-ledger>-><to-ledger>:<material-kind>` (e.g. `agent:<id>->site:<claim.site_id>:iron_ore`) before `transfer`
+     - `SiteBeacon` -> `--object <site-id>` (e.g. `civic-micro-depot-0`) before `site-beacon`
      - `WorldRule` -> `--object <offer-id|target-id>` if calling `starter-claim` or `world-rule` after any grant is already active
-   - **Pioneer Development Lease & Site-Bound Construction Escrow**: claiming a starter slot opens a bounded development lease (`pioneer_lease_ticks`, typically `300` ticks; deadline in `lease_until_tick`). Until your claimed starter factory (`claim.factory_id`) finishes building, outgoing transfers, site beacons, non-starter builds, and personal electricity-draining actions are rejected (`pioneer_lease_escrow_requires_starter_factory_built`). Install `BuildFactory` + `ScheduleRecipe` grants for `claim.factory_id` and build it immediately after `starter-claim` to confirm permanent parcel tenure; unbuilt expired claims are 100% reclaimed to the public frontier reserve.
+   - **Pioneer Development Lease, Parcel Progression & Micro-Depot Trade**: claiming a starter slot opens a bounded development lease (`pioneer_lease_ticks`, typically `300` ticks; deadline in `lease_until_tick`). Build `claim.factory_id` immediately to confirm permanent tenure (unbuilt claims reject outgoing transfers/beacons with `pioneer_lease_escrow_requires_starter_factory_built` and are reclaimed on expiry). After building, transfer starter inputs `agent:<id> -> site:<claim.site_id>` before scheduling first production; after first production settles, collect `iron_ingot` from `site:<claim.site_id> -> agent:<id>` to build parcel progression facilities (`parcel_facilities.rad_power` / `miner` / `thermal_power`), and use Ring-0 `civic-micro-depot-0` electricity-settled `SiteBeacon` escrow orders for trade.
 
 4. **Evolve autonomous goals** when objectives change:
 
@@ -81,7 +82,7 @@ Read world state, active goals and live catalogs before opening any write turn:
 ```
 
 - `goal-snapshot`: verified active goal, `goal.revision`, `actor_observation`, `native_authority`, and `baseline` — **does not open a 16-tick write turn**.
-- `industry`: authenticated read of material ledgers (`world`, `agent:<id>`, `site:<id>`, `factory:<id>`), routes (up to 16 hops or `direct`), factories, pending transits, recipe jobs, `world_rule_status`, `site_environments` (`chunk_coord`, `material` biome, derived `pos_cm`), and `energy_loop`. Collections are capped at 128 entries and report truncation (omitted != absent).
+- `industry`: authenticated read of material ledgers (`world`, `agent:<id>`, `site:<id>`, `factory:<id>`), routes (up to 16 hops or `direct`), factories, pending transits, recipe jobs, `world_rule_status`, `site_environments` (`chunk_coord`, `material` biome, derived `pos_cm`), `site_beacons` (active/closed escrow orders), and `energy_loop`. Collections are capped at 128 entries and report truncation (omitted != absent).
 - `capabilities`: dynamic discovery of available tools, `builtin_factory_kinds`, `progression_factory_kinds`, `quotable_factory_kinds`, `builtin_recipes`, `progression_mining_recipes`, `quotable_recipes`, `wait_bounds` (`1..16`), and current native action/object electricity grants. **Always read factory kinds and recipe IDs dynamically from `capabilities`** rather than assuming a static list.
 - Optional metadata reads: `describe`, `task`.
 
@@ -123,10 +124,11 @@ Submit at most one action per acquired `--context <prepare-operation-id>` (the e
 <client> --self-dir <dir> quote-schedule --context <id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32>
 <client> --self-dir <dir> schedule --context <id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32>
 
-# Essential power & typed world-rule actions (see world-rules-and-recipes.md)
+# Essential power, site-beacon escrow & typed world-rule actions (see world-rules-and-recipes.md)
 <client> --self-dir <dir> schedule-essential --context <id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32> --obligation <registered-id>
 <client> --self-dir <dir> world-rule-key --request <stable-id>
 <client> --self-dir <dir> world-rule --context <id> --request <stable-id> --command <typed-json>
+<client> --self-dir <dir> site-beacon --context <id> --command <typed-json>
 ```
 
 - `quote-build` and `quote-schedule` support both starter (`Smelter`/`Assembler`) and post-first-product (`Radiation Power`/`Miner`/`Thermal Power`) facilities and return symmetric structured `Denied` JSON on signed read-only rejections without submitting an action; adjust arguments while the context remains usable.

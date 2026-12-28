@@ -94,6 +94,7 @@ pub enum SharedGameplayToolId {
     Schedule,
     Move,
     Transfer,
+    SiteBeacon,
     Wait,
     Abort,
 }
@@ -110,6 +111,7 @@ impl SharedGameplayToolId {
         Self::Schedule,
         Self::Move,
         Self::Transfer,
+        Self::SiteBeacon,
         Self::Wait,
         Self::Abort,
     ];
@@ -126,6 +128,7 @@ impl SharedGameplayToolId {
             Self::Schedule => "schedule",
             Self::Move => "move",
             Self::Transfer => "transfer",
+            Self::SiteBeacon => "site_beacon",
             Self::Wait => "wait",
             Self::Abort => "abort",
         }
@@ -143,6 +146,7 @@ impl SharedGameplayToolId {
             Self::Schedule => Some("schedule"),
             Self::Move => Some("move"),
             Self::Transfer => Some("transfer"),
+            Self::SiteBeacon => Some("site-beacon"),
             Self::Wait => Some("wait"),
         }
     }
@@ -151,7 +155,12 @@ impl SharedGameplayToolId {
     pub const fn has_side_effect(self) -> bool {
         matches!(
             self,
-            Self::Build | Self::Schedule | Self::Move | Self::Transfer | Self::Abort
+            Self::Build
+                | Self::Schedule
+                | Self::Move
+                | Self::Transfer
+                | Self::SiteBeacon
+                | Self::Abort
         )
     }
 
@@ -296,6 +305,69 @@ impl TransferToolArgs {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SiteBeaconToolArgs {
+    pub command: oasis7_agent_api::spatial_beacon::SiteBeaconCommandV1,
+}
+
+/// Validates bounded IDs and positive quantities/prices on a [`SiteBeaconCommandV1`].
+pub fn validate_site_beacon_command(
+    command: &oasis7_agent_api::spatial_beacon::SiteBeaconCommandV1,
+) -> Result<(), String> {
+    use oasis7_agent_api::spatial_beacon::SiteBeaconCommandV1;
+    let valid = match command {
+        SiteBeaconCommandV1::PostSiteBeacon {
+            request_id,
+            beacon_id,
+            site_id,
+            material_kind,
+            qty,
+            unit_price_electricity_or_oc,
+            ..
+        } => {
+            is_valid_bounded_id(request_id)
+                && is_valid_bounded_id(beacon_id)
+                && is_valid_bounded_id(site_id)
+                && is_valid_bounded_id(material_kind)
+                && *qty > 0
+                && *unit_price_electricity_or_oc > 0
+        }
+        SiteBeaconCommandV1::FulfillSiteBeacon {
+            request_id,
+            site_id,
+            beacon_id,
+            fill_qty,
+            ..
+        } => {
+            is_valid_bounded_id(request_id)
+                && is_valid_bounded_id(site_id)
+                && is_valid_bounded_id(beacon_id)
+                && *fill_qty > 0
+        }
+        SiteBeaconCommandV1::CancelSiteBeacon {
+            request_id,
+            site_id,
+            beacon_id,
+            ..
+        } => {
+            is_valid_bounded_id(request_id)
+                && is_valid_bounded_id(site_id)
+                && is_valid_bounded_id(beacon_id)
+        }
+    };
+    if !valid {
+        return Err("invalid site-beacon command".into());
+    }
+    Ok(())
+}
+
+impl SiteBeaconToolArgs {
+    pub fn validate(&self) -> Result<(), String> {
+        validate_site_beacon_command(&self.command)
+    }
+}
+
 /// Typed shared gameplay tool invocation parsed from canonical tool name + JSON arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
@@ -314,6 +386,7 @@ pub enum SharedGameplayToolCall {
     Schedule(ScheduleToolArgs),
     Move(MoveToolArgs),
     Transfer(TransferToolArgs),
+    SiteBeacon(Box<SiteBeaconToolArgs>),
     Wait(WaitToolArgs),
     Abort(EmptyToolArgs),
 }
@@ -337,6 +410,7 @@ impl SharedGameplayToolCall {
             Self::Schedule(_) => SharedGameplayToolId::Schedule,
             Self::Move(_) => SharedGameplayToolId::Move,
             Self::Transfer(_) => SharedGameplayToolId::Transfer,
+            Self::SiteBeacon(_) => SharedGameplayToolId::SiteBeacon,
             Self::Wait(_) => SharedGameplayToolId::Wait,
             Self::Abort(_) => SharedGameplayToolId::Abort,
         }
@@ -354,6 +428,7 @@ impl SharedGameplayToolCall {
             Self::QuoteBuild(args) | Self::Build(args) => args.validate(),
             Self::QuoteSchedule(args) | Self::Schedule(args) => args.validate(),
             Self::Transfer(args) => args.validate(),
+            Self::SiteBeacon(args) => args.validate(),
         }
     }
 }
@@ -447,6 +522,16 @@ pub fn build_tool_parameter_schema(tool: SharedGameplayToolId) -> Value {
                 "additionalProperties": false
             })
         }
+        SharedGameplayToolId::SiteBeacon => {
+            json!({
+                "type": "object",
+                "properties": {
+                    "command": { "type": "object" }
+                },
+                "required": ["command"],
+                "additionalProperties": false
+            })
+        }
         SharedGameplayToolId::Wait => {
             json!({
                 "type": "object",
@@ -517,6 +602,13 @@ pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
                 "arguments": {
                     "request": "stable business request ID",
                     "command": "typed WorldRuleCommandV1 JSON; exact case/authorization/factory scope",
+                },
+                "admission_required": true,
+            },
+            {
+                "action_ref": "native.site_beacon",
+                "arguments": {
+                    "command": "typed SiteBeaconCommandV1 JSON (post_site_beacon|fulfill_site_beacon|cancel_site_beacon)",
                 },
                 "admission_required": true,
             },
@@ -799,6 +891,44 @@ mod tests {
                     "distance_km": 10,
                     "priority": "standard",
                     "routes": ["route.1", "route.1"]
+                })
+            )
+            .is_err()
+        );
+        assert!(
+            SharedGameplayToolCall::parse(
+                "site_beacon",
+                &json!({
+                    "command": {
+                        "op": "post_site_beacon",
+                        "request_id": "req-b1",
+                        "beacon_id": "beacon-1",
+                        "site_id": "civic-micro-depot-0",
+                        "maker_material_ledger": "site:civic-micro-depot-0",
+                        "side": "sell_material",
+                        "material_kind": "iron_ore",
+                        "qty": 10,
+                        "settlement_currency": "electricity",
+                        "unit_price_electricity_or_oc": 2,
+                        "expires_at_tick": 500
+                    }
+                })
+            )
+            .is_ok()
+        );
+        assert!(
+            SharedGameplayToolCall::parse(
+                "site_beacon",
+                &json!({
+                    "command": {
+                        "op": "fulfill_site_beacon",
+                        "request_id": "req-f1",
+                        "site_id": "civic-micro-depot-0",
+                        "beacon_id": "beacon-1",
+                        "taker_material_ledger": "site:civic-micro-depot-0",
+                        "expected_revision": 1,
+                        "fill_qty": 0
+                    }
                 })
             )
             .is_err()
