@@ -6,11 +6,11 @@ use oasis7_wasm_abi::rule_plan::{
 };
 
 use super::{
-    KnownRuleGroupKind, RULE_PLAN_PHASE_MULTI_STAGE_V2, ResolvedRuleStagePlan, RuleStageId,
-    RuleStagePlanError, RuleStagePolicy, StageRuleAuthority, TRANSIT_LOSS_V1_GROUP_ID,
-    TRANSIT_LOSS_V1_MODULE_ID, resolve_binding_stage_authority, resolve_rule_stage_plan,
-    transit_loss_node_schema_descriptor_v1, transit_loss_sink_descriptor_v1,
-    transit_loss_source_descriptor_v1,
+    KnownRuleGroupKind, OrdinaryRuleGroupTarget, RULE_PLAN_PHASE_MULTI_STAGE_V2,
+    ResolvedRuleStagePlan, RuleStageId, RuleStagePlanError, RuleStagePolicy, StageRuleAuthority,
+    TRANSIT_LOSS_V1_GROUP_ID, TRANSIT_LOSS_V1_MODULE_ID, resolve_binding_stage_authority,
+    resolve_rule_stage_plan, transit_loss_node_schema_descriptor_v1,
+    transit_loss_sink_descriptor_v1, transit_loss_source_descriptor_v1,
 };
 use crate::{
     Manifest, World,
@@ -240,6 +240,38 @@ fn multi_stage_policy_resolves_ordered_plans_and_rejects_structural_and_contract
             resolve_rule_stage_plan(&plan_with(vec![g]), multi),
             Err(RuleStagePlanError::UnknownOrMismatchedGroup { group_index: 0 })
         );
+    }
+}
+
+#[test]
+fn group_admission_requires_the_exact_stage_and_index_even_for_zero_rows() {
+    let multi = RuleStagePolicy::MultiStagePreFifoAndPostFifoTransit;
+    let mut dual = factory_wear_plan();
+    dual.groups.push(transit_loss_group());
+    let both = resolve_rule_stage_plan(&dual, multi).unwrap();
+    let transit = resolve_rule_stage_plan(&plan_with(vec![transit_loss_group()]), multi).unwrap();
+    let native = ResolvedRuleStagePlan::all_native();
+
+    use RuleStageId::{PostFifoTransit, PreFifo};
+    for (plan, stage, expected) in [
+        (native, PreFifo, None),
+        (native, PostFifoTransit, None),
+        (transit, PreFifo, None),
+        (transit, PostFifoTransit, Some(0)),
+        (both, PreFifo, Some(0)),
+        (both, PostFifoTransit, Some(1)),
+    ] {
+        for read_point_cardinality in [0, 32] {
+            for group_index in [0, 1, 2] {
+                let target = OrdinaryRuleGroupTarget {
+                    stage,
+                    group_index,
+                    read_point_cardinality,
+                };
+                let allowed = expected == Some(group_index);
+                assert_eq!(plan.require_target(target).is_ok(), allowed, "{target:?}");
+            }
+        }
     }
 }
 
