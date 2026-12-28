@@ -3,14 +3,27 @@ pub(crate) use oasis7_runtime_paged_domain_steps::domains::institutions::economi
 use crate::{Action, ActionId, DomainEvent, RejectReason, WorldEventBody};
 
 impl World {
+    pub(crate) fn is_sc32_economic_contract_open_frozen(&self) -> bool {
+        self.sc32_pilot_activation().is_some_and(|active| {
+            active.pilot_kind == oasis7_world_state::Sc32PilotKindV1::EconomicContract
+        })
+    }
+
     pub(crate) fn action_to_event_policy_economic_contract(
         &self,
         action_id: ActionId,
         action: &Action,
     ) -> WorldEventBody {
-        let outcome = decide(action, self.state.time, &mut HotContractRead(&self.state))
-            .unwrap()
-            .expect("economic contract dispatch");
+        let outcome = decide(
+            action,
+            self.state.time,
+            &mut HotContractReadWithSc32::new(
+                &self.state,
+                self.is_sc32_economic_contract_open_frozen(),
+            ),
+        )
+        .unwrap()
+        .expect("economic contract dispatch");
         WorldEventBody::Domain(match outcome {
             Decision::Open(input) => DomainEvent::EconomicContractOpened {
                 creator_agent_id: input.creator.into(),

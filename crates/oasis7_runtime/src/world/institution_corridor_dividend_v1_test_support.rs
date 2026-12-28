@@ -229,6 +229,147 @@ pub(super) fn setup_dual_instance_charters_with_pending_fees(
     }
 }
 
+pub(super) fn run_cross_h_act_legacy_drain_and_corridor_charter_coexistence() {
+    use crate::domains::institutions::economic_contract_admission::SC32_PILOT_CUTOVER_OPEN_FROZEN;
+    use crate::{DomainEvent, RejectReason, WorldEventBody};
+    use oasis7_world_state::{
+        EconomicContractFulfillmentKind, EconomicContractStatus, EscrowHoldKeyV1, Snapshot,
+    };
+
+    let mut h = CorridorCharterHarness::bootstrap();
+    let mut sb = charter_wasm_sandbox();
+    let (init_elec, init_data) = (
+        h.total_resource(ResourceKind::Electricity),
+        h.total_resource(ResourceKind::Data),
+    );
+
+    // Pre-H_act: open a native EconomicContract before SC-32 EconomicContract pilot activation.
+    h.world.submit_action(Action::OpenEconomicContract {
+        creator_agent_id: "alice".into(),
+        contract_id: "legacy-pre-h-act".into(),
+        counterparty_agent_id: "bob".into(),
+        fulfillment_kind: EconomicContractFulfillmentKind::AtomicExchange,
+        settlement_kind: ResourceKind::Electricity,
+        settlement_amount: 40,
+        reputation_stake: 4,
+        expires_at: 80,
+        description: "pre-H_act contract".into(),
+    });
+    h.world.step().unwrap();
+    assert_eq!(
+        h.world.state().economic_contracts["legacy-pre-h-act"].status,
+        EconomicContractStatus::Open
+    );
+    let pre_h_act_snap = h.world.snapshot();
+
+    // H_act: activate governed SC-32 EconomicContract pilot bound to Corridor Dividend Charter.
+    let act = h.pilot_cert(Sc32PilotKindV1::EconomicContract);
+    h.world.activate_governed_sc32_pilot(act).unwrap();
+
+    // Post-H_act: new native OpenEconomicContract is rejected (zero dual-write), while legacy
+    // pre-H_act contract drains via Accept + Settle alongside live Corridor Charter execution.
+    h.world.submit_action(Action::OpenEconomicContract {
+        creator_agent_id: "alice".into(),
+        contract_id: "post-h-act-blocked".into(),
+        counterparty_agent_id: "bob".into(),
+        fulfillment_kind: EconomicContractFulfillmentKind::AtomicExchange,
+        settlement_kind: ResourceKind::Electricity,
+        settlement_amount: 30,
+        reputation_stake: 3,
+        expires_at: 80,
+        description: "blocked post-H_act open".into(),
+    });
+    h.world.step().unwrap();
+    assert!(
+        !h.world
+            .state()
+            .economic_contracts
+            .contains_key("post-h-act-blocked")
+    );
+    assert!(h.world.journal().events.iter().any(|ev| matches!(
+        &ev.body,
+        WorldEventBody::Domain(DomainEvent::ActionRejected {
+            reason: RejectReason::RuleDenied { notes },
+            ..
+        }) if notes == &[SC32_PILOT_CUTOVER_OPEN_FROZEN.to_string()]
+    )));
+
+    for action in [
+        Action::AcceptEconomicContract {
+            accepter_agent_id: "bob".into(),
+            contract_id: "legacy-pre-h-act".into(),
+        },
+        Action::SettleEconomicContract {
+            operator_agent_id: "alice".into(),
+            contract_id: "legacy-pre-h-act".into(),
+            success: true,
+            notes: "post-H_act drain".into(),
+        },
+    ] {
+        h.world.submit_action(action);
+        h.world.step().unwrap();
+    }
+    assert_eq!(
+        h.world.state().economic_contracts["legacy-pre-h-act"].status,
+        EconomicContractStatus::Settled
+    );
+
+    let _ = h.exec_committed(
+        &mut sb,
+        ("alice", CHARTER_INST_A),
+        ("register_charter", "cx-reg"),
+        register_charter_json(
+            CHARTER_INST_A,
+            "coexist",
+            &[
+                ("alice", 6000, "Electricity", 200),
+                ("bob", 4000, "Data", 100),
+            ],
+        ),
+    );
+    for (who, n) in [("alice", "cx-p1"), ("bob", "cx-p2")] {
+        let _ = h.exec_committed(
+            &mut sb,
+            (who, CHARTER_INST_A),
+            ("pledge_corridor_stock", n),
+            pledge_json(CHARTER_INST_A, "coexist"),
+        );
+    }
+    let _ = h.exec_committed(
+        &mut sb,
+        ("dave", CHARTER_INST_A),
+        ("contribute_voluntary_fee", "cx-fee"),
+        fee_json(CHARTER_INST_A, "coexist", "Electricity", 37),
+    );
+    let _ = h.exec_committed(
+        &mut sb,
+        ("alice", CHARTER_INST_A),
+        ("retire_charter", "cx-ret"),
+        retire_json(CHARTER_INST_A, "coexist"),
+    );
+    let slot_key = EscrowHoldKeyV1::new(CHARTER_INST_A, "charter:coexist").unwrap();
+    assert!(h.world.escrow_hold_record(&slot_key).unwrap().is_drained());
+    assert_eq!(
+        (
+            h.total_resource(ResourceKind::Electricity),
+            h.total_resource(ResourceKind::Data),
+        ),
+        (init_elec, init_data)
+    );
+
+    let live_root = h.full_root();
+    let final_snap = Snapshot::from_json(&h.world.snapshot().to_json().unwrap()).unwrap();
+    for restored in [
+        World::from_snapshot(pre_h_act_snap, h.world.journal().clone()).unwrap(),
+        World::from_snapshot(final_snap, h.world.journal().clone()).unwrap(),
+    ] {
+        assert_eq!(
+            restored.institution_full_state_root_hex().unwrap(),
+            live_root
+        );
+    }
+}
+
 pub(super) fn register_charter_json(
     inst: &str,
     charter_id: &str,

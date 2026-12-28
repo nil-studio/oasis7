@@ -83,6 +83,7 @@ pub(super) struct TerminalContract {
 
 pub(super) struct ContractRows<'a> {
     base: &'a WorldState,
+    sc32_new_open_frozen: bool,
     patches: BTreeMap<String, Update<ContractPatch>>,
     nodes: Option<MemoryReservation>,
     economy: ContractEconomy,
@@ -91,9 +92,14 @@ pub(super) struct ContractRows<'a> {
 }
 
 impl<'a> ContractRows<'a> {
-    pub(super) fn new(base: &'a WorldState, pool: &MemoryBudget) -> Self {
+    pub(super) fn new(
+        base: &'a WorldState,
+        sc32_new_open_frozen: bool,
+        pool: &MemoryBudget,
+    ) -> Self {
         Self {
             base,
+            sc32_new_open_frozen,
             patches: BTreeMap::new(),
             nodes: None,
             economy: ContractEconomy::default(),
@@ -316,6 +322,9 @@ impl<'a, C: FnMut() -> bool> ContractSource<'a, '_, '_, '_, C> {
 
 impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_, C> {
     type Error = PagedActionError;
+    fn sc32_new_open_frozen(&self) -> bool {
+        self.contracts.sc32_new_open_frozen
+    }
     fn work(&mut self, visits: u64, bytes: usize) -> Result<()> {
         self.ctx
             .charge_work(visits, u64::try_from(bytes).map_err(|_| invalid())?)?;

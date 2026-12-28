@@ -18,6 +18,7 @@ use super::institution_corridor_dividend_v1_test_support::{
     assert_corridor_charter_free_gate_and_fault_guards,
     assert_corridor_charter_provenance_and_free_passage, charter_wasm_sandbox, decode_outbox_json,
     distribute_json, fee_json, pledge_json, register_charter_json, retire_json,
+    run_cross_h_act_legacy_drain_and_corridor_charter_coexistence,
     setup_dual_instance_charters_with_pending_fees,
 };
 use super::{InstitutionCommandOutcomeV1, World};
@@ -271,4 +272,9 @@ fn corridor_charter_single_step_combined_retire_isolation_freeze_drain_and_repla
             live_root
         );
     }
+}
+
+#[test]
+fn corridor_charter_cross_h_act_freezes_native_open_while_draining_legacy_and_running_charter() {
+    run_cross_h_act_legacy_drain_and_corridor_charter_coexistence();
 }
