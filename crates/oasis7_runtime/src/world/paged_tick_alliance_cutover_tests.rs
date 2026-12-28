@@ -28,7 +28,7 @@ fn pilot_cert(pilot_kind: Sc32PilotKindV1) -> GovernedSc32PilotActivationV1 {
 
 fn alliance_world() -> World {
     let mut world = World::new();
-    for id in ["alice", "bob", "carol", "dave", "erin"] {
+    for id in ["alice", "bob", "carol", "dave", "erin", "frank"] {
         let agent = AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 0);
         world.state.agents.insert(id.into(), agent);
     }
@@ -69,32 +69,37 @@ fn sc32_alliance_pilot_cutover_freezes_new_form_and_drains_legacy_in_hot_and_pag
 
     // 2) `Alliance` pilot cutover: freezes new `FormAlliance` while draining pre-H_act alliances.
     let mut source = alliance_world();
-    source.submit_action(Action::FormAlliance {
-        proposer_agent_id: "alice".into(),
-        alliance_id: "legacy-ally".into(),
-        members: vec!["bob".into()],
-        charter: "pre-H_act alliance".into(),
-    });
-    source.step().unwrap();
-    assert!(source.state.alliances.contains_key("legacy-ally"));
+    for (proposer, id, peer) in [
+        ("alice", "legacy-join", "bob"),
+        ("dave", "legacy-dissolve", "erin"),
+    ] {
+        source.submit_action(Action::FormAlliance {
+            proposer_agent_id: proposer.into(),
+            alliance_id: id.into(),
+            members: vec![peer.into()],
+            charter: "pre-H_act alliance".into(),
+        });
+        source.step().unwrap();
+        assert!(source.state.alliances.contains_key(id));
+    }
     source.state.time = 0;
     source.sc32_pilot_activation = Some(pilot_cert(Sc32PilotKindV1::Alliance));
 
     for action in [
         Action::FormAlliance {
-            proposer_agent_id: "dave".into(),
+            proposer_agent_id: "carol".into(),
             alliance_id: "post-h-act-blocked".into(),
-            members: vec!["erin".into()],
+            members: vec!["frank".into()],
             charter: "blocked post-H_act formation".into(),
         },
         Action::JoinAlliance {
             operator_agent_id: "alice".into(),
-            alliance_id: "legacy-ally".into(),
+            alliance_id: "legacy-join".into(),
             member_agent_id: "carol".into(),
         },
         Action::DissolveAlliance {
-            operator_agent_id: "alice".into(),
-            alliance_id: "legacy-ally".into(),
+            operator_agent_id: "dave".into(),
+            alliance_id: "legacy-dissolve".into(),
             reason: "post-H_act legacy drain".into(),
         },
     ] {
@@ -133,7 +138,7 @@ fn sc32_alliance_pilot_cutover_freezes_new_form_and_drains_legacy_in_hot_and_pag
                 &hot.current_state_root_hash().unwrap(),
             );
 
-            // Front 1: pre-H_act `legacy-ally` JoinAlliance drains cleanly in Hot & Paged.
+            // Front 1: pre-H_act `legacy-join` JoinAlliance drains cleanly in Hot & Paged.
             let f_join = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
             let exp_join = hot.action_to_event(&f_join.original).unwrap();
             let paid_join = frame
@@ -144,13 +149,13 @@ fn sc32_alliance_pilot_cutover_freezes_new_form_and_drains_legacy_in_hot_and_pag
             assert!(matches!(
                 paid_join.value(),
                 DomainEvent::AllianceJoined { alliance_id, member_agent_id, .. }
-                    if alliance_id == "legacy-ally" && member_agent_id == "carol"
+                    if alliance_id == "legacy-join" && member_agent_id == "carol"
             ));
             hot.state
                 .apply_domain_event(paid_join.value(), now)
                 .unwrap();
 
-            // Front 2: pre-H_act `legacy-ally` DissolveAlliance drains cleanly in Hot & Paged.
+            // Front 2: pre-H_act `legacy-dissolve` DissolveAlliance drains cleanly in Hot & Paged.
             let f_dissolve = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
             let exp_dissolve = hot.action_to_event(&f_dissolve.original).unwrap();
             let paid_dissolve = frame
@@ -163,12 +168,13 @@ fn sc32_alliance_pilot_cutover_freezes_new_form_and_drains_legacy_in_hot_and_pag
             );
             assert!(matches!(
                 paid_dissolve.value(),
-                DomainEvent::AllianceDissolved { alliance_id, .. } if alliance_id == "legacy-ally"
+                DomainEvent::AllianceDissolved { alliance_id, .. }
+                    if alliance_id == "legacy-dissolve"
             ));
             hot.state
                 .apply_domain_event(paid_dissolve.value(), now)
                 .unwrap();
-            assert!(!hot.state.alliances.contains_key("legacy-ally"));
+            assert!(!hot.state.alliances.contains_key("legacy-dissolve"));
         },
     );
 }
