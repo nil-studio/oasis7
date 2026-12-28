@@ -342,13 +342,10 @@ fn escrow_effect(
     }
 }
 
-fn outbox_effect(payload: JsonValue) -> ModuleEffectIntent {
+fn outbox_effect(params: JsonValue) -> ModuleEffectIntent {
     ModuleEffectIntent {
         kind: EFFECT_KIND_OUTBOX.to_string(),
-        params: json!({
-            "cap_slot": CAP_SLOT_OUTBOX,
-            "payload": payload,
-        }),
+        params,
         cap_ref: String::new(),
         cap_slot: Some(CAP_SLOT_OUTBOX.to_string()),
     }
