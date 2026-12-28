@@ -2,11 +2,11 @@
 use super::*;
 use oasis7_agent_api::game::GameTaskFenceV1;
 use oasis7_client_api::world_service::task_context::*;
-use oasis7_client_api::world_service::task_factory_quote::{
+use oasis7_client_gateway::world_service::task_factory_quote::{
     TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteRequestV1, TaskFactoryQuoteV1,
     verify_factory_quote_request,
 };
-use oasis7_client_api::world_service::task_recipe_quote::{
+use oasis7_client_gateway::world_service::task_recipe_quote::{
     TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteRequestV1, TaskRecipeQuoteV1,
     verify_recipe_quote_request,
 };

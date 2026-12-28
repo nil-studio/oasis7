@@ -5897,7 +5897,7 @@ dependencies = [
  "oasis7_chain_host_services",
  "oasis7_chain_live_services",
  "oasis7_chain_node_ops",
- "oasis7_client_api",
+ "oasis7_client_gateway",
  "oasis7_consensus",
  "oasis7_distfs",
  "oasis7_executable_image",
@@ -6012,7 +6012,11 @@ dependencies = [
 name = "oasis7_client_gateway"
 version = "0.1.0"
 dependencies = [
+ "hex",
+ "oasis7_agent_api",
  "oasis7_client_api",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6369,6 +6373,7 @@ dependencies = [
  "oasis7_agent_api",
  "oasis7_bft_protocol",
  "oasis7_client_api",
+ "oasis7_client_gateway",
  "oasis7_formal_bft",
  "oasis7_formal_protocol",
  "oasis7_proto",

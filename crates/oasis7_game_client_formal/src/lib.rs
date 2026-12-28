@@ -614,11 +614,12 @@ pub fn quote_error_category(
     status: u16,
     reader: &mut impl Read,
 ) -> Option<&'static str> {
+    use oasis7_client_api::world_service::private_task_routes::{
+        TASK_FACTORY_QUOTE_PATH, TASK_QUOTE_BASE_DRIFT, TASK_QUOTE_DELIVERY_DRIFT,
+        TASK_RECIPE_QUOTE_PATH,
+    };
     use oasis7_client_api::world_service::task_context::{
         TASK_CONTEXT_READ_DELIVERY_DRIFT, TASK_CONTEXT_READ_PATH,
-    };
-    use oasis7_client_api::world_service::{
-        task_factory_quote::*, task_recipe_quote::TASK_RECIPE_QUOTE_PATH,
     };
     if status != 409
         || ![
