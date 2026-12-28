@@ -11,6 +11,40 @@ use crate::{BudgetContractV1, Digest32};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+const DEFAULT_CONTEXT_WINDOW_TOKENS: usize = 8_192;
+const DEFAULT_RESERVED_OUTPUT_TOKENS: usize = 1_024;
+const DEFAULT_SAFETY_MARGIN_TOKENS: usize = 512;
+const MIN_EFFECTIVE_INPUT_BUDGET_TOKENS: usize = 256;
+
+/// Local prompt assembly limits shared by provider profiles and the harness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PromptBudget {
+    pub context_window_tokens: usize,
+    pub reserved_output_tokens: usize,
+    pub safety_margin_tokens: usize,
+}
+
+impl Default for PromptBudget {
+    fn default() -> Self {
+        Self {
+            context_window_tokens: DEFAULT_CONTEXT_WINDOW_TOKENS,
+            reserved_output_tokens: DEFAULT_RESERVED_OUTPUT_TOKENS,
+            safety_margin_tokens: DEFAULT_SAFETY_MARGIN_TOKENS,
+        }
+    }
+}
+
+impl PromptBudget {
+    /// Preserve the assembly floor even when reservations consume the window.
+    /// The final request must still fit the configured context window.
+    pub fn effective_input_budget_tokens(&self) -> usize {
+        self.context_window_tokens
+            .saturating_sub(self.reserved_output_tokens)
+            .saturating_sub(self.safety_margin_tokens)
+            .max(MIN_EFFECTIVE_INPUT_BUDGET_TOKENS)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelProviderTool {
     pub name: String,
@@ -259,6 +293,28 @@ pub trait ModelProvider: Send {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn prompt_budget_preserves_default_reservations_and_assembly_floor() {
+        let default = PromptBudget::default();
+        assert_eq!(default.context_window_tokens, 8_192);
+        assert_eq!(default.reserved_output_tokens, 1_024);
+        assert_eq!(default.safety_margin_tokens, 512);
+        assert_eq!(default.effective_input_budget_tokens(), 6_656);
+        for (window, reserved, margin, expected) in [
+            (1_025, 512, 256, 257),
+            (1_023, 512, 256, 256),
+            (1, usize::MAX, 0, 256),
+            (1, 1, usize::MAX, 256),
+        ] {
+            let budget = PromptBudget {
+                context_window_tokens: window,
+                reserved_output_tokens: reserved,
+                safety_margin_tokens: margin,
+            };
+            assert_eq!(budget.effective_input_budget_tokens(), expected);
+        }
+    }
 
     const REQUEST_DIGEST: &str =
         "blake3:0000000000000000000000000000000000000000000000000000000000000000";

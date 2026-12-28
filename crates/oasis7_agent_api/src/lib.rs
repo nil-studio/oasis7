@@ -106,6 +106,7 @@ pub use model_provider::{
     ModelProvider, ModelProviderError, ModelProviderHistory, ModelProviderRequest,
     ModelProviderResponse, ModelProviderTool, ModelProviderToolCall, ModelProviderToolResult,
     ModelProviderTrace, ModelProviderTraceEntry, ModelProviderTurn, ModelProviderUsage,
+    PromptBudget,
 };
 
 #[cfg(any(test, feature = "test-support"))]
