@@ -1270,7 +1270,7 @@ class PackageTests(unittest.TestCase):
             events.write_text(json.dumps({"buildMetrics": {"actionSummary": {"runnerCount": [
                 {"name": "remote cache hit", "count": 75}, {"name": "action cache hit", "count": 982},
                 {"name": "disk cache hit", "count": 6}, {"name": "secret", "count": 49}]}}}))
-            self.assertEqual(builder.build_counters(events), {"remoteCacheHits": 75})
+            self.assertEqual(builder.build_counters(events), {"remoteCacheHits": 75, "localCacheHits": 988})
         with patch.object(cache.http.client, "HTTPConnection") as conn:
             response = conn.return_value.getresponse.return_value
             response.status = 200
@@ -1278,7 +1278,136 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(cache.counters(), (18, 2))
             conn.return_value.close.assert_called_once()
 
-    def test_bazel_reports_only_numeric_metrics_and_preserves_failure(self):
+    def test_bazel_weighted_hits_and_evidence(self):
+        spec = importlib.util.spec_from_file_location("ecs_bazel", ROOT / "scripts/governance/bazel/ecs.py")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        metrics = builder.metrics_module()
+
+        def spawn(output, seconds, runner="processwrapper-sandbox"):
+            return {
+                "runner": runner, "cacheHit": runner.endswith(" cache hit"), "exitCode": 0,
+                "mnemonic": "Rustc", "listedOutputs": [output, "private.out"],
+                "metrics": {"totalTime": seconds}, "targetLabel": "//crates/oasis7_client_api:lib",
+                "commandArgs": ["--private"], "environmentVariables": [{"value": "private"}],
+                "inputs": [{"path": "private"}],
+            }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "crates/oasis7_client_api").mkdir(parents=True)
+            native = "bazel-native.json"
+            cold, warm = root / "cold", root / "warm"
+            cold.mkdir()
+            warm.mkdir()
+
+            def build(folder, log, *, targets=("oasis7_game_client",)):
+                path = folder / native
+                path.unlink(missing_ok=True)
+
+                def run(command, **kwargs):
+                    events = Path(command[-1].split("=", 1)[1])
+                    spawns = Path(command[-2].split("=", 1)[1])
+                    self.assertIn("--noexecution_log_sort", command)
+                    self.assertTrue(command[-2].startswith("--execution_log_json_file="))
+                    self.assertEqual(events.parent, spawns.parent)
+                    self.assertNotIn(folder, spawns.parents)
+                    events.write_text('{"buildMetrics":\n' + json.dumps({"buildMetrics": {
+                        "timingMetrics": {"criticalPathTime": "9.001234567s"},
+                        "actionSummary": {"runnerCount": [
+                            {"name": "processwrapper-sandbox", "count": 1},
+                            {"name": "worker", "count": 2},
+                            {"name": "internal", "count": 31},
+                            {"name": "private", "count": 100},
+                        ]}}}))
+                    spawns.write_text(log if isinstance(log, str) else
+                                      "".join(json.dumps(row, indent=2) for row in log))
+                    return subprocess.CompletedProcess(command, 0)
+
+                with patch.dict(os.environ, OASIS7_ECS_REPORT_DIR=str(folder)), \
+                        patch.object(subprocess, "run", side_effect=run), \
+                        patch("sys.stderr", io.StringIO()) as err:
+                    builder.execute_build(["bazel", "build", "--remote_cache=grpc://bazelcache:9092"],
+                                          root, targets)
+                self.assertNotIn("private", path.read_text() + err.getvalue())
+                self.assertNotIn('"actions":', err.getvalue())
+                report = json.loads(path.read_text())
+                self.assertEqual(report["criticalPathMs"], 9001)
+                self.assertEqual(report["localExecutions"], 3)
+                return report["spawns"]
+
+            def compare():
+                return metrics.compare(cold / native, warm / native)
+
+            slow, fast = spawn("slow", "9s"), spawn("fast", "1s")
+            fast["commandArgs"] = ["private" * 16_384]
+            local = spawn("reuse", "2s")
+            remote = "remote cache hit"
+            baseline = build(cold, [slow, fast, local])
+            self.assertEqual(baseline["timedLocalMs"], 12000)
+            self.assertEqual(baseline["expensive"][0]["crate"], "oasis7_client_api")
+            self.assertEqual(baseline["expensive"][0]["ms"], 9000)
+            self.assertEqual(metrics.compare(cold / native, cold / native)["weightedRemoteFraction"], 0)
+            self.assertEqual(compare()["status"], "unavailable")
+            hits = [spawn(name, "0.020s", remote) for name in ("slow", "fast", "reuse")]
+            build(warm, hits)
+            self.assertEqual(compare()["weightedRemoteFraction"], 1)
+            self.assertEqual(compare()["baselineCostCoverage"], 1)
+            self.assertEqual(compare()["actionCoverage"], 1)
+            partial = build(warm, [slow, hits[1], spawn("reuse", "0s", "disk cache hit"),
+                                   spawn("new", "0.01s", remote), spawn("unknown", "1s", "private")])
+            self.assertEqual(partial["unknown"], 1)
+            self.assertEqual(partial["local"], 1)
+            self.assertEqual(partial["remote"], 2)
+            result = compare()
+            self.assertEqual(result["remoteFraction"], 0.666667)
+            self.assertEqual(result["actionCoverage"], 0.666667)
+            self.assertEqual(result["remoteBaselineMs"], 1000)
+            self.assertEqual(result["matchedBaselineMs"], 10000)
+            self.assertEqual(result["weightedRemoteFraction"], 0.1)
+            self.assertEqual(result["baselineCostCoverage"], 0.833333)
+
+            ambiguous = build(warm, [hits[0], slow, hits[1], hits[1], None, {}])
+            self.assertEqual(ambiguous["duplicates"], 2)
+            self.assertEqual(ambiguous["invalid"], 2)
+            self.assertIsNone(compare()["weightedRemoteFraction"])
+            self.assertIsNone(compare()["remoteFraction"])
+            build(warm, hits, targets=("oasis7_chain_runtime",))
+            self.assertEqual(compare()["status"], "different_targets")
+            build(warm, [spawn("slow", "1s", "action cache hit")])
+            self.assertEqual(compare()["status"], "no_matched_cost")
+            build(warm, hits)
+            build(cold, [spawn("slow", "private"), spawn("fast", "0s")])
+            self.assertIsNone(compare()["weightedRemoteFraction"])
+            self.assertIsNone(compare()["baselineCostCoverage"])
+            self.assertEqual(build(cold, json.dumps(slow) + '{"private":')['status'], "invalid")
+            self.assertEqual(compare()["status"], "unavailable")
+            (cold / native).write_text("[]")
+            self.assertEqual(compare()["status"], "unavailable")
+            (cold / native).write_text("not json")
+            self.assertEqual(compare()["status"], "unavailable")
+            self.assertEqual(set(root.iterdir()), {cold, warm, root / "crates"})
+
+    def test_bazel_metrics_failure_never_masks_exit_status(self):
+        spec = importlib.util.spec_from_file_location("ecs_bazel", ROOT / "scripts/governance/bazel/ecs.py")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.dict(os.environ, OASIS7_ECS_REPORT_DIR=str(root)), \
+                    patch.object(builder, "metrics_module", side_effect=RuntimeError("private")), \
+                    patch.object(subprocess, "run") as run, patch("sys.stderr", io.StringIO()) as err:
+                command = ["bazel", "build"]
+                run.return_value = subprocess.CompletedProcess(command, 0)
+                builder.execute_build(command, root / "workspace", {})
+                run.return_value = subprocess.CompletedProcess(command, 42)
+                with self.assertRaises(subprocess.CalledProcessError) as failure:
+                    builder.execute_build(command, root / "workspace", {})
+                self.assertEqual(failure.exception.returncode, 42)
+                self.assertNotIn("private", err.getvalue())
+                self.assertEqual(list(root.iterdir()), [])
+
+    def test_bazel_reports_only_projected_metrics_and_preserves_failure(self):
         spec = importlib.util.spec_from_file_location("ecs_bazel", ROOT / "scripts/governance/bazel/ecs.py")
         builder = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(builder)
@@ -1307,6 +1436,8 @@ class PackageTests(unittest.TestCase):
                         builder.execute_build(["bazel", "build"], root / "workspace", {target},
                                               chain_stage=kind == "chain")
                 data = json.loads((reports / f"bazel-{kind}.json").read_text())
+                self.assertEqual(data.pop("spawns"), {"status": "missing"})
+                self.assertRegex(data.pop("scope"), "^[a-f0-9]{64}$")
                 self.assertGreaterEqual(data.pop("elapsed_ms"), 0)
                 self.assertEqual(data, {"schema": 1, "exit_code": status, "targets": 1, "actionsCreated": 36,
                                         "actionsExecuted": 17, "wallTimeInMs": 123})

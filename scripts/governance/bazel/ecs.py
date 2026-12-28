@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import collections
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -378,6 +379,13 @@ def export_outputs(out, base, selected, destination):
     return {name: str(destination / name) for name in selected}
 
 
+def metrics_module():
+    spec = importlib.util.spec_from_file_location("ecs_metrics", HERE / "ecs_metrics.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def build_counters(events):
     """Project only bounded numeric BuildMetrics. Never forward event data."""
     if not events.is_file() or events.is_symlink():
@@ -386,25 +394,35 @@ def build_counters(events):
         for line in stream:
             if b'"buildMetrics"' not in line:
                 continue
-            metrics = json.loads(line).get("buildMetrics", {})
+            try:
+                event = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            metrics = event.get("buildMetrics") if isinstance(event, dict) else None
+            if not isinstance(metrics, dict):
+                continue
             counts = {}
             for section, names in [
                 ("actionSummary", ("actionsCreated", "actionsExecuted")),
                 ("timingMetrics", ("cpuTimeInMs", "wallTimeInMs")),
             ]:
+                if not isinstance(metrics.get(section), dict):
+                    continue
                 for name in names:
-                    value = metrics.get(section, {}).get(name)
+                    value = metrics[section].get(name)
                     # Protobuf JSON represents int64 fields as decimal strings.
                     if isinstance(value, str) and len(value) <= 19 and value.isascii() and value.isdecimal():
                         value = int(value)
                     if type(value) is int and 0 <= value < 2 ** 63:
                         counts[name] = value
-            # Runner counts distinguish the service from the local action cache.
-            for runner in metrics.get("actionSummary", {}).get("runnerCount", []):
-                if runner.get("name") == "remote cache hit":
-                    value = runner.get("count")
-                    if type(value) is int and 0 <= value < 2 ** 31:
-                        counts["remoteCacheHits"] = value
+            module = metrics_module()
+            actions, timing = metrics.get("actionSummary"), metrics.get("timingMetrics")
+            if isinstance(actions, dict) and isinstance(actions.get("runnerCount"), list):
+                counts.update(module.runner_counts(actions["runnerCount"]))
+            if isinstance(timing, dict):
+                critical = module.duration_ms(timing.get("criticalPathTime"))
+                if critical is not None:
+                    counts["criticalPathMs"] = critical
             if counts:
                 return counts
     return {}
@@ -433,16 +451,27 @@ def execute_build(command, out, selected, *, chain_stage=False):
     # failure. Its command lines, environment and diagnostics can be sensitive.
     with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
         events = Path(scratch) / "events.jsonl"
+        spawns = Path(scratch) / "spawns.json"
         started = time.monotonic_ns()
-        result = subprocess.run([*command, f"--build_event_json_file={events}"],
+        result = subprocess.run([*command, "--noexecution_log_sort",
+                                 f"--execution_log_json_file={spawns}",
+                                 f"--build_event_json_file={events}"],
                                 cwd=out, check=False, stdout=sys.stderr)
         summary = {"schema": 1, "exit_code": result.returncode, "targets": len(selected),
                    "elapsed_ms": (time.monotonic_ns() - started) // 1_000_000}
         try:
-            summary.update(build_counters(events))
+            try:
+                summary.update(build_counters(events))
+            except OSError:
+                print("::warning::Could not read Bazel build metrics", file=sys.stderr)
+            summary["scope"] = hashlib.sha256(json.dumps(sorted(selected)).encode()).hexdigest()
+            summary["spawns"] = metrics_module().execution_summary(spawns, out)
+            rows = summary["spawns"].pop("actions", None)
             if "--remote_cache=grpc://bazelcache:9092" in command:
                 summary["remoteEnabled"] = 1
                 print("ECS Bazel remote: " + json.dumps(summary, sort_keys=True), file=sys.stderr)
+            if rows is not None:
+                summary["spawns"]["actions"] = rows
             folder = Path(reports)
             if not folder.is_absolute() or folder.is_symlink() or not folder.is_dir():
                 raise ValueError("invalid report path")
@@ -451,7 +480,8 @@ def execute_build(command, out, selected, *, chain_stage=False):
                 name = "bazel-chain.json"
             with (folder / name).open("x", encoding="utf-8") as dest:
                 json.dump(summary, dest, sort_keys=True)
-        except (OSError, ValueError, AttributeError, TypeError):
+        except Exception:
+            # Optional instrumentation must never mask Bazel's exit code.
             print("::warning::Could not record Bazel build summary", file=sys.stderr)
         result.check_returncode()
 
