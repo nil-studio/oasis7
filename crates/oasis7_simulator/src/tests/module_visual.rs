@@ -101,16 +101,7 @@ fn init_rejects_module_visual_when_absolute_anchor_out_of_bounds() {
 #[test]
 fn kernel_supports_module_visual_entity_upsert_and_remove() {
     let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-1".to_string(),
-        name: "base".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-1".to_string(),
-    });
+    register_base_and_agent(&mut kernel);
     kernel.step_until_empty();
 
     let visual = ModuleVisualEntity {
@@ -172,16 +163,7 @@ fn kernel_rejects_module_visual_upsert_when_anchor_missing() {
 #[test]
 fn replay_from_snapshot_applies_module_visual_upsert_event() {
     let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-1".to_string(),
-        name: "base".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-1".to_string(),
-    });
+    register_base_and_agent(&mut kernel);
     kernel.step_until_empty();
 
     let snapshot = kernel.kernel_snapshot();

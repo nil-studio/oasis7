@@ -3,16 +3,7 @@ use super::*;
 #[test]
 fn power_idle_consumption_depletes_agent() {
     let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-1".to_string(),
-        name: "base".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-1".to_string(),
-    });
+    register_base_and_agent(&mut kernel);
     kernel.step_until_empty();
 
     let events = kernel.process_power_tick();
@@ -230,16 +221,7 @@ fn power_shutdown_agent_cannot_move() {
 #[test]
 fn power_charge_recovers_agent() {
     let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-1".to_string(),
-        name: "base".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-1".to_string(),
-    });
+    register_base_and_agent(&mut kernel);
     kernel.step_until_empty();
 
     let ticks = kernel
@@ -260,16 +242,7 @@ fn power_charge_recovers_agent() {
 #[test]
 fn power_consume_for_decision() {
     let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-1".to_string(),
-        name: "base".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-1".to_string(),
-    });
+    register_base_and_agent(&mut kernel);
     kernel.step_until_empty();
 
     let event = kernel.consume_agent_power(
@@ -283,16 +256,7 @@ fn power_consume_for_decision() {
 #[test]
 fn shutdown_agents_list() {
     let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-1".to_string(),
-        name: "base".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-1".to_string(),
-    });
+    register_base_and_agent(&mut kernel);
     kernel.step_until_empty();
 
     let ticks = kernel
@@ -450,20 +414,7 @@ fn power_buy_rejects_when_location_owner_involved() {
 #[test]
 fn power_buy_allows_between_colocated_agents() {
     let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "hub".to_string(),
-        name: "hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "buyer".to_string(),
-        location_id: "hub".to_string(),
-    });
+    register_hub_seller_buyer(&mut kernel);
     kernel.step_until_empty();
     seed_owner_resource(
         &mut kernel,
@@ -571,20 +522,7 @@ fn power_buy_rejects_price_outside_market_band() {
     config.power.market_price_band_bps = 500;
     let mut kernel = WorldKernel::with_config(config);
 
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "hub".to_string(),
-        name: "hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "buyer".to_string(),
-        location_id: "hub".to_string(),
-    });
+    register_hub_seller_buyer(&mut kernel);
     kernel.step_until_empty();
     seed_owner_resource(
         &mut kernel,
@@ -665,20 +603,7 @@ fn place_power_order_matches_buy_and_sell_and_clears_book() {
     let mut config = WorldConfig::default();
     config.power.market_base_price_per_pu = 2;
     let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "hub".to_string(),
-        name: "hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "buyer".to_string(),
-        location_id: "hub".to_string(),
-    });
+    register_hub_seller_buyer(&mut kernel);
     kernel.step_until_empty();
     seed_owner_resource(
         &mut kernel,
@@ -751,20 +676,7 @@ fn place_power_order_matches_buy_and_sell_and_clears_book() {
 #[test]
 fn power_order_keeps_open_when_quote_below_sell_limit() {
     let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "hub".to_string(),
-        name: "hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "buyer".to_string(),
-        location_id: "hub".to_string(),
-    });
+    register_hub_seller_buyer(&mut kernel);
     kernel.step_until_empty();
     seed_owner_resource(
         &mut kernel,

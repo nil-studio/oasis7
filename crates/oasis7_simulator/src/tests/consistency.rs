@@ -69,20 +69,7 @@ fn replay_from_snapshot_matches_power_orderbook_sequence() {
     let mut config = WorldConfig::default();
     config.power.market_base_price_per_pu = 2;
     let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "hub".to_string(),
-        name: "hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "buyer".to_string(),
-        location_id: "hub".to_string(),
-    });
+    register_hub_seller_buyer(&mut kernel);
     kernel.step_until_empty();
     seed_owner_resource(
         &mut kernel,
