@@ -1,0 +1,18 @@
+{
+  "target": "wasm32-unknown-unknown",
+  "profile": "release",
+  "canonicalizer": "strip-custom-sections-v1",
+  "source_template": "crates/oasis7_builtin_wasm_modules/_templates/sc32_inst_corridor_dividend_charter_v1_template.rs",
+  "source_template_sha256": "35afe3cf74c96a348e928733a775c9be917f2a069adf06462e80a46db6bd3cb2",
+  "production_release_membership": "excluded_test_fixture_only",
+  "governance_pilot_authority_preempted": false,
+  "artifacts": {
+    "sc32_inst_corridor_dividend_charter_v1.bin": {
+      "module_id": "module.sc32.inst_corridor_dividend_charter",
+      "namespace": "inst.corridor_dividend_charter.v1",
+      "byte_length": 663745,
+      "sha256": "b1b6d19811572e7e3c7bef9a6aa186709beb90696b4ad4aec73c93e3f2f1e0ea",
+      "stripped_custom_sections": 3
+    }
+  }
+}
