@@ -3029,6 +3029,9 @@
         },
         {
           "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -3169,6 +3172,9 @@
         },
         {
           "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -3294,6 +3300,9 @@
         },
         {
           "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -3452,6 +3461,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -3615,6 +3627,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -3758,6 +3773,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -3883,6 +3901,9 @@
         },
         {
           "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -3969,6 +3990,9 @@
         },
         {
           "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -4092,6 +4116,9 @@
         },
         {
           "name": "oasis7"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -4271,6 +4298,9 @@
         },
         {
           "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -4433,6 +4463,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -4733,6 +4766,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -5033,6 +5069,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         },
         {
           "name": "oasis7_client_gateway"
@@ -5354,6 +5393,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -5495,6 +5537,9 @@
         },
         {
           "name": "async-openai"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -5572,6 +5617,9 @@
         },
         {
           "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -5788,6 +5836,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -6060,6 +6111,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -6710,6 +6764,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -7032,6 +7089,11 @@
         },
         {
           "name": "oasis7_world_incremental_domains",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_provider_decision",
           "source": null,
           "version": "0.1.0"
         }
@@ -7415,6 +7477,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "allows": [
@@ -7484,6 +7549,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -7633,6 +7701,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -7731,6 +7802,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -7802,6 +7876,9 @@
         },
         {
           "name": "async-openai"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -8087,6 +8164,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "allows": [
@@ -8256,6 +8336,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "allows": [
@@ -8422,6 +8505,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "allows": [
@@ -8591,6 +8677,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "allows": [
@@ -8787,6 +8876,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "allows": [
@@ -8959,6 +9051,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -9072,6 +9167,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -9269,6 +9367,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "allows": [
@@ -9432,6 +9533,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "allows": [
@@ -9600,6 +9704,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "allows": [
@@ -9747,6 +9854,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -9857,6 +9967,9 @@
         },
         {
           "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [
@@ -9899,6 +10012,220 @@
         "default",
         "lightweight",
         "default_test"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "provider-decision-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_provider_decision",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
+          "name": "oasis7_runtime_paged_plan"
+        },
+        {
+          "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_effects"
+        },
+        {
+          "name": "oasis7_world_state_owned_graph"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_incremental_core"
+        },
+        {
+          "name": "oasis7_world_incremental_domains"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_node_replication"
+        },
+        {
+          "name": "oasis7_node_types"
+        },
+        {
+          "name": "oasis7_net"
+        },
+        {
+          "name": "oasis7_net_core"
+        },
+        {
+          "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
+          "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_wasm_executor"
+        },
+        {
+          "name": "oasis7_model_provider"
+        },
+        {
+          "name": "async-openai"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "libp2p"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_viewer_codec"
+        },
+        {
+          "name": "oasis7_launcher_backend"
+        },
+        {
+          "name": "oasis7_ops_tools"
+        },
+        {
+          "name": "oasis7_provider_tools"
+        },
+        {
+          "name": "oasis7_client_cli"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "wasm32",
+          "target": "wasm32-unknown-unknown",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "L3 oasis7_provider_decision owns provider decision, cognition identity, request budget, JSON admission, and loopback HTTP transport contracts free of authoritative World, WorldService, WorldState, DistFS, P2P, and wasmtime (#11217)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "wasm32",
+        "unit-tests"
       ],
       "test_kinds": [
         "normal",
@@ -10165,6 +10492,9 @@
         },
         {
           "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "oasis7_provider_decision"
         }
       ],
       "kinds": [

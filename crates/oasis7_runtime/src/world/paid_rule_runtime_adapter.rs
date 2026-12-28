@@ -248,16 +248,26 @@ impl<B: PaidControlBacking, C: FnMut() -> bool> super::PreparationDebitRun
 
     #[inline]
     fn replay(self, debit: impl FnMut(u64, u64) -> Result<(), ControlPageError>) -> Self::Output {
-        if self.backing.capture.unwrap_or_else(host::sample_debit_run) {
-            self.replay_with_sampling::<true>(debit)
-        } else {
-            self.replay_with_sampling::<false>(debit)
-        }
+        let traced = self.backing.capture.unwrap_or_else(host::sample_debit_run);
+        self.replay_with_meter(traced, debit)
     }
 }
 
 #[cfg(any(test, feature = "test-support"))]
 impl<B: PaidControlBacking, C: FnMut() -> bool> PrepareRun<'_, '_, '_, B, C> {
+    #[inline]
+    fn replay_with_meter(
+        self,
+        traced: bool,
+        debit: impl FnMut(u64, u64) -> Result<(), ControlPageError>,
+    ) -> Result<(), CanonicalCborStreamError> {
+        if traced {
+            self.replay_with_sampling::<true>(debit)
+        } else {
+            self.replay_with_sampling::<false>(debit)
+        }
+    }
+
     // Select once per group. Keep the physical debit, cancellation checks
     // and first-error handling identical in both specializations.
     #[inline]
@@ -286,6 +296,85 @@ impl<B: PaidControlBacking, C: FnMut() -> bool> PrepareRun<'_, '_, '_, B, C> {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+struct PrepareArtifact<'r, 'a, 'b, B, C> {
+    backing: &'r PrepareStreamBacking<'a, 'b, B>,
+    run: oasis7_wasm_abi::CanonicalCborArtifactRun<'r, C>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<B: PaidControlBacking, P: FnMut() -> bool> super::PreparationArtifact
+    for PrepareArtifact<'_, '_, '_, B, P>
+{
+    type Output = Result<(), CanonicalCborStreamError>;
+
+    fn replay<C: FnMut() -> bool>(
+        self,
+        page: &mut ControlPageContext<'_, C>,
+        floor: ControlBudgetFloor,
+        poisoned: &mut bool,
+    ) -> Self::Output {
+        let backing = self.backing;
+        let traced = backing
+            .capture
+            .expect("artifact replay requires request sampling");
+        host::record_artifact_replay(traced, self.run.element_count());
+        // Borrow the page once. Start a fresh admission on each side of
+        // every frame. No cancellation result or available credit is cached.
+        self.run.replay(
+            &mut (page, poisoned),
+            |(page, poisoned), run| {
+                if traced {
+                    host::record_grouped_run(run.debit_count(), true);
+                }
+                let mut charge = page.protected_work_run(floor);
+                PrepareRun { backing, run }.replay_with_meter(
+                    traced,
+                    #[inline(always)]
+                    |v, b| {
+                        if **poisoned {
+                            return Err(ControlPageError::Poisoned);
+                        }
+                        charge(v, b).inspect_err(|_| **poisoned = true)
+                    },
+                )
+            },
+            |(page, poisoned), bytes| {
+                let mut reserve = || {
+                    if backing.is_stopped() {
+                        backing.record::<()>(Err(PortError::Cancelled.into()));
+                        return Err(CanonicalCborStreamError::Cancelled);
+                    }
+                    if traced {
+                        host::reserve();
+                    }
+                    let result = PaidRuleBudgetScope::<B>::checked_work(backing.stop, || {
+                        if traced {
+                            host::record_reserve_arm(true);
+                        }
+                        if **poisoned {
+                            return Err(ControlPageError::Poisoned);
+                        }
+                        page.charge_and_reserve_protected_ordinary(&floor, bytes)
+                            .map(OrdinaryReservation::downgrade)
+                            .inspect_err(|_| **poisoned = true)
+                    });
+                    backing
+                        .record(result)
+                        .ok_or(CanonicalCborStreamError::ResourceLimited(
+                            "rule request preparation allocation",
+                        ))
+                };
+                if traced {
+                    host::meter_frame(reserve)
+                } else {
+                    reserve().map(host::unobserved_frame)
+                }
+            },
+        )
+    }
+}
+
 impl<'a, 'b, B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'a, 'b, B> {
     type Charge = MemoryReservation;
 
@@ -303,6 +392,26 @@ impl<'a, 'b, B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBack
             return self.reserve(bytes).map(host::unobserved_frame);
         }
         host::meter_frame(|| self.reserve(bytes))
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn charge_artifact<C: FnMut() -> bool>(
+        &self,
+        run: oasis7_wasm_abi::CanonicalCborArtifactRun<'_, C>,
+    ) -> Result<(), CanonicalCborStreamError> {
+        if !host::artifact_replay() || self.capture.is_none() {
+            return run.replay_default(self);
+        }
+        // End the scope borrow before the ordinary allocator can re-enter.
+        let attempt = self
+            .scope
+            .borrow_mut()
+            .backing_mut()
+            .with_preparation_artifact(PrepareArtifact { backing: self, run });
+        match attempt {
+            Ok(outcome) => outcome,
+            Err(task) => task.run.replay_default(self),
+        }
     }
 
     #[cfg(any(test, feature = "test-support"))]

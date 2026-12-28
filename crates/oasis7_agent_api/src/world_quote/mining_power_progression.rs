@@ -2,7 +2,8 @@
 //! `owner Electricity` regeneration contracts, and energy-domain separation DTOs.
 
 use super::{
-    BuiltinRecipePacingParams, effective_batch_duration_ticks, evaluate_factory_durability_step,
+    BuiltinRecipePacingParams, FACTORY_KIND_ASSEMBLER_MK1, FACTORY_KIND_SMELTER_MK1,
+    effective_batch_duration_ticks, evaluate_factory_durability_step,
 };
 use crate::{FactoryModuleSpec, MaterialStack, RecipeExecutionPlan};
 use serde::{Deserialize, Serialize};
@@ -232,6 +233,73 @@ pub fn is_miner_factory_spec(spec: &FactoryModuleSpec) -> bool {
     }
     let tags = normalized_tag_set(&spec.tags);
     tags.contains("miner") && tags.contains("extraction") && tags.len() == 2
+}
+
+/// Canonical `(role, factory_kind)` table for per-parcel ordinary-starter facilities
+/// (`ordinary-starter-<role>-<index>`).
+// dark: #11232
+pub const ORDINARY_STARTER_PARCEL_FACILITY_ROLES: &[(&str, &str)] = &[
+    ("smelter", FACTORY_KIND_SMELTER_MK1),
+    ("rad-power", FACTORY_KIND_RADIATION_POWER_MK1),
+    ("miner", FACTORY_KIND_MINER_MK1),
+    ("thermal-power", FACTORY_KIND_THERMAL_POWER_MK1),
+    ("assembler", FACTORY_KIND_ASSEMBLER_MK1),
+];
+
+/// Parses the canonical positive parcel index from an ordinary-starter slot,
+/// site, or parcel facility ID (`ordinary-starter-{slot,site,<role>}-<N>`).
+// dark: #11232
+pub fn ordinary_starter_slot_index(slot_or_site_or_factory_id: &str) -> Option<usize> {
+    let rest = slot_or_site_or_factory_id.strip_prefix("ordinary-starter-")?;
+    let suffix = rest
+        .strip_prefix("slot-")
+        .or_else(|| rest.strip_prefix("site-"))
+        .or_else(|| {
+            ORDINARY_STARTER_PARCEL_FACILITY_ROLES
+                .iter()
+                .find_map(|&(role, _)| rest.strip_prefix(role)?.strip_prefix('-'))
+        })?;
+    if suffix.is_empty()
+        || suffix.starts_with('0')
+        || !suffix.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    suffix.parse::<usize>().ok().filter(|&index| index > 0)
+}
+
+/// Formats a canonical per-parcel ordinary-starter facility ID.
+// dark: #11232
+pub fn ordinary_starter_parcel_facility_id(role: &str, index: usize) -> String {
+    format!("ordinary-starter-{role}-{index}")
+}
+
+/// Derives the canonical per-parcel progression facility ID (`miner`, `rad-power`,
+/// or `thermal-power`) for `factory_kind` from an ordinary-starter slot, site, or
+/// facility ID.
+// dark: #11232
+pub fn ordinary_starter_progression_facility_id_for_kind(
+    slot_or_site_id: &str,
+    factory_kind: &str,
+) -> Option<String> {
+    let index = ordinary_starter_slot_index(slot_or_site_id)?;
+    let role = match factory_kind {
+        FACTORY_KIND_MINER_MK1 => "miner",
+        FACTORY_KIND_RADIATION_POWER_MK1 => "rad-power",
+        FACTORY_KIND_THERMAL_POWER_MK1 => "thermal-power",
+        _ => return None,
+    };
+    Some(ordinary_starter_parcel_facility_id(role, index))
+}
+
+/// Returns `true` when `spec` represents a post-first-product progression facility
+/// (either a canonical singleton ID or a per-parcel/custom spec with canonical
+/// miner or power-plant tags).
+// dark: #11232
+pub fn is_progression_factory_spec(spec: &FactoryModuleSpec) -> bool {
+    is_progression_factory_kind_id(&spec.factory_id)
+        || is_miner_factory_spec(spec)
+        || power_plant_generation_profile_for_spec(spec).is_some()
 }
 
 /// Canonical base duration (`1` tick) for progression mining extraction recipes.
@@ -627,5 +695,138 @@ mod tests {
         }
         assert!(progression_factory_spec(FACTORY_KIND_MINER_MK1, "").is_none());
         assert!(progression_factory_spec(FACTORY_KIND_MINER_MK1, " padded ").is_none());
+    }
+
+    #[test]
+    fn ordinary_starter_parcel_facility_helpers_parse_and_derive_all_roles() {
+        assert_eq!(
+            ORDINARY_STARTER_PARCEL_FACILITY_ROLES,
+            &[
+                ("smelter", FACTORY_KIND_SMELTER_MK1),
+                ("rad-power", FACTORY_KIND_RADIATION_POWER_MK1),
+                ("miner", FACTORY_KIND_MINER_MK1),
+                ("thermal-power", FACTORY_KIND_THERMAL_POWER_MK1),
+                ("assembler", FACTORY_KIND_ASSEMBLER_MK1),
+            ]
+        );
+
+        assert_eq!(
+            ordinary_starter_slot_index("ordinary-starter-slot-1"),
+            Some(1)
+        );
+        assert_eq!(
+            ordinary_starter_slot_index("ordinary-starter-site-32"),
+            Some(32)
+        );
+        for &(role, _) in ORDINARY_STARTER_PARCEL_FACILITY_ROLES {
+            let id = ordinary_starter_parcel_facility_id(role, 7);
+            assert_eq!(id, format!("ordinary-starter-{role}-7"));
+            assert_eq!(ordinary_starter_slot_index(&id), Some(7));
+        }
+
+        for invalid in [
+            "",
+            "ordinary-starter-slot-0",
+            "ordinary-starter-site-0",
+            "ordinary-starter-miner-0",
+            "ordinary-starter-slot-01",
+            "ordinary-starter-slot--1",
+            "ordinary-starter-slot-+1",
+            "ordinary-starter-slot-1a",
+            "ordinary-starter-slot-",
+            "ordinary-starter-unknown-7",
+            "prefix-ordinary-starter-slot-7",
+            "ordinary-starter-slot-7-extra",
+            "ordinary-starter-miner-7 ",
+            " ordinary-starter-miner-7",
+            "factory.miner.mk1",
+        ] {
+            assert_eq!(
+                ordinary_starter_slot_index(invalid),
+                None,
+                "expected None for {invalid:?}"
+            );
+        }
+
+        assert_eq!(
+            ordinary_starter_progression_facility_id_for_kind(
+                "ordinary-starter-slot-7",
+                FACTORY_KIND_MINER_MK1
+            ),
+            Some("ordinary-starter-miner-7".to_string())
+        );
+        assert_eq!(
+            ordinary_starter_progression_facility_id_for_kind(
+                "ordinary-starter-site-7",
+                FACTORY_KIND_RADIATION_POWER_MK1
+            ),
+            Some("ordinary-starter-rad-power-7".to_string())
+        );
+        assert_eq!(
+            ordinary_starter_progression_facility_id_for_kind(
+                "ordinary-starter-smelter-7",
+                FACTORY_KIND_THERMAL_POWER_MK1
+            ),
+            Some("ordinary-starter-thermal-power-7".to_string())
+        );
+        assert_eq!(
+            ordinary_starter_progression_facility_id_for_kind(
+                "ordinary-starter-slot-7",
+                FACTORY_KIND_SMELTER_MK1
+            ),
+            None
+        );
+        assert_eq!(
+            ordinary_starter_progression_facility_id_for_kind(
+                "ordinary-starter-slot-7",
+                FACTORY_KIND_ASSEMBLER_MK1
+            ),
+            None
+        );
+        assert_eq!(
+            ordinary_starter_progression_facility_id_for_kind(
+                "ordinary-starter-slot-0",
+                FACTORY_KIND_MINER_MK1
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn is_progression_factory_spec_matches_singleton_and_parcel_progression_ids_only() {
+        for &kind in PROGRESSION_FACTORY_KIND_IDS {
+            let singleton = builtin_or_progression_factory_spec(kind, kind).expect("singleton");
+            assert!(
+                is_progression_factory_spec(&singleton),
+                "singleton {kind} must be recognized as progression"
+            );
+            let parcel_id =
+                ordinary_starter_progression_facility_id_for_kind("ordinary-starter-slot-7", kind)
+                    .expect("parcel progression id");
+            let parcel =
+                builtin_or_progression_factory_spec(kind, &parcel_id).expect("parcel spec");
+            assert!(
+                is_progression_factory_spec(&parcel),
+                "parcel {parcel_id} must be recognized as progression"
+            );
+        }
+
+        for &(role, kind) in &[
+            ("smelter", FACTORY_KIND_SMELTER_MK1),
+            ("assembler", FACTORY_KIND_ASSEMBLER_MK1),
+        ] {
+            let singleton = builtin_or_progression_factory_spec(kind, kind).expect("singleton");
+            assert!(
+                !is_progression_factory_spec(&singleton),
+                "singleton {kind} must not be progression"
+            );
+            let parcel_id = ordinary_starter_parcel_facility_id(role, 7);
+            let parcel =
+                builtin_or_progression_factory_spec(kind, &parcel_id).expect("parcel spec");
+            assert!(
+                !is_progression_factory_spec(&parcel),
+                "parcel {parcel_id} must not be progression"
+            );
+        }
     }
 }

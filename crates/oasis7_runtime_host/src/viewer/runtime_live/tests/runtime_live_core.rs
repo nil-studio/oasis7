@@ -85,9 +85,12 @@ fn runtime_live_minimal_session_contracts_cover_default_snapshot_hello_and_event
         let (mut writer, peer) = test_writer_pair();
         server
             .handle_request(
-                ViewerRequest::Hello {
+                ViewerRequest::HelloV2 {
                     version: VIEWER_PROTOCOL_VERSION,
                     client: "red-capability-probe".to_string(),
+                    capabilities: vec![
+                        crate::viewer::protocol::GOVERNED_ROLLBACK_REPLAY_CAPABILITY.to_string(),
+                    ],
                 },
                 &mut session,
                 &mut writer,

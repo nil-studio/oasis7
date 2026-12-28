@@ -636,3 +636,160 @@ fn cognition_material_source_denial_keeps_existing_intent_audit_without_business
         Some("agency_asset_source_unsupported_replan_required")
     );
 }
+
+#[test]
+fn granted_site_collection_accepts_explicit_priority_and_rejects_invalid_variants() {
+    let mut ungranted_base = fixture();
+    colocate_agent(&mut ungranted_base);
+    let source = MaterialLedgerId::site("owned-site");
+    let destination = MaterialLedgerId::agent("agent-a");
+    let mut base = ungranted_base.clone();
+    install_transfer_grant(&mut base, &source, "agent-a");
+
+    for priority in [
+        MaterialTransitPriority::Standard,
+        MaterialTransitPriority::Urgent,
+    ] {
+        let mut world = base.clone();
+        let mut collect = transfer(source.clone());
+        if let Action::TransferMaterial {
+            to_ledger,
+            priority: action_priority,
+            ..
+        } = &mut collect
+        {
+            *to_ledger = destination.clone();
+            *action_priority = Some(priority);
+        }
+        let intent = signed(&world, collect);
+        world
+            .commit_authenticated_cognition(intent)
+            .unwrap_or_else(|err| panic!("expected priority {priority:?} to succeed, got {err}"));
+        assert_eq!(world.ledger_material_balance(&source, "iron_ore"), 7);
+        assert_eq!(world.ledger_material_balance(&destination, "iron_ore"), 13);
+    }
+
+    // Negative 1: foreign site owned by another agent even with explicit priority and matching grant.
+    let mut foreign = ungranted_base.clone();
+    let foreign_source = MaterialLedgerId::site("foreign-site");
+    foreign
+        .register_factory_site_authority(FactorySiteAuthorityV1 {
+            site_id: "foreign-site".into(),
+            location_id: "location".into(),
+            owner_agent_id: "agent-b".into(),
+            authorized_agent_ids: vec!["agent-a".into()],
+            chunk_ready: true,
+            active: true,
+            authority_revision: 1,
+            registered_at: foreign.state().time,
+        })
+        .unwrap();
+    foreign
+        .set_ledger_material_balance(foreign_source.clone(), "iron_ore", 10)
+        .unwrap();
+    install_transfer_grant(&mut foreign, &foreign_source, "agent-a");
+    let foreign_action = Action::TransferMaterial {
+        requester_agent_id: "agent-a".into(),
+        from_ledger: foreign_source,
+        to_ledger: destination.clone(),
+        kind: "iron_ore".into(),
+        amount: 3,
+        distance_km: 0,
+        priority: Some(MaterialTransitPriority::Standard),
+        route_id: None,
+        route_ids: vec![],
+        auto_reroute: false,
+    };
+
+    // Negative 2: site -> other_site (e.g. site:civic-micro-depot-0) with explicit priority.
+    let mut to_depot = ungranted_base;
+    to_depot
+        .register_factory_site_authority(FactorySiteAuthorityV1 {
+            site_id: "civic-micro-depot-0".into(),
+            location_id: "location".into(),
+            owner_agent_id: "agent-b".into(),
+            authorized_agent_ids: vec!["agent-a".into()],
+            chunk_ready: true,
+            active: true,
+            authority_revision: 1,
+            registered_at: to_depot.state().time,
+        })
+        .unwrap();
+    let owner = to_depot.current_agent_owner("agent-a").unwrap();
+    to_depot
+        .install_test_native_delegation_grant(AgentDelegationGrantV1 {
+            grant_id: "material-grant".into(),
+            source_id: owner.source_id,
+            issuer_id: "owner-a".into(),
+            owner_id: "owner-a".into(),
+            organization_id: None,
+            agent_id: "agent-a".into(),
+            object_id: format!("{source}->site:civic-micro-depot-0:iron_ore"),
+            action_kinds: vec!["TransferMaterial".into()],
+            revision: 1,
+            period_id: "period".into(),
+            valid_from_tick: 0,
+            valid_until_tick: 1000,
+            limit_units: 10,
+            resource_kind: "electricity".into(),
+            revoked: false,
+        })
+        .unwrap();
+    let depot_action = Action::TransferMaterial {
+        requester_agent_id: "agent-a".into(),
+        from_ledger: source.clone(),
+        to_ledger: MaterialLedgerId::site("civic-micro-depot-0"),
+        kind: "iron_ore".into(),
+        amount: 3,
+        distance_km: 0,
+        priority: Some(MaterialTransitPriority::Standard),
+        route_id: None,
+        route_ids: vec![],
+        auto_reroute: false,
+    };
+
+    // Negative 3: distance_km > 0 with explicit priority.
+    let positive_distance = Action::TransferMaterial {
+        requester_agent_id: "agent-a".into(),
+        from_ledger: source.clone(),
+        to_ledger: destination.clone(),
+        kind: "iron_ore".into(),
+        amount: 3,
+        distance_km: 1,
+        priority: Some(MaterialTransitPriority::Standard),
+        route_id: None,
+        route_ids: vec![],
+        auto_reroute: false,
+    };
+
+    // Negative 4: non-empty route_ids with explicit priority.
+    let with_route_ids = Action::TransferMaterial {
+        requester_agent_id: "agent-a".into(),
+        from_ledger: source,
+        to_ledger: destination,
+        kind: "iron_ore".into(),
+        amount: 3,
+        distance_km: 0,
+        priority: Some(MaterialTransitPriority::Standard),
+        route_id: None,
+        route_ids: vec!["route-1".into()],
+        auto_reroute: false,
+    };
+
+    for (mut world, action) in [
+        (foreign, foreign_action),
+        (to_depot, depot_action),
+        (base.clone(), positive_distance),
+        (base, with_route_ids),
+    ] {
+        let decision = site_transfer_decision(&world, &action, true);
+        let err = world
+            .bind_agent_delegation_decision(decision, &action)
+            .unwrap_err();
+        assert!(
+            matches!(&err, WorldError::ResourceBalanceInvalid { reason }
+                if reason == "agent_delegation:asset_source_unsupported"),
+            "expected asset_source_unsupported for {action:?}, got {err:?}"
+        );
+    }
+}

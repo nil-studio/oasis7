@@ -121,7 +121,8 @@ pub trait AdmissionRead<'a> {
     fn starter_blocker(&mut self, now: WorldTime) -> PaidResult<Option<RuleNote<Self::Hold>>>;
     fn progression_blocker(
         &mut self,
-        factory_id: &str,
+        builder: &str,
+        spec: &FactoryModuleSpec,
         has_starter_chain: bool,
         now: WorldTime,
     ) -> PaidResult<Option<RuleNote<Self::Hold>>>;
@@ -445,7 +446,7 @@ pub fn decide<'a, R: AdmissionRead<'a>>(
     {
         return Ok(Err(Rejected::Rule(reason)));
     }
-    if oasis7_agent_api::world_quote::is_progression_factory_kind_id(id) {
+    if oasis7_agent_api::world_quote::is_progression_factory_spec(spec) {
         let has_starter_chain = (state
             .factory_profiles
             .contains_key(crate::STARTER_SMELTER_FACTORY_ID)
@@ -460,7 +461,7 @@ pub fn decide<'a, R: AdmissionRead<'a>>(
                     rows.factories
                         .contains_key(crate::STARTER_ASSEMBLER_FACTORY_ID)
                 }));
-        if let Some(reason) = read.progression_blocker(id, has_starter_chain, now)? {
+        if let Some(reason) = read.progression_blocker(builder, spec, has_starter_chain, now)? {
             return Ok(Err(Rejected::Rule(reason)));
         }
     }
@@ -755,14 +756,16 @@ impl<'r, C: FnMut() -> bool, R: PaidBuildAdmissionRead<C>> AdmissionRead<'r>
 
     fn progression_blocker(
         &mut self,
-        factory_id: &str,
+        builder: &str,
+        spec: &FactoryModuleSpec,
         has_starter_chain: bool,
         now: WorldTime,
     ) -> PaidResult<Option<RuleNote<MemoryReservation>>> {
         let limits = self.hold(oasis7_world_state::state::STARTER_FEASIBILITY_SCRATCH_V1)?;
         let state = self.state;
-        let reason = state.progression_factory_build_blocker_with_chain_and_work(
-            factory_id,
+        let reason = state.progression_factory_build_blocker_for_builder_with_chain_and_work(
+            builder,
+            spec,
             has_starter_chain,
             now,
             &mut |visits, bytes| {

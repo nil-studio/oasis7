@@ -4,17 +4,15 @@ import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {Miniflare, convertV4MiniflareOptions} from 'miniflare';
-import {fixture, root, gateway, issuer, token} from './fixtures/account-sites.mjs';
+import {site, migrate, kek, root, gateway, issuer, token} from './fixtures/account-sites.mjs';
 import {sealOperation, openDirectory, signDirectory} from '../platform/environment_rpc.mjs';
 
 const now = () => Math.floor(Date.now() / 1000);
 const replyDomain = 'oasis7.accounts.operation.result.v1';
-const kek = '76'.repeat(32);
 const material = 'synthetic-private-credential';
 const op = n => 'gw-' + n.toString(16).padStart(32,'0');
 const lookup = n => ({kind:'receipt', operation_id:op(n)});
 const exportDirectory = {kind:'export'};
-const adminPath = '/accounts/admin';
 
 // Only this fixture has a test RPC ingress. Neither site exposes private paths.
 const caller = `
@@ -25,43 +23,6 @@ export default {
     return result ? new Response(result) : new Response('', {status:503});
   }
 };`;
-
-function site(id, secret, jwk) {
-  const entry = fixture({id,service_id:'service-'+id,lifecycle_version:1},secret,'Original '+id,now()+1800);
-  entry.reader.subjects = ['writer','reader','auditor'];
-  entry.reader.maintainers = ['writer'];
-  entry.reader.exporters = ['auditor'];
-  entry.policy.admin = {
-    access_issuer:issuer, access_audience:'legacy', credential_kek_secret:'ACCOUNT_SERVICE_KEK',
-    principals:[{subject:'legacy-user',role:'admin'}],
-    public_jwks:[{kty:'EC',kid:'key',alg:'ES256',crv:'P-256',x:jwk.x,y:jwk.y}],
-  };
-  entry.extraBindings = {ACCOUNT_SERVICE_KEK:kek};
-  return entry;
-}
-
-async function migrate(mf, entry, jwt) {
-  const worker = await mf.getWorker(entry.id);
-  const url = entry.origin+adminPath;
-  const headers = {'Cf-Access-Jwt-Assertion':jwt};
-  const list = await worker.fetch(entry.origin+'/accounts/mcp',{
-    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}}),
-  });
-  assert.equal(list.status,200);
-  const html = await (await worker.fetch(url,{headers})).text();
-  const csrf = html.match(/name="csrf_token" value="([0-9a-f]{64})"/)?.[1];
-  assert.ok(csrf);
-  // Use routed HTTP dispatch for Origin-bearing browser requests. The getWorker()
-  // RPC proxy has its own Origin policy before the Worker is reached.
-  const result = await mf.dispatchFetch(url,{method:'POST',headers:{
-    ...headers,Origin:entry.origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json',
-  },body:JSON.stringify({action:'migrate',csrf_token:csrf,operation_id:'bootstrap',expected_generation:1})});
-  assert.equal(result.status,200);
-  assert.equal((await result.json()).status,'committed');
-  const direct = await worker.fetch(entry.origin+'/_private/account-operation',{method:'POST',body:'test'});
-  assert.equal(direct.status,404);
-}
 
 test('private site authority authenticates and commits changes without leaking cross-site data',
   {timeout:110000}, async t => {

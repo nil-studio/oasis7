@@ -56,6 +56,20 @@ impl Change {
         self.action
     }
 
+    pub(super) fn matches_receipt(
+        &self,
+        receipt: &crate::account_service::dynamic::AuditReceipt,
+    ) -> bool {
+        let field = match self.action {
+            AuditAction::UpsertGrant | AuditAction::SetGrantEnabled => "grant_ref",
+            _ => "account_ref",
+        };
+        self.operation_id == receipt.operation_id
+            && self.action == receipt.action
+            && self.expected_generation == receipt.from_generation
+            && self.arguments.get(field) == Some(&receipt.target_ref)
+    }
+
     fn validate(&self, environment: &str) -> Result<()> {
         if self.environment != environment
             || self.expected_generation == 0
@@ -105,7 +119,7 @@ pub(in crate::account_service) fn valid_operation(value: &str) -> bool {
 
 /// Closed sets on both sides of RPC. New credentials are sealed only on the target.
 /// Existing site bootstrap and migration remain distinct operator actions.
-fn action_fields(action: AuditAction) -> Result<&'static [&'static str]> {
+pub(super) fn action_fields(action: AuditAction) -> Result<&'static [&'static str]> {
     use AuditAction::*;
     match action {
         CreateAccount => Ok(&[
@@ -132,7 +146,12 @@ fn action_fields(action: AuditAction) -> Result<&'static [&'static str]> {
 
 // Keep the existing bounded actor field. Separate legacy email:/sub: identifiers
 // and keep ownership stable across disable/restore on the same site and service.
-fn actor(issuer: &str, subject: &str, environment: &str, service: &str) -> Result<String> {
+pub(super) fn actor(
+    issuer: &str,
+    subject: &str,
+    environment: &str,
+    service: &str,
+) -> Result<String> {
     let identity = serde_json::to_vec(&(
         "account-gateway-actor-v1",
         issuer,

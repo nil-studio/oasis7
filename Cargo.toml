@@ -16,6 +16,7 @@ members = [
     "crates/oasis7_runtime_kernel",
     "crates/oasis7_runtime_paged_plan",
     "crates/oasis7_runtime_paged_domain_steps",
+    "crates/oasis7_provider_decision",
     "crates/oasis7_runtime_host",
     "crates/oasis7_runtime_world_host",
     "crates/oasis7_world_state",

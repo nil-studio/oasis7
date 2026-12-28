@@ -247,7 +247,7 @@ fn render_banner(html: &mut String, banner: &AdminBanner, zh: bool) {
     }
 }
 
-fn render_grants_section(html: &mut String, grants: &[NonSecretGrantEntry], zh: bool) {
+pub(super) fn render_grants_section(html: &mut String, grants: &[NonSecretGrantEntry], zh: bool) {
     html.push_str("<section><h2>");
     html.push_str(tr(
         zh,

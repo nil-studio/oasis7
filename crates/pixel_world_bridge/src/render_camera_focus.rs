@@ -15,6 +15,11 @@ pub(super) fn selection_focus_position(
             .iter()
             .find(|location| location.id == focus_target.id)
             .map(|location| location.pos.clone()),
+        "industry_aggregate" => render_state
+            .industry_aggregates
+            .iter()
+            .find(|aggregate| aggregate.id == focus_target.id)
+            .map(|aggregate| aggregate.pos.clone()),
         "world_event" => render_state
             .world_events
             .iter()
@@ -30,7 +35,7 @@ pub(super) fn selection_focus_position(
             .iter()
             .find(|b| b.id == focus_target.id)
             .map(|b| b.pos.clone()),
-        "module_visual" => render_state
+        "module_visual" | "factory" => render_state
             .module_visual_entities
             .iter()
             .find(|entity| entity.id == focus_target.id)
@@ -107,5 +112,54 @@ mod tests {
             "focused target must stay centered at supported zoom"
         );
         assert!((runtime.camera.pan_x_px + 1269.76).abs() < 1e-6);
+    }
+
+    #[test]
+    fn selection_focus_position_resolves_factory_alias_and_industry_aggregate() {
+        let mut state = crate::lib_tests::sample_render_state_for_camera("module_visual");
+        state.module_visual_entities.push(ModuleVisualEntity {
+            id: "fac-1".into(),
+            factory_kind: None,
+            module_id: "mod-1".into(),
+            kind: "factory".into(),
+            label: Some("Refinery".into()),
+            pos: Position {
+                x_cm: 420_000.0,
+                y_cm: 510_000.0,
+                z_cm: 0.0,
+            },
+        });
+        state
+            .industry_aggregates
+            .push(crate::spatial_display::SpatialVisual {
+                id: "agg-north".into(),
+                label: "North Belt".into(),
+                pos: Position {
+                    x_cm: 880_000.0,
+                    y_cm: 330_000.0,
+                    z_cm: 0.0,
+                },
+                historical: false,
+                member_count: Some("12".into()),
+            });
+        let fac_pos = selection_focus_position(
+            &state,
+            &FocusTarget {
+                kind: "factory".into(),
+                id: "fac-1".into(),
+            },
+        )
+        .expect("factory focus target must resolve against module_visual_entities");
+        assert!((fac_pos.x_cm - 420_000.0).abs() < 1e-6);
+
+        let agg_pos = selection_focus_position(
+            &state,
+            &FocusTarget {
+                kind: "industry_aggregate".into(),
+                id: "agg-north".into(),
+            },
+        )
+        .expect("industry_aggregate focus target must resolve against industry_aggregates");
+        assert!((agg_pos.x_cm - 880_000.0).abs() < 1e-6);
     }
 }

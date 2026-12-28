@@ -58,7 +58,6 @@ fi
 cmd=(
   "$BRIDGE_BIN"
   --bind "$BRIDGE_BIND"
-  --provider-cli-bin "$CLI_WRAPPER"
   --provider-agent "$BRIDGE_AGENT_ID"
   --provider-thinking "$BRIDGE_THINKING"
   --gateway-health-url "$LLM_HEALTH_URL"
@@ -70,4 +69,5 @@ else
   cmd+=(--auth-token "$OASIS7_PROVIDER_BRIDGE_AUTH_TOKEN")
 fi
 
+export OASIS7_PROVIDER_CLI_BIN="$CLI_WRAPPER"
 exec "${cmd[@]}"

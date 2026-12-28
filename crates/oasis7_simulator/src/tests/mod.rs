@@ -46,6 +46,36 @@ fn seed_owner_resource(
         .expect("rebuild kernel from seeded snapshot");
 }
 
+fn register_hub_seller_buyer(kernel: &mut WorldKernel) {
+    kernel.submit_action(Action::RegisterLocation {
+        location_id: "hub".to_string(),
+        name: "hub".to_string(),
+        pos: pos(0, 0),
+        profile: LocationProfile::default(),
+    });
+    kernel.submit_action(Action::RegisterAgent {
+        agent_id: "seller".to_string(),
+        location_id: "hub".to_string(),
+    });
+    kernel.submit_action(Action::RegisterAgent {
+        agent_id: "buyer".to_string(),
+        location_id: "hub".to_string(),
+    });
+}
+
+fn register_base_and_agent(kernel: &mut WorldKernel) {
+    kernel.submit_action(Action::RegisterLocation {
+        location_id: "loc-1".to_string(),
+        name: "base".to_string(),
+        pos: pos(0, 0),
+        profile: LocationProfile::default(),
+    });
+    kernel.submit_action(Action::RegisterAgent {
+        agent_id: "agent-1".to_string(),
+        location_id: "loc-1".to_string(),
+    });
+}
+
 mod asteroid_fragment;
 mod basics;
 mod boundary_extremes;

@@ -42,6 +42,26 @@ impl CanonicalCborAllocator for Meter {
     fn use_static_struct_keys(&self) -> bool {
         self.borrowed
     }
+    fn charge_artifact<C: FnMut() -> bool>(
+        &self,
+        run: CanonicalCborArtifactRun<'_, C>,
+    ) -> Result<(), Error> {
+        if !self.borrowed {
+            return run.replay_default(self);
+        }
+        let elements = run.element_count();
+        let mut calls = 0;
+        run.replay(
+            &mut calls,
+            |n, r| {
+                *n += 1;
+                self.charge_run(r)
+            },
+            |_, bytes| self.reserve_frame(bytes),
+        )?;
+        assert_eq!(calls, elements * 2);
+        Ok(())
+    }
     fn charge_run<C: FnMut() -> bool>(
         &self,
         run: CanonicalCborWorkRun<'_, C>,
@@ -309,4 +329,40 @@ fn skipped_work_run_is_rejected() {
         Err(Error::Invalid("incomplete work run"))
     ));
     assert!(ctx.is_poisoned());
+}
+
+#[test]
+fn skipped_artifact_replay_is_rejected_before_publishing_widths() {
+    struct Skip(RefCell<ArtifactWidthScratch>);
+    impl CanonicalCborAllocator for Skip {
+        type Charge = ();
+        fn reserve(&self, _: usize) -> Result<(), Error> {
+            Ok(())
+        }
+        fn with_width_scratch<T>(
+            &self,
+            f: impl FnOnce(Option<&mut ArtifactWidthScratch>) -> T,
+        ) -> T {
+            f(Some(&mut self.0.borrow_mut()))
+        }
+        fn charge_artifact<C: FnMut() -> bool>(
+            &self,
+            run: CanonicalCborArtifactRun<'_, C>,
+        ) -> Result<(), Error> {
+            assert_eq!(run.element_count(), 2);
+            Ok(())
+        }
+    }
+    let meter = Skip(RefCell::new(ArtifactWidthScratch::EMPTY));
+    let req = request(&[23, 24]);
+    for _ in 0..2 {
+        let mut ctx =
+            CanonicalCborStreamContextV1::new(&meter, work(100_000, 100_000, 64), || false);
+        assert!(matches!(
+            measure_module_call_request_v1(&req, &mut ctx),
+            Err(Error::Invalid("incomplete artifact replay"))
+        ));
+        assert!(ctx.is_poisoned());
+        assert_eq!(meter.0.borrow().reuse_counts(), (0, 0));
+    }
 }

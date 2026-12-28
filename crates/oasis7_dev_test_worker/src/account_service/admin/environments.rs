@@ -53,6 +53,8 @@ struct Environment {
     status: Status,
     // Only directory scopes. Platform operation rights never imply directory access.
     members: BTreeMap<String, Role>,
+    #[serde(default)]
+    exporters: Vec<String>,
 }
 
 impl Environment {
@@ -126,6 +128,12 @@ impl Catalog {
                 || !crate::account_service::config::key(&env.service_key_sha256)
                 || !identities.insert(&env.service_key_sha256)
                 || env.members.len() > 16
+                || env.exporters.len() > env.members.len()
+                || env
+                    .exporters
+                    .iter()
+                    .any(|sub| !env.members.contains_key(sub))
+                || env.exporters.iter().collect::<BTreeSet<_>>().len() != env.exporters.len()
                 || env
                     .members
                     .keys()
@@ -294,16 +302,29 @@ impl PendingRead<'_> {
         now: u64,
         locale: DirectoryLocale,
     ) -> Result<String, &'static str> {
+        self.validate(current, current_trust, reply, now)?;
+        let read = &self.selection;
+        if snapshot.policy_generation() == 0 || !snapshot.belongs_to(&read.env.id) {
+            return Err(UNAVAILABLE);
+        }
+        Ok(view::detail(read.env, read.role, snapshot, locale))
+    }
+
+    fn validate(
+        &self,
+        current: &Catalog,
+        current_trust: &AdminTrust,
+        reply: &ReadScope,
+        now: u64,
+    ) -> Result<(), &'static str> {
         let read = &self.selection;
         if self.scope != *reply
             || now >= self.scope.expires_at_unix
             || &current.0 != read.registry
             || current_trust != &read.trust
-            || snapshot.policy_generation() == 0
-            || !snapshot.belongs_to(&read.env.id)
         {
             return Err(UNAVAILABLE);
         }
-        Ok(view::detail(read.env, read.role, snapshot, locale))
+        Ok(())
     }
 }

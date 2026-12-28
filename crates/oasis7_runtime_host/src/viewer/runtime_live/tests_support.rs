@@ -204,9 +204,10 @@ pub(super) fn connect_runtime_live_client(
     let mut writer = BufWriter::new(writer_stream);
     serde_json::to_writer(
         &mut writer,
-        &ViewerRequest::Hello {
+        &ViewerRequest::HelloV2 {
             client: "runtime-live-test".to_string(),
             version: VIEWER_PROTOCOL_VERSION,
+            capabilities: Vec::new(),
         },
     )
     .expect("write hello");

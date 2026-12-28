@@ -121,7 +121,7 @@ class AdmissionTests(unittest.TestCase):
             'STATE_RUST_CACHE_CONFIG': json.dumps({'cacheKey': key})}
         check = lambda **changes: admission.check_archive(self.archive, env | changes, self.api)
         self.assertTrue(check()['allowed'])
-        for shard in ('support', 'wasmtime', ''):
+        for shard in ('core-runtime', 'support', 'wasmtime', ''):
             self.assertFalse(check(OASIS7_FULL_SHARD=shard)['allowed'])
         self.assertFalse(check(GITHUB_JOB='candidate-full-regression')['allowed'])
         self.assertFalse(check(STATE_RUST_CACHE_CONFIG='{}')['allowed'])

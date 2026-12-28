@@ -139,7 +139,8 @@ pub(super) struct StoredAuditReceipt {
 
 /// Public non-secret audit receipt exposed in admin UI, lookups, and manifest exports.
 /// Excludes `request_digest` so no hash oracle over internal secret bindings leaves DO storage.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AuditReceipt {
     pub seq: u64,
     pub operation_id: String,
@@ -376,7 +377,8 @@ pub enum ReceiptLookup {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NonSecretGrantEntry {
     pub grant_ref: String,
     pub caller_id: String,
@@ -399,14 +401,15 @@ impl From<&Grant> for NonSecretGrantEntry {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct NonSecretManifestExport {
     pub schema_version: u32,
     pub contains_secrets: bool,
     pub recovery_backup: bool,
     pub environment: String,
     pub service_id: String,
-    pub directory_mode: &'static str,
+    pub directory_mode: String,
     pub policy_generation: u64,
     pub platform_generation: u64,
     pub expires_at_unix: u64,

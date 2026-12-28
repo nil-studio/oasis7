@@ -3,10 +3,38 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
 pub const MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION: u8 = 1;
-pub const MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX: &str = "octransferauth:v1:";
+pub const MAIN_TOKEN_SIGNING_CHAIN_ID_MAX_LEN: usize = 128;
 pub const MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX: &str = "octransferauth:v2:";
 pub const TRANSFER_TX_VERSION_V2: u8 = 2;
 pub const TRANSFER_TX_TYPE_ASSET_TRANSFER: &str = "asset_transfer";
+
+pub fn validate_signing_chain_id(raw: Option<&str>) -> Result<&str, &'static str> {
+    let Some(raw) = raw else {
+        return Err("main token signing chain_id is required");
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("main token signing chain_id cannot be empty");
+    }
+    if trimmed != raw {
+        return Err("main token signing chain_id cannot contain leading or trailing whitespace");
+    }
+    if trimmed.len() > MAIN_TOKEN_SIGNING_CHAIN_ID_MAX_LEN {
+        return Err("main token signing chain_id exceeds maximum length (128 bytes)");
+    }
+    if trimmed.eq_ignore_ascii_case("unbound") {
+        return Err("main token signing chain_id cannot be 'unbound'");
+    }
+    if !trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+    {
+        return Err(
+            "main token signing chain_id contains invalid characters (allowed: [A-Za-z0-9._:-])",
+        );
+    }
+    Ok(trimmed)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MainTokenTransfer {
@@ -72,6 +100,21 @@ impl MainTokenTransfer {
         }
     }
 
+    pub fn new_for_chain(
+        chain_id: impl Into<String>,
+        from_account_id: impl Into<String>,
+        to_account_id: impl Into<String>,
+        amount: MainTokenWireAmount,
+        nonce: u64,
+    ) -> Self {
+        Self::new(from_account_id, to_account_id, amount, nonce).with_chain_id(chain_id)
+    }
+
+    pub fn with_chain_id(mut self, chain_id: impl Into<String>) -> Self {
+        self.chain_id = Some(chain_id.into());
+        self
+    }
+
     pub fn signature_prefix(&self) -> &'static str {
         MainTokenTransferSigningData::from(self).signature_prefix()
     }
@@ -94,6 +137,10 @@ pub struct MainTokenActionParticipantSignature {
 pub struct MainTokenActionAuthProof {
     pub scheme: MainTokenActionAuthScheme,
     pub account_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub controller_nonce: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,7 +216,7 @@ pub(super) struct MainTokenTransferSigningData<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     memo: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    chain_id: Option<&'a str>,
+    pub(super) chain_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     network_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -257,21 +304,7 @@ impl<'a> MainTokenTransferSigningData<'a> {
     }
 
     pub(super) fn signature_prefix(&self) -> &'static str {
-        if self.uses_v2_context() {
-            MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX
-        } else {
-            MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX
-        }
-    }
-
-    fn uses_v2_context(&self) -> bool {
-        self.chain_id.is_some()
-            || self.network_id.is_some()
-            || self.tx_version.is_some()
-            || self.tx_type.is_some()
-            || self.valid_until_unix_ms.is_some()
-            || self.asset_id.is_some_and(|value| value != "main_token")
-            || self.memo.is_some()
+        MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX
     }
 }
 
@@ -288,6 +321,8 @@ pub(super) fn build_transfer_signing_payload_borrowed(
     account_id: &str,
     signer_public_key_hex: &str,
 ) -> Result<Vec<u8>, ClientSigningError> {
+    validate_signing_chain_id(transfer.chain_id)
+        .map_err(|msg| ClientSigningError::InvalidRequest(msg.to_string()))?;
     let account_id = normalize_required(account_id, "main token auth account_id")?;
     let public_key = normalize_public_key(signer_public_key_hex)?;
     let envelope = transfer_signing_envelope(transfer, account_id.as_str(), public_key.as_str());
@@ -371,6 +406,8 @@ pub(super) fn sign_transfer_borrowed(
             "main token auth signer public key does not match private key: expected={expected_public_key} actual={public_key}"
         )));
     }
+    let chain_id = validate_signing_chain_id(transfer.chain_id)
+        .map_err(|msg| ClientSigningError::InvalidRequest(msg.to_string()))?;
     let payload = build_transfer_signing_payload_borrowed(
         transfer,
         account_id.as_str(),
@@ -380,6 +417,8 @@ pub(super) fn sign_transfer_borrowed(
     Ok(MainTokenActionAuthProof {
         scheme: MainTokenActionAuthScheme::Ed25519,
         account_id,
+        chain_id: Some(chain_id.to_string()),
+        controller_nonce: None,
         public_key: Some(public_key),
         signature: Some(format!(
             "{}{}",
@@ -474,6 +513,24 @@ where
             "main token transfer verification requires ed25519 proof".into(),
         )
         .into());
+    }
+    if proof.controller_nonce.is_some() {
+        return Err(ClientSigningError::InvalidRequest(
+            "main token transfer proof cannot carry controller_nonce".into(),
+        )
+        .into());
+    }
+    let transfer_chain_id = validate_signing_chain_id(transfer.chain_id)
+        .map_err(|msg| ClientSigningError::InvalidRequest(msg.to_string()))?;
+    if let Some(proof_chain_id) = proof.chain_id.as_deref() {
+        let proof_chain_id = validate_signing_chain_id(Some(proof_chain_id))
+            .map_err(|msg| ClientSigningError::InvalidRequest(msg.to_string()))?;
+        if proof_chain_id != transfer_chain_id {
+            return Err(ClientSigningError::InvalidRequest(
+                "main token transfer proof chain_id does not match transfer chain_id".into(),
+            )
+            .into());
+        }
     }
     let account_id = normalize_required(proof.account_id.as_str(), "main token auth account_id")?;
     let public_key = normalize_public_key(proof.public_key.as_deref().ok_or_else(|| {

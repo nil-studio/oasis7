@@ -50,13 +50,16 @@ export async function openOperation(secret, wire) {
     await operationKey(secret, 'decrypt'), data.subarray(12));
   return new TextDecoder('utf-8', {fatal:true}).decode(body);
 }
-export async function readDirectory(env, binding, wire) {
+export async function readDirectory(env, binding, wire, operation = false) {
   let timer;
   try {
     const deadline = new Promise((_, reject) => {
       timer = setTimeout(() => reject(Error('unavailable')), 5000);
     });
-    const reply = await Promise.race([env[binding].readDirectory(wire), deadline]);
+    const service = env[binding];
+    const reply = await Promise.race([
+      operation ? service.runOperation(wire) : service.readDirectory(wire), deadline,
+    ]);
     if (typeof reply !== 'string' || reply.length > 131072) throw Error('unavailable');
     return reply;
   } finally { clearTimeout(timer); }

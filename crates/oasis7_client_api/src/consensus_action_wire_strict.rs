@@ -52,6 +52,8 @@ fn main_token(
     let [
         scheme,
         account_id,
+        chain_id,
+        controller_nonce,
         public_key,
         signature,
         threshold,
@@ -61,6 +63,8 @@ fn main_token(
         [
             "scheme",
             "account_id",
+            "chain_id",
+            "controller_nonce",
             "public_key",
             "signature",
             "threshold",
@@ -83,6 +87,8 @@ fn main_token(
     Ok(MainTokenActionAuthProof {
         scheme,
         account_id: required(frame, account_id, depth + 1)?,
+        chain_id: optional(frame, chain_id, depth + 1)?,
+        controller_nonce: optional(frame, controller_nonce, depth + 1)?,
         public_key: optional(frame, public_key, depth + 1)?,
         signature: optional(frame, signature, depth + 1)?,
         threshold: optional(frame, threshold, depth + 1)?,

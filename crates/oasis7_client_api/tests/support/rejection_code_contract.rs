@@ -107,10 +107,76 @@ fn rejected_outcome_rejection_code_wire_compatibility_and_anti_oracle_allowlist(
         ),
         ("lease_not_found", "task_fenced"),
         (
+            "ResourceBalanceInvalid { reason: \"agent_delegation:action_unsupported\" }",
+            "grant_required",
+        ),
+        (
+            "ResourceBalanceInvalid { reason: \"agent_delegation:quote_units_mismatch\" }",
+            "grant_required",
+        ),
+        (
+            "ResourceBalanceInvalid { reason: \"agent_delegation:owner_source_unavailable\" }",
+            "grant_required",
+        ),
+        (
+            "colocated direct handoff denied: source ledger outside requester owner scope",
+            "asset_source_unauthorized",
+        ),
+        (
+            "colocated direct handoff denied: target ledger outside requester owner scope",
+            "asset_source_unauthorized",
+        ),
+        (
+            "maker `agent-a` lacks authority on site `site-private`",
+            "asset_source_unauthorized",
+        ),
+        (
+            "agent `agent-a` lacks write authority on ledger Site(\"site-private\")",
+            "asset_source_unauthorized",
+        ),
+        (
+            "pioneer_lease_escrow_requires_starter_factory_built",
+            "asset_source_unauthorized",
+        ),
+        (
+            "cross-location material transfer cannot use zero-distance direct handoff",
+            "route_unavailable",
+        ),
+        (
+            "colocated direct handoff denied: source spatial authority inactive or unready",
+            "route_unavailable",
+        ),
+        (
+            "colocated direct handoff denied: target spatial authority inactive or unready",
+            "route_unavailable",
+        ),
+        (
+            "site `site-a` spatial authority inactive: location_anchor_inactive",
+            "route_unavailable",
+        ),
+        (
+            "site `site-a` has no active spatial authority configured",
+            "route_unavailable",
+        ),
+        (
+            "agent `agent-a` is not co-located at `loc-depot`",
+            "route_unavailable",
+        ),
+        (
+            "target material ledger stack_limit exceeded",
+            "capacity_exceeded",
+        ),
+        (
+            "site `depot-0` active escrow beacon cap reached (4/4)",
+            "capacity_exceeded",
+        ),
+        (
             "FactoryNotFound { factory_id: \"alice-private-factory\" }",
             "action_rejected",
         ),
     ] {
-        assert_eq!(classify_intent_rejection_code(Some(raw)), Some(expected));
+        let code = classify_intent_rejection_code(Some(raw));
+        assert_eq!(code, Some(expected), "raw diagnostic: {raw}");
+        assert!(INTENT_REJECTION_CODE_ALLOWLIST.contains(&code.unwrap()));
     }
 }

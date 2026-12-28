@@ -1,13 +1,13 @@
 //! Original Runtime persistent controls; no Runtime/World activation authority.
 use crate::{
     incremental_field_member::*,
-    incremental_field_presence::{
-        PresenceRecordLimitsV1, PresenceRecordWriteContext, write_field_metadata_v1,
-    },
     incremental_inventory_value_read::InventoryValueReader,
     incremental_projection::{FieldDescriptor, FieldDestination, FieldOwner, FieldShape},
     incremental_record_value_read::{
         RecordReadLabelsV1, RecordReadProfileV1, RecordValueV1, read_record_value_v1,
+    },
+    incremental_sparse_table::{
+        SparseTableLabelsV1, SparseTableSchemaV1, emit_genesis_required_value_v1,
     },
     incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1},
 };
@@ -94,6 +94,35 @@ impl RuntimeControlFieldV1 {
         }
     }
 }
+
+impl SparseTableSchemaV1 for RuntimeControlFieldV1 {
+    fn field_name(self) -> &'static str {
+        self.name()
+    }
+    fn field_owner(self) -> FieldOwner {
+        FieldOwner::Runtime
+    }
+    fn field_shape(self) -> FieldShape {
+        FieldShape::Value
+    }
+    fn namespace(self) -> StateNamespaceV1 {
+        self.namespace()
+    }
+    fn labels(self) -> SparseTableLabelsV1 {
+        SparseTableLabelsV1 {
+            registration: "Runtime control profile",
+            records_limit: "Runtime control GEN records",
+            count_overflow: "Runtime control profile",
+            missing_metadata: "Runtime control profile",
+            overlay_pool: "Runtime control profile",
+            writer_key: "Runtime control profile",
+        }
+    }
+    fn descriptor(self) -> Result<FieldDescriptor, ValueTreeError> {
+        Ok(self.descriptor())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RuntimeControlValueRefV1<'a> {
     Absent,
@@ -145,44 +174,7 @@ pub fn prepare_runtime_controls_genesis_v1<
     for field in RuntimeControlFieldV1::ALL {
         let value = source.value(field);
         field.validate(value)?;
-        for metadata in [true, false] {
-            if (ctx.cancelled)() {
-                return Err(ValueTreeError::Cancelled.into());
-            }
-            *records_remaining =
-                records_remaining
-                    .checked_sub(1)
-                    .ok_or(ValueTreeError::ResourceLimited(
-                        "Runtime control GEN records",
-                    ))?;
-            let (key, id) = if metadata {
-                let row = write_field_metadata_v1(
-                    field.descriptor(),
-                    &mut PresenceRecordWriteContext {
-                        sink: &mut *ctx.sink,
-                        memory: ctx.memory,
-                        io: &mut *ctx.io,
-                        key_work: &mut *ctx.key_work,
-                        limits: PresenceRecordLimitsV1 {
-                            semantic_bytes: ctx.limits.semantic_bytes,
-                            record_bytes: ctx.limits.record_bytes,
-                        },
-                        cancelled: &mut ctx.cancelled,
-                    },
-                )?;
-                (row.field_key, row.value_root)
-            } else {
-                let row = write_member_record_v1(
-                    field.descriptor(),
-                    WorldFieldRecordKindV1::Entry,
-                    &(),
-                    value.payload(),
-                    ctx,
-                )?;
-                (row.field_key, row.value_root)
-            };
-            crate::incremental_field_write::emit(key, id, ctx, sink)?;
-        }
+        emit_genesis_required_value_v1(field, value.payload(), ctx, records_remaining, sink)?;
     }
     if (ctx.cancelled)() {
         return Err(ValueTreeError::Cancelled.into());

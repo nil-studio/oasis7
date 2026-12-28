@@ -31,6 +31,18 @@ export function createPixelWorldFocusController({
     });
   }
 
+  function closeOpenHotspotTooltip() {
+    if (typeof document === "undefined") {
+      return false;
+    }
+    const closeBtn = document.querySelector("[data-hotspot-tooltip] .pixel-world-canvas__hotspot-tooltip-close");
+    if (!(closeBtn instanceof HTMLElement)) {
+      return false;
+    }
+    closeBtn.click();
+    return true;
+  }
+
   function closeOpenMoreControls({ returnFocus = false } = {}) {
     if (typeof document === "undefined") {
       return false;
@@ -107,11 +119,14 @@ export function createPixelWorldFocusController({
   }
 
   function handleKeyDown(event) {
-    if (event.key !== "Escape" || !focusMode() || event.isComposing || event.keyCode === 229) {
+    if (event.defaultPrevented || event.key !== "Escape" || !focusMode() || event.isComposing || event.keyCode === 229) {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
+    if (closeOpenHotspotTooltip()) {
+      return;
+    }
     if (closeOpenMoreControls({ returnFocus: true })) {
       return;
     }
