@@ -70,13 +70,31 @@ pub(super) fn summary(html: &mut String, env: &Environment, role: Role, zh: bool
 
 impl Index<'_> {
     pub(in crate::account_service) fn render(&self, locale: DirectoryLocale) -> String {
+        self.render_gateway(locale, None)
+    }
+    pub(super) fn render_gateway(
+        &self,
+        locale: DirectoryLocale,
+        registry: Option<&super::lifecycle::Registry>,
+    ) -> String {
         let zh = matches!(locale, DirectoryLocale::Chinese);
         let mut html = start(zh);
-        if self.entries.is_empty() {
+        let operator = registry.is_some_and(|r| r.scopes(&self.actor, self.now).is_ok());
+        if operator {
+            html.push_str(r#"<nav><a href="/accounts/admin/environments">"#);
             html.push_str(if zh {
-                "<p>暂无可访问的环境。</p>"
+                "环境管理"
             } else {
-                "<p>No accessible environments.</p>"
+                "Manage environments"
+            });
+            html.push_str("</a></nav>");
+        }
+        if self.entries.is_empty() {
+            html.push_str(match (operator, zh) {
+                (true, true) => "<p>暂无可访问的账号目录。</p>",
+                (true, false) => "<p>No accessible account directories.</p>",
+                (false, true) => "<p>暂无可访问的环境。</p>",
+                (false, false) => "<p>No accessible environments.</p>",
             });
         } else {
             html.push_str(if zh {

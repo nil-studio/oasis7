@@ -108,9 +108,19 @@ node node_modules/wrangler/bin/wrangler.js versions deploy CREATED_VERSION_ID@10
 
 遇到 401 时重新登录。403 时核对主体和访问来源，从地址栏重新打开入口。404 可能表示无权限或目标不存在，不能靠更换地址获取授权。503 时联系运营者核对绑定、配置版本、服务期限和目标账本。不要提交令牌、Cookie 或完整响应给工单。
 
+### 平台管理员如何新增和启停环境
+
+在统一站点登录后，点“环境管理”。只有平台环境管理员能看到此链接。账号目录为空时仍可管理已授权环境。只有目录权限的管理员应联系运营者申请平台权限。平台管理员也不能为自己添加目录权限。
+
+1. **新增**。在 `/accounts/admin/environments` 选择一个标为“可新增”的环境 ID。核对身份来源，填写唯一的名称、每个调用者的调用上限和到期时间（UTC Unix 秒），点“新增环境”并核对弹窗中的 ID。系统只从已批准的空闲资源中分配站点。没有合适 ID 或容量时，请运营者准备资源。
+2. **查看结果**。点“刷新环境状态”回到 `/accounts/admin/environments/{id}/lifecycle`，核对环境 ID、操作号和版本变化。新建成功显示“已启用”，初始版本从 0 变到 1。环境目录为空。有该环境维护权的管理员可回到“账号目录”登记账号。新建环境不创建游戏身份，不签发消费令牌。
+3. **处理未决操作**。看到“准备中”“停用中”或“恢复中”时，用“核对原操作”查询同一笔回执。断线后从环境列表重新进入。不要刷新 POST、换资源或重复申请。长期未确认时，将环境 ID、操作号和提交时间交给运营者核查，原资源仍保留。停用中会阻断新的目录操作，直连消费仍可能可用。
+4. **停用**。在环境详情输入完整环境 ID，点“停用环境”并再次确认。核对“已停用”和递增的版本。目录、用量和历史保留，原消费凭据、授权和会话失效。
+5. **恢复**。输入原 ID，点“恢复管理”。确认版本再次递增，回到目录核对历史账号。原预算和期限不变。消费须另行换发凭据并重新授权，当前网关不提供此功能。已过期、额度受限或无可用日志容量时向运营者核对。
+
 ### 运营者如何准备隔离站点
 
-[网关配置样例](wrangler.gateway.example.toml) 初始无公开路由。仅在获准的独立部署使用。各 Worker 独享自己的 SQLite DO 命名空间，网关只绑定目标的 `AccountDirectory` 命名入口。沿用仓库锁定的构建工具，在本目录执行离线验证。
+[网关配置样例](wrangler.gateway.example.toml) 初始无公开路由。仅在获准的独立部署使用。各 Worker 独享自己的 SQLite DO 命名空间，仅管理目录时，网关绑定目标的 `AccountDirectory` 命名入口。沿用仓库锁定的构建工具，在本目录执行离线验证。
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
@@ -174,6 +184,21 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
 将 `expires_at_unix` 的 0 替换为真实站点策略到期秒数。网关另设 `ACCOUNT_GATEWAY_REVISION` 为与清单一致的十进制字符串。首次接入从 1 开始。每个目标都要在版本 1 成功完成一次授权读取并核对结果，再进入后续版本。
 
 主体、范围、密钥或配置内容变动必须分配更高版本，同步更新网关清单、信任配置和各目标授权配置。保持每版原始 JSON 字节不变。站点必须同时认可该主体和版本，切换中不一致时拒绝操作。撤权时优先阻断对应入口，确认新版本已落地后再恢复。回退也须使用新的更高版本，禁止删除历史。停止统一入口时撤下网关路由，保留站点、账本及防重放记录。跨站读取不写入账号账本，网关和目标会记录配置版本，目标另记短期请求号。
+
+### 启用独立网关的环境管理
+
+先在隔离部署按[双站测试](tests/account-registry.test.mjs)核对配置。使用合成身份，确保 Access 已保护整个管理域名。以下配置只用于经批准的独立资源。静态清单中的存量站点不会被自动迁移或开放启停。保留它们的原身份、目录与账本。
+
+| 位置 | 核对项 |
+|---|---|
+| 网关 | 在上述信任、清单和 CSRF 密钥之外配置 `ACCOUNT_REGISTRY_INVENTORY` 和 `ACCOUNT_REGISTRY_DIRECTORIES` 两个 JSON 字符串。清单、资源和授权使用同一递增版本 |
+| 资源 | `INVENTORY` 含 `revision`、`sources` 和 `slots`。来源指定 `id`、`service_id`、`operators`（Access 主体 ID）、`environments`（预批准的新 ID）、`max_calls` 和 `expires_at_unix`。每个资源指定独立 `binding`、`worker`、`namespace`、`origin` 与 `service_key_sha256`。可分配资源另设 `source`，指纹对应控制密钥。静态站点也要列出，不填来源，沿用目录指纹 |
+| 私有绑定 | 可分配资源例如 `ACCOUNT_ENV_ONE` 绑定目标的 `AccountDirectory`，`ACCOUNT_ENV_ONE_CONTROL` 绑定同一目标的 `AccountControl`。网关两个绑定名分别加 `_KEY` 后对应目标 `ACCOUNT_DIRECTORY_KEY` 和 `ACCOUNT_PLATFORM_KEY`，两者独立。不要给目标控制接口添加公网路由 |
+| 目录授权 | `ACCOUNT_REGISTRY_DIRECTORIES` 按每个可分配资源的目录绑定名配置 `service_key_sha256`、`members`、`exporters`。目标的 `ACCOUNT_DIRECTORY_READER` 在首次分配前使用空环境字符串，限定同一服务、网关、发行方、成员和版本 |
+| 目标 | 每个空白目标单独部署。准备空账号、空授权和空消费凭据的有限策略及独立密封密钥。用 `ACCOUNT_SITE_AUTHORITY` 限定资源、来源权限、预算、期限与凭据版本。核实旧写入实例退出和命名空间从未分配，再由受信运营者配置 `ACCOUNT_SITE_RELEASE` 和绑定发布版本、资源及实际 DO ID 的 `ACCOUNT_SITE_CONTROL`，首次申请时空白证明必须仍有效 |
+| 首次预约 | 确认登记表从未使用后，设置短期 `ACCOUNT_REGISTRY_BOOTSTRAP`。其 JSON 包含 `actor_id`（网关命名空间中 `account-gateway-v1` 的实际 DO ID）、`revision`（十进制字符串）和 `unused_until`（未来 900 秒以内的 Unix 秒）。首次预约提交后移除该证明。不能用它修复或重置旧库 |
+
+启用后用平台管理员和独立的目录维护者分别登录。按[验收手册](../../doc/testing/manual/agent-runtime-self-playtest.manual.md#account-service-multi-environment-validation)检查回执、跨站隔离和停用后的直连拒绝。发生历史缺失、配置回退或无法确定资源归属时，先隔离入口，按外部可信记录核对。禁止删除表、复用旧 ID 或重发未决操作。
 
 ## 测试与正式账号服务部署
 

@@ -21,7 +21,7 @@ function deny(status) {
 
 // A restored page may come from browser memory without an HTTP cache lookup.
 // Discard its contents before suspension and re-enter through Access on restore.
-function navigationResponse(html, response, manage) {
+function navigationResponse(html, response, manage, platform) {
   const nonce = crypto.randomUUID();
   const headers = new Headers(response.headers);
   headers.delete('Content-Length');
@@ -33,7 +33,8 @@ function navigationResponse(html, response, manage) {
   const guard = `<script nonce="${nonce}">
     addEventListener('pagehide', () => document.body.replaceChildren());
     // Re-enter via GET. A reload of a POST could replay its credentials.
-    addEventListener('pageshow', event => { if (event.persisted) location.replace(location.pathname); });
+    const resume = ${platform ? "document.querySelector('a[data-lifecycle]')?.pathname" : "null"} ?? location.pathname;
+    addEventListener('pageshow', event => { if (event.persisted) location.replace(resume); });
     const receipt = document.getElementById('receipt');
     if (receipt) {
       receipt.hidden = false;
@@ -44,7 +45,7 @@ function navigationResponse(html, response, manage) {
     }
     addEventListener('submit', event => {
       const form = event.target;
-      const refs = ['account_ref', 'grant_ref', 'caller_id']
+      const refs = ['environment', 'account_ref', 'grant_ref', 'caller_id']
         .map(name => form.elements.namedItem(name)?.value).filter(Boolean);
       if (!confirm([form.querySelector('button').textContent, ...refs].join(' · ')))
         event.preventDefault();
@@ -63,13 +64,19 @@ export default {
     // The management path still requires Access, site authority and a bound form.
     const manage = env.ACCOUNT_GATEWAY_CSRF_KEY !== undefined;
     const write = request.method === 'POST';
+    const enabled = manage && env.ACCOUNT_REGISTRY_INVENTORY !== undefined;
+    const collection = url.pathname === '/accounts/admin/environments';
+    const platform = enabled && (write
+      ? collection || /^\/accounts\/admin\/environments\/[a-z0-9-]{1,64}\/(stop|restore|reconcile)$/.test(url.pathname)
+      : request.method === 'GET' && request.body === null &&
+        (collection || /^\/accounts\/admin\/environments\/[a-z0-9-]{1,64}\/lifecycle$/.test(url.pathname)));
     const detail = /^\/accounts\/admin\/environments\/[a-z0-9-]{1,64}$/;
     const scopedRead = /^\/accounts\/admin\/environments\/[a-z0-9-]{1,64}\/(export|receipts\/gw-[0-9a-f]{32})$/;
     const read = request.method === 'GET' && request.body === null &&
       (url.pathname === '/accounts/admin' || detail.test(url.pathname) ||
         (manage && scopedRead.test(url.pathname)));
     if (url.protocol !== 'https:' || request.url !== url.origin + url.pathname ||
-        !(read || (manage && write && detail.test(url.pathname)))) {
+        !(platform || read || (manage && write && detail.test(url.pathname)))) {
       return deny(404);
     }
     try {
@@ -81,7 +88,7 @@ export default {
       const ns = env.DEV_TEST_ACCOUNTS;
       const gateway = ns.get(ns.idFromName('account-gateway-v1'));
       // Rust validates the original public origin, path, signed identity and role.
-      const prefix = manage ? '/_private/gateway/manage' : '/_private/gateway';
+      const prefix = platform ? '/_private/gateway/platform' : manage ? '/_private/gateway/manage' : '/_private/gateway';
       const response = await gateway.fetch(url.origin + prefix + url.pathname,
         {method:request.method, body:request.body, headers, redirect:'manual'});
       if ([400, 401, 403, 404].includes(response.status)) return response;
@@ -94,7 +101,7 @@ export default {
         return new Response(response.body,{headers});
       }
       if (![200, 202, 409].includes(response.status) || !type?.startsWith('text/html')) return deny(503);
-      return navigationResponse(await response.text(), response, manage);
+      return navigationResponse(await response.text(), response, manage, platform);
     } catch {
       return deny(503);
     }

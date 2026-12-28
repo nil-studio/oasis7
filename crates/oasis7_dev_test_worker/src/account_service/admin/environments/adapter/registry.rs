@@ -68,7 +68,7 @@ impl Config {
 }
 
 pub(super) struct Store {
-    state: Registry,
+    pub(super) state: Registry,
     previous: String,
     dirs: Directories,
 }

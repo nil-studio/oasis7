@@ -1,8 +1,6 @@
 mod admin_authority;
-// dark: #11149 Private consumer lifecycle model pending transactional storage.
-#[allow(dead_code)]
 pub(in crate::account_service) mod consumers;
-// dark: #11149 Read-only preflight, not part of the live ledger loader.
+// keep(dead_code): legacy snapshot inspection requires an independent checkpoint and stays outside live ledger loading.
 #[allow(dead_code)]
 pub(in crate::account_service) mod legacy;
 

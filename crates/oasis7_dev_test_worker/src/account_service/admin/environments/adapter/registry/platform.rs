@@ -1,5 +1,5 @@
-//! Platform-only HTTP adapter on the gateway actor. There is no public
-//! forwarding rule in this slice. Directory roles never select these handlers.
+//! Only the dedicated gateway forwards lifecycle forms. Directory roles
+//! never authorize these handlers.
 use super::super::{manage::csrf_key, random_id};
 use super::{
     Command, Env, Gateway, JsValue, NOT_FOUND, Outcome, Output, Principal, Receipt, Request,

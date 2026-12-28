@@ -4,7 +4,6 @@
 pub(super) mod platform;
 mod policy;
 pub(super) mod projection;
-// dark: #11149 Site proposals are persisted with account effects in a later slice.
 pub(in crate::account_service) mod site;
 pub(in crate::account_service) use policy::Policy;
 #[cfg(test)]

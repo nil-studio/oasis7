@@ -422,6 +422,13 @@ impl Book {
     /// Explicit operator action, never automatic enrollment on a data-plane call.
     /// A new batch may cover a subset of the original callers. It may not
     /// introduce a fresh metering identity or reuse any earlier bearer.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "consumer issuance is separate from gateway administration"
+        )
+    )]
     pub(in crate::account_service) fn issue(
         &self,
         site: &Site,

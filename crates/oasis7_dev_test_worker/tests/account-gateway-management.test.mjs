@@ -1,3 +1,4 @@
+import {gatewayBrowser} from './fixtures/account-browser.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {mkdtempSync, rmSync} from 'node:fs';
@@ -207,49 +208,8 @@ test('gateway forms bind one target and recover committed operations without dis
   await request(preview,403,writer,rotate);
 });
 
-// Use real Chrome form encoding and Origin/Fetch Metadata. Only Access is simulated.
-// All browser requests are confined to the disposable workerd fixture.
 async function browserCheck(mf,writer,reader,auditor,persist) {
-  const {loadPlaywright,browserExecutablePath,fullBrowserLaunchOptions} =
-    await import('../../../scripts/playwright-module-loader.mjs');
-  const {chromium}=loadPlaywright(import.meta.url);
-  const {createServer}=await import('node:https');
-  const {execFileSync}=await import('node:child_process');
-  const {readFileSync}=await import('node:fs');
-  const {buffer}=await import('node:stream/consumers');
-  const host=new URL(gateway).hostname;
-  const key=resolve(persist,'local.key'), cert=resolve(persist,'local.crt');
-  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1',
-    '-subj','/CN='+host,'-keyout',key,'-out',cert],{stdio:'ignore'});
-  let identity=writer, posts=0, browser;
-  // Playwright request interception runs before Chrome supplies Sec-Fetch-Site.
-  // Receive the final headers over loopback TLS instead of inventing that header.
-  const edge=createServer({key:readFileSync(key),cert:readFileSync(cert)},async(req,res)=>{
-    try {
-      if(req.headers.host!==host || !req.url.startsWith(index) || !['GET','POST'].includes(req.method))
-        return res.writeHead(404).end();
-      const headers={...req.headers,'cf-access-jwt-assertion':identity};
-      const write=req.method==='POST';
-      if(write) {
-        posts++;
-        if(headers.origin!==gateway || headers['sec-fetch-site']!=='same-origin')
-          return res.writeHead(412).end();
-      }
-      const response=await mf.dispatchFetch(gateway+req.url,{
-        method:req.method,headers,...(write?{body:await buffer(req)}:{}),
-      });
-      const output=Object.fromEntries(response.headers);
-      delete output['content-length'];
-      res.writeHead(response.status,output).end(await response.text());
-    } catch { res.destroy(); }
-  });
-  await new Promise((done,reject)=>edge.once('error',reject).listen(0,'127.0.0.1',done));
-  try {
-    browser=await chromium.launch({...fullBrowserLaunchOptions(browserExecutablePath()),args:[
-      '--no-proxy-server','--host-resolver-rules=MAP '+host+' 127.0.0.1:'+edge.address().port+', MAP * ~NOTFOUND',
-    ]});
-    const context=await browser.newContext({locale:'zh-CN',serviceWorkers:'block',ignoreHTTPSErrors:true});
-    context.setDefaultTimeout(12000);
+  await gatewayBrowser(mf,writer,persist,async(context,login,posts)=>{
     const page=await context.newPage(), other=await context.newPage();
     await page.goto(gateway+index);
     await page.locator('a[href="'+preview+'"]').click();
@@ -282,7 +242,7 @@ async function browserCheck(mf,writer,reader,auditor,persist) {
     const op=await registration.locator('[name=operation_id]').inputValue();
     page.once('dialog',d=>d.dismiss());
     await registration.locator('button').click();
-    assert.equal(posts,0);
+    assert.equal(posts(),0);
     await submit(page,registration,202,account);
     await page.getByText(/结果待核对/).waitFor();
     await page.getByRole('link',{name:'核对原操作回执'}).click();
@@ -298,7 +258,7 @@ async function browserCheck(mf,writer,reader,auditor,persist) {
     const confirm=rename.locator('[name=confirm_environment]');
     await confirm.fill('preview');
     await rename.locator('button').click();
-    assert.equal(posts,1);
+    assert.equal(posts(),1);
     await confirm.fill('production');
     await submit(other,rename,200,'A');
     await back(other);
@@ -311,18 +271,18 @@ async function browserCheck(mf,writer,reader,auditor,persist) {
     const revoke=await open(page,'set_grant_enabled',{grant_ref:'chrome-grant'});
     await submit(page,revoke,200,'chrome-grant');
     // A restored POST document must re-enter via GET, never repost the grant.
-    const count=posts;
+    const count=posts();
     const restored=page.waitForResponse(r=>r.url()===gateway+preview && r.request().method()==='GET');
     await page.evaluate(()=>{
       dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
       dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
     });
     assert.equal((await restored).status(),200);
-    assert.equal(posts,count);
+    assert.equal(posts(),count);
     const stale=await open(page,'update_alias',{account_ref:account,alias:'未获授权'});
-    identity=reader;
+    login(reader);
     await submit(page,stale,403,account);
-    identity=auditor;
+    login(auditor);
     await page.goto(gateway+preview);
     assert.equal(await page.locator('form').count(),0);
     const [download]=await Promise.all([page.waitForEvent('download'),page.locator('a[download]').click()]);
@@ -334,9 +294,5 @@ async function browserCheck(mf,writer,reader,auditor,persist) {
     assert.equal(manifest.environment,'preview');
     assert.equal(manifest.grants.find(g=>g.grant_ref==='chrome-grant').enabled,false);
     console.log('Chrome registration, timeout recovery, production confirmation, revoke and export passed');
-  } finally {
-    edge.close();
-    edge.closeAllConnections();
-    await browser?.close();
-  }
+  });
 }
