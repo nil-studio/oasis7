@@ -76,7 +76,12 @@ impl Binding {
     ) -> io::Result<Self> {
         let name = leaf.unwrap_or("");
         if name.len() > MAX_LEAF_BYTES
-            || leaf.is_some_and(|v| v.is_empty() || matches!(v, "LOCK" | "BINDING" | "BINDING.tmp"))
+            || leaf.is_some_and(|v| {
+                v.is_empty()
+                    || matches!(v, "." | ".." | "LOCK" | "BINDING" | "BINDING.tmp")
+                    || v.contains(['/', '\\'])
+                    || v.bytes().any(|b| b < 0x20 || b == 0x7f)
+            })
         {
             return Err(invalid());
         }
@@ -374,6 +379,20 @@ mod tests {
         binding.check().unwrap();
         assert!(!path.join("BINDING.tmp").exists());
         assert!(path.join("BINDING").is_file());
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn acquire_rejects_traversal_separators_and_control_bytes_in_leaf() {
+        let path = root();
+        let lock = coordinate(&path).unwrap();
+        for bad in [".", "..", "a/b", "a\\b", "LEASE\0", "LEASE\n", "LEASE\x7f"] {
+            assert!(
+                Binding::acquire(&path, Some(bad), &lock).is_err(),
+                "expected {bad:?} to be rejected"
+            );
+            assert!(!path.join("BINDING").exists());
+        }
         fs::remove_dir_all(path).unwrap();
     }
 }

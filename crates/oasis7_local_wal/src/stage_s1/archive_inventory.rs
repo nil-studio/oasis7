@@ -323,6 +323,13 @@ pub(super) fn archive_directory(
     }
     let path_bytes = 8 * (parent.as_os_str().len() as u64 + leaf_bytes + 1);
     charge(work, 0, path_bytes)?;
+    if directory_name
+        .as_encoded_bytes()
+        .iter()
+        .any(|&b| b == b'\\' || b < 0x20 || b == 0x7f)
+    {
+        return Err(invalid());
+    }
     let mut name = Path::new(directory_name).components();
     if !matches!((name.next(), name.next()), (Some(Component::Normal(leaf)), None) if leaf == directory_name)
     {
@@ -349,4 +356,34 @@ pub(super) fn charge(work: &mut AnchorRecoveryWork, operations: u64, bytes: u64)
     work.metadata_ops = metadata_ops;
     work.bytes = bytes;
     Ok(())
+}
+
+#[cfg(test)]
+mod archive_directory_name_tests {
+    use super::*;
+
+    #[test]
+    fn archive_directory_rejects_backslashes_and_control_characters() {
+        let dir = std::env::temp_dir().join(format!(
+            "o7-wal-arch-dir-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        for bad in ["a\\b", "wal\n", "wal\t", "wal\x7f"] {
+            let mut work = AnchorRecoveryWork {
+                frames: 1_000,
+                metadata_ops: 10_000,
+                bytes: 1_000_000,
+            };
+            assert!(
+                archive_directory(&dir, OsStr::new(bad), &mut work).is_err(),
+                "expected archive directory {bad:?} to be rejected"
+            );
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

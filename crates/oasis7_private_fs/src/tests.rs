@@ -96,3 +96,38 @@ fn private_open_modes_preserve_creation_conflict_and_existing_payload() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn sync_rejects_symlinks_and_non_regular_entries_before_open() {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::symlink;
+
+    let root = Root::new();
+    create_directory(&root.0).unwrap();
+    let target = root.0.join("target");
+    fs::write(&target, b"ok").unwrap();
+
+    let live_link = root.0.join("live_link");
+    symlink(&target, &live_link).unwrap();
+    assert!(matches!(
+        sync(&live_link),
+        Err(Error::Invalid(Invalid::SyncType))
+    ));
+
+    let dangling_link = root.0.join("dangling_link");
+    symlink(root.0.join("missing"), &dangling_link).unwrap();
+    assert!(matches!(
+        sync(&dangling_link),
+        Err(Error::Invalid(Invalid::SyncType))
+    ));
+
+    let fifo = root.0.join("pipe");
+    let c_fifo = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+    assert!(matches!(
+        sync(&fifo),
+        Err(Error::Invalid(Invalid::SyncType))
+    ));
+}
