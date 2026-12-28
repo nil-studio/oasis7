@@ -53,7 +53,7 @@ describe("viewer hosted auth gate and visual fixtures", () => {
     expect(core.state.auth.available).toBe(false);
     expect(core.state.auth.boundAgentId).toBeNull();
     expect(globalThis.fetch.mock.calls.some(([url]) => String(url).endsWith("/world/join"))).toBe(false);
-    fireEvent.click(within(dialog).getByRole("button", { name: "退出登录" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("dialog", { name: "Sign In to Play" })).toBeInTheDocument();
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
@@ -138,7 +138,13 @@ describe("viewer hosted auth gate and visual fixtures", () => {
     expect(screen.queryByRole("dialog", { name: "First iron" })).toBeNull();
     const first = within(dialog).getByRole("button", { name: "Create account without email" });
     const last = within(dialog).getByRole("button", { name: "Sign in with passkey" });
-    for (const [from, to, shiftKey] of [[last, first, false], [first, last, true]]) {
+    const localeToggle = screen.getByTestId("viewer-locale-toggle");
+    for (const [from, to, shiftKey] of [
+      [last, localeToggle, false],
+      [localeToggle, first, false],
+      [first, localeToggle, true],
+      [localeToggle, last, true],
+    ]) {
       from.focus();
       const tab = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
       from.dispatchEvent(tab);

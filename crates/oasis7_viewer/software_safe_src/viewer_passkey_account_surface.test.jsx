@@ -58,11 +58,11 @@ describe("hosted account surface", () => {
     const [locale, setLocale] = createSignal("en");
     const { container } = render(() => <PasskeyAccountSurface gateLocale={locale()} locale={locale()} />);
 
-    expect(await screen.findByRole("button", { name: "Create account without email" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Sign in with passkey" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Sign in with email" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Create account without email" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Sign in with passkey" })).toBeEnabled();
     const disclosure = container.querySelector("details");
     expect(disclosure?.querySelector("summary")?.textContent).toBe("Sign in with linked key");
-    expect(screen.getByRole("button", { name: "Sign in with email" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Lost your passkey? Recover via linked email" })).toBeVisible();
     expect(container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
 
