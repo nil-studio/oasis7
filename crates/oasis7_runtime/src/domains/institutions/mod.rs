@@ -27,6 +27,7 @@ mod organization_continuity_lifecycle;
 pub mod pilot_gate;
 pub(crate) mod staged_governance;
 pub(crate) mod staged_publication;
+pub mod storm_receipt_verifier;
 pub(crate) mod war_declaration_admission;
 mod war_declaration_quote;
 
@@ -38,5 +39,11 @@ pub use governance_membership::{
 };
 pub use pilot_gate::{
     resolve_sc32_command_target, sc32_classification_matrix, validate_governed_pilot_activation,
+};
+pub use storm_receipt_verifier::{
+    ConsumedStormClaimReceiptsLedgerV1, EFFECT_KIND_STORM_RECEIPT_VERIFY_V1,
+    KernelStormReceiptVerifier, REASON_STORM_RECEIPT_ALREADY_CONSUMED,
+    REASON_STORM_RECEIPT_INVALID, SC32_CONSUMED_STORM_CLAIM_RECEIPTS_KEY,
+    StormReceiptVerifyEffectIntentV1,
 };
 pub use war_declaration_quote::WarDeclarationQuote;
