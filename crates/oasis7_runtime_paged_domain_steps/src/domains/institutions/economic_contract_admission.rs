@@ -590,8 +590,10 @@ mod tests {
     }
 
     fn fixture_world_state() -> WorldState {
-        let mut state = WorldState::default();
-        state.time = 10;
+        let mut state = WorldState {
+            time: 10,
+            ..Default::default()
+        };
         for id in ["alice", "bob"] {
             let mut agent = AgentState::new(id, GeoPos::new(0, 0, 0));
             agent.resources.set(ResourceKind::Electricity, 500).unwrap();
