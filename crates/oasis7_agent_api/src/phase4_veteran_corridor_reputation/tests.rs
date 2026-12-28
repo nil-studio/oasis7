@@ -76,6 +76,12 @@ fn corridor_template_enforces_2_to_4_checkpoints_25pct_collateral_cap_and_4kib_e
         ],
     };
     assert_eq!(validate_corridor_template_v1(&tpl).unwrap(), (400, 100));
+    let mut overflow_tpl = tpl.clone();
+    overflow_tpl.grace_ticks_q = u64::MAX;
+    assert_eq!(
+        validate_corridor_template_v1(&overflow_tpl),
+        Err(Phase4Wave2ContractErrorV1::ArithmeticOverflow)
+    );
     tpl.checkpoints[0].unit_collateral_c = 4;
     assert!(matches!(
         validate_corridor_template_v1(&tpl),

@@ -33,6 +33,7 @@ pub struct Sc31CharterMeritSampleV1 {
     pub principal_source_owner_id: String,
     pub tenure_generation: u64,
     pub charter_authority_id: String,
+    pub charter_authority_source_owner_id: String,
     pub work_units: u64,
     pub settled_at_tick: u64,
 }
@@ -345,7 +346,8 @@ impl MeritReputationLedgerV1 {
             {
                 let po = s.principal_source_owner_id.trim();
                 let auth = s.charter_authority_id.trim();
-                if po.is_empty() || auth.is_empty() || po == auth {
+                let ao = s.charter_authority_source_owner_id.trim();
+                if po.is_empty() || auth.is_empty() || ao.is_empty() || po == ao {
                     sc31_disqualified.insert(s.charter_authority_id.as_str());
                     continue;
                 }
@@ -353,6 +355,10 @@ impl MeritReputationLedgerV1 {
                     .entry(s.principal_id.clone())
                     .or_default()
                     .insert(po.to_string());
+                owners_by_principal
+                    .entry(s.charter_authority_id.clone())
+                    .or_default()
+                    .insert(ao.to_string());
                 let e = sc31_totals
                     .entry(s.charter_authority_id.as_str())
                     .or_default();
@@ -400,41 +406,40 @@ impl MeritReputationLedgerV1 {
             }
         }
 
-        let qualified_sc31: Vec<String> = sc31_totals
-            .into_iter()
-            .filter(|(id, w)| {
-                *w >= thresh
-                    && !sc31_disqualified.contains(id)
-                    && !claimed_owners.contains(id.trim())
-            })
-            .map(|(id, _)| id.to_string())
-            .collect();
+        let mut all_independent: BTreeSet<String> = qualified_exchange.iter().cloned().collect();
 
         let mut qualified_corridor: Vec<String> = Vec::new();
         for (id, w) in cor_totals {
             if w < thresh || cor_disqualified_receivers.contains(id) {
                 continue;
             }
-            if qualified_exchange.iter().any(|x| x == id) {
+            if all_independent.contains(id) {
                 qualified_corridor.push(id.to_string());
                 continue;
             }
             let recv_owners = owners_by_principal.get(id).cloned().unwrap_or_default();
             if !recv_owners.is_empty() && recv_owners.is_disjoint(&claimed_owners) {
                 claimed_owners.extend(recv_owners);
+                all_independent.insert(id.to_string());
                 qualified_corridor.push(id.to_string());
             }
         }
 
-        let mut all_independent = BTreeSet::new();
-        for x in &qualified_exchange {
-            all_independent.insert(format!("peer:{x}"));
-        }
-        for x in &qualified_sc31 {
-            all_independent.insert(format!("sc31:{x}"));
-        }
-        for x in &qualified_corridor {
-            all_independent.insert(format!("peer:{x}"));
+        let mut qualified_sc31: Vec<String> = Vec::new();
+        for (id, w) in sc31_totals {
+            if w < thresh || sc31_disqualified.contains(id) {
+                continue;
+            }
+            if all_independent.contains(id) {
+                qualified_sc31.push(id.to_string());
+                continue;
+            }
+            let auth_owners = owners_by_principal.get(id).cloned().unwrap_or_default();
+            if !auth_owners.is_empty() && auth_owners.is_disjoint(&claimed_owners) {
+                claimed_owners.extend(auth_owners);
+                all_independent.insert(id.to_string());
+                qualified_sc31.push(id.to_string());
+            }
         }
 
         Ok(AgentAcquisitionQualificationReportV1 {

@@ -398,12 +398,20 @@ pub fn validate_corridor_template_v1(
                 max_allowed: max_c,
             });
         }
-        let cp_price = (cp.quantity_q as u128)
-            .checked_mul(cp.unit_price_data_p as u128)
+        let _close_tick = cp
+            .due_at_tick
+            .checked_add(tpl.grace_ticks_q)
             .ok_or(Phase4Wave2ContractErrorV1::ArithmeticOverflow)?;
-        let cp_coll = (cp.quantity_q as u128)
-            .checked_mul(cp.unit_collateral_c as u128)
-            .ok_or(Phase4Wave2ContractErrorV1::ArithmeticOverflow)?;
+        let cp_price = u128::from(
+            cp.quantity_q
+                .checked_mul(cp.unit_price_data_p)
+                .ok_or(Phase4Wave2ContractErrorV1::ArithmeticOverflow)?,
+        );
+        let cp_coll = u128::from(
+            cp.quantity_q
+                .checked_mul(cp.unit_collateral_c)
+                .ok_or(Phase4Wave2ContractErrorV1::ArithmeticOverflow)?,
+        );
         total_price = total_price
             .checked_add(cp_price)
             .ok_or(Phase4Wave2ContractErrorV1::ArithmeticOverflow)?;

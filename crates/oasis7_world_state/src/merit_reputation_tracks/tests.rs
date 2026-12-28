@@ -79,6 +79,7 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
             principal_source_owner_id: "own-p-a".into(),
             tenure_generation: 1,
             charter_authority_id: "region-north".into(),
+            charter_authority_source_owner_id: "own-region-north".into(),
             work_units: 180,
             settled_at_tick: 150,
         })
@@ -179,6 +180,17 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
         vec!["p-f".to_string()]
     );
     assert_eq!(rep4.total_qualified_independent_sources, 4);
+    // Completing an exchange with region-north deduplicates across exchange & SC-31 (still 4 sources, not 5).
+    ledger
+        .record_exchange_transfer_leg_v1(leg("rn1", "p-a", "region-north", "alloy", 50, 10, 192))
+        .unwrap();
+    ledger
+        .record_exchange_transfer_leg_v1(leg("rn2", "region-north", "p-a", "data", 500, 1, 193))
+        .unwrap();
+    let rep5 = ledger
+        .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
+        .unwrap();
+    assert_eq!(rep5.total_qualified_independent_sources, 4);
 }
 
 #[test]
