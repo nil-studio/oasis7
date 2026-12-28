@@ -224,11 +224,17 @@ mod tests {
             assert_eq!(checked.handoff(), &handoff);
             assert_eq!(checked.handoff().requests[0].signed_request, [1, 2, 3]);
         }
-        assert!(VerifiedNativeRecoveryPendingV1::read(&file.0, &"f".repeat(64)).is_err());
+        assert_eq!(
+            VerifiedNativeRecoveryPendingV1::read(&file.0, &"f".repeat(64)).unwrap_err(),
+            invalid("native original recovery independent root mismatch")
+        );
         let mut changed = handoff.clone();
         changed.requests[0].signed_request.push(9);
         std::fs::write(&file.0, serde_cbor::to_vec(&changed).unwrap()).unwrap();
-        assert!(VerifiedNativeRecoveryPendingV1::read(&file.0, &root).is_err());
+        assert_eq!(
+            VerifiedNativeRecoveryPendingV1::read(&file.0, &root).unwrap_err(),
+            invalid("native original recovery independent root mismatch")
+        );
     }
 
     #[cfg(unix)]
@@ -250,50 +256,57 @@ mod tests {
             assert_eq!(read.handoff(), &handoff);
             assert_eq!(read.root(), pin);
         }
-        assert!(
-            read_native_recovery_pending_from_managed_archive(root, leaf, &"a".repeat(64),)
-                .is_err()
+        assert_eq!(
+            read_native_recovery_pending_from_managed_archive(root, leaf, &"a".repeat(64))
+                .unwrap_err(),
+            invalid("native original recovery independent root mismatch")
         );
-        assert!(
-            read_native_recovery_pending_from_managed_archive(root, "../wrong", &pin,).is_err()
+        assert_eq!(
+            read_native_recovery_pending_from_managed_archive(root, "../wrong", &pin).unwrap_err(),
+            invalid("native recovery managed archive root/name")
         );
-        assert!(
+        assert_eq!(
             read_native_recovery_pending_from_managed_archive(
                 Path::new("relative-root"),
                 leaf,
                 &pin,
             )
-            .is_err()
+            .unwrap_err(),
+            invalid("native recovery managed archive root/name")
         );
 
         let linked = original.0.with_extension("linked");
         symlink(&original.0, &linked).unwrap();
-        assert!(
+        assert!(matches!(
             read_native_recovery_pending_from_managed_archive(
                 root,
                 linked.file_name().unwrap().to_str().unwrap(),
                 &pin,
-            )
-            .is_err()
-        );
+            ),
+            Err(FormalError::Io(_))
+        ));
         std::fs::remove_file(&linked).unwrap();
 
         let fifo = original.0.with_extension("fifo");
         let fifo_name = CString::new(fifo.as_os_str().as_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(fifo_name.as_ptr(), 0o600) }, 0);
         // O_NONBLOCK must reject this rather than waiting for a writer.
-        assert!(
+        assert_eq!(
             read_native_recovery_pending_from_managed_archive(
                 root,
                 fifo.file_name().unwrap().to_str().unwrap(),
                 &pin,
             )
-            .is_err()
+            .unwrap_err(),
+            invalid("native original recovery must be a regular file")
         );
         std::fs::remove_file(&fifo).unwrap();
 
         std::fs::write(&original.0, b"corrupted original").unwrap();
-        assert!(read_native_recovery_pending_from_managed_archive(root, leaf, &pin).is_err());
+        assert!(matches!(
+            read_native_recovery_pending_from_managed_archive(root, leaf, &pin),
+            Err(FormalError::Invalid(ref msg)) if !msg.is_empty()
+        ));
         std::fs::write(&original.0, serde_cbor::to_vec(&handoff).unwrap()).unwrap();
         assert_eq!(
             read_native_recovery_pending_from_managed_archive(root, leaf, &pin)
@@ -313,22 +326,34 @@ mod tests {
         let mut reversed = handoff.clone();
         reversed.requests.reverse();
         std::fs::write(&file.0, serde_cbor::to_vec(&reversed).unwrap()).unwrap();
-        assert!(VerifiedNativeRecoveryPendingV1::read(&file.0, &root).is_err());
+        assert_eq!(
+            VerifiedNativeRecoveryPendingV1::read(&file.0, &root).unwrap_err(),
+            invalid("recovery pending original identity/order/payload")
+        );
 
         let duplicated = RecoveryPendingHandoffV1 {
             schema_version: 1,
             requests: vec![request("a", &[1]), request("a", &[1])],
         };
         std::fs::write(&file.0, serde_cbor::to_vec(&duplicated).unwrap()).unwrap();
-        assert!(VerifiedNativeRecoveryPendingV1::read(&file.0, &root).is_err());
+        assert_eq!(
+            VerifiedNativeRecoveryPendingV1::read(&file.0, &root).unwrap_err(),
+            invalid("recovery pending original identity/order/payload")
+        );
         std::fs::write(&file.0, [0xff, 0]).unwrap();
-        assert!(VerifiedNativeRecoveryPendingV1::read(&file.0, &root).is_err());
+        assert!(matches!(
+            VerifiedNativeRecoveryPendingV1::read(&file.0, &root),
+            Err(FormalError::Invalid(ref msg)) if !msg.is_empty()
+        ));
         let oversized = File::create(&file.0).unwrap();
         oversized
             .set_len(NATIVE_RECOVERY_ORIGINAL_FILE_LIMIT_V1 as u64 + 1)
             .unwrap();
         drop(oversized);
-        assert!(VerifiedNativeRecoveryPendingV1::read(&file.0, &root).is_err());
+        assert_eq!(
+            VerifiedNativeRecoveryPendingV1::read(&file.0, &root).unwrap_err(),
+            invalid("native original recovery encoded byte limit")
+        );
     }
 
     #[test]
@@ -402,14 +427,15 @@ mod tests {
             let mut corrupted = completed;
             corrupted.replica_complete.signature_hex = "00".repeat(64);
             let corrupted_pin = formal_qualified_proof_digest(&corrupted).unwrap();
-            assert!(
+            assert_eq!(
                 verify_native_recovery_original_legacy_cut(
                     &corrupted,
                     &recovery,
                     &parent,
                     &corrupted_pin,
                 )
-                .is_err()
+                .unwrap_err(),
+                invalid("formal signature verification")
             );
         }
     }

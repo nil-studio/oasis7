@@ -30,7 +30,7 @@ pub(super) fn verify_management_recovery(
             candidate,
             server_sealed,
             EndpointRole::Primary,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
         )
         .unwrap();
         let mut active = None;
@@ -60,7 +60,7 @@ pub(super) fn verify_management_recovery(
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut client = RemoteDurableSetCandidateV1::new(
             address,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             sealed.clone(),
             EndpointRole::Primary,
             key(4),

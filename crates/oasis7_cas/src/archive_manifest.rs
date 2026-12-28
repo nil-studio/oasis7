@@ -489,6 +489,17 @@ mod tests {
         }
     }
 
+    fn assert_invalid_archive_manifest<T: std::fmt::Debug>(result: Result<T, WorldError>) {
+        assert!(
+            matches!(
+                result,
+                Err(WorldError::DistributedValidationFailed { ref reason })
+                    if reason == "invalid Stage S1 archive manifest"
+            ),
+            "expected invalid Stage S1 archive manifest error, got {result:?}"
+        );
+    }
+
     #[test]
     fn contiguous_index_roundtrips_and_locates_inclusive_ranges() {
         let segments = vec![
@@ -505,26 +516,26 @@ mod tests {
         assert_eq!(restored.head_end_tick(), 12);
         let mut bad_tag = bytes.clone();
         bad_tag[76] = 2;
-        assert!(ArchiveManifestV1::decode(&bad_tag, 3).is_err());
+        assert_invalid_archive_manifest(ArchiveManifestV1::decode(&bad_tag, 3));
         let mut bad_index = bytes.clone();
         bad_index[HEADER_BYTES + ENTRY_BYTES + 152] = 1;
-        assert!(ArchiveManifestV1::decode(&bad_index, 3).is_err());
+        assert_invalid_archive_manifest(ArchiveManifestV1::decode(&bad_index, 3));
         assert_eq!(
             restored.locate_tick_range(5, 10).unwrap(),
             segments.as_slice()
         );
         assert_eq!(restored.locate_tick_range(6, 9).unwrap(), &segments[1..2]);
-        assert!(restored.locate_tick_range(9, 13).is_err());
-        assert!(restored.locate_tick_range(0, 1).is_err());
-        assert!(restored.locate_tick_range(9, 8).is_err());
-        assert!(ArchiveManifestV1::decode(&bytes, 2).is_err());
+        assert_invalid_archive_manifest(restored.locate_tick_range(9, 13));
+        assert_invalid_archive_manifest(restored.locate_tick_range(0, 1));
+        assert_invalid_archive_manifest(restored.locate_tick_range(9, 8));
+        assert_invalid_archive_manifest(ArchiveManifestV1::decode(&bytes, 2));
         let mut trailing = bytes.clone();
         trailing.push(0);
-        assert!(ArchiveManifestV1::decode(&trailing, 3).is_err());
-        assert!(ArchiveManifestV1::decode(&bytes[..bytes.len() - 1], 3).is_err());
+        assert_invalid_archive_manifest(ArchiveManifestV1::decode(&trailing, 3));
+        assert_invalid_archive_manifest(ArchiveManifestV1::decode(&bytes[..bytes.len() - 1], 3));
         let mut bad_root = bytes;
         bad_root[HEADER_BYTES + ENTRY_BYTES + 16] ^= 1;
-        assert!(ArchiveManifestV1::decode(&bad_root, 3).is_err());
+        assert_invalid_archive_manifest(ArchiveManifestV1::decode(&bad_root, 3));
     }
 
     #[test]
@@ -536,10 +547,12 @@ mod tests {
             vec![segment(1, 5, 0, 1), segment(6, 9, 7, 2)],
             vec![segment(1, u64::MAX, 0, 1), segment(0, 1, 1, 2)],
         ] {
-            assert!(ArchiveManifestV1::new([9; 32], [0; 32], None, segments).is_err());
+            assert_invalid_archive_manifest(ArchiveManifestV1::new(
+                [9; 32], [0; 32], None, segments,
+            ));
         }
         let empty = ArchiveManifestV1::new([9; 32], [0; 32], None, Vec::new()).unwrap();
-        assert!(empty.locate_tick_range(1, 1).is_err());
+        assert_invalid_archive_manifest(empty.locate_tick_range(1, 1));
     }
 
     #[cfg(any(unix, windows))]

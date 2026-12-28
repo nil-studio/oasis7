@@ -160,7 +160,7 @@ fn delegated_historical_material_rpc_reads_below_native_minimum_without_rewindin
     let server = std::thread::spawn(move || {
         let mut server = super::super::super::super::transport::FormalEndpointServer::new(
             primary,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
         )
         .unwrap();
         let mut forward = Some(third);

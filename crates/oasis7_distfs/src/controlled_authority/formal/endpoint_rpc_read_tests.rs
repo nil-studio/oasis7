@@ -684,7 +684,7 @@ fn signed_read_rpcs_use_one_guard_and_still_verify_minimum_and_sealed_reads() {
     assert_ne!(wrong_minimum, second_commit.head());
     let mut forked_client = super::super::super::super::transport::RemoteFormalEndpoint::new(
         address,
-        Duration::from_secs(3),
+        RPC_TIMEOUT,
         fixture.authority.clone(),
         EndpointRole::Primary,
         key(4),

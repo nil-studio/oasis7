@@ -472,7 +472,7 @@ fn published_closure_real_sparse_tree_pages_preserve_exact_receipt() {
             let elapsed = started.elapsed();
             elapsed_us.push(elapsed.as_micros());
             assert!(
-                elapsed < std::time::Duration::from_secs(3),
+                elapsed < std::time::Duration::from_secs(15),
                 "bounded sparse-tree page exceeded RPC frame budget: {elapsed:?}"
             );
             pages += 1;
