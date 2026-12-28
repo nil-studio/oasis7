@@ -817,8 +817,8 @@ mod tests {
             *business_limit = DecimalU64(1)
         }
         assert_eq!(
-            priced_move.validate(1000).as_deref(),
-            Err("invalid typed approval intent")
+            priced_move.validate(1000),
+            Err("invalid typed approval intent".to_string())
         );
         let mut resource_action = move_only.clone();
         if let CustodyIntentV1::TestSession { actions, .. } = &mut resource_action.intent {
@@ -829,8 +829,8 @@ mod tests {
             }]
         }
         assert_eq!(
-            resource_action.validate(1000).as_deref(),
-            Err("invalid typed approval intent")
+            resource_action.validate(1000),
+            Err("invalid typed approval intent".to_string())
         );
         let original = request.intent_digest().unwrap();
         let value = serde_json::to_value(&request).unwrap();
