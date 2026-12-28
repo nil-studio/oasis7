@@ -77,6 +77,41 @@ pub(crate) fn work() -> JsonWriteWorkV1 {
         max_pending_node_bytes: 2 << 20,
     }
 }
+pub(crate) fn artifact_pages<'a, R>(
+    root: &'a oasis7_formal_protocol::incremental_state::StateRootV1,
+    state: &'a oasis7_distfs_incremental::incremental_page_store::StatePageSession<'a>,
+    reader: &'a R,
+    memory: &'a MemoryBudget,
+    io: &'a mut ValueIoBudget,
+    keys: &'a mut SemanticKeyBudget,
+) -> WorldFieldReadContextV1<
+    'a,
+    oasis7_distfs_incremental::incremental_page_store::StatePageSession<'a>,
+    R,
+    impl FnMut() -> Option<ValueTreeError> + 'a,
+    fn() -> bool,
+> {
+    WorldFieldReadContextV1 {
+        root,
+        state,
+        values: ValueReadContext {
+            source: reader,
+            memory,
+            class: MemoryClass::Ordinary,
+            io,
+        },
+        key_work: keys,
+        semantic_bytes: 4096,
+        record_bytes: 8192,
+        take_state_error: || {
+            state
+                .take_read_error()
+                .map(|error| ValueTreeError::Io(std::io::Error::other(error)))
+        },
+        cancelled: || false,
+    }
+}
+
 pub(crate) fn write_proof(
     source: &Value,
     roots: [u8; 32],

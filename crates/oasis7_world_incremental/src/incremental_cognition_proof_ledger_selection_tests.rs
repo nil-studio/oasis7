@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     incremental_cognition_proof_binding::test_support::signed_results,
     incremental_cognition_proof_ledger_genesis::tests::{
-        Directory, logical, native_source, physical, work, write_proof,
+        Directory, artifact_pages, logical, native_source, physical, work, write_proof,
     },
     incremental_semantic_key::SemanticKeyBudget,
 };
@@ -66,25 +66,14 @@ fn actual_signed_proof_ledger_selects_the_unique_current_original_and_cold_field
             let mut keys = SemanticKeyBudget {
                 bytes_remaining: 4 << 20,
             };
-            let mut pages = WorldFieldReadContextV1 {
-                root: setup.roots.state_root(StateNamespaceV1::Artifacts),
-                state: &state,
-                values: ValueReadContext {
-                    source: &reader,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut io,
-                },
-                key_work: &mut keys,
-                semantic_bytes: 4096,
-                record_bytes: 8192,
-                take_state_error: || {
-                    state
-                        .take_read_error()
-                        .map(|error| ValueTreeError::Io(std::io::Error::other(error)))
-                },
-                cancelled: || false,
-            };
+            let mut pages = artifact_pages(
+                setup.roots.state_root(StateNamespaceV1::Artifacts),
+                &state,
+                &reader,
+                &memory,
+                &mut io,
+                &mut keys,
+            );
             let request = CognitionProofLedgerSelectionV1 {
                 head: formal.head,
                 candidate: formal.candidate,

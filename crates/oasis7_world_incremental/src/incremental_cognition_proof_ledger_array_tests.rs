@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     incremental_cognition_proof_binding::test_support::signed_results,
     incremental_cognition_proof_ledger_genesis::tests::{
-        Directory, logical, native_source, physical, work, write_proof,
+        Directory, artifact_pages, logical, native_source, physical, work, write_proof,
     },
     incremental_cognition_proof_ledger_selection::{
         CognitionProofLedgerSelectionV1, qualify_current_cognition_proof_ledger_v1,
@@ -20,7 +20,6 @@ use oasis7_formal_protocol::{
     },
     incremental_material::FactBudget,
     incremental_state::StateNamespaceV1,
-    incremental_value::ValueReadContext,
 };
 use oasis7_proto::memory_budget::MemoryBudget;
 use serde_json::json;
@@ -127,25 +126,14 @@ fn assert_signed_native_evidence_arrays_wire_case(wire: Wire) {
             let mut keys = SemanticKeyBudget {
                 bytes_remaining: 32 << 20,
             };
-            let mut pages = WorldFieldReadContextV1 {
-                root: setup.roots.state_root(StateNamespaceV1::Artifacts),
-                state: &state,
-                values: ValueReadContext {
-                    source: &reader,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut io,
-                },
-                key_work: &mut keys,
-                semantic_bytes: 4096,
-                record_bytes: 8192,
-                take_state_error: || {
-                    state
-                        .take_read_error()
-                        .map(|error| ValueTreeError::Io(std::io::Error::other(error)))
-                },
-                cancelled: || false,
-            };
+            let mut pages = artifact_pages(
+                setup.roots.state_root(StateNamespaceV1::Artifacts),
+                &state,
+                &reader,
+                &memory,
+                &mut io,
+                &mut keys,
+            );
             let accepted = qualify_current_cognition_proof_ledger_v1(
                 &CognitionProofLedgerSelectionV1 {
                     head: formal.head,

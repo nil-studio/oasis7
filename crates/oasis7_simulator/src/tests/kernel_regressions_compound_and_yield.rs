@@ -1,12 +1,7 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 
-#[test]
-fn refine_compound_quote_previews_net_value_without_mutating_state() {
-    let mut config = WorldConfig::default();
-    config.economy.factory_build_hardware_cost = 5;
-    config.economy.refine_electricity_cost_per_kg = 3;
-    config.economy.refine_hardware_yield_ppm = 2_000;
+fn setup_refine_kernel(config: WorldConfig) -> (WorldKernel, ResourceOwner) {
     let mut kernel = WorldKernel::with_config(config);
     kernel.submit_action(Action::RegisterLocation {
         location_id: "loc-refine".to_string(),
@@ -19,10 +14,19 @@ fn refine_compound_quote_previews_net_value_without_mutating_state() {
         location_id: "loc-refine".to_string(),
     });
     kernel.step_until_empty();
-
     let owner = ResourceOwner::Agent {
         agent_id: "agent-refiner".to_string(),
     };
+    (kernel, owner)
+}
+
+#[test]
+fn refine_compound_quote_previews_net_value_without_mutating_state() {
+    let mut config = WorldConfig::default();
+    config.economy.factory_build_hardware_cost = 5;
+    config.economy.refine_electricity_cost_per_kg = 3;
+    config.economy.refine_hardware_yield_ppm = 2_000;
+    let (mut kernel, owner) = setup_refine_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 50);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, 2_500);
 
@@ -68,22 +72,7 @@ fn refine_compound_quote_rejects_zero_output_like_execution() {
     let mut config = WorldConfig::default();
     config.economy.refine_electricity_cost_per_kg = 1;
     config.economy.refine_hardware_yield_ppm = 1_000;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-refine".to_string(),
-        name: "refine-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-refiner".to_string(),
-        location_id: "loc-refine".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-refiner".to_string(),
-    };
+    let (mut kernel, owner) = setup_refine_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 10);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, 999);
 
@@ -118,22 +107,7 @@ fn refine_compound_quote_marks_partial_progress_when_output_does_not_cover_goal(
     config.economy.factory_build_hardware_cost = 5;
     config.economy.refine_electricity_cost_per_kg = 1;
     config.economy.refine_hardware_yield_ppm = 1_000;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-refine".to_string(),
-        name: "refine-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-refiner".to_string(),
-        location_id: "loc-refine".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-refiner".to_string(),
-    };
+    let (mut kernel, owner) = setup_refine_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 10);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, 2_500);
 
@@ -158,22 +132,7 @@ fn refine_compound_quote_uses_existing_goal_progress_for_recommendation() {
     config.economy.factory_build_hardware_cost = 5;
     config.economy.refine_electricity_cost_per_kg = 1;
     config.economy.refine_hardware_yield_ppm = 1_000;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-refine".to_string(),
-        name: "refine-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-refiner".to_string(),
-        location_id: "loc-refine".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-refiner".to_string(),
-    };
+    let (mut kernel, owner) = setup_refine_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 10);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, 6_002);
 
@@ -194,22 +153,7 @@ fn refine_compound_quote_marks_poor_tradeoff_when_goal_already_met() {
     config.economy.factory_build_hardware_cost = 5;
     config.economy.refine_electricity_cost_per_kg = 1;
     config.economy.refine_hardware_yield_ppm = 1_000;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-refine".to_string(),
-        name: "refine-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-refiner".to_string(),
-        location_id: "loc-refine".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-refiner".to_string(),
-    };
+    let (mut kernel, owner) = setup_refine_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 10);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, 6_005);
 
