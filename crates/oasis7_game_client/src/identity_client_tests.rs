@@ -715,3 +715,125 @@ fn call_detailed_maps_csrf_already_authenticated_origin_and_401_fallback_codes()
         }
     }
 }
+
+#[test]
+fn authenticated_entry_call_retries_only_cached_csrf_failed_not_other_401_or_403() {
+    let d = directory();
+    let mut c = config(&d);
+    c.test_loopback = true;
+    seed_empty_identity_vault(&c);
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    c.endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let client = IdentityClient::new(c, PASSWORD).unwrap();
+    client
+        .store
+        .put_original(
+            &client.scope,
+            "login-op",
+            "login-session",
+            &IdentitySession {
+                account_id: "account-a".into(),
+                cookie: format!("__Host-oasis7_sid={}", URL_SAFE_NO_PAD.encode([7; 32])),
+            },
+        )
+        .unwrap();
+
+    let server = thread::spawn(move || {
+        let mut requests = Vec::new();
+        // 1. Prime cache: /session -> /capabilities (csrf-1) -> POST /entry-executor/control (200)
+        // 2. Cached POST -> 403 csrf_failed -> refresh /session + /capabilities (csrf-2) -> retry POST (200)
+        // 3. Cached POST -> 403 origin_rejected -> immediate return (no extra /session or POST)
+        let responses = [
+            (
+                "200 OK",
+                json!({"api_version":2,"ok":true,"account":{"account_id":"account-a"}}),
+            ),
+            (
+                "200 OK",
+                json!({"api_version":2,"ok":true,"csrf_token":"a".repeat(64)}),
+            ),
+            (
+                "200 OK",
+                json!({"api_version":2,"ok":true,"world_response":{"primed":true}}),
+            ),
+            (
+                "403 Forbidden",
+                json!({"api_version":2,"ok":false,"error_code":"csrf_failed"}),
+            ),
+            (
+                "200 OK",
+                json!({"api_version":2,"ok":true,"account":{"account_id":"account-a"}}),
+            ),
+            (
+                "200 OK",
+                json!({"api_version":2,"ok":true,"csrf_token":"b".repeat(64)}),
+            ),
+            (
+                "200 OK",
+                json!({"api_version":2,"ok":true,"world_response":{"retried":true}}),
+            ),
+            (
+                "403 Forbidden",
+                json!({"api_version":2,"ok":false,"error_code":"origin_rejected"}),
+            ),
+        ];
+        for (status, reply) in responses {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = Vec::new();
+            let mut buf = [0u8; 2048];
+            let n = stream.read(&mut buf).unwrap();
+            input.extend_from_slice(&buf[..n]);
+            let head = String::from_utf8_lossy(&input)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_owned();
+            requests.push(head);
+            let body = reply.to_string();
+            write!(
+                stream,
+                "HTTP/1.1 {status}
+Content-Type: application/json
+Content-Length: {}
+Connection: close
+
+{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+        requests
+    });
+
+    let primed = client
+        .authenticated_entry_call("login-op", "/entry-executor/control", &json!({"op": 1}))
+        .unwrap();
+    assert_eq!(primed["world_response"]["primed"], true);
+
+    let retried = client
+        .authenticated_entry_call("login-op", "/entry-executor/control", &json!({"op": 2}))
+        .unwrap();
+    assert_eq!(retried["world_response"]["retried"], true);
+
+    let err = client
+        .authenticated_entry_call("login-op", "/entry-executor/control", &json!({"op": 3}))
+        .unwrap_err();
+    match err {
+        IdentityHttpError::HttpStatus {
+            status,
+            error_code,
+            message,
+            ..
+        } => {
+            assert_eq!(status, 403);
+            assert_eq!(error_code, "origin_rejected");
+            assert!(message.starts_with("origin_rejected;"));
+            assert!(!message.contains("retain original operation"));
+        }
+        other => panic!("expected HttpStatus(origin_rejected), got {other:?}"),
+    }
+
+    let observed = server.join().unwrap();
+    assert_eq!(observed.len(), 8);
+}

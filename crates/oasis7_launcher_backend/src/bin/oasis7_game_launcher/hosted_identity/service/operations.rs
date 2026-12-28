@@ -40,7 +40,7 @@ impl IdentityService {
         let config = &self.config;
         let key = sid.map(|token| session_key(&config.session_key, token));
         self.store.transaction(|tx| {
-            let now=now.max(now_ms());
+            let now = now.max(now_ms());
             let current = || {
                 let Some(key) = key.as_deref() else {
                     return Ok(None);
@@ -52,13 +52,18 @@ impl IdentityService {
                 }
             };
             if let Some(receipt) = tx.get::<OperationReceipt>(&format!("receipt:{id}"))? {
-                let first_bind = matches!(receipt.value.kind.as_str(), "local_first_bind" | "register_first_bind");
+                let first_bind = matches!(
+                    receipt.value.kind.as_str(),
+                    "local_first_bind" | "register_first_bind"
+                );
                 let local = matches!(receipt.value.kind.as_str(), "local_enroll" | "local_resume");
                 if !first_bind && receipt.value.owner_context_digest != owner {
                     return Err(reject("authentication_failed"));
                 }
-                if receipt.value.kind==recovery::RETRY_KIND {
-                    if receipt.value.operation_id != id { return Err(StoreError::Corrupt); }
+                if receipt.value.kind == recovery::RETRY_KIND {
+                    if receipt.value.operation_id != id {
+                        return Err(StoreError::Corrupt);
+                    }
                     return recovery::response(&receipt.value, now);
                 }
                 let mut result = json!({
@@ -81,10 +86,12 @@ impl IdentityService {
                 .ok_or_else(|| reject("authentication_failed"))?;
             if c.value.owner_context_digest != owner {
                 let matched = current()?.is_some_and(|(account, session)| {
-                    (matches!(c.value.kind.as_str(), "local_first_bind" | "register_first_bind")
-                        && c.value.target_account_id.as_ref()==Some(&account.account_id))
-                    || digest(&config.session_key, "action-owner", &session.session_id)
-                        == c.value.owner_context_digest
+                    (matches!(
+                        c.value.kind.as_str(),
+                        "local_first_bind" | "register_first_bind"
+                    ) && c.value.target_account_id.as_ref() == Some(&account.account_id))
+                        || digest(&config.session_key, "action-owner", &session.session_id)
+                            == c.value.owner_context_digest
                 });
                 if !matched {
                     return Err(reject("authentication_failed"));
@@ -95,9 +102,14 @@ impl IdentityService {
             } else {
                 &c.value.status
             };
+            let next_action = match phase {
+                "pending" => "retry_original_ceremony",
+                "consumed" => "fresh_authentication",
+                _ => "start_new_ceremony",
+            };
             Ok(json!({
                 "api_version": 2, "ok": true, "phase": phase,
-                "next_action": if phase == "consumed" { "fresh_authentication" } else { "retry_original_ceremony" }
+                "next_action": next_action
             }))
         })
     }

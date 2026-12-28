@@ -116,19 +116,29 @@ impl Client<'_> {
             return Err("native_request_bound");
         }
         self.cache.put("transport", &digest, &original).await?;
-        self.current_account().await?;
-        let caps = self.http("/capabilities", "GET", "", "").await?;
-        let caps: Value =
-            oasis7_agent_api::game::parse_bounded_json(caps.as_bytes(), 2 * 1024 * 1024)
-                .map_err(|_| "native_response_unknown")?;
-        let csrf = caps["csrf_token"]
-            .as_str()
-            .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or("native_authentication_unavailable")?;
-        // Absolute guard is checked again after BOTH authentication hops.
-        let raw = self
-            .http("/entry-executor/control", "POST", csrf, &body)
-            .await?;
+        let raw = send_with_single_csrf_retry(
+            || self.current_account(),
+            || async {
+                let caps = self.http("/capabilities", "GET", "", "").await?;
+                let caps: Value =
+                    oasis7_agent_api::game::parse_bounded_json(caps.as_bytes(), 2 * 1024 * 1024)
+                        .map_err(|_| "native_response_unknown")?;
+                caps["csrf_token"]
+                    .as_str()
+                    .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .map(str::to_owned)
+                    .ok_or("native_authentication_unavailable")
+            },
+            |csrf| {
+                let body_ref = &body;
+                async move {
+                    // Absolute guard is checked again after BOTH authentication hops.
+                    self.http("/entry-executor/control", "POST", &csrf, body_ref)
+                        .await
+                }
+            },
+        )
+        .await?;
         let reply: Value =
             oasis7_agent_api::game::parse_bounded_json(raw.as_bytes(), 2 * 1024 * 1024)
                 .map_err(|_| "native_response_unknown")?;
@@ -227,6 +237,30 @@ impl Client<'_> {
             )
         }
     }
+}
+
+async fn send_with_single_csrf_retry<Check, Caps, Post, CheckFut, CapsFut, PostFut>(
+    mut check_account: Check,
+    mut fetch_csrf: Caps,
+    mut post_control: Post,
+) -> Result<String, &'static str>
+where
+    Check: FnMut() -> CheckFut,
+    CheckFut: std::future::Future<Output = Result<(), &'static str>>,
+    Caps: FnMut() -> CapsFut,
+    CapsFut: std::future::Future<Output = Result<String, &'static str>>,
+    Post: FnMut(String) -> PostFut,
+    PostFut: std::future::Future<Output = Result<String, &'static str>>,
+{
+    for attempt in 0..2 {
+        check_account().await?;
+        let csrf = fetch_csrf().await?;
+        match post_control(csrf).await {
+            Err("native_csrf_failed") if attempt == 0 => continue,
+            other => return other,
+        }
+    }
+    Err("native_csrf_failed")
 }
 
 /// Both submit and authenticated lookup return signed service envelopes.
@@ -336,5 +370,62 @@ mod intent_tests {
                 "native_correlation_invalid"
             );
         }
+    }
+
+    #[test]
+    fn send_with_single_csrf_retry_refreshes_once_on_csrf_failed_only() {
+        fn block_on_ready<F: std::future::Future>(future: F) -> F::Output {
+            let waker = std::task::Waker::noop();
+            let mut cx = std::task::Context::from_waker(waker);
+            let mut pinned = std::pin::pin!(future);
+            match pinned.as_mut().poll(&mut cx) {
+                std::task::Poll::Ready(out) => out,
+                std::task::Poll::Pending => panic!("unexpected pending test future"),
+            }
+        }
+
+        let checks = std::cell::Cell::new(0usize);
+        let caps_calls = std::cell::Cell::new(0usize);
+        let post_calls = std::cell::Cell::new(0usize);
+        let ok = block_on_ready(send_with_single_csrf_retry(
+            || {
+                checks.set(checks.get() + 1);
+                std::future::ready(Ok(()))
+            },
+            || {
+                let next = caps_calls.get() + 1;
+                caps_calls.set(next);
+                std::future::ready(Ok(format!("csrf-{next}")))
+            },
+            |csrf| {
+                let next = post_calls.get() + 1;
+                post_calls.set(next);
+                std::future::ready(if next == 1 {
+                    assert_eq!(csrf, "csrf-1");
+                    Err("native_csrf_failed")
+                } else {
+                    assert_eq!(csrf, "csrf-2");
+                    Ok(r#"{"world_response":true}"#.to_owned())
+                })
+            },
+        ))
+        .unwrap();
+        assert_eq!(ok, r#"{"world_response":true}"#);
+        assert_eq!(checks.get(), 2);
+        assert_eq!(caps_calls.get(), 2);
+        assert_eq!(post_calls.get(), 2);
+
+        let non_csrf_posts = std::cell::Cell::new(0usize);
+        let err = block_on_ready(send_with_single_csrf_retry(
+            || std::future::ready(Ok(())),
+            || std::future::ready(Ok("csrf-fixed".to_owned())),
+            |_| {
+                non_csrf_posts.set(non_csrf_posts.get() + 1);
+                std::future::ready(Err("native_origin_rejected"))
+            },
+        ))
+        .unwrap_err();
+        assert_eq!(err, "native_origin_rejected");
+        assert_eq!(non_csrf_posts.get(), 1);
     }
 }

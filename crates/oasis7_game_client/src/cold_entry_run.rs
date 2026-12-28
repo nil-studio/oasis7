@@ -152,8 +152,8 @@ pub(crate) fn execute_with_starter_override(
         };
         let progress = match result {
             Ok(progress) => progress,
-            Err(_) => {
-                return Ok(stopped(
+            Err(error) => {
+                let mut stop = stopped(
                     STAGES[i],
                     &ops[i],
                     "unknown",
@@ -162,7 +162,9 @@ pub(crate) fn execute_with_starter_override(
                     } else {
                         "reconcile_original_registration"
                     },
-                ));
+                );
+                stop["blocker"] = json!(classify_stage_blocker(&error, "identity_outcome_unknown"));
+                return Ok(stop);
             }
         };
         if progress.state != "confirmed" {
@@ -197,13 +199,13 @@ pub(crate) fn execute_with_starter_override(
         // Existing SDK looks up its exact signed original before resubmission.
         let progress = match client.register(&ops[2], &ops[1]) {
             Ok(v) => v,
-            Err(_) => {
-                return Ok(stopped(
-                    STAGES[2],
-                    &ops[2],
-                    "unknown",
-                    "query_original_participant",
+            Err(error) => {
+                let mut stop = stopped(STAGES[2], &ops[2], "unknown", "query_original_participant");
+                stop["blocker"] = json!(classify_stage_blocker(
+                    &error,
+                    "participant_outcome_unknown"
                 ));
+                return Ok(stop);
             }
         };
         if let Some(stop) = participant_result(&progress, &ops[2], || {
@@ -428,6 +430,28 @@ pub(crate) fn owner_result(
             operation,
             "query_original_owner_operation",
         )),
+    }
+}
+
+pub(crate) fn classify_stage_blocker(error: &str, fallback: &'static str) -> &'static str {
+    if error.starts_with("registration_closed;") {
+        "identity_registration_closed"
+    } else if error.starts_with("authentication_failed;") {
+        "identity_authentication_failed"
+    } else if error.starts_with("ceremony_expired;") {
+        "identity_ceremony_expired"
+    } else if error.starts_with("csrf_failed;") {
+        "identity_csrf_failed"
+    } else if error.starts_with("origin_rejected;") {
+        "identity_origin_rejected"
+    } else if error.starts_with("already_authenticated;") {
+        "identity_already_authenticated"
+    } else if error.starts_with("rate_limited;") {
+        "identity_rate_limited"
+    } else if error.starts_with("identity_conflict;") {
+        "identity_conflict"
+    } else {
+        fallback
     }
 }
 

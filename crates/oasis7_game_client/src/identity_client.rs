@@ -182,14 +182,29 @@ impl IdentityClient {
             };
             match self.call_detailed("POST", path, Some(&request)) {
                 Ok((value, _)) => return Ok(value),
-                Err(IdentityHttpError::HttpStatus {
-                    status: 401 | 403, ..
-                }) => {
-                    if let Ok(mut guard) = self.entry_auth_cache.lock() {
+                Err(err) => {
+                    let should_retry_csrf = matches!(
+                        &err,
+                        IdentityHttpError::HttpStatus {
+                            status: 403,
+                            error_code,
+                            ..
+                        } if error_code == "csrf_failed"
+                    );
+                    if matches!(
+                        &err,
+                        IdentityHttpError::HttpStatus {
+                            status: 401 | 403,
+                            ..
+                        }
+                    ) && let Ok(mut guard) = self.entry_auth_cache.lock()
+                    {
                         *guard = None;
                     }
+                    if !should_retry_csrf {
+                        return Err(err);
+                    }
                 }
-                Err(err) => return Err(err),
             }
         }
 
