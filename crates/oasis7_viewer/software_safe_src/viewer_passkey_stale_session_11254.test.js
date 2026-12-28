@@ -1,36 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  accountErrorNotice,
-  createPasskeyAccountClient,
-  mountPasskeyAccount,
-} from "./viewer_passkey_account_module.js";
-
+import { accountErrorNotice, createPasskeyAccountClient, mountPasskeyAccount } from "./viewer_passkey_account_module.js";
 const buttonByText = (root, label) => [...root.querySelectorAll("button")].find((node) => node.textContent === label);
-
 const mockCreatedPasskey = (rawByte = 7) => ({
   id: "AQ", type: "public-key", rawId: new Uint8Array([rawByte]),
   response: { clientDataJSON: new Uint8Array([2]), attestationObject: new Uint8Array([3]) },
 });
-
 const mockAssertedPasskey = (rawByte = 7) => ({
   id: "AQ", type: "public-key", rawId: new Uint8Array([rawByte]),
-  response: {
-    clientDataJSON: new Uint8Array([2]), authenticatorData: new Uint8Array([3]),
-    signature: new Uint8Array([4]), userHandle: new Uint8Array([5]),
-  },
+  response: { clientDataJSON: new Uint8Array([2]), authenticatorData: new Uint8Array([3]), signature: new Uint8Array([4]), userHandle: new Uint8Array([5]) },
 });
-
 const jsonReply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
-const capsReply = (csrf_token, session_cookie_present) => jsonReply(200, {
-  api_version: 2, ok: true, csrf_token, registration_enabled: true,
-  passkey: { available: true }, local_identity: { available: true, session_cookie_present },
-});
-const expiredSessionReply = () => expiredSessionReply();
-const authedSessionReply = (account) => jsonReply(200, {
-  api_version: 2, ok: true, account, authentication: { state: "authenticated", method: "webauthn" },
-});
+const capsReply = (csrf_token, session_cookie_present) => jsonReply(200, { api_version: 2, ok: true, csrf_token, registration_enabled: true, passkey: { available: true }, local_identity: { available: true, session_cookie_present } });
+const expiredSessionReply = () => jsonReply(401, { api_version: 2, ok: false, error_code: "session_expired" });
+const authedSessionReply = (account) => jsonReply(200, { api_version: 2, ok: true, account, authentication: { state: "authenticated", method: "webauthn" } });
 
 describe("Issue #11254 stale session recovery and cross-tab session protection", () => {
+
   it("keeps ordinary anonymous first-time visitors clean without stale-session prompt or cleanup button", async () => {
     const root = document.createElement("section");
     const fetch = vi.fn(async (url) => {
@@ -54,7 +39,6 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     let hasSidCookie = true;
     let signedInAccount = null;
     const postCalls = [];
-
     const fetch = vi.fn(async (url, init = {}) => {
       if (init.method === "POST") postCalls.push({ url, csrf: init.headers["X-Oasis7-CSRF"] });
       if (url.endsWith("/capabilities")) {
@@ -75,33 +59,25 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
           return jsonReply(401, { api_version: 2, ok: false, error_code: "session_expired", diagnostic_id: "diag-reg-stale-1" });
         }
         expect(init.headers["X-Oasis7-CSRF"]).toBe("fresh-pre-csrf");
-        return jsonReply(200, {
-          api_version: 2, ok: true, ceremony_id: "C".repeat(43), operation_id: "C".repeat(43),
-          options: { publicKey: { challenge: "AQ", user: { id: "Ag" } } },
-        });
+        return jsonReply(200, { api_version: 2, ok: true, ceremony_id: "C".repeat(43), operation_id: "C".repeat(43), options: { publicKey: { challenge: "AQ", user: { id: "Ag" } } } });
       }
       if (url.endsWith("/passkeys/registration/complete")) {
         hasSidCookie = true;
         signedInAccount = { account_id: "account-new-1", display_name: "新玩家 001" };
         return jsonReply(200, { api_version: 2, ok: true, phase: "account_registered", account: signedInAccount });
       }
-      if (url.includes("/credentials") || url.includes("/sessions")) {
-        return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
-      }
+      if (url.includes("/credentials") || url.includes("/sessions")) return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
       throw new Error(`unexpected ${url}`);
     });
-
     const create = vi.fn(async () => mockCreatedPasskey(11));
     const onAuthenticated = vi.fn();
     const onAccountState = vi.fn();
     const client = createPasskeyAccountClient({ fetch, credentials: { create }, localIdentity: () => localKeyStore });
     const surface = mountPasskeyAccount(root, { client, onAuthenticated, onAccountState, onJoinWorld: vi.fn() });
-
     await vi.waitFor(() => expect(buttonByText(root, "清理失效会话")).toBeDefined());
     expect(root.textContent).toContain("上次登录已失效");
     expect(root.textContent).toContain("会话过期不代表账号已删除");
     expect(create).not.toHaveBeenCalled();
-
     buttonByText(root, "免邮箱创建账号").click();
     await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
     expect(root.textContent).toContain("创建通行密钥注册挑战");
@@ -110,7 +86,6 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     expect(root.textContent).toContain("HTTP 401");
     expect(root.textContent).toContain("诊断编号 diag-reg-stale-1");
     expect(buttonByText(root, "清理失效会话")).toBeDefined();
-
     buttonByText(root, "清理失效会话").click();
     await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
     expect(hasSidCookie).toBe(false);
@@ -118,7 +93,6 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     expect(root.textContent).toContain("失效会话已清理");
     expect(localKeyStore.publicKeyHex).toBe("aa".repeat(32));
     expect(localKeyStore.wipeCalled).toBe(false);
-
     buttonByText(root, "免邮箱创建账号").click();
     await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
     expect(root.textContent).toContain("新玩家 001");
@@ -149,22 +123,17 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
       if (url.endsWith("/passkeys/registration/options")) {
         return jsonReply(409, { api_version: 2, ok: false, error_code: "already_authenticated", diagnostic_id: "diag-409-sync" });
       }
-      if (url.includes("/credentials") || url.includes("/sessions")) {
-        return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
-      }
+      if (url.includes("/credentials") || url.includes("/sessions")) return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
       throw new Error(`unexpected ${url}`);
     });
-
     const onAuthenticated = vi.fn();
     const onAccountState = vi.fn();
     const client = createPasskeyAccountClient({ fetch, credentials: { create: vi.fn() } });
     const surface = mountPasskeyAccount(root, { client, onAuthenticated, onAccountState, onJoinWorld: vi.fn() });
     await vi.waitFor(() => expect(buttonByText(root, "免邮箱创建账号")?.disabled).toBe(false));
-
     tabBSignedIn = true;
     buttonByText(root, "免邮箱创建账号").click();
     await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
-
     expect(root.textContent).toContain("标签页 B 玩家");
     expect(root.textContent).toContain("已有有效登录会话，已同步当前账号");
     expect(buttonByText(root, "进入世界")).toBeDefined();
@@ -195,25 +164,19 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
       if (url.endsWith("/passkeys/registration/options")) {
         return jsonReply(409, { api_version: 2, ok: false, error_code: "already_authenticated", diagnostic_id: "diag-409-unconfirmed" });
       }
-      if (url.includes("/credentials") || url.includes("/sessions")) {
-        return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
-      }
+      if (url.includes("/credentials") || url.includes("/sessions")) return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
       throw new Error(`unexpected ${url}`);
     });
-
     const surface = mountPasskeyAccount(root, { client: createPasskeyAccountClient({ fetch, credentials: { create: vi.fn() } }) });
     await vi.waitFor(() => expect(buttonByText(root, "免邮箱创建账号")?.disabled).toBe(false));
-
     buttonByText(root, "免邮箱创建账号").click();
     await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
-
     expect(sessionChecks).toBe(1);
     expect(root.textContent).toContain("already_authenticated");
     expect(root.textContent).toContain("diag-409-unconfirmed");
     expect(root.textContent).toContain("identity_store_unavailable");
     const retryButton = buttonByText(root, "重新确认当前登录会话");
     expect(retryButton).toBeDefined();
-
     canResolveAccount = true;
     retryButton.click();
     await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
@@ -258,28 +221,22 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
         browserJar.sid = null;
         return jsonReply(200, { api_version: 2, ok: true });
       }
-      if (url.includes("/credentials") || url.includes("/sessions")) {
-        return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
-      }
+      if (url.includes("/credentials") || url.includes("/sessions")) return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
       throw new Error(`unexpected ${url}`);
     });
-
     const rootA = document.createElement("section");
     const tabAAuth = vi.fn();
     const surfaceA = mountPasskeyAccount(rootA, { client: createPasskeyAccountClient({ fetch: sharedFetch }), onAuthenticated: tabAAuth });
     await vi.waitFor(() => expect(buttonByText(rootA, "清理失效会话")).toBeDefined());
     expect(rootA.textContent).toContain("上次登录已失效");
-
     const rootB = document.createElement("section");
     const clientB = createPasskeyAccountClient({ fetch: sharedFetch, credentials: { get: vi.fn(async () => mockAssertedPasskey(9)) } });
     const surfaceB = mountPasskeyAccount(rootB, { client: clientB });
     await vi.waitFor(() => expect(buttonByText(rootB, "使用通行密钥登录")?.disabled).toBe(false));
     buttonByText(rootB, "使用通行密钥登录").click();
     await vi.waitFor(() => expect(rootB.textContent).toContain("Tab B 已登录玩家"));
-
     buttonByText(rootA, "清理失效会话").click();
     await vi.waitFor(() => expect(rootA.getAttribute("aria-busy")).toBe("false"));
-
     expect(logoutAttempts).toEqual([
       { rejected: true, sentCsrf: "csrf-for-stale-sid-token", expectedCsrf: "csrf-for-tab-b-fresh-sid" },
     ]);
@@ -288,7 +245,6 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     expect(rootA.textContent).toContain("其他标签页已完成新登录，已停止旧会话清理并同步当前账号");
     expect(rootA.textContent).toContain("Tab B 已登录玩家");
     expect(tabAAuth).toHaveBeenCalledWith({ account_id: "acct-tab-b", display_name: "Tab B 已登录玩家" });
-
     await surfaceB.refresh();
     expect(rootB.textContent).toContain("Tab B 已登录玩家");
     surfaceA.dispose();
@@ -309,23 +265,19 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
       }
       throw new Error(`unexpected ${url}`);
     });
-
     const surface = mountPasskeyAccount(root, { client: createPasskeyAccountClient({ fetch }) });
     await vi.waitFor(() => expect(buttonByText(root, "清理失效会话")).toBeDefined());
     buttonByText(root, "清理失效会话").click();
     await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
-
     expect(logoutCalls).toBe(1);
     expect(root.textContent).toContain("清理登录会话");
     expect(root.textContent).toContain("服务故障不代表账号丢失");
     expect(root.textContent).toContain("diag-logout-503");
     expect(buttonByText(root, "清理失效会话")).toBeDefined();
     surface.dispose();
-
     const regOptsNotice = accountErrorNotice({ code: "already_authenticated", status: 409, endpoint: "/passkeys/registration/options", diagnostic_id: "diag-opt-1" });
     const regCompleteNotice = accountErrorNotice({ code: "already_authenticated", status: 409, endpoint: "/passkeys/registration/complete", diagnostic_id: "diag-cmp-2" });
     const loginCompleteNotice = accountErrorNotice({ code: "authentication_failed", status: 401, endpoint: "/passkeys/authentication/complete", diagnostic_id: "diag-auth-3" });
-
     expect(regOptsNotice).toContain("创建通行密钥注册挑战");
     expect(regOptsNotice).toContain("（/passkeys/registration/options）");
     expect(regOptsNotice).toContain("already_authenticated；HTTP 409；诊断编号 diag-opt-1");
@@ -376,22 +328,17 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
         browserJar.sid = null;
         return jsonReply(200, { api_version: 2, ok: true });
       }
-      if (url.includes("/credentials") || url.includes("/sessions")) {
-        return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
-      }
+      if (url.includes("/credentials") || url.includes("/sessions")) return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
       throw new Error(`unexpected ${url}`);
     });
-
     const root = document.createElement("section");
     const surface = mountPasskeyAccount(root, { client: createPasskeyAccountClient({ fetch, credentials: { create: vi.fn() } }) });
     await vi.waitFor(() => expect(buttonByText(root, "免邮箱创建账号")?.disabled).toBe(false));
-
     // Stale cookie appears in shared jar before Tab A clicks register; registration returns 401 and Tab B signs in right then.
     browserJar.sid = "transient-stale-sid";
     buttonByText(root, "免邮箱创建账号").click();
     await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
     expect(buttonByText(root, "清理失效会话")).toBeDefined();
-
     // Clicking cleanup MUST use transient-stale-sid's CSRF (never Tab B's fresh CSRF), protecting Tab B and syncing its account!
     buttonByText(root, "清理失效会话").click();
     await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));

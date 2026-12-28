@@ -125,6 +125,16 @@ impl Drop for MockRuntimeWorld {
     }
 }
 
+fn post_with_csrf(
+    server: &HttpServer,
+    path: &str,
+    cookies: &str,
+    csrf: &str,
+    body: &Value,
+) -> HttpResponse {
+    server.post(path, &write_headers(cookies, csrf), body)
+}
+
 fn bind_native_key(
     server: &HttpServer,
     cookies: &str,
@@ -133,42 +143,48 @@ fn bind_native_key(
 ) {
     let caps = server.get("/capabilities", cookies);
     let csrf = caps.body["csrf_token"].as_str().unwrap();
-    let action = server.post(
+    let action = post_with_csrf(
+        server,
         "/actions",
-        &write_headers(cookies, csrf),
+        cookies,
+        csrf,
         &json!({"action_type": "bind"}),
     );
     assert_eq!(action.status, 200);
-    let action_id = action.body["action_id"].as_str().unwrap();
-    let reauth_opts = server.post(
-        &format!("/actions/{action_id}/reauth/options"),
-        &write_headers(cookies, csrf),
+    let aid = action.body["action_id"].as_str().unwrap();
+    let ro = post_with_csrf(
+        server,
+        &format!("/actions/{aid}/reauth/options"),
+        cookies,
+        csrf,
         &json!({}),
     );
-    assert_eq!(reauth_opts.status, 200);
-    let assertion = passkey.sign_assertion(&reauth_opts.body);
-    let reauth_done = server.post(
-        &format!("/actions/{action_id}/reauth/complete"),
-        &write_headers(cookies, csrf),
-        &assertion,
+    assert_eq!(ro.status, 200);
+    let rd = post_with_csrf(
+        server,
+        &format!("/actions/{aid}/reauth/complete"),
+        cookies,
+        csrf,
+        &passkey.sign_assertion(&ro.body),
     );
-    assert_eq!(reauth_done.status, 200);
-    let nk_opts = server.post(
+    assert_eq!(rd.status, 200);
+    let pub_hex = hex::encode(native_key.verifying_key().to_bytes());
+    let no = post_with_csrf(
+        server,
         "/native-key/options",
-        &write_headers(cookies, csrf),
-        &json!({
-            "intent": "bind",
-            "action_id": action_id,
-            "public_key": hex::encode(native_key.verifying_key().to_bytes()),
-        }),
+        cookies,
+        csrf,
+        &json!({"intent": "bind", "action_id": aid, "public_key": pub_hex}),
     );
-    assert_eq!(nk_opts.status, 200);
-    let nk_done = server.post(
+    assert_eq!(no.status, 200);
+    let nd = post_with_csrf(
+        server,
         "/native-key/complete",
-        &write_headers(cookies, csrf),
-        &sign_native_challenge(native_key, &nk_opts.body),
+        cookies,
+        csrf,
+        &sign_native_challenge(native_key, &no.body),
     );
-    assert_eq!(nk_done.status, 200);
+    assert_eq!(nd.status, 200);
 }
 
 fn join_and_bind_world(
@@ -273,7 +289,6 @@ fn isolated_same_origin_redeploy_child() {
         1,
     ));
 
-    // Initial browser onboarding: register passkey, bind backup imported Ed25519 key, and enter world.
     let init_caps = server.get("/capabilities", "");
     let pre = init_caps.cookie_pair("__Host-oasis7_pre").unwrap();
     let (mut passkey, mut browser_cookies, original_account_id) =
@@ -285,7 +300,6 @@ fn isolated_same_origin_redeploy_child() {
     let initial_device_pub =
         hex::encode(SigningKey::from_bytes(&[1; 32]).verifying_key().to_bytes());
 
-    // Scenario A: Restart only (identity DB, session_key, and epoch preserved) -> active session & world control continue directly.
     server.redeploy(base_identity_config(
         sqlite_path.clone(),
         &world.addr,
@@ -314,8 +328,6 @@ fn isolated_same_origin_redeploy_child() {
     assert_eq!(restart_refresh.status, 200);
     assert_eq!(restart_refresh.body["world"]["state"], "bound");
 
-    // Scenario B: Same-origin redeploy with account store RETAINED, but previous sessions invalidated
-    // (identity_instance_epoch bumped from 1 -> 2 across redeploy).
     server.redeploy(base_identity_config(
         sqlite_path.clone(),
         &world.addr,
@@ -347,7 +359,6 @@ fn isolated_same_origin_redeploy_child() {
     assert_eq!(reg_blocked.status, 401);
     assert_eq!(reg_blocked.body["error_code"], "session_expired");
 
-    // Original passkey login succeeds directly over the stale cookie, rotating SID to a fresh valid session.
     let auth_opts = server.post(
         AUTH_OPTIONS,
         &write_headers(&browser_cookies, retained_csrf),
@@ -369,7 +380,6 @@ fn isolated_same_origin_redeploy_child() {
     assert_eq!(retained_player_id, original_player_id);
     assert_eq!(epoch2, 2);
 
-    // Imported native key login also succeeds over the stale cookie on retained store.
     let stale_caps_again = server.get("/capabilities", &stale_browser_cookies);
     let stale_csrf_again = stale_caps_again.body["csrf_token"].as_str().unwrap();
     let nk_login_opts = server.post(
@@ -392,7 +402,6 @@ fn isolated_same_origin_redeploy_child() {
         original_account_id
     );
 
-    // Scenario C: Same-origin redeploy with identity store REBUILT (node data wiped, browser keeps cookie & local keys).
     *server.config.identity.lock().unwrap() = None;
     wipe_sqlite_files(&sqlite_path);
     server.redeploy(base_identity_config(
@@ -412,7 +421,6 @@ fn isolated_same_origin_redeploy_child() {
     assert_eq!(wiped_session.body["error_code"], "session_expired");
     let wiped_csrf = wiped_caps.body["csrf_token"].as_str().unwrap();
 
-    // Verify failure stage of old passkey login on wiped identity store: options -> 200, complete -> 401 authentication_failed.
     let wiped_pk_opts = server.post(
         AUTH_OPTIONS,
         &write_headers(&browser_cookies, wiped_csrf),
@@ -430,7 +438,6 @@ fn isolated_same_origin_redeploy_child() {
         "authentication_failed"
     );
 
-    // Verify failure stage of old imported key login on wiped identity store: options -> 200, complete -> 401 authentication_failed.
     let wiped_nk_opts = server.post(
         "/native-key/options",
         &write_headers(&browser_cookies, wiped_csrf),
@@ -451,7 +458,6 @@ fn isolated_same_origin_redeploy_child() {
         "authentication_failed"
     );
 
-    // Verify new_account registration before explicit logout returns 401 session_expired (NOT 409 already_authenticated).
     let wiped_reg_before_clear = server.post(
         REG_OPTIONS,
         &write_headers(&browser_cookies, wiped_csrf),
@@ -460,8 +466,6 @@ fn isolated_same_origin_redeploy_child() {
     assert_eq!(wiped_reg_before_clear.status, 401);
     assert_eq!(wiped_reg_before_clear.body["error_code"], "session_expired");
 
-    // Explicit /logout clears residual __Host-oasis7_sid without wiping pre-auth or browser local keys;
-    // fresh registration + world admission then succeed end-to-end.
     let logout_reply = server.post(
         "/logout",
         &write_headers(&browser_cookies, wiped_csrf),

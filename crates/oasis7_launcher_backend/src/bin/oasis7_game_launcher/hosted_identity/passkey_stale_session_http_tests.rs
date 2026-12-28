@@ -82,7 +82,6 @@ impl HttpServer {
     }
 
     fn redeploy(&self, identity_config: IdentityConfig) {
-        // Drop existing service handle first so SQLite WAL locks release cleanly before reopen.
         *self.config.identity.lock().unwrap() = None;
         let next = IdentityService::new(identity_config).unwrap();
         *self.config.identity.lock().unwrap() = Some(next);
@@ -373,7 +372,6 @@ fn anonymous_passkey_registration_respects_open_and_closed_switch_without_stale_
     assert_eq!(anon_session.status, 401);
     assert_eq!(anon_session.body["error_code"], "session_expired");
 
-    // Closed registration rejects anonymous new_account without touching cookies.
     server.set_registration(false, false);
     let closed_caps = server.get("/capabilities", &pre);
     let closed = server.post(
@@ -385,7 +383,6 @@ fn anonymous_passkey_registration_respects_open_and_closed_switch_without_stale_
     assert_eq!(closed.body["error_code"], "registration_closed");
     assert!(closed.cookies.is_empty());
 
-    // Open registration issues challenge and registers cleanly.
     server.set_registration(true, false);
     let (_passkey, authed_cookies, account_id) = register_passkey_account(&server, &pre, [1; 16]);
     let session = server.get("/session", &authed_cookies);
@@ -407,7 +404,6 @@ fn valid_session_blocks_new_account_options_and_complete_without_mutating_sessio
     let initial = server.get("/capabilities", "");
     let pre = initial.cookie_pair("__Host-oasis7_pre").unwrap();
 
-    // Tab A prepares an anonymous registration ceremony BEFORE Tab B signs in.
     let anon_started = server.post(
         REG_OPTIONS,
         &write_headers(&pre, initial.body["csrf_token"].as_str().unwrap()),
@@ -417,7 +413,6 @@ fn valid_session_blocks_new_account_options_and_complete_without_mutating_sessio
     let (_pending_pk, anon_complete_payload) =
         VirtualPasskey::generate([2; 16], &anon_started.body);
 
-    // Tab B registers / signs in, establishing a valid __Host-oasis7_sid in the shared browser jar.
     let (mut tab_b_pk, active_cookies, active_account_id) =
         register_passkey_account(&server, &pre, [3; 16]);
     let ceremonies_before = count_ceremonies(&server);
@@ -429,7 +424,6 @@ fn valid_session_blocks_new_account_options_and_complete_without_mutating_sessio
     );
     let active_csrf = active_caps.body["csrf_token"].as_str().unwrap();
 
-    // 1. Valid SID + new_account options -> 409 already_authenticated, zero new ceremony, session intact.
     let refused_opts = server.post(
         REG_OPTIONS,
         &write_headers(&active_cookies, active_csrf),
@@ -440,7 +434,6 @@ fn valid_session_blocks_new_account_options_and_complete_without_mutating_sessio
     assert!(refused_opts.cookies.is_empty());
     assert_eq!(count_ceremonies(&server), ceremonies_before);
 
-    // 2. Valid SID + late new_account complete from Tab A -> 409 already_authenticated, active session never overwritten.
     let refused_complete = server.post(
         REG_COMPLETE,
         &write_headers(&active_cookies, active_csrf),
@@ -454,7 +447,6 @@ fn valid_session_blocks_new_account_options_and_complete_without_mutating_sessio
         active_account_id
     );
 
-    // 3. Authenticated backup passkey bind (intent == "bind") still works under step-up action rules.
     let action = server.post(
         "/actions",
         &write_headers(&active_cookies, active_csrf),
@@ -497,7 +489,6 @@ fn valid_session_blocks_new_account_options_and_complete_without_mutating_sessio
         2
     );
 
-    // 4. Browser-local account first_bind (intent == "first_bind") still works under its authorization rules.
     let local_caps = server.get("/capabilities", "");
     let local_pre = local_caps.cookie_pair("__Host-oasis7_pre").unwrap();
     let local_csrf = local_caps.body["csrf_token"].as_str().unwrap();
@@ -710,7 +701,6 @@ fn all_stale_session_variants_return_401_session_expired_and_recover_after_expli
         );
         assert!(session_reply.cookies.is_empty(), "{variant:?}");
 
-        // Registration with residual invalid SID returns 401 session_expired (never 409, never 200, never Set-Cookie).
         let reg_attempt = server.post(
             REG_OPTIONS,
             &write_headers(&browser_cookies, stale_csrf),
@@ -724,7 +714,6 @@ fn all_stale_session_variants_return_401_session_expired_and_recover_after_expli
         assert!(reg_attempt.cookies.is_empty(), "{variant:?}");
         assert_eq!(count_ceremonies(&server), ceremonies_before, "{variant:?}");
 
-        // Explicit /logout clears __Host-oasis7_sid, after which fresh capabilities + registration succeed.
         let cleared = server.post(
             "/logout",
             &write_headers(&browser_cookies, stale_csrf),
@@ -764,7 +753,6 @@ fn store_fault_origin_csrf_and_multitab_logout_race_protect_cookies_and_active_s
     let active_caps = server.get("/capabilities", &active_cookies);
     let active_csrf = active_caps.body["csrf_token"].as_str().unwrap();
 
-    // 1. Wrong Origin and expired/wrong CSRF reject registration without clearing cookies.
     let bad_origin = write_headers(&active_cookies, active_csrf)
         .replace("https://localhost", "https://attacker.example");
     let origin_refused = server.post(REG_OPTIONS, &bad_origin, &json!({"intent": "new_account"}));
@@ -781,9 +769,6 @@ fn store_fault_origin_csrf_and_multitab_logout_race_protect_cookies_and_active_s
     assert_eq!(csrf_refused.body["error_code"], "csrf_failed");
     assert!(csrf_refused.cookies.is_empty());
 
-    // 2. Multi-tab stale logout race: Tab A captured stale_csrf for a stale SID, then Tab B signed in
-    // replacing the browser cookie with active_cookies. Tab A's /logout carrying stale_csrf MUST fail 403
-    // without clearing active_cookies or revoking Tab B's session.
     let stale_sid = random_token();
     let stale_csrf = digest(&[55; 32], "csrf", &stale_sid);
     let multitab_logout = server.post(
@@ -799,8 +784,6 @@ fn store_fault_origin_csrf_and_multitab_logout_race_protect_cookies_and_active_s
         active_account_id
     );
 
-    // 3. Storage fault (identity_records temporarily unavailable -> 503 identity_store_unavailable):
-    // must not downgrade to anonymous registration and must not clear cookies.
     let fault_conn = rusqlite::Connection::open(&sqlite_path).unwrap();
     fault_conn
         .execute_batch("ALTER TABLE identity_records RENAME TO identity_records_offline;")
@@ -836,7 +819,6 @@ fn store_fault_origin_csrf_and_multitab_logout_race_protect_cookies_and_active_s
         .unwrap();
     drop(fault_conn);
 
-    // Once storage recovers, original session is still valid!
     let restored = server.get("/session", &active_cookies);
     assert_eq!(restored.status, 200);
     assert_eq!(restored.body["account"]["account_id"], active_account_id);
