@@ -10,6 +10,15 @@ mod stream_cleanup;
 mod stream_read;
 pub(super) use stream_cleanup::drain_until_eof;
 
+pub(super) fn ci_stream_wait_secs(base_secs: u64) -> Duration {
+    let factor = if cfg!(feature = "test_tier_full") || std::env::var_os("CI").is_some() {
+        3
+    } else {
+        1
+    };
+    Duration::from_secs(base_secs * factor)
+}
+
 #[test]
 fn real_tcp_hosted_ordinary_cadence_commits_two_distinct_turns() {
     application_harness::run_isolated_application_mode(
@@ -60,7 +69,7 @@ impl Session {
             .set_read_timeout(Some(Duration::from_millis(50)))
             .unwrap();
         socket
-            .set_write_timeout(Some(Duration::from_secs(1)))
+            .set_write_timeout(Some(ci_stream_wait_secs(1)))
             .unwrap();
         let (accepted, _) = listener.accept().unwrap();
         if small {
@@ -193,14 +202,14 @@ fn real_tcp_session_close_drains_responses_queued_before_eof() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     socket
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(ci_stream_wait_secs(2)))
         .unwrap();
     let (mut accepted, _) = listener.accept().unwrap();
     accepted
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(ci_stream_wait_secs(2)))
         .unwrap();
     accepted
-        .set_write_timeout(Some(Duration::from_secs(2)))
+        .set_write_timeout(Some(ci_stream_wait_secs(2)))
         .unwrap();
     let accepted_probe = accepted.try_clone().unwrap();
     let worker = thread::spawn(move || {
@@ -824,7 +833,7 @@ fn checkpoint_publication_fairness(
     }
     let release = CheckpointGateRelease(path.clone());
     let temporary =
-        ViewerRuntimeLiveServer::test_wait_lineage_publication_gate(&path, Duration::from_secs(5))
+        ViewerRuntimeLiveServer::test_wait_lineage_publication_gate(&path, ci_stream_wait_secs(5))
             .expect("ordinary actual prepare must reach real checkpoint publication");
     let original = fs::read(&temporary).unwrap();
     let _: serde_json::Value = serde_json::from_slice(&original).unwrap();
@@ -1050,11 +1059,11 @@ fn real_tcp_ordered_response_progress_survives_split_read_windows() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     socket
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(ci_stream_wait_secs(2)))
         .unwrap();
     let (mut accepted, _) = listener.accept().unwrap();
     accepted
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(ci_stream_wait_secs(2)))
         .unwrap();
     let accepted_probe = accepted.try_clone().unwrap();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
@@ -1076,7 +1085,7 @@ fn real_tcp_ordered_response_progress_survives_split_read_windows() {
         );
         accepted.write_all(b"{\"type\":\"hello_ack\"}\n{\"type\":\"snapshot\",\"snapshot\":{\"runtime_snapshot\":{}}}\n")?;
         ready_tx.send(()).unwrap();
-        release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        release_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
         accepted.write_all(b"{\"type\":\"authoritative_recovery_ack\"}\n")?;
         ack_tx.send(()).unwrap();
         // A new actual request receives an Ack without any Snapshot. Prior
@@ -1106,7 +1115,7 @@ fn real_tcp_ordered_response_progress_survives_split_read_windows() {
     session
         .send(serde_json::json!({"type":"request_snapshot"}))
         .unwrap();
-    ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    ready_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
     assert!(!session.snapshot_ordered(Duration::from_millis(50), true));
     assert!(session.partial_line.is_empty() && session.reader.buffer().is_empty());
     let mut byte = [0u8; 1];
@@ -1115,7 +1124,7 @@ fn real_tcp_ordered_response_progress_survives_split_read_windows() {
         "first window must consume both complete actual frames before target"
     );
     release_tx.send(()).unwrap();
-    ack_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    ack_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
     assert!(
         session.snapshot_ordered(Duration::from_millis(100), false),
         "late Ack must complete the same actual exchange after its Snapshot was consumed in the first window"
@@ -1123,7 +1132,7 @@ fn real_tcp_ordered_response_progress_survives_split_read_windows() {
     session
         .send(serde_json::json!({"type":"request_snapshot"}))
         .unwrap();
-    ack_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    ack_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
     assert!(
         !session.snapshot_ordered(Duration::from_millis(50), false),
         "new actual exchange cannot inherit a prior completed Snapshot"

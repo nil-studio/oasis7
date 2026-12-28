@@ -626,7 +626,7 @@ pub(super) fn execute_without_invocation_context(
         grant,
         catalog,
         response,
-        &mut WasmExecutor::new(oasis7_wasm_executor::WasmExecutorConfig::default())
+        &mut WasmExecutor::new(crate::tests::test_wasm_executor_config())
             .expect("test wasm executor"),
         sandbox,
     )

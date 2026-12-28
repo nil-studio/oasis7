@@ -14,13 +14,22 @@ use std::{
 
 const CHAIN_STATUS_PATH: &str = "/v1/chain/status";
 
+fn ci_scaled_secs(base_secs: u64) -> Duration {
+    let factor = if cfg!(feature = "test_tier_full") || std::env::var_os("CI").is_some() {
+        3
+    } else {
+        1
+    };
+    Duration::from_secs(base_secs * factor)
+}
+
 #[test]
 fn availability_recovery_queues_original_before_releasing_published_cut() {
     use crate::formal_live_service::test_control::{BoundaryControl, Point};
     use oasis7_node::{NodeConsensusAction, NodeExecutionCommitContext};
     use std::sync::mpsc;
     let control = BoundaryControl::new();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + ci_scaled_secs(5);
     control
         .arm(Point::Published, Some(4), None, deadline)
         .unwrap();
@@ -29,7 +38,7 @@ fn availability_recovery_queues_original_before_releasing_published_cut() {
     let shared = control.shared();
     let worker = thread::spawn(move || {
         shared.published(4).unwrap();
-        let payload = incoming.recv_timeout(Duration::from_secs(5)).unwrap();
+        let payload = incoming.recv_timeout(ci_scaled_secs(5)).unwrap();
         let context = NodeExecutionCommitContext {
             world_id: "recovery-world".into(),
             node_id: "owner".into(),
@@ -62,7 +71,7 @@ fn availability_recovery_queues_original_before_releasing_published_cut() {
     assert_eq!(observed.position, 5);
     assert_eq!(observed.action_count, 1);
     control.release().unwrap();
-    completion.recv_timeout(Duration::from_secs(5)).unwrap();
+    completion.recv_timeout(ci_scaled_secs(5)).unwrap();
     worker.join().unwrap();
 }
 
@@ -224,9 +233,7 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
         expected_world: case.world.clone(),
         expected_node_id: configured.config.node_id,
     };
-    let pair = case
-        .runtime
-        .observe_protected_pair(Duration::from_secs(2))?;
+    let pair = case.runtime.observe_protected_pair(ci_scaled_secs(2))?;
     if !pair.both_heads_match_unchanged_cut
         || pair.verified_published_cut.head != baseline.anchor.head().head()
         || pair.verified_published_cut.finalizing_authority_id
@@ -284,9 +291,7 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
             "C06 lost-replica status did not report degraded pending at the old cut: {status:?}"
         ));
     }
-    let degraded_pair = case
-        .runtime
-        .observe_protected_pair(Duration::from_secs(2))?;
+    let degraded_pair = case.runtime.observe_protected_pair(ci_scaled_secs(2))?;
     if degraded_pair.both_heads_match_unchanged_cut
         || !matches!(
             degraded_pair.replica,
@@ -418,7 +423,7 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
     if recovery_boundary.position != recovery_position || recovery_position < target_position {
         return Err("C06 recovery did not publish the exact successor boundary".into());
     }
-    let recovered_pair = reopened.observe_protected_pair(Duration::from_secs(2))?;
+    let recovered_pair = reopened.observe_protected_pair(ci_scaled_secs(2))?;
     if !recovered_pair.both_heads_match_unchanged_cut
         || recovered_pair.verified_published_cut.head.position != recovery_boundary.position
     {
@@ -622,7 +627,7 @@ fn wait_for_degraded_status(
         .ok_or("C06 status endpoint must be HTTP loopback")?
         .parse()
         .map_err(|error| format!("C06 status address: {error}"))?;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + ci_scaled_secs(10);
     loop {
         let status = signed_status(address, &config.trusted_service_public_key)?;
         if status.state == "degraded" && status.last_error.is_some() {
@@ -641,7 +646,7 @@ pub(super) fn signed_status(
     address: SocketAddr,
     trusted_service_public_key: &str,
 ) -> Result<crate::formal_live_service::FormalLiveStatusV1, String> {
-    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2))
+    let mut stream = TcpStream::connect_timeout(&address, ci_scaled_secs(2))
         .map_err(|error| format!("C06 connect status: {error}"))?;
     stream
         .set_write_timeout(Some(Duration::from_secs(2)))
