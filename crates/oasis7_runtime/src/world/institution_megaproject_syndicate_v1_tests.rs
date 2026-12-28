@@ -115,22 +115,21 @@ fn megaproject_provenance_no_monopoly_caps_staged_milestones_and_completion() {
         Some(false)
     );
 
-    // Fund M2 (200 Electricity, 150 Data) and complete megaproject -> read-only facility + plaques.
-    let _ = h.exec_committed(
-        &mut sb,
-        ("bob", MEGA_INST_A),
-        ("commit_milestone_lot", "m2-b"),
-        commit_lot_json(MEGA_INST_A, "shield-alpha", "Electricity", 200),
-    );
-    let _ = h.exec_committed(
-        &mut sb,
-        ("carol", MEGA_INST_A),
-        ("commit_milestone_lot", "m2-c"),
-        commit_lot_json(MEGA_INST_A, "shield-alpha", "Data", 150),
-    );
+    // Fund M2 with a new contributor (`dave`) + `carol` and complete -> read-only facility + plaques.
+    for (who, kind, amt, n) in [
+        ("dave", "Electricity", 200, "m2-d"),
+        ("carol", "Data", 150, "m2-c"),
+    ] {
+        let _ = h.exec_committed(
+            &mut sb,
+            (who, MEGA_INST_A),
+            ("commit_milestone_lot", n),
+            commit_lot_json(MEGA_INST_A, "shield-alpha", kind, amt),
+        );
+    }
     let (_, m2_outbox) = h.exec_committed(
         &mut sb,
-        ("carol", MEGA_INST_A),
+        ("dave", MEGA_INST_A),
         ("verify_milestone_cut", "m2-cut"),
         verify_cut_json(MEGA_INST_A, "shield-alpha", "M2"),
     );
@@ -146,20 +145,24 @@ fn megaproject_provenance_no_monopoly_caps_staged_milestones_and_completion() {
         done["contributor_plaques"],
         json!({
             "alice": { "electricity": 100, "data": 0 },
-            "bob": { "electricity": 400, "data": 0 },
-            "carol": { "electricity": 0, "data": 250 }
+            "bob": { "electricity": 200, "data": 0 },
+            "carol": { "electricity": 0, "data": 250 },
+            "dave": { "electricity": 200, "data": 0 }
         })
     );
     let slot_key = EscrowHoldKeyV1::new(MEGA_INST_A, "megaproject:shield-alpha").unwrap();
-    assert!(h.world.escrow_hold_record(&slot_key).unwrap().is_drained());
+    let slot = h.world.escrow_hold_record(&slot_key).unwrap();
+    assert!(slot.is_drained());
+    assert_eq!(slot.authorized_parties.len(), 4);
     assert_eq!(
         (
             h.bal("alice", ResourceKind::Electricity),
             h.bal("alice", ResourceKind::Data),
             h.bal("bob", ResourceKind::Electricity),
             h.bal("carol", ResourceKind::Data),
+            h.bal("dave", ResourceKind::Electricity),
         ),
-        (10_400, 10_250, 9_600, 9_750)
+        (10_400, 10_250, 9_800, 9_750, 9_800)
     );
     assert_eq!(
         (
@@ -185,13 +188,13 @@ fn megaproject_deadline_abort_preserves_m1_refunds_m2_freeze_drain_and_replay_pa
     setup_dual_instance_megaprojects_for_abort_and_freeze(&mut h, &mut sb);
     let mid_snap = h.world.snapshot();
 
-    // Early abort before M2 deadline (25) without emergency_drain is rejected.
+    // Early abort before M2 deadline (25) is rejected even when invoked by the steward.
     assert_mega_err_has(
         h.exec_trusted(
             &mut sb,
-            ("bob", MEGA_INST_A),
+            ("alice", MEGA_INST_A),
             ("abort_and_release", "ra-early"),
-            abort_json(MEGA_INST_A, "refinery-a", false),
+            abort_json(MEGA_INST_A, "refinery-a"),
         ),
         "sandbox:",
     );
@@ -205,7 +208,7 @@ fn megaproject_deadline_abort_preserves_m1_refunds_m2_freeze_drain_and_replay_pa
         &mut sb,
         ("bob", MEGA_INST_A),
         ("abort_and_release", "ra-abort"),
-        abort_json(MEGA_INST_A, "refinery-a", false),
+        abort_json(MEGA_INST_A, "refinery-a"),
     );
     let ra_notice = decode_outbox_json(&ra_outbox[0]);
     assert_eq!(ra_notice["aborted_stage_id"].as_str(), Some("M2"));
@@ -218,7 +221,7 @@ fn megaproject_deadline_abort_preserves_m1_refunds_m2_freeze_drain_and_replay_pa
     let key_a = EscrowHoldKeyV1::new(MEGA_INST_A, "megaproject:refinery-a").unwrap();
     assert!(h.world.escrow_hold_record(&key_a).unwrap().is_drained());
 
-    // 2. Admission-frozen emergency_drain on refinery-b: blocks new Hold, drains 100% + idempotent.
+    // 2. Admission-frozen drain on refinery-b: blocks new Hold, drains 100% at deadline 30 + idempotent.
     h.world
         .update_governed_sc32_pilot_freeze(true, Some("megaproject-audit".into()))
         .unwrap();
@@ -231,10 +234,13 @@ fn megaproject_deadline_abort_preserves_m1_refunds_m2_freeze_drain_and_replay_pa
         ),
         REASON_PILOT_ADMISSION_FROZEN,
     );
+    while h.world.state().time < 30 {
+        h.world.step().unwrap();
+    }
     let drain_call = h.prepare_call(
         ("alice", MEGA_INST_B),
         ("abort_and_release", "rb-drain"),
-        abort_json(MEGA_INST_B, "refinery-b", true),
+        abort_json(MEGA_INST_B, "refinery-b"),
     );
     let (_, rb_outbox) = match h
         .world

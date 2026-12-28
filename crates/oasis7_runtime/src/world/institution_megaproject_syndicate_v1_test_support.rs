@@ -225,7 +225,7 @@ pub(super) fn setup_dual_instance_megaprojects_for_abort_and_freeze(
         );
     }
 
-    // Instance B ("refinery-b"): partially funded M1 drained under admission_frozen emergency_drain.
+    // Instance B ("refinery-b"): partially funded M1 drained after deadline 30 under admission_frozen.
     let _ = h.exec_committed(
         sb,
         ("alice", MEGA_INST_B),
@@ -236,7 +236,7 @@ pub(super) fn setup_dual_instance_megaprojects_for_abort_and_freeze(
             "shared_refinery_hub",
             "sector-9",
             50,
-            &[("M1", 400, 100, 60)],
+            &[("M1", 400, 100, 30)],
         ),
     );
     for (who, kind, amt, n) in [
@@ -305,11 +305,10 @@ pub(super) fn verify_cut_json(inst: &str, project_id: &str, stage_id: &str) -> J
     })
 }
 
-pub(super) fn abort_json(inst: &str, project_id: &str, emergency_drain: bool) -> JsonValue {
+pub(super) fn abort_json(inst: &str, project_id: &str) -> JsonValue {
     json!({
         "instance_id": inst,
         "project_id": project_id,
-        "emergency_drain": emergency_drain,
     })
 }
 
@@ -425,6 +424,7 @@ impl MegaprojectHarness {
             ("alice", 10_000, 10_000),
             ("bob", 10_000, 10_000),
             ("carol", 10_000, 10_000),
+            ("dave", 10_000, 10_000),
             ("owner_a", 50_000, 50_000),
             ("owner_b", 50_000, 50_000),
         ] {
@@ -503,7 +503,7 @@ impl MegaprojectHarness {
         }
 
         let mut command_grants = BTreeMap::new();
-        for agent_id in ["alice", "bob", "carol"] {
+        for agent_id in ["alice", "bob", "carol", "dave"] {
             for inst in [MEGA_INST_A, MEGA_INST_B] {
                 for eff in ["escrow.hold.v1", "outbox.notice.v1"] {
                     world

@@ -11,10 +11,11 @@
 //! - Staged milestone escrow (`M1..Mk`, `1 <= k <= 8`): each stage requires full locked
 //!   `Electricity` and `Data` before `verify_milestone_cut` settles the stage to the bonded
 //!   `public_steward_agent_id` and advances to the next stage.
-//! - Exact `100%` unspent refund on failure: if any stage misses `deadline_tick` (or on
-//!   founder-initiated `emergency_drain` under `admission_frozen`), `abort_and_release`
-//!   releases `100%` of the current unspent stage's lots back to original contributors plus
-//!   the steward bond, preserving already-completed stages without double-refunding.
+//! - Exact `100%` unspent refund on failure: if any stage misses `deadline_tick` (including
+//!   under `admission_frozen` where new `Hold`s are blocked while `Release` drains cleanly
+//!   at `deadline_tick`), `abort_and_release` releases `100%` of the current unspent stage's
+//!   lots back to original contributors plus the steward bond, preserving already-completed
+//!   stages without double-refunding.
 //! - Read-only public completion: completing all milestones activates a read-only public
 //!   facility identifier and commemorative `contributor_plaques` with zero private monopoly
 //!   veto and zero governance vote amplification (`required_caps` strictly `escrow.hold.v1`
@@ -43,6 +44,8 @@ const EFFECT_KIND_OUTBOX: &str = "outbox.notice.v1";
 const MAX_MILESTONES: usize = 8;
 // Worst-case dual-currency `abort_and_release` legs: (1 + 14 + steward) + (1 + 14) = 31 <= 32.
 const MAX_STAGE_CONTRIBUTORS: usize = 14;
+// Matches `EscrowSlotRecordV1::validate` persistent `authorized_parties` cap across all stages.
+const MAX_LIFETIME_SLOT_PARTICIPANTS: usize = 32;
 const MAX_ESCROW_IDENTIFIER_BYTES: usize = 256;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -129,6 +132,7 @@ struct MegaprojectRecordV1 {
     created_at_tick: u64,
     current_stage_idx: usize,
     facility_kind: String,
+    lifetime_participants: BTreeSet<String>,
     locked_data: i64,
     locked_electricity: i64,
     milestones: Vec<MilestoneStageV1>,
@@ -193,8 +197,6 @@ struct VerifyMilestoneCutPayload {
 struct AbortAndReleasePayload {
     instance_id: String,
     project_id: String,
-    #[serde(default)]
-    emergency_drain: bool,
 }
 
 fn read_input_bytes(input_ptr: i32, input_len: i32) -> Vec<u8> {
@@ -267,6 +269,10 @@ fn assert_project_invariants(project: &MegaprojectRecordV1) {
     assert!(
         !project.milestones.is_empty() && project.milestones.len() <= MAX_MILESTONES,
         "milestones count out of range"
+    );
+    assert!(
+        project.lifetime_participants.len() <= MAX_LIFETIME_SLOT_PARTICIPANTS,
+        "lifetime_participants exceeds MAX_LIFETIME_SLOT_PARTICIPANTS"
     );
     match project.status {
         MegaprojectStatusV1::Active => {
@@ -494,6 +500,7 @@ fn eval_command(input: &GuestCallInput) -> ModuleOutput {
                 created_at_tick: tick,
                 current_stage_idx: 0,
                 facility_kind: cmd.facility_kind,
+                lifetime_participants: BTreeSet::from([caller.clone()]),
                 locked_data: 0,
                 locked_electricity: cmd.steward_bond_electricity,
                 milestones,
@@ -554,6 +561,11 @@ fn eval_command(input: &GuestCallInput) -> ModuleOutput {
                 MegaprojectStatusV1::Active,
                 "megaproject is not Active"
             );
+            assert!(
+                project.lifetime_participants.contains(&caller)
+                    || project.lifetime_participants.len() < MAX_LIFETIME_SLOT_PARTICIPANTS,
+                "project lifetime escrow participant capacity reached"
+            );
             let stage = &mut project.milestones[project.current_stage_idx];
             assert!(
                 tick < stage.deadline_tick,
@@ -608,6 +620,7 @@ fn eval_command(input: &GuestCallInput) -> ModuleOutput {
                 }
                 other => panic!("unsupported ResourceKind `{other}`"),
             }
+            project.lifetime_participants.insert(caller.clone());
             project.updated_at_tick = tick;
             assert_project_invariants(project);
 
@@ -804,8 +817,7 @@ fn eval_command(input: &GuestCallInput) -> ModuleOutput {
             let idx = project.current_stage_idx;
             let stage = &mut project.milestones[idx];
             assert!(
-                tick >= stage.deadline_tick
-                    || (cmd.emergency_drain && caller == project.public_steward_agent_id),
+                tick >= stage.deadline_tick,
                 "milestone deadline not reached"
             );
             let is_authorized_caller = caller == project.public_steward_agent_id
