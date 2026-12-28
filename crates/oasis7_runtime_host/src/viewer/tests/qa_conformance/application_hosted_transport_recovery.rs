@@ -20,7 +20,7 @@ fn run(delayed: bool) {
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command.args([
         "--exact",
-        "execution_bridge_real_tests::real_execution_bridge::tests::qa_conformance::application_hosted_wait::real_tcp_hosted_ordinary_wait_resume_act_preserves_canonical_identity",
+        &exact_test_path("application_hosted_wait::real_tcp_hosted_ordinary_wait_resume_act_preserves_canonical_identity"),
         "--nocapture",
     ]);
     command.env(FAULT_ENV, "1");
@@ -47,7 +47,7 @@ pub(super) fn interrupt_lookup(
     if path != LOOKUP_PATH || std::env::var(FAULT_ENV).as_deref() != Ok("1") {
         return false;
     }
-    let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
+    let body = http_fixture::extract_http_json_body(bytes).unwrap();
     let request: wire::AuthenticatedLookup = serde_json::from_slice(body).unwrap();
     if !matches!(request.original, WorldServicePayloadV1::Cognition(_)) {
         return false;

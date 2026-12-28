@@ -11,10 +11,6 @@ pub(super) fn validate_output(
     drift: bool,
 ) {
     if !output.status.success() {
-        eprintln!(
-            "fixture_failure_stages={}",
-            fixture.stage_diagnostics.snapshot()
-        );
         application_wake::report_canonical_resume_failure(fixture);
     }
     assert!(
@@ -227,25 +223,6 @@ fn run_isolated_application_mode_with_options(mode: IsolatedApplicationMode<'_>)
         || capture_crash
         || wait_rejected;
     let fixture = application_fixture(wake, drift, ordinary_wait);
-    fixture
-        .failure_diagnostics
-        .set_scenario(if !admission_mode.is_empty() {
-            admission_mode
-        } else if metadata_probe {
-            "metadata-probe"
-        } else if service_probe {
-            "service-probe"
-        } else if provider_closure {
-            "provider-closure"
-        } else if wake {
-            "wake"
-        } else if release {
-            "release"
-        } else if hosted {
-            "hosted"
-        } else {
-            "fixture"
-        });
     let app_dir = temp_dir("qa-world-service-application");
     fs::create_dir_all(&app_dir).unwrap();
     if matches!(
@@ -743,10 +720,6 @@ fn run_application_child_and_report(
         command.output().unwrap()
     };
     if !output.status.success() {
-        eprintln!(
-            "fixture_failure_stages={}",
-            fixture.stage_diagnostics.snapshot()
-        );
         if admission_mode == "pending-cadence" {
             // Report the actual child failure before the observer's join can
             // replace it with a secondary readiness or sampling assertion.
@@ -784,7 +757,7 @@ struct IsolatedApplicationChildCommandInputs<'a> {
     app_dir: &'a std::path::Path,
     profile: &'a str,
     provider_url: &'a str,
-    config: &'a oasis7_game_client::remote_world_service::WorldServiceClientConfig,
+    config: &'a WorldServiceClientConfig,
     original: &'a SubmitIntentRequest<WorldServicePayloadV1>,
     denied: &'a std::path::Path,
 }
@@ -807,7 +780,7 @@ fn build_isolated_application_child_command(
         .args([
             "--ignored",
             "--exact",
-            "execution_bridge_real_tests::real_execution_bridge::tests::qa_conformance::application_process_probe",
+            &super::exact_test_path("application_process_probe"),
             "--nocapture",
         ])
         .current_dir(app_dir)
@@ -848,10 +821,7 @@ fn build_isolated_application_child_command(
             serde_json::to_string(&config.expected_world).unwrap(),
         )
         .env("PRE2_APP_OWNER", &config.read_private_key_hex)
-        .env(
-            "PRE2_APP_REQUEST",
-            serde_json::to_string(original).unwrap(),
-        )
+        .env("PRE2_APP_REQUEST", serde_json::to_string(original).unwrap())
         .env("PRE2_DENIED_NODE_ROOT", denied);
     command
 }

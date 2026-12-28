@@ -110,15 +110,6 @@
         "elapsed_ms": 24000
       },
       {
-        "package": "oasis7_chain_runtime",
-        "target_kind": "test",
-        "target_name": "viewer_live_integration",
-        "variant": "required-full",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 82
-      },
-      {
         "package": "oasis7_client_cli",
         "target_kind": "bin",
         "target_name": "oasis7_pure_api_client",

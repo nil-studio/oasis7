@@ -80,7 +80,7 @@ fn real_tcp_hosted_final_budget_clock_rescan_preserves_resumed_reserve() {
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command.args([
         "--exact",
-        "execution_bridge_real_tests::real_execution_bridge::tests::qa_conformance::application_hosted_final_budget_write_failure::real_tcp_hosted_final_budget_cleanup_write_failure_restores_runtime_and_sidecar",
+        &exact_test_path("application_hosted_final_budget_write_failure::real_tcp_hosted_final_budget_cleanup_write_failure_restores_runtime_and_sidecar"),
         "--nocapture",
     ]);
     command.env("PRE2_CONFORMANCE_FINAL_BUDGET_CLOCK_HANDOFF", "1");

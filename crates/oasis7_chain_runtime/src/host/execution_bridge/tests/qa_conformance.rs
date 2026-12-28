@@ -1,56 +1,18 @@
 //! Real-driver TCP conformance, without passing node paths to the application client.
 use super::*;
-mod application_admission;
 mod application_completion;
-mod application_feedback_ack_recovery;
-mod application_feedback_ack_write_failure;
-mod application_harness;
-mod application_hosted_final_budget;
-mod application_hosted_final_budget_clock;
-mod application_hosted_final_budget_recovery;
-mod application_hosted_final_budget_write_failure;
-mod application_hosted_known_failure;
-mod application_hosted_resume_rejection;
-mod application_hosted_resume_rejection_recovery;
-mod application_hosted_resume_rejection_write_failure;
-mod application_hosted_resume_write_failure;
-mod application_hosted_transport_recovery;
-mod application_hosted_unpublished_cadence;
-mod application_hosted_wait;
-mod application_hosted_wait_capture_crash;
-mod application_hosted_wait_crash;
-mod application_hosted_wait_recovery;
-mod application_hosted_wait_rejection;
-mod application_hosted_wait_rejection_recovery;
-mod application_hosted_wait_rejection_write_failure;
-mod application_hosted_wait_write_failure;
-mod application_hosted_write_failure_harness;
-mod application_memory_authority;
-mod application_memory_tamper;
 mod application_sandbox;
 mod cleanup_deadline;
 mod controlled_admission;
 mod fixture_cleanup;
 mod fixture_failure_diagnostics;
 mod response_relay;
-mod wait_capture_diagnostics;
 use fixture_failure_diagnostics::{self as failure, Stage as FailureStage, Worker};
 mod fixture_stage_diagnostics;
-mod hosted_wait_clock;
-mod hosted_wait_recovery_delay;
 use fixture_stage_diagnostics::Stage;
-mod provider_metadata;
-use super::scenario_resource;
-use application_harness::{run_isolated_application, run_isolated_application_provider_closure};
-use oasis7_runtime_host::viewer::qa_conformance_test_support::{
-    application_fairness, application_fresh, application_hosted, application_memory_recovery,
-    application_stream_boundaries,
-};
-mod application_process_dispatch;
-mod application_provider;
-mod application_release;
-mod application_wake;
+#[path = "qa_conformance/http_fixture_core.rs"]
 mod http_fixture;
+mod provider_metadata;
 use http_fixture::read_request;
 mod legacy_nonce;
 mod legacy_routes;
@@ -115,7 +77,6 @@ struct Fixture {
     client: RemoteWorldServiceClient,
     owner: String,
     lose_next_submit: Arc<AtomicBool>,
-    lose_next_release: Arc<AtomicBool>,
     controlled_submit_commit: Arc<AtomicBool>,
     world_gate: Arc<http_fixture::WorldGate>,
     concurrent_dispatch: Arc<AtomicBool>,
@@ -344,8 +305,6 @@ impl Fixture {
         let halt = Arc::new(AtomicBool::new(false));
         let lose_next_submit = Arc::new(AtomicBool::new(false));
         let worker_lose = lose_next_submit.clone();
-        let lose_next_release = Arc::new(AtomicBool::new(false));
-        let worker_release = lose_next_release.clone();
         let tamper_next_describe = Arc::new(AtomicBool::new(false));
         let worker_tamper = tamper_next_describe.clone();
         let controlled_submit_commit = Arc::new(AtomicBool::new(false));
@@ -409,61 +368,29 @@ impl Fixture {
                 if worker_outage.reject(&stream) {
                     return;
                 }
-                if application_hosted_transport_recovery::interrupt_lookup(
-                    path,
-                    &bytes,
-                    &stream,
-                    &worker_gate,
-                ) {
-                    return;
-                }
                 failure::at(FailureStage::ObserveRequest);
                 if path == LOOKUP_PATH {
                     http_fixture::record_lookup_digest(&bytes, &worker_lookups);
                 }
-                let release = path == SUBMIT_PATH
-                    && http_fixture::record_submit_digest(&bytes, &worker_lookups);
-                let lose = path == SUBMIT_PATH
-                    && (worker_lose.swap(false, Ordering::SeqCst)
-                        || (release && worker_release.swap(false, Ordering::SeqCst)));
+                if path == SUBMIT_PATH {
+                    http_fixture::record_submit_digest(&bytes, &worker_lookups);
+                }
+                let lose = path == SUBMIT_PATH && worker_lose.swap(false, Ordering::SeqCst);
                 if lose {
                     failure::observe_io(stream.shutdown(std::net::Shutdown::Write)).unwrap();
                 }
                 let tamper = path == DESCRIBE_PATH && worker_tamper.swap(false, Ordering::SeqCst);
-                let capture_ack = worker_gate.capture_feedback_ack_response(path, &bytes);
-                let gated_ack = if path == SUBMIT_PATH
-                    && worker_gate
-                        .root
-                        .lock()
-                        .unwrap()
-                        .as_ref()
-                        .is_some_and(|root| {
-                            root.join("world-feedback-ack-single-submit-proof").exists()
-                        }) {
-                    let body = crate::feedback_submit_api::extract_http_json_body(&bytes).unwrap();
-                    let request: SubmitIntentRequest<WorldServicePayloadV1> =
-                        serde_json::from_slice(body).unwrap();
-                    matches!(
-                        &request.signed_payload,
-                        WorldServicePayloadV1::FeedbackAck(_)
-                    )
-                    .then_some(request)
-                } else {
-                    None
-                };
                 // Drain authenticated read responses concurrently so the real dispatcher completes
                 // before a client teardown can interrupt the response relay.
-                let capture_read = method == "POST"
-                    && (matches!(path, VIEW_PATH | CHANGES_PATH | LOOKUP_PATH)
-                        || (path == SUBMIT_PATH
-                            && (application_hosted_unpublished_cadence::active(&worker_gate)
-                                || (!lose
-                                    && !tamper
-                                    && !capture_ack
-                                    && gated_ack.is_none()
-                                    && worker_gate.root.lock().unwrap().as_ref().is_some_and(
-                                        |root| root.join("world-concurrent-ready").exists(),
-                                    )))));
+                let capture_read =
+                    method == "POST"
+                        && (matches!(path, VIEW_PATH | CHANGES_PATH | LOOKUP_PATH)
+                            || (path == SUBMIT_PATH
+                                && !lose
+                                && !tamper
+                                && worker_gate.root.lock().unwrap().as_ref().is_some_and(
+                                    |root| root.join("world-concurrent-ready").exists(),
+                                )));
                 let mut read_reader = None;
                 let mut capture_peer = None;
                 failure::at(FailureStage::CaptureSetup);
@@ -478,7 +405,7 @@ impl Fixture {
                         failure::observe_io(response_relay::capture(&mut peer)).unwrap()
                     }));
                     capture.accept().unwrap().0
-                } else if tamper || capture_ack || gated_ack.is_some() {
+                } else if tamper {
                     let capture = TcpListener::bind("127.0.0.1:0").unwrap();
                     capture_peer = Some(TcpStream::connect(capture.local_addr().unwrap()).unwrap());
                     capture.accept().unwrap().0
@@ -538,41 +465,12 @@ impl Fixture {
                         "actual dispatcher did not handle requested route"
                     );
                 }
-                if gated_ack.is_some() && worker_controlled.load(Ordering::SeqCst) {
-                    failure::at(FailureStage::ControlledCommit);
-                    let body = crate::feedback_submit_api::extract_http_json_body(&bytes).unwrap();
-                    let request = serde_json::from_slice(body).unwrap();
-                    controlled_admission::execute(
-                        &worker_driver,
-                        &worker_root.join("store"),
-                        request,
-                        &worker_diagnostics,
-                        &worker_completion,
-                    )
-                    .expect("controlled admission must retain the original published result");
-                }
                 let relay_started = Instant::now();
                 drop(output_stream);
                 if let Some(reader) = read_reader {
                     failure::at(FailureStage::CaptureJoin);
                     let response = reader.join().expect("Read response capture reader failed");
                     let verified_success = response.starts_with(b"HTTP/1.1 200 ");
-                    if verified_success {
-                        let body =
-                            crate::feedback_submit_api::extract_http_json_body(&bytes).unwrap();
-                        let offset = response
-                            .windows(4)
-                            .position(|window| window == b"\r\n\r\n")
-                            .unwrap()
-                            + 4;
-                        application_hosted_unpublished_cadence::verify_captured_response(
-                            path,
-                            body,
-                            &response[offset..],
-                            &signer.public_key_hex,
-                            &worker_gate,
-                        );
-                    }
                     if verified_success && path == VIEW_PATH && !successful_view_delay.is_zero() {
                         println!(
                             "conformance_successful_view_delay_ms={} original_request_digest={} response_unchanged=true",
@@ -599,85 +497,28 @@ impl Fixture {
                 if let Some(mut peer) = capture_peer {
                     let mut response = Vec::new();
                     failure::observe_io(peer.read_to_end(&mut response)).unwrap();
-                    if tamper {
-                        let offset = response
-                            .windows(4)
-                            .position(|window| window == b"\r\n\r\n")
-                            .unwrap()
-                            + 4;
-                        let mut body: serde_json::Value =
-                            serde_json::from_slice(&response[offset..]).unwrap();
-                        body["signature_hex"] = serde_json::json!("00".repeat(64));
-                        crate::write_json_response(
-                            &mut stream,
-                            200,
-                            &serde_json::to_vec(&body).unwrap(),
-                            false,
-                        )
-                        .unwrap();
-                    } else if let Some(request) = gated_ack.as_ref() {
-                        // The existing real execution driver remains the sole committer.
-                        // Never retain its mutex while waiting for a future commit.
-                        let key = correlation::key_digest(&request.correlation.key).unwrap();
-                        let deadline = Instant::now() + Duration::from_secs(15);
-                        loop {
-                            let result = {
-                                let driver = worker_driver.lock().unwrap();
-                                driver
-                                    .execution_world
-                                    .capability_revocation_state()
-                                    .world_service_results
-                                    .get(&key)
-                                    .cloned()
-                            };
-                            if let Some(result) = result {
-                                let result: wire::CanonicalIntentResultV1 =
-                                    serde_json::from_value(result).unwrap();
-                                assert_eq!(result.request.correlation, request.correlation);
-                                assert_eq!(result.request.signed_payload, request.signed_payload);
-                                assert!(result.rejected.is_none());
-                                assert!(
-                                    worker_root
-                                        .join("records")
-                                        .join(format!("{:020}.json", result.committed_height))
-                                        .exists()
-                                );
-                                break;
-                            }
-                            assert!(
-                                Instant::now() < deadline,
-                                "real automatic ACK commit did not reach proof boundary"
-                            );
-                            thread::sleep(Duration::from_millis(2));
-                        }
-                        assert!(
-                            !response.is_empty(),
-                            "actual ACK dispatcher response captured"
-                        );
-                        if !capture_ack {
-                            failure::observe_io(stream.write_all(&response)).unwrap();
-                        }
-                    } else {
-                        assert!(capture_ack);
-                        assert!(
-                            !response.is_empty(),
-                            "actual ACK dispatcher response captured"
-                        );
-                    }
+                    assert!(tamper);
+                    let offset = response
+                        .windows(4)
+                        .position(|window| window == b"\r\n\r\n")
+                        .unwrap()
+                        + 4;
+                    let mut body: serde_json::Value =
+                        serde_json::from_slice(&response[offset..]).unwrap();
+                    body["signature_hex"] = serde_json::json!("00".repeat(64));
+                    crate::write_json_response(
+                        &mut stream,
+                        200,
+                        &serde_json::to_vec(&body).unwrap(),
+                        false,
+                    )
+                    .unwrap();
                 }
                 worker_diagnostics.record(Stage::ResponseCaptureRelay, relay_started.elapsed());
                 failure::at(FailureStage::ControlledCommit);
-                if path == SUBMIT_PATH
-                    && gated_ack.is_none()
-                    && worker_controlled.load(Ordering::SeqCst)
-                {
-                    application_hosted_unpublished_cadence::hold_original_commit(&worker_gate);
+                if path == SUBMIT_PATH && worker_controlled.load(Ordering::SeqCst) {
                     let body = crate::feedback_submit_api::extract_http_json_body(&bytes).unwrap();
                     let request = serde_json::from_slice(body).unwrap();
-                    application_hosted_final_budget_clock::hold_resumed_reserve(
-                        &worker_gate,
-                        &request,
-                    );
                     controlled_admission::execute_post_response(
                         &worker_driver,
                         &worker_root.join("store"),
@@ -686,9 +527,6 @@ impl Fixture {
                         &worker_completion,
                     )
                     .expect("controlled admission must retain the original published result");
-                }
-                if capture_ack {
-                    worker_gate.hold_feedback_ack_after_commit(path, &bytes);
                 }
             });
             http_fixture::serve_listener(
@@ -726,7 +564,6 @@ impl Fixture {
             client,
             owner,
             lose_next_submit,
-            lose_next_release,
             controlled_submit_commit,
             world_gate,
             concurrent_dispatch,
@@ -927,12 +764,6 @@ fn cognition_request(fixture: &Fixture) -> SubmitIntentRequest<WorldServicePaylo
     fixture.request(payload)
 }
 
-#[test]
-#[ignore = "child application entrypoint; parent supplies explicit config and OS sandbox"]
-fn application_process_probe() {
-    application_process_dispatch::run();
-}
-
 #[path = "qa_conformance/core_tcp_tests.rs"]
 mod core_tcp_tests;
 
@@ -945,8 +776,6 @@ fn real_tcp_controlled_agent_cognition_receipt_and_read() {
 }
 
 mod application_periodic_late_completion;
-
-mod application_act_recovery;
 
 #[path = "qa_conformance/game_task.rs"]
 mod game_task_bootstrap;

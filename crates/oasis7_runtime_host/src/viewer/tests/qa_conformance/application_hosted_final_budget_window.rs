@@ -96,7 +96,7 @@ fn real_tcp_final_clock_after_original_window_still_consumes_once() {
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command.args([
         "--exact",
-        "execution_bridge_real_tests::real_execution_bridge::tests::qa_conformance::application_hosted_final_budget::real_tcp_hosted_final_wait_budget_consumes_once_without_new_model_or_lease",
+        &exact_test_path("application_hosted_final_budget::real_tcp_hosted_final_wait_budget_consumes_once_without_new_model_or_lease"),
         "--nocapture",
     ]).env(LATE_CLOCK_ENV, "1");
     let output = application_completion::run_child(&mut command, &root);

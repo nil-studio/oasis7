@@ -138,16 +138,6 @@ fn real_tcp_lost_response_signed_gameplay_and_driver_restart() {
 }
 
 #[test]
-fn real_tcp_application_artifact_with_os_denied_node_directory() {
-    run_isolated_application_provider_closure();
-}
-
-#[test]
-fn real_tcp_application_genuine_wait_wake_no_node_directory() {
-    run_isolated_application(true, false, false, false, false, false);
-}
-
-#[test]
 fn real_tcp_conflicting_key_and_revoked_delegate_leave_canonical_result_unchanged() {
     let fixture = Fixture::with_controlled_commits(true);
     let registration = fixture.delegation();

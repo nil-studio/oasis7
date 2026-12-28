@@ -130,6 +130,13 @@ pub(super) fn validate_application_output_and_remove_fixture(
             stdout.contains(marker),
             "hosted child selected no required proof"
         );
+        if matches!(admission_mode, "fresh-admission" | "fresh-metadata") {
+            application_completion::verify_canonical_completion_in_world(
+                &fixture.driver.lock().unwrap().execution_world.clone(),
+                &fixture.client,
+                app_dir,
+            );
+        }
         if service_probe {
             application_fairness::validate_canonical_identity_in_world(
                 &fixture.driver.lock().unwrap().execution_world.clone(),

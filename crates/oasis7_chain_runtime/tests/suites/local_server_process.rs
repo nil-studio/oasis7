@@ -208,17 +208,40 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
             .describe()
             .expect("concurrent signed observer read");
         let endpoint = ready["endpoint"].as_str().unwrap();
-        let (gateway, address) = start_connected_gateway(
-            endpoint,
-            &pins.service_public_key,
-            &pins.world.world_id,
-            &pins.world.genesis_digest,
-        );
-        assert_eq!(gateway_hello(&address, &gateway), "local-process");
-        client
-            .describe()
-            .expect("connected gateway leaves the live local world readable");
-        orderly_stop(gateway);
+        if let Some(viewer_bin) = shipped_session_worker_binary() {
+            let (gateway, address) = start_connected_gateway(
+                &viewer_bin,
+                endpoint,
+                &pins.service_public_key,
+                &pins.world.world_id,
+                &pins.world.genesis_digest,
+            );
+            assert_eq!(gateway_hello(&address, &gateway), "local-process");
+            client
+                .describe()
+                .expect("connected gateway leaves the live local world readable");
+            orderly_stop(gateway);
+        } else {
+            let observer =
+                RemoteWorldServiceReader::<WorldReadProjectionV1>::new(WorldServiceClientConfig {
+                    formal_read_trust: None,
+                    endpoint: endpoint.into(),
+                    trusted_service_public_key: pins.service_public_key.clone(),
+                    expected_world: pins.world.clone(),
+                    scope_id: "public".into(),
+                    read_private_key_hex: "04".repeat(32),
+                    timeout: Duration::from_secs(3),
+                    max_response_bytes: 1024 * 1024,
+                })
+                .unwrap();
+            let view = observer
+                .read_view(None)
+                .expect("second authenticated observer reads live WorldService view");
+            assert_eq!(view.version.commit.world, pins.world);
+            client
+                .describe()
+                .expect("second observer read leaves the live local world readable");
+        }
     }
     orderly_stop(process);
     #[cfg(feature = "test_tier_required")]
@@ -253,7 +276,15 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
 }
 
 #[cfg(feature = "test_tier_required")]
+fn shipped_session_worker_binary() -> Option<std::path::PathBuf> {
+    let path = std::path::PathBuf::from(std::env::var_os("PRE2_VIEWER_BINARY")?);
+    (path.file_stem() == Some(std::ffi::OsStr::new("oasis7_session_worker")) && path.is_file())
+        .then_some(path)
+}
+
+#[cfg(feature = "test_tier_required")]
 fn start_connected_gateway(
+    viewer_bin: &Path,
     endpoint: &str,
     service_public_key: &str,
     world_id: &str,
@@ -262,7 +293,8 @@ fn start_connected_gateway(
     let reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = reservation.local_addr().unwrap().to_string();
     drop(reservation);
-    let mut command = gateway_command(&address);
+    let mut command = Command::new(viewer_bin);
+    command.args(gateway_args(&address));
     for (name, _) in std::env::vars_os() {
         if name
             .as_encoded_bytes()
@@ -331,25 +363,6 @@ fn gateway_hello(address: &str, _holder: &Running) -> Value {
 }
 
 #[cfg(feature = "test_tier_required")]
-fn gateway_command(address: &str) -> Command {
-    // Full supplies the shipped session worker. Cargo's CARGO_BIN_EXE only
-    // resolves same-package tools, so direct host_api runs use a separate
-    // process invoking the very same session entry point.
-    if let Some(path) = std::env::var_os("PRE2_VIEWER_BINARY")
-        && Path::new(&path).file_stem() == Some(std::ffi::OsStr::new("oasis7_session_worker"))
-    {
-        let mut command = Command::new(path);
-        command.args(gateway_args(address));
-        return command;
-    }
-    let mut command = Command::new(std::env::current_exe().unwrap());
-    command
-        .args(["--exact", "local_server_process::gateway_process_entry"])
-        .env("O7_TEST_GATEWAY_ADDR", address);
-    command
-}
-
-#[cfg(feature = "test_tier_required")]
 fn gateway_args(address: &str) -> Vec<String> {
     [
         "--supervised",
@@ -362,15 +375,6 @@ fn gateway_args(address: &str) -> Vec<String> {
     .into_iter()
     .map(str::to_owned)
     .collect()
-}
-
-#[cfg(feature = "test_tier_required")]
-#[test]
-fn gateway_process_entry() {
-    let Some(address) = std::env::var_os("O7_TEST_GATEWAY_ADDR") else {
-        return;
-    };
-    oasis7_runtime_host::session_worker::run(&gateway_args(address.to_str().unwrap()));
 }
 
 #[test]

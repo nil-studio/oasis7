@@ -1,6 +1,6 @@
 //! Pure memory gate probes use a genuinely persisted native checkpoint and actual signed Lookup receipt.
 use super::*;
-use oasis7_runtime_host::hosted_service_probes::project_original_receipt_memory;
+use crate::hosted_service_probes::project_original_receipt_memory;
 
 fn response_artifact_digest_for_other_lineage(pending: &serde_json::Value) -> String {
     let signed = &pending["payload"]["payload"];

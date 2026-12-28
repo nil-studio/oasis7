@@ -830,8 +830,8 @@ class Ownership(unittest.TestCase):
         self.assertEqual(chain['target'][native_target]['dependencies']['oasis7_runtime_world_host'],
                          {'path': '../oasis7_runtime_world_host'})
         self.assertNotIn('oasis7_runtime_host', chain['target'][native_target]['dependencies'])
-        self.assertEqual(chain['target'][native_target]['dev-dependencies']['oasis7_runtime_host'],
-                         {'path': '../oasis7_runtime_host', 'features': ['test_tier_required']})
+        self.assertNotIn('oasis7_runtime_host', chain['dev-dependencies'])
+        self.assertNotIn('oasis7_runtime_host', chain['target'][native_target]['dev-dependencies'])
         self.assertNotIn('test_tier_required', features)
         self.assertNotIn('oasis7_chain_runtime', cli['dev-dependencies'])
         self.assertNotIn('oasis7_runtime_host', cli_unix_dev)
@@ -858,7 +858,7 @@ class Ownership(unittest.TestCase):
             self.assertNotIn(f'oasis7_runtime/{feature}', native[feature])
             if feature != 'wasmtime':
                 self.assertIn(f'oasis7_simulator/{feature}', native[feature])
-                self.assertIn(f'oasis7_runtime_host/{feature}', native[feature])
+                self.assertNotIn(f'oasis7_runtime_host/{feature}', native[feature])
             self.assertNotIn(f'oasis7_runtime/{feature}', features.get(feature, []))
         chain_native = chain['target'][native_target]['dependencies']
         self.assertEqual(chain_native['oasis7_wasm_executor'],

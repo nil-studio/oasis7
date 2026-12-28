@@ -16,7 +16,14 @@ pub(super) struct PinnedCommit {
     pub(super) commit: CommitRef,
 }
 
+pub(super) struct LoopbackDriverMeta {
+    pub(super) last_applied_committed_height: u64,
+}
+
 pub(super) struct WorldHistoryState {
+    pub(super) identity: WorldIdentity,
+    pub(super) execution_world: World,
+    pub(super) state: LoopbackDriverMeta,
     pub(super) last_height: u64,
     pub(super) prev_block_hash: String,
     pub(super) commits: BTreeMap<u64, PinnedCommit>,
@@ -293,6 +300,8 @@ pub(super) fn commit_request(
 
     let prev = history.prev_block_hash.clone();
     let pinned = publish_world_commit(&mut world, identity, height, &prev);
+    history.execution_world = pinned.world.clone();
+    history.state.last_applied_committed_height = height;
     history.prev_block_hash = pinned.commit.execution_block_hash.clone();
     history.last_height = height;
     history.commits.insert(height, pinned);
