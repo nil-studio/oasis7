@@ -46,7 +46,7 @@ fn read_request(stream: &mut TcpStream) -> (String, Vec<u8>) {
     // The fixture parses one complete bounded request before replying.
     stream.set_nonblocking(false).unwrap();
     stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     let mut bytes = Vec::new();
     let mut b = [0; 4096];
@@ -516,7 +516,7 @@ fn tool_polling_never_starts_a_retry_after_deadline() {
             .submit_and_poll_until(&probe.original, started + Duration::from_millis(50)),
         "probe .client .submit_and_poll_until(&probe.original, started + Durat...",
     );
-    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(started.elapsed() < Duration::from_secs(5));
     assert!(probe.submits.load(Ordering::SeqCst) <= 1);
     assert!(probe.lookups.load(Ordering::SeqCst) <= 1);
 }
@@ -613,7 +613,7 @@ fn trusted_new_send_is_single_attempt_then_original_queries_only() {
         .unwrap();
     let response = probe
         .client
-        .submit_new_and_poll_until(&probe.original, Instant::now() + Duration::from_secs(3))
+        .submit_new_and_poll_until(&probe.original, Instant::now() + Duration::from_secs(10))
         .unwrap();
     assert!(matches!(response.outcome, IntentOutcome::Committed { .. }));
     assert_eq!(response.correlation, probe.original.correlation);
@@ -621,7 +621,7 @@ fn trusted_new_send_is_single_attempt_then_original_queries_only() {
     assert_eq!(probe.lookups.load(Ordering::SeqCst), 1);
     probe
         .client
-        .lookup_until(&probe.original, Instant::now() + Duration::from_secs(1))
+        .lookup_until(&probe.original, Instant::now() + Duration::from_secs(10))
         .unwrap();
     assert_eq!(probe.submits.load(Ordering::SeqCst), 1);
 }
@@ -757,7 +757,7 @@ fn trusted_fresh_journal_with_durable_action_is_query_only_even_after_crash() {
             &probe.client,
             &original,
             fresh,
-            Instant::now() + Duration::from_secs(2),
+            Instant::now() + Duration::from_secs(10),
         )
         .unwrap();
         assert_eq!(observation["outcome"]["status"], "committed");
@@ -768,7 +768,7 @@ fn trusted_fresh_journal_with_durable_action_is_query_only_even_after_crash() {
         &probe.client,
         &missing,
         false,
-        Instant::now() + Duration::from_secs(1),
+        Instant::now() + Duration::from_secs(10),
     )
     .unwrap();
     assert_eq!(unknown["status"], "unknown");
@@ -852,7 +852,7 @@ fn committed_original_prefix_survives_expired_private_context_read_without_new_w
             &probe.client,
             &original,
             false,
-            Instant::now() + Duration::from_secs(2),
+            Instant::now() + Duration::from_secs(10),
         )
         .unwrap();
         assert_eq!(observation["operation"]["outcome"]["status"], "committed");

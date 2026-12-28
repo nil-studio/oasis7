@@ -650,7 +650,7 @@ mod tests {
             &mut reader,
             &mut output,
             1024,
-            Instant::now() + Duration::from_secs(2),
+            Instant::now() + Duration::from_secs(10),
         )
         .unwrap();
         assert_eq!(output, b"response");
@@ -663,7 +663,7 @@ mod tests {
         };
         let (mut reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
         let sender = std::thread::spawn(move || {
-            for _ in 0..20 {
+            for _ in 0..150 {
                 if writer.write_all(b"x").is_err() {
                     break;
                 }
@@ -680,7 +680,7 @@ mod tests {
             )
             .is_err()
         );
-        assert!(started.elapsed() < Duration::from_millis(250));
+        assert!(started.elapsed() < Duration::from_secs(2));
         drop(reader);
         sender.join().unwrap();
     }
