@@ -433,10 +433,10 @@ impl VeteranDoctrineAndCorridorLedgerV1 {
             return Err(Phase4Wave2ContractErrorV1::CorridorAlreadyActivated);
         }
         let (total_price, total_coll) = validate_corridor_template_v1(&template)?;
-        if !template
+        if template
             .checkpoints
             .first()
-            .is_some_and(|cp0| activated_at_tick < cp0.opens_at_tick)
+            .is_none_or(|cp0| activated_at_tick >= cp0.opens_at_tick)
         {
             return Err(Phase4Wave2ContractErrorV1::InvalidCorridorCheckpointSchedule);
         }
