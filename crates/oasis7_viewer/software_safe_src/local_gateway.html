@@ -9,7 +9,12 @@
   <script type="module" src="/local_gateway.js"></script>
 </head>
 <body>
-  <header><strong>OASIS<span>7</span></strong> 本地工坊 <small id="world">正在连接…</small></header>
+  <header>
+    <strong>OASIS<span>7</span></strong>
+    <span id="workshop-label">本地工坊</span>
+    <small id="world">正在连接…</small>
+    <button id="locale-toggle" type="button" data-testid="local-gateway-locale-toggle" aria-label="Switch to English">English</button>
+  </header>
   <main>
     <section class="site" aria-labelledby="agent">
       <svg viewBox="0 0 400 224" aria-hidden="true" fill="currentColor">
@@ -22,23 +27,23 @@
         <path stroke="#f8b775" stroke-width="9" stroke-dasharray="16 10" d="M80 133h107M80 154h107"/>
         <path d="M0 174 90 192l96-26 97 14 117-17v61H0Z"/>
       </svg>
-      <p>建造者</p><h1 id="agent">—</h1>
+      <p id="builder-label">建造者</p><h1 id="agent">—</h1>
     </section>
     <section class="resources" aria-labelledby="observations">
       <h2 id="observations">资源与进度</h2>
       <dl>
-        <div><dt>电力</dt><dd id="electricity">—</dd></div>
-        <div><dt>数据</dt><dd id="data">—</dd></div>
-        <div><dt>模拟时刻</dt><dd id="simulation">—</dd></div>
-        <div><dt>最近提交序号</dt><dd id="sequence">—</dd></div>
+        <div><dt id="electricity-label">电力</dt><dd id="electricity">—</dd></div>
+        <div><dt id="data-label">数据</dt><dd id="data">—</dd></div>
+        <div><dt id="simulation-label">模拟时刻</dt><dd id="simulation">—</dd></div>
+        <div><dt id="sequence-label">最近提交序号</dt><dd id="sequence">—</dd></div>
       </dl>
       <p id="tick">等待签名快照</p>
       <p id="pending" role="status"></p>
     </section>
     <section class="actions" aria-labelledby="construction">
       <h2 id="construction">建造初级冶炼炉</h2>
-      <p>首次建造消耗 22 份材料和 10 电力。授权有效期为 100 个提交时刻，支出上限为 32。</p>
-      <p>重新连接时只刷新资源。点击“恢复待确认操作”会核对回执，并按需重发已签名的原件。</p>
+      <p id="construction-cost">首次建造消耗 22 份材料和 10 电力。授权有效期为 100 个提交时刻，支出上限为 32。</p>
+      <p id="construction-recovery">重新连接时只刷新资源。点击“恢复待确认操作”会核对回执，并按需重发已签名的原件。</p>
       <div class="controls">
         <button id="delegate" disabled>授权建造</button>
         <button id="intent" disabled>建造冶炼炉</button>
@@ -48,6 +53,6 @@
       <output id="status" role="status">正在读取本地身份…</output>
     </section>
   </main>
-  <footer>签名密钥保存在此浏览器中。请使用同一浏览器配置进入世界，并保留站点数据。</footer>
+  <footer id="gateway-footer">签名密钥保存在此浏览器中。请使用同一浏览器配置进入世界，并保留站点数据。</footer>
 </body>
 </html>

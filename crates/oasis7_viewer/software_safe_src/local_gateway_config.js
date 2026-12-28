@@ -56,3 +56,86 @@ export async function localOwner(config) {
     return owner;
   } finally { storage.close(); }
 }
+
+const LOCAL_GATEWAY_LOCALE_PREFIX = "oasis7.viewer.locale.v1";
+
+export function normalizeLocalGatewayLocale(raw) {
+  const value = String(raw || "").trim().toLowerCase();
+  if (value === "zh" || value.startsWith("zh-") || value.startsWith("zh_")) return "zh";
+  if (value === "en" || value.startsWith("en-") || value.startsWith("en_")) return "en";
+  return null;
+}
+
+function preferenceSegmentForLocation(loc) {
+  const pathname = loc?.pathname || "/";
+  return pathname === "/" || pathname === "/viewer.html" ? "viewer" : pathname;
+}
+
+export function writeLocalGatewayLocale(locale, win = globalThis.window) {
+  const normalized = normalizeLocalGatewayLocale(locale);
+  if (!normalized) return null;
+  try {
+    const segment = preferenceSegmentForLocation(win?.location);
+    win?.localStorage?.setItem(`${LOCAL_GATEWAY_LOCALE_PREFIX}:${segment}`, normalized);
+  } catch (_) {}
+  return normalized;
+}
+
+export function readStoredLocalGatewayLocale(win = globalThis.window) {
+  try {
+    const store = win?.localStorage;
+    if (!store) return null;
+    const segment = preferenceSegmentForLocation(win?.location);
+    for (const candidateKey of [
+      `${LOCAL_GATEWAY_LOCALE_PREFIX}:${segment}`,
+      `${LOCAL_GATEWAY_LOCALE_PREFIX}:viewer`,
+      "oasis7:viewer:ui-locale:viewer",
+    ]) {
+      const matched = normalizeLocalGatewayLocale(store.getItem(candidateKey));
+      if (matched) return matched;
+    }
+    const rawPrefs = store.getItem("oasis7.viewer.preferences.v1");
+    if (rawPrefs) {
+      const direct = normalizeLocalGatewayLocale(rawPrefs);
+      if (direct) return direct;
+      const parsed = JSON.parse(rawPrefs);
+      const fromJson = normalizeLocalGatewayLocale(parsed?.uiLocale ?? parsed?.locale);
+      if (fromJson) return fromJson;
+    }
+  } catch (_) {}
+  return null;
+}
+
+export function consumeLocalGatewayLocaleQuery(win = globalThis.window) {
+  try {
+    const search = win?.location?.search || "";
+    if (!search) return null;
+    const params = new URLSearchParams(search);
+    const entries = [...params.entries()];
+    if (entries.length !== 1 || entries[0][0] !== "locale") return null;
+    const matched = normalizeLocalGatewayLocale(entries[0][1]);
+    if (!matched) return null;
+    writeLocalGatewayLocale(matched, win);
+    win?.history?.replaceState?.(null, "", (win.location.pathname || "/") + (win.location.hash || ""));
+    return matched;
+  } catch (_) {}
+  return null;
+}
+
+export function resolveLocalGatewayLocale(win = globalThis.window) {
+  const fromQuery = consumeLocalGatewayLocaleQuery(win);
+  if (fromQuery) return fromQuery;
+  const fromStorage = readStoredLocalGatewayLocale(win);
+  if (fromStorage) return fromStorage;
+  try {
+    const nav = win?.navigator;
+    const candidates = Array.isArray(nav?.languages) && nav.languages.length > 0
+      ? nav.languages
+      : [nav?.language];
+    for (const tag of candidates) {
+      const matched = normalizeLocalGatewayLocale(tag);
+      if (matched) return matched;
+    }
+  } catch (_) {}
+  return "en";
+}
