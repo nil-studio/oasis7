@@ -110,7 +110,8 @@ pub(super) async fn dispatch(
     let wire = seal_operation(&key, &payload)
         .await
         .map_err(|_| UNAVAILABLE)?;
-    gateway.fence.guard(raw, env, None)?;
+    let current = Gateway::load(raw, env)?;
+    pending.validate(&current.catalog, &current.trust, scope, now())?;
     if now() >= scope.expires_at_unix {
         return Err(UNAVAILABLE);
     }
@@ -120,11 +121,7 @@ pub(super) async fn dispatch(
     let current = Gateway::load(raw, env)?;
     let selected = &pending.selection;
     let ts = now();
-    if &current.catalog.0 != selected.registry
-        || current.trust != selected.trust
-        || !selected.env.available(ts)
-        || ts >= selected.access_expires
-    {
+    if !selected.still_authorized(&current.catalog, &current.trust, ts) {
         return Err(UNAVAILABLE);
     }
     let output = answer.and_then(|response| {

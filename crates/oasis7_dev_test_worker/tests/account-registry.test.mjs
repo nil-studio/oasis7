@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {resolve} from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {fingerprint,gateway,issuer,kek,root,site,worker} from './fixtures/account-sites.mjs';
+
+const now=()=>Math.floor(Date.now()/1000);
+const index='/accounts/admin', privatePath='/_private/gateway/registry';
+const moduleFile=file=>({type:'ESModule',path:resolve(root,'build',file)});
+
+// Bypass HTTP ingress only in the test module. The actual gateway must
+// still reject both the internal path and guesses under /accounts/admin.
+const harness=`
+import gateway from './account_gateway.mjs';
+import {DevTestAccounts as Base} from './account_gateway.mjs';
+export class DevTestAccounts extends Base {
+  constructor(ctx,env){
+    super(ctx,env);
+    if(env.TEST_DAMAGE)ctx.storage.sql.exec(env.TEST_DAMAGE);
+  }
+}
+export default {fetch(req,env){
+  const url=new URL(req.url);
+  if(url.pathname!=='/test')return gateway.fetch(req,env);
+  const ns=env.DEV_TEST_ACCOUNTS;
+  return ns.get(ns.idFromName('account-gateway-v1')).fetch(url.origin+'/_private/gateway/registry',req);
+}};`;
+
+const relay=`
+import {WorkerEntrypoint} from 'cloudflare:workers';
+import {openDirectory,signDirectory} from '../platform/environment_rpc.mjs';
+export class AccountDirectory extends WorkerEntrypoint {
+  async runOperation(wire){
+    const result=await this.env.TARGET.runOperation(wire);
+    if(result)await fetch('https://hold.invalid/');
+    return result;
+  }
+}
+export class AccountControl extends WorkerEntrypoint {
+  async control(wire){
+    const {TARGET,KEY,MODE}=this.env;
+    const request=JSON.parse(await openDirectory(KEY,'oasis7.accounts.control.request.v1',wire));
+    if(MODE==='lookup-only' && request.kind!=='lookup')return null;
+    if(MODE==='offline')return null;
+    const result=await TARGET.control(wire);
+    if(!result||MODE==='lookup-only')return result;
+    if(MODE==='timeout')await new Promise(resolve=>setTimeout(resolve,5500));
+    if(MODE==='lost')return null;
+    const domain='oasis7.accounts.control.result.v1';
+    const reply=JSON.parse(await openDirectory(KEY,domain,result));
+    if(MODE==='nonce')reply.message.nonce='91'.repeat(32);
+    if(MODE==='target')reply.message.record.intent.slot.worker='slot2';
+    if(MODE==='version')reply.outcome.version+=1;
+    return signDirectory(KEY,domain,JSON.stringify(reply));
+  }
+}
+export default {fetch(){return new Response('',{status:404});}};`;
+
+function submit(environment='lab',version=0){
+  return {kind:'submit',revision:1,command:{
+    environment,source:'pool',operation_id:'gw-'+randomBytes(16).toString('hex'),expected_version:version,
+    action:version===0?{kind:'create',name:'Lab '+environment,max_calls:23,expires_at_unix:now()+300}:
+      {kind:version%2?'stop':'restore'},
+  }};
+}
+function lookup({command:{environment,operation_id}},revision=1){
+  return {kind:'lookup',revision,environment,operation_id};
+}
+async function setup(t){
+  const dir=mkdtempSync(resolve(tmpdir(),'oasis7-registry-'));
+  const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+  const jwk=await crypto.subtle.exportKey('jwk',pair.publicKey);
+  const audience='gateway-audience';
+  async function identity(sub,aud=audience){
+    const b64=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
+    const input=b64({alg:'ES256',kid:'key'})+'.'+b64({iss:issuer,aud,sub,iat:now()-2,exp:now()+600});
+    const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},pair.privateKey,Buffer.from(input));
+    return input+'.'+Buffer.from(sig).toString('base64url');
+  }
+  const tokens={};
+  for(const sub of ['operator','writer','reader'])tokens[sub]=await identity(sub);
+  tokens.legacy=await identity('operator','legacy');
+  const source={id:'pool',service_id:'service',operators:['operator'],environments:['lab','lab2','lab3'],
+    max_calls:64,expires_at_unix:now()+600};
+  const slots=[],directories={},targets=[],services={},keys={},proofs=[];
+  for(const i of [1,2]){
+    const name='slot'+i, binding='ACCOUNT_ENV_SLOT'+i;
+    const key=('1'+i).repeat(32),control=('2'+i).repeat(32);
+    const template=site(name,key,jwk);
+    const slot={source:'pool',binding,worker:name,namespace:'ns-'+i,origin:template.origin,
+      service_key_sha256:fingerprint(control)};
+    slots.push(slot);
+    const reader={...template.reader,service_id:'service',environment:''};
+    const policy={...template.policy,environment:undefined,service_id:'service',credentials:[],grants:[],
+      accounts:{},max_calls:64,expires_at_unix:source.expires_at_unix};
+    const settings={minimum_version:1,versions:{},authority:{slot,service_id:'service',issuer,revision:1,
+      operators:source.operators,environments:source.environments,max_calls:64,
+      expires_at_unix:source.expires_at_unix,keys_ready:true}};
+    const proof={gateway,release:'test-release',slot,actor_id:'',revision:1,drained_at:now()-10,unused_until:now()+200};
+    proofs.push(proof);
+    targets.push(()=>worker(name,{
+      ACCOUNT_SITE_AUTHORITY:JSON.stringify(settings),ACCOUNT_PLATFORM_KEY:control,
+      ACCOUNT_DIRECTORY_READER:JSON.stringify(reader),ACCOUNT_DIRECTORY_KEY:key,
+      ACCOUNT_SERVICE_KEK:kek,ACCOUNT_SERVICE_POLICY:JSON.stringify(policy),
+      ACCOUNT_SITE_RELEASE:proof.release,ACCOUNT_SITE_CONTROL:JSON.stringify(proof),
+    },['environment_target.mjs','entry.mjs'].map(moduleFile)));
+    keys[binding+'_KEY']=key;
+    keys[binding+'_CONTROL_KEY']=control;
+    directories[binding]={service_key_sha256:fingerprint(key),
+      members:i===1?{writer:'maintainer'}:{reader:'reader'},exporters:[]};
+    services[binding]={name,entrypoint:'AccountDirectory'};
+    services[binding+'_CONTROL']={name:i===1?'relay':name,entrypoint:'AccountControl'};
+  }
+  const trust={access_issuer:issuer,access_audience:audience,
+    public_jwks:site('template','31'.repeat(32),jwk).policy.admin.public_jwks,
+    principals:['writer','reader','operator'].map(subject=>({subject,role:'admin'}))};
+  const proof={actor_id:'',revision:'1',unused_until:now()+200};
+  let mf;
+  let arrived=0;
+  const ready=Promise.withResolvers(),release=Promise.withResolvers();
+  const held=[1,2].map(i=>({name:'held'+i,modulesRoot:root,compatibilityDate:'2026-10-25',
+    modules:[{...moduleFile('held.mjs'),contents:relay},{type:'ESModule',path:resolve(root,'platform','environment_rpc.mjs')}],
+    serviceBindings:{TARGET:{name:'slot'+i,entrypoint:'AccountDirectory'}},
+    outboundService:async()=>{
+      if(++arrived===2)ready.resolve();
+      await release.promise;
+      return new Response('');
+    }}));
+  t.after(async()=>{await mf?.dispose();rmSync(dir,{recursive:true,force:true});});
+  async function deploy(mode='',revision=1,extra={},skip=false){
+    await mf?.dispose();
+    const routes={...services};
+    if(mode==='missing')delete routes.ACCOUNT_ENV_SLOT1_CONTROL;
+    if(mode==='hold')for(const i of [1,2])routes['ACCOUNT_ENV_SLOT'+i]={name:'held'+i,entrypoint:'AccountDirectory'};
+    const stub=worker('gateway',{
+      ACCOUNT_GATEWAY_CATALOG:JSON.stringify({origin:gateway,issuer,audience,revision,environments:[]}),
+      ACCOUNT_GATEWAY_TRUST:JSON.stringify(trust),ACCOUNT_GATEWAY_REVISION:String(revision),
+      ACCOUNT_GATEWAY_CSRF_KEY:'65'.repeat(32),...keys,...(skip?{}:{
+        ACCOUNT_REGISTRY_INVENTORY:JSON.stringify({revision,sources:[source],slots}),
+        ACCOUNT_REGISTRY_DIRECTORIES:JSON.stringify(directories),
+        ACCOUNT_REGISTRY_BOOTSTRAP:JSON.stringify(proof),
+      }),...extra,
+    },[{...moduleFile('harness.mjs'),contents:harness},moduleFile('account_gateway.mjs')],routes);
+    const proxy={name:'relay',modulesRoot:root,compatibilityDate:'2026-10-25',
+      modules:[{...moduleFile('relay.mjs'),contents:relay},
+        {type:'ESModule',path:resolve(root,'platform','environment_rpc.mjs')}],
+      bindings:{KEY:keys.ACCOUNT_ENV_SLOT1_CONTROL_KEY,MODE:mode},
+      serviceBindings:{TARGET:{name:'slot1',entrypoint:'AccountControl'}}};
+    mf=new Miniflare({...convertV4MiniflareOptions({workers:[stub,...targets.map(f=>f()),proxy,...(mode==='hold'?held:[])]}),
+      resourcePersistencePath:dir,unsafeDevRegistryPath:resolve(dir,'registry')});
+  }
+  await deploy();
+  for(const p of [proof,...proofs]){
+    const ns=(await mf.getBindings(p.slot?.worker??'gateway')).DEV_TEST_ACCOUNTS;
+    p.actor_id=ns.idFromName(p.slot?'account-service-v1':'account-gateway-v1').toString();
+  }
+  async function request(body,who='operator',path='/test',extra={}){
+    const headers={'Cf-Access-Jwt-Assertion':tokens[who],Origin:gateway,'Sec-Fetch-Site':'same-origin',
+      'Content-Type':'application/json',...extra};
+    const res=await mf.dispatchFetch(gateway+path,{headers,...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+    const text=await res.text();
+    assert.doesNotMatch(text,/ACCOUNT_ENV_|ns-1|slot1|slot2|actor_id|service_key|control_key/i);
+    return {status:res.status,text};
+  }
+  async function action(body,status=200,who,extra){
+    const res=await request(body,who,'/test',extra);
+    assert.equal(res.status,status,res.text);
+    if(status<300)return JSON.parse(res.text);
+  }
+  async function page(who='writer',path=index,status=200){
+    const res=await request(null,who,path);
+    assert.equal(res.status,status,res.text.slice(0,80));
+    return res.text;
+  }
+  return {deploy,request,action,page,proof,source,directories,ready,release};
+}
+
+test('only authorized private reservations create sites, with independent live directory grants',async t=>{
+  const {deploy,request,action,page,proof}=await setup(t);
+  const create=submit();
+  await action(create,503); // No first-use attestation for this actor yet.
+  await deploy();
+  for(const path of [privatePath,index+'/registry'])assert.equal((await request(create,'operator',path)).status,404);
+  await action(create,403,'writer');
+  await action(create,401,'legacy');
+  await action(create,403,'operator',{Origin:'https://other.example.test'});
+  await action(create,401,'operator',{Authorization:'Bearer consumer'});
+  await action({...create,slot:'slot2'},400);
+  await action({...create,revision:2},403);
+  const other=submit();
+  const race=await Promise.all([request(create),request(other)]);
+  assert.deepEqual(race.map(r=>r.status).sort(),[200,400],JSON.stringify(race));
+  const first=race[0].status===200?create:other;
+  assert.deepEqual(await action(first),{environment:'lab',operation_id:first.command.operation_id,
+    phase:'active',confirmed_version:1});
+  assert.equal((await action(submit('lab2'))).phase,'active');
+  await action(submit('lab3'),400);
+  assert.match(await page(),/Lab lab/);
+  assert.doesNotMatch(await page(),/Lab lab2/);
+  assert.match(await page('reader'),/Lab lab2/);
+  assert.doesNotMatch(await page('operator'),/Lab lab/);
+  const detail=index+'/environments/lab';
+  await page('operator',detail,404);
+  await page('writer',detail);
+  await page('reader',detail+'2');
+  proof.unused_until=now()-1;
+  await deploy('lost');
+  const stop=submit('lab',1);
+  assert.equal((await action(stop,202)).phase,'stopping');
+  await page('writer',detail,503);
+  await page('reader',detail+'2');
+  await action(submit('lab',2),400);
+  await deploy('lookup-only');
+  assert.equal((await action(stop)).confirmed_version,2);
+  await page('writer',detail,503);
+  await deploy();
+  assert.equal((await action(submit('lab',2))).confirmed_version,3);
+  await page('writer',detail);
+  assert.equal((await action(lookup(first))).confirmed_version,1);
+});
+
+test('timeouts and mismatched signed replies never publish an unconfirmed site',async t=>{
+  const {deploy,action,page}=await setup(t);
+  await deploy('timeout');
+  const create=submit();
+  assert.equal((await action(create,202)).phase,'preparing');
+  for(const mode of ['target','nonce','version']){
+    await deploy(mode);
+    assert.equal((await action(lookup(create),202)).confirmed_version,null);
+    assert.doesNotMatch(await page(),/Lab lab/);
+    await action(submit(),400);
+  }
+  await deploy('lookup-only');
+  assert.equal((await action(create)).confirmed_version,1);
+  await page('writer',index+'/environments/lab');
+});
+
+test('reservations survive restart, lost requests never trigger a second apply, and policy cannot roll back',async t=>{
+  const {deploy,action,page,source}=await setup(t);
+  const create=submit();
+  await deploy('offline');
+  await action(create,202);
+  await deploy();
+  await action(create,202);
+  await action(lookup(create),202);
+  await action(submit(),400);
+  assert.equal((await action(submit('lab2'))).phase,'active');
+  source.operators=[];
+  await deploy('',2);
+  await action(lookup(create,2),403);
+  await action(lookup(create),403);
+  await deploy('',1);
+  await page('reader',index,503);
+  await deploy('',3,{},true);
+  await page('reader',index,503);
+});
+
+test('local preflight errors cannot consume an operation or leave a live site stopping',async t=>{
+  const {deploy,action,page}=await setup(t);
+  const create=submit(),stop=submit('lab',1);
+  await deploy('missing');
+  await action(create,503);
+  for(const extra of [{ACCOUNT_ENV_SLOT1_CONTROL_KEY:''},{ACCOUNT_ENV_SLOT1_KEY:''},
+      {ACCOUNT_ENV_SLOT1_CONTROL_KEY:'44'.repeat(32)},{ACCOUNT_GATEWAY_CSRF_KEY:'21'.repeat(32)}]){
+    await deploy('',1,extra);
+    await action(create,503);
+    await action(lookup(create),403);
+  }
+  await deploy();
+  assert.equal((await action(create)).confirmed_version,1);
+  await deploy('',1,{ACCOUNT_ENV_SLOT1_CONTROL_KEY:''});
+  await action(stop,503);
+  await page('writer',index+'/environments/lab');
+  await deploy('',1,{ACCOUNT_ENV_SLOT1_KEY:''});
+  assert.equal((await action(stop)).confirmed_version,2);
+});
+
+test('only the stopped site loses its in-flight directory response',{timeout:15000},async t=>{
+  const {deploy,action,request,ready,release}=await setup(t);
+  await deploy('hold');
+  await action(submit());
+  await action(submit('lab2'));
+  const detail=index+'/environments/lab';
+  const results=Promise.all([request(null,'writer',detail),request(null,'reader',detail+'2')]);
+  try{
+    await Promise.race([ready.promise,results.then(()=>assert.fail('responses were not held'))]);
+    assert.equal((await action(submit('lab',1))).phase,'disabled');
+  }finally{release.resolve();}
+  assert.deepEqual((await results).map(r=>r.status),[503,200]);
+});
+
+for(const damage of ['DROP TABLE account_registry','DROP TABLE directory_fence',
+    "UPDATE account_registry SET image='{}'","UPDATE directory_fence SET registry_head=NULL"]){
+  test('the first-use proof cannot repair damaged history after '+damage,async t=>{
+    const {deploy,action,page}=await setup(t);
+    await deploy();
+    await action(submit());
+    await deploy('',1,{TEST_DAMAGE:damage});
+    await page('writer',index,503);
+    await deploy();
+    await action(submit('lab2'),503);
+  });
+}

@@ -346,6 +346,15 @@ fn stop_blocks_management_before_ack_and_restore_keeps_the_original_lease() {
     let mut r = reload(&r, &inventory()).unwrap();
     assert_eq!(r.phase(&a, "east", 100), Ok(Phase::Disabled));
     let resume = reserve(&mut r, restore);
+    assert_eq!(r.check_apply_lease(&resume.command, 599), Ok(()));
+    assert_eq!(
+        r.check_apply_lease(&resume.command, 600),
+        Err(Error::Expired)
+    );
+    assert_eq!(
+        r.check_apply_lease(&cmd(5, "east", 3, Action::Stop {}), 601),
+        Ok(())
+    );
     assert!(resume.slot == first.slot && resume.service_id == first.service_id);
     assert_eq!(r.phase(&a, "east", 100), Ok(Phase::Restoring));
     r.reconcile(&a, confirmed(&resume), 100).unwrap();
