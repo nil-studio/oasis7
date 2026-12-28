@@ -18,7 +18,7 @@ fn actual_world_history(
     sequences: &[u64],
 ) -> (
     RuntimeWorld,
-    oasis7_world_projection::WorldServiceProjection,
+    crate::world_service::projection::WorldServiceProjection,
     String,
 ) {
     let mut world = crate::world::new();
@@ -67,7 +67,7 @@ fn actual_world_history(
     (world, projection, session)
 }
 fn registered_sidecar(
-    projection: oasis7_world_projection::WorldServiceProjection,
+    projection: crate::world_service::projection::WorldServiceProjection,
 ) -> (
     RuntimeLlmSidecar,
     std::sync::Arc<std::sync::Mutex<crate::simulator::MockDecisionProviderState>>,

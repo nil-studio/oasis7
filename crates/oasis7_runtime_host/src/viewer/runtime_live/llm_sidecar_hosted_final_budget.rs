@@ -28,7 +28,7 @@ impl HostedResume {
     }
     fn validate_budget_projection(
         &self,
-        view: &oasis7_world_projection::WorldServiceProjection,
+        view: &crate::world_service::projection::WorldServiceProjection,
         terminal: bool,
     ) -> Result<AgentContinuation, String> {
         let request = &self.context.request_context;

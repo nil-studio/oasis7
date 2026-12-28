@@ -61,7 +61,6 @@ impl<S: std::fmt::Debug> std::fmt::Debug for WorldServiceProjection<S> {
 pub mod codec;
 pub mod formal_read;
 pub mod original_formatter;
-pub mod owner_budget_quote;
 
 /// Independent Game Client evidence specialized for the authoritative value schema.
 pub type VerifiedWorldView =

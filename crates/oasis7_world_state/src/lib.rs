@@ -192,6 +192,8 @@ pub mod node_points {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod observation_projection;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod owner_budget_quote;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod policy {
     pub use oasis7_world_state_records::policy::{
         BorrowedPolicyDecision, PolicyDecision, PolicyDecisionRecord, PolicyRule, PolicySet,
