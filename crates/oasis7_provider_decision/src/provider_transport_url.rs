@@ -84,7 +84,15 @@ fn strip_ipv6_brackets(host: &str) -> &str {
 }
 
 fn is_public_ipv4(ipv4: std::net::Ipv4Addr) -> bool {
-    !ipv4.is_private()
+    let [a, b, c, _] = ipv4.octets();
+    let is_special_use = a == 0
+        || (a == 100 && (64..=127).contains(&b))
+        || (a == 192 && b == 0 && (c == 0 || c == 2))
+        || (a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100)))
+        || (a == 203 && b == 0 && c == 113)
+        || a >= 240;
+    !is_special_use
+        && !ipv4.is_private()
         && !ipv4.is_loopback()
         && !ipv4.is_link_local()
         && !ipv4.is_unspecified()
@@ -113,7 +121,13 @@ fn is_public_remote_https_host(host: &str) -> bool {
             if let Some(mapped) = ipv6.to_ipv4_mapped() {
                 return is_public_ipv4(mapped);
             }
-            !ipv6.is_loopback()
+            let segs = ipv6.segments();
+            let is_special_use = segs[..6] == [0; 6]
+                || segs[..6] == [0x0064, 0xff9b, 0, 0, 0, 0]
+                || (segs[0] == 0x2001 && segs[1] == 0x0db8)
+                || segs[..4] == [0x0100, 0, 0, 0];
+            !is_special_use
+                && !ipv6.is_loopback()
                 && !ipv6.is_unicast_link_local()
                 && !ipv6.is_unique_local()
                 && !ipv6.is_unspecified()
@@ -187,6 +201,21 @@ mod tests {
             "https://[ff02::1]/",
             "https://[::ffff:127.0.0.1]/",
             "https://[::ffff:169.254.169.254]/",
+            "https://0.1.2.3/v1/",
+            "https://100.64.0.1/v1/",
+            "https://100.127.255.254/v1/",
+            "https://192.0.0.1/v1/",
+            "https://192.0.2.1/v1/",
+            "https://198.18.0.1/v1/",
+            "https://198.19.255.254/v1/",
+            "https://198.51.100.1/v1/",
+            "https://203.0.113.1/v1/",
+            "https://240.0.0.1/v1/",
+            "https://[::127.0.0.1]/",
+            "https://[::169.254.169.254]/",
+            "https://[64:ff9b::127.0.0.1]/",
+            "https://[2001:db8::1]/",
+            "https://[100::1]/",
         ] {
             assert!(
                 validate_provider_http_base_url(denied, transport).is_err(),

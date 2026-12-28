@@ -50,7 +50,7 @@ pub(super) fn child_call<V: NativeEnvironmentVerifierV1>(
         || request.module_id.len() > 256
         || request.trace_id.len() > 256
         || request.entrypoint.len() > 256
-        || request.wasm_hash.len() != 64
+        || !is_lowercase_sha256_hex(&request.wasm_hash)
         || request.limits.max_output_bytes > output_max
     {
         return Err("native-bound worker request limits");
@@ -200,4 +200,30 @@ pub(super) fn child_regex_call_v2<V: NativeEnvironmentVerifierV1>(
     let values = super::regex_batch::evaluate_regex_probes_v2(&probes, request_max, output_max)?;
     verifier.after(&descriptor, &guard)?;
     write_native_response(0, &values)
+}
+
+fn is_lowercase_sha256_hex(hash: &str) -> bool {
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_lowercase_sha256_hex;
+
+    #[test]
+    fn lowercase_sha256_hex_validator_rejects_uppercase_non_hex_and_wrong_lengths() {
+        let valid = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        assert!(is_lowercase_sha256_hex(valid));
+
+        let uppercase = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef";
+        let non_hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg";
+        let path_like = "../../../../../../../tmp/fake_artifact_0123456789abcdef012345678";
+        assert_eq!(path_like.len(), 64);
+        for invalid in [uppercase, non_hex, path_like, "", "0123456789abcdef"] {
+            assert!(!is_lowercase_sha256_hex(invalid), "accepted {invalid}");
+        }
+    }
 }
