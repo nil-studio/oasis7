@@ -290,7 +290,7 @@ mod tests {
             "storm-1",
             "radiation_storm",
             2,
-            SpatialCrisisAnchor::Chunk(ChunkCoord::new(1, 0, 0)),
+            SpatialCrisisAnchor::Chunk(ChunkCoord { x: 1, y: 0, z: 0 }),
             5,
             5,
             10,
