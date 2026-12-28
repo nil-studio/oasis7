@@ -47,3 +47,13 @@ pub use storm_receipt_verifier::{
     StormReceiptVerifyEffectIntentV1,
 };
 pub use war_declaration_quote::WarDeclarationQuote;
+
+/// Static input bounds shared with action adapters. Current authorization,
+/// proposal snapshots and resource checks remain part of admission.
+pub mod action_input_limits {
+    pub use oasis7_runtime_paged_domain_steps::domains::institutions::constants::{
+        GOVERNANCE_MAX_PASS_THRESHOLD_BPS, GOVERNANCE_MAX_VOTING_WINDOW_TICKS,
+        GOVERNANCE_MIN_PASS_THRESHOLD_BPS, GOVERNANCE_MIN_VOTING_WINDOW_TICKS, WAR_MAX_INTENSITY,
+    };
+    pub use oasis7_runtime_paged_domain_steps::domains::institutions::gameplay_vote_admission::GOVERNANCE_MAX_VOTE_WEIGHT;
+}

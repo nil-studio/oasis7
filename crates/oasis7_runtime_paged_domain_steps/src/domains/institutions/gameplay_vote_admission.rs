@@ -9,7 +9,8 @@ use oasis7_world_state::{
 };
 use std::{convert::Infallible, fmt};
 
-const GOVERNANCE_MAX_VOTE_WEIGHT: u32 = 100;
+/// Fixed action limit checked before the proposal-specific identity snapshot.
+pub const GOVERNANCE_MAX_VOTE_WEIGHT: u32 = 100;
 
 #[derive(Clone, Copy)]
 pub struct VoteRequest<'a> {
