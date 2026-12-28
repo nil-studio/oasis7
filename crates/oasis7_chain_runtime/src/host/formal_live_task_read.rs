@@ -4,9 +4,11 @@
 use super::*;
 use crate::world_service_task_scope::{formal::ClaimTarget, is_active_object_delegation};
 use oasis7_agent_api::world_action::MaterialLedgerId;
-use oasis7_client_api::world_service::{
+use oasis7_client_api::world_service::task_context::{
+    TASK_CONTEXT_READ_PATH, TaskContextGetV1, TaskPublicContextV1,
+};
+use oasis7_client_gateway::world_service::{
     participant_discovery::formal_owner_authority::{FormalTaskReadV1, TaskReadOperationV1},
-    task_context::{TASK_CONTEXT_READ_PATH, TaskContextGetV1, TaskPublicContextV1},
     task_factory_quote::{TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteV1},
     task_recipe_quote::{TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteV1},
 };

@@ -1,6 +1,7 @@
 //! Explicit two-process Native/World test bridge; ready data is not a deployed grant.
 use super::*;
-use oasis7_client_api::world_service::{entry_executor::*, task_context::*};
+use oasis7_client_api::world_service::task_context::*;
+use oasis7_client_gateway::world_service::entry_executor::*;
 use std::{
     io::Write,
     net::TcpListener,

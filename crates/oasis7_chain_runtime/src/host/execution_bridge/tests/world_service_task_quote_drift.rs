@@ -3,9 +3,8 @@
 use super::super::private_goal_tests::{http, http_with_diagnostic_hook, http_with_hook};
 use super::*;
 use oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1;
-use oasis7_client_api::world_service::{
-    task_context::TASK_CONTEXT_READ_DELIVERY_DRIFT, task_factory_quote::*, task_recipe_quote::*,
-};
+use oasis7_client_api::world_service::task_context::TASK_CONTEXT_READ_DELIVERY_DRIFT;
+use oasis7_client_gateway::world_service::{task_factory_quote::*, task_recipe_quote::*};
 use oasis7_world_service::private_task_context::*;
 use std::path::PathBuf;
 struct Fixture {

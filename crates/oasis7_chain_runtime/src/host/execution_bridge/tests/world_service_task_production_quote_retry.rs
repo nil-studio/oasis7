@@ -1,4 +1,4 @@
-use oasis7_client_api::world_service::task_recipe_quote::{
+use oasis7_client_gateway::world_service::task_recipe_quote::{
     TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteRequestV1, TaskRecipeQuoteV1,
 };
 use oasis7_game_client::TaskQuoteClient as _;
