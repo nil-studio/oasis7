@@ -1,0 +1,25 @@
+{
+  "#11319": {
+    "agent_harness": [
+      "game_client"
+    ],
+    "chain_node_ops": [],
+    "provider_decision": []
+  },
+  "#11320": {
+    "world_service": []
+  },
+  "#11321": {
+    "runtime_host": [
+      "agent_harness"
+    ],
+    "runtime_world_host": []
+  },
+  "#11322": {
+    "chain_runtime": [
+      "client_gateway"
+    ],
+    "chain_host_services": [],
+    "chain_live_services": []
+  }
+}
