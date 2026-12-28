@@ -222,7 +222,7 @@ pub struct FormalFullSyncSession {
     pub http: HttpClient,
     pub active_provider_index: usize,
     pub shared_exchange:
-        Option<Arc<dyn oasis7_game_client::formal_sync_exchange::FullSyncExchange>>,
+        Option<Arc<dyn oasis7_game_client_formal::formal_sync_exchange::FullSyncExchange>>,
     pub recovery_target: Option<attempt::FullSyncTargetV1>,
     pub recovery_minimum: Option<FormalFullSyncCutV1>,
     pub local_recovery_deadline: Option<std::time::Instant>,
@@ -973,7 +973,7 @@ impl FormalFullSyncSession {
             }
             let response = exchange
                 .exchange(
-                    oasis7_game_client::formal_sync_exchange::EncodedFullSyncExchange {
+                    oasis7_game_client_formal::formal_sync_exchange::EncodedFullSyncExchange {
                         endpoint: &provider.endpoint,
                         path,
                         signed_body: &body,

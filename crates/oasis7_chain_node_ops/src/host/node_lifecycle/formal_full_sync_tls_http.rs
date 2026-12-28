@@ -7,7 +7,7 @@ use super::{
     operation_ledger::{AttemptPermit, Ledger},
     tls_io::TlsBodyIo,
 };
-use oasis7_game_client::formal_sync_exchange::FullSyncHttpResponse;
+use oasis7_game_client_formal::formal_sync_exchange::FullSyncHttpResponse;
 use rustls::{ClientConfig, pki_types::ServerName};
 use std::{
     sync::Arc,

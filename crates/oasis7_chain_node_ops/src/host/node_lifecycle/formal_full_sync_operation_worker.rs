@@ -540,7 +540,7 @@ impl InitialBudgetedSession {
         session.recovery_target = target.clone();
         session.cancellation = Some(Arc::clone(&stop));
         if missing {
-            use oasis7_game_client::formal_sync_exchange::FullSyncExchange;
+            use oasis7_game_client_formal::formal_sync_exchange::FullSyncExchange;
             let repair = super::installation::VerifiedRepair::prepare(
                 target.ok_or("original repair target missing")?,
                 original.clone(),
@@ -875,7 +875,7 @@ impl InitialBudgetedSession {
 
     #[doc(hidden)]
     pub fn sample_selected_target(&mut self, select: bool) -> Result<FormalFullSyncCutV1, String> {
-        use oasis7_game_client::formal_sync_exchange::FullSyncExchange;
+        use oasis7_game_client_formal::formal_sync_exchange::FullSyncExchange;
 
         self._owner.require_directory(&self._directory)?;
         let view = self.session.read_best_effort_current_view()?;

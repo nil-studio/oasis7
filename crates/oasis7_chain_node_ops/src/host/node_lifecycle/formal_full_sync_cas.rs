@@ -201,7 +201,7 @@ fn verify_read_only_directory_entries(path: &Path, blob_directory: bool) -> Resu
 
 pub struct CasBudget {
     pub shared_exchange:
-        Option<Arc<dyn oasis7_game_client::formal_sync_exchange::FullSyncExchange>>,
+        Option<Arc<dyn oasis7_game_client_formal::formal_sync_exchange::FullSyncExchange>>,
     bytes: u64,
     max_bytes: u64,
     pub objects: BTreeSet<String>,
