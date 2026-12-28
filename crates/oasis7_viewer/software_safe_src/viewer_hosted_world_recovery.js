@@ -6,7 +6,11 @@ function database() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("oasis7-world-recovery-v1", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("keys");
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      if (db && typeof db === "object") db.onversionchange = () => db.close?.();
+      resolve(db);
+    };
     request.onerror = request.onblocked = () => reject(new Error("world_recovery_unavailable"));
   });
 }
@@ -47,7 +51,14 @@ export function createHostedWorldRecovery({ keyStore = keyOperation } = {}) {
     const stored = sessionStorage.getItem(storageKey);
     if (!stored) return null;
     let capsule;
-    try { capsule = JSON.parse(stored); } catch { throw new Error("world_recovery_unavailable"); }
+    try { capsule = JSON.parse(stored); } catch {
+      sessionStorage.removeItem(storageKey);
+      throw new Error("world_recovery_unavailable");
+    }
+    if (typeof capsule?.id !== "string" || !capsule.id) {
+      sessionStorage.removeItem(storageKey);
+      throw new Error("world_recovery_unavailable");
+    }
     await acquire(capsule.id);
     if (capsule.accountId !== accountId) { generation++; await clear(); return null; }
     try {
@@ -57,7 +68,12 @@ export function createHostedWorldRecovery({ keyStore = keyOperation } = {}) {
       const candidate = JSON.parse(new TextDecoder().decode(plaintext));
       if (candidate.accountId !== accountId || !candidate.attempt || !candidate.keypair?.privateKey) throw new Error("world_recovery_unavailable");
       return candidate;
-    } catch { throw new Error("world_recovery_unavailable"); }
+    } catch {
+      sessionStorage.removeItem(storageKey);
+      try { await keyStore(capsule.id, "delete"); } catch { /* Ignore broken key store cleanup failure. */ }
+      detach();
+      throw new Error("world_recovery_unavailable");
+    }
   }
   async function save(candidate, revision) {
     if (generation !== revision) return false;
@@ -78,8 +94,16 @@ export function createHostedWorldRecovery({ keyStore = keyOperation } = {}) {
       sessionStorage.removeItem(storageKey);
       let capsule = null;
       try { capsule = JSON.parse(stored || "null"); } catch { /* Explicit logout clears corrupt capsules too. */ }
-      const id = heldId || capsule?.id;
-      if (id && supported()) { await acquire(id); await keyStore(id, "delete"); }
+      if (!supported()) return;
+      const currentHeld = heldId;
+      if (currentHeld) await keyStore(currentHeld, "delete");
+      const capsuleId = typeof capsule?.id === "string" && capsule.id ? capsule.id : null;
+      if (capsuleId && capsuleId !== currentHeld) {
+        await navigator.locks.request(`oasis7-world-recovery:${capsuleId}`, { ifAvailable: true }, async lock => {
+          // A cloned tab detaches its copied sessionStorage without deleting the live tab's key.
+          if (lock) await keyStore(capsuleId, "delete");
+        });
+      }
     } finally { detach(); }
   }
   function detach() { unlock?.(); unlock = null; heldId = null; }

@@ -1,6 +1,8 @@
 import { createBrowserGameDatabase, createBrowserOwnerIdentity } from "./browser_game_identity.js";
 
-const fail = () => { throw new Error("invalid local gateway binding"); };
+const fail = (code = "invalid_gateway_binding") => {
+  throw Object.assign(new Error("invalid local gateway binding"), { code });
+};
 const exact = (value, keys) => value && typeof value === "object" && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const identifier = value => typeof value === "string" && value.trim() === value && value.length > 0
@@ -27,15 +29,15 @@ export function validateLocalConfig(value, enroll) {
 export async function localConfig(enroll = false) {
   if (window !== window.top || !isSecureContext || location.protocol !== "https:"
     || !["127.0.0.1", "[::1]"].includes(location.hostname)
-    || location.pathname !== "/" || location.search || location.hash || navigator.serviceWorker?.controller) fail();
+    || location.pathname !== "/" || location.search || location.hash || navigator.serviceWorker?.controller) fail("invalid_gateway_context");
   const response = await fetch("/local-config.json", {
     credentials: "omit", redirect: "error", cache: "no-store", mode: "same-origin", signal: AbortSignal.timeout(5000),
   }).catch(() => { throw Object.assign(new Error("local gateway unreachable"), { code: "read_unavailable" }); });
   const size = Number(response.headers.get("content-length"));
   if (response.status !== 200 || !Number.isInteger(size) || size < 1 || size > 4096
-    || response.headers.has("content-encoding")) fail();
+    || response.headers.has("content-encoding")) fail("invalid_gateway_config");
   const raw = await response.arrayBuffer();
-  if (raw.byteLength !== size) fail();
+  if (raw.byteLength !== size) fail("invalid_gateway_config");
   return validateLocalConfig(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)), enroll);
 }
 
@@ -51,8 +53,13 @@ export async function localOwner(config) {
   try {
     const owners = createBrowserOwnerIdentity({ storage });
     if (config.enroll === true) return await owners.getOrCreate(scope);
-    const owner = await owners.getExisting(scope);
-    if (config.ownerPublicKey !== owner.publicKeyHex) fail();
+    let owner;
+    try { owner = await owners.getExisting(scope); }
+    catch (error) {
+      if (error?.code === "identity_missing") fail("owner_key_missing");
+      throw error;
+    }
+    if (config.ownerPublicKey !== owner.publicKeyHex) fail("owner_key_mismatch");
     return owner;
   } finally { storage.close(); }
 }

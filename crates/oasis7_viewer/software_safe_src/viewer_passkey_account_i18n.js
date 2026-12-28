@@ -193,8 +193,9 @@ export function formatAccountErrorNotice(error, stage = "账号请求", locale) 
   // Never render raw exception/response text, request bodies, query strings or tokens.
   const endpoint = resolveEndpointStage(cleanPath, en);
   const safePath = endpoint && cleanPath && /^\/[A-Za-z0-9/_-]+$/.test(cleanPath) ? cleanPath : null;
+  const STAGES_ZH = Object.fromEntries(Object.entries(STAGES_EN).map(([zhLabel, enLabel]) => [enLabel, zhLabel]));
   const rawStage = error.stage || endpoint || stage;
-  const resolvedStage = en ? (STAGES_EN[rawStage] || rawStage) : rawStage;
+  const resolvedStage = en ? (STAGES_EN[rawStage] || rawStage) : (STAGES_ZH[rawStage] || rawStage);
   const details = [
     safe(code),
     Number.isInteger(error.status) ? `HTTP ${error.status}` : null,

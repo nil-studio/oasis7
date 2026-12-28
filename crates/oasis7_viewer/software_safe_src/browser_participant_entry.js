@@ -118,12 +118,32 @@ export function createBrowserParticipantGateway({ config, accountId, fetchImpl, 
       if (typeof encodedBody !== "string") fail("participant_request_invalid");
       const maximum = path === "/entry-executor/control" ? 4 * 1024 * 1024 : 65536;
       if (new TextEncoder().encode(encodedBody).byteLength > maximum) fail("participant_request_limit");
-      const session = JSON.parse(await request("/session", {}, deadline, callSignal));
-      if (session.account?.account_id !== accountId || session.authentication?.state !== "authenticated"
-        || !/^[0-9a-fA-F]{64}$/.test(session.csrf_token ?? "")) fail("participant_account_changed");
       if (rawBody !== undefined && typeof rawBody !== "string") fail("participant_request_invalid");
-      return request(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Oasis7-CSRF": session.csrf_token },
-        body: encodedBody, beforeSend }, deadline, callSignal);
+      let beforeSendRan = false;
+      const runBeforeSend = beforeSend
+        ? async () => {
+          if (!beforeSendRan) {
+            beforeSendRan = true;
+            await beforeSend();
+          }
+        }
+        : undefined;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const session = JSON.parse(await request("/session", {}, deadline, callSignal));
+        if (session.account?.account_id !== accountId || session.authentication?.state !== "authenticated"
+          || !/^[0-9a-fA-F]{64}$/.test(session.csrf_token ?? "")) fail("participant_account_changed");
+        try {
+          return await request(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Oasis7-CSRF": session.csrf_token },
+            body: encodedBody, beforeSend: runBeforeSend }, deadline, callSignal);
+        } catch (error) {
+          if (attempt === 0 && error?.code === "participant_request_failed"
+            && error.diagnostic?.httpStatus === 403 && error.diagnostic?.serverCode === "csrf_failed") {
+            continue;
+          }
+          throw error;
+        }
+      }
+      fail("participant_request_failed", { stage: "participant_session", httpStatus: 403, serverCode: "csrf_failed" });
     },
   };
 }
