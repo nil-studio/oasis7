@@ -9,6 +9,145 @@ from unittest import mock
 import ecs
 
 
+class LibraryInputs(unittest.TestCase):
+    package = "crates/oasis7_client_api"
+    owner = "viewer_auth.rs"
+    leaf = "viewer_auth_tests.rs"
+    guard = '#[cfg(test)]\n#[path = "viewer_auth_tests.rs"]\nmod tests;\n'
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.src = self.root / self.package / "src"
+        self.src.mkdir(parents=True)
+        (self.src / "lib.rs").write_text("pub mod viewer_auth;\n")
+        (self.src / self.owner).write_text(self.guard)
+        (self.src / self.leaf).write_text("#[test] fn check() {}\n")
+
+    def excluded(self):
+        return ecs.library_test_exclusions(self.root, self.package, "src/lib.rs")
+
+    def library(self):
+        # Execute the actual macro with a recording rule and Bazel's two
+        # relevant glob forms. This covers the srcs / compile_data split,
+        # including non-Rust resources and the existing bin exclusion.
+        def glob(patterns, *, exclude, allow_empty=False):
+            files = {f"src/{path.relative_to(self.src)}" for path in self.src.rglob("*")
+                     if path.is_file() and not path.relative_to(self.src).is_relative_to("bin")}
+            if patterns == ["src/**/*.rs"]:
+                self.assertEqual(exclude[0], "src/bin/**")
+                return sorted(f for f in files if f.endswith(".rs") and f not in exclude)
+            self.assertEqual(patterns, ["src/**"])
+            self.assertEqual(exclude, ["src/**/*.rs", "src/bin/**"])
+            return sorted(f for f in files if not f.endswith(".rs"))
+
+        def native_glob(patterns, **kwargs):
+            if patterns == ["build.rs"]:
+                return []
+            return glob(patterns, **kwargs)
+
+        rule = mock.Mock()
+        module = dict(load=lambda *args: None, native=mock.Mock(glob=native_glob), rust_library=rule)
+        exec((ecs.HERE / "ecs.bzl").read_text(), module)
+        node = dict(name="oasis7_client_api", library="src/lib.rs", edition="2024", version="1",
+                    features=[], opt="3", local={}, binaries={}, test_exclusions=self.excluded())
+        module["ecs_crate"](node, dict(deps_by_platform={}, build_deps_by_platform={}, deps=[], aliases={}))
+        return rule.call_args.kwargs
+
+    def test_test_only_edits_preserve_production_inputs_but_shared_and_data_edits_do_not(self):
+        def snapshot():
+            rule = self.library()
+            self.assertIn("//:config/chain-pos-defaults.env", rule["compile_data"])
+            return {f: (self.src.parent / f).read_bytes()
+                    for f in rule["srcs"] + rule["compile_data"] if f.startswith("src/")}
+
+        for name in ("unknown_tests.rs", "tests.rs", "tests/production.rs", "tests/vector.bin",
+                     "bin/program.rs", "bin/resource.txt"):
+            path = self.src / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("v1")
+        before = snapshot()
+        self.assertEqual(set(before), {"src/lib.rs", "src/viewer_auth.rs", "src/unknown_tests.rs",
+                                       "src/tests.rs", "src/tests/production.rs", "src/tests/vector.bin"})
+        (self.src / self.leaf).write_text('const DATA: &str = include_str!(env!("TEST_DATA"));\n')
+        self.assertEqual(snapshot(), before)
+        for path in before:
+            with self.subTest(path=path):
+                file = self.src.parent / path
+                file.write_bytes(before[path] + b"\n")
+                self.assertNotEqual(snapshot(), before)
+                file.write_bytes(before[path])
+
+    def test_changed_module_ownership_restores_the_file(self):
+        for cfg in ("", "#[cfg(feature = \"test\")]\n", "#[cfg(not(test))]\n",
+                    "#[cfg(any(test, unix))]\n", "#[cfg_attr(test, ignore)]\n"):
+            with self.subTest(cfg=cfg):
+                (self.src / self.owner).write_text(self.guard.replace("#[cfg(test)]\n", cfg))
+                self.assertEqual(self.excluded(), [])
+
+    def test_sharing_or_unknown_path_keeps_the_original_inputs(self):
+        for reference in (
+            'mod viewer_auth_tests;',
+            '#[path = "viewer_auth_tests.rs"] mod shared;',
+            '#[cfg_attr(unix, path = "viewer_auth_tests.rs")] mod shared;',
+            '#[path = concat!("viewer_auth_", "tests.rs")] mod shared;',
+            r'#[path = "viewer_auth_\x74ests.rs"] mod shared;',
+            '#[path = "other.inc"] mod shared;',
+            '#[path = "../other.rs"] mod shared;',
+            'include!("other.rs");',
+            'include_str!("viewer_auth_tests.rs")',
+            'include_bytes!("../src/viewer_auth_tests.rs")',
+            'include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/other"))',
+            'include_bytes! { env!("DATA") }',
+            'use std::include_str as read;',
+        ):
+            with self.subTest(reference=reference):
+                (self.src / "shared.rs").write_text(reference)
+                self.assertEqual(self.excluded(), [])
+        (self.src / "shared.rs").write_text('include_bytes!("fixture.json")')
+        self.assertEqual(self.excluded(), ["src/viewer_auth_tests.rs"])
+
+    def test_lib_children_require_a_unique_guard_and_an_unambiguous_source_tree(self):
+        package = "crates/oasis7_world_projection"
+        src = self.root / package / "src"
+        src.mkdir(parents=True)
+        (src / "codec_tests.rs").write_text("#[test] fn codec() {}")
+        guard = "#[cfg(test)]\nmod codec_tests;\n"
+
+        def excluded():
+            return ecs.library_test_exclusions(self.root, package, "src/lib.rs")
+
+        parent = src / "lib.rs"
+        parent.write_text(guard)
+        self.assertEqual(excluded(), ["src/codec_tests.rs"])
+        for other in (guard, "mod codec_tests;\n", 'include_str!("codec_tests.rs");\n'):
+            with self.subTest(other=other):
+                parent.write_text(guard + other)
+                self.assertEqual(excluded(), [])
+        parent.write_text(guard)
+        (src / "unknown.rs").write_bytes(b"\xff")
+        self.assertEqual(excluded(), [])
+
+    def test_recheck_the_sources_of_a_shared_test(self):
+        (self.src / "orthogonal_control.rs").write_text(
+            self.guard.replace(self.leaf, "orthogonal_control_tests.rs"))
+        (self.src / "orthogonal_control_tests.rs").write_text('include_str!("viewer_auth_tests.rs")')
+        self.assertEqual(len(self.excluded()), 2)
+        (self.src / "shared.rs").write_text("mod orthogonal_control_tests;")
+        self.assertEqual(self.excluded(), [])
+
+    def test_build_scripts_links_unknown_packages_and_alternate_roots_are_unchanged(self):
+        self.assertEqual(ecs.library_test_exclusions(self.root, self.package, "src/custom.rs"), [])
+        self.assertEqual(ecs.library_test_exclusions(self.root, "vendor/example", "src/lib.rs"), [])
+        build = self.src.parent / "build.rs"
+        build.write_text("fn main() {}")
+        self.assertEqual(self.excluded(), [])
+        build.unlink()
+        (self.src / "alias.rs").symlink_to(self.src / self.leaf)
+        self.assertEqual(self.excluded(), [])
+
+
 class ProductionGraph(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -52,6 +191,20 @@ class ProductionGraph(unittest.TestCase):
         self.assertEqual(self.node("crates/oasis7_runtime")["features"], ["wasmtime"])
         self.assertEqual(self.node("crates/oasis7_node")["features"], ["libp2p"])
         self.assertIn("hosted-custody", self.node("crates/oasis7_game_client")["features"])
+
+    def test_reviewed_tests_remain_available_outside_both_production_graphs(self):
+        for package, modules in ecs._TEST_MODULES.items():
+            expected = sorted("src/" + Path(parent).with_name(filename).as_posix()
+                              for parent, filename in modules)
+            for hosted in (False, True):
+                with self.subTest(package=package, hosted=hosted):
+                    self.assertEqual(self.node(package, hosted=hosted)["test_exclusions"], expected)
+                    for path in expected:
+                        staged = (self.hosted if hosted else self.out) / package / path
+                        self.assertEqual(staged.resolve(strict=True), ecs.ROOT / package / path)
+        # Name alone is insufficient: this support module has other users.
+        self.assertNotIn("src/world_service_test_profile.rs",
+                         self.node("crates/oasis7_game_client_formal")["test_exclusions"])
 
     def test_path_forks_do_not_alias_registry_crates(self):
         lock = ecs.manifest(self.out / "resolved/Cargo.lock")["package"]
