@@ -252,35 +252,26 @@ fn group_admission_requires_the_exact_stage_and_index_even_for_zero_rows() {
     let transit = resolve_rule_stage_plan(&plan_with(vec![transit_loss_group()]), multi).unwrap();
     let native = ResolvedRuleStagePlan::all_native();
 
-    for read_point_cardinality in [0, 32] {
-        let pre = OrdinaryRuleGroupTarget {
-            stage: RuleStageId::PreFifo,
-            group_index: 0,
-            read_point_cardinality,
-        };
-        let post = OrdinaryRuleGroupTarget {
-            stage: RuleStageId::PostFifoTransit,
-            ..pre
-        };
-        let post_second = OrdinaryRuleGroupTarget {
-            group_index: 1,
-            ..post
-        };
-        assert!(native.require_target(pre).is_err());
-        assert!(native.require_target(post).is_err());
-        assert!(transit.require_target(pre).is_err());
-        assert!(transit.require_target(post).is_ok());
-        assert!(transit.require_target(post_second).is_err());
-        assert!(both.require_target(pre).is_ok());
-        assert!(both.require_target(post).is_err());
-        assert!(both.require_target(post_second).is_ok());
-        assert!(
-            both.require_target(OrdinaryRuleGroupTarget {
-                group_index: 1,
-                ..pre
-            })
-            .is_err()
-        );
+    use RuleStageId::{PostFifoTransit, PreFifo};
+    for (plan, stage, expected) in [
+        (native, PreFifo, None),
+        (native, PostFifoTransit, None),
+        (transit, PreFifo, None),
+        (transit, PostFifoTransit, Some(0)),
+        (both, PreFifo, Some(0)),
+        (both, PostFifoTransit, Some(1)),
+    ] {
+        for read_point_cardinality in [0, 32] {
+            for group_index in [0, 1, 2] {
+                let target = OrdinaryRuleGroupTarget {
+                    stage,
+                    group_index,
+                    read_point_cardinality,
+                };
+                let allowed = expected == Some(group_index);
+                assert_eq!(plan.require_target(target).is_ok(), allowed, "{target:?}");
+            }
+        }
     }
 }
 
