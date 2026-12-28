@@ -1003,9 +1003,13 @@ impl<'de> Deserialize<'de> for WorldState {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "world_state_deserialize_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "world_state_deserialize_adapter_oracle_tests.rs"]
+mod adapter_oracle_tests;
 
 #[path = "world_state_deserialize_map.rs"]
 mod map_groups;

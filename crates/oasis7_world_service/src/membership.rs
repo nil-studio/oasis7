@@ -66,6 +66,6 @@ pub fn public_response(
 
 pub use oasis7_game_client::membership::AuthenticatedMembershipObservation;
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "membership_tests.rs"]
 mod tests;

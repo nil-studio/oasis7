@@ -326,6 +326,6 @@ impl<'a> VoteReplayRead<'a> for HotVoteReplay<'a> {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "governance_vote_transition_tests.rs"]
 mod tests;

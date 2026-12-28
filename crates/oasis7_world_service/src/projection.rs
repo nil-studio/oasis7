@@ -304,7 +304,7 @@ pub(crate) fn legacy_projection_from_world(
     ))
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "projection/native_delegation_tests.rs"]
 mod native_delegation_tests;
 
