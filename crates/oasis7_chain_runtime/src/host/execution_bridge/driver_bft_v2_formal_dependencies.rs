@@ -276,6 +276,6 @@ fn validate_digest(digest: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "driver_bft_v2_formal_dependencies_tests.rs"]
 mod tests;

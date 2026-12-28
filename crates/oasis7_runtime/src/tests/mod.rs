@@ -112,7 +112,6 @@ mod agent_cognition_runtime_hardening_legacy_wake;
 mod agent_cognition_runtime_p1;
 #[cfg(feature = "test_tier_full")]
 mod agent_cognition_scheduler_backpressure;
-#[cfg(feature = "test_tier_full")]
 mod agent_cognition_scheduler_fairness;
 #[cfg(feature = "test_tier_full")]
 mod agent_cognition_wake_conditions;
@@ -126,7 +125,6 @@ mod apply_domain_event_guards;
 mod basic;
 mod batch_duration_and_durability;
 mod body;
-#[cfg(feature = "test_tier_full")]
 mod builtin_wasm_identity;
 #[cfg(feature = "test_tier_full")]
 mod builtin_wasm_materializer;
@@ -285,7 +283,6 @@ mod reward_asset_settlement_action;
 mod rules;
 #[cfg(feature = "test_tier_full")]
 mod storage_footprint_fixture;
-#[cfg(feature = "test_tier_full")]
 mod world_state_projection;
 // Pre-submit DeclareWar projection and non-mutation contract.
 #[cfg(feature = "test_tier_full")]

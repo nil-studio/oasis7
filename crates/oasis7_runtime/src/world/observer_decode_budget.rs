@@ -381,7 +381,7 @@ pub(super) fn closed_record_cbor(
     decoder.end().map_err(failure)
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -434,11 +434,11 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "observer_decode_budget_tests.rs"]
 mod snapshot_tests;
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod closed_record_tests {
     use super::*;
     use serde_cbor::Value;
