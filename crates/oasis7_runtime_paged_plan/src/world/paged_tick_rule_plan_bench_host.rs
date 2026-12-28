@@ -108,6 +108,7 @@ thread_local! {
     // Traced groups, counter mismatches and untraced coverage.
     static POOL_HINT: Cell<Option<(u64, u64, bool)>> = const { Cell::new(None) };
     // None outside the probe. Record the two observed capture states once.
+    static SEQUENCE: Cell<Option<(bool,u64,u64)>> = const { Cell::new(None) };
     static ARTIFACT_REPLAY: Cell<Option<(u64,u64,bool)>> = const { Cell::new(None) };
     static FIXED_RUN: Cell<Option<(u64, bool)>> = const { Cell::new(None) };
     static REQUEST_SAMPLING: Cell<bool> = const { Cell::new(false) };
@@ -171,6 +172,10 @@ pub fn configure_sizing() -> SizingArm {
                 .set(arm == "request-sampling" || arm == "fixed-run" || arm == "artifact-replay");
             if arm == "artifact-replay" {
                 assert_eq!(CHARGE.get(), Some(true));
+                if let Some(mode) = std::env::var_os("OASIS7_BENCH_ARTIFACT_METER") {
+                    assert!(mode == "groups" || mode == "sequence");
+                    assert!(SEQUENCE.replace(Some((mode == "sequence", 0, 0))).is_none());
+                }
                 assert!(ARTIFACT_REPLAY.replace(Some((0, 0, false))).is_none());
             }
             if arm == "fixed-run" {
@@ -273,6 +278,15 @@ pub fn artifact_replay() -> bool {
     ARTIFACT_REPLAY.get().is_some()
 }
 
+// Once per admitted artifact, including untraced steady and warm-up work.
+pub fn use_sequence_meter(elements: usize) -> bool {
+    let Some((sequence, calls, bytes)) = SEQUENCE.get() else {
+        return false;
+    };
+    SEQUENCE.set(Some((sequence, calls + 1, bytes + elements as u64)));
+    sequence
+}
+
 pub fn record_artifact_replay(traced: bool, elements: usize) {
     let (calls, bytes, plain) = ARTIFACT_REPLAY.get().expect("artifact arm");
     ARTIFACT_REPLAY.set(Some(if traced {
@@ -345,6 +359,10 @@ impl Drop for SizingArm {
         FLOOR_MODE.set(None);
         if let Some((groups, changes, plain)) = POOL_HINT.take() {
             eprintln!("pool-hint groups={groups} changes={changes} plain={plain}");
+        }
+        if let Some((sequence, calls, bytes)) = SEQUENCE.take() {
+            let arm = if sequence { "sequence" } else { "groups" };
+            eprintln!("artifact-meter={arm} calls={calls} bytes={bytes}");
         }
         if let Some((calls, elements, plain)) = ARTIFACT_REPLAY.take() {
             eprintln!("artifact-replay calls={calls} elements={elements} plain={plain}");

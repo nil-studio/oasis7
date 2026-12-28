@@ -183,59 +183,104 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> super::super::PreparationArtifac
             .capture
             .expect("artifact replay requires request sampling");
         host::record_artifact_replay(traced, self.run.element_count());
-        // Borrow the page once. Start a fresh admission on each side of
-        // every frame. No cancellation result or available credit is cached.
+        if host::use_sequence_meter(self.run.element_count()) {
+            // One exclusive meter, including frames. Never reused by another
+            // request, even when the immutable width stream is a cache hit.
+            let mut meter = page.protected_work_sequence(floor);
+            return self.run.replay(
+                &mut (&mut meter, poisoned),
+                |(meter, poisoned), run| {
+                    PrepareRun { backing, run }
+                        .replay_checked(traced, poisoned, |v, b| meter.charge(v, b))
+                },
+                |(meter, poisoned), bytes| {
+                    backing.replay_frame(traced, poisoned, || meter.charge_and_reserve(bytes))
+                },
+            );
+        }
         self.run.replay(
             &mut (page, poisoned),
             |(page, poisoned), run| {
-                if traced {
-                    host::record_grouped_run(run.debit_count(), true);
-                }
-                let mut charge = page.protected_work_run(floor);
-                PrepareRun { backing, run }.replay_with_meter(
+                PrepareRun { backing, run }.replay_checked(
                     traced,
-                    #[inline(always)]
-                    |v, b| {
-                        if **poisoned {
-                            return Err(ControlPageError::Poisoned);
-                        }
-                        charge(v, b).inspect_err(|_| **poisoned = true)
-                    },
+                    poisoned,
+                    page.protected_work_run(floor),
                 )
             },
             |(page, poisoned), bytes| {
-                let mut reserve = || {
-                    if backing.is_stopped() {
-                        backing.record::<()>(Err(PortError::Cancelled.into()));
-                        return Err(CanonicalCborStreamError::Cancelled);
-                    }
-                    if traced {
-                        host::reserve();
-                    }
-                    let result = PaidRuleBudgetScope::<B>::checked_work(backing.stop, || {
-                        if traced {
-                            host::record_reserve_arm(true);
-                        }
-                        if **poisoned {
-                            return Err(ControlPageError::Poisoned);
-                        }
-                        page.charge_and_reserve_protected_ordinary(&floor, bytes)
-                            .map(OrdinaryReservation::downgrade)
-                            .inspect_err(|_| **poisoned = true)
-                    });
-                    backing
-                        .record(result)
-                        .ok_or(CanonicalCborStreamError::ResourceLimited(
-                            "rule request preparation allocation",
-                        ))
-                };
-                if traced {
-                    host::meter_frame(reserve)
-                } else {
-                    reserve().map(host::unobserved_frame)
-                }
+                backing.replay_frame(traced, poisoned, || {
+                    page.charge_and_reserve_protected_ordinary(&floor, bytes)
+                })
             },
         )
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<B: PaidControlBacking, P: FnMut() -> bool> PrepareRun<'_, '_, '_, B, P> {
+    #[inline]
+    fn replay_checked(
+        self,
+        traced: bool,
+        poisoned: &mut bool,
+        mut charge: impl FnMut(u64, u64) -> Result<(), ControlPageError>,
+    ) -> Result<(), CanonicalCborStreamError> {
+        if traced {
+            host::record_grouped_run(self.run.debit_count(), true);
+        }
+        self.replay_with_meter(
+            traced,
+            #[inline(always)]
+            |v, b| {
+                if *poisoned {
+                    return Err(ControlPageError::Poisoned);
+                }
+                charge(v, b).inspect_err(|_| *poisoned = true)
+            },
+        )
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
+    #[inline]
+    fn replay_frame(
+        &self,
+        traced: bool,
+        poisoned: &mut bool,
+        admit: impl FnOnce() -> Result<OrdinaryReservation, ControlPageError>,
+    ) -> Result<host::MeteredFrame<MemoryReservation>, CanonicalCborStreamError> {
+        let backing = self;
+        let reserve = || {
+            if backing.is_stopped() {
+                backing.record::<()>(Err(PortError::Cancelled.into()));
+                return Err(CanonicalCborStreamError::Cancelled);
+            }
+            if traced {
+                host::reserve();
+            }
+            let result = PaidRuleBudgetScope::<B>::checked_work(backing.stop, || {
+                if traced {
+                    host::record_reserve_arm(true);
+                }
+                if *poisoned {
+                    return Err(ControlPageError::Poisoned);
+                }
+                admit()
+                    .map(OrdinaryReservation::downgrade)
+                    .inspect_err(|_| *poisoned = true)
+            });
+            backing
+                .record(result)
+                .ok_or(CanonicalCborStreamError::ResourceLimited(
+                    "rule request preparation allocation",
+                ))
+        };
+        if traced {
+            host::meter_frame(reserve)
+        } else {
+            reserve().map(host::unobserved_frame)
+        }
     }
 }
 
