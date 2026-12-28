@@ -300,8 +300,29 @@ for pkg in packages:
     print(pkg)
 PY_PACKAGES
   )" || return
+  local split_mode=none is_core_runtime_pkg=0
+  if [[ "${GITHUB_JOB:-}" == full-regression && "${tier:-}" == full-extended && "$features" == test_tier_full,wasmtime,viewer_live_integration && "$#" == 1 && "$1" == --tests ]]; then
+    if [[ "${OASIS7_FULL_SHARD:-}" == core-runtime ]]; then
+      split_mode=core-runtime
+    elif [[ "${OASIS7_FULL_SHARD:-}" == core && "${OASIS7_FULL_CORE_SPLIT:-0}" == 1 ]]; then
+      split_mode=core
+      includes_runtime=1
+    fi
+  fi
   while IFS= read -r package; do
     [[ -n "$package" ]] || continue
+    is_core_runtime_pkg=0
+    case "$package" in
+      oasis7_runtime|oasis7_runtime_kernel*|oasis7_runtime_paged_*|oasis7_world_incremental*|oasis7_world_state*)
+        is_core_runtime_pkg=1
+        ;;
+    esac
+    if [[ "$split_mode" == core && "$is_core_runtime_pkg" == 1 ]]; then
+      continue
+    fi
+    if [[ "$split_mode" == core-runtime && "$is_core_runtime_pkg" == 0 ]]; then
+      continue
+    fi
     package_args+=(-p "$package")
     if [[ "$package" == oasis7_runtime ]]; then
       includes_runtime=1
@@ -2499,10 +2520,10 @@ run_full_extended_tier_tests() {
     shard=${OASIS7_FULL_SHARD:?missing trusted Full shard}
   fi
   case "$shard" in
-    core|support|wasmtime|all) ;;
+    core|core-runtime|support|wasmtime|all) ;;
     *) echo "unknown Full shard" >&2; return 2 ;;
   esac
-  if [[ "$shard" == core || "$shard" == all ]]; then
+  if [[ "$shard" == core || "$shard" == core-runtime || "$shard" == all ]]; then
     run_oasis7_full_tier_tests
   fi
   if [[ "$shard" == support || "$shard" == all ]]; then
@@ -2857,7 +2878,12 @@ esac
 # Only the full extension dispatch opts into exporting Rust owner snapshots.
 agency_snapshot_bridge=0
 case "$tier:$group" in
-  full:|full-standard:|full-extended:) agency_snapshot_bridge=1 ;;
+  full:|full-standard:) agency_snapshot_bridge=1 ;;
+  full-extended:)
+    if [[ "${GITHUB_JOB:-}" != full-regression || "${OASIS7_FULL_SHARD:-}" == core ]]; then
+      agency_snapshot_bridge=1
+    fi
+    ;;
 esac
 
 if [[ -n "$group" ]]; then

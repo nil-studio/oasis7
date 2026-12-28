@@ -296,7 +296,7 @@ pub fn compute_delivery_layout(
         common_files.insert(res_path.clone(), res_sha.clone());
     }
 
-    let exec_items = base_ordinary_items(bundle, resolve_effective_plan(bundle, plan_override)?)?.len();
+    let exec_items = base_ordinary_items(bundle, resolve_effective_plan(bundle, plan_override)?, policy)?.len();
     Ok(DeliveryLayout {
         partitions: assignment.owners,
         diagnostic_only: diagnostic,

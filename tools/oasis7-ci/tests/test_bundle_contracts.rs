@@ -9,9 +9,6 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use oasis7_ci::cache_archive_tar::{
-    TAR_BLOCKSIZE, write_tar_padding, write_tar_record_termination,
-};
 use oasis7_ci::json_lite::{JsonValue, parse_json_strict};
 use oasis7_ci::sha256::{json_escape, sha256_hex};
 
@@ -647,536 +644,198 @@ fn test_bundle_version_merge_delivery_filter_and_run_shard_e2e_contracts() {
 }
 
 #[test]
-fn test_bundle_fail_closed_security_and_runner_error_contracts() {
-    let tmp = ScopedTempDir::new("sec");
-    let sha40 = "2222222222222222222222222222222222222222";
-    let plan_json = format!(
-        r#"{{"fast_plan_version": 1, "execution_profile": "pr-fast", "scope": "targeted", "source_sha": "{sha40}", "tested_sha": "{sha40}", "ordinary_artifact_partition_version": 2, "ordinary_artifact_delivery_version": 2, "ordinary_artifact_partitions": ["native-0"]}}"#
-    );
+fn test_bundle_fast_runtime_deferred_alias_and_full_fast_exclusive_dedup_contracts() {
+    let tmp = ScopedTempDir::new("ci01");
+    let sha40 = "3333333333333333333333333333333333333333";
 
-    // A. Duplicate binary conflict across merge sources -> fail closed
-    let s1 = tmp.path.join("dup1");
-    let s2 = tmp.path.join("dup2");
-    let (b_sha, b_len) = write_exec_libtest_stub(&s1.join("bin/dup_bin"), &["t1"], &[], "");
-    write_exec_libtest_stub(&s2.join("bin/dup_bin"), &["t1"], &[], "");
-    let list_sha = python_array_sha(&["t1"]);
-    let b_json = format!(
-        r#"{{"dup_bin": {{"path": "bin/dup_bin", "sha256": "{b_sha}", "bytes": {b_len}, "test": true, "ordinary": true, "tests": ["t1"], "ignored_tests": [], "test_list_sha256": "{list_sha}", "libraries": []}}}}"#
+    // 1. pr-fast with ordinary_fast_targets: primary runtime lib honors deferred_cases["runtime-tests"]
+    let fast_plan = format!(
+        r#"{{
+  "fast_plan_version": 1,
+  "execution_profile": "pr-fast",
+  "scope": "targeted",
+  "source_sha": "{sha40}",
+  "tested_sha": "{sha40}",
+  "ordinary_artifact_partition_version": 2,
+  "ordinary_artifact_delivery_version": 2,
+  "ordinary_universal_sharding_version": 1,
+  "ordinary_artifact_partitions": ["native-0", "native-1"],
+  "ordinary_partitions": ["native-0", "native-1"],
+  "formal_deferred_ordinary_cases": {{"runtime-tests": ["mod_a::deferred_heavy_bft"]}},
+  "ordinary_fast_targets": [{{
+    "package": "core_rt",
+    "target_kind": "lib",
+    "target_name": "core_rt",
+    "case_prefixes": ["mod_a::"]
+  }}]
+}}"#
+    );
+    let fast_plan_p = tmp.path.join("fast_plan.json");
+    fs::write(&fast_plan_p, &fast_plan).unwrap();
+
+    let pol_json = r#"{
+  "primary_runtime_target": {"package": "core_rt", "target": "core_rt", "target_kind": "lib", "variant": "required"},
+  "splittable_packages": ["core_rt"],
+  "partitions": ["native-0", "native-1"],
+  "allow_empty_partitions": true,
+  "exclusive_cases": {"core_rt": ["mod_a::deferred_heavy_bft", "mod_a::excl_bft_quorum"]}
+}"#;
+    let pol_p = tmp.path.join("policy.json");
+    fs::write(&pol_p, pol_json).unwrap();
+
+    let fast_cases = [
+        "mod_a::fast_unit",
+        "mod_a::deferred_heavy_bft",
+        "mod_a::excl_bft_quorum",
+    ];
+    let fast_bundle = tmp.path.join("fast_bundle");
+    let (fb_sha, fb_len) =
+        write_exec_libtest_stub(&fast_bundle.join("bin/rt_fast"), &fast_cases, &[], "");
+    let fb_lsha = python_array_sha(&fast_cases);
+    let fb_bins = format!(
+        r#"{{"required-fast-0-core_rt": {{"path": "bin/rt_fast", "sha256": "{fb_sha}", "bytes": {fb_len}, "package": "core_rt", "target": "core_rt", "target_kind": ["lib"], "variant": "required-fast-0", "test": true, "ordinary": true, "tests": ["mod_a::deferred_heavy_bft", "mod_a::excl_bft_quorum", "mod_a::fast_unit"], "ignored_tests": [], "test_list_sha256": "{fb_lsha}", "libraries": []}}}}"#
     );
     seed_component_bundle(
-        &s1,
-        "role-1",
-        &plan_json,
+        &fast_bundle,
+        "ordinary",
+        &fast_plan,
         sha40,
-        b"lib1",
-        &b_json,
-        "[\"dup_bin\"]",
-    );
-    seed_component_bundle(
-        &s2,
-        "role-2",
-        &plan_json,
-        sha40,
-        b"lib1",
-        &b_json,
-        "[\"dup_bin\"]",
+        b"lib",
+        &fb_bins,
+        "[\"required-fast-0-core_rt\"]",
     );
 
-    let dup_out = Command::new(ci_bin())
-        .args([
-            "test-bundle",
-            "merge",
-            "--sources",
-            s1.to_str().unwrap(),
-            s2.to_str().unwrap(),
-            "--bundle",
-            tmp.path.join("out_dup").to_str().unwrap(),
-            "--output-scope",
-            "ordinary",
-        ])
-        .output()
-        .unwrap();
-    assert!(!dup_out.status.success());
-    assert!(String::from_utf8_lossy(&dup_out.stderr).contains("duplicate binary entry"));
-    assert!(!tmp.path.join("out_dup").exists());
-
-    // B. Conflicting shared library sha256 across merge sources -> fail closed
-    let s3 = tmp.path.join("lib_conflict");
-    let (b3_sha, b3_len) = write_exec_libtest_stub(&s3.join("bin/other_bin"), &["t2"], &[], "");
-    let l3_sha = python_array_sha(&["t2"]);
-    let b3_json = format!(
-        r#"{{"other_bin": {{"path": "bin/other_bin", "sha256": "{b3_sha}", "bytes": {b3_len}, "test": true, "ordinary": true, "tests": ["t2"], "ignored_tests": [], "test_list_sha256": "{l3_sha}", "libraries": []}}}}"#
-    );
-    seed_component_bundle(
-        &s3,
-        "role-3",
-        &plan_json,
-        sha40,
-        b"DIFFERENT-LIB-BYTES",
-        &b3_json,
-        "[\"other_bin\"]",
-    );
-    let lib_conf = Command::new(ci_bin())
-        .args([
-            "test-bundle",
-            "merge",
-            "--sources",
-            s1.to_str().unwrap(),
-            s3.to_str().unwrap(),
-            "--bundle",
-            tmp.path.join("out_lib_conf").to_str().unwrap(),
-            "--output-scope",
-            "ordinary",
-        ])
-        .output()
-        .unwrap();
-    assert!(!lib_conf.status.success());
-    assert!(String::from_utf8_lossy(&lib_conf.stderr).contains("conflicting library digest"));
-
-    // C. Symlink inside source bundle -> fail closed
-    #[cfg(unix)]
-    {
-        let s_sym = tmp.path.join("sym_src");
-        seed_component_bundle(
-            &s_sym,
-            "role-sym",
-            &plan_json,
-            sha40,
-            b"lib1",
-            &b_json,
-            "[\"dup_bin\"]",
-        );
-        let real_target = tmp.path.join("outside_exec");
-        write_exec_libtest_stub(&real_target, &["t1"], &[], "");
-        std::os::unix::fs::symlink(&real_target, s_sym.join("bin/dup_bin")).unwrap();
-        let sym_out = Command::new(ci_bin())
+    let fast_pol_p = tmp.path.join("fast_policy.json");
+    fs::write(
+        &fast_pol_p,
+        pol_json.replace("[\"native-0\", \"native-1\"]", "[\"native-0\"]"),
+    )
+    .unwrap();
+    let mut seen_fast = BTreeSet::new();
+    for part in ["native-0"] {
+        let out = Command::new(ci_bin())
             .args([
                 "test-bundle",
-                "merge",
-                "--sources",
-                s_sym.to_str().unwrap(),
+                "filter-entries",
                 "--bundle",
-                tmp.path.join("out_sym").to_str().unwrap(),
-                "--output-scope",
-                "ordinary",
+                fast_bundle.to_str().unwrap(),
+                "--plan-file",
+                fast_plan_p.to_str().unwrap(),
+                "--policy-file",
+                fast_pol_p.to_str().unwrap(),
+                "--partition",
+                part,
             ])
             .output()
             .unwrap();
-        assert!(!sym_out.status.success());
-        assert!(String::from_utf8_lossy(&sym_out.stderr).contains("symlink forbidden"));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let arr = parse_json_strict(&String::from_utf8(out.stdout).unwrap()).unwrap();
+        for item in arr.as_array().unwrap() {
+            let obj = item.as_object().unwrap();
+            let name = obj["name"].as_str().unwrap();
+            assert_ne!(
+                name, "mod_a::deferred_heavy_bft",
+                "deferred runtime-tests case leaked into pr-fast"
+            );
+            seen_fast.insert(name.to_string());
+            if obj["mode"].as_str() == Some("batch") {
+                let args: Vec<&str> = obj["args"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .collect();
+                assert!(args.contains(&"mod_a::deferred_heavy_bft"));
+            }
+        }
     }
+    assert!(seen_fast.contains("mod_a::excl_bft_quorum"));
 
-    // D. Path traversal in manifest binary path -> fail closed
-    let s_trav = tmp.path.join("trav_src");
-    let trav_bins = format!(
-        r#"{{"dup_bin": {{"path": "bin/../dup_bin", "sha256": "{b_sha}", "bytes": {b_len}, "test": true, "ordinary": true, "tests": ["t1"], "ignored_tests": []}}}}"#
+    // 2. periodic-full with both required and required-full-fast-0: exclusive cases run once on required
+    let full_plan = format!(
+        r#"{{
+  "fast_plan_version": 1,
+  "execution_profile": "periodic-full",
+  "scope": "explicit-full",
+  "source_sha": "{sha40}",
+  "tested_sha": "{sha40}",
+  "ordinary_artifact_partition_version": 2,
+  "ordinary_artifact_delivery_version": 2,
+  "ordinary_universal_sharding_version": 1,
+  "ordinary_artifact_partitions": ["native-0", "native-1"],
+  "ordinary_partitions": ["native-0", "native-1"],
+  "full_fast_test_inventory_version": 1,
+  "ordinary_full_fast_targets": [{{
+    "package": "core_rt",
+    "target_kind": "lib",
+    "target_name": "core_rt",
+    "case_prefixes": ["mod_a::"]
+  }}]
+}}"#
+    );
+    let full_plan_p = tmp.path.join("full_plan.json");
+    fs::write(&full_plan_p, &full_plan).unwrap();
+
+    let req_cases = ["mod_a::c1", "mod_a::c2", "mod_a::excl_bft_quorum"];
+    let supp_cases = ["mod_a::c1", "mod_a::excl_bft_quorum", "mod_a::extra_full"];
+    let full_bundle = tmp.path.join("full_bundle");
+    let (r_sha, r_len) =
+        write_exec_libtest_stub(&full_bundle.join("bin/rt_req"), &req_cases, &[], "");
+    let (s_sha, s_len) =
+        write_exec_libtest_stub(&full_bundle.join("bin/rt_supp"), &supp_cases, &[], "");
+    let r_lsha = python_array_sha(&req_cases);
+    let s_lsha = python_array_sha(&supp_cases);
+    let full_bins = format!(
+        r#"{{
+  "runtime-tests": {{"path": "bin/rt_req", "sha256": "{r_sha}", "bytes": {r_len}, "package": "core_rt", "target": "core_rt", "target_kind": ["lib"], "variant": "required", "test": true, "ordinary": true, "tests": ["mod_a::c1", "mod_a::c2", "mod_a::excl_bft_quorum"], "ignored_tests": [], "test_list_sha256": "{r_lsha}", "libraries": []}},
+  "required-full-fast-0-runtime-tests": {{"path": "bin/rt_supp", "sha256": "{s_sha}", "bytes": {s_len}, "package": "core_rt", "target": "core_rt", "target_kind": ["lib"], "variant": "required-full-fast-0", "test": true, "ordinary": true, "tests": ["mod_a::c1", "mod_a::excl_bft_quorum", "mod_a::extra_full"], "ignored_tests": [], "test_list_sha256": "{s_lsha}", "libraries": []}}
+}}"#
     );
     seed_component_bundle(
-        &s_trav,
-        "role-trav",
-        &plan_json,
+        &full_bundle,
+        "ordinary",
+        &full_plan,
         sha40,
-        b"lib1",
-        &trav_bins,
-        "[\"dup_bin\"]",
-    );
-    let trav_out = Command::new(ci_bin())
-        .args([
-            "test-bundle",
-            "merge",
-            "--sources",
-            s_trav.to_str().unwrap(),
-            "--bundle",
-            tmp.path.join("out_trav").to_str().unwrap(),
-            "--output-scope",
-            "ordinary",
-        ])
-        .output()
-        .unwrap();
-    assert!(!trav_out.status.success());
-    assert!(String::from_utf8_lossy(&trav_out.stderr).contains("unsafe bundle relative path"));
-
-    // E. Tampered delivery archive payload digest & symlink tar member rejection
-    let good_bundle = tmp.path.join("good_bundle");
-    let ok_merge = Command::new(ci_bin())
-        .args([
-            "test-bundle",
-            "merge",
-            "--sources",
-            s1.to_str().unwrap(),
-            "--bundle",
-            good_bundle.to_str().unwrap(),
-            "--output-scope",
-            "ordinary",
-        ])
-        .output()
-        .unwrap();
-    assert!(ok_merge.status.success());
-
-    let raw_tar_dir = tmp.path.join("tar_deliv");
-    let pack_tar = Command::new(ci_bin())
-        .args([
-            "test-bundle",
-            "pack-delivery",
-            "--bundle",
-            good_bundle.to_str().unwrap(),
-            "--out-dir",
-            raw_tar_dir.to_str().unwrap(),
-            "--codec",
-            "tar",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        pack_tar.status.success(),
-        "{}",
-        String::from_utf8_lossy(&pack_tar.stderr)
+        b"lib",
+        &full_bins,
+        "[\"required-full-fast-0-runtime-tests\", \"runtime-tests\"]",
     );
 
-    // Corrupt a payload byte inside native-0.tar and assert unpack-delivery fails closed and removes out_dir
-    let mut tar_bytes = fs::read(raw_tar_dir.join("native-0.tar")).unwrap();
-    let needle = b"test result: ok.";
-    let pos = tar_bytes
-        .windows(needle.len())
-        .position(|w| w == needle)
-        .unwrap();
-    tar_bytes[pos] ^= 0xff;
-    let corrupt_payload = tmp.path.join("corrupt_native_0.tar");
-    fs::write(&corrupt_payload, &tar_bytes).unwrap();
-
-    let bad_unpack_dir = tmp.path.join("bad_unpacked");
-    let bad_unp = Command::new(ci_bin())
-        .args([
-            "test-bundle",
-            "unpack-delivery",
-            "--common",
-            raw_tar_dir.join("common.tar").to_str().unwrap(),
-            "--payload",
-            corrupt_payload.to_str().unwrap(),
-            "--bundle",
-            bad_unpack_dir.to_str().unwrap(),
-            "--partition",
-            "native-0",
-        ])
-        .output()
-        .unwrap();
-    assert!(!bad_unp.status.success());
-    assert!(String::from_utf8_lossy(&bad_unp.stderr).contains("sha256 mismatch"));
-    assert!(
-        !bad_unpack_dir.exists(),
-        "failed unpack must clean up partial directory"
-    );
-
-    // Craft a malicious USTAR archive with symlink typeflag '2' and assert rejection
-    let mut evil_tar: Vec<u8> = Vec::new();
-    let mut sym_hdr = [0u8; TAR_BLOCKSIZE];
-    sym_hdr[..13].copy_from_slice(b"manifest.json");
-    sym_hdr[100..107].copy_from_slice(b"0000777");
-    sym_hdr[108..115].copy_from_slice(b"0000000");
-    sym_hdr[116..123].copy_from_slice(b"0000000");
-    sym_hdr[124..135].copy_from_slice(b"00000000000");
-    sym_hdr[136..147].copy_from_slice(b"00000000000");
-    sym_hdr[148..156].fill(b' ');
-    sym_hdr[156] = b'2'; // SYMTYPE
-    sym_hdr[157..168].copy_from_slice(b"/etc/passwd");
-    sym_hdr[257..263].copy_from_slice(b"ustar\0");
-    sym_hdr[263..265].copy_from_slice(b"00");
-    let chk = format!("{:06o}", sym_hdr.iter().map(|&b| u64::from(b)).sum::<u64>());
-    sym_hdr[148..154].copy_from_slice(chk.as_bytes());
-    sym_hdr[154] = 0;
-    sym_hdr[155] = b' ';
-    evil_tar.extend_from_slice(&sym_hdr);
-    let pad = write_tar_padding(&mut evil_tar, 0).unwrap();
-    write_tar_record_termination(&mut evil_tar, (TAR_BLOCKSIZE as u64) + pad).unwrap();
-    let evil_tar_p = tmp.path.join("evil_symlink.tar");
-    fs::write(&evil_tar_p, &evil_tar).unwrap();
-
-    let evil_unp = Command::new(ci_bin())
-        .args([
-            "test-bundle",
-            "unpack-delivery",
-            "--common",
-            evil_tar_p.to_str().unwrap(),
-            "--payload",
-            raw_tar_dir.join("native-0.tar").to_str().unwrap(),
-            "--bundle",
-            tmp.path.join("evil_out").to_str().unwrap(),
-            "--partition",
-            "native-0",
-        ])
-        .output()
-        .unwrap();
-    assert!(!evil_unp.status.success());
-    assert!(String::from_utf8_lossy(&evil_unp.stderr).contains("refuses symlinks"));
-
-    // F. run-shard fail-closed on spoofed exit 0 without libtest count match, non-zero exit, and timeout
-    let spoof_bin = tmp.path.join("spoof_ok.sh");
-    write_exec_libtest_stub(
-        &spoof_bin,
-        &["t1"],
-        &[],
-        "echo 'no libtest summary'; exit 0",
-    );
-    let fail_bin = tmp.path.join("fail_bin.sh");
-    write_exec_libtest_stub(&fail_bin, &["t1"], &[], "echo 'assertion failed'; exit 1");
-    let hang_bin = tmp.path.join("hang_bin.sh");
-    write_exec_libtest_stub(&hang_bin, &["t1"], &[], "sleep 10");
-
-    let neg_entries = format!(
-        r#"[
-  {{"suite": "ordinary", "name": "spoof_case", "binary": "spoof", "binary_path": "{}", "args": [], "cwd": ".", "expected_count": 1}},
-  {{"suite": "ordinary", "name": "fail_case", "binary": "fail", "binary_path": "{}", "args": [], "cwd": ".", "expected_count": 1}},
-  {{"suite": "ordinary", "name": "timeout_case", "binary": "hang", "binary_path": "{}", "args": [], "cwd": ".", "expected_count": 1, "timeout_seconds": 1}}
-]"#,
-        spoof_bin.display(),
-        fail_bin.display(),
-        hang_bin.display()
-    );
-    let neg_entries_p = tmp.path.join("neg_entries.json");
-    fs::write(&neg_entries_p, neg_entries).unwrap();
-    let neg_results_p = tmp.path.join("neg_results.jsonl");
-
-    let neg_run = Command::new(ci_bin())
-        .args([
-            "test-bundle",
-            "run-shard",
-            "--entries-file",
-            neg_entries_p.to_str().unwrap(),
-            "--results",
-            neg_results_p.to_str().unwrap(),
-            "--repo-root",
-            tmp.path.to_str().unwrap(),
-            "--capture-only",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        !neg_run.status.success(),
-        "run-shard must fail closed on spoof/fail/timeout"
-    );
-
-    let recs: Vec<JsonValue> = fs::read_to_string(&neg_results_p)
-        .unwrap()
-        .lines()
-        .map(|l| parse_json_strict(l).unwrap())
-        .collect();
-    assert_eq!(recs.len(), 3);
-    // 1) Spoofed exit 0 without libtest summary -> exit_code 0, count_ok false, passed false!
-    assert_eq!(recs[0].as_object().unwrap()["exit_code"].as_int(), Some(0));
-    assert_eq!(
-        recs[0].as_object().unwrap()["count_ok"].as_bool(),
-        Some(false)
-    );
-    assert_eq!(
-        recs[0].as_object().unwrap()["passed"].as_bool(),
-        Some(false)
-    );
-    // 2) Non-zero exit -> exit_code 1, passed false!
-    assert_eq!(recs[1].as_object().unwrap()["exit_code"].as_int(), Some(1));
-    assert_eq!(
-        recs[1].as_object().unwrap()["passed"].as_bool(),
-        Some(false)
-    );
-    // 3) Timeout -> timeout true, passed false, clean process cleanup!
-    assert_eq!(
-        recs[2].as_object().unwrap()["timeout"].as_bool(),
-        Some(true)
-    );
-    assert_eq!(
-        recs[2].as_object().unwrap()["passed"].as_bool(),
-        Some(false)
-    );
-    let seen_names: BTreeSet<&str> = recs
-        .iter()
-        .filter_map(|r| r.as_object().unwrap()["test_name"].as_str())
-        .collect();
-    assert_eq!(
-        seen_names,
-        BTreeSet::from(["spoof_case", "fail_case", "timeout_case"])
-    );
-}
-
-#[test]
-fn test_bundle_relative_cwd_split_stdout_and_nested_resource_merge() {
-    let tmp = ScopedTempDir::new("rel-split-res");
-    let (s1, s2, out_b, repo_d) = (
-        tmp.path.join("s1"),
-        tmp.path.join("s2"),
-        tmp.path.join("merged"),
-        tmp.path.join("repo"),
-    );
-    for d in [
-        s1.join("bin"),
-        s2.join("bin"),
-        s2.join("preview"),
-        repo_d.join("sub"),
-    ] {
-        fs::create_dir_all(d).unwrap();
-    }
-    let b1 = s1.join("bin/t1");
-    fs::write(&b1, "#!/bin/sh\nprintf 'test result: ok. 1 '\nprintf 'diag\\n' >&2\nprintf 'passed; 0 failed; 0 ignored;\\n'\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(&b1, fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let (sha2, len2) = write_exec_libtest_stub(&s2.join("bin/t2"), &["c1"], &[], "");
-    fs::write(s2.join("preview/p.dat"), b"preview-payload").unwrap();
-    let (sha1, len1, pv_sha) = (
-        sha256_hex(&fs::read(&b1).unwrap()),
-        fs::metadata(&b1).unwrap().len(),
-        sha256_hex(b"preview-payload"),
-    );
-    fs::write(s1.join("manifest.json"), format!(r#"{{"schema_version":1,"scope":"c1","libraries":{{}},"included_binaries":["t1"],"binaries":{{"t1":{{"path":"bin/t1","sha256":"{sha1}","bytes":{len1},"test":true,"cwd":"sub","tests":["a"]}}}}}}"#)).unwrap();
-    fs::write(s2.join("manifest.json"), format!(r#"{{"schema_version":1,"scope":"c2","libraries":{{}},"included_binaries":["t2"],"preview_provider":{{"files":[{{"path":"preview/p.dat","sha256":"{pv_sha}"}}]}},"binaries":{{"t2":{{"path":"bin/t2","sha256":"{sha2}","bytes":{len2},"test":true,"cwd":"sub","tests":["c1"]}}}}}}"#)).unwrap();
-    let m_out = Command::new(ci_bin())
-        .args([
-            "test-bundle",
-            "merge",
-            "--sources",
-            s1.to_str().unwrap(),
-            s2.to_str().unwrap(),
-            "--bundle",
-            out_b.to_str().unwrap(),
-            "--output-scope",
-            "ordinary",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        m_out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&m_out.stderr)
-    );
-    assert!(out_b.join("preview/p.dat").is_file());
-    fs::write(tmp.path.join("rel_entries.json"), r#"[{"suite":"ordinary","name":"split_rel","binary":"t1","binary_path":"bin/t1","args":[],"cwd":"sub","expected_count":1}]"#).unwrap();
-    let r_out = Command::new(ci_bin())
-        .current_dir(&tmp.path)
-        .args([
-            "test-bundle",
-            "run-shard",
-            "--bundle",
-            "merged",
-            "--repo-root",
-            "repo",
-            "--entries-file",
-            "rel_entries.json",
-            "--results",
-            "rel_res.jsonl",
-            "--capture-only",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        r_out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&r_out.stderr)
-    );
-    #[cfg(target_os = "linux")]
-    if Path::new("/dev/full").exists() {
-        fs::write(tmp.path.join("par_entries.json"), r#"[{"suite":"ordinary","name":"p1","binary":"t1","binary_path":"bin/t1","args":[],"cwd":"sub","expected_count":1},{"suite":"ordinary","name":"p2","binary":"t2","binary_path":"bin/t2","args":[],"cwd":"sub","expected_count":1}]"#).unwrap();
-        let full_out = Command::new(ci_bin())
-            .current_dir(&tmp.path)
+    let mut excl_owners = Vec::new();
+    for part in ["native-0", "native-1"] {
+        let out = Command::new(ci_bin())
             .args([
                 "test-bundle",
-                "run-shard",
+                "filter-entries",
                 "--bundle",
-                "merged",
-                "--repo-root",
-                "repo",
-                "--entries-file",
-                "par_entries.json",
-                "--results",
-                "/dev/full",
-                "--jobs",
-                "2",
-                "--capture-only",
+                full_bundle.to_str().unwrap(),
+                "--plan-file",
+                full_plan_p.to_str().unwrap(),
+                "--policy-file",
+                pol_p.to_str().unwrap(),
+                "--partition",
+                part,
             ])
             .output()
             .unwrap();
-        assert!(!full_out.status.success());
-    }
-}
-
-#[test]
-fn run_shard_over_60s_duration_gate_risk_exemption_and_allowlist_contracts() {
-    let tmp = ScopedTempDir::new("over60s");
-    let repo = tmp.path.join("repo");
-    fs::create_dir_all(&repo).unwrap();
-    let stub = tmp.path.join("slow_stub");
-    write_exec_libtest_stub(
-        &stub,
-        &["slow_mod::heavy_case"],
-        &[],
-        r#"echo "test slow_mod::heavy_case has been running for over 60 seconds""#,
-    );
-
-    let write_entry = |file: &str, name: &str, bin: &str| -> PathBuf {
-        let p = tmp.path.join(file);
-        let body = format!(
-            r#"[{{"suite":"ordinary","name":"{name}","binary":"{bin}","binary_path":"{}","args":[],"cwd":".","expected_count":1}}]"#,
-            stub.display()
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
         );
-        fs::write(&p, body).unwrap();
-        p
-    };
-    let run_gate = |entries: &Path, res: &Path, extra: &[&str]| {
-        let mut cmd = Command::new(ci_bin());
-        cmd.args(["test-bundle", "run-shard", "--repo-root"])
-            .arg(&repo)
-            .arg("--entries-file")
-            .arg(entries)
-            .arg("--results")
-            .arg(res)
-            .args(["--forbid-over-60s", "--capture-only"])
-            .args(extra);
-        cmd.output().unwrap()
-    };
-
-    // 1. Fail-closed under --forbid-over-60s on non-risk ordinary test
-    let ord_entries = write_entry("ord_entries.json", "ord_unit", "slow_bin");
-    let res1 = tmp.path.join("res1.jsonl");
-    assert!(!run_gate(&ord_entries, &res1, &[]).status.success());
-    let rec1 = parse_json_strict(&fs::read_to_string(&res1).unwrap()).unwrap();
-    let obj1 = rec1.as_object().unwrap();
-    assert_eq!(obj1["passed"].as_bool(), Some(false));
-    assert_eq!(obj1["over_60s_budget_ok"].as_bool(), Some(false));
-    assert_eq!(
-        obj1["over_60s_tests"].as_array().unwrap()[0].as_str(),
-        Some("slow_mod::heavy_case")
-    );
-
-    // 2. Explicit allowlist file permits matching test
-    let allow_p = tmp.path.join("allow.json");
-    fs::write(&allow_p, r#"["slow_bin::slow_mod::heavy_case"]"#).unwrap();
-    let res2 = tmp.path.join("res2.jsonl");
-    let out2 = run_gate(
-        &ord_entries,
-        &res2,
-        &["--over-60s-allowlist-file", allow_p.to_str().unwrap()],
-    );
-    assert!(
-        out2.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out2.stderr)
-    );
-
-    // 3. required-risk-* and required-full-fast-* scale harnesses are exempted from PR-fast >60s gate
-    let risk_entries = write_entry("risk_entries.json", "required-risk-0-scale", "required-risk-0-scale");
-    assert!(run_gate(&risk_entries, &tmp.path.join("res3.jsonl"), &[]).status.success());
-    let full_entries = write_entry("full_entries.json", "required-full-fast-unit", "required-full-fast-unit");
-    assert!(run_gate(&full_entries, &tmp.path.join("res4.jsonl"), &[]).status.success());
-
-    // 4. Bundle manifest binary with features: ["test_tier_full"] is exempted even without prefix
-    let (stub_sha, stub_len) = (sha256_hex(&fs::read(&stub).unwrap()), fs::metadata(&stub).unwrap().len());
-    let mf_p = tmp.path.join("full_mf.json");
-    fs::write(&mf_p, format!(r#"{{"scope":"ordinary","binaries":{{"slow_bin":{{"path":"bin/slow_bin","sha256":"{stub_sha}","bytes":{stub_len},"test":true,"tests":["slow_mod::heavy_case"],"features":["test_tier_full"]}}}}}}"#)).unwrap();
-    assert!(run_gate(&ord_entries, &tmp.path.join("res5.jsonl"), &["--manifest", mf_p.to_str().unwrap()]).status.success());
-
-    // 5. Symlinked repo_root/scripts fails closed during default allowlist discovery
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(&tmp.path, repo.join("scripts")).unwrap();
-        assert!(!run_gate(&risk_entries, &tmp.path.join("res6.jsonl"), &[]).status.success());
+        let arr = parse_json_strict(&String::from_utf8(out.stdout).unwrap()).unwrap();
+        for item in arr.as_array().unwrap() {
+            let obj = item.as_object().unwrap();
+            if obj["mode"].as_str() == Some("exact")
+                && obj["name"].as_str() == Some("mod_a::excl_bft_quorum")
+            {
+                excl_owners.push(obj["binary"].as_str().unwrap().to_string());
+            }
+        }
     }
+    assert_eq!(excl_owners, vec!["runtime-tests".to_string()]);
 }

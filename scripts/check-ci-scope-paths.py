@@ -164,6 +164,124 @@ def find_missing_scope_paths(repo_root: Path, scope_file: Path | None = None) ->
     return missing
 
 
+_RUST_FN_IDENT_RE = re.compile(r"\bfn\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b")
+_RUST_MOD_IDENT_RE = re.compile(r"\bmod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b")
+_RUST_PATH_ATTR_EXTRACT_RE = re.compile(r'#\s*\[\s*path\s*=\s*"([^"\\\r\n]+)"\s*\]')
+
+
+def check_scope_case_and_prefix_inventory(
+    repo_root: Path,
+    scope_file: Path | None = None,
+) -> list[str]:
+    """Statically verify test function names and module prefixes in scripts/ci-required-scope.json."""
+    scope_path = scope_file or (repo_root / "scripts/ci-required-scope.json")
+    data = json.loads(scope_path.read_text(encoding="utf-8"))
+    pkg_cache: dict[str, tuple[set[str], set[str]] | None] = {}
+
+    def index_package(pkg: str) -> tuple[set[str], set[str]] | None:
+        if pkg in pkg_cache:
+            return pkg_cache[pkg]
+        cdir = repo_root / "crates" / pkg
+        if not (cdir / "Cargo.toml").is_file():
+            pkg_cache[pkg] = None
+            return None
+        resolved_cdir = cdir.resolve()
+        fns: set[str] = set()
+        mods: set[str] = set()
+        queue = list(cdir.rglob("*.rs"))
+        seen: set[Path] = set()
+        while queue:
+            rs = queue.pop().resolve()
+            if rs in seen or not rs.is_file():
+                continue
+            seen.add(rs)
+            src = rs.read_text(encoding="utf-8")
+            fns.update(_RUST_FN_IDENT_RE.findall(src))
+            mods.update(_RUST_MOD_IDENT_RE.findall(src))
+            if rs.is_relative_to(resolved_cdir):
+                for part in rs.relative_to(resolved_cdir).parts[:-1]:
+                    if part not in ("src", "tests"):
+                        mods.add(part)
+            if rs.stem not in ("mod", "lib"):
+                mods.add(rs.stem)
+            elif rs.name == "mod.rs":
+                mods.add(rs.parent.name)
+                for sib in rs.parent.rglob("*.rs"):
+                    if sib.resolve() not in seen:
+                        queue.append(sib)
+            for rel_attr in _RUST_PATH_ATTR_EXTRACT_RE.findall(src):
+                target_rs = (rs.parent / rel_attr).resolve()
+                if target_rs.is_file() and target_rs not in seen:
+                    queue.append(target_rs)
+        pkg_cache[pkg] = (fns, mods)
+        return pkg_cache[pkg]
+
+    errors: list[str] = []
+
+    def verify_target_cases(trail: str, pkg: str, cases: object, prefixes: object = ()) -> None:
+        idx = index_package(pkg)
+        if idx is None:
+            return
+        fns, mods = idx
+        for case_name in cases if isinstance(cases, list) else ():
+            if not isinstance(case_name, str):
+                continue
+            segs = [s.removeprefix("r#") for s in case_name.split("::") if s]
+            if not segs or segs[-1] not in fns:
+                errors.append(f"{trail}.cases: missing test fn {case_name!r} in crate {pkg}")
+            for seg in segs[:-1]:
+                if seg not in mods:
+                    errors.append(
+                        f"{trail}.cases: missing module segment {seg!r} for {case_name!r} in crate {pkg}"
+                    )
+        for prefix in prefixes if isinstance(prefixes, list) else ():
+            if not isinstance(prefix, str):
+                continue
+            segs = [s.removeprefix("r#") for s in prefix.strip(":").split("::") if s]
+            for seg in segs:
+                if seg not in mods:
+                    errors.append(
+                        f"{trail}.case_prefixes: missing module segment {seg!r} for {prefix!r} in crate {pkg}"
+                    )
+
+    fast_targets = data.get("ordinary_fast_targets")
+    if isinstance(fast_targets, dict):
+        for tkey, target in sorted(fast_targets.items()):
+            if isinstance(target, dict) and isinstance(target.get("package"), str):
+                verify_target_cases(
+                    f"ordinary_fast_targets.{tkey}",
+                    target["package"],
+                    target.get("cases"),
+                    target.get("case_prefixes"),
+                )
+
+    scale_targets = (data.get("ordinary_scale_contract") or {}).get("targets")
+    if isinstance(scale_targets, list):
+        for tidx, target in enumerate(scale_targets):
+            if isinstance(target, dict) and isinstance(target.get("package"), str):
+                verify_target_cases(
+                    f"ordinary_scale_contract.targets[{tidx}]",
+                    target["package"],
+                    target.get("cases"),
+                )
+
+    alias_to_pkg: dict[str, str] = {}
+    for pkg, cap in (data.get("package_capabilities") or {}).items():
+        if isinstance(cap, dict) and isinstance(cap.get("splittable_lib_harness"), dict):
+            alias = cap["splittable_lib_harness"].get("logical_alias")
+            if isinstance(alias, str) and alias:
+                alias_to_pkg[alias] = pkg
+
+    deferred = data.get("formal_deferred_ordinary_cases")
+    if isinstance(deferred, dict):
+        for alias, cases in sorted(deferred.items()):
+            pkg = alias_to_pkg.get(alias)
+            if pkg:
+                verify_target_cases(f"formal_deferred_ordinary_cases.{alias}", pkg, cases)
+
+    return errors
+
+
 def find_unregistered_tracked_paths(
     repo_root: Path,
     scope_file: Path | None = None,
@@ -953,6 +1071,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         for loc, rel_path in missing:
             print(f"  - {rel_path} (at {loc})", file=sys.stderr)
+        return 1
+
+    case_errors = check_scope_case_and_prefix_inventory(repo_root, scope_file)
+    if case_errors:
+        print(
+            "check-ci-scope-paths: FAIL: stale test case or module prefix in scripts/ci-required-scope.json:",
+            file=sys.stderr,
+        )
+        for err in case_errors:
+            print(f"  - {err}", file=sys.stderr)
         return 1
 
     unregistered = find_unregistered_tracked_paths(repo_root, scope_file)

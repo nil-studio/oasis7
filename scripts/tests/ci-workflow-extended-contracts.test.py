@@ -573,7 +573,10 @@ def full_regression_cache_token_steps(job):
             assert key_line is not None and block.count('shared-key:') == 1
             canon = block.replace(key_line, '          shared-key: ci-rust-full-regression-d673f5ff6fe58b0b5a6c838ba2d08925167457585bfe9299bf55228e6be738df-native-v1\n', 1)
             assert hashlib.sha256(canon.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
-            assert "        shard:\n          - core\n          - support\n          - wasmtime\n" in header and "      OASIS7_FULL_SHARD: ${{ matrix.shard }}\n" in header
+            assert (
+                "        shard:\n          - core\n          - support\n          - wasmtime\n" in header
+                or "        shard:\n          - core\n          - core-runtime\n          - support\n          - wasmtime\n" in header
+            ) and "      OASIS7_FULL_SHARD: ${{ matrix.shard }}\n" in header
             dependency.append(step)
             continue
         assert step.count('GH_TOKEN:') == step.count(token) == 1 and step.count(action) == 1

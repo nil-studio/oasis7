@@ -48,7 +48,7 @@ pub fn compute_ordinary_partition_assignment(
         .and_then(|p| p.get("ordinary_universal_sharding_version"))
         .and_then(JsonValue::as_int)
         == Some(1);
-    let base_items = base_ordinary_items(bundle, plan)?;
+    let base_items = base_ordinary_items(bundle, plan, policy)?;
     if base_items.is_empty() {
         return Err("ordinary bundle has 0 runnable execution items".to_string());
     }
@@ -447,7 +447,7 @@ pub fn filter_bundle_entries(
             .is_some_and(|s| s.contains_key(target_suite));
         if target_suite == "ordinary" && !has_explicit {
             expand_isolated_cases(
-                base_ordinary_items(bundle, plan)?,
+                base_ordinary_items(bundle, plan, policy)?,
                 bundle,
                 &policy.exclusive_cases,
                 true,

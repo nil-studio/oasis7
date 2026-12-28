@@ -253,6 +253,30 @@ run_cargo() {
                     expected += ['--jobs', '1'] if serial else []
                     expected += targets + ['--features', features]
                     self.assertEqual(result.stdout.splitlines(), expected)
+            config.write_text(json.dumps({'oasis7_required_packages': packages}))
+            split_seen = {}
+            for shard_name in ('core', 'core-runtime'):
+                res_split = subprocess.run(
+                    ['bash', '-c', script, 'trusted-full-split', full_features, '--tests'],
+                    env={
+                        **os.environ,
+                        **hosted,
+                        'GITHUB_JOB': 'full-regression',
+                        'OASIS7_FULL_SHARD': shard_name,
+                        'OASIS7_FULL_CORE_SPLIT': '1',
+                        'driver_dir': directory,
+                    },
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(res_split.returncode, 0, res_split.stderr)
+                toks = res_split.stdout.splitlines()
+                self.assertIn('--jobs', toks)
+                pkgs_for_shard = [toks[i + 1] for i, tok in enumerate(toks[:-1]) if tok == '-p']
+                self.assertTrue(pkgs_for_shard, shard_name)
+                split_seen[shard_name] = pkgs_for_shard
+            self.assertEqual(set(split_seen['core']) & set(split_seen['core-runtime']), set())
+            self.assertEqual(set(split_seen['core']) | set(split_seen['core-runtime']), set(packages))
 
     def test_full_support_supplies_feature_matched_viewer_and_stops_on_build_failure(self):
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
