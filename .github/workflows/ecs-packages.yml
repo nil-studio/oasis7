@@ -649,13 +649,12 @@ jobs:
           python3 scripts/ecs-preview-release.py "${args[@]}"
 
   publish-game-client-github-release:
-    needs: [package, native-trusted, await-preview-full]
+    needs: [package, native-trusted]
     if: >-
-      always() && !cancelled() && inputs.publish_preview &&
+      always() && !cancelled() &&
       inputs.retained_release == '' && !inputs.rollback_preview &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
-      needs.await-preview-full.result == 'success' &&
       needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' &&
       needs.native-trusted.result == 'success'
     permissions:
