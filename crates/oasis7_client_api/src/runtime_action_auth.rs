@@ -50,7 +50,64 @@ struct MainTokenActionSigningEnvelope<'a> {
     operation: &'static str,
     account_id: &'a str,
     public_key: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chain_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    controller_nonce: Option<u64>,
     action: MainTokenActionSigningPayload<'a>,
+}
+
+pub fn main_token_controller_nonce_required(action: &runtime::Action) -> bool {
+    matches!(
+        action,
+        runtime::Action::InitializeMainTokenGenesis { .. }
+            | runtime::Action::DistributeMainTokenTreasury { .. }
+            | runtime::Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
+            | runtime::Action::UpdateRestrictedStarterClaimAdminRegistry { .. }
+    )
+}
+
+fn validate_action_auth_context<'a>(
+    action: &runtime::Action,
+    chain_id: Option<&'a str>,
+    controller_nonce: Option<u64>,
+    require_chain_context: bool,
+) -> Result<Option<&'a str>, MainTokenActionAuthError> {
+    let validated_chain_id = if require_chain_context || chain_id.is_some() {
+        Some(
+            crate::signing::validate_signing_chain_id(chain_id)
+                .map_err(|msg| MainTokenActionAuthError::InvalidRequest(msg.to_string()))?,
+        )
+    } else {
+        None
+    };
+    if matches!(action, runtime::Action::TransferMainToken { .. }) {
+        if controller_nonce.is_some() {
+            return Err(MainTokenActionAuthError::InvalidRequest(
+                "main token transfer proof cannot carry controller_nonce".to_string(),
+            ));
+        }
+    } else if main_token_controller_nonce_required(action) {
+        match controller_nonce {
+            Some(0) => {
+                return Err(MainTokenActionAuthError::InvalidRequest(
+                    "main token auth controller_nonce must be > 0".to_string(),
+                ));
+            }
+            None if require_chain_context => {
+                return Err(MainTokenActionAuthError::InvalidRequest(
+                    "main token auth controller_nonce is required for controller actions"
+                        .to_string(),
+                ));
+            }
+            _ => {}
+        }
+    } else if controller_nonce.is_some() {
+        return Err(MainTokenActionAuthError::InvalidRequest(
+            "main token auth controller_nonce is only valid for controller actions".to_string(),
+        ));
+    }
+    Ok(validated_chain_id)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -140,44 +197,65 @@ fn main_token_account_id_from_node_public_key(public_key_hex: &str) -> String {
     format!("oc:pk:{}", public_key_hex.trim().to_ascii_lowercase())
 }
 
-fn is_legacy_noncanonical_transfer_signing_account(
-    action: &runtime::Action,
-    account_id: &str,
-    signer_public_key_hex: &str,
-) -> bool {
-    let runtime::Action::TransferMainToken {
-        from_account_id, ..
-    } = action
-    else {
-        return false;
-    };
-    let account_id = account_id.trim();
-    const CANONICAL_ACCOUNT_PREFIX: &str = "oc:pk:";
-    let canonical_prefix = CANONICAL_ACCOUNT_PREFIX;
-    if account_id
-        .get(..canonical_prefix.len())
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(canonical_prefix))
-    {
-        return false;
-    }
-    account_id == from_account_id.trim()
-        && account_id != main_token_account_id_from_node_public_key(signer_public_key_hex)
-}
-
 pub fn sign_main_token_runtime_action_auth(
     action: &runtime::Action,
     account_id: &str,
     signer_public_key_hex: &str,
     signer_private_key_hex: &str,
 ) -> Result<MainTokenActionAuthProof, MainTokenActionAuthError> {
+    sign_main_token_runtime_action_auth_inner(
+        action,
+        account_id,
+        None,
+        None,
+        false,
+        signer_public_key_hex,
+        signer_private_key_hex,
+    )
+}
+
+pub fn sign_main_token_runtime_action_auth_with_context(
+    action: &runtime::Action,
+    account_id: &str,
+    chain_id: &str,
+    controller_nonce: Option<u64>,
+    signer_public_key_hex: &str,
+    signer_private_key_hex: &str,
+) -> Result<MainTokenActionAuthProof, MainTokenActionAuthError> {
+    sign_main_token_runtime_action_auth_inner(
+        action,
+        account_id,
+        Some(chain_id),
+        controller_nonce,
+        true,
+        signer_public_key_hex,
+        signer_private_key_hex,
+    )
+}
+
+fn sign_main_token_runtime_action_auth_inner(
+    action: &runtime::Action,
+    account_id: &str,
+    chain_id: Option<&str>,
+    controller_nonce: Option<u64>,
+    require_chain_context: bool,
+    signer_public_key_hex: &str,
+    signer_private_key_hex: &str,
+) -> Result<MainTokenActionAuthProof, MainTokenActionAuthError> {
     ensure_main_token_action_supported(action)?;
-    if let Some(transfer) = MainTokenTransferSigningData::from_runtime_action(action)
-        && !is_legacy_noncanonical_transfer_signing_account(
-            action,
-            account_id,
-            signer_public_key_hex,
-        )
-    {
+    let validated_chain_id =
+        validate_action_auth_context(action, chain_id, controller_nonce, require_chain_context)?;
+    if let Some(transfer) = MainTokenTransferSigningData::from_runtime_action(action) {
+        if let Some(expected_chain_id) = validated_chain_id {
+            let actual = crate::signing::validate_signing_chain_id(transfer.chain_id)
+                .map_err(|msg| MainTokenActionAuthError::InvalidRequest(msg.to_string()))?;
+            if actual != expected_chain_id {
+                return Err(MainTokenActionAuthError::InvalidRequest(
+                    "main token transfer chain_id does not match signing context chain_id"
+                        .to_string(),
+                ));
+            }
+        }
         return sign_transfer_borrowed(
             transfer,
             account_id,
@@ -186,9 +264,6 @@ pub fn sign_main_token_runtime_action_auth(
         )
         .map_err(map_client_signing_error);
     }
-    // Keep the old signing-only compatibility path for callers that use
-    // player/agent account IDs instead of canonical oc:pk accounts. The
-    // verifier still enforces canonical account binding.
     let account_id = normalize_required_field(account_id, "main token auth account_id")?;
     let public_key =
         normalize_public_key_field(signer_public_key_hex, "main token auth signer public key")?;
@@ -199,12 +274,19 @@ pub fn sign_main_token_runtime_action_auth(
         public_key.as_str(),
         "main token auth signer public key",
     )?;
-    let payload =
-        build_main_token_action_signing_payload(action, account_id.as_str(), public_key.as_str())?;
+    let payload = build_main_token_action_signing_payload_with_context(
+        action,
+        account_id.as_str(),
+        public_key.as_str(),
+        validated_chain_id,
+        controller_nonce,
+    )?;
     let signature: Signature = signing_key.sign(payload.as_slice());
     Ok(MainTokenActionAuthProof {
         scheme: MainTokenActionAuthScheme::Ed25519,
         account_id,
+        chain_id: validated_chain_id.map(ToOwned::to_owned),
+        controller_nonce,
         public_key: Some(public_key),
         signature: Some(format!(
             "{}{}",
@@ -222,7 +304,53 @@ pub fn sign_threshold_main_token_runtime_action_auth(
     threshold: u16,
     signer_keypairs: &[(&str, &str)],
 ) -> Result<MainTokenActionAuthProof, MainTokenActionAuthError> {
+    sign_threshold_main_token_runtime_action_auth_inner(
+        action,
+        account_id,
+        None,
+        None,
+        false,
+        threshold,
+        signer_keypairs,
+    )
+}
+
+pub fn sign_threshold_main_token_runtime_action_auth_with_context(
+    action: &runtime::Action,
+    account_id: &str,
+    chain_id: &str,
+    controller_nonce: Option<u64>,
+    threshold: u16,
+    signer_keypairs: &[(&str, &str)],
+) -> Result<MainTokenActionAuthProof, MainTokenActionAuthError> {
+    sign_threshold_main_token_runtime_action_auth_inner(
+        action,
+        account_id,
+        Some(chain_id),
+        controller_nonce,
+        true,
+        threshold,
+        signer_keypairs,
+    )
+}
+
+fn sign_threshold_main_token_runtime_action_auth_inner(
+    action: &runtime::Action,
+    account_id: &str,
+    chain_id: Option<&str>,
+    controller_nonce: Option<u64>,
+    require_chain_context: bool,
+    threshold: u16,
+    signer_keypairs: &[(&str, &str)],
+) -> Result<MainTokenActionAuthProof, MainTokenActionAuthError> {
     ensure_main_token_action_supported(action)?;
+    if matches!(action, runtime::Action::TransferMainToken { .. }) {
+        return Err(MainTokenActionAuthError::InvalidRequest(
+            "main token transfer does not support threshold_ed25519".to_string(),
+        ));
+    }
+    let validated_chain_id =
+        validate_action_auth_context(action, chain_id, controller_nonce, require_chain_context)?;
     if threshold == 0 {
         return Err(MainTokenActionAuthError::InvalidRequest(
             "main token auth threshold must be > 0".to_string(),
@@ -246,10 +374,12 @@ pub fn sign_threshold_main_token_runtime_action_auth(
             public_key.as_str(),
             "main token auth signer public key",
         )?;
-        let payload = build_main_token_action_signing_payload(
+        let payload = build_main_token_action_signing_payload_with_context(
             action,
             account_id.as_str(),
             public_key.as_str(),
+            validated_chain_id,
+            controller_nonce,
         )?;
         let signature: Signature = signing_key.sign(payload.as_slice());
         participant_signatures.push(MainTokenActionParticipantSignature {
@@ -264,6 +394,8 @@ pub fn sign_threshold_main_token_runtime_action_auth(
     Ok(MainTokenActionAuthProof {
         scheme: MainTokenActionAuthScheme::ThresholdEd25519,
         account_id,
+        chain_id: validated_chain_id.map(ToOwned::to_owned),
+        controller_nonce,
         public_key: None,
         signature: None,
         threshold: Some(threshold),
@@ -278,7 +410,38 @@ pub fn verify_main_token_runtime_action_auth(
     verify_main_token_runtime_action_auth_with(
         action,
         proof,
-        &mut |account, key| build_main_token_action_signing_payload(action, account, key),
+        None,
+        &mut |account, key| {
+            build_main_token_action_signing_payload_with_context(
+                action,
+                account,
+                key,
+                proof.chain_id.as_deref(),
+                proof.controller_nonce,
+            )
+        },
+        &mut |_| Ok(()),
+    )
+}
+
+pub fn verify_main_token_runtime_action_auth_for_chain(
+    action: &runtime::Action,
+    proof: &MainTokenActionAuthProof,
+    expected_chain_id: &str,
+) -> Result<VerifiedMainTokenActionAuth, MainTokenActionAuthError> {
+    verify_main_token_runtime_action_auth_with(
+        action,
+        proof,
+        Some(expected_chain_id),
+        &mut |account, key| {
+            build_main_token_action_signing_payload_with_context(
+                action,
+                account,
+                key,
+                proof.chain_id.as_deref(),
+                proof.controller_nonce,
+            )
+        },
         &mut |_| Ok(()),
     )
 }
@@ -286,6 +449,7 @@ pub fn verify_main_token_runtime_action_auth(
 fn verify_main_token_runtime_action_auth_with<E, P: AsRef<[u8]>>(
     action: &runtime::Action,
     proof: &MainTokenActionAuthProof,
+    expected_chain_id: Option<&str>,
     image: &mut impl FnMut(&str, &str) -> Result<P, E>,
     before_curve: &mut impl FnMut(usize) -> Result<(), E>,
 ) -> Result<VerifiedMainTokenActionAuth, E>
@@ -293,18 +457,50 @@ where
     E: From<MainTokenActionAuthError> + From<crate::ClientSigningError>,
 {
     ensure_main_token_action_supported(action)?;
+    let expected_chain_id = match expected_chain_id {
+        Some(expected) => Some(
+            crate::signing::validate_signing_chain_id(Some(expected))
+                .map_err(|msg| MainTokenActionAuthError::InvalidRequest(msg.to_string()))?,
+        ),
+        None => None,
+    };
     if let Some(transfer) = MainTokenTransferSigningData::from_runtime_action(action) {
-        // A1 owns the single-signer transfer proof. Threshold proofs remain
-        // runtime-local because the client API deliberately does not model
-        // participant signatures or threshold policy.
-        if proof.scheme == MainTokenActionAuthScheme::Ed25519 {
-            return verify_transfer_borrowed_with_image(
-                transfer,
-                proof,
-                |_, account, key| image(account, key),
-                before_curve,
-            );
+        if proof.scheme != MainTokenActionAuthScheme::Ed25519 {
+            return Err(MainTokenActionAuthError::InvalidRequest(
+                "main token transfer verification requires ed25519 proof".to_string(),
+            )
+            .into());
         }
+        if let Some(expected) = expected_chain_id {
+            let actual = crate::signing::validate_signing_chain_id(transfer.chain_id)
+                .map_err(|msg| MainTokenActionAuthError::InvalidRequest(msg.to_string()))?;
+            if actual != expected {
+                return Err(MainTokenActionAuthError::InvalidRequest(
+                    "main token transfer chain_id does not match expected chain_id".to_string(),
+                )
+                .into());
+            }
+        }
+        return verify_transfer_borrowed_with_image(
+            transfer,
+            proof,
+            |_, account, key| image(account, key),
+            before_curve,
+        );
+    }
+    let validated_proof_chain_id = validate_action_auth_context(
+        action,
+        proof.chain_id.as_deref(),
+        proof.controller_nonce,
+        expected_chain_id.is_some(),
+    )?;
+    if let Some(expected) = expected_chain_id
+        && validated_proof_chain_id != Some(expected)
+    {
+        return Err(MainTokenActionAuthError::InvalidRequest(
+            "main token auth chain_id does not match expected chain_id".to_string(),
+        )
+        .into());
     }
     let account_id =
         normalize_required_field(proof.account_id.as_str(), "main token auth account_id")?;
@@ -390,16 +586,33 @@ where
     }
 }
 
+#[cfg(test)]
 fn build_main_token_action_signing_payload(
     action: &runtime::Action,
     account_id: &str,
     public_key: &str,
 ) -> Result<Vec<u8>, MainTokenActionAuthError> {
+    build_main_token_action_signing_payload_with_context(action, account_id, public_key, None, None)
+}
+
+fn build_main_token_action_signing_payload_with_context(
+    action: &runtime::Action,
+    account_id: &str,
+    public_key: &str,
+    chain_id: Option<&str>,
+    controller_nonce: Option<u64>,
+) -> Result<Vec<u8>, MainTokenActionAuthError> {
     if let Some(transfer) = MainTokenTransferSigningData::from_runtime_action(action) {
         return build_transfer_signing_payload_borrowed(transfer, account_id, public_key)
             .map_err(map_client_signing_error);
     }
-    let envelope = main_token_signing_envelope(action, account_id, public_key)?;
+    let envelope = main_token_signing_envelope_with_context(
+        action,
+        account_id,
+        public_key,
+        chain_id,
+        controller_nonce,
+    )?;
     serde_json::to_vec(&envelope).map_err(|err| {
         MainTokenActionAuthError::InvalidRequest(format!(
             "encode main token auth signing payload failed: {err}"
@@ -407,16 +620,20 @@ fn build_main_token_action_signing_payload(
     })
 }
 
-fn main_token_signing_envelope<'a>(
+fn main_token_signing_envelope_with_context<'a>(
     action: &'a runtime::Action,
     account_id: &'a str,
     public_key: &'a str,
+    chain_id: Option<&'a str>,
+    controller_nonce: Option<u64>,
 ) -> Result<MainTokenActionSigningEnvelope<'a>, MainTokenActionAuthError> {
     Ok(MainTokenActionSigningEnvelope {
         version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
         operation: main_token_action_operation(action)?,
         account_id,
         public_key,
+        chain_id,
+        controller_nonce,
         action: build_main_token_action_signing_action(action)?,
     })
 }
@@ -424,13 +641,17 @@ fn main_token_signing_envelope<'a>(
 // Dark #8337: paid signing DATA image; verifier and Node integration follow.
 #[path = "runtime_action_auth_paid_image.rs"]
 mod paid_image;
-pub use paid_image::{PaidMainTokenSigningImageV1, build_paid_main_token_signing_image_v1};
+pub use paid_image::{
+    PaidMainTokenSigningImageV1, build_paid_main_token_signing_image_v1,
+    build_paid_main_token_signing_image_with_context_v1,
+};
 
 // Dark #8337: same proof verifier with admitted scratch and paid JSON.
 #[path = "runtime_action_auth_paid_verify.rs"]
 mod paid_verify;
 pub use paid_verify::{
     PaidMainTokenAuthErrorV1, PaidMainTokenAuthRefusalV1, PaidVerifiedMainTokenActionAuthV1,
+    verify_main_token_runtime_action_auth_for_chain_with_work_v1,
     verify_main_token_runtime_action_auth_with_work_v1,
 };
 
@@ -746,216 +967,5 @@ fn decode_hex_array<const N: usize>(
 }
 
 #[cfg(test)]
-mod compatibility_tests {
-    use super::*;
-
-    const BROWSER_V1_PRIVATE_KEY: &str =
-        "c7a149783d4d97d4b36f6f97ae43eb71af7fe595b7f717d329c96be3e58fdc29";
-    const BROWSER_V1_PUBLIC_KEY: &str =
-        "fded5085f1e8099257b7bfb2346eb6bd4194c3351d8f97686b18cfcc5969e0a3";
-    const BROWSER_V1_SIGNATURE: &str = "octransferauth:v1:339f5cb4fb637d1e9951cb8fe412f9ead2c2595447bdb7ecbf24fd5524487aa53325d626d18390fb5b19b5ec2e5efc621f2e71ab203ee80407d20ae6e476fc0e";
-    const V2_PRIVATE_KEY: &str = "1111111111111111111111111111111111111111111111111111111111111111";
-    const V2_PUBLIC_KEY: &str = "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737";
-    const V2_TO_ACCOUNT: &str =
-        "oc:pk:204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21";
-    const V2_SIGNATURE: &str = "octransferauth:v2:3fd629a44b16b1be40f20354756d1823aaf07d612c9823dc61a6505a9615e808f58f039f38a5d60cfccd8cc354bf01f61ca1a1d3723a5585b2a45bd2870d9e02";
-
-    fn browser_v1_action() -> runtime::Action {
-        runtime::Action::TransferMainToken {
-            from_account_id: format!("oc:pk:{BROWSER_V1_PUBLIC_KEY}"),
-            to_account_id: "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
-                .to_string(),
-            amount: 1,
-            nonce: 1,
-            asset_id: None,
-            memo: None,
-            chain_id: None,
-            network_id: None,
-            tx_version: None,
-            tx_type: None,
-            valid_until_unix_ms: None,
-            max_fee: None,
-            fee_asset_id: None,
-            application_payload_hash: None,
-            client_request_id: None,
-        }
-    }
-
-    fn v2_action() -> runtime::Action {
-        runtime::Action::TransferMainToken {
-            from_account_id: format!("oc:pk:{V2_PUBLIC_KEY}"),
-            to_account_id: V2_TO_ACCOUNT.to_string(),
-            amount: 9,
-            nonce: 4,
-            asset_id: Some("main_token".to_string()),
-            memo: Some("bridge:deposit:alpha".to_string()),
-            chain_id: Some("oasis7-main".to_string()),
-            network_id: Some("prod".to_string()),
-            tx_version: Some(2),
-            tx_type: Some("asset_transfer".to_string()),
-            valid_until_unix_ms: Some(1_900_000_000_000),
-            max_fee: Some(42),
-            fee_asset_id: Some("main_token".to_string()),
-            application_payload_hash: Some("sha256:payload-alpha".to_string()),
-            client_request_id: Some("client-alpha".to_string()),
-        }
-    }
-
-    #[test]
-    fn legacy_runtime_wrapper_preserves_browser_v1_vector() {
-        let action = browser_v1_action();
-        let account_id = format!("oc:pk:{BROWSER_V1_PUBLIC_KEY}");
-        let expected_payload = format!(
-            r#"{{"version":1,"operation":"transfer_main_token","account_id":"{account_id}","public_key":"{BROWSER_V1_PUBLIC_KEY}","action":{{"type":"TransferMainToken","data":{{"from_account_id":"{account_id}","to_account_id":"oc:pk:1111111111111111111111111111111111111111111111111111111111111111","amount":"1","nonce":1}}}}}}"#,
-        );
-        let payload = build_main_token_action_signing_payload(
-            &action,
-            account_id.as_str(),
-            BROWSER_V1_PUBLIC_KEY,
-        )
-        .expect("browser v1 payload");
-        assert_eq!(payload, expected_payload.as_bytes());
-
-        let proof = sign_main_token_runtime_action_auth(
-            &action,
-            account_id.as_str(),
-            BROWSER_V1_PUBLIC_KEY,
-            BROWSER_V1_PRIVATE_KEY,
-        )
-        .expect("browser v1 proof");
-        assert_eq!(proof.signature.as_deref(), Some(BROWSER_V1_SIGNATURE));
-        verify_main_token_runtime_action_auth(&action, &proof).expect("browser v1 verify");
-    }
-
-    #[test]
-    fn legacy_runtime_wrapper_keeps_noncanonical_signing_accounts_compatible() {
-        let action = runtime::Action::TransferMainToken {
-            from_account_id: "player:alice".to_string(),
-            to_account_id: "player:bob".to_string(),
-            amount: 9,
-            nonce: 8,
-            asset_id: None,
-            memo: None,
-            chain_id: None,
-            network_id: None,
-            tx_version: None,
-            tx_type: None,
-            valid_until_unix_ms: None,
-            max_fee: None,
-            fee_asset_id: None,
-            application_payload_hash: None,
-            client_request_id: None,
-        };
-        let proof = sign_main_token_runtime_action_auth(
-            &action,
-            "player:alice",
-            BROWSER_V1_PUBLIC_KEY,
-            BROWSER_V1_PRIVATE_KEY,
-        )
-        .expect("legacy noncanonical transfer signer");
-        assert_eq!(proof.account_id, "player:alice");
-        assert_eq!(proof.public_key.as_deref(), Some(BROWSER_V1_PUBLIC_KEY));
-        assert!(
-            proof
-                .signature
-                .as_deref()
-                .is_some_and(|signature| signature.starts_with("octransferauth:v1:"))
-        );
-    }
-
-    #[test]
-    fn canonical_transfer_signing_keeps_a1_account_binding() {
-        let action = browser_v1_action();
-        let account_id = format!("oc:pk:{BROWSER_V1_PUBLIC_KEY}");
-        let error = sign_main_token_runtime_action_auth(
-            &action,
-            account_id.as_str(),
-            V2_PUBLIC_KEY,
-            V2_PRIVATE_KEY,
-        )
-        .expect_err("canonical account must stay A1-bound");
-        assert!(matches!(
-            error,
-            MainTokenActionAuthError::AccountMismatch(_)
-        ));
-    }
-
-    #[test]
-    fn legacy_runtime_wrapper_preserves_contextual_v2_vector() {
-        let action = v2_action();
-        let account_id = format!("oc:pk:{V2_PUBLIC_KEY}");
-        let expected_payload = format!(
-            r#"{{"version":1,"operation":"transfer_main_token","account_id":"{account_id}","public_key":"{V2_PUBLIC_KEY}","action":{{"type":"TransferMainToken","data":{{"from_account_id":"{account_id}","to_account_id":"{V2_TO_ACCOUNT}","amount":"9","nonce":4,"asset_id":"main_token","memo":"bridge:deposit:alpha","chain_id":"oasis7-main","network_id":"prod","tx_version":2,"tx_type":"asset_transfer","valid_until_unix_ms":1900000000000,"max_fee":"42","fee_asset_id":"main_token","application_payload_hash":"sha256:payload-alpha","client_request_id":"client-alpha"}}}}}}"#,
-        );
-        let payload =
-            build_main_token_action_signing_payload(&action, account_id.as_str(), V2_PUBLIC_KEY)
-                .expect("v2 payload");
-        assert_eq!(payload, expected_payload.as_bytes());
-
-        let proof = sign_main_token_runtime_action_auth(
-            &action,
-            account_id.as_str(),
-            V2_PUBLIC_KEY,
-            V2_PRIVATE_KEY,
-        )
-        .expect("v2 proof");
-        assert_eq!(proof.signature.as_deref(), Some(V2_SIGNATURE));
-        verify_main_token_runtime_action_auth(&action, &proof).expect("v2 verify");
-    }
-
-    #[test]
-    fn legacy_runtime_wrapper_keeps_threshold_transfer_verification_local() {
-        let action = browser_v1_action();
-        let account_id = format!("oc:pk:{BROWSER_V1_PUBLIC_KEY}");
-        let proof = sign_threshold_main_token_runtime_action_auth(
-            &action,
-            account_id.as_str(),
-            2,
-            &[
-                (BROWSER_V1_PUBLIC_KEY, BROWSER_V1_PRIVATE_KEY),
-                (V2_PUBLIC_KEY, V2_PRIVATE_KEY),
-            ],
-        )
-        .expect("threshold transfer proof");
-        assert_eq!(proof.scheme, MainTokenActionAuthScheme::ThresholdEd25519);
-        let error = verify_main_token_runtime_action_auth(&action, &proof)
-            .expect_err("runtime threshold transfer binding remains explicit");
-        assert!(matches!(
-            error,
-            MainTokenActionAuthError::InvalidRequest(message)
-                if message == "main token auth public key is required for transfer binding"
-        ));
-    }
-
-    #[test]
-    fn fund_treasury_auth_enforces_oc_pk_ed25519_and_supports_controller_threshold() {
-        let oc_pk = format!("oc:pk:{V2_PUBLIC_KEY}");
-        let personal = runtime::Action::FundMainTokenTreasury {
-            funding_id: "fund-ocpk".into(),
-            funder_account_id: oc_pk.clone(),
-            target_bucket_id: "ecosystem_pool".into(),
-            amount: 50,
-            nonce: 1,
-            memo: None,
-        };
-        let proof =
-            sign_main_token_runtime_action_auth(&personal, &oc_pk, V2_PUBLIC_KEY, V2_PRIVATE_KEY)
-                .unwrap();
-        assert_eq!(
-            verify_main_token_runtime_action_auth(&personal, &proof)
-                .unwrap()
-                .account_id,
-            oc_pk
-        );
-        assert!(
-            sign_threshold_main_token_runtime_action_auth(
-                &personal,
-                &oc_pk,
-                1,
-                &[(V2_PUBLIC_KEY, V2_PRIVATE_KEY)],
-            )
-            .and_then(|p| verify_main_token_runtime_action_auth(&personal, &p))
-            .is_err()
-        );
-    }
-}
+#[path = "runtime_action_auth_tests.rs"]
+mod compatibility_tests;

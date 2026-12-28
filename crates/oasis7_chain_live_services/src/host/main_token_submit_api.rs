@@ -26,6 +26,10 @@ struct MainTokenSubmitAuthRequest {
     scheme: MainTokenActionAuthScheme,
     account_id: String,
     #[serde(default)]
+    chain_id: Option<String>,
+    #[serde(default)]
+    controller_nonce: Option<u64>,
+    #[serde(default)]
     public_key: Option<String>,
     #[serde(default)]
     signature: Option<String>,
@@ -245,6 +249,8 @@ fn build_main_token_submit_auth(request: &MainTokenSubmitRequest) -> MainTokenAc
     MainTokenActionAuthProof {
         scheme: auth.scheme,
         account_id: auth.account_id.clone(),
+        chain_id: auth.chain_id.clone(),
+        controller_nonce: auth.controller_nonce,
         public_key: auth.public_key.clone(),
         signature: auth.signature.clone(),
         threshold: auth.threshold,

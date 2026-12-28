@@ -494,7 +494,7 @@ fn transfer_submit_handler_rejects_invalid_signature_and_account_auth_mismatch()
 
         let mut request = build_signed_transfer_request(seed_from, seed_to, 7, 2);
         if expected_error == "invalid_signature" {
-            request.signature = format!("{}{}", "octransferauth:v1:", "f".repeat(128));
+            request.signature = format!("octransferauth:v2:{}", "f".repeat(128));
         } else {
             let (mismatch_public_key, _) = transfer_test_signer(17);
             request.from_account_id =

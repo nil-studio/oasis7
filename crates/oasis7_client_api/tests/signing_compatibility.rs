@@ -4,11 +4,8 @@ use oasis7_client_api::{
     sign_main_token_transfer, verify_main_token_transfer_signature,
 };
 
-const BROWSER_V1_PRIVATE_KEY: &str =
-    "c7a149783d4d97d4b36f6f97ae43eb71af7fe595b7f717d329c96be3e58fdc29";
-const BROWSER_V1_PUBLIC_KEY: &str =
-    "fded5085f1e8099257b7bfb2346eb6bd4194c3351d8f97686b18cfcc5969e0a3";
-const BROWSER_V1_SIGNATURE: &str = "octransferauth:v1:339f5cb4fb637d1e9951cb8fe412f9ead2c2595447bdb7ecbf24fd5524487aa53325d626d18390fb5b19b5ec2e5efc621f2e71ab203ee80407d20ae6e476fc0e";
+const OTHER_PRIVATE_KEY: &str = "c7a149783d4d97d4b36f6f97ae43eb71af7fe595b7f717d329c96be3e58fdc29";
+const OTHER_PUBLIC_KEY: &str = "fded5085f1e8099257b7bfb2346eb6bd4194c3351d8f97686b18cfcc5969e0a3";
 
 const V2_PRIVATE_KEY: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 const V2_PUBLIC_KEY: &str = "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737";
@@ -16,9 +13,9 @@ const V2_TO_ACCOUNT: &str =
     "oc:pk:204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21";
 const V2_SIGNATURE: &str = "octransferauth:v2:3fd629a44b16b1be40f20354756d1823aaf07d612c9823dc61a6505a9615e808f58f039f38a5d60cfccd8cc354bf01f61ca1a1d3723a5585b2a45bd2870d9e02";
 
-fn browser_v1_transfer() -> MainTokenTransfer {
+fn missing_chain_id_transfer() -> MainTokenTransfer {
     MainTokenTransfer {
-        from_account_id: format!("oc:pk:{BROWSER_V1_PUBLIC_KEY}"),
+        from_account_id: format!("oc:pk:{OTHER_PUBLIC_KEY}"),
         to_account_id: "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
             .to_string(),
         amount: 1,
@@ -58,32 +55,43 @@ fn v2_transfer() -> MainTokenTransfer {
 }
 
 #[test]
-fn browser_captured_v1_vector_preserves_payload_and_signature() {
-    let transfer = browser_v1_transfer();
-    let expected_payload = format!(
-        r#"{{"version":1,"operation":"transfer_main_token","account_id":"oc:pk:{BROWSER_V1_PUBLIC_KEY}","public_key":"{BROWSER_V1_PUBLIC_KEY}","action":{{"type":"TransferMainToken","data":{{"from_account_id":"oc:pk:{BROWSER_V1_PUBLIC_KEY}","to_account_id":"oc:pk:1111111111111111111111111111111111111111111111111111111111111111","amount":"1","nonce":1}}}}}}"#,
-    );
-    let payload = build_main_token_transfer_signing_payload(
-        &transfer,
-        transfer.from_account_id.as_str(),
-        BROWSER_V1_PUBLIC_KEY,
-    )
-    .expect("browser payload should encode");
-    assert_eq!(payload, expected_payload.as_bytes());
+fn transfer_without_chain_id_or_with_retired_v1_prefix_is_rejected() {
+    let transfer = missing_chain_id_transfer();
+    assert!(matches!(
+        build_main_token_transfer_signing_payload(
+            &transfer,
+            transfer.from_account_id.as_str(),
+            OTHER_PUBLIC_KEY,
+        ),
+        Err(ClientSigningError::InvalidRequest(_))
+    ));
+    assert!(matches!(
+        sign_main_token_transfer(
+            &transfer,
+            transfer.from_account_id.as_str(),
+            OTHER_PUBLIC_KEY,
+            OTHER_PRIVATE_KEY,
+        ),
+        Err(ClientSigningError::InvalidRequest(_))
+    ));
 
-    let proof = sign_main_token_transfer(
-        &transfer,
-        transfer.from_account_id.as_str(),
-        BROWSER_V1_PUBLIC_KEY,
-        BROWSER_V1_PRIVATE_KEY,
+    let v2 = v2_transfer();
+    let mut forged_v1 = sign_main_token_transfer(
+        &v2,
+        v2.from_account_id.as_str(),
+        V2_PUBLIC_KEY,
+        V2_PRIVATE_KEY,
     )
-    .expect("browser vector should sign");
-    assert_eq!(proof.scheme, MainTokenActionAuthScheme::Ed25519);
-    assert_eq!(proof.account_id, transfer.from_account_id);
-    assert_eq!(proof.public_key.as_deref(), Some(BROWSER_V1_PUBLIC_KEY));
-    assert_eq!(proof.signature.as_deref(), Some(BROWSER_V1_SIGNATURE));
-    verify_main_token_transfer_signature(&transfer, &proof)
-        .expect("browser-captured signature should verify");
+    .expect("v2 transfer should sign");
+    forged_v1.signature = Some(forged_v1.signature.unwrap().replacen(
+        "octransferauth:v2:",
+        "octransferauth:v1:",
+        1,
+    ));
+    assert!(matches!(
+        verify_main_token_transfer_signature(&v2, &forged_v1),
+        Err(ClientSigningError::InvalidSignature(_))
+    ));
 }
 
 #[test]
@@ -107,6 +115,7 @@ fn v2_canonical_vector_preserves_context_payload_and_signature() {
         V2_PRIVATE_KEY,
     )
     .expect("v2 vector should sign");
+    assert_eq!(proof.chain_id.as_deref(), Some("oasis7-main"));
     assert_eq!(proof.signature.as_deref(), Some(V2_SIGNATURE));
     verify_main_token_transfer_signature(&transfer, &proof)
         .expect("v2 canonical signature should verify");
@@ -142,7 +151,7 @@ fn mismatched_signing_key_and_public_key_are_rejected() {
         &transfer,
         transfer.from_account_id.as_str(),
         V2_PUBLIC_KEY,
-        BROWSER_V1_PRIVATE_KEY,
+        OTHER_PRIVATE_KEY,
     )
     .expect_err("private key from another signer must be rejected");
     assert!(matches!(error, ClientSigningError::InvalidRequest(_)));
@@ -154,7 +163,7 @@ fn mismatched_signing_key_and_public_key_are_rejected() {
         V2_PRIVATE_KEY,
     )
     .expect("v2 vector should sign");
-    proof.public_key = Some(BROWSER_V1_PUBLIC_KEY.to_string());
+    proof.public_key = Some(OTHER_PUBLIC_KEY.to_string());
     let error = verify_main_token_transfer_signature(&transfer, &proof)
         .expect_err("wrong signer key must be rejected");
     assert!(matches!(error, ClientSigningError::AccountMismatch(_)));
@@ -162,10 +171,12 @@ fn mismatched_signing_key_and_public_key_are_rejected() {
 
 #[test]
 fn signed_request_rejects_threshold_proof() {
-    let transfer = browser_v1_transfer();
+    let transfer = v2_transfer();
     let proof = MainTokenActionAuthProof {
         scheme: MainTokenActionAuthScheme::ThresholdEd25519,
         account_id: transfer.from_account_id.clone(),
+        chain_id: Some("oasis7-main".into()),
+        controller_nonce: None,
         public_key: None,
         signature: None,
         threshold: Some(1),

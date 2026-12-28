@@ -63,21 +63,28 @@ fn runtime_auth_is_structurally_preserved_not_authorized() {
         MainTokenActionAuthScheme::Ed25519,
         MainTokenActionAuthScheme::ThresholdEd25519,
     ] {
-        let proof = MainTokenActionAuthProof {
-            scheme,
-            account_id: "account".into(),
-            public_key: Some("public-key".into()),
-            signature: Some("signature".into()),
-            threshold: Some(1),
-            participant_signatures: vec![MainTokenActionParticipantSignature {
-                public_key: "participant".into(),
-                signature: "signature".into(),
-            }],
-        };
-        roundtrip(&RuntimePayloadProjectionV1::from_runtime_action_with_auth(
-            action(),
-            ConsensusActionAuthEnvelope::MainTokenAction(proof),
-        ));
+        for (chain_id, controller_nonce) in [
+            (None, None),
+            (Some("oasis7-mainnet-1".to_string()), Some(7_u64)),
+        ] {
+            let proof = MainTokenActionAuthProof {
+                scheme,
+                account_id: "account".into(),
+                chain_id,
+                controller_nonce,
+                public_key: Some("public-key".into()),
+                signature: Some("signature".into()),
+                threshold: Some(1),
+                participant_signatures: vec![MainTokenActionParticipantSignature {
+                    public_key: "participant".into(),
+                    signature: "signature".into(),
+                }],
+            };
+            roundtrip(&RuntimePayloadProjectionV1::from_runtime_action_with_auth(
+                action(),
+                ConsensusActionAuthEnvelope::MainTokenAction(proof),
+            ));
+        }
     }
     roundtrip(&RuntimePayloadProjectionV1::from_runtime_action_with_auth(
         action(),
