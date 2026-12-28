@@ -1,14 +1,21 @@
 //! Audience-scoped Wave P4-2 `TacticalDigestV1` (`<= 8,192 B`) extractor over authoritative
 //! `WorldState` before service observation projection drops private `module_states` (`#11109`).
 
+use std::collections::BTreeSet;
+
+use oasis7_agent_api::dilemma_projection::{DilemmaInboxView, DilemmaPriorityClassV1};
 use oasis7_agent_api::phase4_playability_escort::classify_power_runway_band;
 use oasis7_agent_api::phase4_veteran_corridor_reputation::{
-    DoctrineCardStateV1, OperationalDoctrineKindV1, TacticalDigestV1, TacticalDilemmaPinV1,
-    TacticalFleetStatusSummaryV1, TacticalReportTripletV1, TacticalWindowCountdownV1,
-    enforce_tactical_digest_budget_v1,
+    DoctrineCardStateV1, MAX_TACTICAL_DILEMMA_PINS, OperationalDoctrineKindV1, TacticalDigestV1,
+    TacticalDilemmaPinV1, TacticalFleetStatusSummaryV1, TacticalReportTripletV1,
+    TacticalWindowCountdownV1, enforce_tactical_digest_budget_v1,
 };
 use oasis7_agent_api::spatial_beacon::{
     CrisisRuleModifier, SpatialBeaconRegistryV1, SpatialCrisisStatusV2,
+};
+use oasis7_agent_api::standing_policy::{
+    StandingPolicyEscalationTriggerKindV1 as Trig, StandingPolicyRequestDispositionV1 as ReqDisp,
+    StandingPolicyStatusV1 as PolStatus, StandingPolicyV1,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use serde::de::DeserializeOwned;
@@ -20,7 +27,7 @@ use crate::frontier_survey_ledger::{
 use crate::merit_reputation_tracks::{
     M4_PHASE4_MERIT_REPUTATION_STATE_KEY as KEY_MR, MeritReputationLedgerV1,
 };
-use crate::state::WorldState;
+use crate::state::{FactoryProductionStatus, WorldState};
 use crate::veteran_doctrine_and_corridor::{
     M4_PHASE4_DOCTRINE_CORRIDOR_STATE_KEY as KEY_DC, VeteranDoctrineAndCorridorLedgerV1,
 };
@@ -30,27 +37,47 @@ const STORAGE_POWER_MODULE_ID: &str = "m1.power.storage";
 const STORAGE_POWER_CAPACITY: i64 = 1_000;
 const MILESTONE_PREVIEW_MIN_BPS: u32 = 7_000;
 const MILESTONE_PREVIEW_MAX_BPS: u32 = 9_000;
+const CRITICAL_FACTORY_DURABILITY_PPM: i64 = 200_000;
+
+pub type PinCand = (DilemmaPriorityClassV1, u64, TacticalDilemmaPinV1);
 
 #[derive(Debug, Clone)]
 pub struct WorldStateTacticalDigestQueryV1<'a> {
     pub world_id: &'a str,
     pub subject_agent_id: Option<&'a str>,
+    pub authoritative_owner_id: Option<Option<&'a str>>,
     pub is_authorized_owner_or_executor: bool,
     pub since_tick: u64,
     pub idle_cost_per_tick: i64,
+    pub standing_policies: &'a [StandingPolicyV1],
+    pub dilemma_inbox: Option<&'a DilemmaInboxView>,
 }
 
-fn decode_module_blob<T: DeserializeOwned>(raw: &[u8]) -> Option<T> {
+fn decode_blob<T: DeserializeOwned>(raw: &[u8]) -> Option<T> {
     serde_json::from_slice(raw).ok()
 }
 
-pub fn storm_countdowns_from_spatial_registry_v1(
+fn mk_pin(dilemma_id: String, headline: String) -> TacticalDilemmaPinV1 {
+    TacticalDilemmaPinV1 {
+        dilemma_id,
+        headline,
+        deadline_tick: None,
+    }
+}
+
+fn mk_cd(kind: &str, subject_id: String, remaining_ticks: u64) -> TacticalWindowCountdownV1 {
+    TacticalWindowCountdownV1 {
+        kind: kind.into(),
+        subject_id,
+        remaining_ticks,
+    }
+}
+
+fn storm_countdowns(
     reg: Option<&SpatialBeaconRegistryV1>,
     now: u64,
 ) -> Vec<TacticalWindowCountdownV1> {
-    let Some(reg) = reg else {
-        return Vec::new();
-    };
+    let Some(reg) = reg else { return Vec::new() };
     reg.spatial_crises_v2
         .values()
         .filter(|c| {
@@ -60,43 +87,32 @@ pub fn storm_countdowns_from_spatial_registry_v1(
         })
         .filter_map(|c| {
             let rem = if now >= c.forecast_tick && now < c.active_from_tick {
-                Some(c.active_from_tick - now)
+                c.active_from_tick - now
             } else if now >= c.active_from_tick && now < c.active_until_tick {
-                Some(c.active_until_tick - now)
+                c.active_until_tick - now
             } else {
-                None
-            }?;
-            Some(TacticalWindowCountdownV1 {
-                kind: "storm_warning".into(),
-                subject_id: c.crisis_id.clone(),
-                remaining_ticks: rem,
-            })
+                return None;
+            };
+            Some(mk_cd("storm_warning", c.crisis_id.clone(), rem))
         })
         .collect()
 }
 
-pub fn derive_power_runway_band_label_v1(power_level: i64, idle_cost_per_tick: i64) -> String {
-    let clamped_level = power_level.max(0);
-    let (survival_ticks, net_delta) = if idle_cost_per_tick > 0 {
-        (
-            u64::try_from(clamped_level / idle_cost_per_tick).ok(),
-            -idle_cost_per_tick,
-        )
+fn runway_band(power_level: i64, idle_cost: i64) -> String {
+    let lvl = power_level.max(0);
+    let (surv, delta) = if idle_cost > 0 {
+        (u64::try_from(lvl / idle_cost).ok(), -idle_cost)
     } else {
         (None, 0)
     };
-    format!(
-        "{:?}",
-        classify_power_runway_band(survival_ticks, net_delta)
-    )
-    .to_ascii_lowercase()
+    format!("{:?}", classify_power_runway_band(surv, delta)).to_ascii_lowercase()
 }
 
-fn storage_power_level_from_world_state(state: &WorldState, agent_id: &str) -> Option<i64> {
+fn storage_power_level(state: &WorldState, agent_id: &str) -> Option<i64> {
     let mut keys: Vec<&str> = state
         .module_instances
         .iter()
-        .filter(|(_, inst)| inst.active && inst.module_id == STORAGE_POWER_MODULE_ID)
+        .filter(|(_, i)| i.active && i.module_id == STORAGE_POWER_MODULE_ID)
         .map(|(id, _)| id.as_str())
         .collect();
     if keys.is_empty() && state.module_states.contains_key(STORAGE_POWER_MODULE_ID) {
@@ -121,10 +137,7 @@ fn storage_power_level_from_world_state(state: &WorldState, agent_id: &str) -> O
     None
 }
 
-pub fn active_doctrine_role_tag_v1(
-    dc: Option<&VeteranDoctrineAndCorridorLedgerV1>,
-    subj: &str,
-) -> String {
+fn role_tag(dc: Option<&VeteranDoctrineAndCorridorLedgerV1>, subj: &str) -> String {
     dc.filter(|l| l.mode.is_active())
         .and_then(|l| l.agent_doctrines.get(subj))
         .and_then(|p| {
@@ -139,41 +152,167 @@ pub fn active_doctrine_role_tag_v1(
         )
 }
 
-pub fn project_tactical_digest_from_ledgers_v1(
-    dc: Option<&VeteranDoctrineAndCorridorLedgerV1>,
-    mr: Option<&MeritReputationLedgerV1>,
-    fr: Option<&FrontierSurveyLedgerV1>,
-    current_tick: u64,
-    storm_countdowns: Vec<TacticalWindowCountdownV1>,
-    fleet_status: Vec<TacticalFleetStatusSummaryV1>,
+pub fn extract_dilemma_pins_and_unknown_count_v1(
+    subj: &str,
+    owner_id: Option<&str>,
+    owner_revoked: bool,
+    inbox: Option<&DilemmaInboxView>,
+    policies: &[StandingPolicyV1],
+    frozen_reconfirm: Option<&BTreeSet<String>>,
+    extra_cands: Vec<PinCand>,
+) -> (u32, Vec<TacticalDilemmaPinV1>) {
+    let (mut seen, mut covered_reqs, mut unknown_keys) =
+        (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let mut cands: Vec<PinCand> = Vec::new();
+
+    if let Some(view) = inbox {
+        for card in &view.cards {
+            let ec = &card.escalation_cause;
+            if ec.priority_class == DilemmaPriorityClassV1::PriorOutcomeUnknown
+                || ec.trigger_kind == "prior_outcome_unknown"
+            {
+                let k = ec.policy_id.as_ref().map_or_else(
+                    || format!("card:{}", card.card_id),
+                    |p| format!("policy:{p}"),
+                );
+                unknown_keys.insert(k);
+                if let Some(r) = &ec.blocking_request_id {
+                    covered_reqs.insert(r.clone());
+                }
+            }
+            if seen.insert(card.card_id.clone()) {
+                let pin = mk_pin(card.card_id.clone(), ec.summary.clone());
+                cands.push((
+                    ec.priority_class,
+                    ec.blocking_cut_seq.unwrap_or(u64::MAX),
+                    pin,
+                ));
+            }
+        }
+    }
+
+    if !owner_revoked {
+        for pol in policies {
+            if pol.agent_id != subj || owner_id.is_some_and(|oid| pol.owner_id != oid) {
+                continue;
+            }
+            let rec = match (&pol.status, &pol.last_submitted_request) {
+                (PolStatus::Escalated(r), _) => Some((
+                    r.trigger_kind,
+                    r.blocking_cut_seq,
+                    r.blocking_request_id.clone(),
+                    r.detail.clone(),
+                )),
+                (PolStatus::Active | PolStatus::PausedByOwner, Some(req))
+                    if matches!(req.disposition, ReqDisp::OutcomeUnknown) =>
+                {
+                    let msg = format!(
+                        "Original request {} outcome is unresolved; reconcile before continuing.",
+                        req.request_id
+                    );
+                    Some((
+                        Trig::PriorOutcomeUnknown,
+                        pol.last_event_seq,
+                        Some(req.request_id.clone()),
+                        msg,
+                    ))
+                }
+                _ => None,
+            };
+            let Some((trig, cut, req_id, headline)) = rec else {
+                continue;
+            };
+            let prio = match trig {
+                Trig::PriorOutcomeUnknown => DilemmaPriorityClassV1::PriorOutcomeUnknown,
+                Trig::GrantBudgetExhausted | Trig::GrantInvalidOrRevoked => {
+                    DilemmaPriorityClassV1::GrantOrControlRisk
+                }
+                _ => DilemmaPriorityClassV1::GuardrailEscalated,
+            };
+            if prio == DilemmaPriorityClassV1::PriorOutcomeUnknown {
+                unknown_keys.insert(format!("policy:{}", pol.policy_id));
+                if let Some(r) = &req_id {
+                    covered_reqs.insert(r.clone());
+                }
+            }
+            let cid = format!("dilemma:policy:{}:{}", pol.policy_id, trig.as_str());
+            if seen.insert(cid.clone()) {
+                cands.push((prio, cut, mk_pin(cid, headline)));
+            }
+        }
+        for (prio, cut, pin) in extra_cands {
+            if seen.insert(pin.dilemma_id.clone()) {
+                cands.push((prio, cut, pin));
+            }
+        }
+    }
+
+    if let Some(frozen) = frozen_reconfirm {
+        for req_id in frozen.iter().filter(|r| !covered_reqs.contains(*r)) {
+            unknown_keys.insert(format!("reconfirm:{req_id}"));
+            let cid = format!("doctrine_reconfirm:{req_id}");
+            if seen.insert(cid.clone()) {
+                let pin = mk_pin(
+                    cid,
+                    format!("Reconfirm pending request `{req_id}` after doctrine shift"),
+                );
+                cands.push((DilemmaPriorityClassV1::PriorOutcomeUnknown, u64::MAX, pin));
+            }
+        }
+    }
+
+    cands.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.dilemma_id.cmp(&b.2.dilemma_id))
+    });
+    let pins = cands
+        .into_iter()
+        .take(MAX_TACTICAL_DILEMMA_PINS)
+        .map(|(_, _, p)| p)
+        .collect();
+    (unknown_keys.len() as u32, pins)
+}
+
+pub fn project_tactical_digest_from_world_state_v1(
+    state: &WorldState,
     query: &WorldStateTacticalDigestQueryV1<'_>,
 ) -> Option<TacticalDigestV1> {
-    let dc_active = dc.filter(|l| l.mode.is_active());
-    let mr_active = mr.filter(|l| l.mode.is_active());
+    let dc: Option<VeteranDoctrineAndCorridorLedgerV1> =
+        state.module_states.get(KEY_DC).and_then(|b| decode_blob(b));
+    let mr: Option<MeritReputationLedgerV1> =
+        state.module_states.get(KEY_MR).and_then(|b| decode_blob(b));
+    let (dc_active, mr_active) = (
+        dc.as_ref().filter(|l| l.mode.is_active()),
+        mr.as_ref().filter(|l| l.mode.is_active()),
+    );
     if dc_active.is_none() && mr_active.is_none() {
         return None;
     }
+    let now = state.time;
+    let since_tick = query.since_tick.min(now);
+    let spatial_reg = state
+        .has_spatial_beacon_registry()
+        .then(|| state.spatial_beacon_registry().ok())
+        .flatten();
+    let mut countdowns = storm_countdowns(spatial_reg.as_ref(), now);
 
-    let since_tick = query.since_tick.min(current_tick);
     if !query.is_authorized_owner_or_executor {
-        let mut public_storms: Vec<TacticalWindowCountdownV1> = storm_countdowns
-            .into_iter()
-            .filter(|c| c.remaining_ticks > 0 && c.kind == "storm_warning")
-            .collect();
-        public_storms.sort_by(|a, b| {
+        countdowns.retain(|c| c.remaining_ticks > 0 && c.kind == "storm_warning");
+        countdowns.sort_by(|a, b| {
             a.remaining_ticks
                 .cmp(&b.remaining_ticks)
                 .then_with(|| a.subject_id.cmp(&b.subject_id))
         });
         let mut digest = TacticalDigestV1 {
             world_id: query.world_id.to_string(),
-            source_cut_tick: current_tick,
+            source_cut_tick: now,
             since_tick,
             prior_outcome_unknown_count: 0,
             recent_triplets: Vec::new(),
             pinned_dilemmas: Vec::new(),
             fleet_status: Vec::new(),
-            active_countdowns: public_storms,
+            active_countdowns: countdowns,
             next_milestone_preview: None,
             truncated: false,
         };
@@ -181,29 +320,89 @@ pub fn project_tactical_digest_from_ledgers_v1(
         return Some(digest);
     }
 
-    let mut triplets = Vec::new();
-    let mut dilemmas = Vec::new();
-    let mut countdowns = storm_countdowns;
-    let mut milestones: Vec<(u32, String)> = Vec::new();
+    let owner_revoked = matches!(query.authoritative_owner_id, Some(None));
+    let resolved_owner: Option<String> = match query.authoritative_owner_id {
+        Some(Some(o)) => Some(o.trim().to_string()).filter(|s| !s.is_empty()),
+        Some(None) => None,
+        None => query
+            .subject_agent_id
+            .and_then(|ag| state.resolved_agent_owner(ag))
+            .map(|o| o.player_id),
+    };
+    let owner_id = resolved_owner.as_deref();
+    let fr: Option<FrontierSurveyLedgerV1> =
+        state.module_states.get(KEY_FR).and_then(|b| decode_blob(b));
+    let (mut fleet, mut triplets, mut dilemmas, mut milestones) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut unknown_count: u32 = 0;
 
     if let Some(subj) = query.subject_agent_id {
+        if let Some(ag) = state.agents.get(subj) {
+            let power = storage_power_level(state, subj)
+                .unwrap_or_else(|| ag.state.resources.get(ResourceKind::Electricity));
+            fleet.push(TacticalFleetStatusSummaryV1 {
+                agent_id: subj.to_string(),
+                role_tag: role_tag(dc.as_ref(), subj),
+                durability_band: "healthy".into(),
+                power_runway_band: runway_band(power, query.idle_cost_per_tick),
+            });
+        }
+        let mut extra_dilemmas = Vec::new();
+        if query.dilemma_inbox.is_none() && !owner_revoked {
+            for f in state
+                .factories
+                .values()
+                .filter(|f| f.builder_agent_id == subj)
+            {
+                let crit = f.durability_ppm <= CRITICAL_FACTORY_DURABILITY_PPM;
+                if f.production.status != FactoryProductionStatus::Blocked && !crit {
+                    continue;
+                }
+                let tk = f
+                    .production
+                    .current_blocker_kind
+                    .clone()
+                    .unwrap_or_else(|| {
+                        if crit {
+                            "durability_exhausted"
+                        } else {
+                            "factory_production_blocked"
+                        }
+                        .into()
+                    });
+                let hl = f
+                    .production
+                    .current_blocker_detail
+                    .clone()
+                    .unwrap_or_else(|| {
+                        format!(
+                            "Factory {} requires output clearance or maintenance ({tk}).",
+                            f.factory_id
+                        )
+                    });
+                let cut = f.production.current_blocker_action_id.unwrap_or(u64::MAX);
+                extra_dilemmas.push((
+                    DilemmaPriorityClassV1::OutputContainerOrDurabilityBlocked,
+                    cut,
+                    mk_pin(format!("dilemma:factory:{}:{tk}", f.factory_id), hl),
+                ));
+            }
+        }
+        let frozen = dc_active
+            .and_then(|l| l.agent_doctrines.get(subj))
+            .map(|p| &p.frozen_pending_requests_requiring_reconfirm);
+        (unknown_count, dilemmas) = extract_dilemma_pins_and_unknown_count_v1(
+            subj,
+            owner_id,
+            owner_revoked,
+            query.dilemma_inbox,
+            query.standing_policies,
+            frozen,
+            extra_dilemmas,
+        );
+
         if let Some(dc_led) = dc_active {
             if let Some(prof) = dc_led.agent_doctrines.get(subj) {
-                unknown_count = prof.frozen_pending_requests_requiring_reconfirm.len() as u32;
-                for req_id in prof
-                    .frozen_pending_requests_requiring_reconfirm
-                    .iter()
-                    .take(2)
-                {
-                    dilemmas.push(TacticalDilemmaPinV1 {
-                        dilemma_id: format!("doctrine_reconfirm:{req_id}"),
-                        headline: format!(
-                            "Reconfirm pending request `{req_id}` after doctrine shift"
-                        ),
-                        deadline_tick: None,
-                    });
-                }
                 for kind in [
                     OperationalDoctrineKindV1::StormHardenedHauler,
                     OperationalDoctrineKindV1::FrugalSmelterVeteran,
@@ -215,27 +414,22 @@ pub fn project_tactical_digest_from_ledgers_v1(
                             && c.doctrine_kind == kind
                             && c.state != DoctrineCardStateV1::Retired
                     });
-                    if !unlocked {
-                        let have = prof
-                            .milestone_receipt_pool
-                            .get(&kind)
-                            .map_or(0, |s| s.len() as u32);
-                        let req = kind.required_milestone_receipts() as u32;
-                        if req > 0 && have > 0 && have < req {
-                            let bps = (have * 10_000) / req;
-                            if (MILESTONE_PREVIEW_MIN_BPS..=MILESTONE_PREVIEW_MAX_BPS)
-                                .contains(&bps)
-                            {
-                                milestones.push((bps, format!("{kind:?} ({have}/{req})")));
-                            }
+                    let have = prof
+                        .milestone_receipt_pool
+                        .get(&kind)
+                        .map_or(0, |s| s.len() as u32);
+                    let req = kind.required_milestone_receipts() as u32;
+                    if !unlocked && req > 0 && have > 0 && have < req {
+                        let bps = (have * 10_000) / req;
+                        if (MILESTONE_PREVIEW_MIN_BPS..=MILESTONE_PREVIEW_MAX_BPS).contains(&bps) {
+                            milestones.push((bps, format!("{kind:?} ({have}/{req})")));
                         }
                     }
                 }
             }
-
             for (_, del) in dc_led.corridor_delivery_receipts.values() {
                 if del.delivered_at_tick >= since_tick
-                    && del.delivered_at_tick <= current_tick
+                    && del.delivered_at_tick <= now
                     && let Some(cor) = dc_led.corridors.get(&del.corridor_id)
                     && (cor.template.provider_principal_id == subj
                         || cor.template.receiver_principal_id == subj)
@@ -254,7 +448,7 @@ pub fn project_tactical_digest_from_ledgers_v1(
             }
             for (req_id, (_, tail)) in &dc_led.corridor_tail_receipts {
                 if tail.settled_at_tick >= since_tick
-                    && tail.settled_at_tick <= current_tick
+                    && tail.settled_at_tick <= now
                     && let Some(cor) = dc_led.corridors.get(&tail.corridor_id)
                     && (cor.template.provider_principal_id == subj
                         || cor.template.receiver_principal_id == subj)
@@ -284,32 +478,30 @@ pub fn project_tactical_digest_from_ledgers_v1(
                             .spec
                             .due_at_tick
                             .saturating_add(cor.template.grace_ticks_q);
-                        if !cp.tail_closed && close > current_tick {
-                            countdowns.push(TacticalWindowCountdownV1 {
-                                kind: "corridor_checkpoint".into(),
-                                subject_id: format!(
-                                    "{}:cp{}",
-                                    cor.template.corridor_id, cp.spec.checkpoint_index
-                                ),
-                                remaining_ticks: close - current_tick,
-                            });
+                        if !cp.tail_closed && close > now {
+                            let sid = format!(
+                                "{}:cp{}",
+                                cor.template.corridor_id, cp.spec.checkpoint_index
+                            );
+                            countdowns.push(mk_cd("corridor_checkpoint", sid, close - now));
                         }
                     }
                 }
             }
         }
-
-        if let Some(fr_led) = fr.filter(|l| l.mode.is_active()) {
+        if let Some(fr_led) = fr.as_ref().filter(|l| l.mode.is_active()) {
             for rec in fr_led.pioneer_windows.values() {
+                let holder_ok = rec.window.holder_owner_id == subj
+                    || owner_id.is_some_and(|oid| rec.window.holder_owner_id == oid);
                 if rec.lifecycle == PioneerWindowLifecycleV1::Active
-                    && rec.window.holder_owner_id == subj
-                    && rec.window.expires_at_tick > current_tick
+                    && holder_ok
+                    && rec.window.expires_at_tick > now
                 {
-                    countdowns.push(TacticalWindowCountdownV1 {
-                        kind: "pioneer_window".into(),
-                        subject_id: rec.window.site_id.clone(),
-                        remaining_ticks: rec.window.expires_at_tick - current_tick,
-                    });
+                    countdowns.push(mk_cd(
+                        "pioneer_window",
+                        rec.window.site_id.clone(),
+                        rec.window.expires_at_tick - now,
+                    ));
                 }
             }
         }
@@ -330,75 +522,20 @@ pub fn project_tactical_digest_from_ledgers_v1(
     let preview = milestones
         .into_iter()
         .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
-        .map(|(bps, label)| format!("{}%: {label}", bps / 100));
+        .map(|(bps, l)| format!("{}%: {l}", bps / 100));
 
     let mut digest = TacticalDigestV1 {
         world_id: query.world_id.to_string(),
-        source_cut_tick: current_tick,
+        source_cut_tick: now,
         since_tick,
         prior_outcome_unknown_count: unknown_count,
         recent_triplets: triplets,
         pinned_dilemmas: dilemmas,
-        fleet_status,
+        fleet_status: fleet,
         active_countdowns: countdowns,
         next_milestone_preview: preview,
         truncated: false,
     };
     enforce_tactical_digest_budget_v1(&mut digest).ok()?;
     Some(digest)
-}
-
-pub fn project_tactical_digest_from_world_state_v1(
-    state: &WorldState,
-    query: &WorldStateTacticalDigestQueryV1<'_>,
-) -> Option<TacticalDigestV1> {
-    let dc = state
-        .module_states
-        .get(KEY_DC)
-        .and_then(|b| decode_module_blob::<VeteranDoctrineAndCorridorLedgerV1>(b));
-    let mr = state
-        .module_states
-        .get(KEY_MR)
-        .and_then(|b| decode_module_blob::<MeritReputationLedgerV1>(b));
-    if !dc.as_ref().is_some_and(|l| l.mode.is_active())
-        && !mr.as_ref().is_some_and(|l| l.mode.is_active())
-    {
-        return None;
-    }
-    let fr = state
-        .module_states
-        .get(KEY_FR)
-        .and_then(|b| decode_module_blob::<FrontierSurveyLedgerV1>(b));
-    let spatial_reg = state
-        .has_spatial_beacon_registry()
-        .then(|| state.spatial_beacon_registry().ok())
-        .flatten();
-    let storms = storm_countdowns_from_spatial_registry_v1(spatial_reg.as_ref(), state.time);
-
-    let mut fleet = Vec::new();
-    if let Some(subj) = query.subject_agent_id
-        && let Some(ag) = state.agents.get(subj)
-    {
-        let power_level = storage_power_level_from_world_state(state, subj)
-            .unwrap_or_else(|| ag.state.resources.get(ResourceKind::Electricity));
-        fleet.push(TacticalFleetStatusSummaryV1 {
-            agent_id: subj.to_string(),
-            role_tag: active_doctrine_role_tag_v1(dc.as_ref(), subj),
-            durability_band: "healthy".into(),
-            power_runway_band: derive_power_runway_band_label_v1(
-                power_level,
-                query.idle_cost_per_tick,
-            ),
-        });
-    }
-
-    project_tactical_digest_from_ledgers_v1(
-        dc.as_ref(),
-        mr.as_ref(),
-        fr.as_ref(),
-        state.time,
-        storms,
-        fleet,
-        query,
-    )
 }

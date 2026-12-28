@@ -2,8 +2,7 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::world_rules::{
-    AgentIndustrialOrderV1, AgentIndustrialPhaseV1, AgentManufacturingQuoteV1,
-    manufacturing_capacity_guard,
+    AgentIndustrialOrderV1, AgentManufacturingQuoteV1, manufacturing_capacity_guard,
 };
 use crate::{AgentClaimState, MainTokenAccountBalance, MainTokenSupplyState, agent_claim_quote};
 use oasis7_world_state::gameplay_state::StarterOcClaimState;
@@ -22,32 +21,30 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
     w.enable_phase4_wave2_doctrine_corridor_and_merit().unwrap();
 
     w.state.reputation_scores.insert("prov-a".into(), 0);
-    w.state.starter_oc_claims.insert(
-        "prov-a".into(),
-        StarterOcClaimState {
-            agent_id: "prov-a".into(),
-            player_id: "player-a".into(),
-            public_key: Some("pk-a".into()),
-            amount: 1,
-            claimed_at: 0,
-            source_treasury_bucket_id: None,
-        },
-    );
-    let slot1: AgentClaimState = serde_json::from_value(
-        serde_json::json!({"target_agent_id": "prov-a", "claim_owner_id": "prov-a"}),
-    )
-    .unwrap();
+    use serde_json::json as j;
+    let sc = StarterOcClaimState {
+        agent_id: "prov-a".into(),
+        player_id: "player-a".into(),
+        public_key: Some("pk-a".into()),
+        amount: 1,
+        claimed_at: 0,
+        source_treasury_bucket_id: None,
+    };
+    w.state.starter_oc_claims.insert("prov-a".into(), sc);
+    let slot1: AgentClaimState =
+        serde_json::from_value(j!({"target_agent_id":"prov-a","claim_owner_id":"prov-a"})).unwrap();
     w.state.agent_claims.insert("prov-a".into(), slot1);
+    let sup = 5_000 * OC;
     w.state.main_token_supply = MainTokenSupplyState {
-        total_supply: 5_000 * OC,
-        circulating_supply: 5_000 * OC,
+        total_supply: sup,
+        circulating_supply: sup,
         ..Default::default()
     };
     w.state.main_token_balances.insert(
         "prov-a".into(),
         MainTokenAccountBalance {
             account_id: "prov-a".into(),
-            liquid_balance: 5_000 * OC,
+            liquid_balance: sup,
             ..Default::default()
         },
     );
@@ -73,67 +70,54 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
         electricity_after_reservation: 0,
         maintenance_per_tick: 0,
     };
+    let ord: AgentIndustrialOrderV1 = serde_json::from_value(j!({
+        "order_id":"ord-target-2","owner_id":"prov-a","factory_id":"f1","target_agent_id":"target-2",
+        "policy_version":1,"inputs":{},"confirmed_at":0,"ready_at":1,"delivered_at":1,"phase":"delivered",
+        "quote":quote,"started_at":null,"produced_at":null,"blocked_at":null,"completed_work_ticks":0,
+        "last_progress_tick":null,"terminal_reason":null
+    })).unwrap();
     w.state
         .world_rules
         .get_or_insert_with(Default::default)
         .agent_orders
-        .insert(
-            "ord-target-2".into(),
-            AgentIndustrialOrderV1 {
-                order_id: "ord-target-2".into(),
-                owner_id: "prov-a".into(),
-                factory_id: "f1".into(),
-                target_agent_id: "target-2".into(),
-                policy_version: 1,
-                inputs: BTreeMap::new(),
-                confirmed_at: 0,
-                ready_at: 1,
-                delivered_at: Some(1),
-                phase: AgentIndustrialPhaseV1::Delivered,
-                quote,
-                started_at: None,
-                produced_at: None,
-                blocked_at: None,
-                completed_work_ticks: 0,
-                last_progress_tick: None,
-                terminal_reason: None,
-                refund_pending: false,
-                refunded_at: None,
-            },
-        );
+        .insert("ord-target-2".into(), ord);
 
     assert!(manufacturing_capacity_guard(&w.state, "prov-a", Some("target-2"), false).is_err());
 
+    let leg = |rid: String, f: &str, t: &str, k: &str, q, wt| RecordVerifiedExchangeLegInputV1 {
+        receipt_id: rid,
+        from_agent_id: f.into(),
+        to_agent_id: t.into(),
+        asset_kind: k.into(),
+        quantity: q,
+        unit_work_weight: wt,
+        settled_at_tick: None,
+    };
     w.state.time = 10;
     for (i, cp) in ["recv-b", "peer-c"].into_iter().enumerate() {
-        for (rid, f, t, k, q, wt) in [
-            (format!("leg-out-{i}"), "prov-a", cp, "iron_ingot", 20, 10),
-            (format!("leg-in-{i}"), cp, "prov-a", "data", 200, 1),
-        ] {
-            w.record_verified_exchange_leg_for_merit_journaled(RecordVerifiedExchangeLegInputV1 {
-                receipt_id: rid,
-                from_agent_id: f.into(),
-                to_agent_id: t.into(),
-                asset_kind: k.into(),
-                quantity: q,
-                unit_work_weight: wt,
-                settled_at_tick: None,
-            })
-            .unwrap();
-        }
+        w.record_verified_exchange_leg_for_merit_journaled(leg(
+            format!("leg-out-{i}"),
+            "prov-a",
+            cp,
+            "iron_ingot",
+            20,
+            10,
+        ))
+        .unwrap();
+        w.record_verified_exchange_leg_for_merit_journaled(leg(
+            format!("leg-in-{i}"),
+            cp,
+            "prov-a",
+            "data",
+            200,
+            1,
+        ))
+        .unwrap();
     }
-
+    let mk_leg = |q| leg("leg-out-0".into(), "prov-a", "recv-b", "iron_ingot", q, 10);
     w.state.time = 25;
-    w.record_verified_exchange_leg_for_merit_journaled(RecordVerifiedExchangeLegInputV1 {
-        receipt_id: "leg-out-0".into(),
-        from_agent_id: "prov-a".into(),
-        to_agent_id: "recv-b".into(),
-        asset_kind: "iron_ingot".into(),
-        quantity: 20,
-        unit_work_weight: 10,
-        settled_at_tick: None,
-    })
-    .unwrap();
+    w.record_verified_exchange_leg_for_merit_journaled(mk_leg(20))
+        .unwrap();
     let mr: MrLed = w.load_w2(KEY_MR).unwrap();
     assert_eq!(
         mr.transfer_legs
@@ -143,18 +127,9 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
             .settled_at_tick,
         10
     );
-
     assert!(
-        w.record_verified_exchange_leg_for_merit_journaled(RecordVerifiedExchangeLegInputV1 {
-            receipt_id: "leg-out-0".into(),
-            from_agent_id: "prov-a".into(),
-            to_agent_id: "recv-b".into(),
-            asset_kind: "iron_ingot".into(),
-            quantity: 99,
-            unit_work_weight: 10,
-            settled_at_tick: None,
-        })
-        .is_err()
+        w.record_verified_exchange_leg_for_merit_journaled(mk_leg(99))
+            .is_err()
     );
 
     assert!(manufacturing_capacity_guard(&w.state, "prov-a", Some("target-2"), false).is_ok());

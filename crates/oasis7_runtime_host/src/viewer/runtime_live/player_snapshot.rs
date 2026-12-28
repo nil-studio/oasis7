@@ -97,18 +97,36 @@ impl ViewerRuntimeLiveServer {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .and_then(|p| self.llm_sidecar.bound_agent_for_player(p));
+            let pg = match &response {
+                ViewerResponse::ScopeSnapshot { snapshot, .. }
+                | ViewerResponse::Snapshot { snapshot } => snapshot.player_gameplay.as_ref(),
+                _ => None,
+            };
+            let fw = pg.and_then(|g| g.flywheel.as_deref());
+            let live_owner = local_owner_agent
+                .and_then(|ag| self.world.current_agent_owner(ag).map(|o| o.player_id));
+            let policies = fw
+                .map(|f| f.standing_policies.clone())
+                .or_else(|| {
+                    local_owner_agent.and_then(|ag| self.world.agent_standing_policies(ag).ok())
+                })
+                .unwrap_or_default();
             let td_q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
                 world_id: &self.config.world_id,
                 subject_agent_id: local_owner_agent,
+                authoritative_owner_id: Some(live_owner.as_deref()),
                 is_authorized_owner_or_executor: local_owner_agent.is_some(),
                 since_tick: 0,
                 idle_cost_per_tick: self.snapshot_config.power.idle_cost_per_tick,
+                standing_policies: &policies,
+                dilemma_inbox: fw.map(|f| &f.dilemma_inbox),
             };
-            if let Some(td) =
-                crate::phase4_wave2_tactical_host::project_tactical_digest_from_world_state(
-                    self.world.state(),
-                    &td_q,
-                )
+            if pg.is_some()
+                && let Some(td) =
+                    crate::phase4_wave2_tactical_host::project_tactical_digest_from_world_state(
+                        self.world.state(),
+                        &td_q,
+                    )
                 && let Ok(td_val) = serde_json::to_value(td)
             {
                 let mut val = serde_json::to_value(&response)
@@ -263,9 +281,15 @@ impl ViewerRuntimeLiveServer {
         let td_q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
             world_id: &self.config.world_id,
             subject_agent_id: owner.map(|(_, primary, _)| primary),
+            authoritative_owner_id: owner.map(|(p, _, _)| Some(p)),
             is_authorized_owner_or_executor: owner.is_some(),
             since_tick: 0,
             idle_cost_per_tick: self.snapshot_config.power.idle_cost_per_tick,
+            standing_policies: gameplay
+                .flywheel
+                .as_ref()
+                .map_or(&[], |f| f.standing_policies.as_slice()),
+            dilemma_inbox: gameplay.flywheel.as_ref().map(|f| &f.dilemma_inbox),
         };
         if let Some(td) =
             crate::phase4_wave2_tactical_host::resolve_tactical_digest_from_state_or_rule_status(

@@ -398,20 +398,15 @@ impl World {
             if prov == FAST_CORRIDOR_ESCROW_AGENT_ID || recv == FAST_CORRIDOR_ESCROW_AGENT_ID {
                 return Err(w2_err("corridor_escrow_cannot_be_principal"));
             }
-            let prov_ag = tx
-                .state
-                .agents
-                .get(&prov)
-                .ok_or_else(|| WorldError::AgentNotFound {
-                    agent_id: prov.clone(),
-                })?;
-            let recv_ag = tx
-                .state
-                .agents
-                .get(&recv)
-                .ok_or_else(|| WorldError::AgentNotFound {
-                    agent_id: recv.clone(),
-                })?;
+            let get_ag = |id: &String| {
+                tx.state
+                    .agents
+                    .get(id)
+                    .ok_or_else(|| WorldError::AgentNotFound {
+                        agent_id: id.clone(),
+                    })
+            };
+            let (prov_ag, recv_ag) = (get_ag(&prov)?, get_ag(&recv)?);
 
             let rec = dc
                 .activate_corridor_template_v1(request_id, template, tx.state.time)
@@ -439,19 +434,10 @@ impl World {
             }
 
             if recv_debit > 0 || prov_debit > 0 {
+                let esc = FAST_CORRIDOR_ESCROW_AGENT_ID;
                 tx.ensure_corridor_escrow_registered()?;
-                tx.transfer_resource_journaled(
-                    &recv,
-                    FAST_CORRIDOR_ESCROW_AGENT_ID,
-                    ResourceKind::Data,
-                    recv_debit,
-                )?;
-                tx.transfer_resource_journaled(
-                    &prov,
-                    FAST_CORRIDOR_ESCROW_AGENT_ID,
-                    ResourceKind::Data,
-                    prov_debit,
-                )?;
+                tx.transfer_resource_journaled(&recv, esc, ResourceKind::Data, recv_debit)?;
+                tx.transfer_resource_journaled(&prov, esc, ResourceKind::Data, prov_debit)?;
             }
             tx.save_w2(KEY_DC, format!("p4-corridor-act-{request_id}"), &dc)?;
             Ok(rec)
@@ -717,18 +703,9 @@ impl World {
             let to_prov = i64::try_from(rec.released_to_provider_collateral_data)
                 .map_err(|_| w2_err("prov_release_exceeds_i64"))?;
 
-            tx.transfer_resource_journaled(
-                FAST_CORRIDOR_ESCROW_AGENT_ID,
-                &recv,
-                ResourceKind::Data,
-                to_recv,
-            )?;
-            tx.transfer_resource_journaled(
-                FAST_CORRIDOR_ESCROW_AGENT_ID,
-                &prov,
-                ResourceKind::Data,
-                to_prov,
-            )?;
+            let esc = FAST_CORRIDOR_ESCROW_AGENT_ID;
+            tx.transfer_resource_journaled(esc, &recv, ResourceKind::Data, to_recv)?;
+            tx.transfer_resource_journaled(esc, &prov, ResourceKind::Data, to_prov)?;
             tx.save_w2(KEY_DC, format!("p4-corridor-tail-{}", req.request_id), &dc)?;
             tail_inputs.insert(
                 req.request_id.clone(),

@@ -75,14 +75,27 @@ pub fn from_authenticated_world(
             .as_ref()
             .map(|b| b.world_id.as_str())
             .unwrap_or_else(|| world.chain_resource_manifest().world_id.as_str());
+        let authorized = is_owner || is_active_executor;
+        let live_owner =
+            authorized_agent.and_then(|ag| world.current_agent_owner(ag).map(|o| o.player_id));
+        let standing_policies = if authorized {
+            authorized_agent
+                .and_then(|ag| world.agent_standing_policies(ag).ok())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let idle_cost_per_tick = oasis7_simulator::PowerConfig::default().idle_cost_per_tick;
         let td_query =
             oasis7_world_state::phase4_wave2_tactical_digest::WorldStateTacticalDigestQueryV1 {
                 world_id,
                 subject_agent_id: authorized_agent,
-                is_authorized_owner_or_executor: is_owner || is_active_executor,
+                authoritative_owner_id: Some(live_owner.as_deref()),
+                is_authorized_owner_or_executor: authorized,
                 since_tick: 0,
                 idle_cost_per_tick,
+                standing_policies: &standing_policies,
+                dilemma_inbox: None,
             };
         if let Some(digest) =
             oasis7_world_state::phase4_wave2_tactical_digest::project_tactical_digest_from_world_state_v1(

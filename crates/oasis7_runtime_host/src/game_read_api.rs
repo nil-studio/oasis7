@@ -317,12 +317,22 @@ fn route(request: &Request, client: Option<&GameReadClient>) -> Result<Value, (u
             .or_else(|| original.pointer("/state/config/power/idle_cost_per_tick"))
             .and_then(Value::as_i64)
             .unwrap_or_else(|| oasis7_simulator::PowerConfig::default().idle_cost_per_tick);
+        let owner_pid = view
+            .projection()
+            .observation()
+            .canonical_agent_owner
+            .as_ref()
+            .filter(|o| o.agent_id == scope_agent)
+            .map(|o| o.player_id.as_str());
         let td_query = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
             world_id: &client.config().expected_world.world_id,
             subject_agent_id: Some(scope_agent),
+            authoritative_owner_id: owner_pid.map(Some),
             is_authorized_owner_or_executor: is_owner || is_active_executor,
             since_tick: observation_since_tick,
             idle_cost_per_tick,
+            standing_policies: &[],
+            dilemma_inbox: None,
         };
         crate::phase4_wave2_tactical_host::attach_tactical_digest_to_game_read_observation(
             &mut agent,

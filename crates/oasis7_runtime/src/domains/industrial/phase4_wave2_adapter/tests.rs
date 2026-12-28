@@ -17,21 +17,15 @@ fn setup_world_with_agents() -> World {
         ("recv-b", 2_000, 50),
         ("peer-c", 1_000, 50),
     ] {
-        w.append_event(
-            WorldEventBody::Domain(DomainEvent::AgentRegistered {
-                registration_contract_version: 0,
-                agent_id: id.into(),
-                pos: GeoPos::new(0, 0, 0),
-            }),
-            None,
-        )
-        .unwrap();
-        let ag = w.state.agents.get_mut(id).unwrap();
-        ag.state.resources.set(ResourceKind::Data, data).unwrap();
-        ag.state
-            .resources
-            .set(ResourceKind::Electricity, elec)
-            .unwrap();
+        let reg = DomainEvent::AgentRegistered {
+            registration_contract_version: 0,
+            agent_id: id.into(),
+            pos: GeoPos::new(0, 0, 0),
+        };
+        w.append_event(WorldEventBody::Domain(reg), None).unwrap();
+        let r = &mut w.state.agents.get_mut(id).unwrap().state.resources;
+        r.set(ResourceKind::Data, data).unwrap();
+        r.set(ResourceKind::Electricity, elec).unwrap();
     }
     w.enable_phase4_wave2_doctrine_corridor_and_merit().unwrap();
     w
@@ -97,15 +91,18 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
     w.state.time = 6;
     w.activate_fast_corridor_journaled("act-e1", tpl).unwrap();
 
+    let set_data = |w: &mut World, id: &str, v: i64| {
+        w.state
+            .agents
+            .get_mut(id)
+            .unwrap()
+            .state
+            .resources
+            .set(ResourceKind::Data, v)
+            .unwrap();
+    };
     w.state.time = 25;
-    w.state
-        .agents
-        .get_mut("prov-a")
-        .unwrap()
-        .state
-        .resources
-        .set(ResourceKind::Data, i64::MAX)
-        .unwrap();
+    set_data(&mut w, "prov-a", i64::MAX);
     let j_len = w.journal.events.len();
     assert!(
         w.deliver_fast_corridor_range_journaled(del_req("del-overflow", "cor-e-1", None))
@@ -119,56 +116,35 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
             .get(ResourceKind::Electricity),
         50
     );
-    w.state
-        .agents
-        .get_mut("prov-a")
-        .unwrap()
-        .state
-        .resources
-        .set(ResourceKind::Data, 900)
-        .unwrap();
+    set_data(&mut w, "prov-a", 900);
 
+    let tail_req = |id: &str, cp: u8| SettleFastCorridorTailRequestV1 {
+        request_id: id.into(),
+        corridor_id: "cor-e-1".into(),
+        checkpoint_index: cp,
+        receiver_revoked_access_or_buffer_full: false,
+    };
     w.deliver_fast_corridor_range_journaled(del_req("del-cp0", "cor-e-1", None))
         .unwrap();
     w.state.time = 55;
-    let t0 = w
-        .settle_fast_corridor_tail_journaled(SettleFastCorridorTailRequestV1 {
-            request_id: "tail-cp0".into(),
-            corridor_id: "cor-e-1".into(),
-            checkpoint_index: 0,
-            receiver_revoked_access_or_buffer_full: false,
-        })
-        .unwrap();
-    assert!(t0.completed_on_time);
+    assert!(
+        w.settle_fast_corridor_tail_journaled(tail_req("tail-cp0", 0))
+            .unwrap()
+            .completed_on_time
+    );
 
-    let mut mod_storm = CrisisRuleModifier::identity();
-    mod_storm.power_attenuation_bps = 4_000;
+    let mut m = CrisisRuleModifier::identity();
+    m.power_attenuation_bps = 4_000;
     for (id, x) in [("storm-far", 5), ("storm-local", 0)] {
-        let anchor = SpatialCrisisAnchor::Chunk(ChunkCoord { x, y: 0, z: 0 });
-        let c = CrisisInstanceV2::new_checked(
-            id,
-            "solar_storm",
-            3,
-            anchor,
-            56,
-            4,
-            70,
-            110,
-            mod_storm,
-            56,
-        )
-        .unwrap();
+        let a = SpatialCrisisAnchor::Chunk(ChunkCoord { x, y: 0, z: 0 });
+        let c =
+            CrisisInstanceV2::new_checked(id, "solar_storm", 3, a, 56, 4, 70, 110, m, 56).unwrap();
         w.state.register_spatial_crisis_v2(c, 56).unwrap();
     }
 
     w.state.time = 105;
     let t1 = w
-        .settle_fast_corridor_tail_journaled(SettleFastCorridorTailRequestV1 {
-            request_id: "tail-cp1".into(),
-            corridor_id: "cor-e-1".into(),
-            checkpoint_index: 1,
-            receiver_revoked_access_or_buffer_full: false,
-        })
+        .settle_fast_corridor_tail_journaled(tail_req("tail-cp1", 1))
         .unwrap();
     assert_eq!(
         t1.disposition,
@@ -254,22 +230,34 @@ fn material_corridor_requires_native_transit_completion_and_anti_wash_merit_work
     w.deliver_fast_corridor_range_journaled(del_req("del-m-ok", "cor-m-1", Some(completed_ev_id)))
         .unwrap();
 
+    let leg = |rid, f: &str, t: &str, k: &str, q, wt| RecordVerifiedExchangeLegInputV1 {
+        receipt_id: rid,
+        from_agent_id: f.into(),
+        to_agent_id: t.into(),
+        asset_kind: k.into(),
+        quantity: q,
+        unit_work_weight: wt,
+        settled_at_tick: None,
+    };
     for (i, cp) in ["recv-b", "peer-c"].into_iter().enumerate() {
-        for (rid, f, t, k, q, wt) in [
-            (format!("eo-{i}"), "prov-a", cp, "iron_ingot", 20, 10),
-            (format!("ei-{i}"), cp, "prov-a", "data", 200, 1),
-        ] {
-            w.record_verified_exchange_leg_for_merit_journaled(RecordVerifiedExchangeLegInputV1 {
-                receipt_id: rid,
-                from_agent_id: f.into(),
-                to_agent_id: t.into(),
-                asset_kind: k.into(),
-                quantity: q,
-                unit_work_weight: wt,
-                settled_at_tick: None,
-            })
-            .unwrap();
-        }
+        w.record_verified_exchange_leg_for_merit_journaled(leg(
+            format!("eo-{i}"),
+            "prov-a",
+            cp,
+            "iron_ingot",
+            20,
+            10,
+        ))
+        .unwrap();
+        w.record_verified_exchange_leg_for_merit_journaled(leg(
+            format!("ei-{i}"),
+            cp,
+            "prov-a",
+            "data",
+            200,
+            1,
+        ))
+        .unwrap();
     }
     assert_eq!(
         resolve_phase4_wave2_acquisition_reputation(&w.state, "prov-a"),
