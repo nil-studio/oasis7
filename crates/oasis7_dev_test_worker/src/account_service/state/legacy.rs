@@ -116,7 +116,7 @@ impl Legacy {
 
 // A retained session (including one that has been closed) proves at least one
 // successful charge. Other calls and evicted sessions may have cost more.
-fn verify_usage(state: &State) -> Result<(), &'static str> {
+pub(super) fn verify_usage(state: &State) -> Result<(), &'static str> {
     if state.usage.values().any(|used| *used == 0) {
         return Err(UNKNOWN);
     }
@@ -135,7 +135,7 @@ fn verify_usage(state: &State) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn verify_grants(state: &State, config: &Config) -> Result<(), &'static str> {
+pub(super) fn verify_grants(state: &State, config: &Config) -> Result<(), &'static str> {
     let active = state.grants.values().filter(|h| h.active).count();
     let Some(dir) = &state.dynamic else {
         // Before migration 'active' means present in the static policy.

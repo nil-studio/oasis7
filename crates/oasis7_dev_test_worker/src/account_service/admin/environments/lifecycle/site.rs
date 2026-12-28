@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 #[cfg(test)]
-mod tests;
+pub(in crate::account_service) mod tests;
 
 /// Trusted, current local ceiling. The caller supplies this independently of
 /// the request, after checking the deployment revision fence and service pin.
@@ -349,6 +349,18 @@ impl Site {
 
     pub(in crate::account_service) fn latest(&self) -> &Record {
         self.0.changes.last().unwrap_or(&self.0.first)
+    }
+
+    pub(in crate::account_service) fn original_limits(&self) -> Result<(u64, u64)> {
+        limits(&self.0.first.intent)
+    }
+
+    // A proposal and its baseline must belong to the same exact history,
+    // including prior control operations, even across service key rotation.
+    pub(in crate::account_service) fn extends(&self, prior: &Self) -> bool {
+        self.0.first == prior.0.first
+            && self.0.changes.len() == prior.0.changes.len() + 1
+            && self.0.changes.starts_with(&prior.0.changes)
     }
 
     fn check_current(&self, local: &Authority, actor: &Principal, now: u64) -> Result<()> {
