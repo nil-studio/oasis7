@@ -1,4 +1,7 @@
-#![cfg(any(feature = "test_tier_required", feature = "test_tier_full"))]
+#![cfg(all(
+    not(target_arch = "wasm32"),
+    any(feature = "test_tier_required", feature = "test_tier_full")
+))]
 
 use std::fs;
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -7,11 +10,11 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use oasis7_chain_runtime::viewer_demo::generate_viewer_demo;
-use oasis7_chain_runtime::viewer_server::{ViewerServer, ViewerServerConfig};
 use oasis7_client_api::viewer_protocol::{
     PlaybackControl, VIEWER_PROTOCOL_VERSION, ViewerRequest, ViewerStream,
 };
+use oasis7_runtime_host::viewer::viewer_demo::generate_viewer_demo;
+use oasis7_runtime_host::viewer::viewer_server::{ViewerServer, ViewerServerConfig};
 use oasis7_runtime_world_host::viewer::native_viewer_codec::ViewerResponse;
 use oasis7_simulator::WorldScenario;
 

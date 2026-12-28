@@ -186,11 +186,20 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         .expect("second writer did not disturb original world");
     #[cfg(feature = "test_tier_required")]
     {
-        oasis7_chain_runtime::viewer_demo::generate_viewer_demo(
-            world.join("generated-scenario-world"),
+        let sidecar_config = oasis7_simulator::WorldConfig::default();
+        let sidecar_init = oasis7_simulator::WorldInitConfig::from_scenario(
             oasis7_simulator::WorldScenario::Minimal,
-        )
-        .unwrap();
+            &sidecar_config,
+        );
+        let (sidecar_kernel, _) =
+            oasis7_runtime_world_host::simulator_archive::kernel_host::initialize_kernel(
+                sidecar_config,
+                sidecar_init,
+            )
+            .unwrap();
+        sidecar_kernel
+            .save_to_dir(world.join("generated-scenario-world"))
+            .unwrap();
         // Same native archive fixture marker as runtime_host's canonical loader test.
         std::fs::write(world.join("world-generation-provenance.json"), "{}").unwrap();
         // A second reader and supervised session worker must authenticate

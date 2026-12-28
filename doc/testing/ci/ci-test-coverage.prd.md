@@ -84,7 +84,7 @@ Trace ID: O7-REQ-83ee480f-007c-446d-a05d-827c51b403e3
 - Integration Points:
   - `scripts/ci-tests.sh`
   - `.github/workflows/rust.yml`
-  - `oasis7_chain_runtime::viewer_demo` / `oasis7_chain_runtime::viewer_server`（`snapshot.json` / `journal.json` 离线归档库模块；独立 CLI 二进制已于 #10570 退役）
+  - `oasis7_runtime_host::viewer::viewer_demo` / `oasis7_runtime_host::viewer::viewer_server`（`snapshot.json` / `journal.json` 离线归档测试夹具模块；独立 CLI 二进制已于 #10570 退役，`oasis7_chain_runtime` 生产导出已于 #11151 退役）
   - `viewer_offline_integration`
   - `oasis7_viewer` `egui_kittest` snapshot（历史/目标；在关联可运行实现和 gate 证据前不视为当前 CI 覆盖）
 - Edge Cases & Error Handling:

@@ -4,5 +4,3 @@ mod host_api_cases;
 mod iws_memory_observation;
 #[path = "suites/local_server_process.rs"]
 mod local_server_process;
-#[path = "suites/viewer_offline_integration.rs"]
-mod viewer_offline_integration;

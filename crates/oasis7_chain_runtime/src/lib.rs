@@ -17,11 +17,6 @@ pub use stage_s1_intent_classification::factory_runtime::local_runtime::{
     GatewayError, LocalWorker, StageS1Local, run_stage_s1_local, stage_s1_local_identity,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
-pub mod viewer_demo;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod viewer_server;
-
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/agent_claim_api.rs"]
 mod agent_claim_api;
