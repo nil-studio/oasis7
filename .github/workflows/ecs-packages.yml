@@ -561,15 +561,15 @@ jobs:
           python3 scripts/ci-full-result.py verify --source "$source"
 
   publish-preview:
-    needs: [package, native-trusted, await-preview-full]
+    needs: [package, native-trusted, await-preview-full, publish-game-client-github-release]
     if: >-
       always() && !cancelled() && inputs.publish_preview &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       ((!inputs.rollback_preview && needs.await-preview-full.result == 'success') ||
        (inputs.rollback_preview && inputs.retained_release != '' && needs.await-preview-full.result == 'skipped')) &&
-      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success') ||
-       (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped'))
+      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success' && needs.publish-game-client-github-release.result == 'success') ||
+       (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped' && needs.publish-game-client-github-release.result == 'skipped'))
     permissions:
       contents: read
       actions: read
@@ -758,13 +758,45 @@ jobs:
           tag="game-client-${GITHUB_SHA:0:12}"
           asset="oasis7_game_client-linux-x64"
           notes="Prebuilt oasis7_game_client (linux-x64) for commit ${GITHUB_SHA}."
-          if existing_target="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json targetCommitish -q .targetCommitish 2>/dev/null)"; then
-            test "$existing_target" = "$GITHUB_SHA"
-            gh release upload "$tag" \
-              "$work/$asset" \
-              "$work/SHA256SUMS.txt" \
-              --clobber \
-              --repo "$GITHUB_REPOSITORY"
+          if release_json="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json targetCommitish,assets 2>/dev/null)"; then
+            printf '%s\n' "$release_json" > "$work/release.json"
+            missing_out="$(python3 - "$work" "$tag" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$asset" <<'PY'
+          import hashlib, json, pathlib, subprocess, sys, tempfile
+
+          work = pathlib.Path(sys.argv[1])
+          tag, repo, expected_sha, asset_name = sys.argv[2:6]
+          release = json.loads((work / "release.json").read_text(encoding="utf-8"))
+          assert release.get("targetCommitish") == expected_sha, (
+              f"existing release targetCommitish mismatch: {release.get('targetCommitish')!r}"
+          )
+          existing = {item["name"]: item for item in release.get("assets", [])}
+          for name in (asset_name, "SHA256SUMS.txt"):
+              expected = hashlib.sha256((work / name).read_bytes()).hexdigest()
+              entry = existing.get(name)
+              if entry is None:
+                  print(work / name)
+                  continue
+              digest = entry.get("digest")
+              if isinstance(digest, str) and digest.startswith("sha256:"):
+                  actual = digest.removeprefix("sha256:")
+              else:
+                  with tempfile.TemporaryDirectory() as tmp:
+                      subprocess.run(
+                          ["gh", "release", "download", tag, "--pattern", name, "--dir", tmp, "--repo", repo],
+                          check=True,
+                      )
+                      actual = hashlib.sha256((pathlib.Path(tmp) / name).read_bytes()).hexdigest()
+              assert actual == expected, (
+                  f"immutable release asset {name!r} digest mismatch: remote={actual} local={expected}"
+              )
+          PY
+            )"
+            if [[ -n "$missing_out" ]]; then
+              mapfile -t missing_assets <<< "$missing_out"
+              gh release upload "$tag" \
+                "${missing_assets[@]}" \
+                --repo "$GITHUB_REPOSITORY"
+            fi
           else
             gh release create "$tag" \
               "$work/$asset" \

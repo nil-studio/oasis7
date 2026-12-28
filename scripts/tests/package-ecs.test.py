@@ -1738,7 +1738,7 @@ class PackageTests(unittest.TestCase):
         before_gh, gh_rel = text.split("  publish-game-client-github-release:\n", 1)
         self.assertNotIn("contents: write", before_gh)
         self.assertIn("    permissions:\n      contents: write\n      actions: read\n", gh_rel)
-        for forbidden in ("id-token:", "packages:", "environment:", "aliyun/", "secrets."):
+        for forbidden in ("id-token:", "packages:", "environment:", "aliyun/", "secrets.", "--clobber"):
             self.assertNotIn(forbidden, gh_rel)
         for required in ("needs: [package, native-trusted, await-preview-full]", "inputs.retained_release == '' && !inputs.rollback_preview", "github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"):
             self.assertIn(required, gh_rel)
