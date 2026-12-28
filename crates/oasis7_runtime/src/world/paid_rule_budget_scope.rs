@@ -41,6 +41,19 @@ pub(in crate::world) trait PreparationDebitRun {
     fn replay(self, debit: impl FnMut(u64, u64) -> Result<(), ControlPageError>) -> Self::Output;
 }
 
+// Only the typed element pass can span groups and their frame guards.
+// The replay owns no IO handle and cannot enter the cancellation port.
+#[cfg(any(test, feature = "test-support"))]
+pub(in crate::world) trait PreparationArtifact {
+    type Output;
+    fn replay<C: FnMut() -> bool>(
+        self,
+        page: &mut ControlPageContext<'_, C>,
+        floor: ControlBudgetFloor,
+        poisoned: &mut bool,
+    ) -> Self::Output;
+}
+
 /// Abstract control-page backing so rule-plan accounting runs identically on a
 /// full `ControlPageContext` or inside `RestrictedControlWork` while a physical
 /// `ControlBudgetFloor` is locked for FIFO, due jobs, and commit preparation.
@@ -50,6 +63,14 @@ pub(in crate::world) trait PaidControlBacking {
     fn charge_preparation_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError> {
         self.charge_work(visits, bytes)
     }
+    #[cfg(any(test, feature = "test-support"))]
+    fn with_preparation_artifact<T: PreparationArtifact>(
+        &mut self,
+        task: T,
+    ) -> Result<T::Output, T> {
+        Err(task)
+    }
+
     // Only consecutive codec work. No IO, frame, cancellation port or
     // application callback may be invoked by the run between its debits.
     #[cfg(any(test, feature = "test-support"))]
@@ -362,19 +383,19 @@ impl<'a, B: PaidControlBacking> PaidRuleBudgetScope<'a, B> {
     }
 
     #[inline(always)]
-    fn checked_work(
+    fn checked_work<T>(
         stop: &AtomicBool,
-        debit: impl FnOnce() -> Result<(), ControlPageError>,
-    ) -> Result<(), PaidRuleBudgetError> {
+        debit: impl FnOnce() -> Result<T, ControlPageError>,
+    ) -> Result<T, PaidRuleBudgetError> {
         if stop.load(Ordering::Acquire) {
             return Err(PortError::Cancelled.into());
         }
-        debit()?;
+        let value = debit()?;
         // A successful control callback may still set the independent flag.
         if stop.load(Ordering::Acquire) {
             return Err(PortError::Cancelled.into());
         }
-        Ok(())
+        Ok(value)
     }
 
     // Reject an impossible replay before starting any worker. The arithmetic

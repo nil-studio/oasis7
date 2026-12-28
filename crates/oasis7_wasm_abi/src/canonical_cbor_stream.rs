@@ -181,6 +181,98 @@ impl<C: FnMut() -> bool> CanonicalCborWorkRun<'_, C> {
     }
 }
 
+#[inline]
+fn checked_run<C: FnMut() -> bool>(
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut C,
+    visits: usize,
+    octets: usize,
+    charge: impl FnOnce(CanonicalCborWorkRun<'_, C>) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let mut completed = false;
+    charge(CanonicalCborWorkRun {
+        work,
+        cancelled,
+        visits,
+        octets,
+        completed: &mut completed,
+    })?;
+    if !completed {
+        return Err(Error::Invalid("incomplete work run"));
+    }
+    Ok(())
+}
+
+/// An immutable element pass, excluding the header, writer and final step.
+/// The codec retains the schedule, depth checks and element guard lifetimes.
+#[doc(hidden)]
+pub struct CanonicalCborArtifactRun<'a, C> {
+    work: &'a mut CanonicalCborWorkV1,
+    cancelled: &'a mut C,
+    depth: usize,
+    bytes: &'a [u8],
+    slot: Option<&'a mut WidthSlot>,
+    completed: &'a mut bool,
+}
+
+impl<C: FnMut() -> bool> CanonicalCborArtifactRun<'_, C> {
+    pub fn element_count(&self) -> usize {
+        self.bytes.len()
+    }
+
+    pub fn replay_default<A: CanonicalCborAllocator>(self, allocator: &A) -> Result<(), Error> {
+        self.replay(
+            &mut (),
+            |_, run| allocator.charge_run(run),
+            |_, n| allocator.reserve_frame(n),
+        )
+    }
+
+    /// Share only the meter borrow. Every group must complete, and each
+    /// element still acquires and drops a separate frame.
+    pub fn replay<M, G>(
+        self,
+        meter: &mut M,
+        mut charge: impl FnMut(&mut M, CanonicalCborWorkRun<'_, C>) -> Result<(), Error>,
+        mut reserve: impl FnMut(&mut M, usize) -> Result<G, Error>,
+    ) -> Result<(), Error> {
+        let bytes = self.bytes;
+        let mut slot = self.slot;
+        let hit = slot.as_ref().is_some_and(|s| s.key.is_some());
+        for word in 0..bytes.len().div_ceil(64) {
+            let start = word * 64;
+            let mut widths = if hit {
+                slot.as_ref().expect("hit").bits[word]
+            } else {
+                0
+            };
+            for i in 0..(bytes.len() - start).min(64) {
+                checked_run(self.work, self.cancelled, 2, 0, |r| charge(meter, r))?;
+                if self.depth + 1 >= self.work.max_depth {
+                    return Err(Error::ResourceLimited("depth"));
+                }
+                let _element = reserve(meter, 512)?;
+                if !hit && bytes[start + i] >= 24 {
+                    widths |= 1 << i;
+                }
+                checked_run(
+                    self.work,
+                    self.cancelled,
+                    0,
+                    1 + ((widths >> i) & 1) as usize,
+                    |r| charge(meter, r),
+                )?;
+            }
+            if !hit && let Some(s) = &mut slot {
+                s.bits[word] = widths;
+            }
+        }
+
+        *self.completed = true;
+        Ok(())
+    }
+}
+
 /// Implementations must reserve before returning and release only when Charge
 /// drops. The ABI deliberately has no dependency on a native/proto allocator.
 pub trait CanonicalCborAllocator {
@@ -210,6 +302,17 @@ pub trait CanonicalCborAllocator {
         Self: Sized,
     {
         run.replay(|v, b| self.charge_work(v, b))
+    }
+
+    #[doc(hidden)]
+    fn charge_artifact<C: FnMut() -> bool>(
+        &self,
+        run: CanonicalCborArtifactRun<'_, C>,
+    ) -> Result<(), Error>
+    where
+        Self: Sized,
+    {
+        run.replay_default(self)
     }
 
     #[doc(hidden)]
@@ -502,18 +605,9 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> Engine<'_, A, C> {
     // and (for u8 >= 24) its argument in separate writes. Keep the frame
     // alive across both. Only this payload has no key or other byte debits.
     fn work_run(&mut self, visits: usize, octets: usize) -> Result<(), Error> {
-        let mut completed = false;
-        self.allocator.charge_run(CanonicalCborWorkRun {
-            work: self.work,
-            cancelled: self.cancelled,
-            visits,
-            octets,
-            completed: &mut completed,
-        })?;
-        if !completed {
-            return Err(Error::Invalid("incomplete work run"));
-        }
-        Ok(())
+        checked_run(self.work, self.cancelled, visits, octets, |r| {
+            self.allocator.charge_run(r)
+        })
     }
 
     fn size_artifact(
@@ -529,32 +623,23 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> Engine<'_, A, C> {
         let before = self.work.bytes_remaining;
         self.allocator.with_width_scratch(|scratch| {
             let mut slot = scratch.and_then(|s| s.select(bytes));
-            let hit = slot.as_ref().is_some_and(|s| s.key.is_some());
-            for word in 0..bytes.len().div_ceil(64) {
-                let start = word * 64;
-                let mut widths = if hit {
-                    slot.as_ref().expect("hit").bits[word]
-                } else {
-                    0
-                };
-                for i in 0..(bytes.len() - start).min(64) {
-                    self.work_run(2, 0)?;
-                    if self.depth + 1 >= self.work.max_depth {
-                        return Err(Error::ResourceLimited("depth"));
-                    }
-                    let _element = self.allocator.reserve_frame(512)?;
-                    if !hit && bytes[start + i] >= 24 {
-                        widths |= 1 << i;
-                    }
-                    self.work_run(0, 1 + ((widths >> i) & 1) as usize)?;
-                }
-                if !hit && let Some(s) = &mut slot {
-                    s.bits[word] = widths;
-                }
+            let mut completed = false;
+            self.allocator.charge_artifact(CanonicalCborArtifactRun {
+                work: self.work,
+                cancelled: self.cancelled,
+                depth: self.depth,
+                bytes,
+                slot: slot.as_deref_mut(),
+                completed: &mut completed,
+            })?;
+            if !completed {
+                return Err(Error::Invalid("incomplete artifact replay"));
             }
             self.sized_bytes = before - self.work.bytes_remaining;
             self.step()?;
-            if !hit && let Some(s) = slot {
+            if let Some(s) = slot
+                && s.key.is_none()
+            {
                 s.key = Some(std::sync::Arc::downgrade(bytes));
             }
             Ok(())
