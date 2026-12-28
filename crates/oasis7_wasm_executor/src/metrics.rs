@@ -155,8 +155,7 @@ impl WasmExecutorMetricsState {
         let total_wall_ms = self
             .module_timings
             .values()
-            .map(|timing| timing.wall_ms_total)
-            .sum::<u64>();
+            .fold(0u128, |acc, timing| acc + u128::from(timing.wall_ms_total));
         let mut hotspots = self
             .module_timings
             .iter()
@@ -166,13 +165,9 @@ impl WasmExecutorMetricsState {
                 calls_total: timing.calls_total,
                 wall_ms_total: timing.wall_ms_total,
                 failure_count: timing.failure_count,
-                share_ppm: if total_wall_ms == 0 {
-                    0
-                } else {
-                    ((timing.wall_ms_total as u128 * 1_000_000_u128) / total_wall_ms as u128)
-                        .try_into()
-                        .unwrap_or(u64::MAX)
-                },
+                share_ppm: (u128::from(timing.wall_ms_total) * 1_000_000_u128)
+                    .checked_div(total_wall_ms)
+                    .map_or(0, |ppm| u64::try_from(ppm).unwrap_or(u64::MAX)),
             })
             .collect::<Vec<_>>();
         hotspots.sort_by(|left, right| {
@@ -310,11 +305,12 @@ pub fn observe_wasm_executor_call_result(
     locked.snapshot.observe_call_bucket(total_call_ms);
     locked.observe_module_call(module_id, total_call_ms, code.is_some());
     if let Some(code) = code {
-        *locked
+        let entry = locked
             .snapshot
             .failure_by_code
             .entry(module_call_error_code_label(code).to_string())
-            .or_insert(0) += 1;
+            .or_insert(0);
+        *entry = entry.saturating_add(1);
     }
 }
 
@@ -339,4 +335,29 @@ fn now_unix_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis().try_into().unwrap_or(i64::MAX))
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refresh_module_hotspots_handles_multi_module_sums_exceeding_u64_max() {
+        let metrics = init_shared_wasm_executor_metrics();
+        let half_plus_one = (u64::MAX / 2) + 1;
+        observe_wasm_executor_call_result(&metrics, "mod-a", half_plus_one, None);
+        observe_wasm_executor_call_result(
+            &metrics,
+            "mod-b",
+            half_plus_one,
+            Some(ModuleCallErrorCode::Timeout),
+        );
+
+        let snap = snapshot_wasm_executor_metrics(&metrics);
+        assert!(snap.metrics_available);
+        assert_eq!(snap.module_hotspots.len(), 2);
+        assert_eq!(snap.module_hotspots[0].share_ppm, 500_000);
+        assert_eq!(snap.module_hotspots[1].share_ppm, 500_000);
+        assert_eq!(snap.failure_by_code.get("timeout"), Some(&1));
+    }
 }

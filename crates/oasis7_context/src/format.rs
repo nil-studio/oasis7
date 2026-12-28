@@ -146,7 +146,14 @@ pub fn encode(entry: &Entry) -> Result<Vec<u8>> {
             "metadata exceeds limit",
         ));
     }
-    let bytes = format!("---\n{meta}\n---\n{}", entry.body.replace("\r\n", "\n")).into_bytes();
+    let normalized_body = entry.body.replace("\r\n", "\n");
+    if normalized_body.contains('\r') {
+        return Err(ContextError::new(
+            "INVALID_FORMAT",
+            "invalid entry line endings",
+        ));
+    }
+    let bytes = format!("---\n{meta}\n---\n{normalized_body}").into_bytes();
     if bytes.len() > MAX_ENTRY_BYTES {
         return Err(ContextError::new("LIMIT_EXCEEDED", "entry exceeds limit"));
     }
@@ -238,5 +245,49 @@ pub fn verification_state(e: &Entry, max_age_days: u32) -> VerificationState {
         VerificationState::Expired
     } else {
         VerificationState::Current
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_entry(body: &str) -> Entry {
+        Entry {
+            metadata: Metadata {
+                schema_version: "oasis7.context_entry.v1".to_string(),
+                project_id: "oasis7".to_string(),
+                id: "entry-1".to_string(),
+                kind: "runbook".to_string(),
+                title: "Sample Entry".to_string(),
+                environment: "prod".to_string(),
+                owner: "platform".to_string(),
+                tags: vec![],
+                state: "active".to_string(),
+                updated_at: "2026-12-28T00:00:00Z".to_string(),
+                updated_by: "auditor".to_string(),
+                verification: None,
+                credential_refs: vec![],
+                links: vec![],
+            },
+            body: body.to_string(),
+        }
+    }
+
+    #[test]
+    fn encode_rejects_bare_cr_and_roundtrips_lf_or_crlf_bodies() {
+        for bad in ["line1\rline2", "line1\r\nline2\rline3", "\r"] {
+            let err = encode(&sample_entry(bad)).expect_err("bare CR must be rejected");
+            assert_eq!(err.code, "INVALID_FORMAT");
+        }
+
+        for (good, expected_body) in [
+            ("line1\nline2\n", "line1\nline2\n"),
+            ("line1\r\nline2\r\n", "line1\nline2\n"),
+        ] {
+            let encoded = encode(&sample_entry(good)).expect("encode valid line endings");
+            let parsed = parse(&encoded).expect("parse encoded entry");
+            assert_eq!(parsed.body, expected_body);
+        }
     }
 }
