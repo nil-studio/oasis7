@@ -29,15 +29,15 @@ def manifest(source=A, run=1):
 # during normalization. Compare the complete sequence rather than dropping an
 # arbitrary prefix or checking presence of isolated strings.
 ORIGINAL_PUBLISHER = r'''  publish-preview:
-    needs: [package, native-trusted, await-preview-full]
+    needs: [package, native-trusted, await-preview-full, publish-game-client-github-release]
     if: >-
       always() && !cancelled() && inputs.publish_preview &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       ((!inputs.rollback_preview && needs.await-preview-full.result == 'success') ||
        (inputs.rollback_preview && inputs.retained_release != '' && needs.await-preview-full.result == 'skipped')) &&
-      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success') ||
-       (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped'))
+      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success' && needs.publish-game-client-github-release.result == 'success') ||
+       (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped' && needs.publish-game-client-github-release.result == 'skipped'))
     permissions:
       contents: read
       actions: read

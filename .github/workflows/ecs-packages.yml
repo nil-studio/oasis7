@@ -561,15 +561,15 @@ jobs:
           python3 scripts/ci-full-result.py verify --source "$source"
 
   publish-preview:
-    needs: [package, native-trusted, await-preview-full]
+    needs: [package, native-trusted, await-preview-full, publish-game-client-github-release]
     if: >-
       always() && !cancelled() && inputs.publish_preview &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       ((!inputs.rollback_preview && needs.await-preview-full.result == 'success') ||
        (inputs.rollback_preview && inputs.retained_release != '' && needs.await-preview-full.result == 'skipped')) &&
-      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success') ||
-       (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped'))
+      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success' && needs.publish-game-client-github-release.result == 'success') ||
+       (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped' && needs.publish-game-client-github-release.result == 'skipped'))
     permissions:
       contents: read
       actions: read
@@ -647,3 +647,163 @@ jobs:
           fi
           if [[ "$ROLLBACK" == true ]]; then args+=(--rollback); fi
           python3 scripts/ecs-preview-release.py "${args[@]}"
+
+  publish-game-client-github-release:
+    needs: [package, native-trusted, await-preview-full]
+    if: >-
+      always() && !cancelled() && inputs.publish_preview &&
+      inputs.retained_release == '' && !inputs.rollback_preview &&
+      github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      needs.await-preview-full.result == 'success' &&
+      needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' &&
+      needs.native-trusted.result == 'success'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oasis7-ecs-linux-x64
+          path: output/qualified
+      - name: Verify and publish oasis7_game_client to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "nil-studio/oasis7"
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          archives=(output/qualified/*.tar.gz)
+          [[ ${#archives[@]} == 1 && -f "${archives[0]}" ]]
+          archive="${archives[0]}"
+
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+
+          python3 - "$archive" "$work" "$GITHUB_SHA" <<'PY'
+          import hashlib, json, pathlib, sys, tarfile
+
+          archive_path = pathlib.Path(sys.argv[1])
+          work = pathlib.Path(sys.argv[2])
+          expected_sha = sys.argv[3]
+          tag = f"game-client-{expected_sha[:12]}"
+          asset = "oasis7_game_client-linux-x64"
+          expected_url = f"https://github.com/nil-studio/oasis7/releases/download/{tag}/{asset}"
+          wanted = {
+              "bin/oasis7_game_client",
+              "manifest.json",
+              "SHA256SUMS",
+              "web-dist/skills/oasis7-play/manifest.json",
+          }
+
+          extracted = {}
+          with tarfile.open(archive_path, "r:gz") as tf:
+              for member in tf.getmembers():
+                  norm = member.name.removeprefix("./")
+                  if norm not in wanted:
+                      continue
+                  assert member.isreg(), f"archive entry is not a regular file: {member.name}"
+                  assert norm not in extracted, f"duplicate archive entry: {norm}"
+                  stream = tf.extractfile(member)
+                  assert stream is not None
+                  extracted[norm] = stream.read()
+          assert set(extracted) == wanted, f"missing archive entries: {sorted(wanted - set(extracted))}"
+
+          bundle_manifest = json.loads(extracted["manifest.json"].decode("utf-8"))
+          assert bundle_manifest.get("source") == expected_sha, "bundle manifest source mismatch"
+          assert bundle_manifest.get("profile") == "ecs", "bundle manifest profile mismatch"
+          assert bundle_manifest.get("platform") == "linux-x64", "bundle manifest platform mismatch"
+
+          client_bytes = extracted["bin/oasis7_game_client"]
+          assert len(client_bytes) > 0, "empty client binary"
+          client_sha = hashlib.sha256(client_bytes).hexdigest()
+
+          checksums = {}
+          for line in extracted["SHA256SUMS"].decode("utf-8").splitlines():
+              digest, name = line.split("  ", 1)
+              assert name not in checksums, f"duplicate SHA256SUMS entry: {name}"
+              checksums[name] = digest
+          assert checksums.get("bin/oasis7_game_client") == client_sha, "SHA256SUMS client mismatch"
+          skill_manifest_raw = extracted["web-dist/skills/oasis7-play/manifest.json"]
+          assert checksums.get("web-dist/skills/oasis7-play/manifest.json") == hashlib.sha256(skill_manifest_raw).hexdigest(), (
+              "SHA256SUMS skill manifest mismatch"
+          )
+
+          skill_manifest = json.loads(skill_manifest_raw.decode("utf-8"))
+          assert skill_manifest.get("source") == expected_sha, "skill manifest source mismatch"
+          dl = skill_manifest.get("client_downloads", {}).get("linux-x64")
+          assert isinstance(dl, dict), "missing client_downloads.linux-x64"
+          assert dl == {
+              "asset": asset,
+              "url": expected_url,
+              "bytes": len(client_bytes),
+              "sha256": client_sha,
+          }, f"client_downloads mismatch: {dl!r}"
+
+          out_bin = work / asset
+          out_bin.write_bytes(client_bytes)
+          out_bin.chmod(0o755)
+          (work / "SHA256SUMS.txt").write_text(f"{client_sha}  {asset}\n", encoding="utf-8")
+          PY
+
+          tag="game-client-${GITHUB_SHA:0:12}"
+          asset="oasis7_game_client-linux-x64"
+          notes="Prebuilt oasis7_game_client (linux-x64) for commit ${GITHUB_SHA}."
+          if release_json="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json targetCommitish,assets 2>/dev/null)"; then
+            printf '%s\n' "$release_json" > "$work/release.json"
+            missing_out="$(python3 - "$work" "$tag" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$asset" <<'PY'
+          import hashlib, json, pathlib, subprocess, sys, tempfile
+
+          work = pathlib.Path(sys.argv[1])
+          tag, repo, expected_sha, asset_name = sys.argv[2:6]
+          release = json.loads((work / "release.json").read_text(encoding="utf-8"))
+          assert release.get("targetCommitish") == expected_sha, (
+              f"existing release targetCommitish mismatch: {release.get('targetCommitish')!r}"
+          )
+          existing = {item["name"]: item for item in release.get("assets", [])}
+          for name in (asset_name, "SHA256SUMS.txt"):
+              expected = hashlib.sha256((work / name).read_bytes()).hexdigest()
+              entry = existing.get(name)
+              if entry is None:
+                  print(work / name)
+                  continue
+              digest = entry.get("digest")
+              if isinstance(digest, str) and digest.startswith("sha256:"):
+                  actual = digest.removeprefix("sha256:")
+              else:
+                  with tempfile.TemporaryDirectory() as tmp:
+                      subprocess.run(
+                          ["gh", "release", "download", tag, "--pattern", name, "--dir", tmp, "--repo", repo],
+                          check=True,
+                      )
+                      actual = hashlib.sha256((pathlib.Path(tmp) / name).read_bytes()).hexdigest()
+              assert actual == expected, (
+                  f"immutable release asset {name!r} digest mismatch: remote={actual} local={expected}"
+              )
+          PY
+            )"
+            if [[ -n "$missing_out" ]]; then
+              mapfile -t missing_assets <<< "$missing_out"
+              gh release upload "$tag" \
+                "${missing_assets[@]}" \
+                --repo "$GITHUB_REPOSITORY"
+            fi
+          else
+            gh release create "$tag" \
+              "$work/$asset" \
+              "$work/SHA256SUMS.txt" \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "Oasis7 Game Client (${GITHUB_SHA:0:12})" \
+              --notes "$notes" \
+              --repo "$GITHUB_REPOSITORY"
+          fi
