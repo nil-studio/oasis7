@@ -17,11 +17,9 @@ import {
 } from "./pixel_world_bilingual_labels.js";
 import { classifyFacilityVisualRole } from "./pixel_world_facility_hazards.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
-import {
-  pixelWorldReadableAgentLabel,
+import { pixelWorldSelectionMatches, pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
-  pixelWorldReadableModuleLabel,
-} from "./pixel_world_identity.js";
+  pixelWorldReadableModuleLabel, } from "./pixel_world_identity.js";
 import { computeRoverTelemetryMetrics } from "./pixel_world_industrial_telemetry.js";
 import { resolveOwnerRoverCallsign } from "./pixel_world_beacons_crises.js";
 import { resolveLocationSubsurfaceState } from "./pixel_world_subsurface_strata.js";
@@ -454,8 +452,8 @@ export function drawUnifiedEntityTelemetryPlaques(
   const locations = renderState?.locations || [];
   const sel = renderState?.selection;
 
-  const isTargetFocused = (kind, id) => (sel?.kind === kind && sel?.id === id)
-    || (hoverSelection?.kind === kind && hoverSelection?.id === id);
+  const isTargetFocused = (kind, id) => pixelWorldSelectionMatches(sel, kind, id)
+    || pixelWorldSelectionMatches(hoverSelection, kind, id);
 
   const shouldDrawTwoRow = (kind, id) => Boolean(
     budget.useUnifiedPlaques
@@ -647,7 +645,7 @@ export function drawUnifiedEntityTelemetryPlaques(
     const pt = toCanvasPoint(modPos, bounds, width, height, cameraState);
     if (!isCanvasEntityWithinVisibleStage(pt, width, height, rightSafe, 18)) continue;
 
-    const isSelected = sel?.kind === "module_visual" && sel?.id === mod.id;
+    const isSelected = pixelWorldSelectionMatches(sel, "module_visual", mod.id);
     const role = classifyFacilityVisualRole(mod);
     const modName = pixelWorldReadableModuleLabel(mod, mod.id, isZh);
     const hubId = mod.location_id || mod.anchor?.data?.location_id;

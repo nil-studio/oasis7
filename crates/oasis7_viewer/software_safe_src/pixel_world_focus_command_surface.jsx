@@ -22,6 +22,7 @@ import {
   pixelWorldSelectedEntityLabel,
 } from "./pixel_world_identity.js";
 import { BeaconCrisisInspectorCard } from "./beacon_crisis_inspector_card.jsx";
+import { PixelWorldSpatialTargetCard, resolveSpatialOverlayModule, resolveSpatialOverlayTarget } from "./pixel_world_spatial_inspection.jsx";
 import {
   AgentTacticalLoadoutCard,
   FacilityTacticalCard,
@@ -150,14 +151,10 @@ export function PixelWorldFocusCommandSurface(props) {
       || (props.renderState?.()?.locations || []).find((l) => l.id === sel.id)
       || null;
   };
-  const selectedFocusModule = () => {
-    const sel = activeSelection();
-    if (!isPixelWorldFacilityKind(sel?.kind) || !sel.id) return null;
-    const raw = core.state.snapshot?.model?.module_visual_entities?.[sel.id] || null;
-    const fromRender = (props.renderState?.()?.module_visual_entities || []).find((m) => m.id === sel.id) || null;
-    if (raw) return { ...raw, id: raw.entity_id || raw.id || sel.id };
-    return fromRender;
-  };
+  const selectedFocusModule = () =>
+    resolveSpatialOverlayModule(activeSelection(), props.renderState?.(), props.worldView?.());
+  const selectedFocusSpatialTarget = () =>
+    resolveSpatialOverlayTarget(activeSelection(), props.renderState?.(), props.worldView?.(), Boolean(props.worldViewStale?.()));
   const isFocusBeaconOrCrisis = () => {
     const k = activeSelection()?.kind;
     return k === "site_beacon" || k === "spatial_crisis";
@@ -335,7 +332,20 @@ export function PixelWorldFocusCommandSurface(props) {
                     />
                   </div>
                 )
-                : <div class="empty">{tr(locale(), "先选中一个行动体，才能在电影视图里直接下指令。", "Select an agent to issue direct commands in Cinematic View.")}</div>
+                : selectedFocusSpatialTarget()
+                  ? (
+                    <div class="stack" data-testid="focus-command-spatial-target-surface">
+                      <PixelWorldSpatialTargetCard
+                        target={selectedFocusSpatialTarget}
+                        locale={locale}
+                        onLocate={props.onLocate}
+                        onDrilldown={props.onDrilldown}
+                        onEventFeed={props.onEventFeed}
+                        onViewMap={props.onCloseDrawer}
+                      />
+                    </div>
+                  )
+                  : <div class="empty">{tr(locale(), "先选中一个行动体，才能在电影视图里直接下指令。", "Select an agent to issue direct commands in Cinematic View.")}</div>
         }
       >
         <div class="badge-row focus-command-status-pills">

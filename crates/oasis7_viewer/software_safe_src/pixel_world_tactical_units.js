@@ -5,11 +5,9 @@ import { formatCallsignDisplay } from "./pixel_world_bilingual_labels.js";
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { isCanvasEntityWithinVisibleStage, resolveSemanticZoomProfile, withSpriteZoomTransform } from "./pixel_world_zoom_lod.js";
 import { drawMacroStrategicHubEmblem, drawMacroStrategicRoverVector, drawRoverBlueprintMicroDetail, drawStationBlueprintMicroDetail } from "./pixel_world_zoom_blueprint.js";
-import {
-  pixelWorldReadableAgentLabel,
+import { pixelWorldSelectionMatches, pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
-  pixelWorldReadableModuleLabel,
-} from "./pixel_world_identity.js";
+  pixelWorldReadableModuleLabel, } from "./pixel_world_identity.js";
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -620,7 +618,7 @@ export function computeOffscreenTargetWayfinders(renderState, width, height, cam
   for (const mod of renderState.module_visual_entities || []) {
     const pos = mod?.pos || mod?.anchor?.data?.pos;
     if (!pos) continue;
-    const isSel = sel?.kind === "module_visual" && sel.id === mod.id;
+    const isSel = pixelWorldSelectionMatches(sel, "module_visual", mod.id);
     candidates.push({
       key: `module_visual:${mod.id}`,
       priority: isSel ? 100 : 70,

@@ -1,5 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { PixelWorldFocusCommandSurface } from "./pixel_world_focus_command_surface.jsx";
+import { notifyPixelWorldSpatialInspectionChanged, registerPixelWorldSpatialInspection } from "./pixel_world_spatial_inspection.jsx";
 import { buildPixelWorldRenderInput } from "./pixel_world_host_input.js";
 export { buildPixelWorldRenderInput } from "./pixel_world_host_input.js";
 import { projectPixelWorldRenderInput } from "./pixel_world_render_input.js";
@@ -304,7 +305,7 @@ export function PixelWorldCanvasRenderer(props) {
               <Show when={props.onZoomInspectSelection}><button type="button" class="pixel-world-canvas__selection-locate pixel-world-canvas__selection-zoom" data-testid="pixel-world-selection-zoom-inspect" title={tr(props.locale(), "居中并阶梯放大检视目标 (详查 2× / 蓝图 2.8×)", "Center and step zoom on selected target (2× / 2.8×)")} onClick={() => props.onZoomInspectSelection(activeSelection())}>{tr(props.locale(), "🔍 详查", "🔍 Zoom")}</button></Show>
             </Show>
             <Show when={!props.selectionStatus?.() && props.onInspectSelection}>
-              <button type="button" class="pixel-world-canvas__selection-action" data-testid="pixel-world-selection-open-command" onClick={() => props.onInspectSelection(activeSelection())}>{tr(props.locale(), "指令 →", "Command →")}</button>
+              <button type="button" class="pixel-world-canvas__selection-action" data-testid="pixel-world-selection-open-command" onClick={() => props.onInspectSelection(activeSelection())}>{activeSelection()?.kind === "agent" ? tr(props.locale(), "指令 →", "Command →") : tr(props.locale(), "核查 →", "Inspect →")}</button>
             </Show>
             <Show when={!props.selectionStatus?.() && props.onClearSelection}>
               <button type="button" class="pixel-world-canvas__selection-clear" data-testid="pixel-world-selection-clear" title={tr(props.locale(), "取消选中 (Esc)", "Clear selection (Esc)")} aria-label={tr(props.locale(), "取消当前选中目标", "Clear selected target")} onClick={() => props.onClearSelection()}>×</button>
@@ -822,7 +823,7 @@ export function PixelWorldHost(props) {
     onSelectEntity(selection) {
       if (["site_beacon", "spatial_crisis"].includes(selection?.kind)) core.applySelection?.(selection);
       const applied = spatial.selectPresented(selection);
-      if (isPixelWorldFacilityKind(applied?.kind) || ["site_beacon", "spatial_crisis"].includes(applied?.kind)) {
+      if (isPixelWorldFacilityKind(applied?.kind) || ["site_beacon", "spatial_crisis", "industry_aggregate", "world_event"].includes(applied?.kind)) {
         if (focusMode()) focusController.openCommandDrawer();
         else focusViewerPanel("viewer-details-panel");
       }
@@ -978,7 +979,15 @@ export function PixelWorldHost(props) {
       untrack(() => focusController.exitFocusMode());
     }
   });
+  const unregisterSpatialInspection = registerPixelWorldSpatialInspection(() => ({
+    selection: spatial.selection(), renderState: renderState(), worldView: worldViewState()?.view || null, worldViewStale: Boolean(worldViewState()?.stale),
+    clearOverlay: () => { spatial.clearOverlaySelection?.(); notifyPixelWorldSpatialInspectionChanged(); },
+    locate: (ref) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); spatial.locate?.(ref); adapter().centerOnSelection(ref); },
+    drilldown: (agg) => spatial.drilldown?.(agg), eventFeed: (ev) => spatial.eventFeed?.(ev),
+  }));
+  createEffect(() => { spatial.selection(); renderState(); worldViewState(); notifyPixelWorldSpatialInspectionChanged(); });
   onCleanup(() => {
+    unregisterSpatialInspection();
     document.body.classList.remove("pixel-world-focus-active");
     document.body.classList.remove("pixel-world-focus-maximized");
     runtimeController.dispose();
@@ -1147,7 +1156,7 @@ export function PixelWorldHost(props) {
             </button>
           </summary>
           <div class="pixel-world-focus-drawer__body">
-            <PixelWorldFocusCommandSurface locale={locale} selection={selectedEntity} renderState={renderState} onSelect={(sel) => adapter().simulateSelect(sel)} onCloseDrawer={() => focusController.closeCommandDrawer({ returnFocus: true })} />
+            <PixelWorldFocusCommandSurface locale={locale} selection={selectedEntity} renderState={renderState} worldView={() => worldViewState()?.view || null} worldViewStale={() => Boolean(worldViewState()?.stale)} onLocate={(ref) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); spatial.locate?.(ref); adapter().centerOnSelection(ref); }} onDrilldown={(agg) => spatial.drilldown?.(agg)} onEventFeed={(ev) => spatial.eventFeed?.(ev)} onSelect={(sel) => adapter().simulateSelect(sel)} onCloseDrawer={() => focusController.closeCommandDrawer({ returnFocus: true })} />
           </div>
         </details>
       </Show>

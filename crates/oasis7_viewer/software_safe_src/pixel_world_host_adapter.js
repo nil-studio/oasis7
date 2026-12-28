@@ -242,7 +242,7 @@ export function createPixelWorldHostAdapter({
     zoomOut() { bridge?.zoomOut?.(); },
     setZoom(z) {
       if (typeof bridge?.setZoom === "function") { bridge.setZoom(z); return; }
-      const target = Math.max(0.5, Math.min(3.5, Number(z) || 1));
+      const target = Math.max(0.5, Math.min(65536, Number(z) || 1));
       if (Math.abs(target - 1) < 0.04) { bridge?.resetCamera?.(); return; }
       for (let i = 0; i < 7; i += 1) { if (target > 1) bridge?.zoomIn?.(); else bridge?.zoomOut?.(); }
     },

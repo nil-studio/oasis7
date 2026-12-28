@@ -50,11 +50,9 @@ import {
   landmarkStampPalette,
   resolveDeconflictedStampPosition,
 } from "./pixel_world_canvas_topology.js";
-import {
-  pixelWorldReadableAgentLabel,
+import { isPixelWorldFacilityKind, pixelWorldSelectionMatches, pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
-  pixelWorldReadableModuleLabel,
-} from "./pixel_world_identity.js";
+  pixelWorldReadableModuleLabel, } from "./pixel_world_identity.js";
 import {
   computeOffscreenTargetWayfinders,
   drawOffscreenTargetWayfinders,
@@ -259,8 +257,8 @@ function drawModulesAndStamps(context, renderState, width, height, cameraState, 
     const pos = mod.pos || mod.anchor?.data?.pos;
     const pt = toCanvasPoint(pos, bounds, width, height, cameraState);
     if (!pt) continue;
-    const isSelected = renderState.selection?.kind === "module_visual" && renderState.selection?.id === mod.id;
-    const isHovered = hoverSelection?.kind === "module_visual" && hoverSelection?.id === mod.id;
+    const isSelected = pixelWorldSelectionMatches(renderState.selection, "module_visual", mod.id);
+    const isHovered = pixelWorldSelectionMatches(hoverSelection, "module_visual", mod.id);
     const label = pixelWorldReadableModuleLabel(mod, mod.id, isZh);
     const hideSecondary = calmFacilityPills && !isSelected && !isHovered;
     const isModFocal = isEntityInFocalSpotlight("module_visual", mod.id, renderState, hoverSelection, activeFrameDensityBudget);
@@ -598,7 +596,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
   function applyTargetZoom(targetZoom, anchorPoint = null) {
     if (!mountedCanvas) return;
     const { width, height } = logicalDimensions(mountedCanvas);
-    const nextCam = computeAnchoredZoomCamera(cameraState, targetZoom, width, height, anchorPoint, resolveCanvasRightSafeLimit(width));
+    const nextCam = computeAnchoredZoomCamera(cameraState, targetZoom, width, height, anchorPoint, resolveCanvasRightSafeLimit(width), lastRenderState?.exploration_mode ? 65536 : 3.5);
     if (Math.abs(nextCam.zoom - cameraState.zoom) < 0.001 && nextCam.pan_x_px === cameraState.pan_x_px && nextCam.pan_y_px === cameraState.pan_y_px) return;
     cameraState = nextCam;
     renderCurrentFrame();
@@ -616,10 +614,12 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     if (hit.kind === "agent") {
       return (lastRenderState.agents || []).find((a) => a.id === hit.id)?.pos || null;
     }
-    if (hit.kind === "module_visual") {
+    if (isPixelWorldFacilityKind(hit.kind)) {
       const mod = (lastRenderState.module_visual_entities || []).find((m) => m.id === hit.id);
       return mod?.pos || mod?.anchor?.data?.pos || null;
     }
+    if (hit.kind === "industry_aggregate") return (lastRenderState.industry_aggregates || []).find((a) => a.id === hit.id)?.pos || null;
+    if (hit.kind === "world_event") return (lastRenderState.world_events || []).find((e) => e.id === hit.id)?.pos || null;
     const overlayPos = resolveBeaconOrCrisisWorldPos(hit, lastRenderState);
     if (overlayPos) return overlayPos;
     return null;
@@ -1131,7 +1131,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       if (!target?.pos) return false;
       cameraState = { ...cameraState, zoom: shotKind === "crisis" ? 1.48 : 1.72 };
       const ok = centerCameraOnWorldPos(target.pos);
-      if (target.id && ["agent", "location", "spatial_crisis", "site_beacon", "module_visual"].includes(target.kind)) {
+      if (target.id && (isPixelWorldFacilityKind(target.kind) || ["agent", "location", "spatial_crisis", "site_beacon"].includes(target.kind))) {
         emit({ type: "select_entity", selection: { kind: target.kind, id: target.id } });
       }
       return ok;

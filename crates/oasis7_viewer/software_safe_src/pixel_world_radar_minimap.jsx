@@ -17,7 +17,7 @@ import { pixelWorldHotspotKindLabel } from "./pixel_world_hotspot.jsx";
 import { classifyFacilityVisualRole, describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
 import { isDepotDegraded } from "./pixel_world_tactical_units.js";
 import { isCinematicFocusModeActive } from "./pixel_world_cinematic_director.js";
-import { computeRadarViewportFovLabel, computeUnifiedActiveAlertCount, filterNonRedundantVisualHotspots } from "./pixel_world_redundancy_hygiene.js";
+import { computeRadarCameraViewport, computeRadarViewportFovLabel, computeUnifiedActiveAlertCount, filterNonRedundantVisualHotspots } from "./pixel_world_redundancy_hygiene.js";
 import { resolveSubsurfaceDiscoverySummary } from "./outcome_dispatch_model.js";
 import {
   describeSubsurfaceHoverBadge,
@@ -371,33 +371,6 @@ function radarCoord(pos, bounds, w = 200, h = 106) {
   };
 }
 
-function computeRadarCameraViewport(camera, w = 200, h = 106) {
-  if (!camera) return null;
-  const zoom = clamp(Number(camera.zoom) || 1, 0.5, 3.5);
-  const panX = Number(camera.pan_x_px) || 0;
-  const panY = Number(camera.pan_y_px) || 0;
-  if (Math.abs(zoom - 1) <= 0.02 && Math.hypot(panX, panY) <= 4) return null;
-  const isMacro = zoom < 0.82;
-  const isCloseUp = zoom >= 1.55;
-  const innerW = w - 24;
-  const innerH = h - 24;
-  const maxW = zoom < 0.96 ? w - 8 : innerW;
-  const maxH = zoom < 0.96 ? h - 8 : innerH;
-  const boxW = clamp(innerW / zoom, 22, maxW);
-  const boxH = clamp(innerH / zoom, 16, maxH);
-  const centerX = 12 + innerW * clamp(0.5 - panX / (1120 * zoom), 0.06, 0.94);
-  const centerY = 12 + innerH * clamp(0.5 - panY / (680 * zoom), 0.08, 0.92);
-  return {
-    x: Number(clamp(centerX - boxW / 2, 4, w - 4 - boxW).toFixed(1)),
-    y: Number(clamp(centerY - boxH / 2, 4, h - 4 - boxH).toFixed(1)),
-    width: Number(boxW.toFixed(1)),
-    height: Number(boxH.toFixed(1)),
-    isMacro,
-    isCloseUp,
-    zoomLabel: `${Math.round(zoom * 100)}%`,
-  };
-}
-
 function radarHexPoints(cx, cy, r) {
   const pts = [];
   for (let i = 0; i < 6; i += 1) {
@@ -480,7 +453,8 @@ export function PixelWorldRadarSvg(props) {
       return Math.hypot(Number(d.pos.x_cm) - Number(loc.pos.x_cm), Number(d.pos.y_cm) - Number(loc.pos.y_cm)) < 50_000;
     }) || null;
   };
-  const viewportBox = () => computeRadarCameraViewport(props.cameraState?.());
+  const maxRadarZoom = () => (rs().exploration_mode ? 65536 : 3.5);
+  const viewportBox = () => computeRadarCameraViewport(props.cameraState?.(), 200, 106, maxRadarZoom());
 
   const panToWorldPos = (pos) => {
     if (!pos || typeof props.onPanToRatio !== "function") return;
@@ -503,8 +477,9 @@ export function PixelWorldRadarSvg(props) {
   const handleRadarWheel = (event) => {
     if (typeof props.onSetZoom !== "function") return;
     event.preventDefault();
-    const cur = clamp(Number(props.cameraState?.()?.zoom) || 1, 0.5, 3.5);
-    props.onSetZoom(Number(clamp(cur * (event.deltaY < 0 ? 1.15 : 0.87), 0.5, 3.5).toFixed(3)));
+    const cap = maxRadarZoom();
+    const cur = clamp(Number(props.cameraState?.()?.zoom) || 1, 0.5, cap);
+    props.onSetZoom(Number(clamp(cur * (event.deltaY < 0 ? 1.15 : 0.87), 0.5, cap).toFixed(3)));
   };
 
   return (
@@ -876,7 +851,7 @@ export function PixelWorldRadarSvg(props) {
               />
               <rect x="136" y="5" width="58" height="13" rx="3" fill="rgba(5, 13, 20, 0.92)" stroke={stroke()} stroke-width="0.8" />
               <text x="165" y="14" text-anchor="middle" fill="#f8fafc" font-size="7.1" font-weight="700" data-testid="radar-viewport-fov-label">
-                {computeRadarViewportFovLabel(props.cameraState?.(), bounds(), isZh())}
+                {computeRadarViewportFovLabel(props.cameraState?.(), bounds(), isZh(), maxRadarZoom())}
               </text>
             </g>
           );

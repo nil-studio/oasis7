@@ -1,6 +1,7 @@
 import { PixelWorldEvolutionExplorer } from "./pixel_world_world_view_evolution.jsx";
 import { formatCompactPositionPair, PixelWorldEntityInspector, PixelWorldRouteExplorer } from "./pixel_world_world_view_inspector.jsx";
 import { createEffect, createSignal, For, Show } from 'solid-js';
+import { pixelWorldSelectionMatches } from './pixel_world_identity.js';
 import { worldViewPosition, worldViewRelations } from './pixel_world_world_view.js';
 
 export function PixelWorldWorldViewExplorer(props) {
@@ -163,7 +164,7 @@ export function PixelWorldWorldViewExplorer(props) {
     <ul aria-label={text('获准对象与重叠候选','Authorized objects and overlapping candidates')}>
       <For each={visibleEntities()}>{entity => {
         const activeRef = () => props.selection || inspected();
-        const isSelected = () => activeRef()?.kind === entity.kind && activeRef()?.id === entity.entity_id;
+        const isSelected = () => pixelWorldSelectionMatches(activeRef(), entity.kind, entity.entity_id);
         const compactCoords = () => formatCompactPositionPair(position(entity));
         return <li class={isSelected() ? 'pixel-world-exploration__item pixel-world-exploration__item--selected' : 'pixel-world-exploration__item'}>
           <button type="button" class="pixel-world-exploration__entity-btn" onClick={()=>select(entity)}>{entity.label || entity.entity_id}</button>

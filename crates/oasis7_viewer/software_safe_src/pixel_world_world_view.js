@@ -133,6 +133,23 @@ export function worldViewPosition(entity, view, stale = false, allowDerived = fa
   return Object.values(converted).every(Number.isSafeInteger) ? converted : null;
 }
 
+export function worldViewAggregatePosition(aggregate, view, stale = false) {
+  const p = aggregate?.provenance;
+  if (stale || p?.geometry_source !== 'display_aggregation' || p?.freshness !== 'current' || p?.valid_at_source_cut !== view?.source_cut) return null;
+  if (typeof aggregate?.member_count !== 'string' || !/^(0|[1-9]\d*)$/.test(aggregate.member_count)) return null;
+  const parseCoord = raw => (typeof raw === 'number' || (typeof raw === 'string' && /^-?(0|[1-9]\d*)$/.test(raw))) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
+  const point = aggregate.position, b = aggregate.bounds;
+  if (!point || !b) return null;
+  const x = parseCoord(point.x_cm), y = parseCoord(point.y_cm), z = parseCoord(point.z_cm);
+  const x0 = parseCoord(b.min_x_cm), x1 = parseCoord(b.max_x_cm), y0 = parseCoord(b.min_y_cm), y1 = parseCoord(b.max_y_cm);
+  if ([x, y, z, x0, x1, y0, y1].some(v => v === null) || x < 0 || y < 0 || x0 > x1 || y0 > y1 || x < x0 || x > x1 || y < y0 || y > y1) return null;
+  if (view?.world_bounds) {
+    const w = parseCoord(view.world_bounds.width_cm), d = parseCoord(view.world_bounds.depth_cm);
+    if (w === null || d === null || w <= 0 || d <= 0 || x > w || y > d) return null;
+  }
+  return { x_cm: x, y_cm: y, z_cm: z };
+}
+
 export function createWorldViewTransport({ send, timeoutMs = 10000, getScope = () => null, getConnection = () => null }) {
   const pending = new Map(); let sequence = 0;
   return {
