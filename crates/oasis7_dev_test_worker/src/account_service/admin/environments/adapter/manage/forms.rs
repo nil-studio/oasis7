@@ -182,9 +182,13 @@ pub(super) fn detail(
         "将操作号附在此路径后打开",
         "Append the operation ID to this path",
     );
+    let label = l.text("操作号", "Operation ID");
     let _ = write!(
         html,
-        "<section><h2>{lookup}</h2><p>{hint}</p><code>{DETAIL}{id}/receipts/</code></section></main></body></html>"
+        r#"<section><h2>{lookup}</h2><div id="receipt" hidden>
+<label>{label}<input autocomplete="off" maxlength="35" required pattern="gw-[a-f0-9]{{32}}"></label>
+<button type="button">{lookup}</button></div>
+<noscript><p>{hint}</p><code>{DETAIL}{id}/receipts/</code></noscript></section></main></body></html>"#
     );
     Ok(html)
 }

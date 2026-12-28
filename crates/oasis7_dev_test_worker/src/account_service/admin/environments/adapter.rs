@@ -232,7 +232,7 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<Output> {
         .path()
         .strip_prefix("/_private/gateway")
         .ok_or(NOT_FOUND)?;
-    // The public read-only stub only forwards /_private/gateway/accounts/...
+    // The dedicated stub selects management only on configured gateways.
     let manage = path.strip_prefix("/manage/");
     let write = req.method() == Method::Post;
     if req.method() != Method::Get && (!write || manage.is_none()) {

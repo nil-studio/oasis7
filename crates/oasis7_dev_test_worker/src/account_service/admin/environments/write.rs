@@ -52,6 +52,7 @@ impl Change {
         &self.operation_id
     }
 
+    #[cfg(test)]
     pub(in crate::account_service) fn action(&self) -> AuditAction {
         self.action
     }
