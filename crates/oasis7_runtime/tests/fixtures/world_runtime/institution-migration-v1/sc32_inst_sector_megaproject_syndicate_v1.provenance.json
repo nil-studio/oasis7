@@ -3,7 +3,7 @@
   "profile": "release",
   "canonicalizer": "strip-custom-sections-v1",
   "source_template": "crates/oasis7_builtin_wasm_modules/_templates/sc32_inst_sector_megaproject_syndicate_v1_template.rs",
-  "source_template_sha256": "9fe9d31e42d53b93ac8525614788d54a34fa21da79285025d6a3ebdd36f78e00",
+  "source_template_sha256": "cdb840eb5cac216d44ee0137bccb12ea4eddfa2fd4eef8d1f23050d25ae22492",
   "production_release_membership": "excluded_test_fixture_only",
   "governance_pilot_authority_preempted": false,
   "artifacts": {
@@ -11,7 +11,7 @@
       "module_id": "module.sc32.inst_sector_megaproject_syndicate",
       "namespace": "inst.sector_megaproject_syndicate.v1",
       "byte_length": 658180,
-      "sha256": "b6e311ad479c204d2cc2a6c4f48154bb05e77f0d8c96dcbf18344fa29a9e56a5",
+      "sha256": "b39556ef98668a041384e7270292b415aeb83e330b86e5d214b0ff49e8eee2c9",
       "stripped_custom_sections": 3
     }
   }

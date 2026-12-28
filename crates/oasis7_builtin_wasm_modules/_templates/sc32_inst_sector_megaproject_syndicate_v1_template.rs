@@ -41,7 +41,8 @@ const EFFECT_KIND_ESCROW: &str = "escrow.hold.v1";
 const EFFECT_KIND_OUTBOX: &str = "outbox.notice.v1";
 
 const MAX_MILESTONES: usize = 8;
-const MAX_STAGE_CONTRIBUTORS: usize = 16;
+// Worst-case dual-currency `abort_and_release` legs: (1 + 14 + steward) + (1 + 14) = 31 <= 32.
+const MAX_STAGE_CONTRIBUTORS: usize = 14;
 const MAX_ESCROW_IDENTIFIER_BYTES: usize = 256;
 
 #[derive(Debug, Clone, Deserialize)]
