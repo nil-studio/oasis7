@@ -208,9 +208,15 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
 新环境不配置旧游戏 Secrets。分别通过 Secrets 发布各自的有限 `ACCOUNT_SERVICE_POLICY`
 和消费者、账号凭据，策略 `origin` 必须等于该环境 HTTPS Origin。
 
-两套环境提供公开 `GET /`、`GET /skill` 与 `GET /SKILL.md`；
-静态说明不访问 DO、不扣额度、不含凭据。业务入口均为 `POST /accounts/mcp`。
-Skill 页面仅标记环境，消费者 token 仍须管理员通过私密渠道提供。
+### 核对公开环境标识
+
+部署后分别打开站点的 `/`、`/skill` 和 `/SKILL.md`。三个页面应显示同一个完整 ID。测试站为 `test`，正式站为 `production`，B1 为 `technical-preview-b1`。将 ID 与管理页、导出和客户端实际身份环境逐项比对。看到“未确认”、旧版误标或不一致时，暂停发送凭据，先请运营者核对站点和版本。
+
+公开说明仅使用部署时明确设置的公开文本变量 `ACCOUNT_SERVICE_ENVIRONMENT`。环境 ID 长度为 1–64 个字符，仅含小写 ASCII 字母、数字和内部短横线。不能使用简称 `b1`。变量缺失、类型或格式不符时，静态页面仍可访问，显示“未确认”。运营者应在核实站点实际绑定后填写对应的 ID，该变量会公开展示。发布前先核查其类型和值，不能把它用作令牌、账号凭据或密封密钥。旧配置若复用了该名，先隔离并更换涉及的秘密及引用，再发布。不要为迎合页面修改真实账号环境。
+
+公开请求不访问 DO、不扣额度，不读取私有策略或根据域名推断环境。页面不能证明站点已启用或消费者已获授权。业务入口仍为 `POST /accounts/mcp`，消费者令牌由管理员通过私密渠道提供。
+
+### 发布测试和正式版本
 
 构建后部署：
 

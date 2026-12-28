@@ -5,7 +5,7 @@ description: Use the standalone account service to select authorized accounts an
 
 # 通用账号服务 Skill
 
-当前环境：**{{ENVIRONMENT}}**。测试与正式环境的账号、凭据、会话和额度相互独立。
+当前环境：**{{ENVIRONMENT}}**。各环境的账号、凭据、会话和额度相互独立。环境未确认或与管理员提供的 ID 不一致时，请先联系管理员，暂勿发送凭据。
 
 ## 连接
 

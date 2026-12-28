@@ -12,21 +12,19 @@ pub(crate) fn serve(request: &Request, env: &Env) -> Result<Option<Response>> {
         "/SKILL.md" => (SKILL, "text/markdown; charset=utf-8"),
         _ => return Ok(None),
     };
-    // Closed values only: neither Host nor private policy is reflected into HTML.
-    let environment = match env
-        .var("ACCOUNT_SERVICE_ENVIRONMENT")
-        .ok()
-        .map(|v| v.to_string())
-        .as_deref()
-    {
-        Some("production") => "production",
-        Some("test") => "test",
-        _ => "legacy-test",
-    };
     let mut response = Response::ok(if request.method() == Method::Head {
         String::new()
     } else {
-        body.replace("{{ENVIRONMENT}}", environment)
+        // Only the public deployment variable may supply this label. Canonical
+        // IDs contain no HTML or Markdown delimiters in these text positions.
+        let binding = js_sys::Reflect::get(env, &"ACCOUNT_SERVICE_ENVIRONMENT".into())
+            .ok()
+            .and_then(|value| value.as_string());
+        let id = binding
+            .as_deref()
+            .filter(|id| crate::account_service::valid_environment_id(id))
+            .unwrap_or("未确认");
+        body.replace("{{ENVIRONMENT}}", id)
     })?;
     let headers = response.headers_mut();
     headers.set("Content-Type", content_type)?;
