@@ -101,7 +101,8 @@
     "world-state-owned-graph-lib",
     "net-core-lib",
     "runtime-paged-plan-lib",
-    "runtime-paged-domain-steps-lib"
+    "runtime-paged-domain-steps-lib",
+    "provider-decision-lib"
   ],
   "ordinary_partition_version": 1,
   "ordinary_artifact_partition_version": 2,
@@ -180,6 +181,7 @@
     "runtime_host_packages": [
       "oasis7_runtime_host",
       "oasis7_runtime_world_host",
+      "oasis7_provider_decision",
       "oasis7"
     ],
     "anchor_packages": [
@@ -778,6 +780,16 @@
         "domains::institutions::governance_proposal_transition::tests::shadow_approval_and_queue_share_one_borrowed_status_transition",
         "world::claim_acquisition_admission::tests::contextual_charter_credit_overrides_legacy_and_absent_falls_back"
       ]
+    },
+    "provider-decision-lib": {
+      "package": "oasis7_provider_decision",
+      "target_kind": "lib",
+      "target_name": "oasis7_provider_decision",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "provider_transport_url::tests::loopback_accepts_only_http_and_explicit_loopback_hosts"
+      ]
     }
   },
   "ordinary_fast_rules": [
@@ -1135,6 +1147,19 @@
         "runtime-paged-domain-steps-lib"
       ],
       "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_runtime_paged_domain_steps"
+    },
+    {
+      "match": [
+        "crates/oasis7_provider_decision/src/**"
+      ],
+      "exclude": [
+        "crates/oasis7_provider_decision/src/bin/**"
+      ],
+      "targets": [
+        "provider-decision-lib",
+        "runtime-host-lib"
+      ],
+      "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_provider_decision"
     }
   ],
   "oasis7_required_packages": [
@@ -1145,6 +1170,7 @@
     "oasis7_runtime_paged_domain_steps",
     "oasis7_runtime_host",
     "oasis7_runtime_world_host",
+    "oasis7_provider_decision",
     "oasis7_world_state",
     "oasis7_world_state_control",
     "oasis7_world_state_effects",
@@ -3347,6 +3373,9 @@
     },
     "oasis7_chain_live_services": {
       "ordinary_package": true
+    },
+    "oasis7_provider_decision": {
+      "ordinary_package": true
     }
   },
   "package_groups": {
@@ -3650,6 +3679,9 @@
     "oasis7_chain_live_services": [
       "oasis7_required",
       "formal_process"
+    ],
+    "oasis7_provider_decision": [
+      "oasis7_required"
     ]
   },
   "workspace_support_profile_paths": {

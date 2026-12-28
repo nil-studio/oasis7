@@ -30,6 +30,38 @@ pub struct KernelEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(bound(serialize = "R: Serialize", deserialize = "R: Deserialize<'de>"))]
+pub struct CompositeWorldEvent<R = serde_json::Value> {
+    pub id: WorldEventId,
+    pub time: WorldTime,
+    pub kind: WorldEventKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_event: Option<R>,
+}
+
+impl<R> CompositeWorldEvent<R> {
+    pub fn into_kernel_parts(self) -> (KernelEvent, Option<R>) {
+        (
+            KernelEvent {
+                id: self.id,
+                time: self.time,
+                kind: self.kind,
+            },
+            self.runtime_event,
+        )
+    }
+
+    pub fn from_kernel_parts(kernel: KernelEvent, runtime_event: Option<R>) -> Self {
+        Self {
+            id: kernel.id,
+            time: kernel.time,
+            kind: kernel.kind,
+            runtime_event,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KernelJournal {
     pub version: u32,
     pub events: Vec<KernelEvent>,

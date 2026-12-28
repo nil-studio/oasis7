@@ -1,0 +1,34 @@
+[package]
+name = "oasis7_provider_decision"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Zero-feature L3 provider decision, cognition identity, request budget, JSON admission, and loopback HTTP transport contracts free of authoritative World and WorldService"
+
+[dependencies]
+oasis7_agent_api = { path = "../oasis7_agent_api" }
+oasis7_agent_harness = { path = "../oasis7_agent_harness" }
+oasis7_client_api = { path = "../oasis7_client_api" }
+oasis7_proto = { path = "../oasis7_proto" }
+oasis7_simulator = { path = "../oasis7_simulator" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+blake3 = "1"
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
+oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
+oasis7_world_state_records = { path = "../oasis7_world_state_records" }
+reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "json", "rustls"] }
+
+[lints]
+workspace = true
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L3"
+split_from = "oasis7_runtime_host"
+capabilities = ["runtime-host"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

@@ -5,23 +5,13 @@ use oasis7_agent_api::world_resource::{ChainResourceDelta, ChainResourceManifest
 use oasis7_runtime::Snapshot as RuntimeSnapshot;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_runtime::WorldEvent as RuntimeWorldEvent;
-use oasis7_simulator::WorldEventKind;
-use oasis7_simulator::{KernelEvent, KernelSnapshot};
-use oasis7_simulator::{WorldEventId, WorldTime};
-use serde::{Deserialize, Serialize};
+use oasis7_simulator::{CompositeWorldEvent, KernelSnapshot};
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value as RuntimeSnapshot;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use serde_json::Value as RuntimeWorldEvent;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct WorldEvent {
-    pub id: WorldEventId,
-    pub time: WorldTime,
-    pub kind: WorldEventKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime_event: Option<RuntimeWorldEvent>,
-}
+pub type WorldEvent = CompositeWorldEvent<RuntimeWorldEvent>;
 
 /// Host-owned fields that must accompany a kernel snapshot on archive rewrite.
 /// This is an in-process adapter, not a replacement wire format.
@@ -76,31 +66,6 @@ impl WorldSnapshot {
             next_action_id: kernel.next_action_id,
             pending_actions: kernel.pending_actions,
             journal_len: kernel.journal_len,
-        }
-    }
-}
-
-impl WorldEvent {
-    pub fn into_kernel_parts(self) -> (KernelEvent, Option<RuntimeWorldEvent>) {
-        (
-            KernelEvent {
-                id: self.id,
-                time: self.time,
-                kind: self.kind,
-            },
-            self.runtime_event,
-        )
-    }
-
-    pub fn from_kernel_parts(
-        kernel: KernelEvent,
-        runtime_event: Option<RuntimeWorldEvent>,
-    ) -> Self {
-        Self {
-            id: kernel.id,
-            time: kernel.time,
-            kind: kernel.kind,
-            runtime_event,
         }
     }
 }
