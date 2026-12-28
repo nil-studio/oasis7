@@ -76,6 +76,7 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
         .record_sc31_charter_fulfillment_v1(Sc31CharterMeritSampleV1 {
             receipt_id: "sc31-1".into(),
             principal_id: "p-a".into(),
+            principal_source_owner_id: "own-p-a".into(),
             tenure_generation: 1,
             charter_authority_id: "region-north".into(),
             work_units: 180,
@@ -86,8 +87,10 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
         .record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
             receipt_id: "cor-1".into(),
             provider_principal_id: "p-a".into(),
+            provider_source_owner_id: "own-p-a".into(),
             provider_tenure_generation: 1,
             receiver_principal_id: "p-f".into(),
+            receiver_source_owner_id: "own-p-f".into(),
             work_units_delivered: 140,
             disposition: CorridorTailDispositionKindV1::FullFulfilledNoShortfall,
             settled_at_tick: 160,
@@ -141,6 +144,41 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
     );
     assert_eq!(rep3.total_qualified_independent_sources, 4);
     assert_eq!(rep3.acquisition_reputation_units_v1(), 20);
+    // Corridor samples with empty receiver_source_owner_id or sharing own-shared-sybil fail closed.
+    ledger
+        .record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
+            receipt_id: "cor-no-owner".into(),
+            provider_principal_id: "p-a".into(),
+            provider_source_owner_id: "own-p-a".into(),
+            provider_tenure_generation: 1,
+            receiver_principal_id: "p-g".into(),
+            receiver_source_owner_id: String::new(),
+            work_units_delivered: 200,
+            disposition: CorridorTailDispositionKindV1::FullFulfilledNoShortfall,
+            settled_at_tick: 190,
+        })
+        .unwrap();
+    ledger
+        .record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
+            receipt_id: "cor-sybil-owner".into(),
+            provider_principal_id: "p-a".into(),
+            provider_source_owner_id: "own-p-a".into(),
+            provider_tenure_generation: 1,
+            receiver_principal_id: "p-h".into(),
+            receiver_source_owner_id: "own-shared-sybil".into(),
+            work_units_delivered: 200,
+            disposition: CorridorTailDispositionKindV1::FullFulfilledNoShortfall,
+            settled_at_tick: 191,
+        })
+        .unwrap();
+    let rep4 = ledger
+        .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
+        .unwrap();
+    assert_eq!(
+        rep4.qualified_corridor_counterparties,
+        vec!["p-f".to_string()]
+    );
+    assert_eq!(rep4.total_qualified_independent_sources, 4);
 }
 
 #[test]
@@ -154,8 +192,10 @@ fn three_orthogonal_tracks_reject_social_declarations_omit_composite_score_and_i
         .record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
             receipt_id: "cor-r1".into(),
             provider_principal_id: "p-a".into(),
+            provider_source_owner_id: "own-p-a".into(),
             provider_tenure_generation: 1,
             receiver_principal_id: "p-b".into(),
+            receiver_source_owner_id: "own-p-b".into(),
             work_units_delivered: 120,
             disposition: CorridorTailDispositionKindV1::NeutralForceMajeureOrReceiverBlockedRefund,
             settled_at_tick: 200,

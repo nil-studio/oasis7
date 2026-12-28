@@ -30,6 +30,7 @@ pub fn world_phase4_wave2_merit_reputation_mode(state: &WorldState) -> Phase4Wav
 pub struct Sc31CharterMeritSampleV1 {
     pub receipt_id: String,
     pub principal_id: String,
+    pub principal_source_owner_id: String,
     pub tenure_generation: u64,
     pub charter_authority_id: String,
     pub work_units: u64,
@@ -40,8 +41,10 @@ pub struct Sc31CharterMeritSampleV1 {
 pub struct CorridorReliabilitySampleV1 {
     pub receipt_id: String,
     pub provider_principal_id: String,
+    pub provider_source_owner_id: String,
     pub provider_tenure_generation: u64,
     pub receiver_principal_id: String,
+    pub receiver_source_owner_id: String,
     pub work_units_delivered: u64,
     pub disposition: CorridorTailDispositionKindV1,
     pub settled_at_tick: u64,
@@ -300,6 +303,63 @@ impl MeritReputationLedgerV1 {
             }
         }
 
+        let mut cor_totals: BTreeMap<&str, u64> = BTreeMap::new();
+        let mut cor_disqualified_receivers: BTreeSet<&str> = BTreeSet::new();
+        for c in &self.corridor_samples {
+            if c.provider_principal_id == subject_principal_id
+                && c.provider_tenure_generation == subj_gen
+                && c.settled_at_tick >= win_start
+                && c.settled_at_tick < window_end_tick
+                && c.disposition == CorridorTailDispositionKindV1::FullFulfilledNoShortfall
+                && c.receiver_principal_id != subject_principal_id
+            {
+                let po = c.provider_source_owner_id.trim();
+                let ro = c.receiver_source_owner_id.trim();
+                if po.is_empty() || ro.is_empty() || po == ro {
+                    cor_disqualified_receivers.insert(c.receiver_principal_id.as_str());
+                    continue;
+                }
+                owners_by_principal
+                    .entry(c.provider_principal_id.clone())
+                    .or_default()
+                    .insert(po.to_string());
+                owners_by_principal
+                    .entry(c.receiver_principal_id.clone())
+                    .or_default()
+                    .insert(ro.to_string());
+                let e = cor_totals
+                    .entry(c.receiver_principal_id.as_str())
+                    .or_default();
+                *e = e.saturating_add(c.work_units_delivered);
+            }
+        }
+
+        let mut sc31_totals: BTreeMap<&str, u64> = BTreeMap::new();
+        let mut sc31_disqualified: BTreeSet<&str> = BTreeSet::new();
+        for s in &self.sc31_charter_samples {
+            if s.principal_id == subject_principal_id
+                && s.tenure_generation == subj_gen
+                && s.settled_at_tick >= win_start
+                && s.settled_at_tick < window_end_tick
+                && s.charter_authority_id != subject_principal_id
+            {
+                let po = s.principal_source_owner_id.trim();
+                let auth = s.charter_authority_id.trim();
+                if po.is_empty() || auth.is_empty() || po == auth {
+                    sc31_disqualified.insert(s.charter_authority_id.as_str());
+                    continue;
+                }
+                owners_by_principal
+                    .entry(s.principal_id.clone())
+                    .or_default()
+                    .insert(po.to_string());
+                let e = sc31_totals
+                    .entry(s.charter_authority_id.as_str())
+                    .or_default();
+                *e = e.saturating_add(s.work_units);
+            }
+        }
+
         let mut counterparties = BTreeSet::new();
         for l in &gen_scoped_legs {
             if l.from_principal_id == subject_principal_id {
@@ -340,44 +400,19 @@ impl MeritReputationLedgerV1 {
             }
         }
 
-        let mut sc31_totals: BTreeMap<&str, u64> = BTreeMap::new();
-        for s in &self.sc31_charter_samples {
-            if s.principal_id == subject_principal_id
-                && s.tenure_generation == subj_gen
-                && s.settled_at_tick >= win_start
-                && s.settled_at_tick < window_end_tick
-                && s.charter_authority_id != subject_principal_id
-            {
-                let e = sc31_totals
-                    .entry(s.charter_authority_id.as_str())
-                    .or_default();
-                *e = e.saturating_add(s.work_units);
-            }
-        }
         let qualified_sc31: Vec<String> = sc31_totals
             .into_iter()
-            .filter(|(_, w)| *w >= thresh)
+            .filter(|(id, w)| {
+                *w >= thresh
+                    && !sc31_disqualified.contains(id)
+                    && !claimed_owners.contains(id.trim())
+            })
             .map(|(id, _)| id.to_string())
             .collect();
 
-        let mut cor_totals: BTreeMap<&str, u64> = BTreeMap::new();
-        for c in &self.corridor_samples {
-            if c.provider_principal_id == subject_principal_id
-                && c.provider_tenure_generation == subj_gen
-                && c.settled_at_tick >= win_start
-                && c.settled_at_tick < window_end_tick
-                && c.disposition == CorridorTailDispositionKindV1::FullFulfilledNoShortfall
-                && c.receiver_principal_id != subject_principal_id
-            {
-                let e = cor_totals
-                    .entry(c.receiver_principal_id.as_str())
-                    .or_default();
-                *e = e.saturating_add(c.work_units_delivered);
-            }
-        }
         let mut qualified_corridor: Vec<String> = Vec::new();
         for (id, w) in cor_totals {
-            if w < thresh {
+            if w < thresh || cor_disqualified_receivers.contains(id) {
                 continue;
             }
             if qualified_exchange.iter().any(|x| x == id) {
@@ -385,7 +420,7 @@ impl MeritReputationLedgerV1 {
                 continue;
             }
             let recv_owners = owners_by_principal.get(id).cloned().unwrap_or_default();
-            if recv_owners.is_disjoint(&claimed_owners) {
+            if !recv_owners.is_empty() && recv_owners.is_disjoint(&claimed_owners) {
                 claimed_owners.extend(recv_owners);
                 qualified_corridor.push(id.to_string());
             }
