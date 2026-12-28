@@ -15,6 +15,8 @@ pub mod model;
 mod model_session;
 mod native_key;
 mod participant_entry;
+#[cfg(test)]
+mod passkey_stale_session_http_tests;
 mod recovery;
 mod service;
 #[cfg(test)]

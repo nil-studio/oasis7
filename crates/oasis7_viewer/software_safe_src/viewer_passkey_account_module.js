@@ -50,10 +50,10 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
   let recoveryCancelOperation = null;
   const pendingCeremonies = new Map();
   const pendingActions = new Map();
-  async function request(path, body, method = body === undefined ? "GET" : "POST", checkWrite) {
-    if (body !== undefined) { const capabilities = await request("/capabilities"); checkWrite?.(capabilities); csrf = capabilities.csrf_token; }
+  async function request(path, body, method = body === undefined ? "GET" : "POST", checkWrite, pinnedCsrf) {
+    if (body !== undefined && pinnedCsrf === undefined) { const capabilities = await request("/capabilities"); checkWrite?.(capabilities); csrf = capabilities.csrf_token; }
     const headers = { Accept: "application/json" };
-    if (body !== undefined) { headers["Content-Type"] = "application/json"; headers["X-Oasis7-CSRF"] = csrf || ""; }
+    if (body !== undefined) { headers["Content-Type"] = "application/json"; headers["X-Oasis7-CSRF"] = (pinnedCsrf !== undefined ? pinnedCsrf : csrf) || ""; }
     let response;
     try { response = await fetchImpl(`${API}${path}`, { method, headers, credentials: "same-origin", cache: "no-store",
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
@@ -119,15 +119,20 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
             return { ...status, operation_id: operationId, phase: "operation_committed", account_retained: true, next_action: "fresh_authentication" };
           }
           if (["expired", "cancelled", "exhausted"].includes(status.phase || status.state)) pendingCeremonies.delete(key);
-          else if (status.phase === "pending" && [400, 401].includes(error.status)) {
-            // Cancel atomically after a failed proof. A concurrent successful
-            // completion must return its committed receipt instead of a new key.
-            const cancelled = await request(`/ceremonies/${encodeURIComponent(started.ceremony_id)}/cancel`, {});
-            if (["consumed", "committed", "operation_committed"].includes(cancelled.phase || cancelled.state)) {
-              pendingCeremonies.delete(key);
-              return { ...cancelled, operation_id: operationId, phase: "operation_committed", account_retained: true, next_action: "fresh_authentication" };
+          else if (status.phase === "pending" && ([400, 401].includes(error.status) || ["already_authenticated", "registration_closed", "session_expired"].includes(error.code))) {
+            // Cancel atomically after a failed proof or pre-commit session/policy refusal.
+            // A concurrent successful completion must return its committed receipt instead of a new key.
+            try {
+              const cancelled = await request(`/ceremonies/${encodeURIComponent(started.ceremony_id)}/cancel`, {});
+              if (["consumed", "committed", "operation_committed"].includes(cancelled.phase || cancelled.state)) {
+                pendingCeremonies.delete(key);
+                return { ...cancelled, operation_id: operationId, phase: "operation_committed", account_retained: true, next_action: "fresh_authentication" };
+              }
+              if (["cancelled", "ceremony_cancelled"].includes(cancelled.phase || cancelled.state)) pendingCeremonies.delete(key);
+            } catch {
+              if (["already_authenticated", "registration_closed", "session_expired"].includes(error.code)) pendingCeremonies.delete(key);
             }
-            if (["cancelled", "ceremony_cancelled"].includes(cancelled.phase || cancelled.state)) pendingCeremonies.delete(key);
+            if (["already_authenticated", "registration_closed", "session_expired"].includes(error.code)) pendingCeremonies.delete(key);
           }
         } catch { /* Unknown authority outcome: retain the original response. */ }
       }
@@ -270,7 +275,11 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
     async loginImportedKey(key) { const generation = signerGeneration; const result = await nativeCeremony(key, "login"); if (generation === signerGeneration) importedSigner = key; return result; },
     async bindImportedKey(key) { const generation = signerGeneration; const action = await authorize("bind"); const result = await nativeCeremony(key, "bind", action); forgetAction(action); if (generation === signerGeneration) importedSigner = key; return result; },
     useImportedKey(key) { clearImportedKey(); importedSigner = key; },
-    async logout() { clearImportedKey(); pendingActions.clear(); return request("/logout", {}); },
+    async logout(options = {}) {
+      clearImportedKey(); pendingActions.clear();
+      const pinned = typeof options?.expectedCsrf === "string" && options.expectedCsrf ? options.expectedCsrf : undefined;
+      return request("/logout", {}, "POST", undefined, pinned);
+    },
     joinWorld: (payload) => request("/world/join", payload),
     refreshWorld: (payload) => request("/world/refresh", payload),
     releaseWorld: (payload) => request("/world/release", payload),
@@ -342,12 +351,13 @@ const messages = {
   account_response_invalid: "账号服务返回了无法解析的响应，请稍后重试并提供诊断信息。",
   session_expired: "登录会话已过期，请重新登录。",
   session_revoked: "登录会话已退出，请重新登录。",
+  already_authenticated: "当前浏览器已有有效登录会话，不能覆盖现有会话创建新账号。请先重新确认当前会话；若需切换或注册新账号，请先退出当前账号。",
   account_frozen: "账号已冻结，请使用受支持的恢复或支持入口。",
   native_key_invalid: "请输入各 64 位十六进制的 Ed25519 公钥和私钥种子。",
   native_key_mismatch: "公钥与私钥不匹配，请检查输入。",
   native_key_unsupported: "当前环境或浏览器不支持导入密钥，请使用通行密钥。",
   native_challenge_invalid: "登录挑战与当前服务不一致或已过期，请刷新重试。",
-  authentication_failed: "认证失败。请检查密钥是否已绑定且未撤销；未绑定的密钥不会创建账号。",
+  authentication_failed: "认证失败。请检查密钥是否已绑定且未撤销；未绑定的密钥不会创建账号。若服务端已重建身份存储导致原绑定不存在，可通过已登记的恢复入口找回或创建新账号。",
   credential_conflict: "这把公钥已登记，无法重复绑定或转移到其他账号。",
   NotAllowedError: "操作已取消或超时。账号不会因此丢失，请重新点击。",
   passkey_unsupported: "当前浏览器无法使用通行密钥，请使用支持的浏览器、外部安全密钥或邮箱入口。",
@@ -359,7 +369,7 @@ const messages = {
   recovery_expired: "恢复申请已经到期，请重新验证已绑定邮箱。",
   email_unavailable: "邮箱服务暂时不可用；通行密钥登录仍可继续使用。",
   recovery_unavailable: "当前环境未开放邮箱恢复，请使用其他已登记的登录方式。",
-  identity_store_unavailable: "账号服务暂时不可用，请稍后重试。",
+  identity_store_unavailable: "账号服务暂时不可用，请稍后重试；服务故障不代表账号丢失，请勿清除浏览器数据。",
   world_recovery_scope_unavailable: "当前世界范围尚未完成权威同步，请等待原请求范围确认后继续。",
   world_recovery_context_changed: "世界或账号控制上下文已改变。请先核对原请求范围，不要用新请求重复原操作。",
   original_gameplay_outcome_pending: "原玩法请求的结果尚未确定。请等待原请求的权威结果，不要重复领取或更换控制身份。",
@@ -370,12 +380,18 @@ const messages = {
 
 export function accountErrorNotice(error, stage = "账号请求") {
   const code = error.code || error.message;
-  const message = messages[code] || messages[error.name] || "操作未完成，请重试或选择其他已登记的登录方式。";
+  const registrationStale = code === "session_expired"
+    && ["/passkeys/registration/options", "/passkeys/registration/complete"].includes(error.endpoint);
+  const message = registrationStale
+    ? "上次登录已失效，浏览器仍携带旧会话 Cookie，暂未创建注册挑战。会话过期不代表账号已删除：若原账号仍保留，可直接使用原凭据登录；若需创建新账号，请先点击「清理失效会话」。"
+    : (messages[code] || messages[error.name] || "操作未完成，请重试或选择其他已登记的登录方式。");
   const safe = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,96}$/.test(value) ? value : null;
   // Never render raw exception/response text, request bodies, query strings or tokens.
   const endpoint = typeof error.endpoint === "string" ? {
     "/capabilities": "能力检查", "/session": "会话确认", "/credentials": "登录方式加载", "/sessions": "会话列表加载",
+    "/logout": "清理登录会话",
     "/native-key/options": "创建密钥挑战", "/native-key/complete": "提交密钥认证",
+    "/passkeys/registration/options": "创建通行密钥注册挑战", "/passkeys/registration/complete": "提交通行密钥注册",
     "/passkeys/authentication/options": "创建通行密钥挑战", "/passkeys/authentication/complete": "提交通行密钥认证",
   }[error.endpoint] : null;
   const details = [safe(code), Number.isInteger(error.status) ? `HTTP ${error.status}` : null,
@@ -405,26 +421,127 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   let takeover = null;
   let pendingOperation = null;
   let checkingProtection = false;
+  let staleSession = false;
+  let staleCsrf = null;
+  let sessionReverifyNeeded = false;
   const emailRecoveryState = {};
+  const staleSessionGuidance = () => label(
+    "上次登录已失效（检测到浏览器残留旧会话 Cookie，会话过期不代表账号已删除）。若服务端账号仍保留，可直接使用原通行密钥或已绑定密钥登录；若需创建新账号或清除残留会话，请点击「清理失效会话」。",
+    "Previous sign-in expired (a residual session cookie was detected; session expiry does not mean your account was deleted). If your account is retained on the server, sign in with your linked passkey or key; to create a new account or clear the residual session, click 'Clear expired session'.",
+  );
   function element(tag, text) { const node = document.createElement(tag); if (text) node.textContent = text; if (tag === "p") node.style.overflowWrap = "anywhere"; return node; }
   function button(text, action, disabled = false) {
     const node = element("button", text); node.type = "button"; node.disabled = busy || disabled;
     node.addEventListener("click", () => run(action)); return node;
   }
+  async function clearStaleSession() {
+    sessionReverifyNeeded = false;
+    let pinnedCsrf = staleCsrf;
+    if (!pinnedCsrf) {
+      try {
+        const current = await client.session();
+        if (current?.account) {
+          await refresh(true);
+          notice = label(
+            "检测到当前浏览器已有有效登录会话，已同步当前账号，未执行旧会话清理。",
+            "An active sign-in session already exists in this browser. Synced the current account without clearing it.",
+          );
+          return "refreshed";
+        }
+      } catch (sessionError) {
+        if (!isInvalidAccountSession(sessionError)) throw sessionError;
+      }
+      const freshCaps = await client.capabilities();
+      capabilities = freshCaps || capabilities;
+      if (freshCaps?.local_identity?.session_cookie_present !== true) {
+        await refresh(false);
+        notice = label(
+          "失效会话已清理。若原账号仍在服务端，可使用原凭据登录；也可创建新账号。",
+          "Expired session cleared. Sign in with your existing credentials if your account is retained, or create a new account.",
+        );
+        return "refreshed";
+      }
+      pinnedCsrf = typeof freshCaps.csrf_token === "string" && freshCaps.csrf_token ? freshCaps.csrf_token : null;
+    }
+    try {
+      await client.logout(pinnedCsrf ? { expectedCsrf: pinnedCsrf } : {});
+      staleSession = false;
+      staleCsrf = null;
+      await refresh(false);
+      if (!account && !staleSession) {
+        notice = label(
+          "失效会话已清理。若原账号仍在服务端，可使用原凭据登录；也可创建新账号。",
+          "Expired session cleared. Sign in with your existing credentials if your account is retained, or create a new account.",
+        );
+      }
+      return "refreshed";
+    } catch (error) {
+      if (error.code === "csrf_failed" || error.code === "state_changed") {
+        let syncError = null;
+        try { await refresh(true); }
+        catch (refreshError) { syncError = refreshError; }
+        if (account) {
+          notice = label(
+            "其他标签页已完成新登录，已停止旧会话清理并同步当前账号。",
+            "Another tab completed a new sign-in. Stopped the stale cleanup and synced the active account.",
+          );
+        } else {
+          sessionReverifyNeeded = Boolean(syncError);
+          notice = label(
+            "会话状态或安全校验已变化，已停止旧清理请求并刷新当前界面；请确认状态后再继续。",
+            "Session state or security token changed. Stopped the stale cleanup request and refreshed the view.",
+          );
+          if (syncError) notice += ` ${accountErrorNotice(syncError, "会话确认")}`;
+        }
+        return "refreshed";
+      }
+      throw error;
+    }
+  }
   async function run(action) {
     if (busy || disposed) return;
     busy = true; awaitingLogin = false; notice = ""; render();
-    try { await action(); await refresh(); }
-    catch (error) {
-      if (["session_expired", "session_revoked", "account_frozen"].includes(error.code)) invalidate();
-      if (error.code === "control_elsewhere") {
-        takeover = error.payload;
-        notice = "此世界已有控制会话，可能来自原页面、其他标签页或设备。你可以保留原会话控制，或明确选择在此页面继续。";
-      } else if (error.next_action === "check_original_operation" || error.payload?.next_action === "check_original_operation" || error.code === "operation_pending") {
-        pendingOperation = error.pending_operation_id || error.payload?.operation_id;
-        notice = "原操作结果尚未确定，请核对原操作进度；不要重新创建账号或更换恢复候选。";
-      } else notice = accountErrorNotice(error);
-      if (pendingOperation) notice += ` ${accountErrorNotice(error)}`;
+    try {
+      const outcome = await action();
+      if (outcome !== "refreshed") await refresh();
+    } catch (error) {
+      if (error.code === "already_authenticated") {
+        let verifyError = null;
+        try { await refresh(true); }
+        catch (refreshFailure) { verifyError = refreshFailure; }
+        if (account) {
+          sessionReverifyNeeded = false;
+          pendingOperation = null;
+          notice = label(
+            "检测到当前浏览器已有有效登录会话，已同步当前账号，未创建新账号。",
+            "An active sign-in session already exists in this browser. Synced the current account without creating a new one.",
+          );
+        } else {
+          sessionReverifyNeeded = true;
+          notice = accountErrorNotice(error);
+          if (verifyError) notice += ` ${accountErrorNotice(verifyError, "会话确认")}`;
+        }
+      } else {
+        if (["session_expired", "session_revoked", "account_frozen"].includes(error.code)) invalidate();
+        if (["session_expired", "session_revoked"].includes(error.code)) {
+          try {
+            const latest = await client.capabilities();
+            if (!disposed && latest) {
+              capabilities = latest;
+              staleSession = !account && latest.local_identity?.session_cookie_present === true;
+              staleCsrf = staleSession && typeof latest.csrf_token === "string" ? latest.csrf_token : null;
+            }
+          } catch { /* Preserve original session error diagnostic. */ }
+        }
+        if (error.code === "control_elsewhere") {
+          takeover = error.payload;
+          notice = "此世界已有控制会话，可能来自原页面、其他标签页或设备。你可以保留原会话控制，或明确选择在此页面继续。";
+        } else if (error.next_action === "check_original_operation" || error.payload?.next_action === "check_original_operation" || error.code === "operation_pending") {
+          pendingOperation = error.pending_operation_id || error.payload?.operation_id;
+          notice = "原操作结果尚未确定，请核对原操作进度；不要重新创建账号或更换恢复候选。";
+        } else notice = accountErrorNotice(error);
+        if (pendingOperation) notice += ` ${accountErrorNotice(error)}`;
+      }
     }
     finally { busy = false; render(); }
   }
@@ -444,8 +561,25 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     const signInCopy = existingOnly
       ? label("请使用账号已绑定的通行密钥登录。", "Use a passkey linked to your account.")
       : label("使用通行密钥，通过指纹、面容或设备解锁创建账号，无需填写邮箱。", "Use your fingerprint, face or device unlock. No email required.");
-    const status = element("p", notice || (account ? "账号已登录。进入世界后才会申请玩家资格和控制会话。" : signInCopy));
+    const staleCopy = staleSessionGuidance();
+    const defaultCopy = account
+      ? "账号已登录。进入世界后才会申请玩家资格和控制会话。"
+      : (staleSession ? staleCopy : signInCopy);
+    const status = element("p", notice || defaultCopy);
     status.setAttribute("role", "status"); root.append(status);
+    if (!account && staleSession) {
+      if (notice && !notice.includes("上次登录已失效") && !notice.includes("Previous sign-in expired")) {
+        root.append(element("p", staleCopy));
+      }
+      root.append(button(label("清理失效会话", "Clear expired session"), clearStaleSession));
+    }
+    if (!account && sessionReverifyNeeded && !pendingOperation) {
+      root.append(button(label("重新确认当前登录会话", "Re-check current sign-in session"), async () => {
+        sessionReverifyNeeded = false;
+        await refresh(true);
+        return "refreshed";
+      }));
+    }
     if (pendingOperation) {
       root.append(element("p", `待核对操作：${pendingOperation}`));
       root.append(button("重新确认当前登录会话", () => refresh(true)));
@@ -513,7 +647,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       const row = element("div"); row.append(element("span", session.current ? "当前会话" : (session.device_label || "未知设备")));
       row.append(button(session.current ? "退出当前会话" : "退出该会话", () => { if (session.current) custody.clear(); return client.revokeSession(session); })); root.append(row);
     }
-    root.append(button("退出登录", async () => { custody.clear(); await client.logout(); account = null; onAccountState({ signedIn: false }); onSessionInvalidated(); }));
+    root.append(button("退出登录", async () => { custody.clear(); await client.logout(); staleSession = false; staleCsrf = null; account = null; onAccountState({ signedIn: false }); onSessionInvalidated(); }));
   }
   function invalidate() {
     const hadAccount = account;
@@ -559,7 +693,14 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     if (disposed || revision !== generation) return;
     if (nextAccount?.account_id !== account?.account_id) checkingProtection = false;
     if (!nextAccount) invalidate();
-    else { account = nextAccount; onAccountState({ signedIn: true, accountId: account.account_id }); credentialList = []; sessionList = []; managementErrors = {}; credentialsLoaded = false; }
+    else {
+      account = nextAccount;
+      staleSession = false;
+      staleCsrf = null;
+      sessionReverifyNeeded = false;
+      onAccountState({ signedIn: true, accountId: account.account_id });
+      credentialList = []; sessionList = []; managementErrors = {}; credentialsLoaded = false;
+    }
     render();
     if (notifyAuthenticated && account) onAuthenticated(account);
     if (account && account.protection !== "local_only" && authentication?.method !== "browser_local") void loadManagement(revision);
@@ -567,6 +708,8 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     if (disposed || revision !== generation) return;
     if (result.value) {
       capabilities = result.value;
+      staleSession = !account && capabilities.local_identity?.session_cookie_present === true;
+      staleCsrf = staleSession && typeof capabilities.csrf_token === "string" ? capabilities.csrf_token : null;
       if (account && client.firstBind && capabilities.local_identity?.available === true) {
         const active = () => !disposed && revision === generation;
         const state = await client.firstBind("inspect", account.account_id, active, capabilities);
