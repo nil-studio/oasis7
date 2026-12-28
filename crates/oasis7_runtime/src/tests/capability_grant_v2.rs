@@ -622,12 +622,15 @@ pub(super) fn execute_without_invocation_context(
     response: AgentCommandResponse,
     sandbox: &mut dyn ModuleSandbox,
 ) -> Result<CapabilityAuthorizationAuditReceipt, WorldError> {
+    #[cfg(feature = "wasmtime")]
+    let config = crate::tests::test_wasm_executor_config();
+    #[cfg(not(feature = "wasmtime"))]
+    let config = oasis7_wasm_executor::WasmExecutorConfig::default();
     world.execute_trusted_module_command(
         grant,
         catalog,
         response,
-        &mut WasmExecutor::new(crate::tests::test_wasm_executor_config())
-            .expect("test wasm executor"),
+        &mut WasmExecutor::new(config).expect("test wasm executor"),
         sandbox,
     )
 }
