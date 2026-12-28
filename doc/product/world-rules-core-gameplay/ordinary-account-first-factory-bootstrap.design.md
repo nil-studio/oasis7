@@ -331,7 +331,7 @@ Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502；O7-REQ-d4944a59-ccf3-4
 
 相同 actor/request 和内容回读同一结果；相同请求改内容返回冲突。换 request 不能绕过活跃已领取记录；重启不能补发。收到提交接受还不等于领取、建厂或生产已完成，原件未知时只查询原身份。领取不锁定后续建厂/生产成功：它们仍分别重验权限、材料、电力、租期和当前条件。
 
-后续首产物沿原 `starter-industrial-smelter-to-assembler-v1` / `production_only` 完成边界，按[工业内容的实例适用分支](../../game/gameplay/industrial-native-content-delivery.design.md#starter-and-initial-state-applicability)由活跃（未回收）普通方案记录显式绑定 owner、真实 factory 实例、配方、profile/revision 和结算原件。旧固定实例的历史样例保留其原有范围；全局里程碑或另一玩家的工厂、产物不能成为本人的完成事实。Assembler 仅为真实后继候选，首版不需要先建成它。
+后续首产物沿原 `starter-industrial-smelter-to-assembler-v1` / `production_only` 完成边界，按[工业内容的实例适用分支](../../game/gameplay/industrial-native-content-delivery.design.md#starter-and-initial-state-applicability)由活跃（未回收）普通方案记录显式绑定 owner、真实 factory 实例、配方、profile/revision 和结算原件。旧固定实例的历史样例保留其原有范围；全局里程碑或另一玩家的工厂、产物不能成为本人的完成事实。多人边疆世界中，玩家自身的 `claim.first_production`（或认领首厂 `claim.factory_id` 完成正量 `iron_ingot` 结算）仅解锁**该玩家本人**建造地块预置进阶发电/采矿设施（`ordinary-starter-{rad-power,miner,thermal-power}-<slot>`），绝不跨玩家提前解锁尚未首产的其他主体，且 `owner_energy_loop_projection` 须面向持有活跃领取的玩家精准投影其个人首产状态及地块预置设施/站点候选 ID。Assembler 仅为真实后继候选，首版不需要先建成它。
 
 ### 10.3 同一普通主体贯通正式消费者
 
@@ -343,7 +343,7 @@ Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502；O7-REQ-d4944a59-ccf3-4
 
 面板读取现有业务 grant，显示具体对象、动作类别、额度及期限，玩家确认后经同一 owner signer 调用正式 owner-control，发送前保存原件。只有原件 committed 且当前权威读取确认匹配，才开放对应动作；unknown 只查询。已耗尽但未撤销或条款不同的旧 grant 不能用更换 ID 隐式覆盖，须按正式撤销/重新授权处理。业务授权可合并进一次明确的业务确认，无需另设独立页面；首次铁锭代办只授予本次 factory 的 ScheduleRecipe 与已确认电力上限，不自动续额度。
 
-首批完成后若继续排产，先核对首批提交原件与现存业务授权。即使额度已耗尽，原授权仍占用该工厂的排产范围。owner 签名提交 `Revoke`，指定原 `grant_id` 及其 `expected_revision`。回查同一撤销原件，确认工厂与授权 ID 一致、版本递增、`revoked=true` 且保留已耗额度，方可另签后续预算。普通首厂回归从版本 1 撤销至版本 2，再授权四批。领取站点产物使用[自有站点同址直取规则](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md)，逐项匹配来源站点、收货 Agent 和物料，执行前重验当前权属。
+首批完成后若继续排产，先核对首批提交原件与现存业务授权。即使额度已耗尽，原授权仍占用该工厂的排产范围。owner 签名提交 `Revoke`，指定原 `grant_id` 及其 `expected_revision`。回查同一撤销原件，确认工厂与授权 ID 一致、版本递增、`revoked=true` 且保留已耗额度，方可另签后续预算。普通首厂回归从版本 1 撤销至版本 2，再授权四批。领取站点产物使用[自有站点同址直取规则](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md)，逐项匹配来源站点、收货 Agent 和物料（允许客户端显式传入规范 `priority`，仍严格维持零距离、无路由、同地自有活跃站点边界），执行前重验当前权属。Ring-0 公共微仓（`civic-micro-depot-0`）不开放无托管裸 `TransferMaterial` 覆盖写账，而是通过 `SiteBeacon` 托管订单簿（`PostSiteBeacon` / `FulfillSiteBeacon` / `CancelSiteBeacon`）进行同地撮合交割。
 
 owner-control 授权写入不依赖模型 Key 或模型运行状态。公开领取沿本节专用 WorldRule 合同，通过明确玩家点击建立的直接操作许可、匹配 offer scope 的业务 grant、当前合法 executor Context 和原件机制提交；建设、搬料和首批排产均可使用同一直接操作机制。直接许可限制对象、参数与一次原件，不要求启动模型，不计作 Agent 代办；它与模型 run 互斥并共享未决原件检查。不得放宽现有模型执行许可，或为完成玩家按钮而后台启动模型。
 
