@@ -174,7 +174,7 @@ mod module_release_publication_transaction_regressions;
 mod module_release_review_publication_transaction_regressions;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod module_store_load_transaction_regressions;
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 mod module_visual_publication_transaction_regressions;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod power_publication_transaction_regressions;
