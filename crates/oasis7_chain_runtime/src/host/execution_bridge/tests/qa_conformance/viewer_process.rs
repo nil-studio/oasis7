@@ -196,10 +196,11 @@ impl Protocol {
 
     fn request_snapshot(&mut self) -> NativeHostSnapshot {
         self.send(serde_json::json!({"type":"request_snapshot"}));
-        let response: oasis7_runtime_host::viewer::native_viewer_codec::ViewerResponse =
+        let response: oasis7_runtime_world_host::viewer::native_viewer_codec::ViewerResponse =
             serde_json::from_value(self.receive("snapshot")).expect("valid Viewer response");
-        let oasis7_runtime_host::viewer::native_viewer_codec::ViewerResponse::Snapshot { snapshot } =
-            response
+        let oasis7_runtime_world_host::viewer::native_viewer_codec::ViewerResponse::Snapshot {
+            snapshot,
+        } = response
         else {
             panic!("expected the requested snapshot")
         };
@@ -485,10 +486,10 @@ fn verify_collect_data_feedback_isolation(process: &mut ViewerProcess, owner: &m
     observer.send(serde_json::json!({"type":"authoritative_recovery","command":{"mode":"reconnect_sync","request":request}}));
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let response: oasis7_runtime_host::viewer::native_viewer_codec::ViewerResponse =
+        let response: oasis7_runtime_world_host::viewer::native_viewer_codec::ViewerResponse =
             serde_json::from_value(observer.receive("authoritative_recovery_ack"))
                 .expect("valid reconnect response");
-        let oasis7_runtime_host::viewer::native_viewer_codec::ViewerResponse::AuthoritativeRecoveryAck { ack } =
+        let oasis7_runtime_world_host::viewer::native_viewer_codec::ViewerResponse::AuthoritativeRecoveryAck { ack } =
             response
         else {
             panic!("expected reconnect acknowledgement")

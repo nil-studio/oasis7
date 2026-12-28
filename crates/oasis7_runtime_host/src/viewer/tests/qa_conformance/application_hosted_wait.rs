@@ -1,6 +1,6 @@
 //! Ordinary HTTP-provider Wait; observations precede the actual model response.
 use super::*;
-use oasis7_runtime_host::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 
 #[test]
 fn real_tcp_hosted_ordinary_wait_resume_act_preserves_canonical_identity() {
@@ -24,7 +24,7 @@ fn real_tcp_hosted_wait_delayed_success_preserves_completion_oracle() {
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command.args([
         "--exact",
-        "execution_bridge_real_tests::real_execution_bridge::tests::qa_conformance::application_hosted_wait::real_tcp_hosted_ordinary_wait_resume_act_preserves_canonical_identity",
+        &exact_test_path("application_hosted_wait::real_tcp_hosted_ordinary_wait_resume_act_preserves_canonical_identity"),
         "--nocapture",
     ]);
     command.env("PRE2_CONFORMANCE_VIEW_DELAY_MS", "1000");

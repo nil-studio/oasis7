@@ -1,15 +1,84 @@
 //! Separate, real HTTP model-provider metadata contract; it never handles WorldService routes.
 use super::*;
-
+use std::io::Write;
+pub(super) type DecisionObservation =
+    Arc<dyn Fn(&oasis7_agent_api::ContinuousAgentRequestContextV1) + Send + Sync>;
 pub(super) struct MetadataServer {
     pub(super) endpoint: String,
     pub(super) decision_count: Arc<std::sync::atomic::AtomicUsize>,
+    pub(super) feedback_payloads: Arc<Mutex<Vec<serde_json::Value>>>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
-
 impl MetadataServer {
-    pub(super) fn start(gates: Option<PathBuf>, accounting_root: PathBuf) -> Self {
+    pub(super) fn assert_canonical_feedback_delivery(&self, fixture: &Fixture, required: bool) {
+        let delivered = self.feedback_payloads.lock().unwrap();
+        if !required {
+            assert!(
+                delivered.is_empty(),
+                "missing runner must not deliver feedback"
+            );
+            return;
+        }
+        assert!(
+            !delivered.is_empty(),
+            "actual provider feedback delivery required"
+        );
+        let driver = fixture.driver.lock().unwrap();
+        let records = driver.execution_world.runtime_feedback_outbox().unwrap();
+        for raw in delivered.iter() {
+            let record = records
+                .iter()
+                .find(|r| r.payload == *raw)
+                .expect("provider must receive exact full canonical Node feedback");
+            record.validate().unwrap();
+        }
+        assert!(
+            delivered.iter().all(|raw| raw == &delivered[0]),
+            "recovery delivery must retain exact original payload"
+        );
+        println!(
+            "actual_provider_feedback_delivery_count={} exact_canonical_payload=true",
+            delivered.len()
+        );
+    }
+
+    pub(super) fn assert_canonical_terminal_feedback_delivery(
+        &self,
+        fixture: &Fixture,
+        terminal_feedback_id: &str,
+    ) {
+        let delivered = self.feedback_payloads.lock().unwrap();
+        assert!(
+            !delivered.is_empty(),
+            "genuine Wait/wake must deliver Runtime feedback to its configured provider"
+        );
+        let driver = fixture.driver.lock().unwrap();
+        let records = driver.execution_world.runtime_feedback_outbox().unwrap();
+        for raw in delivered.iter() {
+            let record = records
+                .iter()
+                .find(|record| record.payload == *raw)
+                .expect("provider must receive exact canonical Runtime feedback");
+            record.validate().unwrap();
+        }
+        assert!(
+            delivered
+                .iter()
+                .any(|raw| { raw["feedback_id"].as_str() == Some(terminal_feedback_id) }),
+            "terminal Wait/wake feedback must reach the configured provider"
+        );
+        println!(
+            "actual_provider_feedback_delivery_count={} terminal_feedback_delivered=true exact_canonical_payload=true",
+            delivered.len()
+        );
+    }
+
+    pub(super) fn start(
+        gates: Option<std::path::PathBuf>,
+        accounting_root: std::path::PathBuf,
+        observation: Option<DecisionObservation>,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
@@ -17,6 +86,8 @@ impl MetadataServer {
         let stopped = stop.clone();
         let decision_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let decisions = decision_count.clone();
+        let feedback_payloads = Arc::new(Mutex::new(Vec::new()));
+        let feedbacks = feedback_payloads.clone();
         let worker = thread::spawn(move || {
             let mut preflight_reset = false;
             while !stopped.load(Ordering::SeqCst) {
@@ -46,7 +117,7 @@ impl MetadataServer {
                         socket
                             .set_write_timeout(Some(Duration::from_secs(1)))
                             .unwrap();
-                        let bytes = loopback_world_service::read_http_request(&mut socket);
+                        let bytes = http_fixture::read_http_request(&mut socket);
                         if bytes.is_empty() {
                             continue;
                         }
@@ -78,6 +149,18 @@ impl MetadataServer {
                             let incoming: oasis7_agent_api::ContinuousAgentRequestContextV1 =
                                 serde_json::from_slice(&bytes[boundary..]).unwrap();
                             incoming.validate_production_lane().unwrap();
+                            if preflight_reset && let Some(observe) = &observation {
+                                observe(&incoming);
+                            }
+                            let hosted_wait = preflight_reset
+                                && accounting_root.join("provider-hosted-wait").exists();
+                            let final_budget = preflight_reset
+                                && accounting_root
+                                    .join("provider-hosted-final-budget")
+                                    .exists();
+                            let first_wait = hosted_wait
+                                && decisions.load(Ordering::SeqCst)
+                                    < if final_budget { 2 } else { 1 };
                             let repeated = preflight_reset
                                 && accounting_root.join("provider-repeated-turns").exists();
                             if repeated {
@@ -85,10 +168,10 @@ impl MetadataServer {
                                     "agent_session_id": incoming.agent_session_id,
                                     "agent_turn_id": incoming.agent_turn_id,
                                     "decision_request_id": incoming.decision_request_id,
-                                    "request_digest": incoming.request_digest,
+                                    "request_digest": incoming.request_digest
                                 });
                                 let digest = blake3::hash(incoming.decision_request_id.as_bytes());
-                                super::publish_marker(
+                                application_hosted_wait::publish_marker(
                                     &accounting_root.join(format!("model-request-{digest}.json")),
                                     &serde_json::to_vec(&identity).unwrap(),
                                 )
@@ -98,18 +181,30 @@ impl MetadataServer {
                                 oasis7_simulator::Action,
                                 oasis7_simulator::AgentQuery,
                             > {
-                                decision: oasis7_agent_api::ProviderDecision::Act {
-                                    action_ref: "move_agent".into(),
-                                    action: oasis7_simulator::Action::MoveAgent {
-                                        agent_id: incoming.agent_subject.clone(),
-                                        to: "runtime:2:2:0".into(),
-                                    },
+                                decision: if first_wait {
+                                    oasis7_agent_api::ProviderDecision::WaitTicks { ticks: 2 }
+                                } else {
+                                    oasis7_agent_api::ProviderDecision::Act {
+                                        action_ref: "move_agent".into(),
+                                        action: oasis7_simulator::Action::MoveAgent {
+                                            agent_id: incoming.agent_subject.clone(),
+                                            to: "runtime:2:2:0".into(),
+                                        },
+                                    }
                                 },
                                 module_command: None,
-                                provider_error: None,
+                                provider_error: (preflight_reset
+                                    && accounting_root.join("provider-known-failure").exists())
+                                .then(|| oasis7_agent_api::ProviderErrorEnvelope {
+                                    code: "qa_known_nonretryable".into(),
+                                    message: "actual isolated provider failure".into(),
+                                    retryable: false,
+                                }),
                                 diagnostics: Default::default(),
                                 trace_payload: Default::default(),
-                                memory_write_intents: if repeated {
+                                memory_write_intents: if !final_budget
+                                    && (repeated || (hosted_wait && !first_wait))
+                                {
                                     vec![oasis7_agent_api::MemoryWriteIntent {
                                         scope: "session_private".into(),
                                         summary: format!(
@@ -142,7 +237,7 @@ impl MetadataServer {
                             let raw: serde_json::Value =
                                 serde_json::from_slice(&bytes[boundary..]).unwrap();
                             let feedback: oasis7_agent_api::FeedbackEnvelopeV1 =
-                                serde_json::from_value(raw).unwrap();
+                                serde_json::from_value(raw.clone()).unwrap();
                             assert_eq!(feedback.provenance, "runtime_authoritative");
                             assert!(feedback.feedback_seq > 0);
                             assert!(!feedback.feedback_id.is_empty());
@@ -150,6 +245,9 @@ impl MetadataServer {
                                 feedback.status.as_str(),
                                 "committed" | "rejected" | "failed" | "pending"
                             ));
+                            // Retain all Runtime projection extensions. The parent
+                            // verifies these bytes against the actual Node outbox.
+                            feedbacks.lock().unwrap().push(raw);
                             (200, r#"{"ok":true}"#.to_string())
                         } else {
                             (status, static_body.to_string())
@@ -190,7 +288,7 @@ impl MetadataServer {
                         let _ = socket.write_all(response.as_bytes());
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(5));
+                        thread::sleep(Duration::from_millis(5))
                     }
                     Err(e) => panic!("metadata fixture accept: {e}"),
                 }
@@ -199,12 +297,12 @@ impl MetadataServer {
         Self {
             endpoint,
             decision_count,
+            feedback_payloads,
             stop,
             worker: Some(worker),
         }
     }
 }
-
 impl Drop for MetadataServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);

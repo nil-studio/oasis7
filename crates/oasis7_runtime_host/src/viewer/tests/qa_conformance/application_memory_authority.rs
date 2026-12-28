@@ -1,6 +1,6 @@
 //! Pure memory gate probes use a genuinely persisted native checkpoint and actual signed Lookup receipt.
 use super::*;
-use oasis7_runtime_host::hosted_service_probes::project_original_receipt_memory;
+use crate::hosted_service_probes::project_original_receipt_memory;
 
 fn response_artifact_digest_for_other_lineage(pending: &serde_json::Value) -> String {
     let signed = &pending["payload"]["payload"];
@@ -132,8 +132,9 @@ pub(super) fn verify_actual_checkpoint_gate(fixture: &Fixture, bytes: &[u8]) {
             "native_memory_real_capture_gate_negative kind={kind} rejected=true fresh_memory_unchanged=true"
         );
     }
+    let world = fixture.driver.lock().unwrap().execution_world.clone();
     application_fairness::validate_canonical_identity_in_world(
-        &fixture.driver.lock().unwrap().execution_world.clone(),
+        &world,
         &fixture.lookup_digests,
         &fixture.client,
     );

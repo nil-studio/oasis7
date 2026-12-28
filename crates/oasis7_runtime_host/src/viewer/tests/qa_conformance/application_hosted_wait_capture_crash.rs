@@ -1,6 +1,6 @@
 //! Real capture atomic-rename failure followed by whole-process death and recreation.
 use super::*;
-use oasis7_runtime_host::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 const STORE: &str = "hosted-wait-private-lineage.json";

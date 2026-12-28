@@ -12,10 +12,6 @@ required-features = ["node-libp2p"]
 [[example]]
 name = "codec_cost"
 
-[[test]]
-name = "viewer_live_integration"
-required-features = ["viewer_live_integration", "test_tier_full"]
-
 [dependencies]
 url = { version = "2", optional = true }
 oasis7_world_state = { path = "../oasis7_world_state" }
@@ -81,7 +77,6 @@ ci_formal_host_indexmap = { package = "indexmap", version = "2", optional = true
 getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [features]
-viewer_live_integration = []
 default = ["wasmtime", "node-libp2p"]
 node-libp2p = ["dep:oasis7_executable_image", "oasis7_node/libp2p", "dep:oasis7_net"]
 # Preserve the historical umbrella's effective feature closure through its
@@ -90,8 +85,8 @@ node-libp2p = ["dep:oasis7_executable_image", "oasis7_node/libp2p", "dep:oasis7_
 wasmtime = ["oasis7_world_service/wasmtime"]
 # Also turn on the native L4 Host's original required/full test tiers.
 # Unlike the old umbrella, these are explicit and must not be lost on cutover.
-test_tier_required = ["oasis7_runtime_host/test_tier_required", "oasis7_simulator/test_tier_required"]
-test_tier_full = ["test_tier_required", "oasis7_runtime_host/test_tier_full", "oasis7_simulator/test_tier_full", "oasis7_world_service/test_tier_full"]
+test_tier_required = ["oasis7_simulator/test_tier_required"]
+test_tier_full = ["test_tier_required", "oasis7_simulator/test_tier_full", "oasis7_world_service/test_tier_full"]
 ci_formal_required_features = [
     "dep:ci_formal_host_bitflags",
     "dep:ci_formal_host_indexmap",
@@ -122,7 +117,6 @@ oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = f
 oasis7_game_client = { path = "../oasis7_game_client" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }
-oasis7_runtime_host = { path = "../oasis7_runtime_host", features = ["test_tier_required"] }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }
 tungstenite = "0.30.0"
