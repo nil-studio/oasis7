@@ -56,8 +56,14 @@ impl StarterRows<'_> {
             Action::UpdateMainTokenPolicy { next, .. } => {
                 text = next.symbol.len();
                 let count = plus(
-                    base.main_token_scheduled_policy_updates.len(),
-                    updates.policies.len(),
+                    plus(
+                        base.main_token_scheduled_policy_updates.len(),
+                        updates.policies.len(),
+                    )?,
+                    plus(
+                        base.main_token_epoch_issuance_records.len(),
+                        updates.issuance.len(),
+                    )?,
                 )? as u64;
                 ctx.charge_work(
                     count.saturating_mul(2).saturating_add(4 * 64 * 12),

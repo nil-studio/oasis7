@@ -360,3 +360,80 @@ fn fund_treasury_debits_liquid_and_circulating_and_keeps_hot_paged_parity() {
         );
     });
 }
+
+#[test]
+fn delayed_supply_cap_projection_and_overcap_activation_keep_hot_paged_parity() {
+    let mut source = World::new();
+    source.set_main_token_config(MainTokenConfig {
+        initial_supply: 1_000,
+        inflation_policy: oasis7_agent_api::world_action::MainTokenInflationPolicy {
+            base_rate_bps: 300,
+            min_rate_bps: 300,
+            max_rate_bps: 300,
+            target_stake_ratio_bps: 6_000,
+            stake_feedback_gain_bps: 0,
+            epochs_per_year: 10,
+        },
+        ..Default::default()
+    });
+    super::industry_fifo::approve(&mut source);
+    source.submit_action(Action::InitializeMainTokenGenesis {
+        allocations: vec![MainTokenGenesisAllocationPlan {
+            bucket_id: "eco".into(),
+            recipient: "treasury:ecosystem_pool".into(),
+            ratio_bps: 10_000,
+            cliff_epochs: 0,
+            linear_unlock_epochs: 0,
+            start_epoch: 0,
+        }],
+    });
+    source.step().unwrap();
+    // Schedule max_supply = Some(1_000) at epoch 0 while circulating_supply == 0, then expand
+    // circulating_supply in the same tick after scheduling so epoch 1 issues +3 (total 1_003).
+    let mut cap_cfg = source.state.main_token_config.clone();
+    cap_cfg.max_supply = Some(1_000);
+    source.submit_action(Action::UpdateMainTokenPolicy {
+        proposal_id: 17,
+        next: cap_cfg.clone(),
+    });
+    let last = source.submit_action(Action::DistributeMainTokenTreasury {
+        proposal_id: 17,
+        distribution_id: "expand".into(),
+        bucket_id: crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(),
+        distributions: vec![crate::MainTokenTreasuryDistribution {
+            account_id: "alice".into(),
+            amount: 1_000,
+        }],
+    });
+    compare(source, last, |prefix, _| {
+        let epoch_ticks = prefix.governance_execution_policy.epoch_length_ticks.max(1);
+        let mut epoch1 = prefix.clone();
+        epoch1.state.time = epoch_ticks - 1;
+        // Now circulating_supply == 1_000, so another cap=1_000 at epoch 1 rejects, while epoch 1
+        // issues +3 (pushing total_supply to 1_003 > scheduled epoch-2 cap of 1_000).
+        let reject_last = epoch1.submit_action(Action::UpdateMainTokenPolicy {
+            proposal_id: 17,
+            next: cap_cfg,
+        });
+        compare(epoch1, reject_last, |after_e1, events_e1| {
+            assert_eq!(after_e1.state.main_token_supply.total_supply, 1_003);
+            assert!(events_e1.iter().any(|e| matches!(
+                e.body,
+                WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+            )));
+            let mut epoch2 = after_e1.clone();
+            epoch2.state.time = epoch_ticks * 2 - 1;
+            let tick_e2 = epoch2.submit_action(send("alice", "bob", 1, 1));
+            compare(epoch2, tick_e2, |after_e2, _| {
+                assert_eq!(after_e2.state.main_token_supply.total_supply, 1_003);
+                assert!(
+                    !after_e2
+                        .state
+                        .main_token_epoch_issuance_records
+                        .contains_key(&2)
+                );
+                assert_eq!(after_e2.state.main_token_balances["bob"].liquid_balance, 1);
+            });
+        });
+    });
+}

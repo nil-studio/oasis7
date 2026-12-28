@@ -8,6 +8,53 @@ fn into_u128<T: Into<u128>>(v: T) -> u128 {
 }
 
 impl MonetaryEvaluator<'_> {
+    fn projected_total_supply_before_epoch(&self, effective_epoch: u64) -> Result<u128, String> {
+        let mut projected_total = self.read.supply.total_supply;
+        if !self.read.has_genesis() {
+            return Ok(projected_total);
+        }
+        let circulating = self.read.supply.circulating_supply;
+        for epoch in self.read.now.max(1)..effective_epoch {
+            if self.read.issued(epoch) {
+                continue;
+            }
+            let cfg = self.resolve_main_token_effective_config_for_epoch(epoch);
+            let epochs_per_year = cfg.inflation_policy.epochs_per_year;
+            if epochs_per_year == 0 {
+                return Err("inflation_policy.epochs_per_year must be > 0".to_string());
+            }
+            let ratio =
+                super::main_token_endogenous::default_endogenous_stake_ratio_bps(&self.read, epoch);
+            let rate_bps = self.resolve_main_token_effective_rate_bps(cfg, ratio)?;
+            let numerator = circulating
+                .checked_mul(u128::from(rate_bps))
+                .ok_or_else(|| {
+                    format!(
+                        "main token issuance overflow: circulating={} rate_bps={}",
+                        circulating, rate_bps
+                    )
+                })?;
+            let denominator =
+                u128::from(epochs_per_year).saturating_mul(u128::from(MAIN_TOKEN_BPS_DENOMINATOR));
+            let mut issued = numerator / denominator;
+            if let Some(cap) = cfg.max_supply {
+                let cap = into_u128(cap);
+                issued = if projected_total >= cap {
+                    0
+                } else {
+                    issued.min(cap - projected_total)
+                };
+            }
+            projected_total = projected_total.checked_add(issued).ok_or_else(|| {
+                format!(
+                    "main token total_supply overflow: current={} issued={issued}",
+                    projected_total
+                )
+            })?;
+        }
+        Ok(projected_total)
+    }
+
     pub(super) fn evaluate_update_main_token_policy_action(
         &mut self,
         action_id: ActionId,
@@ -64,24 +111,50 @@ impl MonetaryEvaluator<'_> {
                 },
             };
         }
-        if let Some(max_supply) = next.max_supply
-            && into_u128(max_supply) < self.read.supply.total_supply
-        {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: max_supply cannot be below total_supply (max={} total={})",
-                        max_supply, self.read.supply.total_supply
-                    )],
-                },
-            };
-        }
 
         let effective_epoch = self
             .read
             .now
             .saturating_add(MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS);
+        if let Some(max_supply) = next.max_supply {
+            let max_supply_u128 = into_u128(max_supply);
+            if max_supply_u128 < self.read.supply.total_supply {
+                return DomainEvent::ActionRejected {
+                    action_id,
+                    reason: RejectReason::RuleDenied {
+                        notes: vec![format!(
+                            "update main token policy rejected: max_supply cannot be below total_supply (max={} total={})",
+                            max_supply, self.read.supply.total_supply
+                        )],
+                    },
+                };
+            }
+            let projected_total = match self.projected_total_supply_before_epoch(effective_epoch) {
+                Ok(total) => total,
+                Err(reason) => {
+                    return DomainEvent::ActionRejected {
+                        action_id,
+                        reason: RejectReason::RuleDenied {
+                            notes: vec![format!("update main token policy rejected: {reason}")],
+                        },
+                    };
+                }
+            };
+            if max_supply_u128 < projected_total {
+                return DomainEvent::ActionRejected {
+                    action_id,
+                    reason: RejectReason::RuleDenied {
+                        notes: vec![format!(
+                            "update main token policy rejected: max_supply cannot be below projected total_supply before effective_epoch (max={} current_total={} projected_total={} effective_epoch={})",
+                            max_supply,
+                            self.read.supply.total_supply,
+                            projected_total,
+                            effective_epoch
+                        )],
+                    },
+                };
+            }
+        }
         if self.read.scheduled(effective_epoch) {
             return DomainEvent::ActionRejected {
                 action_id,

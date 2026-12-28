@@ -50,6 +50,11 @@ pub(crate) fn evaluate_endogenous_epoch_issuance(
         delta: None,
     };
     let effective_config = evaluator.resolve_main_token_effective_config_for_epoch(epoch_index);
+    if let Some(max_supply) = effective_config.max_supply
+        && evaluator.read.supply.total_supply > super::into_u128(max_supply)
+    {
+        return Ok(None);
+    }
     let inflation_rate_bps = evaluator
         .resolve_main_token_effective_rate_bps(effective_config, actual_stake_ratio_bps)?;
     let issued_amount =
