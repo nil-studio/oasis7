@@ -807,8 +807,11 @@ export function PixelWorldHost(props) {
     onNavigationResult(event) {
       spatial.navigationResult(event);
       if (pendingResetOverviewGeneration > 0 && pendingResetOverviewGeneration === resetCameraGeneration && !userAdjustedCamera) {
+        const expectedGen = pendingResetOverviewGeneration;
         pendingResetOverviewGeneration = 0;
-        if (event?.status !== "applied") adapter().fitWorldBounds();
+        if (event?.status !== "applied") {
+          queueMicrotask(() => { if (expectedGen === resetCameraGeneration && !userAdjustedCamera) adapter().fitWorldBounds(); });
+        }
       }
     },
     onFirstFramePresented: (event) => runtimeController.onFirstFramePresented(event),
@@ -907,7 +910,7 @@ export function PixelWorldHost(props) {
       }, { passive: true });
       canvas.addEventListener("pointerup", clearOrigin, { passive: true });
       canvas.addEventListener("pointercancel", clearOrigin, { passive: true });
-      canvas.addEventListener("dblclick", () => { if (hoverSelection() || selectedEntity()) { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); } }, { passive: true });
+      canvas.addEventListener("dblclick", () => { if (hoverSelection() && hoverSelection().kind !== "hotspot") { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); } }, { passive: true });
     }
     runtimeController.onCanvasMount(canvas);
   }

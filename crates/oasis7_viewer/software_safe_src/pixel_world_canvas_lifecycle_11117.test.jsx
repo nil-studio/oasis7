@@ -1056,6 +1056,8 @@ describe("pixel world canvas identity, first-frame readiness gate, and recovery 
       });
       const navId = runtimeMock.deriveRenderState.mock.lastCall[0].navigation.request_id;
       runtimeMock.onEvent?.({ type: "navigation_result", request_id: navId, status: "target_missing" });
+      // Must defer fitWorldBounds() until after the WASM callback returns (non-reentrant).
+      expect(runtimeMock.fitWorldCalls).toBe(fitCallsBefore);
       await waitFor(() => {
         expect(runtimeMock.fitWorldCalls).toBe(fitCallsBefore + 1);
       });

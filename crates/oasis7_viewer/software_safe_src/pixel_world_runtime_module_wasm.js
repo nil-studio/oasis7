@@ -324,7 +324,6 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
   let removeCanvasListeners = () => {};
   let dragState = null;
   let suppressNextClick = false;
-  let hasHoverSignal = false;
   let lastHoveredEntity = null;
   let lastClickSelectedEntity = null;
   let lastAmbientTickMs = Number.NEGATIVE_INFINITY;
@@ -339,7 +338,6 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
   const runtime = new activeModule.PixelWorldBridge(
     (event) => {
       if (event?.type === "hover_entity") {
-        hasHoverSignal = true;
         lastHoveredEntity = event.selection && event.selection.kind !== "hotspot" ? event.selection : null;
         if (mountedCanvas) mountedCanvas.style.cursor = event.selection ? "pointer" : "grab";
       }
@@ -613,8 +611,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     const onDblClick = (event) => {
       const point = toCanvasPoint(canvas, event);
       if (!point || suppressNextClick) return;
-      if (hasHoverSignal && !lastHoveredEntity && !lastClickSelectedEntity) return;
-      const target = lastHoveredEntity || lastClickSelectedEntity || lastRenderState?.selection;
+      const target = lastHoveredEntity || lastClickSelectedEntity;
       if (!target?.kind || !target?.id || target.kind === "hotspot") return;
       if (applyZoomInspectSelection(target)) {
         event.preventDefault();
@@ -667,7 +664,6 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       pendingResetRequestId = null;
       pendingPostResetState = null;
       lastCamera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
-      hasHoverSignal = false;
       lastHoveredEntity = null;
       lastClickSelectedEntity = null;
       firstFrameConfirmed = false;

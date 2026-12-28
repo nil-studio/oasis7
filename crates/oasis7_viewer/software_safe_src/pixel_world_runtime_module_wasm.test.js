@@ -1034,6 +1034,10 @@ describe("pixel world wasm runtime bridge", () => {
       locations: [],
     });
 
+    // Double-clicking blank canvas right after mount (before any hover_entity event) must NOT focus existing selection.
+    canvas.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: 700, clientY: 400 }));
+    expect(instance.focus_selection).not.toHaveBeenCalled();
+
     // Hovering an entity and double-clicking zooms to 2.0x, then 2.8x.
     instance.onEvent?.({ type: "hover_entity", selection: { kind: "agent", id: "agent-0" } });
     canvas.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: 120, clientY: 140 }));
