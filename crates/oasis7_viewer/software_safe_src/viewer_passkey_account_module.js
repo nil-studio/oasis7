@@ -706,16 +706,13 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   }
   async function refresh(notifyAuthenticated = false) {
     const revision = ++generation;
-    let capsSettled = false;
     // Capability failures cannot hide an otherwise valid session.
-    const capabilityResult = client.capabilities().then(value => { capsSettled = true; return { value }; }, error => { capsSettled = true; return { error }; });
+    const capabilityResult = client.capabilities().then(value => ({ value }), error => ({ error }));
     let nextAccount;
-    let capsSettledBeforeSessionReject = false;
     try { const session = await client.session(); nextAccount = session.account || null;
       if (!disposed && revision === generation) { authentication = session.authentication || null; custody.update(nextAccount, authentication, capabilities.custody_management); } }
     catch (error) {
       if (!isInvalidAccountSession(error)) throw error;
-      capsSettledBeforeSessionReject = capsSettled;
       nextAccount = null;
       const anonymous = !account && (awaitingLogin || (!notifyAuthenticated && revision === 1)) &&
         error.code === "session_expired" && error.status === 401 && error.endpoint === "/session";
@@ -740,7 +737,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     if (result.value) {
       capabilities = result.value;
       let confirmedUnauthenticated = !account;
-      if (!account && !capsSettledBeforeSessionReject && capabilities.local_identity?.session_cookie_present === true) {
+      if (!account && capabilities.local_identity?.session_cookie_present === true) {
         try {
           const rechecked = await client.session();
           if (disposed || revision !== generation) return;

@@ -348,5 +348,26 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     expect(browserJar.validSessions.has("tab-b-live-sid")).toBe(true);
     expect(root.textContent).toContain("竞态保护玩家 B");
     surface.dispose();
+    // Out-of-order refresh race: initial /session observes stale cookie and settles AFTER /capabilities observes Tab B's login.
+    let releaseDelayedStaleSession;
+    const delayedStale = new Promise((done) => { releaseDelayedStaleSession = done; });
+    let sessionCallCount = 0;
+    const root2 = document.createElement("section");
+    const outOfOrderFetch = vi.fn(async (url) => {
+      if (url.endsWith("/capabilities")) return capsReply("csrf-for-tab-b-live-sid", true);
+      if (url.endsWith("/session")) {
+        sessionCallCount += 1;
+        if (sessionCallCount === 1) { await delayedStale; return expiredSessionReply(); }
+        return authedSessionReply({ account_id: "acct-b-race", display_name: "乱序刷新保护玩家 B" });
+      }
+      if (url.includes("/credentials") || url.includes("/sessions")) return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
+      throw new Error(`unexpected ${url}`);
+    });
+    const surface2 = mountPasskeyAccount(root2, { client: createPasskeyAccountClient({ fetch: outOfOrderFetch }) });
+    await Promise.resolve();
+    releaseDelayedStaleSession();
+    await vi.waitFor(() => expect(root2.textContent).toContain("乱序刷新保护玩家 B"));
+    expect(buttonByText(root2, "清理失效会话")).toBeUndefined();
+    surface2.dispose();
   });
 });
