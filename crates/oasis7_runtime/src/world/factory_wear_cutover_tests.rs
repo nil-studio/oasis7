@@ -146,6 +146,88 @@ fn build_cutover_base_world() -> World {
 }
 
 #[test]
+fn ordinary_rule_group_checks_stage_before_freezing_an_empty_source() {
+    use std::cell::RefCell;
+
+    use crate::world::{
+        ActiveRuleBinding,
+        rule_plan_stage_dispatch::{
+            OrdinaryRuleGroupTarget, PreparedRuleStagePlan, RuleStageId, StageLogicalLedger,
+            execute_ordinary_rule_plan_group,
+        },
+        rules::factory_wear_rule_adapter::FactoryWearDomainAdapter,
+    };
+
+    with_installed_worker(|memory, _| {
+        let dir = temp_distfs_dir("ordinary_stage_admission");
+        hydrate_rule_factory_wear_v0_1_0_to_distfs(&dir).unwrap();
+        let fx = GovernedFactoryWearFixture::build_from_distfs(&World::new(), &dir, 8, 4, 1);
+        let ActiveRuleBinding::GovernedPlan(plan) = fx.mint_binding_at(memory, 1, 1) else {
+            panic!("expected governed activation");
+        };
+        let prepared = PreparedRuleStagePlan::new(&plan).unwrap();
+        let mut ledger = StageLogicalLedger::new(plan.host_usage());
+        let mut sandbox = CountingSandbox::new();
+        let world = fx.world_at(1);
+        let adapter = RefCell::new(FactoryWearDomainAdapter::new(world, world.state.time));
+        let wrong = OrdinaryRuleGroupTarget {
+            stage: RuleStageId::PostFifoTransit,
+            group_index: 0,
+            read_point_cardinality: 0,
+        };
+
+        // Manifest mismatches still take precedence over target errors.
+        for other in [fx.world_at(0), fx.world_at(2)] {
+            assert!(matches!(
+                execute_ordinary_rule_plan_group(
+                    other, &prepared, wrong, &adapter, &mut ledger, &mut sandbox,
+                    |_| panic!("unexpected event count"),
+                ),
+                Err(WorldError::DistributedValidationFailed { reason })
+                    if reason == "governed RulePlan manifest hash mismatch"
+            ));
+        }
+        assert!(matches!(
+            execute_ordinary_rule_plan_group(
+                world,
+                &prepared,
+                wrong,
+                &adapter,
+                &mut ledger,
+                &mut sandbox,
+                |_| panic!("unexpected event count"),
+            ),
+            Err(WorldError::GovernancePolicyInvalid { .. })
+        ));
+        // Rejections leave the entire logical budget and single-use source available.
+        assert_eq!(ledger, StageLogicalLedger::new(plan.host_usage()));
+        let receipt = execute_ordinary_rule_plan_group(
+            world,
+            &prepared,
+            OrdinaryRuleGroupTarget {
+                stage: RuleStageId::PreFifo,
+                ..wrong
+            },
+            &adapter,
+            &mut ledger,
+            &mut sandbox,
+            |a| Ok(a.staged_event_bodies().len() as u64),
+        )
+        .unwrap();
+        assert_eq!((receipt.calls_made, receipt.emitted_events), (0, 0));
+        assert_eq!(sandbox.rule_plan_calls, 0);
+        assert!(
+            adapter
+                .into_inner()
+                .into_staged()
+                .unwrap()
+                .frozen_rows()
+                .is_empty()
+        );
+    });
+}
+
+#[test]
 fn governed_cutover_executes_world_and_paged_tick_and_rolls_back_to_v0_while_failing_closed() {
     with_installed_worker(|memory, worker_file| {
         let distfs_dir = temp_distfs_dir("cutover_active_path");

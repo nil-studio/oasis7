@@ -194,6 +194,22 @@ impl ResolvedRuleStagePlan {
             RuleStageId::PostFifoTransit => self.post_fifo_transit,
         }
     }
+
+    fn require_target(self, target: OrdinaryRuleGroupTarget) -> Result<(), WorldError> {
+        match self.authority_for(target.stage) {
+            StageRuleAuthority::GovernedGroup { group_index, .. }
+                if group_index == target.group_index =>
+            {
+                Ok(())
+            }
+            _ => Err(WorldError::GovernancePolicyInvalid {
+                reason: format!(
+                    "governed RulePlan group {} is not authoritative for {:?}",
+                    target.group_index, target.stage
+                ),
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -381,6 +397,34 @@ fn manifest_matches_expected_hash(
     })
 }
 
+/// Keep the resolved stages tied to the exact activation token. An isolated
+/// candidate can reuse this across groups without installing it on a live World.
+/// Each read point still authenticates its manifest and live node before use.
+pub(crate) struct PreparedRuleStagePlan<'a> {
+    plan: &'a VerifiedActiveRulePlan,
+    stages: ResolvedRuleStagePlan,
+}
+
+impl<'a> PreparedRuleStagePlan<'a> {
+    pub(crate) fn new(plan: &'a VerifiedActiveRulePlan) -> Result<Self, WorldError> {
+        let policy = RuleStagePolicy::for_execution_spec(plan.spec()).map_err(|err| {
+            WorldError::GovernancePolicyInvalid {
+                reason: format!("governed RulePlan execution phase rejected: {err:?}"),
+            }
+        })?;
+        let stages = resolve_rule_stage_plan(plan.plan(), policy).map_err(|err| {
+            WorldError::GovernancePolicyInvalid {
+                reason: format!("governed RulePlan stage resolution rejected: {err:?}"),
+            }
+        })?;
+        Ok(Self { plan, stages })
+    }
+
+    pub(crate) fn stages(&self) -> ResolvedRuleStagePlan {
+        self.stages
+    }
+}
+
 /// Resolve the per-stage authority map from a world's active manifest and optional
 /// verified `ActiveRuleBinding`, failing closed on any carrier/binding mismatch.
 pub(crate) fn resolve_binding_stage_authority(
@@ -418,16 +462,7 @@ pub(crate) fn resolve_binding_stage_authority(
                         .to_owned(),
                 });
             }
-            let policy = RuleStagePolicy::for_execution_spec(plan.spec()).map_err(|err| {
-                WorldError::GovernancePolicyInvalid {
-                    reason: format!("governed RulePlan execution phase rejected: {err:?}"),
-                }
-            })?;
-            resolve_rule_stage_plan(plan.plan(), policy).map_err(|err| {
-                WorldError::GovernancePolicyInvalid {
-                    reason: format!("governed RulePlan stage resolution rejected: {err:?}"),
-                }
-            })
+            Ok(PreparedRuleStagePlan::new(plan)?.stages())
         }
         _ => Err(WorldError::GovernancePolicyInvalid {
             reason: "ActiveRuleBinding carrier presence mismatch (fail-closed)".to_owned(),
@@ -465,6 +500,7 @@ impl<C: FnMut() -> bool> CanonicalCborAllocator for StageCborAllocator<'_, '_, C
     }
 }
 
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(crate) struct StageLogicalLedger {
     inner: LogicalBudgetArithmetic,
 }
@@ -678,7 +714,7 @@ pub(crate) fn derive_ordinary_stage_binding(
 /// `original_events` accounting.
 pub(crate) fn execute_ordinary_rule_plan_group<A, F>(
     world: &World,
-    plan: &VerifiedActiveRulePlan,
+    prepared: &PreparedRuleStagePlan<'_>,
     target: OrdinaryRuleGroupTarget,
     adapter: &RefCell<A>,
     ledger: &mut StageLogicalLedger,
@@ -692,6 +728,7 @@ where
     let reject = |reason: &str| WorldError::DistributedValidationFailed {
         reason: reason.to_owned(),
     };
+    let plan = prepared.plan;
     let group_index = target.group_index;
     let stage = target.stage;
     let group = plan
@@ -738,6 +775,7 @@ where
     {
         return Err(reject("governed RulePlan manifest hash mismatch"));
     }
+    prepared.stages.require_target(target)?;
 
     let resolved = world
         .verify_live_rule_node_candidate(
