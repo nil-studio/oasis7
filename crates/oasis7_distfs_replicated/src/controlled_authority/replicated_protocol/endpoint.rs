@@ -124,7 +124,7 @@ impl FileEndpoint {
         let lock = storage::lock(&path)?;
         let genesis = trust.genesis_anchor()?;
         let open_minimum = if fencing.is_some() { &genesis } else { minimum };
-        let mut archive = if archive::Store::exists(&path) {
+        let mut archive = if archive::Store::exists(&path)? {
             archive::Store::open(&path, &trust, role, open_minimum)?
         } else {
             let mut archive = archive::Store::empty(&path, trust.clone(), role)?;

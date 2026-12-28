@@ -133,15 +133,22 @@ pub const DEFAULT_CLOUD_DEPTH_CM: i64 = DEFAULT_CLOUD_DEPTH_KM * 100_000;
 pub const DEFAULT_CLOUD_HEIGHT_CM: i64 = DEFAULT_CLOUD_HEIGHT_KM * 100_000;
 
 pub(crate) fn space_distance_m(a: GeoPos, b: GeoPos) -> f64 {
-    let dx_m = (a.x_cm - b.x_cm) as f64 / 100.0;
-    let dy_m = (a.y_cm - b.y_cm) as f64 / 100.0;
-    let dz_m = (a.z_cm - b.z_cm) as f64 / 100.0;
+    let dx_m = (a.x_cm as i128 - b.x_cm as i128) as f64 / 100.0;
+    let dy_m = (a.y_cm as i128 - b.y_cm as i128) as f64 / 100.0;
+    let dz_m = (a.z_cm as i128 - b.z_cm as i128) as f64 / 100.0;
     ((dx_m * dx_m) + (dy_m * dy_m) + (dz_m * dz_m)).sqrt()
 }
 
 pub fn space_distance_cm(a: GeoPos, b: GeoPos) -> i64 {
-    let distance_m = space_distance_m(a, b);
-    (distance_m * 100.0).round().max(0.0) as i64
+    const MAX_EXCLUSIVE_CM: f64 = -(i64::MIN as f64);
+    let distance_cm = (space_distance_m(a, b) * 100.0).round();
+    if !distance_cm.is_finite() || distance_cm >= MAX_EXCLUSIVE_CM {
+        i64::MAX
+    } else if distance_cm <= 0.0 {
+        0
+    } else {
+        distance_cm as i64
+    }
 }
 
 #[cfg(test)]
@@ -171,5 +178,24 @@ mod coordinate_tests {
             .expect_err("non-integral coordinates should fail");
 
         assert!(err.to_string().contains("integer centimeter value"));
+    }
+
+    #[test]
+    fn space_distance_cm_handles_extreme_coordinate_spans_without_overflow() {
+        assert_eq!(
+            space_distance_cm(GeoPos::new(300, 400, 0), GeoPos::new(0, 0, 0)),
+            500
+        );
+        assert_eq!(
+            space_distance_cm(GeoPos::new(i64::MAX, 0, 0), GeoPos::new(-1, 0, 0)),
+            i64::MAX
+        );
+        assert_eq!(
+            space_distance_cm(
+                GeoPos::new(i64::MAX, i64::MAX, i64::MAX),
+                GeoPos::new(i64::MIN, i64::MIN, i64::MIN),
+            ),
+            i64::MAX
+        );
     }
 }

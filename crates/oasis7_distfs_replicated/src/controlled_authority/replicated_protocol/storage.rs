@@ -68,7 +68,11 @@ pub(super) fn lock(path: &Path) -> Result<WriterLock, ProtocolError> {
             )?;
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            if !fs::metadata(path).map_err(io)?.is_dir() {
+            let meta = fs::symlink_metadata(path).map_err(io)?;
+            if meta.file_type().is_symlink() {
+                return Err(invalid("symlink in endpoint storage"));
+            }
+            if !meta.is_dir() {
                 return Err(invalid("endpoint is not directory"));
             }
         }
@@ -166,7 +170,13 @@ pub(super) fn private_dir(path: &Path) -> Result<(), ProtocolError> {
     builder.mode(0o700);
     match builder.create(path) {
         Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let meta = fs::symlink_metadata(path).map_err(io)?;
+            if meta.file_type().is_symlink() {
+                return Err(invalid("symlink in endpoint storage"));
+            }
+            if meta.is_dir() { Ok(()) } else { Err(io(e)) }
+        }
         Err(e) => Err(io(e)),
     }
 }
@@ -193,5 +203,24 @@ mod tests {
         });
         fs::remove_dir_all(&root).unwrap();
         result.unwrap();
+    }
+
+    #[test]
+    fn private_dir_rejects_symlink_to_existing_directory() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!(
+            "o7-storage-private-dir-symlink-{}-{}",
+            std::process::id(),
+            TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        let real_dir = root.join("real");
+        let link_dir = root.join("link");
+        fs::create_dir_all(&real_dir).unwrap();
+        symlink(&real_dir, &link_dir).unwrap();
+        assert!(matches!(
+            private_dir(&link_dir),
+            Err(ProtocolError::Invalid(_))
+        ));
+        fs::remove_dir_all(&root).unwrap();
     }
 }

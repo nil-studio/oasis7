@@ -307,7 +307,7 @@ impl AdminStore {
             let target = self.root.join(rel);
             let parent = target.parent().ok_or(SignerError::RecoveryRequired)?;
             ensure_parents(self, parent)?;
-            if target.exists() {
+            if restore_file_exists(&target)? {
                 if read_regular(&target, MAX_MEMBER_BYTES)?.as_slice() != bytes.as_slice() {
                     return Err(SignerError::RecoveryRequired);
                 }
@@ -657,13 +657,37 @@ fn restore_baseline(
     }
     Ok(())
 }
+fn restore_file_exists(path: &Path) -> Result<bool, SignerError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Err(SignerError::RecoveryRequired);
+            }
+            Ok(true)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(SignerError::PersistenceFailed(error)),
+    }
+}
+fn restore_dir_exists(path: &Path) -> Result<bool, SignerError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(SignerError::RecoveryRequired);
+            }
+            Ok(true)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(SignerError::PersistenceFailed(error)),
+    }
+}
 fn ensure_parents(a: &AdminStore, parent: &Path) -> Result<(), SignerError> {
     if parent == a.root {
         return Ok(());
     }
     let outer = parent.parent().ok_or(SignerError::RecoveryRequired)?;
     ensure_parents(a, outer)?;
-    if !parent.exists() {
+    if !restore_dir_exists(parent)? {
         create_private_dir(parent)?;
         let control = parent.starts_with(a.root.join("control"));
         set_path_owner_mode(
@@ -755,5 +779,55 @@ mod tests {
             "A".repeat(MAX_MEMBER_BYTES.div_ceil(3) * 4 + 4),
         );
         assert!(validate_snapshot(&a, &s).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_presence_helpers_reject_symlinks_and_type_mismatches() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!(
+            "o7-signer-restore-symlink-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let real_dir = root.join("real-dir");
+        let real_file = root.join("real-file");
+        let dir_link = root.join("dir-link");
+        let file_link = root.join("file-link");
+        let dangling_link = root.join("dangling-link");
+        fs::create_dir_all(&real_dir).unwrap();
+        fs::write(&real_file, b"ok").unwrap();
+        symlink(&real_dir, &dir_link).unwrap();
+        symlink(&real_file, &file_link).unwrap();
+        symlink(root.join("missing"), &dangling_link).unwrap();
+
+        assert!(restore_dir_exists(&real_dir).unwrap());
+        assert!(restore_file_exists(&real_file).unwrap());
+        assert!(!restore_dir_exists(&root.join("absent")).unwrap());
+        assert!(!restore_file_exists(&root.join("absent")).unwrap());
+        assert!(matches!(
+            restore_dir_exists(&dir_link),
+            Err(SignerError::RecoveryRequired)
+        ));
+        assert!(matches!(
+            restore_file_exists(&file_link),
+            Err(SignerError::RecoveryRequired)
+        ));
+        assert!(matches!(
+            restore_file_exists(&dangling_link),
+            Err(SignerError::RecoveryRequired)
+        ));
+        assert!(matches!(
+            restore_dir_exists(&real_file),
+            Err(SignerError::RecoveryRequired)
+        ));
+        assert!(matches!(
+            restore_file_exists(&real_dir),
+            Err(SignerError::RecoveryRequired)
+        ));
+        fs::remove_dir_all(&root).unwrap();
     }
 }

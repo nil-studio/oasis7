@@ -291,12 +291,25 @@ pub fn job_request_matches_input(input: &JobInput, request: &JobRequest) -> bool
 }
 
 pub fn cleanup_incomplete_job_binding(work_dir: &Path) -> Result<(), SignerError> {
-    let request_path = work_dir.join("request.json");
-    let payload_binding_path = work_dir.join("request.payload.sha256");
-    if request_path.exists() != payload_binding_path.exists() {
+    let request_present = regular_binding_entry_present(&work_dir.join("request.json"))?;
+    let payload_present = regular_binding_entry_present(&work_dir.join("request.payload.sha256"))?;
+    if request_present != payload_present {
         return Err(SignerError::RecoveryRequired);
     }
     Ok(())
+}
+
+fn regular_binding_entry_present(path: &Path) -> Result<bool, SignerError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Err(SignerError::RecoveryRequired);
+            }
+            Ok(true)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(SignerError::PersistenceFailed(error)),
+    }
 }
 
 pub fn request_json_path(work_dir: &Path) -> PathBuf {
@@ -332,4 +345,45 @@ fn validate_caller_metadata(metadata: &fs::Metadata, caller_uid: u32) -> Result<
     #[cfg(not(unix))]
     return Err(SignerError::UnsupportedPlatformOrFs);
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod symlink_tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn cleanup_incomplete_job_binding_rejects_dangling_and_live_symlinks() {
+        let dir = std::env::temp_dir().join(format!(
+            "o7-signer-job-binding-symlink-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        assert!(cleanup_incomplete_job_binding(&dir).is_ok());
+
+        let req = dir.join("request.json");
+        let bind = dir.join("request.payload.sha256");
+        symlink(dir.join("dangling"), &req).unwrap();
+        assert!(matches!(
+            cleanup_incomplete_job_binding(&dir),
+            Err(SignerError::RecoveryRequired)
+        ));
+
+        symlink(dir.join("dangling-2"), &bind).unwrap();
+        assert!(matches!(
+            cleanup_incomplete_job_binding(&dir),
+            Err(SignerError::RecoveryRequired)
+        ));
+
+        fs::remove_file(&req).unwrap();
+        fs::remove_file(&bind).unwrap();
+        fs::write(&req, b"{}").unwrap();
+        fs::write(&bind, b"deadbeef").unwrap();
+        assert!(cleanup_incomplete_job_binding(&dir).is_ok());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
