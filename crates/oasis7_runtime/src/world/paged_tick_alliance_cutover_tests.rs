@@ -2,7 +2,6 @@
 //! (`DES-WR-SC32-V1` §10.1; `< 300` LOC so it executes in `pr-fast` CI).
 
 use super::super::build_factory::tests::with_frame;
-use super::*;
 use crate::world::gameplay_alliance_admission::SC32_ALLIANCE_PILOT_CUTOVER_FORM_FROZEN;
 use crate::{Action, DomainEvent, RejectReason, World, WorldEventBody, agent_cell::AgentCell};
 use oasis7_agent_api::world_action::GeoPos;
