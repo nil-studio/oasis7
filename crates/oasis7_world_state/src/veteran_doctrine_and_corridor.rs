@@ -58,6 +58,8 @@ pub struct CorridorCheckpointLedgerStateV1 {
     pub spec: CorridorCheckpointSpecV1,
     pub delivered_ranges: Vec<(u64, u64)>,
     pub delivered_units: u64,
+    #[serde(default)]
+    pub last_delivery_tick: Option<u64>,
     pub remaining_price_hold_data: u64,
     pub remaining_collateral_hold_data: u64,
     pub tail_closed: bool,
@@ -452,6 +454,7 @@ impl VeteranDoctrineAndCorridorLedgerV1 {
                 spec: cp.clone(),
                 delivered_ranges: Vec::new(),
                 delivered_units: 0,
+                last_delivery_tick: None,
                 remaining_price_hold_data: p_hold,
                 remaining_collateral_hold_data: c_hold,
                 tail_closed: false,
@@ -551,6 +554,12 @@ impl VeteranDoctrineAndCorridorLedgerV1 {
             .checked_sub(rel_coll)
             .ok_or(Phase4Wave2ContractErrorV1::ArithmeticOverflow)?;
         cp.delivered_units += units;
+        cp.last_delivery_tick = Some(
+            cp.last_delivery_tick
+                .map_or(input.delivered_at_tick, |prev| {
+                    prev.max(input.delivered_at_tick)
+                }),
+        );
         cp.delivered_ranges.push((input.unit_start, input.unit_end));
         cp.delivered_ranges.sort_unstable();
         cor.paid_to_provider_total_data += pay_data as u128;
@@ -612,6 +621,10 @@ impl VeteranDoctrineAndCorridorLedgerV1 {
             return Err(Phase4Wave2ContractErrorV1::CheckpointGraceNotExpired);
         }
         let shortfall = cp.spec.quantity_q.saturating_sub(cp.delivered_units);
+        let completed_on_time = shortfall == 0
+            && cp
+                .last_delivery_tick
+                .is_some_and(|last_tick| last_tick <= cp.spec.due_at_tick);
         let refund_price = cp.remaining_price_hold_data;
         let rem_coll = cp.remaining_collateral_hold_data;
         let (rel_prov, comp_recv, disposition) = if shortfall == 0 {
@@ -650,6 +663,7 @@ impl VeteranDoctrineAndCorridorLedgerV1 {
             checkpoint_index: input.checkpoint_index,
             delivered_units: cp.delivered_units,
             shortfall_units: shortfall,
+            completed_on_time,
             paid_to_provider_data: paid_so_far,
             refunded_to_receiver_price_data: refund_price,
             released_to_provider_collateral_data: rel_prov,

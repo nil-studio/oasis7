@@ -321,6 +321,8 @@ pub struct CorridorCheckpointSettlementReceiptV1 {
     pub checkpoint_index: u8,
     pub delivered_units: u64,
     pub shortfall_units: u64,
+    #[serde(default)]
+    pub completed_on_time: bool,
     pub paid_to_provider_data: u64,
     pub refunded_to_receiver_price_data: u64,
     pub released_to_provider_collateral_data: u64,
@@ -589,6 +591,8 @@ pub enum MeritReputationTrackKindV1 {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CorridorReliabilityTrackV1 {
     pub on_time_checkpoint_batches: u32,
+    #[serde(default)]
+    pub grace_cured_checkpoint_batches: u32,
     pub neutral_storm_exempt_closures: u32,
     pub shortfall_default_closures: u32,
     pub receipt_refs: Vec<String>,

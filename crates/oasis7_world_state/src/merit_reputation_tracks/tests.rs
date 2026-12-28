@@ -1,5 +1,10 @@
 use oasis7_agent_api::phase4_veteran_corridor_reputation::{
-    AssetTransferLegSampleV1, CorridorTailDispositionKindV1, Phase4Wave2ContractErrorV1,
+    AssetTransferLegSampleV1,
+    CorridorTailDispositionKindV1::{
+        self, FullFulfilledNoShortfall as Full,
+        NeutralForceMajeureOrReceiverBlockedRefund as Neutral,
+    },
+    Phase4Wave2ContractErrorV1,
 };
 
 use super::*;
@@ -28,6 +33,29 @@ fn leg(
     }
 }
 
+fn cor(
+    id: &str,
+    recv: &str,
+    recv_own: &str,
+    units: u64,
+    on_time: bool,
+    disp: CorridorTailDispositionKindV1,
+    tick: u64,
+) -> CorridorReliabilitySampleV1 {
+    CorridorReliabilitySampleV1 {
+        receipt_id: id.into(),
+        provider_principal_id: "p-a".into(),
+        provider_source_owner_id: "own-p-a".into(),
+        provider_tenure_generation: 1,
+        receiver_principal_id: recv.into(),
+        receiver_source_owner_id: recv_own.into(),
+        work_units_delivered: units,
+        completed_on_time: on_time,
+        disposition: disp,
+        settled_at_tick: tick,
+    }
+}
+
 #[test]
 fn default_world_state_keeps_merit_reputation_disabled() {
     assert!(!world_phase4_wave2_merit_reputation_mode(&WorldState::default()).is_active());
@@ -36,24 +64,14 @@ fn default_world_state_keeps_merit_reputation_disabled() {
 #[test]
 fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc31_and_corridor() {
     let mut ledger = MeritReputationLedgerV1::new_active();
-
-    // 1. Valid large cross-asset trade with p-b: 50 alloy (w=10 => 500) for 500 Data (w=1 => 500).
-    ledger
-        .record_exchange_transfer_leg_v1(leg("t1", "p-a", "p-b", "alloy", 50, 10, 100))
-        .unwrap();
-    ledger
-        .record_exchange_transfer_leg_v1(leg("t2", "p-b", "p-a", "data", 500, 1, 105))
-        .unwrap();
-
-    // 2. One-sided gift + 1 symbolic return leg with p-c -> rejected (min(500, 1) < 100).
-    ledger
-        .record_exchange_transfer_leg_v1(leg("t3", "p-a", "p-c", "alloy", 50, 10, 110))
-        .unwrap();
-    ledger
-        .record_exchange_transfer_leg_v1(leg("t4", "p-c", "p-a", "data", 1, 1, 112))
-        .unwrap();
-
-    // 3. 3-hop closed-loop wash p-a -> p-d -> p-e -> p-a of both alloy & data -> deducted to 0!
+    for l in [
+        leg("t1", "p-a", "p-b", "alloy", 50, 10, 100),
+        leg("t2", "p-b", "p-a", "data", 500, 1, 105),
+        leg("t3", "p-a", "p-c", "alloy", 50, 10, 110),
+        leg("t4", "p-c", "p-a", "data", 1, 1, 112),
+    ] {
+        ledger.record_exchange_transfer_leg_v1(l).unwrap();
+    }
     for (id, f, t) in [
         ("c1", "p-a", "p-d"),
         ("c2", "p-d", "p-e"),
@@ -72,8 +90,6 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
             .record_exchange_transfer_leg_v1(leg(id, f, t, "data", 500, 1, 125))
             .unwrap();
     }
-
-    // 4. Parallel SC-31 charter & clean CorridorTemplateV1 sources qualify independently.
     ledger
         .record_sc31_charter_fulfillment_v1(Sc31CharterMeritSampleV1 {
             receipt_id: "sc31-1".into(),
@@ -87,17 +103,7 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
         })
         .unwrap();
     ledger
-        .record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
-            receipt_id: "cor-1".into(),
-            provider_principal_id: "p-a".into(),
-            provider_source_owner_id: "own-p-a".into(),
-            provider_tenure_generation: 1,
-            receiver_principal_id: "p-f".into(),
-            receiver_source_owner_id: "own-p-f".into(),
-            work_units_delivered: 140,
-            disposition: CorridorTailDispositionKindV1::FullFulfilledNoShortfall,
-            settled_at_tick: 160,
-        })
+        .record_corridor_checkpoint_outcome_v1(cor("cor-1", "p-f", "own-p-f", 140, true, Full, 160))
         .unwrap();
 
     let rep = ledger
@@ -107,8 +113,7 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
     assert_eq!(rep.qualified_sc31_charter_sources, vec!["region-north"]);
     assert_eq!(rep.qualified_corridor_counterparties, vec!["p-f"]);
     assert_eq!(rep.total_qualified_independent_sources, 3);
-    // Shared edge capacity across 2 intermediaries (p-b -> m1 -> p-a and p-b -> m2 -> p-a)
-    // deducts at most the 100 iron transferred on p-a -> p-b, keeping p-a <-> p-b alloy/data trade qualified.
+
     for (id, f, t) in [
         ("sh1", "p-a", "p-b"),
         ("sh2", "p-b", "m1"),
@@ -127,6 +132,7 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
         rep2.qualified_exchange_counterparties
             .contains(&"p-b".to_string())
     );
+
     let mut s1 = leg("syb1", "p-a", "p-s1", "alloy", 50, 10, 180);
     s1.to_source_owner_id = "own-shared-sybil".into();
     let mut s2 = leg("syb2", "p-s1", "p-a", "data", 500, 1, 181);
@@ -147,53 +153,36 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
     );
     assert_eq!(rep3.total_qualified_independent_sources, 4);
     assert_eq!(rep3.acquisition_reputation_units_v1(), 20);
-    // Corridor samples with empty receiver_source_owner_id or sharing own-shared-sybil fail closed.
+
     ledger
-        .record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
-            receipt_id: "cor-no-owner".into(),
-            provider_principal_id: "p-a".into(),
-            provider_source_owner_id: "own-p-a".into(),
-            provider_tenure_generation: 1,
-            receiver_principal_id: "p-g".into(),
-            receiver_source_owner_id: String::new(),
-            work_units_delivered: 200,
-            disposition: CorridorTailDispositionKindV1::FullFulfilledNoShortfall,
-            settled_at_tick: 190,
-        })
+        .record_corridor_checkpoint_outcome_v1(cor("cor-no-owner", "p-g", "", 200, true, Full, 190))
         .unwrap();
     ledger
-        .record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
-            receipt_id: "cor-sybil-owner".into(),
-            provider_principal_id: "p-a".into(),
-            provider_source_owner_id: "own-p-a".into(),
-            provider_tenure_generation: 1,
-            receiver_principal_id: "p-h".into(),
-            receiver_source_owner_id: "own-shared-sybil".into(),
-            work_units_delivered: 200,
-            disposition: CorridorTailDispositionKindV1::FullFulfilledNoShortfall,
-            settled_at_tick: 191,
-        })
+        .record_corridor_checkpoint_outcome_v1(cor(
+            "cor-sybil",
+            "p-h",
+            "own-shared-sybil",
+            200,
+            true,
+            Full,
+            191,
+        ))
         .unwrap();
-    let rep4 = ledger
-        .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
-        .unwrap();
-    assert_eq!(
-        rep4.qualified_corridor_counterparties,
-        vec!["p-f".to_string()]
-    );
-    assert_eq!(rep4.total_qualified_independent_sources, 4);
-    // Completing an exchange with region-north deduplicates across exchange & SC-31 (still 4 sources, not 5).
-    ledger
-        .record_exchange_transfer_leg_v1(leg("rn1", "p-a", "region-north", "alloy", 50, 10, 192))
-        .unwrap();
-    ledger
-        .record_exchange_transfer_leg_v1(leg("rn2", "region-north", "p-a", "data", 500, 1, 193))
-        .unwrap();
+    for l in [
+        leg("rn1", "p-a", "region-north", "alloy", 50, 10, 192),
+        leg("rn2", "region-north", "p-a", "data", 500, 1, 193),
+    ] {
+        ledger.record_exchange_transfer_leg_v1(l).unwrap();
+    }
     let rep5 = ledger
         .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
         .unwrap();
+    assert_eq!(
+        rep5.qualified_corridor_counterparties,
+        vec!["p-f".to_string()]
+    );
     assert_eq!(rep5.total_qualified_independent_sources, 4);
-    // Zero-net 2-hop round trips on intermediary edges (p-b <-> m3 and p-a <-> m3) must not forge a 3-hop cycle deduction.
+
     for (id, f, t) in [
         ("rt1", "p-b", "m3"),
         ("rt2", "m3", "p-b"),
@@ -221,17 +210,20 @@ fn three_orthogonal_tracks_reject_social_declarations_omit_composite_score_and_i
         Err(Phase4Wave2ContractErrorV1::DeclarativeSocialFactRejectedForMerit)
     );
     ledger
-        .record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
-            receipt_id: "cor-r1".into(),
-            provider_principal_id: "p-a".into(),
-            provider_source_owner_id: "own-p-a".into(),
-            provider_tenure_generation: 1,
-            receiver_principal_id: "p-b".into(),
-            receiver_source_owner_id: "own-p-b".into(),
-            work_units_delivered: 120,
-            disposition: CorridorTailDispositionKindV1::NeutralForceMajeureOrReceiverBlockedRefund,
-            settled_at_tick: 200,
-        })
+        .record_corridor_checkpoint_outcome_v1(cor(
+            "cor-r1", "p-b", "own-p-b", 120, false, Neutral, 200,
+        ))
+        .unwrap();
+    ledger
+        .record_corridor_checkpoint_outcome_v1(cor(
+            "cor-grace",
+            "p-b",
+            "own-p-b",
+            120,
+            false,
+            Full,
+            205,
+        ))
         .unwrap();
     ledger
         .record_frontier_pioneer_utility_v1(FrontierSurveyUtilitySampleV1 {
@@ -255,30 +247,35 @@ fn three_orthogonal_tracks_reject_social_declarations_omit_composite_score_and_i
     let g1 = ledger.project_contextual_track_summary_v1("p-a", 300, None);
     let json_g1 = serde_json::to_string(&g1).unwrap();
     assert!(!json_g1.contains("total_score") && !json_g1.contains("global_reputation"));
+    assert_eq!(g1.corridor_reliability.on_time_checkpoint_batches, 0);
+    assert_eq!(g1.corridor_reliability.grace_cured_checkpoint_batches, 1);
     assert_eq!(g1.corridor_reliability.neutral_storm_exempt_closures, 1);
     assert_eq!(g1.frontier_survey_utility.consumed_pioneer_windows, 1);
     assert_eq!(g1.crisis_steward.emergency_beacon_resupplies, 1);
 
-    // Tenure generation rotation prevents inheriting prior personal merit.
     ledger
         .rotate_principal_tenure_generation_v1("p-a", 2)
         .unwrap();
-    // Delayed ingestion of a generation-1 exchange leg after rotating p-a to generation 2 stays isolated from generation 2.
     ledger
         .record_exchange_transfer_leg_v1(leg("late-g1-1", "p-a", "p-z", "alloy", 50, 10, 230))
         .unwrap();
     ledger
         .record_exchange_transfer_leg_v1(leg("late-g1-2", "p-z", "p-a", "data", 500, 1, 231))
         .unwrap();
-    let acq_g2 = ledger
-        .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
-        .unwrap();
-    assert_eq!(acq_g2.total_qualified_independent_sources, 0);
+    assert_eq!(
+        ledger
+            .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
+            .unwrap()
+            .total_qualified_independent_sources,
+        0
+    );
     let g2 = ledger.project_contextual_track_summary_v1("p-a", 300, None);
     assert_eq!(g2.corridor_reliability.neutral_storm_exempt_closures, 0);
     assert_eq!(g2.frontier_survey_utility.consumed_pioneer_windows, 0);
     assert_eq!(g2.crisis_steward.emergency_beacon_resupplies, 0);
     let encoded = serde_json::to_vec(&ledger).unwrap();
-    let decoded: MeritReputationLedgerV1 = serde_json::from_slice(&encoded).unwrap();
-    assert_eq!(decoded, ledger);
+    assert_eq!(
+        serde_json::from_slice::<MeritReputationLedgerV1>(&encoded).unwrap(),
+        ledger
+    );
 }

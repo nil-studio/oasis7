@@ -47,6 +47,8 @@ pub struct CorridorReliabilitySampleV1 {
     pub receiver_principal_id: String,
     pub receiver_source_owner_id: String,
     pub work_units_delivered: u64,
+    #[serde(default)]
+    pub completed_on_time: bool,
     pub disposition: CorridorTailDispositionKindV1,
     pub settled_at_tick: u64,
 }
@@ -484,7 +486,11 @@ impl MeritReputationLedgerV1 {
             {
                 match s.disposition {
                     CorridorTailDispositionKindV1::FullFulfilledNoShortfall => {
-                        cor.on_time_checkpoint_batches += 1;
+                        if s.completed_on_time {
+                            cor.on_time_checkpoint_batches += 1;
+                        } else {
+                            cor.grace_cured_checkpoint_batches += 1;
+                        }
                     }
                     CorridorTailDispositionKindV1::NeutralForceMajeureOrReceiverBlockedRefund => {
                         cor.neutral_storm_exempt_closures += 1;
