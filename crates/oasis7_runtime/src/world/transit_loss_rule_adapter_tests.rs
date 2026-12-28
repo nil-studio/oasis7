@@ -226,6 +226,14 @@ fn real_wasmtime_transit_loss_v1_fixture_matches_native_settlement() {
         first: 0,
         rows,
     };
+    let limits = ModuleLimits {
+        max_mem_bytes: 16 * 1024 * 1024,
+        max_gas: 10_000_000,
+        max_call_rate: 16,
+        max_output_bytes: 65_536,
+        max_effects: 0,
+        max_emits: 1,
+    };
     let input = ModuleCallInput {
         ctx: ModuleContext {
             v: "wasm-1".into(),
@@ -237,7 +245,7 @@ fn real_wasmtime_transit_loss_v1_fixture_matches_native_settlement() {
                 id: "rule_plan_v1".into(),
             },
             caller: ModuleCallCaller::default(),
-            limits: ModuleLimits::default(),
+            limits: limits.clone(),
             stage: Some("rule_plan_v1".into()),
             world_config_hash: None,
             manifest_hash: None,
@@ -257,7 +265,7 @@ fn real_wasmtime_transit_loss_v1_fixture_matches_native_settlement() {
         trace_id,
         entrypoint: "call".into(),
         input: encode_canonical_cbor(&input).unwrap(),
-        limits: ModuleLimits::default(),
+        limits,
     };
     let mut exec =
         WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
