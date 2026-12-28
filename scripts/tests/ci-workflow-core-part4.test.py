@@ -858,6 +858,8 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertEqual(result["candidate"]["p95_ns"], 18)
         self.assertEqual(result["pair_p95"], [16/20-1,18/20-1])
         self.assertTrue(result["screen_pass"])
+        self.assertAlmostEqual(result["p99"],-0.1)
+        self.assertAlmostEqual(result["throughput"],80/68-1)
         group["candidate2"]["k"] = sample(9,21)
         self.assertFalse(compare(group,"k")["screen_pass"])
         row = group["candidate1"]["k"]
@@ -1062,8 +1064,7 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn("contains(github.event.pull_request.body, '[compare-callback-crossover]')",job)
         self.assertIn("contains(github.event.pull_request.body, '[compare-artifact-meter]')",job)
         probe = self.load_probe(job)
-        check, meter = probe["callback_order"], probe["check_sequence"]
-        env = dict(os.environ,CALLBACK_CROSSOVER="true",REQUEST_DIGEST="false",PREPARATION_STACK="false",
+        env = dict(os.environ,ARTIFACT_METER="false",CALLBACK_CROSSOVER="true",REQUEST_DIGEST="false",PREPARATION_STACK="false",
                    ARTIFACT_REPLAY="true",REQUEST_SAMPLING="true",RUN_SAMPLING="true",POOL_HINT="false",
                    TIERED="false",FIXED_RUN="false",RESERVE="true",ADAPTER="false",CHARGE="true",
                    SIZING="true",DEBIT_FLOORS="true",DEBIT_RUN="true",BOUND_SOURCE="false")
@@ -1079,15 +1080,14 @@ class RulePlanShortTests(unittest.TestCase):
             first = len(orders)<3
             rows = [slots[int(i)] for i in seq]
             lines = ["charge-callback-bytes="+("0" if first else "8")]
-            for tag in rows:
-                lines.extend(["callback-slot="+tag,"charge-callback-bytes="+("0" if tag.endswith("local") else "8")])
+            lines += [v for tag in rows for v in ("callback-slot="+tag,"charge-callback-bytes="+("0" if tag.endswith("local") else "8"))]
             lines.append("charge-callback-bytes="+("8" if first else "0"))
-            self.assertEqual(check(name,lines),rows)
+            self.assertEqual(probe["callback_order"](name,lines),rows)
             orders.append(rows)
             for bad in (lines[:-1],lines+lines[:1],[l.replace("=8","=0") for l in lines],
                         [l.replace("captured","shared") for l in lines]):
                 with self.assertRaises(ValueError):
-                    check(name,bad)
+                    probe["callback_order"](name,bad)
             arm = "candidate" if name=="measurements" else name
             args = subprocess.run(["bash","-euc",cmd,"_",arm],env=env,capture_output=True,text=True,check=True)
             self.assertEqual([x for x in args.stdout.splitlines() if x.startswith("--setenv")],
@@ -1098,11 +1098,11 @@ class RulePlanShortTests(unittest.TestCase):
                                      capture_output=True,text=True,check=True)
             self.assertEqual(enabled.stdout,args.stdout+"--setenv=OASIS7_BENCH_ARTIFACT_METER="+mode+"\n")
             line = f"artifact-meter={mode} calls=2 bytes=7"
-            self.assertEqual(meter(name,[line]),(2,7))
+            self.assertEqual(probe["check_sequence"](name,[line]),(2,7))
             other = "groups" if mode=="sequence" else "sequence"
             for bad in ([],[line,line],[line.replace(mode,other)],[line.replace("=7","=0")],[line+"x"]):
                 with self.assertRaises(ValueError):
-                    meter(name,bad)
+                    probe["check_sequence"](name,bad)
         self.assertEqual(len({pair for order in orders for pair in zip(order,order[1:])}),30)
         for left,right in zip(orders[:3],orders[3:],strict=True):
             self.assertEqual(left,right[::-1])
