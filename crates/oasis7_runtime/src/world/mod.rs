@@ -226,6 +226,7 @@ mod rule_plan_candidate;
 mod rule_plan_compile_candidate;
 pub use governed_rule_plan_binding::*;
 mod factory_wear_cutover;
+mod rule_plan_stage_dispatch;
 mod rules;
 mod scheduling;
 mod snapshot;
