@@ -43,10 +43,10 @@ pub struct PeacetimeChapterSurfaceViewV1 {
     pub truncated: bool,
 }
 
-fn pick_active_chapter<'a>(
-    ledger: &'a PeacetimeCoordinationAndSeasonLedgerV1,
+fn pick_active_chapter(
+    ledger: &PeacetimeCoordinationAndSeasonLedgerV1,
     now_tick: u64,
-) -> Option<&'a oasis7_agent_api::phase4_peacetime_escrow_and_season::PeacetimeChapterWindowV1> {
+) -> Option<&oasis7_agent_api::phase4_peacetime_escrow_and_season::PeacetimeChapterWindowV1> {
     ledger
         .peacetime_chapters
         .values()

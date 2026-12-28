@@ -258,6 +258,7 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
     ) -> Result<CoordinationEscrowReceiptV1, Phase4Wave3ContractErrorV1> {
         self.ensure_active()?;
         let fp = semantic_fp(&(
+            "open_outcome_bounty",
             &input.request_id,
             &input.bounty_id,
             &input.poster_principal_id,
@@ -267,6 +268,13 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
             input.opened_at_tick,
             input.expires_at_tick,
         ))?;
+        if self.storm_claim_requests.contains_key(&input.request_id)
+            || self
+                .storm_settlement_results
+                .contains_key(&input.request_id)
+        {
+            return Err(Phase4Wave3ContractErrorV1::SemanticConflict);
+        }
         if let Some((saved_fp, saved_rec)) = self.escrow_receipts.get(&input.request_id) {
             if saved_fp == &fp {
                 return Ok(saved_rec.clone());
@@ -344,12 +352,20 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
     ) -> Result<CoordinationEscrowReceiptV1, Phase4Wave3ContractErrorV1> {
         self.ensure_active()?;
         let fp = semantic_fp(&(
+            "settle_outcome_bounty",
             &input.request_id,
             &input.bounty_id,
             &input.claimer_principal_id,
             &input.verified_world_receipt_id,
             &input.proof,
         ))?;
+        if self.storm_claim_requests.contains_key(&input.request_id)
+            || self
+                .storm_settlement_results
+                .contains_key(&input.request_id)
+        {
+            return Err(Phase4Wave3ContractErrorV1::SemanticConflict);
+        }
         if let Some((saved_fp, saved_rec)) = self.escrow_receipts.get(&input.request_id) {
             if saved_fp == &fp {
                 return Ok(saved_rec.clone());
@@ -435,7 +451,12 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
         current_tick: u64,
     ) -> Result<CoordinationEscrowReceiptV1, Phase4Wave3ContractErrorV1> {
         self.ensure_active()?;
-        let fp = semantic_fp(&(request_id, bounty_id))?;
+        let fp = semantic_fp(&("refund_outcome_bounty", request_id, bounty_id))?;
+        if self.storm_claim_requests.contains_key(request_id)
+            || self.storm_settlement_results.contains_key(request_id)
+        {
+            return Err(Phase4Wave3ContractErrorV1::SemanticConflict);
+        }
         if let Some((saved_fp, saved_rec)) = self.escrow_receipts.get(request_id) {
             if saved_fp == &fp {
                 return Ok(saved_rec.clone());
@@ -479,6 +500,7 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
     ) -> Result<CoordinationEscrowReceiptV1, Phase4Wave3ContractErrorV1> {
         self.ensure_active()?;
         let fp = semantic_fp(&(
+            "contribute_storm_pool",
             &input.request_id,
             &input.pool_id,
             &input.sector_region_id,
@@ -488,6 +510,13 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
             input.funding.requested_escrow_oc,
             input.funding.attempted_restricted_or_held_oc,
         ))?;
+        if self.storm_claim_requests.contains_key(&input.request_id)
+            || self
+                .storm_settlement_results
+                .contains_key(&input.request_id)
+        {
+            return Err(Phase4Wave3ContractErrorV1::SemanticConflict);
+        }
         if let Some((saved_fp, saved_rec)) = self.escrow_receipts.get(&input.request_id) {
             if saved_fp == &fp {
                 return Ok(saved_rec.clone());
@@ -570,6 +599,7 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
     ) -> Result<(), Phase4Wave3ContractErrorV1> {
         self.ensure_active()?;
         let fp = semantic_fp(&(
+            "register_storm_claim",
             &input.request_id,
             &input.pool_id,
             &input.claimant_principal_id,
@@ -580,6 +610,13 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
             if saved_fp == &fp {
                 return Ok(());
             }
+            return Err(Phase4Wave3ContractErrorV1::SemanticConflict);
+        }
+        if self.escrow_receipts.contains_key(&input.request_id)
+            || self
+                .storm_settlement_results
+                .contains_key(&input.request_id)
+        {
             return Err(Phase4Wave3ContractErrorV1::SemanticConflict);
         }
         if input.request_id.trim().is_empty()
@@ -633,11 +670,16 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
         current_tick: u64,
     ) -> Result<StormMutualAidSettlementResultV1, Phase4Wave3ContractErrorV1> {
         self.ensure_active()?;
-        let fp = semantic_fp(&(request_id, pool_id))?;
+        let fp = semantic_fp(&("settle_storm_pool", request_id, pool_id))?;
         if let Some((saved_fp, saved_res)) = self.storm_settlement_results.get(request_id) {
             if saved_fp == &fp {
                 return Ok(saved_res.clone());
             }
+            return Err(Phase4Wave3ContractErrorV1::SemanticConflict);
+        }
+        if self.escrow_receipts.contains_key(request_id)
+            || self.storm_claim_requests.contains_key(request_id)
+        {
             return Err(Phase4Wave3ContractErrorV1::SemanticConflict);
         }
         if request_id.trim().is_empty() {
@@ -705,6 +747,7 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
     ) -> Result<CoordinationEscrowReceiptV1, Phase4Wave3ContractErrorV1> {
         self.ensure_active()?;
         let fp = semantic_fp(&(
+            "record_sponsorship",
             &input.request_id,
             &input.sponsorship_id,
             &input.sponsor_principal_id,
@@ -713,6 +756,13 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
             input.funding.attempted_restricted_or_held_oc,
             &input.display_attribution_tag,
         ))?;
+        if self.storm_claim_requests.contains_key(&input.request_id)
+            || self
+                .storm_settlement_results
+                .contains_key(&input.request_id)
+        {
+            return Err(Phase4Wave3ContractErrorV1::SemanticConflict);
+        }
         if let Some((saved_fp, saved_rec)) = self.escrow_receipts.get(&input.request_id) {
             if saved_fp == &fp {
                 return Ok(saved_rec.clone());
@@ -875,17 +925,25 @@ impl PeacetimeCoordinationAndSeasonLedgerV1 {
             }
             return Err(Phase4Wave3ContractErrorV1::SemanticConflict);
         }
-        self.peacetime_chapters.insert(
-            season_id.to_string(),
-            PeacetimeChapterWindowV1 {
-                season_id: season_id.to_string(),
-                chapter_theme_code: chapter_theme_code.to_string(),
-                opens_at_tick,
-                end_tick,
-                deduplicated_milestones: BTreeMap::new(),
-                finalized: false,
-            },
-        );
+        let candidate = PeacetimeChapterWindowV1 {
+            season_id: season_id.to_string(),
+            chapter_theme_code: chapter_theme_code.to_string(),
+            opens_at_tick,
+            end_tick,
+            deduplicated_milestones: BTreeMap::new(),
+            finalized: false,
+        };
+        let encoded_len = serde_json::to_vec(&candidate)
+            .map_err(|_| Phase4Wave3ContractErrorV1::SerializationFailed)?
+            .len();
+        if encoded_len > PEACETIME_CHAPTER_MAX_STATE_BYTES {
+            return Err(Phase4Wave3ContractErrorV1::PeacetimeChapterBudgetExceeded {
+                actual_bytes: encoded_len,
+                max_bytes: PEACETIME_CHAPTER_MAX_STATE_BYTES,
+            });
+        }
+        self.peacetime_chapters
+            .insert(season_id.to_string(), candidate);
         Ok(())
     }
 
