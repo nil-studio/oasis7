@@ -2,6 +2,8 @@
 //! checkpoint, commit the new image atomically, then dispatch only fresh work.
 //! Reading an existing reservation is never permission to allocate or resend.
 mod policy;
+// dark: #11149 Site proposals are persisted with account effects in a later slice.
+pub(in crate::account_service) mod site;
 pub(in crate::account_service) use policy::Policy;
 #[cfg(test)]
 mod tests;
