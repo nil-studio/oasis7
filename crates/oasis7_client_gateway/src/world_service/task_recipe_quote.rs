@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 pub use super::private_task_routes::TASK_RECIPE_QUOTE_PATH;
 
+const RECIPE_QUOTE_SCHEMA_REVISION: u32 = 1;
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskRecipeQuoteRequestV1 {
@@ -36,7 +38,7 @@ pub fn verify_recipe_quote_request(
     original: &SignedReadRequest<TaskRecipeQuoteRequestV1>,
 ) -> Result<(), String> {
     let request = &original.request;
-    if request.schema_revision != 1
+    if request.schema_revision != RECIPE_QUOTE_SCHEMA_REVISION
         || request.batches == 0
         || request.factory_id.trim().is_empty()
         || request.recipe_id.trim().is_empty()
@@ -71,7 +73,7 @@ impl TaskRecipeQuoteV1 {
     ) -> Result<(), String> {
         verify_recipe_quote_request(original)?;
         let request = &original.request;
-        if self.schema_revision != 1
+        if self.schema_revision != RECIPE_QUOTE_SCHEMA_REVISION
             || self.context != request.context_proof.request.context
             || self.read_commit != self.current_public_context.read_commit
             || !task_fenced_base_binding_compatible(
@@ -138,7 +140,7 @@ impl TaskRecipeQuoteDeniedV1 {
         original: &SignedReadRequest<TaskRecipeQuoteRequestV1>,
     ) -> Result<(), String> {
         verify_recipe_quote_request(original)?;
-        if self.schema_revision != 1
+        if self.schema_revision != RECIPE_QUOTE_SCHEMA_REVISION
             || !self.no_action_submitted
             || self.context != original.request.context_proof.request.context
             || self.read_commit != self.current_public_context.read_commit
