@@ -587,11 +587,23 @@ fn projection_from_world_preserves_site_fragment_environments_and_strips_private
         is_micro_depot: true,
         manifest_version: 1,
     };
+    let private_depot_named_env = SiteFragmentEnvironmentBindingV1 {
+        site_id: "private-depot-yard".into(),
+        location_id: "loc-private-depot-yard".into(),
+        fragment_id: Some("frag-gamma".into()),
+        material: FragmentMaterialKind::Metal,
+        chunk_coord: ChunkCoord { x: -1, y: 2, z: 0 },
+        is_micro_depot: false,
+        manifest_version: 1,
+    };
     state
         .bind_site_fragment_environment(homestead_env.clone())
         .unwrap();
     state
         .bind_site_fragment_environment(depot_env.clone())
+        .unwrap();
+    state
+        .bind_site_fragment_environment(private_depot_named_env.clone())
         .unwrap();
 
     let public_depot_beacon = EscrowBeaconSlot {
@@ -632,6 +644,25 @@ fn projection_from_world_preserves_site_fragment_environments_and_strips_private
         revision: 1,
         status: EscrowBeaconStatus::Active,
     };
+    let private_depot_named_beacon = EscrowBeaconSlot {
+        beacon_id: "beacon-private-depot-yard".into(),
+        site_id: "private-depot-yard".into(),
+        location_id: "loc-private-depot-yard".into(),
+        is_micro_depot: true,
+        maker_owner_id: "7".into(),
+        maker_material_ledger: MaterialLedgerId::site("private-depot-yard"),
+        side: EscrowBeaconSide::SellMaterial,
+        material_kind: "silicon_ore".into(),
+        initial_qty: 8,
+        remaining_qty: 8,
+        settlement_currency: EscrowSettlementCurrency::Electricity,
+        unit_price_electricity_or_oc: 5,
+        locked_escrow_balance: 8,
+        created_at_tick: 3,
+        expires_at_tick: 70,
+        revision: 1,
+        status: EscrowBeaconStatus::Active,
+    };
 
     let mut registry = state.spatial_beacon_registry().unwrap();
     registry.beacons_by_id.insert(
@@ -641,6 +672,10 @@ fn projection_from_world_preserves_site_fragment_environments_and_strips_private
     registry.beacons_by_id.insert(
         private_site_beacon.beacon_id.clone(),
         private_site_beacon.clone(),
+    );
+    registry.beacons_by_id.insert(
+        private_depot_named_beacon.beacon_id.clone(),
+        private_depot_named_beacon.clone(),
     );
     registry.post_receipts_by_request.insert(
         "req-post-1".into(),
@@ -695,7 +730,7 @@ fn projection_from_world_preserves_site_fragment_environments_and_strips_private
         assert_codec(&projected);
 
         let projected_registry = projected.state.spatial_beacon_registry().unwrap();
-        assert_eq!(projected_registry.site_environments.len(), 2);
+        assert_eq!(projected_registry.site_environments.len(), 3);
         assert_eq!(
             projected_registry
                 .site_environments
@@ -705,6 +740,12 @@ fn projection_from_world_preserves_site_fragment_environments_and_strips_private
         assert_eq!(
             projected_registry.site_environments.get("depot-site-beta"),
             Some(&depot_env)
+        );
+        assert_eq!(
+            projected_registry
+                .site_environments
+                .get("private-depot-yard"),
+            Some(&private_depot_named_env)
         );
         assert!(projected_registry.mounted_sensor_packs.is_empty());
         assert!(projected_registry.spatial_crises_v2.is_empty());
@@ -728,7 +769,13 @@ fn projection_from_world_preserves_site_fragment_environments_and_strips_private
                     .get("beacon-homestead-private"),
                 Some(&private_site_beacon)
             );
-            assert_eq!(projected_registry.beacons_by_id.len(), 2);
+            assert_eq!(
+                projected_registry
+                    .beacons_by_id
+                    .get("beacon-private-depot-yard"),
+                Some(&private_depot_named_beacon)
+            );
+            assert_eq!(projected_registry.beacons_by_id.len(), 3);
         } else {
             assert_eq!(
                 projected_public.maker_material_ledger,
@@ -738,6 +785,11 @@ fn projection_from_world_preserves_site_fragment_environments_and_strips_private
                 !projected_registry
                     .beacons_by_id
                     .contains_key("beacon-homestead-private")
+            );
+            assert!(
+                !projected_registry
+                    .beacons_by_id
+                    .contains_key("beacon-private-depot-yard")
             );
             assert_eq!(projected_registry.beacons_by_id.len(), 1);
         }

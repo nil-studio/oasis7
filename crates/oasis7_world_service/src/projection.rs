@@ -180,7 +180,11 @@ fn sanitize_spatial_beacon_registry_for_projection(
         .beacons_by_id
         .iter()
         .filter(|(_, slot)| {
-            slot.is_micro_depot
+            let is_authoritative_micro_depot = registry
+                .site_environments
+                .get(slot.site_id.as_str())
+                .is_some_and(|env| env.is_micro_depot);
+            is_authoritative_micro_depot
                 || agent_scope.is_some_and(|scope| scope == slot.maker_owner_id.as_str())
         })
         .map(|(beacon_id, slot)| {
