@@ -150,6 +150,18 @@ pub(in crate::account_service) enum Phase {
 }
 
 impl Record {
+    // A later outage cannot make a previously occupied site look pristine.
+    // Only an authenticated readback of the original commit can resolve it.
+    fn initialization_blocked(&self) -> bool {
+        matches!(self.intent.command.action, Action::Create { .. })
+            && matches!(
+                self.outcome,
+                Outcome::Blocked {
+                    reason: Failure::SiteNotBlank | Failure::HistoryUnavailable
+                }
+            )
+    }
+
     fn version(&self) -> Option<u64> {
         match self.outcome {
             Outcome::Confirmed { version, .. } => Some(version),
@@ -528,7 +540,11 @@ impl Registry {
         if record.outcome == reply.outcome {
             return Ok(());
         }
-        if record.version().is_some() || matches!(reply.outcome, Outcome::Pending {}) {
+        if record.version().is_some()
+            || matches!(reply.outcome, Outcome::Pending {})
+            || (record.initialization_blocked()
+                && !matches!(reply.outcome, Outcome::Confirmed { .. }))
+        {
             return Err(Error::Mismatch);
         }
         let candidate = Record {

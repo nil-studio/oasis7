@@ -575,3 +575,47 @@ fn rollback_before_the_latest_commit_cannot_confirm_a_receipt() {
             .is_err()
     );
 }
+
+#[test]
+fn later_transient_failures_cannot_erase_prior_occupancy_evidence() {
+    use super::super::{Failure, Reply};
+    let a = local();
+    let actor = operator();
+    for reason in [Failure::SiteNotBlank, Failure::HistoryUnavailable] {
+        let mut book = registry(&a);
+        let Submission::Reserved(record) = book.submit(&actor, command(0), 100).unwrap() else {
+            panic!()
+        };
+        let intent = record.intent.clone();
+        let report = |reason| Reply {
+            intent: intent.clone(),
+            outcome: Outcome::Blocked { reason },
+        };
+        book.reconcile(&actor, report(reason), 101).unwrap();
+        for transient in [Failure::KeysUnavailable, Failure::PolicyMismatch] {
+            let result = book.reconcile(&actor, report(transient), 102);
+            let op = &intent.command.operation_id;
+            let current = book.lookup(&actor, "lab", op, 103).unwrap();
+            assert_eq!(
+                a.first_bind(&actor, &intent, &proof(current), fresh(&a), 103)
+                    .err(),
+                Some(Error::History)
+            );
+            assert_eq!(result, Err(Error::Mismatch));
+            assert!(current.outcome == Outcome::Blocked { reason });
+        }
+        // A genuine, matching readback can still resolve a lost commit.
+        let committed = confirmed(&intent, 101).unwrap();
+        let reply = Reply {
+            intent: intent.clone(),
+            outcome: committed.outcome,
+        };
+        book.reconcile(&actor, reply, 104).unwrap();
+        assert_eq!(
+            book.lookup(&actor, "lab", &intent.command.operation_id, 104)
+                .unwrap()
+                .version(),
+            Some(1)
+        );
+    }
+}

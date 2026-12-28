@@ -235,15 +235,10 @@ impl Authority {
     ) -> Result<Proposal> {
         self.pending(actor, intent, proof, now)?;
         self.check_lease(intent, now)?;
-        use super::Failure;
         // Prior evidence of occupancy or missing history cannot be superseded
         // by observing zero rows after a deletion or an incomplete restore.
-        if matches!(
-            proof.record.outcome,
-            Outcome::Blocked {
-                reason: Failure::SiteNotBlank | Failure::HistoryUnavailable
-            }
-        ) || fresh.unused_slot != &self.slot
+        if proof.record.initialization_blocked()
+            || fresh.unused_slot != &self.slot
             || fresh.attested_revision != self.revision
             || fresh.expires_at_unix <= now
             || fresh.existing_rows != 0
