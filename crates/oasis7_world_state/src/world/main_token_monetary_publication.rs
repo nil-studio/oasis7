@@ -51,6 +51,9 @@ pub struct MonetaryRead<'a> {
     pub account: &'a dyn Fn(&str) -> Option<&'a MainTokenAccountBalance>,
     pub treasury: &'a dyn Fn(&str) -> Option<u128>,
     pub pending_ledger: bool,
+    pub expected_chain_id: Option<&'a str>,
+    pub committed_at_unix_ms: Option<i64>,
+    pub enforce_public_chain_guards: bool,
 }
 
 pub struct MonetaryDelta {
@@ -111,6 +114,16 @@ impl<'a> MonetaryRead<'a> {
                 .main_token_epoch_issuance_records
                 .contains_key(&epoch)
     }
+    pub fn controller_last_nonce(&self, controller_account_id: &str) -> Option<u64> {
+        let key =
+            oasis7_world_state_records::main_token_controller_nonce_key(controller_account_id)
+                .ok()?;
+        self.edits
+            .transfers
+            .get(&key)
+            .copied()
+            .or_else(|| self.base.main_token_transfer_nonces.get(&key).copied())
+    }
     /// This sparse result has no authority to install a Hot event.
     pub fn decide(&self, event: &DomainEvent) -> Result<MonetaryDelta, WorldError> {
         if matches!(
@@ -150,6 +163,9 @@ impl PreparedMainTokenMonetaryEvent {
                 account: &|key| state.main_token_balances.get(key),
                 treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
                 pending_ledger: false,
+                expected_chain_id: None,
+                committed_at_unix_ms: None,
+                enforce_public_chain_guards: false,
             },
             event,
             true,
@@ -536,6 +552,15 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token transfer from_account_id and to_account_id cannot be the same: {from}"
             )));
         }
+        // dark: #11198 — enforced on live action evaluation in PR 3/4 while keeping event replay side-effect-free.
+        if read.enforce_public_chain_guards
+            && (oasis7_world_state_records::is_reserved_main_token_controller_nonce_key(from)
+                || oasis7_world_state_records::is_reserved_main_token_controller_nonce_key(to))
+        {
+            return Err(invalid(
+                "main token transfer account_id cannot use reserved controller nonce prefix",
+            ));
+        }
         if amount == 0 {
             return Err(invalid("main token transfer amount must be > 0"));
         }
@@ -610,6 +635,14 @@ impl PreparedMainTokenMonetaryEvent {
         if funder.is_empty() {
             return Err(invalid(
                 "main token treasury funder_account_id cannot be empty",
+            ));
+        }
+        // dark: #11198 — enforced on live action evaluation in PR 3/4 while keeping event replay side-effect-free.
+        if read.enforce_public_chain_guards
+            && oasis7_world_state_records::is_reserved_main_token_controller_nonce_key(funder)
+        {
+            return Err(invalid(
+                "main token treasury funder_account_id cannot use reserved controller nonce prefix",
             ));
         }
         if oasis7_world_state_records::parse_main_token_treasury_recipient(funder)

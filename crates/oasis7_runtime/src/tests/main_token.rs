@@ -269,3 +269,245 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
     }
     assert!(w.main_token_supply().total_supply > u128::from(u64::MAX));
 }
+
+#[test]
+fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry() {
+    use crate::world::event_processing::{evaluate_endogenous_fee_settlement, evaluate_monetary};
+    use oasis7_world_state::world::main_token_monetary_publication::{MonetaryEdits, MonetaryRead};
+
+    let mut world = World::new();
+    world.set_chain_id_for_tests("oasis7-mainnet-1");
+    assert_eq!(world.bound_main_token_chain_id(), Some("oasis7-mainnet-1"));
+
+    let mut allocations = core_tests::frozen_supply_genesis_sheet_fixture();
+    allocations[4].recipient = "treasury:ecosystem_pool".to_string();
+    world.submit_action(Action::InitializeMainTokenGenesis { allocations });
+    world.step().unwrap();
+
+    let sender = "oc:pk:1111111111111111111111111111111111111111111111111111111111111111";
+    let recipient = "oc:pk:2222222222222222222222222222222222222222222222222222222222222222";
+    world.state.main_token_balances.insert(
+        sender.to_string(),
+        MainTokenAccountBalance {
+            account_id: sender.to_string(),
+            liquid_balance: 5_000_000_000,
+            vested_balance: 0,
+            restricted_starter_claim_balance: 0,
+        },
+    );
+    world.state.main_token_supply.circulating_supply = 5_000_000_000;
+    world.state.main_token_supply.total_supply += 5_000_000_000;
+
+    let eval_guarded = |world: &World, committed_ms: Option<i64>, id: u64, action: &Action| {
+        let edits = MonetaryEdits::default();
+        let account = |key: &str| world.state.main_token_balances.get(key);
+        let treasury = |key: &str| world.state.main_token_treasury_balances.get(key).copied();
+        let read = MonetaryRead {
+            base: &world.state,
+            now: world.state.time,
+            edits: &edits,
+            supply: &world.state.main_token_supply,
+            account: &account,
+            treasury: &treasury,
+            pending_ledger: false,
+            expected_chain_id: world.bound_main_token_chain_id(),
+            committed_at_unix_ms: committed_ms,
+            enforce_public_chain_guards: true,
+        };
+        evaluate_monetary(read, id, action, None)
+    };
+    let make_transfer = |chain_id: Option<&str>, valid_until_unix_ms: Option<i64>, to: &str| {
+        Action::TransferMainToken {
+            from_account_id: sender.to_string(),
+            to_account_id: to.to_string(),
+            amount: 1_000_000_000,
+            nonce: 1,
+            asset_id: Some("main_token".to_string()),
+            memo: None,
+            chain_id: chain_id.map(ToOwned::to_owned),
+            network_id: Some("mainnet".to_string()),
+            tx_version: Some(2),
+            tx_type: Some("asset_transfer".to_string()),
+            valid_until_unix_ms,
+            max_fee: None,
+            fee_asset_id: None,
+            application_payload_hash: None,
+            client_request_id: None,
+        }
+    };
+
+    // 1) Missing chain_id is rejected
+    let (missing_chain_ev, missing_delta) = eval_guarded(
+        &world,
+        Some(1_700_000_000_000),
+        1,
+        &make_transfer(None, Some(1_700_000_005_000), recipient),
+    )
+    .unwrap();
+    assert!(missing_delta.is_none());
+    assert!(format!("{missing_chain_ev:?}").contains("chain_id is required"));
+
+    // 2) Cross-chain mismatch is rejected
+    let (wrong_chain_ev, wrong_delta) = eval_guarded(
+        &world,
+        Some(1_700_000_000_000),
+        2,
+        &make_transfer(Some("oasis7-testnet-1"), Some(1_700_000_005_000), recipient),
+    )
+    .unwrap();
+    assert!(wrong_delta.is_none());
+    assert!(format!("{wrong_chain_ev:?}").contains("chain_id mismatch"));
+
+    // 3) Expired against deterministic committed block timestamp is rejected
+    let (expired_ev, expired_delta) = eval_guarded(
+        &world,
+        Some(1_700_000_005_001),
+        3,
+        &make_transfer(Some("oasis7-mainnet-1"), Some(1_700_000_005_000), recipient),
+    )
+    .unwrap();
+    assert!(expired_delta.is_none());
+    assert!(format!("{expired_ev:?}").contains("expired at deterministic block time"));
+
+    // 4) Reserved `mtctrl:` controller nonce namespace cannot be targeted by transfer
+    let (reserved_ev, reserved_delta) = eval_guarded(
+        &world,
+        Some(1_700_000_005_000),
+        4,
+        &make_transfer(
+            Some("oasis7-mainnet-1"),
+            Some(1_700_000_005_000),
+            "mtctrl:msig.genesis.v1",
+        ),
+    )
+    .unwrap();
+    assert!(reserved_delta.is_none());
+    assert!(format!("{reserved_ev:?}").contains("reserved controller nonce prefix"));
+
+    // 5) Matching chain_id and unexpired deterministic block timestamp succeeds
+    let (ok_ev, ok_delta) = eval_guarded(
+        &world,
+        Some(1_700_000_005_000),
+        5,
+        &make_transfer(Some("oasis7-mainnet-1"), Some(1_700_000_005_000), recipient),
+    )
+    .unwrap();
+    assert!(matches!(ok_ev, DomainEvent::MainTokenTransferred { .. }));
+    assert!(ok_delta.is_some());
+
+    // 6) Controller nonce domain separation & endogenous fee settlement conservation
+    assert_eq!(
+        world
+            .state
+            .record_main_token_controller_nonce("msig.ecosystem.v1", 1),
+        Ok(1)
+    );
+    assert_eq!(
+        world.main_token_controller_last_nonce("msig.ecosystem.v1"),
+        Some(1)
+    );
+    assert!(
+        world
+            .state
+            .record_main_token_controller_nonce("msig.ecosystem.v1", 1)
+            .is_err()
+    );
+    assert_eq!(
+        world.main_token_last_transfer_nonce("msig.ecosystem.v1"),
+        None
+    );
+
+    let edits = MonetaryEdits::default();
+    let account = |key: &str| world.state.main_token_balances.get(key);
+    let treasury = |key: &str| world.state.main_token_treasury_balances.get(key).copied();
+    let (fee_ev, fee_delta) = evaluate_endogenous_fee_settlement(
+        MonetaryRead {
+            base: &world.state,
+            now: world.state.time,
+            edits: &edits,
+            supply: &world.state.main_token_supply,
+            account: &account,
+            treasury: &treasury,
+            pending_ledger: false,
+            expected_chain_id: world.bound_main_token_chain_id(),
+            committed_at_unix_ms: Some(1_700_000_005_000),
+            enforce_public_chain_guards: true,
+        },
+        MainTokenFeeKind::GasBaseFee,
+        10_000_000,
+    )
+    .unwrap();
+    let DomainEvent::MainTokenFeeSettled {
+        amount,
+        burn_amount,
+        treasury_amount,
+        ..
+    } = fee_ev
+    else {
+        panic!("expected MainTokenFeeSettled");
+    };
+    assert_eq!(amount, 10_000_000);
+    assert_eq!(burn_amount + treasury_amount, amount);
+    let next_supply = fee_delta.supply.unwrap();
+    assert_eq!(
+        next_supply.circulating_supply,
+        world.state.main_token_supply.circulating_supply - amount
+    );
+    assert_eq!(
+        next_supply.total_supply,
+        world.state.main_token_supply.total_supply - burn_amount
+    );
+}
+
+#[test]
+fn endogenous_epoch_issuance_rejects_future_epoch_and_is_idempotent_per_epoch() {
+    let mut world = World::new();
+    let mut cfg = production_hardened_main_token_config();
+    cfg.inflation_policy.epochs_per_year = 10;
+    world.set_main_token_config(cfg);
+
+    // Before genesis initialization, endogenous hook is a clean no-op.
+    assert!(
+        world
+            .apply_endogenous_main_token_epoch_issuance(0, 5_000)
+            .unwrap()
+            .is_none()
+    );
+
+    let mut allocations = core_tests::frozen_supply_genesis_sheet_fixture();
+    allocations[4].recipient = "treasury:ecosystem_pool".to_string();
+    world.submit_action(Action::InitializeMainTokenGenesis { allocations });
+    world.step().unwrap();
+    world.state.main_token_supply.circulating_supply = 1_000_000_000_000_000_000;
+
+    // Future epoch (> world.state.time) must be rejected.
+    let future_err = world
+        .apply_endogenous_main_token_epoch_issuance(world.state.time + 5, 3_000)
+        .unwrap_err();
+    assert!(
+        format!("{future_err:?}").contains("cannot target future epoch"),
+        "{future_err:?}"
+    );
+
+    // Current epoch succeeds once, then becomes idempotent (Ok(None)).
+    let target_epoch = world.state.time;
+    let first = world
+        .apply_endogenous_main_token_epoch_issuance(target_epoch, 3_000)
+        .unwrap();
+    assert!(first.is_some());
+    let record = world
+        .main_token_epoch_issuance_record(target_epoch)
+        .expect("epoch issuance record committed");
+    assert!(record.issued_amount > 0);
+    assert_eq!(
+        record.staking_reward_amount
+            + record.node_service_reward_amount
+            + record.ecosystem_pool_amount
+            + record.security_reserve_amount,
+        record.issued_amount
+    );
+    let duplicate = world
+        .apply_endogenous_main_token_epoch_issuance(target_epoch, 3_000)
+        .unwrap();
+    assert!(duplicate.is_none());
+}

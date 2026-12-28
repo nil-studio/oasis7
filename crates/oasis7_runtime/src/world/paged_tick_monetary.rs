@@ -228,11 +228,17 @@ impl StarterRows<'_> {
         Ok(ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Paged monetary decision threads deterministic chain scope and block clock explicitly."
+    )]
     fn decide_money<C: FnMut() -> bool>(
         &self,
         selected: &ActionEnvelope,
         proposal: Option<&crate::Proposal>,
         now: u64,
+        expected_chain_id: Option<&str>,
+        committed_at_unix_ms: Option<i64>,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(
@@ -265,6 +271,10 @@ impl StarterRows<'_> {
                 || !self.other_treasury.rows.is_empty()
                 || !self.monetary.claims.is_empty()
                 || !self.monetary.transfers.is_empty(),
+            expected_chain_id,
+            committed_at_unix_ms,
+            // dark: #11198 — flipped on in PR 3/4 once wire envelopes and callers mandate chain_id.
+            enforce_public_chain_guards: false,
         };
         let (event, delta) =
             evaluate_monetary(read, selected.id, &selected.action, proposal).ok_or_else(invalid)?;
@@ -472,7 +482,7 @@ impl StarterRows<'_> {
             governance_authorization: None,
             committed_recipe_origin: None,
         };
-        let (_, changes) = self.decide_money(&env, None, now, maximum, ctx)?;
+        let (_, changes) = self.decide_money(&env, None, now, None, None, maximum, ctx)?;
         self.install_money(changes.ok_or_else(invalid)?.0, maximum, ctx)
     }
 }
@@ -497,8 +507,15 @@ where
                 }
                 _ => None,
             };
-            self.starter_claims
-                .decide_money(selected, proposal, self.clock.time(), maximum, ctx)
+            self.starter_claims.decide_money(
+                selected,
+                proposal,
+                self.clock.time(),
+                self.base.bound_main_token_chain_id(),
+                self.base.committed_tick_unix_ms(),
+                maximum,
+                ctx,
+            )
         })?;
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;

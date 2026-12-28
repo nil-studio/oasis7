@@ -135,10 +135,10 @@ pub mod governance;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod main_token {
     pub use oasis7_world_state_records::main_token::{
-        FROZEN_MAIN_TOKEN_INITIAL_SUPPLY, MAIN_TOKEN_BPS_DENOMINATOR,
-        MAIN_TOKEN_NODE_ACCOUNT_PREFIX, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
-        MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE, MAIN_TOKEN_TREASURY_BUCKET_MODULE_FEE,
-        MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD,
+        FROZEN_MAIN_TOKEN_INITIAL_SUPPLY, MAIN_TOKEN_BPS_DENOMINATOR, MAIN_TOKEN_CHAIN_ID_MAX_LEN,
+        MAIN_TOKEN_CONTROLLER_NONCE_KEY_PREFIX, MAIN_TOKEN_NODE_ACCOUNT_PREFIX,
+        MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL, MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE,
+        MAIN_TOKEN_TREASURY_BUCKET_MODULE_FEE, MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD,
         MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
         MAIN_TOKEN_TREASURY_BUCKET_SECURITY_RESERVE, MAIN_TOKEN_TREASURY_BUCKET_SLASH,
         MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD, MAIN_TOKEN_TREASURY_RECIPIENT_PREFIX,
@@ -151,10 +151,14 @@ pub mod main_token {
         MainTokenTreasuryDistributionRecord,
         RESTRICTED_STARTER_CLAIM_GRANT_SPEND_SCOPE_SLOT_1_ONLY, RestrictedStarterClaimGrantState,
         RestrictedStarterClaimGrantStatus, RestrictedStarterClaimLiveopsPoolTopUpRecord,
-        RestrictedStarterClaimRefundSink, is_main_token_genesis_direct_treasury_bucket,
-        is_main_token_treasury_distribution_bucket, main_token_account_id_from_node_public_key,
-        main_token_bucket_unlocked_amount, parse_main_token_treasury_recipient,
-        production_hardened_main_token_config, validate_main_token_config_bounds,
+        RestrictedStarterClaimRefundSink, is_allowed_main_token_protocol_byte,
+        is_main_token_genesis_direct_treasury_bucket, is_main_token_treasury_distribution_bucket,
+        is_reserved_main_token_controller_nonce_key, main_token_account_id_from_node_public_key,
+        main_token_bucket_unlocked_amount, main_token_controller_nonce_key,
+        parse_main_token_treasury_recipient, production_hardened_main_token_config,
+        validate_main_token_chain_id_binding, validate_main_token_chain_id_format,
+        validate_main_token_config_bounds, validate_main_token_deterministic_expiry,
+        validate_next_main_token_controller_nonce,
     };
 }
 #[cfg(not(target_arch = "wasm32"))]

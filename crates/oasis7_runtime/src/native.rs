@@ -319,7 +319,8 @@ pub use modules::{
 
 // Node points
 pub use main_token::{
-    FROZEN_MAIN_TOKEN_INITIAL_SUPPLY, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
+    FROZEN_MAIN_TOKEN_INITIAL_SUPPLY, MAIN_TOKEN_CHAIN_ID_MAX_LEN,
+    MAIN_TOKEN_CONTROLLER_NONCE_KEY_PREFIX, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
     MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE, MAIN_TOKEN_TREASURY_BUCKET_MODULE_FEE,
     MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD,
     MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
@@ -334,8 +335,11 @@ pub use main_token::{
     RESTRICTED_STARTER_CLAIM_GRANT_SPEND_SCOPE_SLOT_1_ONLY, RestrictedStarterClaimGrantState,
     RestrictedStarterClaimGrantStatus, RestrictedStarterClaimLiveopsPoolTopUpRecord,
     RestrictedStarterClaimRefundSink, is_main_token_genesis_direct_treasury_bucket,
-    main_token_account_id_from_node_public_key, main_token_bucket_unlocked_amount,
+    is_reserved_main_token_controller_nonce_key, main_token_account_id_from_node_public_key,
+    main_token_bucket_unlocked_amount, main_token_controller_nonce_key,
     parse_main_token_treasury_recipient, production_hardened_main_token_config,
+    validate_main_token_chain_id_binding, validate_main_token_chain_id_format,
+    validate_main_token_deterministic_expiry, validate_next_main_token_controller_nonce,
 };
 pub use node_points::{
     EpochSettlementReport, NodeContributionSample, NodePointsConfig, NodePointsError,

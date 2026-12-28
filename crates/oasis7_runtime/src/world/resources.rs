@@ -180,6 +180,40 @@ impl World {
             .copied()
     }
 
+    pub fn main_token_controller_last_nonce(&self, controller_account_id: &str) -> Option<u64> {
+        self.state
+            .main_token_controller_last_nonce(controller_account_id)
+    }
+
+    #[cfg(all(test, feature = "test_tier_full"))]
+    pub(crate) fn set_chain_id_for_tests(&mut self, chain_id: impl Into<String>) {
+        self.chain_resource_manifest.chain_id = chain_id.into();
+    }
+
+    pub fn bound_main_token_chain_id(&self) -> Option<&str> {
+        if let Some(parent) = &self.bft_governance_parent {
+            let scope_chain = parent.schedule.scope().chain_id.trim();
+            if !scope_chain.is_empty() && !scope_chain.eq_ignore_ascii_case("unbound") {
+                return Some(scope_chain);
+            }
+        }
+        let manifest_chain = self.chain_resource_manifest.chain_id.trim();
+        (!manifest_chain.is_empty() && !manifest_chain.eq_ignore_ascii_case("unbound"))
+            .then_some(manifest_chain)
+    }
+
+    pub fn committed_tick_unix_ms(&self) -> Option<i64> {
+        self.formal_execution_tick
+            .as_ref()
+            .map(|(ctx, _)| ctx.committed_at_unix_ms)
+            .filter(|&ms| ms > 0)
+            .or_else(|| {
+                self.bft_governance_parent
+                    .as_ref()
+                    .and_then(|parent| parent.active_committed_unix_ms())
+            })
+    }
+
     pub fn main_token_scheduled_policy_update(
         &self,
         effective_epoch: u64,
