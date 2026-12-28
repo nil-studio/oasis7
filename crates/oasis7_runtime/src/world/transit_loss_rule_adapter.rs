@@ -154,13 +154,15 @@ impl StagedTransitLossPostFifo {
     ) -> Result<Vec<WorldEvent>, WorldError> {
         let mut original_events = Vec::with_capacity(self.staged_event_bodies.len());
         for body in self.staged_event_bodies {
-            let event = world.append_event(body, None)?;
-            original_events.push(event);
+            world.append_event(body, None)?;
+            if let Some(ev) = world.journal.events.last() {
+                original_events.push(ev.clone());
+            }
         }
         world.set_logistics_sla_metrics(self.logistics_sla_metrics);
         if let Some(sb) = sandbox.as_deref_mut() {
             for event in &original_events {
-                world.route_event_to_modules(event, sb)?;
+                let _ = world.route_event_to_modules(event, sb)?;
             }
         }
         Ok(original_events)
