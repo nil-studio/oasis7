@@ -883,6 +883,12 @@ mod tests {
             trusted_proxy_loopback: false,
         };
         let mut service = IdentityService::new(config).unwrap();
+        service.email.recovery_enabled = true;
+        let now = super::now_ms();
+        let pre = "P".repeat(43);
+        let owner = digest(&[9; 32], "preauth", &pre);
+        let csrf = digest(&[9; 32], "csrf", &pre);
+        let req_id = "R".repeat(43);
         let a = account();
         let cancel_op = "C".repeat(43);
         let candidate = CredentialRecord {
@@ -891,28 +897,32 @@ mod tests {
             state: "recovery_candidate".into(),
             version: 1,
             label: "Candidate".into(),
-            created_at: DAY,
+            created_at: now,
             last_used_at: None,
             public_material: email().public_material,
             registered_via: "recovery_context:context".into(),
         };
         let context = RecoveryContext {
             id: "context".into(),
-            owner: "owner".into(),
+            owner: owner.clone(),
             account_id: a.account_id.clone(),
             email_id: "email-1".into(),
             email_version: 4,
             policy_version: a.policy_version,
             security_epoch: a.security_epoch,
-            email_verified_at: DAY,
-            expires_at: 8 * DAY,
+            email_verified_at: now,
+            expires_at: now + 7 * DAY,
             candidate_id: Some("candidate".into()),
             candidate_digest: Some("fixed".into()),
-            recovery_id: Some("request".into()),
+            recovery_id: Some(req_id.clone()),
             operation_id: None,
             cancel_operation_id: Some(cancel_op.clone()),
         };
-        let r = request();
+        let mut r = request();
+        r.recovery_id = req_id.clone();
+        r.created_at = now;
+        r.not_before = now + DAY;
+        r.expires_at = now + 7 * DAY;
         service
             .store
             .transaction(|tx| {
@@ -938,7 +948,7 @@ mod tests {
                     &context,
                 )?;
                 tx.create(
-                    "recovery:request",
+                    &format!("recovery:{req_id}"),
                     "recovery",
                     Some(&a.account_id),
                     Some(r.expires_at),
@@ -946,39 +956,63 @@ mod tests {
                 )
             })
             .unwrap();
-        let first = service
-            .recovery_decision(
-                "request",
-                "cancel",
-                None,
-                "owner",
-                &json!({"context_id": "context", "expected_version": 1, "operation_id": cancel_op}),
-                2 * DAY,
-            )
-            .unwrap();
-        assert_eq!(first["state"], "cancelled");
+        let mut issuer = super::super::hosted_player_session::HostedPlayerSessionIssuer::default();
+        let write_headers = format!(
+            "Origin: https://example.test\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nX-Oasis7-CSRF: {csrf}\r\nCookie: __Host-oasis7_pre={pre}; __Host-oasis7_recovery=context\r\n"
+        );
+        let cancel_reply = service.handle(
+            "POST",
+            &format!("/api/public/hosted-account/v2/recovery/{req_id}/cancel"),
+            &write_headers,
+            json!({"expected_version": 1, "operation_id": cancel_op}),
+            "127.0.0.1",
+            &mut issuer,
+        );
+        assert_eq!(cancel_reply.status, 200);
+        assert_eq!(cancel_reply.body["state"], "cancelled");
+        assert!(
+            !cancel_reply
+                .cookies
+                .iter()
+                .any(|c| c.starts_with("__Host-oasis7_recovery=;")),
+            "unauthenticated cancel must retain __Host-oasis7_recovery so immediate status polling succeeds"
+        );
+
+        // Immediate unauthenticated GET /recovery/{id} (called by viewer_account_email_recovery.js) must succeed.
+        let read_headers =
+            format!("Cookie: __Host-oasis7_pre={pre}; __Host-oasis7_recovery=context\r\n");
+        let status_reply = service.handle(
+            "GET",
+            &format!("/api/public/hosted-account/v2/recovery/{req_id}"),
+            &read_headers,
+            json!({}),
+            "127.0.0.1",
+            &mut issuer,
+        );
+        assert_eq!(status_reply.status, 200);
+        assert_eq!(status_reply.body["state"], "cancelled");
 
         // Retry after Set-Cookie expired __Host-oasis7_recovery (no context_id injected): must replay receipt, not idempotency_conflict.
         let retry_without_cookie = service
             .recovery_decision(
-                "request",
+                &req_id,
                 "cancel",
                 None,
-                "owner",
+                &owner,
                 &json!({"expected_version": 1, "operation_id": cancel_op}),
-                2 * DAY + 1,
+                now + 1,
             )
             .unwrap();
         assert_eq!(retry_without_cookie["state"], "cancelled");
 
         // Mutated business fields still reject as idempotency_conflict.
         let conflict = service.recovery_decision(
-            "request",
+            &req_id,
             "cancel",
             None,
-            "owner",
+            &owner,
             &json!({"expected_version": 2, "operation_id": cancel_op}),
-            2 * DAY + 2,
+            now + 2,
         );
         assert!(
             matches!(conflict, Err(StoreError::Rejected(code)) if code == "idempotency_conflict")

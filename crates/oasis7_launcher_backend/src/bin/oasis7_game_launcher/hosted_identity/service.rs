@@ -514,7 +514,6 @@ impl IdentityService {
             } else if r.status == 200
                 && cookie_present(headers, RECOVERY)
                 && (r.body["phase"] == "recovery_completed"
-                    || relative.ends_with("/cancel")
                     || (relative.ends_with("/complete")
                         && relative != "/recovery/candidate/complete"))
             {
