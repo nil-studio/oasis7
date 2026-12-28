@@ -148,7 +148,10 @@ pub(super) fn extract_model_file(rel: &Path, source: &str) -> Result<ExtractedMo
     extracted
 }
 
-fn extract_model_file_uncached(rel: &Path, source: &str) -> Result<ExtractedModelFile, String> {
+pub(super) fn extract_model_file_uncached(
+    rel: &Path,
+    source: &str,
+) -> Result<ExtractedModelFile, String> {
     let f = parse_rust_file(source).map_err(|e| e.to_string())?;
     let mut aliases = Vec::new();
     collect_aliases(&f.items, &mut aliases)?;

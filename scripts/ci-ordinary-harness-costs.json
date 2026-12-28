@@ -854,7 +854,7 @@
         "variant": "required-risk-0",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 238304
+        "elapsed_ms": 120000
       },
       {
         "package": "oasis7_runtime",
@@ -899,7 +899,7 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 151397
+        "elapsed_ms": 95000
       },
       {
         "package": "oasis7_runtime",
