@@ -1,8 +1,12 @@
 //! Original installation-target contents, never installation permission.
 pub use crate::incremental_module_instance_fields::ModuleInstallTargetRefV1;
 use crate::{
-    incremental_field_member::*, incremental_field_presence::*,
-    incremental_field_read::WorldFieldReadContextV1, incremental_projection::WORLD_STATE_FIELDS,
+    incremental_field_member::*,
+    incremental_field_read::WorldFieldReadContextV1,
+    incremental_sparse_table::{
+        SparseKeyV1, SparseTableGenesisCountersV1, SparseTableLabelsV1, SparseTableSchemaV1,
+        emit_genesis_entry_v1, emit_genesis_metadata_v1, read_authenticated_entry_v1,
+    },
     incremental_utf8_output::Utf8Output,
 };
 use oasis7_agent_api::world_action::ModuleInstallTarget;
@@ -14,30 +18,33 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_world_state::state::WorldState;
 use std::io::Write;
-fn descriptor() -> Result<FieldDescriptor, ValueTreeError> {
-    WORLD_STATE_FIELDS
-        .iter()
-        .copied()
-        .find(|field| {
-            field.name == "installed_module_targets"
-                && field.owner == FieldOwner::WorldState
-                && field.shape == FieldShape::Map
-                && field.destination == FieldDestination::State(StateNamespaceV1::Artifacts)
-        })
-        .ok_or(ValueTreeError::Invalid("installed targets registration"))
-}
-fn start<W, C: FnMut() -> bool>(
-    context: &mut MemberRecordWriteContext<'_, W, C>,
-    records: &mut u64,
-) -> Result<(), MemberRecordError> {
-    if (context.cancelled)() {
-        return Err(ValueTreeError::Cancelled.into());
+
+/// Declarative [`SparseTableSchemaV1`] binding for `WorldState.installed_module_targets`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstalledModuleTargetsTableV1;
+
+impl SparseTableSchemaV1 for InstalledModuleTargetsTableV1 {
+    fn field_name(self) -> &'static str {
+        "installed_module_targets"
     }
-    *records = records
-        .checked_sub(1)
-        .ok_or(ValueTreeError::ResourceLimited("installed targets records"))?;
-    Ok(())
+    fn field_shape(self) -> FieldShape {
+        FieldShape::Map
+    }
+    fn namespace(self) -> StateNamespaceV1 {
+        StateNamespaceV1::Artifacts
+    }
+    fn labels(self) -> SparseTableLabelsV1 {
+        SparseTableLabelsV1 {
+            registration: "installed targets registration",
+            records_limit: "installed targets records",
+            count_overflow: "installed targets count",
+            missing_metadata: "installed targets missing metadata",
+            overlay_pool: "installed targets overlay pool/class",
+            writer_key: "installed target writer key",
+        }
+    }
 }
+
 /// Source and batch/index residency are caller-admitted. Discard every prefix
 /// on failure; success covers only this registered field, not a whole World.
 pub fn prepare_installed_module_targets_genesis_v1<
@@ -50,43 +57,28 @@ pub fn prepare_installed_module_targets_genesis_v1<
     records: &mut u64,
     sink: &mut S,
 ) -> Result<u64, MemberRecordError> {
-    let field = descriptor()?;
-    start(context, records)?;
-    let metadata = write_field_metadata_v1(
-        field,
-        &mut PresenceRecordWriteContext {
-            sink: &mut *context.sink,
-            memory: context.memory,
-            io: &mut *context.io,
-            key_work: &mut *context.key_work,
-            limits: PresenceRecordLimitsV1 {
-                semantic_bytes: context.limits.semantic_bytes,
-                record_bytes: context.limits.record_bytes,
-            },
-            cancelled: &mut context.cancelled,
-        },
-    )?;
-    crate::incremental_field_write::emit(metadata.field_key, metadata.value_root, context, sink)?;
+    let schema = InstalledModuleTargetsTableV1;
+    let descriptor = emit_genesis_metadata_v1(schema, context, records, sink)?;
     let mut count = 0u64;
     for (key, target) in &source.installed_module_targets {
-        start(context, records)?;
         let payload = match target {
             ModuleInstallTarget::SelfAgent => MemberPayloadRefV1::Unit,
             ModuleInstallTarget::LocationInfrastructure { location_id } => {
                 MemberPayloadRefV1::Text(location_id)
             }
         };
-        let record = write_member_record_v1(
-            field,
-            WorldFieldRecordKindV1::Entry,
+        emit_genesis_entry_v1(
+            schema,
+            descriptor,
             key.as_str(),
             payload,
             context,
+            SparseTableGenesisCountersV1 {
+                remaining_records: records,
+                emitted_entries: &mut count,
+            },
+            sink,
         )?;
-        crate::incremental_field_write::emit(record.field_key, record.value_root, context, sink)?;
-        count = count
-            .checked_add(1)
-            .ok_or(MemberRecordError::Invalid("installed targets count"))?;
     }
     if (context.cancelled)() {
         return Err(ValueTreeError::Cancelled.into());
@@ -112,32 +104,26 @@ pub fn read_installed_module_target_v1<
     max_location_bytes: u64,
     output: &mut impl Write,
 ) -> Result<Option<InstalledModuleTargetReadV1>, ValueTreeError> {
-    context.check()?;
-    let field = descriptor()?;
-    let metadata = WorldFieldKeyV1::new(field, WorldFieldRecordKindV1::Metadata, None)
-        .map_err(ValueTreeError::Invalid)?;
-    let root = context.lookup(&metadata)?.ok_or(ValueTreeError::Invalid(
-        "installed targets missing metadata",
-    ))?;
-    context.records().presence(&root, &metadata, 0)?;
-    let (key, semantic_bytes) = context.key(field, WorldFieldRecordKindV1::Entry, key)?;
-    let Some(root) = context.lookup(&key)? else {
-        return Ok(None);
-    };
-    read_target_value(
-        &root,
-        &key,
-        &mut context.values,
-        MemberRecordLimitsV1 {
-            semantic_bytes: context.semantic_bytes,
-            payload_bytes: max_location_bytes,
-            record_bytes: context.record_bytes,
+    read_authenticated_entry_v1(
+        InstalledModuleTargetsTableV1,
+        SparseKeyV1::valid(key),
+        context,
+        |root, key, semantic_bytes, context| {
+            read_target_value(
+                root,
+                key,
+                &mut context.values,
+                MemberRecordLimitsV1 {
+                    semantic_bytes: context.semantic_bytes,
+                    payload_bytes: max_location_bytes,
+                    record_bytes: context.record_bytes,
+                },
+                semantic_bytes,
+                output,
+                &mut context.cancelled,
+            )
         },
-        semantic_bytes,
-        output,
-        &mut context.cancelled,
     )
-    .map(Some)
 }
 fn read_target_value<R: ValueNodeReader>(
     root: &[u8; 32],
