@@ -1,11 +1,10 @@
-use oasis7_agent_api::GeoPos;
 use oasis7_agent_api::phase4_duo_rd_and_frontier::{
     ChunkCoord3iV1, DUO_EXPEDITION_RD_PRESET_ID_V1 as PRESET, DUO_RD_FIXED_EPOCH,
     PioneerAllowedStepV1::MicroDepotAnchor as Step, RD_FAST_TOTAL_DATA_HOLD as D_HOLD,
     RD_FAST_TOTAL_ELECTRICITY_HOLD as E_HOLD,
 };
 use oasis7_agent_api::world_action::{
-    M4_CAPABILITY_BACKPRESSURE_STATE_KEY as BP_KEY, ResourceKind,
+    GeoPos, M4_CAPABILITY_BACKPRESSURE_STATE_KEY as BP_KEY, ResourceKind,
 };
 use oasis7_agent_api::world_geometry::CHUNK_SIZE_X_CM;
 use oasis7_wasm_abi::ModuleStateUpdate;

@@ -1,6 +1,7 @@
 import { render } from "@solidjs/testing-library";
 import { describe, expect, it } from "vitest";
-import { Phase4Wave1IndustrialFrontierCard, normalizePhase4Wave1Surface } from "./phase4_wave1_industrial_frontier_card.jsx";
+import { Phase4Wave1IndustrialFrontierCard } from "./phase4_wave1_industrial_frontier_card.jsx";
+import { normalizePhase4Wave1Surface } from "./phase4_wave1_surface.js";
 
 describe("Phase4Wave1IndustrialFrontierCard", () => {
   it("stays empty when LegacyDisabled and renders bilingual site, blueprint, and redacted note when active", () => {

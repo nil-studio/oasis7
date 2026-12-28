@@ -1,4 +1,4 @@
-import { normalizePhase4Wave1Surface } from "./phase4_wave1_industrial_frontier_card.jsx";
+import { normalizePhase4Wave1Surface } from "./phase4_wave1_surface.js";
 import { normalizeRecipeSubstitution } from "./recipe_substitution.js";
 import { feedbackForScope } from "./viewer_feedback_scope.js";
 import {

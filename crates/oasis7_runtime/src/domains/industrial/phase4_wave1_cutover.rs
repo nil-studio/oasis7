@@ -1,6 +1,5 @@
 //! Journaled runtime admission & settlement entrypoints for Phase-4 Wave P4-1 (`#11108`).
 
-use oasis7_agent_api::GeoPos;
 use oasis7_agent_api::phase4_duo_rd_and_frontier::{
     ChunkCoord3iV1, FrontierSurveyErrorV1 as FrErr, Phase4DuoRdFrontierRuleModeV1 as RdMode,
     PioneerAllowedStepV1, PioneerWindowV1, RD_FAST_TOTAL_DATA_HOLD as D_HOLD,
@@ -11,7 +10,7 @@ use oasis7_agent_api::phase4_spatial_and_substitution::{
     SpatialSiteArchetypeV1::{CorridorTerminalHubSite as Hub, ProximityExtractionSite as Ore},
 };
 use oasis7_agent_api::world_action::{
-    CapabilityHostTarget, CapabilityItemKind::SensorPack, MaterialLedgerId, ResourceKind,
+    CapabilityHostTarget, CapabilityItemKind::SensorPack, GeoPos, MaterialLedgerId, ResourceKind,
 };
 use oasis7_agent_api::world_geometry::{CHUNK_SIZE_X_CM, CHUNK_SIZE_Y_CM, CHUNK_SIZE_Z_CM};
 use oasis7_wasm_abi::ModuleStateUpdate;
