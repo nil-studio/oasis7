@@ -54,6 +54,48 @@ pub fn from_authenticated_world(
         &mut projection,
         query,
     );
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(agent) = authorized_agent {
+        let is_owner = execution_actor.is_some();
+        let is_active_executor = projection
+            .game_task_control
+            .as_ref()
+            .is_some_and(|control| {
+                control.agent_id == agent
+                    && control.task_status == oasis7_agent_api::game::GameTaskStatusV1::Active
+                    && control.executor_binding.as_ref().is_some_and(|b| {
+                        b.executor_public_key == caller_public_key
+                            && b.executor_epoch == control.executor_epoch
+                    })
+            });
+        let world_id = projection
+            .runtime_binding
+            .as_ref()
+            .map(|b| b.world_id.as_str())
+            .unwrap_or_else(|| world.chain_resource_manifest().world_id.as_str());
+        let idle_cost_per_tick = oasis7_simulator::PowerConfig::default().idle_cost_per_tick;
+        let td_query =
+            oasis7_world_state::phase4_wave2_tactical_digest::WorldStateTacticalDigestQueryV1 {
+                world_id,
+                subject_agent_id: Some(agent),
+                is_authorized_owner_or_executor: is_owner || is_active_executor,
+                since_tick: 0,
+                idle_cost_per_tick,
+            };
+        if let Some(digest) =
+            oasis7_world_state::phase4_wave2_tactical_digest::project_tactical_digest_from_world_state_v1(
+                world.state(),
+                &td_query,
+            )
+        {
+            let encoded = serde_json::to_value(digest)
+                .map_err(|_| "tactical digest encoding unavailable")?;
+            let status = projection
+                .world_rule_status
+                .get_or_insert_with(|| serde_json::json!({}));
+            status[oasis7_world_state::phase4_wave2_tactical_digest::WORLD_RULE_STATUS_TACTICAL_DIGEST_KEY_V1] = encoded;
+        }
+    }
     Ok(projection)
 }
 

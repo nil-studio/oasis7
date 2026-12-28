@@ -151,11 +151,12 @@ impl PreparedAgentClaimEconomic {
                 }
                 if *acquisition_contract_version == 1 && state.starter_oc_claims.contains_key(actor)
                 {
-                    crate::world_rules::manufacturing_capacity_guard(
+                    crate::world_rules::manufacturing_capacity_guard_at(
                         state,
                         actor,
                         Some(target_agent_id),
                         false,
+                        now,
                     )?;
                 }
                 if *acquisition_contract_version == 1 {
@@ -186,7 +187,11 @@ impl PreparedAgentClaimEconomic {
                         owned
                     };
                     agent_claim_quote(
-                        state.reputation_scores.get(actor).copied().unwrap_or(0),
+                        crate::merit_reputation_tracks::effective_claim_acquisition_reputation_score_at(
+                            state,
+                            actor,
+                            now,
+                        ),
                         scale,
                     )
                     .map_err(|reason| {

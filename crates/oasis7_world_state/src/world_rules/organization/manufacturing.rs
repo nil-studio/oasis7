@@ -165,6 +165,20 @@ impl Transition<'_> {
         state
             .reputation_scores
             .extend(files.reputation.map(|v| (actor.into(), v)));
+        if !base.module_states.is_empty() {
+            let mr_key = crate::merit_reputation_tracks::M4_PHASE4_MERIT_REPUTATION_STATE_KEY;
+            meter.lookup(base.module_states.len(), mr_key.len())?;
+            if let Some(raw) = base.module_states.get(mr_key) {
+                let n = checked_sum(&[
+                    tree::<String, Vec<u8>>(1)?,
+                    mr_key.len(),
+                    emergency::product(raw.len(), 16)?,
+                ])?;
+                scratch.add(meter, n)?;
+                meter.charge(n, raw.len())?;
+                state.module_states.insert(mr_key.into(), raw.clone());
+            }
+        }
         if let Some(a) = files.account {
             let n = size(a, meter)?;
             scratch.add(meter, n)?;

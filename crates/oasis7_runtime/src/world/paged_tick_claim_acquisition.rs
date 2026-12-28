@@ -80,6 +80,7 @@ struct PaidAcquisition<'view, 'rows, 'io, 'ctx, C> {
     actors: &'view AgentRows<'rows>,
     contracts: &'view super::economic_contracts::ContractRows<'rows>,
     state: &'view WorldState,
+    eval_tick: WorldTime,
     tokens: &'view StarterRows<'rows>,
     staged: AcquisitionStages<'view>,
     ctx: &'io mut ControlPageContext<'ctx, C>,
@@ -132,8 +133,11 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
     }
     fn reputation(&mut self, id: &str) -> Result<i64> {
         let key = oasis7_world_state::merit_reputation_tracks::M4_PHASE4_MERIT_REPUTATION_STATE_KEY;
-        pay_lookup(self.state.module_states.len(), key, self.ctx)?;
-        if let Some(raw) = self.state.module_states.get(key)
+        if !self.state.module_states.is_empty() {
+            pay_lookup(self.state.module_states.len(), key, self.ctx)?;
+        }
+        if !self.state.module_states.is_empty()
+            && let Some(raw) = self.state.module_states.get(key)
             && !raw.is_empty()
         {
             let dec_bytes = raw
@@ -177,7 +181,7 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
                 }
                 if let Ok(rep) = ledger.evaluate_agent_acquisition_qualification_v1(
                     id,
-                    self.state.time.saturating_add(1),
+                    self.eval_tick.saturating_add(1),
                     None,
                     None,
                 ) {
@@ -491,6 +495,7 @@ where
                 actors: &self.agents,
                 contracts: &self.contracts,
                 state: &world.state,
+                eval_tick: now,
                 tokens: &self.starter_claims,
                 staged: AcquisitionStages {
                     claims: joined.view(),
@@ -542,6 +547,7 @@ where
                 actors: &self.agents,
                 contracts: &self.contracts,
                 state: &world.state,
+                eval_tick: self.clock.time(),
                 tokens: &self.starter_claims,
                 staged,
                 ctx,

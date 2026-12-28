@@ -249,6 +249,8 @@ pub mod merit_reputation_tracks;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod peacetime_coordination_and_season;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod phase4_wave2_tactical_digest;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod pitstop_and_regional_recognition;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod regional_charter_sink;

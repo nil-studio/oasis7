@@ -69,20 +69,9 @@ pub(crate) fn resolve_phase4_wave2_acquisition_reputation(
     state: &WorldState,
     agent_id: &str,
 ) -> Option<i64> {
-    let raw = state.module_states.get(KEY_MR)?;
-    let ledger: MrLed = serde_json::from_slice(raw).ok()?;
-    if !ledger.mode.is_active() {
-        return None;
-    }
-    let report = ledger
-        .evaluate_agent_acquisition_qualification_v1(
-            agent_id,
-            state.time.saturating_add(1),
-            None,
-            None,
-        )
-        .ok()?;
-    Some(report.acquisition_reputation_units_v1())
+    oasis7_world_state::merit_reputation_tracks::resolve_wave2_acquisition_reputation_at(
+        state, agent_id, state.time,
+    )
 }
 
 fn overlapping_spatial_storm_ids_for_corridor(
@@ -185,6 +174,8 @@ pub struct RecordVerifiedExchangeLegInputV1 {
     pub asset_kind: String,
     pub quantity: u64,
     pub unit_work_weight: u64,
+    #[serde(default)]
+    pub settled_at_tick: Option<u64>,
 }
 
 impl World {
@@ -684,6 +675,27 @@ impl World {
     ) -> Result<(), WorldError> {
         self.with_atomic_world_tx(|tx| {
             let mut mr: MrLed = tx.load_w2(KEY_MR)?;
+            if !mr.mode.is_active() {
+                return Err(w2_err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled));
+            }
+            if let Some(existing) = mr
+                .transfer_legs
+                .iter()
+                .find(|s| s.receipt_id == input.receipt_id)
+            {
+                if existing.from_principal_id == input.from_agent_id
+                    && existing.to_principal_id == input.to_agent_id
+                    && existing.asset_kind == input.asset_kind
+                    && existing.quantity == input.quantity
+                    && existing.unit_work_weight == input.unit_work_weight
+                    && input
+                        .settled_at_tick
+                        .is_none_or(|t| t == existing.settled_at_tick)
+                {
+                    return Ok(());
+                }
+                return Err(w2_err(Phase4Wave2ContractErrorV1::SemanticConflict));
+            }
             let fo = resolve_principal_source_owner_id(&tx.state, &input.from_agent_id);
             let to = resolve_principal_source_owner_id(&tx.state, &input.to_agent_id);
             let fg = mr.current_tenure_generation(&input.from_agent_id);
@@ -699,7 +711,7 @@ impl World {
                 asset_kind: input.asset_kind,
                 quantity: input.quantity,
                 unit_work_weight: input.unit_work_weight,
-                settled_at_tick: tx.state.time,
+                settled_at_tick: input.settled_at_tick.unwrap_or(tx.state.time),
             })
             .map_err(w2_err)?;
             tx.save_w2(KEY_MR, format!("p4-merit-exch-{}", input.receipt_id), &mr)
@@ -707,5 +719,8 @@ impl World {
     }
 }
 
+#[cfg(all(not(target_arch = "wasm32"), test))]
+#[path = "phase4_wave2_adapter/claim_and_retry_tests.rs"]
+mod claim_and_retry_tests;
 #[cfg(all(not(target_arch = "wasm32"), test))]
 mod tests;

@@ -26,6 +26,42 @@ pub fn world_phase4_wave2_merit_reputation_mode(state: &WorldState) -> Phase4Wav
         .unwrap_or_default()
 }
 
+pub fn resolve_wave2_acquisition_reputation_at(
+    state: &WorldState,
+    agent_id: &str,
+    eval_tick: u64,
+) -> Option<i64> {
+    let raw = state
+        .module_states
+        .get(M4_PHASE4_MERIT_REPUTATION_STATE_KEY)?;
+    let ledger = serde_json::from_slice::<MeritReputationLedgerV1>(raw).ok()?;
+    if !ledger.mode.is_active() {
+        return None;
+    }
+    let report = ledger
+        .evaluate_agent_acquisition_qualification_v1(
+            agent_id,
+            eval_tick.saturating_add(1),
+            None,
+            None,
+        )
+        .ok()?;
+    Some(report.acquisition_reputation_units_v1())
+}
+
+pub fn effective_claim_acquisition_reputation_score_at(
+    state: &WorldState,
+    agent_id: &str,
+    eval_tick: u64,
+) -> i64 {
+    resolve_wave2_acquisition_reputation_at(state, agent_id, eval_tick)
+        .unwrap_or_else(|| state.reputation_scores.get(agent_id).copied().unwrap_or(0))
+}
+
+pub fn effective_claim_acquisition_reputation_score(state: &WorldState, agent_id: &str) -> i64 {
+    effective_claim_acquisition_reputation_score_at(state, agent_id, state.time)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sc31CharterMeritSampleV1 {
     pub receipt_id: String,

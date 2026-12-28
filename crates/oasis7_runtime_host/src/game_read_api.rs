@@ -327,6 +327,7 @@ fn route(request: &Request, client: Option<&GameReadClient>) -> Result<Value, (u
         crate::phase4_wave2_tactical_host::attach_tactical_digest_to_game_read_observation(
             &mut agent,
             original.get("state"),
+            original.get("world_rule_status"),
             &td_query,
         );
         if !is_owner {

@@ -281,6 +281,7 @@ fn material_corridor_requires_native_transit_completion_and_anti_wash_merit_work
                 asset_kind: k.into(),
                 quantity: q,
                 unit_work_weight: wt,
+                settled_at_tick: None,
             })
             .unwrap();
         }
