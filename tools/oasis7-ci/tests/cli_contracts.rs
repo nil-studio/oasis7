@@ -2,12 +2,15 @@ mod arch_check_contracts;
 #[path = "arch_feature_policy_contracts.rs"]
 mod arch_feature_policy_contracts;
 mod cache_archive_contracts;
+mod cargo_target_cache_cli;
 mod execute_lane_contracts;
 mod full_result_contracts;
 #[path = "graph_reconcile_contracts.rs"]
 mod graph_reconcile_contracts;
 #[path = "graph_reconcile_security.rs"]
 mod graph_reconcile_security;
+mod maint_and_compile_gate;
+mod phase4_atomic_multicore;
 #[path = "plan_projection_contracts.rs"]
 mod plan_projection_contracts;
 #[path = "planner_cache_dedup_contracts.rs"]
@@ -16,13 +19,11 @@ mod planner_cache_dedup_contracts;
 mod planner_r4_replay_contracts;
 #[path = "security_regressions.rs"]
 mod security_regressions;
+mod test_bundle_contracts;
+mod test_bundle_security_and_gate_contracts;
 #[path = "tier2_health_contracts.rs"]
 mod tier2_health_contracts;
-mod test_bundle_contracts;
 mod verify_gate_contracts;
-mod cargo_target_cache_cli;
-mod maint_and_compile_gate;
-mod phase4_atomic_multicore;
 mod workspace_cache_contracts;
 
 use std::fs;
