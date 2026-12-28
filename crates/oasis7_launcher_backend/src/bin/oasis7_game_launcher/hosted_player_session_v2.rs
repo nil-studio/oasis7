@@ -3,6 +3,12 @@
 use super::*;
 
 impl HostedPlayerSessionIssuer {
+    pub(in super::super) fn has_active_v2_slot(&mut self, player: &str) -> bool {
+        self.prune_old_timestamps();
+        self.prune_expired_slots();
+        self.active_release_tokens_by_player.contains_key(player)
+    }
+
     pub(in super::super) fn reserve_v2_slot(
         &mut self,
         player: &str,

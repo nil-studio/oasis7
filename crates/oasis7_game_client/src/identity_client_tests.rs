@@ -649,3 +649,69 @@ fn assert_identity_client_err<T, E: std::fmt::Display>(result: Result<T, E>, con
         "{context}: empty error message"
     );
 }
+
+#[test]
+fn call_detailed_maps_csrf_already_authenticated_origin_and_401_fallback_codes() {
+    let cases = [
+        (
+            403,
+            r#"{"api_version":2,"ok":false,"error_code":"csrf_failed"}"#,
+            "csrf_failed",
+        ),
+        (
+            409,
+            r#"{"api_version":2,"ok":false,"error_code":"already_authenticated"}"#,
+            "already_authenticated",
+        ),
+        (
+            403,
+            r#"{"api_version":2,"ok":false,"error_code":"origin_rejected"}"#,
+            "origin_rejected",
+        ),
+        (
+            401,
+            r#"{"api_version":2,"ok":false,"error":"session_expired"}"#,
+            "authentication_failed",
+        ),
+        (
+            401,
+            r#"{"api_version":2,"ok":false}"#,
+            "authentication_failed",
+        ),
+    ];
+    let d = directory();
+    let mut c = config(&d);
+    c.test_loopback = true;
+    seed_empty_identity_vault(&c);
+
+    for (status, body, expected_code) in cases {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        c.endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let client = IdentityClient::new(c.clone(), PASSWORD).unwrap();
+        let body = body.to_owned();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            write!(
+                stream,
+                "HTTP/1.1 {status} Rejected\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let err = client.call_detailed("GET", "/session", None).unwrap_err();
+        server.join().unwrap();
+        match err {
+            IdentityHttpError::HttpStatus {
+                status: observed,
+                error_code,
+                ..
+            } => {
+                assert_eq!(observed, status);
+                assert_eq!(error_code, expected_code);
+            }
+            other => panic!("expected HttpStatus({expected_code}), got {other:?}"),
+        }
+    }
+}

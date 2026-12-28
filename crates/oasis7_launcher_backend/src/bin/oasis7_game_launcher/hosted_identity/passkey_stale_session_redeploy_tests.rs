@@ -484,3 +484,433 @@ fn isolated_same_origin_redeploy_child() {
 
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn recovery_cookie_scoping_superseded_sid_revocation_and_malformed_logout_resilience() {
+    let dir = temp_dir("resilience-11305");
+    let sqlite_path = dir.join("identity.sqlite");
+    let server = HttpServer::from_config(base_identity_config(
+        sqlite_path,
+        "127.0.0.1:5011",
+        [77; 32],
+        1,
+    ));
+
+    let init_a = server.get("/capabilities", "");
+    let pre_a = init_a.cookie_pair("__Host-oasis7_pre").unwrap();
+    let (mut pk_a, cookies_a, account_a) = register_passkey_account(&server, &pre_a, [111; 16]);
+    let old_sid_a = cookies_a
+        .split(';')
+        .find_map(|item| item.trim().strip_prefix("__Host-oasis7_sid="))
+        .unwrap()
+        .to_owned();
+
+    // Independent second device session for Account A must survive Tab A switching to Account B.
+    let init_peer = server.get("/capabilities", "");
+    let pre_peer = init_peer.cookie_pair("__Host-oasis7_pre").unwrap();
+    let peer_csrf = init_peer.body["csrf_token"].as_str().unwrap();
+    let peer_opts = post_with_csrf(&server, AUTH_OPTIONS, &pre_peer, peer_csrf, &json!({}));
+    assert_eq!(peer_opts.status, 200);
+    let peer_login = post_with_csrf(
+        &server,
+        AUTH_COMPLETE,
+        &pre_peer,
+        peer_csrf,
+        &pk_a.sign_assertion(&peer_opts.body),
+    );
+    assert_eq!(peer_login.status, 200);
+    let peer_cookies = format!(
+        "{pre_peer}; {}",
+        peer_login.cookie_pair("__Host-oasis7_sid").unwrap()
+    );
+
+    // Register Account B on an isolated browser jar, then sign into Account B inside Browser A's jar (A1).
+    let init_b = server.get("/capabilities", "");
+    let pre_b = init_b.cookie_pair("__Host-oasis7_pre").unwrap();
+    let (mut pk_b, _cookies_b, account_b) = register_passkey_account(&server, &pre_b, [112; 16]);
+
+    let caps_a = server.get("/capabilities", &cookies_a);
+    let csrf_a = caps_a.body["csrf_token"].as_str().unwrap();
+    let switch_opts = post_with_csrf(&server, AUTH_OPTIONS, &cookies_a, csrf_a, &json!({}));
+    assert_eq!(switch_opts.status, 200);
+    let switch_complete = post_with_csrf(
+        &server,
+        AUTH_COMPLETE,
+        &cookies_a,
+        csrf_a,
+        &pk_b.sign_assertion(&switch_opts.body),
+    );
+    assert_eq!(switch_complete.status, 200);
+    assert_eq!(switch_complete.body["account"]["account_id"], account_b);
+    let new_sid_b = switch_complete.cookie_pair("__Host-oasis7_sid").unwrap();
+
+    // Old SID in Browser A is atomically revoked in store, while peer device of Account A stays active.
+    let stale_old_check = server.get(
+        "/session",
+        &format!("{pre_a}; __Host-oasis7_sid={old_sid_a}"),
+    );
+    assert_eq!(stale_old_check.status, 401);
+    assert_eq!(stale_old_check.body["error_code"], "session_expired");
+    let peer_check = server.get("/session", &peer_cookies);
+    assert_eq!(peer_check.status, 200);
+    assert_eq!(peer_check.body["account"]["account_id"], account_a);
+
+    // B1: Lingering __Host-oasis7_recovery cookie must not inject context_id into strict deny_unknown_fields routes,
+    // and POST /logout must clear both __Host-oasis7_sid and __Host-oasis7_recovery.
+    let recovery_token = random_token();
+    let cookies_with_recovery =
+        format!("{pre_a}; {new_sid_b}; __Host-oasis7_recovery={recovery_token}");
+    let caps_with_recovery = server.get("/capabilities", &cookies_with_recovery);
+    let csrf_b = caps_with_recovery.body["csrf_token"].as_str().unwrap();
+    let strict_status = post_with_csrf(
+        &server,
+        "/custody/managed-bindings/session-status",
+        &cookies_with_recovery,
+        csrf_b,
+        &json!({"nonce": "44".repeat(32)}),
+    );
+    assert_eq!(
+        strict_status.status, 404,
+        "lingering __Host-oasis7_recovery must not poison deny_unknown_fields session-status with 400 invalid_request: {}",
+        strict_status.body
+    );
+    assert_eq!(strict_status.body["error_code"], "custody_disabled");
+
+    let strict_lookup = post_with_csrf(
+        &server,
+        "/custody/managed-bindings/lookup",
+        &cookies_with_recovery,
+        csrf_b,
+        &json!({"registration_operation_id": "reg-op-1"}),
+    );
+    assert_ne!(
+        strict_lookup.status, 400,
+        "lingering __Host-oasis7_recovery must not poison deny_unknown_fields lookup with 400 invalid_request: {}",
+        strict_lookup.body
+    );
+    assert_ne!(strict_lookup.body["error_code"], "invalid_request");
+
+    let forged_context = post_with_csrf(
+        &server,
+        "/logout",
+        &cookies_with_recovery,
+        csrf_b,
+        &json!({"context_id": recovery_token}),
+    );
+    assert_eq!(forged_context.status, 401);
+    assert_eq!(forged_context.body["error_code"], "authentication_failed");
+
+    let logout_with_recovery = post_with_csrf(
+        &server,
+        "/logout",
+        &cookies_with_recovery,
+        csrf_b,
+        &json!({}),
+    );
+    assert_eq!(logout_with_recovery.status, 200);
+    assert!(logout_with_recovery.clears_sid());
+    assert!(
+        logout_with_recovery.cookies.iter().any(|raw| {
+            raw.starts_with("__Host-oasis7_recovery=;") && raw.contains("Max-Age=0")
+        }),
+        "expected /logout to expire __Host-oasis7_recovery, got {:?}",
+        logout_with_recovery.cookies
+    );
+
+    // A4: Malformed __Host-oasis7_sid without __Host-oasis7_pre clears cleanly on same-origin POST /logout
+    // while still rejecting cross-origin requests.
+    let cross_origin_logout = server.post(
+        "/logout",
+        "Origin: https://evil.example
+Sec-Fetch-Site: cross-site
+Content-Type: application/json
+Cookie: __Host-oasis7_sid=malformed-short
+",
+        &json!({}),
+    );
+    assert_eq!(cross_origin_logout.status, 403);
+    assert_eq!(cross_origin_logout.body["error_code"], "origin_rejected");
+    assert!(cross_origin_logout.cookies.is_empty());
+
+    let malformed_logout = server.post(
+        "/logout",
+        &write_headers("__Host-oasis7_sid=malformed-short", ""),
+        &json!({}),
+    );
+    assert_eq!(malformed_logout.status, 200);
+    assert!(malformed_logout.clears_sid());
+
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn world_slot_key_rotation_and_runtime_wipe_self_heal() {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "hosted_identity::passkey_stale_session_http_tests::redeploy::world_slot_key_rotation_and_runtime_wipe_child",
+            "--nocapture",
+        ])
+        .env("OASIS7_TEST_11305_WORLD_RESILIENCE_CHILD", "1")
+        .env("OASIS7_HOSTED_WORLD_ADMISSION_MODE", "open_preview")
+        .env("OASIS7_HOSTED_WORLD_ID", "world-11254")
+        .env("OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY", hex::encode([7; 32]))
+        .env_remove("OASIS7_HOSTED_EMAIL_ENABLED")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "world resilience child failed:
+stdout: {}
+stderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn world_slot_key_rotation_and_runtime_wipe_child() {
+    if std::env::var("OASIS7_TEST_11305_WORLD_RESILIENCE_CHILD")
+        .ok()
+        .as_deref()
+        != Some("1")
+    {
+        return;
+    }
+    let dir = temp_dir("world-resilience-11305");
+    let sqlite_path = dir.join("identity.sqlite");
+    let world = MockRuntimeWorld::start("world-11254");
+    let secret_v1 = [51; 32];
+    let server = HttpServer::from_config(base_identity_config(
+        sqlite_path.clone(),
+        &world.addr,
+        secret_v1,
+        1,
+    ));
+
+    let init_caps = server.get("/capabilities", "");
+    let pre = init_caps.cookie_pair("__Host-oasis7_pre").unwrap();
+    let (mut passkey, mut cookies, _account_id) =
+        register_passkey_account(&server, &pre, [121; 16]);
+
+    // Concurrent two-tab initial join while runtime fence is still (None, 0): second tab must receive
+    // 409 operation_pending without retiring the first tab's fresh pending lease.
+    let initial_csrf = server.get("/capabilities", &cookies).body["csrf_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tab1_pub = hex::encode(SigningKey::from_bytes(&[11; 32]).verifying_key().to_bytes());
+    let tab1_attempt = random_token();
+    let tab1_join = post_with_csrf(
+        &server,
+        "/world/join",
+        &cookies,
+        &initial_csrf,
+        &json!({
+            "public_key": tab1_pub,
+            "join_attempt_id": tab1_attempt,
+        }),
+    );
+    assert_eq!(tab1_join.status, 200);
+    let tab2_competing = post_with_csrf(
+        &server,
+        "/world/join",
+        &cookies,
+        &initial_csrf,
+        &json!({
+            "public_key": hex::encode(SigningKey::from_bytes(&[16; 32]).verifying_key().to_bytes()),
+            "join_attempt_id": random_token(),
+        }),
+    );
+    assert_eq!(tab2_competing.status, 409);
+    assert_eq!(tab2_competing.body["error_code"], "operation_pending");
+
+    let player_id = tab1_join.body["grant"]["player_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let device_session_1 = tab1_join.body["grant"]["device_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let epoch_1 = tab1_join.body["grant"]["world_session_epoch"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(epoch_1, 1);
+    world.commit_registered_player(&player_id, &tab1_pub, epoch_1);
+    let tab1_bound = post_with_csrf(
+        &server,
+        "/world/refresh",
+        &cookies,
+        &initial_csrf,
+        &json!({
+            "public_key": tab1_pub,
+            "device_session_id": device_session_1,
+            "expected_epoch": epoch_1,
+        }),
+    );
+    assert_eq!(tab1_bound.status, 200);
+    assert_eq!(tab1_bound.body["world"]["state"], "bound");
+
+    // B4a: World runtime is wiped/restarted (fence resets to key=None, epoch=0) while identity DB stays intact.
+    world.slots.lock().unwrap().clear();
+    let dev_pub_1 = hex::encode(SigningKey::from_bytes(&[11; 32]).verifying_key().to_bytes());
+    let caps = server.get("/capabilities", &cookies);
+    let csrf = caps.body["csrf_token"].as_str().unwrap();
+    let release_after_wipe = post_with_csrf(
+        &server,
+        "/world/release",
+        &cookies,
+        csrf,
+        &json!({
+            "public_key": dev_pub_1,
+            "device_session_id": device_session_1,
+            "expected_epoch": epoch_1,
+        }),
+    );
+    assert_eq!(
+        release_after_wipe.status, 200,
+        "release after runtime wipe should succeed cleanly, got: {}",
+        release_after_wipe.body
+    );
+    assert_eq!(release_after_wipe.body["world"]["state"], "released");
+
+    // Re-join after runtime wipe starts cleanly at epoch 1 again.
+    let (player_after_wipe, _dev_2, epoch_after_wipe) =
+        join_and_bind_world(&server, &world, &cookies, 12, None);
+    assert_eq!(player_after_wipe, player_id);
+    assert_eq!(epoch_after_wipe, 1);
+
+    // B4b: Takeover to epoch 2 with a saved browser recovery capsule (saved_attempt_id + saved_pub),
+    // then wipe runtime without releasing: reloading with the same saved_attempt_id must re-stage at epoch 1
+    // instead of failing with join_attempt_retired.
+    let saved_attempt_id = random_token();
+    let saved_pub = hex::encode(SigningKey::from_bytes(&[15; 32]).verifying_key().to_bytes());
+    let takeover_csrf = server.get("/capabilities", &cookies).body["csrf_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let takeover_join = post_with_csrf(
+        &server,
+        "/world/join",
+        &cookies,
+        &takeover_csrf,
+        &json!({
+            "public_key": saved_pub,
+            "join_attempt_id": saved_attempt_id,
+            "takeover": true,
+            "expected_epoch": 1,
+        }),
+    );
+    assert_eq!(takeover_join.status, 200);
+    assert_eq!(takeover_join.body["grant"]["world_session_epoch"], 2);
+    let saved_dev_session = takeover_join.body["grant"]["device_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    world.commit_registered_player(&player_id, &saved_pub, 2);
+    let promote_saved = post_with_csrf(
+        &server,
+        "/world/refresh",
+        &cookies,
+        &takeover_csrf,
+        &json!({
+            "public_key": saved_pub,
+            "device_session_id": saved_dev_session,
+            "expected_epoch": 2,
+        }),
+    );
+    assert_eq!(promote_saved.status, 200);
+    assert_eq!(promote_saved.body["world"]["state"], "bound");
+
+    world.slots.lock().unwrap().clear();
+    let reload_after_wipe = post_with_csrf(
+        &server,
+        "/world/join",
+        &cookies,
+        &takeover_csrf,
+        &json!({
+            "public_key": saved_pub,
+            "join_attempt_id": saved_attempt_id,
+        }),
+    );
+    assert_eq!(
+        reload_after_wipe.status, 200,
+        "reloading saved join_attempt_id after runtime wipe must reconcile to epoch 1, got: {}",
+        reload_after_wipe.body
+    );
+    assert_eq!(
+        reload_after_wipe.body["world"]["state"],
+        "registration_pending"
+    );
+    assert_eq!(reload_after_wipe.body["grant"]["world_session_epoch"], 1);
+    assert_eq!(reload_after_wipe.body["join_attempt_id"], saved_attempt_id);
+    world.commit_registered_player(&player_id, &saved_pub, 1);
+    let rebound_after_wipe = post_with_csrf(
+        &server,
+        "/world/refresh",
+        &cookies,
+        &takeover_csrf,
+        &json!({
+            "public_key": saved_pub,
+            "device_session_id": saved_dev_session,
+            "expected_epoch": 1,
+        }),
+    );
+    assert_eq!(rebound_after_wipe.status, 200);
+    assert_eq!(rebound_after_wipe.body["world"]["state"], "bound");
+
+    // B3a: Mid-run slot-key mismatch while issuer still holds active slot fails closed (503) BEFORE mutating DB.
+    server.rotate_session_key([52; 32]);
+    let clear_old = post_with_csrf(
+        &server,
+        "/logout",
+        &cookies,
+        server.get("/capabilities", &cookies).body["csrf_token"]
+            .as_str()
+            .unwrap(),
+        &json!({}),
+    );
+    assert_eq!(clear_old.status, 200);
+    let login_caps = server.get("/capabilities", &pre);
+    let login_csrf = login_caps.body["csrf_token"].as_str().unwrap();
+    let auth_opts = post_with_csrf(&server, AUTH_OPTIONS, &pre, login_csrf, &json!({}));
+    let auth_done = post_with_csrf(
+        &server,
+        AUTH_COMPLETE,
+        &pre,
+        login_csrf,
+        &passkey.sign_assertion(&auth_opts.body),
+    );
+    assert_eq!(auth_done.status, 200);
+    cookies = format!(
+        "{pre}; {}",
+        auth_done.cookie_pair("__Host-oasis7_sid").unwrap()
+    );
+
+    let active_conflict_caps = server.get("/capabilities", &cookies);
+    let active_conflict_csrf = active_conflict_caps.body["csrf_token"].as_str().unwrap();
+    let blocked_while_slot_live = post_with_csrf(
+        &server,
+        "/world/join",
+        &cookies,
+        active_conflict_csrf,
+        &json!({
+            "public_key": hex::encode(SigningKey::from_bytes(&[13; 32]).verifying_key().to_bytes()),
+            "join_attempt_id": random_token(),
+            "takeover": true,
+            "expected_epoch": 1,
+        }),
+    );
+    assert_eq!(blocked_while_slot_live.status, 503);
+
+    // B3b: Across a launcher restart with rotated session_key (fresh issuer, retained identity DB),
+    // open_slot_token self-heals by re-sealing a fresh slot token and allows takeover/join without 503!
+    *server.issuer.lock().unwrap() = HostedPlayerSessionIssuer::default();
+    let (player_rotated, _dev_3, epoch_rotated) =
+        join_and_bind_world(&server, &world, &cookies, 14, Some(1));
+    assert_eq!(player_rotated, player_id);
+    assert_eq!(epoch_rotated, 2);
+
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -334,7 +334,7 @@ impl IdentityService {
             credential.last_used_at=Some(now);
             if let Some(v)=account_version{tx.replace(&account_key(&account.account_id),v,"account",Some(&account.account_id),None,&account)?;}else{tx.create(&account_key(&account.account_id),"account",Some(&account.account_id),None,&account)?;}
             if let Some(v)=credential_version{tx.replace(&credential_key(&credential.credential_record_id),v,"credential",Some(&account.account_id),None,&credential)?;}else{tx.create(&credential_key(&credential.credential_record_id),"credential",Some(&account.account_id),None,&credential)?;}
-            let session_id=if bound_session.is_some(){None}else{Some(create_session(tx,config,&account,&credential,&token,now)?)};
+            let session_id=if bound_session.is_some(){None}else{revoke_superseded_session(tx,&config.session_key,sid,&token,now)?;Some(create_session(tx,config,&account,&credential,&token,now)?)};
             c.value.status="consumed".into();c.value.server_state=None;c.value.result_ref=Some(account.account_id.clone());tx.replace(&key,c.row_version,"ceremony",Some(&account.account_id),Some(ceremony_storage_expiry(&c.value)),&c.value)?;
             tx.create(&format!("receipt:{id}"),"receipt",Some(&account.account_id),Some(now+7*DAY),&OperationReceipt{operation_id:id.into(),kind:ceremony.kind.clone(),owner_context_digest:owner.into(),request_digest:response_digest.clone(),state:"committed".into(),result_ids:vec![account.account_id.clone()],committed_at:now})?;
             audit(tx,&account,"credential_authenticated",now)?;
@@ -534,4 +534,31 @@ pub(in super::super) fn consume_quota(
     } else {
         tx.create(&key, "quota", None, Some(start + window), &q)
     }
+}
+
+pub(in super::super) fn revoke_superseded_session(
+    tx: &mut IdentityTransaction<'_>,
+    secret: &[u8; 32],
+    old_sid: Option<&str>,
+    new_token: &str,
+    now: u64,
+) -> Result<(), StoreError> {
+    let Some(old) = old_sid.filter(|s| *s != new_token) else {
+        return Ok(());
+    };
+    let key = session_key(secret, old);
+    if let Some(mut s) = tx.get::<AccountSession>(&key)?
+        && s.value.revoked_at.is_none()
+    {
+        s.value.revoked_at = Some(now);
+        tx.replace(
+            &key,
+            s.row_version,
+            "session",
+            Some(&s.value.account_id),
+            Some(s.value.expires_at),
+            &s.value,
+        )?;
+    }
+    Ok(())
 }
