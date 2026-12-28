@@ -3093,6 +3093,11 @@
           "name": "oasis7_game_client_formal",
           "source": null,
           "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier",
+          "source": null,
+          "version": "0.1.0"
         }
       ],
       "forbidden": [
@@ -3222,6 +3227,11 @@
       "roots": [
         {
           "name": "oasis7_game_client_formal",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier",
           "source": null,
           "version": "0.1.0"
         }
@@ -3608,6 +3618,9 @@
         },
         {
           "name": "oasis7_client_gateway"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -3780,6 +3793,21 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal"
+        },
+        {
+          "name": "reqwest"
+        },
+        {
+          "name": "tokio"
+        },
+        {
+          "name": "hyper"
+        },
+        {
+          "name": "rustls"
         }
       ],
       "kinds": [
@@ -3806,6 +3834,13 @@
           "mode": "production"
         },
         {
+          "id": "wasm32",
+          "target": "wasm32-unknown-unknown",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
           "id": "test_tier_required",
           "target": "host",
           "default_features": true,
@@ -3821,12 +3856,13 @@
         }
       ],
       "allows": [
-        "Projection -> Formal Game Client verification core and legal HTTP closure without storage/custody edges"
+        "Projection -> pure wasm32-compatible oasis7_game_client_formal_verifier core without HTTP transport (reqwest/tokio/hyper/rustls), oasis7_game_client_formal, or storage/custody edges (#11374)"
       ],
       "exceptions": [],
       "required_profiles": [
         "default",
         "lightweight",
+        "wasm32",
         "test_tier_required",
         "test_tier_full"
       ],
@@ -3929,6 +3965,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -4931,6 +4970,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -5240,6 +5282,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -5564,6 +5609,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -6826,6 +6874,13 @@
           "mode": "production"
         },
         {
+          "id": "wasm32",
+          "target": "wasm32-unknown-unknown",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
           "id": "test_tier_required",
           "target": "host",
           "default_features": true,
@@ -6847,6 +6902,7 @@
       "required_profiles": [
         "default",
         "lightweight",
+        "wasm32",
         "test_tier_required",
         "test_tier_full"
       ],
@@ -6944,6 +7000,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -7662,6 +7721,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "allows": [
@@ -7889,6 +7951,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -8355,6 +8420,9 @@
         },
         {
           "name": "oasis7_client_gateway"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "allows": [
@@ -8530,6 +8598,9 @@
         },
         {
           "name": "oasis7_client_gateway"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "allows": [
@@ -8702,6 +8773,9 @@
         },
         {
           "name": "oasis7_client_gateway"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "allows": [
@@ -8877,6 +8951,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "allows": [
@@ -9257,6 +9334,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -9576,6 +9656,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "allows": [
@@ -9745,6 +9828,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "allows": [
@@ -10072,6 +10158,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -10716,6 +10805,9 @@
         },
         {
           "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -10920,6 +11012,9 @@
         },
         {
           "name": "libp2p"
+        },
+        {
+          "name": "oasis7_game_client_formal_verifier"
         }
       ],
       "kinds": [
@@ -10963,6 +11058,205 @@
       ],
       "allows": [
         "Zero-feature wasm32-compatible L1 oasis7_world_gameplay_projection isolates 8 pure gameplay, flywheel, fleet, frontier survey, and sector pulse read-projection modules over WorldState and agent contracts, completely free of WorldServiceProjection, oasis7_game_client_formal, reqwest, incremental trees, and L2/L3 runtime/service/chain crates (#11265)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "wasm32",
+        "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "game-client-formal-verifier-isolation",
+      "upstream": "doc/world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001",
+      "roots": [
+        {
+          "name": "oasis7_game_client_formal_verifier",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
+          "name": "oasis7_runtime_paged_plan"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_effects"
+        },
+        {
+          "name": "oasis7_world_state_owned_graph"
+        },
+        {
+          "name": "oasis7_world_state_records"
+        },
+        {
+          "name": "oasis7_world_state_control"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_incremental_core"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_client_storage"
+        },
+        {
+          "name": "oasis7_custody_core"
+        },
+        {
+          "name": "oasis7_secure_envelope"
+        },
+        {
+          "name": "oasis7_observability"
+        },
+        {
+          "name": "oasis7_world_incremental_runtime"
+        },
+        {
+          "name": "oasis7_world_incremental_domains"
+        },
+        {
+          "name": "oasis7_runtime_paged_domain_steps"
+        },
+        {
+          "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_world_gameplay_projection"
+        },
+        {
+          "name": "oasis7_game_client_formal"
+        },
+        {
+          "name": "oasis7_formal_bft"
+        },
+        {
+          "name": "oasis7_bft_protocol"
+        },
+        {
+          "name": "oasis7_client_gateway"
+        },
+        {
+          "name": "oasis7_browser_game_client"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_chain_node_ops"
+        },
+        {
+          "name": "oasis7_chain_host_services"
+        },
+        {
+          "name": "oasis7_chain_live_services"
+        },
+        {
+          "name": "reqwest"
+        },
+        {
+          "name": "tokio"
+        },
+        {
+          "name": "hyper"
+        },
+        {
+          "name": "rustls"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "libp2p"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "wasm32",
+          "target": "wasm32-unknown-unknown",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "Zero-feature wasm32-compatible L1 oasis7_game_client_formal_verifier isolates pure deterministic formal read proof traits, verifiers, and capability views over L0/L1 API/formal-protocol contracts, completely free of oasis7_game_client_formal HTTP transport, reqwest, tokio, hyper, rustls, and world/runtime/chain crates (#11374)"
       ],
       "exceptions": [],
       "required_profiles": [

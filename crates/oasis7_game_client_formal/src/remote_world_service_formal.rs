@@ -323,11 +323,11 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
                 "formal resume requires configured external pin".into(),
             )
         })?;
-        if !view.read_authority_matches(
-            &self
-                .read_authority_identity()
+        let expected_authority = crate::remote_world_service::ReadAuthorityId(
+            self.read_authority_identity()
                 .map_err(WorldServiceClientError::Assurance)?,
-        ) {
+        );
+        if !view.belongs_to(&expected_authority) {
             return Err(WorldServiceClientError::Assurance(
                 "formal resume view belongs to another configured read authority".into(),
             ));
@@ -511,11 +511,13 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
     }
     pub fn finish_view(
         &self,
-        response: ReadWorldViewResponse<P>,
-        request: &ReadWorldViewRequest,
-        reader: &str,
+        signed_response: SignedServiceResponse<ReadWorldViewResponse<P>>,
+        signed_request: &SignedReadRequest<ReadWorldViewRequest>,
     ) -> Result<VerifiedWorldView<P>, WorldServiceClientError> {
         let verified = if let Some(verifier) = &self.formal_read {
+            let response = signed_response.payload;
+            let request = &signed_request.request;
+            let reader = &signed_request.subject_public_key;
             let observation = {
                 let mut verifier = verifier.lock().map_err(|_| {
                     WorldServiceClientError::Assurance("formal verifier cache is poisoned".into())
@@ -543,9 +545,28 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
                         .map_err(WorldServiceClientError::Assurance)?
                 }
             };
-            VerifiedWorldView::new_formal_verified(response, request, observation)
+            VerifiedWorldView::from_verified_projection(response, request, observation)
         } else {
-            VerifiedWorldView::new_with_evidence_policy(response, request, self.evidence_policy)
+            let trusted_key = {
+                #[cfg(unix)]
+                {
+                    self.transport
+                        .executor_gateway
+                        .as_ref()
+                        .map(|g| g.trusted_service_key())
+                        .unwrap_or(self.config.trusted_service_public_key.as_str())
+                }
+                #[cfg(not(unix))]
+                {
+                    self.config.trusted_service_public_key.as_str()
+                }
+            };
+            VerifiedWorldView::verify_service_assertion(
+                signed_response,
+                signed_request,
+                trusted_key,
+                self.evidence_policy,
+            )
         };
         verified.map_err(WorldServiceClientError::Assurance)
     }

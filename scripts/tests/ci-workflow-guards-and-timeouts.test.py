@@ -1475,7 +1475,7 @@ class WindowsWalContract(unittest.TestCase):
                     self.assertFalse((root / 'output').exists())
 
 class WindowsClientQualification(unittest.TestCase):
-    packages = ('oasis7_client_storage', 'oasis7_game_client_formal', 'oasis7_game_client', 'oasis7_client_cli')
+    packages = ('oasis7_client_storage', 'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal', 'oasis7_game_client', 'oasis7_client_cli')
 
     def setUp(self):
         self.raw = (ROOT / '.github/workflows/rust.yml').read_text()
@@ -1519,6 +1519,7 @@ class WindowsClientQualification(unittest.TestCase):
         # Direct Windows client dependency closure always selects regardless of changed-files.txt
         for direct_pkg, direct_path in (
             ('oasis7_client_storage', 'crates/oasis7_client_storage/src/lib.rs'),
+            ('oasis7_game_client_formal_verifier', 'crates/oasis7_game_client_formal_verifier/src/lib.rs'),
             ('oasis7_game_client_formal', 'crates/oasis7_game_client_formal/src/lib.rs'),
             ('oasis7_game_client', 'crates/oasis7_game_client/src/lib.rs'),
             ('oasis7_client_cli', 'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs'),
@@ -1824,7 +1825,7 @@ class WindowsClientQualification(unittest.TestCase):
                     'tested-sha': 'a' * 40, 'cases': json.dumps(cases)}},
                 'unrelated-failure': {'result': 'failure'}}
         for damage in (None, 'route', 'missing', 'sha', 'missing-package', 'extra-package',
-                       'zero', 'short-cli', 'short-formal', 'short-game', 'bool', 'digest', 'failure', 'skip', 'cancel'):
+                       'zero', 'short-cli', 'short-verifier', 'short-formal', 'short-game', 'bool', 'digest', 'failure', 'skip', 'cancel'):
             needs = json.loads(json.dumps(good))
             report = json.loads(needs['windows-client-libraries']['outputs']['cases'])
             if damage == 'route':
@@ -1843,8 +1844,10 @@ class WindowsClientQualification(unittest.TestCase):
                     'zero': 0, 'bool': True, 'digest': 'unknown'}[damage]
             elif damage == 'short-cli':
                 report['oasis7_client_cli']['count'] = 3
+            elif damage == 'short-verifier':
+                report['oasis7_game_client_formal_verifier']['count'] = 26
             elif damage == 'short-formal':
-                report['oasis7_game_client_formal']['count'] = 58
+                report['oasis7_game_client_formal']['count'] = 34
             elif damage == 'short-game':
                 report['oasis7_game_client']['count'] = 119
             elif damage in ('failure', 'skip', 'cancel'):
@@ -1924,9 +1927,11 @@ class WindowsClientQualification(unittest.TestCase):
         deadline += poll
         build = 'device_client::client_build::tests::corrupt_original_cache_blocks_build_and_quote_before_any_network_read'
         deadline.append(build)
+        verifier = [
+            'verified_world_view::tests::absent_scope_preserves_original_view_cbor_signing_bytes',
+        ]
         formal = [
             'transport_error_tests::private_send_errors_preserve_timeout_classification_and_keep_peer_close_non_timeout',
-            'verified_world_view::tests::absent_scope_preserves_original_view_cbor_signing_bytes',
         ]
         cli_source = (ROOT / 'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs').read_text()
         cli = re.findall(r'#\[test\]\s+fn (\w+)\(', cli_source)
@@ -1934,13 +1939,15 @@ class WindowsClientQualification(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = root / 'output'
-            for damage in (None, 'empty', 'missing-core', 'missing-formal', 'missing-deadline', 'missing-native', 'missing-sdk',
+            for damage in (None, 'empty', 'missing-core', 'missing-verifier', 'missing-formal', 'missing-deadline', 'missing-native', 'missing-sdk',
                            'missing-poll', 'missing-build', 'missing-cli', 'duplicate', 'unexecuted',
                            'unexecuted-extra', 'no-result', 'ignored', 'filtered', 'wrong-count'):
-                for package, original in zip(self.packages, (core, formal, deadline, cli)):
+                for package, original in zip(self.packages, (core, verifier, formal, deadline, cli)):
                     names = list(original)
                     if damage == 'missing-native' and package == 'oasis7_client_storage':
                         names.remove(native[0])
+                    if damage == 'missing-verifier' and package == 'oasis7_game_client_formal_verifier':
+                        names.remove(verifier[0])
                     if damage == 'missing-formal' and package == 'oasis7_game_client_formal':
                         names.remove(formal[0])
                     if damage == 'missing-sdk' and package == 'oasis7_game_client':
@@ -1979,7 +1986,7 @@ class WindowsClientQualification(unittest.TestCase):
                         self.assertEqual(report, {package: {
                             'count': len(names),
                             'sha256': hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest(),
-                        } for package, names in zip(self.packages, (core, formal, deadline, cli))})
+                        } for package, names in zip(self.packages, (core, verifier, formal, deadline, cli))})
                         output.unlink()
                     else:
                         self.assertFalse(output.exists())
@@ -2008,7 +2015,7 @@ class WindowsClientQualification(unittest.TestCase):
         self.assertIn('cargo test "${args[@]}" -- --list', native)
         self.assertIn('cargo test "${args[@]}" -- --test-threads=1', native)
         self.assertIn(
-            'cargo clippy -p oasis7_client_storage -p oasis7_game_client_formal -p oasis7_game_client --lib --tests --locked --no-deps -- -D warnings',
+            'cargo clippy -p oasis7_client_storage -p oasis7_game_client_formal_verifier -p oasis7_game_client_formal -p oasis7_game_client --lib --tests --locked --no-deps -- -D warnings',
             native,
         )
         self.assertIn(

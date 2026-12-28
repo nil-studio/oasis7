@@ -353,13 +353,22 @@
         "elapsed_ms": 42
       },
       {
+        "package": "oasis7_game_client_formal_verifier",
+        "target_kind": "lib",
+        "target_name": "oasis7_game_client_formal_verifier",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 2600
+      },
+      {
         "package": "oasis7_game_client_formal",
         "target_kind": "lib",
         "target_name": "oasis7_game_client_formal",
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 8000
+        "elapsed_ms": 5400
       },
       {
         "package": "oasis7_hosted_access",

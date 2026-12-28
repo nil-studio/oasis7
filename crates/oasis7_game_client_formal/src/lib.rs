@@ -445,13 +445,13 @@ impl WorldServiceTransport {
         )
     }
     /// Keep transport limits and authenticated errors shared with generic callers.
-    pub fn call_with_response_codec<Q: Serialize, R: Serialize + DeserializeOwned>(
+    pub fn call_signed_with_response_codec<Q: Serialize, R: Serialize + DeserializeOwned>(
         &self,
         path: &str,
         request: &Q,
         decode: fn(&[u8]) -> Result<SignedServiceResponse<R>, String>,
         verify: fn(&str, &str, &SignedServiceResponse<R>, &str) -> Result<(), String>,
-    ) -> Result<R, WorldServiceClientError> {
+    ) -> Result<SignedServiceResponse<R>, WorldServiceClientError> {
         if path != SUBMIT_PATH {
             self.query_state.check()?;
         }
@@ -469,7 +469,7 @@ impl WorldServiceTransport {
                 gateway.trusted_service_key(),
             )
             .map_err(WorldServiceClientError::Assurance)?;
-            return Ok(signed.payload);
+            return Ok(signed);
         }
         let digest =
             authority::request_digest(path, request).map_err(WorldServiceClientError::Assurance)?;
@@ -580,7 +580,17 @@ impl WorldServiceTransport {
         if let Some(exchange) = &self.full_sync_exchange {
             exchange.check_active()?;
         }
-        Ok(signed.payload)
+        Ok(signed)
+    }
+    pub fn call_with_response_codec<Q: Serialize, R: Serialize + DeserializeOwned>(
+        &self,
+        path: &str,
+        request: &Q,
+        decode: fn(&[u8]) -> Result<SignedServiceResponse<R>, String>,
+        verify: fn(&str, &str, &SignedServiceResponse<R>, &str) -> Result<(), String>,
+    ) -> Result<R, WorldServiceClientError> {
+        self.call_signed_with_response_codec(path, request, decode, verify)
+            .map(|signed| signed.payload)
     }
     pub fn signed_call<Q: Serialize, R: Serialize + DeserializeOwned>(
         &self,
@@ -671,12 +681,10 @@ pub use formal_bft_read_v4::{
     FormalBftOriginalSuccessorCutPinV1, VerifiedFormalBftHeaderReadPageV4,
 };
 pub mod checkpoint_trust;
-pub mod formal_business;
+pub use oasis7_game_client_formal_verifier::{formal_business, membership, verified_world_view};
 pub mod formal_read;
-pub mod membership;
 pub mod read_projection;
 pub mod remote_world_service;
-pub mod verified_world_view;
 pub mod world_service_client;
 
 #[cfg(test)]

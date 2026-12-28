@@ -6377,6 +6377,7 @@ dependencies = [
  "oasis7_client_api",
  "oasis7_formal_bft",
  "oasis7_formal_protocol",
+ "oasis7_game_client_formal_verifier",
  "oasis7_proto",
  "oasis7_wasm_abi",
  "rcgen",
@@ -6386,6 +6387,23 @@ dependencies = [
  "serde_cbor_2",
  "serde_json",
  "zeroize",
+]
+
+[[package]]
+name = "oasis7_game_client_formal_verifier"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "oasis7_agent_api",
+ "oasis7_client_api",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "oasis7_wasm_abi",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
 ]
 
 [[package]]
@@ -7183,7 +7201,7 @@ version = "0.1.0"
 dependencies = [
  "oasis7_agent_api",
  "oasis7_client_api",
- "oasis7_game_client_formal",
+ "oasis7_game_client_formal_verifier",
  "oasis7_proto",
  "oasis7_world_state",
  "serde",

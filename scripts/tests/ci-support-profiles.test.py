@@ -593,7 +593,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             with self.subTest(root=root):
                 closure = production_workspace_closure(root, wasm=True)
                 for package in ('oasis7_world_service', 'oasis7_game_client',
-                                'oasis7_game_client_formal', 'oasis7_client_gateway',
+                                'oasis7_game_client_formal_verifier', 'oasis7_game_client_formal', 'oasis7_client_gateway',
                                 'oasis7_model_provider'):
                     self.assertNotIn(package, closure)
 

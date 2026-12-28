@@ -16,7 +16,7 @@ pub enum ReadEvidencePolicy {
     AllowControlledPrerequisite,
 }
 impl ReadEvidencePolicy {
-    pub(crate) fn accepts(self, scope: Option<&str>) -> bool {
+    pub fn accepts(self, scope: Option<&str>) -> bool {
         match scope {
             None => self == Self::Ordinary,
             Some(CONTROLLED_PREREQUISITE_READ_SCOPE) => self == Self::AllowControlledPrerequisite,
@@ -72,11 +72,9 @@ impl<P: FormalReadProjection> VerifiedWorldView<P> {
         trusted_service_public_key: &str,
         policy: ReadEvidencePolicy,
     ) -> Result<Self, String> {
-        use oasis7_client_api::world_service::{
-            VIEW_PATH, request_digest, verify_read_request, verify_service_response,
-        };
+        use oasis7_client_api::world_service::{VIEW_PATH, request_digest, verify_read_request};
         verify_read_request(VIEW_PATH, request)?;
-        verify_service_response(
+        P::verify_signed_view_response(
             VIEW_PATH,
             &request_digest(VIEW_PATH, request)?,
             &signed,
@@ -154,7 +152,7 @@ impl<P: FormalReadProjection> VerifiedWorldView<P> {
     fn formal_minimum(&self) -> Option<&oasis7_client_api::world_service::CommitRef> {
         self.formal.as_ref()?.minimum.as_ref()
     }
-    pub(crate) fn formal_verifier(&self) -> Option<&FormalReadVerifier<P>> {
+    pub fn formal_verifier(&self) -> Option<&FormalReadVerifier<P>> {
         Some(self.formal.as_ref()?.observation.verifier())
     }
     /// Bounded history page accepted by the formal verifier for this view.
@@ -202,13 +200,13 @@ impl<P: FormalReadProjection> VerifiedWorldView<P> {
     {
         Some(self.formal.as_ref()?.observation.read_anchor())
     }
-    pub(crate) fn bind_read_authority(mut self, identity: String) -> Self {
-        self.read_authority_identity = Some(identity.into());
+    pub fn bind_read_authority(mut self, reader: crate::ReadAuthorityId) -> Self {
+        self.read_authority_identity = Some(reader.0.into());
         self
     }
     /// Whether this authenticated view was obtained by this exact configured
     /// reader identity. The token itself cannot establish view authority.
-    pub fn belongs_to(&self, reader: &crate::remote_world_service::ReadAuthorityId) -> bool {
+    pub fn belongs_to(&self, reader: &crate::ReadAuthorityId) -> bool {
         self.read_authority_matches(&reader.0)
     }
     pub(crate) fn read_authority_matches(&self, identity: &str) -> bool {
@@ -367,7 +365,7 @@ mod tests {
 
     #[test]
     fn clones_share_the_authenticated_read_but_rebind_independently() {
-        use crate::remote_world_service::ReadAuthorityId;
+        use crate::ReadAuthorityId;
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<VerifiedWorldView>();
 
@@ -376,7 +374,7 @@ mod tests {
         let second = ReadAuthorityId("second".into());
         let view = VerifiedWorldView::new(response.clone(), &request)
             .unwrap()
-            .bind_read_authority(first.0.clone());
+            .bind_read_authority(first.clone());
         let independent = VerifiedWorldView::new(response, &request).unwrap();
         let copy = view.clone();
         assert!(copy.belongs_to(&first));
@@ -386,7 +384,7 @@ mod tests {
         assert!(!std::ptr::eq(view.projection(), independent.projection()));
         assert!(!copy.certifies_successor_of(&view));
 
-        let rebound = copy.bind_read_authority(second.0.clone());
+        let rebound = copy.bind_read_authority(second.clone());
         assert!(view.belongs_to(&first));
         assert!(!view.belongs_to(&second));
         assert!(rebound.belongs_to(&second));
