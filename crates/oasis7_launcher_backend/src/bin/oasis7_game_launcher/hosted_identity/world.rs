@@ -277,23 +277,41 @@ impl IdentityService {
             let runtime_wiped = fence.key.is_none() && fence.epoch == 0;
             if route == "/world/join" {
                 if runtime_wiped {
+                    let incoming_attempt = p["join_attempt_id"].as_str();
+                    let mut reused = None;
                     if let Some(stale) = control.current.take() {
-                        control.last_release = Some(stale.clone());
-                        control.retired_attempts.insert(
-                            stale.join_attempt_id,
-                            checked_at.saturating_add(7 * 86_400_000),
-                        );
+                        if Some(stale.join_attempt_id.as_str()) == incoming_attempt {
+                            reused = Some(stale);
+                        } else {
+                            control.last_release = Some(stale.clone());
+                            control.retired_attempts.insert(
+                                stale.join_attempt_id,
+                                checked_at.saturating_add(7 * 86_400_000),
+                            );
+                        }
                     }
-                    if control
-                        .pending
-                        .as_ref()
-                        .is_some_and(|pending| pending.world_epoch > 1)
-                        && let Some(stale) = control.pending.take()
-                    {
-                        control.retired_attempts.insert(
-                            stale.join_attempt_id,
-                            checked_at.saturating_add(7 * 86_400_000),
-                        );
+                    if let Some(stale) = control.pending.take() {
+                        if reused.is_none()
+                            && Some(stale.join_attempt_id.as_str()) == incoming_attempt
+                        {
+                            reused = Some(stale);
+                        } else {
+                            control.retired_attempts.insert(
+                                stale.join_attempt_id,
+                                checked_at.saturating_add(7 * 86_400_000),
+                            );
+                        }
+                    }
+                    if let Some(mut lease) = reused {
+                        if lease.parent_session_id == session.session_id
+                            && lease.public_key == public_key
+                        {
+                            if p["expected_epoch"].as_u64().is_some_and(|e| e != 0) {
+                                return Err(reject("state_changed"));
+                            }
+                            lease.world_epoch = 1;
+                        }
+                        control.pending = Some(lease);
                     }
                     control.releasing = false;
                 }

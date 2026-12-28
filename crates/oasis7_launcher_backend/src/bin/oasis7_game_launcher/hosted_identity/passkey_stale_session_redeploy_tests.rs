@@ -725,6 +725,85 @@ fn world_slot_key_rotation_and_runtime_wipe_child() {
     assert_eq!(player_after_wipe, player_id);
     assert_eq!(epoch_after_wipe, 1);
 
+    // B4b: Takeover to epoch 2 with a saved browser recovery capsule (saved_attempt_id + saved_pub),
+    // then wipe runtime without releasing: reloading with the same saved_attempt_id must re-stage at epoch 1
+    // instead of failing with join_attempt_retired.
+    let saved_attempt_id = random_token();
+    let saved_pub = hex::encode(SigningKey::from_bytes(&[15; 32]).verifying_key().to_bytes());
+    let takeover_csrf = server.get("/capabilities", &cookies).body["csrf_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let takeover_join = post_with_csrf(
+        &server,
+        "/world/join",
+        &cookies,
+        &takeover_csrf,
+        &json!({
+            "public_key": saved_pub,
+            "join_attempt_id": saved_attempt_id,
+            "takeover": true,
+            "expected_epoch": 1,
+        }),
+    );
+    assert_eq!(takeover_join.status, 200);
+    assert_eq!(takeover_join.body["grant"]["world_session_epoch"], 2);
+    let saved_dev_session = takeover_join.body["grant"]["device_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    world.commit_registered_player(&player_id, &saved_pub, 2);
+    let promote_saved = post_with_csrf(
+        &server,
+        "/world/refresh",
+        &cookies,
+        &takeover_csrf,
+        &json!({
+            "public_key": saved_pub,
+            "device_session_id": saved_dev_session,
+            "expected_epoch": 2,
+        }),
+    );
+    assert_eq!(promote_saved.status, 200);
+    assert_eq!(promote_saved.body["world"]["state"], "bound");
+
+    world.slots.lock().unwrap().clear();
+    let reload_after_wipe = post_with_csrf(
+        &server,
+        "/world/join",
+        &cookies,
+        &takeover_csrf,
+        &json!({
+            "public_key": saved_pub,
+            "join_attempt_id": saved_attempt_id,
+        }),
+    );
+    assert_eq!(
+        reload_after_wipe.status, 200,
+        "reloading saved join_attempt_id after runtime wipe must reconcile to epoch 1, got: {}",
+        reload_after_wipe.body
+    );
+    assert_eq!(
+        reload_after_wipe.body["world"]["state"],
+        "registration_pending"
+    );
+    assert_eq!(reload_after_wipe.body["grant"]["world_session_epoch"], 1);
+    assert_eq!(reload_after_wipe.body["join_attempt_id"], saved_attempt_id);
+    world.commit_registered_player(&player_id, &saved_pub, 1);
+    let rebound_after_wipe = post_with_csrf(
+        &server,
+        "/world/refresh",
+        &cookies,
+        &takeover_csrf,
+        &json!({
+            "public_key": saved_pub,
+            "device_session_id": saved_dev_session,
+            "expected_epoch": 1,
+        }),
+    );
+    assert_eq!(rebound_after_wipe.status, 200);
+    assert_eq!(rebound_after_wipe.body["world"]["state"], "bound");
+
     // B3a: Mid-run slot-key mismatch while issuer still holds active slot fails closed (503) BEFORE mutating DB.
     server.rotate_session_key([52; 32]);
     let clear_old = post_with_csrf(
