@@ -16,13 +16,13 @@ HOSTS = {"chain_runtime", "runtime_host", "world_service"}
 # identify the issue responsible for a layer that has already cut over.
 REVIEWED = {
     "#11319": {
-        "agent_harness": {"game_client"},
+        "agent_harness": set(),
         "chain_node_ops": set(),
         "provider_decision": set(),
     },
     "#11320": {"world_service": set()},
     "#11321": {
-        "runtime_host": {"agent_harness"},
+        "runtime_host": set(),
         "runtime_world_host": set(),
     },
     "#11322": {
