@@ -309,10 +309,13 @@ fn old_material_cannot_return_under_new_names_versions_or_callers() {
         let mut k = Keys::new(2);
         let mut p = policy();
         p["generation"] = json!(2);
-        p["credentials"][0]["token_secret"] = json!("NEW_REFERENCE");
+        p["credentials"][0]["token_secret"] = json!("ACCOUNT_SERVICE_NEW_REFERENCE");
         k.policy = p.to_string();
-        k.values.insert("NEW_REFERENCE".into(), format!("{n:064x}"));
-        assert!(k.issue(&s, &b, 122).is_err());
+        let name = "ACCOUNT_SERVICE_NEW_REFERENCE";
+        k.values.insert(name.into(), format!("{n:064x}"));
+        assert_eq!(k.issue(&s, &b, 122).err(), Some(DENIED));
+        k.values.insert(name.into(), format!("{:064x}", 2));
+        assert!(k.issue(&s, &b, 122).is_ok());
     }
     for version in [0, 1] {
         let mut k = Keys::new(2);
@@ -498,4 +501,81 @@ fn effect_must_match_the_exact_prior_lifecycle() {
     later.baseline = Some(site_head(&s).unwrap());
     assert!(b.transition(&s, &later).is_err());
     assert!(b3.transition(&s3, &p).is_err());
+}
+
+#[test]
+fn reissue_cannot_sanction_an_old_account_component_before_checkpointing() {
+    let (a, original) = running();
+    let (s, b) = advance(&a, &original);
+    let (s, b) = advance(&s, &b);
+    let issued = Keys::new(2).issue(&s, &b, 122).unwrap();
+    let mut altered = issued.clone();
+    altered.state = original.state.clone();
+    assert!(altered.snapshot(&s).is_err());
+    let mut altered = issued.clone();
+    altered.state.grants = original.state.grants.clone();
+    altered.state.dynamic.as_mut().unwrap().grants =
+        original.state.dynamic.as_ref().unwrap().grants.clone();
+    assert!(altered.snapshot(&s).is_err());
+    let mut altered = issued.clone();
+    altered.state.sessions = original.state.sessions.clone();
+    assert!(altered.snapshot(&s).is_err());
+    let mut altered = issued.clone();
+    altered.state.sessions.clear();
+    assert!(altered.snapshot(&s).is_err());
+    let mut altered = issued;
+    altered
+        .state
+        .usage
+        .insert(State::usage_key_for("service", "caller"), 1);
+    assert!(altered.snapshot(&s).is_err());
+}
+
+#[test]
+fn stop_reserve_covers_worst_case_escaped_ids_and_full_counter_maps() {
+    let mut state = State::default();
+    for n in 0..128 {
+        let id = format!("{n:03}{}", "\\".repeat(125));
+        state.grants.insert(
+            id,
+            super::super::High {
+                version: u64::MAX,
+                active: true,
+                digest: "1".repeat(64),
+            },
+        );
+        state.usage.insert(format!("{n:064x}"), 10000);
+    }
+    let mut record = Retirement::capture(512, &state);
+    record.sessions = (0..64).map(|n| format!("{n:064x}")).collect();
+    record.expires = u64::MAX;
+    record.max_calls = 10000;
+    assert!(serde_json::to_vec(&record).unwrap().len() + 128 < STOP_RESERVE);
+}
+
+#[test]
+fn an_empty_environment_can_stop_and_restore_before_enrollment() {
+    let (s, b) = empty();
+    let (s, b) = advance(&s, &b);
+    let (s, b) = advance(&s, &b);
+    assert!(b.history.batches.is_empty());
+    assert!(b.state.usage.is_empty());
+    let mut b = Keys::new(1).issue(&s, &b, 122).unwrap();
+    assert_eq!(Keys::new(1).call(&s, &mut b, 1, list(), 123), Err(DENIED));
+    assert!(b.state.usage.is_empty());
+}
+
+#[test]
+fn no_snapshot_without_the_last_stop_or_with_unknown_metering_identity() {
+    let (s, mut b) = restored();
+    let mut changed = b.clone();
+    changed.history.retirement = None;
+    assert!(changed.snapshot(&s).is_err());
+    let mut changed = b.clone();
+    changed.history.retirement.as_mut().unwrap().lifecycle = 4;
+    assert!(changed.snapshot(&s).is_err());
+    let key = State::usage_key_for("service", "unrecorded");
+    b.state.usage.insert(key.clone(), 1);
+    b.state.initialized.insert(key);
+    assert!(b.snapshot(&s).is_err());
 }

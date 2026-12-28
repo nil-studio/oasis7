@@ -22,6 +22,10 @@ const UNKNOWN: &str = "account_state_unknown";
 const DENIED: &str = "unauthorized";
 const CAPACITY: &str = "state_capacity_exhausted";
 const MAX_HISTORY: usize = 131072;
+// Leave room for a replacement stop record at the maximum ledger sizes:
+// 128 escaped 128-byte grant IDs, 64 session keys, 128 fixed usage keys,
+// their counters and format overhead. Never make stop compete with issue.
+const STOP_RESERVE: usize = 56 * 1024;
 type Result<T> = std::result::Result<T, &'static str>;
 
 /// Supplied only by the trusted deployment. The credential's independent
@@ -52,6 +56,62 @@ struct Batch {
 struct History {
     format: u32,
     batches: Vec<Batch>,
+    retirement: Option<Retirement>,
+}
+
+/// The account ledger retains all grant high-water marks and sessions.
+/// Capture their identities at the last stop. A subsequent issue must not
+/// turn a pre-stop account component into a valid new checkpoint.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Retirement {
+    lifecycle: u64,
+    grants: BTreeMap<String, u64>,
+    sessions: BTreeSet<String>,
+    usage_floor: BTreeMap<String, u64>,
+    max_calls: u64,
+    expires: u64,
+}
+
+impl Retirement {
+    fn capture(lifecycle: u64, state: &State) -> Self {
+        Self {
+            lifecycle,
+            grants: state
+                .grants
+                .iter()
+                .map(|(id, h)| (id.clone(), h.version))
+                .collect(),
+            sessions: state.sessions.keys().cloned().collect(),
+            usage_floor: state.usage.clone(),
+            max_calls: state.max_calls,
+            expires: state.expires,
+        }
+    }
+
+    fn check(&self, version: u64, state: &State) -> Result<()> {
+        if self.lifecycle != version - version % 2
+            || state.max_calls > self.max_calls
+            || state.expires > self.expires
+            || self.grants.iter().any(|(id, v)| {
+                !state
+                    .grants
+                    .get(id)
+                    .is_some_and(|h| !h.active && h.version == *v)
+            })
+            || self
+                .sessions
+                .iter()
+                .any(|id| !state.sessions.get(id).is_some_and(|s| s.closed))
+            || self
+                .usage_floor
+                .iter()
+                .any(|(id, used)| *used == 0 || state.usage.get(id).is_none_or(|n| n < used))
+        {
+            return Err(UNKNOWN);
+        }
+        Ok(())
+    }
 }
 
 /// Only one issue batch per enabled lifecycle. Earlier batches are permanently
@@ -173,6 +233,7 @@ impl Book {
             history: History {
                 format: 1,
                 batches: vec![],
+                retirement: None,
             },
             state,
         };
@@ -200,6 +261,22 @@ impl Book {
         }
         self.history.check(version)?;
         legacy::verify_usage(s)?;
+        match (&self.history.retirement, version) {
+            (None, 1) => {}
+            (Some(stop), 2..) => stop.check(version, s)?,
+            _ => return Err(UNKNOWN),
+        }
+        let meters: BTreeSet<_> = self
+            .history
+            .batches
+            .first()
+            .into_iter()
+            .flat_map(|first| &first.issued)
+            .map(|i| State::usage_key_for(&s.service_id, &i.caller))
+            .collect();
+        if s.usage.keys().any(|k| !meters.contains(k)) {
+            return Err(UNKNOWN);
+        }
         let batch = self.history.current(version);
         if (!enabled || batch.is_none())
             && (batch.is_some()
@@ -246,7 +323,13 @@ impl Book {
         // "false" is one byte longer than "true" for each enabled grant
         // and its high-water mark. Leave room for stop even at capacity.
         let active = self.state.grants.values().filter(|h| h.active).count();
-        if history.len() > MAX_HISTORY || accounts.len() + 2 * active > 65536 {
+        if history.len() > MAX_HISTORY
+            || serde_json::to_vec(&self.history.batches)
+                .map_err(|_| UNKNOWN)?
+                .len()
+                > MAX_HISTORY - STOP_RESERVE
+            || accounts.len() + 2 * active > 65536
+        {
             return Err(CAPACITY);
         }
         let mut hash = blake3::Hasher::new_derive_key("oasis7 site account checkpoint v1");
@@ -270,10 +353,11 @@ impl Book {
         }
         let mut next = self.clone();
         next.site_head = site_head(&p.next)?;
-        let (_, at, _) = confirmed(&p.next)?;
+        let (version, at, _) = confirmed(&p.next)?;
         match (&p.effect, &p.next.latest().intent.command.action) {
             (Effect::RetireConsumers, Action::Stop {}) => {
                 let s = &mut next.state;
+                next.history.retirement = Some(Retirement::capture(version, s));
                 for h in s.grants.values_mut() {
                     h.active = false;
                 }
