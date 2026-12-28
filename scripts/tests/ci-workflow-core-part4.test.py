@@ -1057,6 +1057,44 @@ class RulePlanShortTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     scope["frame_profile"]([dict(h,**bad)])
 
+    def test_callback_crossover_checks_order_width_and_replay(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-callback-crossover]')",job)
+        check = self.load_probe(job)["callback_order"]
+        env = dict(os.environ,CALLBACK_CROSSOVER="true",REQUEST_DIGEST="false",PREPARATION_STACK="false",
+                   ARTIFACT_REPLAY="true",REQUEST_SAMPLING="true",RUN_SAMPLING="true",POOL_HINT="false",
+                   TIERED="false",FIXED_RUN="false",RESERVE="true",ADAPTER="false",CHARGE="true",
+                   SIZING="true",DEBIT_FLOORS="true",DEBIT_RUN="true",BOUND_SOURCE="false")
+        guard = job[job.index('          if [[ "${CALLBACK_CROSSOVER:-false}"'):job.index('          if [[ "$TIERED"')]
+        for bad in (dict(ARTIFACT_REPLAY="false"),dict(PREPARATION_STACK="true"),dict(REQUEST_DIGEST="true")):
+            self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,**bad},capture_output=True).returncode,0)
+        block = job[job.index("            local arm=stream"):job.index("            local position=last")]
+        cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n}\nmeasure "$1"'
+        slots = ("local","captured","shared","edge_local","edge_captured","edge_shared")
+        orders = []
+        for name,seq in zip(("base","base1","candidate2","measurements","base2","candidate1"),
+                            ("015243","120354","231405","342510","453021","504132"),strict=True):
+            first = len(orders)<3
+            rows = [slots[int(i)] for i in seq]
+            lines = ["charge-callback-bytes="+("0" if first else "8")]
+            for tag in rows:
+                lines.extend(["callback-slot="+tag,"charge-callback-bytes="+("0" if tag.endswith("local") else "8")])
+            lines.append("charge-callback-bytes="+("8" if first else "0"))
+            self.assertEqual(check(name,lines),rows)
+            orders.append(rows)
+            for bad in (lines[:-1],lines+lines[:1],[l.replace("=8","=0") for l in lines],
+                        [l.replace("captured","shared") for l in lines]):
+                with self.assertRaises(ValueError):
+                    check(name,bad)
+            arm = "candidate" if name=="measurements" else name
+            args = subprocess.run(["bash","-euc",cmd,"_",arm],env=env,capture_output=True,text=True,check=True)
+            self.assertEqual([x for x in args.stdout.splitlines() if x.startswith("--setenv")],
+                             ["--setenv=OASIS7_BENCH_"+x for x in ("DEBIT_RUN=artifact-replay","REQUEST_SIZING=fast",
+                              "PROTECTED_RESERVE=paired","PROTECTED_CHARGE=direct","CALLBACK_CROSSOVER="+arm)])
+        self.assertEqual(len({pair for order in orders for pair in zip(order,order[1:])}),30)
+        for left,right in zip(orders[:3],orders[3:],strict=True):
+            self.assertEqual(left,right[::-1])
+
     def test_worker_digest_changes_only_the_write_schedule(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[compare-worker-request-digest]')",job)
