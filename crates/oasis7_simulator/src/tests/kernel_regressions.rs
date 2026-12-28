@@ -1,12 +1,6 @@
 use super::*;
 
-#[test]
-fn schedule_recipe_accepts_smelter_recipe_on_smelter_factory() {
-    let mut config = WorldConfig::default();
-    config.economy.factory_build_electricity_cost = 0;
-    config.economy.factory_build_hardware_cost = 0;
-    config.economy.recipe_electricity_cost_per_batch = 0;
-    config.economy.recipe_hardware_cost_per_batch = 0;
+fn setup_smelter_kernel(config: WorldConfig) -> (WorldKernel, ResourceOwner) {
     let mut kernel = WorldKernel::with_config(config);
     kernel.submit_action(Action::RegisterLocation {
         location_id: "loc-smelter".to_string(),
@@ -19,16 +13,27 @@ fn schedule_recipe_accepts_smelter_recipe_on_smelter_factory() {
         location_id: "loc-smelter".to_string(),
     });
     kernel.step_until_empty();
-
+    let owner = ResourceOwner::Agent {
+        agent_id: "agent-smelter".to_string(),
+    };
     kernel.submit_action(Action::BuildFactory {
-        owner: ResourceOwner::Agent {
-            agent_id: "agent-smelter".to_string(),
-        },
+        owner: owner.clone(),
         location_id: "loc-smelter".to_string(),
         factory_id: "factory.smelter.alpha".to_string(),
         factory_kind: "factory.smelter.mk1".to_string(),
     });
     kernel.step().expect("build smelter factory");
+    (kernel, owner)
+}
+
+#[test]
+fn schedule_recipe_accepts_smelter_recipe_on_smelter_factory() {
+    let mut config = WorldConfig::default();
+    config.economy.factory_build_electricity_cost = 0;
+    config.economy.factory_build_hardware_cost = 0;
+    config.economy.recipe_electricity_cost_per_batch = 0;
+    config.economy.recipe_hardware_cost_per_batch = 0;
+    let (mut kernel, _owner) = setup_smelter_kernel(config);
     kernel.submit_action(Action::ScheduleRecipe {
         owner: ResourceOwner::Agent {
             agent_id: "agent-smelter".to_string(),
@@ -58,28 +63,7 @@ fn schedule_recipe_accepts_scale_out_recipe_on_smelter_factory() {
     config.economy.factory_build_hardware_cost = 0;
     config.economy.recipe_electricity_cost_per_batch = 6;
     config.economy.recipe_hardware_cost_per_batch = 2;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-smelter".to_string(),
-        name: "smelter-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-smelter".to_string(),
-        location_id: "loc-smelter".to_string(),
-    });
-    kernel.step_until_empty();
-
-    kernel.submit_action(Action::BuildFactory {
-        owner: ResourceOwner::Agent {
-            agent_id: "agent-smelter".to_string(),
-        },
-        location_id: "loc-smelter".to_string(),
-        factory_id: "factory.smelter.alpha".to_string(),
-        factory_kind: "factory.smelter.mk1".to_string(),
-    });
-    kernel.step().expect("build smelter factory");
+    let (mut kernel, _owner) = setup_smelter_kernel(config);
     seed_owner_resource(
         &mut kernel,
         ResourceOwner::Agent {
@@ -143,29 +127,7 @@ fn schedule_recipe_quote_keeps_healthy_battery_runway_independent_from_electrici
     config.economy.recipe_electricity_cost_per_batch = 6;
     config.economy.recipe_hardware_cost_per_batch = 2;
     config.economy.recipe_data_output_per_batch = 1;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-smelter".to_string(),
-        name: "smelter-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-smelter".to_string(),
-        location_id: "loc-smelter".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-smelter".to_string(),
-    };
-    kernel.submit_action(Action::BuildFactory {
-        owner: owner.clone(),
-        location_id: "loc-smelter".to_string(),
-        factory_id: "factory.smelter.alpha".to_string(),
-        factory_kind: "factory.smelter.mk1".to_string(),
-    });
-    kernel.step().expect("build smelter factory");
+    let (mut kernel, owner) = setup_smelter_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 32);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, 16);
     set_agent_power(&mut kernel, "agent-smelter", 100, 100);
@@ -226,29 +188,7 @@ fn schedule_recipe_quote_keeps_critical_battery_risk_elevated_despite_healthy_le
     config.economy.recipe_electricity_cost_per_batch = 6;
     config.economy.recipe_hardware_cost_per_batch = 2;
     config.economy.recipe_data_output_per_batch = 1;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-smelter".to_string(),
-        name: "smelter-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-smelter".to_string(),
-        location_id: "loc-smelter".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-smelter".to_string(),
-    };
-    kernel.submit_action(Action::BuildFactory {
-        owner: owner.clone(),
-        location_id: "loc-smelter".to_string(),
-        factory_id: "factory.smelter.alpha".to_string(),
-        factory_kind: "factory.smelter.mk1".to_string(),
-    });
-    kernel.step().expect("build smelter factory");
+    let (mut kernel, owner) = setup_smelter_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 32);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, 16);
     set_agent_power(&mut kernel, "agent-smelter", 100, 5);
@@ -282,29 +222,7 @@ fn schedule_recipe_quote_keeps_critical_risk_with_unbounded_runway_when_idle_cos
     config.economy.recipe_hardware_cost_per_batch = 2;
     config.economy.recipe_data_output_per_batch = 1;
     config.power.idle_cost_per_tick = 0;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-smelter".to_string(),
-        name: "smelter-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-smelter".to_string(),
-        location_id: "loc-smelter".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-smelter".to_string(),
-    };
-    kernel.submit_action(Action::BuildFactory {
-        owner: owner.clone(),
-        location_id: "loc-smelter".to_string(),
-        factory_id: "factory.smelter.alpha".to_string(),
-        factory_kind: "factory.smelter.mk1".to_string(),
-    });
-    kernel.step().expect("build smelter factory");
+    let (mut kernel, owner) = setup_smelter_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 32);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, 16);
     set_agent_power(&mut kernel, "agent-smelter", 100, 5);
@@ -337,29 +255,7 @@ fn schedule_recipe_quote_reports_zero_shutdown_runway_when_idle_cost_is_zero_wit
     config.economy.recipe_hardware_cost_per_batch = 2;
     config.economy.recipe_data_output_per_batch = 1;
     config.power.idle_cost_per_tick = 0;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-smelter".to_string(),
-        name: "smelter-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-smelter".to_string(),
-        location_id: "loc-smelter".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-smelter".to_string(),
-    };
-    kernel.submit_action(Action::BuildFactory {
-        owner: owner.clone(),
-        location_id: "loc-smelter".to_string(),
-        factory_id: "factory.smelter.alpha".to_string(),
-        factory_kind: "factory.smelter.mk1".to_string(),
-    });
-    kernel.step().expect("build smelter factory");
+    let (mut kernel, owner) = setup_smelter_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 32);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, 16);
     set_agent_power(&mut kernel, "agent-smelter", 100, 0);
@@ -408,29 +304,7 @@ fn schedule_recipe_quote_rejects_output_overflow_like_execution() {
     config.economy.recipe_electricity_cost_per_batch = 0;
     config.economy.recipe_hardware_cost_per_batch = 0;
     config.economy.recipe_data_output_per_batch = 1;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-smelter".to_string(),
-        name: "smelter-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-smelter".to_string(),
-        location_id: "loc-smelter".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-smelter".to_string(),
-    };
-    kernel.submit_action(Action::BuildFactory {
-        owner: owner.clone(),
-        location_id: "loc-smelter".to_string(),
-        factory_id: "factory.smelter.alpha".to_string(),
-        factory_kind: "factory.smelter.mk1".to_string(),
-    });
-    kernel.step().expect("build smelter factory");
+    let (mut kernel, owner) = setup_smelter_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 8);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, i64::MAX - 1);
 
@@ -455,29 +329,7 @@ fn schedule_recipe_output_overflow_rejection_is_atomic_without_a_success_sink() 
     config.economy.factory_build_hardware_cost = 0;
     config.economy.recipe_electricity_cost_per_batch = 1;
     config.economy.recipe_hardware_cost_per_batch = 0;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-smelter".to_string(),
-        name: "smelter-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-smelter".to_string(),
-        location_id: "loc-smelter".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-smelter".to_string(),
-    };
-    kernel.submit_action(Action::BuildFactory {
-        owner: owner.clone(),
-        location_id: "loc-smelter".to_string(),
-        factory_id: "factory.smelter.alpha".to_string(),
-        factory_kind: "factory.smelter.mk1".to_string(),
-    });
-    kernel.step().expect("build smelter factory");
+    let (mut kernel, owner) = setup_smelter_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 7);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, i64::MAX - 1);
 
@@ -537,29 +389,7 @@ fn schedule_recipe_revalidates_after_a_competing_submission_without_a_second_suc
     config.economy.factory_build_hardware_cost = 0;
     config.economy.recipe_electricity_cost_per_batch = 2;
     config.economy.recipe_hardware_cost_per_batch = 1;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-smelter".to_string(),
-        name: "smelter-site".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-smelter".to_string(),
-        location_id: "loc-smelter".to_string(),
-    });
-    kernel.step_until_empty();
-
-    let owner = ResourceOwner::Agent {
-        agent_id: "agent-smelter".to_string(),
-    };
-    kernel.submit_action(Action::BuildFactory {
-        owner: owner.clone(),
-        location_id: "loc-smelter".to_string(),
-        factory_id: "factory.smelter.alpha".to_string(),
-        factory_kind: "factory.smelter.mk1".to_string(),
-    });
-    kernel.step().expect("build smelter factory");
+    let (mut kernel, owner) = setup_smelter_kernel(config);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Electricity, 5);
     seed_owner_resource(&mut kernel, owner.clone(), ResourceKind::Data, 2);
     kernel

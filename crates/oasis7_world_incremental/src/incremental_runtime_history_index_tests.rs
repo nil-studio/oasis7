@@ -22,19 +22,11 @@ fn row(n: u64) -> RuntimeHistoryIndexRowV1 {
 fn install(pages: &Pages, memory: &MemoryBudget, count: u64) -> RuntimeHistoryWindowV1 {
     install_lane(pages, memory, RuntimeHistoryLaneV1::Journal, count)
 }
-fn install_lane(
-    pages: &Pages,
-    memory: &MemoryBudget,
-    lane: RuntimeHistoryLaneV1,
-    count: u64,
-) -> RuntimeHistoryWindowV1 {
-    let root = prepare_runtime_history_index_v1(
-        lane,
-        count,
-        (0..count).map(|n| Ok(row(n))),
+macro_rules! history_writer {
+    ($pages:expr, $memory:expr) => {
         &mut MemberRecordWriteContext {
-            sink: &mut Writer(pages),
-            memory,
+            sink: &mut Writer($pages),
+            memory: $memory,
             io: &mut io(),
             key_work: &mut SemanticKeyBudget {
                 bytes_remaining: 1 << 20,
@@ -45,7 +37,21 @@ fn install_lane(
                 record_bytes: 8192,
             },
             cancelled: || false,
-        },
+        }
+    };
+}
+
+fn install_lane(
+    pages: &Pages,
+    memory: &MemoryBudget,
+    lane: RuntimeHistoryLaneV1,
+    count: u64,
+) -> RuntimeHistoryWindowV1 {
+    let root = prepare_runtime_history_index_v1(
+        lane,
+        count,
+        (0..count).map(|n| Ok(row(n))),
+        history_writer!(pages, memory),
         &mut work(),
     )
     .unwrap();
@@ -287,20 +293,7 @@ fn runtime_history_append_updates_real_tail_without_mutating_old_root() {
             &parent,
             row(2),
             &mut read,
-            &mut MemberRecordWriteContext {
-                sink: &mut Writer(&pages),
-                memory: &memory,
-                io: &mut io(),
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 1 << 20,
-                },
-                limits: MemberRecordLimitsV1 {
-                    semantic_bytes: 4096,
-                    payload_bytes: 8192,
-                    record_bytes: 8192,
-                },
-                cancelled: || false,
-            },
+            history_writer!(&pages, &memory),
             &mut work(),
         )
         .unwrap();
@@ -379,20 +372,7 @@ fn runtime_history_append_refuses_foreign_pool_non_tail_and_cancel() {
         &truncated,
         row(2),
         &mut read,
-        &mut MemberRecordWriteContext {
-            sink: &mut Writer(&pages),
-            memory: &memory,
-            io: &mut io(),
-            key_work: &mut SemanticKeyBudget {
-                bytes_remaining: 1 << 20,
-            },
-            limits: MemberRecordLimitsV1 {
-                semantic_bytes: 4096,
-                payload_bytes: 8192,
-                record_bytes: 8192,
-            },
-            cancelled: || false,
-        },
+        history_writer!(&pages, &memory),
         &mut work(),
     );
     assert!(matches!(
@@ -606,20 +586,7 @@ fn runtime_journal_domain_original_joins_actual_signed_event_and_physical_index(
         RuntimeHistoryLaneV1::Journal,
         1,
         [Ok(row)],
-        &mut MemberRecordWriteContext {
-            sink: &mut Writer(&pages),
-            memory: &memory,
-            io: &mut io(),
-            key_work: &mut SemanticKeyBudget {
-                bytes_remaining: 1 << 20,
-            },
-            limits: MemberRecordLimitsV1 {
-                semantic_bytes: 4096,
-                payload_bytes: 8192,
-                record_bytes: 8192,
-            },
-            cancelled: || false,
-        },
+        history_writer!(&pages, &memory),
         &mut work(),
     )
     .unwrap();
@@ -719,20 +686,7 @@ fn runtime_journal_domain_original_rejects_wrong_lane_bytes_pool_and_cancel() {
             lane,
             1,
             [Ok(row)],
-            &mut MemberRecordWriteContext {
-                sink: &mut Writer(&pages),
-                memory: &memory,
-                io: &mut io(),
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 1 << 20,
-                },
-                limits: MemberRecordLimitsV1 {
-                    semantic_bytes: 4096,
-                    payload_bytes: 8192,
-                    record_bytes: 8192,
-                },
-                cancelled: || false,
-            },
+            history_writer!(&pages, &memory),
             &mut work(),
         )
         .unwrap();

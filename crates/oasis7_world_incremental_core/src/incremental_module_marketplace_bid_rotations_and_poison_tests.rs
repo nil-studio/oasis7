@@ -142,36 +142,14 @@ fn marketplace_bid_overlay_keeps_vec_order_and_removes_duplicate_matches_one_at_
     let memory = MemoryBudget::new(128 << 20, 4 << 20).unwrap();
     let (mut values, parent, mut state_pages, mut expected) = bid_overlay_parent(&memory, 9);
     let live = parent.fence().unwrap();
-    let mut transaction = ExecutionTransaction::begin(
-        parent.clone(),
-        [34; 32],
-        &state_pages,
-        &memory,
-        TransactionLimits {
-            max_reads: 16,
-            max_writes: 8,
-            max_facts: 0,
-            max_pending_node_bytes: 16 << 20,
-        },
-    )
-    .unwrap();
-    let mut read_io = ValueIoBudget {
-        nodes_remaining: 100_000,
-        read_bytes_remaining: 1 << 30,
-        write_bytes_remaining: 64 << 20,
-    };
-    let mut write_io = ValueIoBudget {
-        nodes_remaining: 100_000,
-        read_bytes_remaining: 1 << 30,
-        write_bytes_remaining: 64 << 20,
-    };
-    let mut read_key_work = SemanticKeyBudget {
-        bytes_remaining: 16 << 20,
-    };
-    let mut write_key_work = SemanticKeyBudget {
-        bytes_remaining: 16 << 20,
-    };
-    let mut remaining = 20_000;
+    let (
+        mut transaction,
+        mut read_io,
+        mut write_io,
+        mut read_key_work,
+        mut write_key_work,
+        mut remaining,
+    ) = begin_default_bid_tx(parent.clone(), [34; 32], &state_pages, &memory);
     let mut expected_ids = (0..9).collect::<Vec<_>>();
 
     let inserted = ModuleArtifactBidState {
@@ -420,36 +398,14 @@ fn marketplace_bid_overlay_expected_mismatch_poisoned_after_prior_prefix() {
     let memory = MemoryBudget::new(128 << 20, 4 << 20).unwrap();
     let (mut values, parent, state_pages, mut expected) = bid_overlay_parent(&memory, 9);
     let live = parent.fence().unwrap();
-    let mut transaction = ExecutionTransaction::begin(
-        parent,
-        [35; 32],
-        &state_pages,
-        &memory,
-        TransactionLimits {
-            max_reads: 16,
-            max_writes: 8,
-            max_facts: 0,
-            max_pending_node_bytes: 16 << 20,
-        },
-    )
-    .unwrap();
-    let mut read_io = ValueIoBudget {
-        nodes_remaining: 100_000,
-        read_bytes_remaining: 1 << 30,
-        write_bytes_remaining: 64 << 20,
-    };
-    let mut write_io = ValueIoBudget {
-        nodes_remaining: 100_000,
-        read_bytes_remaining: 1 << 30,
-        write_bytes_remaining: 64 << 20,
-    };
-    let mut read_key_work = SemanticKeyBudget {
-        bytes_remaining: 16 << 20,
-    };
-    let mut write_key_work = SemanticKeyBudget {
-        bytes_remaining: 16 << 20,
-    };
-    let mut remaining = 20_000;
+    let (
+        mut transaction,
+        mut read_io,
+        mut write_io,
+        mut read_key_work,
+        mut write_key_work,
+        mut remaining,
+    ) = begin_default_bid_tx(parent, [35; 32], &state_pages, &memory);
     let inserted = ModuleArtifactBidState {
         order_id: 555,
         bidder_agent_id: "inserted".into(),

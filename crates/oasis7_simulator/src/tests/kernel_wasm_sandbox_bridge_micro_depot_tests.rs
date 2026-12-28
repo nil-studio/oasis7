@@ -154,19 +154,7 @@ fn micro_depot_full_chain_installs_services_and_records_receipt() {
         Arc::clone(&sandbox),
     );
 
-    kernel.submit_action(Action::InstallMicroDepot {
-        installer_agent_id: "agent-builder".to_string(),
-        facility_id: "depot-alpha".to_string(),
-        location_id: "loc-hub".to_string(),
-        owner_claim_id: "claim-1".to_string(),
-        regional_blocker_receipt_id: "repair-logistics:loc-hub:1".to_string(),
-        module_id: "regional.micro_depot".to_string(),
-        module_version: "0.1.0".to_string(),
-        wasm_hash: "hash-micro-depot".to_string(),
-        entrypoint: "evaluate_quote".to_string(),
-        service_radius_cm: 250_000,
-        supported_resource_kinds: vec!["data".to_string()],
-    });
+    submit_default_micro_depot_install(&mut kernel);
     let install_event = kernel.step().expect("install depot");
     match install_event.kind {
         WorldEventKind::MicroDepotInstalled {
@@ -328,19 +316,7 @@ fn micro_depot_registry_logistics_and_player_snapshot_close_loop() {
         )
         .expect("activate micro depot artifact from registry");
 
-    kernel.submit_action(Action::InstallMicroDepot {
-        installer_agent_id: "agent-builder".to_string(),
-        facility_id: "depot-alpha".to_string(),
-        location_id: "loc-hub".to_string(),
-        owner_claim_id: "claim-1".to_string(),
-        regional_blocker_receipt_id: "repair-logistics:loc-hub:1".to_string(),
-        module_id: "regional.micro_depot".to_string(),
-        module_version: "0.1.0".to_string(),
-        wasm_hash: "hash-micro-depot".to_string(),
-        entrypoint: "evaluate_quote".to_string(),
-        service_radius_cm: 250_000,
-        supported_resource_kinds: vec!["data".to_string()],
-    });
+    submit_default_micro_depot_install(&mut kernel);
     kernel.step().expect("install depot");
     let logistics_action_id = kernel.submit_action(Action::ServiceMicroDepotLogistics {
         agent_id: "agent-builder".to_string(),
@@ -439,19 +415,7 @@ fn micro_depot_service_rejects_non_owner_module_mismatch_and_unsupported_resourc
         ModuleLimits::unbounded(),
         Arc::clone(&sandbox),
     );
-    kernel.submit_action(Action::InstallMicroDepot {
-        installer_agent_id: "agent-builder".to_string(),
-        facility_id: "depot-alpha".to_string(),
-        location_id: "loc-hub".to_string(),
-        owner_claim_id: "claim-1".to_string(),
-        regional_blocker_receipt_id: "repair-logistics:loc-hub:1".to_string(),
-        module_id: "regional.micro_depot".to_string(),
-        module_version: "0.1.0".to_string(),
-        wasm_hash: "hash-micro-depot".to_string(),
-        entrypoint: "evaluate_quote".to_string(),
-        service_radius_cm: 250_000,
-        supported_resource_kinds: vec!["data".to_string()],
-    });
+    submit_default_micro_depot_install(&mut kernel);
     kernel.step().expect("install depot");
 
     kernel.submit_action(Action::ServiceMicroDepotRepair {
@@ -576,19 +540,7 @@ fn micro_depot_service_preflights_all_debits_before_mutating_stock() {
         ModuleLimits::unbounded(),
         Arc::clone(&sandbox),
     );
-    kernel.submit_action(Action::InstallMicroDepot {
-        installer_agent_id: "agent-builder".to_string(),
-        facility_id: "depot-alpha".to_string(),
-        location_id: "loc-hub".to_string(),
-        owner_claim_id: "claim-1".to_string(),
-        regional_blocker_receipt_id: "repair-logistics:loc-hub:1".to_string(),
-        module_id: "regional.micro_depot".to_string(),
-        module_version: "0.1.0".to_string(),
-        wasm_hash: "hash-micro-depot".to_string(),
-        entrypoint: "evaluate_quote".to_string(),
-        service_radius_cm: 250_000,
-        supported_resource_kinds: vec!["data".to_string()],
-    });
+    submit_default_micro_depot_install(&mut kernel);
     kernel.step().expect("install depot");
     let facility_before = kernel
         .model()
@@ -656,19 +608,7 @@ fn micro_depot_lifecycle_suspend_pay_and_reclaim_replays() {
     );
     let replay_base_snapshot = kernel.kernel_snapshot();
 
-    kernel.submit_action(Action::InstallMicroDepot {
-        installer_agent_id: "agent-builder".to_string(),
-        facility_id: "depot-alpha".to_string(),
-        location_id: "loc-hub".to_string(),
-        owner_claim_id: "claim-1".to_string(),
-        regional_blocker_receipt_id: "repair-logistics:loc-hub:1".to_string(),
-        module_id: "regional.micro_depot".to_string(),
-        module_version: "0.1.0".to_string(),
-        wasm_hash: "hash-micro-depot".to_string(),
-        entrypoint: "evaluate_quote".to_string(),
-        service_radius_cm: 250_000,
-        supported_resource_kinds: vec!["data".to_string()],
-    });
+    submit_default_micro_depot_install(&mut kernel);
     kernel.step().expect("install depot");
 
     kernel.submit_action(Action::SuspendMicroDepot {
@@ -736,4 +676,20 @@ fn micro_depot_lifecycle_suspend_pay_and_reclaim_replays() {
     )
     .expect("replay micro depot lifecycle");
     assert_eq!(replayed.model(), kernel.model());
+}
+
+fn submit_default_micro_depot_install(kernel: &mut WorldKernel) {
+    kernel.submit_action(Action::InstallMicroDepot {
+        installer_agent_id: "agent-builder".to_string(),
+        facility_id: "depot-alpha".to_string(),
+        location_id: "loc-hub".to_string(),
+        owner_claim_id: "claim-1".to_string(),
+        regional_blocker_receipt_id: "repair-logistics:loc-hub:1".to_string(),
+        module_id: "regional.micro_depot".to_string(),
+        module_version: "0.1.0".to_string(),
+        wasm_hash: "hash-micro-depot".to_string(),
+        entrypoint: "evaluate_quote".to_string(),
+        service_radius_cm: 250_000,
+        supported_resource_kinds: vec!["data".to_string()],
+    });
 }

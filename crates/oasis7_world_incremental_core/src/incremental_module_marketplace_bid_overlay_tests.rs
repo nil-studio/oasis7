@@ -1,6 +1,43 @@
 use super::*;
 use std::collections::BTreeSet;
 
+fn begin_default_bid_tx<'a>(
+    parent: ExecutionParent,
+    tx_id: [u8; 32],
+    state_pages: &'a StatePages,
+    memory: &'a MemoryBudget,
+) -> (
+    ExecutionTransaction<'a, StatePages>,
+    ValueIoBudget,
+    ValueIoBudget,
+    SemanticKeyBudget,
+    SemanticKeyBudget,
+    u64,
+) {
+    let transaction = ExecutionTransaction::begin(
+        parent,
+        tx_id,
+        state_pages,
+        memory,
+        TransactionLimits {
+            max_reads: 16,
+            max_writes: 8,
+            max_facts: 0,
+            max_pending_node_bytes: 16 << 20,
+        },
+    )
+    .unwrap();
+    let io = || ValueIoBudget {
+        nodes_remaining: 100_000,
+        read_bytes_remaining: 1 << 30,
+        write_bytes_remaining: 64 << 20,
+    };
+    let keys = || SemanticKeyBudget {
+        bytes_remaining: 16 << 20,
+    };
+    (transaction, io(), io(), keys(), keys(), 20_000)
+}
+
 fn bid_overlay_parent(
     memory: &MemoryBudget,
     bid_count: u64,
@@ -222,36 +259,14 @@ fn measure_grouped_middle_bid_delete(bid_count: u64, shared_group: bool) -> BidM
     let (mut values, parent, state_pages, expected) =
         bid_overlay_parent_grouped(&memory, bid_count, shared_group);
     let live = parent.fence().unwrap();
-    let mut transaction = ExecutionTransaction::begin(
-        parent.clone(),
-        [35; 32],
-        &state_pages,
-        &memory,
-        TransactionLimits {
-            max_reads: 16,
-            max_writes: 8,
-            max_facts: 0,
-            max_pending_node_bytes: 16 << 20,
-        },
-    )
-    .unwrap();
-    let mut read_io = ValueIoBudget {
-        nodes_remaining: 100_000,
-        read_bytes_remaining: 1 << 30,
-        write_bytes_remaining: 64 << 20,
-    };
-    let mut write_io = ValueIoBudget {
-        nodes_remaining: 100_000,
-        read_bytes_remaining: 1 << 30,
-        write_bytes_remaining: 64 << 20,
-    };
-    let mut read_key_work = SemanticKeyBudget {
-        bytes_remaining: 16 << 20,
-    };
-    let mut write_key_work = SemanticKeyBudget {
-        bytes_remaining: 16 << 20,
-    };
-    let mut remaining = 20_000;
+    let (
+        mut transaction,
+        mut read_io,
+        mut write_io,
+        mut read_key_work,
+        mut write_key_work,
+        mut remaining,
+    ) = begin_default_bid_tx(parent.clone(), [35; 32], &state_pages, &memory);
     let ordinal = bid_count / 2;
     let (expected_order_id, expected_bidder_agent_id) =
         if shared_group || matches!(ordinal, 0 | 4 | 8) {
