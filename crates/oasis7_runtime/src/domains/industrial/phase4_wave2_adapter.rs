@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use oasis7_agent_api::phase4_veteran_corridor_reputation::{
     AssetTransferLegSampleV1, CorridorCheckpointSettlementReceiptV1, CorridorSubjectKindV1,
-    CorridorTailExemptionFactsV1, CorridorTemplateV1, Phase4Wave2RuleModeV1,
+    CorridorTailExemptionFactsV1, CorridorTemplateV1, Phase4Wave2ContractErrorV1,
+    Phase4Wave2RuleModeV1,
 };
 use oasis7_agent_api::spatial_beacon::{CrisisRuleModifier, SpatialCrisisAnchor};
 use oasis7_agent_api::world_action::{Action, GeoPos, MaterialLedgerId, ResourceKind};
@@ -28,6 +29,7 @@ use crate::{DomainEvent, World, WorldError, WorldEventBody, WorldState};
 pub const FAST_CORRIDOR_ESCROW_AGENT_ID: &str = "__system.fast_corridor_escrow.v1";
 pub const M4_PHASE4_CORRIDOR_CONSUMED_LOGISTICS_KEY: &str =
     "m4.phase4_corridor_consumed_logistics.v1";
+pub const M4_PHASE4_CORRIDOR_TAIL_INPUTS_KEY: &str = "m4.phase4_corridor_tail_inputs.v1";
 
 fn w2_err(m: impl std::fmt::Display) -> WorldError {
     WorldError::DistributedValidationFailed {
@@ -575,6 +577,29 @@ impl World {
     ) -> Result<CorridorCheckpointSettlementReceiptV1, WorldError> {
         self.with_atomic_world_tx(|tx| {
             let mut dc: DcLed = tx.load_w2(KEY_DC)?;
+            let mut tail_inputs: BTreeMap<String, (String, u8, bool)> =
+                tx.load_w2(M4_PHASE4_CORRIDOR_TAIL_INPUTS_KEY)?;
+            if let Some((_, saved_rec)) = dc.corridor_tail_receipts.get(&req.request_id) {
+                if !dc.mode.is_active() {
+                    return Err(w2_err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled));
+                }
+                let ok = tail_inputs.get(&req.request_id).map_or_else(
+                    || {
+                        saved_rec.corridor_id == req.corridor_id
+                            && saved_rec.checkpoint_index == req.checkpoint_index
+                    },
+                    |(cid, cp, rev)| {
+                        cid == &req.corridor_id
+                            && *cp == req.checkpoint_index
+                            && *rev == req.receiver_revoked_access_or_buffer_full
+                    },
+                );
+                return if ok {
+                    Ok(saved_rec.clone())
+                } else {
+                    Err(w2_err(Phase4Wave2ContractErrorV1::SemanticConflict))
+                };
+            }
             let inst = dc
                 .corridors
                 .get(&req.corridor_id)
@@ -607,12 +632,6 @@ impl World {
                     overlapping_confirmed_storm_crisis_ids: storm_ids,
                 },
             };
-            if dc.corridor_tail_receipts.contains_key(&req.request_id) {
-                return dc
-                    .settle_corridor_checkpoint_tail_v1(tail_input)
-                    .map_err(w2_err);
-            }
-
             let rec = dc
                 .settle_corridor_checkpoint_tail_v1(tail_input)
                 .map_err(w2_err)?;
@@ -644,6 +663,19 @@ impl World {
                 to_prov,
             )?;
             tx.save_w2(KEY_DC, format!("p4-corridor-tail-{}", req.request_id), &dc)?;
+            tail_inputs.insert(
+                req.request_id.clone(),
+                (
+                    req.corridor_id.clone(),
+                    req.checkpoint_index,
+                    req.receiver_revoked_access_or_buffer_full,
+                ),
+            );
+            tx.save_w2(
+                M4_PHASE4_CORRIDOR_TAIL_INPUTS_KEY,
+                format!("p4-corridor-tail-in-{}", req.request_id),
+                &tail_inputs,
+            )?;
 
             let mut mr: MrLed = tx.load_w2(KEY_MR)?;
             if mr.mode.is_active() {

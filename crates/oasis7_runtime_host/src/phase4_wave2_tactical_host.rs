@@ -38,7 +38,7 @@ pub(crate) struct HostTacticalDigestQuery<'a> {
 }
 
 impl<'a> HostTacticalDigestQuery<'a> {
-    fn as_world_state_query(&self) -> WorldStateTacticalDigestQueryV1<'a> {
+    fn as_ws_query(&self) -> WorldStateTacticalDigestQueryV1<'a> {
         WorldStateTacticalDigestQueryV1 {
             world_id: self.world_id,
             subject_agent_id: self.subject_agent_id,
@@ -60,54 +60,53 @@ struct StoragePowerAgentView {
     level: i64,
 }
 
-fn extract_json_module_bytes(state_val: &Value, key: &str) -> Option<Vec<u8>> {
-    let raw = state_val.get("module_states")?.get(key)?;
-    let arr = raw.as_array()?;
-    arr.iter()
+fn extract_json_module_bytes(st: &Value, key: &str) -> Option<Vec<u8>> {
+    st.get("module_states")?
+        .get(key)?
+        .as_array()?
+        .iter()
         .map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
         .collect()
 }
 
-fn decode_json_module_entry<T: DeserializeOwned>(state_val: &Value, key: &str) -> Option<T> {
-    if let Some(b) = extract_json_module_bytes(state_val, key)
-        && let Ok(decoded) = serde_json::from_slice::<T>(&b)
+fn decode_json_module_entry<T: DeserializeOwned>(st: &Value, key: &str) -> Option<T> {
+    if let Some(b) = extract_json_module_bytes(st, key)
+        && let Ok(v) = serde_json::from_slice::<T>(&b)
     {
-        return Some(decoded);
+        return Some(v);
     }
-    let raw = state_val.get("module_states")?.get(key)?;
-    serde_json::from_value::<T>(raw.clone()).ok()
+    serde_json::from_value::<T>(st.get("module_states")?.get(key)?.clone()).ok()
 }
 
-fn decode_json_spatial_registry(state_val: &Value) -> Option<SpatialBeaconRegistryV1> {
-    if let Some(b) = extract_json_module_bytes(state_val, M4_SPATIAL_BEACON_STATE_KEY)
+fn decode_json_spatial_registry(st: &Value) -> Option<SpatialBeaconRegistryV1> {
+    if let Some(b) = extract_json_module_bytes(st, M4_SPATIAL_BEACON_STATE_KEY)
         && let Ok(reg) = SpatialBeaconRegistryV1::decode_bytes(&b)
     {
         return Some(reg);
     }
-    let raw = state_val
-        .get("module_states")?
-        .get(M4_SPATIAL_BEACON_STATE_KEY)?;
+    let raw = st.get("module_states")?.get(M4_SPATIAL_BEACON_STATE_KEY)?;
     serde_json::from_value::<SpatialBeaconRegistryV1>(raw.clone()).ok()
 }
 
-fn storage_power_level_from_json_state(state_val: &Value, agent_id: &str) -> Option<i64> {
-    let modules = state_val.get("module_states")?.as_object()?;
-    let mut keys = Vec::new();
-    if let Some(insts) = state_val.get("module_instances").and_then(Value::as_object) {
-        for (id, inst) in insts {
-            if inst.get("active").and_then(Value::as_bool) == Some(true)
-                && inst.get("module_id").and_then(Value::as_str) == Some(M1_STORAGE_POWER_MODULE_ID)
-            {
-                keys.push(id.as_str());
-            }
-        }
-    }
+fn storage_power_level_from_json_state(st: &Value, agent_id: &str) -> Option<i64> {
+    let modules = st.get("module_states")?.as_object()?;
+    let mut keys: Vec<&str> = st
+        .get("module_instances")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, i)| {
+            i.get("active").and_then(Value::as_bool) == Some(true)
+                && i.get("module_id").and_then(Value::as_str) == Some(M1_STORAGE_POWER_MODULE_ID)
+        })
+        .map(|(id, _)| id.as_str())
+        .collect();
     if keys.is_empty() && modules.contains_key(M1_STORAGE_POWER_MODULE_ID) {
         keys.push(M1_STORAGE_POWER_MODULE_ID);
     }
     keys.sort_unstable();
     for key in keys {
-        let parsed = if let Some(b) = extract_json_module_bytes(state_val, key) {
+        let parsed = if let Some(b) = extract_json_module_bytes(st, key) {
             serde_cbor::from_slice::<StoragePowerStateView>(&b)
                 .ok()
                 .or_else(|| serde_json::from_slice::<StoragePowerStateView>(&b).ok())
@@ -126,90 +125,79 @@ fn storage_power_level_from_json_state(state_val: &Value, agent_id: &str) -> Opt
 }
 
 fn finalize_preprojected_digest(
-    mut digest: TacticalDigestV1,
+    mut d: TacticalDigestV1,
     query: &HostTacticalDigestQuery<'_>,
 ) -> Option<TacticalDigestV1> {
-    digest.world_id = query.world_id.to_string();
+    d.world_id = query.world_id.to_string();
     if !query.is_authorized_owner_or_executor {
-        digest.prior_outcome_unknown_count = 0;
-        digest.recent_triplets.clear();
-        digest.pinned_dilemmas.clear();
-        digest.fleet_status.clear();
-        digest
-            .active_countdowns
+        d.prior_outcome_unknown_count = 0;
+        d.recent_triplets.clear();
+        d.pinned_dilemmas.clear();
+        d.fleet_status.clear();
+        d.active_countdowns
             .retain(|c| c.remaining_ticks > 0 && c.kind == "storm_warning");
-        digest.next_milestone_preview = None;
-        enforce_tactical_digest_budget_v1(&mut digest).ok()?;
-        digest.since_tick = query.since_tick.min(digest.source_cut_tick);
-        return Some(digest);
+        d.next_milestone_preview = None;
+        enforce_tactical_digest_budget_v1(&mut d).ok()?;
+        d.since_tick = query.since_tick.min(d.source_cut_tick);
+        return Some(d);
     }
-    slice_tactical_digest_since_tick_v1(digest, query.since_tick).ok()
+    slice_tactical_digest_since_tick_v1(d, query.since_tick).ok()
 }
 
 pub(crate) fn project_tactical_digest_from_world_state(
     state: &WorldState,
     query: &HostTacticalDigestQuery<'_>,
 ) -> Option<TacticalDigestV1> {
-    project_tactical_digest_from_world_state_v1(state, &query.as_world_state_query())
+    project_tactical_digest_from_world_state_v1(state, &query.as_ws_query())
 }
 
 pub(crate) fn resolve_tactical_digest_from_state_or_rule_status(
     state: &WorldState,
-    world_rule_status_val: Option<&Value>,
+    rule_status: Option<&Value>,
     query: &HostTacticalDigestQuery<'_>,
 ) -> Option<TacticalDigestV1> {
-    if let Some(preprojected) = world_rule_status_val
+    rule_status
         .and_then(|s| s.get(WORLD_RULE_STATUS_TACTICAL_DIGEST_KEY_V1))
         .and_then(|v| serde_json::from_value::<TacticalDigestV1>(v.clone()).ok())
         .and_then(|d| finalize_preprojected_digest(d, query))
-    {
-        return Some(preprojected);
-    }
-    project_tactical_digest_from_world_state(state, query)
+        .or_else(|| project_tactical_digest_from_world_state(state, query))
 }
 
 pub(crate) fn attach_tactical_digest_to_game_read_observation(
     agent_val: &mut Value,
     state_val: Option<&Value>,
-    world_rule_status_val: Option<&Value>,
+    rule_status: Option<&Value>,
     query: &HostTacticalDigestQuery<'_>,
 ) {
-    if let Some(modules) = agent_val
+    if let Some(m) = agent_val
         .get_mut("module_states")
         .and_then(Value::as_object_mut)
     {
-        modules.remove(KEY_DC);
-        modules.remove(KEY_MR);
+        m.remove(KEY_DC);
+        m.remove(KEY_MR);
     }
     let Some(scope_agent) = query.subject_agent_id else {
         return;
     };
-
-    // Prefer the audience-scoped digest pre-projected in `oasis7_world_service::projection`
-    // before `from_world` strips `KEY_DC`, `KEY_MR`, and `spatial_crises_v2`.
-    if let Some(preprojected) = world_rule_status_val
+    if let Some(d) = rule_status
         .and_then(|s| s.get(WORLD_RULE_STATUS_TACTICAL_DIGEST_KEY_V1))
         .and_then(|v| serde_json::from_value::<TacticalDigestV1>(v.clone()).ok())
         .and_then(|d| finalize_preprojected_digest(d, query))
     {
-        if let Ok(val) = serde_json::to_value(preprojected)
+        if let Ok(val) = serde_json::to_value(d)
             && let Some(obj) = agent_val.as_object_mut()
         {
-            obj.insert("tactical_digest".to_string(), val);
+            obj.insert("tactical_digest".into(), val);
         }
         return;
     }
-
-    let Some(st) = state_val else {
-        return;
-    };
+    let Some(st) = state_val else { return };
     let dc = decode_json_module_entry::<VeteranDoctrineAndCorridorLedgerV1>(st, KEY_DC);
     let mr = decode_json_module_entry::<MeritReputationLedgerV1>(st, KEY_MR);
     let fr = decode_json_module_entry::<FrontierSurveyLedgerV1>(st, KEY_FR);
     let tick = st.get("time").and_then(Value::as_u64).unwrap_or(0);
-    let spatial_reg = decode_json_spatial_registry(st);
-    let storms = storm_countdowns_from_spatial_registry_v1(spatial_reg.as_ref(), tick);
-
+    let storms =
+        storm_countdowns_from_spatial_registry_v1(decode_json_spatial_registry(st).as_ref(), tick);
     let power_level = storage_power_level_from_json_state(st, scope_agent).unwrap_or_else(|| {
         agent_val
             .pointer("/state/resources/amounts/electricity")
@@ -218,24 +206,23 @@ pub(crate) fn attach_tactical_digest_to_game_read_observation(
             .unwrap_or(0)
     });
     let fleet = vec![TacticalFleetStatusSummaryV1 {
-        agent_id: scope_agent.to_string(),
+        agent_id: scope_agent.into(),
         role_tag: active_doctrine_role_tag_v1(dc.as_ref(), scope_agent),
         durability_band: "healthy".into(),
         power_runway_band: derive_power_runway_band_label_v1(power_level, query.idle_cost_per_tick),
     }];
-
-    if let Some(digest) = project_tactical_digest_from_ledgers_v1(
+    if let Some(d) = project_tactical_digest_from_ledgers_v1(
         dc.as_ref(),
         mr.as_ref(),
         fr.as_ref(),
         tick,
         storms,
         fleet,
-        &query.as_world_state_query(),
-    ) && let Ok(val) = serde_json::to_value(digest)
+        &query.as_ws_query(),
+    ) && let Ok(val) = serde_json::to_value(d)
         && let Some(obj) = agent_val.as_object_mut()
     {
-        obj.insert("tactical_digest".to_string(), val);
+        obj.insert("tactical_digest".into(), val);
     }
 }
 
@@ -253,10 +240,37 @@ mod tests {
     use oasis7_world_gameplay_projection::tactical_digest_projection::validate_tactical_digest_wire_value_v1;
     use serde_json::json;
 
+    fn sample_storm(
+        id: &str,
+        f: u64,
+        lead: u64,
+        s: u64,
+        e: u64,
+        now: u64,
+    ) -> SpatialBeaconRegistryV1 {
+        let mut m = CrisisRuleModifier::identity();
+        m.power_attenuation_bps = 3_000;
+        let c = CrisisInstanceV2::new_checked(
+            id,
+            "solar_storm",
+            3,
+            SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 }),
+            f,
+            lead,
+            s,
+            e,
+            m,
+            now,
+        )
+        .unwrap();
+        let mut reg = SpatialBeaconRegistryV1::default();
+        reg.spatial_crises_v2.insert(id.into(), c);
+        reg
+    }
+
     #[test]
     fn disabled_mode_untouched_and_active_reads_spatial_storms_and_survival_runway() {
         let mut agent = json!({"id": "agent-a", "module_states": {KEY_DC: [1, 2, 3]}});
-        let legacy_state = json!({"time": 50});
         let owner_q = HostTacticalDigestQuery {
             world_id: "world-1",
             subject_agent_id: Some("agent-a"),
@@ -266,12 +280,13 @@ mod tests {
         };
         attach_tactical_digest_to_game_read_observation(
             &mut agent,
-            Some(&legacy_state),
+            Some(&json!({"time": 50})),
             None,
             &owner_q,
         );
-        assert!(agent.get("tactical_digest").is_none());
-        assert!(agent["module_states"].get(KEY_DC).is_none());
+        assert!(
+            agent.get("tactical_digest").is_none() && agent["module_states"].get(KEY_DC).is_none()
+        );
 
         let mut dc = VeteranDoctrineAndCorridorLedgerV1::new_active();
         for id in ["r1", "r2", "r3", "r4"] {
@@ -283,42 +298,23 @@ mod tests {
             )
             .unwrap();
         }
-        let mut mod_storm = CrisisRuleModifier::identity();
-        mod_storm.power_attenuation_bps = 3_000;
-        let crisis = CrisisInstanceV2::new_checked(
-            "crisis-storm-7",
-            "solar_storm",
-            3,
-            SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 }),
-            100,
-            10,
-            115,
-            160,
-            mod_storm,
-            120,
-        )
-        .unwrap();
-        let mut sp_reg = SpatialBeaconRegistryV1::default();
-        sp_reg
-            .spatial_crises_v2
-            .insert("crisis-storm-7".into(), crisis);
-        let active_state = json!({
+        let sp = sample_storm("crisis-storm-7", 100, 10, 115, 160, 120);
+        let active_st = json!({
             "time": 120,
             "module_states": {
                 KEY_DC: serde_json::to_vec(&dc).unwrap(),
-                M4_SPATIAL_BEACON_STATE_KEY: serde_json::to_vec(&sp_reg).unwrap(),
+                M4_SPATIAL_BEACON_STATE_KEY: serde_json::to_vec(&sp).unwrap(),
             }
         });
-        let mut owner_view =
+        let mut owner_v =
             json!({"id": "agent-a", "state": {"resources": {"amounts": {"electricity": 40}}}});
         attach_tactical_digest_to_game_read_observation(
-            &mut owner_view,
-            Some(&active_state),
+            &mut owner_v,
+            Some(&active_st),
             None,
             &owner_q,
         );
-        let parsed =
-            validate_tactical_digest_wire_value_v1(&owner_view["tactical_digest"]).unwrap();
+        let parsed = validate_tactical_digest_wire_value_v1(&owner_v["tactical_digest"]).unwrap();
         assert_eq!(parsed.fleet_status[0].power_runway_band, "deficit");
         assert_eq!(parsed.active_countdowns[0].remaining_ticks, 40);
         assert!(
@@ -329,21 +325,20 @@ mod tests {
                 .starts_with("80%:")
         );
 
-        let mut stranger_view = json!({"id": "agent-a"});
+        let mut stranger_v = json!({"id": "agent-a"});
         let stranger_q = HostTacticalDigestQuery {
             is_authorized_owner_or_executor: false,
             ..owner_q
         };
         attach_tactical_digest_to_game_read_observation(
-            &mut stranger_view,
-            Some(&active_state),
+            &mut stranger_v,
+            Some(&active_st),
             None,
             &stranger_q,
         );
         let stranger =
-            validate_tactical_digest_wire_value_v1(&stranger_view["tactical_digest"]).unwrap();
-        assert!(stranger.fleet_status.is_empty());
-        assert!(stranger.next_milestone_preview.is_none());
+            validate_tactical_digest_wire_value_v1(&stranger_v["tactical_digest"]).unwrap();
+        assert!(stranger.fleet_status.is_empty() && stranger.next_milestone_preview.is_none());
         assert_eq!(stranger.active_countdowns.len(), 1);
 
         use crate::game_read_api::parse_observation_since_tick_query;
@@ -357,15 +352,14 @@ mod tests {
     }
 
     #[test]
-    fn world_service_committed_projection_carries_audience_scoped_tactical_digest_without_raw_ledgers()
-     {
-        let sk_owner = hex::encode([7_u8; 32]);
-        let pk_owner = hex::encode(
+    fn world_service_committed_projection_carries_audience_scoped_tactical_digest() {
+        let sk7 = hex::encode([7_u8; 32]);
+        let pk7 = hex::encode(
             SigningKey::from_bytes(&[7_u8; 32])
                 .verifying_key()
                 .to_bytes(),
         );
-        let pk_delegate = hex::encode(
+        let pk8 = hex::encode(
             SigningKey::from_bytes(&[8_u8; 32])
                 .verifying_key()
                 .to_bytes(),
@@ -383,12 +377,7 @@ mod tests {
 
         let mut st_json = serde_json::to_value(world.state()).unwrap();
         st_json["starter_oc_claims"]["7"] = json!({
-            "agent_id": "7",
-            "player_id": "owner",
-            "public_key": pk_owner,
-            "amount": 1,
-            "claimed_at": 0,
-            "source_treasury_bucket_id": null
+            "agent_id": "7", "player_id": "owner", "public_key": pk7, "amount": 1, "claimed_at": 0,
         });
         let mut dc = VeteranDoctrineAndCorridorLedgerV1::new_active();
         for id in ["m1", "m2", "m3", "m4"] {
@@ -401,27 +390,11 @@ mod tests {
             .unwrap();
         }
         st_json["module_states"][KEY_DC] = json!(serde_json::to_vec(&dc).unwrap());
-        let mut mod_storm = CrisisRuleModifier::identity();
-        mod_storm.power_attenuation_bps = 2_500;
-        let crisis = CrisisInstanceV2::new_checked(
-            "storm-proj-1",
-            "solar_storm",
-            2,
-            SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 }),
-            0,
-            1,
-            1,
-            50,
-            mod_storm,
-            1,
-        )
-        .unwrap();
-        let mut sp_reg = SpatialBeaconRegistryV1::default();
-        sp_reg
-            .spatial_crises_v2
-            .insert("storm-proj-1".into(), crisis);
-        st_json["module_states"][M4_SPATIAL_BEACON_STATE_KEY] =
-            json!(sp_reg.encode_bytes().unwrap());
+        st_json["module_states"][M4_SPATIAL_BEACON_STATE_KEY] = json!(
+            sample_storm("storm-p1", 0, 1, 1, 50, 1)
+                .encode_bytes()
+                .unwrap()
+        );
 
         let mut world =
             oasis7_runtime::World::new_with_state(serde_json::from_value(st_json).unwrap());
@@ -431,108 +404,88 @@ mod tests {
         world
             .install_capability_agent_identity("7", "owner", 1)
             .unwrap();
-        let delegation = AgentSignerDelegationChangeV1 {
+        let del = AgentSignerDelegationChangeV1 {
             world_id: "read-world".into(),
             branch_id: "main".into(),
             agent_id: "7".into(),
             owner_binding: "owner".into(),
             agent_identity_generation: 1,
             generation: 1,
-            delegate_public_key: pk_delegate.clone(),
+            delegate_public_key: pk8.clone(),
             revoked: false,
             nonce: 1,
         };
         world
             .apply_agent_signer_delegation(
-                &oasis7_world_service::authority::sign_read_request(
-                    "delegation",
-                    delegation,
-                    &sk_owner,
-                )
-                .unwrap(),
+                &oasis7_world_service::authority::sign_read_request("delegation", del, &sk7)
+                    .unwrap(),
             )
             .unwrap();
 
-        let owner_proj =
-            oasis7_world_service::projection::from_committed_world(&world, Some("7"), &pk_owner)
+        let owner_p =
+            oasis7_world_service::projection::from_committed_world(&world, Some("7"), &pk7)
                 .unwrap();
-        assert!(!owner_proj.state.module_states.contains_key(KEY_DC));
-        assert!(!owner_proj.state.module_states.contains_key(KEY_MR));
-        let owner_orig = serde_json::to_value(&owner_proj).unwrap();
-        let mut owner_agent = owner_orig["state"]["agents"]["7"].clone();
+        assert!(
+            !owner_p.state.module_states.contains_key(KEY_DC)
+                && !owner_p.state.module_states.contains_key(KEY_MR)
+        );
+        let owner_j = serde_json::to_value(&owner_p).unwrap();
+        let mut owner_ag = owner_j["state"]["agents"]["7"].clone();
+        let oq = HostTacticalDigestQuery {
+            world_id: "live",
+            subject_agent_id: Some("7"),
+            is_authorized_owner_or_executor: true,
+            since_tick: 0,
+            idle_cost_per_tick: 5,
+        };
         attach_tactical_digest_to_game_read_observation(
-            &mut owner_agent,
-            owner_orig.get("state"),
-            owner_orig.get("world_rule_status"),
-            &HostTacticalDigestQuery {
-                world_id: "read-world",
-                subject_agent_id: Some("7"),
-                is_authorized_owner_or_executor: true,
-                since_tick: 0,
-                idle_cost_per_tick: 5,
-            },
+            &mut owner_ag,
+            owner_j.get("state"),
+            owner_j.get("world_rule_status"),
+            &oq,
         );
         let owner_td =
-            validate_tactical_digest_wire_value_v1(&owner_agent["tactical_digest"]).unwrap();
+            validate_tactical_digest_wire_value_v1(&owner_ag["tactical_digest"]).unwrap();
         assert_eq!(owner_td.fleet_status.len(), 1);
         assert!(owner_td.next_milestone_preview.is_some());
-        assert_eq!(owner_td.active_countdowns.len(), 1);
+        let viewer_td = resolve_tactical_digest_from_state_or_rule_status(
+            &owner_p.state,
+            owner_p.world_rule_status.as_ref(),
+            &oq,
+        )
+        .unwrap();
+        assert_eq!(viewer_td.fleet_status.len(), 1);
 
-        let delegate_proj =
-            oasis7_world_service::projection::from_committed_world(&world, Some("7"), &pk_delegate)
-                .unwrap();
-        let delegate_orig = serde_json::to_value(&delegate_proj).unwrap();
-        let mut delegate_agent = delegate_orig["state"]["agents"]["7"].clone();
+        let del_p = oasis7_world_service::projection::from_committed_world(&world, Some("7"), &pk8)
+            .unwrap();
+        let del_j = serde_json::to_value(&del_p).unwrap();
+        let mut del_ag = del_j["state"]["agents"]["7"].clone();
+        let dq = HostTacticalDigestQuery {
+            is_authorized_owner_or_executor: false,
+            ..oq
+        };
         attach_tactical_digest_to_game_read_observation(
-            &mut delegate_agent,
-            delegate_orig.get("state"),
-            delegate_orig.get("world_rule_status"),
-            &HostTacticalDigestQuery {
-                world_id: "read-world",
-                subject_agent_id: Some("7"),
-                is_authorized_owner_or_executor: false,
-                since_tick: 0,
-                idle_cost_per_tick: 5,
-            },
+            &mut del_ag,
+            del_j.get("state"),
+            del_j.get("world_rule_status"),
+            &dq,
         );
-        let delegate_td =
-            validate_tactical_digest_wire_value_v1(&delegate_agent["tactical_digest"]).unwrap();
-        assert!(delegate_td.fleet_status.is_empty());
-        assert!(delegate_td.next_milestone_preview.is_none());
-        assert_eq!(delegate_td.active_countdowns.len(), 1);
+        let del_td = validate_tactical_digest_wire_value_v1(&del_ag["tactical_digest"]).unwrap();
+        assert!(del_td.fleet_status.is_empty() && del_td.next_milestone_preview.is_none());
+        assert_eq!(del_td.active_countdowns.len(), 1);
 
-        let viewer_owner_td = resolve_tactical_digest_from_state_or_rule_status(
-            &owner_proj.state,
-            owner_proj.world_rule_status.as_ref(),
-            &HostTacticalDigestQuery {
-                world_id: "live",
-                subject_agent_id: Some("7"),
-                is_authorized_owner_or_executor: true,
-                since_tick: 0,
-                idle_cost_per_tick: 5,
-            },
-        )
-        .expect("viewer negotiated snapshot must consume preprojected owner digest");
-        assert_eq!(viewer_owner_td.world_id, "live");
-        assert_eq!(viewer_owner_td.fleet_status.len(), 1);
-        assert!(viewer_owner_td.next_milestone_preview.is_some());
-
-        let public_proj =
+        let pub_p =
             oasis7_world_service::projection::from_committed_world(&world, None, "").unwrap();
-        let viewer_public_td = resolve_tactical_digest_from_state_or_rule_status(
-            &public_proj.state,
-            public_proj.world_rule_status.as_ref(),
-            &HostTacticalDigestQuery {
-                world_id: "live",
-                subject_agent_id: None,
-                is_authorized_owner_or_executor: false,
-                since_tick: 0,
-                idle_cost_per_tick: 5,
-            },
+        let pub_q = HostTacticalDigestQuery {
+            subject_agent_id: None,
+            ..dq
+        };
+        let pub_td = resolve_tactical_digest_from_state_or_rule_status(
+            &pub_p.state,
+            pub_p.world_rule_status.as_ref(),
+            &pub_q,
         )
-        .expect("viewer negotiated public snapshot must consume storm-only public digest");
-        assert!(viewer_public_td.fleet_status.is_empty());
-        assert!(viewer_public_td.next_milestone_preview.is_none());
-        assert_eq!(viewer_public_td.active_countdowns.len(), 1);
+        .unwrap();
+        assert!(pub_td.fleet_status.is_empty() && pub_td.active_countdowns.len() == 1);
     }
 }

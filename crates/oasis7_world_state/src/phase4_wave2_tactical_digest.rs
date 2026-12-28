@@ -260,7 +260,7 @@ pub fn project_tactical_digest_from_ledgers_v1(
                     });
                 }
             }
-            for (req_id, tail) in dc_led.corridor_tail_receipts.values() {
+            for (req_id, (_, tail)) in &dc_led.corridor_tail_receipts {
                 if tail.settled_at_tick >= since_tick
                     && tail.settled_at_tick <= current_tick
                     && let Some(cor) = dc_led.corridors.get(&tail.corridor_id)
