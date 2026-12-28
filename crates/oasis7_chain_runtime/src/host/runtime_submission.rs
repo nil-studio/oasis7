@@ -34,7 +34,8 @@ fn check_submission(
     use oasis7_wasm_abi::CanonicalCborWorkV1;
     use oasis7_world_service::consensus_action_payload::{
         ConsensusActionPayloadBody, decode_paid_consensus_catalog_v1,
-        encode_paid_canonical_consensus_payload_v1, verify_main_token_runtime_action_auth,
+        encode_paid_canonical_consensus_payload_v1,
+        verify_main_token_runtime_action_auth_for_chain,
     };
 
     let envelope: ConsensusActionPayloadEnvelope = serde_cbor::from_slice(original).unwrap();
@@ -67,7 +68,12 @@ fn check_submission(
     };
     match (&decoded.value().auth, signed_token) {
         (Some(ConsensusActionAuthEnvelope::MainTokenAction(proof)), true) => {
-            verify_main_token_runtime_action_auth(action, proof).expect("original proof");
+            let expected_chain_id = controller
+                .as_ref()
+                .map(|cfg| cfg.world_id.as_str())
+                .unwrap_or("oasis7-main");
+            verify_main_token_runtime_action_auth_for_chain(action, proof, expected_chain_id)
+                .expect("original proof");
         }
         (None, false) => {}
         _ => panic!("unexpected submission proof"),
@@ -81,7 +87,8 @@ fn check_submission(
     drop(decoded);
     assert_eq!(memory.used(), raw.reserved_bytes());
     if signed_token {
-        let default_config = || NodeConfig::new("host-proof", "world", NodeRole::Observer).unwrap();
+        let default_config =
+            || NodeConfig::new("host-proof", "oasis7-main", NodeRole::Observer).unwrap();
         let threshold = controller.is_some();
         let mut config = controller.unwrap_or_else(default_config);
         let node = NodeRuntime::new_with_memory_budget(config.clone(), memory.clone());

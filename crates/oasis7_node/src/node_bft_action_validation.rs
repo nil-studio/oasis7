@@ -112,7 +112,11 @@ impl NodeRuntime {
         if self.bft_v3_config.is_some() {
             self.validate_bft_v3_payload_admission(payload)?;
         }
-        let envelope = governance_auth::decode_authenticated_payload(&self.config, payload)?;
+        let envelope = governance_auth::decode_authenticated_payload_for_chain(
+            &self.config,
+            self.effective_chain_id(),
+            payload,
+        )?;
         // BFT V3 performs stateful validation through its own execution hook.
         // The ordinary governance preflight uses a different parent projection,
         // so it is not applied to that profile.
@@ -211,6 +215,7 @@ impl NodeRuntime {
 
     pub(crate) fn validate_bft_proposal_actions_with_execution_hook(
         config: &NodeConfig,
+        expected_chain_id: &str,
         execution_hook: &mut dyn NodeExecutionHook,
         actions: &[NodeConsensusAction],
         height: u64,
@@ -234,8 +239,9 @@ impl NodeRuntime {
                     ),
                 });
             }
-            let envelope = governance_auth::decode_authenticated_payload(
+            let envelope = governance_auth::decode_authenticated_payload_for_chain(
                 config,
+                expected_chain_id,
                 action.payload_cbor.as_slice(),
             )?;
             execution_hook

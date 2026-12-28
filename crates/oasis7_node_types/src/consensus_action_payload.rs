@@ -29,7 +29,7 @@ pub mod governance_auth;
 
 pub const CONSENSUS_ACTION_PAYLOAD_ENVELOPE_VERSION: u8 = 1;
 const MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION: u8 = 1;
-const MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX: &str = "octransferauth:v1:";
+const MAIN_TOKEN_SIGNING_CHAIN_ID_MAX_LEN: usize = 128;
 const MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX: &str = "octransferauth:v2:";
 const MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX: &str = "occlaimauth:v1:";
 const MAIN_TOKEN_GENESIS_AUTH_SIGNATURE_V1_PREFIX: &str = "ocgenesisauth:v1:";
@@ -75,6 +75,10 @@ pub struct LocalMainTokenActionParticipantSignature {
 pub struct LocalMainTokenActionAuthProof {
     pub scheme: LocalMainTokenActionAuthScheme,
     pub account_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub controller_nonce: Option<u64>,
     #[serde(default)]
     pub public_key: Option<String>,
     #[serde(default)]
@@ -107,6 +111,10 @@ struct LocalMainTokenActionSigningEnvelope<'a> {
     operation: &'static str,
     account_id: &'a str,
     public_key: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chain_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    controller_nonce: Option<u64>,
     action: LocalMainTokenActionSigningPayload<'a>,
 }
 
@@ -292,11 +300,100 @@ pub fn local_runtime_action_data(
         .ok_or_else(|| "runtime action missing object data".to_string())
 }
 
+pub fn local_main_token_controller_nonce_required(action: &JsonValue) -> bool {
+    matches!(
+        local_runtime_action_kind(action),
+        Some(
+            "InitializeMainTokenGenesis"
+                | "DistributeMainTokenTreasury"
+                | "TopUpRestrictedStarterClaimLiveopsPool"
+                | "UpdateRestrictedStarterClaimAdminRegistry"
+        )
+    )
+}
+
+fn validate_local_signing_chain_id(chain_id: Option<&str>) -> Result<&str, String> {
+    let raw = chain_id.ok_or_else(|| "main token signing chain_id is required".to_string())?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() != raw.len()
+        || trimmed.len() > MAIN_TOKEN_SIGNING_CHAIN_ID_MAX_LEN
+    {
+        return Err(
+            "main token signing chain_id is empty, padded, or exceeds max length".to_string(),
+        );
+    }
+    if !trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+    {
+        return Err("main token signing chain_id contains unsupported characters".to_string());
+    }
+    Ok(trimmed)
+}
+
+fn validate_local_main_token_action_context<'a>(
+    action: &'a JsonValue,
+    proof: &'a LocalMainTokenActionAuthProof,
+    expected_chain_id: &str,
+) -> Result<(Option<&'a str>, Option<u64>), String> {
+    let expected = validate_local_signing_chain_id(Some(expected_chain_id))?;
+    if local_runtime_action_kind(action) == Some("TransferMainToken") {
+        if proof.scheme != LocalMainTokenActionAuthScheme::Ed25519
+            || proof.controller_nonce.is_some()
+        {
+            return Err(
+                "main token transfer requires ed25519 proof without controller_nonce".to_string(),
+            );
+        }
+        let actual = validate_local_signing_chain_id(
+            local_runtime_action_data(action)?
+                .get("chain_id")
+                .and_then(JsonValue::as_str),
+        )?;
+        if actual != expected {
+            return Err(
+                "main token transfer chain_id does not match expected chain_id".to_string(),
+            );
+        }
+        if let Some(p_cid) = proof.chain_id.as_deref()
+            && validate_local_signing_chain_id(Some(p_cid))? != expected
+        {
+            return Err(
+                "main token transfer proof chain_id does not match transfer chain_id".to_string(),
+            );
+        }
+        return Ok((None, None));
+    }
+    let proof_chain_id = validate_local_signing_chain_id(proof.chain_id.as_deref())?;
+    if proof_chain_id != expected {
+        return Err("main token auth chain_id does not match expected chain_id".to_string());
+    }
+    match (
+        local_main_token_controller_nonce_required(action),
+        proof.controller_nonce,
+    ) {
+        (true, Some(0) | None) => {
+            return Err("main token auth controller_nonce > 0 is required".to_string());
+        }
+        (false, Some(_)) => {
+            return Err(
+                "main token auth controller_nonce is only valid for controller actions".to_string(),
+            );
+        }
+        _ => {}
+    }
+    Ok((Some(proof_chain_id), proof.controller_nonce))
+}
+
 pub fn verify_local_main_token_action_auth(
     action: &JsonValue,
     proof: &LocalMainTokenActionAuthProof,
+    expected_chain_id: &str,
     controller_binding: &NodeMainTokenControllerBindingConfig,
 ) -> Result<(), String> {
+    let (envelope_chain_id, envelope_controller_nonce) =
+        validate_local_main_token_action_context(action, proof, expected_chain_id)?;
     let account_id =
         normalize_required_field(proof.account_id.as_str(), "main token auth account_id")?;
     match proof.scheme {
@@ -311,6 +408,8 @@ pub fn verify_local_main_token_action_auth(
                 action,
                 account_id.as_str(),
                 public_key.as_str(),
+                envelope_chain_id,
+                envelope_controller_nonce,
             )?;
             validate_local_main_token_action_account_binding(
                 action,
@@ -369,6 +468,8 @@ pub fn verify_local_main_token_action_auth(
                     action,
                     account_id.as_str(),
                     public_key.as_str(),
+                    envelope_chain_id,
+                    envelope_controller_nonce,
                 )?;
                 verify_local_main_token_action_signature(
                     action,
@@ -397,12 +498,16 @@ fn build_local_main_token_action_signing_payload(
     action: &JsonValue,
     account_id: &str,
     public_key: &str,
+    chain_id: Option<&str>,
+    controller_nonce: Option<u64>,
 ) -> Result<Vec<u8>, String> {
     let envelope = LocalMainTokenActionSigningEnvelope {
         version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
         operation: local_main_token_action_operation(action)?,
         account_id,
         public_key,
+        chain_id,
+        controller_nonce,
         action: build_local_main_token_action_signing_action(action)?,
     };
     serde_json::to_vec(&envelope)
@@ -635,24 +740,7 @@ fn local_main_token_action_operation(action: &JsonValue) -> Result<&'static str,
 
 fn local_main_token_action_signature_prefix(action: &JsonValue) -> Result<&'static str, String> {
     match local_runtime_action_kind(action) {
-        Some("TransferMainToken") => {
-            let data = local_runtime_action_data(action)?;
-            let uses_v2_context = data.get("chain_id").is_some()
-                || data.get("network_id").is_some()
-                || data.get("tx_version").is_some()
-                || data.get("tx_type").is_some()
-                || data.get("valid_until_unix_ms").is_some()
-                || data
-                    .get("asset_id")
-                    .and_then(JsonValue::as_str)
-                    .is_some_and(|value| value != "main_token")
-                || data.get("memo").is_some();
-            if uses_v2_context {
-                Ok(MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX)
-            } else {
-                Ok(MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX)
-            }
-        }
+        Some("TransferMainToken") => Ok(MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX),
         Some("FundMainTokenTreasury") => Ok(MAIN_TOKEN_TREASURY_FUND_AUTH_SIGNATURE_V1_PREFIX),
         Some("ClaimMainTokenVesting") => Ok(MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX),
         Some("InitializeMainTokenGenesis") => Ok(MAIN_TOKEN_GENESIS_AUTH_SIGNATURE_V1_PREFIX),

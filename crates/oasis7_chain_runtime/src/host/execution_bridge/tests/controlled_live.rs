@@ -159,6 +159,7 @@ impl Fixture {
                 .with_auto_attest_all_validators(true)
                 .with_require_execution_on_commit(true),
         )
+        .with_bound_chain_id(self.trust.chain_id.clone())
         .with_local_execution_bootstrap(bootstrap)
         .with_execution_hook(driver)
     }

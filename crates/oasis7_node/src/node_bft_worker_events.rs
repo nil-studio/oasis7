@@ -148,6 +148,7 @@ impl Worker {
         }
         NodeRuntime::validate_bft_proposal_actions_with_execution_hook(
             &self.setup.config,
+            self.setup.bft.scope.chain_id.as_str(),
             execution_hook,
             &actions,
             block.height,

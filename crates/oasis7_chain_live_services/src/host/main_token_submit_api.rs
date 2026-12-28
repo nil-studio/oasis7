@@ -6,7 +6,7 @@ use crate::oasis7_node::NodeRuntime;
 use crate::oasis7_runtime::{Action, MainTokenGenesisAllocationPlan};
 use crate::oasis7_world_service::consensus_action_payload::{
     MainTokenActionAuthError, MainTokenActionAuthProof, MainTokenActionAuthScheme,
-    MainTokenActionParticipantSignature, verify_main_token_runtime_action_auth,
+    MainTokenActionParticipantSignature, verify_main_token_runtime_action_auth_for_chain,
 };
 use oasis7_client_api::auth_field_support::normalize_required_field;
 use serde::Deserialize;
@@ -108,9 +108,19 @@ fn handle_main_token_submit(
             return Ok(());
         }
     };
+    let Ok(expected_chain_id) = runtime.lock().map(|g| g.effective_chain_id().to_string()) else {
+        return write_main_token_submit_error(
+            stream,
+            502,
+            MAIN_TOKEN_ERROR_INTERNAL,
+            "failed to lock node runtime",
+        );
+    };
     let action = build_main_token_submit_action(&submit_request);
     let auth = build_main_token_submit_auth(&submit_request);
-    if let Err((code, message)) = verify_main_token_submit_request_auth(&action, &auth) {
+    if let Err((code, message)) =
+        verify_main_token_submit_request_auth(&action, &auth, expected_chain_id.as_str())
+    {
         write_main_token_submit_error(stream, 400, code.as_str(), message.as_str())?;
         return Ok(());
     }
@@ -198,6 +208,11 @@ fn parse_main_token_submit_request(body: &[u8]) -> Result<MainTokenSubmitRequest
 fn normalize_auth_request(auth: &mut MainTokenSubmitAuthRequest) -> Result<(), String> {
     auth.account_id =
         normalize_required_field(auth.account_id.as_str(), "main token auth account_id")?;
+    auth.chain_id = auth
+        .chain_id
+        .as_deref()
+        .map(|value| normalize_required_field(value, "main token auth chain_id"))
+        .transpose()?;
     auth.public_key = auth
         .public_key
         .as_deref()
@@ -261,8 +276,9 @@ fn build_main_token_submit_auth(request: &MainTokenSubmitRequest) -> MainTokenAc
 fn verify_main_token_submit_request_auth(
     action: &Action,
     proof: &MainTokenActionAuthProof,
+    expected_chain_id: &str,
 ) -> Result<(), (String, String)> {
-    verify_main_token_runtime_action_auth(action, proof)
+    verify_main_token_runtime_action_auth_for_chain(action, proof, expected_chain_id)
         .map(|_| ())
         .map_err(map_main_token_auth_error)
 }

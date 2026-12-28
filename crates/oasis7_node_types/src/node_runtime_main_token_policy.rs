@@ -400,8 +400,9 @@ mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
     use oasis7_client_api::runtime_action_auth::{
-        sign_main_token_runtime_action_auth, sign_threshold_main_token_runtime_action_auth,
-        verify_main_token_runtime_action_auth,
+        sign_main_token_runtime_action_auth_with_context,
+        sign_threshold_main_token_runtime_action_auth_with_context,
+        verify_main_token_runtime_action_auth_for_chain,
     };
 
     #[test]
@@ -448,11 +449,20 @@ mod tests {
         ];
         for action in cases {
             let json = serde_json::to_value(&action).unwrap();
-            let single =
-                sign_main_token_runtime_action_auth(&action, account, &public, &private).unwrap();
-            let threshold = sign_threshold_main_token_runtime_action_auth(
+            let single = sign_main_token_runtime_action_auth_with_context(
                 &action,
                 account,
+                "oasis7-main",
+                Some(1),
+                &public,
+                &private,
+            )
+            .unwrap();
+            let threshold = sign_threshold_main_token_runtime_action_auth_with_context(
+                &action,
+                account,
+                "oasis7-main",
+                Some(1),
                 2,
                 &[(&public, &private), (&public2, &private2)],
             )
@@ -462,7 +472,9 @@ mod tests {
                 .with_controller_signer_policy(account, 2, vec![public.clone(), public2.clone()])
                 .unwrap();
             for (proof, admitted) in [(single, config.clone()), (threshold, threshold_config)] {
-                let verified = verify_main_token_runtime_action_auth(&action, &proof).unwrap();
+                let verified =
+                    verify_main_token_runtime_action_auth_for_chain(&action, &proof, "oasis7-main")
+                        .unwrap();
                 let mut bad_slot = admitted.clone();
                 bad_slot.genesis_controller_account_id = "other".into();
                 bad_slot

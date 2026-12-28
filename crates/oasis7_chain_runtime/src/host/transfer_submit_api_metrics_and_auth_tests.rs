@@ -493,6 +493,9 @@ fn transfer_submit_handler_rejects_invalid_signature_and_account_auth_mismatch()
         )));
 
         let mut request = build_signed_transfer_request(seed_from, seed_to, 7, 2);
+        let (_, from_private_key) = transfer_test_signer(seed_from);
+        request.chain_id = Some(world_id.clone());
+        resign_transfer_request(&mut request, from_private_key.as_str());
         if expected_error == "invalid_signature" {
             request.signature = format!("octransferauth:v2:{}", "f".repeat(128));
         } else {

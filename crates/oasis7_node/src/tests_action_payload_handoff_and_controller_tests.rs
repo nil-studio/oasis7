@@ -208,13 +208,18 @@ fn pos_engine_proposal_filters_expired_transfer_actions_before_commit() {
             "amount": 9_u64,
             "nonce": 1_u64,
             "asset_id": "main_token",
-            "chain_id": "oasis7-main",
+            "chain_id": "world-expired-transfer",
             "tx_version": 2_u64,
             "tx_type": "asset_transfer",
             "valid_until_unix_ms": 900_i64
         }
     });
-    let payload = encode_signed_main_token_runtime_payload(action, from_account_id.as_str(), 31);
+    let payload = encode_signed_main_token_runtime_payload(
+        action,
+        from_account_id.as_str(),
+        "world-expired-transfer",
+        31,
+    );
     let queued = NodeConsensusAction::from_payload(7, config.player_id.clone(), payload)
         .expect("queued transfer action");
     let result = engine
@@ -547,6 +552,7 @@ fn fund_treasury_payload_accepts_personal_oc_pk_and_allowlisted_threshold_contro
     let personal_payload = encode_signed_main_token_runtime_payload(
         personal_action.clone(),
         personal_account.as_str(),
+        "world-fund",
         41,
     );
     runtime
@@ -572,6 +578,7 @@ fn fund_treasury_payload_accepts_personal_oc_pk_and_allowlisted_threshold_contro
     let controller_payload = encode_threshold_signed_main_token_runtime_payload(
         controller_action.clone(),
         DEFAULT_ECOSYSTEM_TREASURY_CONTROLLER_SLOT,
+        "world-fund",
         2,
         &[21, 23],
     );
@@ -596,6 +603,7 @@ fn fund_treasury_payload_accepts_personal_oc_pk_and_allowlisted_threshold_contro
                 encode_threshold_signed_main_token_runtime_payload(
                     unconfigured_action,
                     "protocol:unconfigured-funder",
+                    "world-fund",
                     1,
                     &[21],
                 ),

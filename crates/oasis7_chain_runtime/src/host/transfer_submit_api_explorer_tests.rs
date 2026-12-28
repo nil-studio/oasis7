@@ -57,7 +57,9 @@ fn explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads() {
     .expect("node config")
     .with_tick_interval(Duration::from_millis(10))
     .expect("tick interval");
-    let mut node_runtime = NodeRuntime::new(config).with_execution_hook(NoopExecutionHook);
+    let mut node_runtime = NodeRuntime::new(config)
+        .with_bound_chain_id("oasis7-main")
+        .with_execution_hook(NoopExecutionHook);
     node_runtime.start().expect("start node runtime");
     let runtime = Arc::new(Mutex::new(node_runtime));
 
@@ -405,7 +407,7 @@ fn explorer_p1_endpoints_return_expected_payloads() {
     let runtime = Arc::new(Mutex::new(NodeRuntime::new(
         NodeConfig::new(
             "node-transfer-explorer-p1-ok",
-            "world-transfer-explorer-p1-ok",
+            "oasis7-main",
             NodeRole::Sequencer,
         )
         .expect("node config"),

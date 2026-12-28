@@ -8,8 +8,11 @@ pub use oasis7_client_api::{
     VerifiedMainTokenActionAuth,
     runtime_action_auth::{
         MainTokenActionAuthError, main_token_action_auth_required,
-        sign_main_token_runtime_action_auth, sign_threshold_main_token_runtime_action_auth,
-        verify_main_token_runtime_action_auth,
+        main_token_controller_nonce_required, sign_main_token_runtime_action_auth,
+        sign_main_token_runtime_action_auth_with_context,
+        sign_threshold_main_token_runtime_action_auth,
+        sign_threshold_main_token_runtime_action_auth_with_context,
+        verify_main_token_runtime_action_auth, verify_main_token_runtime_action_auth_for_chain,
     },
 };
 

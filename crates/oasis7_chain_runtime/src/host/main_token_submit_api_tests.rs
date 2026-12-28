@@ -3,7 +3,8 @@ use ed25519_dalek::SigningKey;
 use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
 use oasis7_runtime::{Action, main_token_account_id_from_node_public_key};
 use oasis7_world_service::consensus_action_payload::{
-    sign_main_token_runtime_action_auth, sign_threshold_main_token_runtime_action_auth,
+    sign_main_token_runtime_action_auth_with_context,
+    sign_threshold_main_token_runtime_action_auth_with_context,
 };
 use std::io::Read;
 use std::sync::{Arc, Mutex};
@@ -37,9 +38,11 @@ fn claim_main_token_submit_handler_accepts_signed_request() {
         beneficiary: beneficiary.clone(),
         nonce: 1,
     };
-    let proof = sign_main_token_runtime_action_auth(
+    let proof = sign_main_token_runtime_action_auth_with_context(
         &action,
         beneficiary.as_str(),
+        "world-main-token-claim",
+        None,
         public_key.as_str(),
         private_key.as_str(),
     )
@@ -119,9 +122,11 @@ fn initialize_main_token_genesis_submit_handler_accepts_threshold_request() {
             start_epoch: 0,
         }],
     };
-    let proof = sign_threshold_main_token_runtime_action_auth(
+    let proof = sign_threshold_main_token_runtime_action_auth_with_context(
         &action,
         "msig.genesis.v1",
+        "world-main-token-genesis",
+        Some(1),
         2,
         &[
             (public_key_a.as_str(), private_key_a.as_str()),
@@ -196,6 +201,7 @@ fn main_token_submit_handler_rejects_invalid_signature() {
         "auth": {
             "scheme": "ed25519",
             "account_id": beneficiary,
+            "chain_id": "world-main-token-invalid-signature",
             "public_key": public_key,
             "signature": format!("occlaimauth:v1:{}", "f".repeat(128)),
         },
@@ -230,4 +236,58 @@ fn main_token_submit_handler_rejects_invalid_signature() {
     assert_eq!(status, 400);
     assert!(!response.ok);
     assert_eq!(response.error_code.as_deref(), Some("invalid_signature"));
+}
+
+#[test]
+fn main_token_submit_handler_rejects_mismatched_chain_id() {
+    let runtime = Arc::new(Mutex::new(NodeRuntime::new(
+        NodeConfig::new("node-chain-guard", "oasis7-mainnet-1", NodeRole::Sequencer).expect("cfg"),
+    )));
+    let (pk, sk) = test_signer(61);
+    let beneficiary = main_token_account_id_from_node_public_key(pk.as_str());
+    let action = Action::ClaimMainTokenVesting {
+        bucket_id: "public_testnet_faucet_genesis".to_string(),
+        beneficiary: beneficiary.clone(),
+        nonce: 1,
+    };
+    let proof = sign_main_token_runtime_action_auth_with_context(
+        &action,
+        beneficiary.as_str(),
+        "oasis7-testnet-1",
+        None,
+        pk.as_str(),
+        sk.as_str(),
+    )
+    .expect("sign claim action for wrong chain");
+    let body = serde_json::json!({
+        "action": "claim_main_token_vesting",
+        "bucket_id": "public_testnet_faucet_genesis",
+        "beneficiary": beneficiary,
+        "nonce": 1,
+        "auth": proof,
+    })
+    .to_string();
+    let (mut srv, mut cli) = tcp_stream_pair();
+    let req = format!(
+        "POST /v1/chain/main-token/submit HTTP/1.1\r\nHost: 127.0.0.1:5121\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    maybe_handle_main_token_submit_request(
+        &mut srv,
+        req.as_bytes(),
+        &runtime,
+        "POST",
+        "/v1/chain/main-token/submit",
+    )
+    .unwrap();
+    drop(srv);
+    cli.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut buf = Vec::new();
+    cli.read_to_end(&mut buf).unwrap();
+    let (status, resp): (u16, ChainMainTokenSubmitResponse) = decode_http_json_response(&buf);
+    assert_eq!(
+        (status, resp.ok, resp.error_code.as_deref()),
+        (400, false, Some("invalid_request"))
+    );
 }

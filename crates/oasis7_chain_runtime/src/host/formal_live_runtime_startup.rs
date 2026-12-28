@@ -255,7 +255,8 @@ impl FormalLiveRuntime {
         let hook = hook.with_publication_sink(sink)?;
         let node_config = local_single_authority_node_config(&node_id, &world.world_id)?;
         let genesis = hook.genesis_bootstrap()?;
-        let mut runtime = NodeRuntime::new(node_config);
+        let mut runtime = NodeRuntime::new(node_config)
+            .with_bound_chain_id(active_authority.definition().world.chain_id.clone());
         if let Some(genesis) = genesis {
             runtime = runtime.with_local_execution_genesis_bootstrap(genesis);
         } else {

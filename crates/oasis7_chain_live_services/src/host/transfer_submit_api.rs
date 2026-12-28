@@ -9,7 +9,7 @@ use crate::oasis7_runtime::Action;
 use crate::oasis7_world_service::consensus_action_payload::{
     ConsensusActionPayloadBody, MainTokenActionAuthError, MainTokenActionAuthProof,
     MainTokenActionAuthScheme, decode_consensus_action_payload,
-    verify_main_token_runtime_action_auth,
+    verify_main_token_runtime_action_auth_for_chain,
 };
 use serde::Serialize;
 
@@ -158,7 +158,18 @@ fn handle_transfer_submit(
             return Ok(true);
         }
     };
-    if let Err((code, message)) = verify_transfer_submit_request_auth(&submit_request) {
+    let Ok(expected_chain_id) = runtime.lock().map(|g| g.effective_chain_id().to_string()) else {
+        write_transfer_submit_error(
+            stream,
+            502,
+            TRANSFER_ERROR_INTERNAL,
+            "failed to lock node runtime",
+        )?;
+        return Ok(true);
+    };
+    if let Err((code, message)) =
+        verify_transfer_submit_request_auth_for_chain(&submit_request, expected_chain_id.as_str())
+    {
         write_transfer_submit_error(stream, 400, code.as_str(), message.as_str())?;
         return Ok(true);
     }
@@ -685,14 +696,27 @@ fn normalize_transfer_memo(raw: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
-pub fn verify_transfer_submit_request_auth(
+pub fn verify_transfer_submit_request_auth_for_chain(
     request: &ChainTransferSubmitRequest,
+    expected_chain_id: &str,
 ) -> Result<(), (String, String)> {
     let action = build_transfer_submit_action(request);
     let proof = build_transfer_submit_auth_proof(request);
-    verify_main_token_runtime_action_auth(&action, &proof)
+    verify_main_token_runtime_action_auth_for_chain(&action, &proof, expected_chain_id)
         .map(|_| ())
         .map_err(map_transfer_auth_error)
+}
+
+pub fn verify_transfer_submit_request_auth(
+    request: &ChainTransferSubmitRequest,
+) -> Result<(), (String, String)> {
+    let expected_chain_id = request.chain_id.as_deref().ok_or_else(|| {
+        (
+            TRANSFER_ERROR_INVALID_REQUEST.to_string(),
+            "main token signing chain_id is required".to_string(),
+        )
+    })?;
+    verify_transfer_submit_request_auth_for_chain(request, expected_chain_id)
 }
 
 #[path = "transfer_submit_api_support.rs"]

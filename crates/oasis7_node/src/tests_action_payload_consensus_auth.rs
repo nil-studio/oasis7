@@ -49,6 +49,7 @@ fn submit_consensus_action_payload_accepts_signed_main_token_transfer_action() {
             }
         }),
         account_id.as_str(),
+        "world-token-transfer-ok",
         0x22,
     );
     runtime
@@ -96,6 +97,7 @@ fn submit_consensus_action_payload_accepts_signed_main_token_claim_action() {
             }
         }),
         "protocol:team-core-vesting",
+        "world-token-claim-ok",
         0x23,
     );
     runtime
@@ -164,6 +166,7 @@ fn submit_consensus_action_payload_accepts_signed_main_token_genesis_action() {
             }
         }),
         DEFAULT_GENESIS_CONTROLLER_SLOT,
+        "world-token-genesis-ok",
         2,
         &[0x24, 0x28],
     );
@@ -205,6 +208,7 @@ fn submit_consensus_action_payload_rejects_signed_main_token_genesis_action_with
             }
         }),
         "msig.foundation_ops.v1",
+        "world-token-genesis-wrong-slot",
         2,
         &[0x24, 0x28],
     );
@@ -239,6 +243,7 @@ fn submit_consensus_action_payload_rejects_genesis_when_controller_policy_missin
             }
         }),
         DEFAULT_GENESIS_CONTROLLER_SLOT,
+        "world-token-genesis-policy-missing",
         1,
         &[0x24],
     );
@@ -280,6 +285,7 @@ fn submit_consensus_action_payload_rejects_genesis_when_threshold_not_met() {
             }
         }),
         DEFAULT_GENESIS_CONTROLLER_SLOT,
+        "world-token-genesis-threshold-miss",
         1,
         &[0x24],
     );
@@ -321,6 +327,7 @@ fn submit_consensus_action_payload_rejects_genesis_when_signer_not_allowlisted()
             }
         }),
         DEFAULT_GENESIS_CONTROLLER_SLOT,
+        "world-token-genesis-allowlist-miss",
         0x26,
     );
     let err = runtime
@@ -388,6 +395,7 @@ fn submit_consensus_action_payload_accepts_signed_main_token_treasury_action() {
             }
         }),
         DEFAULT_ECOSYSTEM_TREASURY_CONTROLLER_SLOT,
+        "world-token-treasury-ok",
         2,
         &[0x25, 0x29],
     );
@@ -428,6 +436,7 @@ fn submit_consensus_action_payload_rejects_signed_main_token_treasury_action_wit
             }
         }),
         "msig.treasury.v1",
+        "world-token-treasury-wrong-slot",
         2,
         &[0x25, 0x29],
     );
@@ -461,6 +470,7 @@ fn submit_consensus_action_payload_rejects_treasury_when_allowlist_is_empty() {
             }
         }),
         DEFAULT_ECOSYSTEM_TREASURY_CONTROLLER_SLOT,
+        "world-token-treasury-policy-missing",
         1,
         &[0x25],
     );
@@ -501,6 +511,7 @@ fn submit_consensus_action_payload_rejects_treasury_when_threshold_not_met() {
             }
         }),
         DEFAULT_ECOSYSTEM_TREASURY_CONTROLLER_SLOT,
+        "world-token-treasury-threshold-miss",
         1,
         &[0x25],
     );
@@ -541,6 +552,7 @@ fn submit_consensus_action_payload_rejects_treasury_when_signer_not_allowlisted(
             }
         }),
         DEFAULT_ECOSYSTEM_TREASURY_CONTROLLER_SLOT,
+        "world-token-treasury-allowlist-miss",
         0x27,
     );
     let err = runtime
@@ -598,6 +610,7 @@ fn submit_consensus_action_payload_accepts_signed_restricted_grant_admin_registr
             }
         }),
         DEFAULT_ECOSYSTEM_TREASURY_CONTROLLER_SLOT,
+        "world-token-restricted-admin-ok",
         2,
         &[0x25, 0x29],
     );
@@ -633,6 +646,7 @@ fn submit_consensus_action_payload_rejects_restricted_grant_admin_registry_actio
             }
         }),
         "msig.foundation_ops.v1",
+        "world-token-restricted-admin-wrong-slot",
         2,
         &[0x25, 0x29],
     );
@@ -679,4 +693,39 @@ fn local_main_token_wire_amount_verifies_decimal_u128_strings_above_u64_max() {
     ] {
         assert!(LocalMainTokenWireAmount::from_json_value(&invalid).is_none());
     }
+}
+
+#[test]
+fn submit_consensus_action_payload_enforces_bound_chain_id_and_rejects_replay() {
+    let runtime = NodeRuntime::new(
+        NodeConfig::new("node-formal", "formal-fixture-world", NodeRole::Observer).expect("cfg"),
+    )
+    .with_bound_chain_id("formal-fixture-chain");
+    let (pk, _) = token_auth_test_signer(0x46);
+    let acct = main_token_account_id_from_public_key(pk.as_str());
+    let mk_tx = |cid: &str| {
+        encode_signed_main_token_runtime_payload(
+            json!({"type": "TransferMainToken", "data": {"from_account_id": acct, "to_account_id": "protocol:receiver", "amount": 7, "nonce": 1, "chain_id": cid}}),
+            acct.as_str(),
+            cid,
+            0x46,
+        )
+    };
+    runtime
+        .submit_consensus_action_payload(1, mk_tx("formal-fixture-chain"))
+        .expect("bound chain_id accepted");
+    let err = runtime
+        .submit_consensus_action_payload(2, mk_tx("formal-fixture-world"))
+        .expect_err("world_id rejected when bound_chain_id differs");
+    assert!(err.to_string().contains("chain_id does not match"));
+    let wrong_claim = encode_signed_main_token_runtime_payload(
+        json!({"type": "ClaimMainTokenVesting", "data": {"bucket_id": "team_long_term_vesting", "beneficiary": "protocol:team-core-vesting", "nonce": 1}}),
+        "protocol:team-core-vesting",
+        "oasis7-testnet-1",
+        0x45,
+    );
+    let claim_err = runtime
+        .submit_consensus_action_payload(3, wrong_claim)
+        .expect_err("cross-chain claim replay rejected");
+    assert!(claim_err.to_string().contains("chain_id does not match"));
 }

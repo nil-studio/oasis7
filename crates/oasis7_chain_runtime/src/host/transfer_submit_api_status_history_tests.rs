@@ -81,7 +81,9 @@ fn transfer_status_and_history_endpoint_report_confirmed_record() {
     .expect("node config")
     .with_tick_interval(Duration::from_millis(10))
     .expect("tick interval");
-    let mut node_runtime = NodeRuntime::new(config).with_execution_hook(NoopExecutionHook);
+    let mut node_runtime = NodeRuntime::new(config)
+        .with_bound_chain_id("oasis7-main")
+        .with_execution_hook(NoopExecutionHook);
     node_runtime.start().expect("start node runtime");
     let runtime = Arc::new(Mutex::new(node_runtime));
 
@@ -289,7 +291,9 @@ fn explorer_overview_and_transaction_queries_return_expected_payloads() {
     .expect("node config")
     .with_tick_interval(Duration::from_millis(10))
     .expect("tick interval");
-    let mut node_runtime = NodeRuntime::new(config).with_execution_hook(NoopExecutionHook);
+    let mut node_runtime = NodeRuntime::new(config)
+        .with_bound_chain_id("oasis7-main")
+        .with_execution_hook(NoopExecutionHook);
     node_runtime.start().expect("start node runtime");
     let runtime = Arc::new(Mutex::new(node_runtime));
 
