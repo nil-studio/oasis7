@@ -255,6 +255,38 @@ class ProductionGraph(unittest.TestCase):
                 self.assertEqual("native-task-sdk" in features, bool(requested))
                 self.assertEqual(packages & clients, clients if requested else set())
 
+    def test_another_root_cannot_restore_native_tasks_to_sessions(self):
+        # A separate dependency can re-enable defaults on the same Cargo
+        # package even when the session itself opts out.
+        original = ecs.manifest
+        workspace = original(ecs.ROOT / "Cargo.toml")["workspace"]
+        launcher = ecs.ROOT / "crates/oasis7_launcher_backend/Cargo.toml"
+        session = ecs.ROOT / "crates/oasis7_runtime_host/Cargo.toml"
+        harness = "crates/oasis7_agent_harness"
+        extra = {"package": "oasis7_agent_harness", "path": "../oasis7_agent_harness",
+                 "default-features": False}
+
+        def read(path):
+            doc = original(path)
+            if path == launcher:
+                doc["dependencies"]["other_consumer"] = extra
+            elif path == session:
+                # Keep the fixture meaningful if sessions retire the harness.
+                doc["dependencies"].setdefault("oasis7_agent_harness", {
+                    "path": "../oasis7_agent_harness", "default-features": False})
+            return doc
+
+        with mock.patch.object(ecs, "manifest", side_effect=read):
+            graph = ecs.production_graph(ecs.ROOT, workspace)
+            self.assertNotIn("native-task-sdk", graph[harness]["features"])
+            hosts.check(graph)
+            extra["default-features"] = True
+            graph = ecs.production_graph(ecs.ROOT, workspace)
+            self.assertIn("native-task-sdk", graph[harness]["features"])
+            with self.assertRaisesRegex(
+                    AssertionError, "runtime_host -> agent_harness -> game_client"):
+                hosts.check(graph)
+
     def test_host_routes_in_both_build_graphs(self):
         for hosted, root in ((False, self.out), (True, self.hosted)):
             with self.subTest(hosted=hosted):
