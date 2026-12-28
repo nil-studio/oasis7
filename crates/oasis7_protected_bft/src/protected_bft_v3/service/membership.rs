@@ -19,11 +19,12 @@ impl BftSignerServiceV3 {
                 expected_state_digest,
             } => {
                 // Explicit enable is idempotent, but still binds its caller's current CAS.
-                if state.revision != *expected_revision
-                    || state.state_digest != *expected_state_digest
-                {
-                    return Err(invalid("BFT V3 membership enable stale"));
-                }
+                super::ensure_checkpoint(
+                    state,
+                    *expected_revision,
+                    expected_state_digest,
+                    "BFT V3 membership enable stale",
+                )?;
                 if state.membership_install.is_some() {
                     return self.state_reply(
                         snapshot,
