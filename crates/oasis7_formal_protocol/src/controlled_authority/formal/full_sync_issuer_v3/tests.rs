@@ -132,10 +132,7 @@ fn new_policy(old: &VerifiedFullSyncIssuerPolicyV2) -> VerifiedFullSyncIssuerPol
 fn current_v2_state(policy: &VerifiedFullSyncIssuerPolicyV2) -> VerifiedFullSyncIssuerStateV2 {
     let state =
         VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![]).unwrap();
-    let target = FullSyncIssuerTargetV2 {
-        node_public_key: public(5),
-        role: FullSyncReadRoleV2::StateSync,
-    };
+    let target = state_sync_target(5);
     let command = SignedFullSyncIssuerCommandV2::sign(
         FullSyncIssuerCommandBodyV2 {
             schema_version: 2,
@@ -200,10 +197,7 @@ fn v2_capacity_history_triplet(
 ) {
     let mut state =
         VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![]).unwrap();
-    let target = FullSyncIssuerTargetV2 {
-        node_public_key: public(5),
-        role: FullSyncReadRoleV2::StateSync,
-    };
+    let target = state_sync_target(5);
     let mut v2_1022 = None;
     let mut v2_1023 = None;
     for sequence in 1..=1_024u64 {
@@ -273,10 +267,7 @@ fn v2_state_with_capacity_history(
 ) -> VerifiedFullSyncIssuerStateV2 {
     let mut state =
         VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![]).unwrap();
-    let target = FullSyncIssuerTargetV2 {
-        node_public_key: public(5),
-        role: FullSyncReadRoleV2::StateSync,
-    };
+    let target = state_sync_target(5);
     for sequence in 1..=count {
         let operation = if sequence == 1 {
             FullSyncIssuerOperationV2::Issue {
@@ -539,10 +530,7 @@ fn v3_migration_and_lease_share_the_lifecycle_record_capacity() {
     assert_eq!(v3_at_capacity.v2_prefix().len(), 1_023);
     assert_eq!(v3_at_capacity.entries().len(), 1);
     let full_v3_anchor = v3_at_capacity.anchor().clone();
-    let target = FullSyncIssuerTargetV2 {
-        node_public_key: public(5),
-        role: FullSyncReadRoleV2::StateSync,
-    };
+    let target = state_sync_target(5);
     let observation = v3_observation(&v3_at_capacity, 134, 2_000, 2_100);
     let request = provider_lease_request(&v3_at_capacity, &target, 135, 136, 137);
     assert!(matches!(
@@ -638,10 +626,7 @@ fn v3_provider_lease_rejects_unusable_clock_and_expired_grant() {
     let v2 = current_v2_state(&old);
     let v3 = new_policy(&old);
     let (state, _) = migrated_state(&old, &v3, &v2, 84);
-    let target = FullSyncIssuerTargetV2 {
-        node_public_key: public(5),
-        role: FullSyncReadRoleV2::StateSync,
-    };
+    let target = state_sync_target(5);
     let bad_clock_cases = [
         (85, 2_101, 2_100, v3.body().clock_profile_digest.clone()),
         (86, 2_000, 2_101, v3.body().clock_profile_digest.clone()),
@@ -671,10 +656,7 @@ fn v3_provider_lease_requires_allowlisted_provider_proof_of_possession() {
     let v2 = current_v2_state(&old);
     let v3 = new_policy(&old);
     let (state, _) = migrated_state(&old, &v3, &v2, 101);
-    let target = FullSyncIssuerTargetV2 {
-        node_public_key: public(5),
-        role: FullSyncReadRoleV2::StateSync,
-    };
+    let target = state_sync_target(5);
     let observation = v3_observation(&state, 102, 2_000, 2_100);
 
     let mut unapproved = provider_lease_request(&state, &target, 103, 104, 105).body;
@@ -699,10 +681,7 @@ fn v3_global_request_identity_cannot_be_reused_by_a_different_event() {
     let v2 = current_v2_state(&old);
     let v3 = new_policy(&old);
     let (state, _) = migrated_state(&old, &v3, &v2, 109);
-    let target = FullSyncIssuerTargetV2 {
-        node_public_key: public(5),
-        role: FullSyncReadRoleV2::StateSync,
-    };
+    let target = state_sync_target(5);
     let observation = v3_observation(&state, 111, 2_000, 2_100);
     let reused_migration_id = hash(110);
     let command = SignedFullSyncIssuerCommandV3::sign(
@@ -850,4 +829,11 @@ fn v3_replay_rejects_tampered_receipt_and_record_history() {
         VerifiedFullSyncIssuerStateV3::from_witness_observation(old, v3, bad_record, &observation),
         &["full-sync V3", "receipt", "reducer", "witness"],
     );
+}
+
+fn state_sync_target(node: u8) -> FullSyncIssuerTargetV2 {
+    FullSyncIssuerTargetV2 {
+        node_public_key: public(node),
+        role: FullSyncReadRoleV2::StateSync,
+    }
 }

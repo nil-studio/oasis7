@@ -59,9 +59,12 @@ impl BftSignerServiceV3 {
                 },
             );
         }
-        if state.revision != *expected_revision || state.state_digest != *expected_state_digest {
-            return Err(invalid("BFT V3 finality proof checkpoint stale"));
-        }
+        super::ensure_checkpoint(
+            state,
+            *expected_revision,
+            expected_state_digest,
+            "BFT V3 finality proof checkpoint stale",
+        )?;
         if state
             .bootstrap_finality_rotation_proofs
             .as_ref()
