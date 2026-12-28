@@ -3,11 +3,11 @@
 use oasis7_runtime_paged_domain_steps::domains::industrial::logistics_helpers::material_transit_loss_amount;
 use oasis7_wasm_abi::rule_plan::{RuleBatchLimitsV1, RulePlanLimitsV1};
 use oasis7_wasm_orchestrator::{ExecutionBinding, FrozenRows, PortError, SinkPort, SourcePort};
-use oasis7_world_state::state::{MaterialTransitJobState, MaterialTransitPriority as Prio};
+use oasis7_world_state::state::MaterialTransitJobState;
 
 use super::*;
 use crate::{
-    MaterialLedgerId, World,
+    MaterialLedgerId, MaterialTransitPriority as Prio, World,
     world::rule_plan_stage_dispatch::{
         KnownRuleGroupKind, RuleStageId, RuleStagePolicy, StageRuleAuthority,
         resolve_rule_stage_plan, transit_loss_sink_descriptor_v1 as sink_desc,
