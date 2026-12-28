@@ -7,7 +7,7 @@ fn into_u128<T: Into<u128>>(v: T) -> u128 {
     v.into()
 }
 
-impl MonetaryEvaluator<'_> {
+impl MonetaryEvaluator<'_, '_> {
     fn projected_total_supply_before_epoch(&self, effective_epoch: u64) -> Result<u128, String> {
         let mut projected_total = self.read.supply.total_supply;
         if !self.read.has_genesis() {

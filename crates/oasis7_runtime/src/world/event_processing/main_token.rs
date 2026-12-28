@@ -200,11 +200,11 @@ pub(super) fn hot_monetary(world: &World, id: ActionId, action: &Action) -> Doma
 }
 
 /// Both execution paths use the same decision and replay arithmetic.
-pub(crate) fn evaluate_monetary<'a>(
+pub(crate) fn evaluate_monetary<'a, 'p>(
     read: MonetaryRead<'a>,
     id: ActionId,
     action: &Action,
-    proposal: Option<&'a crate::Proposal>,
+    proposal: Option<&'p crate::Proposal>,
 ) -> Option<(DomainEvent, Option<MonetaryDelta>)> {
     let mut evaluator = MonetaryEvaluator {
         read,
@@ -214,12 +214,12 @@ pub(crate) fn evaluate_monetary<'a>(
     let event = evaluator.evaluate(id, action)?;
     Some((event, evaluator.delta))
 }
-struct MonetaryEvaluator<'a> {
-    proposal: Option<&'a crate::Proposal>,
+struct MonetaryEvaluator<'a, 'p> {
+    proposal: Option<&'p crate::Proposal>,
     read: MonetaryRead<'a>,
     delta: Option<MonetaryDelta>,
 }
-impl MonetaryEvaluator<'_> {
+impl MonetaryEvaluator<'_, '_> {
     fn validate(&mut self, event: &DomainEvent) -> Result<(), WorldError> {
         self.delta = Some(self.read.decide(event)?);
         Ok(())

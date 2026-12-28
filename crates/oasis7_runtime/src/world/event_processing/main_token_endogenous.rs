@@ -5,7 +5,7 @@ use oasis7_world_state::main_token::{
     validate_main_token_chain_id_binding, validate_main_token_deterministic_expiry,
 };
 
-impl MonetaryEvaluator<'_> {
+impl MonetaryEvaluator<'_, '_> {
     pub(super) fn validate_transfer_public_chain_guards(
         &self,
         chain_id: Option<&str>,
