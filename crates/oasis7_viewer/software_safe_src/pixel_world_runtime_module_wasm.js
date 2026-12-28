@@ -418,6 +418,8 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       agent: state.agents,
       location: state.locations,
       module_visual: state.module_visual_entities,
+      factory: state.module_visual_entities,
+      industry_aggregate: state.industry_aggregates,
       site_beacon: state.site_beacons,
       spatial_crisis: state.spatial_crises,
       world_event: state.world_events,

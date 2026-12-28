@@ -1061,7 +1061,7 @@
   }
   .pixel-world-host--focus:has(#viewer-focus-command-drawer[open])[data-viewer-overlay="world-hud"] .pixel-world-canvas__selection,
   .pixel-world-host--focus:has(#viewer-focus-command-drawer[open])[data-viewer-overlay="world-hud"] .pixel-world-tactical-radar {
-    opacity: 0; pointer-events: none;
+    opacity: 0; visibility: hidden; pointer-events: none;
   }
 }
 #viewer-focus-command-drawer .pixel-world-focus-command-tray.pixel-world-focus-command-tray--compact {
@@ -1150,6 +1150,10 @@ body.pixel-world-focus-active [data-hotspot-tooltip] { z-index: 125; right: 96px
     box-shadow: 0 10px 24px rgba(0, 0, 0, 0.36); pointer-events: auto;
   }
   .pixel-world-host--focus .pixel-world-canvas__camera-controls[data-camera-modified="true"] { top: auto; bottom: 14px; z-index: 121; }
+  .pixel-world-host--focus:has(.pixel-world-focus-receipt) .pixel-world-canvas__camera-controls[data-camera-modified="true"] { bottom: 66px; }
+  [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout,
+  .pixel-world-host--focus .pixel-world-canvas__hover-readout { left: 10px; right: 10px; width: fit-content; max-width: calc(100vw - 20px); flex-wrap: wrap; }
+  body.pixel-world-focus-active [data-hotspot-tooltip] { left: 10px; right: 10px; max-width: calc(100vw - 20px); }
   .pixel-world-canvas__camera-controls[data-camera-modified="true"] .pixel-world-zoom-tier-badge,
   .pixel-world-canvas__camera-controls[data-camera-modified="true"] .pixel-world-zoom-preset-btn,
   .pixel-world-canvas__camera-controls[data-camera-modified="true"] .pixel-world-director-sep,

@@ -31,6 +31,36 @@ function isWebglBackendCanvas(canvas, explicitBackend = null) {
     || (backend !== "canvas2d" && canvas.getAttribute?.("alt") === "Pixel World Embedded Runtime");
 }
 
+function bindPersistentSlotContextLossSentinel(canvas) {
+  if (!canvas || canvas.__oasis7SlotContextLostBound || typeof canvas.addEventListener !== "function") {
+    return;
+  }
+  canvas.__oasis7SlotContextLostBound = true;
+  canvas.addEventListener("webglcontextlost", (event) => {
+    event?.preventDefault?.();
+    invalidateBoundPixelWorldWebglCanvas(canvas);
+  });
+}
+
+function isRetainedWebglContextLost(canvas) {
+  if (!canvas || canvas.__oasis7ContextLost) {
+    return true;
+  }
+  if (!isWebglBackendCanvas(canvas)) {
+    return false;
+  }
+  try {
+    const gl = canvas.getContext?.("webgl2");
+    if (gl && typeof gl.isContextLost === "function" && gl.isContextLost()) {
+      invalidateBoundPixelWorldWebglCanvas(canvas);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 export function recordBoundPixelWorldWebglSingleton(canvas, explicitBackend = null) {
   if (!isWebglBackendCanvas(canvas, explicitBackend)) {
     return;
@@ -42,6 +72,10 @@ export function recordBoundPixelWorldWebglSingleton(canvas, explicitBackend = nu
 
 export function rememberBoundPixelWorldWebglCanvas(canvas, explicitBackend = null) {
   if (!isWebglBackendCanvas(canvas, explicitBackend) || canvas.__oasis7ContextLost) {
+    return;
+  }
+  bindPersistentSlotContextLossSentinel(canvas);
+  if (isRetainedWebglContextLost(canvas)) {
     return;
   }
   recordBoundPixelWorldWebglSingleton(canvas, explicitBackend);
@@ -88,7 +122,7 @@ export function adoptRetainedPixelWorldCanvas(placeholderCanvas, onKeyDown) {
   if (
     !placeholderCanvas
     || !retained
-    || retained.__oasis7ContextLost
+    || isRetainedWebglContextLost(retained)
     || retained === placeholderCanvas
     || retained.isConnected
     || !placeholderCanvas.parentNode

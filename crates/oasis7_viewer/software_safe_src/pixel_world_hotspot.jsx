@@ -147,6 +147,7 @@ export function PixelWorldHotspot(props) {
         }
         if (event.key === "Escape") {
           event.preventDefault();
+          event.stopPropagation();
           props.onHotspotClear?.();
           props.onHover?.(null);
           props.onHotspotRestoreFocus?.();

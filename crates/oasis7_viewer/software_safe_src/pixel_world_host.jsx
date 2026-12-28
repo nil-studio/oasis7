@@ -14,7 +14,7 @@ import { createPixelWorldFocusController } from "./pixel_world_focus_controller.
 import { createPixelWorldRendererRouteSignals, resolvePixelWorldRendererRoute } from "./pixel_world_renderer_route.js";
 import { installPixelWorldRenderDtoProbe, installPixelWorldVisualFixtureHook, pixelWorldTestApiEnabled } from "./pixel_world_visual_fixture.js";
 import { pixelWorldSelectedBlockerVisualFixture } from "./pixel_world_visual_fixture_data.js";
-import { pixelWorldReadableAgentLabel, pixelWorldReadableEntityText, pixelWorldSelectedEntityLabel } from "./pixel_world_identity.js";
+import { isPixelWorldFacilityKind, pixelWorldReadableAgentLabel, pixelWorldReadableEntityText, pixelWorldSelectedEntityLabel, pixelWorldSelectionMatches } from "./pixel_world_identity.js";
 import { PixelWorldCanvasAgentHitTargets, PixelWorldCanvasLegend, PixelWorldHostVisualLayer, PixelWorldSparseSceneGuidance, pixelWorldVisualState } from "./pixel_world_visual_clarity.jsx";
 import { applyPixelWorldMobileSelectionSafeArea, installPixelWorldMobileSelectionSafeArea } from "./pixel_world_mobile_safe_area.js";
 import { createHotspotFocusRestoration, PixelWorldHotspot, PixelWorldHotspotTooltip } from "./pixel_world_hotspot.jsx";
@@ -142,7 +142,7 @@ export function PixelWorldCanvasRenderer(props) {
   const activeCycleIndex = () => {
     const sel = props.selection?.() || visualState().selection;
     if (!sel?.kind || !sel?.id) return -1;
-    return cyclableTargets().findIndex((t) => t.kind === sel.kind && t.id === sel.id);
+    return cyclableTargets().findIndex((t) => pixelWorldSelectionMatches(sel, t.kind, t.id));
   };
   const cycleSelectionBy = (delta) => {
     const list = cyclableTargets();
@@ -155,10 +155,11 @@ export function PixelWorldCanvasRenderer(props) {
     const hover = props.hoveredEntity?.();
     if (!hover || hover.kind === "hotspot") return null;
     const sel = visualState().selection;
-    if (sel && sel.kind === hover.kind && sel.id === hover.id) return null;
+    if (sel && pixelWorldSelectionMatches(sel, hover.kind, hover.id)) return null;
     return formatPixelWorldHoverLabel(visualState(), hover, props.locale());
   };
   const zoomPercent = () => Math.max(1, Math.round((Number(props.cameraState?.()?.zoom) || 1) * 100));
+  const maxZoomPercent = () => (props.renderState?.()?.exploration_mode ? 6553600 : 350);
   const handleCanvasKeyDown = (event) => {
     if (
       event.defaultPrevented
@@ -171,7 +172,7 @@ export function PixelWorldCanvasRenderer(props) {
     ) {
       return;
     }
-    if ((event.key === "+" || event.key === "=") && props.onZoomIn) {
+    if ((event.key === "+" || event.key === "=") && props.onZoomIn && zoomPercent() < maxZoomPercent()) {
       event.preventDefault();
       props.onZoomIn();
     } else if ((event.key === "-" || event.key === "_") && props.onZoomOut && zoomPercent() > 50) {
@@ -185,6 +186,7 @@ export function PixelWorldCanvasRenderer(props) {
       props.onFitWorld();
     } else if (event.key === "Escape" && !activeHotspot() && (activeSelection() || props.selectionStatus?.() === "unavailable") && props.onClearSelection) {
       event.preventDefault();
+      event.stopPropagation();
       props.onClearSelection();
     }
   };
@@ -337,7 +339,7 @@ export function PixelWorldCanvasRenderer(props) {
         <div class="pixel-world-canvas__camera-controls" data-testid="pixel-world-camera-controls" data-camera-modified={props.cameraModified?.() ? "true" : "false"} role="toolbar" aria-label={tr(props.locale(), "画布视角控制", "Canvas camera controls")}>
           <button type="button" class="pixel-world-canvas__camera-btn" data-testid="pixel-world-camera-zoom-out" aria-keyshortcuts="- _" title={tr(props.locale(), "缩小世界画面 (−)", "Zoom out (−)")} aria-label={tr(props.locale(), "缩小世界画面", "Zoom out world view")} disabled={zoomPercent() <= 50} onClick={props.onZoomOut}>−</button>
           <span class="pixel-world-canvas__camera-readout" data-testid="pixel-world-camera-zoom-readout" aria-live="polite">{`${zoomPercent()}%`}</span>
-          <button type="button" class="pixel-world-canvas__camera-btn" data-testid="pixel-world-camera-zoom-in" aria-keyshortcuts="+ =" title={tr(props.locale(), "放大世界画面 (+)", "Zoom in (+)")} aria-label={tr(props.locale(), "放大世界画面", "Zoom in world view")} onClick={props.onZoomIn}>+</button>
+          <button type="button" class="pixel-world-canvas__camera-btn" data-testid="pixel-world-camera-zoom-in" aria-keyshortcuts="+ =" title={tr(props.locale(), "放大世界画面 (+)", "Zoom in (+)")} aria-label={tr(props.locale(), "放大世界画面", "Zoom in world view")} disabled={zoomPercent() >= maxZoomPercent()} onClick={props.onZoomIn}>+</button>
           <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} renderState={props.renderState} densityMode={props.densityMode} onChangeDensityMode={props.onChangeDensityMode} focusMode={props.focusMode} maximized={props.maximized} onSetZoom={props.onSetZoom} onFitWorld={props.onFitWorld} onDirectorShot={props.onDirectorShot} onTogglePureTheater={props.onTogglePureTheater} />
           <button type="button" class="pixel-world-canvas__camera-reset" data-testid="pixel-world-camera-reset" aria-keyshortcuts="0" title={tr(props.locale(), "重置世界视角 (0)", "Reset world view (0)")} aria-label={tr(props.locale(), "重置世界视角", "Reset world view")} onClick={props.onResetCamera}>
             <span>{tr(props.locale(), "重置视角", "Reset")}</span>
@@ -818,7 +820,7 @@ export function PixelWorldHost(props) {
     onSelectEntity(selection) {
       if (["site_beacon", "spatial_crisis"].includes(selection?.kind)) core.applySelection?.(selection);
       const applied = spatial.selectPresented(selection);
-      if (["module_visual", "site_beacon", "spatial_crisis"].includes(applied?.kind)) {
+      if (isPixelWorldFacilityKind(applied?.kind) || ["site_beacon", "spatial_crisis"].includes(applied?.kind)) {
         if (focusMode()) focusController.openCommandDrawer();
         else focusViewerPanel("viewer-details-panel");
       }
