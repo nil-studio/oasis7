@@ -1,6 +1,7 @@
 use oasis7_client_api::world_service::task_factory_quote::{
     TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteRequestV1, TaskFactoryQuoteV1,
 };
+use oasis7_game_client::TaskQuoteClient as _;
 use oasis7_world_service::{
     SignedReadRequest, WorldIdentity,
     authority::{request_digest, sign_read_request, sign_service_response},

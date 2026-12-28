@@ -2,6 +2,7 @@
 use super::*;
 use oasis7_client_api::world_service::task_factory_quote::*;
 use oasis7_client_api::world_service::task_recipe_quote::*;
+use oasis7_game_client::TaskQuoteClient as _;
 
 #[expect(
     clippy::too_many_arguments,

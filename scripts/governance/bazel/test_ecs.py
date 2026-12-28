@@ -206,6 +206,41 @@ class ProductionGraph(unittest.TestCase):
         self.assertNotIn("src/world_service_test_profile.rs",
                          self.node("crates/oasis7_game_client_formal")["test_exclusions"])
 
+    def test_quote_changes_stop_before_shared_state_and_projection(self):
+        # Resolve Cargo aliases to paths in the actual BUILD inputs. Direct
+        # dependency names miss transitive edges via the formal proof reader.
+        gateway = "crates/oasis7_client_gateway"
+        protected = {"crates/oasis7_" + name for name in (
+            "client_api", "game_client_formal", "world_projection",
+            "world_state", "world_state_records", "world_state_effects",
+            "world_state_owned_graph",
+        )}
+        consumers = {"crates/oasis7_" + name for name in (
+            "game_client", "launcher_backend", "chain_runtime",
+        )}
+
+        def check(edges):
+            self.assertTrue(protected | consumers | {gateway} <= edges.keys())
+            affected = {gateway}
+            while additions := {path for path, deps in edges.items()
+                                if path not in affected and affected.intersection(deps)}:
+                affected.update(additions)
+            self.assertFalse(protected & affected, "quote dependency reached shared verification")
+            self.assertTrue(consumers <= affected, "missing quote consumer")
+
+        for hosted, root in ((False, self.out), (True, self.hosted)):
+            with self.subTest(hosted=hosted):
+                edges = {path.relative_to(root).as_posix():
+                         set(self.node(path.relative_to(root), hosted=hosted)["local"].values())
+                         for path in (root / "crates").iterdir()}
+                check(edges)
+                # Simulate the old leak via an intermediate transport package.
+                leaked = {**edges, "intermediate": {gateway}}
+                reader = "crates/oasis7_game_client_formal"
+                leaked[reader] = edges[reader] | {"intermediate"}
+                with self.assertRaisesRegex(AssertionError, "reached shared verification"):
+                    check(leaked)
+
     def test_path_forks_do_not_alias_registry_crates(self):
         lock = ecs.manifest(self.out / "resolved/Cargo.lock")["package"]
         deps = self.node("crates/oasis7_world_service_orthogonal_blob")["local"]

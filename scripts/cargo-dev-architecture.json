@@ -3464,6 +3464,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_client_gateway"
         }
       ],
       "kinds": [
@@ -3630,6 +3633,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_client_gateway"
         }
       ],
       "kinds": [
@@ -8167,6 +8173,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_client_gateway"
         }
       ],
       "allows": [
@@ -8339,6 +8348,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_client_gateway"
         }
       ],
       "allows": [
@@ -8508,6 +8520,9 @@
         },
         {
           "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_client_gateway"
         }
       ],
       "allows": [
