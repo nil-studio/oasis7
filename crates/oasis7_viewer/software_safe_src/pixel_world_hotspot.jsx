@@ -67,6 +67,7 @@ export function createHotspotFocusRestoration() {
 
 export function PixelWorldHotspot(props) {
   let buttonRef;
+  let localExplanationOpen = false;
   const [stageSize, setStageSize] = createSignal({ width: 960, height: 540 });
   onMount(() => {
     const stage = buttonRef.parentElement;
@@ -90,9 +91,17 @@ export function PixelWorldHotspot(props) {
   const selection = () => ({ kind: "hotspot", id: hotspot().id });
   const inspect = () => {
     delete buttonRef.dataset.dismissedHover;
+    localExplanationOpen = true;
     props.onHotspotTrigger?.(buttonRef);
     props.onHotspotInspect?.(selection());
     props.onHover?.(selection());
+  };
+  const hasOpenExplanation = () => {
+    const tooltipInDom = Boolean(document.getElementById(pixelWorldHotspotTooltipId(hotspot())));
+    if (props.explanationOpen !== undefined) {
+      return Boolean(props.explanationOpen || tooltipInDom);
+    }
+    return Boolean(tooltipInDom || (localExplanationOpen && !buttonRef?.dataset?.dismissedHover));
   };
   return (
     <button
@@ -120,14 +129,19 @@ export function PixelWorldHotspot(props) {
         if (buttonRef.dataset.restoringFocus) return;
         inspect();
       }}
-      onBlur={() => props.onHover?.(null)}
+      onBlur={() => {
+        localExplanationOpen = false;
+        props.onHover?.(null);
+      }}
       onMouseEnter={() => {
         if (buttonRef.dataset.dismissedHover) return;
+        localExplanationOpen = true;
         props.onHotspotTrigger?.(buttonRef);
         props.onHover?.(selection());
       }}
       onMouseMove={() => {
         delete buttonRef.dataset.dismissedHover;
+        localExplanationOpen = true;
         props.onHotspotHoverIntent?.();
         props.onHotspotTrigger?.(buttonRef);
         props.onHover?.(selection());
@@ -135,6 +149,7 @@ export function PixelWorldHotspot(props) {
       onMouseLeave={(event) => {
         if (event.relatedTarget?.closest?.("[data-hotspot-tooltip]")?.id === pixelWorldHotspotTooltipId(hotspot())) return;
         delete buttonRef.dataset.dismissedHover;
+        localExplanationOpen = false;
         props.onHover?.(null);
       }}
       onKeyDown={(event) => {
@@ -145,7 +160,9 @@ export function PixelWorldHotspot(props) {
             close.focus();
           }
         }
-        if (event.key === "Escape") {
+        if (event.key === "Escape" && hasOpenExplanation()) {
+          localExplanationOpen = false;
+          buttonRef.dataset.dismissedHover = "true";
           event.preventDefault();
           event.stopPropagation();
           props.onHotspotClear?.();

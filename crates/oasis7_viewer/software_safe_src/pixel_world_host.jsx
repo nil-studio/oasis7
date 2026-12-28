@@ -44,6 +44,7 @@ function PixelWorldHostHotspotLayer(props) {
     <PixelWorldHotspot locale={props.locale()} hotspot={hotspot()}
       style={pixelWorldHotspotStyle(hotspot(), visualState().worldBounds, index, props.cameraState?.(), props.stageSize?.())}
       rendererProjection={props.rendererProjection?.()}
+      explanationOpen={props.activeHotspotId ? props.activeHotspotId() === hotspot().id : undefined}
       glyphSize={pixelWorldHotspotGlyphSize(hotspot())}
       onHover={props.onHover}
       onHotspotInspect={props.onHotspotInspect} onHotspotClear={props.onHotspotClear}
@@ -248,6 +249,7 @@ export function PixelWorldCanvasRenderer(props) {
           <PixelWorldRendererTargets locale={props.locale} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} stageSize={stageSize} rendererSize={rendererSize} onSelect={props.onSelect} onZoomInspectSelection={props.onZoomInspectSelection} onHover={props.onHover} />
         </Show>
         <PixelWorldHostHotspotLayer locale={props.locale} renderState={props.renderState} cameraState={props.cameraState}
+          activeHotspotId={() => activeHotspot()?.id || null}
           rendererProjection={props.rendererProjection} stageSize={() => props.rendererProjection?.() ? stageSize() : undefined}
           onHover={props.onHover} onHotspotInspect={(selection) => { setHoverDismissed(false); setInspectedHotspot(selection); }}
           onHotspotHoverIntent={() => setHoverDismissed(false)}

@@ -366,16 +366,30 @@ describe("pixel world wave 6 convergence (#11117)", () => {
     const host = document.querySelector(".pixel-world-host");
     expect(host).toHaveAttribute("data-world-focus", "true");
 
-    // 1) Open a hotspot tooltip in Cinematic View: window Escape closes tooltip first without exiting Cinematic View.
+    // 1) Open a hotspot tooltip in Cinematic View: 1st Escape on focused hotspot button closes tooltip & restores focus;
+    //    2nd Escape on that same focused hotspot button propagates once closed (closing open drawer / exiting Cinematic).
     const hotspotBtn = document.querySelector(".pixel-world-hotspot");
     expect(hotspotBtn).not.toBeNull();
+    hotspotBtn.focus();
     fireEvent.click(hotspotBtn);
     await waitFor(() => {
       expect(document.querySelector("[data-hotspot-tooltip]")).not.toBeNull();
     });
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    fireEvent.keyDown(hotspotBtn, { key: "Escape" });
     await waitFor(() => {
       expect(document.querySelector("[data-hotspot-tooltip]")).toBeNull();
+    });
+    expect(host).toHaveAttribute("data-world-focus", "true");
+    // Open command drawer while focus stays on hotspotBtn: next Escape on hotspotBtn propagates and closes the drawer!
+    fireEvent.click(screen.getByRole("button", { name: "命令与目标" }));
+    const commandDrawer = document.getElementById("viewer-focus-command-drawer");
+    expect(commandDrawer).toHaveAttribute("open");
+    hotspotBtn.dataset.restoringFocus = "true";
+    hotspotBtn.focus();
+    delete hotspotBtn.dataset.restoringFocus;
+    fireEvent.keyDown(hotspotBtn, { key: "Escape" });
+    await waitFor(() => {
+      expect(commandDrawer).not.toHaveAttribute("open");
     });
     expect(host).toHaveAttribute("data-world-focus", "true");
 
