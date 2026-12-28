@@ -151,7 +151,7 @@ impl StagedTransitLossPostFifo {
     pub(crate) fn apply_to_world_candidate(
         self,
         world: &mut World,
-        mut sandbox: Option<&mut dyn ModuleSandbox>,
+        sandbox: Option<&mut dyn ModuleSandbox>,
     ) -> Result<Vec<WorldEvent>, WorldError> {
         let mut original_events = Vec::with_capacity(self.staged_event_bodies.len());
         for body in self.staged_event_bodies {
@@ -161,7 +161,7 @@ impl StagedTransitLossPostFifo {
             }
         }
         world.set_logistics_sla_metrics(self.logistics_sla_metrics);
-        if let Some(sb) = sandbox.as_deref_mut() {
+        if let Some(sb) = sandbox {
             for event in &original_events {
                 let _ = world.route_event_to_modules(event, sb)?;
             }
