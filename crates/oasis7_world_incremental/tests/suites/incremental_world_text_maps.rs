@@ -9,9 +9,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueReadContext, ValueTreeError, write_value},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use oasis7_world_incremental::{
-    incremental_field_member::*, incremental_field_read::*, incremental_world_text_maps::*,
-};
+use oasis7_world_incremental::{incremental_field_member::*, incremental_world_text_maps::*};
 use oasis7_world_state::WorldState;
 use std::{
     cell::Cell,
@@ -19,14 +17,20 @@ use std::{
 };
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
+use fixture::TestFieldReader as Reader;
 use fixture::{Directory, logical, physical};
-struct Reader<'a> {
-    store: &'a IncrementalPageStore,
-    memory: &'a MemoryBudget,
-    class: MemoryClass,
-    state_io: PageIoBudget,
+trait SuiteRead {
+    fn read(
+        &self,
+        root: &StateRootV1,
+        field: WorldTextMapFieldV1,
+        key: &str,
+        max: u64,
+        output: &mut impl Write,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<Option<u64>, ValueTreeError>;
 }
-impl Reader<'_> {
+impl SuiteRead for Reader<'_> {
     fn read(
         &self,
         root: &StateRootV1,
@@ -36,41 +40,9 @@ impl Reader<'_> {
         output: &mut impl Write,
         cancelled: impl FnMut() -> bool,
     ) -> Result<Option<u64>, ValueTreeError> {
-        let state = self
-            .store
-            .state_session(self.state_io.clone(), self.class)
-            .unwrap();
-        let values = self.store.value_session(physical());
-        read_world_text_map_v1(
-            field,
-            key,
-            &mut WorldFieldReadContextV1 {
-                root,
-                state: &state,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: self.memory,
-                    class: self.class,
-                    io: &mut logical(),
-                },
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 8192,
-                },
-                semantic_bytes: 1024,
-                record_bytes: 8192,
-                take_state_error: || {
-                    state.take_read_error().map(|error| match error {
-                        PageStoreError::ResourceLimited(reason) => {
-                            ValueTreeError::ResourceLimited(reason)
-                        }
-                        _ => ValueTreeError::Invalid("state page failure"),
-                    })
-                },
-                cancelled,
-            },
-            max,
-            output,
-        )
+        self.with_context(root, 8192, 8192, cancelled, |ctx| {
+            read_world_text_map_v1(field, key, ctx, max, output)
+        })
     }
 }
 struct CancelOutput<'a> {
@@ -340,26 +312,7 @@ fn exercise_original_text_maps(compressions: &[PageCompression]) {
         assert_eq!(producer.used(), 0);
         overlay::exercise(&path, compression, &roots);
         for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(
-                4 << 20,
-                if class == MemoryClass::Recovery {
-                    3 << 20
-                } else {
-                    1 << 20
-                },
-            )
-            .unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            let _filler = if class == MemoryClass::Recovery {
-                Some(
-                    memory
-                        .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
-                        .unwrap(),
-                )
-            } else {
-                None
-            };
+            let (memory, store, _filler) = fixture::open_class_store(&path, compression, class);
             let reader = Reader {
                 store: &store,
                 memory: &memory,

@@ -155,18 +155,7 @@ fn cross_chunk_generation_respects_spacing_with_neighbor_checks() {
 #[expect(clippy::field_reassign_with_default, reason = "fixture defaults")]
 fn world_model_roundtrip_preserves_fragment_profile() {
     let mut config = WorldConfig::default();
-    config.space = SpaceConfig {
-        width_cm: 200_000,
-        depth_cm: 200_000,
-        height_cm: 200_000,
-    };
-    config.asteroid_fragment.base_density_per_km3 = 5.0;
-    config.asteroid_fragment.voxel_size_km = 1;
-    config.asteroid_fragment.cluster_noise = 0.0;
-    config.asteroid_fragment.layer_scale_height_km = 0.0;
-    config.asteroid_fragment.min_fragment_spacing_cm = 0;
-    config.asteroid_fragment.radius_min_cm = 120;
-    config.asteroid_fragment.radius_max_cm = 120;
+    uniform_fragment_space_and_density(&mut config, 120, true);
 
     let mut init = WorldInitConfig::default();
     init.seed = 23;
@@ -213,18 +202,7 @@ fn world_model_roundtrip_preserves_fragment_profile() {
 #[expect(clippy::field_reassign_with_default, reason = "fixture defaults")]
 fn consume_fragment_resource_keeps_fragment_and_chunk_conservation() {
     let mut config = WorldConfig::default();
-    config.space = SpaceConfig {
-        width_cm: 200_000,
-        depth_cm: 200_000,
-        height_cm: 200_000,
-    };
-    config.asteroid_fragment.base_density_per_km3 = 5.0;
-    config.asteroid_fragment.voxel_size_km = 1;
-    config.asteroid_fragment.cluster_noise = 0.0;
-    config.asteroid_fragment.layer_scale_height_km = 0.0;
-    config.asteroid_fragment.min_fragment_spacing_cm = 0;
-    config.asteroid_fragment.radius_min_cm = 120;
-    config.asteroid_fragment.radius_max_cm = 120;
+    uniform_fragment_space_and_density(&mut config, 120, true);
 
     let mut init = WorldInitConfig::default();
     init.seed = 27;

@@ -177,23 +177,7 @@ fn power_plant_electricity_overflow_journals_zero_output_and_replays_determinist
     config.economy.factory_build_electricity_cost = 0;
     config.economy.factory_build_hardware_cost = 0;
     config.economy.radiation_power_plant_output_per_tick = 12;
-    let mut kernel = WorldKernel::with_config(config);
-
-    let profile = LocationProfile {
-        radiation_emission_per_tick: 100,
-        ..LocationProfile::default()
-    };
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-rad".to_string(),
-        name: "rad".to_string(),
-        pos: pos(0, 0),
-        profile,
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-rad".to_string(),
-    });
-    kernel.step_until_empty();
+    let mut kernel = kernel_with_radiation_site(config, 100);
 
     let owner = ResourceOwner::Agent {
         agent_id: "agent-1".to_string(),

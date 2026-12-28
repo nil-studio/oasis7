@@ -51,26 +51,7 @@ fn exercise_typed_point_reads_after_reopen(compressions: &[PageCompression]) {
         };
         assert_eq!(producer.used(), 0);
         for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(
-                4 << 20,
-                if class == MemoryClass::Recovery {
-                    3 << 20
-                } else {
-                    1 << 20
-                },
-            )
-            .unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            let _filler = if class == MemoryClass::Recovery {
-                Some(
-                    memory
-                        .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
-                        .unwrap(),
-                )
-            } else {
-                None
-            };
+            let (memory, store, _filler) = fixture::open_class_store(&path, compression, class);
             let root = StateRootV1::from_canonical_bytes(&root_bytes).unwrap();
             // Each point operation gets the same original 100,000-read and
             // 256MiB allowance; this is not one unbounded query bundle.

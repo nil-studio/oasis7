@@ -114,13 +114,17 @@ fn produce_all(store: &IncrementalPageStore, memory: &MemoryBudget, source: &Wor
     rows
 }
 type ReadResult = ReservedValue<(WorldRuleShipmentValueV1, [Vec<u8>; 4])>;
-struct Reader<'a> {
-    store: &'a IncrementalPageStore,
-    memory: &'a MemoryBudget,
-    class: MemoryClass,
-    state_io: PageIoBudget,
+use fixture::TestFieldReader as Reader;
+trait SuiteRead {
+    fn read(
+        &self,
+        root: &StateRootV1,
+        id: u64,
+        max_payload: u64,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<ReadResult, ValueTreeError>;
 }
-impl Reader<'_> {
+impl SuiteRead for Reader<'_> {
     fn read(
         &self,
         root: &StateRootV1,
@@ -130,37 +134,11 @@ impl Reader<'_> {
     ) -> Result<ReadResult, ValueTreeError> {
         let charge = self.memory.reserve(4096, self.class)?;
         let mut data: [Vec<u8>; 4] = std::array::from_fn(|_| Vec::with_capacity(256));
-        let state = self
-            .store
-            .state_session(self.state_io.clone(), self.class)
-            .map_err(state_error)?;
-        let values = self.store.value_session(physical());
-        let mut io = logical();
-        let mut keys = SemanticKeyBudget {
-            bytes_remaining: 16384,
-        };
         let [a, b, c, d] = &mut data;
         let mut outputs: [&mut dyn std::io::Write; 4] = [a, b, c, d];
-        let result = read_world_rule_shipment_v1(
-            id,
-            &mut WorldFieldReadContextV1 {
-                root,
-                state: &state,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: self.memory,
-                    class: self.class,
-                    io: &mut io,
-                },
-                key_work: &mut keys,
-                semantic_bytes: 1024,
-                record_bytes: 8192,
-                take_state_error: || state.take_read_error().map(state_error),
-                cancelled,
-            },
-            max_payload,
-            &mut outputs,
-        )?;
+        let result = self.with_context(root, 16384, 8192, cancelled, |ctx| {
+            read_world_rule_shipment_v1(id, ctx, max_payload, &mut outputs)
+        })?;
         Ok(charge.retain((result, data)))
     }
 }
@@ -290,22 +268,7 @@ fn exercise_original_shipment_fields_cold_streaming_reads(compressions: &[PageCo
         drop(_batch);
         drop(memory);
         for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(
-                4 << 20,
-                if class == MemoryClass::Recovery {
-                    3 << 20
-                } else {
-                    1 << 20
-                },
-            )
-            .unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            let _full = (class == MemoryClass::Recovery).then(|| {
-                memory
-                    .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
-                    .unwrap()
-            });
+            let (memory, store, _filler) = fixture::open_class_store(&path, compression, class);
             let reader = Reader {
                 store: &store,
                 memory: &memory,

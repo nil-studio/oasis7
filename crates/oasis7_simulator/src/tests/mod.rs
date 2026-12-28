@@ -76,6 +76,53 @@ fn register_base_and_agent(kernel: &mut WorldKernel) {
     });
 }
 
+fn uniform_fragment_space_and_density(
+    config: &mut WorldConfig,
+    radius_cm: i64,
+    zero_spacing: bool,
+) {
+    config.space = SpaceConfig {
+        width_cm: 200_000,
+        depth_cm: 200_000,
+        height_cm: 200_000,
+    };
+    config.asteroid_fragment.base_density_per_km3 = 5.0;
+    config.asteroid_fragment.voxel_size_km = 1;
+    config.asteroid_fragment.cluster_noise = 0.0;
+    config.asteroid_fragment.layer_scale_height_km = 0.0;
+    if zero_spacing {
+        config.asteroid_fragment.min_fragment_spacing_cm = 0;
+    }
+    config.asteroid_fragment.radius_min_cm = radius_cm;
+    config.asteroid_fragment.radius_max_cm = radius_cm;
+}
+
+fn kernel_with_radiation_site(config: WorldConfig, emission_per_tick: i64) -> WorldKernel {
+    let mut kernel = WorldKernel::with_config(config);
+    let profile = LocationProfile {
+        radiation_emission_per_tick: emission_per_tick,
+        ..LocationProfile::default()
+    };
+    kernel.submit_action(Action::RegisterLocation {
+        location_id: "loc-rad".to_string(),
+        name: "rad".to_string(),
+        pos: pos(0, 0),
+        profile,
+    });
+    kernel.submit_action(Action::RegisterAgent {
+        agent_id: "agent-1".to_string(),
+        location_id: "loc-rad".to_string(),
+    });
+    kernel.step_until_empty();
+    kernel
+}
+
+fn power_market_kernel_with_price(price_per_pu: i64) -> WorldKernel {
+    let mut config = WorldConfig::default();
+    config.power.market_base_price_per_pu = price_per_pu;
+    WorldKernel::with_config(config)
+}
+
 mod asteroid_fragment;
 mod basics;
 mod boundary_extremes;

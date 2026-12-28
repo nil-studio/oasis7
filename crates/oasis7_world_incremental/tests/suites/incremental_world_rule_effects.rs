@@ -65,13 +65,18 @@ fn source() -> WorldState {
         ..WorldState::default()
     }
 }
-struct Reader<'a> {
-    store: &'a IncrementalPageStore,
-    memory: &'a MemoryBudget,
-    class: MemoryClass,
-    state_io: PageIoBudget,
+use fixture::TestFieldReader as Reader;
+trait SuiteRead {
+    fn read(
+        &self,
+        root: &StateRootV1,
+        key: &str,
+        max: u64,
+        output: &mut impl Write,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<WorldRuleEffectValueV1, ValueTreeError>;
 }
-impl Reader<'_> {
+impl SuiteRead for Reader<'_> {
     fn read(
         &self,
         root: &StateRootV1,
@@ -80,33 +85,9 @@ impl Reader<'_> {
         output: &mut impl Write,
         cancelled: impl FnMut() -> bool,
     ) -> Result<WorldRuleEffectValueV1, ValueTreeError> {
-        let state = self
-            .store
-            .state_session(self.state_io.clone(), self.class)
-            .unwrap();
-        let values = self.store.value_session(physical());
-        read_world_rule_effect_v1(
-            key,
-            &mut WorldFieldReadContextV1 {
-                root,
-                state: &state,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: self.memory,
-                    class: self.class,
-                    io: &mut logical(),
-                },
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 8192,
-                },
-                semantic_bytes: 1024,
-                record_bytes: 8192,
-                take_state_error: || state.take_read_error().map(state_error),
-                cancelled,
-            },
-            max,
-            output,
-        )
+        self.with_context(root, 8192, 8192, cancelled, |ctx| {
+            read_world_rule_effect_v1(key, ctx, max, output)
+        })
     }
 }
 struct CancelOutput<'a> {

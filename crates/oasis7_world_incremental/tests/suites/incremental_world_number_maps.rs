@@ -259,26 +259,7 @@ fn exercise_numeric_maps_reopen(compressions: &[PageCompression]) {
         };
         assert_eq!(producer.used(), 0);
         for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(
-                4 << 20,
-                if class == MemoryClass::Recovery {
-                    3 << 20
-                } else {
-                    1 << 20
-                },
-            )
-            .unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            let _filler = if class == MemoryClass::Recovery {
-                Some(
-                    memory
-                        .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
-                        .unwrap(),
-                )
-            } else {
-                None
-            };
+            let (memory, store, _filler) = fixture::open_class_store(&path, compression, class);
             for (field, key, expected) in [
                 (
                     Field::MainTokenTreasuryBalances,
