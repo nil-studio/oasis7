@@ -10,16 +10,85 @@ pub struct Transport {
     logical_bytes: u64,
     file_bytes: u64,
     source_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    digest: Option<DigestProbe>,
 }
 
 thread_local! {
     static TOTAL: Cell<Transport> = const { Cell::new(Transport {
         calls: 0, logical_bytes: 0, file_bytes: 0, source_bytes: 0,
+        digest: None,
     }) };
+}
+
+// Only the configured benchmark thread selects an arm. No environment
+// lookup or counter update on installed Worker builds.
+pub(crate) const MEASURE_DIGEST: bool =
+    cfg!(test) || option_env!("OASIS7_BENCH_REQUEST_DIGEST_BUILD").is_some();
+
+thread_local! {
+    static DIGEST: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+pub(super) fn configure_digest(prepared: bool) {
+    if !MEASURE_DIGEST {
+        return;
+    }
+    let mode = match std::env::var("OASIS7_BENCH_REQUEST_DIGEST").as_deref() {
+        Ok("each") if prepared => Some(false),
+        Ok("buffered") if prepared => Some(true),
+        Err(std::env::VarError::NotPresent) => None,
+        _ => panic!("request digest comparison requires pinned AOT"),
+    };
+    DIGEST.set(mode);
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub(crate) struct DigestProbe {
+    pub(crate) buffered: bool,
+    segments: u64,
+    updates: u64,
+    bytes: u64,
+}
+
+impl DigestProbe {
+    pub(crate) fn new(buffered: bool) -> Self {
+        Self {
+            buffered,
+            ..Self::default()
+        }
+    }
+
+    #[inline]
+    pub(crate) fn segment(&mut self) -> bool {
+        self.segments += 1;
+        !self.buffered
+    }
+
+    #[inline]
+    pub(crate) fn updated(&mut self, len: usize) {
+        self.updates += 1;
+        self.bytes += len as u64;
+    }
+
+    pub(crate) fn publish(self, logical: u64) {
+        assert_eq!(self.bytes, logical);
+        assert_eq!(DIGEST.get(), Some(self.buffered));
+        let mut t = TOTAL.get();
+        let d = t.digest.get_or_insert_with(|| Self::new(self.buffered));
+        assert_eq!(d.buffered, self.buffered);
+        d.segments += self.segments;
+        d.updates += self.updates;
+        d.bytes += self.bytes;
+        TOTAL.set(t);
+    }
 }
 
 /// Drain only this benchmark thread, even on untraced runs.
 pub fn take() -> Option<Transport> {
+    if MEASURE_DIGEST && DIGEST.get().is_some() {
+        return Some(TOTAL.take());
+    }
     matches!(ARM.get(), Arm::Full | Arm::Reference).then(|| TOTAL.take())
 }
 
@@ -90,15 +159,23 @@ impl RequestFile {
         }
     }
 
+    pub(crate) fn digest_probe(&self) -> Option<DigestProbe> {
+        if !MEASURE_DIGEST || self.arm != Arm::Prepared {
+            return None;
+        }
+        DIGEST.get().map(DigestProbe::new)
+    }
+
     pub(crate) fn finish(&mut self, r: &ModuleCallRequest, logical: u64) -> io::Result<()> {
         match self.arm {
             Arm::Full => {}
+            Arm::Prepared if MEASURE_DIGEST && DIGEST.get().is_some() => {}
             Arm::Reference => project(r, BufWriter::new(&mut self.file), logical)?,
             _ => return Ok(()),
         }
         let size = self.file.metadata()?.len();
         if size == 0
-            || (self.arm == Arm::Full && size != logical)
+            || (self.arm != Arm::Reference && size != logical)
             || (self.arm == Arm::Reference && size >= logical)
         {
             return Err(io::Error::other("catalog file size"));

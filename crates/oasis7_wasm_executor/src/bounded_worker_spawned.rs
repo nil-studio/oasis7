@@ -615,6 +615,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             matches!(&self.executable, WorkerExecutableV1::SealedFd(_)),
         );
         let mut writer = BoundedRequestWriter {
+            digest_probe: input.digest_probe(),
             inner: input,
             buf: [0u8; REQUEST_WRITE_BUF_BYTES],
             buf_len: 0,
@@ -671,6 +672,9 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 ModuleCallErrorCode::SandboxUnavailable,
                 "worker reference projection",
             );
+        }
+        if let Some(probe) = writer.digest_probe.take() {
+            probe.publish(req_wire_bytes);
         }
         let request_hash: [u8; 32] = writer
             .digest

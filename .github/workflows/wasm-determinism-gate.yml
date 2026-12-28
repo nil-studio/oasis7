@@ -291,6 +291,7 @@ jobs:
       ADAPTER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-adapter]') }}
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       DEBIT_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-runs]') }}
+      REQUEST_DIGEST: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-worker-request-digest]') }}
       PREPARATION_STACK: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-stack]') }}
       ARTIFACT_REPLAY: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-artifact-replay]') }}
       FIXED_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-fixed-run]') }}
@@ -329,6 +330,10 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
+            exit 1
+          fi
+          if [[ "${REQUEST_DIGEST:-false}" == true && ( "${ARTIFACT_REPLAY:-false}" != true || "${PREPARATION_STACK:-false}" == true ) ]]; then
+            echo "::error::Worker digest comparison requires [compare-artifact-replay] in both arms without [compare-preparation-stack]"
             exit 1
           fi
           if [[ "${PREPARATION_STACK:-false}" == true && "${ARTIFACT_REPLAY:-false}" != true ]]; then
@@ -487,7 +492,17 @@ jobs:
               | tee output/rule-plan/adapter-test.txt
             grep -Fq 'test result: ok. 1 passed; 0 failed' output/rule-plan/adapter-test.txt
           fi
-          cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
+          if [[ "$REQUEST_DIGEST" == true ]]; then
+            cargo test --locked --release -p oasis7_wasm_executor --features wasmtime --lib request_writer_tests -- --color never \
+              | tee output/rule-plan/writer-tests.txt
+            grep -Fq 'buffered_digest_matches_bytes_limits_errors_and_every_callback ... ok' output/rule-plan/writer-tests.txt
+            grep -Fq 'buffered_digest_covers_cbor_tiny_segments_and_short_writes ... ok' output/rule-plan/writer-tests.txt
+            grep -Fq 'buffered_digest_preserves_partial_write_and_flush_errors ... ok' output/rule-plan/writer-tests.txt
+            OASIS7_BENCH_REQUEST_DIGEST_BUILD=1 \
+              cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
+          else
+            cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
+          fi
           cargo build --locked --release -p wasm_module_observe
           if [[ "$CATALOG" == true ]]; then
             catalog=$(mktemp -d "$RUNNER_TEMP/rule-plan-catalog.XXXXXXXX")
@@ -628,7 +643,7 @@ jobs:
                     if [[ "$name" == candidate* ]]; then dispatch=pool-hint; fi
                   elif [[ "${ARTIFACT_REPLAY:-false}" == true ]]; then
                     dispatch=request-sampling
-                    if [[ "$name" == candidate* ]]; then dispatch=artifact-replay; fi
+                    if [[ "${REQUEST_DIGEST:-false}" == true || "$name" == candidate* ]]; then dispatch=artifact-replay; fi
                   elif [[ "${FIXED_RUN:-false}" == true ]]; then
                     dispatch=request-sampling
                     if [[ "$name" == candidate* ]]; then dispatch=fixed-run; fi
@@ -660,6 +675,11 @@ jobs:
             if [[ "$BOUND_SOURCE" == true ]]; then
               # Keep the ordinary streaming meter and its shadow checks on both sides.
               set -- "$@" "--setenv=OASIS7_BENCH_REQUEST_SIZING=stream"
+            fi
+            if [[ "${REQUEST_DIGEST:-false}" == true ]]; then
+              local digest=each
+              if [[ "$name" == candidate* ]]; then digest=buffered; fi
+              set -- "$@" "--setenv=OASIS7_BENCH_REQUEST_DIGEST=$digest"
             fi
             local position=last
             if [[ "$DISPATCH" == true ]]; then
@@ -702,7 +722,7 @@ jobs:
             if [[ "$CHARGE" == true ]]; then grep -Fx "protected-charge=$debit" "$log"; fi
             if [[ "$BOUND_SOURCE" == true ]]; then grep -Fx "request-sizing=stream" "$log"; fi
             if [[ "$SIZING" == true ]]; then grep -Fx "request-sizing=$arm" "$log"; fi
-            if [[ "${PREPARATION_STACK:-false}" == true ]]; then
+            if [[ "${PREPARATION_STACK:-false}" == true || "${REQUEST_DIGEST:-false}" == true ]]; then
               # Check uniqueness even in untraced runs without per-tick markers.
               test "$(sed -n 's/^request-sizing=//p' "$log")" = "$arm"
               test "$(sed -n 's/^protected-charge=//p' "$log")" = "$debit"
@@ -741,7 +761,8 @@ jobs:
                   local proof runs
                   test -z "$(sed -n '/^pool-hint /p;/^fixed-run /p' "$log")"
                   proof=$(sed -n '/^artifact-replay /p' "$log")
-                  case "$name" in
+                  if [[ "${REQUEST_DIGEST:-false}" == true && "$name" == base* ]]; then sample="candidate${name#base}"; fi
+                  case "$sample" in
                     candidate)
                       runs=$(sed -n 's/^request-width-hits=.* work-runs=//p' "$log")
                       [[ "$runs" =~ ^[1-9][0-9]*$ ]]
@@ -1246,6 +1267,10 @@ jobs:
           if stack:
               require(artifact_replay and direct_sizing and reserve and debit_floors, "preparation stack")
               reserve_labels = ("stream_view","artifact_replay")
+          request_digest = os.environ.get("REQUEST_DIGEST") == "true"
+          if request_digest:
+              require(artifact_replay and not stack and direct_sizing and reserve and debit_floors, "request digest")
+              reserve_labels = ("each","buffered")
           reserve_runs = tuple(zip(reserve_labels, ("base","measurements"), strict=True))
 
           def check_frames(h, candidate, key):
@@ -1666,7 +1691,7 @@ jobs:
                           costs[arm] = {f: diff(f) for f in ("batches","preparation_work_calls",
                               "artifact_work_calls","request_artifact_ns","request_sizing_ns")}
                       entry = dict(at_limit=before,over_limit=after,traced_delta=costs)
-                      if stack and group["base"][k]["node_count"]:
+                      if (stack or request_digest) and group["base"][k]["node_count"]:
                           entry["worker_mean_ns"] = {"256":worker_preparation(groups[kind],old),
                                                      "257":worker_preparation(group,k)}
                       if reserve and debit_floors and group["base"][k]["node_count"]:
@@ -1686,6 +1711,46 @@ jobs:
                           values = [r["at_limit"]["p95"],after["p95"],*after["pair_p95"]]
                           print(f"| {k} | {kind} | {after['interval']} | " +
                                 " | ".join(f"{x:+.2%}" for x in values) + " |",file=output)
+
+          def check_digest(tick, h, buffered):
+              t = tick["transport"]
+              n = h["canonical_request_bytes"]
+              require(t["calls"] == h["batches"] and t["source_bytes"] == 0, "digest coverage")
+              require(t["file_bytes"] == t["logical_bytes"] == n, "digest transport")
+              if not t["calls"]:
+                  require(n == 0 and "digest" not in t, "unexpected digest")
+                  return 0, 0
+              d = t["digest"]
+              require(d["buffered"] is buffered and d["bytes"] == n > 0, "digest arm or bytes")
+              segments, updates = d["segments"], d["updates"]
+              require(type(segments) is int and type(updates) is int and 0 < updates <= segments, "update count")
+              require((updates < segments) == buffered, "missing digest coalescing")
+              return segments, updates
+
+          def digest_report(suites):
+              # Worker counters include subscriber traffic, so compare the
+              # metered requests to the corresponding host batches instead.
+              report = {}
+              for suffix in suites:
+                  def load(name):
+                      return json.loads(Path(name+suffix+".json").read_text())["scenarios"]
+                  baseline = load("base")
+                  report[suffix or "main"] = totals = {}
+                  for name in ("base","base1","candidate1","candidate2","base2","measurements"):
+                      buffered = name.startswith("candidate") or name == "measurements"
+                      segments = updates = size = calls = 0
+                      for ref, row in zip(baseline,load(name),strict=True):
+                          require(row["scenario_id"] == ref["scenario_id"], "digest order")
+                          for anchor, tick, h in zip(ref["worker_ticks"],row["worker_ticks"],ref["host_ticks"],strict=True):
+                              count, n = check_digest(tick,h,buffered)
+                              require(count == check_digest(anchor,h,False)[0], "changed write boundaries")
+                              segments += count
+                              updates += n
+                              calls += h["batches"]
+                              size += h["canonical_request_bytes"]
+                      require(calls > 0, "missing digest samples")
+                      totals[name] = dict(calls=calls, bytes=size, segments=segments, updates=updates)
+              Path("digest.json").write_text(json.dumps(report,indent=2))
 
           def check_artifact_replay(lines, ticks):
               import re
@@ -1837,6 +1902,8 @@ jobs:
                       label = "Generic vs fixed group dispatch with request sampling and no pool hints"
                   if artifact_replay:
                       label = "Per-group vs per-artifact control page access with request sampling"
+                  if request_digest:
+                      label = "Worker request digest per serializer segment vs per buffer with identical artifact preparation"
                   if stack:
                       label = "Streaming view and split admission vs full artifact preparation with pinned AOT"
                   if bound:
@@ -1865,6 +1932,11 @@ jobs:
           env, ref = cases("base")
           if artifact_replay:
               suites = ("", ".concrete", ".local", ".shared", ".edge_local", ".edge_shared")
+              if request_digest:
+                  digest_report(suites)
+                  check_artifact_replay(Path("base.txt").read_text().splitlines(),
+                      (h for suffix in suites for row in json.loads(Path(f"base{suffix}.json").read_text())["scenarios"]
+                       for h in row["host_ticks"]))
               check_artifact_replay(Path("benchmark.txt").read_text().splitlines(),
                   (h for suffix in suites
                    for row in json.loads(Path(f"measurements{suffix}.json").read_text())["scenarios"]

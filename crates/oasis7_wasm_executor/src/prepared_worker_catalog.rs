@@ -40,6 +40,7 @@ pub(super) fn configure() {
         Err(std::env::VarError::NotPresent) if PINS.is_none() => Arm::Disabled,
         _ => Arm::Missing,
     };
+    reference::configure_digest(arm == Arm::Prepared);
     ARM.set(arm);
 }
 
