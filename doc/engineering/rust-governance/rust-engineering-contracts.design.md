@@ -131,7 +131,7 @@ Service → Runtime/Projection/Game Client/Client Storage 是合法组合；原�
 
 Trace refs: O7-REQ-eaf51cf7-40fa-4d38-b771-5653c499ac59；承接 [REQ-RUST-006](rust-engineering-contracts.prd.md#req-rust-006)。
 
-为给全仓 72 个活跃 workspace 成员（基线 `68cd29b5`，具体成员集合以根 `Cargo.toml` 为准；`crates/oasis7` 历史兼容伞包已于 `#7440` 从 `workspace.members` 退役）提供清晰的宏观依赖视图与长期净室规则，本节记录 `L0–L4` Cargo 五层单向依赖拓扑（`L4 -> L3 -> L2 -> L1 -> L0`，注意区别于 `scripts/check-pr-boundaries.sh` 使用的 `L0–L3` PR 切片四环）。该表用于架构导航与增量收敛，**不替代**上文 `§4.2`–`§4.3` 的 `package × kind × target/features` 方向矩阵与 `scripts/cargo-dev-architecture.json` 可执行规则；同层内部的禁止关系（如 `oasis7_runtime` 不得依赖 `oasis7_simulator`、`oasis7_world_projection`、`oasis7_node`、`oasis7_distfs`，以及 `oasis7_game_client` 不得依赖 `oasis7_world_state`/`oasis7_runtime`）继续由方向矩阵与原专业合同裁定。
+为给全仓 94 个活跃 workspace 成员（基线 `3a3698fd`，具体成员集合以根 `Cargo.toml` 为准；`crates/oasis7` 历史兼容伞包已于 `#7440` 从 `workspace.members` 退役）提供清晰的宏观依赖视图与长期净室规则，本节记录 `L0–L4` Cargo 五层单向依赖拓扑（`L4 -> L3 -> L2 -> L1 -> L0`，注意区别于 `scripts/check-pr-boundaries.sh` 使用的 `L0–L3` PR 切片四环）。该表用于架构导航与增量收敛，**不替代**上文 `§4.2`–`§4.3` 的 `package × kind × target/features` 方向矩阵与 `scripts/cargo-dev-architecture.json` 可执行规则；同层内部的禁止关系（如 `oasis7_runtime` 不得依赖 `oasis7_simulator`、`oasis7_world_projection`、`oasis7_node`、`oasis7_distfs`，以及 `oasis7_game_client` 不得依赖 `oasis7_world_state`/`oasis7_runtime`）继续由方向矩阵与原专业合同裁定。
 
 ```mermaid
 flowchart TB
@@ -169,7 +169,7 @@ flowchart TB
     end
 
     subgraph L0["L0 · Domain Primitives, Wire Contracts & Leaf Utilities"]
-        L0_API["oasis7_agent_api / oasis7_client_api / oasis7_formal_protocol"]
+        L0_API["oasis7_agent_api / oasis7_client_api / oasis7_client_gateway / oasis7_formal_protocol"]
         L0_PURE["零 I/O 协议与原语: oasis7_proto / oasis7_bft_protocol / oasis7_wasm_abi / oasis7_wasm_sdk / secure_envelope / signer_protocol / ..."]
         L0_LEAF["无内部依赖的带能力叶子库: oasis7_wasm_build / oasis7_private_fs / oasis7_hosted_access / pixel_world_bridge / ..."]
         L0_DOM["oasis7_domain_types (严格零 I/O 纯值子集)"]
