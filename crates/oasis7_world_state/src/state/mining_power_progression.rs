@@ -12,8 +12,8 @@ use oasis7_agent_api::world_quote::{
     RECIPE_MINER_EXTRACT_CARBON_FUEL, RECIPE_MINER_EXTRACT_COPPER_ORE,
     RECIPE_MINER_EXTRACT_IRON_ORE, default_progression_site_id, is_miner_factory_spec,
     is_progression_factory_kind_id, is_progression_factory_spec,
-    power_plant_generation_profile_for_spec, progression_factory_construction_electricity_cost,
-    progression_factory_spec,
+    ordinary_starter_progression_facility_id_for_kind, power_plant_generation_profile_for_spec,
+    progression_factory_construction_electricity_cost, progression_factory_spec,
 };
 use oasis7_agent_api::world_resource::checked_resource_add_v1;
 use oasis7_agent_api::{MaterialDefaultPriority, MaterialTransportLossClass};
@@ -526,7 +526,6 @@ impl WorldState {
 
     /// Returns `true` when the world has an ordinary-starter multiplayer frontier
     /// offer configured (`world_rules.ordinary_starter.offers` non-empty).
-    // dark: #11232
     pub fn has_ordinary_starter_frontier_configured(&self) -> bool {
         self.world_rules
             .as_ref()
@@ -534,7 +533,6 @@ impl WorldState {
     }
 
     /// Returns the active (unreclaimed) ordinary-starter claim owned by `agent_id`, if any.
-    // dark: #11232
     pub fn active_ordinary_starter_claim_for_agent(
         &self,
         agent_id: &str,
@@ -553,7 +551,6 @@ impl WorldState {
     ///   active claim (never leaking another player's `first_production` or legacy
     ///   singleton `factory.smelter.mk1` evidence).
     /// - On legacy non-frontier worlds, delegates to [`Self::starter_first_product_settled_with_work`].
-    // dark: #11232
     pub fn starter_first_product_settled_for_builder_with_work<E>(
         &self,
         builder_agent_id: &str,
@@ -620,7 +617,6 @@ impl WorldState {
     }
 
     /// Non-metered wrapper around [`Self::starter_first_product_settled_for_builder_with_work`].
-    // dark: #11232
     pub fn starter_first_product_settled_for_builder(&self, builder_agent_id: &str) -> bool {
         match self
             .starter_first_product_settled_for_builder_with_work(builder_agent_id, &mut |_, _| {
@@ -635,7 +631,6 @@ impl WorldState {
     /// post-first-product starter milestone prerequisite, enforcing per-builder parcel
     /// isolation on ordinary-starter frontier worlds while preserving legacy behavior
     /// on non-frontier worlds.
-    // dark: #11232
     pub fn progression_factory_build_blocker_for_builder_with_chain_and_work<E>(
         &self,
         builder_agent_id: &str,
@@ -670,7 +665,6 @@ impl WorldState {
     }
 
     /// Non-metered wrapper around [`Self::progression_factory_build_blocker_for_builder_with_chain_and_work`].
-    // dark: #11232
     pub fn progression_factory_build_blocker_for_builder(
         &self,
         builder_agent_id: &str,
@@ -776,8 +770,12 @@ impl WorldState {
         &self,
         owner_agent_id: &str,
     ) -> OwnerEnergyLoopProjectionV1 {
-        let first_product_settled =
-            !self.has_starter_industrial_chain_configured() || self.starter_first_product_settled();
+        let first_product_settled = if self.has_ordinary_starter_frontier_configured() {
+            self.starter_first_product_settled_for_builder(owner_agent_id)
+        } else {
+            !self.has_starter_industrial_chain_configured() || self.starter_first_product_settled()
+        };
+        let active_claim = self.active_ordinary_starter_claim_for_agent(owner_agent_id);
         let owner_electricity_balance = self.agents.get(owner_agent_id).map_or(0, |cell| {
             cell.state.resources.get(ResourceKind::Electricity)
         });
@@ -840,22 +838,34 @@ impl WorldState {
         let candidates = PROGRESSION_FACTORY_KIND_IDS
             .iter()
             .filter_map(|&kind| {
-                let spec = progression_factory_spec(kind, kind)?;
-                let default_site_id = default_progression_site_id(kind)?.to_string();
+                let (candidate_factory_id, candidate_site_id) = if let Some(claim) = active_claim {
+                    (
+                        ordinary_starter_progression_facility_id_for_kind(&claim.slot_id, kind)
+                            .unwrap_or_else(|| kind.to_string()),
+                        claim.site_id.clone(),
+                    )
+                } else {
+                    (
+                        kind.to_string(),
+                        default_progression_site_id(kind)?.to_string(),
+                    )
+                };
+                let spec = progression_factory_spec(kind, candidate_factory_id.as_str())?;
                 let construction_electricity_cost = self
                     .factory_construction_power_profiles
-                    .get(kind)
+                    .get(candidate_factory_id.as_str())
                     .map(|profile| profile.electricity_amount)
                     .or_else(|| progression_factory_construction_electricity_cost(kind))
                     .unwrap_or(0);
                 let generation_profile: Option<PowerPlantGenerationProfileV1> =
                     power_plant_generation_profile_for_spec(&spec);
-                let built = self.factories.contains_key(kind);
+                let built = self.factories.contains_key(candidate_factory_id.as_str());
                 let in_flight = self
                     .pending_factory_builds
                     .values()
-                    .any(|job| job.spec.factory_id == kind);
-                let prerequisite_blocker = self.progression_factory_build_blocker(kind);
+                    .any(|job| job.spec.factory_id == candidate_factory_id);
+                let prerequisite_blocker =
+                    self.progression_factory_build_blocker_for_builder(owner_agent_id, &spec);
                 let unlocked = prerequisite_blocker.is_none();
 
                 let blocker = if built || in_flight {
@@ -865,9 +875,9 @@ impl WorldState {
                 } else if let Some(authority_reason) = candidate_authority_blocker(
                     self,
                     owner_agent_id,
-                    kind,
+                    candidate_factory_id.as_str(),
                     &spec,
-                    default_site_id.as_str(),
+                    candidate_site_id.as_str(),
                     self.time,
                 ) {
                     Some(authority_reason)
@@ -890,8 +900,8 @@ impl WorldState {
 
                 Some(ProgressionFacilityCandidateV1 {
                     factory_kind: kind.to_string(),
-                    default_factory_id: kind.to_string(),
-                    default_site_id,
+                    default_factory_id: candidate_factory_id,
+                    default_site_id: candidate_site_id,
                     display_name: spec.display_name,
                     unlocked,
                     built,
