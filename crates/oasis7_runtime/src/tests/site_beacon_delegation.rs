@@ -97,7 +97,7 @@ fn install_grant(w: &mut World, site: &str, limit: u64) {
 
 fn commit(w: &mut World, id: &str, action: Action) -> Result<serde_json::Value, String> {
     let root = w.capability_authorization_root().to_string();
-    let h = |t, v: &str| oasis7_agent_api::h_v1(t, v).to_string();
+    let h = |t, v: &str| oasis7_agent_api::h_v1(t, &v).to_string();
     let (rq, ob, cx, rs) = (h("t.r", id), h("t.o", id), h("t.c", id), h("t.p", id));
     let cap = h("oasis7.runtime.manifest.v1", &root);
     let auth = h("oasis7.runtime.authority-context.v1", &root);
