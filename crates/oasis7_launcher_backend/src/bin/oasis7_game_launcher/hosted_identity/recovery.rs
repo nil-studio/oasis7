@@ -890,6 +890,7 @@ mod tests {
         let csrf = digest(&[9; 32], "csrf", &pre);
         let req_id = "R".repeat(43);
         let a = account();
+        let ctx_id = "X".repeat(43);
         let cancel_op = "C".repeat(43);
         let candidate = CredentialRecord {
             credential_record_id: "candidate".into(),
@@ -900,10 +901,10 @@ mod tests {
             created_at: now,
             last_used_at: None,
             public_material: email().public_material,
-            registered_via: "recovery_context:context".into(),
+            registered_via: format!("recovery_context:{ctx_id}"),
         };
         let context = RecoveryContext {
-            id: "context".into(),
+            id: ctx_id.clone(),
             owner: owner.clone(),
             account_id: a.account_id.clone(),
             email_id: "email-1".into(),
@@ -941,7 +942,7 @@ mod tests {
                     &candidate,
                 )?;
                 tx.create(
-                    "recovery_context:context",
+                    &format!("recovery_context:{ctx_id}"),
                     "recovery_context",
                     Some(&a.account_id),
                     Some(context.expires_at),
@@ -958,7 +959,7 @@ mod tests {
             .unwrap();
         let mut issuer = super::super::hosted_player_session::HostedPlayerSessionIssuer::default();
         let write_headers = format!(
-            "Origin: https://example.test\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nX-Oasis7-CSRF: {csrf}\r\nCookie: __Host-oasis7_pre={pre}; __Host-oasis7_recovery=context\r\n"
+            "POST / HTTP/1.1\r\nOrigin: https://example.test\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nX-Oasis7-CSRF: {csrf}\r\nCookie: __Host-oasis7_pre={pre}; __Host-oasis7_recovery={ctx_id}\r\n\r\n"
         );
         let cancel_reply = service.handle(
             "POST",
@@ -979,8 +980,9 @@ mod tests {
         );
 
         // Immediate unauthenticated GET /recovery/{id} (called by viewer_account_email_recovery.js) must succeed.
-        let read_headers =
-            format!("Cookie: __Host-oasis7_pre={pre}; __Host-oasis7_recovery=context\r\n");
+        let read_headers = format!(
+            "GET / HTTP/1.1\r\nCookie: __Host-oasis7_pre={pre}; __Host-oasis7_recovery={ctx_id}\r\n\r\n"
+        );
         let status_reply = service.handle(
             "GET",
             &format!("/api/public/hosted-account/v2/recovery/{req_id}"),
@@ -1003,7 +1005,13 @@ mod tests {
                 now + 1,
             )
             .unwrap();
-        assert_eq!(retry_without_cookie["state"], "cancelled");
+        assert_eq!(retry_without_cookie["ok"], true);
+        assert_eq!(retry_without_cookie["phase"], "operation_committed");
+        assert_eq!(retry_without_cookie["operation_id"], cancel_op);
+        assert_eq!(
+            retry_without_cookie["result_ids"],
+            json!([a.account_id, req_id])
+        );
 
         // Mutated business fields still reject as idempotency_conflict.
         let conflict = service.recovery_decision(
