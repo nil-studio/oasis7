@@ -15,12 +15,6 @@ pub(super) fn run() {
         .unwrap();
 }
 fn run_inner() {
-    if std::env::var("RUST_LOG").is_ok() {
-        let _ = tracing_subscriber::fmt()
-            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-            .with_writer(std::io::stdout)
-            .try_init();
-    }
     let env = |name: &str| std::env::var(name).unwrap();
     let denied = std::path::PathBuf::from(env("PRE2_DENIED_NODE_ROOT"));
     let error = fs::read(denied.join("world/world-service-identity.json")).unwrap_err();
@@ -150,6 +144,40 @@ fn run_inner() {
     }
     if env("PRE2_APP_ADMISSION") == "missing-store" {
         application_admission::verify_missing_store(&client);
+        return;
+    }
+    if matches!(
+        env("PRE2_APP_ADMISSION").as_str(),
+        "fresh-metadata" | "fresh-paused" | "fresh-bad-store"
+    ) {
+        application_admission_boundaries::verify(&client, &env("PRE2_APP_ADMISSION"));
+        return;
+    }
+    if env("PRE2_APP_ADMISSION") == "fresh-admission" {
+        application_fresh::verify_fresh(&client);
+        return;
+    }
+    if matches!(
+        env("PRE2_APP_ADMISSION").as_str(),
+        "repeated-turns"
+            | "slow-consumer"
+            | "checkpoint-fairness"
+            | "checkpoint-scope-fence"
+            | "checkpoint-pause-resume"
+    ) {
+        application_stream_boundaries::verify(&client, &env("PRE2_APP_ADMISSION"));
+        return;
+    }
+    if env("PRE2_APP_PERIODIC_FAIRNESS") == "1" {
+        application_fairness::verify_periodic_view_gate(&client);
+        return;
+    }
+    if env("PRE2_APP_FAIRNESS") == "1" {
+        application_fairness::verify_service_fairness(&client);
+        return;
+    }
+    if env("PRE2_APP_METADATA") == "1" {
+        application_metadata::verify_metadata_responsiveness(&client);
         return;
     }
     if env("PRE2_APP_HOSTED") == "1" {

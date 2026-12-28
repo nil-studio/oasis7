@@ -12,7 +12,7 @@ impl WorldGate {
         } else {
             return;
         };
-        let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
+        let body = http_fixture::extract_http_json_body(bytes).unwrap();
         let request: serde_json::Value = serde_json::from_slice(body).unwrap();
         let mut trace = self.feedback_ack_typed_trace.lock().unwrap();
         assert!(trace.len() < 4096);
@@ -31,7 +31,7 @@ impl WorldGate {
             return None;
         }
         let root = self.root.lock().unwrap().clone()?;
-        let body = crate::feedback_submit_api::extract_http_json_body(bytes).ok()?;
+        let body = http_fixture::extract_http_json_body(bytes).ok()?;
         let request: SubmitIntentRequest<WorldServicePayloadV1> =
             serde_json::from_slice(body).ok()?;
         if !matches!(

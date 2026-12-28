@@ -1,6 +1,6 @@
 //! Real provider Wait checkpoint, canonical selection, ResumeWake and Act closure.
 use super::*;
-use oasis7_runtime_host::hosted_service_probes::{
+use crate::hosted_service_probes::{
     HeadlessCanonicalProviderHost, HeadlessCanonicalProviderHostConfig,
 };
 use oasis7_world_service::client::WorldServiceAgentSignerConfig;

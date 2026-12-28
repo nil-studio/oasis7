@@ -1,9 +1,9 @@
 //! Application-only provider exercise: no node directory or execution driver handle.
 use super::*;
-use oasis7_agent_api::MemoryWriteIntent;
-use oasis7_runtime_host::hosted_service_probes::{
+use crate::hosted_service_probes::{
     HeadlessCanonicalProviderHost, HeadlessCanonicalProviderHostConfig,
 };
+use oasis7_agent_api::MemoryWriteIntent;
 use oasis7_world_service::client::WorldServiceAgentSignerConfig;
 
 pub(super) fn verify_provider_closure(public_client: &RemoteWorldServiceClient) {
@@ -127,4 +127,22 @@ pub(super) fn verify_provider_closure(public_client: &RemoteWorldServiceClient) 
     println!(
         "PRE2_APPLICATION_PROVIDER_ENQUEUE_RECEIPT_SETTLEMENT_MEMORY_PASSED wake_case=not_run"
     );
+}
+
+#[test]
+fn headless_canonical_provider_host_belongs_to_runtime_host() {
+    assert!(
+        std::any::type_name::<HeadlessCanonicalProviderHost>().starts_with("oasis7_runtime_host::"),
+        "the headless canonical provider QA host must belong to its native owner"
+    );
+}
+
+#[test]
+fn real_tcp_application_artifact_with_os_denied_node_directory() {
+    super::run_isolated_application_provider_closure();
+}
+
+#[test]
+fn real_tcp_application_genuine_wait_wake_no_node_directory() {
+    super::run_isolated_application(true, false, false, false, false, false);
 }

@@ -1,8 +1,11 @@
 //! Self-contained loopback TCP WorldService fixture for oasis7_runtime_host Viewer conformance suites.
+use super::http_fixture::{GateDisposition, WorldGate};
 use super::loopback_world_service_ops::{
-    ServiceSigner, WorldHistoryState, commit_request, handle_route, publish_world_commit,
+    LoopbackDriverMeta, ServiceSigner, WorldHistoryState, commit_request as commit_world_request,
+    handle_route, publish_world_commit,
 };
 use super::*;
+use oasis7_runtime::blake3_hex;
 use std::collections::BTreeMap;
 use std::sync::Condvar;
 
@@ -12,7 +15,7 @@ static SCENARIO_RELEASED: Condvar = Condvar::new();
 pub(super) struct ScenarioResourcePermit;
 
 impl ScenarioResourcePermit {
-    fn acquire() -> Arc<Self> {
+    pub(super) fn acquire() -> Arc<Self> {
         let mut available = SCENARIO_AVAILABLE
             .lock()
             .expect("scenario resource state poisoned");
@@ -34,230 +37,6 @@ impl Drop for ScenarioResourcePermit {
             .unwrap_or_else(|error| error.into_inner());
         *available = true;
         SCENARIO_RELEASED.notify_all();
-    }
-}
-
-#[derive(Default)]
-struct CoherenceGateState {
-    expected: Option<EventCursor>,
-    owner: Option<thread::ThreadId>,
-    released: bool,
-    returned: bool,
-    joined: bool,
-}
-
-#[derive(Default)]
-pub(super) struct WorldGate {
-    pub(super) root: Mutex<Option<PathBuf>>,
-    coherence: Mutex<CoherenceGateState>,
-    periodic_view_claimed: AtomicBool,
-    periodic_view_owner: Mutex<Option<thread::ThreadId>>,
-}
-
-impl WorldGate {
-    fn concurrent_ready(&self) -> bool {
-        self.root
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|root| root.join("world-concurrent-ready").exists())
-    }
-
-    pub(super) fn arm_coherence_changes(&self, cursor: EventCursor) {
-        let mut state = self.coherence.lock().unwrap();
-        assert!(state.expected.is_none());
-        state.expected = Some(cursor);
-    }
-
-    pub(super) fn release_coherence_changes(&self) {
-        self.coherence.lock().unwrap().released = true;
-    }
-
-    pub(super) fn coherence_join_proof(&self) -> bool {
-        let state = self.coherence.lock().unwrap();
-        state.returned && state.joined
-    }
-
-    fn pause_coherence_changes(&self, root: &Path, bytes: &[u8]) {
-        let Ok(body) = extract_http_json_body(bytes) else {
-            return;
-        };
-        let Ok(request) =
-            serde_json::from_slice::<wire::SignedReadRequest<ReadWorldChangesRequest>>(body)
-        else {
-            return;
-        };
-        if oasis7_world_service::authority::verify_read_request(CHANGES_PATH, &request).is_err()
-            || request.request.validate().is_err()
-        {
-            return;
-        }
-        {
-            let mut state = self.coherence.lock().unwrap();
-            if state.owner.is_some() || state.expected.as_ref() != Some(&request.request.cursor) {
-                return;
-            }
-            state.owner = Some(thread::current().id());
-        }
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(root.join("coherence-changes-original.json"))
-            .unwrap();
-        file.write_all(&serde_json::to_vec(&request).unwrap())
-            .unwrap();
-        file.sync_all().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !self.coherence.lock().unwrap().released && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(2));
-        }
-        assert!(
-            self.coherence.lock().unwrap().released,
-            "bounded real Changes gate was not released"
-        );
-    }
-
-    fn pause(&self, path: &str, bytes: &[u8]) {
-        let Some(root) = self.root.lock().unwrap().clone() else {
-            return;
-        };
-        if path == CHANGES_PATH {
-            self.pause_coherence_changes(&root, bytes);
-        }
-        let mut started_record = b"parsed actual operation".to_vec();
-        let kind = if path == SUBMIT_PATH {
-            let Ok(body) = extract_http_json_body(bytes) else {
-                return;
-            };
-            let Ok(request) =
-                serde_json::from_slice::<SubmitIntentRequest<WorldServicePayloadV1>>(body)
-            else {
-                return;
-            };
-            match &request.signed_payload {
-                WorldServicePayloadV1::Cognition(_) => "submit",
-                WorldServicePayloadV1::Scheduler(signed)
-                    if matches!(
-                        &signed.request.operation,
-                        SchedulerOperationV1::SettleLease { .. }
-                    ) =>
-                {
-                    started_record = serde_json::to_vec(&request).unwrap();
-                    "settle"
-                }
-                _ => return,
-            }
-        } else if path == LOOKUP_PATH {
-            let Ok(body) = extract_http_json_body(bytes) else {
-                return;
-            };
-            let Ok(request) = serde_json::from_slice::<wire::AuthenticatedLookup>(body) else {
-                return;
-            };
-            if !matches!(request.original, WorldServicePayloadV1::Cognition(_)) {
-                return;
-            }
-            "lookup"
-        } else if path == VIEW_PATH {
-            let Ok(body) = extract_http_json_body(bytes) else {
-                return;
-            };
-            let Ok(request) =
-                serde_json::from_slice::<wire::SignedReadRequest<ReadWorldViewRequest>>(body)
-            else {
-                return;
-            };
-            if oasis7_world_service::authority::verify_read_request(VIEW_PATH, &request).is_err()
-                || request.request.validate().is_err()
-            {
-                return;
-            }
-            if root.join("world-periodic-view-arm").exists() {
-                if request.request.min_commit.is_none()
-                    || root.join("world-periodic-view-release").exists()
-                    || self.periodic_view_claimed.swap(true, Ordering::SeqCst)
-                {
-                    return;
-                }
-                let min_commit = request.request.min_commit.as_ref().unwrap();
-                let digest =
-                    oasis7_world_service::authority::request_digest(VIEW_PATH, &request.request)
-                        .unwrap();
-                started_record = serde_json::to_vec(&serde_json::json!({
-                    "signature_verified": true,
-                    "min_commit": min_commit,
-                    "min_commit_position": min_commit.position,
-                    "request_digest": digest,
-                }))
-                .unwrap();
-                *self.periodic_view_owner.lock().unwrap() = Some(thread::current().id());
-                "periodic-view"
-            } else {
-                "view"
-            }
-        } else {
-            return;
-        };
-        if !root.join(format!("world-{kind}-arm")).exists()
-            || root.join(format!("world-{kind}-release")).exists()
-        {
-            return;
-        }
-        super::publish_marker(&root.join(format!("world-{kind}-started")), &started_record)
-            .unwrap();
-        let gate_budget = if kind == "periodic-view" {
-            Duration::from_millis(1_500)
-        } else {
-            Duration::from_secs(2)
-        };
-        let deadline = Instant::now() + gate_budget;
-        while !root.join(format!("world-{kind}-release")).exists() && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(2));
-        }
-        println!(
-            "world_service_operation_fault_gate kind={kind} original_bytes_preserved=true deadline_ms={}",
-            gate_budget.as_millis()
-        );
-        if kind == "periodic-view" {
-            fs::write(root.join("world-periodic-view-gate-returned"), b"released").unwrap();
-        }
-    }
-
-    fn connection_worker_finished(&self) {
-        let current = thread::current().id();
-        {
-            let mut state = self.coherence.lock().unwrap();
-            if state.owner == Some(current) {
-                state.returned = true;
-            }
-        }
-        let owns_periodic_view = {
-            let mut owner = self.periodic_view_owner.lock().unwrap();
-            if owner.as_ref() == Some(&current) {
-                owner.take();
-                true
-            } else {
-                false
-            }
-        };
-        let root = self.root.lock().unwrap().clone();
-        if let Some(root) = root
-            && owns_periodic_view
-            && root.join("world-periodic-view-release").exists()
-        {
-            fs::write(
-                root.join("world-periodic-view-completed"),
-                b"handler returned",
-            )
-            .unwrap();
-        }
-    }
-
-    fn connection_worker_joined(&self, worker_id: thread::ThreadId) {
-        let mut state = self.coherence.lock().unwrap();
-        if state.owner == Some(worker_id) {
-            state.joined = true;
-        }
     }
 }
 
@@ -325,11 +104,11 @@ fn record_lookup_digest(bytes: &[u8], observed: &Arc<Mutex<Vec<String>>>) {
     observed.push(digest);
 }
 
-fn record_submit_digest(bytes: &[u8], trace: &Arc<Mutex<Vec<String>>>) {
+fn record_submit_digest(bytes: &[u8], trace: &Arc<Mutex<Vec<String>>>) -> bool {
     let body = extract_http_json_body(bytes).unwrap();
     let Ok(request) = serde_json::from_slice::<SubmitIntentRequest<WorldServicePayloadV1>>(body)
     else {
-        return;
+        return false;
     };
     let publication_path = publication_oracles()
         .lock()
@@ -388,6 +167,11 @@ fn record_submit_digest(bytes: &[u8], trace: &Arc<Mutex<Vec<String>>>) {
             serde_json::to_string(&request).unwrap()
         ));
     }
+    matches!(
+        request.signed_payload,
+        WorldServicePayloadV1::Scheduler(signed)
+            if matches!(signed.request.operation, SchedulerOperationV1::ReleaseLease { .. })
+    )
 }
 
 pub(super) fn extract_http_json_body(bytes: &[u8]) -> Result<&[u8], String> {
@@ -508,13 +292,15 @@ fn serve_listener<F>(
 }
 
 pub(super) struct Fixture {
-    history: Arc<Mutex<WorldHistoryState>>,
+    pub(super) driver: Arc<Mutex<WorldHistoryState>>,
     identity: WorldIdentity,
     pub(super) root: PathBuf,
     halt: Arc<AtomicBool>,
     worker: Mutex<Option<thread::JoinHandle<()>>>,
     pub(super) client: RemoteWorldServiceClient,
     pub(super) owner: String,
+    pub(super) lose_next_submit: Arc<AtomicBool>,
+    pub(super) lose_next_release: Arc<AtomicBool>,
     pub(super) controlled_submit_commit: Arc<AtomicBool>,
     pub(super) world_gate: Arc<WorldGate>,
     pub(super) concurrent_dispatch: Arc<AtomicBool>,
@@ -527,11 +313,7 @@ impl Fixture {
         Self::with_clock_options(controlled, false, false)
     }
 
-    pub(super) fn with_clock_options(
-        _controlled: bool,
-        scheduler: bool,
-        quiet_clock: bool,
-    ) -> Self {
+    pub(super) fn with_clock_options(controlled: bool, scheduler: bool, quiet_clock: bool) -> Self {
         let scenario_permit = ScenarioResourcePermit::acquire();
         let root = temp_dir("qa-world-service-tcp");
         fs::create_dir_all(root.join("world")).unwrap();
@@ -640,15 +422,23 @@ impl Fixture {
         let initial_pinned = publish_world_commit(&mut world, &identity, initial_height, "genesis");
         let mut commits = BTreeMap::new();
         let prev_block_hash = initial_pinned.commit.execution_block_hash.clone();
+        let initial_world = initial_pinned.world.clone();
         commits.insert(initial_height, initial_pinned);
         let mut history_state = WorldHistoryState {
+            identity: identity.clone(),
+            execution_world: initial_world,
+            state: LoopbackDriverMeta {
+                last_applied_committed_height: initial_height,
+            },
             last_height: initial_height,
             prev_block_hash,
             commits,
             in_flight: BTreeMap::new(),
         };
-        commit_request(&mut history_state, &identity, None);
-        let history = Arc::new(Mutex::new(history_state));
+        if controlled {
+            commit_world_request(&mut history_state, &identity, None);
+        }
+        let driver = Arc::new(Mutex::new(history_state));
 
         let key = hex::encode([9u8; 32]);
         let signer = Arc::new(ServiceSigner {
@@ -663,15 +453,28 @@ impl Fixture {
         listener.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let halt = Arc::new(AtomicBool::new(false));
+        let lose_next_submit = Arc::new(AtomicBool::new(false));
+        let lose_next_release = Arc::new(AtomicBool::new(false));
         let controlled_submit_commit = Arc::new(AtomicBool::new(false));
         let world_gate = Arc::new(WorldGate::default());
         let concurrent_dispatch = Arc::new(AtomicBool::new(false));
         let lookup_digests = Arc::new(Mutex::new(Vec::new()));
 
-        let worker_history = history.clone();
+        let successful_view_delay = std::env::var("PRE2_CONFORMANCE_VIEW_DELAY_MS")
+            .ok()
+            .map(|value| Duration::from_millis(value.parse().expect("View delay milliseconds")))
+            .unwrap_or_default();
+        assert!(
+            successful_view_delay <= Duration::from_millis(1000),
+            "causal View delay must remain below the transport timeout"
+        );
+
+        let worker_history = driver.clone();
         let worker_identity = identity.clone();
         let worker_signer = signer;
         let worker_halt = halt.clone();
+        let worker_lose = lose_next_submit.clone();
+        let worker_release = lose_next_release.clone();
         let worker_controlled = controlled_submit_commit.clone();
         let worker_gate = world_gate.clone();
         let worker_concurrent = concurrent_dispatch.clone();
@@ -689,13 +492,56 @@ impl Fixture {
                 let mut parts = first.split_whitespace();
                 let method = parts.next().unwrap();
                 let path = parts.next().unwrap();
-                worker_gate.pause(path, &bytes);
+                if matches!(
+                    worker_gate.pause(path, &bytes),
+                    GateDisposition::FeedbackAckAbandoned
+                        | GateDisposition::ResumeViewAbandoned
+                        | GateDisposition::WaitAdmitViewAbandoned
+                        | GateDisposition::CompensationSettleViewAbandoned
+                ) {
+                    return;
+                }
+                if application_hosted_transport_recovery::interrupt_lookup(
+                    path,
+                    &bytes,
+                    &stream,
+                    &worker_gate,
+                ) {
+                    return;
+                }
                 if path == LOOKUP_PATH {
                     record_lookup_digest(&bytes, &worker_lookups);
                 }
-                if path == SUBMIT_PATH {
-                    record_submit_digest(&bytes, &worker_lookups);
+                let release = path == SUBMIT_PATH && record_submit_digest(&bytes, &worker_lookups);
+                let lose = path == SUBMIT_PATH
+                    && (worker_lose.swap(false, Ordering::SeqCst)
+                        || (release && worker_release.swap(false, Ordering::SeqCst)));
+                if lose {
+                    stream.shutdown(std::net::Shutdown::Write).unwrap();
                 }
+
+                let capture_ack = worker_gate.capture_feedback_ack_response(path, &bytes);
+                let gated_ack = if path == SUBMIT_PATH
+                    && worker_gate
+                        .root
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .is_some_and(|root| {
+                            root.join("world-feedback-ack-single-submit-proof").exists()
+                        }) {
+                    let body = extract_http_json_body(&bytes).unwrap();
+                    let request: SubmitIntentRequest<WorldServicePayloadV1> =
+                        serde_json::from_slice(body).unwrap();
+                    matches!(
+                        &request.signed_payload,
+                        WorldServicePayloadV1::FeedbackAck(_)
+                    )
+                    .then_some(request)
+                } else {
+                    None
+                };
+
                 let body = extract_http_json_body(&bytes).unwrap_or(&[]);
                 let gate_root = worker_gate.root.lock().unwrap().clone();
                 let response_gate = checkpoint_service_cleanup::hold_response(gate_root, path);
@@ -707,6 +553,44 @@ impl Fixture {
                     path,
                     body,
                 );
+
+                if gated_ack.is_some() && status == 200 && worker_controlled.load(Ordering::SeqCst)
+                {
+                    let request: SubmitIntentRequest<WorldServicePayloadV1> =
+                        serde_json::from_slice(body).unwrap();
+                    execute_post_response(&worker_history, &worker_identity, request).unwrap();
+                }
+
+                if status == 200
+                    && method == "POST"
+                    && (matches!(path, VIEW_PATH | CHANGES_PATH | LOOKUP_PATH)
+                        || (path == SUBMIT_PATH
+                            && (application_hosted_unpublished_cadence::active(&worker_gate)
+                                || (!lose
+                                    && !capture_ack
+                                    && gated_ack.is_none()
+                                    && worker_gate.root.lock().unwrap().as_ref().is_some_and(
+                                        |root| root.join("world-concurrent-ready").exists(),
+                                    )))))
+                {
+                    application_hosted_unpublished_cadence::verify_captured_response(
+                        path,
+                        body,
+                        &response_body,
+                        &worker_signer.public_key_hex,
+                        &worker_gate,
+                    );
+                }
+
+                if status == 200 && path == VIEW_PATH && !successful_view_delay.is_zero() {
+                    println!(
+                        "conformance_successful_view_delay_ms={} original_request_digest={} response_unchanged=true",
+                        successful_view_delay.as_millis(),
+                        blake3_hex(&bytes)
+                    );
+                    thread::sleep(successful_view_delay);
+                }
+
                 let header = format!(
                     "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     if status == 200 { "OK" } else { "Error" },
@@ -715,7 +599,12 @@ impl Fixture {
                 let mut full_response = Vec::with_capacity(header.len() + response_body.len());
                 full_response.extend_from_slice(header.as_bytes());
                 full_response.extend_from_slice(&response_body);
-                let write_res = stream.write_all(&full_response);
+
+                let write_res = if capture_ack {
+                    Ok(())
+                } else {
+                    stream.write_all(&full_response)
+                };
                 let expected_settle_disconnect = path == SUBMIT_PATH
                     && worker_controlled.load(Ordering::SeqCst)
                     && write_res.as_ref().err().is_some_and(|error| {
@@ -732,6 +621,11 @@ impl Fixture {
                         .is_some_and(|root| {
                             root.join("world-settle-crash-exit73-confirmed").exists()
                         });
+                if expected_settle_disconnect {
+                    println!(
+                        "PRE2_VERIFIED_CRASH_SETTLE_RESPONSE_DISCONNECTED original_bytes_preserved=true canonical_commit_still_required=true"
+                    );
+                }
                 let read_cancelled = status == 200
                     && matches!(path, VIEW_PATH | CHANGES_PATH | LOOKUP_PATH | SUBMIT_PATH)
                     && write_res.as_ref().err().is_some_and(|error| {
@@ -740,8 +634,13 @@ impl Fixture {
                             std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
                         )
                     });
+                if read_cancelled {
+                    println!(
+                        "PRE2_VERIFIED_RESPONSE_CANCELLED route={path} dispatcher_completed=true signed_response_verified=true unchanged_response_relay_attempted=true"
+                    );
+                }
                 let dispatch_result: Result<bool, String> =
-                    if write_res.is_ok() || expected_settle_disconnect || read_cancelled {
+                    if lose || write_res.is_ok() || expected_settle_disconnect || read_cancelled {
                         Ok(handled_ok)
                     } else {
                         Err(write_res.unwrap_err().to_string())
@@ -751,11 +650,24 @@ impl Fixture {
                     dispatch_result.unwrap(),
                     "actual dispatcher did not handle requested route"
                 );
-                if path == SUBMIT_PATH && status == 200 && worker_controlled.load(Ordering::SeqCst)
+                if path == SUBMIT_PATH
+                    && status == 200
+                    && gated_ack.is_none()
+                    && (worker_controlled.load(Ordering::SeqCst)
+                        || (!controlled
+                            && !application_hosted_unpublished_cadence::active(&worker_gate)))
                 {
+                    application_hosted_unpublished_cadence::hold_original_commit(&worker_gate);
                     let request: SubmitIntentRequest<WorldServicePayloadV1> =
                         serde_json::from_slice(body).unwrap();
+                    application_hosted_final_budget_clock::hold_resumed_reserve(
+                        &worker_gate,
+                        &request,
+                    );
                     execute_post_response(&worker_history, &worker_identity, request).unwrap();
+                }
+                if capture_ack {
+                    worker_gate.hold_feedback_ack_after_commit(path, &bytes);
                 }
             });
             serve_listener(
@@ -795,13 +707,15 @@ impl Fixture {
         }
 
         Self {
-            history,
+            driver,
             identity,
             root,
             halt,
             worker: Mutex::new(Some(worker)),
             client,
             owner,
+            lose_next_submit,
+            lose_next_release,
             controlled_submit_commit,
             world_gate,
             concurrent_dispatch,
@@ -811,16 +725,15 @@ impl Fixture {
     }
 
     pub(super) fn latest_world(&self) -> oasis7_runtime::World {
-        let guard = self.history.lock().unwrap();
-        guard.commits[&guard.last_height].world.clone()
+        self.driver.lock().unwrap().execution_world.clone()
     }
 
     pub(super) fn commit_request(
         &self,
         request: Option<SubmitIntentRequest<WorldServicePayloadV1>>,
     ) {
-        let mut guard = self.history.lock().unwrap();
-        commit_request(&mut guard, &self.identity, request);
+        let mut guard = self.driver.lock().unwrap();
+        commit_world_request(&mut guard, &self.identity, request);
     }
 
     pub(super) fn request(
@@ -987,7 +900,7 @@ fn execute_post_response(
             return Err("controlled replay differs from original committed request".into());
         }
     } else {
-        commit_request(&mut guard, identity, Some(request));
+        commit_world_request(&mut guard, identity, Some(request));
     }
     Ok(())
 }

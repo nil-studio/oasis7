@@ -1,8 +1,6 @@
 //! Genuine signed Unknown before publication must reconcile only the original Act.
 use super::*;
-use oasis7_runtime_host::hosted_service_probes::{
-    replay_original_hosted_act, replay_original_hosted_settlement,
-};
+use crate::hosted_service_probes::{replay_original_hosted_act, replay_original_hosted_settlement};
 
 #[test]
 fn real_tcp_hosted_act_unpublished_original_replays_exactly_once_canonically() {

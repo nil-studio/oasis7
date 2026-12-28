@@ -194,7 +194,7 @@ impl Diagnostics {
             // location. Never print a source path or arbitrary panic payload.
             let source = match progress.site.file().rsplit('/').next() {
                 Some("qa_conformance.rs") => "fixture",
-                Some("http_fixture.rs") => "http",
+                Some("http_fixture.rs" | "http_fixture_core.rs") => "http",
                 Some("fixture_failure_diagnostics_tests.rs") => "probe",
                 _ => "other",
             };

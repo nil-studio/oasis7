@@ -112,19 +112,6 @@
           "feature",
           "oasis7_chain_runtime",
           "crates/oasis7_chain_runtime/Cargo.toml",
-          "viewer_live_integration"
-        ],
-        "state": "active",
-        "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
           "wasmtime"
         ],
         "state": "active",
@@ -556,7 +543,7 @@
           "crates/oasis7_runtime_host/Cargo.toml",
           "viewer_live_integration"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Dedicated full-tier integration gate for tests/viewer_live_integration.rs on native session owner oasis7_runtime_host (#11151).",
         "owner_role": "repository_health_engineer",
         "issue": 11151,
@@ -1016,20 +1003,6 @@
           "oasis7_chain_runtime",
           "crates/oasis7_chain_runtime/Cargo.toml",
           "test_tier_full",
-          "oasis7_runtime_host/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Transitional test-tier forwarding from oasis7_chain_runtime to oasis7_runtime_host while the remaining 19 ViewerRuntimeLiveServer tests migrate (#11151).",
-        "owner_role": "repository_health_engineer",
-        "issue": 11151,
-        "exit_condition": "Remove in #11151 PR 9/10 once all 19 ViewerRuntimeLiveServer tests and the oasis7_runtime_host dev-dependency leave oasis7_chain_runtime."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
-          "test_tier_full",
           "oasis7_simulator/test_tier_full"
         ],
         "state": "active",
@@ -1065,20 +1038,6 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
-          "test_tier_required",
-          "oasis7_runtime_host/test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Transitional test-tier forwarding from oasis7_chain_runtime to oasis7_runtime_host while the remaining 19 ViewerRuntimeLiveServer tests migrate (#11151).",
-        "owner_role": "repository_health_engineer",
-        "issue": 11151,
-        "exit_condition": "Remove in #11151 PR 9/10 once all 19 ViewerRuntimeLiveServer tests and the oasis7_runtime_host dev-dependency leave oasis7_chain_runtime."
       },
       {
         "fact": [
@@ -1953,24 +1912,6 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_runtime",
           "test-support"
-        ],
-        "state": "active",
-        "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
-          "oasis7_runtime_host",
-          "crates/oasis7_runtime_host/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_runtime_host",
-          "test_tier_required"
         ],
         "state": "active",
         "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
@@ -5618,6 +5559,18 @@
       "forbidden": [
         {
           "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_provider_decision"
+        },
+        {
+          "name": "oasis7_model_provider"
+        },
+        {
+          "name": "async-openai"
         }
       ],
       "kinds": [

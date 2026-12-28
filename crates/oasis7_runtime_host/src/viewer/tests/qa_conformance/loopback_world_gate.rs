@@ -1,6 +1,5 @@
-//! Bounded real TCP request reader; unused speculative connections carry no request.
+//! Fault-injection and rendezvous WorldGate for loopback WorldService conformance tests.
 use super::*;
-use fixture_failure_diagnostics::{self as failure, Stage as FailureStage, Worker};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, OpenOptions},
@@ -9,19 +8,21 @@ use std::{
     process::ExitStatus,
     sync::Condvar,
 };
+
+pub(super) use super::loopback_world_service::{extract_http_json_body, read_http_request};
+
 #[path = "http_fixture_compensation_settle_gate.rs"]
 mod http_fixture_compensation_settle_gate;
 #[path = "http_fixture_feedback_ack_gate.rs"]
 mod http_fixture_feedback_ack_gate;
-#[path = "http_fixture_rejected_admit_gate.rs"]
-mod rejected_admit_gate;
-#[path = "http_fixture_wait_admit_gate.rs"]
-mod wait_admit_gate;
-
 #[path = "http_fixture_lock_order_tests.rs"]
 mod lock_order_tests;
+#[path = "http_fixture_rejected_admit_gate.rs"]
+mod rejected_admit_gate;
 #[path = "http_fixture_rejected_resume_gate.rs"]
 mod rejected_resume_gate;
+#[path = "http_fixture_wait_admit_gate.rs"]
+mod wait_admit_gate;
 
 const RESUME_VIEW_RENDEZVOUS_BUDGET: Duration = Duration::from_millis(1_200);
 const RESUME_VIEW_HOLD_BUDGET: Duration = Duration::from_secs(30);
@@ -33,6 +34,15 @@ pub(super) enum GateDisposition {
     ResumeViewAbandoned,
     WaitAdmitViewAbandoned,
     CompensationSettleViewAbandoned,
+}
+
+#[derive(Default)]
+struct CoherenceGateState {
+    expected: Option<EventCursor>,
+    owner: Option<thread::ThreadId>,
+    released: bool,
+    returned: bool,
+    joined: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,287 +129,10 @@ fn write_new_json(path: &Path, value: &impl Serialize) -> std::io::Result<()> {
     write_new_file(path, &bytes)
 }
 
-/// Fairness uses four real connections; all other fixtures retain serial dispatch.
-pub(super) fn serve_listener<F>(
-    listener: TcpListener,
-    halt: Arc<AtomicBool>,
-    concurrent: Arc<AtomicBool>,
-    gate: Arc<WorldGate>,
-    handler: Arc<F>,
-    diagnostics: Arc<failure::Diagnostics>,
-) where
-    F: Fn(TcpStream) + Send + Sync + 'static,
-{
-    let _failure_scope = failure::Scope::listener(diagnostics);
-    let mut workers: Vec<thread::JoinHandle<thread::ThreadId>> = Vec::new();
-    let mut failed = false;
-    while !halt.load(Ordering::SeqCst) {
-        let mut index = 0;
-        while index < workers.len() {
-            if workers[index].is_finished() {
-                failure::at(FailureStage::ListenerJoin);
-                let result = workers.swap_remove(index).join();
-                eprintln!("fixture_connection_worker_ok={}", result.is_ok());
-                match result {
-                    Ok(worker_id) => {
-                        failure::at(FailureStage::JoinedCallback);
-                        gate.connection_worker_joined(worker_id);
-                    }
-                    Err(_) => failed = true,
-                }
-            } else {
-                index += 1;
-            }
-        }
-        if workers.len() == 4 {
-            thread::sleep(Duration::from_millis(2));
-            continue;
-        }
-        failure::at(FailureStage::Accept);
-        match listener.accept() {
-            Ok((stream, _)) if concurrent.load(Ordering::SeqCst) && gate.concurrent_ready() => {
-                let handler = handler.clone();
-                let worker_gate = gate.clone();
-                failure::at(FailureStage::Spawn);
-                let context = failure::child(Worker::Connection);
-                workers.push(thread::spawn(move || {
-                    let _failure_scope = failure::Scope::enter(context);
-                    handler(stream);
-                    failure::at(FailureStage::ConnectionFinished);
-                    worker_gate.connection_worker_finished();
-                    thread::current().id()
-                }));
-            }
-            Ok((stream, _)) => {
-                failure::at(FailureStage::SerialDispatch);
-                let _failure_scope =
-                    failure::Scope::enter(failure::child(Worker::SerialConnection));
-                handler(stream);
-                failure::at(FailureStage::ConnectionFinished);
-                gate.connection_worker_finished();
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(2));
-            }
-            Err(error) => {
-                failure::io_error(&error);
-                panic!("accept: {error}");
-            }
-        }
-    }
-    for worker in workers {
-        failure::at(FailureStage::ListenerJoin);
-        let result = worker.join();
-        eprintln!("fixture_connection_worker_ok={}", result.is_ok());
-        match result {
-            Ok(worker_id) => {
-                failure::at(FailureStage::JoinedCallback);
-                gate.connection_worker_joined(worker_id);
-            }
-            Err(_) => failed = true,
-        }
-    }
-    failure::at(FailureStage::ListenerFailed);
-    assert!(!failed, "actual fixture connection worker failed");
-}
-#[derive(Default)]
-pub(super) struct Outage {
-    pub(super) active: AtomicBool,
-    pub(super) observed: AtomicBool,
-}
-impl Outage {
-    pub(super) fn reject(&self, stream: &TcpStream) -> bool {
-        if !self.active.load(Ordering::SeqCst) {
-            return false;
-        }
-        self.observed.store(true, Ordering::SeqCst);
-        failure::observe_io(stream.shutdown(std::net::Shutdown::Both)).unwrap();
-        true
-    }
-}
-pub(super) fn record_lookup_digest(bytes: &[u8], observed: &Arc<Mutex<Vec<String>>>) {
-    let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
-    let request: oasis7_world_service::wire::AuthenticatedLookup =
-        serde_json::from_slice(body).unwrap();
-    let digest = correlation::key_digest(&request.request.key).unwrap();
-    let mut observed = observed.lock().unwrap();
-    assert!(
-        observed.len() < 4096,
-        "bounded conformance Lookup observation exhausted"
-    );
-    observed.push(digest);
-}
-pub(super) fn read_request(stream: &mut TcpStream) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    let mut buffer = [0u8; 4096];
-    loop {
-        failure::at(FailureStage::ReadRequest);
-        let n = match stream.read(&mut buffer) {
-            Ok(0) if bytes.is_empty() => return Vec::new(),
-            Ok(n) => n,
-            Err(error)
-                if bytes.is_empty()
-                    && matches!(
-                        error.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) =>
-            {
-                return Vec::new();
-            }
-            Err(error) => {
-                failure::io_error(&error);
-                panic!("incomplete HTTP fixture request: {error}");
-            }
-        };
-        assert!(n > 0, "truncated request");
-        bytes.extend_from_slice(&buffer[..n]);
-        failure::request_bytes(bytes.len());
-        assert!(bytes.len() <= 262_144 + 8192, "unbounded request");
-        if let Some(end) = bytes.windows(4).position(|v| v == b"\r\n\r\n") {
-            failure::at(FailureStage::ParseRequest);
-            let header = std::str::from_utf8(&bytes[..end]).unwrap();
-            let length = header
-                .lines()
-                .find_map(|line| {
-                    let (key, value) = line.split_once(':')?;
-                    key.eq_ignore_ascii_case("content-length")
-                        .then(|| value.trim().parse::<usize>().unwrap())
-                })
-                .unwrap_or_else(|| {
-                    let first = header.lines().next().unwrap_or("");
-                    let mut parts = first.split_whitespace();
-                    let method = parts.next().unwrap_or("");
-                    let path = parts.next().unwrap_or("");
-                    eprintln!("fixture_no_content_length method={method} path={path}");
-                    assert!(
-                        matches!(method, "GET" | "HEAD"),
-                        "body-bearing fixture request lacks Content-Length"
-                    );
-                    0
-                });
-            if bytes.len() >= end + 4 + length {
-                return bytes;
-            }
-        }
-    }
-}
-
-/// Only a verified Describe response establishes readiness; no write is retried.
-pub(super) fn wait_ready(client: &RemoteWorldServiceClient, worker: &thread::JoinHandle<()>) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match client.describe() {
-            Ok(_) => return,
-            Err(error) => {
-                eprintln!(
-                    "fixture_describe_not_ready error={error:?} worker_finished={}",
-                    worker.is_finished()
-                );
-                // The public client intentionally hides reqwest's source chain. A read-only
-                // diagnostic repeats Describe on a separate transport, without reporting body/keys.
-                let http = reqwest::blocking::Client::builder()
-                    .timeout(Duration::from_secs(1))
-                    .build()
-                    .unwrap();
-                let result = http
-                    .post(format!("{}{}", client.config().endpoint, DESCRIBE_PATH))
-                    .json(&DescribeWorldRequest {
-                        contract_version: 1,
-                        expected_world: client.config().expected_world.clone(),
-                        trust_config_ref: client.config().trusted_service_public_key.clone(),
-                    })
-                    .send();
-                match result {
-                    Ok(response) => eprintln!(
-                        "fixture_describe_transport_probe status={}",
-                        response.status()
-                    ),
-                    Err(error) => {
-                        use std::error::Error;
-                        let mut chain = vec![error.to_string()];
-                        let mut source = error.source();
-                        while let Some(error) = source {
-                            chain.push(error.to_string());
-                            source = error.source();
-                        }
-                        eprintln!("fixture_describe_transport_chain={chain:?}");
-                    }
-                }
-                assert!(
-                    !worker.is_finished(),
-                    "fixture listener worker ended before verified Describe"
-                );
-                assert!(
-                    Instant::now() < deadline,
-                    "fixture Describe readiness timeout: {error:?}"
-                );
-            }
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
-/// Darwin accept inherits O_NONBLOCK from the listening socket. Record the real
-/// descriptor flag, then use blocking request reads with a finite read timeout.
-pub(super) fn configure_accepted_stream(stream: &TcpStream) {
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::fd::AsRawFd;
-        unsafe extern "C" {
-            fn fcntl(fd: i32, command: i32) -> i32;
-        }
-        // F_GETFL=3 and O_NONBLOCK=4 are Darwin descriptor constants.
-        let flags = unsafe { fcntl(stream.as_raw_fd(), 3) };
-        assert!(flags >= 0, "read accepted descriptor flags failed");
-        eprintln!(
-            "fixture_accepted_socket_flags={flags} inherited_nonblocking={}",
-            flags & 4 != 0
-        );
-    }
-    stream.set_nonblocking(false).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .unwrap();
-}
-
-// Prefix distinguishes Submit admission observations from exact Lookup observations.
-pub(super) fn record_submit_digest(bytes: &[u8], trace: &Arc<Mutex<Vec<String>>>) -> bool {
-    let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
-    let Ok(request) = serde_json::from_slice::<SubmitIntentRequest<WorldServicePayloadV1>>(body)
-    else {
-        return false;
-    };
-
-    let digest = correlation::key_digest(&request.correlation.key).unwrap();
-    let mut observed = trace.lock().unwrap();
-    assert!(
-        observed.len() < 4096,
-        "bounded conformance operation trace exhausted"
-    );
-    observed.push(format!("submit:{digest}"));
-
-    if matches!(&request.signed_payload, WorldServicePayloadV1::Cognition(_)) {
-        request
-            .validate()
-            .expect("captured Cognition Submit contract");
-        // Retain the complete typed request privately, never in stdout. This
-        // catches alternate correlations or signed bytes, not only key reuse.
-        assert!(
-            observed.len() < 4096,
-            "bounded typed Submit trace exhausted"
-        );
-        observed.push(format!(
-            "cognition_submit:{}",
-            serde_json::to_string(&request).unwrap()
-        ));
-    }
-    matches!(request.signed_payload,WorldServicePayloadV1::Scheduler(signed) if matches!(signed.request.operation,SchedulerOperationV1::ReleaseLease {..}))
-}
-
-/// A real parsed HTTP operation can be held without altering its bytes or canonical executor.
 #[derive(Default)]
 pub(super) struct WorldGate {
     pub(super) root: Mutex<Option<std::path::PathBuf>>,
+    coherence: Mutex<CoherenceGateState>,
     feedback_ack_typed_trace: Mutex<Vec<serde_json::Value>>,
     rejected_resume: Mutex<rejected_resume_gate::RejectedResumeGate>,
     periodic_view_claimed: AtomicBool,
@@ -414,16 +147,67 @@ pub(super) struct WorldGate {
     compensation_settle: Mutex<http_fixture_compensation_settle_gate::CompensationGateState>,
     compensation_changed: Condvar,
 }
+
 impl WorldGate {
-    fn concurrent_ready(&self) -> bool {
+    pub(super) fn concurrent_ready(&self) -> bool {
         self.root
             .lock()
             .unwrap()
             .as_ref()
             .is_some_and(|root| root.join("world-concurrent-ready").exists())
     }
-    /// Only the dedicated Resume-before-View process-crash oracle participates
-    /// in selector rendezvous. Ordinary Resume traffic must never wait for it.
+
+    pub(super) fn arm_coherence_changes(&self, cursor: EventCursor) {
+        let mut state = self.coherence.lock().unwrap();
+        assert!(state.expected.is_none());
+        state.expected = Some(cursor);
+    }
+
+    pub(super) fn release_coherence_changes(&self) {
+        self.coherence.lock().unwrap().released = true;
+    }
+
+    pub(super) fn coherence_join_proof(&self) -> bool {
+        let state = self.coherence.lock().unwrap();
+        state.returned && state.joined
+    }
+
+    fn pause_coherence_changes(&self, root: &Path, bytes: &[u8]) {
+        let Ok(body) = extract_http_json_body(bytes) else {
+            return;
+        };
+        let Ok(request) =
+            serde_json::from_slice::<wire::SignedReadRequest<ReadWorldChangesRequest>>(body)
+        else {
+            return;
+        };
+        if oasis7_world_service::authority::verify_read_request(CHANGES_PATH, &request).is_err()
+            || request.request.validate().is_err()
+        {
+            return;
+        }
+        {
+            let mut state = self.coherence.lock().unwrap();
+            if state.owner.is_some() || state.expected.as_ref() != Some(&request.request.cursor) {
+                return;
+            }
+            state.owner = Some(thread::current().id());
+        }
+        write_new_file(
+            &root.join("coherence-changes-original.json"),
+            &serde_json::to_vec(&request).unwrap(),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.coherence.lock().unwrap().released && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            self.coherence.lock().unwrap().released,
+            "bounded real Changes gate was not released"
+        );
+    }
+
     pub(super) fn arm_resume_view_selector(&self) {
         assert!(
             !self.resume_view_armed.swap(true, Ordering::SeqCst),
@@ -612,13 +396,8 @@ impl WorldGate {
             return;
         };
         let mut state = self.resume_view.lock().unwrap();
-        if let Some(previous) = &state.candidate {
-            if previous != &candidate {
-                state.candidate_conflict = true;
-            } else {
-                // A repeated ResumeWake is itself a replay signal for this one-shot gate.
-                state.candidate_conflict = true;
-            }
+        if state.candidate.is_some() {
+            state.candidate_conflict = true;
         } else {
             state.candidate = Some(candidate);
         }
@@ -708,7 +487,6 @@ impl WorldGate {
             thread::sleep(Duration::from_millis(2));
         }
         if resume_release_confirmed(root) {
-            // The process exited while its signed ReadView was held before Node dispatch.
             write_new_json(
                 &root.join("world-resume-view-gate-returned"),
                 &serde_json::json!({
@@ -745,8 +523,11 @@ impl WorldGate {
         let Some(root) = self.root.lock().unwrap().clone() else {
             return GateDisposition::Continue;
         };
+        if path == CHANGES_PATH {
+            self.pause_coherence_changes(&root, bytes);
+        }
         if path == SUBMIT_PATH {
-            let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
+            let body = extract_http_json_body(bytes).unwrap();
             if let Ok(request) =
                 serde_json::from_slice::<SubmitIntentRequest<WorldServicePayloadV1>>(body)
             {
@@ -759,7 +540,9 @@ impl WorldGate {
         }
         let mut started_record = b"parsed actual operation".to_vec();
         let kind = if path == SUBMIT_PATH {
-            let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
+            let Ok(body) = extract_http_json_body(bytes) else {
+                return GateDisposition::Continue;
+            };
             let Ok(request) =
                 serde_json::from_slice::<SubmitIntentRequest<WorldServicePayloadV1>>(body)
             else {
@@ -779,7 +562,9 @@ impl WorldGate {
                 _ => return GateDisposition::Continue,
             }
         } else if path == LOOKUP_PATH {
-            let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
+            let Ok(body) = extract_http_json_body(bytes) else {
+                return GateDisposition::Continue;
+            };
             let Ok(request) = serde_json::from_slice::<wire::AuthenticatedLookup>(body) else {
                 return GateDisposition::Continue;
             };
@@ -788,16 +573,17 @@ impl WorldGate {
             }
             "lookup"
         } else if path == VIEW_PATH {
-            let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
+            let Ok(body) = extract_http_json_body(bytes) else {
+                return GateDisposition::Continue;
+            };
             let Ok(request) =
                 serde_json::from_slice::<wire::SignedReadRequest<ReadWorldViewRequest>>(body)
             else {
                 return GateDisposition::Continue;
             };
-            if oasis7_world_service::authority::verify_read_request(VIEW_PATH, &request).is_err() {
-                return GateDisposition::Continue;
-            }
-            if request.request.validate().is_err() {
+            if oasis7_world_service::authority::verify_read_request(VIEW_PATH, &request).is_err()
+                || request.request.validate().is_err()
+            {
                 return GateDisposition::Continue;
             }
             if self.pause_compensation_view(&root, &request) {
@@ -867,12 +653,18 @@ impl WorldGate {
         GateDisposition::Continue
     }
 
-    fn connection_worker_finished(&self) {
+    pub(super) fn connection_worker_finished(&self) {
         self.connection_worker_finished_after_snapshot(|| {});
     }
 
-    fn connection_worker_finished_after_snapshot(&self, after_snapshot: impl FnOnce()) {
+    pub(super) fn connection_worker_finished_after_snapshot(&self, after_snapshot: impl FnOnce()) {
         let current = thread::current().id();
+        {
+            let mut state = self.coherence.lock().unwrap();
+            if state.owner == Some(current) {
+                state.returned = true;
+            }
+        }
         self.rejected_resume_returned(current);
         let owns_periodic_view = {
             let mut owner = self.periodic_view_owner.lock().unwrap();
@@ -892,8 +684,6 @@ impl WorldGate {
                 false
             }
         };
-        // An if-let scrutinee would keep its root guard through the callbacks.
-        // Keep this statement separate: none of the gate locks may nest in root.
         let root = self.root.lock().unwrap().clone();
         after_snapshot();
         if let Some(root) = root {
@@ -921,15 +711,21 @@ impl WorldGate {
         }
     }
 
-    fn connection_worker_joined(&self, worker_id: thread::ThreadId) {
+    pub(super) fn connection_worker_joined(&self, worker_id: thread::ThreadId) {
         self.connection_worker_joined_after_snapshot(worker_id, || {});
     }
 
-    fn connection_worker_joined_after_snapshot(
+    pub(super) fn connection_worker_joined_after_snapshot(
         &self,
         worker_id: thread::ThreadId,
         after_snapshot: impl FnOnce(),
     ) {
+        {
+            let mut state = self.coherence.lock().unwrap();
+            if state.owner == Some(worker_id) {
+                state.joined = true;
+            }
+        }
         self.rejected_resume_joined(worker_id);
         let joined = {
             let mut state = self.resume_view.lock().unwrap();

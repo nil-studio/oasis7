@@ -5916,7 +5916,6 @@ dependencies = [
  "oasis7_protected_bft",
  "oasis7_proto",
  "oasis7_runtime",
- "oasis7_runtime_host",
  "oasis7_runtime_world_host",
  "oasis7_simulator",
  "oasis7_viewer_codec",

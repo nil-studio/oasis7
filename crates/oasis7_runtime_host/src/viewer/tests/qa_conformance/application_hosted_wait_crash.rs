@@ -6,7 +6,7 @@ use super::application_hosted_wait_recovery::{
     spawn_committed_scheduler_selector,
 };
 use super::*;
-use oasis7_runtime_host::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 use std::io::Write;
 
 #[test]
@@ -372,7 +372,7 @@ fn real_tcp_hosted_wait_admit_crash_delayed_success_preserves_completion_oracle(
     let root = temp_dir("qa-wait-admit-crash-delayed-completion");
     fs::create_dir_all(&root).unwrap();
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-    command.args(["--exact","execution_bridge_real_tests::real_execution_bridge::tests::qa_conformance::application_hosted_wait_crash::real_tcp_hosted_wait_admit_process_crash_recovers_original_identity","--nocapture"]);
+    command.args(["--exact",&exact_test_path("application_hosted_wait_crash::real_tcp_hosted_wait_admit_process_crash_recovers_original_identity"),"--nocapture"]);
     command.env("PRE2_CONFORMANCE_VIEW_DELAY_MS", "1000");
     hosted_wait_recovery_delay::enable(&mut command);
     let started = Instant::now();
@@ -444,7 +444,7 @@ fn real_tcp_hosted_wait_admit_cold_pause_initializes_original_runner() {
     let root = temp_dir("qa-wait-admit-cold-pause-runner");
     fs::create_dir_all(&root).unwrap();
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-    command.args(["--exact", "execution_bridge_real_tests::real_execution_bridge::tests::qa_conformance::application_hosted_wait_crash::real_tcp_hosted_wait_admit_process_crash_recovers_original_identity", "--nocapture"]);
+    command.args(["--exact", &exact_test_path("application_hosted_wait_crash::real_tcp_hosted_wait_admit_process_crash_recovers_original_identity"), "--nocapture"]);
     command.env("PRE2_WAIT_COLD_PAUSE_RUNNER", "1");
     let output = application_completion::run_child(&mut command, &root);
     let stdout = String::from_utf8_lossy(&output.stdout);

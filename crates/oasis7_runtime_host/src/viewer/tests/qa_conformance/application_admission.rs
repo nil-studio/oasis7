@@ -1,6 +1,6 @@
 //! Fresh service Agent admission requires an explicit application-owned durable store.
 use super::*;
-use oasis7_runtime_host::hosted_service_probes::{
+use crate::hosted_service_probes::{
     HeadlessCanonicalProviderHost, HeadlessCanonicalProviderHostConfig,
 };
 use oasis7_world_service::client::WorldServiceAgentSignerConfig;

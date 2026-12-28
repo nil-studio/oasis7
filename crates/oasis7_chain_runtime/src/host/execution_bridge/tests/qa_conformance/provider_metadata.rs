@@ -1,93 +1,24 @@
-//! Separate, real HTTP model-provider metadata contract; it never handles WorldService routes.
+//! Separate, real HTTP model-provider metadata contract for topology_no_mount namespace tests.
 use super::*;
 use std::io::Write;
-pub(super) type DecisionObservation =
-    Arc<dyn Fn(&oasis7_agent_api::ContinuousAgentRequestContextV1) + Send + Sync>;
+use std::sync::atomic::AtomicUsize;
+
 pub(super) struct MetadataServer {
     pub(super) endpoint: String,
-    pub(super) decision_count: Arc<std::sync::atomic::AtomicUsize>,
-    pub(super) feedback_payloads: Arc<Mutex<Vec<serde_json::Value>>>,
+    pub(super) decision_count: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
+
 impl MetadataServer {
-    pub(super) fn assert_canonical_feedback_delivery(&self, fixture: &Fixture, required: bool) {
-        let delivered = self.feedback_payloads.lock().unwrap();
-        if !required {
-            assert!(
-                delivered.is_empty(),
-                "missing runner must not deliver feedback"
-            );
-            return;
-        }
-        assert!(
-            !delivered.is_empty(),
-            "actual provider feedback delivery required"
-        );
-        let driver = fixture.driver.lock().unwrap();
-        let records = driver.execution_world.runtime_feedback_outbox().unwrap();
-        for raw in delivered.iter() {
-            let record = records
-                .iter()
-                .find(|r| r.payload == *raw)
-                .expect("provider must receive exact full canonical Node feedback");
-            record.validate().unwrap();
-        }
-        assert!(
-            delivered.iter().all(|raw| raw == &delivered[0]),
-            "recovery delivery must retain exact original payload"
-        );
-        println!(
-            "actual_provider_feedback_delivery_count={} exact_canonical_payload=true",
-            delivered.len()
-        );
-    }
-
-    pub(super) fn assert_canonical_terminal_feedback_delivery(
-        &self,
-        fixture: &Fixture,
-        terminal_feedback_id: &str,
-    ) {
-        let delivered = self.feedback_payloads.lock().unwrap();
-        assert!(
-            !delivered.is_empty(),
-            "genuine Wait/wake must deliver Runtime feedback to its configured provider"
-        );
-        let driver = fixture.driver.lock().unwrap();
-        let records = driver.execution_world.runtime_feedback_outbox().unwrap();
-        for raw in delivered.iter() {
-            let record = records
-                .iter()
-                .find(|record| record.payload == *raw)
-                .expect("provider must receive exact canonical Runtime feedback");
-            record.validate().unwrap();
-        }
-        assert!(
-            delivered
-                .iter()
-                .any(|raw| { raw["feedback_id"].as_str() == Some(terminal_feedback_id) }),
-            "terminal Wait/wake feedback must reach the configured provider"
-        );
-        println!(
-            "actual_provider_feedback_delivery_count={} terminal_feedback_delivered=true exact_canonical_payload=true",
-            delivered.len()
-        );
-    }
-
-    pub(super) fn start(
-        gates: Option<std::path::PathBuf>,
-        accounting_root: std::path::PathBuf,
-        observation: Option<DecisionObservation>,
-    ) -> Self {
+    pub(super) fn start(accounting_root: std::path::PathBuf) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
-        let decision_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let decision_count = Arc::new(AtomicUsize::new(0));
         let decisions = decision_count.clone();
-        let feedback_payloads = Arc::new(Mutex::new(Vec::new()));
-        let feedbacks = feedback_payloads.clone();
         let worker = thread::spawn(move || {
             let mut preflight_reset = false;
             while !stopped.load(Ordering::SeqCst) {
@@ -122,6 +53,11 @@ impl MetadataServer {
                             continue;
                         }
                         let first = std::str::from_utf8(&bytes).unwrap().lines().next().unwrap();
+                        let path = first.split_whitespace().nth(1).unwrap_or("");
+                        assert!(
+                            !path.starts_with("/oasis7/world-service/"),
+                            "provider endpoint received WorldService route {path}"
+                        );
                         let (status, static_body) = match first
                             .split_whitespace()
                             .take(2)
@@ -149,73 +85,22 @@ impl MetadataServer {
                             let incoming: oasis7_agent_api::ContinuousAgentRequestContextV1 =
                                 serde_json::from_slice(&bytes[boundary..]).unwrap();
                             incoming.validate_production_lane().unwrap();
-                            if preflight_reset && let Some(observe) = &observation {
-                                observe(&incoming);
-                            }
-                            let hosted_wait = preflight_reset
-                                && accounting_root.join("provider-hosted-wait").exists();
-                            let final_budget = preflight_reset
-                                && accounting_root
-                                    .join("provider-hosted-final-budget")
-                                    .exists();
-                            let first_wait = hosted_wait
-                                && decisions.load(Ordering::SeqCst)
-                                    < if final_budget { 2 } else { 1 };
-                            let repeated = preflight_reset
-                                && accounting_root.join("provider-repeated-turns").exists();
-                            if repeated {
-                                let identity = serde_json::json!({
-                                    "agent_session_id": incoming.agent_session_id,
-                                    "agent_turn_id": incoming.agent_turn_id,
-                                    "decision_request_id": incoming.decision_request_id,
-                                    "request_digest": incoming.request_digest
-                                });
-                                let digest = blake3::hash(incoming.decision_request_id.as_bytes());
-                                application_hosted_wait::publish_marker(
-                                    &accounting_root.join(format!("model-request-{digest}.json")),
-                                    &serde_json::to_vec(&identity).unwrap(),
-                                )
-                                .unwrap();
-                            }
                             let base = oasis7_agent_api::DecisionResponse::<
                                 oasis7_simulator::Action,
                                 oasis7_simulator::AgentQuery,
                             > {
-                                decision: if first_wait {
-                                    oasis7_agent_api::ProviderDecision::WaitTicks { ticks: 2 }
-                                } else {
-                                    oasis7_agent_api::ProviderDecision::Act {
-                                        action_ref: "move_agent".into(),
-                                        action: oasis7_simulator::Action::MoveAgent {
-                                            agent_id: incoming.agent_subject.clone(),
-                                            to: "runtime:2:2:0".into(),
-                                        },
-                                    }
+                                decision: oasis7_agent_api::ProviderDecision::Act {
+                                    action_ref: "move_agent".into(),
+                                    action: oasis7_simulator::Action::MoveAgent {
+                                        agent_id: incoming.agent_subject.clone(),
+                                        to: "runtime:2:2:0".into(),
+                                    },
                                 },
                                 module_command: None,
-                                provider_error: (preflight_reset
-                                    && accounting_root.join("provider-known-failure").exists())
-                                .then(|| oasis7_agent_api::ProviderErrorEnvelope {
-                                    code: "qa_known_nonretryable".into(),
-                                    message: "actual isolated provider failure".into(),
-                                    retryable: false,
-                                }),
+                                provider_error: None,
                                 diagnostics: Default::default(),
                                 trace_payload: Default::default(),
-                                memory_write_intents: if !final_budget
-                                    && (repeated || (hosted_wait && !first_wait))
-                                {
-                                    vec![oasis7_agent_api::MemoryWriteIntent {
-                                        scope: "session_private".into(),
-                                        summary: format!(
-                                            "actual repeated turn {}",
-                                            incoming.decision_request_id
-                                        ),
-                                        tags: vec!["repeated-turn-conformance".into()],
-                                    }]
-                                } else {
-                                    vec![]
-                                },
+                                memory_write_intents: Vec::new(),
                             };
                             let response = oasis7_agent_api::ContinuousAgentResponseContextV1 {
                                 response_digest: oasis7_agent_api::cognition_response_digest(&base),
@@ -237,7 +122,7 @@ impl MetadataServer {
                             let raw: serde_json::Value =
                                 serde_json::from_slice(&bytes[boundary..]).unwrap();
                             let feedback: oasis7_agent_api::FeedbackEnvelopeV1 =
-                                serde_json::from_value(raw.clone()).unwrap();
+                                serde_json::from_value(raw).unwrap();
                             assert_eq!(feedback.provenance, "runtime_authoritative");
                             assert!(feedback.feedback_seq > 0);
                             assert!(!feedback.feedback_id.is_empty());
@@ -245,42 +130,10 @@ impl MetadataServer {
                                 feedback.status.as_str(),
                                 "committed" | "rejected" | "failed" | "pending"
                             ));
-                            // Retain all Runtime projection extensions. The parent
-                            // verifies these bytes against the actual Node outbox.
-                            feedbacks.lock().unwrap().push(raw);
                             (200, r#"{"ok":true}"#.to_string())
                         } else {
                             (status, static_body.to_string())
                         };
-                        if let Some(root) = &gates
-                            && (!root.join("provider-gates-deferred").exists()
-                                || root.join("provider-admission-gates-arm").exists())
-                        {
-                            let kind = if first.contains("/info ") {
-                                "info"
-                            } else if first.contains("/health ") {
-                                "health"
-                            } else {
-                                "other"
-                            };
-                            if kind != "other" {
-                                fs::write(
-                                    root.join(format!("provider-{kind}-started")),
-                                    b"parsed GET",
-                                )
-                                .unwrap();
-                                let deadline = Instant::now() + Duration::from_secs(2);
-                                while !root.join(format!("provider-{kind}-release")).exists()
-                                    && Instant::now() < deadline
-                                {
-                                    thread::sleep(Duration::from_millis(2));
-                                }
-                            }
-                        }
-                        println!(
-                            "separate_provider_metadata_request path={} status={status}",
-                            first.split_whitespace().nth(1).unwrap_or("")
-                        );
                         let response = format!(
                             "HTTP/1.1 {status} Response\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                             body.len()
@@ -297,17 +150,17 @@ impl MetadataServer {
         Self {
             endpoint,
             decision_count,
-            feedback_payloads,
             stop,
             worker: Some(worker),
         }
     }
 }
+
 impl Drop for MetadataServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(worker) = self.worker.take() {
-            worker.join().unwrap();
+            let _ = worker.join();
         }
     }
 }
