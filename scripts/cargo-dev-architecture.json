@@ -2957,6 +2957,125 @@
         "owner_role": "repository_health_engineer",
         "issue": 8456,
         "exit_condition": "Retain while oasis7_world_incremental test-support builds deterministic formal proof fixtures via oasis7_formal_fixture_support."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "default"
+        ],
+        "state": "pending",
+        "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
+        "owner_role": "repository_health_engineer",
+        "issue": 11319,
+        "exit_condition": "Retire with the native task SDK feature split or the corresponding consumer edge. Reassess on changes to native task ownership or feature unification."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "native-task-sdk"
+        ],
+        "state": "pending",
+        "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
+        "owner_role": "repository_health_engineer",
+        "issue": 11319,
+        "exit_condition": "Retire with the native task SDK feature split or the corresponding consumer edge. Reassess on changes to native task ownership or feature unification."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "default",
+          "native-task-sdk"
+        ],
+        "state": "pending",
+        "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
+        "owner_role": "repository_health_engineer",
+        "issue": 11319,
+        "exit_condition": "Retire with the native task SDK feature split or the corresponding consumer edge. Reassess on changes to native task ownership or feature unification."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "native-task-sdk",
+          "dep:oasis7_client_api"
+        ],
+        "state": "pending",
+        "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
+        "owner_role": "repository_health_engineer",
+        "issue": 11319,
+        "exit_condition": "Retire with the native task SDK feature split or the corresponding consumer edge. Reassess on changes to native task ownership or feature unification."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "native-task-sdk",
+          "dep:oasis7_game_client"
+        ],
+        "state": "pending",
+        "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
+        "owner_role": "repository_health_engineer",
+        "issue": 11319,
+        "exit_condition": "Retire with the native task SDK feature split or the corresponding consumer edge. Reassess on changes to native task ownership or feature unification."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_agent_harness"
+        ],
+        "state": "pending",
+        "reason": "Select only portable cognition and feedback capabilities in runtime_host. Native task tools keep their default SDK outside the session host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 11319,
+        "exit_condition": "Retire with the native task SDK feature split or the corresponding consumer edge. Reassess on changes to native task ownership or feature unification."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "oasis7_client_api",
+          "crates/oasis7_client_api/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_client_api"
+        ],
+        "state": "pending",
+        "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
+        "owner_role": "repository_health_engineer",
+        "issue": 11319,
+        "exit_condition": "Retire with the native task SDK feature split or the corresponding consumer edge. Reassess on changes to native task ownership or feature unification."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "oasis7_game_client",
+          "crates/oasis7_game_client/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_game_client"
+        ],
+        "state": "pending",
+        "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
+        "owner_role": "repository_health_engineer",
+        "issue": 11319,
+        "exit_condition": "Retire with the native task SDK feature split or the corresponding consumer edge. Reassess on changes to native task ownership or feature unification."
       }
     ]
   },
