@@ -19,6 +19,8 @@ import urllib.request
 
 SKILL_ROOT = "skills/oasis7-play"
 CANONICAL = "/skills/oasis7-play/"
+CLIENT_RELEASE_REPO = "nil-studio/oasis7"
+CLIENT_ASSET_LINUX_X64 = "oasis7_game_client-linux-x64"
 OPS_LOG_SOURCES_URL = "/api/ops/logs/sources"
 OPS_LOG_DOWNLOAD_URL = "/api/ops/logs/download"
 LOOPBACK_UPSTREAM_RE = re.compile(r"http://(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})\Z")
@@ -38,6 +40,18 @@ RELOAD_VERIFY_SECONDS = 20
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def client_release_tag(source: str) -> str:
+    if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source):
+        raise ValueError("client release source must be a full 40-char lowercase commit SHA")
+    return f"game-client-{source[:12]}"
+
+
+def client_download_url(source: str, asset: str = CLIENT_ASSET_LINUX_X64) -> str:
+    if not isinstance(asset, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", asset):
+        raise ValueError("invalid client release asset name")
+    return f"https://github.com/{CLIENT_RELEASE_REPO}/releases/download/{client_release_tag(source)}/{asset}"
 
 
 def source_files(repo, source):
@@ -67,7 +81,7 @@ def source_files(repo, source):
     return files
 
 
-def package(repo, source, web):
+def package(repo, source, web, client_downloads=None):
     files = source_files(repo, source)
     root = web / "skills"
     root.mkdir(exist_ok=False)
@@ -79,12 +93,24 @@ def package(repo, source, web):
         dest.write_bytes(data)
     manifest = {"schema": 1, "source": source, "canonical_path": CANONICAL + "SKILL.md",
                 "files": {name: {"bytes": len(data), "sha256": sha256(data)} for name, data in sorted(files.items())}}
+    client_link = ""
+    if client_downloads:
+        if not isinstance(client_downloads, dict):
+            raise ValueError("client_downloads must be a mapping")
+        manifest["client_downloads"] = client_downloads
+        linux_x64 = client_downloads.get("linux-x64")
+        if isinstance(linux_x64, dict) and isinstance(linux_x64.get("url"), str):
+            client_link = (
+                f'<li><a href="{html.escape(linux_x64["url"], quote=True)}">'
+                'Prebuilt game client (linux-x64, GitHub Releases)</a></li>'
+            )
     (target / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     links = "".join(f'<li><a href="{CANONICAL}{html.escape(name)}">{html.escape(name)}</a></li>'
                     for name in sorted(files))
     (root / "index.html").write_text('<!doctype html><html lang="en"><meta charset="utf-8">'
         '<title>Oasis7 game Skill</title><h1>Official game Skill</h1>'
-        f'<p>Source: {source}</p><ul>{links}<li><a href="{CANONICAL}manifest.json">Version and hashes</a></li></ul>'
+        f'<p>Source: {source}</p><ul>{links}<li><a href="{CANONICAL}manifest.json">Version and hashes</a></li>'
+        f'{client_link}</ul>'
         '<p>Publication grants no game authority. Follow the Skill and current service capabilities.</p></html>\n')
 
 
@@ -123,6 +149,25 @@ def checked_release(release, expected_source):
         if info != {"sha256": sha256(data), "bytes": len(data)}:
             raise ValueError("Skill file mismatch: " + name)
         public[CANONICAL + name] = path
+    if "client_downloads" in skill:
+        client_downloads = skill["client_downloads"]
+        if not isinstance(client_downloads, dict) or set(client_downloads) != {"linux-x64"}:
+            raise ValueError("invalid client_downloads metadata")
+        entry = client_downloads["linux-x64"]
+        if not isinstance(entry, dict) or type(entry.get("bytes")) is not int:
+            raise ValueError("invalid client_downloads linux-x64 entry")
+        client_data = release_bytes(release / "bin/oasis7_game_client")
+        client_sha = sha256(client_data)
+        if checksums.get("bin/oasis7_game_client") != client_sha:
+            raise ValueError("client binary not bound to bundle checksums")
+        expected_entry = {
+            "asset": CLIENT_ASSET_LINUX_X64,
+            "url": client_download_url(expected_source),
+            "bytes": len(client_data),
+            "sha256": client_sha,
+        }
+        if entry != expected_entry:
+            raise ValueError("client_downloads metadata mismatch")
     for path in [*public.values(), release / "bin/oasis7_game_launcher"]:
         if checksums.get(path.relative_to(release).as_posix()) != sha256(release_bytes(path)):
             raise ValueError("release payload not bound to bundle checksums")

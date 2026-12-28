@@ -265,7 +265,19 @@ def main():
         shutil.copytree(args.web, args.out / "web-dist")
     if "skills" in selected:
         (args.out / "web-dist").mkdir(exist_ok=True)
-        skills.package(ROOT, sha, args.out / "web-dist")
+        client_downloads = None
+        if "game_client" in selected:
+            client_bin = args.out / "bin/oasis7_game_client"
+            regular(client_bin)
+            client_downloads = {
+                "linux-x64": {
+                    "asset": skills.CLIENT_ASSET_LINUX_X64,
+                    "url": skills.client_download_url(sha),
+                    "bytes": client_bin.stat().st_size,
+                    "sha256": digest(client_bin),
+                }
+            }
+        skills.package(ROOT, sha, args.out / "web-dist", client_downloads=client_downloads)
     deployment = args.out / "deployment"
     deployment.mkdir()
     for name in UPDATER_SCRIPTS:

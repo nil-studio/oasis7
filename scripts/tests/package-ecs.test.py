@@ -1542,6 +1542,15 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual({p.name for p in (out / "bin").glob("*")}, set(bins))
                 self.assertEqual((out / "web-dist/index.html").exists(), "web" in names)
                 self.assertEqual((out / "web-dist/skills").exists(), "skills" in names)
+                if "skills" in names:
+                    skill_manifest = json.loads((out / "web-dist/skills/oasis7-play/manifest.json").read_text())
+                    if "game_client" in names:
+                        cb = out / "bin/oasis7_game_client"
+                        self.assertEqual(skill_manifest["client_downloads"], {"linux-x64": {
+                            "asset": ecs.skills.CLIENT_ASSET_LINUX_X64, "url": ecs.skills.client_download_url("a" * 40),
+                            "bytes": cb.stat().st_size, "sha256": ecs.digest(cb)}})
+                    else:
+                        self.assertNotIn("client_downloads", skill_manifest)
                 self.assertEqual({p.name for p in (out / "deployment").iterdir()}, expected_deployment)
                 self.assertEqual((out / "compatibility-inputs.json").exists(), set(ecs.PRESETS["ecs"]) <= set(names))
                 self.assertEqual((out / "web-dist").exists(), bool({"web", "skills"} & set(names)))
@@ -1623,8 +1632,15 @@ class PackageTests(unittest.TestCase):
             self.assertTrue((out / "web-dist/viewer-optional-payload/payload.wasm").is_file())
             skill = out / "web-dist/skills/oasis7-play"
             self.assertEqual((skill / "SKILL.md").read_bytes(), (ROOT / "skills/oasis7-play/SKILL.md").read_bytes())
-            self.assertEqual(json.loads((skill / "manifest.json").read_text())["source"], "a" * 40)
+            skill_manifest = json.loads((skill / "manifest.json").read_text())
+            self.assertEqual(skill_manifest["source"], "a" * 40)
+            cb, expected_url = out / "bin/oasis7_game_client", f"https://github.com/nil-studio/oasis7/releases/download/game-client-{'a' * 12}/oasis7_game_client-linux-x64"
+            self.assertEqual(skill_manifest["client_downloads"], {"linux-x64": {"asset": "oasis7_game_client-linux-x64", "url": expected_url, "bytes": cb.stat().st_size, "sha256": ecs.digest(cb)}})
+            self.assertIn(expected_url, (out / "web-dist/skills/index.html").read_text())
             self.assertTrue((skill / "references/identity-entry.md").is_file())
+            _, pub = ecs.skills.checked_release(out, "a" * 40)
+            self.assertFalse(any("oasis7_game_client" in u or "bin/" in str(p) for u, p in pub.items()))
+            self.assertNotIn("oasis7_game_client", ecs.skills.nginx_config(pub).decode())
             installer_spec = importlib.util.spec_from_file_location("bundled_installer", out / "deployment/ecs-preview-install.py")
             bundled_installer = importlib.util.module_from_spec(installer_spec)
             installer_spec.loader.exec_module(bundled_installer)
@@ -1719,7 +1735,13 @@ class PackageTests(unittest.TestCase):
         for key in ("ENDPOINT", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"):
             self.assertIn("BAZEL_REMOTE_S3_" + key + ": ${{ secrets.R2_" + key + " }}", service)
         self.assertIn("github.job == 'native-trusted' && github.ref_protected && job.services.bazelcache.id", text)
-        self.assertNotIn("contents: write", text)
+        before_gh, gh_rel = text.split("  publish-game-client-github-release:\n", 1)
+        self.assertNotIn("contents: write", before_gh)
+        self.assertIn("    permissions:\n      contents: write\n      actions: read\n", gh_rel)
+        for forbidden in ("id-token:", "packages:", "environment:", "aliyun/", "secrets."):
+            self.assertNotIn(forbidden, gh_rel)
+        for required in ("needs: [package, native-trusted, await-preview-full]", "inputs.retained_release == '' && !inputs.rollback_preview", "github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"):
+            self.assertIn(required, gh_rel)
         self.assertIn("needs: [plan, web, native, native-trusted]", text)
         self.assertIn("--web output/web", text)
         self.assertNotIn("canonical_only_web", text)
@@ -1887,6 +1909,32 @@ class SkillReleaseTests(unittest.TestCase):
         (self.release / "bin/oasis7_game_launcher").write_bytes(b"old running launcher")
         with self.assertRaisesRegex(ValueError, "bundle checksums"):
             self.checked()
+
+    def test_client_downloads_validation_and_tamper_rejection(self):
+        data, client_path = b"ELF game client binary", self.release / "bin/oasis7_game_client"
+        client_path.write_bytes(data)
+        dl = {"linux-x64": {"asset": ecs.skills.CLIENT_ASSET_LINUX_X64, "url": ecs.skills.client_download_url(self.source), "bytes": len(data), "sha256": ecs.skills.sha256(data)}}
+        shutil.rmtree(self.web / "skills")
+        with patch.object(ecs.skills, "source_files", return_value=self.files):
+            ecs.skills.package(ROOT, self.source, self.web, client_downloads=dl)
+        self.seal(); pub = self.checked()
+        self.assertFalse(any("oasis7_game_client" in u or "bin/" in str(p) for u, p in pub.items()))
+        self.assertNotIn("oasis7_game_client", ecs.skills.nginx_config(pub).decode())
+        self.assertIn(ecs.skills.client_download_url(self.source), (self.web / "skills/index.html").read_text())
+        mpath = self.web / "skills/oasis7-play/manifest.json"; orig = json.loads(mpath.read_text())
+        for label, mutated, pat in (
+            ("sha", {"linux-x64": {**dl["linux-x64"], "sha256": "0" * 64}}, "metadata mismatch"),
+            ("url", {"linux-x64": {**dl["linux-x64"], "url": "https://evil.invalid/oasis7_game_client-linux-x64"}}, "metadata mismatch"),
+            ("asset", {"linux-x64": {**dl["linux-x64"], "asset": "other-bin"}}, "metadata mismatch"),
+            ("bool", {"linux-x64": {**dl["linux-x64"], "bytes": True}}, "linux-x64 entry"),
+            ("extra", {**dl, "darwin-arm64": dl["linux-x64"]}, "invalid client_downloads"),
+        ):
+            with self.subTest(case=label):
+                mpath.write_text(json.dumps({**orig, "client_downloads": mutated}, indent=2) + "\n"); self.seal()
+                with self.assertRaisesRegex(ValueError, pat): self.checked()
+        mpath.write_text(json.dumps(orig, indent=2) + "\n"); self.seal(); self.checked()
+        client_path.write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "bundle checksums"): self.checked()
 
     def test_exact_nginx_routes_preserve_api_boundary(self):
         config = ecs.skills.nginx_config(self.checked()).decode()

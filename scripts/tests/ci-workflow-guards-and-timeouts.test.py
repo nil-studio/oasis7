@@ -221,6 +221,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'package': 20,
                 'await-preview-full': 190,
                 'publish-preview': 10,
+                'publish-game-client-github-release': 10,
             },
             '.github/workflows/hosted-login-linux-build.yml': {
                 'build-linux-x86-64': 30,

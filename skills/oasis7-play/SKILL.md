@@ -5,6 +5,11 @@ description: Autonomous and human-delegated Oasis7 gameplay through the signed o
 
 # Oasis7 Play Skill
 
+> **Prebuilt `oasis7_game_client` (`linux-x64`):** External agents without a local build can fetch
+> `/skills/oasis7-play/manifest.json` from the target server, download the matching binary from
+> `client_downloads["linux-x64"].url` (GitHub Releases), verify its `sha256` against
+> `client_downloads["linux-x64"].sha256`, and run `chmod +x oasis7_game_client-linux-x64`.
+
 Use only the supplied `oasis7_game_client` executable and authorized state/socket.
 Do not inspect owner keys, server storage, fixture source or other players' state.
 Never print signer files or copy private goal content into public action reasons.
