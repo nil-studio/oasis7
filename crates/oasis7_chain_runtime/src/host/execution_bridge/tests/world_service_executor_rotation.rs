@@ -161,7 +161,7 @@ fn executor_rotation_recovers_immutable_original_with_current_authority() {
     );
     let correlation = derive_correlation(world.clone(), &original).unwrap();
     let access = |fence: GameTaskFenceV1, key: &str| {
-        oasis7_client_api::world_service::entry_executor::EntryExecutorAccessV1 {
+        oasis7_client_api::world_service::executor_lookup::EntryExecutorAccessV1 {
             read: sign_read_request(
                 VIEW_JSON_PATH,
                 ReadWorldViewRequest {
@@ -181,7 +181,7 @@ fn executor_rotation_recovers_immutable_original_with_current_authority() {
         }
     };
     let lookup =
-        |access| oasis7_client_api::world_service::entry_executor::EntryExecutorLookupRequestV1 {
+        |access| oasis7_client_api::world_service::executor_lookup::EntryExecutorLookupRequestV1 {
             access,
             lookup: oasis7_client_api::world_service_wire::AuthenticatedLookup {
                 request: LookupIntentRequest {
@@ -236,7 +236,7 @@ fn executor_rotation_recovers_immutable_original_with_current_authority() {
     let suspended = game_task::current_control(&driver.execution_world, "agent-a")
         .unwrap()
         .unwrap();
-    let path = oasis7_client_api::world_service::entry_executor::EXECUTOR_LOOKUP_PATH;
+    let path = oasis7_client_api::world_service::executor_lookup::EXECUTOR_LOOKUP_PATH;
     let (status, owner_body) = http(
         &dir,
         &runtime,

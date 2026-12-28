@@ -1,7 +1,7 @@
 //! Pure quote over the same authenticated canonical pin as the captured task.
 use super::quote_common::{PrivateQuoteEndpoint, PrivateQuoteEval, process_private_quote};
 use super::*;
-use oasis7_client_api::world_service::task_recipe_quote::*;
+use oasis7_client_gateway::world_service::task_recipe_quote::*;
 use oasis7_runtime::RuntimeCognitionBaseBindingV1;
 
 struct RecipeQuoteEndpoint;

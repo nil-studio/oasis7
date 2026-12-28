@@ -1,8 +1,8 @@
 //! Fresh current task authority for an immutable historical business lookup.
 use super::*;
 use oasis7_agent_api::game::GameTaskFenceV1;
-pub(super) use oasis7_client_api::world_service::entry_executor::EXECUTOR_LOOKUP_PATH;
-use oasis7_client_api::world_service::entry_executor::EntryExecutorLookupRequestV1;
+pub(super) use oasis7_client_api::world_service::executor_lookup::EXECUTOR_LOOKUP_PATH;
+use oasis7_client_api::world_service::executor_lookup::EntryExecutorLookupRequestV1;
 use oasis7_client_api::world_service_wire::{
     SchedulerOperationV1 as NativeScheduler, WorldServicePayloadV1 as NativePayload,
 };

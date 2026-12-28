@@ -1,4 +1,4 @@
-use oasis7_client_api::world_service::task_factory_quote::{
+use oasis7_client_gateway::world_service::task_factory_quote::{
     TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteRequestV1, TaskFactoryQuoteV1,
 };
 use oasis7_game_client::TaskQuoteClient as _;

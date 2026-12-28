@@ -242,6 +242,23 @@ class ProductionGraph(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "reached shared verification"):
                     check(leaked)
 
+    def test_chain_names_base_and_native_gateway_separately(self):
+        workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
+        chain = ecs.manifest(ecs.ROOT / "crates/oasis7_chain_runtime/Cargo.toml")
+        api, gateway = "oasis7_client_api", "oasis7_client_gateway"
+        native = 'cfg(not(target_arch = "wasm32"))'
+        clients = {(cfg, kind, alias): spec["path"]
+                   for cfg, section in [("", chain), *chain["target"].items()]
+                   for kind in ecs.SECTIONS for alias, spec in section.get(kind, {}).items()
+                   if isinstance(spec, dict) and spec.get("package", alias) in {api, gateway}}
+        self.assertEqual(clients, {("", "dependencies", api): "../" + api,
+                                   (native, "dependencies", gateway): "../" + gateway})
+        # #11322 still has concrete node reads. Retire the native edge and this
+        # expectation together when the program owns their assembly.
+        _, edges = ecs.enabled_edges(chain, workspace, ["default"])
+        for name in (api, gateway):
+            self.assertEqual(edges["dependencies", name]["path"], "../" + name)
+
     def test_native_task_clients_follow_harness_feature_selection(self):
         workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
         harness = ecs.manifest(ecs.ROOT / "crates/oasis7_agent_harness/Cargo.toml")

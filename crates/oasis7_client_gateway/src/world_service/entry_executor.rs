@@ -4,21 +4,11 @@ use super::{
     task_recipe_quote::TaskRecipeQuoteRequestV1, *,
 };
 use crate::world_service_wire::{AuthenticatedLookup, WorldServicePayloadV1};
-use oasis7_agent_api::game::GameTaskFenceV1;
+pub use oasis7_client_api::world_service::executor_lookup::{
+    EXECUTOR_LOOKUP_PATH, EntryExecutorAccessV1, EntryExecutorLookupRequestV1,
+};
 use serde::{Deserialize, Serialize};
-pub const EXECUTOR_LOOKUP_PATH: &str = "/v1/world/executor-lookup";
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EntryExecutorLookupRequestV1 {
-    pub access: EntryExecutorAccessV1,
-    pub lookup: AuthenticatedLookup,
-}
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EntryExecutorAccessV1 {
-    pub read: SignedReadRequest<ReadWorldViewRequest>,
-    pub fence: GameTaskFenceV1,
-}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EntryExecutorControlRequestV1 {
@@ -48,4 +38,30 @@ pub enum EntryExecutorOperationV1 {
     ),
     ReadContextAttestedV2(Box<super::task_context_projection::TaskContextGetAttestationRequestV2>),
     ReadMoveProjectionV2(Box<super::task_context_projection::TaskContextMoveProjectionRequestV2>),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oasis7_client_api::world_service::executor_lookup as lookup;
+    use std::any::TypeId;
+
+    #[test]
+    fn executor_lookup_preserves_wire_identity_and_excludes_control_fields() {
+        assert_eq!(EXECUTOR_LOOKUP_PATH, "/v1/world/executor-lookup");
+        assert_eq!(
+            TypeId::of::<EntryExecutorLookupRequestV1>(),
+            TypeId::of::<lookup::EntryExecutorLookupRequestV1>()
+        );
+        assert_eq!(
+            TypeId::of::<EntryExecutorAccessV1>(),
+            TypeId::of::<lookup::EntryExecutorAccessV1>()
+        );
+        for result in [
+            serde_json::from_str::<EntryExecutorLookupRequestV1>(r#"{"operation":null}"#).err(),
+            serde_json::from_str::<EntryExecutorAccessV1>(r#"{"operation":null}"#).err(),
+        ] {
+            assert!(result.is_some_and(|e| e.to_string().contains("unknown field")));
+        }
+    }
 }

@@ -576,12 +576,12 @@ fn verified_quote(
     captured: &mut oasis7_world_service::private_task_context::CapturedTaskContextV1,
     deadline: Instant,
 ) -> (
-    oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteV1,
+    oasis7_client_gateway::world_service::task_recipe_quote::TaskRecipeQuoteV1,
     SignedReadRequest<
-        oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteRequestV1,
+        oasis7_client_gateway::world_service::task_recipe_quote::TaskRecipeQuoteRequestV1,
     >,
 ) {
-    use oasis7_client_api::world_service::task_recipe_quote::*;
+    use oasis7_client_gateway::world_service::task_recipe_quote::*;
     while Instant::now() < deadline {
         let proof = sign_read_request(
             TASK_RECIPE_QUOTE_PATH,
@@ -626,7 +626,7 @@ fn verified_quote(
     panic!("production chain deadline exhausted during quote refresh");
 }
 fn private_http(endpoint: &str, body: &serde_json::Value) -> (u16, serde_json::Value) {
-    use oasis7_client_api::world_service::task_recipe_quote::TASK_RECIPE_QUOTE_PATH;
+    use oasis7_client_api::world_service::private_task_routes::TASK_RECIPE_QUOTE_PATH;
     let mut stream =
         std::net::TcpStream::connect(endpoint.strip_prefix("http://").unwrap()).unwrap();
     stream
@@ -661,13 +661,13 @@ fn check_quote_read_contract(
     root: &Path,
     world: &WorldIdentity,
     proof: &SignedReadRequest<
-        oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteRequestV1,
+        oasis7_client_gateway::world_service::task_recipe_quote::TaskRecipeQuoteRequestV1,
     >,
-    quoted: &oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteV1,
+    quoted: &oasis7_client_gateway::world_service::task_recipe_quote::TaskRecipeQuoteV1,
     captured: &oasis7_world_service::private_task_context::CapturedTaskContextV1,
     deadline: Instant,
 ) {
-    use oasis7_client_api::world_service::task_recipe_quote::*;
+    use oasis7_client_gateway::world_service::task_recipe_quote::*;
     let config: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("client-device/client.json")).unwrap()).unwrap();
     let endpoint = config["endpoint"].as_str().unwrap();
