@@ -56,6 +56,7 @@ struct CliConfig {
     to_account_id: String,
     amount: MainTokenWireAmount,
     nonce: u64,
+    chain_id: String,
     memo: Option<String>,
     chain_base_url: Option<String>,
     timeout_ms: u64,
@@ -76,6 +77,7 @@ impl CliConfig {
         let mut to_account_id = None;
         let mut amount = None;
         let mut nonce = None;
+        let mut chain_id = None;
         let mut memo = None;
         let mut chain_base_url = None;
         let mut timeout_ms = 5_000_u64;
@@ -103,6 +105,7 @@ impl CliConfig {
                     continue;
                 }
                 "--chain-base-url" => &mut chain_base_url,
+                "--chain-id" => &mut chain_id,
                 "--memo" => &mut memo,
                 "--timeout-ms" => {
                     let raw = args
@@ -133,6 +136,11 @@ impl CliConfig {
                 .ok_or_else(|| "--to-account-id is required".to_string())?,
             amount: amount.ok_or_else(|| "--amount is required".to_string())?,
             nonce: nonce.ok_or_else(|| "--nonce is required".to_string())?,
+            chain_id: chain_id
+                .or_else(|| std::env::var("OASIS7_CHAIN_ID").ok())
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "oasis7-main".to_string()),
             memo: memo
                 .map(|value| value.trim().to_string())
                 .filter(|value| !value.is_empty()),
@@ -198,24 +206,23 @@ struct TestPersona {
 }
 
 fn usage() -> String {
-    "Usage: oasis7_chain_transfer_submit_client <sign|submit> --keys-file <path> --persona <slug> --to-account-id <account> --amount <n> --nonce <n> [--memo <text>] [--chain-base-url <url>] [--timeout-ms <n>]\n\n\
+    "Usage: oasis7_chain_transfer_submit_client <sign|submit> --keys-file <path> --persona <slug> --to-account-id <account> --amount <n> --nonce <n> [--chain-id <id>] [--memo <text>] [--chain-base-url <url>] [--timeout-ms <n>]\n\n\
 Reads the persona private key from a local secret file, signs a TransferMainToken request with the canonical octransferauth proof, and either prints the submit JSON or posts it to /v1/chain/transfer/submit.\n"
         .to_string()
 }
 
 fn build_signed_transfer_request(config: &CliConfig) -> Result<ChainTransferSubmitRequest, String> {
     let persona = load_persona(config.keys_file.as_path(), config.persona.as_str())?;
-    let uses_v2_context = config.memo.is_some();
-    let tx_version = uses_v2_context.then_some(2);
-    let tx_type = uses_v2_context.then(|| "asset_transfer".to_string());
+    let tx_version = Some(2);
+    let tx_type = Some("asset_transfer".to_string());
     let action = MainTokenTransfer {
         from_account_id: persona.account_id.clone(),
         to_account_id: config.to_account_id.clone(),
         amount: config.amount,
         nonce: config.nonce,
-        asset_id: None,
+        asset_id: Some("main_token".to_string()),
         memo: config.memo.clone(),
-        chain_id: None,
+        chain_id: Some(config.chain_id.clone()),
         network_id: None,
         tx_version,
         tx_type: tx_type.clone(),
@@ -244,6 +251,8 @@ fn build_signed_transfer_request(config: &CliConfig) -> Result<ChainTransferSubm
             .signature
             .ok_or_else(|| "signed transfer proof missing signature".to_string())?,
     );
+    request.asset_id = Some("main_token".to_string());
+    request.chain_id = Some(config.chain_id.clone());
     request.memo = config.memo.clone();
     request.tx_version = tx_version;
     request.tx_type = tx_type;
@@ -464,13 +473,16 @@ mod tests {
         let proof = MainTokenActionAuthProof {
             scheme: MainTokenActionAuthScheme::Ed25519,
             account_id: request.from_account_id.clone(),
+            chain_id: request.chain_id.clone(),
+            controller_nonce: None,
             public_key: Some(request.public_key.clone()),
             signature: Some(request.signature.clone()),
             threshold: None,
             participant_signatures: Vec::new(),
         };
         verify_main_token_runtime_action_auth(&action, &proof).expect("verify signature");
-        assert!(request.signature.starts_with("octransferauth:v1:"));
+        assert_eq!(request.chain_id.as_deref(), Some("oasis7-main"));
+        assert!(request.signature.starts_with("octransferauth:v2:"));
         assert!(
             !serde_json::to_string(&request)
                 .expect("request json")
@@ -483,6 +495,7 @@ mod tests {
             to_account_id: "oc:bridge:test-route".to_string(),
             amount: 100,
             nonce: 42,
+            chain_id: "oasis7-main".to_string(),
             memo: Some("bridge:deposit:route-000001".to_string()),
             chain_base_url: None,
             timeout_ms: 5_000,
@@ -509,6 +522,8 @@ mod tests {
         let memo_proof = MainTokenActionAuthProof {
             scheme: MainTokenActionAuthScheme::Ed25519,
             account_id: memo_request.from_account_id.clone(),
+            chain_id: memo_request.chain_id.clone(),
+            controller_nonce: None,
             public_key: Some(memo_request.public_key.clone()),
             signature: Some(memo_request.signature.clone()),
             threshold: None,

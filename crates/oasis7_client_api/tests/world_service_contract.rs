@@ -87,7 +87,7 @@ fn existing_transfer_signing_bytes_survive_typed_envelope_round_trip() {
     let public_key = "fded5085f1e8099257b7bfb2346eb6bd4194c3351d8f97686b18cfcc5969e0a3";
     let account = format!("oc:pk:{public_key}");
     let transfer: MainTokenTransfer = serde_json::from_value(json!({
-        "from_account_id": account, "to_account_id": "oc:pk:destination", "amount": 1, "nonce": 12
+        "from_account_id": account, "to_account_id": "oc:pk:destination", "amount": 1, "nonce": 12, "chain_id": "oasis7-main"
     }))
     .unwrap();
     let bytes = build_main_token_transfer_signing_payload(&transfer, &account, public_key).unwrap();

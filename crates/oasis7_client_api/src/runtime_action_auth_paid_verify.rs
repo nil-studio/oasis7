@@ -114,6 +114,40 @@ pub fn verify_main_token_runtime_action_auth_with_work_v1<A: CapabilityCanonical
     maximum_signing_bytes: usize,
     source: &A,
 ) -> Result<PaidVerifiedMainTokenActionAuthV1<A::Charge>, PaidMainTokenAuthErrorV1<A::Charge>> {
+    verify_main_token_runtime_action_auth_inner_with_work_v1(
+        action,
+        proof,
+        None,
+        maximum_signing_bytes,
+        source,
+    )
+}
+
+pub fn verify_main_token_runtime_action_auth_for_chain_with_work_v1<
+    A: CapabilityCanonicalWorkV1,
+>(
+    action: &runtime::Action,
+    proof: &MainTokenActionAuthProof,
+    expected_chain_id: &str,
+    maximum_signing_bytes: usize,
+    source: &A,
+) -> Result<PaidVerifiedMainTokenActionAuthV1<A::Charge>, PaidMainTokenAuthErrorV1<A::Charge>> {
+    verify_main_token_runtime_action_auth_inner_with_work_v1(
+        action,
+        proof,
+        Some(expected_chain_id),
+        maximum_signing_bytes,
+        source,
+    )
+}
+
+fn verify_main_token_runtime_action_auth_inner_with_work_v1<A: CapabilityCanonicalWorkV1>(
+    action: &runtime::Action,
+    proof: &MainTokenActionAuthProof,
+    expected_chain_id: Option<&str>,
+    maximum_signing_bytes: usize,
+    source: &A,
+) -> Result<PaidVerifiedMainTokenActionAuthV1<A::Charge>, PaidMainTokenAuthErrorV1<A::Charge>> {
     if !source.is_metered() {
         return Err(WorkError::Invalid("main token verifier requires metered source").into());
     }
@@ -126,6 +160,19 @@ pub fn verify_main_token_runtime_action_auth_with_work_v1<A: CapabilityCanonical
     let binding = binding_text(action);
     scan(source, &proof.account_id)?;
     scan(source, binding)?;
+    if let Some(chain_id) = &proof.chain_id {
+        scan(source, chain_id)?;
+    }
+    if let Some(expected) = expected_chain_id {
+        scan(source, expected)?;
+    }
+    if let runtime::Action::TransferMainToken {
+        chain_id: Some(transfer_chain_id),
+        ..
+    } = action
+    {
+        scan(source, transfer_chain_id)?;
+    }
     let threshold = proof.scheme == MainTokenActionAuthScheme::ThresholdEd25519;
     let n = if threshold {
         proof.participant_signatures.len()
@@ -182,13 +229,16 @@ pub fn verify_main_token_runtime_action_auth_with_work_v1<A: CapabilityCanonical
     let result = verify_main_token_runtime_action_auth_with::<CoreFailure, _>(
         action,
         proof,
+        expected_chain_id,
         &mut |account, key| {
             let mut bytes = [0u8; 32];
             hex::decode_to_slice(key, &mut bytes)
                 .map_err(|_| WorkError::Invalid("normalized main token key"))?;
-            Ok(build_paid_main_token_signing_image_v1(
+            Ok(build_paid_main_token_signing_image_with_context_v1(
                 action,
                 account,
+                proof.chain_id.as_deref(),
+                proof.controller_nonce,
                 &bytes,
                 maximum_signing_bytes,
                 source,
