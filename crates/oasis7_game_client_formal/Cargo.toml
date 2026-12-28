@@ -8,7 +8,6 @@ license.workspace = true
 oasis7_formal_bft = { path = "../oasis7_formal_bft" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_client_api = { path = "../oasis7_client_api" }
-oasis7_client_gateway = { path = "../oasis7_client_gateway" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
 oasis7_bft_protocol = { path = "../oasis7_bft_protocol" }

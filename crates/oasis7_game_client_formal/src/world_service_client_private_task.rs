@@ -2,14 +2,6 @@
 use super::*;
 use oasis7_agent_api::game::GameTaskFenceV1;
 use oasis7_client_api::world_service::task_context::*;
-use oasis7_client_gateway::world_service::task_factory_quote::{
-    TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteRequestV1, TaskFactoryQuoteV1,
-    verify_factory_quote_request,
-};
-use oasis7_client_gateway::world_service::task_recipe_quote::{
-    TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteRequestV1, TaskRecipeQuoteV1,
-    verify_recipe_quote_request,
-};
 
 /// Uniform confidential-channel verification error so private task payload
 /// mismatches never leak sensitive details into client error messages.
@@ -101,32 +93,6 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
                 }
                 Ok(())
             },
-        )
-    }
-
-    pub fn quote_task_recipe(
-        &self,
-        original: &SignedReadRequest<TaskRecipeQuoteRequestV1>,
-    ) -> Result<TaskRecipeQuoteV1, WorldServiceClientError> {
-        self.private_task_call(
-            TASK_RECIPE_QUOTE_PATH,
-            original,
-            verify_recipe_quote_request,
-            |request| &request.context_proof.request.context.fence,
-            TaskRecipeQuoteV1::validate_against,
-        )
-    }
-
-    pub fn quote_task_factory(
-        &self,
-        original: &SignedReadRequest<TaskFactoryQuoteRequestV1>,
-    ) -> Result<TaskFactoryQuoteV1, WorldServiceClientError> {
-        self.private_task_call(
-            TASK_FACTORY_QUOTE_PATH,
-            original,
-            verify_factory_quote_request,
-            |request| &request.context_proof.request.context.fence,
-            TaskFactoryQuoteV1::validate_against,
         )
     }
 }

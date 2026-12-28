@@ -32,7 +32,9 @@ pub use oasis7_client_storage::private_key_file;
 pub use oasis7_client_storage::private_storage;
 
 mod task_client;
+mod task_quotes;
 pub use task_client::WorldServiceTaskClient;
+pub use task_quotes::TaskQuoteClient;
 
 pub use oasis7_client_storage::operation_store;
 
