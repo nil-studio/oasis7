@@ -545,7 +545,7 @@ fn authenticated_entry_call_caches_session_and_csrf_and_refreshes_once_on_403() 
                         (
                             "403 Forbidden",
                             "",
-                            json!({"api_version": 2, "ok": false, "error_code": "authentication_failed"}),
+                            json!({"api_version": 2, "ok": false, "error_code": "csrf_failed"}),
                         )
                     }
                     3 => {
