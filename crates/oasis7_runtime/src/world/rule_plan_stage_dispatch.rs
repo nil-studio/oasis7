@@ -619,6 +619,13 @@ impl<C: FnMut() -> bool> SerialNodeRunner<StageLogicalLedger>
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OrdinaryRuleGroupTarget {
+    pub stage: RuleStageId,
+    pub group_index: usize,
+    pub read_point_cardinality: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OrdinaryRuleGroupExecutionReceipt {
     pub stage: RuleStageId,
     pub group_index: usize,
@@ -633,16 +640,14 @@ pub(crate) struct OrdinaryRuleGroupExecutionReceipt {
 pub(crate) fn derive_ordinary_stage_binding(
     world_id: &str,
     plan: &VerifiedActiveRulePlan,
-    stage: RuleStageId,
-    group_index: usize,
+    target: OrdinaryRuleGroupTarget,
     time: u64,
     journal_height: u64,
-    read_point_cardinality: u64,
 ) -> ExecutionBinding {
     let mut exec_h = Sha256::new();
     exec_h.update(STAGE_EXEC_DOMAIN);
-    exec_h.update(stage.domain_tag());
-    exec_h.update((group_index as u64).to_be_bytes());
+    exec_h.update(target.stage.domain_tag());
+    exec_h.update((target.group_index as u64).to_be_bytes());
     exec_h.update((world_id.len() as u64).to_be_bytes());
     exec_h.update(world_id.as_bytes());
     exec_h.update(plan.activation_id());
@@ -653,12 +658,12 @@ pub(crate) fn derive_ordinary_stage_binding(
 
     let mut rp_h = Sha256::new();
     rp_h.update(STAGE_READ_POINT_DOMAIN);
-    rp_h.update(stage.domain_tag());
-    rp_h.update((group_index as u64).to_be_bytes());
+    rp_h.update(target.stage.domain_tag());
+    rp_h.update((target.group_index as u64).to_be_bytes());
     rp_h.update(plan.governing_manifest_hash());
     rp_h.update(time.to_be_bytes());
     rp_h.update(journal_height.to_be_bytes());
-    rp_h.update(read_point_cardinality.to_be_bytes());
+    rp_h.update(target.read_point_cardinality.to_be_bytes());
     let read_point: RuleHashV1 = rp_h.finalize().into();
 
     ExecutionBinding {
@@ -674,9 +679,7 @@ pub(crate) fn derive_ordinary_stage_binding(
 pub(crate) fn execute_ordinary_rule_plan_group<A, F>(
     world: &World,
     plan: &VerifiedActiveRulePlan,
-    stage: RuleStageId,
-    group_index: usize,
-    read_point_cardinality: u64,
+    target: OrdinaryRuleGroupTarget,
     adapter: &RefCell<A>,
     ledger: &mut StageLogicalLedger,
     sandbox: &mut dyn ModuleSandbox,
@@ -689,6 +692,8 @@ where
     let reject = |reason: &str| WorldError::DistributedValidationFailed {
         reason: reason.to_owned(),
     };
+    let group_index = target.group_index;
+    let stage = target.stage;
     let group = plan
         .plan()
         .groups
@@ -805,11 +810,9 @@ where
     let binding = derive_ordinary_stage_binding(
         &world.chain_resource_manifest.world_id,
         plan,
-        stage,
-        group_index,
+        target,
         time,
         journal_height,
-        read_point_cardinality,
     );
 
     let total_cols = proj_group.source_ranges.len() + proj_node.outputs.len();
@@ -936,7 +939,7 @@ where
         let borrowed = adapter
             .try_borrow()
             .map_err(|_| reject("governed RulePlan adapter borrow conflict"))?;
-        count_emitted_events(&*borrowed)?
+        count_emitted_events(&borrowed)?
     };
     if emitted_events > proj_group.original_events {
         return Err(reject(
