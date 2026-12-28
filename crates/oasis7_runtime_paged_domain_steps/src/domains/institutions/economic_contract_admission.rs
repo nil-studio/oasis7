@@ -593,7 +593,7 @@ mod tests {
         let mut state = WorldState::default();
         state.time = 10;
         for id in ["alice", "bob"] {
-            let mut agent = AgentState::new(id, GeoPos::default());
+            let mut agent = AgentState::new(id, GeoPos::new(0, 0, 0));
             agent.resources.set(ResourceKind::Electricity, 500).unwrap();
             agent.resources.set(ResourceKind::Data, 200).unwrap();
             state.agents.insert(id.into(), AgentCell::new(agent, 10));
