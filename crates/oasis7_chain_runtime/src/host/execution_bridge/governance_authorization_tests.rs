@@ -872,3 +872,123 @@ fn assert_governance_authorization_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn update_main_token_policy_passes_node_consensus_ingress_and_schedules_on_qualified_world() {
+    use oasis7_world_service::consensus_action_payload::{
+        ConsensusActionAuthEnvelope, ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
+        decode_consensus_action_payload_envelope, validate_committed_envelope_v1,
+    };
+    let (origin_world, anchor, candidate, proof) = history_origin(1);
+    let mut staged = origin_world.clone();
+    begin(&mut staged);
+    execute(&mut staged).unwrap();
+    let proposal_id = staged
+        .propose_manifest_update(staged.manifest().clone(), "alice")
+        .unwrap();
+    staged.shadow_proposal(proposal_id).unwrap();
+    staged
+        .approve_proposal(
+            proposal_id,
+            "bob",
+            oasis7_runtime::ProposalDecision::Approve,
+        )
+        .unwrap();
+    let (mut world, _, _, _) =
+        history_successor(&origin_world, &anchor, staged, &candidate, &proof);
+    let mut next = world.main_token_config().clone();
+    next.inflation_policy.base_rate_bps = 550;
+    let command = Action::UpdateMainTokenPolicy { proposal_id, next };
+    let valid = signed(&world, &command, 1);
+
+    struct Scratch(std::path::PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let root = Scratch(std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "oasis7-policy-gov-ingress-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    )));
+    std::fs::create_dir(&root.0).unwrap();
+    let driver = driver::NodeRuntimeExecutionDriver::new_with_sandbox(
+        root.0.join("state.cbor"),
+        root.0.join("world"),
+        root.0.join("records"),
+        root.0.join("storage"),
+        ExecutionBridgeState::default(),
+        world.clone(),
+        Box::new(NoModules),
+        32,
+        32,
+        4,
+    );
+    let node = oasis7_node::NodeRuntime::new(
+        oasis7_node::NodeConfig::new(
+            "policy-governance-ingress",
+            &valid.world_id,
+            oasis7_node::NodeRole::Observer,
+        )
+        .unwrap(),
+    )
+    .with_execution_hook(driver);
+    let encode = |action: Action, proof: Option<GovernanceAuthorizationV1>| {
+        serde_cbor::to_vec(&ConsensusActionPayloadEnvelope {
+            version: 1,
+            gameplay_submission_origin: None,
+            auth: proof.map(ConsensusActionAuthEnvelope::GovernanceAction),
+            body: ConsensusActionPayloadBody::RuntimeAction { action },
+        })
+        .unwrap()
+    };
+
+    let unsigned_err = node
+        .submit_consensus_action_payload(1, encode(command.clone(), None))
+        .expect_err("unsigned UpdateMainTokenPolicy must fail at consensus ingress");
+    assert!(format!("{unsigned_err:?}").contains("missing_governance_auth"));
+
+    let mut tampered = command.clone();
+    if let Action::UpdateMainTokenPolicy { next, .. } = &mut tampered {
+        next.inflation_policy.base_rate_bps = 700;
+    }
+    let tamper_err = node
+        .submit_consensus_action_payload(1, encode(tampered, Some(valid.clone())))
+        .expect_err("tampered UpdateMainTokenPolicy must fail authoritative preflight");
+    assert!(format!("{tamper_err:?}").contains("invalid governance signature"));
+
+    let signed_bytes = encode(command, Some(valid));
+    node.submit_consensus_action_payload(1, signed_bytes.clone())
+        .expect("signed UpdateMainTokenPolicy must pass Node consensus ingress");
+    let decoded = decode_consensus_action_payload_envelope(&signed_bytes).unwrap();
+    validate_committed_envelope_v1(&decoded).unwrap();
+    let ConsensusActionPayloadBody::RuntimeAction {
+        action: committed_action,
+    } = decoded.body
+    else {
+        panic!("expected RuntimeAction");
+    };
+    let Some(ConsensusActionAuthEnvelope::GovernanceAction(committed_proof)) = decoded.auth else {
+        panic!("expected GovernanceAction");
+    };
+    let mut replay_world = world.clone();
+    let second = action("same-tick-after-policy");
+    let second_reused_nonce = signed(&replay_world, &second, 1);
+    begin(&mut replay_world);
+    replay_world.submit_governance_action(committed_action.clone(), committed_proof.clone());
+    replay_world.submit_governance_action(second, second_reused_nonce);
+    assert_governance_authorization_err(
+        &execute(&mut replay_world),
+        "same-tick governance nonce reuse after UpdateMainTokenPolicy",
+    );
+
+    begin(&mut world);
+    world.submit_governance_action(committed_action, committed_proof);
+    execute(&mut world).unwrap();
+    assert!(!world.state().main_token_scheduled_policy_updates.is_empty());
+    drop(node);
+}

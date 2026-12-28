@@ -29,6 +29,7 @@ pub(crate) struct BftGovernanceParentV2 {
         super::governance_finality_key_rotation::FinalityKeyRotationParentV1,
     pub(super) formal_handoff: Option<FormalBftHandoffBinding>,
     execution: Option<(RuntimeCommittedTickContext, bool)>,
+    pub(crate) tick_governance_nonces: std::collections::BTreeMap<String, u64>,
 }
 
 impl BftGovernanceParentV2 {
@@ -325,6 +326,7 @@ impl World {
             rotation_parent: self.capture_finality_key_rotation_parent()?,
             formal_handoff: None,
             execution: None,
+            tick_governance_nonces: std::collections::BTreeMap::new(),
         }));
         Ok(())
     }
@@ -477,6 +479,7 @@ impl World {
                 FormalBftHandoffBindingV1::from_capability(capability),
             )),
             execution: None,
+            tick_governance_nonces: std::collections::BTreeMap::new(),
         }));
         Ok(())
     }
@@ -692,6 +695,7 @@ impl World {
         if let Some(parent) = self.bft_governance_parent.as_mut()
             && parent.execution.as_ref() == Some(&(context.clone(), false))
         {
+            parent.tick_governance_nonces.clear();
             parent.execution = Some((context.clone(), true));
         }
     }

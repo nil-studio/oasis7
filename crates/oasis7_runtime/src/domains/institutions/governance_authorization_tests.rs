@@ -176,7 +176,7 @@ fn assert_governance_auth_err<T, E: std::fmt::Debug>(
 }
 
 #[test]
-fn qualified_main_token_policy_update_verifies_governance_proof_and_rejects_tamper() {
+fn qualified_main_token_policy_update_requires_and_verifies_governance_proof() {
     let mut world = world();
     world.initialize_empty_formal_history().unwrap();
     let id = world
@@ -192,6 +192,13 @@ fn qualified_main_token_policy_update_verifies_governance_proof_and_rejects_tamp
         proposal_id: id,
         next,
     });
+    let mut unsigned = world.pending_actions().front().unwrap().clone();
+    unsigned.governance_authorization = None;
+    assert!(
+        world
+            .validate_governance_action_authorization(&unsigned)
+            .is_err()
+    );
     let mut tampered = world.pending_actions().front().unwrap().clone();
     if let Action::UpdateMainTokenPolicy { next, .. } = &mut tampered.action {
         next.inflation_policy.base_rate_bps = 700;

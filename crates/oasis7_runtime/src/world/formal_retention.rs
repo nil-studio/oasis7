@@ -47,6 +47,7 @@ pub(crate) struct AttachedFormalHistory {
     view: FormalRetainedHistoryIndexViewV1,
     reader: super::SharedFormalHistoryReader,
     candidate_installed: bool,
+    pub(crate) tick_governance_nonces: std::collections::BTreeMap<String, u64>,
 }
 
 impl std::fmt::Debug for AttachedFormalHistory {
@@ -81,6 +82,7 @@ impl AttachedFormalHistory {
             parent: Some(parent),
             reader: super::SharedFormalHistoryReader::new(reader),
             candidate_installed: false,
+            tick_governance_nonces: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -92,6 +94,7 @@ impl Clone for AttachedFormalHistory {
             view: self.view.clone(),
             reader: self.reader.clone(),
             candidate_installed: self.candidate_installed,
+            tick_governance_nonces: self.tick_governance_nonces.clone(),
         }
     }
 }
@@ -186,6 +189,7 @@ impl World {
             view: FormalRetainedHistoryIndexViewV1::from_validated_root(empty)?,
             reader: super::SharedFormalHistoryReader::new(Arc::new(StagedEmptyHistoryReader)),
             candidate_installed: false,
+            tick_governance_nonces: std::collections::BTreeMap::new(),
         });
         Ok(())
     }
@@ -216,6 +220,7 @@ impl World {
             parent: Some(parent),
             reader: super::SharedFormalHistoryReader::new(reader),
             candidate_installed: false,
+            tick_governance_nonces: std::collections::BTreeMap::new(),
         });
         Ok(())
     }
@@ -691,6 +696,7 @@ impl World {
             view: proposed_view,
             reader,
             candidate_installed: true,
+            tick_governance_nonces: std::collections::BTreeMap::new(),
         });
         if let (Some(record), Some(events)) = (tick_before_prune, tick_events) {
             self.refresh_candidate_tick_after_retention(&record, &events)?;

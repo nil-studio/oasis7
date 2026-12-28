@@ -552,7 +552,6 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token transfer from_account_id and to_account_id cannot be the same: {from}"
             )));
         }
-        // dark: #11198 — enforced on live action evaluation in PR 3/4 while keeping event replay side-effect-free.
         if read.enforce_public_chain_guards
             && (oasis7_world_state_records::is_reserved_main_token_controller_nonce_key(from)
                 || oasis7_world_state_records::is_reserved_main_token_controller_nonce_key(to))
@@ -637,7 +636,6 @@ impl PreparedMainTokenMonetaryEvent {
                 "main token treasury funder_account_id cannot be empty",
             ));
         }
-        // dark: #11198 — enforced on live action evaluation in PR 3/4 while keeping event replay side-effect-free.
         if read.enforce_public_chain_guards
             && oasis7_world_state_records::is_reserved_main_token_controller_nonce_key(funder)
         {

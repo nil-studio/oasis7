@@ -259,6 +259,7 @@ impl World {
             rotation_parent: self.capture_finality_key_rotation_parent()?,
             formal_handoff: Some(FormalBftHandoffBinding::HeaderV3(binding)),
             execution: None,
+            tick_governance_nonces: std::collections::BTreeMap::new(),
         }));
         Ok(())
     }
@@ -407,6 +408,7 @@ impl World {
             rotation_parent: self.capture_finality_key_rotation_parent()?,
             formal_handoff: Some(FormalBftHandoffBinding::HeaderV3(binding)),
             execution: None,
+            tick_governance_nonces: std::collections::BTreeMap::new(),
         }));
         Ok(())
     }
