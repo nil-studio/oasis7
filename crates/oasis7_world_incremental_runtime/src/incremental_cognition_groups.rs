@@ -224,14 +224,7 @@ pub fn change_cognition_group_v1<
                     }
                 }
             };
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             let result = crate::incremental_cognition_genesis::prepare_cognition_control_fields_v1(
                 source,
                 CognitionControlFieldV1::ALL

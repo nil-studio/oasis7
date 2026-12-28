@@ -16,9 +16,7 @@ use crate::{
         poll_combined_cancel, read_ordinary_overlay, required_member,
         validate_ordinary_write_overlay,
     },
-    incremental_field_presence::{
-        PresenceRecordLimitsV1, PresenceRecordWriteContext, write_field_metadata_v1,
-    },
+    incremental_field_presence::write_field_metadata_v1,
     incremental_field_read::WorldFieldReadContextV1,
     incremental_inventory_value_read::InventoryValueReader,
 };
@@ -64,20 +62,7 @@ pub fn emit_genesis_required_value_v1<
     let descriptor = schema.descriptor()?;
     let records_limit = schema.labels().records_limit;
     consume_record_budget(context, records_remaining, records_limit)?;
-    let metadata = write_field_metadata_v1(
-        descriptor,
-        &mut PresenceRecordWriteContext {
-            sink: &mut *context.sink,
-            memory: context.memory,
-            io: &mut *context.io,
-            key_work: &mut *context.key_work,
-            limits: PresenceRecordLimitsV1 {
-                semantic_bytes: context.limits.semantic_bytes,
-                record_bytes: context.limits.record_bytes,
-            },
-            cancelled: &mut context.cancelled,
-        },
-    )?;
+    let metadata = write_field_metadata_v1(descriptor, &mut context.as_presence())?;
     crate::incremental_field_write::emit(metadata.field_key, metadata.value_root, context, sink)?;
     consume_record_budget(context, records_remaining, records_limit)?;
     let record = write_member_record_v1(descriptor, schema.record_kind(), &(), payload, context)?;

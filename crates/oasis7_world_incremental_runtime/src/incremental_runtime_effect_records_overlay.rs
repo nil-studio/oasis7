@@ -347,14 +347,7 @@ pub fn change_runtime_effect_membership_v1<
         if cancel() || (write.cancelled)() {
             return Err(ValueTreeError::Cancelled.into());
         }
-        let mut combined = MemberRecordWriteContext {
-            sink: &mut *write.sink,
-            memory: write.memory,
-            io: &mut *write.io,
-            key_work: &mut *write.key_work,
-            limits: write.limits,
-            cancelled: || cancel() || (write.cancelled)(),
-        };
+        let mut combined = write.with_cancel(&mut *cancel);
         let pending_changed = matches!(
             change,
             RuntimeEffectMembershipChangeV1::AppendPending { .. }

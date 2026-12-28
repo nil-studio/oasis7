@@ -91,10 +91,7 @@ pub fn prepare_world_balances_genesis_v1<
                         key.as_str(),
                         balance.payload(),
                         context,
-                        SparseTableGenesisCountersV1 {
-                            remaining_records: records,
-                            emitted_entries: &mut count,
-                        },
+                        SparseTableGenesisCountersV1::new(records, &mut count),
                         sink,
                     )?;
                 }
@@ -108,10 +105,7 @@ pub fn prepare_world_balances_genesis_v1<
                         key.as_str(),
                         balance.payload(),
                         context,
-                        SparseTableGenesisCountersV1 {
-                            remaining_records: records,
-                            emitted_entries: &mut count,
-                        },
+                        SparseTableGenesisCountersV1::new(records, &mut count),
                         sink,
                     )?;
                 }

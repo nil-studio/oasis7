@@ -264,14 +264,7 @@ where
             )?
         };
         let row = {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             genesis::root_row(
                 genesis::body_descriptor(),
                 &request.address.semantic(),

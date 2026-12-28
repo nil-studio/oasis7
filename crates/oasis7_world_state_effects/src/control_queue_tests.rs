@@ -642,15 +642,4 @@ fn persisted_locator_is_closed_bounded_data_and_consumed_by_the_real_stream() {
     }
 }
 
-fn assert_control_queue_err<T, E: std::fmt::Debug>(
-    result: std::result::Result<T, E>,
-    context: &str,
-) {
-    let Err(err) = result else {
-        panic!("expected control queue rejection ({context}), got Ok");
-    };
-    assert!(
-        !format!("{err:?}").is_empty(),
-        "{context}: empty error debug"
-    );
-}
+use crate::test_support::assert_rejected as assert_control_queue_err;

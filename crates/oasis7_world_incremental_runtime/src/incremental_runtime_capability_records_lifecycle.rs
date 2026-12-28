@@ -85,14 +85,7 @@ pub fn create_qualified_runtime_capability_record_v1<
             (outer.0, owner)
         };
         let (child, row) = {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             let child = genesis::body(request.source, &mut combined, work)?;
             work.spend()?;
             let row = genesis::write_root(request.key, child.clone(), &mut combined)?;

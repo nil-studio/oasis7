@@ -401,20 +401,7 @@ pub fn prepare_cognition_json_fields_v1<
             }
         }
         start(context, records)?;
-        let metadata = write_field_metadata_v1(
-            field.descriptor(),
-            &mut PresenceRecordWriteContext {
-                sink: &mut *context.sink,
-                memory: context.memory,
-                io: &mut *context.io,
-                key_work: &mut *context.key_work,
-                limits: PresenceRecordLimitsV1 {
-                    semantic_bytes: context.limits.semantic_bytes,
-                    record_bytes: context.limits.record_bytes,
-                },
-                cancelled: &mut context.cancelled,
-            },
-        )?;
+        let metadata = write_field_metadata_v1(field.descriptor(), &mut context.as_presence())?;
         crate::incremental_field_write::emit(
             metadata.field_key,
             metadata.value_root,

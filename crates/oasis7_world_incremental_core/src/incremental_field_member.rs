@@ -248,6 +248,38 @@ pub struct MemberRecordWriteContext<'a, W, C> {
     pub limits: MemberRecordLimitsV1,
     pub cancelled: C,
 }
+impl<W, C: FnMut() -> bool> MemberRecordWriteContext<'_, W, C> {
+    pub fn as_presence(
+        &mut self,
+    ) -> crate::incremental_field_presence::PresenceRecordWriteContext<'_, W, &mut C> {
+        crate::incremental_field_presence::PresenceRecordWriteContext {
+            sink: &mut *self.sink,
+            memory: self.memory,
+            io: &mut *self.io,
+            key_work: &mut *self.key_work,
+            limits: crate::incremental_field_presence::PresenceRecordLimitsV1 {
+                semantic_bytes: self.limits.semantic_bytes,
+                record_bytes: self.limits.record_bytes,
+            },
+            cancelled: &mut self.cancelled,
+        }
+    }
+
+    pub fn with_cancel<'b, F: FnMut() -> bool + 'b>(
+        &'b mut self,
+        mut cancel: F,
+    ) -> MemberRecordWriteContext<'b, W, impl FnMut() -> bool + 'b> {
+        let inner = &mut self.cancelled;
+        MemberRecordWriteContext {
+            sink: &mut *self.sink,
+            memory: self.memory,
+            io: &mut *self.io,
+            key_work: &mut *self.key_work,
+            limits: self.limits,
+            cancelled: move || cancel() || inner(),
+        }
+    }
+}
 #[derive(Debug)]
 pub enum MemberRecordError {
     Key(SemanticKeyError),

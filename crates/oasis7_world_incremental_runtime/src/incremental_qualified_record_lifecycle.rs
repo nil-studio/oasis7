@@ -96,14 +96,7 @@ macro_rules! define_qualified_record_lifecycle_v1 {
                     key.0
                 };
                 let (child, row) = {
-                    let mut $g_write = MemberRecordWriteContext {
-                        sink: &mut *write.sink,
-                        memory: write.memory,
-                        io: &mut *write.io,
-                        key_work: &mut *write.key_work,
-                        limits: write.limits,
-                        cancelled: || cancel() || (write.cancelled)(),
-                    };
+                    let mut $g_write = write.with_cancel(&mut *cancel);
                     let $g_key = request.key;
                     let $g_source = request.source;
                     let $g_work = &mut *work;

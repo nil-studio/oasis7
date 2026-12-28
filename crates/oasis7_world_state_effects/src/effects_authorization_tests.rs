@@ -662,15 +662,4 @@ fn invalid_existing_terminal_contract_rejects_before_root_output() {
 #[path = "effects_authorization_large_tests.rs"]
 mod large_tests;
 
-fn assert_effects_authorization_err<T, E: std::fmt::Debug>(
-    result: std::result::Result<T, E>,
-    context: &str,
-) {
-    let Err(err) = result else {
-        panic!("expected effects authorization rejection ({context}), got Ok");
-    };
-    assert!(
-        !format!("{err:?}").is_empty(),
-        "{context}: empty error debug"
-    );
-}
+use crate::test_support::assert_rejected as assert_effects_authorization_err;

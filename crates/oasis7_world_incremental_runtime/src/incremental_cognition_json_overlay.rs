@@ -119,14 +119,7 @@ pub fn change_cognition_json_scalar_v1<
         let row = write_root(
             change.field,
             prepared.after().clone(),
-            &mut MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            },
+            &mut write.with_cancel(&mut *cancel),
         )?;
         if row.field_key != outer {
             return Err(ValueTreeError::Invalid("cognition JSON overlay output key").into());
@@ -379,14 +372,7 @@ pub fn change_cognition_json_subtrees_v1<
         let row = write_root(
             batch.field,
             body.root().clone(),
-            &mut MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            },
+            &mut write.with_cancel(&mut *cancel),
         )?;
         if row.field_key != outer {
             return Err(ValueTreeError::Invalid("cognition JSON subtree output key").into());

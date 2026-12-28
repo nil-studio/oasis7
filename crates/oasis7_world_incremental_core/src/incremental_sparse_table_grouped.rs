@@ -82,21 +82,7 @@ pub fn emit_genesis_group_v1<
         counters.remaining_records,
         schema.labels().records_limit,
     )?;
-    let record = write_field_group_v1(
-        descriptor,
-        group_key,
-        &mut PresenceRecordWriteContext {
-            sink: &mut *context.sink,
-            memory: context.memory,
-            io: &mut *context.io,
-            key_work: &mut *context.key_work,
-            limits: PresenceRecordLimitsV1 {
-                semantic_bytes: context.limits.semantic_bytes,
-                record_bytes: context.limits.record_bytes,
-            },
-            cancelled: &mut context.cancelled,
-        },
-    )?;
+    let record = write_field_group_v1(descriptor, group_key, &mut context.as_presence())?;
     crate::incremental_field_write::emit(record.field_key, record.value_root, context, sink)?;
     *counters.emitted_entries =
         counters

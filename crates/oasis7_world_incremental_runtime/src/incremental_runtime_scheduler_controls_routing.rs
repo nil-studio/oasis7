@@ -159,14 +159,7 @@ pub fn change_qualified_runtime_routing_column_v1<
             return Ok(None);
         }
         let row = {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             genesis::routing_cell(Some(change.column), change.after.payload(), &mut combined)?
         };
         if row.field_key != resolved.key.0 {
@@ -185,14 +178,7 @@ pub fn change_qualified_runtime_routing_column_v1<
             },
         )?;
         let row = {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             genesis::routing_root(child.clone(), &mut combined)?
         };
         if row.field_key != resolved.outer {

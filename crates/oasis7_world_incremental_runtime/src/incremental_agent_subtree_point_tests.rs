@@ -54,6 +54,20 @@ macro_rules! overlay {
         }
     };
 }
+macro_rules! seed_tx_env {
+    ($memory:expr => $pages:ident, $roots:ident, $proof:ident, $extra:ident, $values:ident, $state:ident, $parent:ident, $live:ident) => {
+        let ($pages, $roots) = fixture::seed(&$memory);
+        let $proof = fixture::qualify(&$roots, &$pages, &$memory).unwrap();
+        let $extra = RefCell::new(Pages::default());
+        let $values = Values {
+            base: &$pages,
+            extra: &$extra,
+        };
+        let $state = fixture::State::new(&$pages, &$memory);
+        let $parent = parent(&$roots);
+        let $live = $parent.fence().unwrap();
+    };
+}
 fn parent(roots: &RootSetV1) -> ExecutionParent {
     ExecutionParent {
         roots: roots.clone(),
@@ -83,16 +97,7 @@ fn request(agent: &str, field: AgentFieldV1, ordinal: u64) -> AgentSubtreeScalar
 fn ordinary_scalars_preserve_same_transaction_optional_members_and_original_groups() {
     let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
     let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-    let (pages, roots) = fixture::seed(&memory);
-    let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-    let extra = RefCell::new(Pages::default());
-    let values = Values {
-        base: &pages,
-        extra: &extra,
-    };
-    let state = fixture::State::new(&pages, &memory);
-    let parent = parent(&roots);
-    let live = parent.fence().unwrap();
+    seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
     let mut tx =
         ExecutionTransaction::begin(parent.clone(), [4; 32], &state, &memory, limits()).unwrap();
     let mut read_io = io();
@@ -279,16 +284,7 @@ fn public_getter_n_then_noop_n_plus_one_cancellation_poison_successful_prefix() 
     for write_channel in [false, true] {
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
         let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-        let (pages, roots) = fixture::seed(&memory);
-        let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-        let extra = RefCell::new(Pages::default());
-        let values = Values {
-            base: &pages,
-            extra: &extra,
-        };
-        let state = fixture::State::new(&pages, &memory);
-        let parent = parent(&roots);
-        let live = parent.fence().unwrap();
+        seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
         let mut tx =
             ExecutionTransaction::begin(parent, [5; 32], &state, &memory, limits()).unwrap();
         let mut read_io = io();
@@ -422,16 +418,7 @@ fn receiver_requires_option_flag_and_complete_original_group_delta() {
     for removed in [0usize, 1, 7] {
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
         let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-        let (pages, roots) = fixture::seed(&memory);
-        let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-        let extra = RefCell::new(Pages::default());
-        let values = Values {
-            base: &pages,
-            extra: &extra,
-        };
-        let state = fixture::State::new(&pages, &memory);
-        let parent = parent(&roots);
-        let live = parent.fence().unwrap();
+        seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
         let mut tx =
             ExecutionTransaction::begin(parent.clone(), [8; 32], &state, &memory, limits())
                 .unwrap();

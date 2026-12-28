@@ -42,16 +42,7 @@ fn agent_value_source_faults_reject_after_successful_prefix_and_poison_transacti
         let memory = MemoryBudget::new(96 << 20, 8 << 20).unwrap();
         let foreign = MemoryBudget::new(8 << 20, 4 << 20).unwrap();
         let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-        let (pages, roots) = fixture::seed(&memory);
-        let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-        let extra = RefCell::new(Pages::default());
-        let values = Values {
-            base: &pages,
-            extra: &extra,
-        };
-        let state = fixture::State::new(&pages, &memory);
-        let parent = parent(&roots);
-        let live = parent.fence().unwrap();
+        seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
         let mut tx =
             ExecutionTransaction::begin(parent, [4; 32], &state, &memory, limits()).unwrap();
         let mut reads = io();
@@ -166,16 +157,7 @@ fn agent_last_real_value_put_cancels_both_channels_and_aborts_successful_prefix(
     for read_channel in [false, true] {
         let memory = MemoryBudget::new(96 << 20, 8 << 20).unwrap();
         let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-        let (pages, roots) = fixture::seed(&memory);
-        let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-        let extra = RefCell::new(Pages::default());
-        let values = Values {
-            base: &pages,
-            extra: &extra,
-        };
-        let state = fixture::State::new(&pages, &memory);
-        let parent = parent(&roots);
-        let live = parent.fence().unwrap();
+        seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
         let mut tx =
             ExecutionTransaction::begin(parent, [4; 32], &state, &memory, limits()).unwrap();
         let mut reads = io();

@@ -4,16 +4,7 @@ use crate::incremental_event_fields::MailboxFrontierV1 as Frontier;
 fn provisional_mailbox_fifo_references_keep_absolute_frontiers_and_same_tx_replacements() {
     let memory = MemoryBudget::new(96 << 20, 8 << 20).unwrap();
     let _metadata = memory.reserve(8 << 20, MemoryClass::Ordinary).unwrap();
-    let (pages, roots) = fixture::seed(&memory);
-    let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-    let extra = RefCell::new(Pages::default());
-    let values = Values {
-        base: &pages,
-        extra: &extra,
-    };
-    let state = fixture::State::new(&pages, &memory);
-    let parent = parent(&roots);
-    let live = parent.fence().unwrap();
+    seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
     let mut tx =
         ExecutionTransaction::begin(parent.clone(), [18; 32], &state, &memory, limits()).unwrap();
     let mut sink = Sink(&extra);
@@ -224,16 +215,7 @@ fn mailbox_public_head_read_n_then_empty_pop_n_plus_one_cancels_and_poisons_pref
     for mode in 0..3 {
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
         let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-        let (pages, roots) = fixture::seed(&memory);
-        let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-        let extra = RefCell::new(Pages::default());
-        let values = Values {
-            base: &pages,
-            extra: &extra,
-        };
-        let state = fixture::State::new(&pages, &memory);
-        let parent = parent(&roots);
-        let live = parent.fence().unwrap();
+        seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
         let mut tx =
             ExecutionTransaction::begin(parent, [19; 32], &state, &memory, limits()).unwrap();
         let mut sink = Sink(&extra);
@@ -372,16 +354,7 @@ fn generic_valid_mailbox_holes_missing_members_outside_ordinals_and_wrong_profil
     for mode in 0..4 {
         let memory = MemoryBudget::new(96 << 20, 8 << 20).unwrap();
         let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-        let (pages, roots) = fixture::seed(&memory);
-        let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-        let extra = RefCell::new(Pages::default());
-        let values = Values {
-            base: &pages,
-            extra: &extra,
-        };
-        let state = fixture::State::new(&pages, &memory);
-        let parent = parent(&roots);
-        let live = parent.fence().unwrap();
+        seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
         let mut tx =
             ExecutionTransaction::begin(parent.clone(), [20; 32], &state, &memory, limits())
                 .unwrap();

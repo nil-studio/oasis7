@@ -585,18 +585,4 @@ fn state_workspace_phase_preserves_existing_and_retires_new_on_all_exits() {
     }
 }
 
-fn assert_effects_output_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}
+use crate::test_support::assert_err as assert_effects_output_err;

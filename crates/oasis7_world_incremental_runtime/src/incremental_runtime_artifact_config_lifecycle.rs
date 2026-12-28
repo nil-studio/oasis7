@@ -77,14 +77,7 @@ where
             )?
         };
         let after = if let Some(source) = change.after {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             Some(genesis::body(source, &mut combined, work)?)
         } else {
             None
@@ -96,14 +89,7 @@ where
         if !unchanged {
             for (field, key) in before.outer.into_iter().flatten() {
                 let id = if let Some(child) = &after {
-                    let mut combined = MemberRecordWriteContext {
-                        sink: &mut *write.sink,
-                        memory: write.memory,
-                        io: &mut *write.io,
-                        key_work: &mut *write.key_work,
-                        limits: write.limits,
-                        cancelled: || cancel() || (write.cancelled)(),
-                    };
+                    let mut combined = write.with_cancel(&mut *cancel);
                     let row = match change.key {
                         ArtifactConfigRecordKeyV1::Global => genesis::root_row(
                             field.descriptor(),

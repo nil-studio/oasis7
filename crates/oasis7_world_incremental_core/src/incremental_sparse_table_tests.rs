@@ -127,10 +127,7 @@ fn sparse_table_genesis_matches_direct_metadata_and_member_bytes() {
             "artifact-alpha",
             MemberPayloadRefV1::Text("owner-1"),
             &mut ctx,
-            SparseTableGenesisCountersV1 {
-                remaining_records: &mut records,
-                emitted_entries: &mut count,
-            },
+            SparseTableGenesisCountersV1::new(&mut records, &mut count),
             &mut sink,
         )
         .expect("generic entry emit");
@@ -159,21 +156,8 @@ fn sparse_table_genesis_matches_direct_metadata_and_member_bytes() {
             cancelled: || false,
         };
         let desc = schema.descriptor().expect("descriptor");
-        let metadata = write_field_metadata_v1(
-            desc,
-            &mut PresenceRecordWriteContext {
-                sink: &mut *ctx.sink,
-                memory: ctx.memory,
-                io: &mut *ctx.io,
-                key_work: &mut *ctx.key_work,
-                limits: PresenceRecordLimitsV1 {
-                    semantic_bytes: ctx.limits.semantic_bytes,
-                    record_bytes: ctx.limits.record_bytes,
-                },
-                cancelled: &mut ctx.cancelled,
-            },
-        )
-        .expect("direct metadata");
+        let metadata =
+            write_field_metadata_v1(desc, &mut ctx.as_presence()).expect("direct metadata");
         let mut sink = |write: ReservedValue<ExecutionWriteV1>| {
             direct_writes.push((
                 write.namespace,
@@ -394,10 +378,7 @@ fn sparse_table_wave3_required_value_and_grouped_genesis_match_direct_golden_byt
             "mod-inst-1",
             MemberPayloadRefV1::Text("loc-alpha"),
             &mut ctx,
-            SparseTableGenesisCountersV1 {
-                remaining_records: &mut records,
-                emitted_entries: &mut installed_count,
-            },
+            SparseTableGenesisCountersV1::new(&mut records, &mut installed_count),
             &mut sink,
         )
         .expect("installed_module_targets entry");
@@ -413,10 +394,7 @@ fn sparse_table_wave3_required_value_and_grouped_genesis_match_direct_golden_byt
             grouped_desc,
             "player-1",
             &mut ctx,
-            SparseTableGenesisCountersV1 {
-                remaining_records: &mut records,
-                emitted_entries: &mut groups,
-            },
+            SparseTableGenesisCountersV1::new(&mut records, &mut groups),
             &mut sink,
         )
         .expect("grouped group");
@@ -426,10 +404,7 @@ fn sparse_table_wave3_required_value_and_grouped_genesis_match_direct_golden_byt
             &("player-1", "pk-ed25519-1"),
             MemberPayloadRefV1::U64(99),
             &mut ctx,
-            SparseTableGenesisCountersV1 {
-                remaining_records: &mut records,
-                emitted_entries: &mut entries,
-            },
+            SparseTableGenesisCountersV1::new(&mut records, &mut entries),
             &mut sink,
         )
         .expect("grouped entry");
@@ -467,21 +442,8 @@ fn sparse_table_wave3_required_value_and_grouped_genesis_match_direct_golden_byt
 
         for (idx, field) in WorldU64FieldV1::ALL.into_iter().enumerate() {
             let desc = field.descriptor().expect("world_u64 descriptor");
-            let meta = write_field_metadata_v1(
-                desc,
-                &mut PresenceRecordWriteContext {
-                    sink: &mut *ctx.sink,
-                    memory: ctx.memory,
-                    io: &mut *ctx.io,
-                    key_work: &mut *ctx.key_work,
-                    limits: PresenceRecordLimitsV1 {
-                        semantic_bytes: ctx.limits.semantic_bytes,
-                        record_bytes: ctx.limits.record_bytes,
-                    },
-                    cancelled: &mut ctx.cancelled,
-                },
-            )
-            .expect("direct world_u64 metadata");
+            let meta = write_field_metadata_v1(desc, &mut ctx.as_presence())
+                .expect("direct world_u64 metadata");
             crate::incremental_field_write::emit(
                 meta.field_key,
                 meta.value_root,
@@ -509,21 +471,8 @@ fn sparse_table_wave3_required_value_and_grouped_genesis_match_direct_golden_byt
         let cursor_desc = DeliveryCursorTableV1
             .descriptor()
             .expect("cursor descriptor");
-        let cursor_meta = write_field_metadata_v1(
-            cursor_desc,
-            &mut PresenceRecordWriteContext {
-                sink: &mut *ctx.sink,
-                memory: ctx.memory,
-                io: &mut *ctx.io,
-                key_work: &mut *ctx.key_work,
-                limits: PresenceRecordLimitsV1 {
-                    semantic_bytes: ctx.limits.semantic_bytes,
-                    record_bytes: ctx.limits.record_bytes,
-                },
-                cancelled: &mut ctx.cancelled,
-            },
-        )
-        .expect("direct cursor metadata");
+        let cursor_meta = write_field_metadata_v1(cursor_desc, &mut ctx.as_presence())
+            .expect("direct cursor metadata");
         crate::incremental_field_write::emit(
             cursor_meta.field_key,
             cursor_meta.value_root,
@@ -550,21 +499,8 @@ fn sparse_table_wave3_required_value_and_grouped_genesis_match_direct_golden_byt
         let inst_desc = InstalledModuleTargetsTableV1
             .descriptor()
             .expect("installed_module_targets descriptor");
-        let inst_meta = write_field_metadata_v1(
-            inst_desc,
-            &mut PresenceRecordWriteContext {
-                sink: &mut *ctx.sink,
-                memory: ctx.memory,
-                io: &mut *ctx.io,
-                key_work: &mut *ctx.key_work,
-                limits: PresenceRecordLimitsV1 {
-                    semantic_bytes: ctx.limits.semantic_bytes,
-                    record_bytes: ctx.limits.record_bytes,
-                },
-                cancelled: &mut ctx.cancelled,
-            },
-        )
-        .expect("direct installed_module_targets meta");
+        let inst_meta = write_field_metadata_v1(inst_desc, &mut ctx.as_presence())
+            .expect("direct installed_module_targets meta");
         crate::incremental_field_write::emit(
             inst_meta.field_key,
             inst_meta.value_root,
@@ -591,21 +527,8 @@ fn sparse_table_wave3_required_value_and_grouped_genesis_match_direct_golden_byt
         let grouped_desc = TestGroupedNonceSchema
             .descriptor()
             .expect("grouped descriptor");
-        let grouped_meta = write_field_metadata_v1(
-            grouped_desc,
-            &mut PresenceRecordWriteContext {
-                sink: &mut *ctx.sink,
-                memory: ctx.memory,
-                io: &mut *ctx.io,
-                key_work: &mut *ctx.key_work,
-                limits: PresenceRecordLimitsV1 {
-                    semantic_bytes: ctx.limits.semantic_bytes,
-                    record_bytes: ctx.limits.record_bytes,
-                },
-                cancelled: &mut ctx.cancelled,
-            },
-        )
-        .expect("direct grouped meta");
+        let grouped_meta = write_field_metadata_v1(grouped_desc, &mut ctx.as_presence())
+            .expect("direct grouped meta");
         crate::incremental_field_write::emit(
             grouped_meta.field_key,
             grouped_meta.value_root,
@@ -613,22 +536,8 @@ fn sparse_table_wave3_required_value_and_grouped_genesis_match_direct_golden_byt
             &mut sink,
         )
         .expect("emit grouped meta");
-        let grouped_group = write_field_group_v1(
-            grouped_desc,
-            "player-1",
-            &mut PresenceRecordWriteContext {
-                sink: &mut *ctx.sink,
-                memory: ctx.memory,
-                io: &mut *ctx.io,
-                key_work: &mut *ctx.key_work,
-                limits: PresenceRecordLimitsV1 {
-                    semantic_bytes: ctx.limits.semantic_bytes,
-                    record_bytes: ctx.limits.record_bytes,
-                },
-                cancelled: &mut ctx.cancelled,
-            },
-        )
-        .expect("direct grouped group");
+        let grouped_group = write_field_group_v1(grouped_desc, "player-1", &mut ctx.as_presence())
+            .expect("direct grouped group");
         crate::incremental_field_write::emit(
             grouped_group.field_key,
             grouped_group.value_root,

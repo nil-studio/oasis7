@@ -191,18 +191,4 @@ fn effect_and_link_partial_errors_and_unwind_drop_children_before_refunding() {
     assert_eq!(memory.used(), 0);
 }
 
-fn assert_action_reader_effects_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}
+use crate::test_support::assert_err as assert_action_reader_effects_err;

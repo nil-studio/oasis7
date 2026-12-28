@@ -177,3 +177,6 @@ pub mod control_page_cbor;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod module_output_wire_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod test_support;

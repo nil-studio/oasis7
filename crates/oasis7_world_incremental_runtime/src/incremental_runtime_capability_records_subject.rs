@@ -290,14 +290,7 @@ pub fn change_qualified_runtime_capability_subject_v1<
                 point::entry(change.request.key.kind, column, &child, &mut records)?
             };
             let row = {
-                let mut combined = MemberRecordWriteContext {
-                    sink: &mut *write.sink,
-                    memory: write.memory,
-                    io: &mut *write.io,
-                    key_work: &mut *write.key_work,
-                    limits: write.limits,
-                    cancelled: || cancel() || (write.cancelled)(),
-                };
+                let mut combined = write.with_cancel(&mut *cancel);
                 write_cell(
                     change.request.key.kind,
                     Some(column),
@@ -325,14 +318,7 @@ pub fn change_qualified_runtime_capability_subject_v1<
             return Err(ValueTreeError::Cancelled.into());
         }
         let row = {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             genesis::write_root(change.request.key, child.clone(), &mut combined)?
         };
         if row.field_key != resolved.outer {

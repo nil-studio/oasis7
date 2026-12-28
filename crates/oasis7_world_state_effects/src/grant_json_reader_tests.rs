@@ -365,18 +365,4 @@ fn optional_grant_predicate_does_not_recover_a_strict_shape_failure() {
     assert_eq!(memory.used(), 0);
 }
 
-fn assert_grant_json_reader_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}
+use crate::test_support::assert_err as assert_grant_json_reader_err;
