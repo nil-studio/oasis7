@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 const ISSUER: &str = "https://access.example.test";
 
-fn operator() -> Principal {
+pub(in crate::account_service) fn operator() -> Principal {
     Principal {
         subject: "platform".into(),
         issuer: ISSUER.into(),
@@ -14,7 +14,7 @@ fn operator() -> Principal {
     }
 }
 
-fn local() -> Authority {
+pub(in crate::account_service) fn local() -> Authority {
     Authority {
         slot: Slot {
             source: Some("pool".into()),
@@ -64,7 +64,7 @@ fn command(version: u64) -> Command {
     }
 }
 
-fn pending(version: u64) -> Record {
+pub(in crate::account_service) fn pending(version: u64) -> Record {
     Record {
         intent: Intent {
             command: command(version),
@@ -79,7 +79,7 @@ fn pending(version: u64) -> Record {
     }
 }
 
-fn proof(record: &Record) -> Reservation<'_> {
+pub(in crate::account_service) fn proof(record: &Record) -> Reservation<'_> {
     let checked_at = record.intent.accepted_at;
     Reservation {
         record,
@@ -88,7 +88,7 @@ fn proof(record: &Record) -> Reservation<'_> {
     }
 }
 
-fn fresh(a: &Authority) -> Fresh<'_> {
+pub(in crate::account_service) fn fresh(a: &Authority) -> Fresh<'_> {
     Fresh {
         unused_slot: &a.slot,
         attested_revision: 1,
@@ -112,7 +112,12 @@ fn new_site() -> Site {
     .next
 }
 
-fn transition(site: &Site, a: &Authority, r: &Record, now: u64) -> Proposal {
+pub(in crate::account_service) fn transition(
+    site: &Site,
+    a: &Authority,
+    r: &Record,
+    now: u64,
+) -> Proposal {
     let Decision::Commit(next) = site
         .prepare(a, &operator(), &r.intent, &proof(r), now)
         .unwrap()
