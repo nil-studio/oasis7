@@ -1,0 +1,18 @@
+{
+  "target": "wasm32-unknown-unknown",
+  "profile": "release",
+  "canonicalizer": "strip-custom-sections-v1",
+  "source_template": "crates/oasis7_builtin_wasm_modules/_templates/sc32_inst_storm_insurance_pool_v1_template.rs",
+  "source_template_sha256": "35a6f6a544e5f211961d63f80643bd3c1ba12cf111353c1f0cda12863d92fa6e",
+  "production_release_membership": "excluded_test_fixture_only",
+  "governance_pilot_authority_preempted": false,
+  "artifacts": {
+    "sc32_inst_storm_insurance_pool_v1.bin": {
+      "module_id": "module.sc32.inst_storm_insurance_pool",
+      "namespace": "inst.storm_insurance_pool.v1",
+      "byte_length": 588780,
+      "sha256": "8385a7ef2a7796b2ecc63cd85e2d34e1f45d3e29de34f31944695230d11a9463",
+      "stripped_custom_sections": 3
+    }
+  }
+}
