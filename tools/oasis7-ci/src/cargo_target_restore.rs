@@ -13,13 +13,13 @@ use std::time::{Duration, Instant};
 
 use crate::cache_archive::cargo_target_cache::{
     CACHE_SCHEMA, DEFAULT_TARGET_CACHE_MAX_BYTES, DirMeta, RecordedFile, copy_cache_tree,
-    create_sibling_temp_dir, elapsed_json, is_hex16, is_hex64,
-    move_path_preserve, now_epoch_ns, path_to_posix, set_dir_mtime_ns,
-    set_mtime_ns, snapshot_inputs, validate_cache_location, validate_cache_path, walk_tree,
+    create_sibling_temp_dir, elapsed_json, is_hex16, is_hex64, move_path_preserve, now_epoch_ns,
+    path_to_posix, set_dir_mtime_ns, set_mtime_ns, snapshot_inputs, validate_cache_location,
+    validate_cache_path, walk_tree,
 };
 use crate::cargo_target_fs::batch_sha256_regular_files;
-use crate::sha256::sha256_hex;
 use crate::json_lite::{JsonValue, parse_json_strict};
+use crate::sha256::sha256_hex;
 
 fn parse_recorded_files(
     val: &JsonValue,
@@ -207,9 +207,7 @@ fn compute_input_refresh(
         let srcs = srcs_val
             .as_array()
             .ok_or_else(|| format!("invalid or changed Cargo input owner: {manifest}"))?;
-        if leaf != "Cargo.toml"
-            || !inputs.contains_key(manifest)
-            || !current.contains_key(manifest)
+        if leaf != "Cargo.toml" || !inputs.contains_key(manifest) || !current.contains_key(manifest)
         {
             return Err(format!("invalid or changed Cargo input owner: {manifest}"));
         }
@@ -293,8 +291,7 @@ fn compute_input_refresh(
                 || name
                     .strip_prefix(owner.as_str())
                     .is_some_and(|r| r.starts_with('/'));
-            if matches
-                && best_owner.is_none_or(|b| owner.split('/').count() > b.split('/').count())
+            if matches && best_owner.is_none_or(|b| owner.split('/').count() > b.split('/').count())
             {
                 best_owner = Some(owner);
             }
@@ -330,13 +327,23 @@ fn compute_input_refresh(
     }
     report.insert(
         "refreshed_input_scopes".to_string(),
-        JsonValue::Array(scopes.iter().take(50).cloned().map(JsonValue::Str).collect()),
+        JsonValue::Array(
+            scopes
+                .iter()
+                .take(50)
+                .cloned()
+                .map(JsonValue::Str)
+                .collect(),
+        ),
     );
     report.insert(
         "refreshed_input_scope_count".to_string(),
         JsonValue::Int(scopes.len() as i64),
     );
-    let gen_hits = generators.iter().filter(|g| current.contains_key(*g)).count();
+    let gen_hits = generators
+        .iter()
+        .filter(|g| current.contains_key(*g))
+        .count();
     report.insert(
         "refreshed_generator_inputs".to_string(),
         JsonValue::Int(gen_hits as i64),
@@ -385,12 +392,16 @@ fn stale_unhashed_library_fingerprints(
             continue;
         }
         if !fp_root.is_dir() {
-            return Err(format!("cache overlaps a non-directory Cargo path: {fp_rel}"));
+            return Err(format!(
+                "cache overlaps a non-directory Cargo path: {fp_rel}"
+            ));
         }
         let deps_rel = format!("{profile}/deps");
         let deps_root = validate_cache_path(target, &deps_rel)?;
         if deps_root.exists() && !deps_root.is_dir() {
-            return Err(format!("cache overlaps a non-directory Cargo path: {deps_rel}"));
+            return Err(format!(
+                "cache overlaps a non-directory Cargo path: {deps_rel}"
+            ));
         }
         let deps_names: Vec<String> = if deps_root.is_dir() {
             fs::read_dir(&deps_root)
@@ -579,8 +590,8 @@ where
     let cache = validate_cache_location(cache_in, &root, &target)?;
 
     let manifest_path = validate_cache_path(&cache, "manifest.json")?;
-    let manifest_raw =
-        fs::read_to_string(&manifest_path).map_err(|e| format!("cannot read cache manifest: {e}"))?;
+    let manifest_raw = fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("cannot read cache manifest: {e}"))?;
     if let Some(v) = verified
         && sha256_hex(manifest_raw.as_bytes()) != v.manifest_sha256
     {
@@ -690,7 +701,9 @@ where
             .get(&format!("target/{name}"))
             .ok_or("cache payload missing file")?;
         if info.bytes != meta.bytes || info.mode != meta.mode {
-            return Err(format!("cache payload checksum, size or mode mismatch: {name}"));
+            return Err(format!(
+                "cache payload checksum, size or mode mismatch: {name}"
+            ));
         }
         to_hash.push((name, src_p, meta.sha256.as_str()));
         inodes_src.insert(name.clone(), (info.dev, info.ino));
@@ -698,7 +711,9 @@ where
             if checked_parents.insert(parent.clone()) {
                 let pd = validate_cache_path(&target, &parent)?;
                 if pd.exists() && !pd.is_dir() {
-                    return Err(format!("cache overlaps a non-directory Cargo path: {parent}"));
+                    return Err(format!(
+                        "cache overlaps a non-directory Cargo path: {parent}"
+                    ));
                 }
             }
         }
@@ -733,7 +748,9 @@ where
         let hashed = batch_sha256_regular_files(&hash_paths)?;
         for ((name, _, expected_sha), (actual_sha, _)) in to_hash.iter().zip(hashed.iter()) {
             if actual_sha != *expected_sha {
-                return Err(format!("cache payload checksum, size or mode mismatch: {name}"));
+                return Err(format!(
+                    "cache payload checksum, size or mode mismatch: {name}"
+                ));
             }
         }
     }
@@ -752,7 +769,9 @@ where
             if checked_parents.insert(parent.clone()) {
                 let pd = validate_cache_path(&target, &parent)?;
                 if pd.exists() && !pd.is_dir() {
-                    return Err(format!("cache overlaps a non-directory Cargo path: {parent}"));
+                    return Err(format!(
+                        "cache overlaps a non-directory Cargo path: {parent}"
+                    ));
                 }
             }
         }
@@ -1041,8 +1060,6 @@ where
 
     Ok(())
 }
-
-/// Unescape a single Makefile/Cargo dep-info token list (after `: `).
 
 #[path = "cargo_target_restore_dep_info.rs"]
 mod dep_info;

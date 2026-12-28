@@ -629,7 +629,7 @@
         "variant": "required-full",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 3500000
+        "elapsed_ms": 3600000
       },
       {
         "package": "oasis7_runtime",
@@ -647,7 +647,7 @@
         "variant": "required-full",
         "mode": "exact",
         "selector": "tests::agent_delegation::batch_stack::known_product_stack_limits_match_real_standard_validators",
-        "elapsed_ms": 480000
+        "elapsed_ms": 376000
       },
       {
         "package": "oasis7_runtime",
@@ -674,7 +674,7 @@
         "variant": "required-full",
         "mode": "exact",
         "selector": "tests::economy_bootstrap::install_m4_economy_bootstrap_modules_injects_layered_profiles",
-        "elapsed_ms": 720000
+        "elapsed_ms": 520000
       },
       {
         "package": "oasis7_runtime",

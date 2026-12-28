@@ -553,19 +553,28 @@ class WorkflowCorePart9(unittest.TestCase):
         commands = ['run_oasis7_full_tier_tests', 'run_workspace_support_full_feature_tests',
                     'run_oasis7_llm_baseline_fixture_smoke', 'run_oasis7_production_mock_guard',
                     'run_oasis7_test_tier_with_viewer']
-        def invoke(shard, job='full-regression', fail=''):
+        def invoke(shard, job='full-regression', fail='', split=None):
             stubs = '\n'.join(name+'() { echo '+name+'; return '+('73' if name == fail else '0')+'; }'
                               for name in commands)
+            env = dict(os.environ, GITHUB_JOB=job, tier='full-extended', OASIS7_FULL_SHARD=shard)
+            if split is None:
+                env.pop('OASIS7_FULL_CORE_SPLIT', None)
+            else:
+                env['OASIS7_FULL_CORE_SPLIT'] = split
             return subprocess.run(['bash', '-euc', stubs+'\n'+dispatch+'\nrun_full_extended_tier_tests'],
-                                  env=dict(os.environ, GITHUB_JOB=job, tier='full-extended', OASIS7_FULL_SHARD=shard),
+                                  env=env,
                                   capture_output=True, text=True)
         for shard, expected in [('core', commands[:1]), ('core-runtime', commands[:1]), ('support', commands[1:2]), ('wasmtime', commands[2:])]:
             result = invoke(shard)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), expected)
             self.assertEqual(invoke(shard, fail=expected[0]).returncode, 73)
+            cand_res = invoke(shard, 'candidate-full-regression', split='1')
+            self.assertEqual(cand_res.returncode, 0, cand_res.stderr)
+            self.assertEqual(cand_res.stdout.splitlines(), expected)
         self.assertEqual(invoke('core', 'candidate-full-regression').stdout.splitlines(), commands)
         self.assertNotEqual(invoke('missing').returncode, 0)
+        self.assertNotEqual(invoke('missing', 'candidate-full-regression', split='1').returncode, 0)
 
     def test_full_metrics_keep_failure_and_suite_time(self):
         # Other Full callers also execute the checked-in driver directly.
