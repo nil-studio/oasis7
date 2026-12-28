@@ -53,6 +53,9 @@ pub(super) fn provider_observation_from_runtime_observation_with_goal(
         .iter()
         .any(|entry| entry.action_ref == "speak_to_nearby");
 
+    let nearest_reachable_index = sorted_visible_locations
+        .iter()
+        .position(|location| location.distance_cm > 0);
     let mut nearby_entities = sorted_visible_locations
         .iter()
         .enumerate()
@@ -66,7 +69,7 @@ pub(super) fn provider_observation_from_runtime_observation_with_goal(
                 ProviderExecutionMode::PlayerParity => {
                     if location.distance_cm == 0 {
                         "current visible location".to_string()
-                    } else if index == 1 {
+                    } else if Some(index) == nearest_reachable_index {
                         "nearest visible reachable location".to_string()
                     } else {
                         "visible reachable location".to_string()
@@ -234,4 +237,76 @@ fn current_location_ref(observation: &Observation) -> Option<String> {
                 .min_by_key(|location| location.distance_cm)
         })
         .map(|location| location.location_id.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oasis7_simulator::{GeoPos, ObservedLocation, ResourceStock};
+
+    fn sample_observation(locations: Vec<(&str, i64)>) -> Observation {
+        Observation {
+            time: 1,
+            agent_id: "agent-1".to_string(),
+            pos: GeoPos::new(0, 0, 0),
+            self_resources: ResourceStock::default(),
+            visibility_range_cm: 1_000,
+            visible_agents: Vec::new(),
+            visible_locations: locations
+                .into_iter()
+                .map(|(id, distance_cm)| ObservedLocation {
+                    location_id: id.to_string(),
+                    name: id.to_string(),
+                    pos: GeoPos::new(distance_cm, 0, 0),
+                    profile: Default::default(),
+                    distance_cm,
+                })
+                .collect(),
+            module_lifecycle: Default::default(),
+            module_market: Default::default(),
+            power_market: Default::default(),
+            social_state: Default::default(),
+        }
+    }
+
+    #[test]
+    fn player_parity_nearest_reachable_hint_handles_zero_or_multiple_colocated_sites() {
+        let no_colocated = provider_observation_from_runtime_observation(
+            ProviderExecutionMode::PlayerParity,
+            &sample_observation(vec![("loc-near", 100), ("loc-far", 250)]),
+            None,
+            &[],
+            &[],
+        );
+        assert_eq!(no_colocated.nearby_entities[0].entity_ref, "loc-near");
+        assert_eq!(
+            no_colocated.nearby_entities[0].relative_hint,
+            "nearest visible reachable location"
+        );
+        assert_eq!(
+            no_colocated.nearby_entities[1].relative_hint,
+            "visible reachable location"
+        );
+
+        let two_colocated = provider_observation_from_runtime_observation(
+            ProviderExecutionMode::PlayerParity,
+            &sample_observation(vec![("loc-here-a", 0), ("loc-here-b", 0), ("loc-next", 80)]),
+            None,
+            &[],
+            &[],
+        );
+        assert_eq!(
+            two_colocated.nearby_entities[0].relative_hint,
+            "current visible location"
+        );
+        assert_eq!(
+            two_colocated.nearby_entities[1].relative_hint,
+            "current visible location"
+        );
+        assert_eq!(two_colocated.nearby_entities[2].entity_ref, "loc-next");
+        assert_eq!(
+            two_colocated.nearby_entities[2].relative_hint,
+            "nearest visible reachable location"
+        );
+    }
 }
