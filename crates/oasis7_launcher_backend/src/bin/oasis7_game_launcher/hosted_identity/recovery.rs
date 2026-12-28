@@ -285,7 +285,7 @@ impl IdentityService {
             .filter(|v| v.len() == 43)
             .ok_or_else(|| reject("invalid_request"))?;
         let secret = self.config.session_key;
-        let request_digest = digest(&secret, "recovery-create", &p.to_string());
+        let request_digest = digest(&secret, "recovery-create", &recovery_receipt_payload(p));
         if let Some(value) = self.committed_identity_receipt(id, owner, &request_digest)? {
             return Ok(value);
         }
@@ -405,7 +405,7 @@ impl IdentityService {
         let request_digest = digest(
             &self.config.session_key,
             "recovery-decision",
-            &p.to_string(),
+            &format!("{id}:{decision}:{}", recovery_receipt_payload(p)),
         );
         if let Some(value) =
             self.committed_identity_receipt(operation_id, owner, &request_digest)?
@@ -657,6 +657,13 @@ fn check_ready(r: &RecoveryRequest, clock_healthy: bool, now: u64) -> Result<(),
     }
     Ok(())
 }
+fn recovery_receipt_payload(p: &Value) -> String {
+    let mut clean = p.clone();
+    if let Some(obj) = clean.as_object_mut() {
+        obj.remove("context_id");
+    }
+    clean.to_string()
+}
 fn projection(r: &Versioned<RecoveryRequest>) -> Value {
     json!({"api_version":2,"ok":true,"recovery_id":r.value.recovery_id,"state":r.value.state,"candidate_digest":r.value.candidate_digest,"not_before":r.value.not_before,"expires_at":r.value.expires_at,"version":r.row_version,"notification_accepted":r.value.notification_accepted_at.is_some()})
 }
@@ -848,6 +855,139 @@ mod tests {
                 .transaction(|tx| tx.all::<CredentialRecord>("credential", Some(&a.account_id)))
                 .unwrap()
                 .is_empty()
+        );
+    }
+    #[test]
+    fn terminal_recovery_receipts_match_retries_after_recovery_cookie_cleared() {
+        let config = super::super::config::IdentityConfig {
+            namespace: IdentityNamespace {
+                identity_service_id: "recovery-receipt-test".into(),
+                environment_id: "isolated".into(),
+            },
+            rp: RpConfig {
+                rp_id: "example.test".into(),
+                allowed_origins: vec!["https://example.test".into()],
+                version: 1,
+                identity_instance_epoch: 1,
+            },
+            sqlite_path: std::env::temp_dir().join(format!(
+                "oasis7-recovery-receipt-{}.sqlite",
+                uuid::Uuid::new_v4()
+            )),
+            registration_enabled: false,
+            machine_registration_enabled: false,
+            session_key: [9; 32],
+            world_scope: "world:test".into(),
+            runtime_live_bind: "127.0.0.1:5023".into(),
+            tablestore: None,
+            trusted_proxy_loopback: false,
+        };
+        let mut service = IdentityService::new(config).unwrap();
+        let a = account();
+        let cancel_op = "C".repeat(43);
+        let candidate = CredentialRecord {
+            credential_record_id: "candidate".into(),
+            account_id: a.account_id.clone(),
+            state: "recovery_candidate".into(),
+            version: 1,
+            label: "Candidate".into(),
+            created_at: DAY,
+            last_used_at: None,
+            public_material: email().public_material,
+            registered_via: "recovery_context:context".into(),
+        };
+        let context = RecoveryContext {
+            id: "context".into(),
+            owner: "owner".into(),
+            account_id: a.account_id.clone(),
+            email_id: "email-1".into(),
+            email_version: 4,
+            policy_version: a.policy_version,
+            security_epoch: a.security_epoch,
+            email_verified_at: DAY,
+            expires_at: 8 * DAY,
+            candidate_id: Some("candidate".into()),
+            candidate_digest: Some("fixed".into()),
+            recovery_id: Some("request".into()),
+            operation_id: None,
+            cancel_operation_id: Some(cancel_op.clone()),
+        };
+        let r = request();
+        service
+            .store
+            .transaction(|tx| {
+                tx.create(
+                    "account:legacy-account",
+                    "account",
+                    Some(&a.account_id),
+                    None,
+                    &a,
+                )?;
+                tx.create(
+                    &credential_key("candidate"),
+                    "credential",
+                    Some(&a.account_id),
+                    None,
+                    &candidate,
+                )?;
+                tx.create(
+                    "recovery_context:context",
+                    "recovery_context",
+                    Some(&a.account_id),
+                    Some(context.expires_at),
+                    &context,
+                )?;
+                tx.create(
+                    "recovery:request",
+                    "recovery",
+                    Some(&a.account_id),
+                    Some(r.expires_at),
+                    &r,
+                )
+            })
+            .unwrap();
+        let first = service
+            .recovery_decision(
+                "request",
+                "cancel",
+                None,
+                "owner",
+                &json!({"context_id": "context", "expected_version": 1, "operation_id": cancel_op}),
+                2 * DAY,
+            )
+            .unwrap();
+        assert_eq!(first["state"], "cancelled");
+
+        // Retry after Set-Cookie expired __Host-oasis7_recovery (no context_id injected): must replay receipt, not idempotency_conflict.
+        let retry_without_cookie = service
+            .recovery_decision(
+                "request",
+                "cancel",
+                None,
+                "owner",
+                &json!({"expected_version": 1, "operation_id": cancel_op}),
+                2 * DAY + 1,
+            )
+            .unwrap();
+        assert_eq!(retry_without_cookie["state"], "cancelled");
+
+        // Mutated business fields still reject as idempotency_conflict.
+        let conflict = service.recovery_decision(
+            "request",
+            "cancel",
+            None,
+            "owner",
+            &json!({"expected_version": 2, "operation_id": cancel_op}),
+            2 * DAY + 2,
+        );
+        assert!(
+            matches!(conflict, Err(StoreError::Rejected(code)) if code == "idempotency_conflict")
+        );
+        assert_eq!(
+            recovery_receipt_payload(
+                &json!({"context_id": "ctx", "ceremony_id": "abc", "otp_code": "123456"})
+            ),
+            recovery_receipt_payload(&json!({"ceremony_id": "abc", "otp_code": "123456"})),
         );
     }
 }
