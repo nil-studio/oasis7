@@ -6,14 +6,31 @@ This does not infer Rust usage, non-Linux edges or action timings.
 """
 from collections import deque
 from graphlib import CycleError, TopologicalSorter
-import json
-from pathlib import Path
 
 
 # Stop at the first concrete client. Its internal dependency on the gateway
 # and the launcher's composition edges belong to the outer application.
 SDK = {"client_gateway", "game_client"}
 HOSTS = {"chain_runtime", "runtime_host", "world_service"}
+# Only current routes to the first SDK are reviewed. Empty entries
+# identify the issue responsible for a layer that has already cut over.
+REVIEWED = {
+    "#11319": {
+        "agent_harness": {"game_client"},
+        "chain_node_ops": set(),
+        "provider_decision": set(),
+    },
+    "#11320": {"world_service": set()},
+    "#11321": {
+        "runtime_host": {"agent_harness"},
+        "runtime_world_host": set(),
+    },
+    "#11322": {
+        "chain_runtime": {"client_gateway"},
+        "chain_host_services": set(),
+        "chain_live_services": set(),
+    },
+}
 ISOLATED = (
     ({"provider_decision"}, {"agent_harness", "runtime", "runtime_kernel", "world_service", "world_state"}, "#11319"),
     ({"runtime_world_host"}, {"agent_harness", "model_provider", "provider_decision"}, "#11321"),
@@ -83,12 +100,10 @@ def dependencies(nodes):
 
 def check(nodes):
     edges = dependencies(nodes)
-    # The file records only existing edges on routes to the first SDK.
     # Retire entries as the owning issues cut over. A smaller graph passes
     # without requiring a replacement edge or a fixed number of paths.
-    groups = json.loads(Path(__file__).with_suffix(".json").read_text())
-    owners = {source: issue for issue, group in groups.items() for source in group}
-    reviewed = {(source, dep) for group in groups.values()
+    owners = {source: issue for issue, group in REVIEWED.items() for source in group}
+    reviewed = {(source, dep) for group in REVIEWED.values()
                 for source, deps in group.items() for dep in deps}
     for roots, targets, owner in ISOLATED:
         missing = (roots | targets) - edges.keys()
