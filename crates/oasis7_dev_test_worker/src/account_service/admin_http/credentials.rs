@@ -91,6 +91,11 @@ impl Credentials {
         }
     }
 
+    pub(in crate::account_service) fn into_record(self) -> Option<(String, String)> {
+        self.sealed
+            .map(|(id, _, wrapped)| (CredentialSource::sealed_record_key(&id), wrapped))
+    }
+
     pub(in crate::account_service) fn commit(
         self,
         raw: &JsValue,

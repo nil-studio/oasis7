@@ -56,7 +56,7 @@ impl Legacy {
             return Err(UNKNOWN);
         }
         if let Some(dir) = &state.dynamic {
-            let first = &dir.migration_receipt;
+            let first = dir.migration_receipt.as_ref().ok_or(UNKNOWN)?;
             // Migration is permanently retained, even after it rolls out of
             // the bounded audit window. A new binding never uses this action.
             if first.request_digest != AdminCommand::Migrate.request_digest()?
@@ -99,7 +99,8 @@ impl Legacy {
         self.state
             .dynamic
             .as_ref()
-            .map(|d| d.migration_receipt.public())
+            .and_then(|d| d.migration_receipt.as_ref())
+            .map(|r| r.public())
     }
 
     pub(in crate::account_service) fn directory(&self) -> &DirectorySnapshot {

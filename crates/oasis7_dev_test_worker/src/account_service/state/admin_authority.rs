@@ -80,7 +80,9 @@ impl State {
             Some(dir) => (
                 "dynamic",
                 dir.platform_generation,
-                Some(dir.migration_receipt.public()),
+                dir.migration_receipt
+                    .as_ref()
+                    .map(StoredAuditReceipt::public),
                 dir.audit.iter().map(StoredAuditReceipt::public).collect(),
             ),
             None => ("static", c.generation, None, Vec::new()),
@@ -283,7 +285,8 @@ impl State {
                 next.generation = to_generation;
                 next.dynamic = Some(DynamicDirectory {
                     platform_generation: from_generation,
-                    migration_receipt: receipt.clone(),
+                    migration_receipt: Some(receipt.clone()),
+                    initialization_receipt: None,
                     next_audit_seq: 2,
                     accounts,
                     grants: c.grants.clone(),
@@ -294,7 +297,7 @@ impl State {
                 return Ok(AdminMutationOutcome::Committed(public));
             }
             _ => {
-                if next.version != 2 || next.dynamic.is_none() {
+                if !matches!(next.version, 2 | 3) || next.dynamic.is_none() {
                     return Err("migration_required");
                 }
                 if next.service_id != c.service_id || next.platform_generation() != c.generation {

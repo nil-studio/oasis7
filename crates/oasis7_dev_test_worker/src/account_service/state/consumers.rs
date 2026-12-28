@@ -207,27 +207,41 @@ impl History {
 impl Book {
     /// Only for the empty account component of the first binding transaction.
     /// Existing sites require a separate, verified migration and cannot use this.
-    pub(in crate::account_service) fn initialize(p: &Proposal, state: State) -> Result<Self> {
+    pub(in crate::account_service) fn initialize(p: &Proposal, policy: &str) -> Result<Self> {
         let Effect::Initialize(init) = &p.effect else {
             return Err(UNKNOWN);
         };
-        let dir = state.dynamic.as_ref().ok_or(UNKNOWN)?;
+        let config = Config::site_policy(policy)?;
+        let intent = &p.next.first().intent;
         if p.baseline.is_some()
             || confirmed(&p.next)?.0 != 1
-            || init.initialization_receipt.record != *p.next.latest()
-            || dir.platform_generation != init.platform_generation
-            || state.generation() != init.directory.policy_generation()
-            || dir.next_audit_seq != init.next_audit_seq
-            || !dir.accounts.is_empty()
-            || !dir.grants.is_empty()
-            || !state.grants.is_empty()
-            || !state.sessions.is_empty()
-            || !state.retired.is_empty()
-            || !state.usage.is_empty()
-            || !state.initialized.is_empty()
+            || init.initialization_receipt.record != *p.next.first()
+            || config.generation != init.platform_generation
+            || config.environment.as_ref() != Some(&intent.command.environment)
+            || config.origin != intent.slot.origin
+            || config.service_id != intent.service_id
+            || config.expires_at_unix <= confirmed(&p.next)?.1
         {
             return Err(UNKNOWN);
         }
+        let state = State {
+            version: 3,
+            generation: init.directory.policy_generation(),
+            service_id: config.service_id,
+            max_calls: config.max_calls,
+            expires: config.expires_at_unix,
+            policy_digest: blake3::hash(policy.as_bytes()).to_hex().to_string(),
+            dynamic: Some(super::DynamicDirectory {
+                platform_generation: init.platform_generation,
+                migration_receipt: None,
+                initialization_receipt: Some(init.initialization_receipt.clone()),
+                next_audit_seq: init.next_audit_seq,
+                accounts: BTreeMap::new(),
+                grants: Vec::new(),
+                audit: Vec::new(),
+            }),
+            ..State::default()
+        };
         let book = Self {
             site_head: site_head(&p.next)?,
             history: History {
@@ -248,6 +262,11 @@ impl Book {
         let dir = s.dynamic.as_ref().ok_or(UNKNOWN)?;
         let intent = &site.latest().intent;
         if site_head(site)? != self.site_head
+            || s.version != 3
+            || dir
+                .initialization_receipt
+                .as_ref()
+                .is_none_or(|r| &r.record != site.first())
             || s.service_id != intent.service_id
             || s.retired.contains(&s.service_id)
             || s.max_calls > max
@@ -307,7 +326,7 @@ impl Book {
             site_head: site_head(site)?,
             history: oasis7_agent_api::game::parse_bounded_json(history, MAX_HISTORY)
                 .map_err(|_| UNKNOWN)?,
-            state: State::load(accounts)?,
+            state: State::decode(accounts, true)?,
         };
         let actual = book.snapshot(site)?;
         if actual.head != *trusted || history != actual.history || accounts != actual.accounts {
@@ -385,7 +404,7 @@ impl Book {
     }
 
     fn policy(&self, site: &Site, raw: &str) -> Result<Config> {
-        let config = Config::parse(raw)?;
+        let config = Config::site_policy(raw)?;
         let intent = &site.latest().intent;
         if config.service_id != self.state.service_id
             || config.environment.as_ref() != Some(&intent.command.environment)
@@ -411,7 +430,8 @@ impl Book {
     ) -> Result<Self> {
         let version = self.active(site, now)?;
         let config = self.policy(site, deployment.policy)?;
-        if self.history.current(version).is_some()
+        if config.credentials.is_empty()
+            || self.history.current(version).is_some()
             || config.credentials.len() != deployment.versions.len()
             || now >= config.expires_at_unix
         {
@@ -471,7 +491,7 @@ impl Book {
         if matches!(req.command, AdminCommand::UpsertGrant { enabled: true, .. })
             && self.history.current(version).is_none()
         {
-            return Err(DENIED);
+            return Err("grant_unavailable");
         }
         let mut next = self.clone();
         let result = next.state.apply_admin(
@@ -487,21 +507,24 @@ impl Book {
         Ok(result)
     }
 
-    /// Run again at commit after any asynchronous credential preparation.
-    /// Authenticate the actual presented bearer, with no caller-ID shortcut.
-    pub(in crate::account_service) fn dispatch(
-        &mut self,
+    pub(in crate::account_service) fn view(
+        &self,
+        site: &Site,
+        policy: &str,
+        now: u64,
+    ) -> Result<(&State, u64)> {
+        let version = self.active(site, now)?;
+        self.current_policy(site, policy)?;
+        Ok((&self.state, version))
+    }
+
+    pub(in crate::account_service) fn authorize(
+        &self,
         site: &Site,
         deployment: &Deployment<'_>,
-        call: Call<'_>,
-        material: impl Fn(&CredentialSource, u64, &str) -> bool,
-    ) -> Result<Value> {
-        let Call {
-            token,
-            request: req,
-            now,
-            nonce,
-        } = call;
+        token: &str,
+        now: u64,
+    ) -> Result<(Config, String)> {
         let version = self.active(site, now)?;
         let batch = self.history.current(version).ok_or(DENIED)?;
         let config = self.current_policy(site, deployment.policy)?;
@@ -529,10 +552,30 @@ impl Book {
         }) {
             return Err(DENIED);
         }
+        let caller = caller.to_owned();
+        Ok((config, caller))
+    }
+
+    /// Run again at commit after any asynchronous credential preparation.
+    /// Authenticate the actual presented bearer, with no caller-ID shortcut.
+    pub(in crate::account_service) fn dispatch(
+        &mut self,
+        site: &Site,
+        deployment: &Deployment<'_>,
+        call: Call<'_>,
+        material: impl Fn(&CredentialSource, u64, &str) -> bool,
+    ) -> Result<Value> {
+        let Call {
+            token,
+            request: req,
+            now,
+            nonce,
+        } = call;
+        let (config, caller) = self.authorize(site, deployment, token, now)?;
         let mut next = self.clone();
         let result = next
             .state
-            .dispatch_with_credential(&config, caller, req, now, nonce, material)?;
+            .dispatch_with_credential(&config, &caller, req, now, nonce, material)?;
         next.snapshot(site)?;
         *self = next;
         Ok(result)

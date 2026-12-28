@@ -8,6 +8,7 @@ use crate::{
     account_service::{
         admin::environments::write::target::Target,
         config::{Config, https_origin},
+        managed::{self, Managed},
         state::State,
     },
     store,
@@ -88,15 +89,24 @@ struct Site<'a> {
 impl Site<'_> {
     /// Re-read local authority after async work. Do not reserve a second nonce
     /// for the same command. The ledger CAS is checked again inside the transaction.
-    fn recheck(&self, baseline: &str) -> Outcome<()> {
+    fn recheck(&self, ledger: &Ledger) -> Outcome<()> {
         self.fence.guard(self.raw, self.env, None)?;
         if !self.reader.allows(&self.request, now())
             || required(self.env, "ACCOUNT_DIRECTORY_READER")? != self.settings
             || required(self.env, "ACCOUNT_SERVICE_POLICY")? != self.policy
             || required(self.env, "ACCOUNT_SERVICE_ENVIRONMENT")? != self.reader.environment
-            || initialized_ledger(self.raw)? != baseline
         {
             return Err(UNAVAILABLE);
+        }
+        match &ledger.managed {
+            Some(m) => {
+                m.recheck(self.raw, self.env)?;
+                if m.view()?.1 != self.request.scope.lifecycle_version {
+                    return Err(UNAVAILABLE);
+                }
+            }
+            None if initialized_ledger(self.raw)? != ledger.baseline => return Err(UNAVAILABLE),
+            None => {}
         }
         Ok(())
     }
@@ -105,6 +115,7 @@ impl Site<'_> {
 // The legacy site can bootstrap its own store. A private caller must never
 // repair an incomplete ledger by causing commitRecord to recreate the marker.
 fn initialized_ledger(raw: &JsValue) -> Outcome<String> {
+    managed::legacy_guard(raw)?;
     if store::load(raw, "__policy_initialized").map_err(|_| UNAVAILABLE)? != "1" {
         return Err(UNAVAILABLE);
     }
@@ -118,10 +129,29 @@ fn initialized_ledger(raw: &JsValue) -> Outcome<String> {
 struct Ledger {
     state: State,
     baseline: String,
+    managed: Option<Managed>,
 }
 
 impl Ledger {
-    fn load(site: &Site<'_>) -> Outcome<(Self, DirectorySnapshot)> {
+    fn load(site: &Site<'_>, managed: Option<Managed>) -> Outcome<(Self, DirectorySnapshot)> {
+        if let Some(m) = managed {
+            let (state, version) = m.view()?;
+            if version != site.request.scope.lifecycle_version {
+                return Err(UNAVAILABLE);
+            }
+            let directory = state.directory_snapshot(&site.config);
+            if !directory.belongs_to(&site.reader.environment) || !directory.valid_projection() {
+                return Err(UNAVAILABLE);
+            }
+            return Ok((
+                Self {
+                    state: state.clone(),
+                    baseline: String::new(),
+                    managed: Some(m),
+                },
+                directory,
+            ));
+        }
         // A missing ledger or an unapplied policy is not a bootstrap request.
         let baseline = initialized_ledger(site.raw)?;
         let mut state = State::load(&baseline)?;
@@ -138,7 +168,14 @@ impl Ledger {
         if !directory.belongs_to(&site.reader.environment) || !directory.valid_projection() {
             return Err(UNAVAILABLE);
         }
-        Ok((Self { state, baseline }, directory))
+        Ok((
+            Self {
+                state,
+                baseline,
+                managed: None,
+            },
+            directory,
+        ))
     }
 }
 
@@ -149,9 +186,12 @@ pub(super) async fn handle(
     operation: bool,
 ) -> Outcome<String> {
     let settings = required(env, "ACCOUNT_DIRECTORY_READER")?;
-    let reader: Reader = parse_bounded_json(settings.as_bytes(), 8192).map_err(|_| INVALID)?;
+    let mut reader: Reader = parse_bounded_json(settings.as_bytes(), 8192).map_err(|_| INVALID)?;
     let fence = Fence::new(TARGET, reader.revision, &[&settings])?;
     fence.guard(raw, env, None)?;
+    // The directory transport has its own pinned key and issuer. The slot
+    // key belongs to the independent platform control service and cannot
+    // authorize directory requests or substitute for ACCOUNT_DIRECTORY_KEY.
     let material = service_key(env, "ACCOUNT_DIRECTORY_KEY", &reader.service_key_sha256).await?;
     let limit = if operation { 65657 } else { 4096 };
     let wire = crate::platform::bounded(req.inner(), limit, js_sys::Date::now() + 5000.0)
@@ -173,11 +213,23 @@ pub(super) async fn handle(
         let read: Read = parse_bounded_json(payload.as_bytes(), 4096).map_err(|_| UNAVAILABLE)?;
         (read, None)
     };
+    let policy = required(env, "ACCOUNT_SERVICE_POLICY")?;
+    let managed = managed::configured(env)?
+        .map(|data| Managed::load(raw, env, data, &policy))
+        .transpose()?;
+    if let Some(m) = &managed {
+        let version = m.view()?.1;
+        // The static ceiling can require a newer version, never reactivate
+        // an old request. Signed scopes must match the durable version exactly.
+        if reader.lifecycle_version == 0 || version < reader.lifecycle_version {
+            return Err(UNAVAILABLE);
+        }
+        reader.lifecycle_version = version;
+    }
     if !reader.allows(&request, now()) {
         return Err(UNAVAILABLE);
     }
-    let policy = required(env, "ACCOUNT_SERVICE_POLICY")?;
-    let config = Config::parse(&policy)?;
+    let config = managed::policy(&policy, managed.is_some())?;
     let environment = required(env, "ACCOUNT_SERVICE_ENVIRONMENT")?;
     if State::resolve_environment(&config, Some(&environment))? != Some(reader.environment.as_str())
         || config.service_id != reader.service_id
@@ -195,7 +247,7 @@ pub(super) async fn handle(
         config,
         request,
     };
-    let (mut ledger, directory) = Ledger::load(&site)?;
+    let (mut ledger, directory) = Ledger::load(&site, managed)?;
     site.fence.guard(raw, env, Some(&site.request.scope))?;
     let (domain, result) = match command {
         Some(operation) => (OP_REPLY, operation.run(&site, &mut ledger).await?),
@@ -214,6 +266,6 @@ pub(super) async fn handle(
     let wire = sign(&material, domain, &result)
         .await
         .map_err(|_| UNAVAILABLE)?;
-    site.recheck(&ledger.baseline)?;
+    site.recheck(&ledger)?;
     Ok(wire)
 }

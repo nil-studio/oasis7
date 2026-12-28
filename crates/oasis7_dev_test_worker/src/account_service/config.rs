@@ -169,6 +169,18 @@ impl AdminJwk {
 }
 impl Config {
     pub fn parse(raw: &str) -> Result<Self, &'static str> {
+        Self::decode(raw, false)
+    }
+
+    pub(super) fn site_policy(raw: &str) -> Result<Self, &'static str> {
+        let c = Self::decode(raw, true)?;
+        if !c.accounts.is_empty() || !c.grants.is_empty() || c.environment.is_none() {
+            return Err("account_configuration_unavailable");
+        }
+        Ok(c)
+    }
+
+    fn decode(raw: &str, managed: bool) -> Result<Self, &'static str> {
         let c: Self = oasis7_agent_api::game::parse_bounded_json(raw.as_bytes(), 5120)
             .map_err(|_| "account_configuration_unavailable")?;
         if c.version != 1
@@ -179,7 +191,7 @@ impl Config {
             || c.max_calls == 0
             || c.max_calls > 10000
             || !https_origin(&c.origin)
-            || c.credentials.is_empty()
+            || (!managed && c.credentials.is_empty())
             || c.credentials.len() > 16
             || c.accounts.len() > 32
             || c.grants.len() > 64

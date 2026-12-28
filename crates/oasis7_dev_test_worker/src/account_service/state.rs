@@ -68,14 +68,23 @@ pub struct State {
 
 impl State {
     pub fn load(raw: &str) -> Result<Self, &'static str> {
-        if raw.is_empty() {
+        Self::decode(raw, false)
+    }
+
+    // Only the checked site reader can pair a v3 account component with
+    // its journal, independent credential history and composite head.
+    fn decode(raw: &str, managed: bool) -> Result<Self, &'static str> {
+        if !managed && raw.is_empty() {
             return Ok(Self::default());
         }
         let s: Self = oasis7_agent_api::game::parse_bounded_json(raw.as_bytes(), 65536)
             .map_err(|_| "account_state_unknown")?;
-        if !matches!(s.version, 1 | 2)
-            || (s.version == 1 && s.dynamic.is_some())
-            || (s.version == 2 && s.dynamic.is_none())
+        if (if managed {
+            s.version != 3
+        } else {
+            !matches!(s.version, 1 | 2)
+        }) || (s.version == 1 && s.dynamic.is_some())
+            || (s.version >= 2 && s.dynamic.is_none())
             || s.generation == 0
             || !bounded(&s.service_id, 128)
             || !key(&s.policy_digest)
@@ -108,12 +117,19 @@ impl State {
         if let Some(dir) = &s.dynamic {
             if dir.platform_generation == 0
                 || dir.platform_generation >= s.generation
-                || !dir.migration_receipt.valid()
-                || dir.migration_receipt.action != AuditAction::MigrateFromStatic
-                || dir.migration_receipt.seq != 1
+                || !match (&dir.migration_receipt, &dir.initialization_receipt) {
+                    (Some(r), None) => {
+                        !managed
+                            && r.valid()
+                            && r.action == AuditAction::MigrateFromStatic
+                            && r.seq == 1
+                    }
+                    (None, Some(r)) => managed && r.seq == 1,
+                    _ => false,
+                }
                 || dir.accounts.len() > MAX_ACCOUNTS
                 || dir.grants.len() > MAX_ACTIVE_GRANTS
-                || dir.audit.is_empty()
+                || (!managed && dir.audit.is_empty())
                 || dir.audit.len() > MAX_AUDIT_RECEIPTS
             {
                 return Err("account_state_unknown");
@@ -154,6 +170,34 @@ impl State {
                     return Err("account_state_unknown");
                 }
             }
+            if managed {
+                let writes = dir
+                    .next_audit_seq
+                    .checked_sub(2)
+                    .ok_or("account_state_unknown")?;
+                if writes.min(MAX_AUDIT_RECEIPTS as u64) != dir.audit.len() as u64
+                    || writes > s.generation - 2
+                    || (dir.platform_generation == 1 && writes != s.generation - 2)
+                    || dir
+                        .audit
+                        .iter()
+                        .rev()
+                        .zip((2..dir.next_audit_seq).rev())
+                        .any(|(r, seq)| {
+                            r.seq != seq
+                                || r.action == AuditAction::MigrateFromStatic
+                                || r.from_generation.checked_add(1) != Some(r.to_generation)
+                                || r.from_generation < seq
+                                || (dir.platform_generation == 1 && r.from_generation != seq)
+                        })
+                    || dir
+                        .audit
+                        .windows(2)
+                        .any(|w| w[0].to_generation > w[1].from_generation)
+                {
+                    return Err("account_state_unknown");
+                }
+            }
             let mut prev_seq = 0;
             let mut op_ids = BTreeSet::new();
             for entry in &dir.audit {
@@ -182,7 +226,7 @@ impl State {
         if raw.len() > 65536 {
             return Err(capacity_err);
         }
-        Self::load(&raw)?;
+        Self::decode(&raw, self.version == 3)?;
         Ok(raw)
     }
 
