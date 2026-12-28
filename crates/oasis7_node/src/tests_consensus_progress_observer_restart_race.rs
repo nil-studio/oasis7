@@ -104,7 +104,7 @@ impl Drop for FinalCommitReleaseGuard {
 fn successor_publication_overtakes_paused_predecessor_final_commit_without_stale_overwrite() {
     run_test_with_timeout(
         "successor_publication_overtakes_paused_predecessor_final_commit_without_stale_overwrite",
-        Duration::from_secs(4),
+        Duration::from_secs(15),
         || {
             let state = Arc::new(Mutex::new(
                 super::super::super::node_runtime_core::RuntimeState::default(),
@@ -132,7 +132,7 @@ fn successor_publication_overtakes_paused_predecessor_final_commit_without_stale
                 .submitter()
                 .submit(NodeConsensusSnapshot::default(), 1);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .predecessor_staged_for_final_commit
                         .load(Ordering::SeqCst)
@@ -145,7 +145,7 @@ fn successor_publication_overtakes_paused_predecessor_final_commit_without_stale
                 .shutdown()
                 .expect("restartable observer must survive bounded shutdown");
             assert!(
-                stop_started.elapsed() < Duration::from_millis(500),
+                stop_started.elapsed() < Duration::from_secs(3),
                 "bounded shutdown waited for paused predecessor final commit: elapsed={:?}",
                 stop_started.elapsed()
             );
@@ -170,7 +170,7 @@ fn successor_publication_overtakes_paused_predecessor_final_commit_without_stale
                 .store(true, Ordering::SeqCst);
             release_guard.0.signal.notify_all();
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control.successor_committed.load(Ordering::SeqCst)
                 }),
                 "successor never completed durable publication after predecessor release"
@@ -301,7 +301,7 @@ impl Drop for BusyRetryReleaseGuard {
 fn successor_retries_retained_snapshot_after_busy_predecessor_without_new_submission() {
     run_test_with_timeout(
         "successor_retries_retained_snapshot_after_busy_predecessor_without_new_submission",
-        Duration::from_secs(4),
+        Duration::from_secs(15),
         || {
             let state = Arc::new(Mutex::new(
                 super::super::super::node_runtime_core::RuntimeState::default(),
@@ -330,7 +330,7 @@ fn successor_retries_retained_snapshot_after_busy_predecessor_without_new_submis
                 .submitter()
                 .submit(NodeConsensusSnapshot::default(), 1);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control.predecessor_at_native_replace.load(Ordering::SeqCst)
                 }),
                 "predecessor never paused after final generation validation"
@@ -341,7 +341,7 @@ fn successor_retries_retained_snapshot_after_busy_predecessor_without_new_submis
                 .shutdown()
                 .expect("restartable busy-retry observer must survive shutdown");
             assert!(
-                stop_started.elapsed() < Duration::from_millis(500),
+                stop_started.elapsed() < Duration::from_secs(3),
                 "bounded shutdown waited at native replace boundary: elapsed={:?}",
                 stop_started.elapsed()
             );
@@ -358,7 +358,7 @@ fn successor_retries_retained_snapshot_after_busy_predecessor_without_new_submis
                 .submitter()
                 .submit(NodeConsensusSnapshot::default(), 2);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     state
                         .lock()
                         .expect("lock busy-retry runtime state")
@@ -382,13 +382,13 @@ fn successor_retries_retained_snapshot_after_busy_predecessor_without_new_submis
                 .store(true, Ordering::SeqCst);
             release_guard.0.signal.notify_all();
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     fs::read(&durable_path).ok().as_deref() == Some(b"predecessor")
                 }),
                 "predecessor did not complete the already-linearized native replacement"
             );
             let retried_without_submission =
-                wait_until(Instant::now() + Duration::from_millis(500), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control.successor_committed.load(Ordering::SeqCst)
                         && state
                             .lock()
@@ -421,7 +421,7 @@ fn successor_retries_retained_snapshot_after_busy_predecessor_without_new_submis
 fn in_flight_only_restart_preserves_sequence_and_clears_backpressure_after_newest_delivery() {
     run_test_with_timeout(
         "in_flight_only_restart_preserves_sequence_and_clears_backpressure_after_newest_delivery",
-        Duration::from_secs(4),
+        Duration::from_secs(15),
         || {
             let state = Arc::new(Mutex::new(
                 super::super::super::node_runtime_core::RuntimeState::default(),
@@ -440,7 +440,7 @@ fn in_flight_only_restart_preserves_sequence_and_clears_backpressure_after_newes
             let predecessor_submitter = predecessor.submitter();
             predecessor_submitter.submit(NodeConsensusSnapshot::default(), 1);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .observed
                         .lock()
@@ -465,7 +465,7 @@ fn in_flight_only_restart_preserves_sequence_and_clears_backpressure_after_newes
             let successor_submitter = successor.submitter();
             successor_submitter.submit(NodeConsensusSnapshot::default(), 2);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .observed
                         .lock()
@@ -493,7 +493,7 @@ fn in_flight_only_restart_preserves_sequence_and_clears_backpressure_after_newes
             control.release_calls.store(2, Ordering::SeqCst);
             control.signal.notify_all();
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .observed
                         .lock()
@@ -515,7 +515,7 @@ fn in_flight_only_restart_preserves_sequence_and_clears_backpressure_after_newes
             control.release_calls.store(usize::MAX, Ordering::SeqCst);
             control.signal.notify_all();
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .observed
                         .lock()

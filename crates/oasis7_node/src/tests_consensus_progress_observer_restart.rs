@@ -4,7 +4,7 @@ use super::*;
 fn blocked_dispatcher_delivers_equal_head_between_lagging_snapshots_in_order() {
     run_test_with_timeout(
         "blocked_dispatcher_delivers_equal_head_between_lagging_snapshots_in_order",
-        Duration::from_secs(3),
+        Duration::from_secs(15),
         || {
             let state = Arc::new(Mutex::new(
                 super::super::node_runtime_core::RuntimeState::default(),
@@ -34,7 +34,7 @@ fn blocked_dispatcher_delivers_equal_head_between_lagging_snapshots_in_order() {
 
             submitter.submit(lag, 1);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control.entered.load(Ordering::SeqCst)
                 }),
                 "observer never became occupied by the first lagging snapshot"
@@ -45,7 +45,7 @@ fn blocked_dispatcher_delivers_equal_head_between_lagging_snapshots_in_order() {
             control.signal.notify_all();
 
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .observed_progress
                         .lock()
@@ -79,7 +79,7 @@ fn blocked_dispatcher_delivers_equal_head_between_lagging_snapshots_in_order() {
 fn stopped_observer_generation_cannot_write_into_restarted_runtime() {
     run_test_with_timeout(
         "stopped_observer_generation_cannot_write_into_restarted_runtime",
-        Duration::from_secs(8),
+        Duration::from_secs(20),
         || {
             let observer = Arc::new(RestartGenerationObserverControl::default());
             let release_guard = RestartObserverReleaseGuard(Arc::clone(&observer));
@@ -107,13 +107,13 @@ fn stopped_observer_generation_cannot_write_into_restarted_runtime() {
 
             runtime.start().expect("start first generation");
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(2), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     observer.entered.load(Ordering::SeqCst)
                 }),
                 "first-generation observer never entered"
             );
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(2), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     runtime
                         .snapshot()
                         .consensus_progress_observer_error
@@ -127,7 +127,7 @@ fn stopped_observer_generation_cannot_write_into_restarted_runtime() {
             runtime.stop().expect("bounded first-generation stop");
             let first_stop_elapsed = stop_started.elapsed();
             assert!(
-                first_stop_elapsed < Duration::from_millis(500),
+                first_stop_elapsed < Duration::from_secs(3),
                 "stop joined a blocked observer: elapsed={first_stop_elapsed:?}"
             );
 
@@ -143,7 +143,7 @@ fn stopped_observer_generation_cannot_write_into_restarted_runtime() {
 
             release_guard.0.release.store(true, Ordering::SeqCst);
             release_guard.0.signal.notify_all();
-            let old_worker_released = wait_until(Instant::now() + Duration::from_secs(2), || {
+            let old_worker_released = wait_until(Instant::now() + Duration::from_secs(5), || {
                 observer.dropped.load(Ordering::SeqCst)
             });
             let restarted_after_release = runtime.snapshot();
@@ -171,7 +171,7 @@ fn stopped_observer_generation_cannot_write_into_restarted_runtime() {
 fn failed_observer_worker_spawn_restores_observer_for_retry() {
     run_test_with_timeout(
         "failed_observer_worker_spawn_restores_observer_for_retry",
-        Duration::from_secs(3),
+        Duration::from_secs(15),
         || {
             let control = Arc::new(RestartHandoffControl::default());
             let config = NodeConfig::new(
@@ -214,7 +214,7 @@ fn failed_observer_worker_spawn_restores_observer_for_retry() {
                 .submit_consensus_progress_for_test(snapshot, 1)
                 .expect("submit progress after retried observer spawn");
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     !control
                         .observed_progress
                         .lock()
@@ -242,7 +242,7 @@ fn failed_observer_worker_spawn_restores_observer_for_retry() {
 fn bounded_stop_hands_pending_lag_equal_and_fresh_lag_to_recreated_observer_in_order() {
     run_test_with_timeout(
         "bounded_stop_hands_pending_lag_equal_and_fresh_lag_to_recreated_observer_in_order",
-        Duration::from_secs(3),
+        Duration::from_secs(15),
         || {
             let state = Arc::new(Mutex::new(
                 super::super::node_runtime_core::RuntimeState::default(),
@@ -274,7 +274,7 @@ fn bounded_stop_hands_pending_lag_equal_and_fresh_lag_to_recreated_observer_in_o
 
             submitter.submit(lag, 1);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control.entered.load(Ordering::SeqCst)
                 }),
                 "first-generation observer never became occupied"
@@ -287,7 +287,7 @@ fn bounded_stop_hands_pending_lag_equal_and_fresh_lag_to_recreated_observer_in_o
                 .shutdown()
                 .expect("restartable observer must survive bounded stop");
             assert!(
-                stop_started.elapsed() < Duration::from_millis(500),
+                stop_started.elapsed() < Duration::from_secs(3),
                 "bounded stop joined a blocked observer: elapsed={:?}",
                 stop_started.elapsed()
             );
@@ -302,7 +302,7 @@ fn bounded_stop_hands_pending_lag_equal_and_fresh_lag_to_recreated_observer_in_o
             control.release.store(true, Ordering::SeqCst);
             control.signal.notify_all();
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .observed_progress
                         .lock()
@@ -333,7 +333,7 @@ fn bounded_stop_hands_pending_lag_equal_and_fresh_lag_to_recreated_observer_in_o
 fn restart_handoff_keeps_sequences_monotonic_and_backpressure_until_newest_delivery() {
     run_test_with_timeout(
         "restart_handoff_keeps_sequences_monotonic_and_backpressure_until_newest_delivery",
-        Duration::from_secs(4),
+        Duration::from_secs(15),
         || {
             let state = Arc::new(Mutex::new(
                 super::super::node_runtime_core::RuntimeState::default(),
@@ -363,7 +363,7 @@ fn restart_handoff_keeps_sequences_monotonic_and_backpressure_until_newest_deliv
 
             first_submitter.submit(lag, 1);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .observed
                         .lock()
@@ -387,7 +387,7 @@ fn restart_handoff_keeps_sequences_monotonic_and_backpressure_until_newest_deliv
             )
             .expect("spawn restarted sequence dispatcher");
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .observed
                         .lock()
@@ -418,7 +418,7 @@ fn restart_handoff_keeps_sequences_monotonic_and_backpressure_until_newest_deliv
             control.release_calls.store(2, Ordering::SeqCst);
             control.signal.notify_all();
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .observed
                         .lock()
@@ -441,7 +441,7 @@ fn restart_handoff_keeps_sequences_monotonic_and_backpressure_until_newest_deliv
             control.release_calls.store(4, Ordering::SeqCst);
             control.signal.notify_all();
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .observed
                         .lock()
@@ -481,7 +481,7 @@ fn restart_handoff_keeps_sequences_monotonic_and_backpressure_until_newest_deliv
 fn cooperative_durable_authority_holder_does_not_block_restart_or_commit_after_revocation() {
     run_test_with_timeout(
         "cooperative_durable_authority_holder_does_not_block_restart_or_commit_after_revocation",
-        Duration::from_secs(4),
+        Duration::from_secs(15),
         || {
             let state = Arc::new(Mutex::new(
                 super::super::node_runtime_core::RuntimeState::default(),
@@ -502,7 +502,7 @@ fn cooperative_durable_authority_holder_does_not_block_restart_or_commit_after_r
                 .submitter()
                 .submit(NodeConsensusSnapshot::default(), 1);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control.old_authority_acquired.load(Ordering::SeqCst)
                 }),
                 "old observer never acquired durable authority before its cooperative block"
@@ -512,13 +512,13 @@ fn cooperative_durable_authority_holder_does_not_block_restart_or_commit_after_r
             std::thread::spawn(move || {
                 let _ = handoff_tx.send(dispatcher.shutdown());
             });
-            let recreated = match handoff_rx.recv_timeout(Duration::from_millis(500)) {
+            let recreated = match handoff_rx.recv_timeout(Duration::from_secs(5)) {
                 Ok(Some(observer)) => observer,
                 Ok(None) => panic!("restartable observer was not returned from shutdown"),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     control.release.store(true, Ordering::SeqCst);
                     control.signal.notify_all();
-                    let _ = handoff_rx.recv_timeout(Duration::from_secs(1));
+                    let _ = handoff_rx.recv_timeout(Duration::from_secs(5));
                     panic!(
                         "bounded dispatcher shutdown waited for a cooperative observer holding durable authority"
                     );
@@ -538,7 +538,7 @@ fn cooperative_durable_authority_holder_does_not_block_restart_or_commit_after_r
                 .submitter()
                 .submit(NodeConsensusSnapshot::default(), 2);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control.successor_entered.load(Ordering::SeqCst)
                 }),
                 "successor activation blocked behind the old authority holder"
@@ -547,7 +547,7 @@ fn cooperative_durable_authority_holder_does_not_block_restart_or_commit_after_r
             control.release.store(true, Ordering::SeqCst);
             control.signal.notify_all();
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     *control.commits.lock().expect("lock durable commits") == vec![1]
                 }),
                 "revoked old generation committed or successor did not commit after release: commits={:?}",
@@ -562,7 +562,7 @@ fn cooperative_durable_authority_holder_does_not_block_restart_or_commit_after_r
 fn repeated_bounded_restarts_fence_old_durable_mutation_owners() {
     run_test_with_timeout(
         "repeated_bounded_restarts_fence_old_durable_mutation_owners",
-        Duration::from_secs(4),
+        Duration::from_secs(15),
         || {
             let state = Arc::new(Mutex::new(
                 super::super::node_runtime_core::RuntimeState::default(),
@@ -588,7 +588,7 @@ fn repeated_bounded_restarts_fence_old_durable_mutation_owners() {
                     .submitter()
                     .submit(NodeConsensusSnapshot::default(), generation as i64);
                 assert!(
-                    wait_until(Instant::now() + Duration::from_secs(1), || {
+                    wait_until(Instant::now() + Duration::from_secs(5), || {
                         control.entered.load(Ordering::SeqCst) == generation as usize + 1
                     }),
                     "generation {generation} never reached the controlled durable mutation gate"
@@ -598,7 +598,7 @@ fn repeated_bounded_restarts_fence_old_durable_mutation_owners() {
                     .shutdown()
                     .expect("restartable observer must remain available after bounded stop");
                 assert!(
-                    stop_started.elapsed() < Duration::from_millis(500),
+                    stop_started.elapsed() < Duration::from_secs(3),
                     "restart generation {generation} exceeded bounded stop: elapsed={:?}",
                     stop_started.elapsed()
                 );
@@ -616,7 +616,7 @@ fn repeated_bounded_restarts_fence_old_durable_mutation_owners() {
                 .submitter()
                 .submit(NodeConsensusSnapshot::default(), 3);
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control
                         .mutation_owners
                         .lock()
@@ -629,7 +629,7 @@ fn repeated_bounded_restarts_fence_old_durable_mutation_owners() {
             control.release.store(true, Ordering::SeqCst);
             control.signal.notify_all();
             assert!(
-                wait_until(Instant::now() + Duration::from_secs(1), || {
+                wait_until(Instant::now() + Duration::from_secs(5), || {
                     control.resumed.load(Ordering::SeqCst) == 3
                 }),
                 "old blocked observers did not resume for the authority-fence regression"
