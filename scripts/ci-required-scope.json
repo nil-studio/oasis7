@@ -291,7 +291,6 @@
   ],
   "workspace_support_partition_version": 1,
   "legacy_viewer_process_consumers": [
-    "oasis7",
     "oasis7_chain_runtime",
     "oasis7_launcher_backend",
     "oasis7_runtime_host",

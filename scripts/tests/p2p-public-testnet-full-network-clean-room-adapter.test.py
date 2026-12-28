@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PLANNER_PATH = ROOT / "scripts" / "p2p-public-testnet-full-network-clean-room.py"
 PLANNER_TEST_PATH = ROOT / "scripts/tests" / "p2p-public-testnet-full-network-clean-room.test.py"
 ADAPTER_PATH = ROOT / "scripts" / "p2p-public-testnet-full-network-clean-room-adapter.py"
-PROVENANCE_PATH = ROOT / "scripts" / "p2p-public-testnet-validator-pair-provenance.py"
+PROVENANCE_PATH = ROOT / "scripts" / "p2p-public-testnet-provenance.py"
 FIXTURES_PATH = ROOT / "scripts" / "p2p-public-testnet-clean-room-adapter-test-fixtures.py"
 TEST_BASE_PATH = ROOT / "scripts" / "p2p-public-testnet-clean-room-adapter-test-base.py"
 
@@ -1296,7 +1296,9 @@ class FullNetworkCleanRoomAdapterTests(FullNetworkCleanRoomAdapterTestBase):
         self.assertEqual(record["nonce_reservation_state"]["reserved_count"], 1)
 
     def test_repository_trust_root_fixture_matches_provenance_helper_without_monkeypatch(self) -> None:
-        provenance = load_module("validator_pair_provenance_fixture", PROVENANCE_PATH)
+        self.assertTrue(PROVENANCE_PATH.is_file())
+        self.assertFalse((ROOT / "scripts" / "p2p-public-testnet-validator-pair-provenance.py").exists())
+        provenance = load_module("public_testnet_provenance_fixture", PROVENANCE_PATH)
         fixture = ROOT / "scripts" / "fixtures" / "oasis7-governance-root.v1.json"
         self.assertTrue(fixture.is_file())
         loaded = provenance.load_trust_root(fixture)
