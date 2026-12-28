@@ -200,51 +200,96 @@ mod tests {
         let values = inventory();
         values.validate().unwrap();
         values.check_source(&source(), &h(4), 11).unwrap();
-        assert!(values.check_source(&source(), &h(5), 11).is_err());
-        assert!(values.check_source(&source(), &h(4), 12).is_err());
+        assert_eq!(
+            values.check_source(&source(), &h(5), 11),
+            Err(invalid("original alternatives independent source mismatch"))
+        );
+        assert_eq!(
+            values.check_source(&source(), &h(4), 12),
+            Err(invalid("original alternatives independent source mismatch"))
+        );
         let mut wrong_source = source();
         wrong_source.handoff_digest = h(99);
-        assert!(values.check_source(&wrong_source, &h(4), 11).is_err());
+        assert_eq!(
+            values.check_source(&wrong_source, &h(4), 11),
+            Err(invalid("original alternatives independent source mismatch"))
+        );
     }
 
     #[test]
     fn rejects_duplicate_ambiguous_or_cross_source_originals() {
         let mut v = inventory();
         v.alternatives[1].key.header_id = v.alternatives[0].key.header_id.clone();
-        assert!(v.validate().is_err());
+        assert_eq!(
+            v.validate(),
+            Err(invalid(
+                "original alternatives duplicate or ambiguous order"
+            ))
+        );
         let mut v = inventory();
         v.alternatives.reverse();
-        assert!(v.validate().is_err());
+        assert_eq!(
+            v.validate(),
+            Err(invalid(
+                "original alternatives duplicate or ambiguous order"
+            ))
+        );
         let mut v = inventory();
         v.alternatives[1].source.handoff_digest = h(90);
-        assert!(v.validate().is_err());
+        assert_eq!(
+            v.validate(),
+            Err(invalid("original alternative source or cut differs"))
+        );
         let mut v = inventory();
         v.alternatives[1].key.height = 12;
-        assert!(v.validate().is_err());
+        assert_eq!(
+            v.validate(),
+            Err(invalid("original alternative source or cut differs"))
+        );
         let mut v = inventory();
         v.alternatives[1].admission_digest = "not-a-digest".into();
-        assert!(v.validate().is_err());
+        assert_eq!(
+            v.validate(),
+            Err(invalid(
+                "BFT V3 driver install digest must be canonical BLAKE3"
+            ))
+        );
     }
 
     #[test]
     fn rejects_empty_oversized_and_invalid_archive_descriptors() {
         let mut v = inventory();
         v.alternatives.clear();
-        assert!(v.validate().is_err());
+        assert_eq!(
+            v.validate(),
+            Err(invalid("original alternatives schema, height or count"))
+        );
         let mut v = inventory();
         v.alternatives = (1..=17).map(descriptor).collect();
-        assert!(v.validate().is_err());
+        assert_eq!(
+            v.validate(),
+            Err(invalid("original alternatives schema, height or count"))
+        );
         let mut v = inventory();
         v.alternatives[1].object.bytes = 0;
-        assert!(v.validate().is_err());
+        assert_eq!(
+            v.validate(),
+            Err(invalid("admission input reference capacity/height"))
+        );
         let mut v = inventory();
         // A 70 MiB generic archive ref is legal at the object layer, but
         // cannot be written or cold-read as an original admission input.
         v.alternatives[1].object.bytes = 70 * 1024 * 1024;
-        assert!(v.validate().is_err());
+        assert_eq!(
+            v.validate(),
+            Err(invalid("admission input reference capacity/height"))
+        );
         let mut v = inventory();
         v.schema_version = 2;
-        assert!(v.validate().is_err());
+        assert_eq!(
+            v.validate(),
+            Err(invalid("original alternatives schema, height or count"))
+        );
     }
 
     fn genuine_original(
@@ -302,10 +347,12 @@ mod tests {
             alternatives: vec![a_ref.clone(), b_ref.clone()],
         };
         let store = scratch.store();
+        let missing_err = originals
+            .cold_verify_originals(&store, &source(), &h(4), 11)
+            .unwrap_err();
         assert!(
-            originals
-                .cold_verify_originals(&store, &source(), &h(4), 11)
-                .is_err()
+            missing_err.0.starts_with("successor archive I/O:"),
+            "unexpected missing archive error: {missing_err}"
         ); // Missing archive is never silently accepted.
         store.persist_original_admission_input(&a_ref, &a).unwrap();
         store.persist_original_admission_input(&b_ref, &b).unwrap();
@@ -335,10 +382,11 @@ mod tests {
                 .descriptor_for_header(&different, &h(4), 11, &h(10))
                 .is_none()
         );
-        assert!(
+        assert_eq!(
             originals
                 .cold_verify_originals(&cold, &different, &h(4), 11)
-                .is_err()
+                .unwrap_err(),
+            invalid("original alternatives independent source mismatch")
         );
     }
 
@@ -362,19 +410,22 @@ mod tests {
         drop(store);
         std::fs::write(scratch.blob(&reference.object), b"corrupted original").unwrap();
         let broken = scratch.store();
-        assert!(
+        assert_eq!(
             originals
                 .cold_verify_originals(&broken, &source(), &h(4), 11)
-                .is_err()
+                .unwrap_err(),
+            BftSignerErrorV3("original admission stream validation failed".to_string())
         );
         drop(broken);
         // The original CAS pin can be repaired from independently retained
         // authentic bytes. No new source, charge, Ready or signing permission.
         let repaired = scratch.store();
+        let overwrite_err = repaired
+            .persist_original_admission_input(&reference, &input)
+            .unwrap_err();
         assert!(
-            repaired
-                .persist_original_admission_input(&reference, &input)
-                .is_err()
+            overwrite_err.0.starts_with("successor archive CAS:"),
+            "unexpected immutable corrupt overwrite error: {overwrite_err}"
         ); // Immutable corrupt path must never be silently overwritten.
         drop(repaired);
         // Simulate an explicit operator-backed replacement from exact retained

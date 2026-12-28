@@ -499,7 +499,13 @@ mod tests {
         let mut endpoint_only = provider.clone();
         endpoint_only.signature =
             fencing::sign(fencing::PROVIDER_DOMAIN, &endpoint_only.statement, &key(5)).unwrap();
-        assert!(check_provider(&endpoint_only, &public(5)).is_err());
+        assert!(
+            check_provider(&endpoint_only, &public(5))
+                .err()
+                .expect("endpoint key must fail provider verification")
+                .to_string()
+                .contains("native provenance trusted monotonic provider:")
+        );
         for field in 0..4 {
             let mut bad = provider.clone();
             match field {
@@ -510,7 +516,13 @@ mod tests {
             }
             bad.signature =
                 fencing::sign(fencing::PROVIDER_DOMAIN, &bad.statement, &key(3)).unwrap();
-            assert!(check_provider(&bad, &public(5)).is_err());
+            assert!(
+                check_provider(&bad, &public(5))
+                    .err()
+                    .expect("tampered provider statement must fail verification")
+                    .to_string()
+                    .contains("native provenance trusted monotonic provider:")
+            );
         }
         let mut wrong_domain = provider.clone();
         wrong_domain.signature = fencing::sign(
@@ -519,8 +531,17 @@ mod tests {
             &key(3),
         )
         .unwrap();
-        assert!(check_provider(&wrong_domain, &public(5)).is_err());
-        assert!(check_provider(&provider, &public(99)).is_err());
+        assert!(
+            check_provider(&wrong_domain, &public(5))
+                .err()
+                .expect("wrong signing domain must fail provider verification")
+                .to_string()
+                .contains("native provenance trusted monotonic provider:")
+        );
+        assert_eq!(
+            check_provider(&provider, &public(99)).err(),
+            Some(invalid("formal signature verification"))
+        );
         let verdict = verify(&checkpoint, &commit.head(), false).unwrap();
         let restored =
             restore_formal_commit_from_checkpoint(&proof, &authority, None, &verdict).unwrap();
@@ -540,14 +561,30 @@ mod tests {
         assert_eq!(publication.checkpoint(), trusted.checkpoint());
         let mut stale_floor = checkpoint.clone();
         stale_floor.revision += 1;
-        assert!(verify(&stale_floor, &commit.head(), false).is_err());
+        assert_eq!(
+            verify(&stale_floor, &commit.head(), false).err(),
+            Some(invalid(
+                "native provenance signed checkpoint authority/instance/commitment"
+            ))
+        );
         let mut wrong_pin = checkpoint.clone();
         wrong_pin.commitment = h(99);
-        assert!(verify(&wrong_pin, &commit.head(), false).is_err());
+        assert_eq!(
+            verify(&wrong_pin, &commit.head(), false).err(),
+            Some(invalid(
+                "native provenance signed checkpoint authority/instance/commitment"
+            ))
+        );
         let mut fork = commit.head();
         fork.record_id = h(98);
-        assert!(verify(&checkpoint, &fork, false).is_err());
-        assert!(verify(&checkpoint, &commit.head(), true).is_err());
+        assert_eq!(
+            verify(&checkpoint, &fork, false).err(),
+            Some(invalid("native provenance exact target fork"))
+        );
+        assert_eq!(
+            verify(&checkpoint, &commit.head(), true).err(),
+            Some(invalid("native provenance referenced CAS checksum/bound"))
+        );
 
         // The same native verifier must admit a real signed checkpoint and its
         // referenced proof under a finite small pool. Paying an entire proof
@@ -607,10 +644,26 @@ mod tests {
             result
         };
         verify_paid(&checkpoint, &commit.head(), false).unwrap();
-        assert!(verify_paid(&stale_floor, &commit.head(), false).is_err());
-        assert!(verify_paid(&wrong_pin, &commit.head(), false).is_err());
-        assert!(verify_paid(&checkpoint, &fork, false).is_err());
-        assert!(verify_paid(&checkpoint, &commit.head(), true).is_err());
+        assert!(
+            verify_paid(&stale_floor, &commit.head(), false)
+                .unwrap_err()
+                .contains("native provenance signed checkpoint authority/instance/commitment")
+        );
+        assert!(
+            verify_paid(&wrong_pin, &commit.head(), false)
+                .unwrap_err()
+                .contains("native provenance signed checkpoint authority/instance/commitment")
+        );
+        assert!(
+            verify_paid(&checkpoint, &fork, false)
+                .unwrap_err()
+                .contains("native provenance exact target fork")
+        );
+        assert!(
+            verify_paid(&checkpoint, &commit.head(), true)
+                .unwrap_err()
+                .contains("native provenance referenced CAS checksum/bound")
+        );
     }
     /// Recovery imports retain the sealed cut as checkpoint base_parent, but
     /// that is an archive boundary, not the parent of the initial activation.

@@ -177,38 +177,60 @@ mod tests {
     fn refuses_replay_wrong_shape_early_finish_and_wrong_hash() {
         let reference = reference(5, blake3::hash(b"hello").to_hex().to_string());
         let early = BftAdmissionInputV2StreamStage::new(&reference, Vec::new()).unwrap();
-        assert!(early.finish().is_err());
-
-        let mut wrong = BftAdmissionInputV2StreamStage::new(&reference, Vec::new()).unwrap();
-        assert!(
-            wrong
-                .append_decoded_message(0, 65_537, &[b"hello"])
-                .is_err()
+        assert_eq!(
+            early.finish(),
+            Err(invalid("admission v2 incomplete or digest mismatch"))
         );
-        assert!(wrong.append_decoded_message(0, 7, &[b"hello"]).is_err());
 
         let mut wrong = BftAdmissionInputV2StreamStage::new(&reference, Vec::new()).unwrap();
-        assert!(wrong.append_decoded_message(0, 4, &[b"hello"]).is_err());
-        assert!(wrong.finish().is_err());
+        assert_eq!(
+            wrong.append_decoded_message(0, 65_537, &[b"hello"]),
+            Err(invalid("admission v2 complete encoded frame exceeds bound"))
+        );
+        assert_eq!(
+            wrong.append_decoded_message(0, 7, &[b"hello"]),
+            Err(invalid("admission v2 staging attempt already invalid"))
+        );
+
+        let mut wrong = BftAdmissionInputV2StreamStage::new(&reference, Vec::new()).unwrap();
+        assert_eq!(
+            wrong.append_decoded_message(0, 4, &[b"hello"]),
+            Err(invalid("admission v2 encoded frame or original overflow"))
+        );
+        assert_eq!(
+            wrong.finish(),
+            Err(invalid("admission v2 incomplete or digest mismatch"))
+        );
 
         let mut duplicate = BftAdmissionInputV2StreamStage::new(&reference, Vec::new()).unwrap();
         duplicate.append_decoded_message(0, 7, &[b"hello"]).unwrap();
-        assert!(duplicate.append_decoded_message(0, 7, &[b"hello"]).is_err());
-        assert!(duplicate.finish().is_err());
+        assert_eq!(
+            duplicate.append_decoded_message(0, 7, &[b"hello"]),
+            Err(invalid("admission v2 repeated or out-of-order message"))
+        );
+        assert_eq!(
+            duplicate.finish(),
+            Err(invalid("admission v2 incomplete or digest mismatch"))
+        );
 
         let mut wrong_digest = BftAdmissionInputV2StreamStage::new(&reference, Vec::new()).unwrap();
         wrong_digest
             .append_decoded_message(0, 7, &[b"world"])
             .unwrap();
-        assert!(wrong_digest.finish().is_err());
+        assert_eq!(
+            wrong_digest.finish(),
+            Err(invalid("admission v2 incomplete or digest mismatch"))
+        );
 
         let mut extra = BftAdmissionInputV2StreamStage::new(&reference, Vec::new()).unwrap();
-        assert!(
-            extra
-                .append_decoded_message(0, 10, &[b"hello", b"!"])
-                .is_err()
+        assert_eq!(
+            extra.append_decoded_message(0, 10, &[b"hello", b"!"]),
+            Err(invalid("admission v2 part count differs from original"))
         );
-        assert!(extra.finish().is_err());
+        assert_eq!(
+            extra.finish(),
+            Err(invalid("admission v2 incomplete or digest mismatch"))
+        );
     }
 
     #[test]
@@ -219,13 +241,25 @@ mod tests {
             blake3::hash(&input).to_hex().to_string(),
         );
         let mut stage = BftAdmissionInputV2StreamStage::new(&reference, Vec::new()).unwrap();
-        assert!(stage.append_decoded_message(1, 100, &[b"x"]).is_err());
-        assert!(stage.finish().is_err());
+        assert_eq!(
+            stage.append_decoded_message(1, 100, &[b"x"]),
+            Err(invalid("admission v2 repeated or out-of-order message"))
+        );
+        assert_eq!(
+            stage.finish(),
+            Err(invalid("admission v2 incomplete or digest mismatch"))
+        );
 
         let mut stage = BftAdmissionInputV2StreamStage::new(&reference, Vec::new()).unwrap();
         let first = &input[..16 * 1024];
-        assert!(stage.append_decoded_message(0, 20_000, &[first]).is_err());
-        assert!(stage.finish().is_err());
+        assert_eq!(
+            stage.append_decoded_message(0, 20_000, &[first]),
+            Err(invalid("admission v2 part count differs from original"))
+        );
+        assert_eq!(
+            stage.finish(),
+            Err(invalid("admission v2 incomplete or digest mismatch"))
+        );
 
         let mut stage = BftAdmissionInputV2StreamStage::new(&reference, Vec::new()).unwrap();
         let pieces = [&input[..16 * 1024], &input[16 * 1024..]];
@@ -233,6 +267,7 @@ mod tests {
         assert_eq!(stage.finish().unwrap(), input);
     }
 
+    #[derive(Debug, PartialEq, Eq)]
     struct BrokenSink {
         writes: u8,
     }
@@ -254,8 +289,17 @@ mod tests {
         let reference = reference(5, blake3::hash(b"hello").to_hex().to_string());
         let mut stage =
             BftAdmissionInputV2StreamStage::new(&reference, BrokenSink { writes: 0 }).unwrap();
-        assert!(stage.append_decoded_message(0, 7, &[b"hello"]).is_err());
-        assert!(stage.append_decoded_message(0, 7, &[b"hello"]).is_err());
-        assert!(stage.finish().is_err());
+        assert_eq!(
+            stage.append_decoded_message(0, 7, &[b"hello"]),
+            Err(invalid("admission v2 staging sink write failed"))
+        );
+        assert_eq!(
+            stage.append_decoded_message(0, 7, &[b"hello"]),
+            Err(invalid("admission v2 staging attempt already invalid"))
+        );
+        assert_eq!(
+            stage.finish(),
+            Err(invalid("admission v2 incomplete or digest mismatch"))
+        );
     }
 }
