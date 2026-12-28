@@ -595,7 +595,7 @@ fn install_authoritative_storm_and_receipts(world: &mut World) {
         SpatialCrisisAnchor::Chunk(ChunkCoord { x: 1, y: 0, z: 0 }),
         5,
         5,
-        5,
+        10,
         25,
         CrisisRuleModifier::identity(),
         12,
