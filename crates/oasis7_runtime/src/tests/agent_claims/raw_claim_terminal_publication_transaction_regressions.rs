@@ -406,7 +406,7 @@ fn restricted_refund_variants_zero_reclaim_and_material_replay_are_exact() {
                 }
                 assert_eq!(
                     collected_upkeep_amount + penalty_amount + refunded_bond_amount,
-                    200
+                    200 * OC
                 );
                 assert!(raw.state().agent_claim_last_processed_epoch >= reclaimed_at_epoch);
             }

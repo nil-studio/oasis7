@@ -79,7 +79,6 @@ pub(crate) fn test_wasm_executor_config() -> oasis7_wasm_executor::WasmExecutorC
 mod agent_activity;
 #[cfg(feature = "test_tier_full")]
 mod agent_claim_epoch_preparation;
-#[cfg(feature = "test_tier_full")]
 mod agent_claims;
 #[cfg(feature = "test_tier_full")]
 mod agent_claims_auto_funding;

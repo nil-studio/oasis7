@@ -22,7 +22,7 @@ pub use oasis7_world_state_owned_graph::world_rules::industrial::{
     meter_tree_iteration,
 };
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "industrial_paid_tests.rs"]
 mod paid_tests;
 
