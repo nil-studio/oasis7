@@ -884,7 +884,7 @@ mod tests {
         };
         let mut service = IdentityService::new(config).unwrap();
         service.email.recovery_enabled = true;
-        let now = super::now_ms();
+        let now = crate::hosted_identity::now_ms();
         let pre = "P".repeat(43);
         let owner = digest(&[9; 32], "preauth", &pre);
         let csrf = digest(&[9; 32], "csrf", &pre);
@@ -957,7 +957,7 @@ mod tests {
                 )
             })
             .unwrap();
-        let mut issuer = super::super::hosted_player_session::HostedPlayerSessionIssuer::default();
+        let mut issuer = crate::HostedPlayerSessionIssuer::default();
         let write_headers = format!(
             "POST / HTTP/1.1\r\nOrigin: https://example.test\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nX-Oasis7-CSRF: {csrf}\r\nCookie: __Host-oasis7_pre={pre}; __Host-oasis7_recovery={ctx_id}\r\n\r\n"
         );
