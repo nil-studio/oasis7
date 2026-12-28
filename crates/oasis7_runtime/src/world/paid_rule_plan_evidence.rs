@@ -292,6 +292,20 @@ where
     }
 
     #[cfg(any(test, feature = "test-support"))]
+    fn with_preparation_artifact<T: super::PreparationArtifact>(
+        &mut self,
+        task: T,
+    ) -> Result<T::Output, T> {
+        if !self.direct_charge || self.paired_reserve != Some(true) {
+            return Err(task);
+        }
+        let floor = self.work_floor();
+        Ok(self
+            .control
+            .with_io(|_, _, _, page| task.replay(page, floor, &mut self.poisoned)))
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
     #[inline]
     fn with_preparation_debits<T: super::PreparationDebitRun>(&mut self, run: T) -> T::Output {
         if !self.direct_charge {

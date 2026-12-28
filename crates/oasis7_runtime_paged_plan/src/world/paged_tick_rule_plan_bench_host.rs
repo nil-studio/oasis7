@@ -108,6 +108,7 @@ thread_local! {
     // Traced groups, counter mismatches and untraced coverage.
     static POOL_HINT: Cell<Option<(u64, u64, bool)>> = const { Cell::new(None) };
     // None outside the probe. Record the two observed capture states once.
+    static ARTIFACT_REPLAY: Cell<Option<(u64,u64,bool)>> = const { Cell::new(None) };
     static FIXED_RUN: Cell<Option<(u64, bool)>> = const { Cell::new(None) };
     static REQUEST_SAMPLING: Cell<bool> = const { Cell::new(false) };
     static RUN_SAMPLING: Cell<Option<(bool, bool)>> = const { Cell::new(None) };
@@ -157,8 +158,14 @@ pub fn configure_sizing() -> SizingArm {
             || arm == "pool-hint"
             || arm == "request-sampling"
             || arm == "fixed-run"
+            || arm == "artifact-replay"
         {
-            REQUEST_SAMPLING.set(arm == "request-sampling" || arm == "fixed-run");
+            REQUEST_SAMPLING
+                .set(arm == "request-sampling" || arm == "fixed-run" || arm == "artifact-replay");
+            if arm == "artifact-replay" {
+                assert_eq!(CHARGE.get(), Some(true));
+                assert!(ARTIFACT_REPLAY.replace(Some((0, 0, false))).is_none());
+            }
             if arm == "fixed-run" {
                 assert!(FIXED_RUN.replace(Some((0, false))).is_none());
             }
@@ -255,6 +262,19 @@ pub fn request_sampling() -> Option<bool> {
     REQUEST_SAMPLING.get().then(sample_debit_run)
 }
 
+pub fn artifact_replay() -> bool {
+    ARTIFACT_REPLAY.get().is_some()
+}
+
+pub fn record_artifact_replay(traced: bool, elements: usize) {
+    let (calls, bytes, plain) = ARTIFACT_REPLAY.get().expect("artifact arm");
+    ARTIFACT_REPLAY.set(Some(if traced {
+        (calls + 1, bytes + elements as u64, plain)
+    } else {
+        (calls, bytes, true)
+    }));
+}
+
 pub fn fixed_run() -> bool {
     FIXED_RUN.get().is_some()
 }
@@ -318,6 +338,9 @@ impl Drop for SizingArm {
         FLOOR_MODE.set(None);
         if let Some((groups, changes, plain)) = POOL_HINT.take() {
             eprintln!("pool-hint groups={groups} changes={changes} plain={plain}");
+        }
+        if let Some((calls, elements, plain)) = ARTIFACT_REPLAY.take() {
+            eprintln!("artifact-replay calls={calls} elements={elements} plain={plain}");
         }
         if let Some((groups, plain)) = FIXED_RUN.take() {
             eprintln!("fixed-run groups={groups} plain={plain}");
@@ -655,6 +678,20 @@ pub fn sample_work(adapter: Option<bool>) -> Option<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn artifact_replay_counts_only_traced_elements_and_resets() {
+        assert!(!artifact_replay());
+        let arm = SizingArm(PhantomData);
+        ARTIFACT_REPLAY.set(Some((0, 0, false)));
+        assert!(artifact_replay());
+        record_artifact_replay(false, 8);
+        record_artifact_replay(true, 64);
+        record_artifact_replay(true, 1);
+        assert_eq!(ARTIFACT_REPLAY.get(), Some((2, 65, true)));
+        drop(arm);
+        assert!(!artifact_replay());
+    }
 
     #[test]
     fn fixed_run_records_only_executed_groups_and_resets() {
