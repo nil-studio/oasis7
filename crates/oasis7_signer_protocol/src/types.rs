@@ -295,15 +295,126 @@ pub fn validate_sha256(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn validate_absolute_path(value: &str) -> Result<(), String> {
-    if !std::path::Path::new(value).is_absolute()
-        || value
-            .split('/')
-            .skip(1)
-            .any(|part| part.is_empty() || part == "." || part == "..")
-        || value.contains('\0')
+fn validate_absolute_path_for_platform(value: &str, windows_mode: bool) -> Result<(), String> {
+    let invalid = || "path must be absolute without dot or parent components".to_owned();
+    if value.bytes().any(|byte| byte < 0x20 || byte == 0x7f) {
+        return Err(invalid());
+    }
+    if !windows_mode {
+        if !value.starts_with('/')
+            || value.contains('\\')
+            || value[1..]
+                .split('/')
+                .any(|part| part.is_empty() || part == "." || part == "..")
+        {
+            return Err(invalid());
+        }
+        return Ok(());
+    }
+
+    let (tail, min_segments) = if let Some(rest) = value
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| value.strip_prefix(r"\\?\unc\"))
     {
-        return Err("path must be absolute without dot or parent components".to_owned());
+        (rest, 3usize)
+    } else if let Some(rest) = value.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() < 4
+            || !bytes[0].is_ascii_alphabetic()
+            || bytes[1] != b':'
+            || !matches!(bytes[2], b'\\' | b'/')
+        {
+            return Err(invalid());
+        }
+        (&rest[3..], 1usize)
+    } else if let Some(rest) = value.strip_prefix(r"\\") {
+        (rest, 3usize)
+    } else {
+        let bytes = value.as_bytes();
+        if bytes.len() < 4
+            || !bytes[0].is_ascii_alphabetic()
+            || bytes[1] != b':'
+            || !matches!(bytes[2], b'\\' | b'/')
+        {
+            return Err(invalid());
+        }
+        (&value[3..], 1usize)
+    };
+
+    let mut count = 0usize;
+    for part in tail.split(['/', '\\']) {
+        if part.is_empty() || part == "." || part == ".." {
+            return Err(invalid());
+        }
+        count += 1;
+    }
+    if count < min_segments {
+        return Err(invalid());
     }
     Ok(())
+}
+
+pub fn validate_absolute_path(value: &str) -> Result<(), String> {
+    if !std::path::Path::new(value).is_absolute() {
+        return Err("path must be absolute without dot or parent components".to_owned());
+    }
+    validate_absolute_path_for_platform(value, cfg!(windows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_absolute_path_enforces_posix_and_windows_separators_and_control_bytes() {
+        for valid_posix in ["/var/lib/oasis7/signer", "/tmp/worker"] {
+            validate_absolute_path_for_platform(valid_posix, false).expect(valid_posix);
+        }
+        for invalid_posix in [
+            "",
+            "/",
+            "relative/path",
+            "/tmp/",
+            "/tmp//signer",
+            "/tmp/./signer",
+            "/tmp/../signer",
+            r"/tmp/foo\..\bar",
+            "/tmp/foo\0bar",
+            "/tmp/foo\nbar",
+            "/tmp/foo\rbar",
+        ] {
+            assert!(
+                validate_absolute_path_for_platform(invalid_posix, false).is_err(),
+                "expected POSIX path {invalid_posix:?} to be rejected"
+            );
+        }
+
+        for valid_win in [
+            r"C:\Users\runner\Temp\signer",
+            "C:/Users/runner/Temp/signer",
+            r"\\?\C:\Users\runner\Temp\signer",
+            r"\\server\share\signer",
+            r"\\?\UNC\server\share\signer",
+        ] {
+            validate_absolute_path_for_platform(valid_win, true).expect(valid_win);
+        }
+        for invalid_win in [
+            "",
+            r"C:\",
+            r"C:\Users\..\Admin",
+            r"C:\Users\.\signer",
+            r"C:\Users\\signer",
+            r"C:\Users\signer\",
+            "C:/Users/../Admin",
+            r"\\server\share",
+            r"\\server\share\..\secret",
+            "C:\\Users\\foo\0bar",
+            "C:\\Users\\foo\nbar",
+        ] {
+            assert!(
+                validate_absolute_path_for_platform(invalid_win, true).is_err(),
+                "expected Windows path {invalid_win:?} to be rejected"
+            );
+        }
+    }
 }
