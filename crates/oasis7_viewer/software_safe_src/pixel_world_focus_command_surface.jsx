@@ -15,6 +15,7 @@ import { HarvestUnpackHeader, OutcomeDispatchCard } from "./outcome_dispatch_sur
 import { SubsurfaceDiscoverySurface } from "./subsurface_discovery_surface.jsx";
 import { resolveHarvestUnpackView, resolveOutcomeDispatchView } from "./outcome_dispatch_model.js";
 import {
+  isPixelWorldFacilityKind,
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
   pixelWorldReadableModuleLabel,
@@ -151,7 +152,7 @@ export function PixelWorldFocusCommandSurface(props) {
   };
   const selectedFocusModule = () => {
     const sel = activeSelection();
-    if (sel?.kind !== "module_visual" || !sel.id) return null;
+    if (!isPixelWorldFacilityKind(sel?.kind) || !sel.id) return null;
     const raw = core.state.snapshot?.model?.module_visual_entities?.[sel.id] || null;
     const fromRender = (props.renderState?.()?.module_visual_entities || []).find((m) => m.id === sel.id) || null;
     if (raw) return { ...raw, id: raw.entity_id || raw.id || sel.id };

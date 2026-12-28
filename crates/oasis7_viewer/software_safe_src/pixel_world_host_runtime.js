@@ -188,6 +188,7 @@ export function createPixelWorldHostRuntimeController({
   function bumpGeneration() {
     clearFirstFrameWatch();
     releaseMountedCanvasBinding();
+    mountInFlight = false;
     rendererAttemptGeneration += 1;
     return rendererAttemptGeneration;
   }
@@ -600,10 +601,15 @@ export function createPixelWorldHostRuntimeController({
       return;
     }
     clearFirstFrameWatch();
-    const canvas = isActiveRuntimeCanvasConnected(mountedCanvas) ? mountedCanvas : null;
+    const domCanvas = typeof document !== "undefined" ? document.getElementById(PIXEL_WORLD_RUNTIME_CANVAS_ID) : null;
+    const canvas = isActiveRuntimeCanvasConnected(mountedCanvas)
+      ? mountedCanvas
+      : (isActiveRuntimeCanvasConnected(domCanvas) ? domCanvas : null);
     mountedCanvas = canvas;
+    if (canvas) attachContextListener(canvas);
     if (rendererUpdateFrame !== null) cancelAnimationFrame(rendererUpdateFrame);
     rendererUpdateFrame = null;
+    mountInFlight = false;
     const generation = ++rendererAttemptGeneration;
     syncBootingRuntimeMeta();
     if (canvas) void setReadyMode(canvas, generation);
@@ -611,7 +617,7 @@ export function createPixelWorldHostRuntimeController({
 
   function onCanvasMount(canvas) {
     untrack(() => {
-      if (mountedCanvas === canvas && (rendererStatus() === "ready" || pendingFirstFrame !== null)) {
+      if (mountedCanvas === canvas && (mountInFlight || rendererStatus() === "ready" || pendingFirstFrame !== null)) {
         return;
       }
       clearFirstFrameWatch();
@@ -620,6 +626,7 @@ export function createPixelWorldHostRuntimeController({
       attachContextListener(canvas);
       if (rendererUpdateFrame !== null) cancelAnimationFrame(rendererUpdateFrame);
       rendererUpdateFrame = null;
+      mountInFlight = false;
       const generation = ++rendererAttemptGeneration;
       if (replacingReadyCanvas || rendererStatus() !== "ready") {
         if (replacingReadyCanvas) {
