@@ -1,16 +1,16 @@
 //! Unit tests for multi-stage `RulePlan` authority resolution (`#10362` M3 Wave 1).
 
 use oasis7_wasm_abi::rule_plan::{
-    ExecutionVersionSpecV1, RULE_PLAN_V1_EXECUTION_SPEC, RuleBatchLimitsV1, RuleDescriptorRefV1,
-    RuleGroupV1, RuleInputRefV1, RuleNodeV1, RulePlanCarrierKindV1, RulePlanLimitsV1, RulePlanV1,
-    RuleSinkV1,
+    ExecutionVersionSpecV1, RULE_PLAN_V1_EXECUTION_SPEC, RuleBatchLimitsV1, RuleGroupV1,
+    RuleInputRefV1, RuleNodeV1, RulePlanCarrierKindV1, RulePlanLimitsV1, RulePlanV1, RuleSinkV1,
 };
 
 use super::{
     KnownRuleGroupKind, RULE_PLAN_PHASE_MULTI_STAGE_V2, ResolvedRuleStagePlan, RuleStageId,
     RuleStagePlanError, RuleStagePolicy, StageRuleAuthority, TRANSIT_LOSS_V1_GROUP_ID,
-    TRANSIT_LOSS_V1_MODULE_ID, TRANSIT_LOSS_V1_SINK_ID, TRANSIT_LOSS_V1_SOURCE_ID,
-    resolve_binding_stage_authority, resolve_rule_stage_plan,
+    TRANSIT_LOSS_V1_MODULE_ID, resolve_binding_stage_authority, resolve_rule_stage_plan,
+    transit_loss_node_schema_descriptor_v1, transit_loss_sink_descriptor_v1,
+    transit_loss_source_descriptor_v1,
 };
 use crate::{
     Manifest, World,
@@ -51,14 +51,6 @@ fn sample_batch_limits() -> RuleBatchLimitsV1 {
     }
 }
 
-fn desc(id: &str, byte: u8) -> RuleDescriptorRefV1 {
-    RuleDescriptorRefV1 {
-        id: id.to_owned(),
-        version: "v1".to_owned(),
-        hash: [byte; 32],
-    }
-}
-
 fn factory_wear_plan() -> RulePlanV1 {
     build_factory_wear_v1_rule_plan(FactoryWearPlanNodeConfig {
         system_id: "sys.industrial".to_owned(),
@@ -76,7 +68,7 @@ fn factory_wear_plan() -> RulePlanV1 {
 fn transit_loss_group() -> RuleGroupV1 {
     RuleGroupV1 {
         group_id: TRANSIT_LOSS_V1_GROUP_ID.to_owned(),
-        source: desc(TRANSIT_LOSS_V1_SOURCE_ID, 0x41),
+        source: transit_loss_source_descriptor_v1(),
         max_rows: 32,
         nodes: vec![RuleNodeV1 {
             node_id: "transit_loss_v1".to_owned(),
@@ -88,7 +80,7 @@ fn transit_loss_group() -> RuleGroupV1 {
             wasm_hash: [0x43; 32],
             interface_version: "wasm-1".to_owned(),
             metering_schedule_hash: [0x44; 32],
-            schema: desc("schema.industrial.transit_loss_amount", 0x45),
+            schema: transit_loss_node_schema_descriptor_v1(),
             inputs: vec![
                 RuleInputRefV1::Source(0),
                 RuleInputRefV1::Source(1),
@@ -97,7 +89,7 @@ fn transit_loss_group() -> RuleGroupV1 {
             batch_limits: sample_batch_limits(),
         }],
         sinks: vec![RuleSinkV1 {
-            adapter: desc(TRANSIT_LOSS_V1_SINK_ID, 0x46),
+            adapter: transit_loss_sink_descriptor_v1(),
             inputs: vec![RuleInputRefV1::EarlierNode { node: 0, column: 0 }],
         }],
     }
@@ -155,9 +147,11 @@ fn v1_policy_preserves_strict_factory_wear_exclusivity_and_rejects_multi_group()
         StageRuleAuthority::Native
     );
 
-    let transit_only = plan_with(vec![transit_loss_group()]);
     assert!(matches!(
-        resolve_rule_stage_plan(&transit_only, RuleStagePolicy::PreFifoFactoryWearOnly),
+        resolve_rule_stage_plan(
+            &plan_with(vec![transit_loss_group()]),
+            RuleStagePolicy::PreFifoFactoryWearOnly
+        ),
         Err(RuleStagePlanError::FactoryWearExclusivityRejected(_))
     ));
 
@@ -170,7 +164,7 @@ fn v1_policy_preserves_strict_factory_wear_exclusivity_and_rejects_multi_group()
 }
 
 #[test]
-fn multi_stage_policy_resolves_single_and_dual_stage_plans_and_rejects_violations() {
+fn multi_stage_policy_resolves_ordered_plans_and_rejects_structural_and_contract_mutations() {
     let multi = RuleStagePolicy::MultiStagePreFifoAndPostFifoTransit;
 
     let mut dual = factory_wear_plan();
@@ -209,7 +203,6 @@ fn multi_stage_policy_resolves_single_and_dual_stage_plans_and_rejects_violation
         resolve_rule_stage_plan(&plan_with(vec![]), multi),
         Err(RuleStagePlanError::EmptyPlan)
     );
-
     let reversed = plan_with(vec![
         transit_loss_group(),
         factory_wear_plan().groups.remove(0),
@@ -222,10 +215,9 @@ fn multi_stage_policy_resolves_single_and_dual_stage_plans_and_rejects_violation
             group_index: 1,
         })
     );
-
-    let dup_transit = plan_with(vec![transit_loss_group(), transit_loss_group()]);
+    let dup = plan_with(vec![transit_loss_group(), transit_loss_group()]);
     assert_eq!(
-        resolve_rule_stage_plan(&dup_transit, multi),
+        resolve_rule_stage_plan(&dup, multi),
         Err(RuleStagePlanError::DuplicateStageAuthority {
             stage: RuleStageId::PostFifoTransit,
             first_group_index: 0,
@@ -233,12 +225,22 @@ fn multi_stage_policy_resolves_single_and_dual_stage_plans_and_rejects_violation
         })
     );
 
-    let mut bad_group = transit_loss_group();
-    bad_group.nodes[0].module_id = "module.rule_plan.unknown_v1".to_owned();
-    assert_eq!(
-        resolve_rule_stage_plan(&plan_with(vec![bad_group]), multi),
-        Err(RuleStagePlanError::UnknownOrMismatchedGroup { group_index: 0 })
-    );
+    let mutations: [fn(&mut RuleGroupV1); 6] = [
+        |g| g.nodes[0].module_id = "module.rule_plan.unknown_v1".to_owned(),
+        |g| g.source.hash[0] ^= 0xff,
+        |g| g.sinks[0].adapter.version = "v2".to_owned(),
+        |g| g.nodes[0].schema.hash[0] ^= 0xff,
+        |g| g.nodes[0].inputs.swap(0, 1),
+        |g| g.sinks[0].inputs = vec![RuleInputRefV1::Source(0)],
+    ];
+    for mutate in mutations {
+        let mut g = transit_loss_group();
+        mutate(&mut g);
+        assert_eq!(
+            resolve_rule_stage_plan(&plan_with(vec![g]), multi),
+            Err(RuleStagePlanError::UnknownOrMismatchedGroup { group_index: 0 })
+        );
+    }
 }
 
 #[test]
@@ -248,14 +250,12 @@ fn unactivated_world_resolves_all_native_and_carrier_without_binding_fails_close
         resolve_binding_stage_authority(&world.manifest, None).expect("unactivated world"),
         ResolvedRuleStagePlan::all_native()
     );
-
     let bad_native = ActiveRuleBinding::NativeV0 {
         activation_id: [0x01; 32],
         governing_manifest_hash: [0x99; 32],
         metering_schedule_hash: [0x02; 32],
     };
     assert!(resolve_binding_stage_authority(&world.manifest, Some(&bad_native)).is_err());
-
     let carrier_manifest = Manifest {
         version: 2,
         content: serde_json::json!({
