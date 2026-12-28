@@ -341,14 +341,12 @@ class FastExecutionSelection(unittest.TestCase):
 
     def test_legacy_viewer_process_consumer_registry_is_shared_and_fail_closed(self):
         expected = {
-            'oasis7', 'oasis7_chain_runtime', 'oasis7_launcher_backend',
+            'oasis7_chain_runtime', 'oasis7_launcher_backend',
             'oasis7_runtime_host', 'oasis7_simulator',
             artifacts._load_scope_config()['artifact_build_contracts']['viewer_binary']['package'],
         }
         self.assertEqual(artifacts.load_legacy_viewer_process_consumers(), expected)
-        # Legacy root remains declared for historical package-wide plans, while
-        # the current registry controls both build and bundle validation.
-        for pkg in sorted(expected - {'oasis7'}):
+        for pkg in sorted(expected):
             with self.subTest(package=pkg):
                 self.assertIn('viewer', [name for name, _, _ in
                                          artifacts.build_variants('ordinary', self.selection((pkg,)))])

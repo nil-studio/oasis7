@@ -1647,7 +1647,7 @@ def verify_repository_provenance_helper(
     never accepts an executable path or a command from the authority envelope.
     """
     reference = _object(authority.get("provenance_helper"), "provenance helper reference")
-    expected_helper = Path(__file__).with_name("p2p-public-testnet-validator-pair-provenance.py").resolve()
+    expected_helper = Path(__file__).with_name("p2p-public-testnet-provenance.py").resolve()
     helper_path = Path(_string(reference.get("helper_path"), "provenance helper path")).resolve()
     if helper_path != expected_helper:
         _fail("provenance helper path is not repository-owned")

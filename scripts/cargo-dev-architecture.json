@@ -323,10 +323,10 @@
           "default"
         ],
         "state": "active",
-        "reason": "Preserve default = [\"libp2p\"] contract when extracting L2 oasis7_node_network from oasis7_node (#10557).",
+        "reason": "Active L2 oasis7_node_network optional libp2p transport feature and default-features = false boundary extracted from oasis7_node (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
-        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+        "exit_condition": "Retain as the steady-state L2 libp2p transport isolation boundary unless transport ownership moves out of oasis7_node_network."
       },
       {
         "fact": [
@@ -336,10 +336,10 @@
           "libp2p"
         ],
         "state": "active",
-        "reason": "Preserve optional libp2p transport feature contract when extracting L2 oasis7_node_network from oasis7_node (#10557).",
+        "reason": "Active L2 oasis7_node_network optional libp2p transport feature and default-features = false boundary extracted from oasis7_node (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
-        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+        "exit_condition": "Retain as the steady-state L2 libp2p transport isolation boundary unless transport ownership moves out of oasis7_node_network."
       },
       {
         "fact": [
@@ -401,10 +401,10 @@
           "protected-bft-luna-key"
         ],
         "state": "active",
-        "reason": "Protected BFT split (#8416/#8519): move existing protected-bft-luna-key feature from oasis7_distfs to oasis7_protected_bft without adding upper-layer forwarding.",
+        "reason": "Active opt-in PKCS#11 Luna HSM feature contract on oasis7_protected_bft extracted from oasis7_distfs (#8416/#8519).",
         "owner_role": "repository_health_engineer",
         "issue": 8519,
-        "exit_condition": "Activate in #8519 PR 2/5 alongside removing oasis7_distfs protected-bft-luna-key."
+        "exit_condition": "Retain while optional PKCS#11 Luna HSM key custody remains supported on oasis7_protected_bft."
       },
       {
         "fact": [
@@ -548,6 +548,19 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "viewer_live_integration"
+        ],
+        "state": "pending",
+        "reason": "Dedicated full-tier integration gate for tests/viewer_live_integration.rs on native session owner oasis7_runtime_host (#11151).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11151,
+        "exit_condition": "Retain while full-tier TCP viewer live-server integration tests remain gated behind viewer_live_integration on oasis7_runtime_host."
       },
       {
         "fact": [
@@ -635,10 +648,10 @@
           "test-support"
         ],
         "state": "active",
-        "reason": "Pre-admit test-support feature on oasis7_world_incremental for incremental_domain_event_proof::test_support extraction (#8559 / #8416).",
+        "reason": "Active test-support and full-tier incremental integration feature contract on oasis7_world_incremental (#8559/#8416).",
         "owner_role": "repository_health_engineer",
         "issue": 8559,
-        "exit_condition": "Activate in #8559 PR 2/2 when incremental_* modules move to oasis7_world_incremental."
+        "exit_condition": "Retain while incremental proof fixtures and full-tier integration suites reside in oasis7_world_incremental."
       },
       {
         "fact": [
@@ -648,10 +661,10 @@
           "test_tier_full"
         ],
         "state": "active",
-        "reason": "Pre-admit test_tier_full feature on oasis7_world_incremental for full-tier incremental integration suites (#8559 / #8416).",
+        "reason": "Active test-support and full-tier incremental integration feature contract on oasis7_world_incremental (#8559/#8416).",
         "owner_role": "repository_health_engineer",
         "issue": 8559,
-        "exit_condition": "Activate in #8559 PR 2/2 when incremental integration test suites move to oasis7_world_incremental."
+        "exit_condition": "Retain while incremental proof fixtures and full-tier integration suites reside in oasis7_world_incremental."
       },
       {
         "fact": [
@@ -1006,10 +1019,10 @@
           "oasis7_runtime_host/test_tier_full"
         ],
         "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "reason": "Transitional test-tier forwarding from oasis7_chain_runtime to oasis7_runtime_host while the remaining 19 ViewerRuntimeLiveServer tests migrate (#11151).",
         "owner_role": "repository_health_engineer",
-        "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+        "issue": 11151,
+        "exit_condition": "Remove in #11151 PR 9/10 once all 19 ViewerRuntimeLiveServer tests and the oasis7_runtime_host dev-dependency leave oasis7_chain_runtime."
       },
       {
         "fact": [
@@ -1062,10 +1075,10 @@
           "oasis7_runtime_host/test_tier_required"
         ],
         "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "reason": "Transitional test-tier forwarding from oasis7_chain_runtime to oasis7_runtime_host while the remaining 19 ViewerRuntimeLiveServer tests migrate (#11151).",
         "owner_role": "repository_health_engineer",
-        "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+        "issue": 11151,
+        "exit_condition": "Remove in #11151 PR 9/10 once all 19 ViewerRuntimeLiveServer tests and the oasis7_runtime_host dev-dependency leave oasis7_chain_runtime."
       },
       {
         "fact": [
@@ -1342,10 +1355,10 @@
           "oasis7_node_network/libp2p"
         ],
         "state": "active",
-        "reason": "Forward oasis7_node_network/libp2p from oasis7_node/libp2p after extracting L2 oasis7_node_network (#10557).",
+        "reason": "Active L2 transport boundary forwarding oasis7_node_network/libp2p with default-features = false so --no-default-features disables libp2p (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
-        "exit_condition": "Consume in #10557 when oasis7_node switches to oasis7_node_network."
+        "exit_condition": "Retain as the steady-state L2 libp2p transport isolation boundary unless transport ownership moves out of oasis7_node_network."
       },
       {
         "fact": [
@@ -1356,10 +1369,10 @@
           "libp2p"
         ],
         "state": "active",
-        "reason": "Preserve default = [\"libp2p\"] token when extracting L2 oasis7_node_network from oasis7_node (#10557).",
+        "reason": "Active L2 oasis7_node_network optional libp2p transport feature and default-features = false boundary extracted from oasis7_node (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
-        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+        "exit_condition": "Retain as the steady-state L2 libp2p transport isolation boundary unless transport ownership moves out of oasis7_node_network."
       },
       {
         "fact": [
@@ -1370,10 +1383,10 @@
           "dep:libp2p"
         ],
         "state": "active",
-        "reason": "Move direct optional libp2p dependency into L2 oasis7_node_network (#10557).",
+        "reason": "Active L2 oasis7_node_network optional libp2p transport feature and default-features = false boundary extracted from oasis7_node (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
-        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+        "exit_condition": "Retain as the steady-state L2 libp2p transport isolation boundary unless transport ownership moves out of oasis7_node_network."
       },
       {
         "fact": [
@@ -1384,10 +1397,10 @@
           "oasis7_net/libp2p"
         ],
         "state": "active",
-        "reason": "Forward oasis7_net/libp2p from L2 oasis7_node_network (#10557).",
+        "reason": "Active L2 oasis7_node_network optional libp2p transport feature and default-features = false boundary extracted from oasis7_node (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
-        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+        "exit_condition": "Retain as the steady-state L2 libp2p transport isolation boundary unless transport ownership moves out of oasis7_node_network."
       },
       {
         "fact": [
@@ -1468,10 +1481,10 @@
           "dep:cryptoki"
         ],
         "state": "active",
-        "reason": "Protected BFT split (#8416/#8519): move existing protected-bft-luna-key dep:cryptoki token from oasis7_distfs to oasis7_protected_bft.",
+        "reason": "Active opt-in PKCS#11 Luna HSM feature contract on oasis7_protected_bft extracted from oasis7_distfs (#8416/#8519).",
         "owner_role": "repository_health_engineer",
         "issue": 8519,
-        "exit_condition": "Activate in #8519 PR 2/5 alongside removing oasis7_distfs protected-bft-luna-key token."
+        "exit_condition": "Retain while optional PKCS#11 Luna HSM key custody remains supported on oasis7_protected_bft."
       },
       {
         "fact": [
@@ -1636,10 +1649,10 @@
           "oasis7_simulator/test_tier_full"
         ],
         "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "reason": "Active native session-owner test-tier and codec dev-dependency contract on oasis7_runtime_host after standalone Viewer host retirement (#10572/#11089).",
         "owner_role": "repository_health_engineer",
         "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+        "exit_condition": "Retain as the steady-state required/full test-tier boundary for authenticated ViewerRuntimeLiveServer and session-worker suites in oasis7_runtime_host."
       },
       {
         "fact": [
@@ -1650,10 +1663,10 @@
           "oasis7_world_service/test_tier_full"
         ],
         "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "reason": "Active native session-owner test-tier and codec dev-dependency contract on oasis7_runtime_host after standalone Viewer host retirement (#10572/#11089).",
         "owner_role": "repository_health_engineer",
         "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+        "exit_condition": "Retain as the steady-state required/full test-tier boundary for authenticated ViewerRuntimeLiveServer and session-worker suites in oasis7_runtime_host."
       },
       {
         "fact": [
@@ -1678,10 +1691,10 @@
           "oasis7_runtime/test-support"
         ],
         "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "reason": "Active native session-owner test-tier and codec dev-dependency contract on oasis7_runtime_host after standalone Viewer host retirement (#10572/#11089).",
         "owner_role": "repository_health_engineer",
         "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+        "exit_condition": "Retain as the steady-state required/full test-tier boundary for authenticated ViewerRuntimeLiveServer and session-worker suites in oasis7_runtime_host."
       },
       {
         "fact": [
@@ -1692,10 +1705,10 @@
           "oasis7_simulator/test_tier_required"
         ],
         "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "reason": "Active native session-owner test-tier and codec dev-dependency contract on oasis7_runtime_host after standalone Viewer host retirement (#10572/#11089).",
         "owner_role": "repository_health_engineer",
         "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+        "exit_condition": "Retain as the steady-state required/full test-tier boundary for authenticated ViewerRuntimeLiveServer and session-worker suites in oasis7_runtime_host."
       },
       {
         "fact": [
@@ -1818,10 +1831,10 @@
           "dep:oasis7_formal_fixture_support"
         ],
         "state": "active",
-        "reason": "Pre-admit native test-only fixture facade dependency for World Incremental (#8456 D2); preserve current forwarding until actual consumer migration.",
+        "reason": "Active test-only formal fixture facade dependency for oasis7_world_incremental test-support (#8456).",
         "owner_role": "repository_health_engineer",
         "issue": 8456,
-        "exit_condition": "Activate only with the actual World Incremental fixture cutover; retire original Formal test-support requests after equivalent coverage."
+        "exit_condition": "Retain while oasis7_world_incremental test-support builds deterministic formal proof fixtures via oasis7_formal_fixture_support."
       },
       {
         "fact": [
@@ -1996,10 +2009,10 @@
           "wasmtime"
         ],
         "state": "active",
-        "reason": "Scope oasis7_world_service wasmtime dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "reason": "Active cfg(unix)-scoped server-fixture dev-dependency boundary on oasis7_client_cli (#10487/#10492).",
         "owner_role": "repository_health_engineer",
         "issue": 10487,
-        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+        "exit_condition": "Retain while unix integration fixtures in oasis7_client_cli exercise local runtime and world-service harnesses without pulling default features on non-unix targets."
       },
       {
         "fact": [
@@ -2050,10 +2063,10 @@
           "test-support"
         ],
         "state": "active",
-        "reason": "Pre-admit oasis7_runtime dev-dependency on oasis7_world_incremental/test-support for incremental proof fixtures (#8559 / #8416).",
+        "reason": "Active oasis7_runtime dev-dependency on oasis7_world_incremental/test-support for incremental proof fixtures (#8559/#8416).",
         "owner_role": "repository_health_engineer",
         "issue": 8559,
-        "exit_condition": "Activate in #8559 PR 2/2 when oasis7_runtime incremental consumers cut over to oasis7_world_incremental."
+        "exit_condition": "Retain while incremental proof fixtures and full-tier integration suites reside in oasis7_world_incremental."
       },
       {
         "fact": [
@@ -2104,10 +2117,10 @@
           "test_tier_required"
         ],
         "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "reason": "Active native session-owner test-tier and codec dev-dependency contract on oasis7_runtime_host after standalone Viewer host retirement (#10572/#11089).",
         "owner_role": "repository_health_engineer",
         "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+        "exit_condition": "Retain as the steady-state required/full test-tier boundary for authenticated ViewerRuntimeLiveServer and session-worker suites in oasis7_runtime_host."
       },
       {
         "fact": [
@@ -2122,10 +2135,10 @@
           "wire"
         ],
         "state": "active",
-        "reason": "RulePlan V1 opt-in guest SDK (#9168/#9202): reuse the existing WASM wire types and codec without changing historical SDK source, default features, or artifact identities.",
+        "reason": "Active RulePlan V1 opt-in guest SDK wire contract reusing oasis7_wasm_sdk wire types without altering default features or historical artifact identities (#9168/#9202).",
         "owner_role": "repository_health_engineer",
         "issue": 9168,
-        "exit_condition": "Retire this exact dependency feature when an equivalent feature-free wire contract is accepted and historical WASM identity and interoperation are verified."
+        "exit_condition": "Retire only if an equivalent feature-free wire contract replaces oasis7_wasm_sdk/wire with verified historical WASM identity parity."
       },
       {
         "fact": [
@@ -2140,10 +2153,10 @@
           "test-support"
         ],
         "state": "active",
-        "reason": "Pre-admit oasis7_world_service dev-dependency on oasis7_runtime/test-support to retire test_tier_required (#8457 O2d).",
+        "reason": "Active oasis7_world_service dev-dependency on oasis7_runtime/test-support replacing full test_tier_required coupling (#8457).",
         "owner_role": "repository_health_engineer",
         "issue": 8457,
-        "exit_condition": "Activate in O2d-2 when oasis7_world_service switches dev-dep from test_tier_required to test-support."
+        "exit_condition": "Retain while oasis7_world_service fixtures exercise lightweight runtime test-support helpers."
       },
       {
         "fact": [
@@ -2192,10 +2205,10 @@
           "oasis7_node"
         ],
         "state": "active",
-        "reason": "Preserve default-features = false on oasis7_node when extracting L3 oasis7_chain_host_services (#10830).",
+        "reason": "Active default-features = false boundary on L3 oasis7_chain_host_services -> oasis7_node / oasis7_runtime / oasis7_world_service (#10830).",
         "owner_role": "repository_health_engineer",
         "issue": 10830,
-        "exit_condition": "Consume in #10830 when crates/oasis7_chain_host_services is created."
+        "exit_condition": "Retain as the steady-state L3 Chain Host Services lightweight compilation boundary free of libp2p and wasmtime."
       },
       {
         "fact": [
@@ -2209,10 +2222,10 @@
           "oasis7_runtime"
         ],
         "state": "active",
-        "reason": "Preserve default-features = false on oasis7_runtime when extracting L3 oasis7_chain_host_services (#10830).",
+        "reason": "Active default-features = false boundary on L3 oasis7_chain_host_services -> oasis7_node / oasis7_runtime / oasis7_world_service (#10830).",
         "owner_role": "repository_health_engineer",
         "issue": 10830,
-        "exit_condition": "Consume in #10830 when crates/oasis7_chain_host_services is created."
+        "exit_condition": "Retain as the steady-state L3 Chain Host Services lightweight compilation boundary free of libp2p and wasmtime."
       },
       {
         "fact": [
@@ -2226,10 +2239,10 @@
           "oasis7_world_service"
         ],
         "state": "active",
-        "reason": "Preserve default-features = false on oasis7_world_service when extracting L3 oasis7_chain_host_services (#10830).",
+        "reason": "Active default-features = false boundary on L3 oasis7_chain_host_services -> oasis7_node / oasis7_runtime / oasis7_world_service (#10830).",
         "owner_role": "repository_health_engineer",
         "issue": 10830,
-        "exit_condition": "Consume in #10830 when crates/oasis7_chain_host_services is created."
+        "exit_condition": "Retain as the steady-state L3 Chain Host Services lightweight compilation boundary free of libp2p and wasmtime."
       },
       {
         "fact": [
@@ -2243,10 +2256,10 @@
           "oasis7_runtime"
         ],
         "state": "active",
-        "reason": "Preserve default-features = false on oasis7_runtime when extracting L3 oasis7_chain_node_ops (#10646).",
+        "reason": "Active default-features = false boundary on L3 oasis7_chain_node_ops -> oasis7_runtime / oasis7_world_service (#10646).",
         "owner_role": "repository_health_engineer",
         "issue": 10646,
-        "exit_condition": "Consume in #10646 when crates/oasis7_chain_node_ops is created."
+        "exit_condition": "Retain as the steady-state L3 Chain Node Ops lightweight compilation boundary."
       },
       {
         "fact": [
@@ -2260,10 +2273,10 @@
           "oasis7_world_service"
         ],
         "state": "active",
-        "reason": "Preserve default-features = false on oasis7_world_service when extracting L3 oasis7_chain_node_ops (#10646).",
+        "reason": "Active default-features = false boundary on L3 oasis7_chain_node_ops -> oasis7_runtime / oasis7_world_service (#10646).",
         "owner_role": "repository_health_engineer",
         "issue": 10646,
-        "exit_condition": "Consume in #10646 when crates/oasis7_chain_node_ops is created."
+        "exit_condition": "Retain as the steady-state L3 Chain Node Ops lightweight compilation boundary."
       },
       {
         "fact": [
@@ -2447,10 +2460,10 @@
           "oasis7_runtime"
         ],
         "state": "active",
-        "reason": "Scope oasis7_runtime default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "reason": "Active cfg(unix)-scoped server-fixture dev-dependency boundary on oasis7_client_cli (#10487/#10492).",
         "owner_role": "repository_health_engineer",
         "issue": 10487,
-        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+        "exit_condition": "Retain while unix integration fixtures in oasis7_client_cli exercise local runtime and world-service harnesses without pulling default features on non-unix targets."
       },
       {
         "fact": [
@@ -2481,10 +2494,10 @@
           "oasis7_world_service"
         ],
         "state": "active",
-        "reason": "Scope oasis7_world_service default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "reason": "Active cfg(unix)-scoped server-fixture dev-dependency boundary on oasis7_client_cli (#10487/#10492).",
         "owner_role": "repository_health_engineer",
         "issue": 10487,
-        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+        "exit_condition": "Retain while unix integration fixtures in oasis7_client_cli exercise local runtime and world-service harnesses without pulling default features on non-unix targets."
       },
       {
         "fact": [
@@ -2532,10 +2545,10 @@
           "oasis7_node_network"
         ],
         "state": "active",
-        "reason": "Preserve default-features = false on oasis7_node -> oasis7_node_network so --no-default-features disables libp2p (#10557).",
+        "reason": "Active L2 transport boundary forwarding oasis7_node_network/libp2p with default-features = false so --no-default-features disables libp2p (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
-        "exit_condition": "Consume in #10557 when oasis7_node switches to oasis7_node_network."
+        "exit_condition": "Retain as the steady-state L2 libp2p transport isolation boundary unless transport ownership moves out of oasis7_node_network."
       },
       {
         "fact": [
@@ -2549,10 +2562,10 @@
           "oasis7_net"
         ],
         "state": "active",
-        "reason": "Preserve default-features = false on oasis7_net in L2 oasis7_node_network (#10557).",
+        "reason": "Active L2 oasis7_node_network optional libp2p transport feature and default-features = false boundary extracted from oasis7_node (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
-        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+        "exit_condition": "Retain as the steady-state L2 libp2p transport isolation boundary unless transport ownership moves out of oasis7_node_network."
       },
       {
         "fact": [
@@ -2702,10 +2715,10 @@
           "oasis7_viewer_codec"
         ],
         "state": "active",
-        "reason": "Move the authenticated session tests and their exact feature edges into oasis7_runtime_host when removing the standalone Viewer host.",
+        "reason": "Active native session-owner test-tier and codec dev-dependency contract on oasis7_runtime_host after standalone Viewer host retirement (#10572/#11089).",
         "owner_role": "repository_health_engineer",
         "issue": 10572,
-        "exit_condition": "Consume with the deletion of oasis7_legacy_viewer_host and its test-only consumer edges in #11089."
+        "exit_condition": "Retain as the steady-state required/full test-tier boundary for authenticated ViewerRuntimeLiveServer and session-worker suites in oasis7_runtime_host."
       },
       {
         "fact": [
@@ -2736,10 +2749,10 @@
           "oasis7_runtime"
         ],
         "state": "active",
-        "reason": "Preserve default-features = false on oasis7_runtime when extracting L3 oasis7_runtime_world_host (#10558).",
+        "reason": "Active default-features = false boundary on L3 oasis7_runtime_world_host -> oasis7_runtime / oasis7_world_service (#10558).",
         "owner_role": "repository_health_engineer",
         "issue": 10558,
-        "exit_condition": "Consume in #10558 when crates/oasis7_runtime_world_host is created."
+        "exit_condition": "Retain as the steady-state L3 World Host lightweight compilation boundary."
       },
       {
         "fact": [
@@ -2753,10 +2766,10 @@
           "oasis7_world_service"
         ],
         "state": "active",
-        "reason": "Preserve default-features = false on oasis7_world_service when extracting L3 oasis7_runtime_world_host (#10558).",
+        "reason": "Active default-features = false boundary on L3 oasis7_runtime_world_host -> oasis7_runtime / oasis7_world_service (#10558).",
         "owner_role": "repository_health_engineer",
         "issue": 10558,
-        "exit_condition": "Consume in #10558 when crates/oasis7_runtime_world_host is created."
+        "exit_condition": "Retain as the steady-state L3 World Host lightweight compilation boundary."
       },
       {
         "fact": [
@@ -2940,10 +2953,10 @@
           "oasis7_formal_fixture_support"
         ],
         "state": "active",
-        "reason": "Pre-admit native test-only fixture facade dependency for World Incremental (#8456 D2); preserve current forwarding until actual consumer migration.",
+        "reason": "Active test-only formal fixture facade dependency for oasis7_world_incremental test-support (#8456).",
         "owner_role": "repository_health_engineer",
         "issue": 8456,
-        "exit_condition": "Activate only with the actual World Incremental fixture cutover; retire original Formal test-support requests after equivalent coverage."
+        "exit_condition": "Retain while oasis7_world_incremental test-support builds deterministic formal proof fixtures via oasis7_formal_fixture_support."
       }
     ]
   },
@@ -3360,7 +3373,7 @@
     },
     {
       "key": "world-state",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state",
@@ -3544,7 +3557,7 @@
     },
     {
       "key": "world-projection",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_projection",
@@ -3693,7 +3706,7 @@
     },
     {
       "key": "runtime",
-      "upstream": "doc/world-runtime/design.md#实现边界与共享值所有权",
+      "upstream": "doc/world-runtime/design.md#\u5b9e\u73b0\u8fb9\u754c\u4e0e\u5171\u4eab\u503c\u6240\u6709\u6743",
       "roots": [
         {
           "name": "oasis7_runtime",
@@ -3863,7 +3876,7 @@
     },
     {
       "key": "launcher-backend",
-      "upstream": "doc/world-runtime/design.md#1-设计定位",
+      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
       "roots": [
         {
           "name": "oasis7_launcher_backend",
@@ -3967,7 +3980,7 @@
     },
     {
       "key": "protocol-tools",
-      "upstream": "doc/world-runtime/design.md#1-设计定位",
+      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
       "roots": [
         {
           "name": "oasis7_protocol_tools",
@@ -4059,7 +4072,7 @@
           "default_features": false,
           "features": [],
           "purpose": "signed Runtime interoperability",
-          "upstream": "doc/world-runtime/design.md#1-设计定位",
+          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -4082,7 +4095,7 @@
           "default_features": false,
           "features": [],
           "purpose": "native consensus payload signature interoperability",
-          "upstream": "doc/world-runtime/design.md#1-设计定位",
+          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -7338,7 +7351,7 @@
     },
     {
       "key": "world-state-control",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state_control",
@@ -8018,7 +8031,7 @@
     },
     {
       "key": "world-state-records",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state_records",
@@ -8196,7 +8209,7 @@
     },
     {
       "key": "world-state-effects",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state_effects",
@@ -8371,7 +8384,7 @@
     },
     {
       "key": "world-state-owned-graph",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state_owned_graph",

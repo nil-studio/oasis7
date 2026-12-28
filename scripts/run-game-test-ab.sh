@@ -159,7 +159,7 @@ state_connection() { json_get "$1" connectionStatus; }
 state_last_error() { json_get "$1" lastError; }
 state_last_feedback_json() { json_get "$1" lastControlFeedback; }
 state_render_mode() { json_get "$1" renderMode; }
-state_software_safe_reason() { json_get "$1" softwareSafeReason; }
+state_viewer_reason() { json_get "$1" viewerReason; }
 
 browser_env() {
   ab_eval "$SESSION" '(() => {
@@ -200,7 +200,7 @@ renderer_is_software() {
 }
 
 fail_if_software_renderer() {
-  local env_json renderer user_agent browser_args mode_label state_json render_mode software_safe_reason
+  local env_json renderer user_agent browser_args mode_label state_json render_mode viewer_reason
   env_json=$(browser_env)
   json_to_file "$env_json" "$BROWSER_ENV_JSON"
   renderer=$(json_get "$env_json" renderer)
@@ -208,10 +208,10 @@ fail_if_software_renderer() {
   browser_args=$(ab_browser_args)
   state_json=$(json_get "$env_json" state)
   render_mode=$(state_render_mode "$state_json")
-  software_safe_reason=$(state_software_safe_reason "$state_json")
+  viewer_reason=$(json_get "$state_json" viewerReason)
   if renderer_is_software "$renderer"; then
     if [[ "$render_mode" == "viewer" ]]; then
-      echo "note: browser is using SwiftShader/software WebGL, but viewer entered canonical viewer mode (reason=${software_safe_reason:-unknown}); continue with minimal closure validation" >&2
+      echo "note: browser is using SwiftShader/software WebGL, but viewer entered canonical viewer mode (reason=${viewer_reason:-unknown}); continue with minimal closure validation" >&2
       return 0
     fi
     if [[ "$HEADED" -eq 1 ]]; then
@@ -219,7 +219,7 @@ fail_if_software_renderer() {
     else
       mode_label='headless'
     fi
-    echo "error: ${mode_label} browser is using SwiftShader/software WebGL; viewer did not enter canonical viewer mode (see $BROWSER_ENV_JSON, renderer=$renderer, renderMode=${render_mode:-<none>}, softwareSafeReason=${software_safe_reason:-<none>}, userAgent=$user_agent, agentBrowserArgs=${browser_args:-<none>})" >&2
+    echo "error: ${mode_label} browser is using SwiftShader/software WebGL; viewer did not enter canonical viewer mode (see $BROWSER_ENV_JSON, renderer=$renderer, renderMode=${render_mode:-<none>}, viewerReason=${viewer_reason:-<none>}, userAgent=$user_agent, agentBrowserArgs=${browser_args:-<none>})" >&2
     return 1
   fi
   if [[ "$render_mode" != "viewer" ]]; then

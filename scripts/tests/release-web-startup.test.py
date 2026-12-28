@@ -420,7 +420,6 @@ json_to_file() { :; }
 json_get() { printf 'fixture'; }
 ab_browser_args() { printf 'fixture'; }
 state_render_mode() { printf '%s' "$MODE"; }
-state_software_safe_reason() { printf 'fixture'; }
 renderer_is_software() { [[ "$RENDERER" == "software" ]]; }
 BROWSER_ENV_JSON=/dev/null
 HEADED=0
