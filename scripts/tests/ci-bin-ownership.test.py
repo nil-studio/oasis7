@@ -300,7 +300,14 @@ class Ownership(unittest.TestCase):
             self.assertIn(config + '::from_env()', bootstrap)
         self.assertNotIn('oasis7_world_service::', startup)
         self.assertNotIn('RemoteWorldServiceClient', startup)
-        self.assertIn('oasis7_game_client::remote_world_service::', startup)
+        self.assertIn('oasis7_game_client_formal::remote_world_service::', startup)
+        self.assertNotIn('oasis7_game_client::', startup)
+        host = manifest('oasis7_runtime_host')
+        native = host['target']['cfg(not(target_arch = "wasm32"))']['dependencies']
+        self.assertIn('oasis7_game_client_formal', native)
+        self.assertNotIn('oasis7_game_client_formal', host['dependencies'])
+        for table in (host, *host['target'].values()):
+            self.assertNotIn('oasis7_game_client', table.get('dependencies', {}))
         self.assertIn('with_game_read_api(', startup)
 
     def test_native_viewer_value_types_and_retired_service_consumers(self):

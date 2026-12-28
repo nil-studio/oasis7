@@ -6822,7 +6822,7 @@ dependencies = [
  "oasis7_distfs",
  "oasis7_distfs_incremental",
  "oasis7_formal_protocol",
- "oasis7_game_client",
+ "oasis7_game_client_formal",
  "oasis7_hosted_access",
  "oasis7_model_provider",
  "oasis7_observability",

@@ -87,6 +87,38 @@ impl std::fmt::Debug for WorldServiceClientConfig {
     }
 }
 impl WorldServiceClientConfig {
+    /// Additional trust and URI constraints for opt-in signed Game API reads.
+    /// Ordinary Viewer connections do not require an agent scope.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn validate_game_read_bootstrap(&self) -> Result<(), String> {
+        let endpoint =
+            reqwest::Url::parse(&self.endpoint).map_err(|_| "invalid World Service endpoint")?;
+        if endpoint.scheme() != "https"
+            && !endpoint.host_str().is_some_and(|host| {
+                host.trim_matches(['[', ']'])
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback())
+            })
+        {
+            return Err("Game API World Service requires HTTPS or a loopback IP endpoint".into());
+        }
+        let safe_id = |id: &str| {
+            !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.~".contains(&b))
+        };
+        if !safe_id(&self.expected_world.world_id)
+            || !self.scope_id.strip_prefix("agent:").is_some_and(safe_id)
+        {
+            return Err(
+                "Game API bootstrap requires URI-safe world/Agent identifiers and an agent scope"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
     pub fn read_authority(&self) -> Result<ReadAuthorityId, String> {
         self.read_authority_identity().map(ReadAuthorityId)
     }
@@ -144,6 +176,9 @@ impl WorldServiceClientConfig {
         }))
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub type GameReadClient = RemoteWorldServiceReader<crate::read_projection::WorldReadProjectionV1>;
 
 #[derive(Clone)]
 pub struct RemoteWorldServiceReader<P: FormalReadProjection> {
@@ -527,6 +562,47 @@ mod tests {
             max_response_bytes: 4096,
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn game_read_bootstrap_checks_endpoint_before_uri_identifiers() {
+        for endpoint in ["https://example.org", "http://127.0.0.1", "http://[::1]"] {
+            let mut valid = config(endpoint.into());
+            valid.expected_world.world_id = "World-1_2.3~".into();
+            valid.scope_id = "agent:User-1_2.3~".into();
+            assert_eq!(valid.validate_game_read_bootstrap(), Ok(()));
+        }
+        let mut invalid = config("not a URL".into());
+        invalid.scope_id = "public".into();
+        assert_eq!(
+            invalid.validate_game_read_bootstrap().unwrap_err(),
+            "invalid World Service endpoint"
+        );
+        for endpoint in ["http://localhost", "http://example.org", "http://[::2]"] {
+            invalid.endpoint = endpoint.into();
+            assert_eq!(
+                invalid.validate_game_read_bootstrap().unwrap_err(),
+                "Game API World Service requires HTTPS or a loopback IP endpoint"
+            );
+        }
+        invalid.endpoint = "https://example.org".into();
+        for (world, scope) in [
+            ("world", "public"),
+            ("world", "agent:"),
+            ("world", "agent:a/b"),
+            ("world", "agent:a%20b"),
+            ("", "agent:a"),
+            ("w?", "agent:a"),
+            ("世界", "agent:a"),
+        ] {
+            invalid.expected_world.world_id = world.into();
+            invalid.scope_id = scope.into();
+            assert_eq!(
+                invalid.validate_game_read_bootstrap().unwrap_err(),
+                "Game API bootstrap requires URI-safe world/Agent identifiers and an agent scope"
+            );
+        }
+    }
+
     fn serve(
         transform: impl FnOnce(&mut SignedServiceResponse<Value>) + Send + 'static,
     ) -> (String, thread::JoinHandle<()>) {

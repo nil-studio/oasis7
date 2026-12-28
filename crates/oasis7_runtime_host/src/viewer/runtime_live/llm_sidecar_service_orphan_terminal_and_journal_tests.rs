@@ -309,9 +309,10 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
     }
     // The stored context cannot substitute for the original scheduler agent.
     // Exercise the shared check independently of checkpoint validation.
-    let validate = oasis7_game_client::world_service_client::validate_terminal_prefix_identity::<
-        oasis7_game_client::read_projection::WorldReadProjectionV1,
-    >;
+    let validate =
+        oasis7_game_client_formal::world_service_client::validate_terminal_prefix_identity::<
+            oasis7_game_client_formal::read_projection::WorldReadProjectionV1,
+        >;
     let id = sidecar.test_original_orphan_dispatch("agent-a").unwrap();
     let pending = sidecar.provider_scheduler_pending.get_mut(&id).unwrap();
     assert!(validate(&pending.payload, &proof).is_ok());

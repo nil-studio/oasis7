@@ -32,7 +32,7 @@ oasis7_world_state = { path = "../oasis7_world_state" }
 getrandom = "0.4"
 unicode-normalization = "0.1"
 oasis7_distfs_incremental = { path = "../oasis7_distfs_incremental" }
-oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
 oasis7_observability = { path = "../oasis7_observability" }
 libc = "0.2"
 serde_ignored = "0.1"
