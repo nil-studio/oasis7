@@ -292,6 +292,7 @@ jobs:
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       DEBIT_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-runs]') }}
       REQUEST_DIGEST: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-worker-request-digest]') }}
+      CALLBACK_CROSSOVER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-callback-crossover]') }}
       PREPARATION_STACK: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-stack]') }}
       ARTIFACT_REPLAY: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-artifact-replay]') }}
       FIXED_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-fixed-run]') }}
@@ -330,6 +331,10 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
+            exit 1
+          fi
+          if [[ "${CALLBACK_CROSSOVER:-false}" == true && ( "${ARTIFACT_REPLAY:-false}" != true || "${PREPARATION_STACK:-false}" == true || "${REQUEST_DIGEST:-false}" == true ) ]]; then
+            echo "::error::Callback crossover requires identical artifact replay and ordinary request hashing"
             exit 1
           fi
           if [[ "${REQUEST_DIGEST:-false}" == true && ( "${ARTIFACT_REPLAY:-false}" != true || "${PREPARATION_STACK:-false}" == true ) ]]; then
@@ -643,7 +648,7 @@ jobs:
                     if [[ "$name" == candidate* ]]; then dispatch=pool-hint; fi
                   elif [[ "${ARTIFACT_REPLAY:-false}" == true ]]; then
                     dispatch=request-sampling
-                    if [[ "${REQUEST_DIGEST:-false}" == true || "$name" == candidate* ]]; then dispatch=artifact-replay; fi
+                    if [[ "${REQUEST_DIGEST:-false}" == true || "${CALLBACK_CROSSOVER:-false}" == true || "$name" == candidate* ]]; then dispatch=artifact-replay; fi
                   elif [[ "${FIXED_RUN:-false}" == true ]]; then
                     dispatch=request-sampling
                     if [[ "$name" == candidate* ]]; then dispatch=fixed-run; fi
@@ -681,6 +686,9 @@ jobs:
               if [[ "$name" == candidate* ]]; then digest=buffered; fi
               set -- "$@" "--setenv=OASIS7_BENCH_REQUEST_DIGEST=$digest"
             fi
+            if [[ "${CALLBACK_CROSSOVER:-false}" == true ]]; then
+              set -- "$@" "--setenv=OASIS7_BENCH_CALLBACK_CROSSOVER=$name"
+            fi
             local position=last
             if [[ "$DISPATCH" == true ]]; then
               # Counterbalance the dispatch forms within each untraced arm.
@@ -715,14 +723,16 @@ jobs:
                 expected="8 0 0 8 8 0"
                 if [[ "$position" == first ]]; then expected="0 8 8 0 0 8"; fi
               fi
-              test "$(sed -n 's/^charge-callback-bytes=//p' "$log" | paste -sd ' ' -)" = "$expected"
+              if [[ "${CALLBACK_CROSSOVER:-false}" != true ]]; then
+                test "$(sed -n 's/^charge-callback-bytes=//p' "$log" | paste -sd ' ' -)" = "$expected"
+              fi
             fi
             if [[ "$ADAPTER" == true ]]; then grep -Fx "preparation-adapter=$adapter" "$log"; fi
             if [[ "$RESERVE" == true ]]; then grep -Fx "protected-reserve=$reserve" "$log"; fi
             if [[ "$CHARGE" == true ]]; then grep -Fx "protected-charge=$debit" "$log"; fi
             if [[ "$BOUND_SOURCE" == true ]]; then grep -Fx "request-sizing=stream" "$log"; fi
             if [[ "$SIZING" == true ]]; then grep -Fx "request-sizing=$arm" "$log"; fi
-            if [[ "${PREPARATION_STACK:-false}" == true || "${REQUEST_DIGEST:-false}" == true ]]; then
+            if [[ "${PREPARATION_STACK:-false}" == true || "${REQUEST_DIGEST:-false}" == true || "${CALLBACK_CROSSOVER:-false}" == true ]]; then
               # Check uniqueness even in untraced runs without per-tick markers.
               test "$(sed -n 's/^request-sizing=//p' "$log")" = "$arm"
               test "$(sed -n 's/^protected-charge=//p' "$log")" = "$debit"
@@ -761,7 +771,7 @@ jobs:
                   local proof runs
                   test -z "$(sed -n '/^pool-hint /p;/^fixed-run /p' "$log")"
                   proof=$(sed -n '/^artifact-replay /p' "$log")
-                  if [[ "${REQUEST_DIGEST:-false}" == true && "$name" == base* ]]; then sample="candidate${name#base}"; fi
+                  if [[ ( "${REQUEST_DIGEST:-false}" == true || "${CALLBACK_CROSSOVER:-false}" == true ) && "$name" == base* ]]; then sample="candidate${name#base}"; fi
                   case "$sample" in
                     candidate)
                       runs=$(sed -n 's/^request-width-hits=.* work-runs=//p' "$log")
@@ -1171,7 +1181,10 @@ jobs:
                                    f"{pair(base.cold/2e6, candidate.cold/2e6)} |")
                       if advancing and mode == "wasm_1mod":
                           faster = all(b < a for a, b in zip(base.pairs, candidate.pairs, strict=True))
-                          if candidate.p95 * 100 > base.p95 * 95 or not faster:
+                          if os.environ.get("CALLBACK_CROSSOVER") == "true":
+                              if abs(candidate.p95/base.p95-1) > .05:
+                                  warnings.append(f"{label} order control drift >5%")
+                          elif candidate.p95 * 100 > base.p95 * 95 or not faster:
                               warnings.append(f"{label} p95 needs ≥5% pooled improvement and both pairs faster")
                           if candidate.wall > base.wall:
                               warnings.append(f"{label} throughput fell")
@@ -1188,6 +1201,8 @@ jobs:
               return "\n".join(lines) + "\n"
 
           report = paired_report(runs)
+          if os.environ.get("CALLBACK_CROSSOVER") == "true":
+              report = "## Order controls only. Both arms use the same implementation.\n\n" + report
           if floor:
               report = "## Original host, JIT → AOT\n\n" + report
               for arm, label in (("base", "JIT"), ("candidate", "AOT")):
@@ -1271,6 +1286,10 @@ jobs:
           if request_digest:
               require(artifact_replay and not stack and direct_sizing and reserve and debit_floors, "request digest")
               reserve_labels = ("each","buffered")
+          crossover = os.environ.get("CALLBACK_CROSSOVER") == "true"
+          if crossover:
+              require(artifact_replay and not stack and not request_digest and direct_sizing and reserve and debit_floors, "callback crossover")
+              reserve_labels = ("order_a","order_b")
           reserve_runs = tuple(zip(reserve_labels, ("base","measurements"), strict=True))
 
           def check_frames(h, candidate, key):
@@ -1648,6 +1667,68 @@ jobs:
               return {name:parts(rows[name][key],name in ("base","measurements"))
                       for name in ("base","base1","candidate1","candidate2","base2","measurements")}
 
+          def callback_order(name, lines):
+              # Check each width adjacent to its named suite. A pointer, a captured
+              # Cell and a shared atomic all have the same width on this runner.
+              first = name in ("base","base1","candidate2")
+              tags = ("local","captured","shared","edge_local","edge_captured","edge_shared")
+              shift = {"base":0,"base1":1,"candidate2":2,"measurements":3,"base2":4,"candidate1":5}[name]
+              order = [tags[(i+shift)%6] for i in (0,1,5,2,4,3)]
+              marks = ["charge-callback-bytes=0" if first else "charge-callback-bytes=8"]
+              for kind in order:
+                  marks += ["callback-slot="+kind, "charge-callback-bytes="+("0" if kind.endswith("local") else "8")]
+              marks.append("charge-callback-bytes=8" if first else "charge-callback-bytes=0")
+              require([v for v in lines if v.startswith(("callback-slot=","charge-callback-bytes="))] == marks, name)
+              return order
+
+          def callback_report(by_size, cases):
+              plain = ("base1","candidate1","candidate2","base2")
+              order = {}
+              for name in ("base",*plain,"measurements"):
+                  path = "benchmark" if name == "measurements" else name
+                  order[name] = callback_order(name,Path(path+".txt").read_text().splitlines())
+              report = dict(order=order,reverse_pairs=[["base1","base2"],["candidate1","candidate2"]],contrasts={})
+              # Same-process comparisons, including native controls. Use disjoint
+              # means for attribution. Never subtract marginal quantiles as stages.
+              def sample(row):
+                  end = row[round_field(row)]["end_to_end_ns"]
+                  for w,dt in zip(row["worker_ticks"],row["samples_ns"],strict=True):
+                      costs = (w["prepare_ns"],w["wait_and_verify_ns"])
+                      require(all(type(t) is int and t >= 0 for t in costs), "invalid worker time")
+                      require(sum(costs) <= (dt if w["calls"] else 0), "worker time outside tick")
+                  avg = statistics.mean(end)
+                  p95 = sorted(end)[60]  # nearest rank, 64 rounds
+                  prep = statistics.mean(w["prepare_ns"] for w in row["worker_ticks"])
+                  wait = statistics.mean(w["wait_and_verify_ns"] for w in row["worker_ticks"])
+                  tick = statistics.mean(row["samples_ns"])
+                  require(0 <= prep+wait <= tick <= avg, row["scenario_id"])
+                  return dict(whole=avg,prepare=prep,wait=wait,other_tick=tick-prep-wait,outside_tick=avg-tick),p95
+
+              for new,old in sorted(cases.items()):
+                  case = report["contrasts"][new] = {}
+                  for left,right in (("local","captured"),("captured","shared"),("local","shared")):
+                      runs = case[right+"_minus_"+left] = {}
+                      for name in plain:
+                          rows = runs[name] = {}
+                          for size,key in ((256,old),(257,new)):
+                              def get(kind):
+                                  return sample(by_size[size][kind][name][key])
+                              a,pa = get(left)
+                              b,pb = get(right)
+                              rows[str(size)] = dict(p95_ratio=pb/pa,delta_ns={f:b[f]-a[f] for f in a})
+                          rows["cross_batch_ns"] = {f:rows["257"]["delta_ns"][f]-rows["256"]["delta_ns"][f] for f in a}
+              Path("callbacks.json").write_text(json.dumps(report,indent=2))
+              with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:
+                  print("### Cancellation callbacks, within-process contrasts",file=out)
+                  print("Extra wall time crossing 256 rows, ms. Means per pass, reverse pairs adjacent. Positive means slower.",file=out)
+                  print("| Case | Contrast | A1 | A2 | B1 | B2 |",file=out)
+                  print("|---|---|---:|---:|---:|---:|",file=out)
+                  for key,case in report["contrasts"].items():
+                      for label,runs in case.items():
+                          values = [runs[n]["cross_batch_ns"]["whole"]/1e6 for n in ("base1","base2","candidate1","candidate2")]
+                          print(f"| {key} | {label} | " + " | ".join(f"{v:+.3f}" for v in values) + " |",file=out)
+
+
           def boundary_report(env, groups, keys):
               cases = {k.replace("_r256_", "_r257_"):k for k in keys}
               require(len(cases) == 4 and cases.keys().isdisjoint(keys), "boundary cases")
@@ -1660,7 +1741,8 @@ jobs:
                                          "wear_progress" in groups["pointer"]["base"][k],
                                          not name.startswith("base"))
               baseline = {}
-              for kind in ("local","shared"):
+              by_size = {256:groups,257:{}}
+              for kind in (("local","captured","shared") if crossover else ("local","shared")):
                   group = {}
                   for name in ("base","base1","candidate1","candidate2","base2","measurements"):
                       doc = json.loads(Path(f"{name}.edge_{kind}.json").read_text())
@@ -1680,6 +1762,7 @@ jobs:
                           if nodes:
                               native = k.split("_wasm_")[0] + "_native_v0"
                               require(rows[k]["state_root_after"] == rows[native]["state_root_after"], k)
+                  by_size[257][kind] = group
                   for k,old in cases.items():
                       before,after = paired_rounds(groups[kind],old), paired_rounds(group,k)
                       require(before["interval"] == after["interval"], k)
@@ -1691,7 +1774,7 @@ jobs:
                           costs[arm] = {f: diff(f) for f in ("batches","preparation_work_calls",
                               "artifact_work_calls","request_artifact_ns","request_sizing_ns")}
                       entry = dict(at_limit=before,over_limit=after,traced_delta=costs)
-                      if (stack or request_digest) and group["base"][k]["node_count"]:
+                      if (stack or request_digest or crossover) and group["base"][k]["node_count"]:
                           entry["worker_mean_ns"] = {"256":worker_preparation(groups[kind],old),
                                                      "257":worker_preparation(group,k)}
                       if reserve and debit_floors and group["base"][k]["node_count"]:
@@ -1700,8 +1783,12 @@ jobs:
                                      for arm,name in reserve_runs}
                               for size,source,key in (("256",groups[kind],old),("257",group,k))}
                       result.setdefault(k,{})[kind] = entry
+              if crossover:
+                  callback_report(by_size, cases)
               Path("boundary.json").write_text(json.dumps(result,indent=2))
               with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as output:
+                  if crossover:
+                      print("ABBA differences below measure order drift only.",file=output)
                   print("### Advancing across 256 rows (untraced p95 change)",file=output)
                   print("| Case | Callback | Interval | 256 | 257 | Pair 1 at 257 | Pair 2 at 257 |",file=output)
                   print("|---|---|---|---:|---:|---:|---:|",file=output)
@@ -1771,6 +1858,8 @@ jobs:
               kinds = ["concrete"]
               if os.environ.get("SIGNAL") == "true":
                   kinds.extend(["local", "shared"])
+                  if crossover:
+                      kinds.append("captured")
               keys = {k for k in runs["base"] if k.startswith("advancing_")}
               require(len(keys) == 4, "missing advancing pair")
               for kind in kinds:
@@ -1795,6 +1884,8 @@ jobs:
               if os.environ.get("BOUNDARY") == "true":
                   boundary_report(env, groups, keys)
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+                  if crossover:
+                      print("ABBA differences below measure order drift only.",file=output)
                   print("### Advancing rounds (untraced, p95 change)", file=output)
                   print("| Case | Callback | Interval | Pooled | Pair 1 | Pair 2 |", file=output)
                   print("|---|---|---|---:|---:|---:|", file=output)
@@ -1904,6 +1995,8 @@ jobs:
                       label = "Per-group vs per-artifact control page access with request sampling"
                   if request_digest:
                       label = "Worker request digest per serializer segment vs per buffer with identical artifact preparation"
+                  if crossover:
+                      label = "Callback crossover. ABBA arms are order controls only. Compare within passes in callbacks.json"
                   if stack:
                       label = "Streaming view and split admission vs full artifact preparation with pinned AOT"
                   if bound:
@@ -1934,6 +2027,9 @@ jobs:
               suites = ("", ".concrete", ".local", ".shared", ".edge_local", ".edge_shared")
               if request_digest:
                   digest_report(suites)
+              if crossover:
+                  suites += (".captured", ".edge_captured")
+              if request_digest or crossover:
                   check_artifact_replay(Path("base.txt").read_text().splitlines(),
                       (h for suffix in suites for row in json.loads(Path(f"base{suffix}.json").read_text())["scenarios"]
                        for h in row["host_ticks"]))

@@ -757,6 +757,10 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
     {
         return Err("advancing boundary needs signal dispatch and 256-row batches".into());
     }
+    let crossover = std::env::var_os("OASIS7_BENCH_CALLBACK_CROSSOVER");
+    if crossover.is_some() && !boundary {
+        return Err("callback crossover requires the advancing boundary".into());
+    }
     let extras = |digests: &BTreeMap<String, String>, first: bool| -> Result<(), String> {
         let report = |arm: &str, rows: Vec<BenchScenarioJson>, digests| {
             write_bench_report_json(
@@ -805,6 +809,55 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
             row_scales: &[257],
             ..cfg
         };
+        if let Some(pass) = &crossover {
+            // Six Williams sequences. Each traced / plain pair uses exact
+            // reversals, so a callback and row count do not share one order.
+            let mut slots = match pass.to_str() {
+                Some("base" | "candidate") => [0, 1, 5, 2, 4, 3],
+                Some("base1" | "base2") => [1, 2, 0, 3, 5, 4],
+                Some("candidate1" | "candidate2") => [2, 3, 1, 4, 0, 5],
+                _ => return Err("unknown callback crossover pass".into()),
+            };
+            if first {
+                concrete()?;
+            } else {
+                slots.reverse();
+            }
+            for slot in slots {
+                let config = if slot < 3 { cfg } else { edge };
+                let arm = [
+                    "local",
+                    "captured",
+                    "shared",
+                    "edge_local",
+                    "edge_captured",
+                    "edge_shared",
+                ][slot];
+                eprintln!("callback-slot={arm}");
+                match slot % 3 {
+                    0 => local(config, arm)?,
+                    1 => {
+                        // Match the shared callback's capture width and Worker
+                        // stop wiring. The extra signal is thread-local only.
+                        let stop = AtomicBool::new(false);
+                        let signal = std::cell::Cell::new(false);
+                        let flag = std::hint::black_box(&signal);
+                        let worker = advancing::AdvancingWorker {
+                            sealed_worker,
+                            cancel: move || flag.get(),
+                            shared_stop: Some(std::hint::black_box(&stop)),
+                        };
+                        let (rows, hashes) = advancing::measure_extra(worker, config, digests);
+                        report(arm, rows, hashes)?;
+                    }
+                    _ => shared(config, arm)?,
+                }
+            }
+            if !first {
+                concrete()?;
+            }
+            return Ok(());
+        }
         if first {
             concrete()?;
             if signals {
