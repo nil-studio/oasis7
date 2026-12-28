@@ -4397,6 +4397,14 @@ jobs:
       needs.candidate-full-regression-builtins.result == 'success' &&
       needs.select.outputs.trusted_source != 'true' && github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - core
+          - core-runtime
+          - support
+          - wasmtime
     timeout-minutes: 210
     container:
       image: @@OASIS7_CI:IMAGE:ci_rust_full_regression@@
@@ -4413,6 +4421,8 @@ jobs:
         - /home/runner/work/_temp:/home/runner/work/_temp
         - /home/runner/work/_temp:/home/runner/.cargo
     env:
+      OASIS7_FULL_SHARD: ${{ matrix.shard }}
+      OASIS7_FULL_CORE_SPLIT: "1"
       XDG_CACHE_HOME: /home/runner/.cache
       CARGO_HOME: /home/runner/.cargo
       npm_config_cache: /home/runner/.npm
@@ -4684,7 +4694,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rust-governance-report
+          name: rust-governance-report-candidate-${{ matrix.shard }}-${{ github.run_attempt }}
           path: output/rust-governance
           if-no-files-found: error
 
