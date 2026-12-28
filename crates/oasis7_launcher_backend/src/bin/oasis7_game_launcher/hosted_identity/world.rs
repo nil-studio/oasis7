@@ -204,7 +204,8 @@ impl IdentityService {
             .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or_else(|| reject("invalid_session_key"))?
             .to_ascii_lowercase();
-        let mut control = self.store.transaction(|tx| {
+        let has_active_slot = issuer.has_active_v2_slot(&binding.player_id);
+        let (mut control, token) = self.store.transaction(|tx| {
             let token_key = session_key(
                 &self.config.session_key,
                 sid.ok_or_else(|| reject("session_expired"))?,
@@ -216,32 +217,50 @@ impl IdentityService {
                 checked_at,
             )?;
             let old = tx.get::<WorldControl>(&control_key)?;
-            let mut control = if let Some(old) = &old {
-                old.value.clone()
+            let (mut control, token) = if let Some(old) = &old {
+                let mut existing = old.value.clone();
+                if existing.account_id != account.account_id
+                    || existing.player_id != binding.player_id
+                    || existing.world_id != world_id
+                {
+                    return Err(StoreError::Corrupt);
+                }
+                let token = match open_slot_token(
+                    &self.config.session_key,
+                    &control_key,
+                    &existing.encrypted_slot_token,
+                ) {
+                    Ok(token) => token,
+                    Err(StoreError::Corrupt) if !has_active_slot => {
+                        let rotated = random_token();
+                        existing.encrypted_slot_token =
+                            seal_slot_token(&self.config.session_key, &control_key, &rotated)?;
+                        rotated
+                    }
+                    Err(err) => return Err(err),
+                };
+                (existing, token)
             } else {
                 let token = random_token();
-                WorldControl {
-                    account_id: account.account_id.clone(),
-                    player_id: binding.player_id.clone(),
-                    world_id: world_id.clone(),
-                    encrypted_slot_token: seal_slot_token(
-                        &self.config.session_key,
-                        &control_key,
-                        &token,
-                    )?,
-                    current: None,
-                    pending: None,
-                    releasing: false,
-                    retired_attempts: Default::default(),
-                    last_release: None,
-                }
+                (
+                    WorldControl {
+                        account_id: account.account_id.clone(),
+                        player_id: binding.player_id.clone(),
+                        world_id: world_id.clone(),
+                        encrypted_slot_token: seal_slot_token(
+                            &self.config.session_key,
+                            &control_key,
+                            &token,
+                        )?,
+                        current: None,
+                        pending: None,
+                        releasing: false,
+                        retired_attempts: Default::default(),
+                        last_release: None,
+                    },
+                    token,
+                )
             };
-            if control.account_id != account.account_id
-                || control.player_id != binding.player_id
-                || control.world_id != world_id
-            {
-                return Err(StoreError::Corrupt);
-            }
             // Completion comes from the runtime itself, never from a browser ack.
             if control.pending.as_ref().is_some_and(|pending| {
                 fence.key.as_deref() == Some(pending.public_key.as_str())
@@ -255,7 +274,29 @@ impl IdentityService {
                 }
                 control.current = control.pending.take();
             }
+            let runtime_wiped = fence.key.is_none() && fence.epoch == 0;
             if route == "/world/join" {
+                if runtime_wiped {
+                    if let Some(stale) = control.current.take() {
+                        control.last_release = Some(stale.clone());
+                        control.retired_attempts.insert(
+                            stale.join_attempt_id,
+                            checked_at.saturating_add(7 * 86_400_000),
+                        );
+                    }
+                    if control
+                        .pending
+                        .as_ref()
+                        .is_some_and(|pending| pending.world_epoch > 1)
+                        && let Some(stale) = control.pending.take()
+                    {
+                        control.retired_attempts.insert(
+                            stale.join_attempt_id,
+                            checked_at.saturating_add(7 * 86_400_000),
+                        );
+                    }
+                    control.releasing = false;
+                }
                 prepare_join(&mut control, &session, p, &public_key, &fence, checked_at)?;
             } else {
                 validate_control_request(&control, &session, p, &public_key)?;
@@ -270,8 +311,10 @@ impl IdentityService {
                         }
                     })
                     .ok_or_else(|| reject("world_registration_pending"))?;
+                let runtime_reset_release = route == "/world/release" && runtime_wiped;
                 if (fence.key.as_deref() != Some(current.public_key.as_str())
                     || fence.epoch != current.world_epoch)
+                    && !runtime_reset_release
                     && !(route == "/world/release"
                         && (control.releasing || control.current.is_none())
                         && fence.key.is_none()
@@ -305,13 +348,8 @@ impl IdentityService {
                     &control,
                 )?;
             }
-            Ok(control)
+            Ok((control, token))
         })?;
-        let token = open_slot_token(
-            &self.config.session_key,
-            &control_key,
-            &control.encrypted_slot_token,
-        )?;
         if route == "/world/release" {
             if control.current.is_none() {
                 return Ok(json!({"api_version":2,"ok":true,"world":{"state":"released"}}));

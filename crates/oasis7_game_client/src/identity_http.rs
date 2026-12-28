@@ -236,16 +236,24 @@ impl IdentityClient {
             }
         };
         if status.as_u16() != 200 || result["api_version"] != 2 || result["ok"] != true {
-            let code = match result["error_code"].as_str() {
+            let raw_code = result["error_code"]
+                .as_str()
+                .or_else(|| result["error"].as_str());
+            let code = match raw_code {
                 Some("registration_closed") => "registration_closed",
                 Some("rate_limited") => "rate_limited",
                 Some("authentication_failed" | "session_expired") => "authentication_failed",
                 Some("ceremony_expired") => "ceremony_expired",
+                Some("already_authenticated") => "already_authenticated",
+                Some("csrf_failed" | "csrf_denied") => "csrf_failed",
+                Some("origin_rejected" | "origin_denied") => "origin_rejected",
                 Some("idempotency_conflict" | "credential_conflict") => "identity_conflict",
                 Some("upstream_invalid_request") => "upstream_invalid_request",
                 Some("upstream_forbidden") => "upstream_forbidden",
                 Some("upstream_conflict") => "upstream_conflict",
                 Some("upstream_unavailable") => "upstream_unavailable",
+                None if status.as_u16() == 401 => "authentication_failed",
+                None if status.as_u16() == 429 => "rate_limited",
                 _ => "identity_outcome_unknown",
             };
             return Err(IdentityHttpError::HttpStatus {

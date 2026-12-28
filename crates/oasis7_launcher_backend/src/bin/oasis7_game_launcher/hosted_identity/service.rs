@@ -13,7 +13,7 @@ mod ceremony;
 mod operations;
 pub(super) use ceremony::{
     active_keys, audit, authorized_action, check_ceremony, consume_quota, create_session,
-    valid_session,
+    revoke_superseded_session, valid_session,
 };
 
 pub(crate) struct IdentityReply {
@@ -38,6 +38,7 @@ pub(crate) struct IdentityService {
 pub(super) const PREFIX: &str = "/api/public/hosted-account/v2";
 const SID: &str = "__Host-oasis7_sid";
 const PREAUTH: &str = "__Host-oasis7_pre";
+const RECOVERY: &str = "__Host-oasis7_recovery";
 const DAY: u64 = 86_400_000;
 const LOCAL_REGISTRATION_ENV: &str = "OASIS7_HOSTED_LOCAL_IDENTITY_REGISTRATION_ENABLED";
 
@@ -53,7 +54,7 @@ pub(super) fn local_registration_flag(
 }
 
 // Do not treat malformed or duplicated account cookies as an anonymous browser.
-fn sid_present(headers: &str) -> bool {
+fn cookie_present(headers: &str, target: &str) -> bool {
     headers
         .lines()
         .skip(1)
@@ -61,7 +62,15 @@ fn sid_present(headers: &str) -> bool {
         .filter_map(|line| line.split_once(':'))
         .filter(|(k, _)| k.eq_ignore_ascii_case("cookie"))
         .flat_map(|(_, v)| v.split(';'))
-        .any(|item| item.trim().split_once('=').is_some_and(|(k, _)| k == SID))
+        .any(|item| {
+            item.trim()
+                .split_once('=')
+                .is_some_and(|(k, _)| k == target)
+        })
+}
+
+fn sid_present(headers: &str) -> bool {
+    cookie_present(headers, SID)
 }
 
 // Keep native and browser challenge status queryable beyond proof expiry. This only controls
@@ -323,10 +332,8 @@ impl IdentityService {
         if first_bind_route && cookie_value(headers, PREAUTH).is_none() {
             return IdentityReply::error(reject("authentication_failed"));
         }
-        if !local_route
-            && !first_bind_route
-            && let Some(context) = cookie_value(headers, "__Host-oasis7_recovery")
-        {
+        let recovery_route = relative == "/recovery" || relative.starts_with("/recovery/");
+        if recovery_route && let Some(context) = cookie_value(headers, RECOVERY) {
             if !payload.is_object() {
                 payload = json!({});
             }
@@ -335,8 +342,20 @@ impl IdentityService {
             return IdentityReply::error(reject("authentication_failed"));
         }
         let writing = method != "GET";
-        if writing && let Err(error) = self.validate_json_write(headers, &csrf) {
-            return IdentityReply::error(error);
+        let malformed_sid_logout = method == "POST"
+            && relative == "/logout"
+            && sid.is_none()
+            && has_sid_cookie
+            && cookie_value(headers, PREAUTH).is_none();
+        if writing {
+            let check = if malformed_sid_logout {
+                self.validate_same_origin_json(headers)
+            } else {
+                self.validate_json_write(headers, &csrf)
+            };
+            if let Err(error) = check {
+                return IdentityReply::error(error);
+            }
         }
         let browser = super::local_identity::RequestContext {
             owner_digest: &owner,
@@ -490,9 +509,16 @@ impl IdentityService {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
             {
-                r.cookies
-                    .push(set_cookie("__Host-oasis7_recovery", &context, 7 * 86400));
+                r.cookies.push(set_cookie(RECOVERY, &context, 7 * 86400));
                 r.body.as_object_mut().unwrap().remove("context_id");
+            } else if r.status == 200
+                && cookie_present(headers, RECOVERY)
+                && (r.body["phase"] == "recovery_completed"
+                    || relative.ends_with("/cancel")
+                    || (relative.ends_with("/complete")
+                        && relative != "/recovery/candidate/complete"))
+            {
+                r.cookies.push(set_cookie(RECOVERY, "", 0));
             }
             return r;
         }
@@ -584,6 +610,9 @@ impl IdentityService {
         }
         if relative == "/logout" && reply.status == 200 {
             reply.cookies.push(set_cookie(SID, "", 0));
+            if cookie_present(headers, RECOVERY) {
+                reply.cookies.push(set_cookie(RECOVERY, "", 0));
+            }
         }
         reply
     }
@@ -603,17 +632,24 @@ impl IdentityService {
         })
     }
 
-    pub(super) fn validate_json_write(&self, headers: &str, csrf: &str) -> Result<(), StoreError> {
+    fn validate_same_origin_json(&self, headers: &str) -> Result<(), StoreError> {
         if header(headers, "origin")
             .is_none_or(|v| !self.config.rp.allowed_origins.iter().any(|o| o == v))
             || header(headers, "sec-fetch-site").is_some_and(|v| v != "same-origin")
         {
             return Err(reject("origin_rejected"));
         }
-        if header(headers, "x-oasis7-csrf") != Some(csrf)
-            || header(headers, "content-type")
-                .is_none_or(|v| v.split(';').next() != Some("application/json"))
+        if header(headers, "content-type")
+            .is_none_or(|v| v.split(';').next() != Some("application/json"))
         {
+            return Err(reject("csrf_failed"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_json_write(&self, headers: &str, csrf: &str) -> Result<(), StoreError> {
+        self.validate_same_origin_json(headers)?;
+        if header(headers, "x-oasis7-csrf") != Some(csrf) {
             return Err(reject("csrf_failed"));
         }
         Ok(())

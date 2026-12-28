@@ -6,7 +6,7 @@ use super::{
     random_token, reject,
     service::{
         IdentityService, active_keys, audit, authorized_action, check_ceremony, consume_quota,
-        create_session, credential_key, session_key, valid_session,
+        create_session, credential_key, revoke_superseded_session, session_key, valid_session,
     },
     store::{IdentityTransaction, StoreError, Versioned},
 };
@@ -143,7 +143,7 @@ impl IdentityService {
                 .map(|v| (v, None));
         }
         if method == "POST" && parts.len() == 3 && parts[2] == "complete" {
-            return self.recovery_complete(id, owner, p, now);
+            return self.recovery_complete(id, sid, owner, p, now);
         }
         Err(reject("route_not_available"))
     }

@@ -167,6 +167,7 @@ impl IdentityService {
             }
             let session_token = if purpose == "login" {
                 account.value.last_authenticated_at = Some(now);
+                revoke_superseded_session(tx, &config.session_key, sid, &token, now)?;
                 create_session(tx, config, &account.value, &credential, &token, now)?; Some(token.clone())
             } else { None };
             tx.replace(&akey, account.row_version, "account", Some(&account_id), None, &account.value)?;
