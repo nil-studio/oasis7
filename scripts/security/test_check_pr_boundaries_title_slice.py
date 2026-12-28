@@ -453,7 +453,7 @@ class PrTitleSliceConsistencyTests(unittest.TestCase):
             },
         )
         self.assertNotEqual(r1.returncode, 0)
-        self.assertIn("[FAIL][CUTOVER-BACKFILL]", r1.stderr)
+        self.assertIn("[FAIL][CLOSEOUT-BACKFILL]", r1.stderr)
         self.assertIn("doc/product/demo/demo_a.prd.md", r1.stderr)
 
         # Case 2: Final Cutover + Closes #100 WITH distinct Docs-Followup-Issue: #101 -> PASS
@@ -597,6 +597,159 @@ class PrTitleSliceConsistencyTests(unittest.TestCase):
             },
         )
         self.assertEqual(r6.returncode, 0, r6.stdout + r6.stderr)
+
+        # Case 7: Non-intermediate [Slice: Dark] and [Slice: Adapter] closing #100 -> enforced identically (#11361)
+        for biz_slice, impact_val in (("Dark", "None"), ("Adapter", "dual-read adapter")):
+            self.git("checkout", "task/cutover-code-only")
+            # 7a) Missing doc update & missing Docs-Followup-Issue -> BLOCKED
+            r_biz_fail = self.run_gate(
+                "--ci-control-plane-lock-mode",
+                "off",
+                "--trace-refs-gate-mode",
+                "blocking",
+                env_overrides={
+                    "GITHUB_ACTIONS": "true",
+                    "PR_TITLE": f"feat(context): [Slice: {biz_slice}] closeout slice (#100)",
+                    "PR_BODY": (
+                        f"- Slice-Type: {biz_slice}\n"
+                        "- Allowed-Crates: oasis7_context\n"
+                        f"- Active-Path-Impact: {impact_val}\n"
+                        "- Related-Issue: #100\n"
+                        f"- Trace-Refs: {trace_a}\n\n"
+                        "Fixes nil-studio/oasis7#100\n"
+                    ),
+                },
+            )
+            self.assertNotEqual(r_biz_fail.returncode, 0)
+            self.assertIn("[FAIL][CLOSEOUT-BACKFILL]", r_biz_fail.stderr)
+            self.assertIn(f"Final [Slice: {biz_slice}] closing #100", r_biz_fail.stderr)
+            self.assertIn("doc/product/demo/demo_a.prd.md", r_biz_fail.stderr)
+
+            # 7b) Intermediate Planned-Slice: 1/3 on Dark/Adapter -> PASS
+            r_biz_interm = self.run_gate(
+                "--ci-control-plane-lock-mode",
+                "off",
+                "--trace-refs-gate-mode",
+                "blocking",
+                env_overrides={
+                    "GITHUB_ACTIONS": "true",
+                    "PR_TITLE": f"feat(context): [Slice: {biz_slice}] step 1 (#100)",
+                    "PR_BODY": (
+                        f"- Slice-Type: {biz_slice}\n"
+                        "- Allowed-Crates: oasis7_context\n"
+                        f"- Active-Path-Impact: {impact_val}\n"
+                        "- Planned-Slice: 1/3\n"
+                        f"- Trace-Refs: {trace_a}\n\n"
+                        "Resolves #100\n"
+                    ),
+                },
+            )
+            self.assertEqual(r_biz_interm.returncode, 0, r_biz_interm.stdout + r_biz_interm.stderr)
+
+            # 7c) Distinct Docs-Followup-Issue -> PASS; self-ref or external-repo Docs-Followup-Issue -> BLOCKED
+            r_biz_followup_ok = self.run_gate(
+                "--ci-control-plane-lock-mode",
+                "off",
+                "--trace-refs-gate-mode",
+                "blocking",
+                env_overrides={
+                    "GITHUB_ACTIONS": "true",
+                    "PR_TITLE": f"feat(context): [Slice: {biz_slice}] closeout with followup (#100)",
+                    "PR_BODY": (
+                        f"- Slice-Type: {biz_slice}\n"
+                        "- Allowed-Crates: oasis7_context\n"
+                        f"- Active-Path-Impact: {impact_val}\n"
+                        "- Docs-Followup-Issue: nil-studio/oasis7#101\n"
+                        f"- Trace-Refs: {trace_a}\n\n"
+                        "Resolves: #100\n"
+                    ),
+                },
+            )
+            self.assertEqual(r_biz_followup_ok.returncode, 0, r_biz_followup_ok.stdout + r_biz_followup_ok.stderr)
+
+            r_biz_ext_followup = self.run_gate(
+                "--ci-control-plane-lock-mode",
+                "off",
+                "--trace-refs-gate-mode",
+                "blocking",
+                env_overrides={
+                    "GITHUB_ACTIONS": "true",
+                    "PR_TITLE": f"feat(context): [Slice: {biz_slice}] invalid external followup (#100)",
+                    "PR_BODY": (
+                        f"- Slice-Type: {biz_slice}\n"
+                        "- Allowed-Crates: oasis7_context\n"
+                        f"- Active-Path-Impact: {impact_val}\n"
+                        "- Docs-Followup-Issue: rust-lang/cargo#101\n"
+                        f"- Trace-Refs: {trace_a}\n\n"
+                        "Closes #100\n"
+                    ),
+                },
+            )
+            self.assertNotEqual(r_biz_ext_followup.returncode, 0)
+            self.assertIn("without a valid `#<issue>` reference", r_biz_ext_followup.stderr)
+
+            # 7d) External upstream "Fixes rust-lang/cargo#100" does NOT close an Oasis7 issue -> PASS
+            r_biz_upstream_ref = self.run_gate(
+                "--ci-control-plane-lock-mode",
+                "off",
+                "--trace-refs-gate-mode",
+                "blocking",
+                env_overrides={
+                    "GITHUB_ACTIONS": "true",
+                    "PR_TITLE": f"feat(context): [Slice: {biz_slice}] upstream workaround",
+                    "PR_BODY": (
+                        f"- Slice-Type: {biz_slice}\n"
+                        "- Allowed-Crates: oasis7_context\n"
+                        f"- Active-Path-Impact: {impact_val}\n"
+                        f"- Trace-Refs: {trace_a}\n\n"
+                        "Workaround that fixes rust-lang/cargo#100 upstream behavior.\n"
+                    ),
+                },
+            )
+            self.assertEqual(r_biz_upstream_ref.returncode, 0, r_biz_upstream_ref.stdout + r_biz_upstream_ref.stderr)
+
+            # 7e) Same-PR owning status card update on Dark/Adapter -> PASS
+            self.git("checkout", "task/cutover-with-doc")
+            r_biz_doc_ok = self.run_gate(
+                "--ci-control-plane-lock-mode",
+                "off",
+                "--trace-refs-gate-mode",
+                "blocking",
+                env_overrides={
+                    "GITHUB_ACTIONS": "true",
+                    "PR_TITLE": f"feat(context): [Slice: {biz_slice}] closeout with card update (#100)",
+                    "PR_BODY": (
+                        f"- Slice-Type: {biz_slice}\n"
+                        "- Allowed-Crates: oasis7_context\n"
+                        f"- Active-Path-Impact: {impact_val}\n"
+                        f"- Trace-Refs: {trace_a}\n\n"
+                        "Closes https://github.com/nil-studio/oasis7/issues/100\n"
+                    ),
+                },
+            )
+            self.assertEqual(r_biz_doc_ok.returncode, 0, r_biz_doc_ok.stdout + r_biz_doc_ok.stderr)
+
+        # Case 8: Non-business slices (Bugfix / Chore) closing an issue even when citing Trace-Refs -> exempt
+        self.git("checkout", "task/cutover-code-only")
+        for non_biz_slice, prefix in (("Bugfix", "fix"), ("Chore", "chore")):
+            r_non_biz = self.run_gate(
+                "--ci-control-plane-lock-mode",
+                "off",
+                "--trace-refs-gate-mode",
+                "blocking",
+                env_overrides={
+                    "GITHUB_ACTIONS": "true",
+                    "PR_TITLE": f"{prefix}(context): [Slice: {non_biz_slice}] maintenance fix (#100)",
+                    "PR_BODY": (
+                        f"- Slice-Type: {non_biz_slice}\n"
+                        "- Allowed-Crates: oasis7_context\n"
+                        "- Active-Path-Impact: maintenance fix\n"
+                        f"- Trace-Refs: {trace_a}\n\n"
+                        "Closes #100\n"
+                    ),
+                },
+            )
+            self.assertEqual(r_non_biz.returncode, 0, r_non_biz.stdout + r_non_biz.stderr)
 
 
 if __name__ == "__main__":

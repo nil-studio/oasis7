@@ -2162,15 +2162,15 @@ if slice_type == "Cutover" and clean_body.strip():
                         f"({gpath}:{glno}); schedule a follow-up Chore cleanup before closing the issue."
                     )
 
-# 4) Final [Slice: Cutover] issue-closing upper-layer backfill check
+# 4) Final business slice (Dark/Adapter/Cutover) issue-closing upper-layer backfill check
 trace_mode = sys.argv[6] if len(sys.argv) > 6 else "blocking"
 CLOSING_ISSUE_RE = re.compile(
-    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+"
-    r"(?:https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/(\d+)|(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#(\d+))\b",
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:\s*|\s+)"
+    r"(?:https?://github\.com/nil-studio/oasis7/issues/(\d+)|(?<![A-Za-z0-9_./-])(?:nil-studio/oasis7)?#(\d+))\b",
     re.IGNORECASE,
 )
 FOLLOWUP_ISSUE_REF_RE = re.compile(
-    r"(?:https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/(\d+)|(?<![A-Za-z0-9_])#(\d+))\b",
+    r"(?:https?://github\.com/nil-studio/oasis7/issues/(\d+)|(?<![A-Za-z0-9_./-])(?:nil-studio/oasis7)?#(\d+))\b",
     re.IGNORECASE,
 )
 ID_BODY_BF = r"O7-REQ-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
@@ -2283,13 +2283,13 @@ def doc_declared_ids_for_backfill(text: str, rel_path: str, targets: set[str]) -
                 found.add(ids[0])
     return found
 
-if slice_type == "Cutover" and trace_mode != "off" and clean_body.strip():
+if slice_type in ("Dark", "Adapter", "Cutover") and trace_mode != "off" and clean_body.strip():
     unfeathered_body = strip_fenced_blocks(clean_body)
-    is_interm_cutover = False
+    is_interm_slice = False
     for ps_val in extract_md_fields(unfeathered_body, ("planned-slice", "planned slice")):
         m_ps = PLANNED_RATIO_RE.search(ps_val)
         if m_ps and int(m_ps.group(1)) < int(m_ps.group(2)):
-            is_interm_cutover = True
+            is_interm_slice = True
             break
     prose_without_code = strip_inline_code_spans(unfeathered_body)
     closing_nums = sorted({
@@ -2297,7 +2297,7 @@ if slice_type == "Cutover" and trace_mode != "off" and clean_body.strip():
         for m in CLOSING_ISSUE_RE.finditer(prose_without_code)
         if (m.group(1) or m.group(2))
     })
-    if closing_nums and not is_interm_cutover:
+    if closing_nums and not is_interm_slice:
         closing_set = set(closing_nums)
         followup_raw = extract_md_fields(unfeathered_body, ("docs-followup-issue", "docs followup issue"))
         followup_nums: list[str] = []
@@ -2314,21 +2314,21 @@ if slice_type == "Cutover" and trace_mode != "off" and clean_body.strip():
                 "cite an open `type:document` tracking issue (e.g. `- Docs-Followup-Issue: #12345`)."
             )
             if trace_mode == "blocking":
-                print(f"[FAIL][CUTOVER-BACKFILL] {msg_bf}", file=sys.stderr)
+                print(f"[FAIL][CLOSEOUT-BACKFILL] {msg_bf}", file=sys.stderr)
                 failed = True
             else:
-                print(f"[ADVISORY][CUTOVER-BACKFILL] {msg_bf}")
+                print(f"[ADVISORY][CLOSEOUT-BACKFILL] {msg_bf}")
         elif self_ref_nums:
             closed_list = ", ".join(f"#{n}" for n in self_ref_nums)
             msg_bf = (
-                f"Docs-Followup-Issue ({closed_list}) cannot reference the same issue being closed by this Cutover PR; "
+                f"Docs-Followup-Issue ({closed_list}) cannot reference the same issue being closed by this [Slice: {slice_type}] PR; "
                 "either update the owning requirement status card in this PR or cite a separate `type:document` follow-up issue."
             )
             if trace_mode == "blocking":
-                print(f"[FAIL][CUTOVER-BACKFILL] {msg_bf}", file=sys.stderr)
+                print(f"[FAIL][CLOSEOUT-BACKFILL] {msg_bf}", file=sys.stderr)
                 failed = True
             else:
-                print(f"[ADVISORY][CUTOVER-BACKFILL] {msg_bf}")
+                print(f"[ADVISORY][CLOSEOUT-BACKFILL] {msg_bf}")
         elif not valid_followup_nums:
             pr_trace_ids: list[str] = []
             trace_field_vals = extract_md_fields(unfeathered_body, ("trace refs", "trace-refs", "requirement trace"))
@@ -2397,15 +2397,15 @@ if slice_type == "Cutover" and trace_mode != "off" and clean_body.strip():
                     closing_str = ", ".join(f"#{n}" for n in closing_nums)
                     details = "; ".join(tid + " (" + ", ".join(paths) + ")" for tid, paths in unupdated)
                     msg_bf = (
-                        f"Final [Slice: Cutover] closing {closing_str} did not update owning requirement status/contract doc(s) "
+                        f"Final [Slice: {slice_type}] closing {closing_str} did not update owning requirement status/contract doc(s) "
                         f"for Trace-Refs [{details}]. Update the owning status card in this PR or declare "
                         "`- Docs-Followup-Issue: #<open-doc-issue>` in PR body."
                     )
                     if trace_mode == "blocking":
-                        print(f"[FAIL][CUTOVER-BACKFILL] {msg_bf}", file=sys.stderr)
+                        print(f"[FAIL][CLOSEOUT-BACKFILL] {msg_bf}", file=sys.stderr)
                         failed = True
                     else:
-                        print(f"[ADVISORY][CUTOVER-BACKFILL] {msg_bf}")
+                        print(f"[ADVISORY][CLOSEOUT-BACKFILL] {msg_bf}")
 
 sys.exit(1 if failed else 0)
 ' "$SLICE_TYPE" "$MERGE_BASE" "$HEAD_REF" "$TOUCHED_CSV" "$PR_BODY" "$TRACE_REFS_MODE")"
