@@ -17,6 +17,7 @@ import { buildWaitResolutionQuoteDisplayModel } from "./viewer_wait_resolution_q
 import { normalizeFirstDeliveryPreview } from "./first_delivery_preview_display_model.js";
 import { normalizeFactoryProductionFailureDisposition } from "./viewer_factory_failure_disposition_display_model.js";
 import { createViewerPromptFeedbackModule } from "./viewer_prompt_feedback_module.js";
+import { localizeGameplaySnapshotProjection } from "./viewer_gameplay_snapshot_i18n.js";
 const isByproductKind = (k) => ["slag", "waste_resin", "structural_waste", "scrap"].includes(k) || String(k).endsWith("_scrap"), isSettledOutputKind = (f, spec, k) => spec?.per_kind_capacity?.[k] != null || isByproductKind(k) ? true : f.input_ledger === f.output_ledger && ["structural_frame", "heat_coil", "refractory_brick", "circuit_board", "servo_motor"].includes(k) ? false : ["iron_ore", "copper_ore", "silicate_ore", "carbon_fuel"].includes(k) ? Boolean(f.spec?.tags?.includes("miner")) : !(f.input_ledger === f.output_ledger && ["iron_ingot", "copper_wire", "polymer_resin", "alloy_plate"].includes(k) && f.spec?.tags?.includes("assembler") && !f.spec?.tags?.includes("smelter"));
 export function deriveFactoryCapabilityBackpressureView(snapshot, gameplay) {
   const direct = gameplay?.factory_capability_backpressure ?? gameplay?.factoryCapabilityBackpressure, st = snapshot?.runtime_snapshot?.state, raw = st?.module_states?.["m4.capability_backpressure.v1"]; if (direct && typeof direct === "object") return direct; if (!st) return null;
@@ -1076,7 +1077,7 @@ export function createViewerFeedbackModule({
       isLocaleZh,
     );
 
-    return {
+    return localizeGameplaySnapshotProjection({
       personalSubjectDetail,
       stageId: gameplay.stage_id || null,
       stageStatus: resolvedStageStatus,
@@ -1148,7 +1149,7 @@ export function createViewerFeedbackModule({
       assetGovernanceHandoff: isLocaleZh(locale)
         ? "资产 / 治理动作仍在单独 lane 处理；viewer 这里不会直接暴露主代币转账表单。"
         : "Asset/governance actions remain a separate lane. viewer exposes no main token transfer form here.",
-    };
+    }, locale);
   }
 
   return {

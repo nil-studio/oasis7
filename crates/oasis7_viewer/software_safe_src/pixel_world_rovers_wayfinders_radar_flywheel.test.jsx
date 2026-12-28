@@ -274,7 +274,7 @@ describe("Round 17 tactical rover/hauler/scout units, interactive off-screen way
     mounted.core.applySelection({ kind: "agent", id: "agent-0" });
 
     await waitFor(() => {
-      expect(screen.getByText("Recover sustainable capability")).toBeInTheDocument();
+      expect(screen.getByText("恢复可持续能力")).toBeInTheDocument();
     });
     screen.getByRole("button", { name: "电影视图" }).click();
     await waitFor(() => {
