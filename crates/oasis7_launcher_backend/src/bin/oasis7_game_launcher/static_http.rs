@@ -981,17 +981,25 @@ pub(super) fn resolve_viewer_auth_bootstrap_from_path(
     })
 }
 
-pub(super) fn resolve_viewer_auth_bootstrap_for_embedded_server(
+pub(super) fn resolve_viewer_auth_bootstrap_for_embedded_server_from_path(
+    config_path: &Path,
     deployment_mode: DeploymentMode,
     default_viewer_player_id: Option<&str>,
 ) -> Option<ViewerAuthBootstrap> {
     if deployment_mode.disables_browser_signer_bootstrap() {
         None
     } else {
-        resolve_viewer_auth_bootstrap_from_path(
-            Path::new(NODE_CONFIG_FILE_NAME),
-            default_viewer_player_id,
-        )
-        .ok()
+        resolve_viewer_auth_bootstrap_from_path(config_path, default_viewer_player_id).ok()
     }
+}
+
+fn resolve_viewer_auth_bootstrap_for_embedded_server(
+    deployment_mode: DeploymentMode,
+    default_viewer_player_id: Option<&str>,
+) -> Option<ViewerAuthBootstrap> {
+    resolve_viewer_auth_bootstrap_for_embedded_server_from_path(
+        Path::new(NODE_CONFIG_FILE_NAME),
+        deployment_mode,
+        default_viewer_player_id,
+    )
 }
