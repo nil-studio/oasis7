@@ -311,14 +311,14 @@ pub(crate) fn resolve_rule_stage_plan(
             for group_index in 0..plan.groups.len() {
                 let rule_kind = classify_multi_stage_group(plan, group_index)?;
                 let stage = rule_kind.stage();
-                if let Some(prev) = last_stage {
-                    if stage < prev {
-                        return Err(RuleStagePlanError::OutOfOrderStageGroups {
-                            previous_stage: prev,
-                            current_stage: stage,
-                            group_index,
-                        });
-                    }
+                if let Some(prev) = last_stage
+                    && stage < prev
+                {
+                    return Err(RuleStagePlanError::OutOfOrderStageGroups {
+                        previous_stage: prev,
+                        current_stage: stage,
+                        group_index,
+                    });
                 }
                 let slot = match stage {
                     RuleStageId::PreFifo => &mut pre_fifo,
