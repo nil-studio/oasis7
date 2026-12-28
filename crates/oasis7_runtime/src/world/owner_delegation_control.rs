@@ -272,6 +272,7 @@ impl World {
                             | "BuildFactory"
                             | "ScheduleRecipe"
                             | "WorldRule"
+                            | "SiteBeacon"
                     )
                 })
                 || grant
@@ -392,6 +393,7 @@ impl World {
                             | "BuildFactory"
                             | "ScheduleRecipe"
                             | "WorldRule"
+                            | "SiteBeacon"
                     )
                 })
                 || g.action_kinds
