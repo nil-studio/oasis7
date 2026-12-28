@@ -100,7 +100,15 @@ fn execute(config: CliConfig) -> Result<(), String> {
         Command::Snapshot {
             player_gameplay_only,
         } => {
-            let mut conn = ViewerConnection::connect(addr.as_str(), client.as_str(), timeout)?;
+            let mut conn = if player_gameplay_only {
+                ViewerConnection::connect_for_player_snapshot(
+                    addr.as_str(),
+                    client.as_str(),
+                    timeout,
+                )?
+            } else {
+                ViewerConnection::connect(addr.as_str(), client.as_str(), timeout)?
+            };
             conn.send(&ViewerRequest::RequestSnapshot)?;
             let response =
                 conn.collect_until(timeout, terminal_snapshot, "waiting for snapshot response")?;
@@ -121,7 +129,11 @@ fn execute(config: CliConfig) -> Result<(), String> {
             Ok(())
         }
         Command::TacticalDigest { since_tick } => {
-            let mut conn = ViewerConnection::connect(addr.as_str(), client.as_str(), timeout)?;
+            let mut conn = ViewerConnection::connect_for_player_snapshot(
+                addr.as_str(),
+                client.as_str(),
+                timeout,
+            )?;
             conn.send(&ViewerRequest::RequestSnapshot)?;
             let response = conn.collect_until(
                 timeout,
@@ -690,7 +702,7 @@ enum ReadResponseOutcome {
 
 impl ViewerConnection {
     fn connect(addr: &str, client: &str, timeout: Duration) -> Result<Self, String> {
-        Self::connect_with_prompt(addr, client, timeout, false)
+        Self::connect_with_capabilities(addr, client, timeout, false, false)
     }
 
     fn connect_with_prompt(
@@ -698,6 +710,24 @@ impl ViewerConnection {
         client: &str,
         timeout: Duration,
         offer_prompt: bool,
+    ) -> Result<Self, String> {
+        Self::connect_with_capabilities(addr, client, timeout, offer_prompt, false)
+    }
+
+    fn connect_for_player_snapshot(
+        addr: &str,
+        client: &str,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        Self::connect_with_capabilities(addr, client, timeout, false, true)
+    }
+
+    fn connect_with_capabilities(
+        addr: &str,
+        client: &str,
+        timeout: Duration,
+        offer_prompt: bool,
+        offer_player_snapshot: bool,
     ) -> Result<Self, String> {
         let stream =
             TcpStream::connect(addr).map_err(|err| format!("connect {addr} failed: {err}"))?;
@@ -720,6 +750,9 @@ impl ViewerConnection {
         let mut capabilities = vec!["canonical_agent_chat_v1".into()];
         if offer_prompt {
             capabilities.push(PROMPT_CONTROL_RESULT_CAPABILITY.into());
+        }
+        if offer_player_snapshot {
+            capabilities.push("player_snapshot_v1".into());
         }
         conn.send(&ViewerRequest::HelloV2 {
             client: client.to_string(),

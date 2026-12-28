@@ -84,8 +84,12 @@ fn decode_json_spatial_registry(st: &Value) -> Option<SpatialBeaconRegistryV1> {
     {
         return Some(reg);
     }
-    let raw = st.get("module_states")?.get(M4_SPATIAL_BEACON_STATE_KEY)?;
-    serde_json::from_value::<SpatialBeaconRegistryV1>(raw.clone()).ok()
+    serde_json::from_value(
+        st.get("module_states")?
+            .get(M4_SPATIAL_BEACON_STATE_KEY)?
+            .clone(),
+    )
+    .ok()
 }
 
 fn storage_power_level_from_json_state(st: &Value, agent_id: &str) -> Option<i64> {
@@ -250,19 +254,9 @@ mod tests {
     ) -> SpatialBeaconRegistryV1 {
         let mut m = CrisisRuleModifier::identity();
         m.power_attenuation_bps = 3_000;
-        let c = CrisisInstanceV2::new_checked(
-            id,
-            "solar_storm",
-            3,
-            SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 }),
-            f,
-            lead,
-            s,
-            e,
-            m,
-            now,
-        )
-        .unwrap();
+        let anchor = SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 });
+        let c = CrisisInstanceV2::new_checked(id, "solar_storm", 3, anchor, f, lead, s, e, m, now)
+            .unwrap();
         let mut reg = SpatialBeaconRegistryV1::default();
         reg.spatial_crises_v2.insert(id.into(), c);
         reg
@@ -376,9 +370,7 @@ mod tests {
             .unwrap();
 
         let mut st_json = serde_json::to_value(world.state()).unwrap();
-        st_json["starter_oc_claims"]["7"] = json!({
-            "agent_id": "7", "player_id": "owner", "public_key": pk7, "amount": 1, "claimed_at": 0,
-        });
+        st_json["starter_oc_claims"]["7"] = json!({"agent_id": "7", "player_id": "owner", "public_key": pk7, "amount": 1, "claimed_at": 0});
         let mut dc = VeteranDoctrineAndCorridorLedgerV1::new_active();
         for id in ["m1", "m2", "m3", "m4"] {
             dc.record_agent_milestone_receipt_v1(
@@ -390,11 +382,8 @@ mod tests {
             .unwrap();
         }
         st_json["module_states"][KEY_DC] = json!(serde_json::to_vec(&dc).unwrap());
-        st_json["module_states"][M4_SPATIAL_BEACON_STATE_KEY] = json!(
-            sample_storm("storm-p1", 0, 1, 1, 50, 1)
-                .encode_bytes()
-                .unwrap()
-        );
+        st_json["module_states"][M4_SPATIAL_BEACON_STATE_KEY] =
+            json!(sample_storm("storm-p1", 0, 1, 1, 50, 1).encode_bytes());
 
         let mut world =
             oasis7_runtime::World::new_with_state(serde_json::from_value(st_json).unwrap());
@@ -415,12 +404,9 @@ mod tests {
             revoked: false,
             nonce: 1,
         };
-        world
-            .apply_agent_signer_delegation(
-                &oasis7_world_service::authority::sign_read_request("delegation", del, &sk7)
-                    .unwrap(),
-            )
-            .unwrap();
+        let signed =
+            oasis7_world_service::authority::sign_read_request("delegation", del, &sk7).unwrap();
+        world.apply_agent_signer_delegation(&signed).unwrap();
 
         let owner_p =
             oasis7_world_service::projection::from_committed_world(&world, Some("7"), &pk7)
@@ -446,8 +432,7 @@ mod tests {
         );
         let owner_td =
             validate_tactical_digest_wire_value_v1(&owner_ag["tactical_digest"]).unwrap();
-        assert_eq!(owner_td.fleet_status.len(), 1);
-        assert!(owner_td.next_milestone_preview.is_some());
+        assert!(owner_td.fleet_status.len() == 1 && owner_td.next_milestone_preview.is_some());
         let viewer_td = resolve_tactical_digest_from_state_or_rule_status(
             &owner_p.state,
             owner_p.world_rule_status.as_ref(),
@@ -471,8 +456,11 @@ mod tests {
             &dq,
         );
         let del_td = validate_tactical_digest_wire_value_v1(&del_ag["tactical_digest"]).unwrap();
-        assert!(del_td.fleet_status.is_empty() && del_td.next_milestone_preview.is_none());
-        assert_eq!(del_td.active_countdowns.len(), 1);
+        assert!(
+            del_td.fleet_status.is_empty()
+                && del_td.next_milestone_preview.is_none()
+                && del_td.active_countdowns.len() == 1
+        );
 
         let pub_p =
             oasis7_world_service::projection::from_committed_world(&world, None, "").unwrap();

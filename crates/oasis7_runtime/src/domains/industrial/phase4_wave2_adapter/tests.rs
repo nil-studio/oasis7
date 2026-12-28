@@ -27,14 +27,30 @@ fn setup_world_with_agents() -> World {
         )
         .unwrap();
         let ag = w.state.agents.get_mut(id).unwrap();
-        ag.state.resources.set(ResourceKind::Data, data);
-        ag.state.resources.set(ResourceKind::Electricity, elec);
+        ag.state.resources.set(ResourceKind::Data, data).unwrap();
+        ag.state
+            .resources
+            .set(ResourceKind::Electricity, elec)
+            .unwrap();
     }
     w.enable_phase4_wave2_doctrine_corridor_and_merit().unwrap();
     w
 }
 
 fn two_cp_template(id: &str, subject: CorridorSubjectKindV1) -> CorridorTemplateV1 {
+    let checkpoints = [(0, 10, 40), (1, 60, 90)]
+        .into_iter()
+        .map(
+            |(checkpoint_index, opens_at_tick, due_at_tick)| CorridorCheckpointSpecV1 {
+                checkpoint_index,
+                opens_at_tick,
+                due_at_tick,
+                quantity_q: 10,
+                unit_price_data_p: 20,
+                unit_collateral_c: 5,
+            },
+        )
+        .collect();
     CorridorTemplateV1 {
         corridor_id: id.into(),
         lineage_id: format!("lin-{id}"),
@@ -45,24 +61,18 @@ fn two_cp_template(id: &str, subject: CorridorSubjectKindV1) -> CorridorTemplate
         dispute_mode: CorridorDisputeModeV1::DeterministicReceiptAutoSettle,
         operational_fee_hold_data: 10,
         closure_fee_hold_data: 10,
-        checkpoints: vec![
-            CorridorCheckpointSpecV1 {
-                checkpoint_index: 0,
-                opens_at_tick: 10,
-                due_at_tick: 40,
-                quantity_q: 10,
-                unit_price_data_p: 20,
-                unit_collateral_c: 5,
-            },
-            CorridorCheckpointSpecV1 {
-                checkpoint_index: 1,
-                opens_at_tick: 60,
-                due_at_tick: 90,
-                quantity_q: 10,
-                unit_price_data_p: 20,
-                unit_collateral_c: 5,
-            },
-        ],
+        checkpoints,
+    }
+}
+
+fn del_req(id: &str, cor: &str, ev: Option<u64>) -> DeliverFastCorridorRangeRequestV1 {
+    DeliverFastCorridorRangeRequestV1 {
+        request_id: id.into(),
+        corridor_id: cor.into(),
+        checkpoint_index: 0,
+        unit_start: 0,
+        unit_end: 10,
+        settled_logistics_event_id: ev,
     }
 }
 
@@ -87,7 +97,6 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
     w.state.time = 6;
     w.activate_fast_corridor_journaled("act-e1", tpl).unwrap();
 
-    // Atomic rollback check: if provider Data overflows i64::MAX on payout, Electricity & journal stay untouched
     w.state.time = 25;
     w.state
         .agents
@@ -95,18 +104,12 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
         .unwrap()
         .state
         .resources
-        .set(ResourceKind::Data, i64::MAX);
+        .set(ResourceKind::Data, i64::MAX)
+        .unwrap();
     let j_len = w.journal.events.len();
     assert!(
-        w.deliver_fast_corridor_range_journaled(DeliverFastCorridorRangeRequestV1 {
-            request_id: "del-overflow".into(),
-            corridor_id: "cor-e-1".into(),
-            checkpoint_index: 0,
-            unit_start: 0,
-            unit_end: 10,
-            settled_logistics_event_id: None,
-        })
-        .is_err()
+        w.deliver_fast_corridor_range_journaled(del_req("del-overflow", "cor-e-1", None))
+            .is_err()
     );
     assert_eq!(w.journal.events.len(), j_len);
     assert_eq!(
@@ -122,17 +125,11 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
         .unwrap()
         .state
         .resources
-        .set(ResourceKind::Data, 900);
+        .set(ResourceKind::Data, 900)
+        .unwrap();
 
-    w.deliver_fast_corridor_range_journaled(DeliverFastCorridorRangeRequestV1 {
-        request_id: "del-cp0".into(),
-        corridor_id: "cor-e-1".into(),
-        checkpoint_index: 0,
-        unit_start: 0,
-        unit_end: 10,
-        settled_logistics_event_id: None,
-    })
-    .unwrap();
+    w.deliver_fast_corridor_range_journaled(del_req("del-cp0", "cor-e-1", None))
+        .unwrap();
     w.state.time = 55;
     let t0 = w
         .settle_fast_corridor_tail_journaled(SettleFastCorridorTailRequestV1 {
@@ -144,7 +141,6 @@ fn electricity_corridor_atomic_rollback_and_scoped_spatial_storm_exemption() {
         .unwrap();
     assert!(t0.completed_on_time);
 
-    // Unrelated chunk storm (5,0,0) does NOT exempt; matching chunk (0,0,0) storm DOES exempt!
     let mut mod_storm = CrisisRuleModifier::identity();
     mod_storm.power_attenuation_bps = 4_000;
     for (id, x) in [("storm-far", 5), ("storm-local", 0)] {
@@ -218,17 +214,9 @@ fn material_corridor_requires_native_transit_completion_and_anti_wash_merit_work
     );
     w.activate_fast_corridor_journaled("act-m1", tpl).unwrap();
     w.state.time = 15;
-    // Direct unbacked nonzero-distance delivery must be rejected before native transit finishes
     assert!(
-        w.deliver_fast_corridor_range_journaled(DeliverFastCorridorRangeRequestV1 {
-            request_id: "del-m-premature".into(),
-            corridor_id: "cor-m-1".into(),
-            checkpoint_index: 0,
-            unit_start: 0,
-            unit_end: 10,
-            settled_logistics_event_id: None,
-        })
-        .is_err()
+        w.deliver_fast_corridor_range_journaled(del_req("del-m-premature", "cor-m-1", None))
+            .is_err()
     );
 
     w.submit_action(Action::TransferMaterial {
@@ -259,15 +247,8 @@ fn material_corridor_requires_native_transit_completion_and_anti_wash_merit_work
         })
         .unwrap()
         .id;
-    w.deliver_fast_corridor_range_journaled(DeliverFastCorridorRangeRequestV1 {
-        request_id: "del-m-ok".into(),
-        corridor_id: "cor-m-1".into(),
-        checkpoint_index: 0,
-        unit_start: 0,
-        unit_end: 10,
-        settled_logistics_event_id: Some(completed_ev_id),
-    })
-    .unwrap();
+    w.deliver_fast_corridor_range_journaled(del_req("del-m-ok", "cor-m-1", Some(completed_ev_id)))
+        .unwrap();
 
     for (i, cp) in ["recv-b", "peer-c"].into_iter().enumerate() {
         for (rid, f, t, k, q, wt) in [

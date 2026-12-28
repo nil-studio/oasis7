@@ -90,6 +90,33 @@ impl ViewerRuntimeLiveServer {
             },
             None => ViewerResponse::Snapshot { snapshot },
         };
+        if !self.config.uses_world_service() {
+            let local_owner_agent = (!self.chain_link_enabled())
+                .then_some(session.current_player_id.as_deref())
+                .flatten()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .and_then(|p| self.llm_sidecar.bound_agent_for_player(p));
+            let td_q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
+                world_id: &self.config.world_id,
+                subject_agent_id: local_owner_agent,
+                is_authorized_owner_or_executor: local_owner_agent.is_some(),
+                since_tick: 0,
+                idle_cost_per_tick: self.snapshot_config.power.idle_cost_per_tick,
+            };
+            if let Some(td) =
+                crate::phase4_wave2_tactical_host::project_tactical_digest_from_world_state(
+                    self.world.state(),
+                    &td_q,
+                )
+                && let Ok(td_val) = serde_json::to_value(td)
+            {
+                let mut val = serde_json::to_value(&response)
+                    .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
+                val["snapshot"]["player_gameplay"]["tactical_digest"] = td_val;
+                return write_frame(writer, &val);
+            }
+        }
         send_response(writer, &response)
     }
 
@@ -127,6 +154,7 @@ impl ViewerRuntimeLiveServer {
         write_frame(writer, &response)
     }
 
+    #[cfg(all(test, feature = "test_tier_full"))]
     fn player_frame(
         &self,
         state: &WorldState,
@@ -233,7 +261,7 @@ impl ViewerRuntimeLiveServer {
             frame["player_gameplay"]["phase4_wave1_surface"] = w1;
         }
         let td_q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
-            world_id: "live",
+            world_id: &self.config.world_id,
             subject_agent_id: owner.map(|(_, primary, _)| primary),
             is_authorized_owner_or_executor: owner.is_some(),
             since_tick: 0,

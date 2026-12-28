@@ -659,29 +659,14 @@ pub(super) fn extract_and_slice_tactical_digest_from_snapshot(
     snapshot: &Value,
     since_tick: Option<u64>,
 ) -> Result<Value, String> {
-    if let Some(raw) = snapshot
+    let raw = snapshot
         .get("player_gameplay")
         .and_then(|gp| gp.get("tactical_digest"))
         .filter(|v| !v.is_null())
-    {
-        return sanitize_and_slice_tactical_digest_value(raw.clone(), since_tick);
-    }
-    let cut = snapshot.get("time").and_then(Value::as_u64).unwrap_or(0);
-    let since = since_tick.unwrap_or(0).min(cut);
-    sanitize_and_slice_tactical_digest_value(
-        json!({
-            "world_id": "live",
-            "source_cut_tick": cut,
-            "since_tick": since,
-            "prior_outcome_unknown_count": 0,
-            "recent_triplets": [],
-            "pinned_dilemmas": [],
-            "fleet_status": [],
-            "active_countdowns": [],
-            "truncated": false
-        }),
-        None,
-    )
+        .ok_or_else(|| {
+            "snapshot payload did not include player_gameplay.tactical_digest (Phase 4 Wave 2 rule mode is disabled)".to_string()
+        })?;
+    sanitize_and_slice_tactical_digest_value(raw.clone(), since_tick)
 }
 
 pub(super) fn sanitize_and_slice_tactical_digest_value(

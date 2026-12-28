@@ -765,4 +765,11 @@ fn tactical_digest_cli_parses_since_tick_and_enforces_8kib_redacted_parity() {
     assert_eq!(sliced["since_tick"], 450);
     assert_eq!(sliced["recent_triplets"].as_array().unwrap().len(), 1);
     assert!(serde_json::to_string(&sliced).unwrap().len() <= 8_192);
+    assert!(
+        oasis7_pure_api_client_support::extract_and_slice_tactical_digest_from_snapshot(
+            &json!({"time": 600, "player_gameplay": {}}),
+            None,
+        )
+        .is_err()
+    );
 }

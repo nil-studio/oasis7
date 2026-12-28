@@ -5,10 +5,8 @@ use crate::world_rules::{
     AgentIndustrialOrderV1, AgentIndustrialPhaseV1, AgentManufacturingQuoteV1,
     manufacturing_capacity_guard,
 };
-use crate::{
-    AgentClaimState, MainTokenAccountBalance, MainTokenSupplyState, StarterOcClaimState,
-    agent_claim_quote,
-};
+use crate::{AgentClaimState, MainTokenAccountBalance, MainTokenSupplyState, agent_claim_quote};
+use oasis7_world_state::gameplay_state::StarterOcClaimState;
 
 #[test]
 fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_replay() {
@@ -23,7 +21,6 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
     w.step().unwrap();
     w.enable_phase4_wave2_doctrine_corridor_and_merit().unwrap();
 
-    // Legacy reputation stays 0 (tier 0, cap 1) while prov-a already holds slot 1.
     w.state.reputation_scores.insert("prov-a".into(), 0);
     w.state.starter_oc_claims.insert(
         "prov-a".into(),
@@ -54,6 +51,28 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
             ..Default::default()
         },
     );
+    let quote = AgentManufacturingQuoteV1 {
+        policy_version: 1,
+        world_binding: None,
+        recipe_id: "recipe.assembler.agent_mk1".into(),
+        owner_id: "prov-a".into(),
+        owner_player_id: "player-a".into(),
+        owner_source_id: "prov-a".into(),
+        factory_id: "f1".into(),
+        quoted_at: 0,
+        expires_at: 5,
+        quote_digest: "q".into(),
+        dependency_digest: "d".into(),
+        delivery_location_id: "site".into(),
+        inputs: BTreeMap::new(),
+        input_ledger: MaterialLedgerId::World,
+        electricity: 48,
+        claim_cost: agent_claim_quote(10, 1).unwrap(),
+        upfront_liquid: 0,
+        liquid_after_reservation: 0,
+        electricity_after_reservation: 0,
+        maintenance_per_tick: 0,
+    };
     w.state
         .world_rules
         .get_or_insert_with(Default::default)
@@ -71,28 +90,7 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
                 ready_at: 1,
                 delivered_at: Some(1),
                 phase: AgentIndustrialPhaseV1::Delivered,
-                quote: AgentManufacturingQuoteV1 {
-                    policy_version: 1,
-                    world_binding: None,
-                    recipe_id: "recipe.assembler.agent_mk1".into(),
-                    owner_id: "prov-a".into(),
-                    owner_player_id: "player-a".into(),
-                    owner_source_id: "prov-a".into(),
-                    factory_id: "f1".into(),
-                    quoted_at: 0,
-                    expires_at: 5,
-                    quote_digest: "q".into(),
-                    dependency_digest: "d".into(),
-                    delivery_location_id: "site".into(),
-                    inputs: BTreeMap::new(),
-                    input_ledger: MaterialLedgerId::World,
-                    electricity: 48,
-                    claim_cost: agent_claim_quote(10, 1).unwrap(),
-                    upfront_liquid: 0,
-                    liquid_after_reservation: 0,
-                    electricity_after_reservation: 0,
-                    maintenance_per_tick: 0,
-                },
+                quote,
                 started_at: None,
                 produced_at: None,
                 blocked_at: None,
@@ -104,7 +102,6 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
             },
         );
 
-    // Before earning Wave 2 merit, capacity guard denies slot 2.
     assert!(manufacturing_capacity_guard(&w.state, "prov-a", Some("target-2"), false).is_err());
 
     w.state.time = 10;
@@ -126,7 +123,6 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
         }
     }
 
-    // Advance world clock and retry an identical receipt: must succeed idempotently & keep tick=10.
     w.state.time = 25;
     w.record_verified_exchange_leg_for_merit_journaled(RecordVerifiedExchangeLegInputV1 {
         receipt_id: "leg-out-0".into(),
@@ -139,14 +135,15 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
     })
     .unwrap();
     let mr: MrLed = w.load_w2(KEY_MR).unwrap();
-    let stored = mr
-        .transfer_legs
-        .iter()
-        .find(|s| s.receipt_id == "leg-out-0")
-        .unwrap();
-    assert_eq!(stored.settled_at_tick, 10);
+    assert_eq!(
+        mr.transfer_legs
+            .iter()
+            .find(|s| s.receipt_id == "leg-out-0")
+            .unwrap()
+            .settled_at_tick,
+        10
+    );
 
-    // Altered payload for the same receipt_id must still fail with SemanticConflict.
     assert!(
         w.record_verified_exchange_leg_for_merit_journaled(RecordVerifiedExchangeLegInputV1 {
             receipt_id: "leg-out-0".into(),
@@ -160,19 +157,13 @@ fn merit_retry_preserves_settlement_tick_and_wave2_merit_unlocks_slot2_claim_rep
         .is_err()
     );
 
-    // Now Wave 2 merit yields 10 units (tier 1, cap 2): both capacity guard and ClaimAgent step succeed!
     assert!(manufacturing_capacity_guard(&w.state, "prov-a", Some("target-2"), false).is_ok());
     w.submit_action(Action::ClaimAgent {
         claimer_agent_id: "prov-a".into(),
         target_agent_id: "target-2".into(),
     });
     w.step().unwrap();
-    let claimed = w
-        .state
-        .agent_claims
-        .get("target-2")
-        .expect("slot 2 claim must settle via Wave 2 merit reputation");
+    let claimed = w.state.agent_claims.get("target-2").unwrap();
     assert_eq!(claimed.claim_owner_id, "prov-a");
-    assert_eq!(claimed.reputation_tier, 1);
-    assert_eq!(claimed.slot_index, 2);
+    assert_eq!((claimed.reputation_tier, claimed.slot_index), (1, 2));
 }
