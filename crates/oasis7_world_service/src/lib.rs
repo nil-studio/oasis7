@@ -8,7 +8,7 @@ pub mod authority {
         verify_read_request, verify_service_response,
     };
 }
-// Client implementation is owned by oasis7_game_client; integrated below.
+// The service binds its projection to the formal reader.
 pub mod client;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod consensus_action_payload;
@@ -49,7 +49,7 @@ pub mod provider_context;
 pub mod provider_material;
 pub mod provider_material_codec;
 pub mod verified_view {
-    pub use oasis7_game_client::verified_world_view::{
+    pub use oasis7_game_client_formal::verified_world_view::{
         CONTROLLED_PREREQUISITE_READ_SCOPE, ReadEvidencePolicy,
     };
     pub use oasis7_world_projection::VerifiedWorldView;

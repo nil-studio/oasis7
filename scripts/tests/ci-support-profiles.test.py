@@ -44,6 +44,8 @@ def production_workspace_closure(package, *, wasm):
         'cfg(not(target_arch = "wasm32"))': not wasm,
         'cfg(target_arch = "wasm32")': wasm,
         'cfg(unix)': not wasm,
+        'cfg(target_os = "linux")': not wasm,
+        'cfg(any(unix, windows))': not wasm,
         'cfg(windows)': False,
     }
     workspace = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']
@@ -564,26 +566,34 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         self.assertNotIn('oasis7_local_signer', result.stdout)
         self.assertNotIn('full-inventory', result.stdout)
 
+    def test_world_service_uses_formal_reader_and_keeps_sdk_for_conformance(self):
+        service = tomllib.loads(
+            (ROOT / "crates/oasis7_world_service/Cargo.toml").read_text())
+        self.assertIn("oasis7_game_client_formal", service["dependencies"])
+        self.assertIn("oasis7_game_client", service["dev-dependencies"])
+        # Follow real package names through aliases and intermediate crates.
+        closure = production_workspace_closure("oasis7_world_service", wasm=False)
+        self.assertIn("oasis7_game_client_formal", closure)
+        self.assertNotIn("oasis7_game_client", closure)
+        self.assertNotIn("oasis7_client_gateway", closure)
+
     def test_application_keeps_native_sdk_out_of_wasm(self):
         oasis7_manifest = ROOT / "crates/oasis7/Cargo.toml"
         if oasis7_manifest.is_file():
             manifest = tomllib.loads(oasis7_manifest.read_text())
             native = manifest["target"]['cfg(not(target_arch = "wasm32"))']["dependencies"]
-            # The SDK is owned by World Service; the core reaches it only through
-            # native host services, rather than retaining an unused direct edge.
+            # The legacy native application reached the SDK indirectly.
             self.assertNotIn("oasis7_game_client", manifest["dependencies"])
             self.assertNotIn("oasis7_game_client", native)
             self.assertIn("oasis7_world_service", native)
             self.assertIn("oasis7_game_client",
                           production_workspace_closure('oasis7', wasm=False))
-        world_service = tomllib.loads(
-            (ROOT / "crates/oasis7_world_service/Cargo.toml").read_text())
-        self.assertIn("oasis7_game_client", world_service["dependencies"])
         roots = ('oasis7', 'oasis7_viewer_runtime') if oasis7_manifest.is_file() else ('oasis7_viewer_runtime',)
         for root in roots:
             with self.subTest(root=root):
                 closure = production_workspace_closure(root, wasm=True)
                 for package in ('oasis7_world_service', 'oasis7_game_client',
+                                'oasis7_game_client_formal', 'oasis7_client_gateway',
                                 'oasis7_model_provider'):
                     self.assertNotIn(package, closure)
 

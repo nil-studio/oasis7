@@ -1,14 +1,14 @@
-//! Bind the SDK's World Service port to the full host projection.
+//! Bind the formal World Service port to the full host projection.
 //! Callers naming a trait bound use `WorldServicePort<WorldServiceProjection>`.
-pub use oasis7_game_client::world_service_client::{
+pub use oasis7_game_client_formal::world_service_client::{
     FormalReadTrustConfigV1, WorldServiceAgentSignerConfig, WorldServiceClientConfig,
     WorldServicePort,
 };
-pub use oasis7_game_client::{WorldServiceClientError, WorldServiceQueryState};
+pub use oasis7_game_client_formal::{WorldServiceClientError, WorldServiceQueryState};
 
-/// Host reads keep the concrete projection codec and the SDK's Provider checks.
+/// Host reads keep the concrete projection codec and the formal reader's Provider checks.
 pub type RemoteWorldServiceClient =
-    oasis7_game_client::world_service_client::RemoteWorldServiceClient<
+    oasis7_game_client_formal::world_service_client::RemoteWorldServiceClient<
         crate::projection::WorldServiceProjection,
     >;
 
