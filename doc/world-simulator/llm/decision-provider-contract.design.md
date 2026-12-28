@@ -125,8 +125,8 @@ P0 memory writes allow only `turn_private | session_private`; the reserved
 authority.
 
 ## 3. 关键接口 / 入口
-- `AgentBehavior`：`crates/oasis7_runtime_host/src/agent.rs`
-- `AgentDecisionTrace`：`crates/oasis7_runtime_host/src/agent.rs`
+- `AgentBehavior`：`crates/oasis7_provider_decision/src/agent.rs`
+- `AgentDecisionTrace`：`crates/oasis7_provider_decision/src/agent.rs`
 - `AgentMemory`：`crates/oasis7_agent_harness/src/memory.rs`
 - viewer 诊断协议：`crates/oasis7_proto/src/viewer.rs`
 - runtime-live bridge 消费 `AgentDecisionTrace`；本专题拥有 request/response/feedback/trace/memory 语义，Viewer delivery 与 runtime event/snapshot mapping 分别由 `doc/world-simulator/viewer/viewer-control-plane-split-live-playback.prd.md` 与 `doc/world-simulator/prd.md` 承载。
