@@ -483,7 +483,16 @@ mod shipping_budget_process {
         // process: arbitrary "wasm" text would otherwise also test only storage.
         let wasm = executable_provider_wasm();
         let wasm_hash = hex::encode(Sha256::digest(&wasm));
-        let mut executor = oasis7_wasm_executor::WasmExecutor::new(Default::default()).unwrap();
+        let mut wasm_config = oasis7_wasm_executor::WasmExecutorConfig::default();
+        if cfg!(any(
+            feature = "test_tier_required",
+            feature = "test_tier_full"
+        )) || std::env::var_os("OASIS7_CI_PROFILE").is_some()
+            || std::env::var_os("CI").is_some()
+        {
+            wasm_config.max_call_ms = wasm_config.max_call_ms.max(60_000);
+        }
+        let mut executor = oasis7_wasm_executor::WasmExecutor::new(wasm_config).unwrap();
         let result = executor
             .call(&ModuleCallRequest {
                 module_id: "module.runtime.local-test-provider".into(),

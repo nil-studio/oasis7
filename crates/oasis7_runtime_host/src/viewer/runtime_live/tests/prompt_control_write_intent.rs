@@ -96,11 +96,39 @@ fn runtime_prompt_control_apply_updates_snapshot_and_bindings() {
     );
 }
 
+struct ScopedRuntimeChatEchoEnv {
+    previous: Option<std::ffi::OsString>,
+}
+
+impl ScopedRuntimeChatEchoEnv {
+    fn enable() -> Self {
+        let previous = std::env::var_os(RUNTIME_AGENT_CHAT_ECHO_ENV);
+        // SAFETY: Callers hold `lock_test_llm_env()` across creation and drop.
+        unsafe { oasis7_hosted_access::process_env::set_var(RUNTIME_AGENT_CHAT_ECHO_ENV, "1") };
+        Self { previous }
+    }
+}
+
+impl Drop for ScopedRuntimeChatEchoEnv {
+    fn drop(&mut self) {
+        // SAFETY: Callers bind `_guard = lock_test_llm_env()` before `_echo_env`.
+        unsafe {
+            match self.previous.as_ref() {
+                Some(value) => {
+                    oasis7_hosted_access::process_env::set_var(RUNTIME_AGENT_CHAT_ECHO_ENV, value);
+                }
+                None => {
+                    oasis7_hosted_access::process_env::remove_var(RUNTIME_AGENT_CHAT_ECHO_ENV);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
     let _guard = lock_test_llm_env();
-    // SAFETY: The runtime LLM environment lock is held for this local chat fixture.
-    unsafe { oasis7_hosted_access::process_env::set_var(RUNTIME_AGENT_CHAT_ECHO_ENV, "1") };
+    let _echo_env = ScopedRuntimeChatEchoEnv::enable();
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
             .with_decision_mode(ViewerLiveDecisionMode::Llm),

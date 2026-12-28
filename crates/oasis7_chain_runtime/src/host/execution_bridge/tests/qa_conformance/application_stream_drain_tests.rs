@@ -10,10 +10,10 @@ fn completed_exchange_drains_new_frames_with_one_total_read_budget() {
     let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (mut accepted, _) = listener.accept().unwrap();
     accepted
-        .set_write_timeout(Some(Duration::from_secs(2)))
+        .set_write_timeout(Some(ci_stream_wait_secs(2)))
         .unwrap();
     accepted
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(ci_stream_wait_secs(2)))
         .unwrap();
     let accepted_probe = accepted.try_clone().unwrap();
     let stop = Arc::new(AtomicBool::new(false));
@@ -22,7 +22,7 @@ fn completed_exchange_drains_new_frames_with_one_total_read_budget() {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let worker = thread::spawn(move || {
         accepted.write_all(INITIAL)?;
-        release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        release_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
         accepted.write_all(SNAPSHOT)?;
         ready_tx.send(()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -48,9 +48,9 @@ fn completed_exchange_drains_new_frames_with_one_total_read_budget() {
         accepted_probe,
         worker,
     };
-    assert!(session.snapshot_ordered(Duration::from_secs(2), true));
+    assert!(session.snapshot_ordered(ci_stream_wait_secs(2), true));
     release_tx.send(()).unwrap();
-    ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    ready_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
     assert!(session.snapshot_ordered(Duration::ZERO, false));
     let budget = Duration::from_millis(80);
     let started = Instant::now();
@@ -87,17 +87,17 @@ fn completed_exchange_drain_retains_partial_frame_and_counts_it_once() {
     let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (mut accepted, _) = listener.accept().unwrap();
     accepted
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(ci_stream_wait_secs(2)))
         .unwrap();
     let accepted_probe = accepted.try_clone().unwrap();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let worker = thread::spawn(move || {
         accepted.write_all(INITIAL)?;
-        release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        release_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
         accepted.write_all(&snapshot[..split])?;
         ready_tx.send(()).unwrap();
-        release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        release_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
         accepted.write_all(&snapshot[split..])?;
         ready_tx.send(()).unwrap();
         let mut requests = Vec::new();
@@ -115,13 +115,13 @@ fn completed_exchange_drain_retains_partial_frame_and_counts_it_once() {
         accepted_probe,
         worker,
     };
-    assert!(session.snapshot_ordered(Duration::from_secs(2), true));
+    assert!(session.snapshot_ordered(ci_stream_wait_secs(2), true));
     release_tx.send(()).unwrap();
-    ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    ready_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
     assert_eq!(session.drain_for(Duration::from_millis(25)), 0);
     assert_eq!(session.partial_line.as_slice(), &snapshot[..split]);
     release_tx.send(()).unwrap();
-    ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    ready_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
     assert_eq!(session.drain_for(Duration::from_millis(25)), 1);
     assert!(session.partial_line.is_empty());
     assert_eq!(session.drain_for(Duration::from_millis(25)), 0);
@@ -135,10 +135,10 @@ fn continuous_fragments_cannot_extend_one_frame_past_the_read_budget() {
     let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (mut accepted, _) = listener.accept().unwrap();
     accepted
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(ci_stream_wait_secs(2)))
         .unwrap();
     accepted
-        .set_write_timeout(Some(Duration::from_secs(2)))
+        .set_write_timeout(Some(ci_stream_wait_secs(2)))
         .unwrap();
     let accepted_probe = accepted.try_clone().unwrap();
     let stop = Arc::new(AtomicBool::new(false));
@@ -148,7 +148,7 @@ fn continuous_fragments_cannot_extend_one_frame_past_the_read_budget() {
     let (finished_tx, finished_rx) = std::sync::mpsc::channel();
     let worker = thread::spawn(move || {
         accepted.write_all(INITIAL)?;
-        release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        release_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
         accepted.write_all(
             b"{\"type\":\"snapshot\",\"snapshot\":{\"runtime_snapshot\":{\"label\":\"",
         )?;
@@ -175,16 +175,16 @@ fn continuous_fragments_cannot_extend_one_frame_past_the_read_budget() {
         accepted_probe,
         worker,
     };
-    assert!(session.snapshot_ordered(Duration::from_secs(2), true));
+    assert!(session.snapshot_ordered(ci_stream_wait_secs(2), true));
     release_tx.send(()).unwrap();
-    ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    ready_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
     let budget = Duration::from_millis(80);
     let started = Instant::now();
     let initial_frames = session.drain_for(budget);
     let elapsed = started.elapsed();
     let partial_retained = !session.partial_line.is_empty();
     stop.store(true, Ordering::SeqCst);
-    finished_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    finished_rx.recv_timeout(ci_stream_wait_secs(2)).unwrap();
     let completed_frames = session.drain_for(Duration::from_millis(25));
     let duplicate_frames = session.drain_for(Duration::from_millis(25));
     let joined = session.close();
