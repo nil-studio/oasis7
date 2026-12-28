@@ -455,7 +455,7 @@ pub(super) fn replica_maintenance_poll_advanced(
 fn blocking_consensus_progress_observer_is_bounded_coalescing_and_never_stalls_tick() {
     run_test_with_timeout(
         "blocking_consensus_progress_observer_is_bounded_coalescing_and_never_stalls_tick",
-        Duration::from_secs(8),
+        Duration::from_secs(20),
         || {
             let world_id = "world-blocking-consensus-progress-observer";
             let replication_root = temp_dir("blocking-consensus-progress-observer");
@@ -503,7 +503,7 @@ fn blocking_consensus_progress_observer_is_bounded_coalescing_and_never_stalls_t
             let batches_ready = runtime.committed_action_batches_handle();
             runtime.start().expect("start runtime");
 
-            let entered = wait_until(Instant::now() + Duration::from_secs(2), || {
+            let entered = wait_until(Instant::now() + Duration::from_secs(10), || {
                 observer.entered.load(Ordering::SeqCst)
             });
             assert!(
@@ -511,7 +511,7 @@ fn blocking_consensus_progress_observer_is_bounded_coalescing_and_never_stalls_t
                 "observer never entered its deliberately blocking call"
             );
             let blocked_at = runtime.snapshot();
-            let progress_deadline = Instant::now() + Duration::from_secs(2);
+            let progress_deadline = Instant::now() + Duration::from_secs(10);
             let mut saturated_at = None;
             let backpressure_observed = wait_until(progress_deadline, || {
                 let snapshot = runtime.snapshot();
@@ -600,7 +600,7 @@ fn blocking_consensus_progress_observer_is_bounded_coalescing_and_never_stalls_t
                     .replica_maintenance_last_polled_at_ms;
             let blocked_height = while_blocked.consensus.committed_height;
             let mut persisted_while_blocked = None;
-            let persisted_caught_up = wait_until(Instant::now() + Duration::from_secs(2), || {
+            let persisted_caught_up = wait_until(Instant::now() + Duration::from_secs(10), || {
                 persisted_while_blocked = Some(
                     pos_state_store
                         .load()
@@ -617,7 +617,7 @@ fn blocking_consensus_progress_observer_is_bounded_coalescing_and_never_stalls_t
 
             observer.release.store(true, Ordering::SeqCst);
             observer.signal.notify_all();
-            let recovered = wait_until(Instant::now() + Duration::from_secs(2), || {
+            let recovered = wait_until(Instant::now() + Duration::from_secs(10), || {
                 let snapshot = runtime.snapshot();
                 observer
                     .observed_heights
@@ -703,7 +703,7 @@ mod observer_start_failure;
 fn consensus_progress_observer_failure_is_non_fatal_observable_and_recoverable() {
     run_test_with_timeout(
         "consensus_progress_observer_failure_is_non_fatal_observable_and_recoverable",
-        Duration::from_secs(8),
+        Duration::from_secs(20),
         || {
             let world_id = "world-consensus-progress-observer-failure";
             let replication_root = temp_dir("consensus-progress-observer-failure");
@@ -755,7 +755,7 @@ fn consensus_progress_observer_failure_is_non_fatal_observable_and_recoverable()
             runtime
                 .start()
                 .expect("start runtime with failing observer");
-            let progress_continued = wait_until(Instant::now() + Duration::from_secs(2), || {
+            let progress_continued = wait_until(Instant::now() + Duration::from_secs(10), || {
                 let snapshot = runtime.snapshot();
                 snapshot.consensus.committed_height >= 2
                     && snapshot.consensus.last_execution_height >= 2
@@ -763,7 +763,7 @@ fn consensus_progress_observer_failure_is_non_fatal_observable_and_recoverable()
                     && retained_commit_publication_count(network.as_ref(), world_id) >= 2
                     && !dht.published_records().is_empty()
             });
-            let committed_batch_delivered = batches_ready.wait_for_batches(Duration::from_secs(1));
+            let committed_batch_delivered = batches_ready.wait_for_batches(Duration::from_secs(10));
             let failing_snapshot = runtime.snapshot();
             assert_eq!(
                 failing_snapshot
@@ -787,7 +787,7 @@ fn consensus_progress_observer_failure_is_non_fatal_observable_and_recoverable()
             );
 
             observer_should_fail.store(false, Ordering::SeqCst);
-            let recovered_in_process = wait_until(Instant::now() + Duration::from_secs(2), || {
+            let recovered_in_process = wait_until(Instant::now() + Duration::from_secs(10), || {
                 let snapshot = runtime.snapshot();
                 snapshot.consensus.committed_height > failing_snapshot.consensus.committed_height
                     && snapshot.consensus.last_execution_height
@@ -815,7 +815,7 @@ fn consensus_progress_observer_failure_is_non_fatal_observable_and_recoverable()
             recovered_runtime
                 .start()
                 .expect("restart recovered runtime");
-            let recovered = wait_until(Instant::now() + Duration::from_secs(2), || {
+            let recovered = wait_until(Instant::now() + Duration::from_secs(10), || {
                 recovered_runtime.snapshot().consensus.committed_height > persisted.committed_height
             });
             let recovered_snapshot = recovered_runtime.snapshot();

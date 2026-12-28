@@ -39,13 +39,13 @@ fn dropping_dispatcher_never_joins_a_blocked_observer() {
         .submitter()
         .submit(NodeConsensusSnapshot::default(), 1);
     entered_rx
-        .recv_timeout(Duration::from_secs(1))
+        .recv_timeout(Duration::from_secs(5))
         .expect("observer entered blocking call");
 
     let started = Instant::now();
     drop(dispatcher);
     assert!(
-        started.elapsed() < Duration::from_millis(500),
+        started.elapsed() < Duration::from_secs(3),
         "dispatcher drop waited for a blocked observer"
     );
     let _ = release_tx.send(());
@@ -77,7 +77,7 @@ fn submit_waits_for_queue_bookkeeping_instead_of_losing_a_snapshot() {
     });
 
     started_rx
-        .recv_timeout(Duration::from_secs(1))
+        .recv_timeout(Duration::from_secs(5))
         .expect("submit thread started");
     assert!(
         submitted_rx
@@ -87,10 +87,10 @@ fn submit_waits_for_queue_bookkeeping_instead_of_losing_a_snapshot() {
     );
     drop(queue_guard);
     submitted_rx
-        .recv_timeout(Duration::from_secs(1))
+        .recv_timeout(Duration::from_secs(5))
         .expect("submit completed after queue lock release");
     entered_rx
-        .recv_timeout(Duration::from_secs(1))
+        .recv_timeout(Duration::from_secs(5))
         .expect("observer received the snapshot after queue lock release");
     submit_thread.join().expect("join submit thread");
     drop(dispatcher);

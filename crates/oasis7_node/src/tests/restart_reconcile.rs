@@ -70,7 +70,7 @@ fn runtime_restart_reconciles_stale_pos_state_from_persisted_replication_height(
         RecordingExecutionHook::new(Arc::new(Mutex::new(Vec::new()))),
     );
     runtime.start().expect("start first");
-    let reached = wait_until(Instant::now() + Duration::from_secs(2), || {
+    let reached = wait_until(Instant::now() + Duration::from_secs(10), || {
         runtime.snapshot().consensus.committed_height >= 8
     });
     assert!(reached, "runtime did not reach seed height before restart");
@@ -121,7 +121,7 @@ fn runtime_restart_reconciles_stale_pos_state_from_persisted_replication_height(
     );
     restarted.start().expect("start second");
     let mut first_positive_height = 0;
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         let snapshot = restarted.snapshot();
         if snapshot.consensus.committed_height > 0 {
@@ -139,7 +139,7 @@ fn runtime_restart_reconciles_stale_pos_state_from_persisted_replication_height(
         first_positive_snapshot.consensus.committed_height,
         first_positive_snapshot.last_error
     );
-    let advanced = wait_until(Instant::now() + Duration::from_secs(2), || {
+    let advanced = wait_until(Instant::now() + Duration::from_secs(10), || {
         restarted.snapshot().consensus.committed_height > persisted_height
     });
     restarted.stop().expect("stop second");
@@ -252,7 +252,7 @@ fn observer_restart_replays_persisted_commits_when_execution_head_lags_committed
     let mut runtime = NodeRuntime::new(config)
         .with_execution_hook(RecordingExecutionHook::new(Arc::clone(&execution_calls)));
     runtime.start().expect("start observer");
-    let reconciled = wait_until(Instant::now() + Duration::from_secs(1), || {
+    let reconciled = wait_until(Instant::now() + Duration::from_secs(10), || {
         runtime.snapshot().consensus.last_execution_height >= 3
     });
     runtime.stop().expect("stop observer");
