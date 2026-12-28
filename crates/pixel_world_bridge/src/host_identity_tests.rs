@@ -168,3 +168,98 @@ fn commercial_surface_localizes_structured_codes_symmetrically_without_cjk_leaka
     assert!(en_surface["blocker"]["detail"].is_null());
     assert_eq!(en_surface["player_leverage"]["label"], "Executing");
 }
+
+#[test]
+fn commercial_surface_covers_all_industrial_goal_kinds_and_sub_goals_bilingually() {
+    for (goal_id, goal_kind, blocker_kind, expected_zh, expected_en) in [
+        (
+            "first_session_loop.configure_llm_access",
+            "create_first_world_feedback",
+            Some("llm_required"),
+            "执行玩法前请先配置模型访问",
+            "Configure LLM access before gameplay execution",
+        ),
+        (
+            "first_session_loop.recover_runtime_sync",
+            "create_first_world_feedback",
+            Some("runtime_sync_unavailable"),
+            "恢复已确认运行时同步",
+            "Recover committed runtime sync",
+        ),
+        (
+            "post_onboarding.turn_material_flow_into_output",
+            "turn_material_flow_into_output",
+            None,
+            "将物料流转化为实际产出",
+            "Turn material flow into output",
+        ),
+        (
+            "post_onboarding.start_factory_run",
+            "start_factory_run",
+            None,
+            "启动首次工厂生产",
+            "Start your first factory run",
+        ),
+        (
+            "post_onboarding.establish_first_capability",
+            "establish_first_capability",
+            None,
+            "建立第一项可持续工业能力",
+            "Establish your first sustainable capability",
+        ),
+        (
+            "post_onboarding.stabilize_first_line_after_output",
+            "stabilize_first_line",
+            None,
+            "将首次产出巩固为韧性产线",
+            "Harden your first output into resilient production",
+        ),
+    ] {
+        let zh = build_commercial_surface(
+            "zh",
+            &json!({
+                "goalId": goal_id,
+                "goalKind": goal_kind,
+                "blockerKind": blocker_kind,
+                "goalTitle": expected_en,
+                "recommendedAction": {
+                    "actionId": "build_factory_assembler_mk1",
+                    "label": "Queue Assembler MK1 construction",
+                    "executeKind": "gameplay_action"
+                }
+            }),
+            &[],
+            &[],
+            &[],
+            &[],
+            &Value::Null,
+        );
+        assert_eq!(zh["objective"]["title"], expected_zh);
+        assert_eq!(zh["next_action"]["label"], "排队建造一型装配机");
+
+        let en = build_commercial_surface(
+            "en",
+            &json!({
+                "goalId": goal_id,
+                "goalKind": goal_kind,
+                "blockerKind": blocker_kind,
+                "goalTitle": expected_zh,
+                "recommendedAction": {
+                    "actionId": "build_factory_assembler_mk1",
+                    "label": "排队建造一型装配机",
+                    "executeKind": "gameplay_action"
+                }
+            }),
+            &[],
+            &[],
+            &[],
+            &[],
+            &Value::Null,
+        );
+        assert_eq!(en["objective"]["title"], expected_en);
+        assert_eq!(
+            en["next_action"]["label"],
+            "Queue Assembler MK1 construction"
+        );
+    }
+}

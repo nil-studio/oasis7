@@ -177,6 +177,34 @@ fn build_action_receipt(locale: &str, gameplay: &Value) -> Value {
 
 pub(super) fn localized_goal_title(locale: &str, gameplay: &Value) -> String {
     let published = str_key(gameplay, "goalTitle");
+    let goal_id = str_key(gameplay, "goalId").unwrap_or("");
+    let blocker_kind = str_key(gameplay, "blockerKind").unwrap_or("");
+    if goal_id == "first_session_loop.configure_llm_access" || blocker_kind == "llm_required" {
+        return zh_or_published(
+            locale,
+            published,
+            "执行玩法前请先配置模型访问",
+            "Configure LLM access before gameplay execution",
+        );
+    }
+    if goal_id == "first_session_loop.recover_runtime_sync"
+        || blocker_kind == "runtime_sync_unavailable"
+    {
+        return zh_or_published(
+            locale,
+            published,
+            "恢复已确认运行时同步",
+            "Recover committed runtime sync",
+        );
+    }
+    if goal_id == "post_onboarding.stabilize_first_line_after_output" {
+        return zh_or_published(
+            locale,
+            published,
+            "将首次产出巩固为韧性产线",
+            "Harden your first output into resilient production",
+        );
+    }
     match normalize_gameplay_token(str_key(gameplay, "goalKind")).as_str() {
         "recovercapability" => zh_or_published(
             locale,
@@ -184,7 +212,25 @@ pub(super) fn localized_goal_title(locale: &str, gameplay: &Value) -> String {
             "恢复可持续能力",
             "Recover sustainable capability",
         ),
-        "stabilizefirstline" | "establishfirstcapability" => zh_or_published(
+        "turnmaterialflowintooutput" => zh_or_published(
+            locale,
+            published,
+            "将物料流转化为实际产出",
+            "Turn material flow into output",
+        ),
+        "startfactoryrun" => zh_or_published(
+            locale,
+            published,
+            "启动首次工厂生产",
+            "Start your first factory run",
+        ),
+        "establishfirstcapability" => zh_or_published(
+            locale,
+            published,
+            "建立第一项可持续工业能力",
+            "Establish your first sustainable capability",
+        ),
+        "stabilizefirstline" => zh_or_published(
             locale,
             published,
             "稳定第一条生产线",
@@ -216,6 +262,8 @@ pub(super) fn has_published_goal(gameplay: &Value) -> bool {
         || matches!(
             normalize_gameplay_token(str_key(gameplay, "goalKind")).as_str(),
             "recovercapability"
+                | "turnmaterialflowintooutput"
+                | "startfactoryrun"
                 | "stabilizefirstline"
                 | "establishfirstcapability"
                 | "choosefirstexpansiontradeoff"
@@ -226,6 +274,34 @@ pub(super) fn has_published_goal(gameplay: &Value) -> bool {
 
 pub(super) fn localized_objective_detail(locale: &str, gameplay: &Value) -> String {
     let published = str_key(gameplay, "objective").or_else(|| str_key(gameplay, "progressDetail"));
+    let goal_id = str_key(gameplay, "goalId").unwrap_or("");
+    let blocker_kind = str_key(gameplay, "blockerKind").unwrap_or("");
+    if goal_id == "first_session_loop.configure_llm_access" || blocker_kind == "llm_required" {
+        return zh_or_published(
+            locale,
+            published,
+            "当前世界需要激活可用的模型提供方后，才能执行玩法控制。",
+            "This world requires an active LLM provider before gameplay controls are allowed.",
+        );
+    }
+    if goal_id == "first_session_loop.recover_runtime_sync"
+        || blocker_kind == "runtime_sync_unavailable"
+    {
+        return zh_or_published(
+            locale,
+            published,
+            "重试首轮世界反馈循环前，请先恢复已确认的运行时数据流。",
+            "Repair the committed runtime feed before retrying the first world-feedback loop.",
+        );
+    }
+    if goal_id == "post_onboarding.stabilize_first_line_after_output" {
+        return zh_or_published(
+            locale,
+            published,
+            "仅有一次可见产出还不够；保持首条产线持续运转，直到能从中断中恢复为可重复能力。",
+            "One visible output is not enough. Keep the first line alive until it survives interruption and resumes as a repeatable capability.",
+        );
+    }
     match normalize_gameplay_token(str_key(gameplay, "goalKind")).as_str() {
         "recovercapability" => zh_or_published(
             locale,
@@ -233,7 +309,25 @@ pub(super) fn localized_objective_detail(locale: &str, gameplay: &Value) -> Stri
             "先恢复阻塞点，再确认生产线重新具备可经营能力。",
             "Recover the blocker first, then confirm the line is operable again.",
         ),
-        "stabilizefirstline" | "establishfirstcapability" => zh_or_published(
+        "turnmaterialflowintooutput" => zh_or_published(
+            locale,
+            published,
+            "不要停留在单次采集；把资源流推进为可见的工业产出。",
+            "Do not stop at one-off harvesting; push the resource flow into visible output.",
+        ),
+        "startfactoryrun" => zh_or_published(
+            locale,
+            published,
+            "将已建成的工厂投入运转，转化为可重复的工业能力。",
+            "Turn the factory you built into a running, repeatable capability.",
+        ),
+        "establishfirstcapability" => zh_or_published(
+            locale,
+            published,
+            "首局引导循环已完成；建立第一项可持续工业成果，而非重复新手引导。",
+            "The first-session action loop is complete. Create your first sustainable industrial result instead of repeating the tutorial.",
+        ),
+        "stabilizefirstline" => zh_or_published(
             locale,
             published,
             "先稳定第一条产线，再决定扩张、恢复或分工。",
@@ -278,12 +372,51 @@ fn localized_next_action_label(locale: &str, gameplay: &Value) -> String {
     match action_id.as_str() {
         "claimfirstagent" => return tr(locale, "认领第一个 Agent", "Claim first Agent"),
         "claimstarteroc" => return tr(locale, "领取第一笔启动 OC", "Claim starter OC"),
+        "releaseagentclaim" => return tr(locale, "释放 Agent 认领控制权", "Release Agent claim"),
         "advancestep" | "livecontrolstep" => {
             return tr(locale, "推进世界一步", "Advance 1 step");
         }
         "requestsnapshot" => return tr(locale, "刷新世界快照", "Refresh world snapshot"),
         "resumeplay" | "livecontrolplay" => return tr(locale, "继续运行世界", "Resume live play"),
         "pauseplay" | "livecontrolpause" => return tr(locale, "暂停世界运行", "Pause live play"),
+        "chatfirstagent" | "agentchat" => {
+            return tr(
+                locale,
+                "向选中 Agent 发送消息",
+                "Message the selected agent",
+            );
+        }
+        "reprioritize" | "promptcontrolapply" => {
+            return tr(
+                locale,
+                "调整该 Agent 的短期目标",
+                "Replace this Agent's short-term goal",
+            );
+        }
+        "buildfactoryassemblermk1" => {
+            return tr(
+                locale,
+                "排队建造一型装配机",
+                "Queue Assembler MK1 construction",
+            );
+        }
+        "buildfactoryminermk1" => {
+            return tr(locale, "排队建造一型采矿机", "Queue Miner MK1 construction");
+        }
+        "buildfactoryradiationpowermk1" => {
+            return tr(
+                locale,
+                "排队建造一型辐射电站",
+                "Queue Radiation Power Plant MK1 construction",
+            );
+        }
+        "buildfactorythermalpowermk1" => {
+            return tr(
+                locale,
+                "排队建造一型碳热电站",
+                "Queue Carbon Thermal Power Plant MK1 construction",
+            );
+        }
         _ => {}
     }
     if action_id == "buildfactorysmeltermk1" || label_token.contains("smeltermk1") {
