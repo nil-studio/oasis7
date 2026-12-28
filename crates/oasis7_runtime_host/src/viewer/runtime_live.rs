@@ -133,6 +133,7 @@ mod provider_original_store_codec;
 #[cfg(all(unix, not(target_arch = "wasm32")))]
 #[path = "runtime_live/provider_original_store_fs.rs"]
 mod provider_original_store_fs;
+mod quote_presentation;
 mod recovery;
 mod recovery_audit;
 mod recovery_compensation;

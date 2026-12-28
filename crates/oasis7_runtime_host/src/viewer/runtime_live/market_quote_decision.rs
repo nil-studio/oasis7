@@ -7,21 +7,7 @@ use crate::runtime::{MaterialLedgerId, MaterialStack};
 use crate::viewer::auth::verify_market_quote_decision_auth_proof;
 use crate::viewer::protocol::{
     GameplayActionError, MarketQuoteDecisionPreflight, MarketQuoteDecisionRequest,
-    MarketQuoteMaterialContribution,
 };
-
-fn player_material_name(material: &str) -> String {
-    let label = material
-        .split('_')
-        .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut characters = label.chars();
-    match characters.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
-        None => String::new(),
-    }
-}
 
 impl ViewerRuntimeLiveServer {
     pub(in crate::viewer::runtime_live) fn handle_market_quote_decision_request(
@@ -112,50 +98,6 @@ impl ViewerRuntimeLiveServer {
         let preview = self
             .world
             .market_quote_decision_preview(&MaterialLedgerId::agent(agent_id), &consume);
-        let contributions = preview
-            .market_quotes
-            .iter()
-            .zip(preview.local_vs_world_delta.iter())
-            .map(|(quote, delta)| MarketQuoteMaterialContribution {
-                material: player_material_name(quote.kind.as_str()),
-                requested_amount: quote.requested_amount,
-                local_available_amount: quote.local_available_amount,
-                world_available_amount: quote.world_available_amount,
-                world_cover_amount: delta.world_cover_amount,
-                shortfall_amount: delta.unsatisfied_shortfall_amount,
-                transit_loss_bps: quote.transit_loss_bps,
-                governance_tax_bps: quote.governance_tax_bps,
-                effective_cost_index_ppm: quote.effective_cost_index_ppm,
-            })
-            .collect();
-        let submission_allowed = preview.total_unsatisfied_shortfall == 0;
-        Ok(MarketQuoteDecisionPreflight {
-            consuming_agent_id: agent_id.to_string(),
-            contributions,
-            total_shortfall_amount: preview.total_unsatisfied_shortfall,
-            submission_allowed,
-            conditional_notice: "This is a conditional preview. Inventory, tax, transit, and price may change before submission."
-                .to_string(),
-            recommendation: match preview.recommendation.as_str() {
-                "submit_with_local_supply" => "Submit with local materials".to_string(),
-                "submit_with_world_supply" => "Submit using available world supply".to_string(),
-                _ => "Reduce the request or obtain more materials".to_string(),
-            },
-            rationale: match preview.recommendation.as_str() {
-                "submit_with_local_supply" => {
-                    "Your local inventory covers the requested materials.".to_string()
-                }
-                "submit_with_world_supply" => {
-                    "World supply can cover the local gap, subject to transit and tax at submission."
-                        .to_string()
-                }
-                _ => "Available local and world materials do not cover this request.".to_string(),
-            },
-            next_action: match preview.next_reduction_action.as_str() {
-                "submit_recipe" => "Submit the recipe when ready".to_string(),
-                "use_local_materials" => "Use local materials to reduce market exposure".to_string(),
-                _ => "Reduce requested amounts or source the missing materials".to_string(),
-            },
-        })
+        Ok(quote_presentation::market(agent_id, &preview))
     }
 }

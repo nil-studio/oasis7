@@ -157,6 +157,66 @@ fn signed_market_quote_decision_request(
 }
 
 #[test]
+fn war_read_preserves_the_signed_player_binding_and_auth_error_order() {
+    let _guard = lock_test_llm_env();
+    let (mut server, agent_id) = new_minimal_server_with_agent(ViewerLiveDecisionMode::Llm);
+    let (public, private) = test_signer(252);
+    register_runtime_session(
+        &mut server,
+        "war-reader",
+        Some(&agent_id),
+        252,
+        &public,
+        &private,
+    );
+    let before = server.world.state().clone();
+    let mut request = crate::viewer::WarDeclarationQuoteRequest {
+        aggressor_alliance_id: "absent-red".into(),
+        defender_alliance_id: "absent-blue".into(),
+        intensity: 1,
+        player_id: "  war-reader  ".into(),
+        public_key: Some(public.clone()),
+        auth: None,
+    };
+    assert_eq!(
+        server
+            .handle_war_declaration_quote(request.clone())
+            .unwrap_err()
+            .code,
+        "auth_proof_required"
+    );
+    let proof =
+        crate::viewer::sign_war_declaration_quote_auth_proof(&request, 253, &public, &private)
+            .unwrap();
+    let verified =
+        crate::viewer::verify_war_declaration_quote_auth_proof(&request, &proof).unwrap();
+    assert_eq!(verified.player_id, "war-reader");
+    assert_eq!(
+        server
+            .llm_sidecar
+            .bound_agent_for_player(&request.player_id),
+        Some(agent_id.as_str())
+    );
+    request.auth = Some(proof);
+    assert_eq!(
+        server
+            .handle_war_declaration_quote(request.clone())
+            .unwrap_err()
+            .code,
+        "war_declaration_quote_unavailable"
+    );
+    request.intensity = 2;
+    assert_eq!(
+        server
+            .handle_war_declaration_quote(request)
+            .unwrap_err()
+            .code,
+        "auth_signature_invalid"
+    );
+    assert_eq!(server.world.state(), &before);
+}
+
+#[test]
 fn runtime_market_quote_decision_preflight_is_signed_read_only_and_player_readable() {
     let _guard = lock_test_llm_env();
     let (mut server, agent_id) = new_minimal_server_with_agent(ViewerLiveDecisionMode::Llm);
@@ -246,6 +306,39 @@ fn runtime_market_quote_decision_preflight_is_signed_read_only_and_player_readab
     );
     assert!(quote.conditional_notice.contains("conditional preview"));
     assert_eq!(server.world.state(), &state_before);
+    for (nonce, amount, cover, recommendation, next_action) in [
+        (
+            263,
+            1,
+            0,
+            "Submit with local materials",
+            "Submit the recipe when ready",
+        ),
+        (
+            264,
+            2,
+            2,
+            "Submit using available world supply",
+            "Use local materials to reduce market exposure",
+        ),
+    ] {
+        let available = server
+            .handle_market_quote_decision(signed_market_quote_decision_request(
+                "iron_ingot",
+                amount,
+                "player-market-quote",
+                nonce,
+                public_key.as_str(),
+                private_key.as_str(),
+            ))
+            .expect("available materials");
+        assert_eq!(available.contributions[0].world_cover_amount, cover);
+        assert_eq!(available.total_shortfall_amount, 0);
+        assert!(available.submission_allowed);
+        assert_eq!(available.recommendation, recommendation);
+        assert_eq!(available.next_action, next_action);
+        assert_eq!(server.world.state(), &state_before);
+    }
 }
 
 #[test]
