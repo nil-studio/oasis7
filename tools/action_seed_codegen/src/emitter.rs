@@ -372,8 +372,17 @@ fn declaration_shards(
     source: &str,
     marker: &str,
 ) -> Result<Vec<(String, String)>, String> {
+    declaration_shards_with_limit(group, source, marker, GENERATED_SHARD_LINES)
+}
+
+pub(super) fn declaration_shards_with_limit(
+    group: &str,
+    source: &str,
+    marker: &str,
+    max_lines: usize,
+) -> Result<Vec<(String, String)>, String> {
     let source = format_generated(source)?;
-    if source.lines().count() <= GENERATED_SHARD_LINES {
+    if source.lines().count() <= max_lines {
         return Ok(vec![(group.to_owned(), source)]);
     }
     let (header, _) = source
@@ -383,12 +392,12 @@ fn declaration_shards(
     let mut current = header.to_owned();
     for block in source.split(marker).skip(1) {
         let declaration = format!("{marker}{block}");
-        if header.lines().count() + declaration.lines().count() > GENERATED_SHARD_LINES {
+        if header.lines().count() + declaration.lines().count() > max_lines {
             return Err(format!(
                 "generated declaration exceeds shard limit: {group}"
             ));
         }
-        if current.lines().count() + declaration.lines().count() > GENERATED_SHARD_LINES {
+        if current.lines().count() + declaration.lines().count() > max_lines {
             shards.push(current);
             current = header.to_owned();
         }

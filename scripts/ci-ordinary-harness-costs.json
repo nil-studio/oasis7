@@ -11,6 +11,15 @@
     },
     "harnesses": [
       {
+        "package": "oasis7_browser_game_client",
+        "target_kind": "lib",
+        "target_name": "oasis7_browser_game_client",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 59
+      },
+      {
         "package": "oasis7_cas",
         "target_kind": "lib",
         "target_name": "oasis7_cas",
@@ -44,7 +53,7 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 6000
+        "elapsed_ms": 100933
       },
       {
         "package": "oasis7_chain_live_services",
@@ -189,6 +198,15 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 1800
+      },
+      {
+        "package": "oasis7_client_gateway",
+        "target_kind": "lib",
+        "target_name": "oasis7_client_gateway",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 26
       },
       {
         "package": "oasis7_consensus",
@@ -436,6 +454,15 @@
       {
         "package": "oasis7_ops_tools",
         "target_kind": "bin",
+        "target_name": "oasis7_generate_world_artifact",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 17
+      },
+      {
+        "package": "oasis7_ops_tools",
+        "target_kind": "bin",
         "target_name": "oasis7_governance_registry_audit",
         "variant": "required",
         "mode": "batch",
@@ -506,6 +533,15 @@
         "elapsed_ms": 6
       },
       {
+        "package": "oasis7_provider_decision",
+        "target_kind": "lib",
+        "target_name": "oasis7_provider_decision",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 2000
+      },
+      {
         "package": "oasis7_provider_local_bridge",
         "target_kind": "bin",
         "target_name": "oasis7_provider_local_bridge",
@@ -548,7 +584,7 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 330000
+        "elapsed_ms": 660000
       },
       {
         "package": "oasis7_runtime",
@@ -818,7 +854,7 @@
         "variant": "required-risk-0",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 110000
+        "elapsed_ms": 238304
       },
       {
         "package": "oasis7_runtime",
@@ -863,7 +899,7 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 75000
+        "elapsed_ms": 151397
       },
       {
         "package": "oasis7_runtime",
@@ -920,6 +956,15 @@
         "elapsed_ms": 82
       },
       {
+        "package": "oasis7_runtime_host",
+        "target_kind": "test",
+        "target_name": "viewer_offline_integration",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 115
+      },
+      {
         "package": "oasis7_runtime_kernel",
         "target_kind": "lib",
         "target_name": "oasis7_runtime_kernel",
@@ -954,15 +999,6 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 6000
-      },
-      {
-        "package": "oasis7_provider_decision",
-        "target_kind": "lib",
-        "target_name": "oasis7_provider_decision",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 2000
       },
       {
         "package": "oasis7_simulator",
@@ -1019,6 +1055,15 @@
         "elapsed_ms": 6
       },
       {
+        "package": "oasis7_world_gameplay_projection",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_gameplay_projection",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 2000
+      },
+      {
         "package": "oasis7_world_incremental",
         "target_kind": "lib",
         "target_name": "oasis7_world_incremental",
@@ -1061,7 +1106,16 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 8000
+        "elapsed_ms": 95034
+      },
+      {
+        "package": "oasis7_world_incremental_domains",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_incremental_domains",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 130
       },
       {
         "package": "oasis7_world_incremental_runtime",
@@ -1070,16 +1124,7 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 12000
-      },
-      {
-        "package": "oasis7_world_gameplay_projection",
-        "target_kind": "lib",
-        "target_name": "oasis7_world_gameplay_projection",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 2000
+        "elapsed_ms": 70072
       },
       {
         "package": "oasis7_world_projection",
@@ -1205,7 +1250,16 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 8000
+        "elapsed_ms": 44920
+      },
+      {
+        "package": "oasis7_world_state_owned_graph",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_state_owned_graph",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 468
       },
       {
         "package": "oasis7_world_state_records",
