@@ -627,26 +627,21 @@ fn build_signed_transfer_request(
     public_key: &str,
     private_key: &str,
 ) -> Result<ChainTransferSubmitRequest, String> {
-    let transfer = MainTokenTransfer {
-        from_account_id: from_account_id.to_string(),
-        to_account_id: to_account_id.to_string(),
+    let chain_id = env::var("OASIS7_CHAIN_ID")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "oasis7-testnet-1".to_string());
+    let transfer = MainTokenTransfer::new_for_chain(
+        chain_id.clone(),
+        from_account_id,
+        to_account_id,
         amount,
         nonce,
-        asset_id: None,
-        memo: None,
-        chain_id: None,
-        network_id: None,
-        tx_version: None,
-        tx_type: None,
-        valid_until_unix_ms: None,
-        max_fee: None,
-        fee_asset_id: None,
-        application_payload_hash: None,
-        client_request_id: None,
-    };
+    );
     let proof = sign_main_token_transfer(&transfer, from_account_id, public_key, private_key)
         .map_err(|err| format!("sign transfer request failed: {err}"))?;
-    Ok(ChainTransferSubmitRequest::new_signed(
+    let mut request = ChainTransferSubmitRequest::new_signed(
         from_account_id,
         to_account_id,
         amount,
@@ -657,7 +652,12 @@ fn build_signed_transfer_request(
         proof
             .signature
             .ok_or_else(|| "signed transfer proof missing signature".to_string())?,
-    ))
+    );
+    request.asset_id = Some("main_token".to_string());
+    request.chain_id = Some(chain_id);
+    request.tx_version = Some(2);
+    request.tx_type = Some("asset_transfer".to_string());
+    Ok(request)
 }
 
 fn fetch_faucet_account_snapshot(

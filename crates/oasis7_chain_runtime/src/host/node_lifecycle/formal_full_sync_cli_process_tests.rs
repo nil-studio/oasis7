@@ -494,13 +494,13 @@ fn formal_full_state_sync_cli_init_join_restart_preserves_external_c0() {
     run_cli_join(false).unwrap();
     #[cfg(unix)]
     budgeted_tests::budgeted_shipping_cli_completes_seventeen_cycles_and_local_cold_readback();
-    #[cfg(target_os = "linux")]
-    budgeted_tests::budgeted_shipping_cli_native_takeover_keeps_original_unknown_charge();
 }
 #[test]
 #[ignore = "requires shipping OASIS7_FORMAL_NODE_TEST_BIN; actual moving-head state-sync CLI"]
 fn formal_full_state_sync_cli_moving_head_restart_catches_up_from_fixed_c0() {
     run_cli_join(true).unwrap();
+    #[cfg(target_os = "linux")]
+    budgeted_tests::budgeted_shipping_cli_native_takeover_keeps_original_unknown_charge();
 }
 
 #[test]

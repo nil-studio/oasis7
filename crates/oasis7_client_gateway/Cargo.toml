@@ -16,4 +16,5 @@ schema_version = 1
 ring = "L1"
 capabilities = ["client-gateway"]
 forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
-required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]
+split_from = "oasis7_client_api"
+required_lanes = ["oasis7-required", "workspace-support", "clippy-strict", "unit-tests"]

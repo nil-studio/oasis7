@@ -61,10 +61,14 @@ fn available(state: &RenderState, target: &FocusTarget) -> bool {
             .locations
             .iter()
             .any(|location| location.id == target.id),
+        "industry_aggregate" => state
+            .industry_aggregates
+            .iter()
+            .any(|aggregate| aggregate.id == target.id),
         "world_event" => state.world_events.iter().any(|event| event.id == target.id),
         "spatial_crisis" => state.spatial_crises.iter().any(|c| c.id == target.id),
         "site_beacon" => state.site_beacons.iter().any(|b| b.id == target.id),
-        "module_visual" => state
+        "module_visual" | "factory" => state
             .module_visual_entities
             .iter()
             .any(|entity| entity.id == target.id),
@@ -180,7 +184,11 @@ pub(super) fn apply(runtime: &mut BevyRuntimeState, state: Option<&RenderState>,
                     })
                     .filter(|target| {
                         available(state, target)
-                            && (command.mode != "follow" || target.kind != "world_event")
+                            && (command.mode != "follow"
+                                || !matches!(
+                                    target.kind.as_str(),
+                                    "world_event" | "industry_aggregate"
+                                ))
                     });
                 runtime.pending_focus_target = target.clone();
                 if command.mode == "follow" {

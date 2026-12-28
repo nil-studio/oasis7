@@ -148,9 +148,10 @@ fn canonical_goal_full_observer_public_snapshot_omits_raw_signed_input() {
     let (mut writer, peer) = test_writer_pair();
     server
         .handle_request(
-            ViewerRequest::Hello {
+            ViewerRequest::HelloV2 {
                 version: VIEWER_PROTOCOL_VERSION,
                 client: "public-goal-probe".into(),
+                capabilities: Vec::new(),
             },
             &mut session,
             &mut writer,

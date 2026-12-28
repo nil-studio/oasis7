@@ -947,6 +947,15 @@
         "elapsed_ms": 6000
       },
       {
+        "package": "oasis7_provider_decision",
+        "target_kind": "lib",
+        "target_name": "oasis7_provider_decision",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 2000
+      },
+      {
         "package": "oasis7_simulator",
         "target_kind": "lib",
         "target_name": "oasis7_simulator",

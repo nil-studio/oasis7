@@ -652,6 +652,17 @@ class CasePartitionArtifactDelivery(_ArtifactDeliveryFixture, unittest.TestCase)
                 owners_with_supp[0],
             )
             self.assertTrue((unpacked / 'bin/required-full-fast-0-runtime-tests').is_file())
+            base_entries = artifacts.ordinary_entries(self.manifest)
+            supp_entry = next(e for e in base_entries if e['binary'] == 'required-full-fast-0-runtime-tests')
+            self.assertTrue(set(excl).issubset(set(supp_entry.get('skip_exact', ()))))
+            selected_owner_entries = artifacts.targeted_ordinary_artifact_entries(
+                self.manifest, owners_with_supp[0], plan=self.plan
+            )
+            supp_exact = [
+                e['name'] for e in selected_owner_entries
+                if e['binary'] == 'required-full-fast-0-runtime-tests' and 'name' in e
+            ]
+            self.assertEqual(supp_exact, [])
 
     def test_explicit_full_supplement_exceeding_100_byte_ustar_leaf_packs_and_unpacks_with_native_and_legacy_fallback(self):
         long_logical = (

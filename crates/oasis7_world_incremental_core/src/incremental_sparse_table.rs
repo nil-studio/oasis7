@@ -347,6 +347,22 @@ pub fn mutate_overlay_entry_v1<
     })
 }
 
+#[path = "incremental_sparse_table_value.rs"]
+mod value;
+pub use value::{
+    RequiredSparseValueSchemaV1, SparseRequiredOverlayMutationPlanV1,
+    emit_genesis_required_value_v1, mutate_overlay_required_value_v1,
+    read_authenticated_required_value_v1, read_overlay_required_value_v1,
+};
+
+#[path = "incremental_sparse_table_grouped.rs"]
+mod grouped;
+pub use grouped::{
+    GroupedOverlayMutationV1, GroupedSparseTableLabelsV1, GroupedSparseTableSchemaV1,
+    emit_genesis_group_v1, mutate_overlay_grouped_entry_v1, read_authenticated_grouped_entry_v1,
+    read_overlay_grouped_entry_v1,
+};
+
 #[cfg(test)]
 #[path = "incremental_sparse_table_tests.rs"]
 mod tests;

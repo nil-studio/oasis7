@@ -487,7 +487,10 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertIn(f'shared-key: ci-rust-full-regression-{full_abi}-native-v1', writer)
         self.assertIn(f'shared-key: ci-rust-full-regression-{full_abi}-native-v1', candidate)
         self.assertIn('save-if: false', candidate)
-        self.assertIn('shard:\n          - core\n          - support\n          - wasmtime', writer)
+        self.assertTrue(
+            'shard:\n          - core\n          - support\n          - wasmtime' in writer
+            or 'shard:\n          - core\n          - core-runtime\n          - support\n          - wasmtime' in writer
+        )
         self.assertIn('fail-fast: false', writer)
         self.assertIn("job.status == 'success' && matrix.shard == 'core'", writer)
         self.assertIn("steps.full-cache-tools.outputs.guard_ready == 'true'", writer)
@@ -556,7 +559,7 @@ class WorkflowCorePart9(unittest.TestCase):
             return subprocess.run(['bash', '-euc', stubs+'\n'+dispatch+'\nrun_full_extended_tier_tests'],
                                   env=dict(os.environ, GITHUB_JOB=job, tier='full-extended', OASIS7_FULL_SHARD=shard),
                                   capture_output=True, text=True)
-        for shard, expected in [('core', commands[:1]), ('support', commands[1:2]), ('wasmtime', commands[2:])]:
+        for shard, expected in [('core', commands[:1]), ('core-runtime', commands[:1]), ('support', commands[1:2]), ('wasmtime', commands[2:])]:
             result = invoke(shard)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), expected)

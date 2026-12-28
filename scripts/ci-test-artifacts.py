@@ -6214,6 +6214,11 @@ def ordinary_entries(manifest):
     prefix_targets = {(target['package'], target['target_kind'], target['target_name'], prefix + str(index)): target
                       for prefix, inventory in (('required-fast-', targets), ('required-full-fast-', ordinary_full_fast_targets(plan)))
                       for index, target in enumerate(inventory or []) if 'case_prefixes' in target}
+    has_required_primary_runtime = any(
+        b.get('ordinary') and (b.get('package'), b.get('target_kind'), b.get('target'), b.get('variant'))
+        == (_PRIMARY_RUNTIME_PACKAGE, ['lib'], _PRIMARY_RUNTIME_PACKAGE, 'required')
+        for b in manifest['binaries'].values()
+    )
     entries = []
     for name, binary in manifest['binaries'].items():
         if not binary['ordinary']:
@@ -6231,6 +6236,11 @@ def ordinary_entries(manifest):
         target = prefix_targets.get((binary.get('package'), kinds[0], binary.get('target'),
                                      binary.get('variant'))) if len(kinds) == 1 else None
         selected = target_case_inventory(target, ordinary - excluded) if target is not None else ordinary - excluded
+        if (has_required_primary_runtime and runtime_library
+                and str(binary.get('variant') or '').startswith('required-full-fast-')
+                and ORDINARY_EXCLUSIVE_RUNTIME_CASES
+                and not (selected <= ORDINARY_EXCLUSIVE_RUNTIME_CASES)):
+            selected = selected - ORDINARY_EXCLUSIVE_RUNTIME_CASES
         if ordinary - excluded:
             entry = dict(binary=name, batch=True)
             if excluded:
@@ -6248,6 +6258,55 @@ def ordinary_entries(manifest):
             raise ValueError('missing snapshot regression: ' + pattern)
         entries.append(dict(binary=owner, filter=pattern, count=len(names)))
     return entries
+
+
+def _reconcile_prebaked_runtime_entries(runnable_list: list[dict], manifest: dict, base_entries: list[dict]) -> list[dict]:
+    """Keep pre-baked 1.6.0 filter-entries output aligned with deferred and full-fast deduplication rules."""
+    disallowed_by_bin = {}
+    for entry in base_entries:
+        if not entry.get('batch'):
+            continue
+        bname = entry['binary']
+        bmeta = manifest['binaries'].get(bname) or {}
+        if (bmeta.get('package'), bmeta.get('target_kind'), bmeta.get('target')) != (_PRIMARY_RUNTIME_PACKAGE, ['lib'], _PRIMARY_RUNTIME_PACKAGE):
+            continue
+        disallowed = set(entry.get('skip', ())) | set(entry.get('skip_exact', ()))
+        if disallowed:
+            disallowed_by_bin[bname] = disallowed
+    if not disallowed_by_bin:
+        return runnable_list
+    reconciled = []
+    for item in runnable_list:
+        bname = item.get('binary')
+        disallowed = disallowed_by_bin.get(bname)
+        if not disallowed:
+            reconciled.append(item)
+            continue
+        mode = item.get('mode', 'batch')
+        if mode == 'exact':
+            if item.get('name') in disallowed:
+                continue
+            reconciled.append(item)
+        elif mode == 'batch':
+            bmeta = manifest['binaries'][bname]
+            active = set(bmeta.get('tests', ())) - set(bmeta.get('ignored_tests', ()))
+            args = list(item.get('args') or ())
+            curr_skipped = {args[i + 1] for i, tok in enumerate(args[:-1]) if tok == '--skip'}
+            newly_skipped = sorted((disallowed & active) - curr_skipped)
+            if not newly_skipped:
+                reconciled.append(item)
+                continue
+            for case_name in newly_skipped:
+                args.extend(['--skip', case_name])
+            updated = dict(item, args=args)
+            if isinstance(updated.get('expected_count'), int):
+                updated['expected_count'] = max(0, updated['expected_count'] - len(newly_skipped))
+                if updated['expected_count'] == 0:
+                    continue
+            reconciled.append(updated)
+        else:
+            reconciled.append(item)
+    return reconciled
 
 
 def _runnable_to_ordinary_entries(runnable_list: list[dict], manifest: dict, plan: dict | None, *, include_count=False, include_estimate=True) -> list[dict]:
@@ -6398,7 +6457,8 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
     for b in manifest['binaries'].values():
         if b.get('ordinary') and len(b.get('tests', ())) != len(set(b.get('tests', ()))):
             raise ValueError('duplicate runtime case inventory')
-    base_expanded = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
+    raw_base_entries = ordinary_entries(manifest)
+    base_expanded = expand_ordinary_batches(raw_base_entries, manifest['binaries'])
     split_entries = targeted_ordinary_split_entries(manifest, effective_plan, base_expanded, owners)
     parent = split_entries[0] if split_entries else None
     split_binaries = {e['binary'] for e in split_entries}
@@ -6430,6 +6490,7 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         return []
     if partition not in owners:
         raise ValueError('unknown targeted ordinary artifact partition')
+    runnable = _reconcile_prebaked_runtime_entries(runnable, manifest, raw_base_entries)
     entries = _runnable_to_ordinary_entries(runnable, manifest, effective_plan, include_count=True, include_estimate=(profile is not None))
     cases, sel_cases = set(), set()
     if parent is not None:

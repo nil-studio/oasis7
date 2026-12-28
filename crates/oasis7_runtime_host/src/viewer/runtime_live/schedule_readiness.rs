@@ -187,7 +187,7 @@ pub(super) fn factory_build_offset_disabled_reason(
     else {
         return None;
     };
-    if let Some(blocker) = state.progression_factory_build_blocker(spec.factory_id.as_str()) {
+    if let Some(blocker) = state.progression_factory_build_blocker_for_builder(agent_id, &spec) {
         return Some(blocker);
     }
     if state.retired_factory_ids.contains(spec.factory_id.as_str()) {

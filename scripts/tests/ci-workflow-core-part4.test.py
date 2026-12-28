@@ -1066,30 +1066,59 @@ class RulePlanShortTests(unittest.TestCase):
         for flag in ("REQUEST_SAMPLING","RUN_SAMPLING","RESERVE","DEBIT_FLOORS","TIERED","POOL_HINT"):
             other = "false" if env[flag] == "true" else "true"
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:other},capture_output=True).returncode,0)
+        self.check_replay_processes(job,guard,env,"fixed-run","groups=17","groups=0")
+
+    def test_artifact_replay_requires_request_sampling_and_exact_coverage(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-artifact-replay]')", job)
+        guard = job[job.index('          if [[ "${ARTIFACT_REPLAY:-false}"'):job.index('          if [[ "$TIERED"')]
+        env = dict(os.environ,ARTIFACT_REPLAY="true",FIXED_RUN="false",REQUEST_SAMPLING="true",POOL_HINT="false",RUN_SAMPLING="true",
+                   TIERED="false",SIZING="true",CHARGE="true",RESERVE="true",ADAPTER="false",DEBIT_RUN="true",DEBIT_FLOORS="true")
+        for flag in ("REQUEST_SAMPLING","RUN_SAMPLING","RESERVE","DEBIT_FLOORS","TIERED","POOL_HINT","FIXED_RUN"):
+            other = "false" if env[flag] == "true" else "true"
+            self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:other},capture_output=True).returncode,0)
+        self.check_replay_processes(job,guard,env,"artifact-replay","calls=3 elements=7","calls=0 elements=0")
+        check = self.load_probe(job)["check_artifact_replay"]
+        ticks = [dict(batches=1,artifact_bytes=3),dict(batches=2,artifact_bytes=4)]
+        proof = "artifact-replay calls=3 elements=7 plain=true"
+        check([proof],iter(ticks))
+        for bad in ([],[proof,proof],[proof.replace("3 elements=7","5 elements=6")],[proof+" extra"]):
+            with self.assertRaises(ValueError):
+                check(bad,ticks)
+
+    def check_replay_processes(self,job,guard,env,mode,traced,plain):
         block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
         verify = job.split('grep -Fx "debit-run=$dispatch" "$log"; fi')[1].split('          }')[0]
         cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n'+verify+'\n}\nmeasure "$1"'
         with tempfile.TemporaryDirectory() as d:
             log = Path(d)/"arm.txt"
             for name in ("base","base1","candidate1","candidate2","base2","candidate"):
-                fixed = name.startswith("candidate")
+                candidate = name.startswith("candidate")
                 trace = name in ("base","candidate")
                 stamp = "request-sampling traced=true plain=false" if trace else "request-sampling traced=false plain=true"
-                proof = "fixed-run groups=17 plain=false" if trace else "fixed-run groups=0 plain=true"
+                proof = f"{mode} {traced} plain=false" if trace else f"{mode} {plain} plain=true"
                 def check(marker,evidence):
                     log.write_text(f"{marker}\n{evidence}\nrequest-width-hits=2 reused-bytes=16 work-runs=17\n")
                     return subprocess.run(["bash","-ec",cmd,"_",name],env={**env,"log":str(log)},capture_output=True,text=True)
-                good = check(stamp,proof if fixed else "")
+                good = check(stamp,proof if candidate else "")
                 self.assertEqual(good.returncode,0,(name,good.stderr))
                 self.assertEqual(good.stdout.splitlines(),[
-                    "--setenv=OASIS7_BENCH_DEBIT_RUN="+("fixed-run" if fixed else "request-sampling"),
+                    "--setenv=OASIS7_BENCH_DEBIT_RUN="+(mode if candidate else "request-sampling"),
                     "--setenv=OASIS7_BENCH_REQUEST_SIZING=fast","--setenv=OASIS7_BENCH_PROTECTED_RESERVE=paired",
                     "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=direct"])
                 for bad in ("",stamp.replace("request-","run-"),stamp+"\npool-hint groups=0 changes=0 plain=true"):
-                    self.assertNotEqual(check(bad,proof if fixed else "").returncode,0)
-                self.assertNotEqual(check(stamp,"" if fixed else proof).returncode,0)
-                if fixed:
-                    self.assertNotEqual(check(stamp,proof.replace("groups=","groups=9")).returncode,0)
+                    self.assertNotEqual(check(bad,proof if candidate else "").returncode,0)
+                self.assertNotEqual(check(stamp,"" if candidate else proof).returncode,0)
+                if candidate:
+                    self.assertNotEqual(check(stamp,proof.replace("=","=9",1)).returncode,0)
+
+                    if mode == "artifact-replay":
+                        if trace:
+                            mixed = proof.replace("plain=false","plain=true")
+                            self.assertNotEqual(check(stamp,mixed).returncode,0)
+                            self.assertEqual(check(stamp.replace("plain=false","plain=true"),mixed).returncode,0)
+                        for bad in (proof+"\n"+proof,proof+"\nfixed-run groups=0 plain=true",proof.replace("elements=","elements=9")):
+                            self.assertNotEqual(check(stamp,bad).returncode,0)
 
     def test_request_sampling_requires_distinct_observers_and_identical_debit_modes(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']

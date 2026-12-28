@@ -100,12 +100,12 @@ fn build_signed_transfer_request_with_accounts(
         to_account_id,
         amount,
         nonce,
-        asset_id: None,
+        asset_id: Some("main_token".to_string()),
         memo: None,
-        chain_id: None,
+        chain_id: Some("oasis7-main".to_string()),
         network_id: None,
-        tx_version: None,
-        tx_type: None,
+        tx_version: Some(2),
+        tx_type: Some("asset_transfer".to_string()),
         valid_until_unix_ms: None,
         max_fee: None,
         fee_asset_id: None,
@@ -416,66 +416,22 @@ fn build_transfer_submit_action_payload_carries_v2_context_fields() {
 }
 
 #[test]
-fn verify_transfer_submit_request_auth_accepts_live_browser_captured_signature() {
+fn verify_transfer_submit_request_auth_rejects_retired_v1_prefix_and_missing_chain_id() {
     let _guard = lock_transfer_test_state();
-    let request = ChainTransferSubmitRequest {
-        from_account_id:
-            "oc:pk:fded5085f1e8099257b7bfb2346eb6bd4194c3351d8f97686b18cfcc5969e0a3"
-                .to_string(),
-        to_account_id: "oc:pk:1111111111111111111111111111111111111111111111111111111111111111"
-            .to_string(),
-        amount: 1,
-        nonce: 1,
-        asset_id: None,
-        memo: None,
-        chain_id: None,
-        network_id: None,
-        tx_version: None,
-        tx_type: None,
-        valid_until_unix_ms: None,
-        max_fee: None,
-        fee_asset_id: None,
-        application_payload_hash: None,
-        client_request_id: None,
-        public_key: "fded5085f1e8099257b7bfb2346eb6bd4194c3351d8f97686b18cfcc5969e0a3"
-            .to_string(),
-        signature:
-            "octransferauth:v1:339f5cb4fb637d1e9951cb8fe412f9ead2c2595447bdb7ecbf24fd5524487aa53325d626d18390fb5b19b5ec2e5efc621f2e71ab203ee80407d20ae6e476fc0e"
-                .to_string(),
-    };
-    let body = serialize_transfer_request(&request);
-    let parsed = parse_transfer_submit_request(body.as_slice()).expect("request should parse");
-    let action = Action::TransferMainToken {
-        from_account_id: parsed.from_account_id.clone(),
-        to_account_id: parsed.to_account_id.clone(),
-        amount: parsed.amount,
-        nonce: parsed.nonce,
-        asset_id: parsed.asset_id.clone(),
-        memo: parsed.memo.clone(),
-        chain_id: parsed.chain_id.clone(),
-        network_id: parsed.network_id.clone(),
-        tx_version: parsed.tx_version,
-        tx_type: parsed.tx_type.clone(),
-        valid_until_unix_ms: parsed.valid_until_unix_ms,
-        max_fee: parsed.max_fee,
-        fee_asset_id: parsed.fee_asset_id.clone(),
-        application_payload_hash: parsed.application_payload_hash.clone(),
-        client_request_id: parsed.client_request_id.clone(),
-    };
-    let expected_signature = sign_main_token_runtime_action_auth(
-        &action,
-        parsed.from_account_id.as_str(),
-        parsed.public_key.as_str(),
-        "c7a149783d4d97d4b36f6f97ae43eb71af7fe595b7f717d329c96be3e58fdc29",
-    )
-    .expect("runtime helper should sign")
-    .signature
-    .expect("runtime helper signature");
-    assert_eq!(
-        parsed.signature, expected_signature,
-        "runtime helper signature drift"
-    );
-    verify_transfer_submit_request_auth(&parsed).expect("browser-captured signature should verify");
+    let mut legacy_v1 = build_signed_transfer_request(21, 22, 1, 1);
+    legacy_v1.signature =
+        legacy_v1
+            .signature
+            .replacen("octransferauth:v2:", "octransferauth:v1:", 1);
+    let (code, _) =
+        verify_transfer_submit_request_auth(&legacy_v1).expect_err("retired v1 prefix must fail");
+    assert_eq!(code, "invalid_signature");
+
+    let mut missing_chain = build_signed_transfer_request(23, 24, 1, 1);
+    missing_chain.chain_id = None;
+    let (code, _) = verify_transfer_submit_request_auth(&missing_chain)
+        .expect_err("missing chain_id must fail");
+    assert_eq!(code, "invalid_request");
 }
 
 #[test]
@@ -548,7 +504,7 @@ fn transfer_submission_keeps_signed_memo_in_paid_catalog() {
     let mut request: ChainTransferSubmitRequest = serde_json::from_value(serde_json::json!({
         "from_account_id": main_token_account_id_from_node_public_key(&public),
         "to_account_id": main_token_account_id_from_node_public_key(&hex::encode(recipient.verifying_key().to_bytes())),
-        "amount": 7, "nonce": 2, "memo": "transfer fixture",
+        "amount": 7, "nonce": 2, "memo": "transfer fixture", "chain_id": "oasis7-main",
         "public_key": public, "signature": ""
     }))
     .unwrap();

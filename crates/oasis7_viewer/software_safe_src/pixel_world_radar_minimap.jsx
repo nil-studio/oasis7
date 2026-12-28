@@ -6,10 +6,12 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import { PixelWorldRadarVitalStrip } from "./pixel_world_objective_vitals.jsx";
 import * as core from "./legacy_core.js";
 import {
+  isPixelWorldFacilityKind,
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
   pixelWorldReadableModuleLabel,
   pixelWorldSelectedEntityLabel,
+  pixelWorldSelectionMatches,
 } from "./pixel_world_identity.js";
 import { pixelWorldHotspotKindLabel } from "./pixel_world_hotspot.jsx";
 import { classifyFacilityVisualRole, describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
@@ -127,11 +129,23 @@ export function formatPixelWorldEntitySpatialTag(visualState, targetRef, isZh = 
     const yDist = formatWorldAxisDistance(loc?.pos?.y_cm);
     return xDist && yDist ? `${xDist}, ${yDist}` : "";
   }
-  if (targetRef.kind === "module_visual") {
-    const mod = (visualState.moduleVisualEntities || []).find((m) => m.id === targetRef.id);
+  if (isPixelWorldFacilityKind(targetRef.kind)) {
+    const modules = visualState.moduleVisualEntities || visualState.module_visual_entities || [];
+    const mod = modules.find((m) => (m?.id || m?.entity_id) === targetRef.id);
     const pos = mod?.pos || mod?.anchor?.data?.pos;
     const xDist = formatWorldAxisDistance(pos?.x_cm);
     const yDist = formatWorldAxisDistance(pos?.y_cm);
+    return xDist && yDist ? `${xDist}, ${yDist}` : "";
+  }
+  if (targetRef.kind === "industry_aggregate") {
+    const agg = (visualState.industryAggregates || visualState.industry_aggregates || []).find((a) => (a?.id || a?.aggregate_id) === targetRef.id);
+    const countCopy = agg?.member_count ? (isZh ? `${agg.member_count} 对象` : `${agg.member_count} objects`) : "";
+    const xDist = formatWorldAxisDistance(agg?.pos?.x_cm), yDist = formatWorldAxisDistance(agg?.pos?.y_cm);
+    return [countCopy, xDist && yDist ? `${xDist}, ${yDist}` : ""].filter(Boolean).join(" · ");
+  }
+  if (targetRef.kind === "world_event") {
+    const ev = (visualState.worldEvents || visualState.world_events || []).find((e) => (e?.id || e?.event_id) === targetRef.id);
+    const xDist = formatWorldAxisDistance(ev?.pos?.x_cm), yDist = formatWorldAxisDistance(ev?.pos?.y_cm);
     return xDist && yDist ? `${xDist}, ${yDist}` : "";
   }
   if (targetRef.kind === "site_beacon") {
@@ -225,8 +239,17 @@ export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
       statusChip = `${subBadge.chip}${stationedCopy}`;
       statusTone = subBadge.tone;
     }
-  } else if (hoverRef.kind === "module_visual") {
-    const mod = (visualState.moduleVisualEntities || []).find((m) => m.id === hoverRef.id);
+  } else if (hoverRef.kind === "industry_aggregate") {
+    const agg = (visualState.industryAggregates || visualState.industry_aggregates || []).find((a) => (a?.id || a?.aggregate_id) === hoverRef.id);
+    name = String(agg?.label || "").trim() || hoverRef.id;
+    kindBadge = tr(locale, "工业区", "Industry Zone");
+  } else if (hoverRef.kind === "world_event") {
+    const ev = (visualState.worldEvents || visualState.world_events || []).find((e) => (e?.id || e?.event_id) === hoverRef.id);
+    name = String(ev?.label || "").trim() || hoverRef.id;
+    kindBadge = tr(locale, "空间事件", "Spatial Event");
+    if (ev?.historical) { statusChip = tr(locale, "历史锚点", "Historical"); statusTone = "accent"; }
+  } else if (isPixelWorldFacilityKind(hoverRef.kind)) {
+    const mod = (visualState.moduleVisualEntities || visualState.module_visual_entities || []).find((m) => (m?.id || m?.entity_id) === hoverRef.id);
     name = pixelWorldReadableModuleLabel(mod, hoverRef.id, isZh);
     kindBadge = tr(locale, "设施", "Facility");
     if (mod) {
@@ -579,7 +602,7 @@ export function PixelWorldRadarSvg(props) {
         {(mod) => {
           const pos = mod.pos || mod.anchor?.data?.pos;
           const pt = radarCoord(pos, bounds());
-          const isSel = () => selection()?.kind === "module_visual" && selection()?.id === mod.id;
+          const isSel = () => pixelWorldSelectionMatches(selection(), "module_visual", mod.id);
           const facRole = classifyFacilityVisualRole(mod);
           const fill = () => (isSel() ? "#fde68a" : facRole === "beacon_relay" ? "#34d399" : facRole === "power_array" ? "#38bdf8" : "#d97706");
           const hoverMeta = () => describeFacilityRoleChip(mod, isZh());
@@ -783,6 +806,11 @@ export function PixelWorldRadarSvg(props) {
               onClick={(e) => {
                 e.stopPropagation();
                 props.onSelect?.({ kind: "agent", id: agent.id });
+              }}
+              onDblClick={(e) => {
+                e.stopPropagation();
+                props.onSelect?.({ kind: "agent", id: agent.id });
+                panToWorldPos(agent.pos);
               }}
             >
               <Show when={wingCount() > 0}>

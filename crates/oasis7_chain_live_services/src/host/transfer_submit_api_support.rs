@@ -150,6 +150,8 @@ pub fn build_transfer_submit_auth_proof(
     MainTokenActionAuthProof {
         scheme: MainTokenActionAuthScheme::Ed25519,
         account_id: request.from_account_id.clone(),
+        chain_id: request.chain_id.clone(),
+        controller_nonce: None,
         public_key: Some(request.public_key.clone()),
         signature: Some(request.signature.clone()),
         threshold: None,

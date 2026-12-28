@@ -56,8 +56,8 @@ runtime-agent setup is documented in `scripts/setup-provider-oasis7-runtime.sh`.
 ```bash
 : "${OASIS7_PROVIDER_CLI_BIN:?configure an executable Provider CLI}"
 : "${OASIS7_PROVIDER_HEALTH_URL:?configure its health endpoint}"
-env -u RUSTC_WRAPPER cargo run -p oasis7_provider_local_bridge --bin oasis7_provider_local_bridge -- \
-  --provider-cli-bin "$OASIS7_PROVIDER_CLI_BIN" \
+env -u RUSTC_WRAPPER OASIS7_PROVIDER_CLI_BIN="$OASIS7_PROVIDER_CLI_BIN" \
+  cargo run -p oasis7_provider_local_bridge --bin oasis7_provider_local_bridge -- \
   --gateway-health-url "$OASIS7_PROVIDER_HEALTH_URL" --bind 127.0.0.1:5841
 ```
 

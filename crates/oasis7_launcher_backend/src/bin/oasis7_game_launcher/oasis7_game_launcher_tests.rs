@@ -575,7 +575,7 @@ fn query_runtime_bound_players_reads_snapshot_bindings() {
             serde_json::from_str(raw_hello.trim_end()).expect("decode hello request");
         assert!(matches!(
             hello_request,
-            ViewerRequest::Hello {
+            ViewerRequest::HelloV2 {
                 version: VIEWER_PROTOCOL_VERSION,
                 ..
             }

@@ -1,6 +1,7 @@
 //! Standalone `oasis7-ci` foundation package library and CLI command dispatcher.
 
 pub mod arch_check;
+mod arch_check_cargo_commands;
 mod arch_check_feature_rules;
 mod arch_check_helpers;
 pub mod arch_feature_policy;

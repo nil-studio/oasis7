@@ -291,6 +291,7 @@ jobs:
       ADAPTER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-adapter]') }}
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       DEBIT_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-runs]') }}
+      ARTIFACT_REPLAY: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-artifact-replay]') }}
       FIXED_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-fixed-run]') }}
       REQUEST_SAMPLING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sampling]') }}
       POOL_HINT: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-pool-hint]') }}
@@ -327,6 +328,10 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
+            exit 1
+          fi
+          if [[ "${ARTIFACT_REPLAY:-false}" == true && ( "${REQUEST_SAMPLING:-false}" != true || "${FIXED_RUN:-false}" == true ) ]]; then
+            echo "::error::Artifact replay requires [compare-request-sampling] without [compare-fixed-run]"
             exit 1
           fi
           if [[ "${FIXED_RUN:-false}" == true && "${REQUEST_SAMPLING:-false}" != true ]]; then
@@ -614,6 +619,9 @@ jobs:
                   if [[ "${POOL_HINT:-false}" == true ]]; then
                     dispatch=run-sampling
                     if [[ "$name" == candidate* ]]; then dispatch=pool-hint; fi
+                  elif [[ "${ARTIFACT_REPLAY:-false}" == true ]]; then
+                    dispatch=request-sampling
+                    if [[ "$name" == candidate* ]]; then dispatch=artifact-replay; fi
                   elif [[ "${FIXED_RUN:-false}" == true ]]; then
                     dispatch=request-sampling
                     if [[ "$name" == candidate* ]]; then dispatch=fixed-run; fi
@@ -708,7 +716,25 @@ jobs:
               if [[ "${REQUEST_SAMPLING:-false}" == true ]]; then
                 local request
                 request=$(sed -n '/^request-sampling /p' "$log")
-                if [[ "${FIXED_RUN:-false}" == true ]]; then
+                if [[ "${ARTIFACT_REPLAY:-false}" == true ]]; then
+                  local proof runs
+                  test -z "$(sed -n '/^pool-hint /p;/^fixed-run /p' "$log")"
+                  proof=$(sed -n '/^artifact-replay /p' "$log")
+                  case "$name" in
+                    candidate)
+                      runs=$(sed -n 's/^request-width-hits=.* work-runs=//p' "$log")
+                      [[ "$runs" =~ ^[1-9][0-9]*$ ]]
+                      [[ "$proof" =~ ^artifact-replay\ calls=([1-9][0-9]*)\ elements=([1-9][0-9]*)\ plain=(true|false)$ ]]
+                      (( BASH_REMATCH[1] + 2 * BASH_REMATCH[2] == runs ))
+                      if [[ "${BASH_REMATCH[3]}" == true ]]; then
+                        test "$request" = "request-sampling traced=true plain=true"
+                      fi
+                      ;;
+                    candidate1|candidate2) test "$proof" = "artifact-replay calls=0 elements=0 plain=true" ;;
+                    base|base1|base2) test -z "$proof"; sample="candidate${name#base}" ;;
+                    *) exit 1 ;;
+                  esac
+                elif [[ "${FIXED_RUN:-false}" == true ]]; then
                   local proof runs
                   test -z "$(sed -n '/^pool-hint /p' "$log")"
                   proof=$(sed -n '/^fixed-run /p' "$log")
@@ -1188,6 +1214,10 @@ jobs:
           if fixed_run:
               require(request_sampling, "fixed replay comparison")
               reserve_labels = ("request_sampling","fixed_run")
+          artifact_replay = os.environ.get("ARTIFACT_REPLAY") == "true"
+          if artifact_replay:
+              require(request_sampling and not fixed_run, "artifact replay comparison")
+              reserve_labels = ("request_sampling","artifact_replay")
           reserve_runs = tuple(zip(reserve_labels, ("base","measurements"), strict=True))
 
           def check_frames(h, candidate, key):
@@ -1587,6 +1617,20 @@ jobs:
                           print(f"| {k} | {kind} | {after['interval']} | " +
                                 " | ".join(f"{x:+.2%}" for x in values) + " |",file=output)
 
+          def check_artifact_replay(lines, ticks):
+              import re
+              # The total group count alone cannot distinguish a missing batch
+              # from a compensating error in element counts.
+              proofs = [s for s in lines if s.startswith("artifact-replay ")]
+              require(len(proofs) == 1, "artifact replay marker")
+              match = re.fullmatch(r"artifact-replay calls=([1-9][0-9]*) elements=([1-9][0-9]*) plain=(?:true|false)", proofs[0])
+              require(match is not None, "artifact replay counters")
+              calls = elements = 0
+              for h in ticks:
+                  calls += h["batches"]
+                  elements += h["artifact_bytes"]
+              require(tuple(map(int, match.groups())) == (calls, elements), "artifact replay coverage")
+
           def dispatch_report(env, runs):
               groups = {"pointer": runs}
               kinds = ["concrete"]
@@ -1721,6 +1765,8 @@ jobs:
                       label = "Per-run vs per-request observation with paired admission and floor reuse"
                   if fixed_run:
                       label = "Generic vs fixed group dispatch with request sampling and no pool hints"
+                  if artifact_replay:
+                      label = "Per-group vs per-artifact control page access with request sampling"
                   if bound:
                       label = "Full vs source reference, pinned AOT. Logical request bytes stay fixed. See transport.json for file and source bytes"
                   print(f"### {label}, untraced ABBA (diagnostic only)", file=output)
@@ -1745,6 +1791,13 @@ jobs:
                           print(f"| {arm} | " + " | ".join(f"{v:.1f}" for v in values) + " |",file=output)
 
           env, ref = cases("base")
+          if artifact_replay:
+              suites = ("", ".concrete", ".local", ".shared", ".edge_local", ".edge_shared")
+              check_artifact_replay(Path("benchmark.txt").read_text().splitlines(),
+                  (h for suffix in suites
+                   for row in json.loads(Path(f"measurements{suffix}.json").read_text())["scenarios"]
+                   for h in row["host_ticks"]))
+
           if os.environ.get("CATALOG") == "true":
               compare_graph(env, ref)
           lines = ["### Single-use worker, factory wear only", "",

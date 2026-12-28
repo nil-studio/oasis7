@@ -559,10 +559,13 @@ fn gameplay_query_reaches_real_game_client_industry_over_signed_json_read() {
 fn projection_from_world_preserves_site_fragment_environments_and_strips_private_beacon_state() {
     use oasis7_agent_api::{
         spatial_beacon::{
-            FragmentMaterialKind, MountedSensorCapabilityRecordV1, SiteFragmentEnvironmentBindingV1,
+            EscrowBeaconSide, EscrowBeaconSlot, EscrowBeaconStatus, EscrowSettlementCurrency,
+            FragmentMaterialKind, MountedSensorCapabilityRecordV1, SiteBeaconPostedReceiptV1,
+            SiteFragmentEnvironmentBindingV1,
         },
         world_geometry::ChunkCoord,
     };
+    use oasis7_world_state::types::MaterialLedgerId;
 
     let base_world = populated_world();
     let mut state = base_world.state().clone();
@@ -584,14 +587,117 @@ fn projection_from_world_preserves_site_fragment_environments_and_strips_private
         is_micro_depot: true,
         manifest_version: 1,
     };
+    let private_depot_named_env = SiteFragmentEnvironmentBindingV1 {
+        site_id: "private-depot-yard".into(),
+        location_id: "loc-private-depot-yard".into(),
+        fragment_id: Some("frag-gamma".into()),
+        material: FragmentMaterialKind::Metal,
+        chunk_coord: ChunkCoord { x: -1, y: 2, z: 0 },
+        is_micro_depot: false,
+        manifest_version: 1,
+    };
     state
         .bind_site_fragment_environment(homestead_env.clone())
         .unwrap();
     state
         .bind_site_fragment_environment(depot_env.clone())
         .unwrap();
+    state
+        .bind_site_fragment_environment(private_depot_named_env.clone())
+        .unwrap();
+
+    let public_depot_beacon = EscrowBeaconSlot {
+        beacon_id: "beacon-depot-public".into(),
+        site_id: "depot-site-beta".into(),
+        location_id: "loc-depot-beta".into(),
+        is_micro_depot: true,
+        maker_owner_id: "7".into(),
+        maker_material_ledger: MaterialLedgerId::site("private-maker-ledger-7"),
+        side: EscrowBeaconSide::SellMaterial,
+        material_kind: "iron_ore".into(),
+        initial_qty: 10,
+        remaining_qty: 6,
+        settlement_currency: EscrowSettlementCurrency::Electricity,
+        unit_price_electricity_or_oc: 4,
+        locked_escrow_balance: 6,
+        created_at_tick: 1,
+        expires_at_tick: 50,
+        revision: 2,
+        status: EscrowBeaconStatus::Active,
+    };
+    let private_site_beacon = EscrowBeaconSlot {
+        beacon_id: "beacon-homestead-private".into(),
+        site_id: "homestead-site-alpha".into(),
+        location_id: "loc-homestead-alpha".into(),
+        is_micro_depot: false,
+        maker_owner_id: "7".into(),
+        maker_material_ledger: MaterialLedgerId::site("homestead-site-alpha"),
+        side: EscrowBeaconSide::BuyMaterial,
+        material_kind: "carbon_ore".into(),
+        initial_qty: 5,
+        remaining_qty: 5,
+        settlement_currency: EscrowSettlementCurrency::MainTokenOc,
+        unit_price_electricity_or_oc: 3,
+        locked_escrow_balance: 15,
+        created_at_tick: 2,
+        expires_at_tick: 60,
+        revision: 1,
+        status: EscrowBeaconStatus::Active,
+    };
+    let private_depot_named_beacon = EscrowBeaconSlot {
+        beacon_id: "beacon-private-depot-yard".into(),
+        site_id: "private-depot-yard".into(),
+        location_id: "loc-private-depot-yard".into(),
+        is_micro_depot: true,
+        maker_owner_id: "7".into(),
+        maker_material_ledger: MaterialLedgerId::site("private-depot-yard"),
+        side: EscrowBeaconSide::SellMaterial,
+        material_kind: "silicon_ore".into(),
+        initial_qty: 8,
+        remaining_qty: 8,
+        settlement_currency: EscrowSettlementCurrency::Electricity,
+        unit_price_electricity_or_oc: 5,
+        locked_escrow_balance: 8,
+        created_at_tick: 3,
+        expires_at_tick: 70,
+        revision: 1,
+        status: EscrowBeaconStatus::Active,
+    };
 
     let mut registry = state.spatial_beacon_registry().unwrap();
+    registry.beacons_by_id.insert(
+        public_depot_beacon.beacon_id.clone(),
+        public_depot_beacon.clone(),
+    );
+    registry.beacons_by_id.insert(
+        private_site_beacon.beacon_id.clone(),
+        private_site_beacon.clone(),
+    );
+    registry.beacons_by_id.insert(
+        private_depot_named_beacon.beacon_id.clone(),
+        private_depot_named_beacon.clone(),
+    );
+    registry.post_receipts_by_request.insert(
+        "req-post-1".into(),
+        SiteBeaconPostedReceiptV1 {
+            receipt_id: "site-beacon-posted:req-post-1".into(),
+            request_id: "req-post-1".into(),
+            beacon_id: public_depot_beacon.beacon_id.clone(),
+            site_id: public_depot_beacon.site_id.clone(),
+            location_id: public_depot_beacon.location_id.clone(),
+            maker_owner_id: public_depot_beacon.maker_owner_id.clone(),
+            maker_material_ledger: public_depot_beacon.maker_material_ledger.clone(),
+            side: public_depot_beacon.side,
+            material_kind: public_depot_beacon.material_kind.clone(),
+            posted_qty: public_depot_beacon.initial_qty,
+            settlement_currency: public_depot_beacon.settlement_currency,
+            unit_price_electricity_or_oc: public_depot_beacon.unit_price_electricity_or_oc,
+            locked_escrow_balance: public_depot_beacon.locked_escrow_balance,
+            expires_at_tick: public_depot_beacon.expires_at_tick,
+            revision: 1,
+            posted_at_tick: 1,
+        },
+    );
     registry.mounted_sensor_packs.insert(
         "private-sensor-slot".into(),
         MountedSensorCapabilityRecordV1 {
@@ -610,17 +716,21 @@ fn projection_from_world_preserves_site_fragment_environments_and_strips_private
         .bind_cognition_runtime("read-world", "main", 0, None, "pending", 0)
         .unwrap();
 
-    for scope in [None, Some("7")] {
+    for scope in [None, Some("other-agent"), Some("7")] {
         let projected = crate::projection::from_world(&world, scope).unwrap();
         let legacy = crate::projection::legacy_projection_from_world(&world, scope).unwrap();
         assert_eq!(
             serde_json::to_vec(&projected).unwrap(),
             serde_json::to_vec(&legacy).unwrap()
         );
+        assert_eq!(
+            serde_cbor::to_vec(&projected).unwrap(),
+            serde_cbor::to_vec(&legacy).unwrap()
+        );
         assert_codec(&projected);
 
         let projected_registry = projected.state.spatial_beacon_registry().unwrap();
-        assert_eq!(projected_registry.site_environments.len(), 2);
+        assert_eq!(projected_registry.site_environments.len(), 3);
         assert_eq!(
             projected_registry
                 .site_environments
@@ -631,12 +741,57 @@ fn projection_from_world_preserves_site_fragment_environments_and_strips_private
             projected_registry.site_environments.get("depot-site-beta"),
             Some(&depot_env)
         );
+        assert_eq!(
+            projected_registry
+                .site_environments
+                .get("private-depot-yard"),
+            Some(&private_depot_named_env)
+        );
         assert!(projected_registry.mounted_sensor_packs.is_empty());
-        assert!(projected_registry.beacons_by_id.is_empty());
         assert!(projected_registry.spatial_crises_v2.is_empty());
         assert!(projected_registry.post_receipts_by_request.is_empty());
         assert!(projected_registry.fulfill_receipts_by_request.is_empty());
         assert!(projected_registry.release_receipts_by_request.is_empty());
         assert_eq!(projected_registry.oc_transfer_nonce_cursor, 0);
+
+        let projected_public = projected_registry
+            .beacons_by_id
+            .get("beacon-depot-public")
+            .expect("public micro-depot beacon must be visible to all readers");
+        if scope == Some("7") {
+            assert_eq!(
+                projected_public.maker_material_ledger,
+                MaterialLedgerId::site("private-maker-ledger-7")
+            );
+            assert_eq!(
+                projected_registry
+                    .beacons_by_id
+                    .get("beacon-homestead-private"),
+                Some(&private_site_beacon)
+            );
+            assert_eq!(
+                projected_registry
+                    .beacons_by_id
+                    .get("beacon-private-depot-yard"),
+                Some(&private_depot_named_beacon)
+            );
+            assert_eq!(projected_registry.beacons_by_id.len(), 3);
+        } else {
+            assert_eq!(
+                projected_public.maker_material_ledger,
+                MaterialLedgerId::World
+            );
+            assert!(
+                !projected_registry
+                    .beacons_by_id
+                    .contains_key("beacon-homestead-private")
+            );
+            assert!(
+                !projected_registry
+                    .beacons_by_id
+                    .contains_key("beacon-private-depot-yard")
+            );
+            assert_eq!(projected_registry.beacons_by_id.len(), 1);
+        }
     }
 }

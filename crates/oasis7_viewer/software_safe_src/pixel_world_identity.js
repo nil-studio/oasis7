@@ -5,6 +5,16 @@ import {
   resolveEffectiveSpatialCrises,
 } from "./pixel_world_beacons_crises.js";
 
+export function isPixelWorldFacilityKind(kind) {
+  return kind === "module_visual" || kind === "factory";
+}
+
+export function pixelWorldSelectionMatches(selection, kind, id) {
+  if (!selection?.kind || !selection?.id || selection.id !== id) return false;
+  if (isPixelWorldFacilityKind(kind)) return isPixelWorldFacilityKind(selection.kind);
+  return selection.kind === kind;
+}
+
 function agentIdentityParts(agent, fallbackId = "") {
   const id = String(agent?.id || fallbackId || "").trim();
   const explicitLabel = String(agent?.name || agent?.label || "").trim();
@@ -44,7 +54,7 @@ function stableMarkerHash(value) {
  */
 export function pixelWorldEntityMarkerCode(entity, fallbackId = "", kind = "agent") {
   const id = String(entity?.id || fallbackId || "unknown").trim() || "unknown";
-  const prefix = kind === "location" ? "L" : kind === "module_visual" ? "M" : "A";
+  const prefix = kind === "location" ? "L" : isPixelWorldFacilityKind(kind) ? "M" : "A";
   // The runtime entity domain uses `agent-<n>` and `loc-<n>`. Keep those
   // compact codes, while preserving distinct codes for compatibility-shaped
   // IDs such as `agent_0` that are not the canonical runtime spelling.
@@ -107,12 +117,23 @@ export function pixelWorldReadableEntityText(text, visualState, isLocaleZh = fal
 export function pixelWorldSelectedEntityLabel(visualState, selection, isLocaleZh = false) {
   if (!selection) return "";
   if (selection.kind === "agent") {
-    const agent = visualState.agents.find((candidate) => candidate.id === selection.id);
+    const agent = (visualState?.agents || []).find((candidate) => candidate.id === selection.id);
     return pixelWorldReadableAgentLabel(agent, selection.id, isLocaleZh);
   }
-  if (selection.kind === "module_visual") {
-    const module = (visualState.moduleVisualEntities || []).find((candidate) => candidate.id === selection.id);
+  if (isPixelWorldFacilityKind(selection.kind)) {
+    const modules = visualState?.moduleVisualEntities || visualState?.module_visual_entities || [];
+    const module = modules.find((candidate) => (candidate?.id || candidate?.entity_id) === selection.id);
     return pixelWorldReadableModuleLabel(module, selection.id, isLocaleZh);
+  }
+  if (selection.kind === "industry_aggregate") {
+    const aggregates = visualState?.industryAggregates || visualState?.industry_aggregates || [];
+    const agg = aggregates.find((candidate) => (candidate?.id || candidate?.aggregate_id) === selection.id);
+    return String(agg?.label || "").trim() || selection.id;
+  }
+  if (selection.kind === "world_event") {
+    const events = visualState?.worldEvents || visualState?.world_events || [];
+    const ev = events.find((candidate) => (candidate?.id || candidate?.event_id) === selection.id);
+    return String(ev?.label || "").trim() || selection.id;
   }
   if (selection.kind === "site_beacon") {
     const pool = [...(visualState?.siteBeacons || []), ...resolveEffectiveSiteBeacons(visualState)];
@@ -128,6 +149,6 @@ export function pixelWorldSelectedEntityLabel(visualState, selection, isLocaleZh
     if (!crisis) return selection.id;
     return describeSpatialCrisisSummary(crisis, isLocaleZh).name;
   }
-  const location = (visualState.locations || []).find((candidate) => candidate.id === selection.id);
+  const location = (visualState?.locations || []).find((candidate) => candidate.id === selection.id);
   return pixelWorldReadableLocationLabel(location, selection.id, isLocaleZh);
 }

@@ -2,56 +2,13 @@
 use super::*;
 use crate::{
     incremental_expected_bytes::Compare,
-    incremental_field_overlay::{
-        WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, finish_single_overlay_write,
-        lookup_metadata_backed_entry, poll_combined_cancel, read_ordinary_overlay,
-        resolve_with_write_cancel, validate_ordinary_write_overlay,
+    incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
+    incremental_sparse_table::{
+        SparseKeyV1, SparseOverlayMutationPlanV1, mutate_overlay_entry_v1, read_overlay_entry_v1,
     },
-    incremental_inventory_value_read::InventoryValueReader,
 };
-use oasis7_formal_protocol::incremental_execution::{
-    ExecutionFence, ExecutionTransaction, PreparedGuard,
-};
-fn resolve<
-    M: MerkleNodeReader,
-    R: ValueNodeReader,
-    E: FnMut() -> Option<ValueTreeError>,
-    C: FnMut() -> bool,
->(
-    key: &str,
-    transaction: &mut ExecutionTransaction<'_, M>,
-    records: &mut InventoryValueReader<'_, '_, R, C>,
-    error: &mut E,
-    max_location_bytes: u64,
-    output: &mut impl Write,
-) -> Result<(WorldFieldKeyV1, Option<InstalledModuleTargetReadV1>), WorldFieldOverlayErrorV1> {
-    let (key, bytes, root) = lookup_metadata_backed_entry(
-        descriptor()?,
-        "installed targets missing metadata",
-        key,
-        transaction,
-        records,
-        error,
-    )?;
-    let target = root
-        .map(|root| {
-            read_target_value(
-                &root,
-                &key,
-                records.values,
-                MemberRecordLimitsV1 {
-                    semantic_bytes: records.semantic_bytes,
-                    payload_bytes: max_location_bytes,
-                    record_bytes: records.record_bytes,
-                },
-                bytes,
-                output,
-                records.cancelled,
-            )
-        })
-        .transpose()?;
-    Ok((key, target))
-}
+use oasis7_formal_protocol::incremental_execution::{ExecutionFence, PreparedGuard};
+
 /// Output is provisional until whole-call success; caller admits retained bytes
 /// and the original query. A read error poisons the whole shared transaction.
 pub fn read_installed_module_target_overlay_v1<
@@ -65,10 +22,25 @@ pub fn read_installed_module_target_overlay_v1<
     max_location_bytes: u64,
     output: &mut impl Write,
 ) -> Result<Option<InstalledModuleTargetReadV1>, WorldFieldOverlayErrorV1> {
-    read_ordinary_overlay(
+    read_overlay_entry_v1(
+        InstalledModuleTargetsTableV1,
+        SparseKeyV1::valid(key),
         context,
-        "installed targets overlay pool/class",
-        |tx, rec, err| resolve(key, tx, rec, err, max_location_bytes, output).map(|(_, t)| t),
+        |root, key, bytes, records| {
+            read_target_value(
+                root,
+                key,
+                records.values,
+                MemberRecordLimitsV1 {
+                    semantic_bytes: records.semantic_bytes,
+                    payload_bytes: max_location_bytes,
+                    record_bytes: records.record_bytes,
+                },
+                bytes,
+                output,
+                records.cancelled,
+            )
+        },
     )
 }
 #[derive(Debug, Clone, Copy)]
@@ -118,58 +90,47 @@ pub fn change_installed_module_target_overlay_v1<
         after,
         max_current_location_bytes,
     } = change;
-    let cancelled = &mut context.cancelled;
-    let error = &mut context.take_state_error;
-    context.transaction.contribute(|transaction| {
-        validate_ordinary_write_overlay(
-            transaction,
-            &context.values,
-            write.memory,
-            guard,
-            live,
-            "installed targets overlay pool/class",
-        )?;
-        let expected_bytes = match expected {
-            Some(ModuleInstallTargetRefV1::LocationInfrastructure(s)) => s.as_bytes(),
-            _ => &[],
-        };
-        let mut compare = Compare::new(expected_bytes);
-        let (encoded, current) = resolve_with_write_cancel!(context, cancelled, write, |records| {
-            resolve(
-                key,
-                transaction,
-                &mut records,
-                error,
-                max_current_location_bytes,
-                &mut compare,
-            )?
-        });
-        if !expected_matches(expected, current, &compare) {
-            return Err(ValueTreeError::Invalid("installed target expected value").into());
-        }
-        if expected == after {
-            poll_combined_cancel(cancelled, &mut write.cancelled)?;
-            return Ok(false);
-        }
-        let entry = after
-            .map(|after| {
-                let payload = match after {
-                    ModuleInstallTargetRefV1::SelfAgent => MemberPayloadRefV1::Unit,
-                    ModuleInstallTargetRefV1::LocationInfrastructure(s) => {
-                        MemberPayloadRefV1::Text(s)
-                    }
-                };
-                Ok::<_, ValueTreeError>((descriptor()?, payload))
-            })
-            .transpose()?;
-        finish_single_overlay_write(
-            transaction,
-            StateNamespaceV1::Artifacts,
-            key,
-            entry,
-            (&encoded, "installed target writer key"),
-            cancelled,
-            write,
-        )
-    })
+    mutate_overlay_entry_v1(
+        InstalledModuleTargetsTableV1,
+        SparseKeyV1::valid(key),
+        context,
+        write,
+        guard,
+        live,
+        |root, key, bytes, records| {
+            let expected_bytes = match expected {
+                Some(ModuleInstallTargetRefV1::LocationInfrastructure(s)) => s.as_bytes(),
+                _ => &[],
+            };
+            let mut compare = Compare::new(expected_bytes);
+            let current = root
+                .map(|root| {
+                    read_target_value(
+                        &root,
+                        key,
+                        records.values,
+                        MemberRecordLimitsV1 {
+                            semantic_bytes: records.semantic_bytes,
+                            payload_bytes: max_current_location_bytes,
+                            record_bytes: records.record_bytes,
+                        },
+                        bytes,
+                        &mut compare,
+                        records.cancelled,
+                    )
+                })
+                .transpose()?;
+            if !expected_matches(expected, current, &compare) {
+                return Err(ValueTreeError::Invalid("installed target expected value").into());
+            }
+            if expected == after {
+                return Ok(SparseOverlayMutationPlanV1::NoOp);
+            }
+            let payload = after.map(|after| match after {
+                ModuleInstallTargetRefV1::SelfAgent => MemberPayloadRefV1::Unit,
+                ModuleInstallTargetRefV1::LocationInfrastructure(s) => MemberPayloadRefV1::Text(s),
+            });
+            Ok(SparseOverlayMutationPlanV1::Write(payload))
+        },
+    )
 }

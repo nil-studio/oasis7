@@ -58,4 +58,19 @@ describe("legacy core live control gates", () => {
     expect(result.feedback.stage).toBe("rejected");
     expect(result.feedback.accepted).toBe(false);
   });
+
+  it("fails closed before websocket send when controlProfile is unknown", async () => {
+    const core = await import("./legacy_core.js");
+    await core.initializeSoftwareSafeCore();
+    core.state.controlProfile = "legacy_unknown";
+
+    expect(core.sendControl("step", { count: 1 })).toEqual(
+      expect.objectContaining({
+        accepted: false,
+        stage: "rejected",
+        reason: "unsupported control profile: legacy_unknown",
+        effect: "request rejected before send",
+      }),
+    );
+  });
 });

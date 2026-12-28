@@ -44,14 +44,15 @@ pub use provider::{
 };
 pub use signing::{
     ClientSigningError, MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
-    MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX, MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX,
+    MAIN_TOKEN_SIGNING_CHAIN_ID_MAX_LEN, MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX,
     MainTokenActionAuthProof, MainTokenActionAuthScheme, MainTokenActionParticipantSignature,
     MainTokenTransfer, MainTokenTransferRequest, SignedMainTokenTransfer,
     SignedMainTokenTransferRequest, TRANSFER_TX_TYPE_ASSET_TRANSFER, TRANSFER_TX_VERSION_V2,
     VerifiedMainTokenActionAuth, build_main_token_transfer_signing_payload,
     build_signed_main_token_transfer_request, build_transfer_signing_payload,
     main_token_transfer_signing_payload, sign_main_token_transfer,
-    sign_main_token_transfer_request, sign_transfer, verify_main_token_transfer_signature,
+    sign_main_token_transfer_request, sign_transfer, validate_signing_chain_id,
+    verify_main_token_transfer_signature,
 };
 
 pub mod world_service_correlation;

@@ -550,23 +550,17 @@ fn parse_options_accepts_auth_route_from_bearer() {
 }
 
 #[test]
-fn parse_options_defaults_to_legacy_cli_backend() {
-    let options = parse_options(std::iter::empty()).expect("parse options");
-    assert_eq!(options.provider_backend, ProviderBackend::LegacyCli);
+fn parse_options_rejects_retired_provider_backend_flag() {
+    let err = parse_options(["--provider-backend", "legacy-cli"].into_iter())
+        .expect_err("retired --provider-backend flag must fail closed");
+    assert_eq!(err, "unknown argument: --provider-backend");
 }
 
 #[test]
-fn parse_options_accepts_explicit_legacy_cli_backend() {
-    let options =
-        parse_options(["--provider-backend", "legacy-cli"].into_iter()).expect("parse options");
-    assert_eq!(options.provider_backend, ProviderBackend::LegacyCli);
-}
-
-#[test]
-fn provider_cli_bin_implies_legacy_backend() {
-    let options = parse_options(["--provider-cli-bin", "/tmp/provider-cli"].into_iter())
-        .expect("parse options");
-    assert_eq!(options.provider_backend, ProviderBackend::LegacyCli);
+fn parse_options_rejects_retired_provider_cli_bin_flag() {
+    let err = parse_options(["--provider-cli-bin", "/tmp/provider-cli"].into_iter())
+        .expect_err("retired --provider-cli-bin flag must fail closed");
+    assert_eq!(err, "unknown argument: --provider-cli-bin");
 }
 
 #[test]

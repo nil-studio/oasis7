@@ -7,7 +7,7 @@ edition = "2024"
 oasis7_simulator = { path = "../../crates/oasis7_simulator" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-serde-saphyr = { version = "2", default-features = false, features = ["deserialize"] }
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
 
 [package.metadata.ci]
 schema_version = 1

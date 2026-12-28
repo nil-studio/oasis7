@@ -1142,7 +1142,7 @@ crate_to_ring_static() {
       echo 0
       ;;
     oasis7|oasis7_simulator|oasis7_runtime|oasis7_runtime_kernel|oasis7_runtime_paged_plan|oasis7_runtime_paged_domain_steps|oasis7_wasm_*|\
-    oasis7_builtin_wasm_modules|oasis7_executable_image|oasis7_runtime_host|oasis7_runtime_world_host|\
+    oasis7_builtin_wasm_modules|oasis7_executable_image|oasis7_provider_decision|oasis7_runtime_host|oasis7_runtime_world_host|\
     scenario_test_runner|wasm_build_suite|wasm_module_observe)
       echo 1
       ;;
