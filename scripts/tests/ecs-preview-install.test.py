@@ -99,6 +99,23 @@ print('installed player policy passed')
             with self.subTest(path=path), self.assertRaises(ValueError):
                 installer.units(Path(path), Path("/etc/updater.json"), Path("/usr/bin/python3"))
 
+    def test_installer_source_trust_rejects_untrusted_extraction_dirs(self):
+        fake = Path("/opt/oasis7-preview/releases/r1/deployment/ecs-preview-install.py")
+        sibling = fake.with_name("ecs_preview_update.py")
+        def stat_for(bad=None, uid=0, mode=0o100644):
+            def lstat(self_path):
+                return SimpleNamespace(st_uid=uid if self_path == bad else 0,
+                                       st_mode=mode if self_path == bad else 0o040755)
+            return lstat
+        for target in (fake, sibling, fake.parent, Path("/opt")):
+            for uid, mode in ((1000, 0o100644), (0, 0o100664), (0, 0o041777), (0, 0o120777)):
+                with self.subTest(target=target, uid=uid, mode=mode), \
+                     patch.object(Path, "lstat", stat_for(target, uid, mode)):
+                    with self.assertRaisesRegex(ValueError, "installer source path must be root-owned"):
+                        installer.verify_installer_source_trust(fake)
+        with patch.object(Path, "lstat", stat_for()):
+            installer.verify_installer_source_trust(fake)
+
     def test_upgrade_syncs_verifier_configures_log_groups_zones_activates_and_rolls_back(self):
         import ecs_preview_update as updater
         with tempfile.TemporaryDirectory() as temp:

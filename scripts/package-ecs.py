@@ -25,6 +25,16 @@ ALL = (*PACKAGES, "web", "skills")
 PRESETS = {"ecs": (*CORE, "web", "skills"), "ecs-lite": CORE, "ecs-hosted": CORE, "full": ALL}
 BINS = tuple("oasis7_" + name for name in CORE)
 OPTIMIZATIONS = ("speed", "size")
+UPDATER_SCRIPTS = (
+    "ecs-preview-install.py",
+    "ecs-preview-verify.py",
+    "ecs-preview-update.py",
+    "ecs_preview_update.py",
+    "ecs_preview_release.py",
+    "ecs_preview_health.py",
+    "ecs_preview_compatibility.py",
+    "package-ecs-skills.py",
+)
 # Top-level async HTTP/RPC/CLI orchestration, projection, and large state-record
 # workspace crates (>180s LLVM time at opt-level=3 in run #51748083609, 87% of
 # workspace CPU time). Keep all third-party dependencies (package."*") and all
@@ -256,9 +266,17 @@ def main():
     if "skills" in selected:
         (args.out / "web-dist").mkdir(exist_ok=True)
         skills.package(ROOT, sha, args.out / "web-dist")
-    if "skills" in selected and "game_launcher" in selected:
-        (args.out / "deployment").mkdir()
-        shutil.copy2(ROOT / "scripts/package-ecs-skills.py", args.out / "deployment/ecs-skill-release.py")
+    deployment = args.out / "deployment"
+    deployment.mkdir()
+    for name in UPDATER_SCRIPTS:
+        source_script = ROOT / "scripts" / name
+        regular(source_script)
+        target_script = deployment / name
+        shutil.copy2(source_script, target_script)
+        target_script.chmod(source_script.stat().st_mode & 0o755)
+    skill_release = deployment / "ecs-skill-release.py"
+    shutil.copy2(ROOT / "scripts/package-ecs-skills.py", skill_release)
+    skill_release.chmod((ROOT / "scripts/package-ecs-skills.py").stat().st_mode & 0o755)
     if set(PRESETS["ecs"]).issubset(selected):
         (args.out / "compatibility-inputs.json").write_text(json.dumps(compatibility.source_evidence(ROOT, sha), sort_keys=True) + "\n")
     build_info = f"source={sha}\nprofile=ecs\npackage_profile={args.package_profile}\nplatform=linux-x64\nkind=ecs-server\n"

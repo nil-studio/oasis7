@@ -1454,8 +1454,8 @@ class PackageTests(unittest.TestCase):
                 binary.chmod(0o755)
             fixture = root / "source"
             (fixture / "scripts").mkdir(parents=True)
-            for name in ("viewer-web-dist-contract.sh", "package-ecs-skills.py"):
-                shutil.copyfile(ROOT / "scripts" / name, fixture / "scripts" / name)
+            for name in ("viewer-web-dist-contract.sh", *ecs.UPDATER_SCRIPTS):
+                shutil.copy2(ROOT / "scripts" / name, fixture / "scripts" / name)
             contract = 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; '
             web = root / "web"
             web.mkdir()
@@ -1501,6 +1501,7 @@ class PackageTests(unittest.TestCase):
                         self.assertEqual(command[command.index("--optimization") + 1],
                                          "size" if "--native-optimization" in stages else "speed")
 
+            expected_deployment = {*ecs.UPDATER_SCRIPTS, "ecs-skill-release.py"}
             for i, (profile, components) in enumerate([
                 ("full", None), ("ecs-lite", None), ("custom", "web"), ("custom", "skills"),
                 ("custom", "session_worker"), ("custom", "game_client,web"), ("custom", "web,skills"),
@@ -1541,7 +1542,7 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual({p.name for p in (out / "bin").glob("*")}, set(bins))
                 self.assertEqual((out / "web-dist/index.html").exists(), "web" in names)
                 self.assertEqual((out / "web-dist/skills").exists(), "skills" in names)
-                self.assertEqual((out / "deployment").exists(), {"skills", "game_launcher"} <= set(names))
+                self.assertEqual({p.name for p in (out / "deployment").iterdir()}, expected_deployment)
                 self.assertEqual((out / "compatibility-inputs.json").exists(), set(ecs.PRESETS["ecs"]) <= set(names))
                 self.assertEqual((out / "web-dist").exists(), bool({"web", "skills"} & set(names)))
             for profile in ("ecs-lite", "ecs-hosted"):
@@ -1575,8 +1576,8 @@ class PackageTests(unittest.TestCase):
                 (target / name).chmod(0o755)
             fixture = root / "source"
             (fixture / "scripts").mkdir(parents=True)
-            for name in ("viewer-web-dist-contract.sh", "package-ecs-skills.py"):
-                shutil.copyfile(ROOT / "scripts" / name, fixture / "scripts" / name)
+            for name in ("viewer-web-dist-contract.sh", *ecs.UPDATER_SCRIPTS):
+                shutil.copy2(ROOT / "scripts" / name, fixture / "scripts" / name)
             contract = 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; '
             stage, web = root / "native", root / "web"
             web.mkdir()
@@ -1624,7 +1625,27 @@ class PackageTests(unittest.TestCase):
             self.assertEqual((skill / "SKILL.md").read_bytes(), (ROOT / "skills/oasis7-play/SKILL.md").read_bytes())
             self.assertEqual(json.loads((skill / "manifest.json").read_text())["source"], "a" * 40)
             self.assertTrue((skill / "references/identity-entry.md").is_file())
-            self.assertTrue((out / "deployment/ecs-skill-release.py").is_file())
+            installer_spec = importlib.util.spec_from_file_location("bundled_installer", out / "deployment/ecs-preview-install.py")
+            bundled_installer = importlib.util.module_from_spec(installer_spec)
+            installer_spec.loader.exec_module(bundled_installer)
+            self.assertEqual(set(ecs.UPDATER_SCRIPTS), {"ecs-preview-install.py", *bundled_installer.FILES})
+            self.assertEqual({p.name for p in (out / "deployment").iterdir()}, {*ecs.UPDATER_SCRIPTS, "ecs-skill-release.py"})
+            for script in (out / "deployment").iterdir():
+                self.assertEqual(script.stat().st_mode & 0o7022, 0)
+            self.assertEqual((out / "deployment/ecs-skill-release.py").read_bytes(),
+                             (out / "deployment/package-ecs-skills.py").read_bytes())
+            isolated = subprocess.run(
+                [sys.executable, "-I", "-c",
+                 "import importlib.util, pathlib, sys; "
+                 "p = pathlib.Path(sys.argv[1]); "
+                 "s = importlib.util.spec_from_file_location('inst', p); "
+                 "m = importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+                 "u = m.updater_module(); "
+                 "assert pathlib.Path(u.__file__).parent == p.parent",
+                 str(out / "deployment/ecs-preview-install.py")],
+                cwd=root, check=True, capture_output=True, text=True,
+            )
+            self.assertEqual(isolated.returncode, 0)
             for line in (out / "SHA256SUMS").read_text().splitlines():
                 sha, path = line.split("  ", 1)
                 self.assertEqual(sha, ecs.digest(out / path))

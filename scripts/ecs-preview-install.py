@@ -86,7 +86,7 @@ def restore_file(path, content, mode=0o644):
 
 
 def prepare_lock_parent(lock):
-    import ecs_preview_update as updater
+    updater = updater_module()
     missing = []
     parent = lock.parent
     while not parent.exists() and not parent.is_symlink():
@@ -126,7 +126,7 @@ def discover_readonly_log_groups():
 
 
 def configure_player_log_groups(conf, unit_dir, *, proc=Path("/proc"), runner=subprocess.run):
-    import ecs_preview_update as updater
+    updater = updater_module()
     player_service = conf["components"]["player"]["service"]
     skill_service = conf["skill"].get("player_service")
     if skill_service and skill_service != player_service:
@@ -190,7 +190,7 @@ def sync_verifier_command(conf, config_path, destination, version):
 
 
 def configure_nginx_ops_log_zones(conf, *, runner=subprocess.run):
-    import ecs_preview_update as updater
+    updater = updater_module()
     skills = updater.module("package-ecs-skills")
     include = Path(conf["skill"]["nginx_include"]).absolute()
     conf_d = include.parent.parent / "conf.d"
@@ -231,9 +231,38 @@ def configure_nginx_ops_log_zones(conf, *, runner=subprocess.run):
     return zone_file, previous
 
 
+def verify_installer_source_trust(script_path=None):
+    import stat
+    base = Path(__file__ if script_path is None else script_path)
+    checked = set()
+    for target in (base, *(base.parent / name for name in FILES)):
+        for item in (target, *target.parents):
+            if item in checked:
+                continue
+            checked.add(item)
+            info = item.lstat()
+            if stat.S_ISLNK(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                raise ValueError("installer source path must be root-owned and not writable by others: " + str(item))
+
+
+def updater_module():
+    import importlib.util
+    import sys
+    existing = sys.modules.get("ecs_preview_update")
+    if existing is not None:
+        return existing
+    source = Path(__file__).resolve(strict=True).with_name("ecs_preview_update.py")
+    spec = importlib.util.spec_from_file_location("ecs_preview_update", source)
+    loaded = importlib.util.module_from_spec(spec)
+    sys.modules["ecs_preview_update"] = loaded
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
 def install(config, destination, unit_dir, python, enable=False, *,
             upgrade=False, activate=False, no_activate=False, configure_log_groups=True):
-    import ecs_preview_update as updater
+    verify_installer_source_trust()
+    updater = updater_module()
     config, destination, unit_dir, python = map(Path, (config, destination, unit_dir, python))
     for path in (config, unit_dir, python.resolve(strict=True), python.parent, destination if destination.exists() else destination.parent):
         updater.trusted_path(path)
@@ -253,7 +282,7 @@ def install(config, destination, unit_dir, python, enable=False, *,
 def install_locked(conf, config, destination, unit_dir, python, enable, *,
                    upgrade=False, activate=False, no_activate=False, configure_log_groups=True,
                    lock_fd=None, proc=Path("/proc"), runner=subprocess.run):
-    import ecs_preview_update as updater
+    updater = updater_module()
     # Every service and existing component must be understood before installing
     # even an inactive timer. No world initializer or game unit rewrite is called.
     updater.preflight(conf, runner=runner)
