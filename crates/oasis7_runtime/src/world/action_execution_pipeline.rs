@@ -90,6 +90,13 @@ impl World {
             event_body.clone(),
             Some(CausedBy::Action(envelope.id)),
         )?;
+        if matches!(
+            event_body,
+            WorldEventBody::Domain(DomainEvent::MainTokenPolicyUpdateScheduled { .. })
+        ) && let Some(proof) = action_envelope.governance_authorization.as_ref()
+        {
+            self.record_tick_governance_nonce(&proof.controller_account_id, proof.nonce);
+        }
         let result_event = self.journal.events.last().cloned();
 
         // Ordinary ticks finalize safe-alternative state immediately after

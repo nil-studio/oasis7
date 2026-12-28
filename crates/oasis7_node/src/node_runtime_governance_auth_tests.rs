@@ -31,6 +31,7 @@ fn admission_ingress_requires_governance_proof_for_every_operation() {
         "RevokeGovernanceValidatorAdmission",
         "RotateGovernanceValidatorFinalityKeyV1",
         "RotateGovernanceBootstrapFinalityKeyV1",
+        "UpdateMainTokenPolicy",
     ] {
         assert_governance_auth_node_err(&check(kind, None), kind);
         let raw = serde_cbor::to_vec(&serde_json::json!({
