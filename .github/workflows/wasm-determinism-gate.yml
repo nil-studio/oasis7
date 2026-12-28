@@ -293,6 +293,7 @@ jobs:
       DEBIT_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-runs]') }}
       REQUEST_DIGEST: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-worker-request-digest]') }}
       CALLBACK_CROSSOVER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-callback-crossover]') }}
+      ARTIFACT_METER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-artifact-meter]') }}
       PREPARATION_STACK: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-stack]') }}
       ARTIFACT_REPLAY: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-artifact-replay]') }}
       FIXED_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-fixed-run]') }}
@@ -331,6 +332,10 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
+            exit 1
+          fi
+          if [[ "${ARTIFACT_METER:-false}" == true && "${CALLBACK_CROSSOVER:-false}" != true ]]; then
+            echo "::error::Artifact meter comparison requires callback crossover"
             exit 1
           fi
           if [[ "${CALLBACK_CROSSOVER:-false}" == true && ( "${ARTIFACT_REPLAY:-false}" != true || "${PREPARATION_STACK:-false}" == true || "${REQUEST_DIGEST:-false}" == true ) ]]; then
@@ -483,6 +488,9 @@ jobs:
             if [[ "$DEBIT_FLOORS" == true ]]; then
               if [[ "$POOL_HINT" == true ]]; then
                 grep -Fq 'protected_charge_pool_hint_rechecks_live_capacity_and_pool_identity ... ok' output/rule-plan/charge-tests.txt
+              fi
+              if [[ "${ARTIFACT_METER:-false}" == true ]]; then
+                grep -Fq 'protected_charge_sequence_matches_groups_across_frames ... ok' output/rule-plan/charge-tests.txt
               fi
               grep -Fq 'protected_charge_run_matches_individual_admissions ... ok' output/rule-plan/charge-tests.txt
               grep -Fq 'protected_charge_run_revalidates_after_context_changes ... ok' output/rule-plan/charge-tests.txt
@@ -688,6 +696,11 @@ jobs:
             fi
             if [[ "${CALLBACK_CROSSOVER:-false}" == true ]]; then
               set -- "$@" "--setenv=OASIS7_BENCH_CALLBACK_CROSSOVER=$name"
+            fi
+            if [[ "${ARTIFACT_METER:-false}" == true ]]; then
+              local meter=groups
+              if [[ "$name" == candidate* ]]; then meter=sequence; fi
+              set -- "$@" "--setenv=OASIS7_BENCH_ARTIFACT_METER=$meter"
             fi
             local position=last
             if [[ "$DISPATCH" == true ]]; then
@@ -1181,7 +1194,7 @@ jobs:
                                    f"{pair(base.cold/2e6, candidate.cold/2e6)} |")
                       if advancing and mode == "wasm_1mod":
                           faster = all(b < a for a, b in zip(base.pairs, candidate.pairs, strict=True))
-                          if os.environ.get("CALLBACK_CROSSOVER") == "true":
+                          if os.environ.get("CALLBACK_CROSSOVER") == "true" and os.environ.get("ARTIFACT_METER") != "true":
                               if abs(candidate.p95/base.p95-1) > .05:
                                   warnings.append(f"{label} order control drift >5%")
                           elif candidate.p95 * 100 > base.p95 * 95 or not faster:
@@ -1201,7 +1214,7 @@ jobs:
               return "\n".join(lines) + "\n"
 
           report = paired_report(runs)
-          if os.environ.get("CALLBACK_CROSSOVER") == "true":
+          if os.environ.get("CALLBACK_CROSSOVER") == "true" and os.environ.get("ARTIFACT_METER") != "true":
               report = "## Order controls only. Both arms use the same implementation.\n\n" + report
           if floor:
               report = "## Original host, JIT → AOT\n\n" + report
@@ -1290,6 +1303,10 @@ jobs:
           if crossover:
               require(artifact_replay and not stack and not request_digest and direct_sizing and reserve and debit_floors, "callback crossover")
               reserve_labels = ("order_a","order_b")
+          scoped = os.environ.get("ARTIFACT_METER") == "true"
+          if scoped:
+              require(crossover, "artifact meter crossover")
+              reserve_labels = ("groups","sequence")
           reserve_runs = tuple(zip(reserve_labels, ("base","measurements"), strict=True))
 
           def check_frames(h, candidate, key):
@@ -1667,6 +1684,26 @@ jobs:
               return {name:parts(rows[name][key],name in ("base","measurements"))
                       for name in ("base","base1","candidate1","candidate2","base2","measurements")}
 
+          def check_sequence(name, lines):
+              import re
+              proofs = [s for s in lines if s.startswith("artifact-meter=")]
+              require(len(proofs) == 1, "meter marker")
+              match = re.fullmatch(r"artifact-meter=(groups|sequence) calls=([1-9][0-9]*) bytes=([1-9][0-9]*)", proofs[0])
+              expected = "groups" if name.startswith("base") else "sequence"
+              require(match is not None and match[1] == expected, name)
+              return int(match[2]), int(match[3])
+
+          def meter_report(suites):
+              totals = {}
+              for name in ("base","base1","candidate1","candidate2","base2","benchmark"):
+                  totals[name] = check_sequence(name,Path(name+".txt").read_text().splitlines())
+              require(len(set(totals.values())) == 1, "inconsistent meter counts including warmup")
+              ticks = [h for suffix in suites for row in json.loads(Path(f"base{suffix}.json").read_text())["scenarios"]
+                       for h in row["host_ticks"]]
+              steady = tuple(sum(h[k] for h in ticks) for k in ("batches","artifact_bytes"))
+              require(all(a > b for a,b in zip(totals["base"],steady,strict=True)), "meter warmup coverage")
+              Path("meter.json").write_text(json.dumps(dict(including_warmup=totals,steady=steady),indent=2))
+
           def callback_order(name, lines):
               # Check each width adjacent to its named suite. A pointer, a captured
               # Cell and a shared atomic all have the same width on this runner.
@@ -1787,7 +1824,7 @@ jobs:
                   callback_report(by_size, cases)
               Path("boundary.json").write_text(json.dumps(result,indent=2))
               with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as output:
-                  if crossover:
+                  if crossover and not scoped:
                       print("ABBA differences below measure order drift only.",file=output)
                   print("### Advancing across 256 rows (untraced p95 change)",file=output)
                   print("| Case | Callback | Interval | 256 | 257 | Pair 1 at 257 | Pair 2 at 257 |",file=output)
@@ -1884,7 +1921,7 @@ jobs:
               if os.environ.get("BOUNDARY") == "true":
                   boundary_report(env, groups, keys)
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
-                  if crossover:
+                  if crossover and not scoped:
                       print("ABBA differences below measure order drift only.",file=output)
                   print("### Advancing rounds (untraced, p95 change)", file=output)
                   print("| Case | Callback | Interval | Pooled | Pair 1 | Pair 2 |", file=output)
@@ -1997,6 +2034,8 @@ jobs:
                       label = "Worker request digest per serializer segment vs per buffer with identical artifact preparation"
                   if crossover:
                       label = "Callback crossover. ABBA arms are order controls only. Compare within passes in callbacks.json"
+                  if scoped:
+                      label = "Per-group vs per-artifact budget admission with identical artifact replay"
                   if stack:
                       label = "Streaming view and split admission vs full artifact preparation with pinned AOT"
                   if bound:
@@ -2029,6 +2068,8 @@ jobs:
                   digest_report(suites)
               if crossover:
                   suites += (".captured", ".edge_captured")
+              if scoped:
+                  meter_report(suites)
               if request_digest or crossover:
                   check_artifact_replay(Path("base.txt").read_text().splitlines(),
                       (h for suffix in suites for row in json.loads(Path(f"base{suffix}.json").read_text())["scenarios"]
