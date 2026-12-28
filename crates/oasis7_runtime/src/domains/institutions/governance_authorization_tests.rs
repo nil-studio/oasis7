@@ -178,6 +178,7 @@ fn assert_governance_auth_err<T, E: std::fmt::Debug>(
 #[test]
 fn qualified_main_token_policy_update_verifies_governance_proof_and_rejects_tamper() {
     let mut world = world();
+    world.initialize_empty_formal_history().unwrap();
     let id = world
         .propose_manifest_update(world.manifest().clone(), "alice")
         .unwrap();

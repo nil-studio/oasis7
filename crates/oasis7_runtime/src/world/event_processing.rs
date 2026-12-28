@@ -45,7 +45,7 @@ pub(crate) use oasis7_runtime_paged_domain_steps::domains::institutions::constan
     WAR_MAX_ALLIANCE_MEMBERS, WAR_MAX_INTENSITY, WAR_MIN_ALLIANCE_MEMBERS, canonical_alliance_id,
     war_mobilization_costs,
 };
-const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
+pub(crate) const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
 
 mod action_to_event_core;
 pub(in crate::world) use action_to_event_core::evaluate_restricted;
