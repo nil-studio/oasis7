@@ -475,7 +475,10 @@ mod consumption_tests {
             network.transport_memory_usage(),
             [MATERIAL_ADMISSION_BYTES, 0]
         );
-        assert!(reserve_material(&network).is_err());
+        assert_eq!(
+            reserve_material(&network).err().as_deref(),
+            Some("private receiver shared material admission exhausted")
+        );
         assert!(matches!(fetch.poll(), Ok(None)));
         let hold = fetch.hold_for_consumption().unwrap();
         assert!(sender.send(Ok(super::super::tests::package())).is_ok());
@@ -485,7 +488,10 @@ mod consumption_tests {
         fetch.cancel();
         drop(fetch);
         assert_eq!(active.load(Ordering::Acquire), 1);
-        assert!(reserve_material(&network).is_err());
+        assert_eq!(
+            reserve_material(&network).err().as_deref(),
+            Some("private receiver shared material admission exhausted")
+        );
         drop(package);
         drop(hold);
         assert_eq!(active.load(Ordering::Acquire), 0);
@@ -507,10 +513,18 @@ mod consumption_tests {
                 }
             }
             drop(sender);
-            assert!(fetch.poll().is_err());
+            let expected_err = match failure {
+                0 => "failed",
+                1 => "private fetch worker disconnected",
+                _ => "private original fetch cancelled/deadline",
+            };
+            assert_eq!(fetch.poll().err().as_deref(), Some(expected_err));
             drop(fetch);
             assert_eq!(active.load(Ordering::Acquire), 1);
-            assert!(reserve_material(&network).is_err());
+            assert_eq!(
+                reserve_material(&network).err().as_deref(),
+                Some("private receiver shared material admission exhausted")
+            );
             drop(hold);
             assert_eq!(active.load(Ordering::Acquire), 0);
             assert_eq!(network.transport_memory_usage(), [0, 0]);
@@ -526,7 +540,10 @@ mod consumption_tests {
         assert!(fetch.receiver.is_none());
         assert!(fetch.reservation.is_none());
         assert_eq!(active.load(Ordering::Acquire), 1);
-        assert!(reserve_material(&network).is_err());
+        assert_eq!(
+            reserve_material(&network).err().as_deref(),
+            Some("private receiver shared material admission exhausted")
+        );
         let late = sender.send(Ok(super::super::tests::package())).unwrap_err();
         drop(late);
         drop(worker);
@@ -558,14 +575,26 @@ mod consumption_tests {
         // A signed batch must never accept a legacy hex chunk or a different
         // original chunk start from a dishonest/older peer.
         reply.chunk_hex = Some("00".into());
-        assert!(verified_batch_bytes(&reply, &manifest, 0).is_err());
+        assert_eq!(
+            verified_batch_bytes(&reply, &manifest, 0),
+            Err("private batch response index/legacy material mismatch".into())
+        );
         reply.chunk_hex = None;
         reply.chunk_index = Some(1);
-        assert!(verified_batch_bytes(&reply, &manifest, 0).is_err());
+        assert_eq!(
+            verified_batch_bytes(&reply, &manifest, 0),
+            Err("private batch response index/legacy material mismatch".into())
+        );
         reply.chunk_index = Some(0);
-        assert!(verified_batch_bytes(&reply, &manifest, 1).is_err());
+        assert_eq!(
+            verified_batch_bytes(&reply, &manifest, 1),
+            Err("private batch response index/legacy material mismatch".into())
+        );
         reply.batch_bytes = Some(BatchBytes::new(vec![0x7a; original.len() - 1]).unwrap());
-        assert!(verified_batch_bytes(&reply, &manifest, 0).is_err());
+        assert_eq!(
+            verified_batch_bytes(&reply, &manifest, 0),
+            Err("private batch original byte count differs".into())
+        );
 
         // The exact final batch is permitted and cannot smuggle an oversized
         // tail, wrong original layout or an absent body into a successful poll.
@@ -576,12 +605,21 @@ mod consumption_tests {
             &[0x6b; 7]
         );
         reply.batch_bytes = Some(BatchBytes::new(vec![0x6b; 8]).unwrap());
-        assert!(verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS).is_err());
+        assert_eq!(
+            verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS),
+            Err("private batch original byte count differs".into())
+        );
         reply.batch_bytes = None;
-        assert!(verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS).is_err());
+        assert_eq!(
+            verified_batch_bytes(&reply, &manifest, BATCH_CHUNKS),
+            Err("private batch binary material missing".into())
+        );
         reply.batch_bytes = Some(BatchBytes::new(vec![0x6b; 7]).unwrap());
         let mut altered = manifest;
         altered.chunk_size = CHUNK / 2;
-        assert!(verified_batch_bytes(&reply, &altered, BATCH_CHUNKS).is_err());
+        assert_eq!(
+            verified_batch_bytes(&reply, &altered, BATCH_CHUNKS),
+            Err("private batch response index/legacy material mismatch".into())
+        );
     }
 }

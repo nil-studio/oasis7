@@ -466,27 +466,45 @@ pub(super) mod tests {
         ] {
             let mut changed = request.clone();
             changed.read.operation = operation;
-            assert!(changed.verify_bound_subject(&context).is_err());
+            assert_eq!(
+                changed.verify_bound_subject(&context).err().as_deref(),
+                Some("private reader signature mismatch")
+            );
         }
         let mut changed = request.clone();
         changed.read.reference.key.height += 1;
-        assert!(changed.verify_bound_subject(&context).is_err());
+        assert_eq!(
+            changed.verify_bound_subject(&context).err().as_deref(),
+            Some("original admission dedicated grant mismatch")
+        );
         let mut changed = request.clone();
         changed.read.nonce = "ab".repeat(32);
-        assert!(changed.verify_bound_subject(&context).is_err());
+        assert_eq!(
+            changed.verify_bound_subject(&context).err().as_deref(),
+            Some("original admission dedicated grant mismatch")
+        );
         let mut changed = request.clone();
         std::mem::swap(
             &mut changed.read.requester_peer_id,
             &mut changed.read.serving_peer_id,
         );
-        assert!(changed.verify_bound_subject(&context).is_err());
+        assert_eq!(
+            changed.verify_bound_subject(&context).err().as_deref(),
+            Some("original admission dedicated grant mismatch")
+        );
         let mut changed = request.clone();
         changed.authorization.subject_public_key =
             hex::encode(SigningKey::from_bytes(&[33; 32]).verifying_key().to_bytes());
-        assert!(changed.verify_bound_subject(&context).is_err());
+        assert_eq!(
+            changed.verify_bound_subject(&context).err().as_deref(),
+            Some("original admission subject differs from dedicated grant")
+        );
         let mut changed = request.clone();
         changed.domain = "oasis7.bft.private-candidate.exchange.v2".into();
-        assert!(changed.verify_bound_subject(&context).is_err());
+        assert_eq!(
+            changed.verify_bound_subject(&context).err().as_deref(),
+            Some("original admission request domain invalid")
+        );
     }
 
     #[test]
@@ -494,25 +512,46 @@ pub(super) mod tests {
         let (request, context, _) = fixture(AdmissionBatchOperationV2::Manifest);
         let mut foreign = context.clone();
         foreign.trusted_issuer_public_key = "ff".repeat(32);
-        assert!(request.verify_bound_subject(&foreign).is_err());
+        assert_eq!(
+            request.verify_bound_subject(&foreign).err().as_deref(),
+            Some("original admission issuer signature rejected")
+        );
         let mut foreign = context.clone();
         foreign.scope.world_id = "other".into();
-        assert!(request.verify_bound_subject(&foreign).is_err());
+        assert_eq!(
+            request.verify_bound_subject(&foreign).err().as_deref(),
+            Some("original admission scope/view/time/Noise binding invalid")
+        );
         let mut foreign = context.clone();
         foreign.grant_epoch += 1;
-        assert!(request.verify_bound_subject(&foreign).is_err());
+        assert_eq!(
+            request.verify_bound_subject(&foreign).err().as_deref(),
+            Some("original admission scope/view/time/Noise binding invalid")
+        );
         let mut foreign = context.clone();
         foreign.view_generation += 1;
-        assert!(request.verify_bound_subject(&foreign).is_err());
+        assert_eq!(
+            request.verify_bound_subject(&foreign).err().as_deref(),
+            Some("original admission scope/view/time/Noise binding invalid")
+        );
         let mut foreign = context.clone();
         foreign.authenticated_serving_peer_id = libp2p::PeerId::random().to_string();
-        assert!(request.verify_bound_subject(&foreign).is_err());
+        assert_eq!(
+            request.verify_bound_subject(&foreign).err().as_deref(),
+            Some("original admission scope/view/time/Noise binding invalid")
+        );
         let mut foreign = context.clone();
         foreign.protected_latest_unix_ms = 12_000;
-        assert!(request.verify_bound_subject(&foreign).is_err());
+        assert_eq!(
+            request.verify_bound_subject(&foreign).err().as_deref(),
+            Some("original admission scope/view/time/Noise binding invalid")
+        );
         let mut foreign = context.clone();
         foreign.protected_earliest_unix_ms = 999;
-        assert!(request.verify_bound_subject(&foreign).is_err());
+        assert_eq!(
+            request.verify_bound_subject(&foreign).err().as_deref(),
+            Some("original admission scope/view/time/Noise binding invalid")
+        );
     }
 
     #[test]
@@ -522,28 +561,46 @@ pub(super) mod tests {
         let mut noncanonical = vec![0xb8, 3];
         if bytes.first() == Some(&0xa3) {
             noncanonical.extend_from_slice(&bytes[1..]);
-            assert!(AdmissionBatchRequestV2::decode(&noncanonical).is_err());
+            assert_eq!(
+                AdmissionBatchRequestV2::decode(&noncanonical),
+                Err("noncanonical private typed frame".into())
+            );
         }
         let mut invalid = request.clone();
         invalid.read.operation = AdmissionBatchOperationV2::Batch {
             offset_bytes: 1,
             part_count: 2,
         };
-        assert!(invalid.validate().is_err());
+        assert_eq!(
+            invalid.validate(),
+            Err("original admission batch offset/count invalid".into())
+        );
         invalid.read.operation = AdmissionBatchOperationV2::Batch {
             offset_bytes: 0,
             part_count: 4,
         };
-        assert!(invalid.validate().is_err());
+        assert_eq!(
+            invalid.validate(),
+            Err("original admission batch offset/count invalid".into())
+        );
         invalid.read.operation = AdmissionBatchOperationV2::Batch {
             offset_bytes: 5 * u64::from(CHUNK),
             part_count: 1,
         };
-        assert!(invalid.validate().is_err());
+        assert_eq!(
+            invalid.validate(),
+            Err("original admission batch offset/count invalid".into())
+        );
         let mut old = request.clone();
         old.domain = "oasis7.bft.admission-input.exchange.v1".into();
-        assert!(old.validate().is_err());
-        assert!(AdmissionBatchRequestV2::decode(&vec![0xff; MAX_FRAME + 1]).is_err());
+        assert_eq!(
+            old.validate(),
+            Err("original admission request domain invalid".into())
+        );
+        assert_eq!(
+            AdmissionBatchRequestV2::decode(&vec![0xff; MAX_FRAME + 1]),
+            Err("private frame exceeds 64KiB".into())
+        );
         assert!(request.verify_bound_subject(&context).is_ok());
     }
 }
