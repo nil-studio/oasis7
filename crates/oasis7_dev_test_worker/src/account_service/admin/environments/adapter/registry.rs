@@ -368,10 +368,7 @@ pub(super) async fn dispatch(
             if current.previous != store.previous {
                 return Err("request_denied");
             }
-            if matches!(c.action,model::Action::Create{expires_at_unix,..} if expires_at_unix<=now())
-            {
-                return Err("request_denied");
-            }
+            store.state.check_apply_lease(c, now()).map_err(reject)?;
             store.commit(raw, env, &gateway.fence)?;
         } else if lookup(&current.state, &actor, c)? != &record {
             return Err(UNAVAILABLE);

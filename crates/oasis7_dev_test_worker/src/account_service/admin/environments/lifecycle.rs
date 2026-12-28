@@ -369,6 +369,21 @@ impl Registry {
         }
     }
 
+    /// Called on the provisional journal after signing, just before the CAS.
+    /// A restore inherits the original creation lease. Stop and readback
+    /// remain possible when that lease has already ended.
+    pub(in crate::account_service) fn check_apply_lease(
+        &self,
+        command: &Command,
+        now: u64,
+    ) -> Result<()> {
+        if !matches!(command.action, Action::Stop {}) && self.limits(&command.environment)?.1 <= now
+        {
+            return Err(Error::Expired);
+        }
+        Ok(())
+    }
+
     pub(in crate::account_service) fn lookup(
         &self,
         actor: &Principal,
