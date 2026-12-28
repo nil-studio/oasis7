@@ -678,7 +678,7 @@ describe("viewer feedback module", () => {
       recoveryAction: expect.objectContaining({ actionId: "no_safe_path", executeKind: "none" }),
       recoveryActionId: "no_safe_path",
       recoveryActionLabel: "暂无安全恢复路径",
-      recoveryActionDisabledReason: "当前 committed 快照没有可执行的排程、修复、补给或刷新动作；等待下一次复查。",
+      recoveryActionDisabledReason: "当前已确认快照没有可执行的排程、修复、补给或刷新动作；等待下一次复查。",
       nextRecheckBoundary: "世界时刻 12",
       nextRecheck: 12,
     }));

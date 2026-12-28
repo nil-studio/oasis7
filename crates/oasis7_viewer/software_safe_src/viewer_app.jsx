@@ -384,7 +384,7 @@ function WorldSummaryPanel(props = {}) {
       <Show when={!starterOcGateOpen() && starterOcAction(gameplaySummary())}>
         <CalloutCard
           title={tr(locale(), "领取第一笔 OC", "Claim Your First OC")}
-          badge="ready"
+          badge={tr(locale(), "就绪", "ready")}
           badgeClass="badge badge--good"
         >
           <StarterOcOnboardingPanel gameplay={gameplaySummary()} locale={locale()} />
@@ -474,7 +474,25 @@ function WorldSummaryPanel(props = {}) {
                 {(feedback) => (
                   <EventCard
                     title={tr(locale(), "最近玩法反馈", "Recent Gameplay Feedback")}
-                    badge={feedback().stage || "-"}
+                    badge={tr(
+                      locale(),
+                      ({
+                        accepted: "已接受",
+                        submitted: "已提交",
+                        queued: "已入队",
+                        ack: "已受理",
+                        completed: "已完成",
+                        committed: "已生效",
+                        blocked: "受阻",
+                        rejected: "已拒绝",
+                        pending: "待确认",
+                        received: "已接收",
+                        sent: "已发送",
+                        error: "异常",
+                        unknown: "待确认",
+                      })[String(feedback().stage || "").trim().toLowerCase()] || feedback().stage || "-",
+                      feedback().stage || "-",
+                    )}
                     badgeClass={feedback().stage === "blocked" ? "badge badge--warn" : "badge badge--good"}
                     meta={feedback().action ? tr(locale(), `来自动作 ${feedback().action}`, `From action ${feedback().action}`) : tr(locale(), "最近一条玩法回执", "Most recent gameplay feedback")}
                   >
@@ -487,10 +505,10 @@ function WorldSummaryPanel(props = {}) {
                 )}
               </Show>
               <Show when={!starterOcGateOpen() && gameplayActionFeedback()}>
-                {(feedback) => <FeedbackCard feedback={feedback()} feedbackStage={feedback().stage} display={gameplayActionFeedbackDisplay()} liveRegion />}
+                {(feedback) => <FeedbackCard locale={locale()} feedback={feedback()} feedbackStage={feedback().stage} display={gameplayActionFeedbackDisplay()} liveRegion />}
               </Show>
               <Show when={!shouldShowStarterOcRequiredGate(gameplay()) && !starterOcAction(gameplay()) && gameplay().recommendedAction?.actionId === "claim_starter_oc"}>
-                <CalloutCard title={tr(locale(), "领取第一笔 OC", "Claim Your First OC")} badge="next" badgeClass="badge badge--accent">
+                <CalloutCard title={tr(locale(), "领取第一笔 OC", "Claim Your First OC")} badge={tr(locale(), "下一步", "next")} badgeClass="badge badge--accent">
                   <StarterOcOnboardingPanel gameplay={gameplay()} locale={locale()} />
                 </CalloutCard>
               </Show>
@@ -610,7 +628,7 @@ function WorldSummaryPanel(props = {}) {
                     title={tr(locale(), "目标执行状态", "Goal Execution")}
                     badge={gameplay().executionStateLabel || gameplay().executionState || "-"}
                     badgeClass={goalExecutionBadgeClass(gameplay().executionState)}
-                    meta={tr(locale(), "统一状态机：Accepted -> Executing -> Blocked / Completed / Rejected", "Unified state machine: Accepted -> Executing -> Blocked / Completed / Rejected")}
+                    meta={tr(locale(), "统一状态机：已接受 -> 执行中 -> 受阻 / 已完成 / 已拒绝", "Unified state machine: Accepted -> Executing -> Blocked / Completed / Rejected")}
                   >
                     <div class="badge-row">
                       <For each={gameplay().executionStateMachine || []}>
@@ -686,7 +704,7 @@ function WorldSummaryPanel(props = {}) {
                   <div class="feedback-detail">
                     {tr(
                       locale(),
-                      "资产 / 治理相关能力请走单独 lane；这张主入口页面只保留正式玩法所需的最小动作面。",
+                      "资产 / 治理相关能力请走独立通道；这张主入口页面只保留正式玩法所需的最小动作面。",
                       "Asset and governance actions stay on their dedicated lane; this primary entry only keeps the minimum surface needed for formal gameplay.",
                     )}
                   </div>
@@ -704,11 +722,34 @@ function WorldSummaryPanel(props = {}) {
         >
           <div class="badge-row">
             <Badge class={state.auth.available ? "badge badge--good" : "badge badge--warn"}>
-              {`auth=${state.auth.available ? state.auth.registrationStatus || "ready" : "missing"}`}
+              {(() => {
+                const rawAuth = state.auth.available ? state.auth.registrationStatus || "ready" : "missing";
+                const authZh = ({
+                  ready: "就绪",
+                  missing: "缺失",
+                  registered: "已注册",
+                  bound: "已绑定",
+                  unverified: "未核验",
+                  pending: "待确认",
+                })[rawAuth] || rawAuth;
+                return tr(locale(), `认证：${authZh}`, `auth=${rawAuth}`);
+              })()}
             </Badge>
-            <Badge class="badge badge--accent">{`tier=${authSurface().currentTier}`}</Badge>
-            <Badge>{`player=${state.auth.playerId || "-"}`}</Badge>
-            <Badge>{`boundAgent=${state.auth.boundAgentId || "-"}`}</Badge>
+            <Badge class="badge badge--accent">
+              {(() => {
+                const rawTier = authSurface().currentTier;
+                const tierZh = ({
+                  guest: "访客",
+                  observer: "观察者",
+                  player_session: "玩家会话",
+                  hosted_account: "托管账号",
+                  operator: "操作员",
+                })[rawTier] || rawTier;
+                return tr(locale(), `层级：${tierZh}`, `tier=${rawTier}`);
+              })()}
+            </Badge>
+            <Badge>{tr(locale(), `玩家：${state.auth.playerId || "未分配"}`, `player=${state.auth.playerId || "-"}`)}</Badge>
+            <Badge>{tr(locale(), `绑定行动体：${state.auth.boundAgentId || "未绑定"}`, `boundAgent=${state.auth.boundAgentId || "-"}`)}</Badge>
           </div>
           <EmptyState>
             {hostedRecoveryHint()?.detail || state.auth.rebindNotice || authSurface().currentTierReason}
@@ -772,7 +813,7 @@ function WorldSummaryPanel(props = {}) {
           />
           <details class="diagnostic diagnostics-telemetry-disclosure" data-testid="diagnostics-director-disclosure">
             <summary>
-              <span>{tr(locale(), "操作员只读密度视图 · Director", "Operator Visibility · Director")}</span>
+              <span>{tr(locale(), "操作员只读密度视图 · 导演台", "Operator Visibility · Director")}</span>
               <Badge class="badge badge--diagnostic">{tr(locale(), "服务器核验", "server-gated")}</Badge>
             </summary>
             <div class="flow-top">

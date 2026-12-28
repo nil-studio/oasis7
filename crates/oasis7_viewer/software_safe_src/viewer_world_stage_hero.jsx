@@ -93,37 +93,80 @@ export function WorldStageHero(props) {
     core.state.auth.publicKey
       ? `${String(core.state.auth.publicKey).slice(0, 12)}...`
       : "-";
+  const localizeIdentitySource = (rawSource) => {
+    const src = String(rawSource || "").trim();
+    const labels = {
+      "-": "无",
+      none: "无",
+      unavailable: "未启用",
+      hosted_browser_storage: "托管浏览器存储",
+      hosted_player_session_issue: "托管会话签发",
+      hosted_account_cookie: "托管账号会话",
+      local_test_api_ephemeral: "本地临时测试会话",
+      [LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE]: "本地引导身份",
+      visual_fixture_projection: "视觉夹具投影",
+    };
+    return labels[src] || src || "无";
+  };
+  const localizeSessionStatus = (rawStatus) => {
+    const status = String(rawStatus || "").trim();
+    const labels = {
+      "-": "-",
+      ready: "就绪",
+      bound: "已绑定",
+      registered: "已注册",
+      guest: "访客",
+      pending: "待确认",
+      unverified: "未核验",
+      missing: "缺失",
+    };
+    return labels[status] || status || "-";
+  };
   const identityDetail = () => {
     if (!core.state.auth.available) {
       return tr(
         locale(),
-        "当前还没有玩家 session；本地测试动作会按需生成临时玩家 key，托管公开模式才需要邮箱登录。",
+        "当前尚未建立玩家会话；本地测试动作会按需生成临时玩家密钥，托管公开模式才需要邮箱登录。",
         "No player session is active yet. Local test actions generate an ephemeral player key on demand; only hosted public join requires email sign-in.",
       );
     }
-    return [
-      `player=${core.state.auth.playerId || "-"}`,
-      `pubkey=${publicKeyShort()}`,
-      `session=${core.state.auth.registrationStatus || core.state.auth.runtimeStatus || "-"}`,
-      `agent=${core.state.auth.boundAgentId || "-"}`,
-    ].join(" · ");
+    const rawSession = core.state.auth.registrationStatus || core.state.auth.runtimeStatus || "-";
+    return tr(
+      locale(),
+      [
+        `玩家：${core.state.auth.playerId || "-"}`,
+        `公钥：${publicKeyShort()}`,
+        `会话：${localizeSessionStatus(rawSession)}`,
+        `行动体：${core.state.auth.boundAgentId || "-"}`,
+      ].join(" · "),
+      [
+        `player=${core.state.auth.playerId || "-"}`,
+        `pubkey=${publicKeyShort()}`,
+        `session=${rawSession}`,
+        `agent=${core.state.auth.boundAgentId || "-"}`,
+      ].join(" · "),
+    );
   };
   const identityMeta = () => {
     const source = authSurface().source || core.state.auth.source || "-";
     if (!core.state.auth.available) {
-      return `source=${source}`;
+      return tr(locale(), `来源：${localizeIdentitySource(source)}`, `source=${source}`);
     }
     const loginNote = String(source) === "hosted_browser_storage"
       || String(source) === "hosted_player_session_issue"
       || String(source) === "hosted_account_cookie"
       ? tr(locale(), "已通过托管账号会话", "hosted account session")
-      : tr(locale(), "不是邮箱登录账号", "not an email login account");
-    return `source=${source} · ${loginNote}`;
+      : tr(locale(), "非邮箱登录账号", "not an email login account");
+    return tr(
+      locale(),
+      `来源：${localizeIdentitySource(source)} · ${loginNote}`,
+      `source=${source} · ${loginNote}`,
+    );
   };
   const selectionHint = () =>
     core.state.selectedKind && core.state.selectedId
       ? tr(locale(), "指挥面板会围绕这个对象展开。", "The command surface now follows this target.")
-      : tr(locale(), "先从 Targets 锁定一个行动体或地点，再进入指挥面板。", "Lock onto an agent or location in Targets before entering the command surface.");
+      : tr(locale(), "先在「目标」中锁定一个行动体或地点，再进入指挥面板。", "Lock onto an agent or location in Targets before entering the command surface.");
   const stageLabel = () => gameplayStageLabel(gameplaySummary()?.stageStatus, locale());
   const progressPercent = () => clampProgressPercent(gameplaySummary()?.progressPercent);
   const nextStepCopy = () =>
@@ -238,7 +281,22 @@ export function WorldStageHero(props) {
           <div class="stage-hero__secondary-action" data-hero-secondary-action="true">
             <CalloutCard
               title={tr(locale(), "推荐动作", "Recommended Action")}
-              badge={action().executeKind || "ready"}
+              badge={tr(
+                locale(),
+                ({
+                  claim_first_agent: "首次认领",
+                  claim_starter_oc: "新手资金",
+                  claim_agent: "认领",
+                  request_snapshot: "快照刷新",
+                  step: "单步推进",
+                  play: "实时推进",
+                  pause: "暂停推进",
+                  agent_chat: "对话指令",
+                  reprioritize: "目标重排",
+                  gameplay_action: "玩法动作",
+                })[action().executeKind] || "就绪",
+                action().executeKind || "ready",
+              )}
               badgeClass="badge badge--good"
             >
               <div class="feedback-summary">

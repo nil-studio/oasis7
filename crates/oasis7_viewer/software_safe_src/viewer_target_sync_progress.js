@@ -10,7 +10,7 @@ export function targetSyncProgressLines(progress, locale, tr) {
       : tr(locale, "正在连接", "connecting");
   const handshakeText = progress.serverReady
     ? tr(locale, "已完成", "server ready")
-    : tr(locale, "等待服务器 hello", "waiting for server hello");
+    : tr(locale, "等待服务器握手响应", "waiting for server hello");
   const snapshotText = progress.snapshotReceived
     ? tr(
       locale,
@@ -28,12 +28,22 @@ export function targetSyncProgressLines(progress, locale, tr) {
           : "first world snapshot requested",
       )
       : tr(locale, "等待首个世界快照", "waiting for first world snapshot");
+  const rawSessionStatus = progress.authRuntimeStatus || progress.authRegistrationStatus || "pending";
+  const zhSessionStatus = ({
+    pending: "待确认",
+    ready: "就绪",
+    guest: "访客",
+    bound: "已绑定",
+    registered: "已注册",
+    unverified: "未核验",
+    missing: "缺失",
+  })[rawSessionStatus] || rawSessionStatus;
   const sessionText = progress.authSyncInFlight
     ? tr(locale, "正在同步玩家会话", "syncing player session")
     : tr(
       locale,
-      `状态 ${progress.authRuntimeStatus || progress.authRegistrationStatus || "pending"}`,
-      `status ${progress.authRuntimeStatus || progress.authRegistrationStatus || "pending"}`,
+      `状态：${zhSessionStatus}`,
+      `status ${rawSessionStatus}`,
     );
   const visibilityText = tr(
     locale,

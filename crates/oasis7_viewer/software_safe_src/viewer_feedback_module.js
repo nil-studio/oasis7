@@ -218,10 +218,10 @@ export function createViewerFeedbackModule({
       if (promptResultDescription) {
         return promptResultDescription;
       }
-      description.label = isLocaleZh(locale) ? "Prompt 进行中" : "Prompt in progress";
-      description.summary = feedback.effect || (isLocaleZh(locale) ? "Prompt 请求正在处理。" : "Prompt request is in flight.");
+      description.label = isLocaleZh(locale) ? "提示词请求进行中" : "Prompt in progress";
+      description.summary = feedback.effect || (isLocaleZh(locale) ? "提示词请求正在处理。" : "Prompt request is in flight.");
       description.detail = isLocaleZh(locale)
-        ? "请等待 ack/error 返回后再发起下一次 prompt 操作。"
+        ? "请等待受理或错误回执返回后再发起下一次提示词操作。"
         : "Wait for ack/error before issuing another prompt action.";
       return description;
     }
@@ -231,17 +231,17 @@ export function createViewerFeedbackModule({
         const acceptedAtTick = Number(feedback?.response?.accepted_at_tick || 0);
         description.label = isLocaleZh(locale) ? "聊天已受理" : "Chat accepted";
         description.summary = isLocaleZh(locale)
-          ? `消息已在 tick ${acceptedAtTick} 进入 runtime 队列。`
+          ? `消息已在世界时刻 ${acceptedAtTick} 进入运行时队列。`
           : `Message entered the runtime queue at tick ${acceptedAtTick}.`;
         description.detail = isLocaleZh(locale)
-          ? "请查看 Message Flow，确认玩家出站消息和后续 Agent 回应。"
+          ? "请查看「消息流」，确认玩家出站消息和后续 Agent 回应。"
           : "Watch Message Flow for the outbound player message and any inbound agent reply.";
         return description;
       }
       description.label = isLocaleZh(locale) ? "聊天进行中" : "Chat in progress";
       description.summary = feedback.effect || (isLocaleZh(locale) ? "聊天请求正在处理。" : "Chat request is in flight.");
       description.detail = isLocaleZh(locale)
-        ? "请等待 ack/error 返回后再发送下一条消息。"
+        ? "请等待受理或错误回执返回后再发送下一条消息。"
         : "Wait for ack/error before sending another message.";
       return description;
     }
@@ -280,22 +280,22 @@ export function createViewerFeedbackModule({
         const submittedToChain = /\bsubmitted\b.*\bchain runtime\b/i.test(message);
         description.label = isLocaleZh(locale) ? "玩法动作已受理" : "Gameplay action accepted";
         description.summary = isLocaleZh(locale)
-          ? `动作已在 tick ${acceptedAtTick} 进入 runtime 队列。`
+          ? `动作已在世界时刻 ${acceptedAtTick} 进入运行时队列。`
           : `The action entered the runtime queue at tick ${acceptedAtTick}.`;
         description.detail = submittedToChain
           ? (isLocaleZh(locale)
-            ? `${message}。正在等待 committed world sync；同步完成后 Agent 会出现在世界里。`
+            ? `${message}。正在等待已确认世界同步；同步完成后 Agent 会出现在世界里。`
             : `${message}. Waiting for committed world sync; the Agent will appear after the synced snapshot lands.`)
           : message
             || (isLocaleZh(locale)
-              ? "请继续观察 gameplay feedback 或刷新后的快照。"
+              ? "请继续观察玩法反馈或刷新后的快照。"
               : "Watch gameplay feedback or the refreshed snapshot for the next world-state change.");
         return description;
       }
       description.label = isLocaleZh(locale) ? "玩法动作进行中" : "Gameplay action in progress";
       description.summary = feedback.effect || (isLocaleZh(locale) ? "玩法动作请求正在处理。" : "Gameplay action request is in flight.");
       description.detail = isLocaleZh(locale)
-        ? "请等待 ack/error 或新的 gameplay 快照反馈。"
+        ? "请等待受理回执或新的玩法快照更新。"
         : "Wait for ack/error or a new gameplay snapshot update.";
       return description;
     }
@@ -494,13 +494,13 @@ export function createViewerFeedbackModule({
         case "accepted":
           return localeText(
             locale,
-            "最新一条目标相关指令已经入队，正在等待 committed world delta 或后续回执。",
+            "最新一条目标相关指令已经入队，正在等待已确认世界变化或后续回执。",
             "The latest goal-affecting command is queued and waiting for committed world delta or follow-up feedback.",
           );
         case "blocked":
           return localeText(
             locale,
-            "当前目标没有继续推进，主要原因已经被归入可修复的 blocker taxonomy。",
+            "当前目标没有继续推进，主要原因已经被归入可修复的阻塞分类。",
             "The current goal is not moving forward; the primary reason is now grouped into a repairable blocker taxonomy.",
           );
         case "completed":
@@ -560,7 +560,7 @@ export function createViewerFeedbackModule({
     const narrativeNextStep = pendingEmptyWorldClaimSync
       ? localeText(
         locale,
-        "认领动作已提交到本地世界，正在等待 committed world sync；同步完成后 Agent 会出现在世界里。",
+        "认领动作已提交到本地世界，正在等待已确认世界同步；同步完成后 Agent 会出现在世界里。",
         "The claim has been submitted to the local world and is waiting for committed world sync; the Agent will appear after the synced snapshot lands.",
       )
       : emptyEntityBlocker
@@ -641,7 +641,7 @@ export function createViewerFeedbackModule({
         }
         return localeText(
           locale,
-          "刷新快照，先确认 blocker 是否仍存在，再决定是否提交新的玩法动作。",
+          "刷新快照，先确认阻塞项是否仍存在，再决定是否提交新的玩法动作。",
           "Refresh the snapshot to confirm whether the blocker is still present before submitting another gameplay action.",
         );
       }
@@ -649,13 +649,13 @@ export function createViewerFeedbackModule({
         if (firstAgentClaimSyncPending) {
           return localeText(
             locale,
-            "观察器时钟控制：推进一个 committed step；认领结果待确认前不代表已获得玩家入场或 Agent 控制权。",
+            "观察器时钟控制：推进一个已确认世界节拍；认领结果待确认前不代表已获得玩家入场或 Agent 控制权。",
             "Observer clock control: advance one committed step; does not grant player entry or Agent authority while claim outcome is unconfirmed.",
           );
         }
         return localeText(
           locale,
-          "推进一个 committed step，再检查提交结果及 blocker 是否变化。",
+          "推进一个已确认世界节拍，再检查提交结果及阻塞项是否变化。",
           "Advance one committed step, then inspect the committed result and whether the blocker changed.",
         );
       }
@@ -715,14 +715,14 @@ export function createViewerFeedbackModule({
       if (firstAgentClaimSyncPending && ["received", "pending", "unknown"].includes(pendingClaim?.stage)) {
         return localeText(
           locale,
-          "认领请求结果待确认，请刷新快照或继续等待链上 committed 快照同步；请勿重复提交认领。",
+          "认领请求结果待确认，请刷新快照或继续等待链上已确认快照同步；请勿重复提交认领。",
           "Claim request outcome is unconfirmed; refresh the snapshot or keep waiting for the committed chain snapshot to sync. Do not resubmit.",
         );
       }
       if (pendingEmptyWorldClaimSync) {
         return localeText(
           locale,
-          "系统已经收到认领请求，正在等待链上 committed 快照把新 Agent 同步到 viewer。",
+          "系统已经收到认领请求，正在等待链上已确认快照把新 Agent 同步到观察器。",
           "The system has accepted the claim and is waiting for the committed chain snapshot to sync the new Agent into the viewer.",
         );
       }
@@ -1147,7 +1147,7 @@ export function createViewerFeedbackModule({
       recentFeedback,
       agentClaim: clone(gameplay.agent_claim),
       assetGovernanceHandoff: isLocaleZh(locale)
-        ? "资产 / 治理动作仍在单独 lane 处理；viewer 这里不会直接暴露主代币转账表单。"
+        ? "资产 / 治理动作仍在独立通道处理；观察器这里不会直接暴露主代币转账表单。"
         : "Asset/governance actions remain a separate lane. viewer exposes no main token transfer form here.",
     }, locale);
   }

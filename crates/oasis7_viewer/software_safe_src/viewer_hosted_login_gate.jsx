@@ -180,8 +180,8 @@ export function EmptyEntityRecoveryCard(props) {
       <div class="feedback-detail">{gameplay()?.nextStepHint || blockerPresentation().nextAction}</div>
       <Show when={gameplay()?.entityCounts}>
         <div class="badge-row">
-          <Badge>{`agents=${gameplay().entityCounts.agents}`}</Badge>
-          <Badge>{`locations=${gameplay().entityCounts.locations}`}</Badge>
+          <Badge>{tr(locale(), `行动体 ${gameplay().entityCounts.agents}`, `agents=${gameplay().entityCounts.agents}`)}</Badge>
+          <Badge>{tr(locale(), `地点 ${gameplay().entityCounts.locations}`, `locations=${gameplay().entityCounts.locations}`)}</Badge>
         </div>
       </Show>
       <div class="feedback-detail">
@@ -239,7 +239,7 @@ export function ViewerEntryMenu(props) {
           </button>
         </div>
         <div class="badge-row">
-          <Badge>{`locale=${localeCode(locale())}`}</Badge>
+          <Badge>{tr(locale(), "当前语言：简体中文", `locale=${localeCode(locale())}`)}</Badge>
         </div>
         <div class="feedback-detail">{viewerEntryUrls().softwareSafeUrl}</div>
         <Show when={isHostedPublicJoinDeploymentMode(core.state.hostedAccess?.deployment_mode) && core.state.auth.available}>

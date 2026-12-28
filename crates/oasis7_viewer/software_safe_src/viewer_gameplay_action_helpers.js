@@ -172,7 +172,7 @@ export function gameplayActionDisabledReason(action, gameplay, locale) {
   if (isPendingFirstAgentClaimSync(action, gameplay)) {
     return tr(
       locale,
-      "认领已提交，正在等待链上 committed 快照同步。",
+      "认领已提交，正在等待链上已确认快照同步。",
       "Claim submitted; waiting for the committed chain snapshot to sync.",
     );
   }
@@ -279,11 +279,11 @@ export function gameplayActionTestId(action, role = "available") {
 export function gameplayActionDetail(action, gameplay, locale) {
   if (action?.actionId === "claim_first_agent") {
     return action?.disabledReason
-      || tr(locale, "新用户空世界入口：提交后会创建并绑定第一个 starter Agent。", "New-user empty-world entry: submitting creates the first starter Agent.");
+      || tr(locale, "新用户空世界入口：提交后会创建并绑定第一个初始 Agent。", "New-user empty-world entry: submitting creates the first starter Agent.");
   }
   if (action?.actionId === "claim_starter_oc") {
     return action?.disabledReason
-      || tr(locale, "领取一次性初始 OC，解锁第一次 LLM/Agent chat。", "Claim one-time starter OC to unlock the first LLM/Agent chat.");
+      || tr(locale, "领取一次性初始 OC，解锁第一次 Agent 对话。", "Claim one-time starter OC to unlock the first LLM/Agent chat.");
   }
   return action?.playerDetail
     || action?.disabledReason

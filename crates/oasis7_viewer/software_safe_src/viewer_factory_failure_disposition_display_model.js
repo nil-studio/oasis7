@@ -84,7 +84,7 @@ function recoveryActionForDisposition(value, availableActions, locale, localeTex
     targetAgentId: null,
     disabledReason: localeText(
       locale,
-      "当前 committed 快照没有可执行的排程、修复、补给或刷新动作；等待下一次复查。",
+      "当前已确认快照没有可执行的排程、修复、补给或刷新动作；等待下一次复查。",
       "The committed snapshot has no enabled schedule, repair, replenishment, reprioritize, or snapshot action; wait for the next recheck.",
     ),
     executeKind: "none",
@@ -186,7 +186,7 @@ export function normalizeFactoryProductionFailureDisposition(
     recoveryActionDisabledReason: recoveryAction.disabledReason,
     nextRecheck,
     nextRecheckBoundary: nextRecheck == null
-      ? localeText(locale, "下一次 committed 快照", "next committed snapshot")
+      ? localeText(locale, "下一次已确认快照", "next committed snapshot")
       : localeText(locale, `世界时刻 ${nextRecheck}`, `world tick ${nextRecheck}`),
   };
 }

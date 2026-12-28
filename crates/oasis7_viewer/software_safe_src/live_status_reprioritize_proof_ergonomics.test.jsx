@@ -50,12 +50,12 @@ describe("Round 9 LiveControlStatus, ReprioritizeActionForm, ControlProofPanel &
       liveControlPendingRequestId: null,
     });
     render(() => <LiveControlStatus locale={locale} tr={tr} state={state()} />);
-    const hud = screen.getByRole("status", { name: "Viewer 决策调度" });
+    const hud = screen.getByRole("status", { name: "观察器决策调度" });
     expect(hud).toHaveAttribute("data-viewer-overlay", "control-state");
     expect(hud).toHaveAttribute("data-live-control-tone", "unconfirmed");
     expect(hud.getAttribute("style")).toBeNull();
     expect(hud.querySelector("details.live-control-hud__details")).not.toBeNull();
-    expect(hud.textContent).toContain("Viewer 调度状态未确认");
+    expect(hud.textContent).toContain("观察器调度状态未确认");
     expect(hud.textContent).toContain("世界作业与已在途的请求仍可能继续。");
 
     setState({
@@ -64,8 +64,8 @@ describe("Round 9 LiveControlStatus, ReprioritizeActionForm, ControlProofPanel &
       liveControlPendingRequestId: 7,
     });
     expect(hud).toHaveAttribute("data-live-control-tone", "paused");
-    expect(hud.textContent).toContain("Viewer 新决策已暂停");
-    expect(hud.textContent).toContain("等待 Viewer 确认");
+    expect(hud.textContent).toContain("观察器新决策已暂停");
+    expect(hud.textContent).toContain("等待观察器确认");
 
     setState({
       controlProfile: "live",
@@ -73,7 +73,7 @@ describe("Round 9 LiveControlStatus, ReprioritizeActionForm, ControlProofPanel &
       liveControlPendingRequestId: null,
     });
     expect(hud).toHaveAttribute("data-live-control-tone", "enabled");
-    expect(hud.textContent).toContain("Viewer 新决策已启用");
+    expect(hud.textContent).toContain("观察器新决策已启用");
   });
 
   it("exposes active short-term goal preview, load-to-edit action, and tactical goal preset chips in ReprioritizeActionForm", () => {

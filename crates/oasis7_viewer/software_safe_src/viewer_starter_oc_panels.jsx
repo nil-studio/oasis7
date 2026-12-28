@@ -83,7 +83,7 @@ export function StarterOcOnboardingPanel(props) {
               {waitingForFirstAgent()
                 ? tr(
                   locale(),
-                  "当前还在等第一个 Agent 写入 committed 快照；OC 按钮会在 Agent 同步后自动出现。",
+                  "当前还在等待第一个 Agent 写入已确认快照；OC 按钮会在 Agent 同步后自动出现。",
                   "The first Agent is still waiting for the committed snapshot; the OC button appears automatically after the Agent syncs.",
                 )
                 : tr(
@@ -113,7 +113,7 @@ export function StarterOcOnboardingPanel(props) {
           {waitingForFirstAgent()
             ? tr(
               locale(),
-              "当前还在等第一个 Agent 写入 committed 快照；OC 按钮会在 Agent 同步后自动出现。",
+              "当前还在等待第一个 Agent 写入已确认快照；OC 按钮会在 Agent 同步后自动出现。",
               "The first Agent is still waiting for the committed snapshot; the OC button appears automatically after the Agent syncs.",
             )
             : tr(
@@ -305,7 +305,11 @@ export function StarterOcRequiredGate(props) {
                 </h1>
               </div>
               <Badge class={creditConfirmed() ? "badge badge--good" : pendingCredit() ? "badge badge--accent" : "badge badge--good"}>
-                {creditConfirmed() ? "credited" : pendingCredit() ? "syncing" : "ready"}
+                {creditConfirmed()
+                  ? tr(locale(), "已入账", "credited")
+                  : pendingCredit()
+                  ? tr(locale(), "确认中", "syncing")
+                  : tr(locale(), "就绪", "ready")}
               </Badge>
             </div>
             <Show
@@ -345,6 +349,7 @@ export function StarterOcRequiredGate(props) {
                   <Show when={submittedFeedback()}>
                     {(feedback) => (
                       <FeedbackCard
+                        locale={locale()}
                         feedback={feedback()}
                         feedbackStage={feedback().stage}
                         display={core.describeSemanticFeedback(feedback(), locale())}
@@ -364,7 +369,7 @@ export function StarterOcRequiredGate(props) {
             </Show>
             <Show when={!firstChatUnlockPreview()}><div class="feedback-detail">
               {creditConfirmed()
-                ? tr(locale(), "OC 会作为第一次 LLM/Agent chat 的启动预算；用它向 Agent 发第一条指令，推动产线恢复。", "OC is the starter budget for the first LLM/Agent chat. Use it to send the first command and move production forward.")
+                ? tr(locale(), "OC 会作为第一次 Agent 对话的启动预算；用它向 Agent 发第一条指令，推动产线恢复。", "OC is the starter budget for the first LLM/Agent chat. Use it to send the first command and move production forward.")
                 : pendingCredit()
                 ? tr(locale(), "不用空等：系统会自动推进确认。若本地世界暂时没有回执，下面的按钮可以手动补一次确认。", "No need to idle: confirmation runs automatically. If the local world has not responded yet, the button below can retry one confirmation.")
                 : tr(locale(), "这是进入 Agent 聊天和早期玩法动作前必须完成的一步。领取后会进入入账确认。", "This step is required before Agent chat and early gameplay actions. Claiming it moves you to credit confirmation.")}
