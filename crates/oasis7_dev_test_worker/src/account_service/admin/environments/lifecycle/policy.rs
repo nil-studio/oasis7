@@ -1,0 +1,151 @@
+//! Trusted platform grants and physical inventory. Browser commands carry no
+//! destination, binding, issuer, service identity, secrets or allocation hints.
+use super::super::{Catalog, bounded, https_origin, parse_bounded_json, valid_binding, valid_id};
+use super::{Command, Error, Principal, Result, Slot};
+use crate::account_service::config::key;
+use serde::Deserialize;
+use std::collections::BTreeSet;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Source {
+    pub id: String,
+    pub service_id: String,
+    pub environments: Vec<String>,
+    operators: Vec<String>,
+    pub max_calls: u64,
+    pub expires_at_unix: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Inventory {
+    revision: u64,
+    sources: Vec<Source>,
+    slots: Vec<Slot>,
+}
+
+pub(in crate::account_service) struct Policy {
+    pub(super) issuer: String,
+    pub(super) revision: u64,
+    pub(super) fingerprint: String,
+    inventory: Inventory,
+    pub(super) reserved_names: BTreeSet<String>,
+}
+
+pub(super) fn new_id(id: &str) -> bool {
+    valid_id(id) && !matches!(id, "production" | "test" | "technical-preview-b1")
+}
+
+fn unique(values: &[String], limit: usize, valid: impl Fn(&str) -> bool) -> bool {
+    values.len() <= limit
+        && values.iter().all(|s| valid(s))
+        && values.iter().collect::<BTreeSet<_>>().len() == values.len()
+}
+
+impl Policy {
+    /// The gateway fence separately pins the matching catalog and Access trust.
+    /// Include occupied legacy resources in the inventory, with no source.
+    pub(in crate::account_service) fn load(catalog: &Catalog, raw: &[u8]) -> Result<Self> {
+        let inventory: Inventory =
+            parse_bounded_json(raw, 131072).map_err(|_| Error::Configuration)?;
+        let registry = &catalog.0;
+        let sites = &registry.environments;
+        if inventory.revision != registry.revision
+            || !bounded(&registry.issuer, 268)
+            || inventory.sources.len() > 64
+            || inventory.slots.len() > 64
+        {
+            return Err(Error::Configuration);
+        }
+        let mut ids = BTreeSet::new();
+        let mut sources = BTreeSet::new();
+        for source in &inventory.sources {
+            if !valid_id(&source.id)
+                || !sources.insert(&source.id)
+                || !bounded(&source.service_id, 128)
+                || source.service_id.trim() != source.service_id
+                || !(1..=10000).contains(&source.max_calls)
+                || source.expires_at_unix == 0
+                || !unique(&source.operators, 16, |s| bounded(s, 128) && s.trim() == s)
+                || !unique(&source.environments, 64, new_id)
+                || source
+                    .environments
+                    .iter()
+                    .any(|id| !ids.insert(id) || sites.iter().any(|s| &s.id == id))
+            {
+                return Err(Error::Configuration);
+            }
+        }
+        let mut bindings = BTreeSet::new();
+        let mut workers = BTreeSet::new();
+        let mut namespaces = BTreeSet::new();
+        let mut origins = BTreeSet::new();
+        let mut keys = BTreeSet::new();
+        for slot in &inventory.slots {
+            let legacy = sites.iter().find(|e| e.binding == slot.binding);
+            let eligible = match (&slot.source, legacy) {
+                (None, Some(site)) => site.service_key_sha256 == slot.service_key_sha256,
+                (Some(source), None) => sources.contains(source),
+                _ => false,
+            };
+            if !eligible
+                || !valid_binding(&slot.binding)
+                || !bindings.insert(&slot.binding)
+                || !valid_id(&slot.worker)
+                || !workers.insert(&slot.worker)
+                || !bounded(&slot.namespace, 128)
+                || slot.namespace.trim() != slot.namespace
+                || !namespaces.insert(slot.namespace.to_ascii_lowercase())
+                || !bounded(&slot.origin, 268)
+                || !https_origin(&slot.origin)
+                || slot.origin == registry.origin
+                || !origins.insert(&slot.origin)
+                || !key(&slot.service_key_sha256)
+                || !keys.insert(&slot.service_key_sha256)
+            {
+                return Err(Error::Configuration);
+            }
+        }
+        if sites.iter().any(|e| !bindings.contains(&e.binding)) {
+            return Err(Error::Configuration);
+        }
+        Ok(Self {
+            issuer: registry.issuer.clone(),
+            revision: inventory.revision,
+            fingerprint: blake3::hash(raw).to_hex().to_string(),
+            reserved_names: sites.iter().map(|e| e.name.to_lowercase()).collect(),
+            inventory,
+        })
+    }
+
+    pub(super) fn source(&self, command: &Command) -> Result<&Source> {
+        self.inventory
+            .sources
+            .iter()
+            .find(|s| s.id == command.source && s.environments.contains(&command.environment))
+            .ok_or(Error::Denied)
+    }
+
+    pub(super) fn authorize(
+        &self,
+        actor: &Principal,
+        command: &Command,
+        now: u64,
+    ) -> Result<&Source> {
+        let source = self.source(command)?;
+        if now == 0
+            || actor.expires_at_unix <= now
+            || actor.revision != self.revision
+            || actor.issuer != self.issuer
+            || !source.operators.contains(&actor.subject)
+        {
+            return Err(Error::Denied);
+        }
+        Ok(source)
+    }
+
+    pub(super) fn slots(&self) -> impl Iterator<Item = &Slot> {
+        self.inventory.slots.iter().filter(|s| s.source.is_some())
+    }
+}
