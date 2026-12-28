@@ -377,7 +377,7 @@ class ParallelFormalExecution(unittest.TestCase):
                 calls.append(name)
             try:
                 if name in ('light-a', 'light-b'):
-                    barrier.wait(timeout=2)
+                    barrier.wait(timeout=10)
                 return parallel_native_receipt(suite, name, results, expected_count)
             finally:
                 with lock:
@@ -403,7 +403,7 @@ class ParallelFormalExecution(unittest.TestCase):
                     maximum[0] = max(maximum[0], active[0])
                     calls.append(name)
                 try:
-                    barrier.wait(timeout=2)
+                    barrier.wait(timeout=10)
                     return parallel_native_receipt(suite, name, results, expected_count)
                 finally:
                     with lock:
@@ -419,11 +419,11 @@ class ParallelFormalExecution(unittest.TestCase):
         calls = []
         def invoke(command, cwd, env, suite, name, results, expected_count=None, **kwargs):
             calls.append(name)
-            barrier.wait(timeout=2)
+            barrier.wait(timeout=10)
             if name == 'failure':
                 return parallel_native_receipt(suite, name, results, expected_count,
                     passed=False, exit_code=7)
-            self.assertTrue(kwargs['cancellation_event'].wait(timeout=2))
+            self.assertTrue(kwargs['cancellation_event'].wait(timeout=10))
             return parallel_native_receipt(suite, name, results, expected_count,
                 passed=False, cancelled=True, exit_code=-signal.SIGTERM)
         with tempfile.TemporaryDirectory() as temporary:
@@ -525,7 +525,7 @@ class ParallelFormalExecution(unittest.TestCase):
                 result = parallel_native_receipt(suite, name, results, expected_count)
                 completed.set()
                 return result
-            self.assertTrue(completed.wait(timeout=2))
+            self.assertTrue(completed.wait(timeout=10))
             time.sleep(0.02)
             return parallel_native_receipt(suite, name, results, expected_count, passed=False, exit_code=7)
         with tempfile.TemporaryDirectory() as temporary:

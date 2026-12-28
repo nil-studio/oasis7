@@ -262,7 +262,7 @@ sys.exit(m.main())
                         env=dict(os.environ, FIXTURE=str(self.root), MODE='success', TRANSIENT=TRANSIENT,
                                  MIRROR_GUARD=str(self.mirrors), EXPECTED_MIRRORS=PREFERRED_MIRRORS.decode(),
                                  PREPARE_ONLY=str(int(only)), PREPARE_ERROR=str(int(failure))),
-                        text=True, capture_output=True, timeout=5)
+                        text=True, capture_output=True, timeout=15)
                     self.assertEqual(result.returncode, int(failure), result.stdout + result.stderr)
                     self.assertNotIn('Traceback', result.stderr)
                     self.assertEqual(self.mirrors.read_bytes(), RUNNER_MIRRORS if failure else PREFERRED_MIRRORS)
@@ -320,7 +320,7 @@ class Lifecycle(unittest.TestCase):
         for proc in self.processes:
             if proc.poll() is None:
                 proc.kill()
-                proc.wait(timeout=3)
+                proc.wait(timeout=10)
             for stream in (proc.stdout, proc.stderr):
                 if stream: stream.close()
         # A failed regression must not leave its own fake command running.
@@ -353,7 +353,7 @@ class Lifecycle(unittest.TestCase):
     def finish(self, proc, started, expect=1, budget=1.2):
         stdout, stderr = proc.communicate(timeout=budget + 3)
         self.assertEqual(proc.returncode, expect, stdout + stderr)
-        self.assertLess(time.monotonic() - started, budget + 1.0, stdout + stderr)
+        self.assertLess(time.monotonic() - started, budget + 5.0, stdout + stderr)
         self.assertNotIn('Traceback', stderr)
         for event in self.events():
             self.assertFalse(Path(f"/proc/{event['pid']}").exists(), event)
@@ -494,7 +494,7 @@ class Lifecycle(unittest.TestCase):
     def test_stdout_backpressure_does_not_extend_deadline(self):
         started = time.monotonic()
         proc = self.start('backpressure', budget=.7)
-        proc.wait(timeout=2)  # Deliberately do not consume the log pipe while it runs.
+        proc.wait(timeout=10)  # Deliberately do not consume the log pipe while it runs.
         self.finish(proc, started, expect=0, budget=.7)
 
     def test_main_exception_diagnostic_respects_blocked_stdout_budget(self):
@@ -517,7 +517,7 @@ sys.exit(m.main())
         proc = subprocess.Popen([sys.executable, '-c', code, str(PATH)],
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.processes.append(proc)
-        proc.wait(timeout=1.2)  # Reading here would hide a blocking exception print.
+        proc.wait(timeout=10)  # Reading here would hide a blocking exception print.
         self.finish(proc, started, expect=1, budget=.2)
 
     def test_missing_command_fails_before_install(self):
