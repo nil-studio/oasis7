@@ -183,10 +183,10 @@ export function createViewerPromptFeedbackModule({ feedbackBadgeClass, isLocaleZ
         : null;
     const summary = restoredFromVersion == null
       ? (isLocaleZh(locale)
-          ? `当前生效 prompt 版本是 ${formatPromptVersionLabel(currentVersion)}。`
+          ? `当前生效提示词版本是 ${formatPromptVersionLabel(currentVersion)}。`
           : `Active prompt version is ${formatPromptVersionLabel(currentVersion)}.`)
       : (isLocaleZh(locale)
-          ? `当前生效 prompt 版本是 ${formatPromptVersionLabel(currentVersion)}；内容恢复自 ${formatPromptVersionLabel(restoredFromVersion)}。`
+          ? `当前生效提示词版本是 ${formatPromptVersionLabel(currentVersion)}；内容恢复自 ${formatPromptVersionLabel(restoredFromVersion)}。`
           : `Active prompt version is ${formatPromptVersionLabel(currentVersion)}; content was restored from ${formatPromptVersionLabel(restoredFromVersion)}.`);
     const detail = restoredFromVersion == null
       ? (isLocaleZh(locale)

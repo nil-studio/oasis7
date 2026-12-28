@@ -169,10 +169,10 @@ export function createViewerWorldScaleModule({
       worldBoundsLabel,
       worldBoundsDetail: worldBoundsLabel
         ? isZh
-          ? "真实世界边界来自 snapshot.config.space；锚点选择 fallback 另行处理。"
+          ? "真实世界边界来自 snapshot.config.space；锚点选择回退逻辑另行处理。"
           : "Physical world bounds from snapshot.config.space; anchor selection fallback is handled separately."
         : isZh
-          ? "当前快照没有发布 world bounds。"
+          ? "当前快照尚未发布世界边界。"
           : "The current snapshot does not publish world bounds yet.",
       anchor: anchor
         ? {
@@ -192,13 +192,13 @@ export function createViewerWorldScaleModule({
 
     const presentationScale = {
       markerTruthNote: isZh
-        ? "3D marker、2D overview map 和 halo 允许为了可读性被放大；请把距离/半径标签当成真值，不要把屏幕上的直径当成真实几何尺寸。"
+        ? "三维标记、二维全局概览图与光环允许为了可读性放大；请把距离与半径标签视为真值，不要把屏幕上的直径当成真实几何尺寸。"
         : "3D markers, the 2D overview map, and halos may be enlarged for readability. Treat the distance/radius labels as truth; do not read on-screen diameter as real geometry size.",
       zoomTruthNote: isZh
-        ? "overview/detail 的 zoom tier 只切换表现语义，不会改写世界的厘米真值。"
+        ? "概览与细部缩放层级只切换表现语义，不会改写世界模型中的厘米真值。"
         : "Overview/detail zoom tiers only switch presentation semantics; they do not rewrite centimeter truth in the world model.",
       softwareSafeNote: isZh
-        ? "viewer 主入口优先给出文字和数值真值；诊断层可以为可读性放大标记，但不应覆盖这里的物理标签。"
+        ? "观察器主入口优先给出文字和数值真值；诊断层可以为可读性放大标记，但不应覆盖这里的物理标签。"
         : "The viewer entry prioritizes textual and numeric truth. Diagnostic layers may enlarge markers for readability, but they should not override the physical labels here.",
     };
 

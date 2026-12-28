@@ -78,8 +78,20 @@ export function createViewerLocalePreferencesModule({
     return preferencesStore.read("promptOverridesVisible");
   }
 
+  const CANONICAL_VIEWER_TITLES = new Set([
+    "",
+    "oasis7 Viewer",
+    "Oasis7 Viewer",
+    "Oasis7 观察器",
+    "oasis7 观察器",
+  ]);
+
   function applyUiLocaleToDocument(locale) {
-    documentRef.documentElement.lang = locale === "zh" ? "zh-CN" : "en";
+    const isZh = locale === "zh";
+    documentRef.documentElement.lang = isZh ? "zh-CN" : "en";
+    if (typeof documentRef.title === "string" && CANONICAL_VIEWER_TITLES.has(documentRef.title.trim())) {
+      documentRef.title = isZh ? "Oasis7 观察器" : "oasis7 Viewer";
+    }
   }
 
   function updateUiLocaleQuery(locale) {

@@ -7,7 +7,7 @@ export function LiveControlStatus(props) {
   return <Show when={props.state.controlProfile === "live"}>
     <aside
       role="status"
-      aria-label={props.tr(locale(), "Viewer 决策调度", "Viewer decision scheduling")}
+      aria-label={props.tr(locale(), "观察器决策调度", "Viewer decision scheduling")}
       data-viewer-overlay="control-state"
       data-live-control-tone={tone()}
       class="live-control-hud"
@@ -15,12 +15,12 @@ export function LiveControlStatus(props) {
       <div class="live-control-hud__bar">
         <span class="live-control-hud__dot" aria-hidden="true" />
         <strong class="live-control-hud__headline">{!observation()?.verified
-          ? props.tr(locale(), "Viewer 调度状态未确认", "Viewer scheduling state unconfirmed")
+          ? props.tr(locale(), "观察器调度状态未确认", "Viewer scheduling state unconfirmed")
           : observation().paused
-            ? props.tr(locale(), "Viewer 新决策已暂停", "Viewer new decisions paused")
-            : props.tr(locale(), "Viewer 新决策已启用", "Viewer new decisions enabled")}</strong>
+            ? props.tr(locale(), "观察器新决策已暂停", "Viewer new decisions paused")
+            : props.tr(locale(), "观察器新决策已启用", "Viewer new decisions enabled")}</strong>
         <Show when={props.state.liveControlPendingRequestId != null}>
-          <span class="badge badge--warn live-control-hud__pending">{props.tr(locale(), "等待 Viewer 确认", "Awaiting Viewer confirmation")}</span>
+          <span class="badge badge--warn live-control-hud__pending">{props.tr(locale(), "等待观察器确认", "Awaiting Viewer confirmation")}</span>
         </Show>
         <details class="live-control-hud__details">
           <summary class="live-control-hud__summary">{props.tr(locale(), "在途说明", "In-flight note")}</summary>

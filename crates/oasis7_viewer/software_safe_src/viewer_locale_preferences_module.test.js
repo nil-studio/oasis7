@@ -225,4 +225,22 @@ describe("viewer locale preferences module", () => {
     expect(store.read("sample")).toBe("custom");
     expect(() => store.read("unknown_key")).toThrow(/unknown viewer preference/);
   });
+
+  it("syncs canonical document.title between Oasis7 观察器 and oasis7 Viewer without overwriting custom fixture titles", () => {
+    const module = createPreferencesModule();
+
+    document.title = "oasis7 Viewer";
+    module.setViewerLocale("zh");
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(document.title).toBe("Oasis7 观察器");
+
+    module.setViewerLocale("en");
+    expect(document.documentElement.lang).toBe("en");
+    expect(document.title).toBe("oasis7 Viewer");
+
+    document.title = "viewer first agent claim evidence";
+    module.setViewerLocale("zh");
+    expect(document.title).toBe("viewer first agent claim evidence");
+    document.title = "oasis7 Viewer";
+  });
 });

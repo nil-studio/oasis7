@@ -84,25 +84,25 @@ function ClaimAgentChoiceCard(props) {
   const releaseActionState = () => releaseClaimActionState(props.availableActions || []);
   return (
     <PanelSection
-      title={tr(locale(), "Claim-Agent Choice", "Claim-Agent Choice")}
-      eyebrow={tr(locale(), "占用 / 维护 / 释放", "Claim / Maintain / Release")}
-      meta={tr(locale(), "只展示现有 claim 快照与已发布动作；这里不会新增转账或 claim 规则。", "Shows only the current claim snapshot and published actions; this adds no transfer UI or claim rules.")}
+      title={tr(locale(), "Agent 认领与占用选择", "Claim-Agent Choice")}
+      eyebrow={tr(locale(), "认领 / 维护 / 释放", "Claim / Maintain / Release")}
+      meta={tr(locale(), "仅展示当前认领快照与已发布动作；此处不会新增转账界面或认领规则。", "Shows only the current claim snapshot and published actions; this adds no transfer UI or claim rules.")}
     >
       <div class="badge-row">
         <Badge class={blockedReason() ? "badge badge--warn" : "badge badge--good"}>
           {blockedReason()
-            ? tr(locale(), "暂缓 claim", "Wait before claiming")
-            : tr(locale(), "claim 条件可读", "Claim readable")}
+            ? tr(locale(), "暂缓认领", "Wait before claiming")
+            : tr(locale(), "认领条件可读", "Claim readable")}
         </Badge>
-        <Badge>{`owned=${ownedClaims().length}`}</Badge>
+        <Badge>{tr(locale(), `已持有 ${ownedClaims().length}`, `owned=${ownedClaims().length}`)}</Badge>
       </div>
       <div class="feedback-summary">
         {blockedReason()
-          ? tr(locale(), "下一次 claim 需要先等待、补资金或提升资格；原始原因已收在诊断明细。", "The next claim needs waiting, funding, or eligibility first; the raw reason is kept in diagnostic detail.")
-          : tr(locale(), "当前 quote 没有发布阻塞原因；玩家可以把它当成“可比较但仍需按正式动作执行”的 claim 机会。", "The current quote publishes no blocker reason; treat it as a comparable claim opportunity that still needs a canonical action to execute.")}
+          ? tr(locale(), "下一次认领需要先等待、补足资金或提升资格；原始原因已收纳在诊断明细。", "The next claim needs waiting, funding, or eligibility first; the raw reason is kept in diagnostic detail.")
+          : tr(locale(), "当前报价未发布阻塞原因；可将其视为可供比对、但仍需通过正式动作执行的认领机会。", "The current quote publishes no blocker reason; treat it as a comparable claim opportunity that still needs a canonical action to execute.")}
       </div>
       <div class="summary-grid">
-        <For each={claimQuoteRows(quote())}>
+        <For each={claimQuoteRows(quote(), locale())}>
           {([label, value]) => (
             <MetricCard class={claimQuoteMetricClass(label)} label={label} value={compactValue(value)} />
           )}
@@ -111,31 +111,35 @@ function ClaimAgentChoiceCard(props) {
       <Show when={blockedReason()}>
         <DiagnosticDetails
           locale={locale()}
-          label={tr(locale(), "Claim 阻塞诊断", "Claim blocker diagnostics")}
+          label={tr(locale(), "认领阻塞诊断", "Claim blocker diagnostics")}
           value={() => ({ blocked_reason: blockedReason(), quote: quote() })}
         />
       </Show>
       <Show when={ownedClaims().length > 0}>
         <div>
-          <div class="panel__title panel__title--spaced">{tr(locale(), "已占用 Agent", "Owned Claims")}</div>
+          <div class="panel__title panel__title--spaced">{tr(locale(), "已持有 Agent", "Owned Claims")}</div>
           <div class="event-list">
             <For each={ownedClaims()}>
               {(owned) => (
                 <EventCard
                   title={claimTarget(owned)}
-                  badge={claimField(owned, "release_ready", "releaseReady") || claimField(owned, "release_ready_in_epochs", "releaseReadyInEpochs") === 0 || claimField(owned, "status") === "release_ready" ? "release ready" : claimField(owned, "release_cooldown", "releaseCooldown") ? "cooldown" : "maintain"}
+                  badge={claimField(owned, "release_ready", "releaseReady") || claimField(owned, "release_ready_in_epochs", "releaseReadyInEpochs") === 0 || claimField(owned, "status") === "release_ready"
+                    ? tr(locale(), "可释放", "release ready")
+                    : claimField(owned, "release_cooldown", "releaseCooldown")
+                      ? tr(locale(), "冷却中", "cooldown")
+                      : tr(locale(), "维护中", "maintain")}
                   badgeClass={claimField(owned, "release_ready", "releaseReady") || claimField(owned, "release_ready_in_epochs", "releaseReadyInEpochs") === 0 || claimField(owned, "status") === "release_ready" ? "badge badge--accent" : "badge"}
-                  meta={claimStatusText(owned)}
+                  meta={claimStatusText(owned, locale())}
                 >
                   <div class="feedback-summary">
                     {releaseActionState().available
-                      ? tr(locale(), "Release 已作为正式可用动作发布；可以从可用动作列表执行。", "Release is published as a canonical available action; execute it from the available actions list.")
+                      ? tr(locale(), "释放动作已作为正式可用动作发布；可从可用动作列表执行。", "Release is published as a canonical available action; execute it from the available actions list.")
                       : releaseActionState().published
-                        ? tr(locale(), "Release 动作已经发布但当前不可执行；先处理可用动作列表里的阻塞原因。", "Release is published but currently disabled; resolve the blocker shown in the available actions list first.")
-                      : tr(locale(), "维护方式是保持控制权与 upkeep 健康；release 只作为状态指导，直到正式动作发布。", "Maintain by keeping control and upkeep healthy; release stays guidance-only until a canonical action is published.")}
+                        ? tr(locale(), "释放动作已发布但当前不可执行；请先处理可用动作列表中的阻塞原因。", "Release is published but currently disabled; resolve the blocker shown in the available actions list first.")
+                      : tr(locale(), "保持控制权与维护费健康即可维持占用；在正式释放动作发布前，释放仅作为状态指引。", "Maintain by keeping control and upkeep healthy; release stays guidance-only until a canonical action is published.")}
                   </div>
-                  <Show when={claimOwnedDetail(owned)}>
-                    <div class="feedback-detail">{claimOwnedDetail(owned)}</div>
+                  <Show when={claimOwnedDetail(owned, locale())}>
+                    <div class="feedback-detail">{claimOwnedDetail(owned, locale())}</div>
                   </Show>
                 </EventCard>
               )}
@@ -266,6 +270,7 @@ function InlineHelpTip(props) {
   );
 }
 function FeedbackCard(props) {
+  const locale = () => props.locale ?? uiLocale();
   const feedbackStage = () => normalizedFeedbackStage(props.feedbackStage);
   return (
     <div
@@ -278,7 +283,7 @@ function FeedbackCard(props) {
       <div class="badge-row">
         <Badge class={props.display.badgeClass}>{props.display.label}</Badge>
         <Show when={props.display.code}>
-          <Badge>{`code=${props.display.code}`}</Badge>
+          <Badge>{tr(locale(), `状态码：${props.display.code}`, `code=${props.display.code}`)}</Badge>
         </Show>
       </div>
       <div class="feedback-summary">{props.display.summary}</div>
@@ -286,7 +291,7 @@ function FeedbackCard(props) {
         <div class="feedback-detail">{props.display.detail}</div>
       </Show>
       <Show when={props.feedback}>
-        <DiagnosticDetails value={props.feedback} />
+        <DiagnosticDetails locale={locale()} value={props.feedback} />
       </Show>
       <Show when={props.recoveryAction && props.display.code === "control_lost"}><div class="toolbar" data-control-loss-recovery="binding"><button type="button" data-testid="control-loss-recovery" onClick={props.recoveryAction}>{props.recoveryLabel}</button></div></Show>
     </div>

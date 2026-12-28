@@ -89,7 +89,7 @@ export function FactoryProductionFailureDispositionCard(props) {
           )}
         </Show>
         <div class="feedback-detail" data-testid="factory-failure-next-recheck">
-          {`${text("下一次复查", "Next recheck")}: ${disposition().nextRecheckBoundary || text("下一次 committed 快照", "next committed snapshot")}`}
+          {`${text("下一次复查", "Next recheck")}: ${disposition().nextRecheckBoundary || text("下一次已确认快照", "next committed snapshot")}`}
         </div>
       </div>
     </Show>

@@ -54,14 +54,14 @@ export function normalizeViewerAvailableActions({
     const starterOcMissingAgentReason = actionId === "claim_starter_oc" && !agentExists(targetAgentId)
       ? localeText(
         locale,
-        "第一个 Agent 认领已提交，正在等待 committed 快照创建 Agent；请先推进或刷新一次。",
+        "第一个 Agent 认领已提交，正在等待已确认快照创建 Agent；请先推进或刷新一次。",
         "First Agent claim submitted; waiting for the committed snapshot to create the Agent. Advance or refresh once first.",
       )
       : null;
     const pendingClaimUnconfirmedReason = firstAgentClaimSyncPending && actionId === "claim_first_agent"
       ? localeText(
         locale,
-        "原认领请求结果待确认，请刷新快照或继续等待链上 committed 快照同步；请勿重复提交。",
+        "原认领请求结果待确认，请刷新快照或继续等待链上已确认快照同步；请勿重复提交。",
         "Original claim request outcome is unconfirmed; refresh the snapshot or keep waiting for the committed chain snapshot to sync instead of resubmitting.",
       )
       : null;
