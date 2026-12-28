@@ -161,6 +161,103 @@ impl NativeBuiltinRecipeQuote {
         self.validate_plan_selection_with_work_v1(agent, factory, recipe, plan, work)
     }
 
+    /// Validates a native recipe quote produced by world-side pacing
+    /// (`World::builtin_paced_recipe_quote`), allowing world-paced `duration_ticks`,
+    /// durability power surcharges (`power_required >= base.power_required`), and
+    /// bounded spatial mining yield scaling while keeping all grant, budget, and
+    /// electricity balance invariants strictly enforced.
+    pub fn validate_world_paced_builtin_or_progression_selection(
+        &self,
+        agent: &str,
+        factory: &str,
+        recipe: &str,
+        batches: u32,
+    ) -> Result<(), String> {
+        const MAX_SPATIAL_YIELD_BPS: u32 = 15_000;
+        fn valid_scaled_produce(actual: &[MaterialStack], base: &[MaterialStack]) -> bool {
+            actual.len() == base.len()
+                && actual.iter().zip(base.iter()).all(|(a, b)| {
+                    a.kind == b.kind
+                        && a.amount > 0
+                        && a.amount
+                            <= crate::spatial_beacon::scale_mining_yield_amount(
+                                b.amount,
+                                MAX_SPATIAL_YIELD_BPS,
+                            )
+                })
+        }
+        fn valid_byproducts(actual: &[MaterialStack], base: &[MaterialStack]) -> bool {
+            actual.len() == base.len()
+                && actual.iter().zip(base.iter()).all(|(a, b)| {
+                    a.kind == b.kind
+                        && a.amount >= 0
+                        && a.amount
+                            <= crate::spatial_beacon::scale_mining_yield_amount(
+                                b.amount,
+                                MAX_SPATIAL_YIELD_BPS,
+                            )
+                })
+        }
+
+        let Some(base_plan) = super::builtin_or_progression_recipe_plan(recipe, batches) else {
+            return Err("unsupported builtin recipe selection".into());
+        };
+        let Action::ScheduleRecipe {
+            requester_agent_id,
+            factory_id,
+            recipe_id,
+            plan,
+            logistics_route_ids,
+            logistics_path_ids,
+        } = &self.action
+        else {
+            return Err("native recipe quote selection or authority mismatch".into());
+        };
+        if requester_agent_id != agent
+            || factory_id != factory
+            || recipe_id != recipe
+            || !logistics_route_ids.is_empty()
+            || !logistics_path_ids.is_empty()
+            || plan.accepted_batches != batches
+            || plan.reject_reason.is_some()
+            || plan.consume != base_plan.consume
+            || plan.power_required < base_plan.power_required
+            || plan.duration_ticks < 1
+            || !valid_scaled_produce(&plan.produce, &base_plan.produce)
+            || !valid_byproducts(&plan.byproducts, &base_plan.byproducts)
+        {
+            return Err("native recipe quote selection or authority mismatch".into());
+        }
+        let normalized;
+        let target = if let Some(preview) = &self.preview {
+            if !valid_scaled_produce(&preview.produce, &base_plan.produce) {
+                return Err("native recipe quote projection mismatch".into());
+            }
+            if preview.produce != plan.produce {
+                let mut cloned = self.clone();
+                if let Some(pv) = cloned.preview.as_mut() {
+                    pv.produce = plan.produce.clone();
+                }
+                normalized = cloned;
+                &normalized
+            } else {
+                self
+            }
+        } else {
+            self
+        };
+        match target.validate_plan_selection_with_work_v1(
+            agent,
+            factory,
+            recipe,
+            plan.clone(),
+            &mut |_, _, _| Ok::<_, std::convert::Infallible>(()),
+        ) {
+            Ok(value) => value,
+            Err(never) => match never {},
+        }
+    }
+
     fn validate_plan_selection_with_work_v1<E>(
         &self,
         agent: &str,
@@ -454,6 +551,185 @@ mod paid_selection_tests {
         assert!(
             value
                 .validate_selection("a", "factory.miner.mk1", RECIPE_MINER_EXTRACT_IRON_ORE, 2)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn world_paced_validation_accepts_unpaced_scaled_and_surcharged_mining_quotes() {
+        let base = progression_mining_recipe_plan(RECIPE_MINER_EXTRACT_IRON_ORE, 2).unwrap();
+        let make_mining_quote =
+            |plan: crate::RecipeExecutionPlan, preview_produce: Vec<MaterialStack>| {
+                let mut value = quote();
+                value.action = Action::ScheduleRecipe {
+                    requester_agent_id: "a".into(),
+                    factory_id: "factory.miner.mk1".into(),
+                    recipe_id: RECIPE_MINER_EXTRACT_IRON_ORE.into(),
+                    plan: plan.clone(),
+                    logistics_route_ids: vec![],
+                    logistics_path_ids: vec![],
+                };
+                value.authorization.grant.object_id = "factory.miner.mk1".into();
+                value.authorization.cost_units = u64::try_from(plan.power_required).unwrap();
+                value.electricity_before = 100;
+                value.electricity_after = Some(100 - plan.power_required);
+                value.preview = Some(BuiltinRecipeStartPreview {
+                    consume_ledger: MaterialLedgerId::site("site-met"),
+                    output_ledger: MaterialLedgerId::site("site-met"),
+                    consume: plan.consume,
+                    produce: preview_produce,
+                    byproducts: plan.byproducts,
+                    power_required: plan.power_required,
+                    duration_ticks: plan.duration_ticks.max(1),
+                });
+                value
+            };
+
+        // 1. Unpaced baseline quote passes.
+        let unpaced = make_mining_quote(base.clone(), base.produce.clone());
+        assert_eq!(
+            unpaced.validate_world_paced_builtin_or_progression_selection(
+                "a",
+                "factory.miner.mk1",
+                RECIPE_MINER_EXTRACT_IRON_ORE,
+                2
+            ),
+            Ok(())
+        );
+
+        // 2. Spatially yield-scaled preview (Metal fragment 15_000 bps: 16 -> 24)
+        //    plus durability surcharge (power 6 -> 8, duration 2 ticks) passes.
+        let pacing = BuiltinRecipePacingParams {
+            throughput_quantum_k: Some(1),
+            durability_ppm: 499_999,
+            degraded_power_surcharge_bps: 2_500,
+        };
+        let paced_plan =
+            builtin_or_progression_paced_recipe_plan(RECIPE_MINER_EXTRACT_IRON_ORE, 2, pacing)
+                .unwrap();
+        assert_eq!(paced_plan.power_required, 8);
+        assert_eq!(paced_plan.duration_ticks, 2);
+        let scaled_preview = vec![MaterialStack::new("iron_ore", 24)];
+        let scaled_and_surcharged = make_mining_quote(paced_plan, scaled_preview);
+        assert_eq!(
+            scaled_and_surcharged.validate_world_paced_builtin_or_progression_selection(
+                "a",
+                "factory.miner.mk1",
+                RECIPE_MINER_EXTRACT_IRON_ORE,
+                2
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn world_paced_validation_rejects_tampered_consume_discount_power_or_bad_produce() {
+        let base = progression_mining_recipe_plan(RECIPE_MINER_EXTRACT_IRON_ORE, 2).unwrap();
+        let make_quote = |plan: crate::RecipeExecutionPlan, preview_produce: Vec<MaterialStack>| {
+            let mut value = quote();
+            value.action = Action::ScheduleRecipe {
+                requester_agent_id: "a".into(),
+                factory_id: "factory.miner.mk1".into(),
+                recipe_id: RECIPE_MINER_EXTRACT_IRON_ORE.into(),
+                plan: plan.clone(),
+                logistics_route_ids: vec![],
+                logistics_path_ids: vec![],
+            };
+            value.authorization.grant.object_id = "factory.miner.mk1".into();
+            value.authorization.cost_units = u64::try_from(plan.power_required.max(0)).unwrap();
+            value.electricity_before = 100;
+            value.electricity_after = Some(100 - plan.power_required);
+            value.preview = Some(BuiltinRecipeStartPreview {
+                consume_ledger: MaterialLedgerId::site("site-met"),
+                output_ledger: MaterialLedgerId::site("site-met"),
+                consume: plan.consume,
+                produce: preview_produce,
+                byproducts: plan.byproducts,
+                power_required: plan.power_required,
+                duration_ticks: plan.duration_ticks.max(1),
+            });
+            value
+        };
+
+        // Tampered consume.
+        let mut tampered_consume = base.clone();
+        tampered_consume.consume[0].amount = 1;
+        assert!(
+            make_quote(tampered_consume, base.produce.clone())
+                .validate_world_paced_builtin_or_progression_selection(
+                    "a",
+                    "factory.miner.mk1",
+                    RECIPE_MINER_EXTRACT_IRON_ORE,
+                    2
+                )
+                .is_err()
+        );
+
+        // Discounted power_required < base_plan.power_required.
+        let mut discounted = base.clone();
+        discounted.power_required = base.power_required - 1;
+        assert!(
+            make_quote(discounted, base.produce.clone())
+                .validate_world_paced_builtin_or_progression_selection(
+                    "a",
+                    "factory.miner.mk1",
+                    RECIPE_MINER_EXTRACT_IRON_ORE,
+                    2
+                )
+                .is_err()
+        );
+
+        // Wrong produce material kind.
+        assert!(
+            make_quote(base.clone(), vec![MaterialStack::new("copper_ore", 16)])
+                .validate_world_paced_builtin_or_progression_selection(
+                    "a",
+                    "factory.miner.mk1",
+                    RECIPE_MINER_EXTRACT_IRON_ORE,
+                    2
+                )
+                .is_err()
+        );
+
+        // Extra produce material kind.
+        assert!(
+            make_quote(
+                base.clone(),
+                vec![
+                    MaterialStack::new("iron_ore", 16),
+                    MaterialStack::new("copper_ore", 1),
+                ]
+            )
+            .validate_world_paced_builtin_or_progression_selection(
+                "a",
+                "factory.miner.mk1",
+                RECIPE_MINER_EXTRACT_IRON_ORE,
+                2
+            )
+            .is_err()
+        );
+
+        // Non-positive produce amount.
+        assert!(
+            make_quote(base.clone(), vec![MaterialStack::new("iron_ore", 0)])
+                .validate_world_paced_builtin_or_progression_selection(
+                    "a",
+                    "factory.miner.mk1",
+                    RECIPE_MINER_EXTRACT_IRON_ORE,
+                    2
+                )
+                .is_err()
+        );
+
+        // Spoofed unbounded produce amount exceeding max spatial yield (15_000 bps).
+        assert!(
+            make_quote(base.clone(), vec![MaterialStack::new("iron_ore", i64::MAX)])
+                .validate_world_paced_builtin_or_progression_selection(
+                    "a",
+                    "factory.miner.mk1",
+                    RECIPE_MINER_EXTRACT_IRON_ORE,
+                    2
+                )
                 .is_err()
         );
     }

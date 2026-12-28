@@ -54,7 +54,7 @@ impl GameNativeDelegationControlV1 {
                     .into_iter()
                     .all(|v| identity(v))
                     && !action_kinds.is_empty()
-                    && action_kinds.len() <= 5
+                    && action_kinds.len() <= 6
                     && action_kinds.iter().all(|kind| {
                         matches!(
                             kind.as_str(),
@@ -63,6 +63,7 @@ impl GameNativeDelegationControlV1 {
                                 | "BuildFactory"
                                 | "ScheduleRecipe"
                                 | "WorldRule"
+                                | "SiteBeacon"
                         )
                     })
                     && action_kinds
@@ -86,5 +87,96 @@ impl GameNativeDelegationControlV1 {
             return Err("invalid native delegation scope, budget or revision".into());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{GameExecutorBindingV1, GameGoalReferenceV1, GameTaskStatusV1};
+
+    fn install_control(action_kinds: Vec<&str>) -> GameNativeDelegationControlV1 {
+        GameNativeDelegationControlV1 {
+            api_rev: API_REVISION,
+            client_operation_id: "op-install-1".into(),
+            fence: GameTaskFenceV1 {
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
+                branch_id: "main".into(),
+                reorg_epoch: DecimalU64(0),
+                agent_id: "agent".into(),
+                owner_binding: "owner".into(),
+                owner_generation: DecimalU64(1),
+                owner_public_key: "11".repeat(32),
+                task_id: "task".into(),
+                task_revision: DecimalU64(1),
+                task_status: GameTaskStatusV1::Active,
+                latest_goal_revision: DecimalU64(1),
+                active_goal_revision: DecimalU64(1),
+                active_goal_reference: Some(GameGoalReferenceV1 {
+                    goal_revision: DecimalU64(1),
+                    goal_ref: "22".repeat(32),
+                    prepare_operation_id: "prepare".into(),
+                    publish_operation_id: "publish".into(),
+                    activation_committed_height: DecimalU64(1),
+                }),
+                executor_epoch: DecimalU64(1),
+                executor_binding: Some(GameExecutorBindingV1 {
+                    executor_id: "executor".into(),
+                    executor_public_key: "33".repeat(32),
+                    delegation_generation: DecimalU64(1),
+                    executor_epoch: DecimalU64(1),
+                }),
+            },
+            operation: GameNativeDelegationOperationV1::Install {
+                grant_id: "grant-site-beacon".into(),
+                object_id: "site-met".into(),
+                action_kinds: action_kinds.into_iter().map(String::from).collect(),
+                period_id: "period-1".into(),
+                valid_from_tick: DecimalU64(0),
+                valid_until_tick: DecimalU64(100),
+                limit_units: DecimalU64(50),
+            },
+        }
+    }
+
+    #[test]
+    fn install_accepts_site_beacon_and_all_six_canonical_action_kinds() {
+        assert_eq!(install_control(vec!["SiteBeacon"]).validate(), Ok(()));
+        assert_eq!(
+            install_control(vec![
+                "MoveAgent",
+                "TransferMaterial",
+                "BuildFactory",
+                "ScheduleRecipe",
+                "WorldRule",
+                "SiteBeacon",
+            ])
+            .validate(),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn install_rejects_unknown_duplicate_or_too_many_action_kinds() {
+        assert!(install_control(vec!["UnknownAction"]).validate().is_err());
+        assert!(
+            install_control(vec!["SiteBeacon", "SiteBeacon"])
+                .validate()
+                .is_err()
+        );
+        assert!(
+            install_control(vec![
+                "MoveAgent",
+                "TransferMaterial",
+                "BuildFactory",
+                "ScheduleRecipe",
+                "WorldRule",
+                "SiteBeacon",
+                "ExtraKind",
+            ])
+            .validate()
+            .is_err()
+        );
     }
 }

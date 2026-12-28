@@ -48,7 +48,7 @@ impl PrivateQuoteEndpoint for RecipeQuoteEndpoint {
             }))
         };
         if eval.authorized {
-            match eval.pinned.world.builtin_recipe_quote(
+            match eval.pinned.world.builtin_paced_recipe_quote(
                 eval.agent_id,
                 &req.factory_id,
                 &req.recipe_id,
