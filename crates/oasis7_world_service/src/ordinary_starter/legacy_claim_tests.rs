@@ -9,6 +9,10 @@ fn ordinary_starter_identity_constants_and_original_source_bytes_stay_available(
     assert_eq!(SLOT_COUNT, 128);
     assert_eq!(SLOTS_PER_RING, 32);
     assert_eq!(INPUT_BATCHES, 5);
+    assert_eq!(
+        initializer_source_bytes(),
+        include_bytes!("../ordinary_starter.rs")
+    );
     assert!(initializer_source_bytes().starts_with(
         b"//! Explicit fresh-world finite public inventory; no participant receives assets here."
     ));
@@ -22,6 +26,14 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
         (pool.slots.len(), pool.supplier_electricity),
         (128, 128 * 50)
     );
+    assert_eq!(pool.profile_id, ORDINARY_STARTER_PROFILE_ID);
+    assert_eq!(pool.supplier_agent_id, SUPPLIER_ID);
+    assert_eq!(pool.location_id, LOCATION_ID);
+    let supplier = MaterialLedgerId::agent(SUPPLIER_ID);
+    assert!(!pool.supplier_materials.is_empty());
+    for (material, total) in &pool.supplier_materials {
+        assert_eq!(world.ledger_material_balance(&supplier, material), *total);
+    }
     let reg = world.state().spatial_beacon_registry().unwrap();
     let depot = &reg.site_environments[CIVIC_MICRO_DEPOT_SITE_ID];
     assert!(depot.is_micro_depot);
@@ -36,6 +48,10 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
     ];
     for index in 1..=SLOT_COUNT {
         let site_id = format!("ordinary-starter-site-{index}");
+        let slot = &pool.slots[index - 1];
+        assert_eq!(slot.slot_id, format!("ordinary-starter-slot-{index}"));
+        assert_eq!(slot.site_id, site_id);
+        assert_eq!(slot.factory_id, format!("ordinary-starter-smelter-{index}"));
         let env = &reg.site_environments[&site_id];
         let (mat, coord, veins) = parcel_biome(index);
         assert_eq!((env.material, env.chunk_coord), (mat, coord));
@@ -78,7 +94,20 @@ fn ordinary_starter_initialize_seeds_128_radial_parcels_and_ring0_public_micro_d
             .len()
             < 512 * 1024
     );
-    assert!(World::from_snapshot(world.snapshot(), world.journal().clone()).is_ok());
+    let mut restored = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
+    let persisted = |world: &World| {
+        use oasis7_world_state::codec::{journal_cbor, snapshot_cbor};
+        (
+            blake3::hash(&snapshot_cbor(&world.snapshot()).unwrap()),
+            blake3::hash(&journal_cbor(world.journal()).unwrap()),
+        )
+    };
+    let before = persisted(&restored);
+    assert_eq!(
+        initialize(&mut restored).unwrap_err(),
+        "ordinary starter requires a fresh unclaimed public pool"
+    );
+    assert_eq!(persisted(&restored), before);
 
     let mut active_subsurface = World::new();
     active_subsurface
