@@ -64,6 +64,26 @@ fn sample_due_world() -> World {
     w
 }
 
+#[cfg(feature = "wasmtime")]
+fn source_rows(f: &FrozenRows) -> Vec<Vec<u64>> {
+    (0..f.row_count())
+        .map(|i| {
+            (0..f.column_count())
+                .map(|c| f.column(c).unwrap()[i])
+                .collect()
+        })
+        .collect()
+}
+
+fn assert_native_settlement(world: &World, staged: StagedTransitLossPostFifo) {
+    let native = world.prepare_due_material_transits_at(10);
+    assert_eq!(staged.staged_event_bodies(), native.bodies.as_slice());
+    assert_eq!(
+        staged.logistics_sla_metrics(),
+        &native.logistics_sla_metrics
+    );
+}
+
 #[test]
 fn canonical_plan_oracle_ordering_empty_and_fail_closed_checks() {
     let plan = build_transit_loss_v1_rule_plan(TransitLossPlanNodeConfig {
@@ -134,55 +154,41 @@ fn canonical_plan_oracle_ordering_empty_and_fail_closed_checks() {
 
     let (world, b, src, sink) = (sample_due_world(), binding(), src_desc(), sink_desc());
     let mut ad = TransitLossDomainAdapter::new(&world, 10);
-    let f = ad.freeze(&b, &src, 16, 8).unwrap();
-    assert_eq!(
-        (f.row_count(), f.column_count()),
-        (3, TRANSIT_LOSS_SOURCE_COLUMNS)
-    );
-    let losses: Vec<u64> = (0..3)
-        .map(|i| {
-            let (c0, c1, c2) = (
-                f.column(0).unwrap()[i],
-                f.column(1).unwrap()[i],
-                f.column(2).unwrap()[i],
-            );
-            compute_transit_loss_v1_amount(c0, c1, c2).unwrap()
-        })
-        .collect();
-    let out = FrozenRows::try_new(3, vec![losses], 16, 4).unwrap();
+    assert_eq!(ad.freeze(&b, &src, 2, 8), Err(PortError::Limit));
+    assert!(ad.frozen_binding.is_none() && ad.frozen_jobs.is_empty());
+    let f = ad.freeze(&b, &src, 3, 8).unwrap();
+    let pending = &world.state.pending_material_transits;
+    for &job in &ad.frozen_jobs {
+        assert!(std::ptr::eq(job, pending.get(&job.job_id).unwrap()));
+    }
+    assert_eq!(f.row_count(), 3);
+    assert_eq!(f.column_count(), TRANSIT_LOSS_SOURCE_COLUMNS);
+    // Fixed oracle independent of the domain adapter's own loss function.
+    let out = FrozenRows::try_new(3, vec![vec![500, 0, 233]], 16, 4).unwrap();
     ad.stage(&b, &sink, &out).unwrap();
-    let staged = ad.into_staged().unwrap();
-    let native = world.prepare_due_material_transits_at(10);
-    assert_eq!(staged.staged_event_bodies(), native.bodies.as_slice());
-    assert_eq!(
-        staged.logistics_sla_metrics(),
-        &native.logistics_sla_metrics
-    );
+    assert_native_settlement(&world, ad.into_staged().unwrap());
 
     let empty_world = World::new();
-    let mut empty_ad = TransitLossDomainAdapter::new(&empty_world, 5);
+    let mut empty_ad = TransitLossDomainAdapter::new(&empty_world, 10);
     assert_eq!(empty_ad.freeze(&b, &src, 16, 8).unwrap().row_count(), 0);
-    assert!(
-        empty_ad
-            .into_staged()
-            .unwrap()
-            .staged_event_bodies()
-            .is_empty()
-    );
+    assert_native_settlement(&empty_world, empty_ad.into_staged().unwrap());
 
     let mut bad = TransitLossDomainAdapter::new(&world, 10);
     let _ = bad.freeze(&b, &src, 16, 8).unwrap();
-    let over = FrozenRows::try_new(3, vec![vec![501, 0, 0]], 16, 4).unwrap();
-    assert_eq!(bad.stage(&b, &sink, &over), Err(PortError::InvalidData));
-    assert!(!bad.is_staged() && bad.staged_event_bodies().is_empty());
+    // Out of range, swapped rows or wrong rounding. Even a wrong final row
+    // cannot leave behind the first two events or update any SLA metric.
+    for values in [[501, 0, 233], [0, 0, 500], [500, 0, 232]] {
+        let wrong = FrozenRows::try_new(3, vec![values.to_vec()], 16, 4).unwrap();
+        assert_eq!(bad.stage(&b, &sink, &wrong), Err(PortError::InvalidData));
+        assert!(!bad.is_staged() && bad.staged_event_bodies().is_empty());
+        assert!(bad.staged_sla_metrics.is_none());
+    }
     let mut wrong = b;
     wrong.plan[0] ^= 0xff;
     assert_eq!(bad.stage(&wrong, &sink, &out), Err(PortError::Refused));
-    let mut corrupt = World::new();
-    corrupt
-        .state
-        .pending_material_transits
-        .insert(1, mk_job(1, 5, Prio::Standard, 100, 1, 10_001));
+    let mut corrupt = sample_due_world();
+    let jobs = &mut corrupt.state.pending_material_transits;
+    jobs.get_mut(&30).unwrap().loss_bps = 10_001;
     assert_eq!(
         TransitLossDomainAdapter::new(&corrupt, 10).freeze(&b, &src, 16, 8),
         Err(PortError::InvalidData)
@@ -190,40 +196,27 @@ fn canonical_plan_oracle_ordering_empty_and_fail_closed_checks() {
 }
 
 #[cfg(feature = "wasmtime")]
-#[test]
-fn real_wasmtime_transit_loss_v1_fixture_matches_native_settlement() {
+fn guest_losses(exec: &mut dyn ModuleSandbox, first: u64, rows: Vec<Vec<u64>>) -> Vec<u64> {
     use oasis7_wasm_abi::{
         ModuleCallCaller, ModuleCallInput, ModuleCallOrigin, ModuleCallRequest, ModuleContext,
-        ModuleLimits, ModuleSandbox, encode_canonical_cbor,
+        ModuleLimits, encode_canonical_cbor,
         rule_plan::{
             RuleBatchInputV1, RuleResultExpectationV1, RuleWireBoundsV1, decode_rule_result_v1,
             encode_rule_batch_input_v1,
         },
     };
-    use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 
     const WASM: &[u8] =
         include_bytes!("../../tests/fixtures/rule_transit_loss_v1/rule_transit_loss_v1.bin");
-    let (trace_id, world, b) = ("a".repeat(64), sample_due_world(), binding());
+    let trace_id = format!("{first:032x}{:032x}", rows.len());
     let bounds = RuleWireBoundsV1 {
         max_bytes: 65_536,
         max_items: 32_768,
     };
-    let mut ad = TransitLossDomainAdapter::new(&world, 10);
-    let f = ad.freeze(&b, &src_desc(), 16, 8).unwrap();
-    let rows: Vec<Vec<u64>> = (0..3)
-        .map(|i| {
-            vec![
-                f.column(0).unwrap()[i],
-                f.column(1).unwrap()[i],
-                f.column(2).unwrap()[i],
-            ]
-        })
-        .collect();
     let batch_in = RuleBatchInputV1 {
         group_id: TRANSIT_LOSS_V1_GROUP_ID.into(),
         node_id: TRANSIT_LOSS_V1_NODE_ID.into(),
-        first: 0,
+        first,
         rows,
     };
     let limits = ModuleLimits {
@@ -267,32 +260,38 @@ fn real_wasmtime_transit_loss_v1_fixture_matches_native_settlement() {
         input: encode_canonical_cbor(&input).unwrap(),
         limits,
     };
-    let mut exec =
-        WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
     let raw = encode_canonical_cbor(&exec.call(&req).expect("guest")).unwrap();
     let ranges = transit_loss_output_column_ranges_v1();
     let exp = RuleResultExpectationV1 {
-        first: 0,
-        rows: 3,
+        first,
+        rows: batch_in.rows.len(),
         columns: &ranges,
     };
-    let losses: Vec<u64> = decode_rule_result_v1(&raw, &req, exp, bounds)
+    decode_rule_result_v1(&raw, &req, exp, bounds)
         .unwrap()
         .rows
         .into_iter()
         .map(|r| r[0])
-        .collect();
-    ad.stage(
-        &b,
-        &sink_desc(),
-        &FrozenRows::try_new(3, vec![losses], 16, 4).unwrap(),
-    )
-    .unwrap();
-    let staged = ad.into_staged().unwrap();
-    let native = world.prepare_due_material_transits_at(10);
-    assert_eq!(staged.staged_event_bodies(), native.bodies.as_slice());
-    assert_eq!(
-        staged.logistics_sla_metrics(),
-        &native.logistics_sla_metrics
-    );
+        .collect()
+}
+
+#[cfg(feature = "wasmtime")]
+#[test]
+fn real_wasmtime_transit_loss_v1_fixture_matches_native_settlement() {
+    use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
+    let mut exec =
+        WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
+    let (world, b) = (sample_due_world(), binding());
+    let mut ad = TransitLossDomainAdapter::new(&world, 10);
+    let f = ad.freeze(&b, &src_desc(), 16, 8).unwrap();
+    let rows = source_rows(&f);
+    let mut losses = Vec::new();
+    for batch in rows.chunks(2) {
+        losses.extend(guest_losses(&mut exec, losses.len() as u64, batch.to_vec()));
+    }
+    assert_eq!(losses, [500, 0, 233]);
+    assert_eq!(losses, guest_losses(&mut exec, 0, rows));
+    let out = FrozenRows::try_new(3, vec![losses], 16, 4).unwrap();
+    ad.stage(&b, &sink_desc(), &out).unwrap();
+    assert_native_settlement(&world, ad.into_staged().unwrap());
 }

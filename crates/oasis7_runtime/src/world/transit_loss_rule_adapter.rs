@@ -7,7 +7,7 @@
 //! - The host owns post-FIFO due-job read-point enumeration (`job.ready_at <= tick_time`),
 //!   deterministic `(ready_at, priority, job_id)` ascending ordering, strict input domain
 //!   validation (`amount >= 0`, `distance_km >= 0`, `0 <= loss_bps <= 10_000`), all-or-nothing
-//!   terminal validation (`loss_amount <= sent_amount` without silent clamping), exact
+//!   terminal validation (including exact V1 loss for every frozen row), exact
 //!   `MaterialTransitCompleted` event construction, `LogisticsSlaMetrics` updates, and
 //!   private candidate application before module subscription routing.
 
@@ -175,7 +175,7 @@ pub(crate) struct TransitLossDomainAdapter<'a> {
     world: &'a World,
     tick_time: WorldTime,
     frozen_binding: Option<ExecutionBinding>,
-    frozen_jobs: Vec<MaterialTransitJobState>,
+    frozen_jobs: Vec<&'a MaterialTransitJobState>,
     staged: bool,
     staged_event_bodies: Vec<WorldEventBody>,
     staged_sla_metrics: Option<LogisticsSlaMetrics>,
@@ -224,7 +224,7 @@ impl<'a> TransitLossDomainAdapter<'a> {
     }
 }
 
-impl SourcePort for TransitLossDomainAdapter<'_> {
+impl<'a> SourcePort for TransitLossDomainAdapter<'a> {
     fn freeze(
         &mut self,
         binding: &ExecutionBinding,
@@ -239,20 +239,28 @@ impl SourcePort for TransitLossDomainAdapter<'_> {
             return Err(PortError::Limit);
         }
 
-        let mut due_jobs: Vec<MaterialTransitJobState> = self
-            .world
-            .state
-            .pending_material_transits
-            .values()
-            .filter(|job| job.ready_at <= self.tick_time)
-            .cloned()
-            .collect();
-        due_jobs.sort_by_key(|job| (job.ready_at, job.priority, job.job_id));
-
-        let row_count = due_jobs.len();
-        if row_count > max_rows {
-            return Err(PortError::Limit);
+        // Keep only references into this immutable read point. Bound the
+        // collection before each allocation, even for a huge pending set.
+        let mut due_jobs: Vec<&'a MaterialTransitJobState> = Vec::new();
+        for job in self.world.state.pending_material_transits.values() {
+            if job.ready_at > self.tick_time {
+                continue;
+            }
+            let n = due_jobs.len();
+            if n == max_rows {
+                return Err(PortError::Limit);
+            }
+            if n == due_jobs.capacity() {
+                let growth = n.max(4).min(max_rows - n);
+                due_jobs
+                    .try_reserve_exact(growth)
+                    .map_err(|_| PortError::Limit)?;
+            }
+            due_jobs.push(job);
         }
+        // Job IDs break ties within an admitted read point. No sort scratch.
+        due_jobs.sort_unstable_by_key(|job| (job.ready_at, job.priority, job.job_id));
+        let row_count = due_jobs.len();
 
         let mut col_amount = Vec::new();
         let mut col_distance_km = Vec::new();
@@ -315,7 +323,14 @@ impl SinkPort for TransitLossDomainAdapter<'_> {
         // partial staged events or SLA updates on any invalid guest output.
         for (job, &loss_u64) in self.frozen_jobs.iter().zip(loss_col.iter()) {
             let max_loss = u64::try_from(job.amount).map_err(|_| PortError::InvalidData)?;
-            if loss_u64 > max_loss {
+            // A value can be in range yet belong to another row or use
+            // aggregate rounding. Reject it before constructing any event.
+            let expected = compute_transit_loss_v1_amount(
+                max_loss,
+                job.distance_km as u64,
+                job.loss_bps as u64,
+            )?;
+            if loss_u64 != expected {
                 return Err(PortError::InvalidData);
             }
         }
