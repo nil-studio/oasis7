@@ -51,12 +51,20 @@ function focusableElements(root) {
   )].filter((element) => !element.closest("[hidden], [inert]") && !element.hasAttribute("aria-hidden") && (!element.closest("details:not([open])") || element.tagName === "SUMMARY"));
 }
 
+function globalControlFocusables() {
+  if (typeof document === "undefined") {
+    return [];
+  }
+  return [...document.querySelectorAll("[data-viewer-global-control] button:not([disabled])")]
+    .filter((element) => !element.closest("[hidden], [inert]") && !element.hasAttribute("aria-hidden"));
+}
+
 function trapDialogFocus(event) {
   const dialogRef = event.currentTarget;
   if (event.key !== "Tab" || !dialogRef) {
     return;
   }
-  const focusables = focusableElements(dialogRef);
+  const focusables = [...focusableElements(dialogRef), ...globalControlFocusables()];
   if (focusables.length === 0) {
     event.preventDefault();
     dialogRef.focus();

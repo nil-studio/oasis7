@@ -40,4 +40,23 @@ describe("optional v2 email surface", () => {
     expect(client.emailComplete).toHaveBeenCalledWith({ otp_id: "otp" }, "123456");
     expect(state.code).toBe(""); expect(state.otp).toBeNull();
   });
+
+  it("localizes email sign-in and recovery prompts in English without CJK leaks", () => {
+    const root = document.createElement("div");
+    const state = { mode: "recovery_address" };
+    renderAccountEmailRecovery(root, {
+      state,
+      account: null,
+      credentials: [],
+      capabilities: { email: { available: true }, email_recovery: { available: true } },
+      client: {},
+      locale: "en",
+      run: vi.fn(),
+      render: vi.fn(),
+    });
+    expect(root.textContent).toContain("Sign in with email");
+    expect(root.textContent).toContain("Lost your passkey? Recover via linked email");
+    expect(root.textContent).toContain("Send verification code");
+    expect(root.textContent).not.toMatch(/[\u4e00-\u9fff]/);
+  });
 });

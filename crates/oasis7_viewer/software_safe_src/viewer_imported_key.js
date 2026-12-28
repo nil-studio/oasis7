@@ -47,14 +47,35 @@ export async function importAccountKey(publicHex, privateHex, crypto = globalThi
   } });
 }
 
-export function renderImportedKey(root, { account, busy, client, run, onAuthenticated, isActive = () => true }) {
+export function renderImportedKey(root, { account, busy, client, locale, run, onAuthenticated, isActive = () => true }) {
+  const en = String(locale || "").trim().toLowerCase().startsWith("en");
+  const t = (zh, enText) => (en ? enText : zh);
   const disclosure = document.createElement("details");
-  const summary = document.createElement("summary"); summary.textContent = account ? "管理账号密钥" : "使用已绑定密钥登录"; disclosure.append(summary);
+  const summary = document.createElement("summary");
+  summary.textContent = account
+    ? t("管理账号密钥", "Manage account keys")
+    : t("使用已绑定密钥登录", "Sign in with linked key");
+  disclosure.append(summary);
   const section = document.createElement("fieldset"); section.disabled = busy; section.className = "stack";
-  const legend = document.createElement("legend"); legend.textContent = account ? "导入账号密钥" : "导入密钥登录"; section.append(legend);
-  const hint = document.createElement("p"); hint.textContent = "仅支持已绑定的 Ed25519 账号密钥。私钥仅用于本页内存签名，退出或关闭页面后需重新导入。请勿输入钱包或节点私钥；此方式不具备通行密钥的抗钓鱼保护。"; section.append(hint);
-  function input(label, type) { const row = document.createElement("label"); row.textContent = label; row.className = "stack"; const node = document.createElement("input"); node.type = type; node.autocomplete = "off"; node.spellcheck = false; node.maxLength = 64; node.placeholder = "64 位十六进制"; row.append(node); section.append(row); return node; }
-  const pub = input("公钥", "text"); const secret = input("私钥种子", "password");
+  const legend = document.createElement("legend");
+  legend.textContent = account
+    ? t("导入账号密钥", "Import account key")
+    : t("导入密钥登录", "Sign in with imported key");
+  section.append(legend);
+  const hint = document.createElement("p");
+  hint.textContent = t(
+    "仅支持已绑定的 Ed25519 账号密钥。私钥仅用于本页内存签名，退出或关闭页面后需重新导入。请勿输入钱包或节点私钥；此方式不具备通行密钥的抗钓鱼保护。",
+    "Supports linked Ed25519 account keys only. The private key stays in page memory for signing and must be re-imported after signing out or closing the tab. Never enter wallet or node private keys; this method does not provide passkey phishing protection.",
+  );
+  section.append(hint);
+  function input(label, type) {
+    const row = document.createElement("label"); row.textContent = label; row.className = "stack";
+    const node = document.createElement("input"); node.type = type; node.autocomplete = "off"; node.spellcheck = false; node.maxLength = 64;
+    node.placeholder = t("64 位十六进制", "64 hex characters");
+    row.append(node); section.append(row); return node;
+  }
+  const pub = input(t("公钥", "Public key"), "text");
+  const secret = input(t("私钥种子", "Private key seed"), "password");
   function action(label, operation) {
     const button = document.createElement("button"); button.type = "button"; button.textContent = label;
     button.addEventListener("click", () => {
@@ -67,8 +88,8 @@ export function renderImportedKey(root, { account, busy, client, run, onAuthenti
     }); section.append(button);
   }
   if (account) {
-    action("绑定这把密钥到当前账号", key => client.bindImportedKey(key));
-    action("加载已绑定密钥用于安全确认", key => client.useImportedKey(key));
-  } else action("使用导入密钥登录", async key => { await client.loginImportedKey(key); await onAuthenticated(); });
+    action(t("绑定这把密钥到当前账号", "Link this key to current account"), key => client.bindImportedKey(key));
+    action(t("加载已绑定密钥用于安全确认", "Load linked key for security confirmation"), key => client.useImportedKey(key));
+  } else action(t("使用导入密钥登录", "Sign in with imported key"), async key => { await client.loginImportedKey(key); await onAuthenticated(); });
   disclosure.append(section); root.append(disclosure);
 }
