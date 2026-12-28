@@ -1057,6 +1057,49 @@ class RulePlanShortTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     scope["frame_profile"]([dict(h,**bad)])
 
+    def test_worker_digest_changes_only_the_write_schedule(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-worker-request-digest]')",job)
+        self.assertIn("oasis7_wasm_executor/worker-request-bench",job)
+        guard = job[job.index('          if [[ "${REQUEST_DIGEST:-false}"'):job.index('          if [[ "$TIERED"')]
+        env = dict(os.environ,REQUEST_DIGEST="true",PREPARATION_STACK="false",ARTIFACT_REPLAY="true",
+                   REQUEST_SAMPLING="true",RUN_SAMPLING="true",POOL_HINT="false",TIERED="false",FIXED_RUN="false",
+                   RESERVE="true",ADAPTER="false",CHARGE="true",SIZING="true",DEBIT_FLOORS="true",DEBIT_RUN="true",
+                   BOUND_SOURCE="false")
+        for bad in (dict(ARTIFACT_REPLAY="false"),dict(PREPARATION_STACK="true"),dict(POOL_HINT="true")):
+            self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,**bad},capture_output=True).returncode,0)
+        block = job[job.index("            local arm=stream"):job.index("            local position=last")]
+        verify = job[job.index('            if [[ "${PREPARATION_STACK:-false}" == true ||'):].split('          }')[0]
+        cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n'+verify+'\n}\nmeasure "$1"'
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d)/"arm.txt"
+            for name in ("base","base1","candidate1","candidate2","base2","candidate"):
+                observed = name in ("candidate","base")
+                proof = ("request-sizing=fast\nprotected-reserve=paired\nprotected-charge=direct\ndebit-run=artifact-replay\n")
+                proof += ("request-sampling traced=true plain=false\nartifact-replay calls=3 elements=7 plain=false\n"
+                          "request-width-hits=1 reused-bytes=2 work-runs=17\n" if observed else
+                          "request-sampling traced=false plain=true\nartifact-replay calls=0 elements=0 plain=true\n")
+                def run(data):
+                    log.write_text(data)
+                    return subprocess.run(["bash","-euc",cmd,"_",name],env={**env,"log":str(log)},capture_output=True,text=True)
+                result = run(proof)
+                self.assertEqual(result.returncode,0,(name,result.stderr))
+                flags = ["DEBIT_RUN=artifact-replay","REQUEST_SIZING=fast","PROTECTED_RESERVE=paired","PROTECTED_CHARGE=direct",
+                         "REQUEST_DIGEST="+("each" if name.startswith("base") else "buffered")]
+                self.assertEqual([x for x in result.stdout.splitlines() if x.startswith("--setenv")],
+                                 ["--setenv=OASIS7_BENCH_"+x for x in flags])
+                self.assertNotEqual(run(proof.replace("artifact-replay calls=","missing calls=")).returncode,0)
+        check = self.load_probe(job)["check_digest"]
+        h = dict(batches=2,canonical_request_bytes=19)
+        t = dict(calls=2,logical_bytes=19,file_bytes=19,source_bytes=0)
+        for mode in (True,False):
+            d = dict(buffered=mode,segments=13,updates=2 if mode else 13,bytes=19)
+            self.assertEqual(check(dict(transport=dict(t,digest=d)),h,mode),(13,d["updates"]))
+            for bad in (dict(digest=dict(d,bytes=18)),dict(digest=dict(d,buffered=not mode)),dict(calls=1),
+                        dict(digest=dict(d,updates=13 if mode else 2)),dict(source_bytes=1),dict(file_bytes=20)):
+                with self.assertRaises(ValueError):
+                    check(dict(transport={**t,"digest":d,**bad}),h,mode)
+
     def test_preparation_stack_keeps_only_the_candidate_grouped(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[compare-preparation-stack]')", job)
@@ -1067,7 +1110,7 @@ class RulePlanShortTests(unittest.TestCase):
         for flag in ("ARTIFACT_REPLAY","REQUEST_SAMPLING","DEBIT_FLOORS","RESERVE"):
             self.assertNotEqual(subprocess.run(["bash","-ec",guard],env={**env,flag:"false"},capture_output=True).returncode,0)
         block = job[job.index("            local arm=stream"):job.index('            if [[ "$BOUND_SOURCE" == true ]]; then')]
-        verify = job[job.index('            if [[ "${PREPARATION_STACK:-false}" == true ]]; then'):].split('          }')[0]
+        verify = job[job.index('            if [[ "${PREPARATION_STACK:-false}" == true ||'):].split('          }')[0]
         cmd = guard+'measure() { local name=$1; shift\n'+block+'\n printf "%s\\n" "$@"\n'+verify+'\n}\nmeasure "$1"'
         with tempfile.TemporaryDirectory() as d:
             log = Path(d)/"arm.txt"
