@@ -816,7 +816,10 @@ mod tests {
         if let CustodyIntentV1::TestSession { business_limit, .. } = &mut priced_move.intent {
             *business_limit = DecimalU64(1)
         }
-        assert!(priced_move.validate(1000).is_err());
+        assert_eq!(
+            priced_move.validate(1000),
+            Err("invalid typed approval intent".to_string())
+        );
         let mut resource_action = move_only.clone();
         if let CustodyIntentV1::TestSession { actions, .. } = &mut resource_action.intent {
             *actions = vec![ApprovedActionV1::Build {
@@ -825,7 +828,10 @@ mod tests {
                 factory_kind: "k".into(),
             }]
         }
-        assert!(resource_action.validate(1000).is_err());
+        assert_eq!(
+            resource_action.validate(1000),
+            Err("invalid typed approval intent".to_string())
+        );
         let original = request.intent_digest().unwrap();
         let value = serde_json::to_value(&request).unwrap();
         for (object, field) in [
@@ -840,15 +846,36 @@ mod tests {
         }
         let mut unknown = value.clone();
         unknown["intent"]["arbitrary_raw_action"] = true.into();
-        assert!(serde_json::from_value::<ApprovalOptionsRequestV1>(unknown).is_err());
+        let unknown_err = serde_json::from_value::<ApprovalOptionsRequestV1>(unknown).unwrap_err();
+        assert!(
+            unknown_err
+                .to_string()
+                .contains("unknown field `arbitrary_raw_action`"),
+            "unexpected serde error: {unknown_err}"
+        );
         let mut missing = value;
         missing["intent"]
             .as_object_mut()
             .unwrap()
             .remove("read_budget");
-        assert!(serde_json::from_value::<ApprovalOptionsRequestV1>(missing).is_err());
-        for invalid in ["01", "+1", "-0", "9223372036854775808"] {
-            assert!(serde_json::from_value::<DecimalI64>(invalid.into()).is_err());
+        let missing_err = serde_json::from_value::<ApprovalOptionsRequestV1>(missing).unwrap_err();
+        assert!(
+            missing_err
+                .to_string()
+                .contains("missing field `read_budget`"),
+            "unexpected serde error: {missing_err}"
+        );
+        for (invalid, expected) in [
+            ("01", "noncanonical signed decimal"),
+            ("+1", "noncanonical signed decimal"),
+            ("-0", "noncanonical signed decimal"),
+            ("9223372036854775808", "invalid signed decimal"),
+        ] {
+            let err = serde_json::from_value::<DecimalI64>(invalid.into()).unwrap_err();
+            assert!(
+                err.to_string().contains(expected),
+                "unexpected error for {invalid:?}: {err}"
+            );
         }
     }
 }
