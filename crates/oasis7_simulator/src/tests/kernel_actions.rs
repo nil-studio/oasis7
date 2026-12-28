@@ -176,25 +176,8 @@ fn register_location_rejects_out_of_bounds() {
 }
 
 #[test]
-#[expect(
-    clippy::field_reassign_with_default,
-    reason = "Scenario fixture mutates only the fields under test."
-)]
 fn harvest_radiation_adds_electricity() {
-    let mut kernel = WorldKernel::new();
-    let mut profile = LocationProfile::default();
-    profile.radiation_emission_per_tick = 50;
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-rad".to_string(),
-        name: "rad".to_string(),
-        pos: pos(0, 0),
-        profile,
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-rad".to_string(),
-    });
-    kernel.step_until_empty();
+    let mut kernel = kernel_with_radiation_site(WorldConfig::default(), 50);
 
     kernel.submit_action(Action::HarvestRadiation {
         agent_id: "agent-1".to_string(),
@@ -216,28 +199,10 @@ fn harvest_radiation_adds_electricity() {
 }
 
 #[test]
-#[expect(
-    clippy::field_reassign_with_default,
-    reason = "Scenario fixture mutates only the fields under test."
-)]
 fn harvest_radiation_respects_max_per_tick() {
     let mut config = WorldConfig::default();
     config.physics.max_harvest_per_tick = 5;
-    let mut kernel = WorldKernel::with_config(config);
-
-    let mut profile = LocationProfile::default();
-    profile.radiation_emission_per_tick = 50;
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-rad".to_string(),
-        name: "rad".to_string(),
-        pos: pos(0, 0),
-        profile,
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-rad".to_string(),
-    });
-    kernel.step_until_empty();
+    let mut kernel = kernel_with_radiation_site(config, 50);
 
     kernel.submit_action(Action::HarvestRadiation {
         agent_id: "agent-1".to_string(),
@@ -253,30 +218,12 @@ fn harvest_radiation_respects_max_per_tick() {
 }
 
 #[test]
-#[expect(
-    clippy::field_reassign_with_default,
-    reason = "Scenario fixture mutates only the fields under test."
-)]
 fn harvest_radiation_applies_thermal_penalty() {
     let mut config = WorldConfig::default();
     config.physics.thermal_capacity = 5;
     config.physics.heat_factor = 1;
     config.physics.max_harvest_per_tick = 100;
-    let mut kernel = WorldKernel::with_config(config);
-
-    let mut profile = LocationProfile::default();
-    profile.radiation_emission_per_tick = 50;
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-rad".to_string(),
-        name: "rad".to_string(),
-        pos: pos(0, 0),
-        profile,
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-rad".to_string(),
-    });
-    kernel.step_until_empty();
+    let mut kernel = kernel_with_radiation_site(config, 50);
 
     kernel.submit_action(Action::HarvestRadiation {
         agent_id: "agent-1".to_string(),

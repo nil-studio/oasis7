@@ -54,18 +54,7 @@ fn assert_budget_bounds(model: &WorldModel) {
 )]
 fn fragment_and_chunk_budgets_stay_within_total_bounds_after_consumption() {
     let mut config = WorldConfig::default();
-    config.space = SpaceConfig {
-        width_cm: 200_000,
-        depth_cm: 200_000,
-        height_cm: 200_000,
-    };
-    config.asteroid_fragment.base_density_per_km3 = 5.0;
-    config.asteroid_fragment.voxel_size_km = 1;
-    config.asteroid_fragment.cluster_noise = 0.0;
-    config.asteroid_fragment.layer_scale_height_km = 0.0;
-    config.asteroid_fragment.min_fragment_spacing_cm = 0;
-    config.asteroid_fragment.radius_min_cm = 120;
-    config.asteroid_fragment.radius_max_cm = 120;
+    uniform_fragment_space_and_density(&mut config, 120, true);
 
     let mut init = WorldInitConfig::default();
     init.seed = 31;

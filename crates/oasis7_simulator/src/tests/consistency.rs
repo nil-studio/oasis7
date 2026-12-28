@@ -66,9 +66,7 @@ fn replay_from_snapshot_matches_same_seed_and_action_sequence() {
 
 #[test]
 fn replay_from_snapshot_matches_power_orderbook_sequence() {
-    let mut config = WorldConfig::default();
-    config.power.market_base_price_per_pu = 2;
-    let mut kernel = WorldKernel::with_config(config);
+    let mut kernel = power_market_kernel_with_price(2);
     register_hub_seller_buyer(&mut kernel);
     kernel.step_until_empty();
     seed_owner_resource(

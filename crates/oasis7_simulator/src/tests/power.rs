@@ -600,9 +600,7 @@ fn power_transfer_rejects_when_location_owner_involved() {
 
 #[test]
 fn place_power_order_matches_buy_and_sell_and_clears_book() {
-    let mut config = WorldConfig::default();
-    config.power.market_base_price_per_pu = 2;
-    let mut kernel = WorldKernel::with_config(config);
+    let mut kernel = power_market_kernel_with_price(2);
     register_hub_seller_buyer(&mut kernel);
     kernel.step_until_empty();
     seed_owner_resource(
@@ -784,9 +782,7 @@ fn power_order_match_enforces_price_time_priority() {
     for (first_price, second_price, buy_amount, expect_first_matched) in
         [(4i64, 2i64, 10i64, false), (2i64, 2i64, 5i64, true)]
     {
-        let mut config = WorldConfig::default();
-        config.power.market_base_price_per_pu = 2;
-        let mut kernel = WorldKernel::with_config(config);
+        let mut kernel = power_market_kernel_with_price(2);
         kernel.submit_action(Action::RegisterLocation {
             location_id: "hub".to_string(),
             name: "hub".to_string(),
@@ -868,9 +864,7 @@ fn power_order_match_enforces_price_time_priority() {
 
 #[test]
 fn power_order_match_sweeps_many_resting_orders_in_priority_order() {
-    let mut config = WorldConfig::default();
-    config.power.market_base_price_per_pu = 2;
-    let mut kernel = WorldKernel::with_config(config);
+    let mut kernel = power_market_kernel_with_price(2);
     kernel.submit_action(Action::RegisterLocation {
         location_id: "hub".to_string(),
         name: "hub".to_string(),

@@ -30,12 +30,7 @@ mod fixture;
 use fixture::{Directory, logical};
 // The rich owner fixture has55 original leaves and at most19 fixed query paths.
 // Choose finite fixture operations up front; retain the existing byte caps.
-fn physical() -> PageIoBudget {
-    PageIoBudget {
-        reads_remaining: 1_000_000,
-        ..fixture::physical()
-    }
-}
+use fixture::physical_1m as physical;
 #[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;

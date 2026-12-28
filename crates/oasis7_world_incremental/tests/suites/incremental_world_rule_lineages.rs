@@ -114,43 +114,25 @@ fn produce_all(store: &IncrementalPageStore, memory: &MemoryBudget, source: &Wor
     assert_eq!(rows.len() - old, 4 * count as usize);
     rows
 }
-struct Reader<'a> {
-    store: &'a IncrementalPageStore,
-    memory: &'a MemoryBudget,
-    class: MemoryClass,
-    state_io: PageIoBudget,
+use fixture::TestFieldReader as Reader;
+trait SuiteRead {
+    fn read(
+        &self,
+        root: &StateRootV1,
+        key: &str,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<WorldRuleLineageValueV1, ValueTreeError>;
 }
-impl Reader<'_> {
+impl SuiteRead for Reader<'_> {
     fn read(
         &self,
         root: &StateRootV1,
         key: &str,
         cancelled: impl FnMut() -> bool,
     ) -> Result<WorldRuleLineageValueV1, ValueTreeError> {
-        let state = self
-            .store
-            .state_session(self.state_io.clone(), self.class)
-            .unwrap();
-        read_world_rule_lineage_v1(
-            key,
-            &mut WorldFieldReadContextV1 {
-                root,
-                state: &state,
-                values: ValueReadContext {
-                    source: &self.store.value_session(physical()),
-                    memory: self.memory,
-                    class: self.class,
-                    io: &mut logical(),
-                },
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 16384,
-                },
-                semantic_bytes: 1024,
-                record_bytes: 8192,
-                take_state_error: || state.take_read_error().map(state_error),
-                cancelled,
-            },
-        )
+        self.with_context(root, 16384, 8192, cancelled, |ctx| {
+            read_world_rule_lineage_v1(key, ctx)
+        })
     }
 }
 #[test]
@@ -267,25 +249,7 @@ fn exercise_original_lineage_columns_reopen(compressions: &[PageCompression]) {
         drop(_source);
         drop(producer);
         for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(
-                4 << 20,
-                if class == MemoryClass::Recovery {
-                    3 << 20
-                } else {
-                    1 << 20
-                },
-            )
-            .unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            let _full = (class == MemoryClass::Recovery).then(|| {
-                memory
-                    .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
-                    .unwrap()
-            });
-            if _full.is_some() {
-                assert!(memory.reserve(1, MemoryClass::Ordinary).is_err());
-            }
+            let (memory, store, _filler) = fixture::open_class_store(&path, compression, class);
             let reader = Reader {
                 store: &store,
                 memory: &memory,

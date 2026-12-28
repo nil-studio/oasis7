@@ -121,19 +121,7 @@ fn micro_depot_wasm_quote_rejects_mismatched_proposal_hash() {
 
 #[test]
 fn micro_depot_full_chain_installs_services_and_records_receipt() {
-    let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-hub".to_string(),
-        name: "Hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.step().expect("register location");
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-builder".to_string(),
-        location_id: "loc-hub".to_string(),
-    });
-    kernel.step().expect("register agent");
+    let mut kernel = micro_depot_kernel_with_hub();
     seed_owner_resource(
         &mut kernel,
         ResourceOwner::Agent {
@@ -279,19 +267,7 @@ fn micro_depot_full_chain_installs_services_and_records_receipt() {
 
 #[test]
 fn micro_depot_registry_logistics_and_player_snapshot_close_loop() {
-    let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-hub".to_string(),
-        name: "Hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.step().expect("register location");
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-builder".to_string(),
-        location_id: "loc-hub".to_string(),
-    });
-    kernel.step().expect("register agent");
+    let mut kernel = micro_depot_kernel_with_hub();
     seed_owner_resource(
         &mut kernel,
         ResourceOwner::Agent {
@@ -373,19 +349,7 @@ fn micro_depot_registry_logistics_and_player_snapshot_close_loop() {
 
 #[test]
 fn micro_depot_service_rejects_non_owner_module_mismatch_and_unsupported_resource() {
-    let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-hub".to_string(),
-        name: "Hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.step().expect("register location");
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-builder".to_string(),
-        location_id: "loc-hub".to_string(),
-    });
-    kernel.step().expect("register builder");
+    let mut kernel = micro_depot_kernel_with_hub();
     kernel.submit_action(Action::RegisterAgent {
         agent_id: "agent-other".to_string(),
         location_id: "loc-hub".to_string(),
@@ -487,19 +451,7 @@ fn micro_depot_service_rejects_non_owner_module_mismatch_and_unsupported_resourc
 
 #[test]
 fn micro_depot_service_preflights_all_debits_before_mutating_stock() {
-    let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-hub".to_string(),
-        name: "Hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.step().expect("register location");
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-builder".to_string(),
-        location_id: "loc-hub".to_string(),
-    });
-    kernel.step().expect("register builder");
+    let mut kernel = micro_depot_kernel_with_hub();
     seed_owner_resource(
         &mut kernel,
         ResourceOwner::Agent {
@@ -585,19 +537,7 @@ fn micro_depot_service_preflights_all_debits_before_mutating_stock() {
 
 #[test]
 fn micro_depot_lifecycle_suspend_pay_and_reclaim_replays() {
-    let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-hub".to_string(),
-        name: "Hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.step().expect("register location");
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-builder".to_string(),
-        location_id: "loc-hub".to_string(),
-    });
-    kernel.step().expect("register agent");
+    let mut kernel = micro_depot_kernel_with_hub();
     seed_owner_resource(
         &mut kernel,
         ResourceOwner::Agent {
@@ -692,4 +632,21 @@ fn submit_default_micro_depot_install(kernel: &mut WorldKernel) {
         service_radius_cm: 250_000,
         supported_resource_kinds: vec!["data".to_string()],
     });
+}
+
+fn micro_depot_kernel_with_hub() -> WorldKernel {
+    let mut kernel = WorldKernel::new();
+    kernel.submit_action(Action::RegisterLocation {
+        location_id: "loc-hub".to_string(),
+        name: "Hub".to_string(),
+        pos: pos(0, 0),
+        profile: LocationProfile::default(),
+    });
+    kernel.step().expect("register location");
+    kernel.submit_action(Action::RegisterAgent {
+        agent_id: "agent-builder".to_string(),
+        location_id: "loc-hub".to_string(),
+    });
+    kernel.step().expect("register builder");
+    kernel
 }

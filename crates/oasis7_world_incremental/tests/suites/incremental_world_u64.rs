@@ -180,26 +180,7 @@ fn exercise_required_unsigned_fields_reopen(compressions: &[PageCompression]) {
         };
         assert_eq!(producer.used(), 0);
         for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(
-                4 << 20,
-                if class == MemoryClass::Recovery {
-                    3 << 20
-                } else {
-                    1 << 20
-                },
-            )
-            .unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            let _filler = if class == MemoryClass::Recovery {
-                Some(
-                    memory
-                        .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
-                        .unwrap(),
-                )
-            } else {
-                None
-            };
+            let (memory, store, _filler) = fixture::open_class_store(&path, compression, class);
             for (index, field) in WorldU64FieldV1::ALL.into_iter().enumerate() {
                 let root_index =
                     usize::from(field == WorldU64FieldV1::AgentClaimLastProcessedEpoch);
@@ -633,26 +614,7 @@ fn exercise_required_unsigned_fields_reopen(compressions: &[PageCompression]) {
         // The initial producer handle remains empty (checked above). Cold reads
         // use an independent pool and authenticate persisted new and old roots.
         for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(
-                4 << 20,
-                if class == MemoryClass::Recovery {
-                    3 << 20
-                } else {
-                    1 << 20
-                },
-            )
-            .unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            let _filler = if class == MemoryClass::Recovery {
-                Some(
-                    memory
-                        .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
-                        .unwrap(),
-                )
-            } else {
-                None
-            };
+            let (memory, store, _filler) = fixture::open_class_store(&path, compression, class);
             for (bytes, expected) in [(&roots[0], 0), (&committed_root, 42)] {
                 let root = StateRootV1::from_canonical_bytes(bytes).unwrap();
                 let state = store.state_session(physical(), class).unwrap();

@@ -23,13 +23,8 @@ use oasis7_world_state::{
 };
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
+use fixture::physical_1m as physical;
 use fixture::{Directory, logical};
-fn physical() -> PageIoBudget {
-    PageIoBudget {
-        reads_remaining: 1_000_000,
-        ..fixture::physical()
-    }
-}
 #[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;

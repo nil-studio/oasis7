@@ -31,12 +31,7 @@ mod fixture;
 use fixture::{Directory, logical};
 // The rich owner fixture has55 original leaves and at most19 fixed query paths.
 // Choose finite fixture operations up front; retain the existing byte caps.
-fn physical() -> PageIoBudget {
-    PageIoBudget {
-        reads_remaining: 1_000_000,
-        ..fixture::physical()
-    }
-}
+use fixture::physical_1m as physical;
 #[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;
@@ -397,22 +392,7 @@ fn exercise_original_owner_fields_and_dynamic_identities(compressions: &[PageCom
                 .unwrap()
         };
         for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-            let memory = MemoryBudget::new(
-                4 << 20,
-                if class == MemoryClass::Recovery {
-                    3 << 20
-                } else {
-                    1 << 20
-                },
-            )
-            .unwrap();
-            let store =
-                IncrementalPageStore::open(&path, memory.clone(), compression, class).unwrap();
-            let _full = (class == MemoryClass::Recovery).then(|| {
-                memory
-                    .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
-                    .unwrap()
-            });
+            let (memory, store, _filler) = fixture::open_class_store(&path, compression, class);
             let root = StateRootV1::from_canonical_bytes(&root).unwrap();
             let roots = roots(&root);
             let mut state = store.state_session(physical(), class).unwrap();

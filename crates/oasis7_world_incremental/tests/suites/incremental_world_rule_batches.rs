@@ -25,12 +25,7 @@ mod fixture;
 use fixture::{Directory, logical};
 // This whole-record fixture selects 12 fixed paths, unlike the earlier six/
 // ten-path records. Keep finite initial per-operation limits and original bytes.
-fn physical() -> PageIoBudget {
-    PageIoBudget {
-        reads_remaining: 1_000_000,
-        ..fixture::physical()
-    }
-}
+use fixture::physical_1m as physical;
 #[path = "../support/incremental_world_rules_fixture.rs"]
 mod rules_fixture;
 use rules_fixture::*;

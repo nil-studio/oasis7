@@ -213,7 +213,6 @@ fn scenario_templates_build_models() {
 }
 
 #[test]
-#[expect(clippy::field_reassign_with_default, reason = "fixture defaults")]
 fn scenario_asteroid_fragment_min_spacing_overrides_world_config() {
     let spec_json = r#"{
         "id": "spacing_override",
@@ -226,19 +225,7 @@ fn scenario_asteroid_fragment_min_spacing_overrides_world_config() {
     let spec: WorldScenarioSpec = serde_json::from_str(spec_json).expect("parse spec");
 
     let mut config = WorldConfig::default();
-    config.space = SpaceConfig {
-        width_cm: 200_000,
-        depth_cm: 200_000,
-        height_cm: 200_000,
-    };
-    config.asteroid_fragment.base_density_per_km3 = 5.0;
-    config.asteroid_fragment.voxel_size_km = 1;
-    config.asteroid_fragment.cluster_noise = 0.0;
-    config.asteroid_fragment.layer_scale_height_km = 0.0;
-    config.asteroid_fragment.min_fragment_spacing_cm = 0;
-    config.asteroid_fragment.radius_min_cm = 10;
-    config.asteroid_fragment.radius_max_cm = 10;
-    config.asteroid_fragment.min_fragment_spacing_cm = 0;
+    uniform_fragment_space_and_density(&mut config, 10, true);
 
     let init = spec.into_init_config(&config);
     let (model, _) = build_world_model(&config, &init).expect("scenario init");
@@ -270,18 +257,7 @@ fn scenario_asteroid_fragment_min_spacing_overrides_world_config() {
 #[expect(clippy::field_reassign_with_default, reason = "fixture defaults")]
 fn chunk_generated_fragments_include_fragment_profile() {
     let mut config = WorldConfig::default();
-    config.space = SpaceConfig {
-        width_cm: 200_000,
-        depth_cm: 200_000,
-        height_cm: 200_000,
-    };
-    config.asteroid_fragment.base_density_per_km3 = 5.0;
-    config.asteroid_fragment.voxel_size_km = 1;
-    config.asteroid_fragment.cluster_noise = 0.0;
-    config.asteroid_fragment.layer_scale_height_km = 0.0;
-    config.asteroid_fragment.min_fragment_spacing_cm = 0;
-    config.asteroid_fragment.radius_min_cm = 120;
-    config.asteroid_fragment.radius_max_cm = 120;
+    uniform_fragment_space_and_density(&mut config, 120, true);
 
     let mut init = WorldInitConfig::default();
     init.seed = 19;
