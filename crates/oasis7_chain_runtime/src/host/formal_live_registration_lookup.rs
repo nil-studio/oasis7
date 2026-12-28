@@ -9,7 +9,7 @@ pub(in super::super) use oasis7_client_api::world_service::participant_discovery
 use oasis7_client_api::world_service::participant_discovery::formal_issuer::{
     OwnerLookupV1, PublicationV1, RegistrationLookupV1,
 };
-use oasis7_game_client::formal_business::{
+use oasis7_game_client_formal::formal_business::{
     FormalBusinessPageVerification, verify_formal_business_outcome_page,
 };
 use oasis7_world_projection::WorldServiceProjection;

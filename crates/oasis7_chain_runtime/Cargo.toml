@@ -48,7 +48,8 @@ oasis7_chain_host_services = { path = "../oasis7_chain_host_services" }
 oasis7_chain_live_services = { path = "../oasis7_chain_live_services" }
 oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
 oasis7_executable_image = { path = "../oasis7_executable_image", optional = true }
-oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
+oasis7_client_storage = { path = "../oasis7_client_storage" }
 zeroize = "1"
 libc = "0.2"
 oasis7_cas = { path = "../oasis7_cas" }
@@ -118,6 +119,7 @@ oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false, features = ["test-hooks"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+oasis7_game_client = { path = "../oasis7_game_client" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_wasm_router = { version = "0.1.0", path = "../oasis7_wasm_router" }
 oasis7_runtime_host = { path = "../oasis7_runtime_host", features = ["test_tier_required"] }

@@ -174,7 +174,7 @@ pub(super) fn observe(pins: &StatusPins) -> Result<StatusObservation, String> {
     let challenge = FormalLiveStatusChallengeV1 {
         observation_nonce: hex::encode(nonce),
     };
-    let http = oasis7_game_client::formal_read_http_client(TIMEOUT)
+    let http = oasis7_game_client_formal::formal_read_http_client(TIMEOUT)
         .map_err(|_| "formal status HTTP setup failed")?;
     let response = http
         .post(url)
