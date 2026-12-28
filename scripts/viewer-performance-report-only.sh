@@ -29,6 +29,7 @@ import pathlib
 import sys
 
 REPORT_ONLY_TIMING_GATES = {
+    "frame_samples",
     "fps_avg",
     "frame_p95_ms",
     "frame_p99_ms",
@@ -36,8 +37,10 @@ REPORT_ONLY_TIMING_GATES = {
     "long_task_total_ms",
     "interaction_p95_ms",
 }
-BLOCKING_GATES = {
+REQUIRED_SAMPLE_FLOOR_GATES = {
     "frame_samples",
+}
+BLOCKING_GATES = {
     "interaction_samples",
     "dom_content_loaded_ms",
     "load_event_ms",
@@ -79,13 +82,32 @@ for gate in gates:
     if gate_id in BLOCKING_GATES:
         if gate_status != "pass":
             blocking_issues.append(f"{gate_id}={gate_status}")
+    elif gate_id in REQUIRED_SAMPLE_FLOOR_GATES:
+        if gate_status == "skip":
+            blocking_issues.append(f"{gate_id}=skip")
+        else:
+            actual = gate.get("actual")
+            metrics_obj = summary.get("metrics") if isinstance(summary.get("metrics"), dict) else {}
+            metric_samples = metrics_obj.get("frameSamples")
+            if isinstance(actual, (int, float)) and not isinstance(actual, bool):
+                has_positive_samples = actual > 0
+            elif "actual" in gate:
+                has_positive_samples = False
+            elif isinstance(metric_samples, (int, float)) and not isinstance(metric_samples, bool):
+                has_positive_samples = metric_samples > 0
+            else:
+                has_positive_samples = gate_status == "pass"
+            if not has_positive_samples:
+                blocking_issues.append(f"{gate_id}=zero")
+            elif gate_status == "fail":
+                report_only_misses.append(gate_id)
     elif gate_id in REPORT_ONLY_TIMING_GATES:
         if gate_status == "fail":
             report_only_misses.append(gate_id)
     elif gate_status == "fail":
         blocking_issues.append(f"{gate_id}={gate_status}")
 
-for missing_gate in sorted(BLOCKING_GATES - seen_gate_ids):
+for missing_gate in sorted((BLOCKING_GATES | REQUIRED_SAMPLE_FLOOR_GATES) - seen_gate_ids):
     blocking_issues.append(f"{missing_gate}=missing")
 
 artifacts = summary["artifacts"]

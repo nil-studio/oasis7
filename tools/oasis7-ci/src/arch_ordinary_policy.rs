@@ -616,9 +616,7 @@ pub(crate) fn verify_ordinary_targets_fast_plan(
     let req_pkgs: BTreeSet<String> = req_pkgs_vec.into_iter().collect();
 
     let mut policy_cfg_opt: Option<JsonValue> = None;
-    let covered_owners: BTreeSet<String>;
-
-    if bpv == 1 {
+    let covered_owners: BTreeSet<String> = if bpv == 1 {
         if plan
             .get("fast_execution_version")
             .and_then(JsonValue::as_int)
@@ -629,7 +627,7 @@ pub(crate) fn verify_ordinary_targets_fast_plan(
         {
             return Err("ordinary-targets v1 requires inline fast execution".to_string());
         }
-        covered_owners = validate_inline_fast_targets(plan, &req_pkgs)?;
+        validate_inline_fast_targets(plan, &req_pkgs)?
     } else {
         let policy_sha = plan
             .get("policy_sha")
@@ -734,8 +732,8 @@ pub(crate) fn verify_ordinary_targets_fast_plan(
             })?;
             validate_materialized_execution_contract(contract_val, &req_pkgs)?;
         }
-        covered_owners = req_pkgs.clone();
-    }
+        req_pkgs.clone()
+    };
 
     // Legacy v5/v6 support-reader plans are validated for structural/capability errors above,
     // and fall back to real profile compilation rather than suppressing builds for non-ordinary inputs.

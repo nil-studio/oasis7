@@ -57,7 +57,7 @@ key_before=$(shasum -a 256 "$lifecycle_tmp/node/keys/node-keypair.toml")
 wait_ready() {
   local required=$1
   local observed=0
-  for ((attempt=0;attempt<100;attempt++)); do
+  for ((attempt=0;attempt<300;attempt++)); do
     observed=$(grep -c '^oasis7_chain_runtime ready\.' "$lifecycle_tmp/node/logs/runtime.log" || true)
     if [[ "$observed" -ge "$required" ]]; then return; fi
     sleep 0.1

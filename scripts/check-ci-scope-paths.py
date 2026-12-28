@@ -29,7 +29,6 @@ LEGACY_PRODUCTION_FULL_TIER_FILES = frozenset(
         "crates/oasis7_runtime/src/m1_builtin_wasm_artifact.rs",
         "crates/oasis7_runtime/src/m4_builtin_wasm_artifact.rs",
         "crates/oasis7_runtime/src/m5_builtin_wasm_artifact.rs",
-        "crates/oasis7_runtime/src/native.rs",
         "crates/oasis7_runtime/src/world/agent_intent_terminal.rs",
         "crates/oasis7_runtime/src/world/bootstrap_power.rs",
         "crates/oasis7_runtime/src/world/mod.rs",
@@ -63,9 +62,8 @@ def _postgres_prerequisite_paths(repo_root: Path, data: dict) -> set[tuple[str, 
     """
     if 'postgres_test_contract' not in data:
         return set()
-    planner_candidate = Path(__file__).with_name('plan-rust-required-scope.py')
     try:
-        planner = _load_planner_module(planner_candidate)
+        planner = _load_planner_module(None)
         contract = planner.postgres_test_contract(data)
         if contract is None:
             return set()
@@ -372,8 +370,8 @@ def find_unregistered_tracked_paths(
     return sorted(unregistered)
 
 
-def _load_planner_module(planner_path: Path):
-    if not planner_path.is_file():
+def _load_planner_module(planner_path: Path | None = None):
+    if planner_path is None or not planner_path.is_file():
         import posixpath
         inp_spec = importlib.util.spec_from_file_location("_ci_local_input_scan", Path(__file__).with_name("ci-local-input.py"))
         assert inp_spec is not None and inp_spec.loader is not None
@@ -973,7 +971,6 @@ def check_candidate_executors_zero_engine_imports(repo_root: Path) -> list[str]:
 
 
 AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS: dict[str, int] = {
-    "scripts/plan-rust-required-scope.py": 0,
     "scripts/ci-test-artifacts.py": 0,
 }
 
@@ -1014,7 +1011,6 @@ def check_executor_hardcoded_package_ratchet(repo_root: Path) -> list[str]:
         ("scripts/ci-tests.sh", ("_S2_FALLBACK_SUPPORT", "_S2_FALLBACK_HOST", "_s2_legacy_support_contract",
                                  "SUPPORT_PROFILES", "WORKSPACE_SUPPORT_HOST_PROFILES")),
         ("scripts/ci-test-artifacts.py", ("_s2_legacy_ordinary_contract", "SHARED_INCREMENTAL_SOURCES", "coalesce_build_invocations")),
-        ("scripts/plan-rust-required-scope.py", ("legacy_eligible",)),
     )
     for rel, forbidden_tokens in checks:
         path = repo_root / rel
@@ -1040,6 +1036,64 @@ def check_executor_hardcoded_package_ratchet(repo_root: Path) -> list[str]:
                     f"{rel}: AST workspace-package-literal count {actual} exceeds ratchet ceiling {ceiling}; "
                     f"declare package capabilities in scripts/ci-required-scope.json instead of hardcoding package names"
                 )
+    return errors
+
+
+SCRIPT_FILE_LINE_LIMIT = 1200
+OVERSIZED_SCRIPT_LINE_CEILINGS: dict[str, int] = {
+    "scripts/check-governance-hygiene-three-tier-report.py": 2298, "scripts/check-local.py": 1502,
+    "scripts/check-pr-boundaries.sh": 2508, "scripts/ci-cache-maintenance.py": 1625,
+    "scripts/ci-full-result.py": 1303, "scripts/ci-test-artifacts.py": 7100,
+    "scripts/ci-tests.sh": 2961, "scripts/engineering_telemetry.py": 1706,
+    "scripts/governance/ci_admission/release_admission.py": 3136, "scripts/governance/ci_launcher/oasis7_ci_launcher.py": 1899,
+    "scripts/governance/ci_launcher/test_oasis7_ci_launcher.py": 1357, "scripts/governance/ci_replay/live_shadow_plan.py": 2562,
+    "scripts/governance/ci_replay/test_ci_replay.py": 1292, "scripts/governance/ci_replay/workflow_select.py": 1740,
+    "scripts/llm-longrun-stress.sh": 1911, "scripts/network-tier-public-testnet-readiness.sh": 1918,
+    "scripts/p2p-longrun-soak.sh": 2908, "scripts/p2p-public-testnet-build-deployment-stage.sh": 1377,
+    "scripts/p2p-public-testnet-full-network-clean-room-adapter.py": 7054, "scripts/p2p-public-testnet-full-network-clean-room.py": 3397,
+    "scripts/p2p-public-testnet-identity-v2-signing-tool.py": 1744, "scripts/p2p-public-testnet-local-observer-sync.sh": 1540,
+    "scripts/p2p-public-testnet-package-node-upgrade.sh": 4957, "scripts/p2p-public-testnet-package-rollout.py": 3331,
+    "scripts/p2p-real-env-observability-summary.py": 1600, "scripts/p2p-real-env-triad-snapshot.sh": 1280,
+    "scripts/product-doc-content-check.py": 1824, "scripts/public-testnet-rehearsal.sh": 1365,
+    "scripts/requirement-trace.py": 1347, "scripts/s10-five-node-game-soak.sh": 1781,
+    "scripts/security/codeql-plan.test.py": 1752, "scripts/security/codeql-rust-production.test.py": 1508,
+    "scripts/security/codeql_rust_candidate_profile.py": 1934, "scripts/security/test_check_pr_boundaries.py": 2481,
+    "scripts/system-design-traceability-check.py": 1801, "scripts/tests/check-governance-hygiene-three-tier-report.test.py": 1358,
+    "scripts/tests/ci-bin-ownership.test.py": 1771, "scripts/tests/ci-cache-maintenance.test.py": 2472,
+    "scripts/tests/ci-compile-metrics-contract.test.sh": 2130, "scripts/tests/ci-formal-process-build-bundles.test.py": 1467,
+    "scripts/tests/ci-formal-process-ordinary-and-harnesses.test.py": 1673, "scripts/tests/ci-formal-process-ordinary-delivery.test.py": 2124,
+    "scripts/tests/ci-formal-process.test.py": 1507, "scripts/tests/ci-full-result-idempotency.test.py": 1633,
+    "scripts/tests/ci-full-result.test.py": 1744, "scripts/tests/ci-local-check.test.py": 2175,
+    "scripts/tests/ci-rust-cache-admission.test.py": 1321, "scripts/tests/ci-support-profiles.test.py": 2231,
+    "scripts/tests/ci-workflow-core-part4.test.py": 1743, "scripts/tests/ci-workflow-guards-and-timeouts.test.py": 2279,
+    "scripts/tests/ci-workflow.test.py": 1648, "scripts/tests/ci-workspace-cache.test.py": 1727,
+    "scripts/tests/p2p-public-testnet-full-network-clean-room-adapter.test.py": 2125, "scripts/tests/p2p-public-testnet-full-network-clean-room.test.py": 2470,
+    "scripts/tests/p2p-public-testnet-identity-v2-cli-bridge.test.py": 1253, "scripts/tests/p2p-public-testnet-identity-v2-signing-tool.test.py": 1972,
+    "scripts/tests/p2p-public-testnet-package-rollout.test.sh": 4975, "scripts/tests/package-ecs.test.py": 2342,
+    "scripts/tests/package-workflow-cache-reuse-contract.test.sh": 1951, "scripts/tests/product-doc-content-check.test.py": 1875,
+    "scripts/tests/system-design-traceability-check.test.py": 1607, "scripts/tests/viewer-prompt-control-regression.test.sh": 1375,
+    "scripts/tests/worktree-harness-lifecycle.test.sh": 2024, "scripts/traffic-monitor-summary.py": 1407,
+    "scripts/viewer-prompt-control-regression.sh": 1570, "scripts/worktree-harness-lib.sh": 1659,
+}
+
+
+def check_oversized_script_ratchet(repo_root: Path) -> list[str]:
+    """Freeze legacy >1,200 LOC scripts (.py/.sh) under scripts/ and block new oversized scripts."""
+    scripts_dir = repo_root / "scripts"
+    if not scripts_dir.is_dir():
+        return []
+    errors: list[str] = []
+    for path in sorted(scripts_dir.rglob("*")):
+        if not path.is_file() or path.suffix not in {".py", ".sh"} or "__pycache__" in path.parts:
+            continue
+        rel = path.relative_to(repo_root).as_posix()
+        line_count = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+        ceiling = OVERSIZED_SCRIPT_LINE_CEILINGS.get(rel, SCRIPT_FILE_LINE_LIMIT)
+        if line_count > ceiling:
+            errors.append(
+                f"{rel}: {line_count} LOC exceeds script ceiling {ceiling} "
+                f"(default limit {SCRIPT_FILE_LINE_LIMIT}); split helper modules instead of growing scripts"
+            )
     return errors
 
 
@@ -1103,7 +1157,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    executor_errors = check_candidate_executors_zero_engine_imports(repo_root) + check_executor_hardcoded_package_ratchet(repo_root)
+    executor_errors = (
+        check_candidate_executors_zero_engine_imports(repo_root)
+        + check_executor_hardcoded_package_ratchet(repo_root)
+        + check_oversized_script_ratchet(repo_root)
+    )
     if executor_errors:
         print(
             "check-ci-scope-paths: FAIL: candidate executor import or S5 ratchet violation(s):",
@@ -1113,10 +1171,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    run_fast_canary = not args.skip_fast_paths and (
-        args.check_fast_paths
-        or (scope_file is None and (repo_root / "scripts/plan-rust-required-scope.py").is_file())
-    )
+    run_fast_canary = not args.skip_fast_paths and args.check_fast_paths
     if run_fast_canary:
         fast_errors = check_ci_fast_path_health(repo_root, scope_file)
         if fast_errors:

@@ -301,7 +301,7 @@ for pkg in packages:
 PY_PACKAGES
   )" || return
   local split_mode=none is_core_runtime_pkg=0
-  if [[ "${GITHUB_JOB:-}" == full-regression && "${tier:-}" == full-extended && "$features" == test_tier_full,wasmtime,viewer_live_integration && "$#" == 1 && "$1" == --tests ]]; then
+  if [[ ( "${GITHUB_JOB:-}" == full-regression || ( "${GITHUB_JOB:-}" == candidate-full-regression && "${OASIS7_FULL_CORE_SPLIT:-0}" == 1 ) ) && "${tier:-}" == full-extended && "$features" == test_tier_full,wasmtime,viewer_live_integration && "$#" == 1 && "$1" == --tests ]]; then
     if [[ "${OASIS7_FULL_SHARD:-}" == core-runtime ]]; then
       split_mode=core-runtime
     elif [[ "${OASIS7_FULL_SHARD:-}" == core && "${OASIS7_FULL_CORE_SPLIT:-0}" == 1 ]]; then
@@ -2516,8 +2516,8 @@ prepare_full_provider_artifact() {
 
 run_full_extended_tier_tests() {
   local shard=all
-  if [[ "${tier:-}" == full-extended && "${GITHUB_JOB:-}" == full-regression ]]; then
-    shard=${OASIS7_FULL_SHARD:?missing trusted Full shard}
+  if [[ "${tier:-}" == full-extended && ( "${GITHUB_JOB:-}" == full-regression || ( "${GITHUB_JOB:-}" == candidate-full-regression && "${OASIS7_FULL_CORE_SPLIT:-0}" == 1 ) ) ]]; then
+    shard=${OASIS7_FULL_SHARD:?missing Full shard}
   fi
   case "$shard" in
     core|core-runtime|support|wasmtime|all) ;;
@@ -2869,7 +2869,7 @@ fi
 # Exercise the focused entry itself, in full tiers only.
 case "$tier:$group" in
   full:|full-standard:|full-extended:)
-    if [[ "$tier" != full-extended || "${GITHUB_JOB:-}" != full-regression || "${OASIS7_FULL_SHARD:-}" == core ]]; then
+    if [[ "$tier" != full-extended || ( "${GITHUB_JOB:-}" != full-regression && ( "${GITHUB_JOB:-}" != candidate-full-regression || "${OASIS7_FULL_CORE_SPLIT:-0}" != 1 ) ) || "${OASIS7_FULL_SHARD:-}" == core ]]; then
       run bash "$repo_root/scripts/main-token-regression.sh" full
     fi
     ;;
@@ -2880,7 +2880,7 @@ agency_snapshot_bridge=0
 case "$tier:$group" in
   full:|full-standard:) agency_snapshot_bridge=1 ;;
   full-extended:)
-    if [[ "${GITHUB_JOB:-}" != full-regression || "${OASIS7_FULL_SHARD:-}" == core ]]; then
+    if [[ ( "${GITHUB_JOB:-}" != full-regression && ( "${GITHUB_JOB:-}" != candidate-full-regression || "${OASIS7_FULL_CORE_SPLIT:-0}" != 1 ) ) || "${OASIS7_FULL_SHARD:-}" == core ]]; then
       agency_snapshot_bridge=1
     fi
     ;;

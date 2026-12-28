@@ -1078,6 +1078,22 @@ class RustHygieneGitHubIssueTests(unittest.TestCase):
         self.assertEqual(rust_hygiene.check_test_tier_full_ratchet(repo_root), [])
 
 
+    def test_oversized_script_ratchet_blocks_new_oversized_script_and_passes_workspace(self) -> None:
+        self.assertNotIn("crates/oasis7_runtime/src/native.rs", scope_paths.LEGACY_PRODUCTION_FULL_TIER_FILES)
+        self.assertNotIn("scripts/plan-rust-required-scope.py", scope_paths.AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS)
+        repo_root = SCRIPTS_DIR.parent
+        self.assertEqual(scope_paths.check_oversized_script_ratchet(repo_root), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "scripts/ok.py").write_text("x = 1\n" * 1200, encoding="utf-8")
+            self.assertEqual(scope_paths.check_oversized_script_ratchet(root), [])
+            (root / "scripts/too_big.sh").write_text("#!/usr/bin/env bash\n" + ("echo hi\n" * 1205), encoding="utf-8")
+            errs = scope_paths.check_oversized_script_ratchet(root)
+            self.assertEqual(len(errs), 1, errs)
+            self.assertIn("scripts/too_big.sh", errs[0])
+
+
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     suite = unittest.TestSuite(tests)
     here = Path(__file__).resolve().parent
