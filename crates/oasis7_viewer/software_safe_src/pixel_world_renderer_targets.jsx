@@ -1,7 +1,7 @@
 import { createMemo, For } from 'solid-js';
 import { toCanvasPoint } from './pixel_world_hotspot_projection.js';
 import { pixelWorldVisualState } from './pixel_world_visual_clarity.jsx';
-import { pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel } from './pixel_world_identity.js';
+import { pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel, pixelWorldSelectionMatches } from './pixel_world_identity.js';
 import { isLocaleZh } from './legacy_core.js';
 import { forwardRendererTargetPointer } from './pixel_world_renderer_target_input.js';
 
@@ -124,8 +124,8 @@ export function PixelWorldRendererTargets(props) {
     data-module-id={kind === 'module_visual' ? entity().id : undefined}
     data-module-kind={kind === 'module_visual' ? entity().kind : undefined}
     data-renderer-target="true"
-    data-selected={props.selection()?.kind === kind && props.selection()?.id === entity().id ? 'true' : 'false'}
-    aria-pressed={props.selection()?.kind === kind && props.selection()?.id === entity().id}
+    data-selected={pixelWorldSelectionMatches(props.selection(), kind, entity().id) ? 'true' : 'false'}
+    aria-pressed={pixelWorldSelectionMatches(props.selection(), kind, entity().id)}
     aria-label={`${isZh() ? '选择' : 'Select'} ${kind === 'agent' ? pixelWorldReadableAgentLabel(entity(), entity().id, isZh()) : kind === 'module_visual' ? pixelWorldReadableModuleLabel(entity(), entity().id, isZh()) : entity().label || entity().id}`}
     style={rendererEntityTargetStyle(entity(),state().worldBounds,props.stageSize(),props.cameraState?.(),kind === 'module_visual' ? moduleOffsets().get(entity().id) : undefined, props.rendererSize?.())}
     onClick={() => props.onSelect({kind,id:entity().id})}

@@ -183,3 +183,62 @@ fn fit_subpixel_bounds_preserves_center_before_final_pixel_snap() {
         "subpixel bounds must not collapse through display snapping"
     );
 }
+
+#[test]
+fn factory_alias_and_industry_aggregate_locate_resolve_while_aggregate_never_follows() {
+    let mut runtime = BevyRuntimeState::default();
+    let mut next = state("locate", "fac-locate-1");
+    next.module_visual_entities.push(ModuleVisualEntity {
+        id: "fac-0".into(),
+        factory_kind: None,
+        module_id: "mod-0".into(),
+        kind: "factory".into(),
+        label: Some("Smelter".into()),
+        pos: Position {
+            x_cm: 300.0,
+            y_cm: 400.0,
+            z_cm: 0.0,
+        },
+    });
+    next.industry_aggregates
+        .push(crate::spatial_display::SpatialVisual {
+            id: "agg-0".into(),
+            label: "North Belt".into(),
+            pos: Position {
+                x_cm: 600.0,
+                y_cm: 700.0,
+                z_cm: 0.0,
+            },
+            historical: false,
+            member_count: Some("5".into()),
+        });
+    next.navigation.as_mut().unwrap().target = Some(Selection {
+        kind: "factory".into(),
+        id: "fac-0".into(),
+    });
+    update(&mut runtime, next.clone(), 1);
+    assert_eq!(
+        runtime.pending_focus_target.as_ref().map(|t| t.id.as_str()),
+        Some("fac-0")
+    );
+
+    next.navigation.as_mut().unwrap().request_id = "agg-locate-2".into();
+    next.navigation.as_mut().unwrap().target = Some(Selection {
+        kind: "industry_aggregate".into(),
+        id: "agg-0".into(),
+    });
+    update(&mut runtime, next.clone(), 2);
+    assert_eq!(
+        runtime
+            .pending_focus_target
+            .as_ref()
+            .map(|t| t.kind.as_str()),
+        Some("industry_aggregate")
+    );
+
+    next.navigation.as_mut().unwrap().request_id = "agg-follow-3".into();
+    next.navigation.as_mut().unwrap().mode = "follow".into();
+    update(&mut runtime, next, 3);
+    assert!(runtime.active_follow_target.is_none());
+    assert!(runtime.pending_focus_target.is_none());
+}

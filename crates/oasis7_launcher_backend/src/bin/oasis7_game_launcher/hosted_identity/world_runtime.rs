@@ -143,9 +143,10 @@ fn rpc(
     }
     write(
         &mut stream,
-        &ViewerRequest::Hello {
+        &ViewerRequest::HelloV2 {
             client: "hosted_identity_v2_world_adapter".into(),
             version: VIEWER_PROTOCOL_VERSION,
+            capabilities: Vec::new(),
         },
     )?;
     let mut greeted = false;

@@ -292,12 +292,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8bcb85e548c05d407fa6faff46b750ba287714ef32afc0f5e15b4641ffd6affb"
 
 [[package]]
-name = "arraydeque"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
-
-[[package]]
 name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3795,11 +3789,10 @@ dependencies = [
 
 [[package]]
 name = "granit-parser"
-version = "2.2.0"
+version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bd04d0d9c7079b416b458d2317aea4aa964c81938cb7c20f559758c4f422dc8"
+checksum = "0c0c9c8d86604ffb2ea33fd74af1c56902afeabd6570996f27088cd56cbcdaec"
 dependencies = [
- "arraydeque",
  "smallvec",
 ]
 
@@ -6725,6 +6718,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_provider_decision"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "oasis7_agent_api",
+ "oasis7_agent_harness",
+ "oasis7_client_api",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "oasis7_simulator",
+ "oasis7_wasm_abi",
+ "oasis7_world_state_records",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "oasis7_provider_local_bridge"
 version = "0.1.0"
 dependencies = [
@@ -6815,6 +6827,7 @@ dependencies = [
  "oasis7_model_provider",
  "oasis7_observability",
  "oasis7_proto",
+ "oasis7_provider_decision",
  "oasis7_runtime",
  "oasis7_runtime_world_host",
  "oasis7_simulator",
@@ -6823,7 +6836,6 @@ dependencies = [
  "oasis7_world_projection",
  "oasis7_world_service",
  "oasis7_world_state",
- "reqwest 0.13.5",
  "serde",
  "serde_cbor_2",
  "serde_ignored",
@@ -6833,7 +6845,6 @@ dependencies = [
  "tracing",
  "tungstenite",
  "unicode-normalization",
- "url",
 ]
 
 [[package]]
@@ -9074,9 +9085,9 @@ dependencies = [
 
 [[package]]
 name = "serde-saphyr"
-version = "2.2.0"
+version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
+checksum = "5587fbafefea75483aab6909a20bb990d235b20b98e9d021e41c761cc9b38d02"
 dependencies = [
  "annotate-snippets",
  "encoding_rs_io",

@@ -101,6 +101,8 @@ pub use oasis7_world_incremental_core::incremental_scheduler_fields;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_world_incremental_core::incremental_semantic_key;
 #[cfg(not(target_arch = "wasm32"))]
+pub use oasis7_world_incremental_core::incremental_sparse_table;
+#[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use oasis7_world_incremental_core::incremental_utf8_output;
 #[cfg(not(target_arch = "wasm32"))]

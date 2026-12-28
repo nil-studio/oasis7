@@ -1,4 +1,5 @@
 use crate::{DomainEvent, MaterialLedgerId, WorldError, WorldTime};
+use oasis7_agent_api::FactoryModuleSpec;
 use oasis7_agent_api::world_action::ResourceKind;
 pub(crate) use oasis7_runtime_paged_domain_steps::domains::industrial::factory_build_admission::*;
 
@@ -76,15 +77,17 @@ impl<'a> AdmissionRead<'a> for HotAdmission<'a> {
 
     fn progression_blocker(
         &mut self,
-        factory_id: &str,
+        builder: &str,
+        spec: &FactoryModuleSpec,
         has_starter_chain: bool,
         now: WorldTime,
     ) -> PaidResult<Option<RuleNote<()>>> {
         let reason = match self
             .0
             .state
-            .progression_factory_build_blocker_with_chain_and_work(
-                factory_id,
+            .progression_factory_build_blocker_for_builder_with_chain_and_work(
+                builder,
+                spec,
                 has_starter_chain,
                 now,
                 &mut |_, _| Ok::<_, std::convert::Infallible>(()),
@@ -151,8 +154,6 @@ pub(crate) fn build_admission_hot(
 
 #[cfg(all(test, feature = "test_tier_full"))]
 use crate::RejectReason;
-#[cfg(all(test, feature = "test_tier_full"))]
-use oasis7_agent_api::FactoryModuleSpec;
 #[cfg(all(test, feature = "test_tier_full"))]
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 

@@ -731,6 +731,10 @@ impl<'de> Deserialize<'de> for LlmDecisionPayload {
     }
 }
 
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 #[path = "llm_decision_payload_deserialize_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "llm_decision_payload_deserialize_wire_oracle_tests.rs"]
+mod wire_oracle_tests;

@@ -74,6 +74,7 @@ scope = [
     "crates/oasis7_viewer/favicon.ico",
     "crates/oasis7_browser_game_client",
     "crates/oasis7_client_api",
+    "crates/oasis7_client_gateway",
     "crates/oasis7_agent_api",
     "crates/oasis7_wasm_abi",
     "crates/pixel_world_bridge/Cargo.toml",

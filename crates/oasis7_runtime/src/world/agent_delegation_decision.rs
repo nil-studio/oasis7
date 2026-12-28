@@ -196,7 +196,7 @@ impl World {
             kind,
             amount,
             distance_km: 0,
-            priority: None,
+            priority: _,
             route_id: None,
             route_ids,
             auto_reroute: false,

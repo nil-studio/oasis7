@@ -489,6 +489,54 @@ class ScopePathsTests(unittest.TestCase):
             self.assertEqual(scope_paths.find_unregistered_tracked_paths(root, scope, planner), [])
 
 
+    def test_scope_case_and_prefix_inventory_catches_renamed_fn_and_mod_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "crates/demo/src/submod").mkdir(parents=True)
+            (root / "crates/demo/Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+            (root / "crates/demo/src/lib.rs").write_text("mod submod;\n", encoding="utf-8")
+            (root / "crates/demo/src/submod/mod.rs").write_text(
+                "#[cfg(test)]\nmod tests {\n    #[test]\n    fn live_contract_case() {}\n}\n",
+                encoding="utf-8",
+            )
+            scope = root / "scripts/ci-required-scope.json"
+            scope.parent.mkdir(parents=True)
+            scope.write_text(
+                json.dumps({
+                    "ordinary_fast_targets": {
+                        "demo-lib": {
+                            "package": "demo",
+                            "target_kind": "lib",
+                            "target_name": "demo",
+                            "cases": ["submod::tests::live_contract_case"],
+                            "case_prefixes": ["submod::tests::"],
+                        }
+                    }
+                }),
+                encoding="utf-8",
+            )
+            self.assertEqual(scope_paths.check_scope_case_and_prefix_inventory(root, scope), [])
+
+            scope.write_text(
+                json.dumps({
+                    "ordinary_fast_targets": {
+                        "demo-lib": {
+                            "package": "demo",
+                            "target_kind": "lib",
+                            "target_name": "demo",
+                            "cases": ["submod::tests::renamed_away_case"],
+                            "case_prefixes": ["vanished_mod::tests::"],
+                        }
+                    }
+                }),
+                encoding="utf-8",
+            )
+            errs = scope_paths.check_scope_case_and_prefix_inventory(root, scope)
+            self.assertEqual(len(errs), 2)
+            self.assertTrue(any("renamed_away_case" in e for e in errs))
+            self.assertTrue(any("vanished_mod" in e for e in errs))
+
+
 class DocCargoTestCommandsTests(unittest.TestCase):
     def test_reports_missing_test_filter_and_accepts_existing_one(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

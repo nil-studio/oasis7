@@ -68,9 +68,16 @@ export function createViewerLiveControlAndAuthProofModule({
       return snapshotControlFeedback(feedback);
     }
 
+    const type = state.controlProfile === "live" ? "live_control"
+      : state.controlProfile === "playback" ? "playback_control" : null;
+    if (!type) {
+      feedback.reason = `unsupported control profile: ${state.controlProfile || "unknown"}`;
+      feedback.effect = "request rejected before send";
+      state.lastControlFeedback = feedback; render();
+      return snapshotControlFeedback(feedback);
+    }
+
     try {
-      const type = state.controlProfile === "live" ? "live_control"
-        : state.controlProfile === "playback" ? "playback_control" : "control";
       sendJson({ type, mode, request_id: currentRequestId });
       feedback.accepted = true; feedback.stage = "queued";
       feedback.effect = "queued, check getState().lastControlFeedback for world delta";

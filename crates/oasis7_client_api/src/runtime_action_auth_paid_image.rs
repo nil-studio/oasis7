@@ -140,6 +140,20 @@ pub fn build_paid_main_token_signing_image_v1<A: CapabilityCanonicalWorkV1>(
     maximum: usize,
     source: &A,
 ) -> Result<PaidMainTokenSigningImageV1<A::Charge>, Error> {
+    build_paid_main_token_signing_image_with_context_v1(
+        action, account_id, None, None, public_key, maximum, source,
+    )
+}
+
+pub fn build_paid_main_token_signing_image_with_context_v1<A: CapabilityCanonicalWorkV1>(
+    action: &runtime::Action,
+    account_id: &str,
+    chain_id: Option<&str>,
+    controller_nonce: Option<u64>,
+    public_key: &[u8; 32],
+    maximum: usize,
+    source: &A,
+) -> Result<PaidMainTokenSigningImageV1<A::Charge>, Error> {
     if !source.is_metered() {
         return Err(Error::Invalid(
             "main token signing image requires metered source",
@@ -151,6 +165,11 @@ pub fn build_paid_main_token_signing_image_v1<A: CapabilityCanonicalWorkV1>(
     }
     for part in account_id.as_bytes().chunks(8192) {
         source.charge_work(1 + part.len() as u64, part.len() as u64)?;
+    }
+    if let Some(raw_chain_id) = chain_id {
+        for part in raw_chain_id.as_bytes().chunks(8192) {
+            source.charge_work(1 + part.len() as u64, part.len() as u64)?;
+        }
     }
     let account_id = account_id.trim();
     if account_id.is_empty() {
@@ -165,8 +184,14 @@ pub fn build_paid_main_token_signing_image_v1<A: CapabilityCanonicalWorkV1>(
         let envelope = crate::signing::transfer_signing_envelope(transfer, account_id, key_text);
         return encode(&envelope, maximum, source);
     }
-    let envelope = main_token_signing_envelope(action, account_id, key_text)
-        .map_err(|_| Error::Invalid("unsupported main token signing action"))?;
+    let envelope = main_token_signing_envelope_with_context(
+        action,
+        account_id,
+        key_text,
+        chain_id,
+        controller_nonce,
+    )
+    .map_err(|_| Error::Invalid("unsupported main token signing action"))?;
     encode(&envelope, maximum, source)
 }
 

@@ -16,13 +16,26 @@ pub(crate) const HOSTED_REGISTRATION_REPLAY_CLAIM_BARRIER_DIR_ENV: &str =
     "OASIS7_HOSTED_REGISTRATION_REPLAY_CLAIM_BARRIER_DIR";
 static HOSTED_REGISTRATION_REPLAY_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
-pub fn ensure_registration_grant_nonce_unused(nonce: &str) -> Result<(), String> {
-    let path = registration_replay_ledger_path();
-    let _guard = HOSTED_REGISTRATION_REPLAY_LOCK
+fn acquire_replay_ledger_locks(
+    path: &Path,
+) -> Result<
+    (
+        RegistrationReplayProcessLock,
+        std::sync::MutexGuard<'static, ()>,
+    ),
+    String,
+> {
+    let guard = HOSTED_REGISTRATION_REPLAY_LOCK
         .get_or_init(|| Mutex::new(()))
         .lock()
         .map_err(|_| "registration grant replay ledger lock poisoned".to_string())?;
-    let _process_lock = RegistrationReplayProcessLock::acquire(path.as_path())?;
+    let process_lock = RegistrationReplayProcessLock::acquire(path)?;
+    Ok((process_lock, guard))
+}
+
+pub fn ensure_registration_grant_nonce_unused(nonce: &str) -> Result<(), String> {
+    let path = registration_replay_ledger_path();
+    let _locks = acquire_replay_ledger_locks(path.as_path())?;
     if read_registration_replay_ledger(path.as_path())?
         .claims
         .contains_key(nonce)
@@ -34,11 +47,7 @@ pub fn ensure_registration_grant_nonce_unused(nonce: &str) -> Result<(), String>
 
 pub fn consume_registration_grant_nonce(nonce: &str) -> Result<(), String> {
     let path = registration_replay_ledger_path();
-    let _guard = HOSTED_REGISTRATION_REPLAY_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .map_err(|_| "registration grant replay ledger lock poisoned".to_string())?;
-    let _process_lock = RegistrationReplayProcessLock::acquire(path.as_path())?;
+    let _locks = acquire_replay_ledger_locks(path.as_path())?;
     let mut ledger = read_registration_replay_ledger(path.as_path())?;
     if ledger
         .claims
@@ -58,11 +67,7 @@ pub fn claim_registration_grant_nonce_for_recovery(
     let owner = recovery_claim_owner(recovery_dir)?;
     #[cfg(test)]
     wait_at_registration_replay_claim_barrier(owner.as_str())?;
-    let _guard = HOSTED_REGISTRATION_REPLAY_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .map_err(|_| "registration grant replay ledger lock poisoned".to_string())?;
-    let _process_lock = RegistrationReplayProcessLock::acquire(path.as_path())?;
+    let _locks = acquire_replay_ledger_locks(path.as_path())?;
     let mut ledger = read_registration_replay_ledger(path.as_path())?;
     match ledger.claims.get(nonce) {
         Some(RegistrationGrantClaim::Recovery { owner: existing }) if existing == &owner => {
@@ -104,11 +109,7 @@ fn wait_at_registration_replay_claim_barrier(owner: &str) -> Result<(), String> 
 
 pub fn preflight_hosted_registration_replay_ledger() -> Result<(), String> {
     let path = registration_replay_ledger_path();
-    let _guard = HOSTED_REGISTRATION_REPLAY_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .map_err(|_| "registration grant replay ledger lock poisoned".to_string())?;
-    let _process_lock = RegistrationReplayProcessLock::acquire(path.as_path())?;
+    let _locks = acquire_replay_ledger_locks(path.as_path())?;
     let ledger = read_registration_replay_ledger(path.as_path())?;
     atomic_write_replay_ledger(path.as_path(), &ledger)
 }

@@ -17,7 +17,7 @@ use wasm_bindgen::JsValue;
 use worker::{Env, Request};
 
 #[path = "operations.rs"]
-mod operations;
+pub(super) mod operations;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

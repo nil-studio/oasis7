@@ -100,7 +100,7 @@ impl State {
             } else {
                 self.service_id.clone()
             },
-            directory_mode: mode,
+            directory_mode: mode.into(),
             policy_generation,
             platform_generation: platform_gen,
             expires_at_unix: if self.expires == 0 {

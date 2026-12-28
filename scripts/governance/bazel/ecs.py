@@ -11,10 +11,12 @@ from __future__ import annotations
 import argparse
 import collections
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -264,6 +266,86 @@ def package_policy(root):
     return set(module.ECS_ORCHESTRATION_OPT2_PACKAGES)
 
 
+# Each pair is a reviewed, single-file unit-test module relative to src/.
+# Only support exact sibling #[path] declarations and direct lib.rs children.
+# This is not a convention for file names, or a parser for arbitrary Rust.
+_TEST_MODULES = {
+    "crates/oasis7_client_api": (
+        ("consensus_action_wire_strict.rs", "consensus_action_wire_strict_tests.rs"),
+        ("orthogonal_control.rs", "orthogonal_control_tests.rs"),
+        ("orthogonal_response.rs", "orthogonal_response_tests.rs"),
+        ("viewer_auth.rs", "viewer_auth_tests.rs"),
+        ("world_service/formal_participant.rs", "formal_participant_tests.rs"),
+        ("world_service/participant_binding.rs", "participant_binding_tests.rs"),
+        ("world_service/resource_basis.rs", "resource_basis_tests.rs"),
+        ("world_service/task_cleanup_v2.rs", "task_cleanup_v2_tests.rs"),
+    ),
+    "crates/oasis7_runtime_host": (("viewer/auth.rs", "auth_tests.rs"),),
+    "crates/oasis7_game_client_formal": (
+        ("lib.rs", "transport_error_tests.rs"),
+    ),
+    "crates/oasis7_world_projection": (("lib.rs", "codec_tests.rs"),),
+}
+
+
+# Retain the full glob if an input can be assembled indirectly. Literal
+# includes of data are fine: the additional name check below catches even a
+# different path to the same module. include! can introduce further Rust.
+_UNCERTAIN_SOURCE = re.compile(
+    r'\binclude\b(?=\s*(?:!|/|as\b|[},;]))'
+    r'|\binclude_(?:str|bytes)\b(?!\s*!\s*\(\s*"[^"\\]*"\s*,?\s*\))'
+    r'|#\s*!?\s*\[\s*(?:/|path\b(?!\s*=\s*"[a-zA-Z0-9_/]+\.rs"))'
+    r'|#\s*!?\s*\[\s*cfg_attr\b[^\]]*\bpath\b'
+)
+
+
+def library_test_exclusions(root, package, library):
+    """Fail back to the existing srcs glob on unreviewed source layouts."""
+    modules = _TEST_MODULES.get(package)
+    crate = root / package
+    if not modules or library != "src/lib.rs" or (crate / "build.rs").exists():
+        return []
+    src = crate / "src"
+    if src.is_symlink():
+        return []
+    files = {}
+    for path in src.rglob("*"):
+        if path.is_symlink():
+            return []
+        if path.suffix == ".rs" and path.is_file():
+            try:
+                files[path.relative_to(src)] = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                return []
+
+    excluded = set()
+    for owner, filename in modules:
+        parent = Path(owner)
+        child = parent.with_name(filename)
+        if child not in files:
+            continue
+        if owner == "lib.rs":
+            declaration = f"mod {child.stem};"
+        else:
+            declaration = f'#[path = "{filename}"]\nmod tests;'
+        guard = f"#[cfg(test)]\n{declaration}"
+        content = files.get(parent, "")
+        if content.count(guard) == 1 and ("\n" + guard + "\n") in ("\n" + content + "\n"):
+            files[parent] = content.replace(guard, "")
+            excluded.add(child)
+
+    # Never let edits *inside* an isolated test body affect the production
+    # target. If a file is shared, rescan it for references to other leaves.
+    pending = files.keys() - excluded
+    while pending and excluded:
+        text = "\n".join(files[path] for path in pending)
+        if _UNCERTAIN_SOURCE.search(text):
+            return []
+        pending = {path for path in excluded if path.stem in text}
+        excluded.difference_update(pending)
+    return sorted(f"src/{path.as_posix()}" for path in excluded)
+
+
 def prepare(root, out, *, hosted=False, optimization="speed"):
     project = manifest(root / "Cargo.toml")
     channel = manifest(root / "rust-toolchain.toml")["toolchain"]["channel"]
@@ -307,6 +389,7 @@ def prepare(root, out, *, hosted=False, optimization="speed"):
             labels[binary] = f"//{rel}:{binary}"
         settings = {k: v for k, v in node.items() if k not in ("path", "external")}
         settings["binaries"] = binaries
+        settings["test_exclusions"] = library_test_exclusions(root, rel, node["library"])
         settings["hosted"] = int(hosted and name == "oasis7_hosted_access")
         settings["opt"] = "3" if vendor else (
             "s" if optimization == "size" else "2" if name in opt2 else "3")
@@ -378,6 +461,13 @@ def export_outputs(out, base, selected, destination):
     return {name: str(destination / name) for name in selected}
 
 
+def metrics_module():
+    spec = importlib.util.spec_from_file_location("ecs_metrics", HERE / "ecs_metrics.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def build_counters(events):
     """Project only bounded numeric BuildMetrics. Never forward event data."""
     if not events.is_file() or events.is_symlink():
@@ -386,25 +476,35 @@ def build_counters(events):
         for line in stream:
             if b'"buildMetrics"' not in line:
                 continue
-            metrics = json.loads(line).get("buildMetrics", {})
+            try:
+                event = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            metrics = event.get("buildMetrics") if isinstance(event, dict) else None
+            if not isinstance(metrics, dict):
+                continue
             counts = {}
             for section, names in [
                 ("actionSummary", ("actionsCreated", "actionsExecuted")),
                 ("timingMetrics", ("cpuTimeInMs", "wallTimeInMs")),
             ]:
+                if not isinstance(metrics.get(section), dict):
+                    continue
                 for name in names:
-                    value = metrics.get(section, {}).get(name)
+                    value = metrics[section].get(name)
                     # Protobuf JSON represents int64 fields as decimal strings.
                     if isinstance(value, str) and len(value) <= 19 and value.isascii() and value.isdecimal():
                         value = int(value)
                     if type(value) is int and 0 <= value < 2 ** 63:
                         counts[name] = value
-            # Runner counts distinguish the service from the local action cache.
-            for runner in metrics.get("actionSummary", {}).get("runnerCount", []):
-                if runner.get("name") == "remote cache hit":
-                    value = runner.get("count")
-                    if type(value) is int and 0 <= value < 2 ** 31:
-                        counts["remoteCacheHits"] = value
+            module = metrics_module()
+            actions, timing = metrics.get("actionSummary"), metrics.get("timingMetrics")
+            if isinstance(actions, dict) and isinstance(actions.get("runnerCount"), list):
+                counts.update(module.runner_counts(actions["runnerCount"]))
+            if isinstance(timing, dict):
+                critical = module.duration_ms(timing.get("criticalPathTime"))
+                if critical is not None:
+                    counts["criticalPathMs"] = critical
             if counts:
                 return counts
     return {}
@@ -433,16 +533,27 @@ def execute_build(command, out, selected, *, chain_stage=False):
     # failure. Its command lines, environment and diagnostics can be sensitive.
     with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
         events = Path(scratch) / "events.jsonl"
+        spawns = Path(scratch) / "spawns.json"
         started = time.monotonic_ns()
-        result = subprocess.run([*command, f"--build_event_json_file={events}"],
+        result = subprocess.run([*command, "--noexecution_log_sort",
+                                 f"--execution_log_json_file={spawns}",
+                                 f"--build_event_json_file={events}"],
                                 cwd=out, check=False, stdout=sys.stderr)
         summary = {"schema": 1, "exit_code": result.returncode, "targets": len(selected),
                    "elapsed_ms": (time.monotonic_ns() - started) // 1_000_000}
         try:
-            summary.update(build_counters(events))
+            try:
+                summary.update(build_counters(events))
+            except OSError:
+                print("::warning::Could not read Bazel build metrics", file=sys.stderr)
+            summary["scope"] = hashlib.sha256(json.dumps(sorted(selected)).encode()).hexdigest()
+            summary["spawns"] = metrics_module().execution_summary(spawns, out)
+            rows = summary["spawns"].pop("actions", None)
             if "--remote_cache=grpc://bazelcache:9092" in command:
                 summary["remoteEnabled"] = 1
                 print("ECS Bazel remote: " + json.dumps(summary, sort_keys=True), file=sys.stderr)
+            if rows is not None:
+                summary["spawns"]["actions"] = rows
             folder = Path(reports)
             if not folder.is_absolute() or folder.is_symlink() or not folder.is_dir():
                 raise ValueError("invalid report path")
@@ -451,7 +562,8 @@ def execute_build(command, out, selected, *, chain_stage=False):
                 name = "bazel-chain.json"
             with (folder / name).open("x", encoding="utf-8") as dest:
                 json.dump(summary, dest, sort_keys=True)
-        except (OSError, ValueError, AttributeError, TypeError):
+        except Exception:
+            # Optional instrumentation must never mask Bazel's exit code.
             print("::warning::Could not record Bazel build summary", file=sys.stderr)
         result.check_returncode()
 
