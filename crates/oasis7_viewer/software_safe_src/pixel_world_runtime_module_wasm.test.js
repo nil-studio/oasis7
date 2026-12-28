@@ -1016,4 +1016,45 @@ describe("pixel world wasm runtime bridge", () => {
       else globalThis.IntersectionObserver = originalIO;
     }
   });
+
+  it("double-clicking a hovered or clicked entity triggers stepped zoomInspectSelection while ignoring blank canvas double-clicks", async () => {
+    animationHarness();
+    const { createPixelWorldBridge } = await import("./pixel_world_runtime_module_wasm.js");
+    const bridge = await createPixelWorldBridge({});
+    const instance = runtimeState.instances.at(-1);
+    const canvas = document.createElement("canvas");
+    canvas.getBoundingClientRect = () => ({ width: 960, height: 540, left: 0, top: 0, right: 960, bottom: 540 });
+    canvas.setPointerCapture = vi.fn();
+    canvas.releasePointerCapture = vi.fn();
+
+    bridge.mount(canvas, {
+      exploration_mode: false,
+      selection: { kind: "agent", id: "agent-0" },
+      agents: [{ id: "agent-0", pos: { x_cm: 1000, y_cm: 1000, z_cm: 0 } }],
+      locations: [],
+    });
+
+    // Double-clicking blank canvas right after mount (before any hover_entity event) must NOT focus existing selection.
+    canvas.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: 700, clientY: 400 }));
+    expect(instance.focus_selection).not.toHaveBeenCalled();
+
+    // Hovering an entity and double-clicking zooms to 2.0x, then 2.8x.
+    instance.onEvent?.({ type: "hover_entity", selection: { kind: "agent", id: "agent-0" } });
+    canvas.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: 120, clientY: 140 }));
+    expect(instance.focus_selection).toHaveBeenLastCalledWith("agent", "agent-0", 2.0);
+
+    instance.onEvent?.({ type: "camera_state_changed", camera: { zoom: 2.0, pan_x_px: 0, pan_y_px: 0 } });
+    canvas.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: 120, clientY: 140 }));
+    expect(instance.focus_selection).toHaveBeenLastCalledWith("agent", "agent-0", 2.8);
+    expect(instance.focus_selection).toHaveBeenCalledTimes(2);
+
+    // Moving pointer onto blank canvas (hover_entity: null) and double-clicking blank space must NOT zoom-focus stale selection.
+    instance.onEvent?.({ type: "hover_entity", selection: null });
+    canvas.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 700, clientY: 400 }));
+    canvas.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 700, clientY: 400 }));
+    canvas.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 700, clientY: 400 }));
+    canvas.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: 700, clientY: 400 }));
+    expect(instance.focus_selection).toHaveBeenCalledTimes(2);
+    bridge.unmount();
+  });
 });

@@ -147,6 +147,7 @@ struct DragState {
     start_y: f64,
     start_pan_x: f64,
     start_pan_y: f64,
+    moved: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
 struct HitRegion {
@@ -478,6 +479,14 @@ pub(crate) fn active_dom_canvas() -> Option<HtmlCanvasElement> {
     })
 }
 
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+pub(crate) fn backing_frame_matches_desired(actual: UVec2, desired: UVec2) -> bool {
+    actual.min_element() > 0
+        && desired.min_element() > 0
+        && actual.x.abs_diff(desired.x) <= 2
+        && actual.y.abs_diff(desired.y) <= 2
+}
+
 pub(crate) fn notify_frame_presented(backend: canvas2d_backend::BackendMode, render_version: u64) {
     let event_to_emit = BRIDGE_SHARED.with(|shared| {
         let mut shared = shared.borrow_mut();
@@ -512,7 +521,8 @@ pub(crate) fn notify_frame_presented(backend: canvas2d_backend::BackendMode, ren
             ) else {
                 return None;
             };
-            if canvas.width() != desired.x || canvas.height() != desired.y {
+            if !backing_frame_matches_desired(UVec2::new(canvas.width(), canvas.height()), desired)
+            {
                 return None;
             }
         }

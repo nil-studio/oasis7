@@ -669,3 +669,137 @@ fn macro_zoom_preset_and_mount_epoch_reset_converge_camera_contract() {
     assert_eq!(runtime.active_follow_target, None);
     assert_eq!(runtime.last_canvas_css, None);
 }
+
+#[test]
+fn backing_frame_matches_desired_tolerates_fractional_dpi_rounding_only() {
+    let desired = pixel_pipeline::desired_frame(bevy::math::DVec2::new(1024.4, 576.4), 1.25)
+        .expect("valid desired frame");
+    assert_eq!(desired, UVec2::new(1280, 720));
+    // winit .round() can produce 1281x721 on fractional CSS/DPI sizes; tolerance must accept <= 2px
+    assert!(backing_frame_matches_desired(
+        UVec2::new(1281, 721),
+        desired
+    ));
+    assert!(backing_frame_matches_desired(
+        UVec2::new(1280, 720),
+        desired
+    ));
+    // Unresized default 960x540 or zero-sized buffers must still be rejected
+    assert!(!backing_frame_matches_desired(
+        UVec2::new(960, 540),
+        desired
+    ));
+    assert!(!backing_frame_matches_desired(UVec2::new(0, 720), desired));
+    assert!(!backing_frame_matches_desired(
+        UVec2::new(1283, 720),
+        desired
+    ));
+}
+
+#[test]
+fn pointer_click_micro_jitter_preserves_autofit_and_follow_until_drag_threshold() {
+    let mut runtime = BevyRuntimeState {
+        mounted: true,
+        render_state: Some(sample_render_state_for_camera("agent")),
+        render_version: 1,
+        camera_fit_version: 1,
+        active_follow_target: Some(FocusTarget {
+            kind: "agent".into(),
+            id: "agent-0".into(),
+        }),
+        hit_regions: vec![HitRegion {
+            kind: "agent",
+            id: "agent-0".into(),
+            left: 90.0,
+            top: 90.0,
+            right: 110.0,
+            bottom: 110.0,
+        }],
+        ..Default::default()
+    };
+
+    // <= 4px click micro-jitter must NOT trigger manual camera override, pan drift, or follow loss
+    process_input_event(
+        &mut runtime,
+        InputEvent::PointerDown {
+            x: 100.0,
+            y: 100.0,
+            pointer_id: 7,
+        },
+    );
+    process_input_event(
+        &mut runtime,
+        InputEvent::PointerMove {
+            x: 102.5,
+            y: 102.0,
+            is_leave: false,
+            pointer_id: 7,
+        },
+    );
+    assert!(!runtime.camera_user_override);
+    assert_eq!(runtime.camera.pan_x_px, 0.0);
+    assert_eq!(runtime.camera.pan_y_px, 0.0);
+    assert!(runtime.active_follow_target.is_some());
+    assert_eq!(
+        runtime.pointer_click_target,
+        Some(Some(("agent".into(), "agent-0".into())))
+    );
+    process_input_event(&mut runtime, InputEvent::PointerUp { pointer_id: 7 });
+
+    // > 4px drag latches moved=true, pans camera, cancels follow, and suppresses click selection
+    process_input_event(
+        &mut runtime,
+        InputEvent::PointerDown {
+            x: 100.0,
+            y: 100.0,
+            pointer_id: 8,
+        },
+    );
+    process_input_event(
+        &mut runtime,
+        InputEvent::PointerMove {
+            x: 112.0,
+            y: 94.0,
+            is_leave: false,
+            pointer_id: 8,
+        },
+    );
+    assert!(runtime.camera_user_override);
+    assert_eq!(runtime.camera.pan_x_px, 12.0);
+    assert_eq!(runtime.camera.pan_y_px, -6.0);
+    assert_eq!(runtime.active_follow_target, None);
+    assert_eq!(runtime.pointer_click_target, Some(None));
+    // Dragging back within 4px of origin stays latched once drag has started
+    process_input_event(
+        &mut runtime,
+        InputEvent::PointerMove {
+            x: 101.0,
+            y: 100.0,
+            is_leave: false,
+            pointer_id: 8,
+        },
+    );
+    assert_eq!(runtime.camera.pan_x_px, 1.0);
+    process_input_event(&mut runtime, InputEvent::PointerUp { pointer_id: 8 });
+
+    // Synthetic pointer_id == -99 reset pan (< 4px) still applies immediately
+    process_input_event(
+        &mut runtime,
+        InputEvent::PointerDown {
+            x: 0.0,
+            y: 0.0,
+            pointer_id: -99,
+        },
+    );
+    process_input_event(
+        &mut runtime,
+        InputEvent::PointerMove {
+            x: -1.0,
+            y: 0.0,
+            is_leave: false,
+            pointer_id: -99,
+        },
+    );
+    process_input_event(&mut runtime, InputEvent::PointerUp { pointer_id: -99 });
+    assert_eq!(runtime.camera.pan_x_px, 0.0);
+}

@@ -82,6 +82,7 @@ pub(crate) fn process_input_event(runtime: &mut BevyRuntimeState, event: InputEv
                 start_y: y,
                 start_pan_x: runtime.camera.pan_x_px,
                 start_pan_y: runtime.camera.pan_y_px,
+                moved: pointer_id == -99,
             });
         }
         InputEvent::PointerMove {
@@ -90,22 +91,29 @@ pub(crate) fn process_input_event(runtime: &mut BevyRuntimeState, event: InputEv
             is_leave,
             pointer_id,
         } => {
-            if let Some((start_pan_x, start_pan_y, start_x, start_y)) = runtime
+            if let Some((start_pan_x, start_pan_y, start_x, start_y, moved)) = runtime
                 .drag_state
-                .as_ref()
+                .as_mut()
                 .filter(|drag_state| drag_state.pointer_id == pointer_id)
                 .map(|drag_state| {
+                    if !drag_state.moved
+                        && (x - drag_state.start_x).hypot(y - drag_state.start_y) > 4.0
+                    {
+                        drag_state.moved = true;
+                    }
                     (
                         drag_state.start_pan_x,
                         drag_state.start_pan_y,
                         drag_state.start_x,
                         drag_state.start_y,
+                        drag_state.moved,
                     )
                 })
             {
-                if (x - start_x).hypot(y - start_y) > 4.0 {
-                    runtime.pointer_click_target = Some(None);
+                if !moved {
+                    return;
                 }
+                runtime.pointer_click_target = Some(None);
                 runtime.camera.pan_x_px = start_pan_x + (x - start_x);
                 runtime.camera.pan_y_px = start_pan_y + (y - start_y);
                 runtime.camera_user_override = true;

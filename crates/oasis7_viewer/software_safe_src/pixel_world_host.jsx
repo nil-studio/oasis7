@@ -183,7 +183,7 @@ export function PixelWorldCanvasRenderer(props) {
     } else if ((event.key === "f" || event.key === "F") && props.onFitWorld) {
       event.preventDefault();
       props.onFitWorld();
-    } else if (event.key === "Escape" && !activeHotspot() && activeSelection() && props.onClearSelection) {
+    } else if (event.key === "Escape" && !activeHotspot() && (activeSelection() || props.selectionStatus?.() === "unavailable") && props.onClearSelection) {
       event.preventDefault();
       props.onClearSelection();
     }
@@ -240,23 +240,10 @@ export function PixelWorldCanvasRenderer(props) {
       </div>
       <div class="pixel-world-canvas__overlay">
         <Show when={props.rendererProjection?.()} fallback={<>
-        <PixelWorldCanvasAgentHitTargets
-          locale={props.locale} renderState={props.renderState} selection={props.selection}
-          hovered={props.hoveredEntity}
-          onSelect={props.onSelect}
-          onHover={props.onHover}
-        />
-        <PixelWorldHostVisualLayer
-          enabled={props.visualOverlayEnabled}
-          locale={props.locale}
-          renderState={props.renderState}
-          selection={props.selection}
-          hovered={props.hoveredEntity}
-          onSelect={props.onSelect}
-          onHover={props.onHover}
-        />
+          <PixelWorldCanvasAgentHitTargets locale={props.locale} renderState={props.renderState} selection={props.selection} hovered={props.hoveredEntity} onSelect={props.onSelect} onHover={props.onHover} />
+          <PixelWorldHostVisualLayer enabled={props.visualOverlayEnabled} locale={props.locale} renderState={props.renderState} selection={props.selection} hovered={props.hoveredEntity} onSelect={props.onSelect} onHover={props.onHover} />
         </>}>
-          <PixelWorldRendererTargets locale={props.locale} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} stageSize={stageSize} rendererSize={rendererSize} onSelect={props.onSelect} onHover={props.onHover} />
+          <PixelWorldRendererTargets locale={props.locale} renderState={props.renderState} selection={props.selection} cameraState={props.cameraState} stageSize={stageSize} rendererSize={rendererSize} onSelect={props.onSelect} onZoomInspectSelection={props.onZoomInspectSelection} onHover={props.onHover} />
         </Show>
         <PixelWorldHostHotspotLayer locale={props.locale} renderState={props.renderState} cameraState={props.cameraState}
           rendererProjection={props.rendererProjection} stageSize={() => props.rendererProjection?.() ? stageSize() : undefined}
@@ -321,10 +308,11 @@ export function PixelWorldCanvasRenderer(props) {
           </Show>
           <Show when={props.selectionStatus?.()}>
             <div class="pixel-world-selection-status" role="status" aria-live="polite" data-world-selection-status={props.selectionStatus()}>
-              {props.selectionStatus() === "pending"
-                ? tr(props.locale(), "正在确认所选对象…", "Checking the selected object…")
-                : tr(props.locale(), "当前无法确认该对象，请重新选择。", "This object could not be confirmed. Select again.")}
+              {props.selectionStatus() === "pending" ? tr(props.locale(), "正在确认所选对象…", "Checking the selected object…") : tr(props.locale(), "当前无法确认该对象，请重新选择。", "This object could not be confirmed. Select again.")}
             </div>
+            <Show when={props.selectionStatus() === "unavailable" && props.onClearSelection}>
+              <button type="button" class="pixel-world-canvas__selection-clear" data-testid="pixel-world-selection-clear" title={tr(props.locale(), "关闭提示 (Esc)", "Dismiss notice (Esc)")} aria-label={tr(props.locale(), "关闭无法确认对象提示", "Dismiss unconfirmed object notice")} onClick={() => props.onClearSelection()}>×</button>
+            </Show>
           </Show>
         </div>
       </Show>
@@ -350,7 +338,7 @@ export function PixelWorldCanvasRenderer(props) {
           <button type="button" class="pixel-world-canvas__camera-btn" data-testid="pixel-world-camera-zoom-out" aria-keyshortcuts="- _" title={tr(props.locale(), "缩小世界画面 (−)", "Zoom out (−)")} aria-label={tr(props.locale(), "缩小世界画面", "Zoom out world view")} disabled={zoomPercent() <= 50} onClick={props.onZoomOut}>−</button>
           <span class="pixel-world-canvas__camera-readout" data-testid="pixel-world-camera-zoom-readout" aria-live="polite">{`${zoomPercent()}%`}</span>
           <button type="button" class="pixel-world-canvas__camera-btn" data-testid="pixel-world-camera-zoom-in" aria-keyshortcuts="+ =" title={tr(props.locale(), "放大世界画面 (+)", "Zoom in (+)")} aria-label={tr(props.locale(), "放大世界画面", "Zoom in world view")} onClick={props.onZoomIn}>+</button>
-          <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} renderState={props.renderState} focusMode={props.focusMode} maximized={props.maximized} onSetZoom={props.onSetZoom} onFitWorld={props.onFitWorld} onDirectorShot={props.onDirectorShot} onTogglePureTheater={props.onTogglePureTheater} />
+          <PixelWorldZoomTierControls locale={props.locale} cameraState={props.cameraState} renderState={props.renderState} densityMode={props.densityMode} onChangeDensityMode={props.onChangeDensityMode} focusMode={props.focusMode} maximized={props.maximized} onSetZoom={props.onSetZoom} onFitWorld={props.onFitWorld} onDirectorShot={props.onDirectorShot} onTogglePureTheater={props.onTogglePureTheater} />
           <button type="button" class="pixel-world-canvas__camera-reset" data-testid="pixel-world-camera-reset" aria-keyshortcuts="0" title={tr(props.locale(), "重置世界视角 (0)", "Reset world view (0)")} aria-label={tr(props.locale(), "重置世界视角", "Reset world view")} onClick={props.onResetCamera}>
             <span>{tr(props.locale(), "重置视角", "Reset")}</span>
             <kbd class="pixel-world-canvas__camera-kbd" aria-hidden="true">0</kbd>
@@ -584,7 +572,7 @@ function PixelWorldCommercialHud(props) {
           </button>
         </div>
         <PixelWorldSparseSceneGuidance locale={props.locale} renderState={props.renderState} />
-        <PixelWorldCanvasLegend locale={props.locale} renderState={props.renderState} />
+        <PixelWorldCanvasLegend locale={props.locale} renderState={props.renderState} activeFilter={props.legendFilter} onChangeFilter={props.onChangeLegendFilter} />
       </div>
     </Show>
   );
@@ -635,40 +623,17 @@ function PixelWorldFocusHud(props) {
           <strong>{surface().blocker?.label || tr(props.locale(), "暂无阻塞", "No blocker")}</strong>
         </div>
         <div class="pixel-world-focus-controls" aria-label={tr(props.locale(), "电影视图控制", "Cinematic controls")}>
-          <button
-            type="button"
-            class="pixel-world-focus-control pixel-world-focus-control--primary"
-            aria-expanded={props.commandOpen?.() ? "true" : "false"}
-            onClick={props.onOpenCommand}
-          >
-            {tr(props.locale(), "命令与目标", "Command & Target")}
-          </button>
+          <Show when={props.legendFilter?.()}>
+            <button type="button" class="pixel-world-focus-control pixel-world-focus-control--filter" data-testid="pixel-world-focus-legend-reset" onClick={() => props.onClearLegendFilter?.()}>
+              {tr(props.locale(), "✕ 全部图层", "✕ All Layers")}
+            </button>
+          </Show>
+          <button type="button" class="pixel-world-focus-control pixel-world-focus-control--primary" aria-expanded={props.commandOpen?.() ? "true" : "false"} onClick={props.onOpenCommand}>{tr(props.locale(), "命令与目标", "Command & Target")}</button>
           <button id="viewer-focus-exit" type="button" class="pixel-world-focus-control pixel-world-focus-control--quiet" onClick={props.onExit}>{tr(props.locale(), "退出电影视图", "Exit Cinematic")}</button>
           <details class="pixel-world-focus-more-controls">
             <summary>{tr(props.locale(), "更多控制", "More controls")}</summary>
-            <button
-              type="button"
-              class="pixel-world-focus-control pixel-world-focus-control--secondary"
-              aria-expanded={props.diagnosticsOpen?.() ? "true" : "false"}
-              onClick={(event) => {
-                closeMoreControls(event);
-                props.onOpenDiagnostics(event);
-              }}
-            >
-              {tr(props.locale(), "世界状态", "World Status")}
-            </button>
-            <button
-              type="button"
-              class="pixel-world-focus-control pixel-world-focus-control--secondary"
-              onClick={(event) => {
-                closeMoreControls(event);
-                props.onToggleMaximized(event);
-              }}
-            >
-              {props.maximized()
-                ? tr(props.locale(), "还原布局", "Restore Layout")
-                : tr(props.locale(), "最大化", "Maximize")}
-            </button>
+            <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" aria-expanded={props.diagnosticsOpen?.() ? "true" : "false"} onClick={(event) => { closeMoreControls(event); props.onOpenDiagnostics(event); }}>{tr(props.locale(), "世界状态", "World Status")}</button>
+            <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" onClick={(event) => { closeMoreControls(event); props.onToggleMaximized(event); }}>{props.maximized() ? tr(props.locale(), "还原布局", "Restore Layout") : tr(props.locale(), "最大化", "Maximize")}</button>
           </details>
         </div>
       </div>
@@ -774,11 +739,11 @@ export function PixelWorldHost(props) {
   const [baselineCamera, setBaselineCamera] = createSignal(null);
   let userAdjustedCamera = false;
   let resetCameraGeneration = 0;
+  let pendingResetOverviewGeneration = 0;
   const lockBaselineBeforeManualCamera = () => {
-    if (!baselineCamera()) {
-      setBaselineCamera(cameraState() || { zoom: 1, pan_x_px: 0, pan_y_px: 0 });
-    }
+    if (!baselineCamera()) setBaselineCamera(cameraState() || { zoom: 1, pan_x_px: 0, pan_y_px: 0 });
     userAdjustedCamera = true;
+    pendingResetOverviewGeneration = 0;
   };
   const cameraModified = () => {
     const current = cameraState();
@@ -839,7 +804,16 @@ export function PixelWorldHost(props) {
   });
   const adapter = createMemo(() => createPixelWorldHostAdapter({
     onResourceStage: setResourceStage,
-    onNavigationResult: spatial.navigationResult,
+    onNavigationResult(event) {
+      spatial.navigationResult(event);
+      if (pendingResetOverviewGeneration > 0 && pendingResetOverviewGeneration === resetCameraGeneration && !userAdjustedCamera) {
+        const expectedGen = pendingResetOverviewGeneration;
+        pendingResetOverviewGeneration = 0;
+        if (event?.status !== "applied") {
+          queueMicrotask(() => { if (expectedGen === resetCameraGeneration && !userAdjustedCamera) adapter().fitWorldBounds(); });
+        }
+      }
+    },
     onFirstFramePresented: (event) => runtimeController.onFirstFramePresented(event),
     onSelectEntity(selection) {
       if (["site_beacon", "spatial_crisis"].includes(selection?.kind)) core.applySelection?.(selection);
@@ -882,6 +856,7 @@ export function PixelWorldHost(props) {
     rendererFatal, setRendererFatal, runtimeSource, setRuntimeSource, setRendererBackend,
     cameraState, setCameraState, setRetainedSurface, setRustRenderState,
     setWorldRevision, setCoreRevision, hoverSelection, hoveredHotspot,
+    onScopeChangedReset: () => setLegendFilter(null),
   });
   const { rendererNeedsReload, requestReadyMode } = runtimeController;
   const rendererReloadLabel = () => tr(locale(), "重新加载页面恢复图形", "Reload page to restore graphics");
@@ -901,6 +876,7 @@ export function PixelWorldHost(props) {
   }
   function handleResetCamera() {
     const generation = ++resetCameraGeneration;
+    pendingResetOverviewGeneration = 0;
     userAdjustedCamera = false;
     setBaselineCamera(null);
     spatial.pauseFollow();
@@ -908,8 +884,10 @@ export function PixelWorldHost(props) {
       void Promise.resolve(spatial.query({})).catch(() => null).then((view) => {
         if (generation !== resetCameraGeneration || userAdjustedCamera) return;
         if (view) {
+          pendingResetOverviewGeneration = generation;
           spatial.overview();
           if (spatial.overviewStatus?.() !== "unavailable") return;
+          pendingResetOverviewGeneration = 0;
         }
         adapter().fitWorldBounds();
       });
@@ -932,6 +910,7 @@ export function PixelWorldHost(props) {
       }, { passive: true });
       canvas.addEventListener("pointerup", clearOrigin, { passive: true });
       canvas.addEventListener("pointercancel", clearOrigin, { passive: true });
+      canvas.addEventListener("dblclick", () => { if (hoverSelection() && hoverSelection().kind !== "hotspot") { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); } }, { passive: true });
     }
     runtimeController.onCanvasMount(canvas);
   }
@@ -1057,31 +1036,22 @@ export function PixelWorldHost(props) {
       </div>
       <Show when={focusMode() && renderState()}>
         <Show when={!maximized() && shouldShowFocusCinematic(renderState())}><PixelWorldFocusCinematicBanner locale={locale} renderState={renderState} /></Show>
-        <PixelWorldFocusHud locale={locale} renderState={renderState} commandOpen={commandDrawerOpen} diagnosticsOpen={diagnosticsDrawerOpen} onExit={focusController.exitFocusMode} onOpenCommand={focusController.toggleCommandDrawer} onOpenDiagnostics={focusController.toggleDiagnosticsDrawer} onToggleMaximized={toggleMaximized} maximized={maximized} />
+        <PixelWorldFocusHud locale={locale} renderState={renderState} legendFilter={legendFilter} onClearLegendFilter={() => setLegendFilter(null)} commandOpen={commandDrawerOpen} diagnosticsOpen={diagnosticsDrawerOpen} onExit={focusController.exitFocusMode} onOpenCommand={focusController.toggleCommandDrawer} onOpenDiagnostics={focusController.toggleDiagnosticsDrawer} onToggleMaximized={toggleMaximized} maximized={maximized} />
         <Show when={!maximized()}>
           <PixelWorldFocusRail locale={locale} renderState={renderState} />
-          <PixelWorldFocusMinimapCard
-            locale={locale}
-            renderState={renderState}
-            cameraState={cameraState}
-            onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }}
-            onSelect={(selection) => adapter().simulateSelect(selection)}
-            variant="immersive"
-          />
+          <PixelWorldFocusMinimapCard locale={locale} renderState={renderState} cameraState={cameraState} onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }} onSelect={(selection) => adapter().simulateSelect(selection)} variant="immersive" />
         </Show>
       </Show>
       <Show when={renderState()}>
-        <PixelWorldCommercialHud locale={locale} renderState={renderState} focusMode={focusMode}/>
+        <PixelWorldCommercialHud locale={locale} renderState={renderState} focusMode={focusMode} legendFilter={legendFilter} onChangeLegendFilter={setLegendFilter} />
       </Show>
       <Show when={rendererStatus() !== "unavailable"}>
         <PixelWorldCanvasRenderer
-          locale={locale}
-          rendererStatus={rendererStatus}
+          locale={locale} rendererStatus={rendererStatus}
           rendererProjection={() => runtimeSource() === 'wasm_bindgen_runtime' && cameraState() !== null}
-          cameraState={cameraState}
-          cameraModified={cameraModified}
-          focusMode={focusMode}
-          maximized={() => focusMode() && maximized()}
+          cameraState={cameraState} cameraModified={cameraModified}
+          densityMode={densityMode} onChangeDensityMode={setDensityMode}
+          focusMode={focusMode} maximized={() => focusMode() && maximized()}
           onTogglePureTheater={toggleMaximized}
           onDirectorShot={(kind) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().frameCinematicShot?.(kind); }}
           onZoomIn={handleZoomIn}
