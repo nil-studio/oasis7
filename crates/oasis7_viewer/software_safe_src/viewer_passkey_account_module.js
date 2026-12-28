@@ -2,6 +2,7 @@ import { createOwnerSetupPanel } from "./viewer_custody_owner_setup_panel.js";
 import { renderAccountEmailRecovery } from "./viewer_account_email_recovery.js";
 import { renderImportedKey } from "./viewer_imported_key.js";
 import { createFirstBind, firstBindNotice, renderProtection } from "./viewer_first_bind.js";
+import { accountCopy, formatAccountErrorNotice } from "./viewer_passkey_account_i18n.js";
 const API = "/api/public/hosted-account/v2";
 
 export function decodePasskeyBytes(encoded) {
@@ -344,82 +345,30 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
   };
 }
 
-const messages = {
-  csrf_failed: "安全校验已失效，请刷新页面后重试。",
-  origin_rejected: "当前页面来源不被账号服务接受，请从正式入口打开；若仍失败请联系维护者。",
-  rate_limited: "请求过于频繁，请稍候再试。",
-  invalid_request: "请求格式不符合账号服务要求，请检查输入或刷新页面。",
-  clock_unhealthy: "账号服务时钟异常，请稍后重试并联系维护者。",
-  ceremony_expired: "认证挑战已过期，请重新发起认证。",
-  network_unavailable: "无法连接账号服务，请检查网络后重试。",
-  account_response_invalid: "账号服务返回了无法解析的响应，请稍后重试并提供诊断信息。",
-  session_expired: "登录会话已过期，请重新登录。",
-  session_revoked: "登录会话已退出，请重新登录。",
-  already_authenticated: "当前浏览器已有有效登录会话，不能覆盖现有会话创建新账号。请先重新确认当前会话；若需切换或注册新账号，请先退出当前账号。",
-  account_frozen: "账号已冻结，请使用受支持的恢复或支持入口。",
-  native_key_invalid: "请输入各 64 位十六进制的 Ed25519 公钥和私钥种子。",
-  native_key_mismatch: "公钥与私钥不匹配，请检查输入。",
-  native_key_unsupported: "当前环境或浏览器不支持导入密钥，请使用通行密钥。",
-  native_challenge_invalid: "登录挑战与当前服务不一致或已过期，请刷新重试。",
-  authentication_failed: "认证失败。请检查密钥是否已绑定且未撤销；未绑定的密钥不会创建账号。若服务端已重建身份存储导致原绑定不存在，可通过已登记的恢复入口找回或创建新账号。",
-  credential_conflict: "这把公钥已登记，无法重复绑定或转移到其他账号。",
-  NotAllowedError: "操作已取消或超时。账号不会因此丢失，请重新点击。",
-  passkey_unsupported: "当前浏览器无法使用通行密钥，请使用支持的浏览器、外部安全密钥或邮箱入口。",
-  last_credential_protected: "请用另一把已登记的公钥凭证确认移除，并至少保留一把有效公钥。",
-  reauth_required: "请使用已登记的公钥凭证确认这次操作。",
-  state_changed: "账号状态已经变化，请刷新后重新确认。",
-  registration_closed: "当前暂不开放新账号；已有账号仍可登录。",
-  recovery_not_ready: "恢复保护期尚未结束，或通知仍待确认。请核对申请状态与最早完成时间。",
-  recovery_expired: "恢复申请已经到期，请重新验证已绑定邮箱。",
-  email_unavailable: "邮箱服务暂时不可用；通行密钥登录仍可继续使用。",
-  recovery_unavailable: "当前环境未开放邮箱恢复，请使用其他已登记的登录方式。",
-  identity_store_unavailable: "账号服务暂时不可用，请稍后重试；服务故障不代表账号丢失，请勿清除浏览器数据。",
-  world_recovery_scope_unavailable: "当前世界范围尚未完成权威同步，请等待原请求范围确认后继续。",
-  world_recovery_context_changed: "世界或账号控制上下文已改变。请先核对原请求范围，不要用新请求重复原操作。",
-  original_gameplay_outcome_pending: "原玩法请求的结果尚未确定。请等待原请求的权威结果，不要重复领取或更换控制身份。",
-  world_recovery_pending_control: "原控制切换仍在核对中。请先确认原控制请求的结果，再提交玩法操作。",
-  world_recovery_context_in_use: "原页面仍在使用此世界的恢复上下文。请返回原页面继续，或新开页面并明确确认控制；本页面不会自动接管。",
-  world_recovery_unavailable: "无法安全恢复原世界控制上下文。请保留原页面；需要更换控制时，请重新确认会话并明确选择接管。",
-};
-
-export function accountErrorNotice(error, stage = "账号请求") {
-  const code = error.code || error.message;
-  const registrationStale = code === "session_expired"
-    && ["/passkeys/registration/options", "/passkeys/registration/complete"].includes(error.endpoint);
-  const message = registrationStale
-    ? "上次登录已失效，浏览器仍携带旧会话 Cookie，暂未创建注册挑战。会话过期不代表账号已删除：若原账号仍保留，可直接使用原凭据登录；若需创建新账号，请先点击「清理失效会话」。"
-    : (messages[code] || messages[error.name] || "操作未完成，请重试或选择其他已登记的登录方式。");
-  const safe = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,96}$/.test(value) ? value : null;
-  // Never render raw exception/response text, request bodies, query strings or tokens.
-  const endpoint = typeof error.endpoint === "string" ? {
-    "/capabilities": "能力检查", "/session": "会话确认", "/credentials": "登录方式加载", "/sessions": "会话列表加载",
-    "/logout": "清理登录会话",
-    "/native-key/options": "创建密钥挑战", "/native-key/complete": "提交密钥认证",
-    "/passkeys/registration/options": "创建通行密钥注册挑战", "/passkeys/registration/complete": "提交通行密钥注册",
-    "/passkeys/authentication/options": "创建通行密钥挑战", "/passkeys/authentication/complete": "提交通行密钥认证",
-  }[error.endpoint] : null;
-  const details = [safe(code), Number.isInteger(error.status) ? `HTTP ${error.status}` : null,
-    safe(error.diagnostic_id) ? `诊断编号 ${error.diagnostic_id}` : null].filter(Boolean);
-  const recovery = error.recovery_window_expired ? " 原操作已超出查询保留窗口，结果仍未确定。请刷新页面，先确认当前会话；若未登录，再使用已登记方式重新认证。刷新不会撤销可能已提交的原操作。" : "";
-  return `${error.stage || endpoint || stage}：${message}${endpoint ? `（${error.endpoint}）` : ""}${details.length ? ` [${details.join("；")}]` : ""}${recovery}`;
+export function accountErrorNotice(error, stage = "账号请求", locale) {
+  return formatAccountErrorNotice(error, stage, locale);
 }
 export const isInvalidAccountSession = error => ["session_expired", "session_revoked", "authentication_failed", "account_frozen"].includes(error.code);
 
 /** No authenticator UI is opened until an explicit button click. No bearer is persisted. */
 export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(), onAuthenticated = () => {},
-  gateLocale, existingOnly = false, onJoinWorld, onSessionInvalidated = () => {}, onAccountState = () => {} } = {}) {
+  gateLocale, locale, existingOnly = false, onJoinWorld, onSessionInvalidated = () => {}, onAccountState = () => {} } = {}) {
   let disposed = false;
   let busy = false;
   let generation = 0;
   let account = null;
   let capabilities = {};
   let authentication = null;
-  const custody = createOwnerSetupPanel({ browserPasskeyOptions, serializePasskey });
+  const inGateDialog = Boolean(gateLocale);
+  let currentLocale = locale ?? gateLocale;
+  const label = (zh, en) => accountCopy(currentLocale, zh, en);
+  const custody = createOwnerSetupPanel({ browserPasskeyOptions, serializePasskey, locale: currentLocale });
   let credentialList = [];
   let sessionList = [];
   let notice = "";
+  let noticeBuilder = null;
+  const setNotice = (builder) => { noticeBuilder = builder; notice = builder ? builder() : ""; };
   let awaitingLogin = false;
-  const label = (zh, en) => gateLocale === "en" ? en : zh;
   let managementErrors = {};
   let credentialsLoaded = false;
   let takeover = null;
@@ -428,6 +377,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   let staleSession = false;
   let staleCsrf = null;
   let sessionReverifyNeeded = false;
+  let importedKeyDisclosure = null;
   const emailRecoveryState = {};
   const staleSessionGuidance = () => label(
     "上次登录已失效（检测到浏览器残留旧会话 Cookie，会话过期不代表账号已删除）。若服务端账号仍保留，可直接使用原通行密钥或已绑定密钥登录；若需创建新账号或清除残留会话，请点击「清理失效会话」。",
@@ -447,10 +397,10 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         const current = await client.session();
         if (current?.account) {
           await refresh(true);
-          notice = label(
+          setNotice(() => label(
             "检测到当前浏览器已有有效登录会话，已同步当前账号，未执行旧会话清理。",
             "An active sign-in session already exists in this browser. Synced the current account without clearing it.",
-          );
+          ));
           return "refreshed";
         }
       } catch (sessionError) {
@@ -458,10 +408,10 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       }
       if (freshCaps?.local_identity?.session_cookie_present !== true) {
         await refresh(false);
-        notice = label(
+        setNotice(() => label(
           "失效会话已清理。若原账号仍在服务端，可使用原凭据登录；也可创建新账号。",
           "Expired session cleared. Sign in with your existing credentials if your account is retained, or create a new account.",
-        );
+        ));
         return "refreshed";
       }
       pinnedCsrf = typeof freshCaps.csrf_token === "string" && freshCaps.csrf_token ? freshCaps.csrf_token : null;
@@ -473,10 +423,10 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       sessionReverifyNeeded = false;
       await refresh(false);
       if (!account && !staleSession) {
-        notice = label(
+        setNotice(() => label(
           "失效会话已清理。若原账号仍在服务端，可使用原凭据登录；也可创建新账号。",
           "Expired session cleared. Sign in with your existing credentials if your account is retained, or create a new account.",
-        );
+        ));
       }
       return "refreshed";
     } catch (error) {
@@ -485,17 +435,19 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         try { await refresh(true); }
         catch (refreshError) { syncError = refreshError; }
         if (account) {
-          notice = label(
+          setNotice(() => label(
             "其他标签页已完成新登录，已停止旧会话清理并同步当前账号。",
             "Another tab completed a new sign-in. Stopped the stale cleanup and synced the active account.",
-          );
+          ));
         } else {
           sessionReverifyNeeded = Boolean(syncError);
-          notice = label(
-            "会话状态或安全校验已变化，已停止旧清理请求并刷新当前界面；请确认状态后再继续。",
-            "Session state or security token changed. Stopped the stale cleanup request and refreshed the view.",
-          );
-          if (syncError) notice += ` ${accountErrorNotice(syncError, "会话确认")}`;
+          setNotice(() => {
+            const base = label(
+              "会话状态或安全校验已变化，已停止旧清理请求并刷新当前界面；请确认状态后再继续。",
+              "Session state or security token changed. Stopped the stale cleanup request and refreshed the view.",
+            );
+            return syncError ? `${base} ${accountErrorNotice(syncError, "会话确认", currentLocale)}` : base;
+          });
         }
         return "refreshed";
       }
@@ -504,7 +456,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   }
   async function run(action) {
     if (busy || disposed) return;
-    busy = true; awaitingLogin = false; notice = ""; render();
+    busy = true; awaitingLogin = false; setNotice(null); render();
     try {
       const outcome = await action();
       if (outcome !== "refreshed") await refresh();
@@ -516,14 +468,16 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         if (account) {
           sessionReverifyNeeded = false;
           pendingOperation = null;
-          notice = label(
+          setNotice(() => label(
             "检测到当前浏览器已有有效登录会话，已同步当前账号，未创建新账号。",
             "An active sign-in session already exists in this browser. Synced the current account without creating a new one.",
-          );
+          ));
         } else {
           sessionReverifyNeeded = true;
-          notice = accountErrorNotice(error);
-          if (verifyError) notice += ` ${accountErrorNotice(verifyError, "会话确认")}`;
+          setNotice(() => {
+            const base = accountErrorNotice(error, undefined, currentLocale);
+            return verifyError ? `${base} ${accountErrorNotice(verifyError, "会话确认", currentLocale)}` : base;
+          });
         }
       } else {
         if (["session_expired", "session_revoked", "account_frozen"].includes(error.code)) invalidate();
@@ -548,10 +502,10 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
                   capabilities = latest;
                   if (activeNow) {
                     await refresh(true);
-                    notice = label(
+                    setNotice(() => label(
                       "检测到其他标签页已完成新登录，已同步当前账号。",
                       "Detected a new sign-in from another tab and synced the active account.",
-                    );
+                    ));
                     return;
                   }
                   staleSession = !account && activeNow === null && latest.local_identity?.session_cookie_present === true;
@@ -563,12 +517,28 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         }
         if (error.code === "control_elsewhere") {
           takeover = error.payload;
-          notice = "此世界已有控制会话，可能来自原页面、其他标签页或设备。你可以保留原会话控制，或明确选择在此页面继续。";
+          setNotice(() => {
+            const base = label(
+              "此世界已有控制会话，可能来自原页面、其他标签页或设备。你可以保留原会话控制，或明确选择在此页面继续。",
+              "This world already has an active control session from another tab or device. You can keep control on the original session or explicitly continue here.",
+            );
+            return pendingOperation ? `${base} ${accountErrorNotice(error, undefined, currentLocale)}` : base;
+          });
         } else if (error.next_action === "check_original_operation" || error.payload?.next_action === "check_original_operation" || error.code === "operation_pending") {
           pendingOperation = error.pending_operation_id || error.payload?.operation_id;
-          notice = "原操作结果尚未确定，请核对原操作进度；不要重新创建账号或更换恢复候选。";
-        } else notice = accountErrorNotice(error);
-        if (pendingOperation) notice += ` ${accountErrorNotice(error)}`;
+          setNotice(() => {
+            const base = label(
+              "原操作结果尚未确定，请核对原操作进度；不要重新创建账号或更换恢复候选。",
+              "The outcome of the original operation is undetermined. Check its progress instead of creating a new account or replacing the recovery candidate.",
+            );
+            return pendingOperation ? `${base} ${accountErrorNotice(error, undefined, currentLocale)}` : base;
+          });
+        } else {
+          setNotice(() => {
+            const base = accountErrorNotice(error, undefined, currentLocale);
+            return pendingOperation ? `${base} ${accountErrorNotice(error, undefined, currentLocale)}` : base;
+          });
+        }
       }
     }
     finally { busy = false; render(); }
@@ -580,18 +550,23 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     if (!current()) return;
     checkingProtection = ["pending", "sign_in", "cleanup"].includes(result);
     awaitingLogin = checkingProtection;
-    notice = firstBindNotice(result, label);
+    setNotice(() => firstBindNotice(result, label));
   }
   function render() {
     if (disposed) return;
     root.replaceChildren(); root.setAttribute("aria-busy", String(busy));
-    if (account || !gateLocale) root.append(element("h2", account ? "账号与安全" : "进入 Oasis7"));
+    if (account || !inGateDialog) {
+      root.append(element("h2", account ? label("账号与安全", "Account & Security") : label("进入 Oasis7", "Enter Oasis7")));
+    }
     const signInCopy = existingOnly
       ? label("请使用账号已绑定的通行密钥登录。", "Use a passkey linked to your account.")
       : label("使用通行密钥，通过指纹、面容或设备解锁创建账号，无需填写邮箱。", "Use your fingerprint, face or device unlock. No email required.");
     const staleCopy = staleSessionGuidance();
     const defaultCopy = account
-      ? "账号已登录。进入世界后才会申请玩家资格和控制会话。"
+      ? label(
+        "账号已登录。进入世界后才会申请玩家资格和控制会话。",
+        "Account signed in. Player eligibility and control session are requested when entering the world.",
+      )
       : (staleSession ? staleCopy : signInCopy);
     const status = element("p", notice || defaultCopy);
     status.setAttribute("role", "status"); root.append(status);
@@ -609,14 +584,22 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       }));
     }
     if (pendingOperation) {
-      root.append(element("p", `待核对操作：${pendingOperation}`));
-      root.append(button("重新确认当前登录会话", () => refresh(true)));
-      root.append(button("核对原操作进度", async () => {
+      root.append(element("p", label(`待核对操作：${pendingOperation}`, `Pending operation: ${pendingOperation}`)));
+      root.append(button(label("重新确认当前登录会话", "Re-check current sign-in session"), () => refresh(true)));
+      root.append(button(label("核对原操作进度", "Check original operation progress"), async () => {
         const result = await client.operation(pendingOperation);
         if (["consumed", "committed", "operation_committed"].includes(result.phase || result.state)) {
-          pendingOperation = null; notice = "原操作已完成。若当前没有登录会话，请使用已登记的登录方式重新登录。";
+          pendingOperation = null;
+          setNotice(() => label(
+            "原操作已完成。若当前没有登录会话，请使用已登记的登录方式重新登录。",
+            "Original operation completed. If no active session exists yet, sign in with a registered method.",
+          ));
         } else if (["cancelled", "expired", "exhausted"].includes(result.phase || result.state)) {
-          pendingOperation = null; notice = "原操作已结束，可以重新发起认证。";
+          pendingOperation = null;
+          setNotice(() => label(
+            "原操作已结束，可以重新发起认证。",
+            "Original operation has ended. You can start authentication again.",
+          ));
         }
       }));
     }
@@ -624,61 +607,107 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       const registerButton = button(label("免邮箱创建账号", "Create account without email"), async () => {
         const result = await client.register();
         if (result.next_action === "fresh_authentication" || result.phase === "operation_committed") {
-          awaitingLogin = true; pendingOperation = null; notice = "账号已创建。请使用刚登记的通行密钥重新登录，再申请进入世界。";
+          awaitingLogin = true; pendingOperation = null;
+          setNotice(() => label(
+            "账号已创建。请使用刚登记的通行密钥重新登录，再申请进入世界。",
+            "Account created. Sign in with your newly registered passkey before entering the world.",
+          ));
         }
         await refresh(true);
       }, !capabilities.registration_enabled || !capabilities.passkey?.available);
       const loginButton = button(label("使用通行密钥登录", "Sign in with passkey"), async () => {
         const result = await client.login();
         if (result.next_action === "fresh_authentication" || result.phase === "operation_committed") {
-          awaitingLogin = true; pendingOperation = null; notice = "原登录操作已完成，但当前浏览器没有登录会话。请重新进行通行密钥认证。";
+          awaitingLogin = true; pendingOperation = null;
+          setNotice(() => label(
+            "原登录操作已完成，但当前浏览器没有登录会话。请重新进行通行密钥认证。",
+            "Original sign-in completed, but this browser has no active session. Authenticate with your passkey again.",
+          ));
         }
         await refresh(true);
       }, !capabilities.passkey?.available);
       if (existingOnly) root.append(loginButton);
       else if (awaitingLogin) root.append(loginButton, registerButton);
       else root.append(registerButton, loginButton);
-      if (capabilities.native_key?.available) renderImportedKey(root, { account, busy, client, run, isActive: () => !disposed, onAuthenticated: () => refresh(true) });
-      renderAccountEmailRecovery(root, { state: emailRecoveryState, account, credentials: credentialList, capabilities, client, run, render });
+      if (capabilities.native_key?.available) {
+        if (importedKeyDisclosure && importedKeyDisclosure.dataset?.importedKeyMode !== "login") {
+          importedKeyDisclosure.__clearImportedKeyInputs?.();
+          importedKeyDisclosure = null;
+        }
+        importedKeyDisclosure = renderImportedKey(root, {
+          account, busy, client, locale: currentLocale, run, isActive: () => !disposed,
+          onAuthenticated: () => refresh(true), reuseDisclosure: importedKeyDisclosure,
+        });
+      }
+      renderAccountEmailRecovery(root, { state: emailRecoveryState, account, credentials: credentialList, capabilities, client, locale: currentLocale, run, render });
       return;
     }
-    root.append(element("p", account.display_name || "玩家"));
-    if (onJoinWorld) root.append(button(existingOnly ? label("继续游戏", "Continue playing") : "进入世界", () => onJoinWorld(account)));
+    root.append(element("p", account.display_name || label("玩家", "Player")));
+    if (onJoinWorld) root.append(button(existingOnly ? label("继续游戏", "Continue playing") : label("进入世界", "Enter World"), () => onJoinWorld(account)));
     if (takeover && onJoinWorld) {
-      root.append(button("确认在此设备继续，替换原世界控制", async () => {
+      root.append(button(label("确认在此设备继续，替换原世界控制", "Continue on this device and replace previous control"), async () => {
         await onJoinWorld(account, { takeover: true, expectedEpoch: takeover.world_session_epoch ?? takeover.expected_epoch }); takeover = null;
       }));
-      root.append(button("保持原设备控制", () => { takeover = null; }));
+      root.append(button(label("保持原设备控制", "Keep control on original device"), () => { takeover = null; }));
     }
     if (renderProtection(root, { account, authentication, capabilities, label, element, button, protect,
       pending: !!pendingOperation, checking: checkingProtection, logout: async () => { await client.logout(); invalidate(); } })) return;
     for (const [field, error] of Object.entries(managementErrors)) {
-      root.append(element("p", accountErrorNotice(error, field === "credentials" ? "登录方式加载" : "会话列表加载")));
-      root.append(button(field === "credentials" ? "重试加载登录方式" : "重试加载会话列表", () => loadManagement(generation, [field])));
+      root.append(element("p", accountErrorNotice(error, field === "credentials" ? "登录方式加载" : "会话列表加载", currentLocale)));
+      root.append(button(
+        field === "credentials" ? label("重试加载登录方式", "Retry loading sign-in methods") : label("重试加载会话列表", "Retry loading active sessions"),
+        () => loadManagement(generation, [field]),
+      ));
     }
-    root.append(element("h3", "登录方式"));
-    root.append(element("p", "一个通行密钥可能同步到多个设备；下方账号会话才表示各次登录。"));
+    root.append(element("h3", label("登录方式", "Sign-in Methods")));
+    root.append(element("p", label(
+      "一个通行密钥可能同步到多个设备；下方账号会话才表示各次登录。",
+      "A single passkey may sync across multiple devices; active sessions below reflect individual sign-ins.",
+    )));
     for (const credential of credentialList) {
-      const row = element("div"); row.append(element("span", credential.label || "通行密钥"));
-      row.append(button("移除", () => credential.type === "email" ? client.unbindEmail(credential) : client.revokeCredential(credential))); root.append(row);
+      const row = element("div"); row.append(element("span", credential.label || label("通行密钥", "Passkey")));
+      row.append(button(label("移除", "Remove"), () => credential.type === "email" ? client.unbindEmail(credential) : client.revokeCredential(credential))); root.append(row);
     }
-    if (credentialList.some((key) => key.state === "active" && ["passkey", "native_key"].includes(key.type))) root.append(button("添加备用通行密钥", () => client.addCredential()));
+    if (credentialList.some((key) => key.state === "active" && ["passkey", "native_key"].includes(key.type))) {
+      root.append(button(label("添加备用通行密钥", "Add backup passkey"), () => client.addCredential()));
+    }
     if (capabilities.native_key?.available) {
-      renderImportedKey(root, { account, busy, client, run, isActive: () => !disposed });
-      if (credentialList.some(key => key.state === "active" && key.type === "passkey")) root.append(button("改用通行密钥确认安全操作", () => client.clearImportedKey()));
+      if (importedKeyDisclosure && importedKeyDisclosure.dataset?.importedKeyMode !== "account") {
+        importedKeyDisclosure.__clearImportedKeyInputs?.();
+        importedKeyDisclosure = null;
+      }
+      importedKeyDisclosure = renderImportedKey(root, {
+        account, busy, client, locale: currentLocale, run, isActive: () => !disposed,
+        reuseDisclosure: importedKeyDisclosure,
+      });
+      if (credentialList.some(key => key.state === "active" && key.type === "passkey")) {
+        root.append(button(label("改用通行密钥确认安全操作", "Use passkey for security confirmation"), () => client.clearImportedKey()));
+      }
     }
-    if (credentialsLoaded) renderAccountEmailRecovery(root, { state: emailRecoveryState, account, credentials: credentialList, capabilities, client, run, render });
+    if (credentialsLoaded) {
+      renderAccountEmailRecovery(root, { state: emailRecoveryState, account, credentials: credentialList, capabilities, client, locale: currentLocale, run, render });
+    }
     custody.update(account, authentication, capabilities.custody_management);
     custody.renderInto(root);
-    root.append(element("h3", "已登录会话"));
+    root.append(element("h3", label("已登录会话", "Active Sessions")));
     for (const session of sessionList) {
-      const row = element("div"); row.append(element("span", session.current ? "当前会话" : (session.device_label || "未知设备")));
-      row.append(button(session.current ? "退出当前会话" : "退出该会话", () => { if (session.current) custody.clear(); return client.revokeSession(session); })); root.append(row);
+      const row = element("div");
+      row.append(element("span", session.current ? label("当前会话", "Current session") : (session.device_label || label("未知设备", "Unknown device"))));
+      row.append(button(
+        session.current ? label("退出当前会话", "Sign out current session") : label("退出该会话", "Revoke session"),
+        () => { if (session.current) custody.clear(); return client.revokeSession(session); },
+      ));
+      root.append(row);
     }
-    root.append(button("退出登录", async () => { custody.clear(); await client.logout(); staleSession = false; staleCsrf = null; account = null; onAccountState({ signedIn: false }); onSessionInvalidated(); }));
+    root.append(button(label("退出登录", "Sign out"), async () => {
+      importedKeyDisclosure?.__clearImportedKeyInputs?.(); importedKeyDisclosure = null;
+      custody.clear(); await client.logout(); staleSession = false; staleCsrf = null; account = null;
+      onAccountState({ signedIn: false }); onSessionInvalidated();
+    }));
   }
   function invalidate() {
     const hadAccount = account;
+    importedKeyDisclosure?.__clearImportedKeyInputs?.(); importedKeyDisclosure = null;
     custody.clear(); authentication = null; checkingProtection = false;
     account = null; credentialList = []; sessionList = []; managementErrors = {}; credentialsLoaded = false;
     client.clearImportedKey?.();
@@ -695,7 +724,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         delete managementErrors[field];
       } catch (error) {
         if (disposed || revision !== generation || !account) return;
-        if (isInvalidAccountSession(error)) { invalidate(); notice = accountErrorNotice(error); }
+        if (isInvalidAccountSession(error)) { invalidate(); setNotice(() => accountErrorNotice(error, undefined, currentLocale)); }
         else {
           if (field === "credentials") { credentialList = []; credentialsLoaded = false; } else sessionList = [];
           managementErrors[field] = error;
@@ -716,10 +745,16 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       nextAccount = null;
       const anonymous = !account && (awaitingLogin || (!notifyAuthenticated && revision === 1)) &&
         error.code === "session_expired" && error.status === 401 && error.endpoint === "/session";
-      if (!disposed && revision === generation && !anonymous && !checkingProtection) notice = accountErrorNotice(error, "会话确认");
+      if (!disposed && revision === generation && !anonymous && !checkingProtection) {
+        setNotice(() => accountErrorNotice(error, "会话确认", currentLocale));
+      }
     }
     if (disposed || revision !== generation) return;
-    if (nextAccount?.account_id !== account?.account_id) checkingProtection = false;
+    if (nextAccount?.account_id !== account?.account_id) {
+      checkingProtection = false;
+      importedKeyDisclosure?.__clearImportedKeyInputs?.();
+      importedKeyDisclosure = null;
+    }
     if (!nextAccount) invalidate();
     else {
       account = nextAccount;
@@ -763,10 +798,29 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         if (!active()) return;
         if (state === "pending") checkingProtection = true;
       }
-    } else notice = accountErrorNotice(result.error, "能力检查");
+    } else setNotice(() => accountErrorNotice(result.error, "能力检查", currentLocale));
+    render();
+  }
+  function setLocale(nextLocale) {
+    if (disposed || currentLocale === nextLocale) return;
+    currentLocale = nextLocale;
+    custody.setLocale?.(currentLocale);
+    if (noticeBuilder) notice = noticeBuilder();
     render();
   }
   render();
-  refresh().catch(error => { if (!disposed) { notice = accountErrorNotice(error, "会话确认"); render(); } });
-  return { refresh, dispose() { custody.dispose(); client.clearImportedKey?.(); disposed = true; ++generation; root.replaceChildren(); } };
+  refresh().catch(error => { if (!disposed) { setNotice(() => accountErrorNotice(error, "会话确认", currentLocale)); render(); } });
+  return {
+    refresh,
+    setLocale,
+    dispose() {
+      importedKeyDisclosure?.__clearImportedKeyInputs?.();
+      importedKeyDisclosure = null;
+      custody.dispose();
+      client.clearImportedKey?.();
+      disposed = true;
+      ++generation;
+      root.replaceChildren();
+    },
+  };
 }

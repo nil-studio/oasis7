@@ -1175,3 +1175,12 @@
 .tactical-schematic-svg { display: block; width: 100%; height: auto; }
 .tactical-schematic-node { cursor: pointer; transition: opacity 120ms ease; }
 .tactical-schematic-node:hover { opacity: 0.9; filter: brightness(1.12); }
+.viewer-global-locale { position: fixed; z-index: 45; top: 16px; right: 96px; display: flex; align-items: center; pointer-events: auto; }
+body:has(.auth-gate) .viewer-global-locale { right: 16px; }
+body.pixel-world-focus-active .viewer-global-locale { opacity: 0; visibility: hidden; pointer-events: none; }
+@media (min-width: 641px) {
+  html[data-viewer-active-route="targets"] body:not(:has(.auth-gate)) .viewer-global-locale,
+  html[data-viewer-active-route="command"] body:not(:has(.auth-gate)) .viewer-global-locale { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.15s ease, visibility 0.15s ease; }
+}
+@media (max-width: 980px) { .viewer-global-locale { top: 10px; right: 90px; } body:has(.auth-gate) .viewer-global-locale { right: 10px; } }
+@media (max-width: 640px) { .viewer-global-locale { top: 56px; right: 90px; } body:has(.auth-gate) .viewer-global-locale { top: 12px; right: 12px; } }

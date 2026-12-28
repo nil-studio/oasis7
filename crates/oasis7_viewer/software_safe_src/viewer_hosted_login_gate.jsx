@@ -51,25 +51,34 @@ function focusableElements(root) {
   )].filter((element) => !element.closest("[hidden], [inert]") && !element.hasAttribute("aria-hidden") && (!element.closest("details:not([open])") || element.tagName === "SUMMARY"));
 }
 
+function globalControlFocusables() {
+  if (typeof document === "undefined") {
+    return [];
+  }
+  return [...document.querySelectorAll("[data-viewer-global-control] button:not([disabled])")]
+    .filter((element) => !element.closest("[hidden], [inert]") && !element.hasAttribute("aria-hidden"));
+}
+
 function trapDialogFocus(event) {
   const dialogRef = event.currentTarget;
   if (event.key !== "Tab" || !dialogRef) {
     return;
   }
-  const focusables = focusableElements(dialogRef);
-  if (focusables.length === 0) {
+  const dialogFocusables = focusableElements(dialogRef);
+  const globals = globalControlFocusables();
+  if (dialogFocusables.length === 0) {
     event.preventDefault();
-    dialogRef.focus();
+    (globals[0] || dialogRef).focus();
     return;
   }
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  if (event.shiftKey && document.activeElement === first) {
+  const firstDialog = dialogFocusables[0];
+  const lastDialog = dialogFocusables[dialogFocusables.length - 1];
+  if (event.shiftKey && document.activeElement === firstDialog) {
     event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
+    (globals[globals.length - 1] || lastDialog).focus();
+  } else if (!event.shiftKey && document.activeElement === lastDialog) {
     event.preventDefault();
-    first.focus();
+    (globals[0] || firstDialog).focus();
   }
 }
 

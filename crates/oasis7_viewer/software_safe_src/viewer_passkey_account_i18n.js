@@ -1,0 +1,159 @@
+export function isEnglishAccountLocale(locale) {
+  return String(locale || "").trim().toLowerCase().startsWith("en");
+}
+
+export function accountCopy(locale, zh, en) {
+  return isEnglishAccountLocale(locale) ? en : zh;
+}
+
+const MESSAGES_ZH = {
+  csrf_failed: "安全校验已失效，请刷新页面后重试。",
+  origin_rejected: "当前页面来源不被账号服务接受，请从正式入口打开；若仍失败请联系维护者。",
+  rate_limited: "请求过于频繁，请稍候再试。",
+  invalid_request: "请求格式不符合账号服务要求，请检查输入或刷新页面。",
+  clock_unhealthy: "账号服务时钟异常，请稍后重试并联系维护者。",
+  ceremony_expired: "认证挑战已过期，请重新发起认证。",
+  network_unavailable: "无法连接账号服务，请检查网络后重试。",
+  account_response_invalid: "账号服务返回了无法解析的响应，请稍后重试并提供诊断信息。",
+  session_expired: "登录会话已过期，请重新登录。",
+  session_revoked: "登录会话已退出，请重新登录。",
+  already_authenticated: "当前浏览器已有有效登录会话，不能覆盖现有会话创建新账号。请先重新确认当前会话；若需切换或注册新账号，请先退出当前账号。",
+  account_frozen: "账号已冻结，请使用受支持的恢复或支持入口。",
+  native_key_invalid: "请输入各 64 位十六进制的 Ed25519 公钥和私钥种子。",
+  native_key_mismatch: "公钥与私钥不匹配，请检查输入。",
+  native_key_unsupported: "当前环境或浏览器不支持导入密钥，请使用通行密钥。",
+  native_challenge_invalid: "登录挑战与当前服务不一致或已过期，请刷新重试。",
+  authentication_failed: "认证失败。请检查密钥是否已绑定且未撤销；未绑定的密钥不会创建账号。若服务端已重建身份存储导致原绑定不存在，可通过已登记的恢复入口找回或创建新账号。",
+  credential_conflict: "这把公钥已登记，无法重复绑定或转移到其他账号。",
+  NotAllowedError: "操作已取消或超时。账号不会因此丢失，请重新点击。",
+  passkey_unsupported: "当前浏览器无法使用通行密钥，请使用支持的浏览器、外部安全密钥或邮箱入口。",
+  last_credential_protected: "请用另一把已登记的公钥凭证确认移除，并至少保留一把有效公钥。",
+  reauth_required: "请使用已登记的公钥凭证确认这次操作。",
+  state_changed: "账号状态已经变化，请刷新后重新确认。",
+  registration_closed: "当前暂不开放新账号；已有账号仍可登录。",
+  recovery_not_ready: "恢复保护期尚未结束，或通知仍待确认。请核对申请状态与最早完成时间。",
+  recovery_expired: "恢复申请已经到期，请重新验证已绑定邮箱。",
+  email_unavailable: "邮箱服务暂时不可用；通行密钥登录仍可继续使用。",
+  recovery_unavailable: "当前环境未开放邮箱恢复，请使用其他已登记的登录方式。",
+  identity_store_unavailable: "账号服务暂时不可用，请稍后重试；服务故障不代表账号丢失，请勿清除浏览器数据。",
+  world_recovery_scope_unavailable: "当前世界范围尚未完成权威同步，请等待原请求范围确认后继续。",
+  world_recovery_context_changed: "世界或账号控制上下文已改变。请先核对原请求范围，不要用新请求重复原操作。",
+  original_gameplay_outcome_pending: "原玩法请求的结果尚未确定。请等待原请求的权威结果，不要重复领取或更换控制身份。",
+  world_recovery_pending_control: "原控制切换仍在核对中。请先确认原控制请求的结果，再提交玩法操作。",
+  world_recovery_context_in_use: "原页面仍在使用此世界的恢复上下文。请返回原页面继续，或新开页面并明确确认控制；本页面不会自动接管。",
+  world_recovery_unavailable: "无法安全恢复原世界控制上下文。请保留原页面；需要更换控制时，请重新确认会话并明确选择接管。",
+};
+
+const MESSAGES_EN = {
+  csrf_failed: "Security check expired. Refresh the page and try again.",
+  origin_rejected: "This page origin is rejected by the account service. Open the canonical entry URL or contact the maintainer.",
+  rate_limited: "Too many requests. Please wait a moment and try again.",
+  invalid_request: "The request format was rejected by the account service. Check your input or refresh the page.",
+  clock_unhealthy: "Account service clock is unhealthy. Try again later and contact the maintainer.",
+  ceremony_expired: "Authentication challenge expired. Start the authentication again.",
+  network_unavailable: "Cannot reach the account service. Check your network connection and retry.",
+  account_response_invalid: "The account service returned an unreadable response. Try again later with diagnostics.",
+  session_expired: "Sign-in session expired. Please sign in again.",
+  session_revoked: "Sign-in session was signed out. Please sign in again.",
+  already_authenticated: "An active sign-in session already exists in this browser and cannot be overwritten by a new account. Re-verify the current session first, or sign out before switching or registering.",
+  account_frozen: "This account is frozen. Use a supported recovery or support channel.",
+  native_key_invalid: "Enter 64-character hexadecimal values for both the Ed25519 public key and private key seed.",
+  native_key_mismatch: "Public key and private key seed do not match. Check your input.",
+  native_key_unsupported: "Imported keys are not supported in this browser or environment. Use a passkey instead.",
+  native_challenge_invalid: "The sign-in challenge does not match this service or has expired. Refresh and try again.",
+  authentication_failed: "Authentication failed. Verify that the key is linked and active; unlinked keys never create a new account. If the server rebuilt its identity store, recover via a linked method or create a new account.",
+  credential_conflict: "This public key is already registered and cannot be linked again or transferred to another account.",
+  NotAllowedError: "Operation was cancelled or timed out. Your account is safe; click again to retry.",
+  passkey_unsupported: "Passkeys are unavailable in this browser. Use a supported browser, hardware security key, or email sign-in.",
+  last_credential_protected: "Confirm removal with another registered public-key credential and keep at least one active public key.",
+  reauth_required: "Confirm this action with a registered public-key credential.",
+  state_changed: "Account state changed. Refresh and verify again.",
+  registration_closed: "New account registration is currently closed; existing accounts can still sign in.",
+  recovery_not_ready: "Recovery hold period has not finished or notifications are still pending. Check the request status and earliest completion time.",
+  recovery_expired: "Recovery request expired. Re-verify your linked email address.",
+  email_unavailable: "Email service is temporarily unavailable; passkey sign-in remains available.",
+  recovery_unavailable: "Email recovery is not enabled in this environment. Use another linked sign-in method.",
+  identity_store_unavailable: "Account service is temporarily unavailable. Try again shortly; service outages do not erase your account—do not clear browser data.",
+  world_recovery_scope_unavailable: "Authoritative world scope sync is still pending. Wait for the original request scope to settle before continuing.",
+  world_recovery_context_changed: "World or account control context changed. Check the original request scope first instead of repeating the action.",
+  original_gameplay_outcome_pending: "The original gameplay request outcome is still pending. Wait for the authoritative result without repeating claims or switching identities.",
+  world_recovery_pending_control: "Original control handover is still being verified. Confirm its outcome before submitting gameplay actions.",
+  world_recovery_context_in_use: "Another page is still using this world recovery context. Return to that page or explicitly confirm control takeover.",
+  world_recovery_unavailable: "Cannot safely restore the original world control context. Keep the original page open, or re-verify your session and explicitly choose takeover.",
+};
+
+const ENDPOINTS_ZH = {
+  "/capabilities": "能力检查",
+  "/session": "会话确认",
+  "/credentials": "登录方式加载",
+  "/sessions": "会话列表加载",
+  "/logout": "清理登录会话",
+  "/native-key/options": "创建密钥挑战",
+  "/native-key/complete": "提交密钥认证",
+  "/passkeys/registration/options": "创建通行密钥注册挑战",
+  "/passkeys/registration/complete": "提交通行密钥注册",
+  "/passkeys/authentication/options": "创建通行密钥挑战",
+  "/passkeys/authentication/complete": "提交通行密钥认证",
+};
+
+const ENDPOINTS_EN = {
+  "/capabilities": "Capability check",
+  "/session": "Session check",
+  "/credentials": "Sign-in methods load",
+  "/sessions": "Active sessions load",
+  "/logout": "Clear sign-in session",
+  "/native-key/options": "Create key challenge",
+  "/native-key/complete": "Submit key authentication",
+  "/passkeys/registration/options": "Create passkey registration challenge",
+  "/passkeys/registration/complete": "Submit passkey registration",
+  "/passkeys/authentication/options": "Create passkey challenge",
+  "/passkeys/authentication/complete": "Submit passkey authentication",
+};
+
+const STAGES_EN = {
+  "账号请求": "Account request",
+  "能力检查": "Capability check",
+  "会话确认": "Session check",
+  "登录方式加载": "Sign-in methods load",
+  "会话列表加载": "Active sessions load",
+  "系统通行密钥验证": "System passkey verification",
+  "核对原登录挑战": "Original sign-in challenge check",
+  "本地密钥签名": "Local key signing",
+  "本地密钥导入": "Local key import",
+};
+
+export function formatAccountErrorNotice(error, stage = "账号请求", locale) {
+  const en = isEnglishAccountLocale(locale);
+  const code = error.code || error.message;
+  const registrationStale = code === "session_expired"
+    && ["/passkeys/registration/options", "/passkeys/registration/complete"].includes(error.endpoint);
+  const dict = en ? MESSAGES_EN : MESSAGES_ZH;
+  const fallback = en
+    ? "Operation did not complete. Retry or choose another registered sign-in method."
+    : "操作未完成，请重试或选择其他已登记的登录方式。";
+  const staleMsg = en
+    ? "Previous sign-in expired and the browser still carries a stale session cookie, so no registration challenge was created yet. Session expiry does not delete your account: sign in with your existing credentials if retained, or click 'Clear expired session' first to create a new account."
+    : "上次登录已失效，浏览器仍携带旧会话 Cookie，暂未创建注册挑战。会话过期不代表账号已删除：若原账号仍保留，可直接使用原凭据登录；若需创建新账号，请先点击「清理失效会话」。";
+  const message = registrationStale ? staleMsg : (dict[code] || dict[error.name] || fallback);
+  const safe = (value) => (typeof value === "string" && /^[A-Za-z0-9_-]{1,96}$/.test(value) ? value : null);
+  const endpointTable = en ? ENDPOINTS_EN : ENDPOINTS_ZH;
+  const endpoint = typeof error.endpoint === "string" ? endpointTable[error.endpoint] : null;
+  const rawStage = error.stage || endpoint || stage;
+  const resolvedStage = en ? (STAGES_EN[rawStage] || rawStage) : rawStage;
+  const details = [
+    safe(code),
+    Number.isInteger(error.status) ? `HTTP ${error.status}` : null,
+    safe(error.diagnostic_id)
+      ? (en ? `Diagnostic ID ${error.diagnostic_id}` : `诊断编号 ${error.diagnostic_id}`)
+      : null,
+  ].filter(Boolean);
+  const recovery = error.recovery_window_expired
+    ? (en
+      ? " The original operation exceeded the status retention window and its outcome remains undetermined. Refresh the page and check your active session first; if signed out, re-authenticate with a registered method. Refreshing will not undo an already committed operation."
+      : " 原操作已超出查询保留窗口，结果仍未确定。请刷新页面，先确认当前会话；若未登录，再使用已登记方式重新认证。刷新不会撤销可能已提交的原操作。")
+    : "";
+  if (en) {
+    return `${resolvedStage}: ${message}${endpoint ? ` (${error.endpoint})` : ""}${details.length ? ` [${details.join("; ")}]` : ""}${recovery}`;
+  }
+  return `${resolvedStage}：${message}${endpoint ? `（${error.endpoint}）` : ""}${details.length ? ` [${details.join("；")}]` : ""}${recovery}`;
+}

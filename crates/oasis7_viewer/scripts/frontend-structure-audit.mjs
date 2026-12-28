@@ -242,11 +242,11 @@ async function validateViewerI18nContracts() {
     readFile(resolve(sourceDir, "viewer_navigation.jsx"), "utf8"),
     readFile(resolve(sourceDir, "viewer_app.jsx"), "utf8"),
   ]);
-  if (!navSource.includes('data-testid="viewer-locale-toggle"')) {
-    failures.push('viewer_navigation.jsx must expose data-testid="viewer-locale-toggle" in SecondaryViewerNavigation');
+  if (!navSource.includes('data-testid="viewer-locale-toggle"') || !navSource.includes('data-viewer-global-control="locale"')) {
+    failures.push('viewer_navigation.jsx must expose data-testid="viewer-locale-toggle" inside GlobalViewerLocaleSwitch');
   }
-  if (!appSource.includes("onToggleLocale=")) {
-    failures.push("viewer_app.jsx must wire onToggleLocale to SecondaryViewerNavigation in the fullscreen shell");
+  if (!appSource.includes("<GlobalViewerLocaleSwitch") || !appSource.includes("onToggleLocale=")) {
+    failures.push("viewer_app.jsx must mount GlobalViewerLocaleSwitch with onToggleLocale in the fullscreen shell");
   }
   return failures;
 }

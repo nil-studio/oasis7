@@ -90,4 +90,22 @@ describe("imported account keys", () => {
     const inputs = root.querySelectorAll("input"); inputs[0].value = pub; inputs[1].value = "bad";
     expect(inputs[1].type).toBe("password"); root.querySelector("button").click(); expect(inputs[1].value).toBe(""); await pending;
   });
+  it("localizes imported key sign-in and account management copy in English without CJK leaks", () => {
+    const anonRoot = document.createElement("div");
+    renderImportedKey(anonRoot, { account: null, busy: false, client: {}, locale: "en", run: vi.fn() });
+    expect(anonRoot.querySelector("summary").textContent).toBe("Sign in with linked key");
+    expect(anonRoot.querySelector("legend").textContent).toBe("Sign in with imported key");
+    expect(anonRoot.textContent).toContain("Never enter wallet or node private keys");
+    expect([...anonRoot.querySelectorAll("input")].map((node) => node.placeholder)).toEqual([
+      "64 hex characters",
+      "64 hex characters",
+    ]);
+    expect(anonRoot.textContent).not.toMatch(/[\u4e00-\u9fff]/);
+
+    const authedRoot = document.createElement("div");
+    renderImportedKey(authedRoot, { account: { account_id: "acct-1" }, busy: false, client: {}, locale: "en-US", run: vi.fn() });
+    expect(authedRoot.querySelector("summary").textContent).toBe("Manage account keys");
+    expect(authedRoot.textContent).toContain("Link this key to current account");
+    expect(authedRoot.textContent).not.toMatch(/[\u4e00-\u9fff]/);
+  });
 });

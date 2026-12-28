@@ -283,6 +283,68 @@ function MobileJumpRail(props) {
   );
 }
 
+function findOpenModalFocusables() {
+  if (typeof document === "undefined") {
+    return [];
+  }
+  const modal = document.querySelector('.auth-gate[aria-modal="true"]');
+  if (!(modal instanceof HTMLElement)) {
+    return [];
+  }
+  return [...modal.querySelectorAll(
+    [
+      "a[href], summary",
+      "button:not([disabled])",
+      "input:not([disabled])",
+      "select:not([disabled])",
+      "textarea:not([disabled])",
+      "[tabindex]:not([tabindex='-1'])",
+    ].join(","),
+  )].filter(
+    (element) =>
+      !element.closest("[hidden], [inert]")
+      && !element.hasAttribute("aria-hidden")
+      && (!element.closest("details:not([open])") || element.tagName === "SUMMARY"),
+  );
+}
+
+function GlobalViewerLocaleSwitch(props) {
+  const locale = () => (typeof props.locale === "function" ? props.locale() : props.locale);
+  const isZh = () => String(locale() || "").toLowerCase().startsWith("zh");
+  const handleKeyDown = (event) => {
+    if (event.key !== "Tab") {
+      return;
+    }
+    const modalFocusables = findOpenModalFocusables();
+    if (modalFocusables.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    const target = event.shiftKey
+      ? modalFocusables[modalFocusables.length - 1]
+      : modalFocusables[0];
+    target?.focus();
+  };
+  return (
+    <Show when={typeof props.onToggleLocale === "function"}>
+      <div class="viewer-global-locale" data-viewer-global-control="locale">
+        <button
+          type="button"
+          class="secondary-viewer-nav__locale viewer-global-locale__button"
+          data-testid="viewer-locale-toggle"
+          data-target-locale={isZh() ? "en" : "zh"}
+          aria-label={isZh() ? "Switch to English" : "切换为中文"}
+          title={isZh() ? "Switch to English" : "切换为中文"}
+          onKeyDown={handleKeyDown}
+          onClick={() => props.onToggleLocale()}
+        >
+          {isZh() ? "EN" : "中文"}
+        </button>
+      </div>
+    </Show>
+  );
+}
+
 function SecondaryViewerNavigation(props) {
   const locale = () => props.locale();
   const translate = (zh, en) => props.tr(locale(), zh, en);
@@ -319,22 +381,8 @@ function SecondaryViewerNavigation(props) {
       gameplay?.removeEventListener("toggle", handleGameplayToggle);
     });
   });
-  const isZh = () => locale() === "zh";
   return (
     <nav class="secondary-viewer-nav" aria-label={translate("次级查看入口", "Secondary viewer navigation")}>
-      <Show when={typeof props.onToggleLocale === "function"}>
-        <button
-          type="button"
-          class="secondary-viewer-nav__locale"
-          data-testid="viewer-locale-toggle"
-          data-target-locale={isZh() ? "en" : "zh"}
-          aria-label={isZh() ? "Switch to English" : "切换为中文"}
-          title={isZh() ? "Switch to English" : "切换为中文"}
-          onClick={() => props.onToggleLocale()}
-        >
-          {isZh() ? "EN" : "中文"}
-        </button>
-      </Show>
       <button
         type="button"
         class="secondary-viewer-nav__more"
@@ -349,6 +397,7 @@ function SecondaryViewerNavigation(props) {
 }
 
 export {
+  GlobalViewerLocaleSwitch,
   MobileJumpRail,
   SecondaryViewerNavigation,
   closeWorldSummaryOverlay,

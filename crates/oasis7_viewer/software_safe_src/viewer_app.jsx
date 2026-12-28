@@ -106,7 +106,7 @@ import { render as mount } from "solid-js/web";
 import * as core from "./legacy_core.js";
 import { FirstChatUnlockPreview } from "./first_chat_unlock_preview.jsx";
 import { PixelWorldHost } from "./pixel_world_host.jsx"; import { WorldFeedSurface } from "./world_feed_integration.jsx";
-import { MobileJumpRail, SecondaryViewerNavigation, closeWorldSummaryOverlay, focusViewerAnchor, installViewerRouteController, jumpToWorldSummarySection } from "./viewer_navigation.jsx";
+import { GlobalViewerLocaleSwitch, MobileJumpRail, SecondaryViewerNavigation, closeWorldSummaryOverlay, focusViewerAnchor, installViewerRouteController, jumpToWorldSummarySection } from "./viewer_navigation.jsx";
 import { DirectorEntryCard, DirectorSurface } from "./director_surface.jsx"; import { createViewerDirectorSession } from "./director_viewer_integration.js";
 import { MicroDepotFacilitiesPanel } from "./micro_depot_facilities_panel.jsx";
 import { FactoryCapabilityBackpressureCard } from "./factory_capability_backpressure_card.jsx";
@@ -830,7 +830,8 @@ function AppShell(props = {}) {
   return (
     <div class="viewer-shell" data-viewer-shell="player-fullscreen">
       <MobileJumpRail locale={locale} tr={tr} data-viewer-overlay="navigation" />
-      <SecondaryViewerNavigation locale={locale} tr={tr} onToggleLocale={() => core.toggleViewerLocale()} />
+      <GlobalViewerLocaleSwitch locale={locale} onToggleLocale={() => core.toggleViewerLocale()} />
+      <SecondaryViewerNavigation locale={locale} tr={tr} />
       <LiveControlStatus state={core.state} locale={locale} tr={tr} />
       <HostedLoginGate admission={admission} required={admission ? entryPending() : undefined} />
       <Show when={!entryPending()}><StarterOcRequiredGate /></Show>

@@ -1,11 +1,26 @@
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { accountErrorNotice, createPasskeyAccountClient, mountPasskeyAccount } from "./viewer_passkey_account_module.js";
 
 export function PasskeyAccountSurface(props) {
   let root;
   let surface;
   let alive = true;
-  const [error, setError] = createSignal("");
+  const [failureState, setFailureState] = createSignal(null);
+  const activeLocale = () => props.gateLocale ?? props.locale;
+  const error = () => {
+    const failure = failureState();
+    if (!failure) return "";
+    const locale = activeLocale();
+    const unavailable = [401, 404, 503].includes(failure.status);
+    const zh = !String(locale || "").trim().toLowerCase().startsWith("en");
+    return unavailable
+      ? (zh ? `账号服务暂时不可用（Identity v2，HTTP ${failure.status}）` : `Identity v2 is unavailable (HTTP ${failure.status})`)
+      : accountErrorNotice(failure, "能力检查", locale);
+  };
+  createEffect(() => {
+    const nextLocale = activeLocale();
+    surface?.setLocale?.(nextLocale);
+  });
   function focusReadySurface() {
     queueMicrotask(() => {
       const dialog = root?.closest('[role="dialog"]');
@@ -20,20 +35,20 @@ export function PasskeyAccountSurface(props) {
       await client.capabilities();
       if (!alive) return;
       props.onV2Detected?.();
-      surface = mountPasskeyAccount(root, { client,
-        gateLocale: props.gateLocale, existingOnly: props.existingOnly,
+      surface = mountPasskeyAccount(root, {
+        client,
+        gateLocale: props.gateLocale,
+        locale: activeLocale(),
+        existingOnly: props.existingOnly,
         onJoinWorld: props.onJoinWorld,
         onAccountState: props.onAccountState,
         onSessionInvalidated: props.onSessionInvalidated,
       });
+      surface.setLocale?.(activeLocale());
       focusReadySurface();
     } catch (failure) {
       if (!alive) return;
-      const unavailable = [401, 404, 503].includes(failure.status);
-      const zh = String(props.locale || "").startsWith("zh");
-      setError(unavailable
-        ? (zh ? `账号服务暂时不可用（Identity v2，HTTP ${failure.status}）` : `Identity v2 is unavailable (HTTP ${failure.status})`)
-        : accountErrorNotice(failure, "能力检查"));
+      setFailureState(failure);
     }
   });
   onCleanup(() => { alive = false; surface?.dispose(); });

@@ -265,10 +265,12 @@ describe("mobile jump rail", () => {
     expect(more).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("exposes a visible Chinese/English toggle in the top-right secondary navigation bar", () => {
-    const toggle = document.querySelector('.secondary-viewer-nav [data-testid="viewer-locale-toggle"]');
+  it("exposes a unified global Chinese/English toggle shared across the login gate and world stage", async () => {
+    const toggle = document.querySelector('[data-viewer-global-control="locale"] [data-testid="viewer-locale-toggle"]');
     expect(toggle).toBeTruthy();
+    expect(document.querySelectorAll('[data-testid="viewer-locale-toggle"]')).toHaveLength(1);
     expect(toggle.closest(".stage-hero")).toBeNull();
+    expect(toggle.closest(".secondary-viewer-nav")).toBeNull();
     expect(toggle).toHaveTextContent("中文");
     expect(toggle).toHaveAttribute("data-target-locale", "zh");
 
@@ -283,6 +285,45 @@ describe("mobile jump rail", () => {
     expect(toggle).toHaveTextContent("中文");
     expect(toggle).toHaveAttribute("data-target-locale", "zh");
     expect(document.querySelector(".secondary-viewer-nav__more")).toHaveTextContent("More");
+
+    const baseCss = await readExpandedCss("viewer_base.css");
+    expect(baseCss).toMatch(/\.auth-gate\s*\{[^}]*z-index:\s*40\b/s);
+    expect(baseCss).toMatch(/\.viewer-global-locale\s*\{[^}]*position:\s*fixed;[^}]*z-index:\s*45\b/s);
+
+    const core = await import("./legacy_core.js");
+    core.state.auth.available = false;
+    core.state.hostedAccess = { deployment_mode: "hosted_public_join" };
+    core.requestRender();
+
+    const gate = await screen.findByRole("dialog");
+    expect(gate).toHaveClass("auth-gate");
+    expect(gate.contains(toggle)).toBe(false);
+    expect(document.querySelector("#hosted-login-gate-title")).toHaveTextContent("Sign In to Play");
+
+    toggle.focus();
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(document.querySelector("#hosted-login-gate-title")).toHaveTextContent("登录后进入游戏");
+
+    fireEvent.click(toggle);
+    expect(document.documentElement.lang).toBe("en");
+    expect(document.querySelector("#hosted-login-gate-title")).toHaveTextContent("Sign In to Play");
+
+    const dialogButtons = [...gate.querySelectorAll("button:not([disabled])")];
+    if (dialogButtons.length > 0) {
+      const firstBtn = dialogButtons[0];
+      const lastBtn = dialogButtons[dialogButtons.length - 1];
+      lastBtn.focus();
+      fireEvent.keyDown(gate, { key: "Tab", shiftKey: false });
+      expect(document.activeElement).toBe(toggle);
+      fireEvent.keyDown(toggle, { key: "Tab", shiftKey: false });
+      expect(document.activeElement).toBe(firstBtn);
+      fireEvent.keyDown(gate, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(toggle);
+      fireEvent.keyDown(toggle, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(lastBtn);
+    }
   });
 
   it("collapses an expanded World Feed disclosure on Escape while on the World stage", () => {
