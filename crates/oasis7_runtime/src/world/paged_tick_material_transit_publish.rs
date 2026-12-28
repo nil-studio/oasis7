@@ -275,6 +275,13 @@ where
                 material_transfer_admission::paid_event(&request, admission, maximum, view.ctx)?;
             let reroute = reroute_body(&request, event.value(), view.logistics, maximum, view.ctx)?;
             let writes = if let Some(direct) = DirectTransferReplay::from_event(event.value()) {
+                if crate::domains::industrial::phase4_wave2_adapter::is_phase4_wave2_corridor_mode_active(
+                    &self.base.state,
+                ) {
+                    return Err(PagedActionError::Unsupported(
+                        "phase4 wave2 corridor logistics evidence requires hot settlement",
+                    ));
+                }
                 Some(prepare_direct(direct, now, maximum, view)?)
             } else if let Some(start) = TransitStartReplay::from_event(event.value()) {
                 Some(prepare_started(start, now, maximum, view)?)

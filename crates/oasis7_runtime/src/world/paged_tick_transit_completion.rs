@@ -272,6 +272,15 @@ where
         }
         for &(_, _, id) in due.iter() {
             let job = self.contribute(|ctx| self.transit.due_job(id, maximum, ctx))?;
+            if crate::domains::industrial::phase4_wave2_adapter::is_phase4_wave2_corridor_mode_active(
+                &self.base.state,
+            ) {
+                self.contribute(|_| {
+                    Err(PagedActionError::Unsupported(
+                        "phase4 wave2 corridor logistics evidence requires hot settlement",
+                    ))
+                })?;
+            }
             if job.distance_km > 0
                 && self.base.state.count_active_mounted_drones_for_routes(
                     &job.requester_agent_id,

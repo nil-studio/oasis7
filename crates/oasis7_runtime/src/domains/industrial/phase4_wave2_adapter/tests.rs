@@ -247,6 +247,10 @@ fn material_corridor_requires_native_transit_completion_and_anti_wash_merit_work
         })
         .unwrap()
         .id;
+    w.runtime_memory_limits.max_journal_events = 1;
+    w.step().unwrap();
+    w.step().unwrap();
+    assert!(w.journal.events.iter().all(|e| e.id != completed_ev_id));
     w.deliver_fast_corridor_range_journaled(del_req("del-m-ok", "cor-m-1", Some(completed_ev_id)))
         .unwrap();
 

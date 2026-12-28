@@ -1,8 +1,6 @@
 //! Audience-scoped Wave P4-2 `TacticalDigestV1` (`<= 8,192 B`) extractor over authoritative
 //! `WorldState` before service observation projection drops private `module_states` (`#11109`).
 
-use std::collections::BTreeMap;
-
 use oasis7_agent_api::phase4_playability_escort::classify_power_runway_band;
 use oasis7_agent_api::phase4_veteran_corridor_reputation::{
     DoctrineCardStateV1, OperationalDoctrineKindV1, TacticalDigestV1, TacticalDilemmaPinV1,
@@ -13,7 +11,8 @@ use oasis7_agent_api::spatial_beacon::{
     CrisisRuleModifier, SpatialBeaconRegistryV1, SpatialCrisisStatusV2,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use crate::frontier_survey_ledger::{
     FrontierSurveyLedgerV1, M4_PHASE4_FRONTIER_SURVEY_STATE_KEY as KEY_FR, PioneerWindowLifecycleV1,
@@ -41,17 +40,6 @@ pub struct WorldStateTacticalDigestQueryV1<'a> {
     pub idle_cost_per_tick: i64,
 }
 
-#[derive(Debug, Deserialize)]
-struct StoragePowerStateView {
-    #[serde(default)]
-    agents: BTreeMap<String, StoragePowerAgentView>,
-}
-
-#[derive(Debug, Deserialize)]
-struct StoragePowerAgentView {
-    level: i64,
-}
-
 fn decode_module_blob<T: DeserializeOwned>(raw: &[u8]) -> Option<T> {
     serde_json::from_slice(raw).ok()
 }
@@ -63,29 +51,28 @@ pub fn storm_countdowns_from_spatial_registry_v1(
     let Some(reg) = reg else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    for c in reg.spatial_crises_v2.values() {
-        if c.modifier == CrisisRuleModifier::identity()
-            || matches!(c.status, SpatialCrisisStatusV2::Resolved)
-            || c.resolved_at_tick.is_some()
-        {
-            continue;
-        }
-        if now >= c.forecast_tick && now < c.active_from_tick {
-            out.push(TacticalWindowCountdownV1 {
+    reg.spatial_crises_v2
+        .values()
+        .filter(|c| {
+            c.modifier != CrisisRuleModifier::identity()
+                && !matches!(c.status, SpatialCrisisStatusV2::Resolved)
+                && c.resolved_at_tick.is_none()
+        })
+        .filter_map(|c| {
+            let rem = if now >= c.forecast_tick && now < c.active_from_tick {
+                Some(c.active_from_tick - now)
+            } else if now >= c.active_from_tick && now < c.active_until_tick {
+                Some(c.active_until_tick - now)
+            } else {
+                None
+            }?;
+            Some(TacticalWindowCountdownV1 {
                 kind: "storm_warning".into(),
                 subject_id: c.crisis_id.clone(),
-                remaining_ticks: c.active_from_tick - now,
-            });
-        } else if now >= c.active_from_tick && now < c.active_until_tick {
-            out.push(TacticalWindowCountdownV1 {
-                kind: "storm_warning".into(),
-                subject_id: c.crisis_id.clone(),
-                remaining_ticks: c.active_until_tick - now,
-            });
-        }
-    }
-    out
+                remaining_ticks: rem,
+            })
+        })
+        .collect()
 }
 
 pub fn derive_power_runway_band_label_v1(power_level: i64, idle_cost_per_tick: i64) -> String {
@@ -98,8 +85,11 @@ pub fn derive_power_runway_band_label_v1(power_level: i64, idle_cost_per_tick: i
     } else {
         (None, 0)
     };
-    let band = classify_power_runway_band(survival_ticks, net_delta);
-    format!("{band:?}").to_ascii_lowercase()
+    format!(
+        "{:?}",
+        classify_power_runway_band(survival_ticks, net_delta)
+    )
+    .to_ascii_lowercase()
 }
 
 fn storage_power_level_from_world_state(state: &WorldState, agent_id: &str) -> Option<i64> {
@@ -117,10 +107,12 @@ fn storage_power_level_from_world_state(state: &WorldState, agent_id: &str) -> O
         let Some(raw) = state.module_states.get(key) else {
             continue;
         };
-        let parsed = serde_cbor::from_slice::<StoragePowerStateView>(raw)
+        let parsed = serde_cbor::from_slice::<Value>(raw)
             .ok()
-            .or_else(|| serde_json::from_slice::<StoragePowerStateView>(raw).ok());
-        if let Some(level) = parsed.and_then(|m| m.agents.get(agent_id).map(|a| a.level))
+            .or_else(|| serde_json::from_slice::<Value>(raw).ok());
+        if let Some(level) = parsed
+            .as_ref()
+            .and_then(|m| m.get("agents")?.get(agent_id)?.get("level")?.as_i64())
             && (0..=STORAGE_POWER_CAPACITY).contains(&level)
         {
             return Some(level);
@@ -218,12 +210,12 @@ pub fn project_tactical_digest_from_ledgers_v1(
                     OperationalDoctrineKindV1::FrontierScoutInstinct,
                     OperationalDoctrineKindV1::CorridorRelayAnchor,
                 ] {
-                    let already_unlocked = prof.cards.values().any(|c| {
+                    let unlocked = prof.cards.values().any(|c| {
                         c.owner_generation == prof.current_owner_generation
                             && c.doctrine_kind == kind
                             && c.state != DoctrineCardStateV1::Retired
                     });
-                    if !already_unlocked {
+                    if !unlocked {
                         let have = prof
                             .milestone_receipt_pool
                             .get(&kind)

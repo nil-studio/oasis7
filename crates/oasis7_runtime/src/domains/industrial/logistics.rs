@@ -710,6 +710,22 @@ impl World {
         } else {
             Vec::new()
         };
+        let wave2_due_bodies =
+            if super::phase4_wave2_adapter::is_phase4_wave2_corridor_mode_active(&self.state) {
+                let mut cursor = (self.next_event_id, self.next_event_id_era);
+                self.prepare_due_material_transits_at(now)
+                    .bodies
+                    .into_iter()
+                    .map(|body| {
+                        let (id, next_id, next_era) =
+                            Self::preview_next_event_id(cursor.0, cursor.1);
+                        cursor = (next_id, next_era);
+                        (id, now, body)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
         let prev_next_event_id = self.next_event_id;
         self.install_staged_industrial(
             &super::staged_writes::StagedDueMaterialTransits { now: Some(now) },
@@ -743,6 +759,9 @@ impl World {
                     None,
                 )?;
             }
+        }
+        if !wave2_due_bodies.is_empty() {
+            let _ = self.persist_phase4_corridor_logistics_events(&wave2_due_bodies)?;
         }
         let added = self.next_event_id.saturating_sub(prev_next_event_id) as usize;
         let start = self.journal.events.len().saturating_sub(added);

@@ -10,7 +10,6 @@ use oasis7_agent_api::phase4_veteran_corridor_reputation::{
 };
 use oasis7_agent_api::spatial_beacon::{CrisisRuleModifier, SpatialCrisisAnchor};
 use oasis7_agent_api::world_action::{Action, GeoPos, MaterialLedgerId, ResourceKind};
-
 use oasis7_wasm_abi::ModuleStateUpdate;
 use oasis7_world_state::merit_reputation_tracks::{
     CorridorReliabilitySampleV1, M4_PHASE4_MERIT_REPUTATION_STATE_KEY as KEY_MR,
@@ -24,12 +23,94 @@ use oasis7_world_state::veteran_doctrine_and_corridor::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::material_transfer_admission::{TransferRequest, transfer_hot};
-use crate::{DomainEvent, World, WorldError, WorldEventBody, WorldState};
+use crate::{DomainEvent, World, WorldError, WorldEvent, WorldEventBody, WorldEventId, WorldState};
 
 pub const FAST_CORRIDOR_ESCROW_AGENT_ID: &str = "__system.fast_corridor_escrow.v1";
 pub const M4_PHASE4_CORRIDOR_CONSUMED_LOGISTICS_KEY: &str =
     "m4.phase4_corridor_consumed_logistics.v1";
+pub const M4_PHASE4_CORRIDOR_SETTLED_LOGISTICS_KEY: &str =
+    "m4.phase4_corridor_settled_logistics.v1";
 pub const M4_PHASE4_CORRIDOR_TAIL_INPUTS_KEY: &str = "m4.phase4_corridor_tail_inputs.v1";
+const MAX_PERSISTED_CORRIDOR_LOGISTICS_RECEIPTS: usize = 4_096;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct PersistedCorridorLogisticsEvidenceV1 {
+    pub settled_at_tick: u64,
+    pub from_ledger: MaterialLedgerId,
+    pub to_ledger: MaterialLedgerId,
+    pub kind: String,
+    pub route_id: Option<String>,
+    pub route_ids: Vec<String>,
+    pub arrived_amount: i64,
+}
+
+impl PersistedCorridorLogisticsEvidenceV1 {
+    fn matches_corridor(
+        &self,
+        from_l: &MaterialLedgerId,
+        to_l: &MaterialLedgerId,
+        material_kind: &str,
+        route_id: &str,
+    ) -> bool {
+        &self.from_ledger == from_l
+            && &self.to_ledger == to_l
+            && self.kind == material_kind
+            && (self.route_id.as_deref() == Some(route_id)
+                || self.route_ids.iter().any(|r| r == route_id))
+    }
+}
+
+pub(crate) fn is_phase4_wave2_corridor_mode_active(state: &WorldState) -> bool {
+    state
+        .module_states
+        .get(KEY_DC)
+        .and_then(|b| serde_json::from_slice::<DcLed>(b).ok())
+        .is_some_and(|dc| dc.mode.is_active())
+}
+
+pub(crate) fn extract_corridor_logistics_evidence(
+    settled_at_tick: u64,
+    body: &WorldEventBody,
+) -> Option<PersistedCorridorLogisticsEvidenceV1> {
+    match body {
+        WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted {
+            from_ledger,
+            to_ledger,
+            kind,
+            received_amount,
+            route_id,
+            route_ids,
+            ..
+        }) => Some(PersistedCorridorLogisticsEvidenceV1 {
+            settled_at_tick,
+            from_ledger: from_ledger.clone(),
+            to_ledger: to_ledger.clone(),
+            kind: kind.clone(),
+            route_id: route_id.clone(),
+            route_ids: route_ids.clone(),
+            arrived_amount: *received_amount,
+        }),
+        WorldEventBody::Domain(DomainEvent::MaterialTransferred {
+            transfer_id: Some(_),
+            from_ledger,
+            to_ledger,
+            kind,
+            amount,
+            distance_km: 0,
+            route_id,
+            ..
+        }) => Some(PersistedCorridorLogisticsEvidenceV1 {
+            settled_at_tick,
+            from_ledger: from_ledger.clone(),
+            to_ledger: to_ledger.clone(),
+            kind: kind.clone(),
+            route_id: route_id.clone(),
+            route_ids: Vec::new(),
+            arrived_amount: *amount,
+        }),
+        _ => None,
+    }
+}
 
 fn w2_err(m: impl std::fmt::Display) -> WorldError {
     WorldError::DistributedValidationFailed {
@@ -37,7 +118,6 @@ fn w2_err(m: impl std::fmt::Display) -> WorldError {
     }
 }
 
-/// Derives authoritative source-owner provenance for an agent principal from `WorldState`.
 pub(crate) fn resolve_principal_source_owner_id(state: &WorldState, principal_id: &str) -> String {
     if let Some(resolved) = state.resolved_agent_owner(principal_id)
         && !resolved.player_id.trim().is_empty()
@@ -64,9 +144,6 @@ pub(crate) fn resolve_principal_source_owner_id(state: &WorldState, principal_id
     String::new()
 }
 
-/// When Wave P4-2 `MeritReputationLedgerV1` is active (`ActiveV1`), evaluates per-asset-leg
-/// anti-wash + parallel `SC-31` / `CorridorTemplateV1` qualification (`0..=25` units).
-/// Returns `None` when `LegacyDisabled` so legacy snapshots and replay fixtures stay byte-identical.
 pub(crate) fn resolve_phase4_wave2_acquisition_reputation(
     state: &WorldState,
     agent_id: &str,
@@ -160,6 +237,19 @@ pub struct DeliverFastCorridorRangeRequestV1 {
     pub settled_logistics_event_id: Option<u64>,
 }
 
+impl DeliverFastCorridorRangeRequestV1 {
+    fn to_units_input(&self, delivered_at_tick: u64) -> DeliverCorridorUnitsInputV1 {
+        DeliverCorridorUnitsInputV1 {
+            request_id: self.request_id.clone(),
+            corridor_id: self.corridor_id.clone(),
+            checkpoint_index: self.checkpoint_index,
+            unit_start: self.unit_start,
+            unit_end: self.unit_end,
+            delivered_at_tick,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettleFastCorridorTailRequestV1 {
     pub request_id: String,
@@ -210,6 +300,39 @@ impl World {
         };
         self.append_event(WorldEventBody::ModuleStateUpdated(u), None)
             .map(|_| ())
+    }
+
+    pub(crate) fn persist_phase4_corridor_logistics_events(
+        &mut self,
+        items: &[(WorldEventId, u64, WorldEventBody)],
+    ) -> Result<Option<WorldEvent>, WorldError> {
+        if items.is_empty() || !is_phase4_wave2_corridor_mode_active(&self.state) {
+            return Ok(None);
+        }
+        let matched: Vec<_> = items
+            .iter()
+            .filter_map(|(id, tick, body)| {
+                extract_corridor_logistics_evidence(*tick, body).map(|ev| (*id, ev))
+            })
+            .collect();
+        if matched.is_empty() {
+            return Ok(None);
+        }
+        let mut store: BTreeMap<u64, PersistedCorridorLogisticsEvidenceV1> =
+            self.load_w2(M4_PHASE4_CORRIDOR_SETTLED_LOGISTICS_KEY)?;
+        let last_id = matched.last().map_or(0, |(id, _)| *id);
+        for (id, ev) in matched {
+            store.insert(id, ev);
+        }
+        while store.len() > MAX_PERSISTED_CORRIDOR_LOGISTICS_RECEIPTS {
+            store.pop_first();
+        }
+        self.save_w2(
+            M4_PHASE4_CORRIDOR_SETTLED_LOGISTICS_KEY,
+            format!("p4-cor-settled-log-{last_id}"),
+            &store,
+        )?;
+        Ok(self.journal.events.last().cloned())
     }
 
     fn ensure_corridor_escrow_registered(&mut self) -> Result<(), WorldError> {
@@ -343,14 +466,7 @@ impl World {
             let mut dc: DcLed = tx.load_w2(KEY_DC)?;
             if dc.corridor_delivery_receipts.contains_key(&req.request_id) {
                 return dc
-                    .deliver_corridor_checkpoint_range_v1(DeliverCorridorUnitsInputV1 {
-                        request_id: req.request_id,
-                        corridor_id: req.corridor_id,
-                        checkpoint_index: req.checkpoint_index,
-                        unit_start: req.unit_start,
-                        unit_end: req.unit_end,
-                        delivered_at_tick: tx.state.time,
-                    })
+                    .deliver_corridor_checkpoint_range_v1(req.to_units_input(tx.state.time))
                     .map_err(w2_err);
             }
             let inst = dc
@@ -374,14 +490,7 @@ impl World {
                         return Err(w2_err("electricity_corridor_rejects_logistics_event_id"));
                     }
                     let rec = dc
-                        .deliver_corridor_checkpoint_range_v1(DeliverCorridorUnitsInputV1 {
-                            request_id: req.request_id.clone(),
-                            corridor_id: req.corridor_id.clone(),
-                            checkpoint_index: req.checkpoint_index,
-                            unit_start: req.unit_start,
-                            unit_end: req.unit_end,
-                            delivered_at_tick: tx.state.time,
-                        })
+                        .deliver_corridor_checkpoint_range_v1(req.to_units_input(tx.state.time))
                         .map_err(w2_err)?;
                     let p_loc = tx.state.agent_location_authorities.get(&prov);
                     let r_loc = tx.state.agent_location_authorities.get(&recv);
@@ -431,65 +540,33 @@ impl World {
                         tx.load_w2(M4_PHASE4_CORRIDOR_CONSUMED_LOGISTICS_KEY)?;
 
                     if let Some(ev_id) = req.settled_logistics_event_id {
-                        let ev = tx
-                            .journal
-                            .events
-                            .iter()
-                            .find(|e| e.id == ev_id)
-                            .ok_or_else(|| w2_err("settled_logistics_event_not_found"))?;
-                        let ev_tick = ev.time;
-                        let arrived_i64 = match &ev.body {
-                            WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted {
-                                from_ledger,
-                                to_ledger,
-                                kind,
-                                received_amount,
-                                route_id: ev_r,
-                                route_ids,
-                                ..
-                            }) if from_ledger == &from_l
-                                && to_ledger == &to_l
-                                && kind == &material_kind
-                                && (ev_r.as_deref() == Some(route_id.as_str())
-                                    || route_ids.iter().any(|r| r == &route_id)) =>
-                            {
-                                *received_amount
-                            }
-                            WorldEventBody::Domain(DomainEvent::MaterialTransferred {
-                                transfer_id: Some(_),
-                                from_ledger,
-                                to_ledger,
-                                kind,
-                                amount,
-                                distance_km: 0,
-                                route_id: ev_r,
-                                ..
-                            }) if from_ledger == &from_l
-                                && to_ledger == &to_l
-                                && kind == &material_kind
-                                && ev_r.as_deref() == Some(route_id.as_str()) =>
-                            {
-                                *amount
-                            }
-                            _ => return Err(w2_err("settled_logistics_event_mismatch")),
+                        let persisted: BTreeMap<u64, PersistedCorridorLogisticsEvidenceV1> =
+                            tx.load_w2(M4_PHASE4_CORRIDOR_SETTLED_LOGISTICS_KEY)?;
+                        let evidence = if let Some(saved) = persisted.get(&ev_id).cloned() {
+                            saved
+                        } else {
+                            let ev = tx
+                                .journal
+                                .events
+                                .iter()
+                                .find(|e| e.id == ev_id)
+                                .ok_or_else(|| w2_err("settled_logistics_event_not_found"))?;
+                            extract_corridor_logistics_evidence(ev.time, &ev.body)
+                                .ok_or_else(|| w2_err("settled_logistics_event_mismatch"))?
                         };
-                        let arrived_u64 = u64::try_from(arrived_i64.max(0)).unwrap_or(0);
+                        if !evidence.matches_corridor(&from_l, &to_l, &material_kind, &route_id) {
+                            return Err(w2_err("settled_logistics_event_mismatch"));
+                        }
+                        let arrived_u64 = u64::try_from(evidence.arrived_amount.max(0)).unwrap_or(0);
                         let used = consumed.get(&ev_id).copied().unwrap_or(0);
                         let next_used = used
                             .checked_add(units_u64)
                             .filter(|&n| n <= arrived_u64)
-                            .ok_or_else(|| {
-                                w2_err("settled_logistics_receipt_units_exhausted")
-                            })?;
+                            .ok_or_else(|| w2_err("settled_logistics_receipt_units_exhausted"))?;
                         let rec = dc
-                            .deliver_corridor_checkpoint_range_v1(DeliverCorridorUnitsInputV1 {
-                                request_id: req.request_id.clone(),
-                                corridor_id: req.corridor_id.clone(),
-                                checkpoint_index: req.checkpoint_index,
-                                unit_start: req.unit_start,
-                                unit_end: req.unit_end,
-                                delivered_at_tick: ev_tick,
-                            })
+                            .deliver_corridor_checkpoint_range_v1(
+                                req.to_units_input(evidence.settled_at_tick),
+                            )
                             .map_err(w2_err)?;
                         consumed.insert(ev_id, next_used);
                         tx.save_w2(
@@ -517,9 +594,7 @@ impl World {
                             .ok_or_else(|| w2_err("transfer_request_build_failed"))?;
                         match transfer_hot(tx, tr_req) {
                             DomainEvent::ActionRejected { reason, .. } => {
-                                return Err(w2_err(format!(
-                                    "native_logistics_rejected: {reason:?}"
-                                )));
+                                return Err(w2_err(format!("native_logistics_rejected: {reason:?}")));
                             }
                             DomainEvent::MaterialTransitStarted { .. } => {
                                 return Err(w2_err(
@@ -529,18 +604,10 @@ impl World {
                             ev @ DomainEvent::MaterialTransferred { .. } => {
                                 let rec = dc
                                     .deliver_corridor_checkpoint_range_v1(
-                                        DeliverCorridorUnitsInputV1 {
-                                            request_id: req.request_id.clone(),
-                                            corridor_id: req.corridor_id.clone(),
-                                            checkpoint_index: req.checkpoint_index,
-                                            unit_start: req.unit_start,
-                                            unit_end: req.unit_end,
-                                            delivered_at_tick: tx.state.time,
-                                        },
+                                        req.to_units_input(tx.state.time),
                                     )
                                     .map_err(w2_err)?;
-                                let ev_id =
-                                    tx.append_event(WorldEventBody::Domain(ev), None)?;
+                                let ev_id = tx.append_event(WorldEventBody::Domain(ev), None)?;
                                 consumed.insert(ev_id, units_u64);
                                 tx.save_w2(
                                     M4_PHASE4_CORRIDOR_CONSUMED_LOGISTICS_KEY,
