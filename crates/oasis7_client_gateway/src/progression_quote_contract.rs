@@ -1,4 +1,22 @@
-use super::*;
+use crate::{
+    world_service::{
+        CommitRef, ExecutionBinding, SignedReadRequest, WorldIdentity, sign_read_request,
+        signing_bytes,
+        task_context::{
+            NativeTaskAuthorityV1, TASK_CONTEXT_LEASE_TICKS, TASK_CONTEXT_READ_PATH,
+            TaskContextGetV1, TaskPublicContextV1,
+        },
+        task_factory_quote::{
+            TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteRequestV1, TaskFactoryQuoteResponseV1,
+            TaskFactoryQuoteV1,
+        },
+        task_recipe_quote::{
+            RecipeQuoteDenialV1, TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteDeniedV1,
+            TaskRecipeQuoteRequestV1, TaskRecipeQuoteResponseV1, TaskRecipeQuoteV1,
+        },
+    },
+    world_service_wire::AgentSignerDelegationChangeV1,
+};
 use oasis7_agent_api::{
     game::{
         DecimalU64, GameExecutorBindingV1, GameGoalReferenceV1, GameTaskFenceV1, GameTaskStatusV1,
@@ -16,27 +34,7 @@ use oasis7_agent_api::{
         progression_factory_construction_electricity_cost,
     },
 };
-use oasis7_client_api::{
-    world_service::{
-        INTENT_REJECTION_CODE_ALLOWLIST, classify_intent_rejection_code,
-        decode_closed_service_response, request_digest, sign_read_request, sign_service_response,
-        signing_bytes,
-        task_context::{
-            NativeTaskAuthorityV1, TASK_CONTEXT_LEASE_TICKS, TASK_CONTEXT_READ_PATH,
-            TaskContextGetV1, TaskPublicContextV1,
-        },
-        task_factory_quote::{
-            TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteRequestV1, TaskFactoryQuoteResponseV1,
-            TaskFactoryQuoteV1,
-        },
-        task_recipe_quote::{
-            RecipeQuoteDenialV1, TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteDeniedV1,
-            TaskRecipeQuoteRequestV1, TaskRecipeQuoteResponseV1, TaskRecipeQuoteV1,
-        },
-        verify_service_response,
-    },
-    world_service_wire::AgentSignerDelegationChangeV1,
-};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 fn task_quote_fixture() -> (
@@ -117,9 +115,24 @@ fn task_quote_fixture() -> (
         reorg_epoch: 0,
         runtime_manifest_hash: format!("blake3:{}", "66".repeat(32)),
     };
-    let mut read_commit = commit(7);
-    read_commit.binding.branch_id = "main".into();
-    read_commit.binding.reorg_generation = 0;
+    let read_commit = CommitRef {
+        world: WorldIdentity {
+            world_id: "world-a".into(),
+            genesis_digest: "genesis-a".into(),
+        },
+        binding: ExecutionBinding {
+            provider_world_id: "provider-a".into(),
+            branch_id: "main".into(),
+            finality_ref: "approved-contract-a".into(),
+            reorg_generation: 0,
+            governing_manifest_ref: "manifest-a".into(),
+            authority_generation: 1,
+            permission_generation: 2,
+        },
+        position: 7,
+        execution_block_hash: "block-7".into(),
+        state_root_ref: "root-7".into(),
+    };
     let public_context = TaskPublicContextV1 {
         read_commit,
         captured_base_binding: base.clone(),
@@ -248,9 +261,16 @@ fn progression_factory_quotes_validate_for_miner_and_zero_power_radiation_plant(
             },
         };
         quote.validate_against(&original).unwrap();
-        TaskFactoryQuoteResponseV1::Quote(Box::new(quote))
-            .validate_against(&original)
-            .unwrap();
+        let wrapped = TaskFactoryQuoteResponseV1::Quote(Box::new(quote.clone()));
+        wrapped.validate_against(&original).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&quote).unwrap(),
+            serde_json::to_vec(&wrapped).unwrap()
+        );
+        assert_eq!(
+            signing_bytes(TASK_FACTORY_QUOTE_PATH, &quote).unwrap(),
+            signing_bytes(TASK_FACTORY_QUOTE_PATH, &wrapped).unwrap()
+        );
     }
 }
 
@@ -336,183 +356,45 @@ fn progression_mining_recipe_quote_and_recipe_denial_validate_and_retain_wire_co
     assert!(invalid_denied.validate_against(&original).is_err());
 }
 
+// Independent vectors for the pre-split canonical CBOR tuple
+// ("oasis7.world-service.v1", route, rejection) and public test seed 0x49 × 32.
+// Each route must reject the other one's signature domain.
 #[test]
-fn rejected_outcome_rejection_code_wire_compatibility_and_anti_oracle_allowlist() {
-    let legacy_json = json!({
-        "contract_version": 1,
-        "correlation": correlation(),
-        "outcome": {
-            "status": "rejected",
-            "reason": "conflict"
-        }
-    });
-    let legacy: IntentResponse<Value> = serde_json::from_value(legacy_json.clone()).unwrap();
-    assert_eq!(
-        legacy.outcome,
-        IntentOutcome::Rejected {
-            reason: WorldServiceErrorKind::Conflict,
-            rejection_code: None,
-        }
-    );
-    legacy.validate(&correlation()).unwrap();
-    assert_eq!(serde_json::to_value(&legacy).unwrap(), legacy_json);
+fn quote_denials_keep_the_original_signing_domains() {
+    use crate::world_service::task_factory_quote::FactoryQuoteDenialV1;
+    use oasis7_client_api::world_service::{SignedReadRequest, verify_read_request};
 
-    let service_secret = hex::encode([55u8; 32]);
-    let service_pub = sign_read_request("svc", (), &service_secret)
-        .unwrap()
-        .subject_public_key;
-    for &code in INTENT_REJECTION_CODE_ALLOWLIST {
-        let with_code = IntentResponse::<Value> {
-            gameplay_submit_tick: None,
-            terminal_recovery_authority: None,
-            formal_profile: None,
-            execution_evidence_scope: None,
-            contract_version: 1,
-            correlation: correlation(),
-            outcome: IntentOutcome::Rejected {
-                reason: WorldServiceErrorKind::Conflict,
-                rejection_code: Some(code.into()),
-            },
-        };
-        with_code.validate(&correlation()).unwrap();
-        let digest = request_digest("lookup", &"req").unwrap();
-        let signed =
-            sign_service_response("lookup", digest.clone(), with_code, &service_secret).unwrap();
-        let closed: oasis7_client_api::world_service::SignedServiceResponse<IntentResponse<Value>> =
-            decode_closed_service_response(serde_json::to_value(&signed).unwrap()).unwrap();
-        verify_service_response("lookup", &digest, &closed, &service_pub).unwrap();
+    fn check<T: serde::Serialize>(
+        domain: &str,
+        other: &str,
+        denial: T,
+        expected_bytes: &str,
+        expected_signature: &str,
+    ) {
         assert_eq!(
-            closed.payload.outcome,
-            IntentOutcome::Rejected {
-                reason: WorldServiceErrorKind::Conflict,
-                rejection_code: Some(code.into()),
-            }
+            hex::encode(signing_bytes(domain, &denial).unwrap()),
+            expected_bytes
         );
+        let signed: SignedReadRequest<T> =
+            sign_read_request(domain, denial, &"49".repeat(32)).unwrap();
+        assert_eq!(signed.signature_hex, expected_signature);
+        verify_read_request(domain, &signed).unwrap();
+        assert!(verify_read_request(other, &signed).is_err());
     }
 
-    let oracle_leak = IntentResponse::<Value> {
-        gameplay_submit_tick: None,
-        terminal_recovery_authority: None,
-        formal_profile: None,
-        execution_evidence_scope: None,
-        contract_version: 1,
-        correlation: correlation(),
-        outcome: IntentOutcome::Rejected {
-            reason: WorldServiceErrorKind::Conflict,
-            rejection_code: Some("factory:alice-private-smelter not found".into()),
-        },
-    };
-    assert_eq!(
-        oracle_leak.validate(&correlation()),
-        Err(ContractError("unsupported intent rejection code"))
+    check(
+        TASK_FACTORY_QUOTE_PATH,
+        TASK_RECIPE_QUOTE_PATH,
+        FactoryQuoteDenialV1::FactoryNotAuthorized,
+        "83776f61736973372e776f726c642d736572766963652e763178242f76312f776f726c642f707269766174652d7461736b2f666163746f72792d71756f746576666163746f72795f6e6f745f617574686f72697a6564",
+        "89f357870675f2baf44955eb047fcb21abd3631e2123586c7a683aef3d88139525da8aa71788205cd44de040bd2e935a6e405bce043950f83dc4de3dc95c2403",
     );
 
-    assert_eq!(classify_intent_rejection_code(None), None);
-    for (raw, expected) in [
-        (
-            "DistributedValidationFailed { reason: \"stale_base\" }",
-            "stale_base",
-        ),
-        (
-            "ResourceBalanceInvalid { reason: \"agent_delegation:grant_scope_mismatch\" }",
-            "grant_required",
-        ),
-        (
-            "ResourceBalanceInvalid { reason: \"agent_delegation:budget_exhausted\" }",
-            "grant_required",
-        ),
-        (
-            "ResourceBalanceInvalid { reason: \"agent_delegation:asset_source_unsupported\" }",
-            "asset_source_unauthorized",
-        ),
-        (
-            "InsufficientMaterial { material_kind: \"iron_ore\", requested: 8, available: 0 }",
-            "insufficient_material",
-        ),
-        (
-            "InsufficientResource { agent_id: \"a\", kind: Electricity, requested: 8, available: 2 }",
-            "insufficient_electricity",
-        ),
-        (
-            "MaterialTransferDistanceExceeded { distance_km: 50, max_distance_km: 10 }",
-            "route_unavailable",
-        ),
-        (
-            "FactoryBusy { factory_id: \"f\", active_jobs: 2, recipe_slots: 2 }",
-            "capacity_exceeded",
-        ),
-        ("lease_not_found", "task_fenced"),
-        (
-            "ResourceBalanceInvalid { reason: \"agent_delegation:action_unsupported\" }",
-            "grant_required",
-        ),
-        (
-            "ResourceBalanceInvalid { reason: \"agent_delegation:quote_units_mismatch\" }",
-            "grant_required",
-        ),
-        (
-            "ResourceBalanceInvalid { reason: \"agent_delegation:owner_source_unavailable\" }",
-            "grant_required",
-        ),
-        (
-            "colocated direct handoff denied: source ledger outside requester owner scope",
-            "asset_source_unauthorized",
-        ),
-        (
-            "colocated direct handoff denied: target ledger outside requester owner scope",
-            "asset_source_unauthorized",
-        ),
-        (
-            "maker `agent-a` lacks authority on site `site-private`",
-            "asset_source_unauthorized",
-        ),
-        (
-            "agent `agent-a` lacks write authority on ledger Site(\"site-private\")",
-            "asset_source_unauthorized",
-        ),
-        (
-            "pioneer_lease_escrow_requires_starter_factory_built",
-            "asset_source_unauthorized",
-        ),
-        (
-            "cross-location material transfer cannot use zero-distance direct handoff",
-            "route_unavailable",
-        ),
-        (
-            "colocated direct handoff denied: source spatial authority inactive or unready",
-            "route_unavailable",
-        ),
-        (
-            "colocated direct handoff denied: target spatial authority inactive or unready",
-            "route_unavailable",
-        ),
-        (
-            "site `site-a` spatial authority inactive: location_anchor_inactive",
-            "route_unavailable",
-        ),
-        (
-            "site `site-a` has no active spatial authority configured",
-            "route_unavailable",
-        ),
-        (
-            "agent `agent-a` is not co-located at `loc-depot`",
-            "route_unavailable",
-        ),
-        (
-            "target material ledger stack_limit exceeded",
-            "capacity_exceeded",
-        ),
-        (
-            "site `depot-0` active escrow beacon cap reached (4/4)",
-            "capacity_exceeded",
-        ),
-        (
-            "FactoryNotFound { factory_id: \"alice-private-factory\" }",
-            "action_rejected",
-        ),
-    ] {
-        let code = classify_intent_rejection_code(Some(raw));
-        assert_eq!(code, Some(expected), "raw diagnostic: {raw}");
-        assert!(INTENT_REJECTION_CODE_ALLOWLIST.contains(&code.unwrap()));
-    }
+    check(
+        TASK_RECIPE_QUOTE_PATH,
+        TASK_FACTORY_QUOTE_PATH,
+        RecipeQuoteDenialV1::RecipeNotAuthorized,
+        "83776f61736973372e776f726c642d736572766963652e763178232f76312f776f726c642f707269766174652d7461736b2f7265636970652d71756f7465757265636970655f6e6f745f617574686f72697a6564",
+        "63c57e8f9120e0995e5a22136bb678df78b70dfe8eba814e1e4a22b6b36ed591513e77d9ea3f6749105c0f99894e7981128f7cfad12802e63f2bd0c4dd783d0b",
+    );
 }

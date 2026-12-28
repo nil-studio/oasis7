@@ -10,7 +10,7 @@ use oasis7_agent_api::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const TASK_RECIPE_QUOTE_PATH: &str = "/v1/world/private-task/recipe-quote";
+pub use super::private_task_routes::TASK_RECIPE_QUOTE_PATH;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

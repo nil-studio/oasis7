@@ -875,8 +875,8 @@ fn terminal_authority_rejects_nested_unknown_fields_without_changing_legacy_read
 #[path = "support/world_service_terminal_contract.rs"]
 mod terminal_current_contract;
 
-#[path = "support/world_service_progression_quote_contract.rs"]
-mod progression_quote_contract;
+#[path = "support/rejection_code_contract.rs"]
+mod rejection_code_contract;
 
 #[test]
 fn gameplay_submit_clock_is_signed_and_distinct_from_commit_height() {

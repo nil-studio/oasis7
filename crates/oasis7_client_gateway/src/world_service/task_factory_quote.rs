@@ -10,11 +10,9 @@ use oasis7_agent_api::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const TASK_FACTORY_QUOTE_PATH: &str = "/v1/world/private-task/factory-quote";
-
-/// Fixed public categories for read-only snapshot races, never authority conflicts.
-pub const TASK_QUOTE_BASE_DRIFT: &str = "task_quote_base_drift";
-pub const TASK_QUOTE_DELIVERY_DRIFT: &str = "task_quote_delivery_drift";
+pub use super::private_task_routes::{
+    TASK_FACTORY_QUOTE_PATH, TASK_QUOTE_BASE_DRIFT, TASK_QUOTE_DELIVERY_DRIFT,
+};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

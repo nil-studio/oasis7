@@ -1,6 +1,11 @@
-//! Business clients enter here. State records and projection readers depend
-//! directly on the shared contracts so gateway changes cannot invalidate them.
+//! Client contracts for industrial quotes and the native executor gateway.
+//! The shared contract remains the sole owner of wire identities and signing.
 pub use oasis7_client_api::*;
+
+pub mod world_service;
+
+#[cfg(test)]
+mod progression_quote_contract;
 
 #[cfg(test)]
 mod tests {
