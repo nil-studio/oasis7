@@ -286,7 +286,7 @@ impl IdentityService {
                         let mut reused = None;
                         if let Some(stale) = control.current.take() {
                             if Some(stale.join_attempt_id.as_str()) == incoming_attempt {
-                                reused = Some(stale);
+                                reused = Some((stale, true));
                             } else {
                                 control.last_release = Some(stale.clone());
                                 control.retired_attempts.insert(
@@ -299,7 +299,7 @@ impl IdentityService {
                             if reused.is_none()
                                 && Some(stale.join_attempt_id.as_str()) == incoming_attempt
                             {
-                                reused = Some(stale);
+                                reused = Some((stale, false));
                             } else {
                                 control.retired_attempts.insert(
                                     stale.join_attempt_id,
@@ -307,7 +307,7 @@ impl IdentityService {
                                 );
                             }
                         }
-                        if let Some(mut lease) = reused {
+                        if let Some((mut lease, from_current)) = reused {
                             if lease.parent_session_id == session.session_id
                                 && lease.public_key == public_key
                             {
@@ -315,6 +315,9 @@ impl IdentityService {
                                     return Err(reject("state_changed"));
                                 }
                                 lease.world_epoch = 1;
+                                if from_current {
+                                    lease.created_at = checked_at;
+                                }
                             }
                             control.pending = Some(lease);
                         }
