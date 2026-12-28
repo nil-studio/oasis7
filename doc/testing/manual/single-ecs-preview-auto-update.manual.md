@@ -30,11 +30,11 @@ GitHub Preview environment / variables 的准确名称和动作参数以 [ECS �
 ```bash
 sudo python3 -m venv /opt/oasis7-preview-updater-venv
 sudo /opt/oasis7-preview-updater-venv/bin/pip install oss2==2.19.1
-sudo /opt/oasis7-preview-updater-venv/bin/python scripts/ecs-preview-install.py \
+sudo /opt/oasis7-preview-updater-venv/bin/python <extracted-bundle>/deployment/ecs-preview-install.py \
   --config /etc/oasis7-preview/updater.json
 ```
 
-安装前将候选受信 updater 工具放入固定 root 所有目录，并在配置中设置 `verifier_command` 为该目录的 `ecs-preview-verify.py --config <本配置> --device <已有设备配置>`（通过专用 Python 调用）。安装后可改为安装器打印的版本目录；不要指向会被游戏 release 切换的脚本。签名读设备配置沿用原 world/genesis/service key/agent 身份和 signer，不新建身份。内置验证器检查实际进程、公开准入 API、Web 全部资源、Skill 和四次签名 canonical tick；对 chain 写入兼容性返回 unknown，chain 更新失败必须按恢复流程核对，不自动回退未知写入。
+每个 `oasis7-ecs-linux-x64` 制品包（含 `ecs`、`ecs-lite`、`ecs-hosted`、`full` 与 `custom`）均在 `deployment/` 目录内置完整更新器与安装器脚本闭包（受 `SHA256SUMS` 校验）。将归档解压到 root 所有且非其他用户可写的目录后直接运行其中 `deployment/ecs-preview-install.py`（不要在 `/tmp` 等 `1777` 共享目录直接执行），安装器会先校验源目录 root 权限再将更新器拷贝安装至独立不可变的 `/opt/oasis7-preview-updater/<sha256>/`；首次配置时可将 `verifier_command` 设为该独立安装版本目录的 `ecs-preview-verify.py --config <本配置> --device <已有设备配置>`（通过专用 Python 调用），不要把 `systemd` 或 `verifier_command` 指向会被游戏 release 切换或清理的目录。签名读设备配置沿用原 world/genesis/service key/agent 身份和 signer，不新建身份。内置验证器检查实际进程、公开准入 API、Web 全部资源、Skill 和四次签名 canonical tick；对 chain 写入兼容性返回 unknown，chain 更新失败必须按恢复流程核对，不自动回退未知写入。
 
 配置结构见 [配置示例](../../../scripts/ecs-preview-config.example.json)。所有示例路径、身份和契约均须替换为本机实际值；配置不含密钥，签名读取使用现有本机身份。`verifier_command` 是 root 配置的固定命令，接收 stdin JSON、stdout 仅输出一份 JSON 健康证据（诊断日志走 stderr）；接口见下节，不能从频道接收命令。
 
@@ -92,13 +92,13 @@ timer 默认每次结束后 60 秒再运行独立 oneshot；它不随 player 重
 
 | 模式 | 归档内容 | 默认速度优化下的 Preview 自动发布 |
 | --- | --- | --- |
-| `ecs`（默认） | 四个核心程序、Web、Skills | 支持 |
-| `ecs-lite` | 四个核心程序，含通用 Viewer | 仅下载 |
-| `ecs-hosted` | 四个核心程序，Viewer 仅连接已鉴权 World Service | 仅下载 |
+| `ecs`（默认） | 四个核心程序、Web、Skills、`deployment/` 更新器与安装器脚本 | 支持 |
+| `ecs-lite` | 四个核心程序（含通用 Viewer）、`deployment/` 更新器与安装器脚本 | 仅下载 |
+| `ecs-hosted` | 四个核心程序（Viewer 仅连接已鉴权 World Service）、`deployment/` 更新器与安装器脚本 | 仅下载 |
 | `full` | 与 `ecs` 相同（`oasis7_session_worker` 已纳入默认四个核心程序），保留原完整清单别名 | 支持 |
-| `custom` | 按六个 `include_*` 复选框选择，至少一项 | 包含标准包全部内容时支持 |
+| `custom` | 按六个 `include_*` 复选框选择（至少一项），并始终附带 `deployment/` 更新器与安装器脚本 | 包含标准包全部内容时支持 |
 
-预设忽略复选框。自定义的初始勾选与标准包相同。比如只取 Web 时，选择 `custom`，只保留 `include_web`。仅含部分程序的归档用于单独分发文件，缺少核心程序时跳过服务冷启动验证。单独下载 Skills 可取得 Markdown 和版本清单，同时选择 Launcher 才会附带发布工具。构建摘要列出所选组件和体积，解压后可在包根目录运行 `sha256sum -c SHA256SUMS`，核对 `manifest.json` 中的 `package_profile`、`components` 和 `binaries`。
+预设忽略复选框。自定义的初始勾选与标准包相同。比如只取 Web 时，选择 `custom`，只保留 `include_web`。仅含部分程序的归档用于单独分发文件，缺少核心程序时跳过服务冷启动验证；所有组装归档均在 `deployment/` 目录附带完整更新器与 `ecs-preview-install.py` 安装脚本。构建摘要列出所选组件和体积，解压后可在包根目录运行 `sha256sum -c SHA256SUMS`，核对 `manifest.json` 中的 `package_profile`、`components` 和 `binaries`。
 
 通过 `native_optimization` 独立选择原生代码的优化目标。默认 `speed` 保持原有编译设置。选择 `size` 时，工作区代码优先减小体积，第三方依赖仍以速度为先。此选项要求至少一个原生程序，仅供下载，不使用标准工作区缓存。它可能降低吞吐量，部署前请按实际负载验证。带 `-size-` 的归档会在 `BUILDINFO` 和 `manifest.json` 记录该选择，CLI 构建和组装时都要传 `--native-optimization size`。选择已留存的发布版本时不会重新编译。
 
@@ -163,7 +163,7 @@ gh workflow run ecs-packages.yml --ref main \
 真实验收需在授权的一台现有 Preview ECS 记录一次真实 CI→OSS→自动更新：source/run/intent、归档 SHA256、各组件前后版本、原世界身份、公开 API/Web/Skill、连续世界推进与最终状态。破坏性故障在隔离环境测试。缺 bucket/role/机器配置或授权时保留待验收，不能用本地测试或发包成功代签。
 
 
-安装器中断后若只写入部分 updater unit，先确认 timer 未运行并暂停它，在相同维护锁内核对两个 unit 的内容/来源。只移除本次未完成安装生成的 `oasis7-preview-update.service` 和 `.timer`，执行 daemon-reload，再重跑安装；不删除游戏 unit、世界或 release。已有安装需要升级更新器及随包激活协调器时，直接执行一条命令 `sudo /opt/oasis7-preview-updater-venv/bin/python scripts/ecs-preview-install.py --config /etc/oasis7-preview/updater.json --upgrade`：安装器会在同一 `deploy.lock` 维护锁内自动暂停活跃 timer、安装新版本目录、同步 `updater.json` 中指向旧安装目录的 `verifier_command`（保留 `.previous` 备份）、原子替换确认属于 Oasis7 Preview 的 updater unit、自动补齐 `<player-service>` 只读日志组 drop-in 与标准 `/etc/nginx/conf.d/oasis7-ops-logs-zones.conf` 限流区、按需仅在缺附加组时平滑重启 `<player-service>`（不触碰 chain 服务），并同锁调用新 `package-ecs-skills.py activate` 生效托管 Nginx 路由及恢复 timer；任一步失败均自动回滚原 unit、Nginx 片段/限流区与配置，安装器绝不覆盖未知已有 unit。
+安装器中断后若只写入部分 updater unit，先确认 timer 未运行并暂停它，在相同维护锁内核对两个 unit 的内容/来源。只移除本次未完成安装生成的 `oasis7-preview-update.service` 和 `.timer`，执行 daemon-reload，再重跑安装；不删除游戏 unit、世界或 release。已有安装需要升级更新器及随包激活协调器时（无需宿主机存在仓库 git 工作树），直接在 root 所有且经 `SHA256SUMS` 校验的已解包制品目录执行一条命令 `sudo /opt/oasis7-preview-updater-venv/bin/python <extracted-bundle>/deployment/ecs-preview-install.py --config /etc/oasis7-preview/updater.json --upgrade`：安装器会先校验来源目录信任链，再在同一 `deploy.lock` 维护锁内自动暂停活跃 timer、复制更新器脚本闭包至独立版本目录 `/opt/oasis7-preview-updater/<sha256>/`、同步 `updater.json` 中指向旧安装目录的 `verifier_command`（保留 `.previous` 备份）、原子替换确认属于 Oasis7 Preview 的 updater unit、自动补齐 `<player-service>` 只读日志组 drop-in 与标准 `/etc/nginx/conf.d/oasis7-ops-logs-zones.conf` 限流区、按需仅在缺附加组时平滑重启 `<player-service>`（不触碰 chain 服务），并同锁调用新 `package-ecs-skills.py activate` 生效托管 Nginx 路由及恢复 timer；任一步失败均自动回滚原 unit、Nginx 片段/限流区与配置，安装器绝不覆盖未知已有 unit。
 
 
 ## 主机接管预检
@@ -295,19 +295,19 @@ ECS 原生作业关闭 GitHub Actions 缓存，不再恢复或上传 Cargo works
 <a id="ecs-preview-log-download-manual"></a>
 ## 受控诊断日志下载配置
 
-本节落实 [受控诊断日志下载合同](../../engineering/workflow/package-source-security.md#ecs-preview-diagnostic-log-download)（Trace refs: O7-REQ-7107f503-1527-4287-b502-177296c42f7e；运行时实现、默认开启与部署激活自动化见 [#11004](https://github.com/nil-studio/oasis7/issues/11004)、[#11046](https://github.com/nil-studio/oasis7/issues/11046) 与 [#11145](https://github.com/nil-studio/oasis7/issues/11145)）。`oasis7_game_launcher` 默认开启诊断日志下载路由（无需修改原 `ExecStart` 启动参数，传入 `--disable-log-download` 可一键关闭）；未设置 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256` 时直接靠四层限流与自动脱敏保护支持免 Token 下载，设置后自动切换为 Bearer Token 强鉴权。不要为日志下载扩大 ECS 实例只读 OSS RAM 角色或开放 `/api/` 泛代理。
+本节落实 [受控诊断日志下载合同](../../engineering/workflow/package-source-security.md#ecs-preview-diagnostic-log-download)（Trace refs: O7-REQ-7107f503-1527-4287-b502-177296c42f7e；运行时实现、默认开启、部署激活自动化与制品随包交付见 [#11004](https://github.com/nil-studio/oasis7/issues/11004)、[#11046](https://github.com/nil-studio/oasis7/issues/11046)、[#11145](https://github.com/nil-studio/oasis7/issues/11145) 与 [#11291](https://github.com/nil-studio/oasis7/issues/11291)）。`oasis7_game_launcher` 默认开启诊断日志下载路由（无需修改原 `ExecStart` 启动参数，传入 `--disable-log-download` 可一键关闭）；未设置 `OASIS7_LOG_DOWNLOAD_TOKEN_SHA256` 时直接靠四层限流与自动脱敏保护支持免 Token 下载，设置后自动切换为 Bearer Token 强鉴权。不要为日志下载扩大 ECS 实例只读 OSS RAM 角色或开放 `/api/` 泛代理。
 
 ### 1. 一键自动部署与已有主机平滑升级（推荐）
 
-新装或升级已有 ECS Preview 宿主机更新器时，无需手工编辑 Nginx 站点文件或手写 systemd drop-in，直接在宿主机执行一条命令即可自动完成全部接线：
+新装或升级已有 ECS Preview 宿主机更新器时，无需宿主机存在仓库 git 工作树，也无需手工编辑 Nginx 站点文件或手写 systemd drop-in；将 `oasis7-ecs-linux-x64` 制品解包到 root 所有且组/其他用户不可写的目录并校验 `SHA256SUMS` 后，直接执行随包 `deployment/ecs-preview-install.py` 即可自动完成全部接线：
 
 ```bash
 # 已有主机平滑升级（自动配置只读日志组 drop-in、下发 conf.d 限流区、同步 verifier_command 并同锁激活 Nginx 路由）
-sudo /opt/oasis7-preview-updater-venv/bin/python scripts/ecs-preview-install.py \
+sudo /opt/oasis7-preview-updater-venv/bin/python <extracted-bundle>/deployment/ecs-preview-install.py \
   --config /etc/oasis7-preview/updater.json --upgrade
 
 # 首次接管主机（已完成 Nginx include bootstrap 后）一键安装、激活并启用 timer
-sudo /opt/oasis7-preview-updater-venv/bin/python scripts/ecs-preview-install.py \
+sudo /opt/oasis7-preview-updater-venv/bin/python <extracted-bundle>/deployment/ecs-preview-install.py \
   --config /etc/oasis7-preview/updater.json --activate --enable
 ```
 
