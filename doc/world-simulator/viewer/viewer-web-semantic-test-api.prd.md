@@ -118,7 +118,7 @@ The following scope, command queue, state snapshot, roadmap, and decision-log re
   - `SetMode(ViewerCameraMode)`
   - `Focus(ViewerAutomationTarget)`
   - `Select(ViewerAutomationTarget)`
-  - `SendControl(ViewerControl)`
+  - `SendControl(ViewerControl)`（注：原 `ViewerControl` 枚举已随 `#11266` / `#11276` 退役，现行 `crates/oasis7_proto/src/viewer.rs` 控制协议拆分为 `PlaybackControl` 与 `LiveControl`）
 - `RunSteps` round-1 扩展步骤类型：
   - `PanelVisibility`
   - `PanelModuleVisibility`
