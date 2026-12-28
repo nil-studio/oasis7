@@ -110,12 +110,7 @@ fn transaction_child_drop_cannot_release_the_acquiring_parent() {
     fs::write(control.join("finish"), b"go").unwrap();
     assert!(parent.wait().unwrap().success());
     let next = ExclusiveDirectoryTransactionLock::try_acquire(&ledger).unwrap();
-    assert_eq!(
-        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
-            .err()
-            .as_deref(),
-        Some("registration replay ledger lock is held by a live process")
-    );
+    assert_lock_held_by_live_process(&ledger);
     drop(next);
     assert!(ledger.with_extension("lock.guard").is_file());
     fs::remove_dir_all(root).unwrap();
@@ -182,22 +177,12 @@ fn process_exit_releases_kernel_lock_and_recovers_original_target() {
     let a = root.join("a");
     let mut child = spawn_mode(&a, &ledger, true);
     wait_file(&a.join("acquired"));
-    assert_eq!(
-        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
-            .err()
-            .as_deref(),
-        Some("registration replay ledger lock is held by a live process")
-    );
+    assert_lock_held_by_live_process(&ledger);
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(replay_lock_dir(&ledger).exists());
     let guard = ExclusiveDirectoryProcessLock::try_acquire(&ledger).unwrap();
-    assert_eq!(
-        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
-            .err()
-            .as_deref(),
-        Some("registration replay ledger lock is held by a live process")
-    );
+    assert_lock_held_by_live_process(&ledger);
     drop(guard);
     assert!(root.join("world.lock.guard").is_file());
     assert!(!replay_lock_dir(&ledger).exists());
@@ -218,21 +203,11 @@ fn unknown_owners_refuse_acquisition_without_mutation() {
         br#"{"pid":4294967295,"token":"unknown"}"#,
     ] {
         fs::write(lock.join("owner.json"), bytes).unwrap();
-        assert_eq!(
-            ExclusiveDirectoryProcessLock::try_acquire(&ledger)
-                .err()
-                .as_deref(),
-            Some("registration replay ledger lock is held by a live process")
-        );
+        assert_lock_held_by_live_process(&ledger);
         assert_eq!(fs::read(lock.join("owner.json")).unwrap(), bytes);
     }
     fs::remove_file(lock.join("owner.json")).unwrap();
-    assert_eq!(
-        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
-            .err()
-            .as_deref(),
-        Some("registration replay ledger lock is held by a live process")
-    );
+    assert_lock_held_by_live_process(&ledger);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -350,12 +325,7 @@ fn owner_publication_and_quarantine_failures_never_grant_write_ownership() {
         "failed cleanup retains old evidence"
     );
     let guard = ExclusiveDirectoryProcessLock::try_acquire(&ledger).unwrap();
-    assert_eq!(
-        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
-            .err()
-            .as_deref(),
-        Some("registration replay ledger lock is held by a live process")
-    );
+    assert_lock_held_by_live_process(&ledger);
     drop(guard);
     fs::remove_dir_all(root).unwrap();
 }
@@ -532,4 +502,13 @@ fn windows_hardlinked_targets_and_anchors_are_refused() {
     );
     assert_eq!(fs::read(&ledger).unwrap(), b"original");
     fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_lock_held_by_live_process(ledger: &Path) {
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay ledger lock is held by a live process")
+    );
 }
