@@ -237,6 +237,8 @@ pub mod duo_rd_fast_track;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod frontier_survey_ledger;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod merit_reputation_tracks;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod pitstop_and_regional_recognition;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod regional_charter_sink;
@@ -246,6 +248,8 @@ pub mod spatial_tradeoff_and_substitution;
 pub mod state;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod subsurface_discovery;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod veteran_doctrine_and_corridor;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod builtin_factory_catalog {

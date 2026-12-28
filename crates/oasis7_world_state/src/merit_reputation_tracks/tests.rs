@@ -1,0 +1,161 @@
+use oasis7_agent_api::phase4_veteran_corridor_reputation::{
+    AssetTransferLegSampleV1, CorridorTailDispositionKindV1, Phase4Wave2ContractErrorV1,
+};
+
+use super::*;
+
+fn leg(
+    id: &str,
+    from: &str,
+    to: &str,
+    asset: &str,
+    qty: u64,
+    weight: u64,
+    tick: u64,
+) -> AssetTransferLegSampleV1 {
+    AssetTransferLegSampleV1 {
+        receipt_id: id.into(),
+        from_principal_id: from.into(),
+        to_principal_id: to.into(),
+        from_source_owner_id: format!("own-{from}"),
+        to_source_owner_id: format!("own-{to}"),
+        asset_kind: asset.into(),
+        quantity: qty,
+        unit_work_weight: weight,
+        settled_at_tick: tick,
+    }
+}
+
+#[test]
+fn default_world_state_keeps_merit_reputation_disabled() {
+    assert!(!world_phase4_wave2_merit_reputation_mode(&WorldState::default()).is_active());
+}
+
+#[test]
+fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc31_and_corridor() {
+    let mut ledger = MeritReputationLedgerV1::new_active();
+
+    // 1. Valid large cross-asset trade with p-b: 50 alloy (w=10 => 500) for 500 Data (w=1 => 500).
+    ledger
+        .record_exchange_transfer_leg_v1(leg("t1", "p-a", "p-b", "alloy", 50, 10, 100))
+        .unwrap();
+    ledger
+        .record_exchange_transfer_leg_v1(leg("t2", "p-b", "p-a", "data", 500, 1, 105))
+        .unwrap();
+
+    // 2. One-sided gift + 1 symbolic return leg with p-c -> rejected (min(500, 1) < 100).
+    ledger
+        .record_exchange_transfer_leg_v1(leg("t3", "p-a", "p-c", "alloy", 50, 10, 110))
+        .unwrap();
+    ledger
+        .record_exchange_transfer_leg_v1(leg("t4", "p-c", "p-a", "data", 1, 1, 112))
+        .unwrap();
+
+    // 3. 3-hop closed-loop wash p-a -> p-d -> p-e -> p-a of both alloy & data -> deducted to 0!
+    for (id, f, t) in [
+        ("c1", "p-a", "p-d"),
+        ("c2", "p-d", "p-e"),
+        ("c3", "p-e", "p-a"),
+    ] {
+        ledger
+            .record_exchange_transfer_leg_v1(leg(id, f, t, "alloy", 50, 10, 120))
+            .unwrap();
+    }
+    for (id, f, t) in [
+        ("c4", "p-d", "p-a"),
+        ("c5", "p-a", "p-e"),
+        ("c6", "p-e", "p-d"),
+    ] {
+        ledger
+            .record_exchange_transfer_leg_v1(leg(id, f, t, "data", 500, 1, 125))
+            .unwrap();
+    }
+
+    // 4. Parallel SC-31 charter & clean CorridorTemplateV1 sources qualify independently.
+    ledger
+        .record_sc31_charter_fulfillment_v1(Sc31CharterMeritSampleV1 {
+            receipt_id: "sc31-1".into(),
+            principal_id: "p-a".into(),
+            tenure_generation: 1,
+            charter_authority_id: "region-north".into(),
+            work_units: 180,
+            settled_at_tick: 150,
+        })
+        .unwrap();
+    ledger
+        .record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
+            receipt_id: "cor-1".into(),
+            provider_principal_id: "p-a".into(),
+            provider_tenure_generation: 1,
+            receiver_principal_id: "p-f".into(),
+            work_units_delivered: 140,
+            disposition: CorridorTailDispositionKindV1::FullFulfilledNoShortfall,
+            settled_at_tick: 160,
+        })
+        .unwrap();
+
+    let rep = ledger
+        .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
+        .unwrap();
+    assert_eq!(rep.qualified_exchange_counterparties, vec!["p-b"]);
+    assert_eq!(rep.qualified_sc31_charter_sources, vec!["region-north"]);
+    assert_eq!(rep.qualified_corridor_counterparties, vec!["p-f"]);
+    assert_eq!(rep.total_qualified_independent_sources, 3);
+}
+
+#[test]
+fn three_orthogonal_tracks_reject_social_declarations_omit_composite_score_and_isolate_tenure() {
+    let mut ledger = MeritReputationLedgerV1::new_active();
+    assert_eq!(
+        ledger.reject_declarative_social_fact_for_merit_v1("PublishSocialFact"),
+        Err(Phase4Wave2ContractErrorV1::DeclarativeSocialFactRejectedForMerit)
+    );
+    ledger
+        .record_corridor_checkpoint_outcome_v1(CorridorReliabilitySampleV1 {
+            receipt_id: "cor-r1".into(),
+            provider_principal_id: "p-a".into(),
+            provider_tenure_generation: 1,
+            receiver_principal_id: "p-b".into(),
+            work_units_delivered: 120,
+            disposition: CorridorTailDispositionKindV1::NeutralForceMajeureOrReceiverBlockedRefund,
+            settled_at_tick: 200,
+        })
+        .unwrap();
+    ledger
+        .record_frontier_pioneer_utility_v1(FrontierSurveyUtilitySampleV1 {
+            receipt_id: "fr-r1".into(),
+            principal_id: "p-a".into(),
+            tenure_generation: 1,
+            kind: FrontierUtilityKindV1::ConsumedPioneerWindow,
+            settled_at_tick: 210,
+        })
+        .unwrap();
+    ledger
+        .record_crisis_steward_action_v1(CrisisStewardSampleV1 {
+            receipt_id: "cr-r1".into(),
+            principal_id: "p-a".into(),
+            tenure_generation: 1,
+            kind: CrisisStewardKindV1::EmergencyBeaconResupply,
+            settled_at_tick: 220,
+        })
+        .unwrap();
+
+    let g1 = ledger.project_contextual_track_summary_v1("p-a", 300, None);
+    let json_g1 = serde_json::to_string(&g1).unwrap();
+    assert!(!json_g1.contains("total_score") && !json_g1.contains("global_reputation"));
+    assert_eq!(g1.corridor_reliability.neutral_storm_exempt_closures, 1);
+    assert_eq!(g1.frontier_survey_utility.consumed_pioneer_windows, 1);
+    assert_eq!(g1.crisis_steward.emergency_beacon_resupplies, 1);
+
+    // Tenure generation rotation prevents inheriting prior personal merit.
+    ledger
+        .rotate_principal_tenure_generation_v1("p-a", 2)
+        .unwrap();
+    let g2 = ledger.project_contextual_track_summary_v1("p-a", 300, None);
+    assert_eq!(g2.corridor_reliability.neutral_storm_exempt_closures, 0);
+    assert_eq!(g2.frontier_survey_utility.consumed_pioneer_windows, 0);
+    assert_eq!(g2.crisis_steward.emergency_beacon_resupplies, 0);
+    let encoded = serde_json::to_vec(&ledger).unwrap();
+    let decoded: MeritReputationLedgerV1 = serde_json::from_slice(&encoded).unwrap();
+    assert_eq!(decoded, ledger);
+}

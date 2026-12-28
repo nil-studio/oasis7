@@ -1,0 +1,490 @@
+//! Replay-deterministic Wave P4-2 per-asset-leg anti-wash `agent_acquisition` qualification
+//! (including 3-hop cycle return deduction + `SC-31` / `CorridorTemplateV1` parallel compliance
+//! sources) and three orthogonal read-only merit reputation tracks (`ContextualTrackSummaryV1`) (`#11109`).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use oasis7_agent_api::phase4_veteran_corridor_reputation::{
+    ANTI_WASH_DEFAULT_WINDOW_TICKS, AssetTransferLegSampleV1, ContextualTrackSummaryV1,
+    CorridorReliabilityTrackV1, CorridorTailDispositionKindV1, CrisisStewardTrackV1,
+    DEFAULT_MIN_SUBSTANTIVE_EXCHANGE_WORK_UNITS, FrontierSurveyUtilityTrackV1,
+    MERIT_TRACK_DEFAULT_WINDOW_TICKS, PairExchangeEvalParamsV1, Phase4Wave2ContractErrorV1,
+    Phase4Wave2RuleModeV1, evaluate_per_asset_leg_pair_qualification_v1,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::state::WorldState;
+
+pub const M4_PHASE4_MERIT_REPUTATION_STATE_KEY: &str = "m4.phase4_merit_reputation.v1";
+
+pub fn world_phase4_wave2_merit_reputation_mode(state: &WorldState) -> Phase4Wave2RuleModeV1 {
+    state
+        .module_states
+        .get(M4_PHASE4_MERIT_REPUTATION_STATE_KEY)
+        .and_then(|raw| serde_json::from_slice::<MeritReputationLedgerV1>(raw).ok())
+        .map(|l| l.mode)
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sc31CharterMeritSampleV1 {
+    pub receipt_id: String,
+    pub principal_id: String,
+    pub tenure_generation: u64,
+    pub charter_authority_id: String,
+    pub work_units: u64,
+    pub settled_at_tick: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CorridorReliabilitySampleV1 {
+    pub receipt_id: String,
+    pub provider_principal_id: String,
+    pub provider_tenure_generation: u64,
+    pub receiver_principal_id: String,
+    pub work_units_delivered: u64,
+    pub disposition: CorridorTailDispositionKindV1,
+    pub settled_at_tick: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FrontierUtilityKindV1 {
+    ConsumedPioneerWindow,
+    CoAuthoredBlueprintEdition,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrontierSurveyUtilitySampleV1 {
+    pub receipt_id: String,
+    pub principal_id: String,
+    pub tenure_generation: u64,
+    pub kind: FrontierUtilityKindV1,
+    pub settled_at_tick: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrisisStewardKindV1 {
+    EmergencyBeaconResupply,
+    PublicMicroDepotEscort,
+    PostStormFacilityRepair,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrisisStewardSampleV1 {
+    pub receipt_id: String,
+    pub principal_id: String,
+    pub tenure_generation: u64,
+    pub kind: CrisisStewardKindV1,
+    pub settled_at_tick: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentAcquisitionQualificationReportV1 {
+    pub subject_principal_id: String,
+    pub tenure_generation: u64,
+    pub qualified_exchange_counterparties: Vec<String>,
+    pub qualified_sc31_charter_sources: Vec<String>,
+    pub qualified_corridor_counterparties: Vec<String>,
+    pub total_qualified_independent_sources: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MeritReputationLedgerV1 {
+    pub mode: Phase4Wave2RuleModeV1,
+    pub principal_tenure_generations: BTreeMap<String, u64>,
+    pub transfer_legs: Vec<AssetTransferLegSampleV1>,
+    pub transfer_leg_tenure: BTreeMap<String, (u64, u64)>,
+    pub sc31_charter_samples: Vec<Sc31CharterMeritSampleV1>,
+    pub corridor_samples: Vec<CorridorReliabilitySampleV1>,
+    pub frontier_samples: Vec<FrontierSurveyUtilitySampleV1>,
+    pub crisis_samples: Vec<CrisisStewardSampleV1>,
+}
+
+impl MeritReputationLedgerV1 {
+    pub fn new_active() -> Self {
+        Self {
+            mode: Phase4Wave2RuleModeV1::ActiveV1,
+            ..Self::default()
+        }
+    }
+
+    pub fn current_tenure_generation(&self, principal_id: &str) -> u64 {
+        self.principal_tenure_generations
+            .get(principal_id)
+            .copied()
+            .unwrap_or(1)
+    }
+
+    pub fn rotate_principal_tenure_generation_v1(
+        &mut self,
+        principal_id: &str,
+        new_tenure_generation: u64,
+    ) -> Result<(), Phase4Wave2ContractErrorV1> {
+        if !self.mode.is_active() {
+            return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
+        }
+        let cur = self.current_tenure_generation(principal_id);
+        if new_tenure_generation <= cur {
+            return Err(Phase4Wave2ContractErrorV1::OwnerGenerationMismatch {
+                expected: cur.saturating_add(1),
+                actual: new_tenure_generation,
+            });
+        }
+        self.principal_tenure_generations
+            .insert(principal_id.to_string(), new_tenure_generation);
+        Ok(())
+    }
+
+    /// Hard isolation barrier: declarative social actions (`PublishSocialFact`, `DeclareSocialEdge`, etc.)
+    /// are unconditionally rejected from mutating merit tracks or `agent_acquisition`.
+    pub fn reject_declarative_social_fact_for_merit_v1(
+        &mut self,
+        _social_action_kind: &str,
+    ) -> Result<(), Phase4Wave2ContractErrorV1> {
+        Err(Phase4Wave2ContractErrorV1::DeclarativeSocialFactRejectedForMerit)
+    }
+
+    pub fn record_exchange_transfer_leg_v1(
+        &mut self,
+        leg: AssetTransferLegSampleV1,
+    ) -> Result<(), Phase4Wave2ContractErrorV1> {
+        if !self.mode.is_active() {
+            return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
+        }
+        if self
+            .transfer_legs
+            .iter()
+            .any(|x| x.receipt_id == leg.receipt_id)
+        {
+            return Ok(());
+        }
+        let fg = self.current_tenure_generation(&leg.from_principal_id);
+        let tg = self.current_tenure_generation(&leg.to_principal_id);
+        self.transfer_leg_tenure
+            .insert(leg.receipt_id.clone(), (fg, tg));
+        self.transfer_legs.push(leg);
+        Ok(())
+    }
+
+    pub fn record_sc31_charter_fulfillment_v1(
+        &mut self,
+        sample: Sc31CharterMeritSampleV1,
+    ) -> Result<(), Phase4Wave2ContractErrorV1> {
+        if !self.mode.is_active() {
+            return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
+        }
+        if !self
+            .sc31_charter_samples
+            .iter()
+            .any(|x| x.receipt_id == sample.receipt_id)
+        {
+            self.sc31_charter_samples.push(sample);
+        }
+        Ok(())
+    }
+
+    pub fn record_corridor_checkpoint_outcome_v1(
+        &mut self,
+        sample: CorridorReliabilitySampleV1,
+    ) -> Result<(), Phase4Wave2ContractErrorV1> {
+        if !self.mode.is_active() {
+            return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
+        }
+        if !self
+            .corridor_samples
+            .iter()
+            .any(|x| x.receipt_id == sample.receipt_id)
+        {
+            self.corridor_samples.push(sample);
+        }
+        Ok(())
+    }
+
+    pub fn record_frontier_pioneer_utility_v1(
+        &mut self,
+        sample: FrontierSurveyUtilitySampleV1,
+    ) -> Result<(), Phase4Wave2ContractErrorV1> {
+        if !self.mode.is_active() {
+            return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
+        }
+        if !self
+            .frontier_samples
+            .iter()
+            .any(|x| x.receipt_id == sample.receipt_id)
+        {
+            self.frontier_samples.push(sample);
+        }
+        Ok(())
+    }
+
+    pub fn record_crisis_steward_action_v1(
+        &mut self,
+        sample: CrisisStewardSampleV1,
+    ) -> Result<(), Phase4Wave2ContractErrorV1> {
+        if !self.mode.is_active() {
+            return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
+        }
+        if !self
+            .crisis_samples
+            .iter()
+            .any(|x| x.receipt_id == sample.receipt_id)
+        {
+            self.crisis_samples.push(sample);
+        }
+        Ok(())
+    }
+
+    pub fn evaluate_agent_acquisition_qualification_v1(
+        &self,
+        subject_principal_id: &str,
+        window_end_tick: u64,
+        window_ticks: Option<u64>,
+        min_work_units: Option<u64>,
+    ) -> Result<AgentAcquisitionQualificationReportV1, Phase4Wave2ContractErrorV1> {
+        if !self.mode.is_active() {
+            return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
+        }
+        let win = window_ticks.unwrap_or(ANTI_WASH_DEFAULT_WINDOW_TICKS);
+        let thresh = min_work_units.unwrap_or(DEFAULT_MIN_SUBSTANTIVE_EXCHANGE_WORK_UNITS);
+        let win_start = window_end_tick.saturating_sub(win);
+        let subj_gen = self.current_tenure_generation(subject_principal_id);
+
+        let gen_scoped_legs: Vec<AssetTransferLegSampleV1> = self
+            .transfer_legs
+            .iter()
+            .filter(|l| {
+                l.settled_at_tick >= win_start
+                    && l.settled_at_tick < window_end_tick
+                    && self
+                        .transfer_leg_tenure
+                        .get(&l.receipt_id)
+                        .is_some_and(|&(fg, tg)| {
+                            (l.from_principal_id != subject_principal_id || fg == subj_gen)
+                                && (l.to_principal_id != subject_principal_id || tg == subj_gen)
+                        })
+            })
+            .cloned()
+            .collect();
+
+        let mut counterparties = BTreeSet::new();
+        for l in &gen_scoped_legs {
+            if l.from_principal_id == subject_principal_id {
+                counterparties.insert(l.to_principal_id.clone());
+            } else if l.to_principal_id == subject_principal_id {
+                counterparties.insert(l.from_principal_id.clone());
+            }
+        }
+
+        let mut qualified_exchange = Vec::new();
+        for cp in counterparties {
+            let cyc_ab =
+                detect_three_hop_cycle_work_units(subject_principal_id, &cp, &gen_scoped_legs);
+            let cyc_ba =
+                detect_three_hop_cycle_work_units(&cp, subject_principal_id, &gen_scoped_legs);
+            let res = evaluate_per_asset_leg_pair_qualification_v1(
+                subject_principal_id,
+                &cp,
+                &gen_scoped_legs,
+                &PairExchangeEvalParamsV1 {
+                    window_end_tick,
+                    window_ticks: win,
+                    cycle_return_work_units_ab: cyc_ab,
+                    cycle_return_work_units_ba: cyc_ba,
+                    min_substantive_exchange_work_units: thresh,
+                },
+            )?;
+            if res.qualified {
+                qualified_exchange.push(cp);
+            }
+        }
+
+        let mut sc31_totals: BTreeMap<&str, u64> = BTreeMap::new();
+        for s in &self.sc31_charter_samples {
+            if s.principal_id == subject_principal_id
+                && s.tenure_generation == subj_gen
+                && s.settled_at_tick >= win_start
+                && s.settled_at_tick < window_end_tick
+                && s.charter_authority_id != subject_principal_id
+            {
+                let e = sc31_totals
+                    .entry(s.charter_authority_id.as_str())
+                    .or_default();
+                *e = e.saturating_add(s.work_units);
+            }
+        }
+        let qualified_sc31: Vec<String> = sc31_totals
+            .into_iter()
+            .filter(|(_, w)| *w >= thresh)
+            .map(|(id, _)| id.to_string())
+            .collect();
+
+        let mut cor_totals: BTreeMap<&str, u64> = BTreeMap::new();
+        for c in &self.corridor_samples {
+            if c.provider_principal_id == subject_principal_id
+                && c.provider_tenure_generation == subj_gen
+                && c.settled_at_tick >= win_start
+                && c.settled_at_tick < window_end_tick
+                && c.disposition == CorridorTailDispositionKindV1::FullFulfilledNoShortfall
+                && c.receiver_principal_id != subject_principal_id
+            {
+                let e = cor_totals
+                    .entry(c.receiver_principal_id.as_str())
+                    .or_default();
+                *e = e.saturating_add(c.work_units_delivered);
+            }
+        }
+        let qualified_corridor: Vec<String> = cor_totals
+            .into_iter()
+            .filter(|(_, w)| *w >= thresh)
+            .map(|(id, _)| id.to_string())
+            .collect();
+
+        let mut all_independent = BTreeSet::new();
+        for x in &qualified_exchange {
+            all_independent.insert(format!("peer:{x}"));
+        }
+        for x in &qualified_sc31 {
+            all_independent.insert(format!("sc31:{x}"));
+        }
+        for x in &qualified_corridor {
+            all_independent.insert(format!("peer:{x}"));
+        }
+
+        Ok(AgentAcquisitionQualificationReportV1 {
+            subject_principal_id: subject_principal_id.to_string(),
+            tenure_generation: subj_gen,
+            qualified_exchange_counterparties: qualified_exchange,
+            qualified_sc31_charter_sources: qualified_sc31,
+            qualified_corridor_counterparties: qualified_corridor,
+            total_qualified_independent_sources: all_independent.len(),
+        })
+    }
+
+    pub fn project_contextual_track_summary_v1(
+        &self,
+        subject_principal_id: &str,
+        window_end_tick: u64,
+        window_ticks: Option<u64>,
+    ) -> ContextualTrackSummaryV1 {
+        let win = window_ticks.unwrap_or(MERIT_TRACK_DEFAULT_WINDOW_TICKS);
+        let win_start = window_end_tick.saturating_sub(win);
+        let tenure_gen = self.current_tenure_generation(subject_principal_id);
+
+        let mut cor = CorridorReliabilityTrackV1::default();
+        for s in &self.corridor_samples {
+            if s.provider_principal_id == subject_principal_id
+                && s.provider_tenure_generation == tenure_gen
+                && s.settled_at_tick >= win_start
+                && s.settled_at_tick < window_end_tick
+            {
+                match s.disposition {
+                    CorridorTailDispositionKindV1::FullFulfilledNoShortfall => {
+                        cor.on_time_checkpoint_batches += 1;
+                    }
+                    CorridorTailDispositionKindV1::NeutralForceMajeureOrReceiverBlockedRefund => {
+                        cor.neutral_storm_exempt_closures += 1;
+                    }
+                    CorridorTailDispositionKindV1::ProviderShortfallLiquidatedCompensation => {
+                        cor.shortfall_default_closures += 1;
+                    }
+                }
+                cor.receipt_refs.push(s.receipt_id.clone());
+            }
+        }
+
+        let mut fr = FrontierSurveyUtilityTrackV1::default();
+        for s in &self.frontier_samples {
+            if s.principal_id == subject_principal_id
+                && s.tenure_generation == tenure_gen
+                && s.settled_at_tick >= win_start
+                && s.settled_at_tick < window_end_tick
+            {
+                match s.kind {
+                    FrontierUtilityKindV1::ConsumedPioneerWindow => {
+                        fr.consumed_pioneer_windows += 1;
+                    }
+                    FrontierUtilityKindV1::CoAuthoredBlueprintEdition => {
+                        fr.co_authored_blueprint_editions += 1;
+                    }
+                }
+                fr.receipt_refs.push(s.receipt_id.clone());
+            }
+        }
+
+        let mut cr = CrisisStewardTrackV1::default();
+        for s in &self.crisis_samples {
+            if s.principal_id == subject_principal_id
+                && s.tenure_generation == tenure_gen
+                && s.settled_at_tick >= win_start
+                && s.settled_at_tick < window_end_tick
+            {
+                match s.kind {
+                    CrisisStewardKindV1::EmergencyBeaconResupply => {
+                        cr.emergency_beacon_resupplies += 1;
+                    }
+                    CrisisStewardKindV1::PublicMicroDepotEscort => {
+                        cr.public_micro_depot_escorts += 1;
+                    }
+                    CrisisStewardKindV1::PostStormFacilityRepair => {
+                        cr.post_storm_facility_repairs += 1;
+                    }
+                }
+                cr.receipt_refs.push(s.receipt_id.clone());
+            }
+        }
+
+        ContextualTrackSummaryV1 {
+            subject_principal_id: subject_principal_id.to_string(),
+            tenure_generation: tenure_gen,
+            window_start_tick: win_start,
+            window_end_tick,
+            corridor_reliability: cor,
+            frontier_survey_utility: fr,
+            crisis_steward: cr,
+        }
+    }
+}
+
+/// Detects directed 3-hop closed-loop wash `src -> dst -> mid -> src` within the same asset kind
+/// so triangular ring transfers cannot evade bilateral per-asset netting.
+fn detect_three_hop_cycle_work_units(
+    src: &str,
+    dst: &str,
+    legs: &[AssetTransferLegSampleV1],
+) -> u64 {
+    let mut directed_work: BTreeMap<(&str, &str, &str), u128> = BTreeMap::new();
+    let mut mids = BTreeSet::new();
+    for l in legs {
+        let leg_work = (l.quantity as u128).saturating_mul(l.unit_work_weight as u128);
+        let e = directed_work
+            .entry((
+                l.from_principal_id.as_str(),
+                l.to_principal_id.as_str(),
+                l.asset_kind.as_str(),
+            ))
+            .or_insert(0);
+        *e = e.saturating_add(leg_work);
+        if l.from_principal_id == dst && l.to_principal_id != src && l.to_principal_id != dst {
+            mids.insert((l.to_principal_id.as_str(), l.asset_kind.as_str()));
+        }
+    }
+    let mut total_cycle_work: u128 = 0;
+    for (mid, asset) in mids {
+        let Some(&ab_w) = directed_work.get(&(src, dst, asset)) else {
+            continue;
+        };
+        let Some(&bc_w) = directed_work.get(&(dst, mid, asset)) else {
+            continue;
+        };
+        let Some(&ca_w) = directed_work.get(&(mid, src, asset)) else {
+            continue;
+        };
+        total_cycle_work = total_cycle_work.saturating_add(ab_w.min(bc_w).min(ca_w));
+    }
+    u64::try_from(total_cycle_work).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests;
