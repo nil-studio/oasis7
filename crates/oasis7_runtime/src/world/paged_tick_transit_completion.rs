@@ -572,6 +572,210 @@ mod tests {
         w
     }
 
+    // An offline candidate sees only committed loss inputs. The host owns the
+    // order, credit, route, receipt and publication. Never accept a matching prefix.
+    struct LossInput {
+        id: ActionId,
+        amount: i64,
+        distance_km: i64,
+        loss_bps: i64,
+    }
+
+    fn shadow_matches(
+        rows: &[LossInput],
+        native: &[WorldEventBody],
+        batch_rows: usize,
+        mut evaluate: impl FnMut(&[LossInput]) -> Option<Vec<(ActionId, i64)>>,
+    ) -> bool {
+        if batch_rows == 0 || rows.len() != native.len() {
+            return false;
+        }
+        rows.chunks(batch_rows)
+            .zip(native.chunks(batch_rows))
+            .all(|(batch, events)| {
+                let Some(output) = evaluate(batch) else {
+                    return false;
+                };
+                output.len() == batch.len()
+                    && batch
+                        .iter()
+                        .zip(events)
+                        .zip(output)
+                        .all(|((row, event), (id, loss))| {
+                            let WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted {
+                                job_id,
+                                sent_amount,
+                                received_amount,
+                                loss_amount,
+                                distance_km,
+                                ..
+                            }) = event
+                            else {
+                                return false;
+                            };
+                            row.id == id
+                                && *job_id == id
+                                && *distance_km == row.distance_km
+                                && *sent_amount == row.amount
+                                && (0..=row.amount).contains(&loss)
+                                && *loss_amount == loss
+                                && *received_amount == row.amount - loss
+                        })
+            })
+    }
+
+    fn check_loss_batches(input: &[LossInput], native: &[WorldEventBody]) {
+        // Golden responses for this fixture, independent of the native formula.
+        // A later guest can replace this callback without receiving a World.
+        let golden = |batch: &[LossInput]| {
+            batch
+                .iter()
+                .map(
+                    |row| match (row.id, row.amount, row.distance_km, row.loss_bps) {
+                        (8, 2, 100, 20) | (9, 3, 100, 20) => Some((row.id, 0)),
+                        (3, 5, 100, 20) => Some((row.id, 1)),
+                        _ => None,
+                    },
+                )
+                .collect::<Option<Vec<_>>>()
+        };
+        assert_eq!(input.iter().map(|r| r.id).collect::<Vec<_>>(), [8, 9, 3]);
+        for width in [1, 2, 3, 256] {
+            assert!(shadow_matches(input, native, width, golden));
+        }
+        assert!(!shadow_matches(input, native, 0, golden));
+        assert!(!shadow_matches(input, &native[..2], 2, golden));
+        let mut reordered = native.to_vec();
+        reordered.swap(0, 1);
+        assert!(!shadow_matches(input, &reordered, 2, golden));
+        assert!(!shadow_matches(input, native, 2, |batch| {
+            if batch[0].id == 3 {
+                None
+            } else {
+                golden(batch)
+            }
+        }));
+        for bad in [
+            vec![(8, 0)],
+            vec![(8, 0), (9, 0), (3, 1)],
+            vec![(9, 0), (8, 0)],
+            vec![(8, 0), (8, 0)],
+            vec![(8, 0), (9, 1)],
+        ] {
+            assert!(!shadow_matches(input, native, 2, |batch| {
+                if batch[0].id == 8 {
+                    Some(bad.clone())
+                } else {
+                    golden(batch)
+                }
+            }));
+        }
+    }
+
+    #[test]
+    fn transit_loss_projection_rejects_an_underfunded_last_row_without_publication() {
+        use super::super::super::build_factory::tests::with_frame_owner;
+        let (owner, ()) = with_frame_owner(
+            world(),
+            || false,
+            |frame, memory| {
+                let now = frame.clock.time();
+                let due = frame
+                    .contribute(|ctx| frame.transit.census(now, MAX, ctx))
+                    .unwrap();
+                assert_eq!(due.len(), 3);
+                let before = memory.used();
+                for (index, &(_, _, id)) in due.iter().enumerate() {
+                    let maximum = if index == 2 {
+                        size_of::<MaterialTransitJobState>() - 1
+                    } else {
+                        MAX
+                    };
+                    let row = frame.contribute(|ctx| frame.transit.due_job(id, maximum, ctx));
+                    assert_eq!(row.is_err(), index == 2);
+                    drop(row);
+                    assert_eq!(memory.used(), before);
+                }
+                frame
+                    .control
+                    .with_io(|_, _, _, ctx| assert!(ctx.is_poisoned()));
+                assert!(frame.transit.industry.settlements.is_empty());
+            },
+        );
+        assert!(owner.state().world.journal.events.is_empty());
+        assert_eq!(owner.state().world.state.pending_material_transits.len(), 4);
+    }
+
+    #[test]
+    fn transit_loss_shadow_binds_each_batch_to_the_paid_due_order_without_publication() {
+        use super::super::super::build_factory::tests::with_frame_owner;
+        let mut source = world();
+        // Two split shipments and one whole shipment. All three are due,
+        // while job 6 must remain outside the projection.
+        for (id, amount) in [(8, 2), (9, 3), (3, 5)] {
+            let job = source.state.pending_material_transits.get_mut(&id).unwrap();
+            job.amount = amount;
+            job.tariff_electricity_total = amount * 3;
+        }
+        for route in source.state.logistics_routes.values_mut() {
+            route.reserved_capacity_units = 15;
+        }
+        let (owner, (now, input)) = with_frame_owner(
+            source.clone(),
+            || false,
+            |frame, memory| {
+                let now = frame.clock.time();
+                let before = memory.used();
+                let mut input = Vec::new();
+                {
+                    let due = frame
+                        .contribute(|ctx| frame.transit.census(now, MAX, ctx))
+                        .unwrap();
+                    for &(_, _, id) in due.iter() {
+                        let job = frame
+                            .contribute(|ctx| frame.transit.due_job(id, MAX, ctx))
+                            .unwrap();
+                        input.push(LossInput {
+                            id: job.job_id,
+                            amount: job.amount,
+                            distance_km: job.distance_km,
+                            loss_bps: job.loss_bps,
+                        });
+                    }
+                }
+                assert_eq!(memory.used(), before);
+                (now, input)
+            },
+        );
+        let native = source.prepare_due_material_transits_at(now).bodies;
+        check_loss_batches(&input, &native);
+        assert!(owner.state().world.journal.events.is_empty());
+        assert_eq!(owner.state().world.state.pending_material_transits.len(), 4);
+
+        // Settle independently on fresh native hot and paid frames. The shadow
+        // callback cannot supply ledger credits or mutate either receipt.
+        let mut hot = source.clone();
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                hot.state.time = frame.clock.time();
+                let events = hot.process_due_material_transits().unwrap();
+                assert!(events.iter().map(|e| &e.body).eq(native.iter()));
+                assert_eq!(frame.contribute_due_material_transits(MAX).unwrap(), 3);
+                let stage = frame.commands.stage.as_ref().unwrap();
+                assert_eq!(
+                    stage.indexed_lifecycle_fields_for_test().2,
+                    events.as_slice()
+                );
+                assert_eq!(
+                    &*frame.prefix_state_root(MAX).unwrap(),
+                    &hot.current_state_root_hash().unwrap()
+                );
+            },
+        );
+    }
+
     #[test]
     fn latest_receipts_capacity_payouts_and_sla_match_hot() {
         let source = world();
