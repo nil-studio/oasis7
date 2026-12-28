@@ -486,13 +486,18 @@ impl ViewerRuntimeLiveServer {
                 send_response(writer, &ViewerResponse::WorldFeed { feed })?;
             }
             ViewerRequest::PlaybackControl { mode, request_id } => {
-                self.apply_control_mode(ViewerControl::from(mode), request_id, session, writer)?;
+                self.apply_playback_control_in_live_mode(mode, request_id, session, writer)?;
             }
             ViewerRequest::LiveControl { mode, request_id } => {
-                self.apply_control_mode(ViewerControl::from(mode), request_id, session, writer)?;
+                self.apply_control_mode(mode, request_id, session, writer)?;
             }
             ViewerRequest::Control { mode, request_id } => {
-                self.apply_control_mode(mode, request_id, session, writer)?;
+                self.apply_playback_control_in_live_mode(
+                    PlaybackControl::from(mode),
+                    request_id,
+                    session,
+                    writer,
+                )?;
             }
             ViewerRequest::PromptControl { command } => {
                 use crate::viewer::PromptControlCommand;
