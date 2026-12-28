@@ -448,6 +448,7 @@ mod tests {
             to_account_id: "oc:bridge:test-route".to_string(),
             amount: 100,
             nonce: 42,
+            chain_id: "oasis7-main".to_string(),
             memo: None,
             chain_base_url: None,
             timeout_ms: 5_000,
