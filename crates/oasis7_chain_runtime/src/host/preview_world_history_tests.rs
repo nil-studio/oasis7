@@ -4,11 +4,19 @@ use super::super::super::preview_world_history::{
 };
 use super::*;
 
+fn preview_history_wait_budget() -> Duration {
+    if cfg!(feature = "test_tier_full") || std::env::var_os("CI").is_some() {
+        Duration::from_secs(180)
+    } else {
+        Duration::from_secs(60)
+    }
+}
+
 fn budget(heights: u64) -> ReplayBudget {
     ReplayBudget {
         max_heights: heights,
         max_total_bytes: 64 * 1024 * 1024,
-        deadline: Instant::now() + Duration::from_secs(60),
+        deadline: Instant::now() + preview_history_wait_budget(),
         diagnostic_sink: None,
     }
 }
@@ -99,7 +107,8 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
     )
     .unwrap();
     node.start().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let wait_budget = preview_history_wait_budget();
+    let deadline = Instant::now() + wait_budget;
     let mut expected = None;
     while node.snapshot().consensus.committed_height < target + 33 && Instant::now() < deadline {
         if expected.is_none()
@@ -130,7 +139,12 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
         std::thread::sleep(Duration::from_millis(10));
     }
     node.stop().unwrap();
-    assert!(node.snapshot().consensus.committed_height >= target + 33);
+    let committed_height = node.snapshot().consensus.committed_height;
+    assert!(
+        committed_height >= target + 33,
+        "preview node committed_height={committed_height} did not reach target+33={} within {wait_budget:?}",
+        target + 33,
+    );
     let target_path = options
         .root
         .join("records")

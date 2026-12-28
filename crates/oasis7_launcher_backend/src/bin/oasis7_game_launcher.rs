@@ -65,8 +65,9 @@ use static_http::handle_http_connection;
 #[cfg(test)]
 use static_http::{
     build_viewer_auth_bootstrap_script, content_type_for_path, resolve_static_asset_path,
-    resolve_viewer_auth_bootstrap_for_embedded_server, resolve_viewer_auth_bootstrap_from_path,
-    sanitize_index_html_for_embedded_server, sanitize_relative_request_path,
+    resolve_viewer_auth_bootstrap_for_embedded_server_from_path,
+    resolve_viewer_auth_bootstrap_from_path, sanitize_index_html_for_embedded_server,
+    sanitize_relative_request_path,
 };
 use url_encoding::encoded_query_pair;
 const DEFAULT_SCENARIO: &str = "";

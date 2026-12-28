@@ -3,22 +3,40 @@
 use super::*;
 
 impl IdentityService {
+    fn guard_new_account_session(
+        &mut self,
+        sid: Option<&str>,
+        has_sid_cookie: bool,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        if !self.config.registration_enabled {
+            return Err(reject("registration_closed"));
+        }
+        // Validate any residual __Host-oasis7_sid against authoritative session
+        // records rather than rejecting on cookie presence alone or silently clearing it.
+        if has_sid_cookie || sid.is_some() {
+            return match self.session(sid, now) {
+                Ok(_) => Err(reject("already_authenticated")),
+                Err(error) => Err(error),
+            };
+        }
+        Ok(())
+    }
     pub(super) fn registration_options(
         &mut self,
-        owner: &str,
-        sid: Option<&str>,
+        browser: &super::super::local_identity::RequestContext<'_>,
+        has_sid_cookie: bool,
         p: &Value,
-        source: &str,
-        now: u64,
     ) -> Result<Value, StoreError> {
+        let (owner, sid, source, now) = (
+            browser.owner_digest,
+            browser.sid,
+            browser.source,
+            browser.now,
+        );
         let intent = p["intent"].as_str().unwrap_or("new_account");
         let (account_id, handle, name, action, existing) = if intent == "new_account" {
-            if !self.config.registration_enabled {
-                return Err(reject("registration_closed"));
-            }
-            if sid.is_some() {
-                return Err(reject("already_authenticated"));
-            }
+            self.guard_new_account_session(sid, has_sid_cookie, now)?;
             let id = format!("account-{}", random_token());
             let handle = uuid::Uuid::new_v4();
             let name = format!("玩家 {}", &id[id.len() - 6..]);
@@ -162,6 +180,7 @@ impl IdentityService {
     pub(super) fn complete(
         &mut self,
         browser: &super::super::local_identity::RequestContext<'_>,
+        has_sid_cookie: bool,
         p: &Value,
         registering: bool,
     ) -> Result<(Value, Option<String>), StoreError> {
@@ -211,6 +230,9 @@ impl IdentityService {
         }
         if ceremony.kind == "register_first_bind" {
             return self.finish_first_bind(browser, ceremony, &p["response"], &response_digest);
+        }
+        if ceremony.kind == "register_new_account" {
+            self.guard_new_account_session(sid, has_sid_cookie, now)?;
         }
         let response = &p["response"];
         let mut verified_credential_version = None;

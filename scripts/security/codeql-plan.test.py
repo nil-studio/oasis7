@@ -508,7 +508,8 @@ class PlannerTests(unittest.TestCase):
                 self.commit()
 
     def test_workers_policy_fixture_owners_across_changes(self):
-        for name in ('policy.json', 'policy-large-input.json', 'policy-large-bindings.json'):
+        for name in ('policy.json', 'policy-large-input.json', 'policy-large-bindings.json',
+                     'account-site-rows.json'):
             path = 'crates/oasis7_dev_test_worker/tests/fixtures/' + name
             for value in ('{}', '{"changed": true}'):
                 self.base = self.git('rev-parse', 'HEAD')

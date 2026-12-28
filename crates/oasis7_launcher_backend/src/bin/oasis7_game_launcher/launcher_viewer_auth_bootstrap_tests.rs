@@ -1,11 +1,11 @@
-use std::env;
 use std::fs;
 use std::path::Path;
 
 use super::super::{
     DeploymentMode, VIEWER_AUTH_BOOTSTRAP_OBJECT, VIEWER_AUTH_PRIVATE_KEY_ENV,
     VIEWER_AUTH_PUBLIC_KEY_ENV, VIEWER_PLAYER_ID_ENV, ViewerAuthBootstrap,
-    build_viewer_auth_bootstrap_script, resolve_viewer_auth_bootstrap_for_embedded_server,
+    build_viewer_auth_bootstrap_script,
+    resolve_viewer_auth_bootstrap_for_embedded_server_from_path,
     resolve_viewer_auth_bootstrap_from_path, sanitize_index_html_for_embedded_server,
 };
 use super::viewer_static_dir_tests::make_temp_dir;
@@ -112,15 +112,6 @@ fn resolve_viewer_auth_bootstrap_from_path_uses_chain_node_id_fallback() {
 
 #[test]
 fn hosted_public_join_disables_viewer_auth_bootstrap_resolution() {
-    static CWD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    struct CwdRestore(std::path::PathBuf);
-    impl Drop for CwdRestore {
-        fn drop(&mut self) {
-            let _ = env::set_current_dir(&self.0);
-        }
-    }
-
-    let _cwd_guard = CWD_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
     let temp_dir = make_temp_dir("hosted_public_join_no_bootstrap");
     let config_path = temp_dir.join("config.toml");
     fs::write(
@@ -129,15 +120,20 @@ fn hosted_public_join_disables_viewer_auth_bootstrap_resolution() {
     )
     .expect("write config");
 
-    let old_cwd = env::current_dir().expect("cwd");
-    let _cwd_restore = CwdRestore(old_cwd);
-    env::set_current_dir(&temp_dir).expect("chdir");
-    let auth = resolve_viewer_auth_bootstrap_for_embedded_server(
+    let local_auth = resolve_viewer_auth_bootstrap_for_embedded_server_from_path(
+        config_path.as_path(),
+        DeploymentMode::TrustedLocalOnly,
+        Some("chain-a"),
+    )
+    .expect("trusted local embedded server resolves bootstrap");
+    assert_eq!(local_auth.public_key, "public-key-hex");
+    assert_eq!(local_auth.private_key, "private-key-hex");
+
+    let hosted_auth = resolve_viewer_auth_bootstrap_for_embedded_server_from_path(
+        config_path.as_path(),
         DeploymentMode::HostedPublicJoin,
         Some("chain-a"),
     );
-    drop(_cwd_restore);
-
-    assert!(auth.is_none());
+    assert!(hosted_auth.is_none());
     let _ = fs::remove_dir_all(temp_dir);
 }
