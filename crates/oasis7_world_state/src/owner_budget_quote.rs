@@ -1,7 +1,7 @@
 //! Pure `WorldState`-to-`OwnerBudgetQuoteViewV1` projection and wire codecs (`SC32-budgetread`).
 
+use crate::WorldState;
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_world_state::WorldState;
 
 pub use oasis7_agent_api::owner_budget_quote::{
     BudgetAffordabilityV1, CapabilitySubject, OWNER_BUDGET_QUOTE_SCHEMA_V1,
@@ -164,10 +164,10 @@ pub fn decode_owner_budget_quote_cbor(bytes: &[u8]) -> Result<OwnerBudgetQuoteVi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_cell::AgentCell;
+    use crate::agent_state::AgentState;
+    use crate::state::ModuleInstanceState;
     use oasis7_agent_api::world_action::GeoPos;
-    use oasis7_world_state::agent_cell::AgentCell;
-    use oasis7_world_state::agent_state::AgentState;
-    use oasis7_world_state::state::ModuleInstanceState;
 
     fn seed_state() -> WorldState {
         let make_agent = |id: &str, elec: i64, data: i64| {

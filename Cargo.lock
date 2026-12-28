@@ -6833,7 +6833,6 @@ dependencies = [
  "oasis7_viewer_codec",
  "oasis7_wasm_abi",
  "oasis7_world_gameplay_projection",
- "oasis7_world_projection",
  "oasis7_world_service",
  "oasis7_world_state",
  "serde",

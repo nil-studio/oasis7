@@ -4,7 +4,7 @@ use oasis7_agent_api::RuntimeBindingV1;
 use oasis7_runtime::World;
 use oasis7_wasm_abi::{CapabilityCatalogSnapshot, CapabilityPresenter, CapabilitySubject};
 
-pub use oasis7_world_projection::owner_budget_quote::{
+pub use oasis7_world_state::owner_budget_quote::{
     BudgetAffordabilityV1, OWNER_BUDGET_QUOTE_SCHEMA_V1, OwnerBudgetQuoteViewV1,
     decode_owner_budget_quote_cbor, decode_owner_budget_quote_json, encode_owner_budget_quote_cbor,
     encode_owner_budget_quote_json,
@@ -207,12 +207,12 @@ mod tests {
     use super::*;
     use oasis7_agent_api::Digest32;
     use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
-    use oasis7_world_projection::owner_budget_quote::{
-        StateOwnerBudgetQuoteRequestV1, project_owner_budget_quote_from_state,
-    };
     use oasis7_world_state::WorldState;
     use oasis7_world_state::agent_cell::AgentCell;
     use oasis7_world_state::agent_state::AgentState;
+    use oasis7_world_state::owner_budget_quote::{
+        StateOwnerBudgetQuoteRequestV1, project_owner_budget_quote_from_state,
+    };
 
     #[test]
     fn world_service_budget_quote_matches_projection_wire_and_flags_binding_drift_unknown() {

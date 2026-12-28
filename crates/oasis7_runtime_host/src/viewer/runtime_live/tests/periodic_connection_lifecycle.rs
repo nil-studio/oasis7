@@ -716,7 +716,7 @@ pub(super) fn verified_service_view(
 
 fn verified_fixture_assertion(
     response: oasis7_client_api::world_service::ReadWorldViewResponse<
-        oasis7_world_projection::WorldServiceProjection,
+        crate::world_service::projection::WorldServiceProjection,
     >,
     request: &oasis7_client_api::world_service::ReadWorldViewRequest,
 ) -> crate::world_service::verified_view::VerifiedWorldView {

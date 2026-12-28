@@ -669,7 +669,7 @@ fn canonical_goal_owner_browser_read_forwards_original_proof_and_isolates_sessio
 
 fn verified_fixture_assertion_with_reader(
     response: oasis7_client_api::world_service::ReadWorldViewResponse<
-        oasis7_world_projection::WorldServiceProjection,
+        crate::world_service::projection::WorldServiceProjection,
     >,
     request: &oasis7_client_api::world_service::ReadWorldViewRequest,
     reader_private: &str,
@@ -939,7 +939,7 @@ fn assert_no_personal_capability(query: Option<&serde_json::Value>) {
 
 fn verified_fixture_assertion_bound(
     response: oasis7_client_api::world_service::ReadWorldViewResponse<
-        oasis7_world_projection::WorldServiceProjection,
+        crate::world_service::projection::WorldServiceProjection,
     >,
     request: &oasis7_client_api::world_service::ReadWorldViewRequest,
     config: &crate::world_service::client::WorldServiceClientConfig,
