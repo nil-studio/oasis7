@@ -152,6 +152,11 @@ impl Session<'_> {
         let s = scopes.iter().find(|s| s.id == id).ok_or(NOT_FOUND)?;
         let l = Labels(zh);
         let mut html = start(zh);
+        let _ = write!(
+            html,
+            r#"<p><a data-lifecycle href="{DETAIL}{id}/lifecycle">{}</a></p>"#,
+            l.t("刷新环境状态", "Refresh environment status")
+        );
         html.push_str("<section><h2>");
         title(&mut html, s);
         let _ = write!(

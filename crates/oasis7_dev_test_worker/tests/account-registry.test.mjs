@@ -1,3 +1,4 @@
+import {gatewayBrowser} from './fixtures/account-browser.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -24,11 +25,6 @@ export class DevTestAccounts extends Base {
 }
 export default {fetch(req,env){
   const url=new URL(req.url);
-  if(url.pathname.startsWith('/forms/')){
-    const ns=env.DEV_TEST_ACCOUNTS;
-    const path=url.pathname.slice('/forms'.length);
-    return ns.get(ns.idFromName('account-gateway-v1')).fetch(url.origin+'/_private/gateway/platform'+path+url.search,req);
-  }
   if(url.pathname!=='/test')return gateway.fetch(req,env);
   const ns=env.DEV_TEST_ACCOUNTS;
   return ns.get(ns.idFromName('account-gateway-v1')).fetch(url.origin+'/_private/gateway/registry',req);
@@ -53,7 +49,8 @@ export class AccountControl extends WorkerEntrypoint {
     const result=await TARGET.control(wire);
     if(!result||MODE==='lookup-only')return result;
     if(MODE==='timeout')await new Promise(resolve=>setTimeout(resolve,5500));
-    if(MODE==='lost')return null;
+    if(MODE==='lost' || (MODE==='browser' && request.kind==='apply' &&
+        request.record.intent.command.action.kind==='stop'))return null;
     const domain='oasis7.accounts.control.result.v1';
     const reply=JSON.parse(await openDirectory(KEY,domain,result));
     if(MODE==='nonce')reply.message.nonce='91'.repeat(32);
@@ -151,7 +148,7 @@ async function setup(t){
         ACCOUNT_REGISTRY_DIRECTORIES:JSON.stringify(directories),
         ACCOUNT_REGISTRY_BOOTSTRAP:JSON.stringify(proof),
       }),...extra,
-    },[{...moduleFile('harness.mjs'),contents:harness},moduleFile('account_gateway.mjs')],routes);
+    },[...(mode==='browser'?[]:[{...moduleFile('harness.mjs'),contents:harness}]),moduleFile('account_gateway.mjs')],routes);
     const proxy={name:'relay',modulesRoot:root,compatibilityDate:'2026-10-25',
       modules:[{...moduleFile('relay.mjs'),contents:relay},
         {type:'ESModule',path:resolve(root,'platform','environment_rpc.mjs')}],
@@ -186,15 +183,17 @@ async function setup(t){
   async function platform(path,status=200,body,who='operator',extra={}){
     const headers={'Cf-Access-Jwt-Assertion':tokens[who],Origin:gateway,'Sec-Fetch-Site':'same-origin',
       'Content-Type':'application/x-www-form-urlencoded','Accept-Language':'zh-CN',...extra};
-    const res=await mf.dispatchFetch(gateway+'/forms'+path,{headers,...(body?{method:'POST',
+    const res=await mf.dispatchFetch(gateway+path,{headers,...(body?{method:'POST',
       body:typeof body==='string'?body:new URLSearchParams(body).toString()}:{})});
     const text=await res.text();
     assert.equal(res.status,status,text.slice(0,110));
     assert.equal(res.headers.get('Cache-Control'),'no-store');
-    assert.doesNotMatch(text,/ACCOUNT_ENV_|ns-1|slot1|slot2|actor_id|service_key|control_key|<script|eyJhbGci/i);
+    assert.doesNotMatch(text,/ACCOUNT_ENV_|ns-1|slot1|slot2|actor_id|service_key|control_key|<script(?! nonce=)|eyJhbGci/i);
     return text;
   }
-  return {deploy,request,action,page,proof,source,sources,directories,ready,release,platform};
+  return {deploy,request,action,page,proof,source,sources,directories,ready,release,platform,
+    browser:run=>gatewayBrowser(mf,tokens.operator,dir,(context,login,posts)=>
+      run(context,subject=>login(tokens[subject]),posts))};
 }
 
 test('only authorized private reservations create sites, with independent live directory grants',async t=>{
@@ -338,10 +337,17 @@ function createFields(html){
   return {...fields(html,collection,'create'),name:'Sky <lab> & sea',max_calls:21,expires_at_unix:now()+300};
 }
 
-test('private platform forms complete the bilingual lifecycle and show only environment audit data',async t=>{
+test('public gateway platform forms complete the bilingual lifecycle and show only environment audit data',async t=>{
   const {deploy,platform,page,request}=await setup(t);
   await deploy();
-  assert.equal((await request(null,'operator',collection)).status,404);
+  assert.match(await page('operator'),/Manage environments/);
+  assert.doesNotMatch(await page('writer'),/Manage environments/);
+  for(const path of [lab+'/stop',lab+'/reconcile',lab+'/restore',collection+'/',detail+'/',collection+'/lab%2Flifecycle']){
+    assert.equal((await request(null,'operator',path)).status,404);
+  }
+  for(const path of [detail,lab+'/export',privatePath,collection+'/lab/apply']){
+    assert.equal((await request({},'operator',path)).status,404);
+  }
   assert.equal((await request(null,'operator','/_private/gateway/platform'+detail)).status,404);
   assert.match(await platform(collection),/选择环境/);
   const initial=await platform(detail);
@@ -386,9 +392,9 @@ test('private platform forms complete the bilingual lifecycle and show only envi
 test('forms reject foreign identity, version, origin, selectors, self-grants and budget expansion',async t=>{
   const {deploy,platform,source,sources}=await setup(t);
   source.operators.push('other');
-  sources.push({...source,id:'hidden',service_id:'hidden-service',operators:['reader'],environments:['secret-lab']});
+  sources.push({...source,id:'restricted-pool',service_id:'restricted-service',operators:['reader'],environments:['secret-lab']});
   await deploy();
-  assert.doesNotMatch(await platform(collection),/secret-lab|hidden/);
+  assert.doesNotMatch(await platform(collection),/secret-lab|restricted-pool|restricted-service/);
   assert.doesNotMatch(await platform(collection,200,null,'reader'),/\/lab\/lifecycle/);
   const unknown=await platform(collection+'/absent/lifecycle',404);
   assert.equal(await platform(collection+'/secret-lab/lifecycle',404),unknown);
@@ -409,7 +415,7 @@ test('forms reject foreign identity, version, origin, selectors, self-grants and
   await platform(collection,403,{...create,environment:'lab2'});
   await platform(collection,403,{...create,operation_id:'gw-'+'3'.repeat(32)});
   await platform(collection,403,{...create,csrf_token:'0'.repeat(64)});
-  for(const change of [{role:'admin'},{members:'operator'},{source:'hidden'},{binding:'CUSTOM'},
+  for(const change of [{role:'admin'},{members:'operator'},{source:'restricted-pool'},{binding:'CUSTOM'},
       {max_calls:65},{max_calls:'02'},{expires_at_unix:source.expires_at_unix+1},
       {expires_at_unix:now()},{name:'   '},{action:'restore'}]){
     await platform(collection,400,{...create,...change});
@@ -454,3 +460,78 @@ test('capacity and expired sources suppress creation and shared control keys sup
   await deploy('',1,{ACCOUNT_GATEWAY_CSRF_KEY:'21'.repeat(32)});
   await platform(detail,503);
 });
+
+if(process.env.OASIS7_ACCOUNT_BROWSER_TEST==='1'){
+  test('Chrome exercises the deployed gateway module across two isolated sites',{timeout:75000},async t=>{
+    const {deploy,browser}=await setup(t);
+    await deploy('browser');
+    await browser(async(context,login,posts)=>{
+      const tab=await context.newPage();
+      const visit=async(path,status=200)=>{
+        const res=await tab.goto(gateway+path);
+        assert.equal(res.status(),status,path);
+      };
+      const text=async()=>tab.locator('body').innerText();
+      const submitForm=async(form,values,id,status=200)=>{
+        for(const [name,value] of Object.entries(values))await form.locator('[name="'+name+'"]').fill(String(value));
+        const before=posts();
+        let dialog='';
+        tab.once('dialog',async d=>{dialog=d.message();await d.accept();});
+        const [res]=await Promise.all([
+          tab.waitForResponse(r=>r.request().method()==='POST'),form.locator('button').click(),
+        ]);
+        await tab.waitForLoadState();
+        assert.equal(res.status(),status,await text());
+        assert.ok(dialog.includes(id) && !dialog.includes('chrome-test-material'));
+        assert.equal(posts(),before+1);
+        assert.ok(!(await tab.content()).includes('chrome-test-material'));
+      };
+      for(const id of ['lab','lab2']){
+        await visit(index);
+        await tab.getByRole('link',{name:'环境管理'}).click();
+        await tab.locator('a[href="'+collection+'/'+id+'/lifecycle"]').click();
+        await submitForm(tab.locator('form'),{name:'Browser '+id,max_calls:12,expires_at_unix:now()+220},id);
+        assert.match(await text(),/操作已确认/);
+        assert.match(await text(),/0 → 1/);
+      }
+      await visit(lab,404);
+      login('writer');
+      await visit(index);
+      assert.doesNotMatch(await text(),/环境管理|Browser lab2/);
+      await tab.locator('a[href="'+lab+'"]').click();
+      const card=tab.locator('details').filter({has:tab.locator('input[value="create_account"]')});
+      await card.locator('summary').click();
+      await submitForm(card,{account_ref:'browser-a',account_id:'id-a',alias:'登记甲',provider:'generic',
+        sealed_material:'chrome-test-material'},'lab');
+      await visit(lab);
+      assert.match(await text(),/登记甲/);
+      login('operator');
+      await visit(detail);
+      await submitForm(tab.locator('form'),{confirm_environment:'lab'},'lab',202);
+      assert.match(await text(),/直连消费可能仍然可用/);
+      const before=posts();
+      await tab.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+      await tab.waitForURL(gateway+detail);
+      assert.equal(posts(),before);
+      await submitForm(tab.locator('form'),{},'lab');
+      assert.match(await text(),/1 → 2/);
+      login('writer');
+      await visit(lab,503);
+      login('reader');
+      await visit(lab+'2');
+      assert.match(await text(),/Browser lab2/);
+      assert.doesNotMatch(await text(),/登记甲|browser-a/);
+      login('operator');
+      await visit(detail);
+      await submitForm(tab.locator('form'),{confirm_environment:'lab'},'lab');
+      assert.match(await text(),/2 → 3/);
+      assert.equal(await tab.locator('tbody tr').count(),3);
+      login('writer');
+      await visit(lab);
+      assert.match(await text(),/登记甲/);
+      await visit(detail,404);
+      assert.equal(posts(),6);
+      console.log('Chrome lifecycle, registration, receipt recovery, isolation and directory preservation passed');
+    });
+  });
+}

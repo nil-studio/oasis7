@@ -214,6 +214,12 @@ impl Catalog {
         if path_and_query == INDEX {
             return Ok(Page::Index(Index {
                 entries: visible.collect(),
+                actor: lifecycle::Principal {
+                    issuer: self.0.issuer.clone(),
+                    subject,
+                    revision: self.0.revision,
+                    expires_at_unix: access_expires,
+                },
                 now,
             }));
         }
@@ -242,6 +248,7 @@ pub(in crate::account_service) enum Page<'a> {
 }
 
 pub(in crate::account_service) struct Index<'a> {
+    actor: lifecycle::Principal,
     entries: Vec<(&'a Environment, Role)>,
     now: u64,
 }

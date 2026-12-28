@@ -88,7 +88,10 @@ pub(super) async fn dispatch(
                 .get(&gateway.trust, post.context, path, now(), verify)?
             {
                 Page::Index(index) if matches!(op, Operation::Inspect { .. }) => {
-                    return Ok(Output::html(index.render(locale)));
+                    return Ok(Output::html(index.render_gateway(
+                        locale,
+                        gateway.registry.as_ref().map(|s| &s.state),
+                    )));
                 }
                 Page::Index(_) => return Err(NOT_FOUND),
                 Page::Detail(selection) => selection,
