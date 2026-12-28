@@ -60,7 +60,7 @@ pub(super) mod collect_data_command;
 mod core_policy_root;
 mod main_token;
 pub(crate) use main_token::evaluate_monetary;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 pub(crate) use main_token::main_token_endogenous::evaluate_endogenous_fee_settlement;
 pub(super) mod prepared_governance_events;
 pub(crate) mod publication;

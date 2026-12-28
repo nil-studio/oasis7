@@ -298,17 +298,23 @@ fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry(
     world.state.main_token_supply.circulating_supply = 5_000_000_000;
     world.state.main_token_supply.total_supply += 5_000_000_000;
 
-    let make_read = |world: &World, committed_ms: Option<i64>| MonetaryRead {
-        base: &world.state,
-        now: world.state.time,
-        edits: &MonetaryEdits::default(),
-        supply: &world.state.main_token_supply,
-        account: &|key| world.state.main_token_balances.get(key),
-        treasury: &|key| world.state.main_token_treasury_balances.get(key).copied(),
-        pending_ledger: false,
-        expected_chain_id: world.bound_main_token_chain_id(),
-        committed_at_unix_ms: committed_ms,
-        enforce_public_chain_guards: true,
+    let eval_guarded = |world: &World, committed_ms: Option<i64>, id: u64, action: &Action| {
+        let edits = MonetaryEdits::default();
+        let account = |key: &str| world.state.main_token_balances.get(key);
+        let treasury = |key: &str| world.state.main_token_treasury_balances.get(key).copied();
+        let read = MonetaryRead {
+            base: &world.state,
+            now: world.state.time,
+            edits: &edits,
+            supply: &world.state.main_token_supply,
+            account: &account,
+            treasury: &treasury,
+            pending_ledger: false,
+            expected_chain_id: world.bound_main_token_chain_id(),
+            committed_at_unix_ms: committed_ms,
+            enforce_public_chain_guards: true,
+        };
+        evaluate_monetary(read, id, action, None)
     };
     let make_transfer = |chain_id: Option<&str>, valid_until_unix_ms: Option<i64>, to: &str| {
         Action::TransferMainToken {
@@ -331,59 +337,59 @@ fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry(
     };
 
     // 1) Missing chain_id is rejected
-    let (missing_chain_ev, missing_delta) = evaluate_monetary(
-        make_read(&world, Some(1_700_000_000_000)),
+    let (missing_chain_ev, missing_delta) = eval_guarded(
+        &world,
+        Some(1_700_000_000_000),
         1,
         &make_transfer(None, Some(1_700_000_005_000), recipient),
-        None,
     )
     .unwrap();
     assert!(missing_delta.is_none());
     assert!(format!("{missing_chain_ev:?}").contains("chain_id is required"));
 
     // 2) Cross-chain mismatch is rejected
-    let (wrong_chain_ev, wrong_delta) = evaluate_monetary(
-        make_read(&world, Some(1_700_000_000_000)),
+    let (wrong_chain_ev, wrong_delta) = eval_guarded(
+        &world,
+        Some(1_700_000_000_000),
         2,
         &make_transfer(Some("oasis7-testnet-1"), Some(1_700_000_005_000), recipient),
-        None,
     )
     .unwrap();
     assert!(wrong_delta.is_none());
     assert!(format!("{wrong_chain_ev:?}").contains("chain_id mismatch"));
 
     // 3) Expired against deterministic committed block timestamp is rejected
-    let (expired_ev, expired_delta) = evaluate_monetary(
-        make_read(&world, Some(1_700_000_005_001)),
+    let (expired_ev, expired_delta) = eval_guarded(
+        &world,
+        Some(1_700_000_005_001),
         3,
         &make_transfer(Some("oasis7-mainnet-1"), Some(1_700_000_005_000), recipient),
-        None,
     )
     .unwrap();
     assert!(expired_delta.is_none());
     assert!(format!("{expired_ev:?}").contains("expired at deterministic block time"));
 
     // 4) Reserved `mtctrl:` controller nonce namespace cannot be targeted by transfer
-    let (reserved_ev, reserved_delta) = evaluate_monetary(
-        make_read(&world, Some(1_700_000_005_000)),
+    let (reserved_ev, reserved_delta) = eval_guarded(
+        &world,
+        Some(1_700_000_005_000),
         4,
         &make_transfer(
             Some("oasis7-mainnet-1"),
             Some(1_700_000_005_000),
             "mtctrl:msig.genesis.v1",
         ),
-        None,
     )
     .unwrap();
     assert!(reserved_delta.is_none());
     assert!(format!("{reserved_ev:?}").contains("reserved controller nonce prefix"));
 
     // 5) Matching chain_id and unexpired deterministic block timestamp succeeds
-    let (ok_ev, ok_delta) = evaluate_monetary(
-        make_read(&world, Some(1_700_000_005_000)),
+    let (ok_ev, ok_delta) = eval_guarded(
+        &world,
+        Some(1_700_000_005_000),
         5,
         &make_transfer(Some("oasis7-mainnet-1"), Some(1_700_000_005_000), recipient),
-        None,
     )
     .unwrap();
     assert!(matches!(ok_ev, DomainEvent::MainTokenTransferred { .. }));
@@ -411,8 +417,22 @@ fn public_chain_transfer_guards_enforce_chain_id_and_deterministic_block_expiry(
         None
     );
 
+    let edits = MonetaryEdits::default();
+    let account = |key: &str| world.state.main_token_balances.get(key);
+    let treasury = |key: &str| world.state.main_token_treasury_balances.get(key).copied();
     let (fee_ev, fee_delta) = evaluate_endogenous_fee_settlement(
-        make_read(&world, Some(1_700_000_005_000)),
+        MonetaryRead {
+            base: &world.state,
+            now: world.state.time,
+            edits: &edits,
+            supply: &world.state.main_token_supply,
+            account: &account,
+            treasury: &treasury,
+            pending_ledger: false,
+            expected_chain_id: world.bound_main_token_chain_id(),
+            committed_at_unix_ms: Some(1_700_000_005_000),
+            enforce_public_chain_guards: true,
+        },
         MainTokenFeeKind::GasBaseFee,
         10_000_000,
     )
