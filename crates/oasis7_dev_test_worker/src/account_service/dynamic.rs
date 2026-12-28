@@ -178,11 +178,14 @@ impl StoredAuditReceipt {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct DynamicDirectory {
     pub platform_generation: u64,
-    pub migration_receipt: StoredAuditReceipt,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub migration_receipt: Option<StoredAuditReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initialization_receipt: Option<super::admin::environments::lifecycle::site::FirstReceipt>,
     pub next_audit_seq: u64,
     pub accounts: BTreeMap<String, DynamicAccount>,
     pub grants: Vec<Grant>,
@@ -211,8 +214,10 @@ impl DynamicDirectory {
     }
 
     pub(super) fn find_receipt(&self, operation_id: &str) -> Option<&StoredAuditReceipt> {
-        if self.migration_receipt.operation_id == operation_id {
-            return Some(&self.migration_receipt);
+        if let Some(first) = &self.migration_receipt
+            && first.operation_id == operation_id
+        {
+            return Some(first);
         }
         self.audit.iter().find(|r| r.operation_id == operation_id)
     }

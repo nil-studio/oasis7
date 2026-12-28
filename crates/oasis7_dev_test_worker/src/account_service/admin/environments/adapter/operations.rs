@@ -172,15 +172,32 @@ async fn apply(site: &Site<'_>, ledger: &mut Ledger, change: Change) -> Outcome<
 
     // The site actor lock excludes concurrent ledger operations. From rechecking
     // the fence and CAS baseline until storage commits, there are no await points.
-    site.recheck(&ledger.baseline)?;
-    let result = prepared.apply(&target, &mut ledger.state, now(), |source, version, _| {
-        credentials.ready(site.env, source, version)
-    });
+    site.recheck(ledger)?;
+    let ready = |source: &crate::account_service::dynamic::CredentialSource,
+                 version: u64,
+                 _: &str| { credentials.ready(site.env, source, version) };
+    let result = if let Some(m) = &mut ledger.managed {
+        let actor = prepared.verify(&target, &ledger.state, now())?;
+        m.book.administer(
+            &m.site,
+            &site.policy,
+            &actor,
+            prepared.request(),
+            now(),
+            ready,
+        )
+    } else {
+        prepared.apply(&target, &mut ledger.state, now(), ready)
+    };
     match result {
         Ok(AdminMutationOutcome::AlreadyCommitted(receipt)) => {
             Ok(ResultBody::AlreadyCommitted { receipt })
         }
         Ok(AdminMutationOutcome::Committed(receipt)) => {
+            if let Some(m) = &mut ledger.managed {
+                m.commit(site.raw, site.env, credentials.into_record())?;
+                return Ok(ResultBody::Committed { receipt });
+            }
             let next = ledger.state.encode()?;
             credentials
                 .commit(site.raw, &ledger.baseline, &next)

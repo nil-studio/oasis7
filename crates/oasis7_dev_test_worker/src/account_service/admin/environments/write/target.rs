@@ -156,15 +156,12 @@ impl Prepared {
         self.seal.take()
     }
 
-    /// Repeat the ceiling and version checks after any asynchronous work. This only
-    /// stages the actual authority transition. The adapter persists by atomic CAS.
-    pub(in crate::account_service) fn apply(
-        self,
+    pub(in crate::account_service) fn verify(
+        &self,
         target: &Target<'_>,
-        state: &mut State,
+        state: &State,
         now: u64,
-        credential_ready: impl Fn(&CredentialSource, u64, &str) -> bool,
-    ) -> Result<AdminMutationOutcome> {
+    ) -> Result<String> {
         target.check(state, &self.scope, now)?;
         // An overlapping request may have committed while this one was sealing.
         // Let apply_admin verify the exact command digest and return its receipt.
@@ -178,10 +175,23 @@ impl Prepared {
                 return Err("credential_unavailable");
             }
         }
+        principal(&self.scope)
+    }
+
+    /// Repeat the ceiling and version checks after any asynchronous work. This only
+    /// stages the actual authority transition. The adapter persists by atomic CAS.
+    pub(in crate::account_service) fn apply(
+        self,
+        target: &Target<'_>,
+        state: &mut State,
+        now: u64,
+        credential_ready: impl Fn(&CredentialSource, u64, &str) -> bool,
+    ) -> Result<AdminMutationOutcome> {
+        let actor = self.verify(target, state, now)?;
         state.apply_admin(
             target.config,
             Some(target.environment),
-            &principal(&self.scope)?,
+            &actor,
             &self.request,
             now,
             credential_ready,

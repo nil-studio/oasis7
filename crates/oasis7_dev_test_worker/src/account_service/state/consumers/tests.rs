@@ -29,31 +29,9 @@ fn bind() -> Proposal {
         .unwrap()
 }
 
-// Exercise the existing dynamic ledger independently of the pending v3
-// first-receipt storage codec. Only tests use a migrated empty v2 fixture.
 fn empty() -> (Site, Book) {
-    let raw = policy().to_string();
-    let config = Config::parse(&raw).unwrap();
     let p = bind();
-    let mut state = State::default();
-    state
-        .reconcile(&config, blake3::hash(raw.as_bytes()).to_hex().as_str())
-        .unwrap();
-    state
-        .apply_admin(
-            &config,
-            Some("lab"),
-            "sub:operator",
-            &AdminMutationRequest {
-                operation_id: "test-migrate".into(),
-                expected_generation: 1,
-                command: AdminCommand::Migrate,
-            },
-            101,
-            |_, _, _| true,
-        )
-        .unwrap();
-    let book = Book::initialize(&p, state).unwrap();
+    let book = Book::initialize(&p, &policy().to_string()).unwrap();
     (p.next, book)
 }
 
@@ -232,7 +210,10 @@ fn recovery_needs_both_fresh_bearer_and_explicit_new_grant() {
     let before = b.state.usage.clone();
     let old = Keys::new(1);
     assert_eq!(old.call(&s, &mut b, 1, list(), 122), Err(DENIED));
-    assert!(admin(&s, &mut b, grant("caller", "new-a"), 123).is_err());
+    assert_eq!(
+        admin(&s, &mut b, grant("caller", "new-a"), 123).err(),
+        Some("grant_unavailable")
+    );
     let keys = Keys::new(2);
     let mut b = keys.issue(&s, &b, 124).unwrap();
     assert_eq!(keys.call(&s, &mut b, 2, list(), 125), Err(DENIED));
@@ -494,7 +475,7 @@ fn effect_must_match_the_exact_prior_lifecycle() {
     p.effect = Effect::RetireConsumers;
     p.baseline = None;
     assert!(b.transition(&s, &p).is_err());
-    assert!(Book::initialize(&bind(), b.state.clone()).is_err());
+    assert!(Book::initialize(&bind(), &b.state.encode().unwrap()).is_err());
     let (s2, b2) = advance(&s, &b);
     let (s3, b3) = advance(&s2, &b2);
     let mut later = transition(&s3, &local(), &pending(3), 131);
@@ -578,4 +559,38 @@ fn no_snapshot_without_the_last_stop_or_with_unknown_metering_identity() {
     b.state.usage.insert(key.clone(), 1);
     b.state.initialized.insert(key);
     assert!(b.snapshot(&s).is_err());
+}
+
+#[test]
+fn checkpointing_checks_first_receipt_and_audit_continuity_without_a_supplied_head() {
+    let (s, b) = running();
+    let mut changed = b.clone();
+    changed
+        .state
+        .dynamic
+        .as_mut()
+        .unwrap()
+        .initialization_receipt
+        .as_mut()
+        .unwrap()
+        .record
+        .intent
+        .subject = "other".into();
+    assert!(changed.snapshot(&s).is_err());
+    let mut changed = b.clone();
+    changed
+        .state
+        .dynamic
+        .as_mut()
+        .unwrap()
+        .initialization_receipt = None;
+    assert!(changed.snapshot(&s).is_err());
+    let mut changed = b.clone();
+    let dir = changed.state.dynamic.as_mut().unwrap();
+    dir.audit.clear();
+    dir.next_audit_seq = 2;
+    assert!(changed.snapshot(&s).is_err());
+    let mut changed = b;
+    changed.state.generation += 1;
+    assert!(changed.snapshot(&s).is_err());
 }

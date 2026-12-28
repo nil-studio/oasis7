@@ -7,6 +7,7 @@ mod config;
 mod dynamic;
 #[cfg(test)]
 mod dynamic_tests;
+mod managed;
 mod metadata;
 pub(crate) mod platform;
 mod state;

@@ -19,6 +19,8 @@ pub(in crate::account_service) mod tests;
 
 /// Trusted, current local ceiling. The caller supplies this independently of
 /// the request, after checking the deployment revision fence and service pin.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(in crate::account_service) struct Authority {
     pub slot: Slot,
     pub service_id: String,
@@ -50,7 +52,8 @@ pub(in crate::account_service) struct Fresh<'a> {
     pub previous_checkpoint: Option<&'a Checkpoint>,
 }
 
-#[derive(Serialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub(in crate::account_service) struct FirstReceipt {
     pub seq: u64,
     pub record: Record,
@@ -345,6 +348,10 @@ impl Site {
             return Err(Error::History);
         }
         Ok(site)
+    }
+
+    pub(in crate::account_service) fn first(&self) -> &Record {
+        &self.0.first
     }
 
     pub(in crate::account_service) fn latest(&self) -> &Record {
