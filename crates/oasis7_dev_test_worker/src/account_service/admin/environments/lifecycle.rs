@@ -244,6 +244,7 @@ impl Registry {
         let mut names = current.policy.reserved_names.clone();
         let mut last = BTreeMap::new();
         let mut revision = 0;
+        let mut key_owners = BTreeMap::new();
         for record in journal.entries {
             let intent = &record.intent;
             let c = &intent.command;
@@ -260,12 +261,20 @@ impl Registry {
                 || intent.accepted_at == 0
                 || intent.accepted_at > now
                 || intent.slot.source.as_ref() != Some(&c.source)
-                || !current.policy.slots().any(|s| s == &intent.slot)
+                || (intent.revision == current.policy.revision
+                    && !source.operators.contains(&intent.subject))
+                || key_owners
+                    .insert(
+                        intent.slot.service_key_sha256.clone(),
+                        intent.slot.binding.clone(),
+                    )
+                    .is_some_and(|binding| binding != intent.slot.binding)
             {
                 return Err(Error::History);
             }
+            current.policy.current_slot(&intent.slot, intent.revision)?;
             revision = intent.revision;
-            let expires = match &c.action {
+            let (calls, expires) = match &c.action {
                 Action::Create {
                     name,
                     max_calls,
@@ -281,26 +290,37 @@ impl Registry {
                     {
                         return Err(Error::History);
                     }
-                    *expires_at_unix
+                    (*max_calls, *expires_at_unix)
                 }
                 _ => {
-                    let &(index, expires) = last.get(&c.environment).ok_or(Error::History)?;
+                    let &(index, calls, expires) =
+                        last.get(&c.environment).ok_or(Error::History)?;
                     let prev: &Record = &current.journal.entries[index];
-                    if prev.intent.slot != intent.slot
+                    if prev.intent.slot.binding != intent.slot.binding
+                        || (prev.intent.revision == intent.revision
+                            && prev.intent.slot != intent.slot)
                         || !Self::follows(prev, c, intent.accepted_at)
                         || (matches!(c.action, Action::Restore {}) && intent.accepted_at >= expires)
                     {
                         return Err(Error::History);
                     }
-                    expires
+                    (calls, expires)
                 }
             };
+            // A reduced ceiling must not invalidate an older, once-authorized
+            // receipt, or stop an administrator from shutting that site down.
+            if intent.revision == current.policy.revision
+                && !matches!(c.action, Action::Stop {})
+                && (calls > source.max_calls || expires > source.expires_at_unix)
+            {
+                return Err(Error::History);
+            }
             record
                 .check_outcome(now, expires)
                 .map_err(|_| Error::History)?;
             last.insert(
                 c.environment.clone(),
-                (current.journal.entries.len(), expires),
+                (current.journal.entries.len(), calls, expires),
             );
             current.journal.entries.push(record);
         }
@@ -435,7 +455,8 @@ impl Registry {
                 if !Self::follows(prev, &command, now) {
                     return Err(Error::Version);
                 }
-                &prev.intent.slot
+                self.policy
+                    .current_slot(&prev.intent.slot, prev.intent.revision)?
             }
         };
         if !matches!(command.action, Action::Stop {}) {

@@ -500,3 +500,72 @@ fn an_oversized_origin_cannot_exhaust_the_persisted_image() {
     doc["slots"][1]["origin"] = json!(format!("https://{}example.test", "a.".repeat(2200)));
     assert_eq!(policy(&doc).err(), Some(Error::Configuration));
 }
+
+#[test]
+fn current_revision_must_prove_actor_and_lease_even_with_matching_checkpoint() {
+    let mut r = registry();
+    commit(&mut r, create(1, "east", "Lab"));
+    let bytes = r.snapshot().unwrap().0;
+    for (path, value) in [
+        ("/subject", json!("directory-only")),
+        ("/command/action/max_calls", json!(65)),
+        ("/command/action/expires_at_unix", json!(801)),
+        ("/slot/service_key_sha256", json!("dd".repeat(32))),
+    ] {
+        let mut corrupt: Value = serde_json::from_slice(&bytes).unwrap();
+        *corrupt["entries"][0]["intent"].pointer_mut(path).unwrap() = value;
+        let image = serde_json::to_vec(&corrupt).unwrap();
+        let head = Checkpoint(*blake3::hash(&image).as_bytes());
+        assert_eq!(
+            Registry::load(policy(&inventory()).unwrap(), &image, &head, 101).err(),
+            Some(Error::History),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn rotation_pins_new_operations_and_preserves_original_receipts() {
+    let mut r = registry();
+    let original = commit(&mut r, create(1, "east", "Lab"));
+    commit(&mut r, create(2, "west", "Other"));
+    let mut doc = inventory();
+    let next = "dd".repeat(32);
+    doc["slots"][1]["service_key_sha256"] = json!(next);
+    assert_eq!(reload(&r, &doc).err(), Some(Error::History));
+    doc["revision"] = json!(2);
+    let mut r = reload(&r, &doc).unwrap();
+    let operator = Principal {
+        revision: 2,
+        ..admin()
+    };
+    for (op, id) in [(3, "east"), (4, "west")] {
+        let Submission::Reserved(record) = r
+            .submit(&operator, cmd(op, id, 1, Action::Stop {}), 100)
+            .unwrap()
+        else {
+            panic!("expected new operation")
+        };
+        let intent = record.intent.clone();
+        assert_eq!(
+            intent.slot.service_key_sha256,
+            if id == "east" {
+                next.clone()
+            } else {
+                "cc".repeat(32)
+            }
+        );
+        r.reconcile(&operator, confirmed(&intent), 101).unwrap();
+    }
+    let r = reload(&r, &doc).unwrap();
+    assert!(
+        r.lookup(&operator, "east", &original.command.operation_id, 102)
+            .unwrap()
+            .intent
+            == original
+    );
+    assert_eq!(r.phase(&operator, "west", 102), Ok(Phase::Disabled));
+    doc["revision"] = json!(3);
+    doc["slots"][2]["service_key_sha256"] = json!("bb".repeat(32));
+    assert_eq!(reload(&r, &doc).err(), Some(Error::History));
+}

@@ -12,7 +12,7 @@ pub(super) struct Source {
     pub id: String,
     pub service_id: String,
     pub environments: Vec<String>,
-    operators: Vec<String>,
+    pub(super) operators: Vec<String>,
     pub max_calls: u64,
     pub expires_at_unix: u64,
 }
@@ -143,6 +143,29 @@ impl Policy {
             return Err(Error::Denied);
         }
         Ok(source)
+    }
+
+    // Slot identity is permanent. A later deployment may rotate the key
+    // for this same resource, never transfer that identity to another site.
+    pub(super) fn current_slot(&self, original: &Slot, revision: u64) -> Result<&Slot> {
+        let current = self
+            .slots()
+            .find(|slot| slot.binding == original.binding)
+            .ok_or(Error::History)?;
+        if original.namespace != current.namespace
+            || original.worker != current.worker
+            || original.origin != current.origin
+            || original.source != current.source
+            || !key(&original.service_key_sha256)
+            || (revision == self.revision
+                && current.service_key_sha256 != original.service_key_sha256)
+            || self.inventory.slots.iter().any(|s| {
+                s.binding != original.binding && s.service_key_sha256 == original.service_key_sha256
+            })
+        {
+            return Err(Error::History);
+        }
+        Ok(current)
     }
 
     pub(super) fn slots(&self) -> impl Iterator<Item = &Slot> {
