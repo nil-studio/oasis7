@@ -2,10 +2,22 @@ use std::convert::Infallible;
 use crate::{Action, ActionId, DomainEvent, RejectReason, World, WorldEventBody};
 pub(crate) use oasis7_runtime_paged_domain_steps::domains::institutions::gameplay_alliance_admission::*;
 
+impl World {
+    pub(crate) fn is_sc32_alliance_form_frozen(&self) -> bool {
+        self.sc32_pilot_activation().is_some_and(|active| {
+            active.pilot_kind == oasis7_world_state::Sc32PilotKindV1::Alliance
+        })
+    }
+}
+
 struct Hot<'a>(&'a World);
 
 impl<'a> Read<'a> for Hot<'a> {
     type Error = Infallible;
+
+    fn sc32_new_form_frozen(&self) -> bool {
+        self.0.is_sc32_alliance_form_frozen()
+    }
 
     fn work(&mut self, _: u64, _: u64) -> Result<(), Infallible> {
         Ok(())

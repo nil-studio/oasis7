@@ -51,6 +51,7 @@ impl AllianceActionRejection<'_> {
 }
 
 struct Paid<'a, 'loan, 'ctx, C> {
+    sc32_new_form_frozen: bool,
     actors: &'a AgentRows<'a>,
     alliances: &'a AllianceRows<'a>,
     settled: &'a super::gameplay_war_publication::WarRows,
@@ -61,6 +62,10 @@ struct Paid<'a, 'loan, 'ctx, C> {
 
 impl<'a, C: FnMut() -> bool> Read<'a> for Paid<'a, '_, '_, C> {
     type Error = PagedActionError;
+
+    fn sc32_new_form_frozen(&self) -> bool {
+        self.sc32_new_form_frozen
+    }
 
     fn work(&mut self, visits: u64, bytes: u64) -> Result<()> {
         Ok(self.ctx.charge_work(visits, bytes)?)
@@ -99,6 +104,7 @@ where
             match evaluate(
                 &request,
                 &mut Paid {
+                    sc32_new_form_frozen: self.base.is_sc32_alliance_form_frozen(),
                     actors: &self.agents,
                     alliances: &self.alliances,
                     state: &self.base.state,
@@ -633,3 +639,7 @@ mod tests {
 
 #[path = "paged_tick_alliance_membership.rs"]
 mod membership;
+
+#[cfg(test)]
+#[path = "paged_tick_alliance_cutover_tests.rs"]
+mod sc32_alliance_cutover_tests;

@@ -260,6 +260,7 @@ where
                 )?));
             }
             let mut read = Paid {
+                sc32_new_form_frozen: self.base.is_sc32_alliance_form_frozen(),
                 actors: &self.agents,
                 alliances: &self.alliances,
                 state: &self.base.state,
