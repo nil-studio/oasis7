@@ -149,8 +149,9 @@ describe("viewer zh primary path badge, machine chip, and jargon cleanup (#11342
           buildViewerEntryUrls={() => ({ softwareSafeUrl: "/viewer.html?locale=zh" })}
         />
       ));
-      expect(entryZh.container.textContent).toContain("当前语言：简体中文");
-      expect(entryZh.container.textContent).not.toContain("locale=");
+      const entryBadge = entryZh.container.querySelector(".badge");
+      expect(entryBadge?.textContent).toBe("当前语言：简体中文");
+      expect(entryBadge?.textContent).not.toContain("locale=");
       entryZh.unmount();
 
       const heroZh = render(() => (
