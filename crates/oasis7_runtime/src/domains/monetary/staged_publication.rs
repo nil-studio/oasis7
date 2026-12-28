@@ -198,12 +198,19 @@ impl SynchronousEventTransition for StagedMonetaryPublication<'_> {
                     PreparedMainTokenMonetaryEvent::prepare(s, e, t)?,
                 ),
             ),
-            Self::MainTokenGovernanceMonetary(e) => (
-                WorldEventBody::Domain((*e).clone()),
-                PreparedPublicationStateDelta::main_token_governance_monetary(
-                    PreparedMainTokenGovernanceMonetaryEvent::prepare(s, e, t)?,
-                ),
-            ),
+            Self::MainTokenGovernanceMonetary(e) => {
+                let now = if matches!(e, DomainEvent::MainTokenPolicyUpdateScheduled { .. }) {
+                    world.current_governance_epoch()
+                } else {
+                    t
+                };
+                (
+                    WorldEventBody::Domain((*e).clone()),
+                    PreparedPublicationStateDelta::main_token_governance_monetary(
+                        PreparedMainTokenGovernanceMonetaryEvent::prepare(s, e, now)?,
+                    ),
+                )
+            }
             Self::MainTokenRestrictedClaim(e) => (
                 WorldEventBody::Domain((*e).clone()),
                 PreparedPublicationStateDelta::main_token_restricted_claim(

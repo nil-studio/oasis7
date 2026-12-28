@@ -177,9 +177,14 @@ pub(super) fn hot_monetary(world: &World, id: ActionId, action: &Action) -> Doma
         }
         _ => None,
     };
+    let now = if matches!(action, Action::UpdateMainTokenPolicy { .. }) {
+        world.current_governance_epoch()
+    } else {
+        state.time
+    };
     let read = MonetaryRead {
         base: state,
-        now: state.time,
+        now,
         edits: &MonetaryEdits::default(),
         supply: &state.main_token_supply,
         account: &|key| state.main_token_balances.get(key),
@@ -187,8 +192,7 @@ pub(super) fn hot_monetary(world: &World, id: ActionId, action: &Action) -> Doma
         pending_ledger: false,
         expected_chain_id: world.bound_main_token_chain_id(),
         committed_at_unix_ms: world.committed_tick_unix_ms(),
-        // dark: #11198 — flipped on in PR 3/4 once wire envelopes and callers mandate chain_id.
-        enforce_public_chain_guards: false,
+        enforce_public_chain_guards: true,
     };
     evaluate_monetary(read, id, action, proposal)
         .expect("monetary action")
@@ -683,90 +687,18 @@ impl MonetaryEvaluator<'_> {
     fn evaluate_apply_main_token_epoch_issuance_action(
         &mut self,
         action_id: ActionId,
-        epoch_index: u64,
-        actual_stake_ratio_bps: u32,
+        _epoch_index: u64,
+        _actual_stake_ratio_bps: u32,
     ) -> DomainEvent {
-        if !self.read.has_genesis() {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["main token genesis is not initialized".to_string()],
-                },
-            };
+        DomainEvent::ActionRejected {
+            action_id,
+            reason: RejectReason::RuleDenied {
+                notes: vec![
+                    "protocol-internal monetary action is sealed from external submission: ApplyMainTokenEpochIssuance"
+                        .to_string(),
+                ],
+            },
         }
-        if self.read.issued(epoch_index) {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "main token epoch issuance already exists: epoch={epoch_index}"
-                    )],
-                },
-            };
-        }
-
-        let effective_config = self.resolve_main_token_effective_config_for_epoch(epoch_index);
-        let inflation_rate_bps = match self
-            .resolve_main_token_effective_rate_bps(effective_config, actual_stake_ratio_bps)
-        {
-            Ok(value) => value,
-            Err(reason) => {
-                return DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!("apply epoch issuance rejected: {reason}")],
-                    },
-                };
-            }
-        };
-        let issued_amount = match self
-            .resolve_main_token_epoch_issued_amount(effective_config, inflation_rate_bps)
-        {
-            Ok(value) => value,
-            Err(reason) => {
-                return DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!("apply epoch issuance rejected: {reason}")],
-                    },
-                };
-            }
-        };
-        let (
-            staking_reward_amount,
-            node_service_reward_amount,
-            ecosystem_pool_amount,
-            security_reserve_amount,
-        ) = match self.resolve_main_token_epoch_split_amounts(effective_config, issued_amount) {
-            Ok(values) => values,
-            Err(reason) => {
-                return DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!("apply epoch issuance rejected: {reason}")],
-                    },
-                };
-            }
-        };
-
-        let event = DomainEvent::MainTokenEpochIssued {
-            epoch_index,
-            inflation_rate_bps,
-            issued_amount,
-            staking_reward_amount,
-            node_service_reward_amount,
-            ecosystem_pool_amount,
-            security_reserve_amount,
-        };
-        if let Err(err) = self.validate(&event) {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!("apply epoch issuance rejected: {err:?}")],
-                },
-            };
-        }
-        event
     }
 
     fn resolve_main_token_fee_burn_bps(
@@ -785,58 +717,18 @@ impl MonetaryEvaluator<'_> {
     fn evaluate_settle_main_token_fee_action(
         &mut self,
         action_id: ActionId,
-        fee_kind: MainTokenFeeKind,
-        amount: u128,
+        _fee_kind: MainTokenFeeKind,
+        _amount: u128,
     ) -> DomainEvent {
-        if !self.read.has_genesis() {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["main token genesis is not initialized".to_string()],
-                },
-            };
+        DomainEvent::ActionRejected {
+            action_id,
+            reason: RejectReason::RuleDenied {
+                notes: vec![
+                    "protocol-internal monetary action is sealed from external submission: SettleMainTokenFee"
+                        .to_string(),
+                ],
+            },
         }
-        if amount == 0 {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["main token fee amount must be > 0".to_string()],
-                },
-            };
-        }
-        let effective_config = self.resolve_main_token_effective_config_for_epoch(self.read.now);
-        let burn_bps = self.resolve_main_token_fee_burn_bps(effective_config, fee_kind);
-        if burn_bps > MAIN_TOKEN_BPS_DENOMINATOR {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "main token burn bps must be <= 10000, got {}",
-                        burn_bps
-                    )],
-                },
-            };
-        }
-        let amount = into_u128(amount);
-        let burn_amount =
-            amount.saturating_mul(u128::from(burn_bps)) / u128::from(MAIN_TOKEN_BPS_DENOMINATOR);
-        let treasury_amount = amount.saturating_sub(burn_amount);
-
-        let event = DomainEvent::MainTokenFeeSettled {
-            fee_kind,
-            amount,
-            burn_amount,
-            treasury_amount,
-        };
-        if let Err(err) = self.validate(&event) {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!("settle main token fee rejected: {err:?}")],
-                },
-            };
-        }
-        event
     }
 
     #[expect(

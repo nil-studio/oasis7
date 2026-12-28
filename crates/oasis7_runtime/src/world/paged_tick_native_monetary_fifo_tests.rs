@@ -29,7 +29,7 @@ fn send(from: &str, to: &str, amount: u128, nonce: u64) -> Action {
         nonce,
         asset_id: Some(" OC ".into()),
         memo: Some(" FIFO ".into()),
-        chain_id: None,
+        chain_id: Some("oasis7-test-1".into()),
         network_id: None,
         tx_version: None,
         tx_type: None,
@@ -84,26 +84,50 @@ fn genesis_vesting_then_spending_sees_latest_balances_and_nonces() {
     });
 }
 #[test]
-fn repeated_issuance_and_fee_settlement_share_supply_and_treasury() {
+fn external_issuance_fee_and_chainless_transfers_reject_with_hot_paged_parity() {
     let mut source = world();
+    source.set_chain_id_for_tests("oasis7-test-1");
     source.submit_action(genesis());
     source.submit_action(vest());
     source.step().unwrap();
-    let issue = |epoch_index| Action::ApplyMainTokenEpochIssuance {
-        epoch_index,
-        actual_stake_ratio_bps: 6000,
-    };
-    let fee = |amount| Action::SettleMainTokenFee {
-        fee_kind: MainTokenFeeKind::GasBaseFee,
-        amount,
-    };
-    for action in [issue(1), fee(100), issue(1), fee(0), issue(2)] {
+    source.state.time = source.governance_execution_policy.epoch_length_ticks.max(1) - 1;
+    let mut missing_chain = send("alice", "bob", 10, 1);
+    let mut wrong_chain = send("alice", "bob", 10, 1);
+    if let Action::TransferMainToken { chain_id, .. } = &mut missing_chain {
+        *chain_id = None;
+    }
+    if let Action::TransferMainToken { chain_id, .. } = &mut wrong_chain {
+        *chain_id = Some("other-chain".into());
+    }
+    for action in [
+        Action::ApplyMainTokenEpochIssuance {
+            epoch_index: 1,
+            actual_stake_ratio_bps: 6000,
+        },
+        Action::SettleMainTokenFee {
+            fee_kind: MainTokenFeeKind::GasBaseFee,
+            amount: 100,
+        },
+        missing_chain,
+        wrong_chain,
+    ] {
         source.submit_action(action);
     }
-    let last = source.submit_action(fee(50));
+    let last = source.submit_action(send("alice", "bob", 15, 1));
     compare(source, last, |prefix, events| {
-        assert_eq!(prefix.state.main_token_epoch_issuance_records.len(), 2);
-        assert_eq!(prefix.state.main_token_supply.circulating_supply, 999850);
+        let issued = prefix.state.main_token_epoch_issuance_records[&1].clone();
+        assert!(issued.issued_amount > 0 && issued.node_service_reward_amount > 0);
+        assert_eq!(
+            prefix.state.main_token_treasury_balances
+                [crate::MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD],
+            issued.node_service_reward_amount
+        );
+        assert_eq!(
+            prefix.state.main_token_supply.total_supply,
+            1_000_000 + issued.issued_amount
+        );
+        assert_eq!(prefix.state.main_token_supply.circulating_supply, 1_000_000);
+        assert_eq!(prefix.state.main_token_balances["bob"].liquid_balance, 15);
         assert_eq!(
             events
                 .iter()
@@ -112,7 +136,7 @@ fn repeated_issuance_and_fee_settlement_share_supply_and_treasury() {
                     WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
                 ))
                 .count(),
-            2
+            4
         );
     });
 }
@@ -126,7 +150,8 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
         pos: GeoPos::new(0, 0, 0),
     });
     source.step().unwrap();
-    let epoch = source.state.time + 3;
+    source.state.time = source.governance_execution_policy.epoch_length_ticks.max(1) - 1;
+    let epoch = 1 + crate::MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS;
     let mut next = source.state.main_token_config.clone();
     next.inflation_policy.base_rate_bps = 600;
     let policy = Action::UpdateMainTokenPolicy {
@@ -151,32 +176,42 @@ fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
     for action in [
         genesis(),
         vest(),
+        Action::FundMainTokenTreasury {
+            funding_id: "seed-eco".into(),
+            funder_account_id: "alice".into(),
+            target_bucket_id: crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(),
+            amount: 10,
+            nonce: 1,
+            memo: None,
+        },
         policy.clone(),
         policy,
-        Action::ApplyMainTokenEpochIssuance {
-            epoch_index: epoch,
-            actual_stake_ratio_bps: 6000,
-        },
         distribute.clone(),
         distribute,
-        send("alice", "bob", 2, 1),
-        send("alice", "bob", 1, 2),
+        send("alice", "bob", 2, 2),
+        send("alice", "bob", 1, 3),
     ] {
         source.submit_action(action);
     }
     let last = source.submit_action(send("bob", "carol", 6, 1));
     compare(source, last, |prefix, _| {
+        let mut issued = prefix.clone();
+        issued.state.time =
+            issued.governance_execution_policy.epoch_length_ticks.max(1) * epoch - 1;
+        let tick_last = issued.submit_action(send("alice", "bob", 1, 4));
+        compare(issued, tick_last, |after, _| {
+            assert_eq!(
+                after.state.main_token_epoch_issuance_records[&epoch].inflation_rate_bps,
+                600
+            );
+        });
         let state = &prefix.state;
-        assert_eq!(
-            state.main_token_epoch_issuance_records[&epoch].inflation_rate_bps,
-            600
-        );
         assert_eq!(
             state.main_token_treasury_distribution_records["first"].total_amount,
             5
         );
         assert_eq!(state.main_token_balances["carol"].liquid_balance, 8);
-        assert_eq!(state.main_token_transfer_nonces["alice"], 2);
+        assert_eq!(state.main_token_transfer_nonces["alice"], 3);
     });
 }
 

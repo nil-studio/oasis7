@@ -384,6 +384,8 @@ impl World {
         self.route_events_to_optional_sandbox(org_close_events, &mut sandbox)?;
         let org_continuity_events = self.process_organization_continuity_lifecycle()?;
         self.route_events_to_optional_sandbox(org_continuity_events, &mut sandbox)?;
+        let issuance_events = self.process_main_token_epoch_issuance()?;
+        self.route_events_to_optional_sandbox(issuance_events, &mut sandbox)?;
         let grant_events = self.process_restricted_starter_claim_grant_epochs()?;
         self.route_events_to_optional_sandbox(grant_events, &mut sandbox)?;
         let claim_events = self.process_agent_claim_epochs()?;

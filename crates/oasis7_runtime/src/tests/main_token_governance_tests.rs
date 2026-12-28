@@ -3,6 +3,12 @@ use super::*;
 #[test]
 fn main_token_policy_update_is_delayed_and_audited_before_it_affects_issuance() {
     let mut world = World::new();
+    world
+        .set_governance_execution_policy(GovernanceExecutionPolicy {
+            epoch_length_ticks: 4,
+            ..GovernanceExecutionPolicy::default()
+        })
+        .expect("set non-unit epoch_length_ticks");
     world.set_main_token_config(MainTokenConfig {
         initial_supply: 1_000,
         inflation_policy: MainTokenInflationPolicy {
@@ -34,7 +40,13 @@ fn main_token_policy_update_is_delayed_and_audited_before_it_affects_issuance() 
         total_burned: 0,
     });
 
-    let schedule_base_epoch = world.state().time;
+    while world.current_governance_epoch() < 1 {
+        world.step().expect("advance to governance epoch 1");
+    }
+    assert_eq!(world.state().time, 4);
+    assert_eq!(world.current_governance_epoch(), 1);
+    let pre_policy_snapshot = world.snapshot();
+    let schedule_base_epoch = world.current_governance_epoch();
     let mut scheduled_config = world.main_token_config().clone();
     scheduled_config.initial_supply = 1_000;
     scheduled_config.inflation_policy = MainTokenInflationPolicy {
@@ -67,42 +79,47 @@ fn main_token_policy_update_is_delayed_and_audited_before_it_affects_issuance() 
             ..
         }) => {
             assert_eq!(*event_proposal_id, proposal_id);
-            assert!(*event_effective_epoch > schedule_base_epoch);
+            assert_eq!(
+                *event_effective_epoch,
+                schedule_base_epoch + MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS
+            );
             *event_effective_epoch
         }
         other => panic!("expected MainTokenPolicyUpdateScheduled, got {other:?}"),
     };
+    assert_eq!(effective_epoch, 3);
     assert!(
         world
             .main_token_scheduled_policy_update(effective_epoch)
             .is_some()
     );
 
-    world.submit_action(Action::ApplyMainTokenEpochIssuance {
-        epoch_index: effective_epoch - 1,
-        actual_stake_ratio_bps: 6_000,
-    });
-    world.step().expect("issue on old policy epoch");
+    while world.current_governance_epoch() < effective_epoch - 1 {
+        world
+            .step()
+            .expect("tick to pre-effective governance epoch");
+    }
     assert_eq!(
         world
             .main_token_epoch_issuance_record(effective_epoch - 1)
-            .expect("old policy issuance")
+            .expect("old policy issuance via normal ticking")
             .inflation_rate_bps,
         300
     );
 
-    world.submit_action(Action::ApplyMainTokenEpochIssuance {
-        epoch_index: effective_epoch,
-        actual_stake_ratio_bps: 6_000,
-    });
-    world.step().expect("issue on effective policy epoch");
+    while world.current_governance_epoch() < effective_epoch {
+        world.step().expect("tick to effective governance epoch");
+    }
     assert_eq!(
         world
             .main_token_epoch_issuance_record(effective_epoch)
-            .expect("new policy issuance")
+            .expect("new policy issuance via normal ticking")
             .inflation_rate_bps,
         800
     );
+    let recovered = World::from_snapshot(pre_policy_snapshot, world.journal().clone())
+        .expect("journal replay from snapshot preceding committed policy update");
+    assert_eq!(recovered.snapshot(), world.snapshot());
 }
 
 #[test]

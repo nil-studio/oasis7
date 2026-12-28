@@ -139,7 +139,14 @@ pub fn validate_committed_payload_metadata_v1<B: ConsensusPayloadBodyViewV1>(
                 | Action::RotateGovernanceBootstrapFinalityKeyV1 { .. }
         )
     );
-    if admission != governance.is_some() {
+    // dark: #11198 — tighten UpdateMainTokenPolicy to mandatory governance.is_some() once L0 node ingress requires it.
+    let policy_governance = matches!(
+        envelope.body.runtime_action(),
+        Some(Action::UpdateMainTokenPolicy { .. })
+    );
+    if (admission && governance.is_none())
+        || (governance.is_some() && !admission && !policy_governance)
+    {
         return Err("committed validator admission governance authorization mismatch".into());
     }
     if let Some(proof) = governance {
@@ -173,3 +180,58 @@ pub use cleanup::{
     CleanupPayloadEnvelopeV1, NativeCatalogEnvelopeV1, decode_paid_cleanup_consensus_payload_v1,
     decode_paid_native_catalog_v1,
 };
+
+#[cfg(test)]
+mod policy_governance_wire_tests {
+    use super::*;
+    use oasis7_agent_api::world_action::{MainTokenConfig, MainTokenFeeKind};
+    use std::collections::BTreeMap;
+
+    fn sample_proof() -> GovernanceAuthorizationV1 {
+        GovernanceAuthorizationV1 {
+            schema_version: 1,
+            world_id: "world-1".into(),
+            chain_id: "chain-1".into(),
+            genesis_digest: "ab".repeat(32),
+            parent_position: 10,
+            parent_record_id: "bc".repeat(32),
+            parent_state_root: "cd".repeat(32),
+            policy_digest: "de".repeat(32),
+            controller_account_id: "msig.genesis.v1".into(),
+            nonce: 1,
+            valid_from_position: 11,
+            valid_through_position: 11,
+            signatures: BTreeMap::from([("12".repeat(32), "34".repeat(64))]),
+        }
+    }
+
+    #[test]
+    fn committed_payload_metadata_accepts_governance_proof_for_policy_update_only() {
+        let policy = Action::UpdateMainTokenPolicy {
+            proposal_id: 7,
+            next: MainTokenConfig::default(),
+        };
+        let env: RuntimePayloadProjectionV1 =
+            ConsensusActionPayloadEnvelope::from_runtime_action_with_auth(
+                policy,
+                ConsensusActionAuthEnvelope::GovernanceAction(sample_proof()),
+            );
+        assert!(validate_committed_payload_metadata_v1(&env).is_ok());
+
+        let mut empty_sigs = env.clone();
+        if let Some(ConsensusActionAuthEnvelope::GovernanceAction(p)) = &mut empty_sigs.auth {
+            p.signatures.clear();
+        }
+        assert!(validate_committed_payload_metadata_v1(&empty_sigs).is_err());
+
+        let unsupported: RuntimePayloadProjectionV1 =
+            ConsensusActionPayloadEnvelope::from_runtime_action_with_auth(
+                Action::SettleMainTokenFee {
+                    fee_kind: MainTokenFeeKind::GasBaseFee,
+                    amount: 10,
+                },
+                ConsensusActionAuthEnvelope::GovernanceAction(sample_proof()),
+            );
+        assert!(validate_committed_payload_metadata_v1(&unsupported).is_err());
+    }
+}

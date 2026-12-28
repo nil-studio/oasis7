@@ -953,6 +953,14 @@ impl World {
                 } else if matches!(event, DomainEvent::WorldRuleCommitted { .. }) {
                     self.prepare_world_rule_event(event, time)?
                         .install(&mut self.state);
+                } else if matches!(event, DomainEvent::MainTokenPolicyUpdateScheduled { .. }) {
+                    super::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent::prepare(
+                        &self.state,
+                        event,
+                        self.governance_epoch_for_time(time),
+                    )?
+                    .install_infallible(&mut self.state);
+                    self.state.time = time;
                 } else {
                     self.state.apply_domain_event_at(
                         event,

@@ -114,6 +114,14 @@ where
                 .as_ref()
                 .expect("organization journal")
                 .private_event_count();
+            frame.publish_epoch_issuance(maximum)?;
+            frame.route_system_tail(start, worker, maximum)?;
+            let start = frame
+                .commands
+                .stage
+                .as_ref()
+                .expect("issuance journal")
+                .private_event_count();
             frame.publish_grant_expiries(maximum)?;
             frame.route_system_tail(start, worker, maximum)?;
             let start = frame

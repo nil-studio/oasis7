@@ -240,11 +240,9 @@ fn production_10b_oc_supply_crosses_u64_max_and_0_1_starter_oc_cannot_cover_clai
     assert!(FROZEN_MAIN_TOKEN_INITIAL_SUPPLY + 13 * expected_issued > u128::from(u64::MAX));
     for e in 1..=13 {
         let before = buckets.map(|bucket| w.main_token_treasury_balance(bucket));
-        w.submit_action(Action::ApplyMainTokenEpochIssuance {
-            epoch_index: e,
-            actual_stake_ratio_bps: 0,
-        });
-        w.step().expect("apply epoch issuance");
+        w.state.time = e;
+        w.apply_endogenous_main_token_epoch_issuance(e, 0)
+            .expect("apply epoch issuance");
         let r = w
             .main_token_epoch_issuance_record(e)
             .unwrap_or_else(|| panic!("missing issuance receipt for epoch {e}"));

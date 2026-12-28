@@ -23,6 +23,14 @@ fn action_authorization_gate(
     envelope: &ActionEnvelope,
     is_qualified: impl FnOnce() -> bool,
 ) -> Result<Option<&GovernanceAuthorizationV1>, &'static str> {
+    if matches!(envelope.action, Action::UpdateMainTokenPolicy { .. }) {
+        // dark: #11198 — flip None if qualified => Err("missing governance authorization") atomically with L0 node ingress.
+        return match envelope.governance_authorization.as_ref() {
+            Some(proof) if is_qualified() => Ok(Some(proof)),
+            Some(_) => Err("governance execution requires a qualified formal successor"),
+            None => Ok(None),
+        };
+    }
     if !governance_validator_admission_auth_required(&envelope.action) {
         if envelope.governance_authorization.is_some() {
             return Err("governance proof attached to unsupported action");

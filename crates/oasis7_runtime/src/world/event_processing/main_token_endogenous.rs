@@ -11,7 +11,6 @@ impl MonetaryEvaluator<'_> {
         chain_id: Option<&str>,
         valid_until_unix_ms: Option<i64>,
     ) -> Result<(), String> {
-        // dark: #11198 — enforced in PR 3/4 once wire envelopes and callers mandate chain_id.
         if !self.read.enforce_public_chain_guards {
             return Ok(());
         }
@@ -24,8 +23,13 @@ impl MonetaryEvaluator<'_> {
     }
 }
 
-// dark: #11198 — wired to endogenous epoch transition in PR 3/4 when external ApplyMainTokenEpochIssuance is sealed.
-#[allow(dead_code)]
+pub(crate) fn default_endogenous_stake_ratio_bps(read: &MonetaryRead<'_>, epoch_index: u64) -> u32 {
+    read.config(epoch_index)
+        .inflation_policy
+        .target_stake_ratio_bps
+        .min(MAIN_TOKEN_BPS_DENOMINATOR)
+}
+
 pub(crate) fn evaluate_endogenous_epoch_issuance(
     read: MonetaryRead<'_>,
     epoch_index: u64,
@@ -75,8 +79,6 @@ pub(crate) fn evaluate_endogenous_epoch_issuance(
     Ok(Some((event, delta)))
 }
 
-// dark: #11198 — wired to internal transaction fee charging when external SettleMainTokenFee is sealed.
-#[allow(dead_code)]
 pub(crate) fn evaluate_endogenous_fee_settlement(
     read: MonetaryRead<'_>,
     fee_kind: MainTokenFeeKind,
@@ -120,18 +122,13 @@ pub(crate) fn evaluate_endogenous_fee_settlement(
 }
 
 impl World {
-    // dark: #11198 — protocol-internal epoch issuance installer wired during PR 3/4 cutover.
-    #[allow(dead_code)]
-    pub(crate) fn apply_endogenous_main_token_epoch_issuance(
-        &mut self,
-        epoch_index: u64,
-        actual_stake_ratio_bps: u32,
-    ) -> Result<Option<WorldEvent>, WorldError> {
+    fn with_endogenous_read<T>(&self, f: impl FnOnce(MonetaryRead<'_>) -> T) -> T {
         let state = &self.state;
-        let read = MonetaryRead {
+        let edits = MonetaryEdits::default();
+        f(MonetaryRead {
             base: state,
-            now: state.time,
-            edits: &MonetaryEdits::default(),
+            now: self.current_governance_epoch(),
+            edits: &edits,
             supply: &state.main_token_supply,
             account: &|key| state.main_token_balances.get(key),
             treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
@@ -139,13 +136,35 @@ impl World {
             expected_chain_id: self.bound_main_token_chain_id(),
             committed_at_unix_ms: self.committed_tick_unix_ms(),
             enforce_public_chain_guards: false,
-        };
-        let Some((event, _delta)) =
-            evaluate_endogenous_epoch_issuance(read, epoch_index, actual_stake_ratio_bps).map_err(
-                |reason| WorldError::ResourceBalanceInvalid {
-                    reason: format!("endogenous main token epoch issuance failed: {reason}"),
-                },
-            )?
+        })
+    }
+
+    pub(crate) fn process_main_token_epoch_issuance(
+        &mut self,
+    ) -> Result<Vec<WorldEvent>, WorldError> {
+        let epoch = self.current_governance_epoch();
+        if epoch == 0 || self.state.main_token_genesis_buckets.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ratio = self.with_endogenous_read(|r| default_endogenous_stake_ratio_bps(&r, epoch));
+        Ok(self
+            .apply_endogenous_main_token_epoch_issuance(epoch, ratio)?
+            .into_iter()
+            .collect())
+    }
+
+    pub fn apply_endogenous_main_token_epoch_issuance(
+        &mut self,
+        epoch_index: u64,
+        actual_stake_ratio_bps: u32,
+    ) -> Result<Option<WorldEvent>, WorldError> {
+        let Some((event, _)) = self
+            .with_endogenous_read(|r| {
+                evaluate_endogenous_epoch_issuance(r, epoch_index, actual_stake_ratio_bps)
+            })
+            .map_err(|reason| WorldError::ResourceBalanceInvalid {
+                reason: format!("endogenous main token epoch issuance failed: {reason}"),
+            })?
         else {
             return Ok(None);
         };
@@ -153,5 +172,21 @@ impl World {
         self.preflight_domain_event(&body)?;
         self.append_event(body, None)?;
         Ok(self.journal.events.last().cloned())
+    }
+
+    pub fn apply_endogenous_main_token_fee_settlement(
+        &mut self,
+        fee_kind: MainTokenFeeKind,
+        amount: u128,
+    ) -> Result<WorldEvent, WorldError> {
+        let (event, _) = self
+            .with_endogenous_read(|r| evaluate_endogenous_fee_settlement(r, fee_kind, amount))
+            .map_err(|reason| WorldError::ResourceBalanceInvalid {
+                reason: format!("endogenous main token fee settlement failed: {reason}"),
+            })?;
+        let body = WorldEventBody::Domain(event);
+        self.preflight_domain_event(&body)?;
+        self.append_event(body, None)?;
+        Ok(self.journal.events.last().cloned().expect("fee settled"))
     }
 }

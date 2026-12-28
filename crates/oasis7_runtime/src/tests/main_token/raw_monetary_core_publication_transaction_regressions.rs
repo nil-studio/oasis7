@@ -93,7 +93,7 @@ fn fixtures() -> Vec<(World, DomainEvent)> {
             nonce: 1,
             asset_id: None,
             memo: None,
-            chain_id: None,
+            chain_id: Some("oasis7-test-1".into()),
             network_id: None,
             tx_version: None,
             tx_type: None,
@@ -116,14 +116,19 @@ fn fixtures() -> Vec<(World, DomainEvent)> {
         total_issued: 0,
         total_burned: 0,
     });
-    let issuance = captured(
-        issuance_world,
-        Action::ApplyMainTokenEpochIssuance {
-            epoch_index: 1,
-            actual_stake_ratio_bps: 6_000,
-        },
-        |event| matches!(event, DomainEvent::MainTokenEpochIssued { .. }),
-    );
+    issuance_world.state.time = issuance_world
+        .governance_execution_policy()
+        .epoch_length_ticks;
+    let issuance_base = issuance_world.clone();
+    let WorldEventBody::Domain(issuance_ev) = issuance_world
+        .apply_endogenous_main_token_epoch_issuance(1, 6_000)
+        .unwrap()
+        .unwrap()
+        .body
+    else {
+        unreachable!()
+    };
+    let issuance = (issuance_base, issuance_ev);
     let mut fee_world = initialized_world();
     fee_world.set_main_token_supply(MainTokenSupplyState {
         total_supply: 100,
@@ -131,14 +136,15 @@ fn fixtures() -> Vec<(World, DomainEvent)> {
         total_issued: 0,
         total_burned: 0,
     });
-    let fee = captured(
-        fee_world,
-        Action::SettleMainTokenFee {
-            fee_kind: MainTokenFeeKind::GasBaseFee,
-            amount: 10,
-        },
-        |event| matches!(event, DomainEvent::MainTokenFeeSettled { .. }),
-    );
+    let fee_base = fee_world.clone();
+    let WorldEventBody::Domain(fee_ev) = fee_world
+        .apply_endogenous_main_token_fee_settlement(MainTokenFeeKind::GasBaseFee, 10)
+        .unwrap()
+        .body
+    else {
+        unreachable!()
+    };
+    let fee = (fee_base, fee_ev);
     vec![genesis, vesting, transfer, issuance, fee]
 }
 
@@ -517,7 +523,7 @@ fn monetary_events_normalize_material_forms_and_action_matches_raw_projection() 
         nonce: *nonce,
         asset_id: asset_id.clone(),
         memo: memo.clone(),
-        chain_id: None,
+        chain_id: Some("oasis7-test-1".into()),
         network_id: None,
         tx_version: None,
         tx_type: None,
