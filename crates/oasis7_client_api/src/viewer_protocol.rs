@@ -42,12 +42,12 @@ pub use proto::{
     RollbackSourceEventRef, RollbackStrictAuditEvidence, ScheduleRecipeQuotePreflight,
     ScheduleRecipeQuoteRequest, SocialAdjudicationDecision, SocialContactQuotePreflight,
     SocialContactQuoteRequest, TransferMaterialPriority, TransferMaterialQuotePreflight,
-    TransferMaterialQuoteRequest, VIEWER_PROTOCOL_VERSION, ViewerControl, ViewerControlProfile,
-    ViewerEventKind, ViewerRequest, ViewerStream, WORLD_FEED_SCHEMA_VERSION,
-    WarDeclarationQuotePreflight, WarDeclarationQuoteRequest, WorldFeedEnvelope, WorldFeedEvent,
-    WorldFeedGapReason, WorldFeedMajorEvent, WorldFeedMajorEventAnchor,
-    WorldFeedMajorEventCausalReference, WorldFeedMajorEventIdentity, WorldFeedMajorEventPosition,
-    WorldFeedMajorEventSource, WorldFeedStatus, WorldFeedUnavailableReason,
+    TransferMaterialQuoteRequest, VIEWER_PROTOCOL_VERSION, ViewerControlProfile, ViewerEventKind,
+    ViewerRequest, ViewerStream, WORLD_FEED_SCHEMA_VERSION, WarDeclarationQuotePreflight,
+    WarDeclarationQuoteRequest, WorldFeedEnvelope, WorldFeedEvent, WorldFeedGapReason,
+    WorldFeedMajorEvent, WorldFeedMajorEventAnchor, WorldFeedMajorEventCausalReference,
+    WorldFeedMajorEventIdentity, WorldFeedMajorEventPosition, WorldFeedMajorEventSource,
+    WorldFeedStatus, WorldFeedUnavailableReason,
 };
 
 /// Whether a negotiated Viewer session may issue the social-fact revocation quote.

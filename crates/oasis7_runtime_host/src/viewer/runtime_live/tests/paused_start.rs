@@ -145,7 +145,7 @@ fn runtime_paused_start_play_polls_provider_and_pause_survives_reconnect() {
     assert!(!server.should_advance_auto_play_step());
 
     server
-        .apply_control_mode(ViewerControl::Play, None, &mut first, &mut writer)
+        .apply_control_mode(LiveControl::Play, None, &mut first, &mut writer)
         .expect("explicit Play");
     let deadline = Instant::now() + Duration::from_secs(5);
     while feedbacks.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
@@ -164,7 +164,7 @@ fn runtime_paused_start_play_polls_provider_and_pause_survives_reconnect() {
         "later playback passes must consume the async response"
     );
     server
-        .apply_control_mode(ViewerControl::Pause, None, &mut first, &mut writer)
+        .apply_control_mode(LiveControl::Pause, None, &mut first, &mut writer)
         .expect("Pause");
     let paused_time = server.world.state().time;
     let paused_requests = requests.load(Ordering::SeqCst);

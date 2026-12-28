@@ -110,10 +110,10 @@ pub use protocol::{
     ScheduleRecipeQuotePreflight, ScheduleRecipeQuoteRequest, SocialAdjudicationDecision,
     SocialContactQuotePreflight, SocialContactQuoteRequest, TransferMaterialPriority,
     TransferMaterialQuotePreflight, TransferMaterialQuoteRequest, VIEWER_PROTOCOL_VERSION,
-    ViewerControl, ViewerControlProfile, ViewerEventKind, ViewerRequest, ViewerResponse,
-    ViewerStream, WORLD_FEED_SCHEMA_VERSION, WarDeclarationQuotePreflight,
-    WarDeclarationQuoteRequest, WorldFeedEnvelope, WorldFeedEvent, WorldFeedGapReason,
-    WorldFeedStatus, WorldFeedUnavailableReason,
+    ViewerControlProfile, ViewerEventKind, ViewerRequest, ViewerResponse, ViewerStream,
+    WORLD_FEED_SCHEMA_VERSION, WarDeclarationQuotePreflight, WarDeclarationQuoteRequest,
+    WorldFeedEnvelope, WorldFeedEvent, WorldFeedGapReason, WorldFeedStatus,
+    WorldFeedUnavailableReason,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use runtime_live::{
