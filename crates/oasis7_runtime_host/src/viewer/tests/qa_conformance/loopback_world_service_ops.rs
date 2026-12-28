@@ -73,7 +73,7 @@ pub(super) fn publish_world_commit(
         context_hash.clone(),
         context_hash,
     );
-    let snapshot_bytes = oasis7_world_state::codec::snapshot_to_cbor(&snapshot).unwrap();
+    let snapshot_bytes = oasis7_world_state::codec::snapshot_cbor(&snapshot).unwrap();
     let state_root_ref = blake3_hex(&snapshot_bytes);
     let execution_block_hash = blake3_hex(
         format!(
