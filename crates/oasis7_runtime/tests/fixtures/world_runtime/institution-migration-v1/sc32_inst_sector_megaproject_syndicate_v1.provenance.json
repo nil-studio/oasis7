@@ -1,0 +1,18 @@
+{
+  "target": "wasm32-unknown-unknown",
+  "profile": "release",
+  "canonicalizer": "strip-custom-sections-v1",
+  "source_template": "crates/oasis7_builtin_wasm_modules/_templates/sc32_inst_sector_megaproject_syndicate_v1_template.rs",
+  "source_template_sha256": "58d860cffb4131af997d537b52a21e4c2a37c7991ca48e5f8044d4afe09f0938",
+  "production_release_membership": "excluded_test_fixture_only",
+  "governance_pilot_authority_preempted": false,
+  "artifacts": {
+    "sc32_inst_sector_megaproject_syndicate_v1.bin": {
+      "module_id": "module.sc32.inst_sector_megaproject_syndicate",
+      "namespace": "inst.sector_megaproject_syndicate.v1",
+      "byte_length": 672345,
+      "sha256": "e722816f6198755d526f2e30215e2e6b76f65d11acd79acdd79a5eb6c0de7d69",
+      "stripped_custom_sections": 3
+    }
+  }
+}
