@@ -454,11 +454,11 @@ fn detect_three_hop_cycle_work_units(
     dst: &str,
     legs: &[AssetTransferLegSampleV1],
 ) -> u64 {
-    let mut directed_work: BTreeMap<(&str, &str, &str), u128> = BTreeMap::new();
+    let mut rem_work: BTreeMap<(&str, &str, &str), u128> = BTreeMap::new();
     let mut mids = BTreeSet::new();
     for l in legs {
         let leg_work = (l.quantity as u128).saturating_mul(l.unit_work_weight as u128);
-        let e = directed_work
+        let e = rem_work
             .entry((
                 l.from_principal_id.as_str(),
                 l.to_principal_id.as_str(),
@@ -470,18 +470,36 @@ fn detect_three_hop_cycle_work_units(
             mids.insert((l.to_principal_id.as_str(), l.asset_kind.as_str()));
         }
     }
+    let mut net_pos_cap: BTreeMap<&str, u128> = BTreeMap::new();
+    for (&(f, t, asset), &w) in &rem_work {
+        if f == src && t == dst {
+            let rev = rem_work.get(&(dst, src, asset)).copied().unwrap_or(0);
+            net_pos_cap.insert(asset, w.saturating_sub(rev));
+        }
+    }
     let mut total_cycle_work: u128 = 0;
     for (mid, asset) in mids {
-        let Some(&ab_w) = directed_work.get(&(src, dst, asset)) else {
+        let avail_net = net_pos_cap.get(asset).copied().unwrap_or(0);
+        let ab_w = rem_work.get(&(src, dst, asset)).copied().unwrap_or(0);
+        let bc_w = rem_work.get(&(dst, mid, asset)).copied().unwrap_or(0);
+        let ca_w = rem_work.get(&(mid, src, asset)).copied().unwrap_or(0);
+        let cyc = avail_net.min(ab_w).min(bc_w).min(ca_w);
+        if cyc == 0 {
             continue;
-        };
-        let Some(&bc_w) = directed_work.get(&(dst, mid, asset)) else {
-            continue;
-        };
-        let Some(&ca_w) = directed_work.get(&(mid, src, asset)) else {
-            continue;
-        };
-        total_cycle_work = total_cycle_work.saturating_add(ab_w.min(bc_w).min(ca_w));
+        }
+        if let Some(v) = net_pos_cap.get_mut(asset) {
+            *v -= cyc;
+        }
+        if let Some(v) = rem_work.get_mut(&(src, dst, asset)) {
+            *v -= cyc;
+        }
+        if let Some(v) = rem_work.get_mut(&(dst, mid, asset)) {
+            *v -= cyc;
+        }
+        if let Some(v) = rem_work.get_mut(&(mid, src, asset)) {
+            *v -= cyc;
+        }
+        total_cycle_work = total_cycle_work.saturating_add(cyc);
     }
     u64::try_from(total_cycle_work).unwrap_or(u64::MAX)
 }

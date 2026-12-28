@@ -176,9 +176,16 @@ pub fn validate_doctrine_card_v1(
     if dedup.len() < card.doctrine_kind.required_milestone_receipts() {
         return Err(Phase4Wave2ContractErrorV1::DoctrineMilestoneReceiptsInsufficient);
     }
-    let len = serde_json::to_vec(card)
+    let cur_len = serde_json::to_vec(card)
         .map_err(|_| Phase4Wave2ContractErrorV1::SerializationFailed)?
         .len();
+    let mut retired_probe = card.clone();
+    retired_probe.pinned = false;
+    retired_probe.state = DoctrineCardStateV1::Retired;
+    let ret_len = serde_json::to_vec(&retired_probe)
+        .map_err(|_| Phase4Wave2ContractErrorV1::SerializationFailed)?
+        .len();
+    let len = cur_len.max(ret_len);
     if len > MAX_DOCTRINE_CARD_UTF8_BYTES {
         return Err(Phase4Wave2ContractErrorV1::DoctrineCardTooLarge {
             actual_bytes: len,
@@ -483,23 +490,17 @@ pub fn evaluate_per_asset_leg_pair_qualification_v1(
             continue;
         }
         let (oa, ob) = if ab {
-            (
-                s.from_source_owner_id.as_str(),
-                s.to_source_owner_id.as_str(),
-            )
+            (s.from_source_owner_id.trim(), s.to_source_owner_id.trim())
         } else {
-            (
-                s.to_source_owner_id.as_str(),
-                s.from_source_owner_id.as_str(),
-            )
+            (s.to_source_owner_id.trim(), s.from_source_owner_id.trim())
         };
-        if !oa.is_empty() {
-            owners_a.insert(oa);
+        if oa.is_empty() || ob.is_empty() {
+            shared_owner = true;
+            break;
         }
-        if !ob.is_empty() {
-            owners_b.insert(ob);
-        }
-        if (!oa.is_empty() && oa == ob) || !owners_a.is_disjoint(&owners_b) {
+        owners_a.insert(oa);
+        owners_b.insert(ob);
+        if oa == ob || !owners_a.is_disjoint(&owners_b) {
             shared_owner = true;
             break;
         }

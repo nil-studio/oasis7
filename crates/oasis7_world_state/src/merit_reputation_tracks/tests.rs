@@ -101,6 +101,26 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
     assert_eq!(rep.qualified_sc31_charter_sources, vec!["region-north"]);
     assert_eq!(rep.qualified_corridor_counterparties, vec!["p-f"]);
     assert_eq!(rep.total_qualified_independent_sources, 3);
+    // Shared edge capacity across 2 intermediaries (p-b -> m1 -> p-a and p-b -> m2 -> p-a)
+    // deducts at most the 100 iron transferred on p-a -> p-b, keeping p-a <-> p-b alloy/data trade qualified.
+    for (id, f, t) in [
+        ("sh1", "p-a", "p-b"),
+        ("sh2", "p-b", "m1"),
+        ("sh3", "m1", "p-a"),
+        ("sh4", "p-b", "m2"),
+        ("sh5", "m2", "p-a"),
+    ] {
+        ledger
+            .record_exchange_transfer_leg_v1(leg(id, f, t, "iron", 100, 1, 170))
+            .unwrap();
+    }
+    let rep2 = ledger
+        .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
+        .unwrap();
+    assert!(
+        rep2.qualified_exchange_counterparties
+            .contains(&"p-b".to_string())
+    );
 }
 
 #[test]

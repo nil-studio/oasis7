@@ -19,6 +19,14 @@ fn doctrine_deck_enforces_6_slots_384b_4096b_owner_generation_and_zero_cadence_p
     };
     assert_eq!(card.extra_wake_cadence_privilege(), 0);
     assert_eq!(card.extra_action_slots_privilege(), 0);
+    let mut edge_card = card.clone();
+    while serde_json::to_vec(&edge_card).unwrap().len() < 383 {
+        edge_card.preferred_posture.push('x');
+    }
+    assert!(matches!(
+        validate_doctrine_card_v1(&edge_card),
+        Err(Phase4Wave2ContractErrorV1::DoctrineCardTooLarge { .. })
+    ));
     let len = validate_doctrine_card_v1(&card).expect("valid card");
     assert!(len <= MAX_DOCTRINE_CARD_UTF8_BYTES);
     assert_eq!(
@@ -184,6 +192,23 @@ fn per_asset_leg_netting_admits_large_cross_asset_trade_and_blocks_micro_and_rou
     )
     .unwrap();
     assert!(!micro_res.qualified && micro_res.min_bilateral_net_work_units == 5);
+    // 4. Empty source-owner provenance fails closed (qualified == false).
+    let mut missing_owner = vec![legs[0].clone(), legs[1].clone()];
+    missing_owner[0].from_source_owner_id.clear();
+    let no_prov = evaluate_per_asset_leg_pair_qualification_v1(
+        "p-a",
+        "p-b",
+        &missing_owner,
+        &PairExchangeEvalParamsV1 {
+            window_end_tick: 600,
+            window_ticks: 600,
+            cycle_return_work_units_ab: 0,
+            cycle_return_work_units_ba: 0,
+            min_substantive_exchange_work_units: 100,
+        },
+    )
+    .unwrap();
+    assert!(!no_prov.qualified && no_prov.min_bilateral_net_work_units == 0);
 }
 
 #[test]
