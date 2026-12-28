@@ -540,7 +540,7 @@ impl IdentityService {
                 .map(|v| (v, None));
         }
         if path == "/email/login/complete" {
-            return self.email_login(sid, owner, p, source, now);
+            return self.email_login_with_session(sid, owner, p, source, now);
         }
         if path == "/email/binding/complete" {
             let (id, _) = otp_fields(p)?;
@@ -853,7 +853,17 @@ impl IdentityService {
             Ok((json!({"api_version":2,"ok":true,"credential_id":cid}), None))
         })
     }
+    #[cfg(test)]
     fn email_login(
+        &mut self,
+        owner: &str,
+        p: &Value,
+        source: &str,
+        now: u64,
+    ) -> Result<(Value, Option<String>), StoreError> {
+        self.email_login_with_session(None, owner, p, source, now)
+    }
+    fn email_login_with_session(
         &mut self,
         sid: Option<&str>,
         owner: &str,

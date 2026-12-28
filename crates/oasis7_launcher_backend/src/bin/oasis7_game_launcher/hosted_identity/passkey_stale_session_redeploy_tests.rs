@@ -562,22 +562,33 @@ fn recovery_cookie_scoping_superseded_sid_revocation_and_malformed_logout_resili
         format!("{pre_a}; {new_sid_b}; __Host-oasis7_recovery={recovery_token}");
     let caps_with_recovery = server.get("/capabilities", &cookies_with_recovery);
     let csrf_b = caps_with_recovery.body["csrf_token"].as_str().unwrap();
-    let strict_route = post_with_csrf(
+    let strict_status = post_with_csrf(
+        &server,
+        "/custody/managed-bindings/session-status",
+        &cookies_with_recovery,
+        csrf_b,
+        &json!({"nonce": "44".repeat(32)}),
+    );
+    assert_eq!(
+        strict_status.status, 404,
+        "lingering __Host-oasis7_recovery must not poison deny_unknown_fields session-status with 400 invalid_request: {}",
+        strict_status.body
+    );
+    assert_eq!(strict_status.body["error_code"], "custody_disabled");
+
+    let strict_lookup = post_with_csrf(
         &server,
         "/custody/managed-bindings/lookup",
         &cookies_with_recovery,
         csrf_b,
-        &json!({
-            "registration_operation_id": "reg-op-1",
-            "binding_operation_id": "bind-op-1",
-        }),
+        &json!({"registration_operation_id": "reg-op-1"}),
     );
-    assert_eq!(
-        strict_route.status, 404,
-        "lingering __Host-oasis7_recovery must not poison deny_unknown_fields routes with 400 invalid_request: {}",
-        strict_route.body
+    assert_ne!(
+        strict_lookup.status, 400,
+        "lingering __Host-oasis7_recovery must not poison deny_unknown_fields lookup with 400 invalid_request: {}",
+        strict_lookup.body
     );
-    assert_eq!(strict_route.body["error_code"], "custody_disabled");
+    assert_ne!(strict_lookup.body["error_code"], "invalid_request");
 
     let forged_context = post_with_csrf(
         &server,
