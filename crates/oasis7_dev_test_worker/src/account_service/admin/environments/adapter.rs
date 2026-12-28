@@ -15,6 +15,7 @@ use wasm_bindgen::prelude::*;
 use worker::{Env, Method, Request, Response};
 
 mod manage;
+mod registry;
 pub(in crate::account_service) mod target;
 
 const REQUEST: &str = "oasis7.accounts.directory.read.v1";
@@ -150,6 +151,7 @@ struct Gateway {
     catalog: Catalog,
     trust: AdminTrust,
     fence: Fence,
+    registry: Option<registry::Store>,
 }
 
 impl Gateway {
@@ -159,7 +161,7 @@ impl Gateway {
         let version = required(env, "ACCOUNT_GATEWAY_REVISION")?
             .parse::<u64>()
             .map_err(|_| INVALID)?;
-        let catalog = Catalog::load(catalog_raw.as_bytes(), version)?;
+        let mut catalog = Catalog::load(catalog_raw.as_bytes(), version)?;
         let trust: AdminTrust =
             parse_bounded_json(trust_raw.as_bytes(), 16384).map_err(|_| INVALID)?;
         let mut kids = BTreeSet::new();
@@ -182,12 +184,19 @@ impl Gateway {
         }
         // Pin the complete authorization revision even when one target is offline.
         // The catalog carries unique service fingerprints, never their secret values.
-        let fence = Fence::new(GATEWAY, version, &[&catalog_raw, &trust_raw])?;
+        let config = registry::Config::read(env)?;
+        let mut fields = vec![catalog_raw.as_str(), trust_raw.as_str()];
+        if let Some(c) = &config {
+            fields.extend([c.inventory.as_str(), c.directories.as_str()]);
+        }
+        let fence = Fence::new(GATEWAY, version, &fields)?;
         fence.guard(raw, env, None)?;
+        let registry = registry::Store::load(raw, env, &fence, &mut catalog, config)?;
         Ok(Self {
             catalog,
             trust,
             fence,
+            registry,
         })
     }
 }
@@ -247,7 +256,8 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<Output> {
     // The dedicated stub selects management only on configured gateways.
     let manage = path.strip_prefix("/manage/");
     let write = req.method() == Method::Post;
-    if req.method() != Method::Get && (!write || manage.is_none()) {
+    let registry = write && path == "/registry";
+    if req.method() != Method::Get && (!write || (manage.is_none() && !registry)) {
         return Err(NOT_FOUND);
     }
     let gateway = Gateway::load(raw, env)?;
@@ -289,8 +299,18 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<Output> {
     )
     .await
     .ok_or(UNAUTHORIZED)?;
-    gateway.fence.guard(raw, env, None)?;
+    let gateway = Gateway::load(raw, env)?;
     let verify = |j: &super::AdminJwk, i: &[u8], s: &[u8]| j.kid() == kid && i == input && s == sig;
+    if registry {
+        if content_type != "application/json" || ctx.sec_fetch_site != Some("same-origin") {
+            return Err("request_denied");
+        }
+        let (subject, expires_at_unix) =
+            gateway
+                .catalog
+                .identity(&gateway.trust, &ctx, now(), verify)?;
+        return registry::dispatch(raw, env, gateway, subject, expires_at_unix, &body).await;
+    }
     if let Some(path) = manage {
         let post = super::write::Post {
             context: &ctx,
@@ -318,7 +338,8 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<Output> {
     let wire = sign(&material, REQUEST, &body)
         .await
         .map_err(|_| UNAVAILABLE)?;
-    gateway.fence.guard(raw, env, None)?;
+    let current = Gateway::load(raw, env)?;
+    pending.validate(&current.catalog, &current.trust, scope, now())?;
     if now() >= scope.expires_at_unix {
         return Err(UNAVAILABLE);
     }

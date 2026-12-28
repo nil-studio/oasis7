@@ -74,7 +74,7 @@ export function checkDirectoryFence(state, actor, env, revision, digest, nonce, 
   state.storage.transactionSync(() => {
     const first = !db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='directory_fence'").toArray().length;
     if (first) {
-      if (revision !== '1' || db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('site_control','site_nonces') LIMIT 1").toArray().length)
+      if (revision !== '1' || db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('site_control','site_nonces','account_registry') LIMIT 1").toArray().length)
         throw Error('missing history');
       db.exec("CREATE TABLE directory_fence (id INTEGER PRIMARY KEY, revision TEXT NOT NULL, digest TEXT NOT NULL)");
       db.exec("CREATE TABLE directory_reads (id TEXT PRIMARY KEY, expiry INTEGER NOT NULL)");

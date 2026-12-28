@@ -2,6 +2,7 @@
 //! checkpoint, commit the new image atomically, then dispatch only fresh work.
 //! Reading an existing reservation is never permission to allocate or resend.
 mod policy;
+pub(super) mod projection;
 // dark: #11149 Site proposals are persisted with account effects in a later slice.
 pub(in crate::account_service) mod site;
 pub(in crate::account_service) use policy::Policy;
@@ -140,7 +141,8 @@ pub(in crate::account_service) struct Record {
     pub outcome: Outcome,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub(in crate::account_service) enum Phase {
     Preparing,
     Active,

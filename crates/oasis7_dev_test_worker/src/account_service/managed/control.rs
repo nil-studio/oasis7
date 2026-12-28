@@ -42,7 +42,7 @@ pub(in crate::account_service) enum Kind {
     Lookup,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(in crate::account_service) struct Message {
     pub kind: Kind,

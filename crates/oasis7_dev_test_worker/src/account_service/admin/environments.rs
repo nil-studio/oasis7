@@ -9,8 +9,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(in crate::account_service) mod adapter;
-// dark: #11149 Registry transactions will be wired after the target lifecycle adapter.
-#[allow(dead_code)]
 pub(in crate::account_service) mod lifecycle;
 #[cfg(test)]
 mod tests;
@@ -114,6 +112,16 @@ impl Catalog {
         {
             return Err(INVALID);
         }
+        let result = Self(registry);
+        result.validate_entries()?;
+        Ok(result)
+    }
+
+    fn validate_entries(&self) -> Result<(), &'static str> {
+        let registry = &self.0;
+        if registry.environments.len() > 64 {
+            return Err(INVALID);
+        }
         let mut ids = BTreeSet::new();
         let mut names = BTreeSet::new();
         let mut bindings = BTreeSet::new();
@@ -146,23 +154,17 @@ impl Catalog {
                 return Err(INVALID);
             }
         }
-        Ok(Self(registry))
+        Ok(())
     }
 
-    /// `trust` comes from the validated gateway deployment, not a site's legacy Access app.
-    /// Call for every GET. The HTTP adapter passes the unmodified path and query.
-    pub(in crate::account_service) fn get<'a>(
-        &'a self,
+    fn identity(
+        &self,
         trust: &AdminTrust,
         ctx: &AdminHttpContext<'_>,
-        path_and_query: &str,
         now: u64,
         verify_signature: impl FnOnce(&AdminJwk, &[u8], &[u8]) -> bool,
-    ) -> Result<Page<'a>, &'static str> {
-        if ctx.is_write
-            || trust.access_issuer != self.0.issuer
-            || trust.access_audience != self.0.audience
-        {
+    ) -> Result<(String, u64), &'static str> {
+        if trust.access_issuer != self.0.issuer || trust.access_audience != self.0.audience {
             return Err(UNAUTHORIZED);
         }
         // Keep the established signature, lifetime, Origin and ambiguous-auth checks.
@@ -187,6 +189,23 @@ impl Catalog {
             .sub
             .filter(|s| subjects.contains(s.as_str()))
             .ok_or(UNAUTHORIZED)?;
+        Ok((subject, claims.exp))
+    }
+
+    /// `trust` comes from the validated gateway deployment, not a site's legacy Access app.
+    /// Call for every GET. The HTTP adapter passes the unmodified path and query.
+    pub(in crate::account_service) fn get<'a>(
+        &'a self,
+        trust: &AdminTrust,
+        ctx: &AdminHttpContext<'_>,
+        path_and_query: &str,
+        now: u64,
+        verify_signature: impl FnOnce(&AdminJwk, &[u8], &[u8]) -> bool,
+    ) -> Result<Page<'a>, &'static str> {
+        if ctx.is_write {
+            return Err(UNAUTHORIZED);
+        }
+        let (subject, access_expires) = self.identity(trust, ctx, now, verify_signature)?;
         let mut visible = self
             .0
             .environments
@@ -212,7 +231,7 @@ impl Catalog {
             subject,
             registry: &self.0,
             trust: trust.clone(),
-            access_expires: claims.exp,
+            access_expires,
         }))
     }
 }
@@ -257,6 +276,20 @@ pub(in crate::account_service) struct PendingRead<'a> {
 }
 
 impl<'a> Selection<'a> {
+    // The deployment fence pins static policy. A different site's dynamic
+    // transition must not discard this site's in-flight receipt.
+    fn still_authorized(&self, current: &Catalog, trust: &AdminTrust, now: u64) -> bool {
+        let catalog = &current.0;
+        self.registry.revision == catalog.revision
+            && self.registry.issuer == catalog.issuer
+            && self.registry.audience == catalog.audience
+            && self.registry.origin == catalog.origin
+            && trust == &self.trust
+            && self.env.available(now)
+            && now < self.access_expires
+            && catalog.environments.contains(self.env)
+    }
+
     /// Supply a fresh, server-generated request ID. No target is inferred from the browser.
     pub(in crate::account_service) fn begin(
         self,
@@ -318,11 +351,9 @@ impl PendingRead<'_> {
         reply: &ReadScope,
         now: u64,
     ) -> Result<(), &'static str> {
-        let read = &self.selection;
         if self.scope != *reply
             || now >= self.scope.expires_at_unix
-            || &current.0 != read.registry
-            || current_trust != &read.trust
+            || !self.selection.still_authorized(current, current_trust, now)
         {
             return Err(UNAVAILABLE);
         }
