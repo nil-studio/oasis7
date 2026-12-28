@@ -377,6 +377,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   let staleSession = false;
   let staleCsrf = null;
   let sessionReverifyNeeded = false;
+  let importedKeyDisclosure = null;
   const emailRecoveryState = {};
   const staleSessionGuidance = () => label(
     "上次登录已失效（检测到浏览器残留旧会话 Cookie，会话过期不代表账号已删除）。若服务端账号仍保留，可直接使用原通行密钥或已绑定密钥登录；若需创建新账号或清除残留会话，请点击「清理失效会话」。",
@@ -629,7 +630,14 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       else if (awaitingLogin) root.append(loginButton, registerButton);
       else root.append(registerButton, loginButton);
       if (capabilities.native_key?.available) {
-        renderImportedKey(root, { account, busy, client, locale: currentLocale, run, isActive: () => !disposed, onAuthenticated: () => refresh(true) });
+        if (importedKeyDisclosure && importedKeyDisclosure.dataset?.importedKeyMode !== "login") {
+          importedKeyDisclosure.__clearImportedKeyInputs?.();
+          importedKeyDisclosure = null;
+        }
+        importedKeyDisclosure = renderImportedKey(root, {
+          account, busy, client, locale: currentLocale, run, isActive: () => !disposed,
+          onAuthenticated: () => refresh(true), reuseDisclosure: importedKeyDisclosure,
+        });
       }
       renderAccountEmailRecovery(root, { state: emailRecoveryState, account, credentials: credentialList, capabilities, client, locale: currentLocale, run, render });
       return;
@@ -664,7 +672,14 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       root.append(button(label("添加备用通行密钥", "Add backup passkey"), () => client.addCredential()));
     }
     if (capabilities.native_key?.available) {
-      renderImportedKey(root, { account, busy, client, locale: currentLocale, run, isActive: () => !disposed });
+      if (importedKeyDisclosure && importedKeyDisclosure.dataset?.importedKeyMode !== "account") {
+        importedKeyDisclosure.__clearImportedKeyInputs?.();
+        importedKeyDisclosure = null;
+      }
+      importedKeyDisclosure = renderImportedKey(root, {
+        account, busy, client, locale: currentLocale, run, isActive: () => !disposed,
+        reuseDisclosure: importedKeyDisclosure,
+      });
       if (credentialList.some(key => key.state === "active" && key.type === "passkey")) {
         root.append(button(label("改用通行密钥确认安全操作", "Use passkey for security confirmation"), () => client.clearImportedKey()));
       }
@@ -685,12 +700,14 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       root.append(row);
     }
     root.append(button(label("退出登录", "Sign out"), async () => {
+      importedKeyDisclosure?.__clearImportedKeyInputs?.(); importedKeyDisclosure = null;
       custody.clear(); await client.logout(); staleSession = false; staleCsrf = null; account = null;
       onAccountState({ signedIn: false }); onSessionInvalidated();
     }));
   }
   function invalidate() {
     const hadAccount = account;
+    importedKeyDisclosure?.__clearImportedKeyInputs?.(); importedKeyDisclosure = null;
     custody.clear(); authentication = null; checkingProtection = false;
     account = null; credentialList = []; sessionList = []; managementErrors = {}; credentialsLoaded = false;
     client.clearImportedKey?.();
@@ -733,7 +750,11 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       }
     }
     if (disposed || revision !== generation) return;
-    if (nextAccount?.account_id !== account?.account_id) checkingProtection = false;
+    if (nextAccount?.account_id !== account?.account_id) {
+      checkingProtection = false;
+      importedKeyDisclosure?.__clearImportedKeyInputs?.();
+      importedKeyDisclosure = null;
+    }
     if (!nextAccount) invalidate();
     else {
       account = nextAccount;
@@ -789,5 +810,17 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   }
   render();
   refresh().catch(error => { if (!disposed) { setNotice(() => accountErrorNotice(error, "会话确认", currentLocale)); render(); } });
-  return { refresh, setLocale, dispose() { custody.dispose(); client.clearImportedKey?.(); disposed = true; ++generation; root.replaceChildren(); } };
+  return {
+    refresh,
+    setLocale,
+    dispose() {
+      importedKeyDisclosure?.__clearImportedKeyInputs?.();
+      importedKeyDisclosure = null;
+      custody.dispose();
+      client.clearImportedKey?.();
+      disposed = true;
+      ++generation;
+      root.replaceChildren();
+    },
+  };
 }

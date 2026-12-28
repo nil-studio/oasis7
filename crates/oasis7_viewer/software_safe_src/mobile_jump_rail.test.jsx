@@ -309,6 +309,21 @@ describe("mobile jump rail", () => {
     fireEvent.click(toggle);
     expect(document.documentElement.lang).toBe("en");
     expect(document.querySelector("#hosted-login-gate-title")).toHaveTextContent("Sign In to Play");
+
+    const dialogButtons = [...gate.querySelectorAll("button:not([disabled])")];
+    if (dialogButtons.length > 0) {
+      const firstBtn = dialogButtons[0];
+      const lastBtn = dialogButtons[dialogButtons.length - 1];
+      lastBtn.focus();
+      fireEvent.keyDown(gate, { key: "Tab", shiftKey: false });
+      expect(document.activeElement).toBe(toggle);
+      fireEvent.keyDown(toggle, { key: "Tab", shiftKey: false });
+      expect(document.activeElement).toBe(firstBtn);
+      fireEvent.keyDown(gate, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(toggle);
+      fireEvent.keyDown(toggle, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(lastBtn);
+    }
   });
 
   it("collapses an expanded World Feed disclosure on Escape while on the World stage", () => {

@@ -47,37 +47,60 @@ export async function importAccountKey(publicHex, privateHex, crypto = globalThi
   } });
 }
 
-export function renderImportedKey(root, { account, busy, client, locale, run, onAuthenticated, isActive = () => true }) {
-  const en = String(locale || "").trim().toLowerCase().startsWith("en");
-  const t = (zh, enText) => (en ? enText : zh);
+export function renderImportedKey(root, { account, busy, client, locale, run, onAuthenticated, isActive = () => true, reuseDisclosure = null }) {
+  const modeKey = account ? "account" : "login";
+  const applyLocale = (refs, nextLocale, nextBusy) => {
+    const en = String(nextLocale || "").trim().toLowerCase().startsWith("en");
+    const t = (zh, enText) => (en ? enText : zh);
+    refs.section.disabled = Boolean(nextBusy);
+    refs.summary.textContent = account
+      ? t("管理账号密钥", "Manage account keys")
+      : t("使用已绑定密钥登录", "Sign in with linked key");
+    refs.legend.textContent = account
+      ? t("导入账号密钥", "Import account key")
+      : t("导入密钥登录", "Sign in with imported key");
+    refs.hint.textContent = t(
+      "仅支持已绑定的 Ed25519 账号密钥。私钥仅用于本页内存签名，退出或关闭页面后需重新导入。请勿输入钱包或节点私钥；此方式不具备通行密钥的抗钓鱼保护。",
+      "Supports linked Ed25519 account keys only. The private key stays in page memory for signing and must be re-imported after signing out or closing the tab. Never enter wallet or node private keys; this method does not provide passkey phishing protection.",
+    );
+    const placeholder = t("64 位十六进制", "64 hex characters");
+    refs.pubLabel.data = t("公钥", "Public key");
+    refs.pub.placeholder = placeholder;
+    refs.secretLabel.data = t("私钥种子", "Private key seed");
+    refs.secret.placeholder = placeholder;
+    if (account) {
+      if (refs.buttons[0]) refs.buttons[0].textContent = t("绑定这把密钥到当前账号", "Link this key to current account");
+      if (refs.buttons[1]) refs.buttons[1].textContent = t("加载已绑定密钥用于安全确认", "Load linked key for security confirmation");
+    } else if (refs.buttons[0]) {
+      refs.buttons[0].textContent = t("使用导入密钥登录", "Sign in with imported key");
+    }
+  };
+  if (reuseDisclosure?.dataset?.importedKeyMode === modeKey && typeof reuseDisclosure.__updateImportedKeyLocale === "function") {
+    reuseDisclosure.__updateImportedKeyLocale(locale, busy);
+    root.append(reuseDisclosure);
+    return reuseDisclosure;
+  }
   const disclosure = document.createElement("details");
+  disclosure.dataset.importedKeyMode = modeKey;
   const summary = document.createElement("summary");
-  summary.textContent = account
-    ? t("管理账号密钥", "Manage account keys")
-    : t("使用已绑定密钥登录", "Sign in with linked key");
   disclosure.append(summary);
-  const section = document.createElement("fieldset"); section.disabled = busy; section.className = "stack";
+  const section = document.createElement("fieldset"); section.className = "stack";
   const legend = document.createElement("legend");
-  legend.textContent = account
-    ? t("导入账号密钥", "Import account key")
-    : t("导入密钥登录", "Sign in with imported key");
   section.append(legend);
   const hint = document.createElement("p");
-  hint.textContent = t(
-    "仅支持已绑定的 Ed25519 账号密钥。私钥仅用于本页内存签名，退出或关闭页面后需重新导入。请勿输入钱包或节点私钥；此方式不具备通行密钥的抗钓鱼保护。",
-    "Supports linked Ed25519 account keys only. The private key stays in page memory for signing and must be re-imported after signing out or closing the tab. Never enter wallet or node private keys; this method does not provide passkey phishing protection.",
-  );
   section.append(hint);
-  function input(label, type) {
-    const row = document.createElement("label"); row.textContent = label; row.className = "stack";
+  function input(type) {
+    const row = document.createElement("label"); row.className = "stack";
+    const labelNode = document.createTextNode("");
     const node = document.createElement("input"); node.type = type; node.autocomplete = "off"; node.spellcheck = false; node.maxLength = 64;
-    node.placeholder = t("64 位十六进制", "64 hex characters");
-    row.append(node); section.append(row); return node;
+    row.append(labelNode, node); section.append(row);
+    return { labelNode, node };
   }
-  const pub = input(t("公钥", "Public key"), "text");
-  const secret = input(t("私钥种子", "Private key seed"), "password");
-  function action(label, operation) {
-    const button = document.createElement("button"); button.type = "button"; button.textContent = label;
+  const { labelNode: pubLabel, node: pub } = input("text");
+  const { labelNode: secretLabel, node: secret } = input("password");
+  const buttons = [];
+  function action(operation) {
+    const button = document.createElement("button"); button.type = "button";
     button.addEventListener("click", () => {
       const publicHex = pub.value; let privateHex = secret.value; secret.value = ""; pub.value = "";
       // Import starts only on the explicit click; do not retain plaintext in render state.
@@ -85,11 +108,18 @@ export function renderImportedKey(root, { account, busy, client, locale, run, on
       run(async () => { let key;
         try { key = await signer; } catch (error) { error.stage = "本地密钥导入"; throw error; }
         if (isActive()) await operation(key); });
-    }); section.append(button);
+    });
+    buttons.push(button);
+    section.append(button);
   }
   if (account) {
-    action(t("绑定这把密钥到当前账号", "Link this key to current account"), key => client.bindImportedKey(key));
-    action(t("加载已绑定密钥用于安全确认", "Load linked key for security confirmation"), key => client.useImportedKey(key));
-  } else action(t("使用导入密钥登录", "Sign in with imported key"), async key => { await client.loginImportedKey(key); await onAuthenticated(); });
+    action(key => client.bindImportedKey(key));
+    action(key => client.useImportedKey(key));
+  } else action(async key => { await client.loginImportedKey(key); await onAuthenticated(); });
+  const refs = { summary, section, legend, hint, pubLabel, pub, secretLabel, secret, buttons };
+  disclosure.__updateImportedKeyLocale = (nextLocale, nextBusy) => applyLocale(refs, nextLocale, nextBusy);
+  disclosure.__clearImportedKeyInputs = () => { pub.value = ""; secret.value = ""; disclosure.open = false; };
+  applyLocale(refs, locale, busy);
   disclosure.append(section); root.append(disclosure);
+  return disclosure;
 }

@@ -60,20 +60,36 @@ describe("hosted account surface", () => {
 
     expect(await screen.findByRole("button", { name: "Create account without email" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Sign in with passkey" })).toBeVisible();
-    expect(container.querySelector("details summary")?.textContent).toBe("Sign in with linked key");
+    const disclosure = container.querySelector("details");
+    expect(disclosure?.querySelector("summary")?.textContent).toBe("Sign in with linked key");
     expect(screen.getByRole("button", { name: "Sign in with email" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Lost your passkey? Recover via linked email" })).toBeVisible();
     expect(container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
 
+    disclosure.open = true;
+    const keyInputs = disclosure.querySelectorAll("input");
+    keyInputs[0].value = "ab".repeat(32);
+    keyInputs[1].value = "cd".repeat(32);
+
     setLocale("zh");
     expect(await screen.findByRole("button", { name: "免邮箱创建账号" })).toBeVisible();
     expect(screen.getByRole("button", { name: "使用通行密钥登录" })).toBeVisible();
-    expect(container.querySelector("details summary")?.textContent).toBe("使用已绑定密钥登录");
+    expect(container.querySelector("details")).toBe(disclosure);
+    expect(disclosure.open).toBe(true);
+    expect(disclosure.querySelector("summary")?.textContent).toBe("使用已绑定密钥登录");
+    expect(keyInputs[0].value).toBe("ab".repeat(32));
+    expect(keyInputs[1].value).toBe("cd".repeat(32));
+    expect(keyInputs[0].placeholder).toBe("64 位十六进制");
     expect(screen.getByRole("button", { name: "使用邮箱登录" })).toBeVisible();
 
     setLocale("en");
     expect(await screen.findByRole("button", { name: "Create account without email" })).toBeVisible();
-    expect(container.querySelector("details summary")?.textContent).toBe("Sign in with linked key");
+    expect(container.querySelector("details")).toBe(disclosure);
+    expect(disclosure.open).toBe(true);
+    expect(disclosure.querySelector("summary")?.textContent).toBe("Sign in with linked key");
+    expect(keyInputs[0].value).toBe("ab".repeat(32));
+    expect(keyInputs[1].value).toBe("cd".repeat(32));
+    expect(keyInputs[0].placeholder).toBe("64 hex characters");
     expect(container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
   });
 
