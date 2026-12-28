@@ -28,7 +28,6 @@ impl ProviderState {
             player_id,
             world_time = request.world_time,
             route_label_present = route_label.is_some(),
-            backend = ?self.options.provider_backend,
             "provider agent chat request started"
         );
         if self.options.mode == ProviderMode::Mock {

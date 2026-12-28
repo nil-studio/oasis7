@@ -106,18 +106,12 @@ struct CliOptions {
     auth_route_map: BTreeMap<String, String>,
     auth_route_from_bearer: bool,
     mode: ProviderMode,
-    provider_backend: ProviderBackend,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProviderMode {
     Real,
     Mock,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ProviderBackend {
-    LegacyCli,
 }
 
 impl Default for CliOptions {
@@ -132,7 +126,6 @@ impl Default for CliOptions {
             auth_route_map: BTreeMap::new(),
             auth_route_from_bearer: false,
             mode: ProviderMode::Real,
-            provider_backend: ProviderBackend::LegacyCli,
         }
     }
 }
@@ -510,16 +503,13 @@ fn main() {
         bind_addr = %options.bind_addr,
         provider_agent_id = %options.provider_agent_id,
         gateway_health_url = %options.gateway_health_url,
-        provider_backend = ?options.provider_backend,
         "provider local bridge listening"
     );
     println!(
         "oasis7_provider_local_bridge listening on http://{} (agent={}, gateway_health={})",
         options.bind_addr, options.provider_agent_id, options.gateway_health_url
     );
-    let invoker: Arc<dyn AgentInvoker> = match options.provider_backend {
-        ProviderBackend::LegacyCli => Arc::new(ProviderCliInvoker),
-    };
+    let invoker: Arc<dyn AgentInvoker> = Arc::new(ProviderCliInvoker);
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
         let state = state.clone();
@@ -545,15 +535,6 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
         match arg {
             "--bind" => {
                 options.bind_addr = required_value(&mut iter, "--bind")?.to_string();
-            }
-            "--provider-cli-bin" => {
-                options.provider_cli_bin =
-                    required_value(&mut iter, "--provider-cli-bin")?.to_string();
-                options.provider_backend = ProviderBackend::LegacyCli;
-            }
-            "--provider-backend" => {
-                options.provider_backend =
-                    parse_provider_backend(required_value(&mut iter, "--provider-backend")?)?;
             }
             "--provider-agent" => {
                 options.provider_agent_id =
@@ -612,9 +593,6 @@ fn print_help() {
     eprintln!(concat!(
         "Usage: oasis7_provider_local_bridge [options]\n\n",
         "  --bind <host:port>            Loopback bind address (default: 127.0.0.1:5841)\n",
-        "  --provider-backend <legacy-cli>\n",
-        "                                provider upstream backend (default: legacy-cli)\n",
-        "  --provider-cli-bin <path>     legacy provider CLI path; implies --provider-backend legacy-cli\n",
         "  --provider-agent <id>         provider agent id (default: main)\n",
         "  --provider-thinking <level>   provider thinking level (default: off)\n",
         "  --gateway-health-url <url>    provider gateway health URL\n",
@@ -677,15 +655,6 @@ fn parse_provider_mode(raw: &str) -> Result<ProviderMode, String> {
         "mock" | "deterministic" | "local_mock" | "local-mock" => Ok(ProviderMode::Mock),
         other => Err(format!(
             "unsupported provider bridge mode `{other}`; expected real or mock"
-        )),
-    }
-}
-
-fn parse_provider_backend(raw: &str) -> Result<ProviderBackend, String> {
-    match raw.trim() {
-        "legacy-cli" | "legacy_cli" | "cli" | "provider-cli" => Ok(ProviderBackend::LegacyCli),
-        other => Err(format!(
-            "unsupported provider backend `{other}`; expected legacy-cli"
         )),
     }
 }

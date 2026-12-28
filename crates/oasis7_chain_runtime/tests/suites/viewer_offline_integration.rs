@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use oasis7_chain_runtime::viewer_demo::generate_viewer_demo;
 use oasis7_chain_runtime::viewer_server::{ViewerServer, ViewerServerConfig};
 use oasis7_client_api::viewer_protocol::{
-    VIEWER_PROTOCOL_VERSION, ViewerControl, ViewerRequest, ViewerStream,
+    PlaybackControl, VIEWER_PROTOCOL_VERSION, ViewerRequest, ViewerStream,
 };
 use oasis7_runtime_world_host::viewer::native_viewer_codec::ViewerResponse;
 use oasis7_simulator::WorldScenario;
@@ -38,9 +38,10 @@ fn offline_server_accepts_client_and_emits_snapshot_and_event() {
 
     send_request(
         &mut writer,
-        &ViewerRequest::Hello {
+        &ViewerRequest::HelloV2 {
             client: "test".to_string(),
             version: VIEWER_PROTOCOL_VERSION,
+            capabilities: Vec::new(),
         },
     );
     send_request(
@@ -63,8 +64,8 @@ fn offline_server_accepts_client_and_emits_snapshot_and_event() {
     );
     send_request(
         &mut writer,
-        &ViewerRequest::Control {
-            mode: ViewerControl::Step { count: 1 },
+        &ViewerRequest::PlaybackControl {
+            mode: PlaybackControl::Step { count: 1 },
             request_id: None,
         },
     );
@@ -152,9 +153,10 @@ fn offline_server_play_control_streams_events_without_timer_ticks() {
 
     send_request(
         &mut writer,
-        &ViewerRequest::Hello {
+        &ViewerRequest::HelloV2 {
             client: "test".to_string(),
             version: VIEWER_PROTOCOL_VERSION,
+            capabilities: Vec::new(),
         },
     );
     send_request(
@@ -166,8 +168,8 @@ fn offline_server_play_control_streams_events_without_timer_ticks() {
     );
     send_request(
         &mut writer,
-        &ViewerRequest::Control {
-            mode: ViewerControl::Play,
+        &ViewerRequest::PlaybackControl {
+            mode: PlaybackControl::Play,
             request_id: None,
         },
     );

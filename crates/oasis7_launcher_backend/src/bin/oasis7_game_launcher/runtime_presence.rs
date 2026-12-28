@@ -109,9 +109,10 @@ impl ViewerRuntimeProbeClient {
             reader: BufReader::new(reader_stream),
             writer: BufWriter::new(stream),
         };
-        client.write_request_line(&ViewerRequest::Hello {
+        client.write_request_line(&ViewerRequest::HelloV2 {
             client: client_name.to_string(),
             version: VIEWER_PROTOCOL_VERSION,
+            capabilities: Vec::new(),
         })?;
         client.wait_for_hello_ack()?;
         Ok(client)
@@ -313,7 +314,7 @@ mod tests {
                 expect_request_type(&mut reader, |request| {
                     matches!(
                         request,
-                        ViewerRequest::Hello {
+                        ViewerRequest::HelloV2 {
                             version: VIEWER_PROTOCOL_VERSION,
                             ..
                         }
@@ -369,7 +370,7 @@ mod tests {
                 expect_request_type(&mut reader, |request| {
                     matches!(
                         request,
-                        ViewerRequest::Hello {
+                        ViewerRequest::HelloV2 {
                             version: VIEWER_PROTOCOL_VERSION,
                             ..
                         }
