@@ -67,8 +67,8 @@ fn corridor_template_enforces_2_to_4_checkpoints_25pct_collateral_cap_and_4kib_e
             },
             CorridorCheckpointSpecV1 {
                 checkpoint_index: 1,
-                opens_at_tick: 60,
-                due_at_tick: 100,
+                opens_at_tick: 80,
+                due_at_tick: 120,
                 quantity_q: 20,
                 unit_price_data_p: 10,
                 unit_collateral_c: 2,

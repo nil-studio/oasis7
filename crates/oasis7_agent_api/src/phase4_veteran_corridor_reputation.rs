@@ -377,7 +377,7 @@ pub fn validate_corridor_template_v1(
     }
     let mut total_price: u128 = 0;
     let mut total_coll: u128 = 0;
-    let mut prev_due: Option<u64> = None;
+    let mut prev_close: Option<u64> = None;
     for (idx, cp) in tpl.checkpoints.iter().enumerate() {
         if usize::from(cp.checkpoint_index) != idx
             || cp.quantity_q == 0
@@ -385,8 +385,8 @@ pub fn validate_corridor_template_v1(
         {
             return Err(Phase4Wave2ContractErrorV1::InvalidCorridorCheckpointSchedule);
         }
-        if let Some(pd) = prev_due
-            && cp.opens_at_tick < pd
+        if let Some(pc) = prev_close
+            && cp.opens_at_tick < pc
         {
             return Err(Phase4Wave2ContractErrorV1::InvalidCorridorCheckpointSchedule);
         }
@@ -398,7 +398,7 @@ pub fn validate_corridor_template_v1(
                 max_allowed: max_c,
             });
         }
-        let _close_tick = cp
+        let close_tick = cp
             .due_at_tick
             .checked_add(tpl.grace_ticks_q)
             .ok_or(Phase4Wave2ContractErrorV1::ArithmeticOverflow)?;
@@ -418,7 +418,7 @@ pub fn validate_corridor_template_v1(
         total_coll = total_coll
             .checked_add(cp_coll)
             .ok_or(Phase4Wave2ContractErrorV1::ArithmeticOverflow)?;
-        prev_due = Some(cp.due_at_tick);
+        prev_close = Some(close_tick);
     }
     Ok((total_price, total_coll))
 }

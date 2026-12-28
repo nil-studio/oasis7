@@ -80,6 +80,30 @@ fn doctrine_unlock_pin_mute_retire_and_owner_generation_rotation_isolate_prefere
     );
     assert_eq!(ledger.provenance_plaques.len(), 1);
     assert_eq!(ledger.provenance_plaques[0].milestone_receipt_count, 3);
+    assert!(
+        ledger.agent_doctrines["agent-1"]
+            .doctrine_unlock_receipts
+            .is_empty()
+    );
+    assert_eq!(
+        ledger.unlock_veteran_doctrine_card_v1(UnlockDoctrineCardInputV1 {
+            request_id: "unlock-1".into(),
+            agent_id: "agent-1".into(),
+            owner_generation: 1,
+            slot_index: 0,
+            doctrine_kind: kind,
+            trigger_receipt_refs: vec!["storm-r1".into(), "storm-r2".into(), "storm-r3".into()],
+            preferred_posture: None,
+            tradeoff_constraint: None,
+            pinned: true,
+            existing_non_doctrine_memory_bytes: 512,
+            unlocked_at_tick: 95,
+        }),
+        Err(Phase4Wave2ContractErrorV1::OwnerGenerationMismatch {
+            expected: 2,
+            actual: 1,
+        })
+    );
 }
 
 #[test]
@@ -116,6 +140,10 @@ fn fast_corridor_settles_proportional_units_storm_force_majeure_refund_and_unexc
             },
         ],
     };
+    assert_eq!(
+        ledger.activate_corridor_template_v1("act-too-late", tpl.clone(), 10),
+        Err(Phase4Wave2ContractErrorV1::InvalidCorridorCheckpointSchedule)
+    );
     let act = ledger
         .activate_corridor_template_v1("act-1", tpl, 5)
         .unwrap();

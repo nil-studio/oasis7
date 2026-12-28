@@ -32,6 +32,8 @@ pub struct AgentDoctrineProfileV1 {
     pub current_owner_generation: u64,
     pub cards: BTreeMap<u8, OperationalDoctrineCardV1>,
     pub milestone_receipt_pool: BTreeMap<OperationalDoctrineKindV1, BTreeSet<String>>,
+    #[serde(default)]
+    pub doctrine_unlock_receipts: BTreeMap<String, (String, OperationalDoctrineCardV1)>,
     pub active_pending_request_ids: BTreeSet<String>,
     pub frozen_pending_requests_requiring_reconfirm: BTreeSet<String>,
 }
@@ -119,7 +121,6 @@ pub struct VeteranDoctrineAndCorridorLedgerV1 {
     pub mode: Phase4Wave2RuleModeV1,
     pub agent_doctrines: BTreeMap<String, AgentDoctrineProfileV1>,
     pub provenance_plaques: Vec<VeteranMilestoneProvenancePlaqueV1>,
-    pub doctrine_unlock_receipts: BTreeMap<String, (String, OperationalDoctrineCardV1)>,
     pub corridors: BTreeMap<String, CorridorInstanceRecordV1>,
     pub corridor_activation_receipts: BTreeMap<String, (String, CorridorActivationReceiptV1)>,
     pub corridor_delivery_receipts: BTreeMap<String, (String, CorridorDeliveryReceiptV1)>,
@@ -212,12 +213,6 @@ impl VeteranDoctrineAndCorridorLedgerV1 {
             &input.tradeoff_constraint,
             input.pinned,
         ));
-        if let Some((saved_fp, saved_card)) = self.doctrine_unlock_receipts.get(&input.request_id) {
-            if saved_fp == &fp {
-                return Ok(saved_card.clone());
-            }
-            return Err(Phase4Wave2ContractErrorV1::SemanticConflict);
-        }
         let prof = self
             .agent_doctrines
             .get_mut(&input.agent_id)
@@ -227,6 +222,12 @@ impl VeteranDoctrineAndCorridorLedgerV1 {
                 expected: prof.current_owner_generation,
                 actual: input.owner_generation,
             });
+        }
+        if let Some((saved_fp, saved_card)) = prof.doctrine_unlock_receipts.get(&input.request_id) {
+            if saved_fp == &fp {
+                return Ok(saved_card.clone());
+            }
+            return Err(Phase4Wave2ContractErrorV1::SemanticConflict);
         }
         if let Some(existing) = prof.cards.get(&input.slot_index)
             && existing.state != DoctrineCardStateV1::Retired
@@ -283,7 +284,7 @@ impl VeteranDoctrineAndCorridorLedgerV1 {
                 milestone_receipt_count: card.trigger_receipt_refs.len() as u32,
                 unlocked_at_tick: card.unlocked_at_tick,
             });
-        self.doctrine_unlock_receipts
+        prof.doctrine_unlock_receipts
             .insert(input.request_id, (fp, card.clone()));
         Ok(card)
     }
@@ -381,6 +382,7 @@ impl VeteranDoctrineAndCorridorLedgerV1 {
             .extend(drained);
         prof.cards.clear();
         prof.milestone_receipt_pool.clear();
+        prof.doctrine_unlock_receipts.clear();
         prof.current_owner_generation = new_owner_generation;
         Ok(())
     }
@@ -429,6 +431,13 @@ impl VeteranDoctrineAndCorridorLedgerV1 {
             return Err(Phase4Wave2ContractErrorV1::CorridorAlreadyActivated);
         }
         let (total_price, total_coll) = validate_corridor_template_v1(&template)?;
+        if !template
+            .checkpoints
+            .first()
+            .is_some_and(|cp0| activated_at_tick < cp0.opens_at_tick)
+        {
+            return Err(Phase4Wave2ContractErrorV1::InvalidCorridorCheckpointSchedule);
+        }
         let mut checkpoints = Vec::with_capacity(template.checkpoints.len());
         for cp in &template.checkpoints {
             let p_hold = cp
