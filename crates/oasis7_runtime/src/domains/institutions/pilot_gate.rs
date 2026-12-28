@@ -79,6 +79,13 @@ pub fn resolve_sc32_command_target(
     instance_id: &str,
 ) -> Result<(GovernedSc32PilotActivationV1, ModuleInstanceCommandTargetV1), InstitutionEscrowError>
 {
+    if instance_id == super::SC32_CONSUMED_STORM_CLAIM_RECEIPTS_KEY
+        || instance_id == oasis7_agent_api::spatial_beacon::M4_SPATIAL_BEACON_STATE_KEY
+    {
+        return Err(InstitutionEscrowError::target_mismatch(
+            "reserved kernel state key",
+        ));
+    }
     let active = world
         .sc32_pilot_activation()
         .cloned()

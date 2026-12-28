@@ -28,8 +28,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
 use crate::domains::institutions::{
-    EscrowPlanningContext, KernelEscrowAdapter, resolve_sc32_command_target,
-    sc32_classification_matrix, validate_governed_pilot_activation,
+    EFFECT_KIND_STORM_RECEIPT_VERIFY_V1, EscrowPlanningContext, KernelEscrowAdapter,
+    KernelStormReceiptVerifier, SC32_CONSUMED_STORM_CLAIM_RECEIPTS_KEY,
+    StormReceiptVerifyEffectIntentV1, resolve_sc32_command_target, sc32_classification_matrix,
+    validate_governed_pilot_activation,
 };
 use crate::state::CommandStateOverlay;
 use crate::util::{sha256_hex, to_canonical_cbor};
@@ -696,15 +698,34 @@ impl World {
             output.output_bytes,
         )?;
 
-        let (escrow_intents, outbox_payloads) =
+        let (escrow_intents, storm_receipt_intents, outbox_payloads) =
             self.collect_institution_effects(manifest, &response, &output.effects)?;
         if output.new_state.is_none()
             && escrow_intents.is_empty()
+            && storm_receipt_intents.is_empty()
             && outbox_payloads.is_empty()
             && output.emits.is_empty()
         {
             return Ok((InstitutionCommandOutcomeV1::NoEffect, None));
         }
+
+        let execution_receipt_id =
+            derive_institution_execution_receipt_id_v1(operation_key, &input_hash)
+                .map_err(|e| e.into_world_error())?;
+        let updated_consumed_storm_receipts = if storm_receipt_intents.is_empty() {
+            None
+        } else {
+            Some(
+                KernelStormReceiptVerifier::verify_and_encode_consumption(
+                    &self.state,
+                    &target.instance_id,
+                    &caller_agent_id,
+                    &execution_receipt_id,
+                    &storm_receipt_intents,
+                )
+                .map_err(|e| e.into_world_error())?,
+            )
+        };
 
         // Charge runtime fees BEFORE escrow holds so the same unit cannot double-spend.
         staged
@@ -722,6 +743,15 @@ impl World {
                     module_id: state_key.to_owned(),
                     trace_id: trace_id.clone(),
                     state: new_state.clone(),
+                },
+            ))?;
+        }
+        if let Some(consumed_bytes) = updated_consumed_storm_receipts {
+            staged.append_event(WorldEventBody::ModuleStateUpdated(
+                oasis7_wasm_abi::ModuleStateUpdate {
+                    module_id: SC32_CONSUMED_STORM_CLAIM_RECEIPTS_KEY.to_owned(),
+                    trace_id: trace_id.clone(),
+                    state: consumed_bytes,
                 },
             ))?;
         }
@@ -768,9 +798,6 @@ impl World {
         };
 
         let post_state_root = staged.consensus_state_root_hash()?;
-        let execution_receipt_id =
-            derive_institution_execution_receipt_id_v1(operation_key, &input_hash)
-                .map_err(|e| e.into_world_error())?;
 
         let outbox_specs: Vec<DurableEffectOutboxSpecV1> = outbox_payloads
             .into_iter()
@@ -883,6 +910,7 @@ impl World {
         effects: &[ModuleEffectIntent],
     ) -> Result<CollectedInstitutionEffects, WorldError> {
         let mut escrow_intents = Vec::new();
+        let mut storm_receipt_intents = Vec::new();
         let mut outbox_payloads = Vec::new();
         for effect in effects {
             self.verify_institution_effect_capability(manifest, response, effect)?;
@@ -901,6 +929,19 @@ impl World {
                     }
                     escrow_intents.push(parsed);
                 }
+                EFFECT_KIND_STORM_RECEIPT_VERIFY_V1 => {
+                    let parsed: StormReceiptVerifyEffectIntentV1 =
+                        serde_json::from_value(effect.params.clone()).map_err(|e| {
+                            InstitutionEscrowError::codec(format!("storm receipt intent: {e}"))
+                                .into_world_error()
+                        })?;
+                    if Some(parsed.cap_slot.as_str()) != effect.cap_slot.as_deref() {
+                        return Err(deny(
+                            "storm receipt intent cap_slot mismatches outer effect cap_slot",
+                        ));
+                    }
+                    storm_receipt_intents.push(parsed);
+                }
                 EFFECT_KIND_OUTBOX_NOTICE_V1 => {
                     let cbor = to_canonical_cbor(&effect.params)?;
                     outbox_payloads.push((blake3::hash(&cbor).to_hex().to_string(), cbor));
@@ -908,7 +949,7 @@ impl World {
                 other => return Err(deny(format!("unsupported SC-32 effect `{other}`"))),
             }
         }
-        Ok((escrow_intents, outbox_payloads))
+        Ok((escrow_intents, storm_receipt_intents, outbox_payloads))
     }
 
     fn verify_institution_effect_capability(
@@ -1078,7 +1119,11 @@ fn normalize_escrow_intent_params(params: &JsonValue) -> JsonValue {
 }
 
 type OutboxNoticePayload = (String, Vec<u8>);
-type CollectedInstitutionEffects = (Vec<EscrowHoldEffectIntentV1>, Vec<OutboxNoticePayload>);
+type CollectedInstitutionEffects = (
+    Vec<EscrowHoldEffectIntentV1>,
+    Vec<StormReceiptVerifyEffectIntentV1>,
+    Vec<OutboxNoticePayload>,
+);
 
 struct CapabilityCommitAuditArgs<'a> {
     authorization_receipt_id: String,
