@@ -140,6 +140,32 @@ pub fn authenticated_action(
     authenticated_action_with_origin(world, bytes, build_action).map(|(action, _)| action)
 }
 
+/// Only scheduled recipes carry a separate origin in the committed envelope.
+/// The verified signer and the normalized action supply distinct fields.
+fn submission_origin(
+    action: &Action,
+    verified: oasis7_proto::player_auth::VerifiedPlayerAuth,
+) -> Option<oasis7_runtime::GameplaySubmissionOrigin> {
+    let Action::ScheduleRecipe {
+        requester_agent_id,
+        factory_id,
+        recipe_id,
+        ..
+    } = action
+    else {
+        return None;
+    };
+    Some(oasis7_runtime::GameplaySubmissionOrigin {
+        verified_player_id: verified.player_id,
+        public_key: verified.public_key,
+        auth_nonce: verified.nonce,
+        hosted_registration_nonce: verified.hosted_registration_nonce,
+        requester_agent_id: requester_agent_id.clone(),
+        factory_id: factory_id.clone(),
+        recipe_id: recipe_id.clone(),
+    })
+}
+
 /// Preserve verified browser provenance for committed recipe submission.
 pub fn authenticated_action_with_origin(
     world: &World,
@@ -150,23 +176,7 @@ pub fn authenticated_action_with_origin(
         let proof = request.auth.as_ref().ok_or("missing gameplay signature")?;
         let verified = verify_gameplay_action_auth_proof(&request, proof)?;
         let action = build_action(&request).map_err(|e| e.message)?;
-        let origin = match &action {
-            Action::ScheduleRecipe {
-                requester_agent_id,
-                factory_id,
-                recipe_id,
-                ..
-            } => Some(oasis7_runtime::GameplaySubmissionOrigin {
-                verified_player_id: verified.player_id,
-                public_key: verified.public_key,
-                auth_nonce: verified.nonce,
-                hosted_registration_nonce: verified.hosted_registration_nonce,
-                requester_agent_id: requester_agent_id.clone(),
-                factory_id: factory_id.clone(),
-                recipe_id: recipe_id.clone(),
-            }),
-            _ => None,
-        };
+        let origin = submission_origin(&action, verified);
         return Ok((action, origin));
     }
     let command: CollectDataCommand = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -231,5 +241,39 @@ mod qualification_tests {
             resolve_collect_data_collector(&state, "player-a", "key-a"),
             Err(CollectDataQualificationError::OwnerClaimAmbiguous)
         );
+    }
+
+    #[test]
+    fn only_a_scheduled_recipe_uses_the_verified_submission_origin() {
+        let signer = oasis7_proto::player_auth::VerifiedPlayerAuth {
+            player_id: "player-a".into(),
+            public_key: "a".repeat(64),
+            nonce: 7,
+            hosted_registration_nonce: Some("registration".into()),
+        };
+        let schedule = Action::ScheduleRecipe {
+            requester_agent_id: "builder".into(),
+            factory_id: "factory.test".into(),
+            recipe_id: "recipe.test".into(),
+            plan: oasis7_agent_api::RecipeExecutionPlan::accepted(1, vec![], vec![], vec![], 0, 1),
+            logistics_route_ids: vec![],
+            logistics_path_ids: vec![],
+        };
+        let origin = submission_origin(&schedule, signer.clone()).unwrap();
+        assert_eq!(origin.verified_player_id, signer.player_id);
+        assert_eq!(origin.public_key, signer.public_key);
+        assert_eq!(origin.auth_nonce, signer.nonce);
+        assert_eq!(
+            origin.hosted_registration_nonce,
+            signer.hosted_registration_nonce
+        );
+        assert_eq!(origin.requester_agent_id, "builder");
+        assert_eq!(origin.factory_id, "factory.test");
+        assert_eq!(origin.recipe_id, "recipe.test");
+        let register = Action::RegisterAgent {
+            agent_id: "builder".into(),
+            pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+        };
+        assert!(submission_origin(&register, signer).is_none());
     }
 }

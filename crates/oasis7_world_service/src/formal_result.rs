@@ -896,17 +896,23 @@ fn outcome_agent_id(world: &World, payload: &WorldServicePayloadV1) -> Result<St
                 .ok_or("formal result CollectData request has no verified owner proof")?;
             let verified =
                 oasis7_proto::player_auth::verify_collect_data_auth_proof(&command, proof)?;
-            let mut claims = world.state().starter_oc_claims.values().filter(|claim| {
-                claim.player_id == verified.player_id
-                    && claim.public_key.as_deref() == Some(verified.public_key.as_str())
-            });
-            let claim = claims
-                .next()
-                .ok_or("formal result CollectData owner Agent claim is unavailable")?;
-            if claims.next().is_some() {
-                return Err("formal result CollectData owner Agent claim is ambiguous".into());
-            }
-            Ok(claim.agent_id.clone())
+            crate::gameplay::resolve_collect_data_collector(
+                world.state(),
+                &verified.player_id,
+                &verified.public_key,
+            )
+            .map(str::to_owned)
+            .map_err(|error| {
+                use crate::gameplay::CollectDataQualificationError;
+                match error {
+                    CollectDataQualificationError::OwnerClaimMissing => {
+                        "formal result CollectData owner Agent claim is unavailable".into()
+                    }
+                    CollectDataQualificationError::OwnerClaimAmbiguous => {
+                        "formal result CollectData owner Agent claim is ambiguous".into()
+                    }
+                }
+            })
         }
     }
 }

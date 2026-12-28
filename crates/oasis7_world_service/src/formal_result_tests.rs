@@ -733,3 +733,6 @@ fn safe_alternative_formal_receipt_requires_original_current_owner_not_delegate(
     leaf.correlation.key.operation_domain = "cognition".into();
     authorize_world_result_reader(&world, &leaf, "agent:agent-7", &public(8)).unwrap();
 }
+
+#[path = "formal_result_collector_tests.rs"]
+mod collector;
