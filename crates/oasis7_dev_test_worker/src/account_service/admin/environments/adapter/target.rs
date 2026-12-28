@@ -65,9 +65,9 @@ pub(in crate::account_service) async fn verify_directory(
     {
         return Err(INVALID);
     }
+    Fence::new(TARGET, reader.revision, &[&settings])?.guard(raw, env, None)?;
     let material = service_key(env, "ACCOUNT_DIRECTORY_KEY", &reader.service_key_sha256).await?;
     managed::control::separate_directory_key(env, &reader.service_key_sha256, &material)?;
-    Fence::new(TARGET, reader.revision, &[&settings])?.guard(raw, env, None)?;
     Ok(material)
 }
 
@@ -221,12 +221,14 @@ pub(super) async fn handle(
     let settings = required(env, "ACCOUNT_DIRECTORY_READER")?;
     let mut reader: Reader = parse_bounded_json(settings.as_bytes(), 8192).map_err(|_| INVALID)?;
     let fence = Fence::new(TARGET, reader.revision, &[&settings])?;
+    // Record a trusted policy advance even if its key is not yet available.
+    // Otherwise rolling back the deployment would reinstate revoked readers.
+    fence.guard(raw, env, None)?;
     // The directory transport has its own pinned key and issuer. The slot
     // key belongs to the independent platform control service and cannot
     // authorize directory requests or substitute for ACCOUNT_DIRECTORY_KEY.
     let material = service_key(env, "ACCOUNT_DIRECTORY_KEY", &reader.service_key_sha256).await?;
     managed::control::separate_directory_key(env, &reader.service_key_sha256, &material)?;
-    fence.guard(raw, env, None)?;
     let limit = if operation { 65657 } else { 4096 };
     let wire = crate::platform::bounded(req.inner(), limit, js_sys::Date::now() + 5000.0)
         .await

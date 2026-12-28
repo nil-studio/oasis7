@@ -282,9 +282,9 @@ test('cannot confirm a site with unusable directory versions',async t=>{
 });
 
 test('a nonempty directory nonce table alone proves prior business occupancy',async t=>{
-  const {deploy,control}=await runtime(t);
+  const {deploy,control,directoryCall}=await runtime(t);
+  assert.equal(await directoryCall(1),null);
   await deploy({},inject(`
-    db.exec("CREATE TABLE directory_reads (id TEXT PRIMARY KEY, expiry INTEGER NOT NULL)");
     db.exec("INSERT INTO directory_reads VALUES ('prior',12)");
   `));
   assert.equal(await control(message(0)),null);
@@ -315,3 +315,30 @@ test('rotating directory credentials may not reuse the control key or vault key'
     assert.equal(await send('read',await signDirectory(key,'oasis7.accounts.directory.read.v1',JSON.stringify(read))),null);
   }
 });
+
+test('missing directory key cannot undo a higher revocation revision',async t=>{
+  const {deploy,reader,control,directoryCall}=await runtime(t);
+  assert.equal((await control(message(0))).version,1);
+  assert.ok(await directoryCall(1));
+  await deploy({ACCOUNT_DIRECTORY_READER:JSON.stringify({...reader,revision:2,subjects:['auditor']}),
+    ACCOUNT_DIRECTORY_KEY:''});
+  assert.equal(await directoryCall(1),null);
+  await deploy();
+  assert.equal(await directoryCall(1),null);
+  assert.equal((await control(message(1))).version,2);
+});
+
+for(const table of ['directory_reads','directory_fence','both']){
+  test('missing '+table+' after binding prevents automatic repair or false restoration',async t=>{
+    const {deploy,control,directoryCall}=await runtime(t);
+    const create=message(0);
+    const receipt=await control(create);
+    assert.equal(receipt.version,1);
+    assert.ok(await directoryCall(1));
+    const tables=table==='both'?['directory_reads','directory_fence']:[table];
+    await deploy({},inject(tables.map(name=>'db.exec("DROP TABLE '+name+'");').join('')));
+    assert.equal((await control(message(1))).version,2);
+    assert.equal(await control(message(2)),null);
+    assert.deepEqual(await control(retry(create,'lookup')),receipt);
+  });
+}
