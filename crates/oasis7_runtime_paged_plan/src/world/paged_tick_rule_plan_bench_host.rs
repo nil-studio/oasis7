@@ -129,18 +129,25 @@ pub fn configure_sizing() -> SizingArm {
         assert!(SIZING.replace(Some(arm == "fast")).is_none());
         eprintln!("request-sizing={}", arm.to_string_lossy());
     }
-    if let Some(arm) = std::env::var_os("OASIS7_BENCH_PROTECTED_CHARGE") {
+    // The whole preparation comparison instruments the original path too.
+    // Only accept this exact combination, without a grouped debit override.
+    let charge = std::env::var_os("OASIS7_BENCH_PROTECTED_CHARGE");
+    let reserve = std::env::var_os("OASIS7_BENCH_PROTECTED_RESERVE");
+    let stream_control = SIZING.get() == Some(false)
+        && charge.as_ref().is_some_and(|arm| arm == "view")
+        && reserve.as_ref().is_some_and(|arm| arm == "split");
+    if let Some(arm) = charge {
         assert!(arm == "direct" || arm == "view");
         if SIZING.get().is_some() {
-            assert_eq!(arm, "direct");
+            assert!(stream_control || arm == "direct");
             assert!(std::env::var_os("OASIS7_BENCH_ADVANCING_BOUNDARY").is_some());
         }
         assert!(CHARGE.replace(Some(arm == "direct")).is_none());
         eprintln!("protected-charge={}", arm.to_string_lossy());
     }
-    if let Some(arm) = std::env::var_os("OASIS7_BENCH_PROTECTED_RESERVE") {
+    if let Some(arm) = reserve {
         assert!(arm == "split" || arm == "paired");
-        assert_eq!(CHARGE.get(), Some(true));
+        assert!(stream_control || CHARGE.get() == Some(true));
         assert!(RESERVE.replace(Some(arm == "paired")).is_none());
         eprintln!("protected-reserve={}", arm.to_string_lossy());
     }
@@ -191,7 +198,7 @@ pub fn configure_sizing() -> SizingArm {
         eprintln!("debit-run={}", arm.to_string_lossy());
     }
     // Combined probes must pin grouped floor reuse for long runs.
-    if RESERVE.get().is_some() && SIZING.get().is_some() {
+    if !stream_control && RESERVE.get().is_some() && SIZING.get().is_some() {
         assert!(matches!(
             FLOOR_MODE.get(),
             Some(FloorMode::Reuse | FloorMode::Tiered)

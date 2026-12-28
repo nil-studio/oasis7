@@ -291,6 +291,7 @@ jobs:
       ADAPTER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-adapter]') }}
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       DEBIT_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-debit-runs]') }}
+      PREPARATION_STACK: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-preparation-stack]') }}
       ARTIFACT_REPLAY: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-artifact-replay]') }}
       FIXED_RUN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-fixed-run]') }}
       REQUEST_SAMPLING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sampling]') }}
@@ -328,6 +329,10 @@ jobs:
           fi
           if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
             echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
+            exit 1
+          fi
+          if [[ "${PREPARATION_STACK:-false}" == true && "${ARTIFACT_REPLAY:-false}" != true ]]; then
+            echo "::error::Whole preparation comparison requires [compare-artifact-replay]"
             exit 1
           fi
           if [[ "${ARTIFACT_REPLAY:-false}" == true && ( "${REQUEST_SAMPLING:-false}" != true || "${FIXED_RUN:-false}" == true ) ]]; then
@@ -606,9 +611,11 @@ jobs:
             local name=$1 binary=$2 output=$3 log=$4
             shift 4
             local arm=stream debit=view reserve=split adapter=scoped
+            local stream_control=false
+            if [[ "${PREPARATION_STACK:-false}" == true && "$name" == base* ]]; then stream_control=true; fi
             if [[ "$SIZING" == true ]]; then
               if [[ "$name" == candidate* ]]; then arm=fast; fi
-              if [[ "${DEBIT_RUN:-false}" == true ]]; then
+              if [[ "${DEBIT_RUN:-false}" == true && "$stream_control" != true ]]; then
                 local dispatch=scalar
                 if [[ "$name" == candidate* ]]; then dispatch=grouped; fi
                 if [[ "${DEBIT_FLOORS:-false}" == true ]]; then
@@ -640,6 +647,7 @@ jobs:
               if [[ "$RESERVE" == true ]]; then
                 debit=direct
                 if [[ "${RUN_SAMPLING:-false}" == true || "${TIERED:-false}" == true || "$name" == candidate* ]]; then reserve=paired; fi
+                if [[ "$stream_control" == true ]]; then debit=view; reserve=split; fi
                 set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_RESERVE=$reserve"
               fi
               if [[ "$ADAPTER" == true ]]; then
@@ -694,6 +702,19 @@ jobs:
             if [[ "$CHARGE" == true ]]; then grep -Fx "protected-charge=$debit" "$log"; fi
             if [[ "$BOUND_SOURCE" == true ]]; then grep -Fx "request-sizing=stream" "$log"; fi
             if [[ "$SIZING" == true ]]; then grep -Fx "request-sizing=$arm" "$log"; fi
+            if [[ "${PREPARATION_STACK:-false}" == true ]]; then
+              # Check uniqueness even in untraced runs without per-tick markers.
+              test "$(sed -n 's/^request-sizing=//p' "$log")" = "$arm"
+              test "$(sed -n 's/^protected-charge=//p' "$log")" = "$debit"
+              test "$(sed -n 's/^protected-reserve=//p' "$log")" = "$reserve"
+              if [[ "$stream_control" != true ]]; then
+                test "$(sed -n 's/^debit-run=//p' "$log")" = "artifact-replay"
+              fi
+            fi
+            if [[ "$stream_control" == true ]]; then
+              test -z "$(sed -n '/^debit-run=/p;/^request-width-hits=/p;/^request-sampling /p;/^run-sampling /p;/^artifact-replay /p;/^pool-hint /p;/^fixed-run /p' "$log")"
+              return 0
+            fi
             if [[ "$DEBIT_RUN" == true ]]; then grep -Fx "debit-run=$dispatch" "$log"; fi
             if [[ "$RUN_SAMPLING" == true ]]; then
               local observed
@@ -1044,13 +1065,14 @@ jobs:
                           assert a["prefix_root"] and a["prefix_root"] == b["prefix_root"]
                           if k.endswith("_wasm_1mod"):
                               assert len(a["evidence_digest"]) == 32
+                          stack = os.environ.get("PREPARATION_STACK") == "true"
                           if "direct_charge" in a or "direct_charge" in b:
                               assert os.environ.get("CHARGE") == "true", k
-                              assert a["direct_charge"] is any(os.environ.get(f) == "true" for f in ("RESERVE","ADAPTER","SIZING")), k
+                              assert a["direct_charge"] is (not stack and any(os.environ.get(f) == "true" for f in ("RESERVE","ADAPTER","SIZING"))), k
                               assert b["direct_charge"] is True, k
                           if "paired_reserve" in a or "paired_reserve" in b:
                               assert os.environ.get("RESERVE") == "true", k
-                              assert a["paired_reserve"] is any(os.environ.get(f) == "true" for f in ("TIERED","RUN_SAMPLING")), k
+                              assert a["paired_reserve"] is (not stack and any(os.environ.get(f) == "true" for f in ("TIERED","RUN_SAMPLING"))), k
                               assert b["paired_reserve"] is True, k
                           if "inline_adapter" in a or "inline_adapter" in b:
                               assert os.environ.get("ADAPTER") == "true", k
@@ -1060,6 +1082,8 @@ jobs:
                               arms += ("checked_short_runs",)
                           if os.environ.get("RUN_SAMPLING") == "true":
                               arms = ()
+                          if stack:
+                              arms = ("direct_charge","paired_reserve","fast_sizing","grouped_debits","reused_floor","debit_coverage")
                           assert {f:v for f,v in a.items() if not f.endswith("_ns") and f not in arms} == {
                               f:v for f,v in b.items() if not f.endswith("_ns") and f not in arms}, k
                   else:
@@ -1218,6 +1242,10 @@ jobs:
           if artifact_replay:
               require(request_sampling and not fixed_run, "artifact replay comparison")
               reserve_labels = ("request_sampling","artifact_replay")
+          stack = os.environ.get("PREPARATION_STACK") == "true"
+          if stack:
+              require(artifact_replay and direct_sizing and reserve and debit_floors, "preparation stack")
+              reserve_labels = ("stream_view","artifact_replay")
           reserve_runs = tuple(zip(reserve_labels, ("base","measurements"), strict=True))
 
           def check_frames(h, candidate, key):
@@ -1229,13 +1257,16 @@ jobs:
               for f in ("sampled_frame_reserve_ns","sampled_frame_release_ns","sampled_clock_ns"):
                   require(type(h[f]) is int and h[f] >= 0 and (samples or not h[f]), (key,f))
               if h["batches"]:
-                  require(n > 0 and h.get("direct_charge") is True, key)
+                  require(n > 0 and h.get("direct_charge") is (not stack or candidate), key)
               if h.get("indexed_reservations",0) or h["batches"]:
-                  require(h["indexed_reservations"] >= n and h.get("paired_reserve") is (run_sampling or tiered or candidate), key)
+                  require(h["indexed_reservations"] >= n and h.get("paired_reserve") is (candidate or (not stack and (run_sampling or tiered))), key)
 
           def check_debit_run(h, candidate, row):
               k = row["scenario_id"]
               calls = h["batches"]
+              if stack and not candidate:
+                  require(not {"checked_short_runs","reused_floor","grouped_debits","debit_coverage"}.intersection(h), k)
+                  return
               if tiered and candidate and calls:
                   # Each fixture byte has one two-visit run. The array
                   # prefix and each encoded octet have at least four debits.
@@ -1265,7 +1296,8 @@ jobs:
 
           def check_sizing_arm(h, candidate, key):
               if direct_sizing and h["batches"]:
-                  require(h.get("direct_charge") is True and h.get("fast_sizing") is (debit_run or candidate), key)
+                  require(h.get("direct_charge") is (not stack or candidate), key)
+                  require(h.get("fast_sizing") is (candidate or (debit_run and not stack)), key)
               else:
                   require("fast_sizing" not in h, key)
 
@@ -1353,9 +1385,17 @@ jobs:
               else:
                   require("inline_adapter" not in h, key)
 
-          def check_host_counters(h, baseline, key, exclude=None):
+          def check_host_counters(h, baseline, key, exclude=None, cross=False):
+              skip = {exclude}
+              if stack and cross:
+                  # These are implementation decisions. The logical counters,
+                  # indexed reservations and all measured sample counts still match.
+                  for f in ("direct_charge","paired_reserve","fast_sizing"):
+                      if f in h or f in baseline:
+                          require(h.get(f) is True and baseline.get(f) is False, (key,f))
+                  skip = {"direct_charge","paired_reserve","fast_sizing","grouped_debits","reused_floor","debit_coverage"}
               def counters(tick):
-                  return {f:v for f,v in tick.items() if not f.endswith("_ns") and f != exclude}
+                  return {f:v for f,v in tick.items() if not f.endswith("_ns") and f not in skip}
               require(counters(h) == counters(baseline), key)
 
           def host_report(runs):
@@ -1373,18 +1413,18 @@ jobs:
                       for h, b, w, dt in zip(row["host_ticks"],ref["host_ticks"],row["worker_ticks"],
                                               row["samples_ns"],strict=True):
                           if run_sampling:
-                              check_host_counters(h, b, key)
+                              check_host_counters(h, b, key, cross=prefix == "candidate")
                           for f in ("prefix_root","evidence_digest","batches","artifact_bytes","input_bytes",
                                     "canonical_request_bytes","preparation_work_calls","preparation_reserves",
                                     "artifact_fields","artifact_work_calls","artifact_reserves"):
                               require(h[f] == b[f], (key,f))
                           require(h["prefix_root"] and h["batches"] + fanout == w["calls"], key)
                           if charge and h["batches"]:
-                              require(h.get("direct_charge") is (reserve or adapter or direct_sizing or prefix == "candidate"), key)
+                              require(h.get("direct_charge") is (prefix == "candidate" or (not stack and (reserve or adapter or direct_sizing))), key)
                           check_adapter(h, prefix, key)
                           check_sizing_arm(h, prefix == "candidate", key)
                           check_debit_run(h, prefix == "candidate", row)
-                          if debit_run:
+                          if debit_run and not stack:
                               for f in ("debit_coverage","frame_calls","sampled_frames","sampled_work_calls"):
                                   require(h.get(f) == b.get(f), (key,f))
                           if reserve:
@@ -1458,7 +1498,7 @@ jobs:
                           branch = "checked_short_runs"
                       elif debit_run and not reserve:
                           branch = "reused_floor" if debit_floors else "grouped_debits"
-                      check_host_counters(h, b, k, branch if cross_arm else None)
+                      check_host_counters(h, b, k, branch if cross_arm else None, cross=cross_arm)
                       check_artifact(h, k, row["node_count"])
               field = round_field(ref)
               require(round_field(row) == field, k)
@@ -1529,11 +1569,11 @@ jobs:
                       if reserve:
                           check_frames(h, candidate, k)
                       if nodes:
-                          require(h.get("direct_charge") is (candidate or direct_sizing or reserve) and len(h["evidence_digest"]) == 32, k)
+                          require(h.get("direct_charge") is (candidate or (not stack and (direct_sizing or reserve))) and len(h["evidence_digest"]) == 32, k)
                       check_sizing_arm(h, candidate, k)
                       check_debit_run(h, candidate, row)
 
-          def frame_profile(ticks):
+          def frame_profile(ticks, stream=False):
               # Count runs from the codec contract. Each array has one long
               # run plus two runs per byte. Encoded octets take four debits.
               pairs = single = double = arrays = 0
@@ -1541,7 +1581,10 @@ jobs:
                   n, calls = h["artifact_bytes"], h["batches"]
                   wide, rem = divmod(h["artifact_work_calls"] - 7*n - 8*calls, 4)
                   require(not rem and 0 <= wide <= n, "invalid work mix")
-                  require(h["debit_coverage"][0] == calls + 2*n, "invalid run count")
+                  if stream:
+                      require("debit_coverage" not in h, "unexpected stream runs")
+                  else:
+                      require(h["debit_coverage"][0] == calls + 2*n, "invalid run count")
                   arrays += calls
                   pairs += n
                   single += n - wide
@@ -1550,11 +1593,35 @@ jobs:
                   samples = sum(h[count] for h in ticks)
                   require(samples > 0 and all(type(h[time]) is int and h[time] >= 0 for h in ticks), time)
                   return sum(h[time] for h in ticks) / samples
+              if stream:
+                  arrays = pairs = single = double = 0
               return dict(array_runs=arrays, runs_2=pairs, runs_4=single, runs_8=double,
                           work_ns=avg("sampled_work_ns","sampled_work_calls"),
                           admission_ns=avg("sampled_frame_reserve_ns","sampled_frames"),
                           release_ns=avg("sampled_frame_release_ns","sampled_frame_releases"),
                           clock_ns=avg("sampled_clock_ns","sampled_frames"))
+
+          def worker_preparation(rows, key):
+              # These suites have serial workers. Only request and spawn are
+              # nested in preparation. Child execution may overlap the parent.
+              def parts(row, traced):
+                  require(row["parallel_worker_spawns"] == 0, key)
+                  out = []
+                  for t, dt in zip(row["worker_ticks"],row["samples_ns"],strict=True):
+                      prep, wait = t["prepare_ns"], t["wait_and_verify_ns"]
+                      item = dict(prepare=prep, wait=wait, other_tick=dt-prep-wait)
+                      if traced:
+                          stages = t["serial_stages"]
+                          require(len(stages) == t["calls"] > 0, key)
+                          request = sum(s["request_ns"] for s in stages)
+                          spawn = sum(s["spawn_ns"] for s in stages)
+                          item.update(request=request,spawn=spawn,other_prepare=prep-request-spawn)
+                      require(all(type(v) is int and v >= 0 for v in item.values()), key)
+                      out.append(item)
+                  require(len(out) == 64, key)
+                  return {k:statistics.mean(t[k] for t in out) for k in out[0]}
+              return {name:parts(rows[name][key],name in ("base","measurements"))
+                      for name in ("base","base1","candidate1","candidate2","base2","measurements")}
 
           def boundary_report(env, groups, keys):
               cases = {k.replace("_r256_", "_r257_"):k for k in keys}
@@ -1584,7 +1651,7 @@ jobs:
                           nodes = int(not old.endswith("_native_v0"))
                           candidate = not name.startswith("base")
                           check_boundary(rows[k],257,nodes,wear,candidate)
-                          check_dispatch(rows[k],baseline[k],name in ("base","measurements"),cross_arm=True)
+                          check_dispatch(rows[k],baseline[k],name in ("base","measurements"),cross_arm=candidate)
                           if nodes:
                               native = k.split("_wasm_")[0] + "_native_v0"
                               require(rows[k]["state_root_after"] == rows[native]["state_root_after"], k)
@@ -1599,9 +1666,12 @@ jobs:
                           costs[arm] = {f: diff(f) for f in ("batches","preparation_work_calls",
                               "artifact_work_calls","request_artifact_ns","request_sizing_ns")}
                       entry = dict(at_limit=before,over_limit=after,traced_delta=costs)
+                      if stack and group["base"][k]["node_count"]:
+                          entry["worker_mean_ns"] = {"256":worker_preparation(groups[kind],old),
+                                                     "257":worker_preparation(group,k)}
                       if reserve and debit_floors and group["base"][k]["node_count"]:
                           entry["traced_frames"] = {
-                              size: {arm:frame_profile(source[name][key]["host_ticks"])
+                              size: {arm:frame_profile(source[name][key]["host_ticks"], stack and name == "base")
                                      for arm,name in reserve_runs}
                               for size,source,key in (("256",groups[kind],old),("257",group,k))}
                       result.setdefault(k,{})[kind] = entry
@@ -1767,6 +1837,8 @@ jobs:
                       label = "Generic vs fixed group dispatch with request sampling and no pool hints"
                   if artifact_replay:
                       label = "Per-group vs per-artifact control page access with request sampling"
+                  if stack:
+                      label = "Streaming view and split admission vs full artifact preparation with pinned AOT"
                   if bound:
                       label = "Full vs source reference, pinned AOT. Logical request bytes stay fixed. See transport.json for file and source bytes"
                   print(f"### {label}, untraced ABBA (diagnostic only)", file=output)
