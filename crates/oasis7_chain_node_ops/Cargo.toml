@@ -29,7 +29,7 @@ oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
 oasis7_net_core = { version = "0.1.0", path = "../oasis7_net_core" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_executable_image = { path = "../oasis7_executable_image" }
-oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
 oasis7_distfs = { version = "0.1.0", path = "../oasis7_distfs" }
 oasis7_protected_bft = { version = "0.1.0", path = "../oasis7_protected_bft" }
 oasis7_observability = { path = "../oasis7_observability" }

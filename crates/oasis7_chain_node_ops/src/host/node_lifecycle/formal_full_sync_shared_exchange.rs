@@ -3,7 +3,7 @@
 //! V2 lifecycle holds the native owner until this operation's real work exits.
 use super::operation_ledger::{AttemptPermit, Ledger};
 use super::{direct_http, tls_http};
-use oasis7_game_client::{
+use oasis7_game_client_formal::{
     WorldServiceClientError,
     formal_sync_exchange::{EncodedFullSyncExchange, FullSyncExchange, FullSyncHttpResponse},
 };

@@ -34,7 +34,7 @@ pub fn post_with_headers(
     ledger: &mut Ledger,
     attempt: &AttemptPermit,
     deadline: Instant,
-) -> Result<oasis7_game_client::formal_sync_exchange::FullSyncHttpResponse, String> {
+) -> Result<oasis7_game_client_formal::formal_sync_exchange::FullSyncHttpResponse, String> {
     let Request {
         address,
         path,
@@ -135,7 +135,7 @@ pub fn post_with_headers(
         }
         remaining(deadline, request_timeout)?;
         Ok(
-            oasis7_game_client::formal_sync_exchange::FullSyncHttpResponse {
+            oasis7_game_client_formal::formal_sync_exchange::FullSyncHttpResponse {
                 status,
                 retry_after,
                 body: output,

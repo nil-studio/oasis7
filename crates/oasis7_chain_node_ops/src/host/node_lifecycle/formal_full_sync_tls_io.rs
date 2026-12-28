@@ -638,7 +638,9 @@ mod tests {
     #[test]
     fn shared_https_adapter_binds_literal_ip_to_certificate_ip_san() {
         use super::super::shared_exchange::PreparedTransport;
-        use oasis7_game_client::formal_sync_exchange::{EncodedFullSyncExchange, FullSyncExchange};
+        use oasis7_game_client_formal::formal_sync_exchange::{
+            EncodedFullSyncExchange, FullSyncExchange,
+        };
         for certificate_name in ["127.0.0.1", "localhost"] {
             let valid = certificate_name == "127.0.0.1";
             let (client, server) = tls_configs_for_name(true, certificate_name);
