@@ -1,3 +1,5 @@
+#[cfg(feature = "wasmtime")]
+use crate::prepared_worker::benchmark::catalog::reference::MEASURE_DIGEST;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,14 +15,14 @@ pub(super) struct BoundedRequestWriter<'a, W, C, F> {
     pub(super) work: &'a mut F,
     #[cfg(feature = "wasmtime")]
     pub(super) digest: Option<sha2::Sha256>,
-    #[cfg(feature = "worker-request-bench")]
+    #[cfg(feature = "wasmtime")]
     pub(super) digest_probe:
         Option<crate::prepared_worker::benchmark::catalog::reference::DigestProbe>,
 }
 
 // The benchmark reuses the existing buffer. Pass-through writes (including
 // a 64 KiB prefix) and the final partial block must also be covered, once.
-#[cfg(feature = "worker-request-bench")]
+#[cfg(feature = "wasmtime")]
 #[inline]
 fn digest_block(
     probe: &mut Option<crate::prepared_worker::benchmark::catalog::reference::DigestProbe>,
@@ -28,6 +30,9 @@ fn digest_block(
     block: &[u8],
 ) {
     use sha2::Digest;
+    if !MEASURE_DIGEST {
+        return;
+    }
     if let Some(p) = probe.as_mut().filter(|p| p.buffered) {
         digest.as_mut().expect("metered request").update(block);
         p.updated(block.len());
@@ -57,10 +62,9 @@ impl<W: Write, C: FnMut() -> bool, F: FnMut(u64, u64) -> bool> Write
             }
             // Keep the debit above at the exact serializer boundary. Only
             // successful writes can contribute to a published request.
-            #[cfg(not(feature = "worker-request-bench"))]
-            digest.update(b);
-            #[cfg(feature = "worker-request-bench")]
-            if self.digest_probe.as_mut().is_none_or(|p| p.segment()) {
+            if !MEASURE_DIGEST {
+                digest.update(b);
+            } else if self.digest_probe.as_mut().is_none_or(|p| p.segment()) {
                 digest.update(b);
                 if let Some(probe) = &mut self.digest_probe {
                     probe.updated(b.len());
@@ -71,7 +75,7 @@ impl<W: Write, C: FnMut() -> bool, F: FnMut(u64, u64) -> bool> Write
             self.drain_buffer()?;
             if b.len() >= self.buf.len() {
                 self.inner.write_all(b)?;
-                #[cfg(feature = "worker-request-bench")]
+                #[cfg(feature = "wasmtime")]
                 digest_block(&mut self.digest_probe, &mut self.digest, b);
                 return Ok(b.len());
             }
@@ -92,7 +96,7 @@ impl<W: Write, C, F> BoundedRequestWriter<'_, W, C, F> {
         if self.buf_len > 0 {
             let block = &self.buf[..self.buf_len];
             self.inner.write_all(block)?;
-            #[cfg(feature = "worker-request-bench")]
+            #[cfg(feature = "wasmtime")]
             digest_block(&mut self.digest_probe, &mut self.digest, block);
             self.buf_len = 0;
         }
@@ -144,7 +148,7 @@ mod request_writer_tests {
             work: &mut work,
             #[cfg(feature = "wasmtime")]
             digest: None,
-            #[cfg(feature = "worker-request-bench")]
+            #[cfg(feature = "wasmtime")]
             digest_probe: None,
         };
         for i in 0..4225usize {
@@ -176,7 +180,7 @@ mod request_writer_tests {
             work: &mut work,
             #[cfg(feature = "wasmtime")]
             digest: None,
-            #[cfg(feature = "worker-request-bench")]
+            #[cfg(feature = "wasmtime")]
             digest_probe: None,
         };
         writer.write_all(b"abc").unwrap();
@@ -195,7 +199,7 @@ mod request_writer_tests {
             work: &mut work,
             #[cfg(feature = "wasmtime")]
             digest: None,
-            #[cfg(feature = "worker-request-bench")]
+            #[cfg(feature = "wasmtime")]
             digest_probe: None,
         };
         assert!(writer.write_all(b"a").is_err());
@@ -217,7 +221,7 @@ mod request_writer_tests {
             work: &mut work,
             #[cfg(feature = "wasmtime")]
             digest: None,
-            #[cfg(feature = "worker-request-bench")]
+            #[cfg(feature = "wasmtime")]
             digest_probe: None,
         };
         let big = vec![0x7au8; REQUEST_WRITE_BUF_BYTES + 123];
@@ -230,7 +234,7 @@ mod request_writer_tests {
         assert_eq!(&writer.inner.bytes[4..4 + big.len()], big.as_slice());
         assert_eq!(&writer.inner.bytes[4 + big.len()..], b"tail");
     }
-    #[cfg(feature = "worker-request-bench")]
+    #[cfg(feature = "wasmtime")]
     #[test]
     fn buffered_digest_matches_bytes_limits_errors_and_every_callback() {
         use crate::prepared_worker::benchmark::catalog::reference::DigestProbe;
@@ -312,7 +316,7 @@ mod request_writer_tests {
         }
     }
 
-    #[cfg(feature = "worker-request-bench")]
+    #[cfg(feature = "wasmtime")]
     #[test]
     fn buffered_digest_covers_cbor_tiny_segments_and_short_writes() {
         use crate::prepared_worker::benchmark::catalog::reference::DigestProbe;
@@ -358,7 +362,7 @@ mod request_writer_tests {
         assert_eq!(calls[0], calls[1]);
     }
 
-    #[cfg(feature = "worker-request-bench")]
+    #[cfg(feature = "wasmtime")]
     #[test]
     fn buffered_digest_preserves_partial_write_and_flush_errors() {
         use crate::prepared_worker::benchmark::catalog::reference::DigestProbe;

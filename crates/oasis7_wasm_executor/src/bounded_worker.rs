@@ -664,7 +664,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         mode == Some("usage-v1"),
     );
     let mut writer = BoundedRequestWriter {
-        #[cfg(feature = "worker-request-bench")]
+        #[cfg(feature = "wasmtime")]
         digest_probe: input.digest_probe(),
         inner: input,
         buf: [0u8; REQUEST_WRITE_BUF_BYTES],
@@ -699,7 +699,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             "worker reference projection",
         )
     })?;
-    #[cfg(feature = "worker-request-bench")]
+    #[cfg(feature = "wasmtime")]
     if let Some(probe) = writer.digest_probe.take() {
         probe.publish(req_wire_bytes);
     }

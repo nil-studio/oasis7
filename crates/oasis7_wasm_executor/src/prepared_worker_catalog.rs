@@ -40,7 +40,6 @@ pub(super) fn configure() {
         Err(std::env::VarError::NotPresent) if PINS.is_none() => Arm::Disabled,
         _ => Arm::Missing,
     };
-    #[cfg(feature = "worker-request-bench")]
     reference::configure_digest(arm == Arm::Prepared);
     ARM.set(arm);
 }

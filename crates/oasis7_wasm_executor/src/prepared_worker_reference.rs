@@ -10,7 +10,6 @@ pub struct Transport {
     logical_bytes: u64,
     file_bytes: u64,
     source_bytes: u64,
-    #[cfg(feature = "worker-request-bench")]
     #[serde(skip_serializing_if = "Option::is_none")]
     digest: Option<DigestProbe>,
 }
@@ -18,20 +17,23 @@ pub struct Transport {
 thread_local! {
     static TOTAL: Cell<Transport> = const { Cell::new(Transport {
         calls: 0, logical_bytes: 0, file_bytes: 0, source_bytes: 0,
-        #[cfg(feature = "worker-request-bench")]
         digest: None,
     }) };
 }
 
 // Only the configured benchmark thread selects an arm. No environment
 // lookup or counter update on installed Worker builds.
-#[cfg(feature = "worker-request-bench")]
+pub(crate) const MEASURE_DIGEST: bool =
+    cfg!(test) || option_env!("OASIS7_BENCH_REQUEST_DIGEST_BUILD").is_some();
+
 thread_local! {
     static DIGEST: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-#[cfg(feature = "worker-request-bench")]
 pub(super) fn configure_digest(prepared: bool) {
+    if !MEASURE_DIGEST {
+        return;
+    }
     let mode = match std::env::var("OASIS7_BENCH_REQUEST_DIGEST").as_deref() {
         Ok("each") if prepared => Some(false),
         Ok("buffered") if prepared => Some(true),
@@ -41,7 +43,6 @@ pub(super) fn configure_digest(prepared: bool) {
     DIGEST.set(mode);
 }
 
-#[cfg(feature = "worker-request-bench")]
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 pub(crate) struct DigestProbe {
     pub(crate) buffered: bool,
@@ -50,7 +51,6 @@ pub(crate) struct DigestProbe {
     bytes: u64,
 }
 
-#[cfg(feature = "worker-request-bench")]
 impl DigestProbe {
     pub(crate) fn new(buffered: bool) -> Self {
         Self {
@@ -86,8 +86,7 @@ impl DigestProbe {
 
 /// Drain only this benchmark thread, even on untraced runs.
 pub fn take() -> Option<Transport> {
-    #[cfg(feature = "worker-request-bench")]
-    if DIGEST.get().is_some() {
+    if MEASURE_DIGEST && DIGEST.get().is_some() {
         return Some(TOTAL.take());
     }
     matches!(ARM.get(), Arm::Full | Arm::Reference).then(|| TOTAL.take())
@@ -160,9 +159,8 @@ impl RequestFile {
         }
     }
 
-    #[cfg(feature = "worker-request-bench")]
     pub(crate) fn digest_probe(&self) -> Option<DigestProbe> {
-        if self.arm != Arm::Prepared {
+        if !MEASURE_DIGEST || self.arm != Arm::Prepared {
             return None;
         }
         DIGEST.get().map(DigestProbe::new)
@@ -171,8 +169,7 @@ impl RequestFile {
     pub(crate) fn finish(&mut self, r: &ModuleCallRequest, logical: u64) -> io::Result<()> {
         match self.arm {
             Arm::Full => {}
-            #[cfg(feature = "worker-request-bench")]
-            Arm::Prepared if DIGEST.get().is_some() => {}
+            Arm::Prepared if MEASURE_DIGEST && DIGEST.get().is_some() => {}
             Arm::Reference => project(r, BufWriter::new(&mut self.file), logical)?,
             _ => return Ok(()),
         }

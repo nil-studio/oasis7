@@ -1060,7 +1060,7 @@ class RulePlanShortTests(unittest.TestCase):
     def test_worker_digest_changes_only_the_write_schedule(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[compare-worker-request-digest]')",job)
-        self.assertIn("oasis7_wasm_executor/worker-request-bench",job)
+        self.assertEqual(job.count("OASIS7_BENCH_REQUEST_DIGEST_BUILD=1"),1)
         guard = job[job.index('          if [[ "${REQUEST_DIGEST:-false}"'):job.index('          if [[ "$TIERED"')]
         env = dict(os.environ,REQUEST_DIGEST="true",PREPARATION_STACK="false",ARTIFACT_REPLAY="true",
                    REQUEST_SAMPLING="true",RUN_SAMPLING="true",POOL_HINT="false",TIERED="false",FIXED_RUN="false",

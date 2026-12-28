@@ -492,16 +492,17 @@ jobs:
               | tee output/rule-plan/adapter-test.txt
             grep -Fq 'test result: ok. 1 passed; 0 failed' output/rule-plan/adapter-test.txt
           fi
-          bench_features=wasmtime,test-support
           if [[ "$REQUEST_DIGEST" == true ]]; then
-            cargo test --locked --release -p oasis7_wasm_executor --features worker-request-bench --lib request_writer_tests -- --color never \
+            cargo test --locked --release -p oasis7_wasm_executor --features wasmtime --lib request_writer_tests -- --color never \
               | tee output/rule-plan/writer-tests.txt
             grep -Fq 'buffered_digest_matches_bytes_limits_errors_and_every_callback ... ok' output/rule-plan/writer-tests.txt
             grep -Fq 'buffered_digest_covers_cbor_tiny_segments_and_short_writes ... ok' output/rule-plan/writer-tests.txt
             grep -Fq 'buffered_digest_preserves_partial_write_and_flush_errors ... ok' output/rule-plan/writer-tests.txt
-            bench_features+=,oasis7_wasm_executor/worker-request-bench
+            OASIS7_BENCH_REQUEST_DIGEST_BUILD=1 \
+              cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
+          else
+            cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
           fi
-          cargo build --locked --release -p oasis7_runtime --features "$bench_features" --example rule_plan_full_tick_bench
           cargo build --locked --release -p wasm_module_observe
           if [[ "$CATALOG" == true ]]; then
             catalog=$(mktemp -d "$RUNNER_TEMP/rule-plan-catalog.XXXXXXXX")
