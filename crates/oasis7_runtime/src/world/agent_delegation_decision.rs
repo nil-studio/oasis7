@@ -7,6 +7,10 @@ use super::{
 use crate::cognition_recovery::cognition_digest_v1;
 use crate::service_admission::participant_write::check_unversioned_agent;
 use crate::{Action, DomainEvent, MaterialLedgerId, WorldError};
+use oasis7_agent_api::spatial_beacon::{
+    EscrowBeaconSide, EscrowBeaconSlot, EscrowSettlementCurrency, SiteBeaconCommandV1,
+    decode_site_beacon_body_action,
+};
 use oasis7_world_state::state::{ColocatedHandoffDecision, evaluate_material_transfer_handoff};
 
 impl World {
@@ -101,6 +105,43 @@ impl World {
                 return Err(denied("asset_source_unsupported"));
             }
         }
+        let site_beacon_command =
+            if let Some((body_actor, parsed)) = decode_site_beacon_body_action(action) {
+                if body_actor != decision.agent_id {
+                    return Err(denied("action_unsupported"));
+                }
+                let command = parsed.map_err(|_| denied("action_unsupported"))?;
+                if let SiteBeaconCommandV1::PostSiteBeacon {
+                    maker_material_ledger: ledger,
+                    ..
+                }
+                | SiteBeaconCommandV1::FulfillSiteBeacon {
+                    taker_material_ledger: ledger,
+                    ..
+                } = &command
+                {
+                    let authorized = match ledger {
+                        MaterialLedgerId::Agent(agent) => agent == &decision.agent_id,
+                        MaterialLedgerId::Site(site) => self
+                            .state
+                            .factory_site_authorities
+                            .get(site)
+                            .is_some_and(|authority| {
+                                authority.site_id == *site
+                                    && authority.active
+                                    && authority.authority_revision > 0
+                                    && authority.owner_agent_id == decision.agent_id
+                            }),
+                        MaterialLedgerId::Factory(_) | MaterialLedgerId::World => false,
+                    };
+                    if !authorized {
+                        return Err(denied("asset_source_unsupported"));
+                    }
+                }
+                Some(command)
+            } else {
+                None
+            };
         let Some(grant_id) = &decision.grant_id else {
             if self
                 .delegation_ledger()?
@@ -145,6 +186,27 @@ impl World {
             && !self.is_direct_site_collection(&decision.agent_id, action)
         {
             return Err(denied("asset_source_unsupported"));
+        }
+        if let Some(command) = &site_beacon_command {
+            match command {
+                SiteBeaconCommandV1::PostSiteBeacon {
+                    settlement_currency,
+                    ..
+                } => {
+                    if *settlement_currency != EscrowSettlementCurrency::Electricity {
+                        return Err(denied("settlement_currency_unsupported"));
+                    }
+                }
+                SiteBeaconCommandV1::FulfillSiteBeacon {
+                    site_id, beacon_id, ..
+                } => {
+                    let slot = self.active_site_beacon_slot(site_id, beacon_id)?;
+                    if slot.settlement_currency != EscrowSettlementCurrency::Electricity {
+                        return Err(denied("settlement_currency_unsupported"));
+                    }
+                }
+                SiteBeaconCommandV1::CancelSiteBeacon { .. } => {}
+            }
         }
         if let Some(intent_id) = &decision.context.intent_id
             && self
@@ -226,7 +288,7 @@ impl World {
             )
     }
 
-    pub(super) fn native_delegation_quote(&self, action: &Action) -> Result<u64, WorldError> {
+    pub(crate) fn native_delegation_quote(&self, action: &Action) -> Result<u64, WorldError> {
         let cost = match action {
             Action::WorldRule {
                 actor_id,
@@ -401,10 +463,76 @@ impl World {
                 }
                 world_plan.power_required
             }
+            Action::BodyAction { .. } => {
+                let Some((_, parsed)) = decode_site_beacon_body_action(action) else {
+                    return Err(denied("domain_quote_unsupported"));
+                };
+                let command = parsed.map_err(|_| denied("action_unsupported"))?;
+                match command {
+                    SiteBeaconCommandV1::PostSiteBeacon {
+                        side,
+                        qty,
+                        settlement_currency,
+                        unit_price_electricity_or_oc,
+                        ..
+                    } => {
+                        if settlement_currency != EscrowSettlementCurrency::Electricity {
+                            return Err(denied("settlement_currency_unsupported"));
+                        }
+                        if qty <= 0 || unit_price_electricity_or_oc <= 0 {
+                            return Err(denied("domain_quote_invalid"));
+                        }
+                        match side {
+                            EscrowBeaconSide::BuyMaterial => qty
+                                .checked_mul(unit_price_electricity_or_oc)
+                                .ok_or_else(|| denied("domain_quote_invalid"))?,
+                            EscrowBeaconSide::SellMaterial => 0,
+                        }
+                    }
+                    SiteBeaconCommandV1::FulfillSiteBeacon {
+                        site_id,
+                        beacon_id,
+                        fill_qty,
+                        ..
+                    } => {
+                        if fill_qty <= 0 {
+                            return Err(denied("domain_quote_invalid"));
+                        }
+                        let slot = self.active_site_beacon_slot(&site_id, &beacon_id)?;
+                        if slot.settlement_currency != EscrowSettlementCurrency::Electricity {
+                            return Err(denied("settlement_currency_unsupported"));
+                        }
+                        match slot.side {
+                            EscrowBeaconSide::SellMaterial => fill_qty
+                                .checked_mul(slot.unit_price_electricity_or_oc)
+                                .ok_or_else(|| denied("domain_quote_invalid"))?,
+                            EscrowBeaconSide::BuyMaterial => 0,
+                        }
+                    }
+                    SiteBeaconCommandV1::CancelSiteBeacon { .. } => 0,
+                }
+            }
             // Module-produced plans require their actual native plan at the
             // execution seam. Never trust a desired-batch request as a quote.
             _ => return Err(denied("domain_quote_unsupported")),
         };
         u64::try_from(cost).map_err(|_| denied("domain_quote_invalid"))
+    }
+
+    fn active_site_beacon_slot(
+        &self,
+        site_id: &str,
+        beacon_id: &str,
+    ) -> Result<EscrowBeaconSlot, WorldError> {
+        let registry = self
+            .state
+            .spatial_beacon_registry()
+            .map_err(|_| denied("domain_quote_unavailable"))?;
+        registry
+            .beacons_by_id
+            .get(beacon_id)
+            .filter(|slot| slot.site_id == site_id && slot.is_active())
+            .cloned()
+            .ok_or_else(|| denied("domain_quote_unavailable"))
     }
 }

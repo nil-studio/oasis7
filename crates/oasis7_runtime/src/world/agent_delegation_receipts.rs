@@ -187,22 +187,33 @@ impl World {
                     references.push(event.id);
                     actual.push(serde_json::to_value(domain)?);
                 }
+            } else if let WorldEventBody::ModuleStateUpdated(update) = &event.body
+                && update.module_id == oasis7_agent_api::spatial_beacon::M4_SPATIAL_BEACON_STATE_KEY
+                && oasis7_agent_api::spatial_beacon::decode_site_beacon_body_action(action)
+                    .is_some()
+            {
+                references.push(event.id);
+                actual.push(json!({
+                    "module_id": update.module_id,
+                    "trace_id": update.trace_id,
+                }));
             }
         }
         // A committed cognition receipt means its transaction settled, not
         // necessarily that a domain action produced the expected effect.
         let applied = rejection.is_none() && !actual.is_empty();
-        let supported = matches!(
-            action,
-            Action::WorldRule { .. }
-                | Action::MoveAgent { .. }
-                | Action::BuildFactory { .. }
-                | Action::BuildFactoryWithModule { .. }
-                | Action::TransferMaterial { .. }
-                | Action::ScheduleRecipe { .. }
-                | Action::ScheduleEssentialRecipe { .. }
-                | Action::ScheduleRecipeWithModule { .. }
-        );
+        let supported =
+            matches!(
+                action,
+                Action::WorldRule { .. }
+                    | Action::MoveAgent { .. }
+                    | Action::BuildFactory { .. }
+                    | Action::BuildFactoryWithModule { .. }
+                    | Action::TransferMaterial { .. }
+                    | Action::ScheduleRecipe { .. }
+                    | Action::ScheduleEssentialRecipe { .. }
+                    | Action::ScheduleRecipeWithModule { .. }
+            ) || oasis7_agent_api::spatial_beacon::decode_site_beacon_body_action(action).is_some();
         let mut authorization = authorization;
         if applied && let Some(auth) = authorization.as_mut() {
             auth.spent_units = auth

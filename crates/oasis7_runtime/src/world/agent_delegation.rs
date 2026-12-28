@@ -148,6 +148,28 @@ fn action_scope(action: &Action) -> Option<(&'static str, String)> {
         Action::ScheduleRecipeWithModule { factory_id, .. } => {
             Some(("ScheduleRecipeWithModule", factory_id.clone()))
         }
+        Action::BodyAction { .. } => {
+            let (_, Ok(command)) =
+                oasis7_agent_api::spatial_beacon::decode_site_beacon_body_action(action)?
+            else {
+                return None;
+            };
+            let site_id = match command {
+                oasis7_agent_api::spatial_beacon::SiteBeaconCommandV1::PostSiteBeacon {
+                    site_id,
+                    ..
+                }
+                | oasis7_agent_api::spatial_beacon::SiteBeaconCommandV1::FulfillSiteBeacon {
+                    site_id,
+                    ..
+                }
+                | oasis7_agent_api::spatial_beacon::SiteBeaconCommandV1::CancelSiteBeacon {
+                    site_id,
+                    ..
+                } => site_id,
+            };
+            (!site_id.trim().is_empty()).then_some(("SiteBeacon", site_id))
+        }
         _ => None,
     }
 }
@@ -366,6 +388,7 @@ impl World {
                         | "ScheduleRecipe"
                         | "BuildFactory"
                         | "WorldRule"
+                        | "SiteBeacon"
                 )
             })
         {
