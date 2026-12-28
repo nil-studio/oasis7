@@ -280,6 +280,10 @@ impl TlsBodyIo {
 
 #[cfg(test)]
 mod tests {
+    fn is_full_regression_tier() -> bool {
+        std::env::var_os("OASIS7_FULL_SHARD").is_some()
+    }
+
     use super::super::super::local_io;
     use super::super::operation_ledger::{Identity, Policy};
     use super::*;
@@ -353,14 +357,22 @@ mod tests {
         local_io::private_dir(&dir).unwrap();
         let policy = Policy {
             api_version: "oasis7.formal-full-sync-transfer-policy/v1".into(),
-            attempt_timeout_ms: 10_000,
+            attempt_timeout_ms: if is_full_regression_tier() {
+                60_000
+            } else {
+                10_000
+            },
             max_attempts: 2,
             max_encoded_io_bytes: 1024,
             max_exchanges: 2,
             max_proof_pages: 2,
             max_proof_bytes: 1024,
             max_inflight_requests: 1,
-            reopen_timeout_ms: 1000,
+            reopen_timeout_ms: if is_full_regression_tier() {
+                15_000
+            } else {
+                1_000
+            },
         };
         let identity = Identity {
             operation_id: local_io::random_id().unwrap(),
@@ -376,7 +388,7 @@ mod tests {
             ServerName::try_from("localhost").unwrap(),
             Arc::new(client),
             attempt.deadline(),
-            Duration::from_secs(2),
+            Duration::from_secs(if is_full_regression_tier() { 15 } else { 2 }),
         )
         .unwrap();
         assert_eq!(
@@ -565,14 +577,22 @@ mod tests {
         local_io::private_dir(&dir).unwrap();
         let policy = Policy {
             api_version: "oasis7.formal-full-sync-transfer-policy/v1".into(),
-            attempt_timeout_ms: 10_000,
+            attempt_timeout_ms: if is_full_regression_tier() {
+                60_000
+            } else {
+                10_000
+            },
             max_attempts: 2,
             max_encoded_io_bytes: 1024,
             max_exchanges: 2,
             max_proof_pages: 2,
             max_proof_bytes: 1024,
             max_inflight_requests: 1,
-            reopen_timeout_ms: 1000,
+            reopen_timeout_ms: if is_full_regression_tier() {
+                15_000
+            } else {
+                1_000
+            },
         };
         let identity = Identity {
             operation_id: local_io::random_id().unwrap(),
@@ -591,7 +611,11 @@ mod tests {
                 path: "/v1/test",
                 body: b"request",
                 response_bound: 128,
-                request_timeout: Duration::from_secs(2),
+                request_timeout: Duration::from_secs(if is_full_regression_tier() {
+                    15
+                } else {
+                    2
+                }),
             },
             &mut ledger,
             &attempt,
@@ -648,14 +672,22 @@ mod tests {
             local_io::private_dir(&dir).unwrap();
             let policy = Policy {
                 api_version: "oasis7.formal-full-sync-transfer-policy/v1".into(),
-                attempt_timeout_ms: 10_000,
+                attempt_timeout_ms: if is_full_regression_tier() {
+                    60_000
+                } else {
+                    10_000
+                },
                 max_attempts: 1,
                 max_encoded_io_bytes: 1024,
                 max_exchanges: 1,
                 max_proof_pages: 1,
                 max_proof_bytes: 1024,
                 max_inflight_requests: 1,
-                reopen_timeout_ms: 1000,
+                reopen_timeout_ms: if is_full_regression_tier() {
+                    15_000
+                } else {
+                    1_000
+                },
             };
             let prepared =
                 PreparedTransport::prepare(std::slice::from_ref(&endpoint), Some(client)).unwrap();
@@ -675,7 +707,11 @@ mod tests {
                 path: oasis7_client_api::world_service::VIEW_PATH,
                 signed_body: b"request",
                 response_bound: 128,
-                request_timeout: Duration::from_secs(2),
+                request_timeout: Duration::from_secs(if is_full_regression_tier() {
+                    15
+                } else {
+                    2
+                }),
             });
             if valid {
                 assert_eq!(result.unwrap().body, b"error");

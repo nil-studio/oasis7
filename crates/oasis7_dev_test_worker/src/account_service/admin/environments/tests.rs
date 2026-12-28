@@ -6,6 +6,8 @@ use crate::account_service::{
 };
 use serde_json::{Value, json};
 
+mod writes;
+
 const ORIGIN: &str = "https://worker.example.test";
 const ISSUER: &str = "https://team.cloudflareaccess.com";
 const AUDIENCE: &str = "aud-account-admin-test";

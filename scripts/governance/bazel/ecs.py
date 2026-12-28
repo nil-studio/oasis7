@@ -328,6 +328,22 @@ def bazel_args(action, selected, *, jobs=2, bazel="bazel"):
         # The two largest crates are separated by build_selected below.
         command.extend(["--compilation_mode=opt", f"--jobs={min(jobs, 2)}", "--nostamp"])
     if verb == "build":
+        # Only the protected job provisions the private service network. Never
+        # accept a URL, S3 credential or arbitrary Bazel flag from the caller.
+        mode = os.environ.get("OASIS7_ECS_BAZEL_CACHE")
+        if (mode in ("read", "write") and os.environ.get("GITHUB_JOB") == "native-trusted"
+                and os.environ.get("GITHUB_REF") == "refs/heads/main"
+                and os.environ.get("GITHUB_REF_PROTECTED") == "true"
+                and os.environ.get("GITHUB_REPOSITORY") == "nil-studio/oasis7"):
+            command.extend([
+                "--remote_cache=grpc://bazelcache:9092", "--remote_timeout=20s",
+                "--remote_retries=0", "--remote_max_connections=2",
+                "--remote_download_outputs=all", "--remote_verify_downloads",
+                "--remote_local_fallback", "--incompatible_remote_local_fallback_for_remote_cache",
+                "--experimental_circuit_breaker_strategy=failure",
+                "--noremote_cache_async",
+                "--remote_upload_local_results=" + ("true" if mode == "write" else "false"),
+            ])
         return command + selected
     return command + ["set(" + " ".join(selected) + ")"]
 
@@ -383,6 +399,12 @@ def build_counters(events):
                         value = int(value)
                     if type(value) is int and 0 <= value < 2 ** 63:
                         counts[name] = value
+            # Runner counts distinguish the service from the local action cache.
+            for runner in metrics.get("actionSummary", {}).get("runnerCount", []):
+                if runner.get("name") == "remote cache hit":
+                    value = runner.get("count")
+                    if type(value) is int and 0 <= value < 2 ** 31:
+                        counts["remoteCacheHits"] = value
             if counts:
                 return counts
     return {}
@@ -418,6 +440,9 @@ def execute_build(command, out, selected, *, chain_stage=False):
                    "elapsed_ms": (time.monotonic_ns() - started) // 1_000_000}
         try:
             summary.update(build_counters(events))
+            if "--remote_cache=grpc://bazelcache:9092" in command:
+                summary["remoteEnabled"] = 1
+                print("ECS Bazel remote: " + json.dumps(summary, sort_keys=True), file=sys.stderr)
             folder = Path(reports)
             if not folder.is_absolute() or folder.is_symlink() or not folder.is_dir():
                 raise ValueError("invalid report path")

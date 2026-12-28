@@ -228,4 +228,15 @@ printf '#!/usr/bin/env bash\necho called >> "$WRAPPER_CALLS"\nexit 47\n' > "$FIX
 export WRAPPER_CALLS="$FIXTURE/wrapper-calls"
 if ./scripts/cargo-dev.sh build; then exit 1; else [[ "$?" == 47 ]] || exit 1; fi
 [[ "$(wc -l < "$WRAPPER_CALLS" | tr -d " ")" == 1 ]] || exit 1
+# Non-CI build/test invocations abort on OASIS7_CARGO_DEV_TIMEOUT_SECS and emit [LOCAL-GUARD], while `run` and CI=1 do not.
+printf '#!/usr/bin/env bash\nsleep 3\n' > "$FIXTURE/bin/cargo"
+export OASIS7_CARGO_SCCACHE=0
+if timeout_err="$(GITHUB_ACTIONS= CI= OASIS7_CARGO_DEV_TIMEOUT_SECS=1 ./scripts/cargo-dev.sh test 2>&1)"; then
+  echo "expected non-CI cargo-dev test to time out" >&2
+  exit 1
+else
+  [[ "$?" == 124 && "$timeout_err" == *"[LOCAL-GUARD]"* ]] || { echo "unexpected timeout output: $timeout_err" >&2; exit 1; }
+fi
+printf '#!/usr/bin/env bash\nexit 0\n' > "$FIXTURE/bin/cargo"
+GITHUB_ACTIONS=true OASIS7_CARGO_DEV_TIMEOUT_SECS=1 ./scripts/cargo-dev.sh test
 echo "cargo-dev-sccache.test: OK"

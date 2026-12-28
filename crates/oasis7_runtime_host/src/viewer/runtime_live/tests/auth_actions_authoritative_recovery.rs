@@ -466,16 +466,7 @@ fn hosted_registration_recovery_not_committed_keeps_grant_retryable_after_restar
     let issuer_public_key =
         crate::viewer::derive_hosted_registration_issuer_public_key(issuer_private_key.as_str())
             .expect("derive issuer public key");
-    unsafe {
-        oasis7_hosted_access::process_env::set_var(
-            crate::viewer::HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
-            issuer_public_key,
-        );
-        oasis7_hosted_access::process_env::set_var(
-            crate::viewer::HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV,
-            replay_ledger.as_os_str(),
-        );
-    }
+    let _reg_env = HostedRegistrationEnvRestore::set(&_guard, &issuer_public_key, &replay_ledger);
 
     let hosted_player_id = "hosted-player-account-recovery-not-committed";
     let (hosted_public_key, hosted_private_key) = test_signer(98);
@@ -556,14 +547,6 @@ fn hosted_registration_recovery_not_committed_keeps_grant_retryable_after_restar
             .contains("registration grant replay detected")
     );
 
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(
-            crate::viewer::HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
-        );
-        oasis7_hosted_access::process_env::remove_var(
-            crate::viewer::HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV,
-        );
-    }
     let _ = std::fs::remove_dir_all(recovery_dir);
     let _ = std::fs::remove_dir_all(other_recovery_dir);
     let _ = std::fs::remove_file(replay_ledger);
@@ -578,16 +561,7 @@ fn hosted_registration_grant_rotates_reload_key_without_requiring_login() {
     let issuer_public_key =
         crate::viewer::derive_hosted_registration_issuer_public_key(issuer_private_key.as_str())
             .expect("derive issuer public key");
-    unsafe {
-        oasis7_hosted_access::process_env::set_var(
-            crate::viewer::HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
-            issuer_public_key,
-        );
-        oasis7_hosted_access::process_env::set_var(
-            crate::viewer::HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV,
-            replay_ledger.as_os_str(),
-        );
-    }
+    let _reg_env = HostedRegistrationEnvRestore::set(&_guard, &issuer_public_key, &replay_ledger);
 
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::TwoBases)
@@ -702,14 +676,6 @@ fn hosted_registration_grant_rotates_reload_key_without_requiring_login() {
     assert_eq!(replay_error.code, "auth_invalid");
     assert!(replay_error.message.contains("registration grant replay"));
 
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(
-            crate::viewer::HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
-        );
-        oasis7_hosted_access::process_env::remove_var(
-            crate::viewer::HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV,
-        );
-    }
     let _ = std::fs::remove_dir_all(replay_dir);
 }
 

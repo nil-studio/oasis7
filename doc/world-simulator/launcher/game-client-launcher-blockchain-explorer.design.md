@@ -119,7 +119,7 @@ Txs 构造请求时同时保留有效的 `action_id`、`account_id`、`status` �
 ## 风险与未决
 
 - E1 的 `is_empty()`、E2 到期 overview 优先 return、E3 列表 `.find(...)` 重写详情仍是固定 main 的现状；上文是待实现/待验目标。本轮未执行行为或浏览器回归。`activate_explorer_tab_marks_explicit_refresh_without_waiting_for_poll` 只核 pending/last_poll，不证明慢响应后的实际发送。
-- 后端 `explorer_p0_store.rs::query_txs` 仍在 action_id 分支提前返回，绕过 account/status；前端参数传递不证明 AND 求值已修。只读消费此事实，不修改后端或 chain HTTP 设计。
+- 后端 `crates/oasis7_chain_live_services/src/host/explorer_p0_store/queries.rs::query_txs`（原 `explorer_p0_store.rs` 已随 `#11126` 拆入 `oasis7_chain_live_services` 并经 `#11181` 拆分）仍在 action_id 分支提前返回，绕过 account/status；前端参数传递不证明 AND 求值已修。只读消费此事实，不修改后端或 chain HTTP 设计。
 - 旧 `explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads` 先轮询 transfer/status 至 Confirmed，再查 P0；它不是禁止 overview/status/history 的独立查询验证。NoopExecutionHook 与文档 gate 不证明执行、结算或世界最终性。
 - 保留普通 chain accepted、confirmed（入块观察）、timeout（观察超时）的专业语义；不外推 guarded WorldService receipt/commit、玩家可玩性或发行就绪。真实 native/Web 表面及后台竞态仍由同候选实现和 QA 分别验收。
 

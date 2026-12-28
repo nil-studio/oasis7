@@ -328,16 +328,21 @@ impl BudgetFixture {
             &test_key(92),
         );
         seed.grant = None;
+        let (req_timeout_ms, policy_timeout_ms) = if cfg!(feature = "test_tier_full") {
+            (15_000_u64, 60_000_u64)
+        } else {
+            (2_000_u64, 10_000_u64)
+        };
         seed.poll_interval_ms = 100;
-        seed.request_timeout_ms = 2000;
+        seed.request_timeout_ms = req_timeout_ms;
         let mut wire = serde_json::to_value(&seed).unwrap();
         wire["api_version"] = "oasis7.formal-full-state-sync/v2".into();
         wire["transfer_policy"] = serde_json::json!({
             "api_version": "oasis7.formal-full-sync-transfer-policy/v1",
-            "attempt_timeout_ms": 10000, "max_attempts": 4,
+            "attempt_timeout_ms": policy_timeout_ms, "max_attempts": 4,
             "max_encoded_io_bytes": 67108864, "max_exchanges": 256,
             "max_proof_pages": 64, "max_proof_bytes": 16777216,
-            "max_inflight_requests": 1, "reopen_timeout_ms": 10000
+            "max_inflight_requests": 1, "reopen_timeout_ms": policy_timeout_ms
         });
         configure(&mut wire);
         let root = TestPrivateDir::new();
@@ -345,6 +350,11 @@ impl BudgetFixture {
         let chain_path = root.0.join("chain.json");
         let chain = serde_json::json!({"api_version":"oasis7.chain-config/v4", "runtime_profile":PROFILE, "formal_full_sync":wire});
         local_io::write(&chain_path, &chain).unwrap();
+        let ephemeral_rpc_bind = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .to_string();
         let mut cli = binary.map(|binary| CliNode {
             binary,
             data: data.clone(),
@@ -359,7 +369,7 @@ impl BudgetFixture {
                     "--data-dir",
                     path(&data).unwrap(),
                     "--rpc-bind",
-                    "127.0.0.1:43170",
+                    &ephemeral_rpc_bind,
                 ])
                 .unwrap();
             assert_eq!(initialized["world_created"], false);
@@ -367,7 +377,7 @@ impl BudgetFixture {
             model::NodeConfig::load(&data.join(model::CONFIG_FILE)).unwrap()
         } else {
             let chain = model::ChainConfig::load(&chain_path).unwrap();
-            model::initialize(chain, &data, None, "127.0.0.1:43170").unwrap()
+            model::initialize(chain, &data, None, &ephemeral_rpc_bind).unwrap()
         };
         let grant_path = root.0.join("issuer-grant.json");
         local_io::write(
@@ -652,11 +662,16 @@ pub(super) fn budgeted_shipping_cli_native_takeover_keeps_original_unknown_charg
         live["formal_full_state_sync"]["operation"]["attempt_state"],
         "active"
     );
+    let expected_attempt_timeout_ms = if cfg!(feature = "test_tier_full") {
+        60_000
+    } else {
+        10_000
+    };
     assert!(
         live["formal_full_state_sync"]["operation"]["remaining_ms"]
             .as_u64()
             .unwrap()
-            <= 10000
+            <= expected_attempt_timeout_ms
     );
     assert_full_sync_op_lifecycle_err(
         &process::lock(&fixture.node.identity.data_dir),

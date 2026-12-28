@@ -21,13 +21,7 @@ fn hosted_session_register_grant_is_bound_and_single_use_across_ledger_reload() 
         std::process::id(),
         now_unix_ms()
     ));
-    unsafe {
-        std::env::set_var(
-            HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
-            &issuer_public_key,
-        );
-        std::env::set_var(HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV, &ledger_path);
-    }
+    let _env_scope = ScopedHostedRegistrationEnv::set(&issuer_public_key, &ledger_path);
     let grant = issue_hosted_registration_grant(
         "hosted-player-test-login",
         public_key.as_str(),
@@ -106,8 +100,58 @@ fn hosted_session_register_grant_is_bound_and_single_use_across_ledger_reload() 
     preflight_hosted_registration_replay_ledger().expect("writable replay ledger preflight");
     assert!(ledger_path.is_file());
     let _ = std::fs::remove_file(ledger_path);
-    unsafe {
-        std::env::remove_var(HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV);
-        std::env::remove_var(HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV);
+}
+
+struct ScopedHostedRegistrationEnv {
+    prev_issuer_key: Option<std::ffi::OsString>,
+    prev_ledger_path: Option<std::ffi::OsString>,
+    _lock: oasis7_hosted_access::process_env::ProcessEnvGuard,
+}
+
+impl ScopedHostedRegistrationEnv {
+    fn set(issuer_public_key: &str, ledger_path: &std::path::Path) -> Self {
+        let lock = oasis7_hosted_access::process_env::lock_process_env();
+        let prev_issuer_key = std::env::var_os(HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV);
+        let prev_ledger_path = std::env::var_os(HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV);
+        unsafe {
+            oasis7_hosted_access::process_env::set_var(
+                HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
+                issuer_public_key,
+            );
+            oasis7_hosted_access::process_env::set_var(
+                HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV,
+                ledger_path.as_os_str(),
+            );
+        }
+        Self {
+            prev_issuer_key,
+            prev_ledger_path,
+            _lock: lock,
+        }
+    }
+}
+
+impl Drop for ScopedHostedRegistrationEnv {
+    fn drop(&mut self) {
+        unsafe {
+            match self.prev_issuer_key.as_deref() {
+                Some(v) => oasis7_hosted_access::process_env::set_var(
+                    HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
+                    v,
+                ),
+                None => oasis7_hosted_access::process_env::remove_var(
+                    HOSTED_REGISTRATION_ISSUER_PUBLIC_KEY_ENV,
+                ),
+            }
+            match self.prev_ledger_path.as_deref() {
+                Some(v) => oasis7_hosted_access::process_env::set_var(
+                    HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV,
+                    v,
+                ),
+                None => oasis7_hosted_access::process_env::remove_var(
+                    HOSTED_REGISTRATION_REPLAY_LEDGER_PATH_ENV,
+                ),
+            }
+        }
     }
 }

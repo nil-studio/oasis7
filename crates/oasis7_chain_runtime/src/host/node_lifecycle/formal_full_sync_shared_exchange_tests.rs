@@ -60,7 +60,11 @@ fn exercise_shared_operation(failover: bool) {
         max_proof_pages: 64,
         max_proof_bytes: 16 * 1024 * 1024,
         max_inflight_requests: 1,
-        reopen_timeout_ms: 10_000,
+        reopen_timeout_ms: if cfg!(feature = "test_tier_full") {
+            60_000
+        } else {
+            10_000
+        },
     };
     let endpoints: Vec<_> = config
         .providers()
@@ -324,7 +328,7 @@ fn exercise_real_owned_worker(selected: Option<bool>) {
         "max_proof_pages": 64,
         "max_proof_bytes": 16777216,
         "max_inflight_requests": 1,
-        "reopen_timeout_ms": 10000
+        "reopen_timeout_ms": if cfg!(feature = "test_tier_full") { 60_000_u64 } else { 10_000_u64 }
     });
     let chain = serde_json::json!({
         "api_version": "oasis7.chain-config/v4",

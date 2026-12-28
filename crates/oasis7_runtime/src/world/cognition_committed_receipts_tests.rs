@@ -1,3 +1,4 @@
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 use super::*;
 use crate::world::{
     World,

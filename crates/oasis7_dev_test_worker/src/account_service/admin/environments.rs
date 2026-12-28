@@ -12,6 +12,9 @@ pub(in crate::account_service) mod adapter;
 #[cfg(test)]
 mod tests;
 mod view;
+// dark: #11149 Private mutations are not routed by the read-only gateway.
+#[allow(dead_code)]
+pub(in crate::account_service) mod write;
 
 const INDEX: &str = "/accounts/admin";
 const DETAIL: &str = "/accounts/admin/environments/";

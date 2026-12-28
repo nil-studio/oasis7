@@ -1,4 +1,6 @@
 //! Online administrator HTTP, WebCrypto Access JWS, DO-bound CSRF, and sealed vault adapter.
+pub(super) mod credentials;
+
 use super::{
     admin::{self, AdminHttpContext, VerifiedAdmin},
     admin_view::{AdminBanner, AdminPageModel, render_admin_page},
@@ -270,7 +272,7 @@ impl<'a> AdminCtx<'a> {
     }
 }
 
-fn parse_body(ct: &str, text: &str) -> Result<BTreeMap<String, String>, &'static str> {
+pub(super) fn parse_body(ct: &str, text: &str) -> Result<BTreeMap<String, String>, &'static str> {
     let mut out = BTreeMap::new();
     if ct == "application/json" {
         let obj: BTreeMap<String, Value> =
@@ -316,9 +318,9 @@ fn parse_body(ct: &str, text: &str) -> Result<BTreeMap<String, String>, &'static
     Ok(out)
 }
 
-type PendingSeal = (String, u64, String);
+pub(super) type PendingSeal = (String, u64, String);
 
-fn parse_mutation(
+pub(super) fn parse_mutation(
     c: &Config,
     st: &State,
     f: &BTreeMap<String, String>,
@@ -526,68 +528,26 @@ pub(super) async fn handle(
                 Ok(v) => v,
                 Err(code) => return ctx.reject(is_json, locale, code),
             };
-            let mut sealed_write = None;
-            if let Some((rec_id, ver, mat)) = pending_seal
-                && !matches!(
-                    ctx.state.lookup_receipt(&mut_req.operation_id),
-                    Ok(ReceiptLookup::Committed { .. })
-                )
+            let staged = match credentials::Credentials::stage(
+                raw,
+                env,
+                config,
+                &ctx.state,
+                &mut_req,
+                pending_seal,
+            )
+            .await
             {
-                if !ctx.state.is_dynamic() {
-                    return ctx.reject(is_json, locale, "migration_required");
-                }
-                if ver == 0 {
-                    return ctx.reject(is_json, locale, "unknown_account");
-                }
-                let Some(kek) = kek_hex(env, config) else {
-                    return ctx.reject(is_json, locale, "credential_unavailable");
-                };
-                let aad = CredentialSource::sealed_aad(
-                    ctx.state.service_id_for(config),
-                    mut_req.command.target_ref(),
-                    ver,
-                    &rec_id,
-                );
-                let Ok(wrapped) = js_admin::seal_cred(&kek, &aad, &mat).await else {
-                    return ctx.reject(is_json, locale, "credential_unavailable");
-                };
-                sealed_write = Some((rec_id, ver, wrapped));
-            }
-            let mut ok_existing_sealed = None;
-            if let AdminCommand::SetAccountDisabled {
-                account_ref,
-                disabled: false,
-            } = &mut_req.command
-                && let Some((CredentialSource::SealedVault { record_id }, ver)) =
-                    ctx.state.account_credential(account_ref)
-                && let Some(kek) = kek_hex(env, config)
-            {
-                let rk = CredentialSource::sealed_record_key(record_id);
-                let sid = ctx.state.service_id_for(config);
-                let aad = CredentialSource::sealed_aad(sid, account_ref, ver, record_id);
-                if js_admin::verify_cred(raw, &kek, &rk, &aad).await.as_bool() == Some(true) {
-                    ok_existing_sealed = Some((record_id.clone(), ver));
-                }
-            }
+                Ok(value) => value,
+                Err(code) => return ctx.reject(is_json, locale, code),
+            };
             let outcome = match ctx.state.apply_admin(
                 config,
                 ctx.worker_env.as_deref(),
                 &ctx.admin.principal_id,
                 &mut_req,
                 now(),
-                |c, v, _| match c {
-                    CredentialSource::WorkerSecret { secret_name } => {
-                        secret(env, secret_name).is_some_and(|s| !s.is_empty() && s.len() <= 5120)
-                    }
-                    CredentialSource::SealedVault { record_id } => {
-                        sealed_write
-                            .as_ref()
-                            .is_some_and(|(id, pv, _)| id == record_id && *pv == v)
-                            || ok_existing_sealed
-                                .as_ref()
-                                .is_some_and(|(id, pv)| id == record_id && *pv == v)
-                    }
-                },
+                |c, v, _| staged.ready(env, c, v),
             ) {
                 Ok(o) => o,
                 Err(code) => return ctx.reject(is_json, locale, code),
@@ -597,18 +557,7 @@ pub(super) async fn handle(
                     return ctx.reject(is_json, locale, "migration_source_state_missing");
                 }
                 let next = ctx.state.encode()?;
-                let res = match &sealed_write {
-                    Some((id, _, w)) => store::commit_ledger(
-                        raw,
-                        &ctx.baseline,
-                        &next,
-                        &CredentialSource::sealed_record_key(id),
-                        "",
-                        w,
-                    ),
-                    None => store::commit(raw, "policy-meta", &ctx.baseline, &next),
-                };
-                if res.is_err() {
+                if staged.commit(raw, &ctx.baseline, &next).is_err() {
                     if is_json {
                         return Err("account_state_unknown");
                     }

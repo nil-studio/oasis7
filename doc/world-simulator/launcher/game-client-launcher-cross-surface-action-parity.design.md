@@ -54,7 +54,7 @@ native 与 Web 的 loader 应把本次读回的成功/失败明确返回给调�
 
 状态查询返回值不能自行替换当前 action。旧 A 的成功、失败、终态和网络错误不能改变 B 的追踪或调度；B 查询失败保留 B 身份并允许按既有有界策略继续查询。终态判断同时核对身份和状态，不只看上一次残留的 confirmed。提交拒绝继续作为本次提交结果，不伪造 B 的 action ID。
 
-基准的 `crates/oasis7_client_launcher/src/transfer_window.rs::apply_web_transfer_submit_result` 切换 ID 时未清旧 status，`apply_web_transfer_query_result` 又直接用响应改写追踪 ID；自动 poll 按残留 status 判断终态。这三处需共同满足合同。目标验证经过提交受理、响应消费、清除 in-flight 和下一次实际查询调度，覆盖旧 A 迟到、B 首查失败后恢复、B 自身 pending/confirmed/failed 与正常拒绝；使用受控 transport 和非空 accounts/history，核对实际请求的 action ID，不执行真实转账。
+基准中已随 `#7419` 退役的 `crates/oasis7_client_launcher/src/transfer_window.rs::apply_web_transfer_submit_result` 切换 ID 时未清旧 status，`apply_web_transfer_query_result` 又直接用响应改写追踪 ID；自动 poll 按残留 status 判断终态。这三处需共同满足合同。目标验证经过提交受理、响应消费、清除 in-flight 和下一次实际查询调度，覆盖旧 A 迟到、B 首查失败后恢复、B 自身 pending/confirmed/failed 与正常拒绝；使用受控 transport 和非空 accounts/history，核对实际请求的 action ID，不执行真实转账。
 
 ### 11.1 验证映射表
 

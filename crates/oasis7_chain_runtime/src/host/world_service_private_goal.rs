@@ -13,11 +13,11 @@ use oasis7_client_api::world_service::task_context_projection::{
     CONTEXT_MOVE_PROJECTION_PATH_V2, CONTEXT_PREPARE_ATTESTED_PATH_V2,
     CONTEXT_READ_ATTESTED_PATH_V2,
 };
+use oasis7_client_api::world_service::task_factory_quote::TASK_FACTORY_QUOTE_PATH;
+use oasis7_client_api::world_service::task_recipe_quote::TASK_RECIPE_QUOTE_PATH;
 use oasis7_world_service::private_task_context::{
     TASK_CONTEXT_PREPARE_PATH, TASK_CONTEXT_READ_PATH, TASK_SNAPSHOT_PATH,
 };
-use oasis7_world_service::task_factory_quote::TASK_FACTORY_QUOTE_PATH;
-use oasis7_world_service::task_recipe_quote::TASK_RECIPE_QUOTE_PATH;
 
 use oasis7_world_service::private_goal_read::{
     CurrentGoalRequest, CurrentGoalResponse, GOAL_CURRENT_PATH as CURRENT_PATH,
@@ -609,12 +609,12 @@ fn maybe_handle_configured(
                 }
                 PrivateError::QuoteBaseDrift => (
                     409,
-                    oasis7_world_service::task_factory_quote::TASK_QUOTE_BASE_DRIFT,
+                    oasis7_client_api::world_service::task_factory_quote::TASK_QUOTE_BASE_DRIFT,
                     None,
                 ),
                 PrivateError::QuoteDeliveryDrift => (
                     409,
-                    oasis7_world_service::task_factory_quote::TASK_QUOTE_DELIVERY_DRIFT,
+                    oasis7_client_api::world_service::task_factory_quote::TASK_QUOTE_DELIVERY_DRIFT,
                     None,
                 ),
                 PrivateError::ContextReadDeliveryDrift(stage) => (
