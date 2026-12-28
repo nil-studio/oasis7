@@ -819,3 +819,85 @@ fn legacy_non_frontier_world_builder_blocker_retains_identical_behavior() {
         None
     );
 }
+
+#[test]
+fn frontier_owner_energy_loop_projection_scopes_candidates_and_unlock_per_owner() {
+    let mut state = configure_frontier_world_with_two_claims();
+    state
+        .world_rules
+        .as_mut()
+        .unwrap()
+        .ordinary_starter
+        .claims
+        .get_mut("claim-a")
+        .unwrap()
+        .first_production = Some(OrdinaryStarterFirstProductionV1 {
+        owner_binding: "owner-a".to_string(),
+        agent_id: OWNER.to_string(),
+        site_id: "ordinary-starter-site-7".to_string(),
+        factory_id: "ordinary-starter-smelter-7".to_string(),
+        profile_id: ORDINARY_STARTER_PROFILE_ID.to_string(),
+        profile_revision: ORDINARY_STARTER_PROFILE_REVISION,
+        recipe_id: ORDINARY_STARTER_RECIPE_ID.to_string(),
+        job_id: 11,
+        settled_at: 10,
+        output_ledger: MaterialLedgerId::site("ordinary-starter-site-7"),
+        accepted_batches: 1,
+        consume: vec![MaterialStack::new("iron_ore", 4)],
+        power_required: 4,
+        produce: vec![MaterialStack::new("iron_ingot", 2)],
+        byproducts: Vec::new(),
+    });
+
+    let proj_a = state.owner_energy_loop_projection(OWNER);
+    assert!(proj_a.first_product_settled);
+    let expected_a = [
+        (FACTORY_KIND_MINER_MK1, "ordinary-starter-miner-7"),
+        (
+            FACTORY_KIND_RADIATION_POWER_MK1,
+            "ordinary-starter-rad-power-7",
+        ),
+        (
+            FACTORY_KIND_THERMAL_POWER_MK1,
+            "ordinary-starter-thermal-power-7",
+        ),
+    ];
+    for (kind, expected_id) in expected_a {
+        let cand = proj_a
+            .candidates
+            .iter()
+            .find(|c| c.factory_kind == kind)
+            .expect("candidate present for Player A");
+        assert_eq!(cand.default_factory_id, expected_id);
+        assert_eq!(cand.default_site_id, "ordinary-starter-site-7");
+        assert!(cand.unlocked);
+    }
+
+    let proj_b = state.owner_energy_loop_projection(OTHER_AGENT);
+    assert!(!proj_b.first_product_settled);
+    let expected_b = [
+        (FACTORY_KIND_MINER_MK1, "ordinary-starter-miner-8"),
+        (
+            FACTORY_KIND_RADIATION_POWER_MK1,
+            "ordinary-starter-rad-power-8",
+        ),
+        (
+            FACTORY_KIND_THERMAL_POWER_MK1,
+            "ordinary-starter-thermal-power-8",
+        ),
+    ];
+    for (kind, expected_id) in expected_b {
+        let cand = proj_b
+            .candidates
+            .iter()
+            .find(|c| c.factory_kind == kind)
+            .expect("candidate present for Player B");
+        assert_eq!(cand.default_factory_id, expected_id);
+        assert_eq!(cand.default_site_id, "ordinary-starter-site-8");
+        assert!(!cand.unlocked);
+        assert!(
+            cand.blocker.as_deref().is_some_and(|b| !b.is_empty()),
+            "Player B candidate {kind} must report a non-empty blocker"
+        );
+    }
+}
