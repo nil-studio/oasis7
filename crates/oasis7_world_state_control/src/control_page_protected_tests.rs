@@ -933,3 +933,91 @@ fn protected_charge_run_revalidates_after_context_changes() {
     ));
     assert!(ctx.is_poisoned());
 }
+
+#[test]
+fn protected_charge_sequence_matches_groups_across_frames() {
+    // Start with work or a frame, then keep the first frame live across
+    // more work and a second reservation. Inject at every poll, including
+    // the four exit polls where work or memory has already been spent.
+    for first_frame in [false, true] {
+        for ordinary in [0, 64] {
+            let run = |reuse: bool, at: usize, mode: u8| {
+                let pool = MemoryBudget::new(65536, 4096).unwrap();
+                let mut q = io();
+                let trace = RefCell::new(Vec::new());
+                let mut pressure = None;
+                let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || {
+                    let mut t = trace.borrow_mut();
+                    t.push(pool.used());
+                    if t.len() != at {
+                        return false;
+                    }
+                    match mode {
+                        0 => true,
+                        1 => panic!("injected"),
+                        _ => {
+                            let take = 65536 - 4096 - pool.used() + 1;
+                            pressure = Some(pool.reserve(take, MemoryClass::Recovery).unwrap());
+                            false
+                        }
+                    }
+                })
+                .unwrap();
+                let mut f = floor(&ctx, ordinary);
+                f.visits -= 4;
+                f.work_bytes -= 514;
+                match mode {
+                    3 => f.visits += 1,
+                    4 => f.work_bytes += 1,
+                    5 => f.operations += 1,
+                    6 => std::mem::forget(ctx.cancelled.borrow()),
+                    _ => {}
+                }
+                let result = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
+                    if reuse {
+                        let mut sequence = ctx.protected_work_sequence(f);
+                        if !first_frame {
+                            sequence.charge(1, 0)?;
+                        }
+                        let _outer = sequence.charge_and_reserve(512)?;
+                        sequence.charge(0, 1)?;
+                        let _inner = sequence.charge_and_reserve(0)?;
+                        sequence.charge(1, 1)?;
+                        if first_frame {
+                            sequence.charge(1, 0)?;
+                        }
+                    } else {
+                        if !first_frame {
+                            ctx.charge_protected_work(&f, 1, 0)?;
+                        }
+                        let _outer = ctx.charge_and_reserve_protected_ordinary(&f, 512)?;
+                        ctx.charge_protected_work(&f, 0, 1)?;
+                        let _inner = ctx.charge_and_reserve_protected_ordinary(&f, 0)?;
+                        ctx.charge_protected_work(&f, 1, 1)?;
+                        if first_frame {
+                            ctx.charge_protected_work(&f, 1, 0)?;
+                        }
+                    }
+                    Ok(())
+                }));
+                let status = result.ok().map(|r| format!("{r:?}"));
+                let w = ctx.work.as_ref().unwrap();
+                let spent = (w.visits_remaining, w.bytes_remaining, ctx.is_poisoned());
+                drop(ctx);
+                drop(pressure);
+                assert_eq!(pool.used(), 0);
+                (status, spent, trace.into_inner())
+            };
+            let ok = run(false, 0, 0);
+            assert_eq!(ok.0.as_deref(), Some("Ok(())"));
+            assert_eq!(ok.2.len(), 28);
+            assert_eq!(ok, run(true, 0, 0));
+            for mode in 0..=6 {
+                for at in if mode < 3 { 1..=28 } else { 0..=0 } {
+                    let expected = run(false, at, mode);
+                    assert_eq!(run(true, at, mode), expected, "at={at}, mode={mode}");
+                }
+            }
+        }
+    }
+}

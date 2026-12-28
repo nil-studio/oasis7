@@ -17,6 +17,88 @@ pub struct ControlBudgetFloor {
     pub operations: u64,
 }
 
+/// Exclusive replay of work and frames under a fixed floor. No operation
+/// here can spend IO, reset work, or replace the cancellation callback.
+/// The sequence never carries credit or a memory admission across calls.
+#[doc(hidden)]
+pub struct ProtectedWorkSequence<'s, 'io, C> {
+    page: &'s mut ControlPageContext<'io, C>,
+    floor: ControlBudgetFloor,
+    admitted: bool,
+}
+
+impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
+    /// Lazy. Even a leaked RefCell borrow must fail at the first debit,
+    /// after arming the poison latch, not when constructing the sequence.
+    #[doc(hidden)]
+    #[inline]
+    pub fn protected_work_sequence(
+        &mut self,
+        floor: ControlBudgetFloor,
+    ) -> ProtectedWorkSequence<'_, 'io, C> {
+        ProtectedWorkSequence {
+            page: self,
+            floor,
+            admitted: false,
+        }
+    }
+}
+
+impl<C: FnMut() -> bool> ProtectedWorkSequence<'_, '_, C> {
+    #[inline]
+    pub fn charge(&mut self, visits: u64, bytes: u64) -> Result<()> {
+        if !self.admitted {
+            self.page
+                .charge_protected_work(&self.floor, visits, bytes)?;
+            self.admitted = self.floor.ordinary_bytes == 0;
+            return Ok(());
+        }
+        // The first successful admission checked the callback borrow and
+        // all static bounds. Only remaining work and pool capacity can vary.
+        let ctx = &mut *self.page;
+        if ctx.poisoned {
+            return Err(ControlPageError::Poisoned);
+        }
+        ctx.poisoned = true;
+        ControlPageContext::poll_cancelled(ctx.cancelled.get_mut())?;
+        let held = ctx.memory.borrow_ordinary_zero()?;
+        ControlPageContext::poll_cancelled(ctx.cancelled.get_mut())?;
+        self.floor.check_work(ctx, visits, bytes)?;
+        let work = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+        ControlPageContext::<C>::debit_work(work, visits, bytes, 0)?;
+        ControlPageContext::poll_cancelled(ctx.cancelled.get_mut())?;
+        ControlPageContext::poll_cancelled(ctx.cancelled.get_mut())?;
+        drop(held);
+        ctx.poisoned = false;
+        Ok(())
+    }
+
+    #[inline]
+    pub fn charge_and_reserve(&mut self, bytes: usize) -> Result<OrdinaryReservation> {
+        if !self.admitted {
+            let frame = self
+                .page
+                .charge_and_reserve_protected_ordinary(&self.floor, bytes)?;
+            self.admitted = self.floor.ordinary_bytes == 0;
+            return Ok(frame);
+        }
+        self.charge(1, bytes as u64)?;
+        // A successful debit still covers the floor. Acquire fresh pool
+        // guards in the same order, including after a capacity-changing poll.
+        let ctx = &mut *self.page;
+        ctx.poisoned = true;
+        let cancelled = ctx.cancelled.get_mut();
+        ControlPageContext::poll_cancelled(cancelled)?;
+        let _held = ctx.memory.borrow_ordinary_zero()?;
+        ControlPageContext::poll_cancelled(cancelled)?;
+        let frame = ctx.memory.reserve_ordinary(bytes)?;
+        ControlPageContext::poll_cancelled(cancelled)?;
+        ControlPageContext::poll_cancelled(cancelled)?;
+        ctx.poisoned = false;
+        Ok(frame)
+    }
+}
+
 /// Only a shared borrow escapes to the callback. No context, pool handle,
 /// recovery allocation, IO, operation counter or work reset is exposed.
 pub struct RestrictedControlWork<'s, 'io, C> {
