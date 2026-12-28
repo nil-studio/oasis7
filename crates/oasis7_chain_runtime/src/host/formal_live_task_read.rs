@@ -2,6 +2,7 @@
 //! separately advancing legacy service. Only the owner can read history.
 //! The current executor also signs the context and every quote selection.
 use super::*;
+use crate::world_service_task_scope::{formal::ClaimTarget, is_active_object_delegation};
 use oasis7_agent_api::world_action::MaterialLedgerId;
 use oasis7_client_api::world_service::{
     participant_discovery::formal_owner_authority::{FormalTaskReadV1, TaskReadOperationV1},
@@ -56,11 +57,7 @@ impl FormalLiveService {
                 .agent_delegation_authorizations(agent)
                 .map_err(|_| "missing grant")?
                 .iter()
-                .any(|a| {
-                    !a.grant.revoked
-                        && a.grant.object_id == id
-                        && a.grant.action_kinds.iter().any(|k| k == kind)
-                })
+                .any(|entry| is_active_object_delegation(entry, id, kind))
             {
                 return Err("missing object authorization".into());
             }
@@ -113,10 +110,7 @@ impl FormalLiveService {
                     .ordinary_starter_status(Some(agent))
                     .claim
                     .ok_or("no claim")?;
-                if c.factory_id != r.factory_id
-                    || c.site_id != r.site_id
-                    || r.factory_kind != "factory.smelter.mk1"
-                {
+                if !ClaimTarget::from(&c).factory_read(&r.site_id, &r.factory_id, &r.factory_kind) {
                     return Err("outside starter claim".into());
                 }
                 let output = TaskFactoryQuoteV1 {
@@ -145,11 +139,7 @@ impl FormalLiveService {
                     .ordinary_starter_status(Some(agent))
                     .claim
                     .ok_or("no claim")?;
-                if c.factory_id != r.factory_id
-                    || c.recipe_id != r.recipe_id
-                    || r.recipe_id != "recipe.smelter.iron_ingot"
-                    || r.batches != 1
-                {
+                if !ClaimTarget::from(&c).recipe_read(&r.factory_id, &r.recipe_id, r.batches) {
                     return Err("outside starter claim".into());
                 }
                 let output = TaskRecipeQuoteV1 {
