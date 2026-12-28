@@ -1,16 +1,17 @@
 //! Actual ordinary cadence and non-reading consumer boundaries; no provider factory injection.
 use super::*;
-use oasis7_runtime_host::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 use std::io::{BufRead, BufReader, Write};
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "application_stream_drain_tests.rs"]
 mod drain_tests;
 #[path = "application_stream_cleanup.rs"]
 mod stream_cleanup;
 #[path = "application_stream_read.rs"]
 mod stream_read;
-pub(super) use stream_cleanup::drain_until_eof;
+pub use stream_cleanup::drain_until_eof;
 
-pub(super) fn ci_stream_wait_secs(base_secs: u64) -> Duration {
+pub fn ci_stream_wait_secs(base_secs: u64) -> Duration {
     let factor = if cfg!(feature = "test_tier_full") || std::env::var_os("CI").is_some() {
         3
     } else {
@@ -19,6 +20,7 @@ pub(super) fn ci_stream_wait_secs(base_secs: u64) -> Duration {
     Duration::from_secs(base_secs * factor)
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_hosted_ordinary_cadence_commits_two_distinct_turns() {
     application_harness::run_isolated_application_mode(
@@ -31,6 +33,7 @@ fn real_tcp_hosted_ordinary_cadence_commits_two_distinct_turns() {
         "repeated-turns",
     );
 }
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_nonreading_viewer_preserves_second_primed_viewer() {
     application_harness::run_isolated_application_mode(
@@ -50,7 +53,7 @@ struct OrderedResponseProgress {
     snapshot_seen: bool,
     complete: bool,
 }
-pub(super) struct Session {
+pub struct Session {
     reader: BufReader<TcpStream>,
     partial_line: Vec<u8>,
     ordered_response: OrderedResponseProgress,
@@ -58,11 +61,10 @@ pub(super) struct Session {
     created: Instant,
     connection: u16,
     accepted_probe: TcpStream,
-    worker:
-        thread::JoinHandle<Result<(), oasis7_runtime_host::viewer::ViewerRuntimeLiveServerError>>,
+    worker: thread::JoinHandle<Result<(), crate::viewer::ViewerRuntimeLiveServerError>>,
 }
 impl Session {
-    pub(super) fn start(shared: &Arc<Mutex<ViewerRuntimeLiveServer>>, small: bool) -> Self {
+    pub fn start(shared: &Arc<Mutex<ViewerRuntimeLiveServer>>, small: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         socket
@@ -93,7 +95,7 @@ impl Session {
             worker,
         }
     }
-    pub(super) fn send(&mut self, value: serde_json::Value) -> std::io::Result<()> {
+    pub fn send(&mut self, value: serde_json::Value) -> std::io::Result<()> {
         let mut bytes = serde_json::to_vec(&value).unwrap();
         bytes.push(b'\n');
         let result = self.reader.get_mut().write_all(&bytes);
@@ -118,15 +120,15 @@ impl Session {
         }
         result
     }
-    pub(super) fn snapshot(&mut self, budget: Duration) -> bool {
+    pub fn snapshot(&mut self, budget: Duration) -> bool {
         self.snapshot_ordered(budget, false)
     }
-    pub(super) fn snapshot_ordered(&mut self, budget: Duration, require_hello: bool) -> bool {
+    pub fn snapshot_ordered(&mut self, budget: Duration, require_hello: bool) -> bool {
         self.read_window(budget, require_hello, true).0
     }
     /// Consume new frames even after the original ordered response completed.
     /// No request is sent and no ordering or partial-frame state is reset.
-    pub(super) fn drain_for(&mut self, budget: Duration) -> usize {
+    pub fn drain_for(&mut self, budget: Duration) -> usize {
         self.read_window(budget, false, false).1
     }
     fn control_state(&mut self, request_id: u64, paused: bool) -> bool {
@@ -157,7 +159,7 @@ impl Session {
         }
         false
     }
-    pub(super) fn warm(&mut self) -> bool {
+    pub fn warm(&mut self) -> bool {
         self.send(serde_json::json!({"type":"hello_v2","client":"PRE2 actual stream boundary","version":2,"capabilities":[]})).unwrap();
         self.send(serde_json::json!({"type":"subscribe","streams":["snapshot"],"event_kinds":[]}))
             .unwrap();
@@ -165,9 +167,7 @@ impl Session {
             .unwrap();
         self.snapshot(Duration::from_secs(3))
     }
-    pub(super) fn close(
-        mut self,
-    ) -> Result<(), oasis7_runtime_host::viewer::ViewerRuntimeLiveServerError> {
+    pub fn close(mut self) -> Result<(), crate::viewer::ViewerRuntimeLiveServerError> {
         let cleanup = cleanup_deadline::CleanupDeadline::start("stream_session_close");
         // EOF stops new requests while the peer finishes already queued writes.
         // Keep reading until its EOF; a bidirectional shutdown races those writes.
@@ -188,15 +188,14 @@ impl Session {
         drained?;
         served
     }
-    pub(super) fn close_io_error(self) -> Option<std::io::Error> {
+    pub fn close_io_error(self) -> Option<std::io::Error> {
         match self.close() {
-            Err(oasis7_runtime_host::viewer::ViewerRuntimeLiveServerError::Io(error)) => {
-                Some(error)
-            }
+            Err(crate::viewer::ViewerRuntimeLiveServerError::Io(error)) => Some(error),
             _ => None,
         }
     }
 }
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_session_close_drains_responses_queued_before_eof() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -236,7 +235,7 @@ fn real_tcp_session_close_drains_responses_queued_before_eof() {
     );
 }
 
-pub(super) fn verify(client: &RemoteWorldServiceClient, mode: &str) {
+pub fn verify(client: &RemoteWorldServiceClient, mode: &str) {
     let root = std::path::PathBuf::from(std::env::var("PRE2_METADATA_DIR").unwrap());
     application_fresh::preflight(client, &root);
     let ordinary = ViewerRuntimeLiveServer::new(application_hosted::server_config(
@@ -436,6 +435,7 @@ fn requests(root: &std::path::Path) -> Vec<serde_json::Value> {
         .collect()
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn model_request_scan_ignores_unpublished_staging_but_rejects_malformed_json() {
     let root = temp_dir("qa-model-request-publication");
@@ -447,8 +447,7 @@ fn model_request_scan_ignores_unpublished_staging_but_rejects_malformed_json() {
     );
     let published = root.join("model-request-actual.json");
     let identity = serde_json::json!({"request_digest": "published-original"});
-    application_hosted_wait::publish_marker(&published, &serde_json::to_vec(&identity).unwrap())
-        .unwrap();
+    super::publish_marker(&published, &serde_json::to_vec(&identity).unwrap()).unwrap();
     assert_eq!(requests(&root), vec![identity]);
     fs::write(&published, b"{").unwrap();
     let malformed = std::panic::catch_unwind(|| requests(&root));
@@ -681,13 +680,14 @@ fn small_buffers(_: &TcpStream, _: &TcpStream) {
     panic!("actual small-buffer capability unsupported: not_run");
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 pub(super) fn validate_repeated_receipts(fixture: &Fixture, root: &std::path::Path) {
     let identities = requests(root);
     assert!(
         !identities.is_empty() && identities.len() <= 2,
         "observed real model identities required for canonical correlation"
     );
-    let world = fixture.driver.lock().unwrap().execution_world.clone();
+    let world = fixture.latest_world();
     let results = world
         .capability_revocation_state()
         .world_service_results
@@ -798,6 +798,7 @@ fn kernel_queued_bytes(_: &TcpStream) -> i32 {
     panic!("actual kernel queue probe unsupported: not_run");
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_checkpoint_publication_preserves_primed_viewer_before_dispatch() {
     application_harness::run_isolated_application_mode(
@@ -838,8 +839,7 @@ fn checkpoint_publication_fairness(
     let original = fs::read(&temporary).unwrap();
     let _: serde_json::Value = serde_json::from_slice(&original).unwrap();
     let unpublished = !ViewerRuntimeLiveServer::test_lineage_publication_gate_published(&path);
-    let counts_before =
-        application_admission_boundaries::observe(root, "checkpoint-held-before").unwrap();
+    let counts_before = super::observe_admission_counts(root, "checkpoint-held-before").unwrap();
     let diagnostic_started = ViewerRuntimeLiveServer::test_stream_budget_timestamp();
     let began = Instant::now();
     let sent = observer.send(serde_json::json!({"type":"hello_v2","client":"checkpoint publication observer","version":2,"capabilities":[]})).is_ok()
@@ -851,8 +851,7 @@ fn checkpoint_publication_fairness(
         );
     let elapsed = began.elapsed();
     let diagnostic_finished = ViewerRuntimeLiveServer::test_stream_budget_timestamp();
-    let counts_after =
-        application_admission_boundaries::observe(root, "checkpoint-held-after").unwrap();
+    let counts_after = super::observe_admission_counts(root, "checkpoint-held-after").unwrap();
     let still_unpublished =
         !ViewerRuntimeLiveServer::test_lineage_publication_gate_published(&path);
     let retained_original = fs::read(&temporary).unwrap();
@@ -899,8 +898,7 @@ fn checkpoint_publication_fairness(
         {
             thread::sleep(Duration::from_millis(2));
         }
-        paused_counts =
-            Some(application_admission_boundaries::observe(root, "checkpoint-paused").unwrap());
+        paused_counts = Some(super::observe_admission_counts(root, "checkpoint-paused").unwrap());
         // The expected signed payload comes only from the exact held bytes,
         // never from a later file that the implementation could have replaced.
         let expected = captured["provider_scheduler_pending"].as_object().expect("published fresh originals").values().find(|pending| {
@@ -934,7 +932,7 @@ fn checkpoint_publication_fairness(
             thread::sleep(Duration::from_millis(2));
         }
     }
-    let released_counts = application_admission_boundaries::observe(
+    let released_counts = super::observe_admission_counts(
         root,
         if change_scope {
             "checkpoint-scope-released"
@@ -1028,6 +1026,7 @@ fn checkpoint_publication_fairness(
     );
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_checkpoint_scope_change_fences_original_dispatch_after_publication() {
     application_harness::run_isolated_application_mode(
@@ -1041,6 +1040,7 @@ fn real_tcp_checkpoint_scope_change_fences_original_dispatch_after_publication()
     );
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_checkpoint_pause_defers_fresh_submit_and_resumes_exact_original() {
     application_harness::run_isolated_application_mode(
@@ -1054,6 +1054,7 @@ fn real_tcp_checkpoint_pause_defers_fresh_submit_and_resumes_exact_original() {
     );
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_ordered_response_progress_survives_split_read_windows() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

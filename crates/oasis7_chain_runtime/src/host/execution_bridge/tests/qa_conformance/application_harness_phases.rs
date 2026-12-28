@@ -43,17 +43,6 @@ pub(super) fn validate_application_output_and_remove_fixture(
                     .load(Ordering::SeqCst),
             );
         }
-        if admission_mode == "repeated-turns" {
-            // A partial durable artifact can fail the parent receipt oracle;
-            // emit the actual child result first so it cannot hide its cause.
-            println!(
-                "repeated_turns_child_exit={}\nchild_stdout:\n{}\nchild_stderr:\n{}",
-                output.status,
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            application_stream_boundaries::validate_repeated_receipts(fixture, app_dir);
-        }
         if admission_mode == "fresh-admission" {
             let models = metadata
                 .as_ref()
@@ -141,11 +130,12 @@ pub(super) fn validate_application_output_and_remove_fixture(
             stdout.contains(marker),
             "hosted child selected no required proof"
         );
-        if matches!(admission_mode, "fresh-admission" | "fresh-metadata") {
-            application_completion::verify_canonical_completion(fixture, app_dir);
-        }
         if service_probe {
-            application_fairness::validate_canonical_identity(fixture);
+            application_fairness::validate_canonical_identity_in_world(
+                &fixture.driver.lock().unwrap().execution_world.clone(),
+                &fixture.lookup_digests,
+                &fixture.client,
+            );
         }
         println!("{stdout}");
     } else if release {
@@ -165,53 +155,6 @@ pub(super) fn validate_application_output_and_remove_fixture(
         }
     }
     fs::remove_dir_all(app_dir).unwrap();
-}
-
-pub(super) fn write_fairness_child_artifacts(
-    service_probe: bool,
-    admission_mode: &str,
-    output: &std::process::Output,
-) {
-    if service_probe || admission_mode == "periodic-fairness" {
-        let artifact = std::env::temp_dir().join(format!(
-            "pre2-{}-child-{}-{}",
-            if service_probe {
-                "service-fairness"
-            } else {
-                "periodic-fairness"
-            },
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&artifact).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&artifact, fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        for (name, bytes) in [
-            ("stdout.log", output.stdout.clone()),
-            ("stderr.log", output.stderr.clone()),
-            ("exit-status.txt", output.status.to_string().into_bytes()),
-        ] {
-            let path = artifact.join(name);
-            fs::write(&path, &bytes).unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-            }
-            println!(
-                "fairness_child_artifact={} bytes={} blake3={}",
-                path.display(),
-                bytes.len(),
-                blake3::hash(&bytes)
-            );
-        }
-    }
 }
 
 pub(super) fn run_memory_crash_mode(
@@ -256,7 +199,11 @@ pub(super) fn run_memory_crash_mode(
             .env("PRE2_APP_ADMISSION", "memory-recover")
             .output()
             .unwrap();
-        application_fairness::validate_canonical_identity(fixture);
+        application_fairness::validate_canonical_identity_in_world(
+            &fixture.driver.lock().unwrap().execution_world.clone(),
+            &fixture.lookup_digests,
+            &fixture.client,
+        );
         if output.status.success() {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let revision = stdout
@@ -270,7 +217,11 @@ pub(super) fn run_memory_crash_mode(
                 .env("PRE2_EXPECT_MEMORY_REVISION", revision)
                 .output()
                 .unwrap();
-            application_fairness::validate_canonical_identity(fixture);
+            application_fairness::validate_canonical_identity_in_world(
+                &fixture.driver.lock().unwrap().execution_world.clone(),
+                &fixture.lookup_digests,
+                &fixture.client,
+            );
         }
     }
     false

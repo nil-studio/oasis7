@@ -42,11 +42,11 @@ fn relay_stream(stream: &[u8]) {
         }
     }
 }
-pub(super) fn relay(output: &std::process::Output) {
+pub fn relay(output: &std::process::Output) {
     relay_stream(&output.stdout);
     relay_stream(&output.stderr);
 }
-pub(super) fn dump_captured(mut evidence: serde_json::Value, samples: &[serde_json::Value]) {
+pub fn dump_captured(mut evidence: serde_json::Value, samples: &[serde_json::Value]) {
     // Keep every actual sample independently of ring saturation or try_lock drops.
     for (index, sample) in samples.iter().enumerate() {
         let start = sample["diagnostic_started_us"].as_u64().unwrap();
@@ -75,6 +75,7 @@ pub(super) fn dump_captured(mut evidence: serde_json::Value, samples: &[serde_js
         std::io::stdout().lock().write_all(&bytes).unwrap();
     }
 }
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn numeric_relay_rejects_payloads_and_oversize_records() {
     assert!(validated(b"stream_budget_numeric={\"rows\":[[3,1,0,1,0,0]],\"dropped\":0,\"part\":0,\"parts\":1}").is_some());
@@ -102,6 +103,7 @@ fn numeric_relay_rejects_payloads_and_oversize_records() {
             .is_none()
     );
 }
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn numeric_relay_survives_ordinary_libtest_capture() {
     const ENV: &str = "OASIS7_NUMERIC_RELAY_CAPTURE_PROBE";
@@ -133,6 +135,7 @@ fn numeric_relay_survives_ordinary_libtest_capture() {
     );
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn numeric_relay_accepts_current_hosted_prepare_leaf_codes() {
     // Exact codes present in Viewer producer metadata/phase/identity guards.

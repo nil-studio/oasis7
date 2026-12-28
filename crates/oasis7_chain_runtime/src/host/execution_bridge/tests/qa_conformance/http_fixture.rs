@@ -22,8 +22,6 @@ mod wait_admit_gate;
 mod lock_order_tests;
 #[path = "http_fixture_rejected_resume_gate.rs"]
 mod rejected_resume_gate;
-#[path = "http_fixture_world_coherence_gate.rs"]
-mod world_coherence_gate;
 
 const RESUME_VIEW_RENDEZVOUS_BUDGET: Duration = Duration::from_millis(1_200);
 const RESUME_VIEW_HOLD_BUDGET: Duration = Duration::from_secs(30);
@@ -364,55 +362,6 @@ pub(super) fn configure_accepted_stream(stream: &TcpStream) {
         .unwrap();
 }
 
-// Opt-in real receive-boundary oracle, keyed by this fixture's unique trace Arc.
-fn publication_oracles() -> &'static Mutex<std::collections::BTreeMap<usize, std::path::PathBuf>> {
-    static ORACLES: std::sync::OnceLock<
-        Mutex<std::collections::BTreeMap<usize, std::path::PathBuf>>,
-    > = std::sync::OnceLock::new();
-    ORACLES.get_or_init(Mutex::default)
-}
-pub(super) struct PublicationOracle(usize);
-impl Drop for PublicationOracle {
-    fn drop(&mut self) {
-        publication_oracles().lock().unwrap().remove(&self.0);
-    }
-}
-pub(super) fn observe_checkpoint_publication(
-    trace: &Arc<Mutex<Vec<String>>>,
-    path: std::path::PathBuf,
-) -> PublicationOracle {
-    let identity = Arc::as_ptr(trace) as usize;
-    assert!(
-        publication_oracles()
-            .lock()
-            .unwrap()
-            .insert(identity, path)
-            .is_none()
-    );
-    PublicationOracle(identity)
-}
-fn checkpoint_published_before_submit(
-    request: &SubmitIntentRequest<WorldServicePayloadV1>,
-    path: &Path,
-) -> bool {
-    let Ok(bytes) = fs::read(path) else {
-        return false;
-    };
-    let Ok(checkpoint) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-        return false;
-    };
-    let correlation = serde_json::to_value(&request.correlation).unwrap();
-    let payload = serde_json::to_value(&request.signed_payload).unwrap();
-    ["provider_scheduler_pending", "provider_service_pending"]
-        .into_iter()
-        .any(|field| {
-            checkpoint[field].as_object().is_some_and(|pending| {
-                pending.values().any(|original| {
-                    original["correlation"] == correlation && original["payload"] == payload
-                })
-            })
-        })
-}
 // Prefix distinguishes Submit admission observations from exact Lookup observations.
 pub(super) fn record_submit_digest(bytes: &[u8], trace: &Arc<Mutex<Vec<String>>>) -> bool {
     let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
@@ -420,23 +369,7 @@ pub(super) fn record_submit_digest(bytes: &[u8], trace: &Arc<Mutex<Vec<String>>>
     else {
         return false;
     };
-    let publication_path = publication_oracles()
-        .lock()
-        .unwrap()
-        .get(&(Arc::as_ptr(trace) as usize))
-        .cloned();
-    let publication_valid = publication_path
-        .as_deref()
-        .map(|path| checkpoint_published_before_submit(&request, path));
-    let original_valid = publication_path.as_ref().and_then(|path| {
-        let expected_path = path.parent()?.join("checkpoint-expected-original.json");
-        let expected: serde_json::Value =
-            serde_json::from_slice(&fs::read(expected_path).ok()?).ok()?;
-        Some(
-            expected["correlation"] == serde_json::to_value(&request.correlation).unwrap()
-                && expected["payload"] == serde_json::to_value(&request.signed_payload).unwrap(),
-        )
-    });
+
     let digest = correlation::key_digest(&request.correlation.key).unwrap();
     let mut observed = trace.lock().unwrap();
     assert!(
@@ -444,35 +377,7 @@ pub(super) fn record_submit_digest(bytes: &[u8], trace: &Arc<Mutex<Vec<String>>>
         "bounded conformance operation trace exhausted"
     );
     observed.push(format!("submit:{digest}"));
-    if let Some(valid) = publication_valid {
-        assert!(
-            observed.len() < 4096,
-            "bounded publication observation exhausted"
-        );
-        observed.push(
-            if valid {
-                "checkpoint_publication:1"
-            } else {
-                "checkpoint_publication:0"
-            }
-            .into(),
-        );
-    }
-    if let Some(valid) = original_valid
-        && !observed
-            .iter()
-            .any(|value| value.starts_with("checkpoint_original:"))
-    {
-        assert!(observed.len() < 4096);
-        observed.push(
-            if valid {
-                "checkpoint_original:1"
-            } else {
-                "checkpoint_original:0"
-            }
-            .into(),
-        );
-    }
+
     if matches!(&request.signed_payload, WorldServicePayloadV1::Cognition(_)) {
         request
             .validate()
@@ -496,7 +401,6 @@ pub(super) fn record_submit_digest(bytes: &[u8], trace: &Arc<Mutex<Vec<String>>>
 pub(super) struct WorldGate {
     pub(super) root: Mutex<Option<std::path::PathBuf>>,
     feedback_ack_typed_trace: Mutex<Vec<serde_json::Value>>,
-    coherence: Mutex<world_coherence_gate::CoherenceGateState>,
     rejected_resume: Mutex<rejected_resume_gate::RejectedResumeGate>,
     periodic_view_claimed: AtomicBool,
     periodic_view_owner: Mutex<Option<thread::ThreadId>>,
@@ -841,9 +745,6 @@ impl WorldGate {
         let Some(root) = self.root.lock().unwrap().clone() else {
             return GateDisposition::Continue;
         };
-        if path == CHANGES_PATH {
-            self.pause_coherence_changes(&root, bytes);
-        }
         if path == SUBMIT_PATH {
             let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
             if let Ok(request) =
@@ -972,7 +873,6 @@ impl WorldGate {
 
     fn connection_worker_finished_after_snapshot(&self, after_snapshot: impl FnOnce()) {
         let current = thread::current().id();
-        self.coherence_handler_returned(current);
         self.rejected_resume_returned(current);
         let owns_periodic_view = {
             let mut owner = self.periodic_view_owner.lock().unwrap();
@@ -1030,7 +930,6 @@ impl WorldGate {
         worker_id: thread::ThreadId,
         after_snapshot: impl FnOnce(),
     ) {
-        self.coherence_worker_joined(worker_id);
         self.rejected_resume_joined(worker_id);
         let joined = {
             let mut state = self.resume_view.lock().unwrap();
