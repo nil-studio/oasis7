@@ -91,10 +91,7 @@ pub fn prepare_world_text_maps_genesis_v1<
                 key.as_str(),
                 MemberPayloadRefV1::Text(value),
                 context,
-                SparseTableGenesisCountersV1 {
-                    remaining_records: records,
-                    emitted_entries: &mut count,
-                },
+                SparseTableGenesisCountersV1::new(records, &mut count),
                 sink,
             )?;
         }

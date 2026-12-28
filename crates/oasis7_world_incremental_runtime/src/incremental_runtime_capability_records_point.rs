@@ -302,14 +302,7 @@ pub fn change_qualified_runtime_capability_cell_v1<
             return Ok(None);
         }
         let row = {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             write_cell(
                 change.request.key.kind,
                 Some(change.request.column),
@@ -333,14 +326,7 @@ pub fn change_qualified_runtime_capability_cell_v1<
             },
         )?;
         let row = {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             genesis::write_root(change.request.key, child.clone(), &mut combined)?
         };
         if row.field_key != resolved.outer {

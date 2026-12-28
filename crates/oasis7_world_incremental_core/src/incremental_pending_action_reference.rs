@@ -7,9 +7,7 @@ use crate::{
         MemberPayloadRefV1, MemberRecordError, MemberRecordWriteContext, WorldFieldKeyV1,
         WorldFieldRecordKindV1, write_member_record_v1,
     },
-    incremental_field_presence::{
-        PresenceRecordLimitsV1, PresenceRecordWriteContext, write_field_metadata_v1,
-    },
+    incremental_field_presence::write_field_metadata_v1,
     incremental_field_read::WorldFieldReadContextV1,
 };
 use oasis7_formal_protocol::{
@@ -104,20 +102,7 @@ where
         return Err(ValueTreeError::Cancelled.into());
     }
     debit(remaining)?;
-    let meta = write_field_metadata_v1(
-        PENDING_ACTIONS_FIELD_V1,
-        &mut PresenceRecordWriteContext {
-            sink: &mut *ctx.sink,
-            memory: ctx.memory,
-            io: &mut *ctx.io,
-            key_work: &mut *ctx.key_work,
-            limits: PresenceRecordLimitsV1 {
-                semantic_bytes: ctx.limits.semantic_bytes,
-                record_bytes: ctx.limits.record_bytes,
-            },
-            cancelled: &mut ctx.cancelled,
-        },
-    )?;
+    let meta = write_field_metadata_v1(PENDING_ACTIONS_FIELD_V1, &mut ctx.as_presence())?;
     crate::incremental_field_write::emit(meta.field_key, meta.value_root, ctx, sink)?;
     for (ordinal, envelope) in source.iter().enumerate() {
         if (ctx.cancelled)() {

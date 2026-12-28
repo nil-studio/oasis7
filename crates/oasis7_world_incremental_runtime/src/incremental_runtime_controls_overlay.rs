@@ -160,14 +160,7 @@ pub fn change_runtime_control_overlay_v1<
             WorldFieldRecordKindV1::Entry,
             &(),
             after.payload(),
-            &mut MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            },
+            &mut write.with_cancel(&mut *cancel),
         )?;
         if output.field_key != key {
             return Err(invalid().into());

@@ -339,18 +339,4 @@ fn world_event_depth_scope_cancellation_and_panic_release_the_owned_graph() {
     }
 }
 
-fn assert_action_reader_world_event_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}
+use crate::test_support::assert_err as assert_action_reader_world_event_err;

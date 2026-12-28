@@ -264,10 +264,7 @@ macro_rules! define_closed_scalars_change_fn_v1 {
                     if unchanged { continue; }
                     let key = keys[i].as_ref().unwrap();
                     let after = if let Some(payload) = new[i] {
-                        let mut combined = MemberRecordWriteContext {
-                            sink: &mut *write.sink, memory: write.memory, io: &mut *write.io,
-                            key_work: &mut *write.key_work, limits: write.limits, cancelled: || cancel() || (write.cancelled)(),
-                        };
+                        let mut combined = write.with_cancel(&mut *cancel);
                         let row = { let ($idx_wr, $payload_wr, $wr_ctx) = (i, payload, &mut combined); $write_slot_expr }?;
                         if row.field_key != key.0 { return Err(ValueTreeError::Invalid($invalid_msg).into()); }
                         Some(row.value_root)
@@ -289,10 +286,7 @@ macro_rules! define_closed_scalars_change_fn_v1 {
                     inner_tree::build(child, mutations, &mut records, $change.max_pending_node_bytes)?
                 };
                 let row = {
-                    let mut combined = MemberRecordWriteContext {
-                        sink: &mut *write.sink, memory: write.memory, io: &mut *write.io,
-                        key_work: &mut *write.key_work, limits: write.limits, cancelled: || cancel() || (write.cancelled)(),
-                    };
+                    let mut combined = write.with_cancel(&mut *cancel);
                     let ($outer_pub, $delta_pub, $wr_pub) = (&outer, &delta, &mut combined);
                     $publish_expr?
                 };

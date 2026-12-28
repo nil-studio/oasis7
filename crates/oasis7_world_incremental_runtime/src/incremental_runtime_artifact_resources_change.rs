@@ -48,6 +48,22 @@ const READ_LABELS: RecordReadLabelsV1 = RecordReadLabelsV1 {
     integer: "runtime artifact body change integer range",
 };
 
+macro_rules! callbacks_writer {
+    ($write:expr, $callbacks:expr) => {
+        MemberRecordWriteContext {
+            sink: &mut *$write.sink,
+            memory: $write.memory,
+            io: &mut *$write.io,
+            key_work: &mut *$write.key_work,
+            limits: $write.limits,
+            cancelled: || {
+                let mut both = $callbacks.borrow_mut();
+                (both.0)() || (both.1)()
+            },
+        }
+    };
+}
+
 fn invalid() -> ValueTreeError {
     ValueTreeError::Invalid("runtime artifact body change")
 }
@@ -250,31 +266,11 @@ pub fn change_runtime_artifact_body_overlay_v1<
 
         let child_after = match after {
             Some(BodyRef::Manifest(manifest)) => {
-                let mut writer = MemberRecordWriteContext {
-                    sink: &mut *write.sink,
-                    memory: write.memory,
-                    io: &mut *write.io,
-                    key_work: &mut *write.key_work,
-                    limits: write.limits,
-                    cancelled: || {
-                        let mut both = callbacks.borrow_mut();
-                        (both.0)() || (both.1)()
-                    },
-                };
+                let mut writer = callbacks_writer!(write, callbacks);
                 Some(genesis::record_manifest_body(manifest, &mut writer, work)?)
             }
             Some(BodyRef::Delta(delta)) => {
-                let mut writer = MemberRecordWriteContext {
-                    sink: &mut *write.sink,
-                    memory: write.memory,
-                    io: &mut *write.io,
-                    key_work: &mut *write.key_work,
-                    limits: write.limits,
-                    cancelled: || {
-                        let mut both = callbacks.borrow_mut();
-                        (both.0)() || (both.1)()
-                    },
-                };
+                let mut writer = callbacks_writer!(write, callbacks);
                 Some(genesis::record_delta_body(delta, &mut writer, work)?)
             }
             None => None,
@@ -291,17 +287,7 @@ pub fn change_runtime_artifact_body_overlay_v1<
         }
         work.spend(&mut cancelled)?;
         let outer = {
-            let mut writer = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || {
-                    let mut both = callbacks.borrow_mut();
-                    (both.0)() || (both.1)()
-                },
-            };
+            let mut writer = callbacks_writer!(write, callbacks);
             write_outer_child(field, &outer_key, child_after, &mut writer)?
         };
         if outer.0 != outer_key {
@@ -485,17 +471,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
         }
 
         let after_entry_root = if let Some(after) = &change.after {
-            let mut writer = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || {
-                    let mut both = callbacks.borrow_mut();
-                    (both.0)() || (both.1)()
-                },
-            };
+            let mut writer = callbacks_writer!(write, callbacks);
             Some(genesis::record_builtin_entry_body(
                 after,
                 &mut writer,
@@ -532,17 +508,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
             )
             .map_err(|_| invalid())?;
             {
-                let mut writer = MemberRecordWriteContext {
-                    sink: &mut *write.sink,
-                    memory: write.memory,
-                    io: &mut *write.io,
-                    key_work: &mut *write.key_work,
-                    limits: write.limits,
-                    cancelled: || {
-                        let mut both = callbacks.borrow_mut();
-                        (both.0)() || (both.1)()
-                    },
-                };
+                let mut writer = callbacks_writer!(write, callbacks);
                 genesis::record_builtin_set_prefix(&mut set_root, 1, &mut writer, work)?;
                 genesis::append_root_member(
                     &mut set_root,
@@ -554,17 +520,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
                     work,
                 )?;
             }
-            let mut writer = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || {
-                    let mut both = callbacks.borrow_mut();
-                    (both.0)() || (both.1)()
-                },
-            };
+            let mut writer = callbacks_writer!(write, callbacks);
             edit_root_member(
                 &mut top_root_after,
                 record,
@@ -591,17 +547,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
             if module_count_after == 0 {
                 // Runtime's remove API prunes the parent set after its last
                 // module; a preserved empty set would change that behavior.
-                let mut writer = MemberRecordWriteContext {
-                    sink: &mut *write.sink,
-                    memory: write.memory,
-                    io: &mut *write.io,
-                    key_work: &mut *write.key_work,
-                    limits: write.limits,
-                    cancelled: || {
-                        let mut both = callbacks.borrow_mut();
-                        (both.0)() || (both.1)()
-                    },
-                };
+                let mut writer = callbacks_writer!(write, callbacks);
                 edit_root_member(
                     &mut top_root_after,
                     record,
@@ -625,17 +571,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
                     &mut cancelled,
                 )?;
             } else {
-                let mut writer = MemberRecordWriteContext {
-                    sink: &mut *write.sink,
-                    memory: write.memory,
-                    io: &mut *write.io,
-                    key_work: &mut *write.key_work,
-                    limits: write.limits,
-                    cancelled: || {
-                        let mut both = callbacks.borrow_mut();
-                        (both.0)() || (both.1)()
-                    },
-                };
+                let mut writer = callbacks_writer!(write, callbacks);
                 let after_member = after_entry_root
                     .map(|child| {
                         write_root_member(set_record, &module_key, entry_record, child, &mut writer)
@@ -676,17 +612,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
                     work,
                     &mut cancelled,
                 )?;
-                let mut writer = MemberRecordWriteContext {
-                    sink: &mut *write.sink,
-                    memory: write.memory,
-                    io: &mut *write.io,
-                    key_work: &mut *write.key_work,
-                    limits: write.limits,
-                    cancelled: || {
-                        let mut both = callbacks.borrow_mut();
-                        (both.0)() || (both.1)()
-                    },
-                };
+                let mut writer = callbacks_writer!(write, callbacks);
                 let after_set =
                     write_root_member(record, &set_key, set_record, set_root_after, &mut writer)?;
                 edit_root_member(
@@ -705,17 +631,7 @@ pub fn change_runtime_builtin_entry_overlay_v1<
         if cancelled() {
             return Err(ValueTreeError::Cancelled.into());
         }
-        let mut writer = MemberRecordWriteContext {
-            sink: &mut *write.sink,
-            memory: write.memory,
-            io: &mut *write.io,
-            key_work: &mut *write.key_work,
-            limits: write.limits,
-            cancelled: || {
-                let mut both = callbacks.borrow_mut();
-                (both.0)() || (both.1)()
-            },
-        };
+        let mut writer = callbacks_writer!(write, callbacks);
         let outer = write_outer_child(field, &outer_key, Some(top_root_after), &mut writer)?;
         if outer.0 != outer_key {
             return Err(invalid().into());

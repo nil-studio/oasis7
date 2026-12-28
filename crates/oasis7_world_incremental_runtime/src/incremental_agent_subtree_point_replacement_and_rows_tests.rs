@@ -4,16 +4,7 @@ use super::*;
 fn explicit_optional_replacement_supports_same_transaction_remove_create_and_scalar_followup() {
     let memory = MemoryBudget::new(96 << 20, 8 << 20).unwrap();
     let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-    let (pages, roots) = fixture::seed(&memory);
-    let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-    let extra = RefCell::new(Pages::default());
-    let values = Values {
-        base: &pages,
-        extra: &extra,
-    };
-    let state = fixture::State::new(&pages, &memory);
-    let parent = parent(&roots);
-    let live = parent.fence().unwrap();
+    seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
     let mut tx = ExecutionTransaction::begin(
         parent.clone(),
         [9; 32],
@@ -154,16 +145,7 @@ fn receiver_checks_row_peer_presence_count_and_monotonic_allocation() {
     for member_count in [0usize, 3, 4] {
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
         let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-        let (pages, roots) = fixture::seed(&memory);
-        let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-        let extra = RefCell::new(Pages::default());
-        let values = Values {
-            base: &pages,
-            extra: &extra,
-        };
-        let state = fixture::State::new(&pages, &memory);
-        let parent = parent(&roots);
-        let live = parent.fence().unwrap();
+        seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
         let mut tx =
             ExecutionTransaction::begin(parent.clone(), [10; 32], &state, &memory, limits())
                 .unwrap();
@@ -257,16 +239,7 @@ fn receiver_checks_row_peer_presence_count_and_monotonic_allocation() {
 fn normal_rows_preserve_burned_ordinals_duplicate_ids_and_cargo_holes() {
     let memory = MemoryBudget::new(96 << 20, 8 << 20).unwrap();
     let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-    let (pages, roots) = fixture::seed(&memory);
-    let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-    let extra = RefCell::new(Pages::default());
-    let values = Values {
-        base: &pages,
-        extra: &extra,
-    };
-    let state = fixture::State::new(&pages, &memory);
-    let parent = parent(&roots);
-    let live = parent.fence().unwrap();
+    seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
     let mut tx = ExecutionTransaction::begin(
         parent.clone(),
         [11; 32],

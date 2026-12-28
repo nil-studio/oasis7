@@ -223,14 +223,7 @@ pub fn change_qualified_runtime_scheduler_scalar_v1<
             return Ok(false);
         }
         let row = {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             write_member_record_v1(
                 descriptor(change.field.name()),
                 WorldFieldRecordKindV1::Entry,

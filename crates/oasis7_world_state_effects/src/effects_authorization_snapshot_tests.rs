@@ -348,18 +348,4 @@ fn snapshot_finish_rechecks_cancellation_after_transient_hash_phase_is_gone() {
     assert_eq!(memory.used(), baseline);
 }
 
-fn assert_effects_snapshot_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}
+use crate::test_support::assert_err as assert_effects_snapshot_err;

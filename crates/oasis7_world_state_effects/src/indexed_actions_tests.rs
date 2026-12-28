@@ -498,18 +498,4 @@ fn other_namespace_is_retained_while_empty_scheduler_bootstraps_atomically() {
     assert!(read(&p, (*result).clone()).is_empty());
 }
 
-fn assert_indexed_actions_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}
+use crate::test_support::assert_err as assert_indexed_actions_err;

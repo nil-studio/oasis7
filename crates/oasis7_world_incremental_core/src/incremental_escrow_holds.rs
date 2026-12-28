@@ -197,10 +197,7 @@ pub fn prepare_escrow_holds_genesis_v1<
             key,
             MemberPayloadRefV1::Bytes(&cbor),
             context,
-            SparseTableGenesisCountersV1 {
-                remaining_records: records,
-                emitted_entries: &mut count,
-            },
+            SparseTableGenesisCountersV1::new(records, &mut count),
             sink,
         )?;
     }

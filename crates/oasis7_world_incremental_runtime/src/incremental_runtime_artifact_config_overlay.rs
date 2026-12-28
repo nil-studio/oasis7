@@ -129,14 +129,7 @@ where
         }
         let value = if let Some(child) = &publication.child {
             let row = {
-                let mut combined = MemberRecordWriteContext {
-                    sink: &mut *write.sink,
-                    memory: write.memory,
-                    io: &mut *write.io,
-                    key_work: &mut *write.key_work,
-                    limits: write.limits,
-                    cancelled: || cancel() || (write.cancelled)(),
-                };
+                let mut combined = write.with_cancel(&mut *cancel);
                 match publication.key {
                     ArtifactConfigRecordKeyV1::Global => genesis::root_row(
                         field.descriptor(),
@@ -413,14 +406,7 @@ where
             return Ok(None);
         }
         let row = {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
+            let mut combined = write.with_cancel(&mut *cancel);
             genesis::row(
                 genesis::body_descriptor(),
                 &request.address.semantic(),

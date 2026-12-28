@@ -3,10 +3,7 @@
 //! Runtime, Cognition, RootSet, dispatch or business-authority capability.
 use crate::{
     incremental_field_member::*,
-    incremental_field_presence::{
-        PresenceRecordLimitsV1, PresenceRecordV1, PresenceRecordWriteContext,
-        write_field_metadata_v1,
-    },
+    incremental_field_presence::{PresenceRecordV1, write_field_metadata_v1},
     incremental_record_tree::{self as tree, RecordTreeLabelsV1, RecordTreeWritePolicyV1},
     incremental_semantic_key::SemanticKeyV1,
 };
@@ -74,20 +71,7 @@ fn metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
     profile: JsonRecordProfileV1,
     ctx: &mut MemberRecordWriteContext<'_, W, C>,
 ) -> Result<PresenceRecordV1, MemberRecordError> {
-    write_field_metadata_v1(
-        profile.field,
-        &mut PresenceRecordWriteContext {
-            sink: &mut *ctx.sink,
-            memory: ctx.memory,
-            io: &mut *ctx.io,
-            key_work: &mut *ctx.key_work,
-            limits: PresenceRecordLimitsV1 {
-                semantic_bytes: ctx.limits.semantic_bytes,
-                record_bytes: ctx.limits.record_bytes,
-            },
-            cancelled: &mut ctx.cancelled,
-        },
-    )
+    write_field_metadata_v1(profile.field, &mut ctx.as_presence())
 }
 fn row<K: SemanticKeyV1 + ?Sized, W: ValueNodeWriter, C: FnMut() -> bool>(
     profile: JsonRecordProfileV1,

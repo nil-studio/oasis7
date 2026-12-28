@@ -101,10 +101,7 @@ pub fn prepare_world_id_sets_genesis_v1<
                         key,
                         MemberPayloadRefV1::Unit,
                         context,
-                        SparseTableGenesisCountersV1 {
-                            remaining_records: records,
-                            emitted_entries: &mut entries,
-                        },
+                        SparseTableGenesisCountersV1::new(records, &mut entries),
                         sink,
                     )?;
                 }

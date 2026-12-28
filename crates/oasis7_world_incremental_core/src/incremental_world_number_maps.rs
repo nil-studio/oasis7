@@ -153,10 +153,7 @@ pub fn prepare_world_number_maps_genesis_v1<
                         key,
                         MemberPayloadRefV1::$payload(value),
                         context,
-                        SparseTableGenesisCountersV1 {
-                            remaining_records: records,
-                            emitted_entries: &mut count,
-                        },
+                        SparseTableGenesisCountersV1::new(records, &mut count),
                         sink,
                     )?;
                 }

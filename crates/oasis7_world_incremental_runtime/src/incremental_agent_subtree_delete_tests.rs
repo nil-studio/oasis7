@@ -123,16 +123,7 @@ fn deleted_actor_requires_every_required_and_optional_resource_leaf() {
 fn normal_whole_cell_delete_preserves_real_sparse_controls_and_current_expected_values() {
     let memory = MemoryBudget::new(192 << 20, 8 << 20).unwrap();
     let _metadata = memory.reserve(8 << 20, MemoryClass::Ordinary).unwrap();
-    let (pages, roots) = fixture::seed(&memory);
-    let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-    let extra = RefCell::new(Pages::default());
-    let values = Values {
-        base: &pages,
-        extra: &extra,
-    };
-    let state = fixture::State::new(&pages, &memory);
-    let parent = parent(&roots);
-    let live = parent.fence().unwrap();
+    seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
     let mut tx = ExecutionTransaction::begin(
         parent.clone(),
         [16; 32],
@@ -310,16 +301,7 @@ fn whole_cell_delete_rejects_incomplete_resource_or_vec_expectations_and_aborts_
     for omit_resource in [false, true] {
         let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
         let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-        let (pages, roots) = fixture::seed(&memory);
-        let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-        let extra = RefCell::new(Pages::default());
-        let values = Values {
-            base: &pages,
-            extra: &extra,
-        };
-        let state = fixture::State::new(&pages, &memory);
-        let parent = parent(&roots);
-        let live = parent.fence().unwrap();
+        seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
         let mut tx = ExecutionTransaction::begin(
             parent,
             [17; 32],

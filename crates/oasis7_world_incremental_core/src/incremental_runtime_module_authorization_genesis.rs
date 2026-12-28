@@ -55,20 +55,7 @@ fn metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
     field: FieldDescriptor,
     ctx: &mut MemberRecordWriteContext<'_, W, C>,
 ) -> Result<PresenceRecordV1, MemberRecordError> {
-    write_field_metadata_v1(
-        field,
-        &mut PresenceRecordWriteContext {
-            sink: &mut *ctx.sink,
-            memory: ctx.memory,
-            io: &mut *ctx.io,
-            key_work: &mut *ctx.key_work,
-            limits: PresenceRecordLimitsV1 {
-                semantic_bytes: ctx.limits.semantic_bytes,
-                record_bytes: ctx.limits.record_bytes,
-            },
-            cancelled: &mut ctx.cancelled,
-        },
-    )
+    write_field_metadata_v1(field, &mut ctx.as_presence())
 }
 fn row<K: SemanticKeyV1 + ?Sized, W: ValueNodeWriter, C: FnMut() -> bool>(
     field: FieldDescriptor,

@@ -5,9 +5,7 @@ use crate::{
     incremental_field_member::{
         MemberPayloadRefV1, MemberRecordError, MemberRecordWriteContext, write_member_record_v1,
     },
-    incremental_field_presence::{
-        PresenceRecordLimitsV1, PresenceRecordWriteContext, write_field_metadata_v1,
-    },
+    incremental_field_presence::write_field_metadata_v1,
     incremental_world_field_key::WorldFieldRecordKindV1,
 };
 use oasis7_formal_protocol::{
@@ -71,20 +69,8 @@ pub fn prepare_cognition_control_fields_v1<
             }
             *records_remaining -= 1;
             let (key, root) = if metadata {
-                let output = write_field_metadata_v1(
-                    field.descriptor(),
-                    &mut PresenceRecordWriteContext {
-                        sink: &mut *context.sink,
-                        memory: context.memory,
-                        io: &mut *context.io,
-                        key_work: &mut *context.key_work,
-                        limits: PresenceRecordLimitsV1 {
-                            semantic_bytes: context.limits.semantic_bytes,
-                            record_bytes: context.limits.record_bytes,
-                        },
-                        cancelled: &mut context.cancelled,
-                    },
-                )?;
+                let output =
+                    write_field_metadata_v1(field.descriptor(), &mut context.as_presence())?;
                 (output.field_key, output.value_root)
             } else {
                 let output = write_member_record_v1(

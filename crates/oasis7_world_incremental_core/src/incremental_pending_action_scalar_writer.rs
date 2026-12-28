@@ -38,20 +38,7 @@ impl<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool> Writer<'_, '_, W,
     fn tree(&mut self) -> Result<StateRootV1, MemberRecordError> {
         self.spend()?;
         let root = StateRootV1::empty(StateNamespaceV1::Scheduler).map_err(|_| invalid())?;
-        let meta = write_field_metadata_v1(
-            COLUMNS,
-            &mut PresenceRecordWriteContext {
-                sink: &mut *self.ctx.sink,
-                memory: self.ctx.memory,
-                io: &mut *self.ctx.io,
-                key_work: &mut *self.ctx.key_work,
-                limits: PresenceRecordLimitsV1 {
-                    semantic_bytes: self.ctx.limits.semantic_bytes,
-                    record_bytes: self.ctx.limits.record_bytes,
-                },
-                cancelled: &mut self.ctx.cancelled,
-            },
-        )?;
+        let meta = write_field_metadata_v1(COLUMNS, &mut self.ctx.as_presence())?;
         let policy = self.policy();
         Ok(append(
             root,

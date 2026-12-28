@@ -14,16 +14,7 @@ fn cell() -> oasis7_world_state::AgentCell {
 fn shared_original_producer_creates_one_borrowed_cell_then_reads_and_edits_same_transaction() {
     let memory = MemoryBudget::new(192 << 20, 8 << 20).unwrap();
     let _metadata = memory.reserve(8 << 20, MemoryClass::Ordinary).unwrap();
-    let (pages, roots) = fixture::seed(&memory);
-    let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-    let extra = RefCell::new(Pages::default());
-    let values = Values {
-        base: &pages,
-        extra: &extra,
-    };
-    let state = fixture::State::new(&pages, &memory);
-    let parent = parent(&roots);
-    let live = parent.fence().unwrap();
+    seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
     let mut tx = ExecutionTransaction::begin(
         parent.clone(),
         [13; 32],
@@ -174,16 +165,7 @@ fn shared_original_producer_creates_one_borrowed_cell_then_reads_and_edits_same_
 fn creation_rejects_current_orphan_resources_and_aborts_successful_prefix() {
     let memory = MemoryBudget::new(96 << 20, 8 << 20).unwrap();
     let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
-    let (pages, roots) = fixture::seed(&memory);
-    let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-    let extra = RefCell::new(Pages::default());
-    let values = Values {
-        base: &pages,
-        extra: &extra,
-    };
-    let state = fixture::State::new(&pages, &memory);
-    let parent = parent(&roots);
-    let live = parent.fence().unwrap();
+    seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
     let mut tx = ExecutionTransaction::begin(parent, [14; 32], &state, &memory, limits()).unwrap();
     let mut sink = Sink(&extra);
     let mut read_io = io();

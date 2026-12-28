@@ -357,15 +357,4 @@ fn direct_prefix_retires_only_its_new_state_workspace_on_finish_and_unwind() {
     }
 }
 
-fn assert_effects_prefix_err<T, E: std::fmt::Debug>(
-    result: std::result::Result<T, E>,
-    context: &str,
-) {
-    let Err(err) = result else {
-        panic!("expected effects prefix validation rejection ({context}), got Ok");
-    };
-    assert!(
-        !format!("{err:?}").is_empty(),
-        "{context}: empty error debug"
-    );
-}
+use crate::test_support::assert_rejected as assert_effects_prefix_err;

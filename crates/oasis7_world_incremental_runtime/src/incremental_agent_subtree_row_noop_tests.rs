@@ -7,16 +7,7 @@ fn public_row_expected_read_n_then_noop_n_plus_one_cancels_after_long_equality()
         let memory = MemoryBudget::new(96 << 20, 8 << 20).unwrap();
         let _metadata = memory.reserve(5 << 20, MemoryClass::Ordinary).unwrap();
         let _inputs = memory.reserve(256 << 10, MemoryClass::Ordinary).unwrap();
-        let (pages, roots) = fixture::seed(&memory);
-        let proof = fixture::qualify(&roots, &pages, &memory).unwrap();
-        let extra = RefCell::new(Pages::default());
-        let values = Values {
-            base: &pages,
-            extra: &extra,
-        };
-        let state = fixture::State::new(&pages, &memory);
-        let parent = parent(&roots);
-        let live = parent.fence().unwrap();
+        seed_tx_env!(memory => pages, roots, proof, extra, values, state, parent, live);
         let mut tx =
             ExecutionTransaction::begin(parent, [12; 32], &state, &memory, limits()).unwrap();
         let mut read_io = io();

@@ -755,18 +755,4 @@ fn module_output_wire_internal_content_rejects_i128_recursively_like_serde() {
     assert_eq!(memory.used(), 0);
 }
 
-fn assert_module_output_wire_err<T, E: std::fmt::Debug>(
-    result: &std::result::Result<T, E>,
-    context: impl std::fmt::Display,
-) {
-    match result {
-        Ok(_) => panic!("expected {context} to fail"),
-        Err(err) => {
-            let rendered = format!("{err:?}");
-            assert!(
-                !rendered.trim().is_empty(),
-                "{context} returned empty error"
-            );
-        }
-    }
-}
+use crate::test_support::assert_err as assert_module_output_wire_err;

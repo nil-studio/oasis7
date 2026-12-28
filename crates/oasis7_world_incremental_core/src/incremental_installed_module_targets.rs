@@ -73,10 +73,7 @@ pub fn prepare_installed_module_targets_genesis_v1<
             key.as_str(),
             payload,
             context,
-            SparseTableGenesisCountersV1 {
-                remaining_records: records,
-                emitted_entries: &mut count,
-            },
+            SparseTableGenesisCountersV1::new(records, &mut count),
             sink,
         )?;
     }

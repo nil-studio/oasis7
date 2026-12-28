@@ -462,14 +462,7 @@ macro_rules! define_single_cell_record_point_v1 {
                     return Ok(None);
                 }
                 let row = {
-                    let mut $wc_ctx = MemberRecordWriteContext {
-                        sink: &mut *write.sink,
-                        memory: write.memory,
-                        io: &mut *write.io,
-                        key_work: &mut *write.key_work,
-                        limits: write.limits,
-                        cancelled: || cancel() || (write.cancelled)(),
-                    };
+                    let mut $wc_ctx = write.with_cancel(&mut *cancel);
                     let $wc_key = change.key;
                     let $wc_cell = change.cell;
                     let $wc_payload = change.after.payload();
@@ -494,14 +487,7 @@ macro_rules! define_single_cell_record_point_v1 {
                     },
                 )?;
                 let row = {
-                    let mut $wr_ctx = MemberRecordWriteContext {
-                        sink: &mut *write.sink,
-                        memory: write.memory,
-                        io: &mut *write.io,
-                        key_work: &mut *write.key_work,
-                        limits: write.limits,
-                        cancelled: || cancel() || (write.cancelled)(),
-                    };
+                    let mut $wr_ctx = write.with_cancel(&mut *cancel);
                     let $wr_key = change.key;
                     let $wr_child = child.clone();
                     $wr_expr.map_err(WorldFieldOverlayErrorV1::Member)?
@@ -669,14 +655,7 @@ macro_rules! define_pair_cell_record_point_v1 {
                         continue;
                     }
                     let after = {
-                        let mut $wc_ctx = MemberRecordWriteContext {
-                            sink: &mut *write.sink,
-                            memory: write.memory,
-                            io: &mut *write.io,
-                            key_work: &mut *write.key_work,
-                            limits: write.limits,
-                        cancelled: || cancel() || (write.cancelled)(),
-                        };
+                        let mut $wc_ctx = write.with_cancel(&mut *cancel);
                         match new[i] {
                             Some($wc_payload) => {
                                 let $wc_key = change.key;
@@ -707,14 +686,7 @@ macro_rules! define_pair_cell_record_point_v1 {
                     )?;
                 }
                 let row = {
-                    let mut combined = MemberRecordWriteContext {
-                        sink: &mut *write.sink,
-                        memory: write.memory,
-                        io: &mut *write.io,
-                        key_work: &mut *write.key_work,
-                        limits: write.limits,
-                        cancelled: || cancel() || (write.cancelled)(),
-                    };
+                    let mut combined = write.with_cancel(&mut *cancel);
                     genesis::write_root(change.key, child.clone(), &mut combined)
                         .map_err(WorldFieldOverlayErrorV1::Member)?
                 };

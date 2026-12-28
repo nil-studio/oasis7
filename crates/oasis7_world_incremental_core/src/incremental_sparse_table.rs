@@ -16,9 +16,7 @@ use crate::{
         lookup_metadata_backed_record, poll_combined_cancel, read_ordinary_overlay,
         validate_ordinary_write_overlay,
     },
-    incremental_field_presence::{
-        PresenceRecordLimitsV1, PresenceRecordWriteContext, write_field_metadata_v1,
-    },
+    incremental_field_presence::write_field_metadata_v1,
     incremental_field_read::WorldFieldReadContextV1,
     incremental_inventory_value_read::InventoryValueReader,
     incremental_projection::WORLD_STATE_FIELDS,
@@ -113,20 +111,7 @@ pub fn emit_genesis_metadata_v1<
 ) -> Result<FieldDescriptor, MemberRecordError> {
     consume_record_budget(context, records, schema.labels().records_limit)?;
     let descriptor = schema.descriptor()?;
-    let metadata = write_field_metadata_v1(
-        descriptor,
-        &mut PresenceRecordWriteContext {
-            sink: &mut *context.sink,
-            memory: context.memory,
-            io: &mut *context.io,
-            key_work: &mut *context.key_work,
-            limits: PresenceRecordLimitsV1 {
-                semantic_bytes: context.limits.semantic_bytes,
-                record_bytes: context.limits.record_bytes,
-            },
-            cancelled: &mut context.cancelled,
-        },
-    )?;
+    let metadata = write_field_metadata_v1(descriptor, &mut context.as_presence())?;
     crate::incremental_field_write::emit(metadata.field_key, metadata.value_root, context, sink)?;
     Ok(descriptor)
 }
@@ -135,6 +120,15 @@ pub fn emit_genesis_metadata_v1<
 pub struct SparseTableGenesisCountersV1<'a> {
     pub remaining_records: &'a mut u64,
     pub emitted_entries: &'a mut u64,
+}
+
+impl<'a> SparseTableGenesisCountersV1<'a> {
+    pub fn new(remaining_records: &'a mut u64, emitted_entries: &'a mut u64) -> Self {
+        Self {
+            remaining_records,
+            emitted_entries,
+        }
+    }
 }
 
 /// Emit a single typed Entry record for a sparse table during genesis and
