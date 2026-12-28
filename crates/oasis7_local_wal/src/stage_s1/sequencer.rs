@@ -175,7 +175,14 @@ impl EpochFencedSequencer {
             .ok_or_else(|| io::Error::other("lease directory"))?
             .canonicalize()?;
         let mut coordination = coordinate(&parent)?;
-        let new_profile = !parent.join("BINDING").try_exists()?;
+        let new_profile = match std::fs::symlink_metadata(parent.join("BINDING")) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(io::Error::other("RecoveryRequired: WAL fence identity"));
+            }
+            Ok(_) => false,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+            Err(error) => return Err(error),
+        };
         let leaf = path
             .file_name()
             .and_then(|v| v.to_str())
@@ -314,5 +321,29 @@ impl EpochFencedSequencer {
         lease_release?;
         coordination_release?;
         result
+    }
+}
+
+#[cfg(all(test, unix))]
+mod dangling_binding_tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn acquire_rejects_dangling_binding_symlink_without_creating_lease() {
+        let dir = std::env::temp_dir().join(format!(
+            "o7-wal-seq-dangling-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        symlink(dir.join("missing_binding"), dir.join("BINDING")).unwrap();
+        let lease_path = dir.join("LEASE");
+        assert!(EpochFencedSequencer::acquire(&lease_path, [7; 16], 0, 100).is_err());
+        assert!(!lease_path.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

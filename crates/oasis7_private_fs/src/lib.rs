@@ -163,9 +163,12 @@ pub fn open_regular(path: &Path) -> Result<File> {
 pub fn sync(path: &Path) -> Result<File> {
     require_platform()?;
     let before = fs::symlink_metadata(path)?;
+    if before.file_type().is_symlink() || (!before.is_dir() && !before.is_file()) {
+        return Err(Error::Invalid(Invalid::SyncType));
+    }
     let file = file_options()?.read(true).open(path)?;
     let after = file.metadata()?;
-    if before.is_dir() != after.is_dir() || before.file_type().is_symlink() {
+    if (!after.is_dir() && !after.is_file()) || before.is_dir() != after.is_dir() {
         return Err(Error::Invalid(Invalid::SyncType));
     }
     #[cfg(unix)]
