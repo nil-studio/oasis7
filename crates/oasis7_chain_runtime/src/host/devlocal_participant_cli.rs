@@ -166,10 +166,10 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
         let policy: ParticipantEntryPolicyV1 = files::read(Path::new(options["--policy"]))?;
         let entries: Vec<SignedReadRequest<ParticipantMigrationBindingV1>> =
             files::read(Path::new(options["--entries"]))?;
-        let issuer = oasis7_game_client::private_key_file::read_private_key_file(Path::new(
+        let issuer = oasis7_client_storage::private_key_file::read_private_key_file(Path::new(
             options["--issuer-key"],
         ))?;
-        let operator = oasis7_game_client::private_key_file::read_private_key_file(Path::new(
+        let operator = oasis7_client_storage::private_key_file::read_private_key_file(Path::new(
             options["--operator-key"],
         ))?;
         let authorization = assemble(

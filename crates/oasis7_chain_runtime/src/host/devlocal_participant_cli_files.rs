@@ -1,4 +1,4 @@
-use oasis7_game_client::private_storage;
+use oasis7_client_storage::private_storage;
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
 

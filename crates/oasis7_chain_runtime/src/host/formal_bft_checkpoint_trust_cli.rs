@@ -2,7 +2,7 @@
 //! Like node --print-binding this may initialize its private qualified-H origin.
 //! It never contacts a provider, renews a checkpoint or starts signing/serving.
 use oasis7_formal_bft::checkpoint_issuer_status::AuthenticatedBftCheckpointIssuerStatusV1;
-use oasis7_game_client::checkpoint_trust::{
+use oasis7_game_client_formal::checkpoint_trust::{
     BftCheckpointAnchorRefV1, load_checkpoint_trust_preparation,
 };
 use std::path::PathBuf;
