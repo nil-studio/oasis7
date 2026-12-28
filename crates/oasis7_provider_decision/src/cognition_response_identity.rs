@@ -23,13 +23,12 @@ pub fn classify_response_digest<A: Serialize, Q: Serialize>(
 /// Require both current response content and a matching authenticated artifact
 /// identity before a Host caller is allowed to use an alleged provider result.
 ///
-/// AgentAPI owns the versioned wire and digest semantics. The Harness owns the
-/// portable host-seam validation; this module introduces no alternative hash.
+/// Agent API verifies the response against its versioned wire and digest contract.
 pub fn validate_host_response_artifact<A: Serialize, Q: Serialize>(
     response: &ContinuousAgentResponseContextV1<A, Q>,
     identity: &ResponseArtifactIdentityV1,
 ) -> Result<(), CognitionError> {
-    oasis7_agent_harness::validate_response_artifact_identity(response, identity)
+    response.validate_response_artifact_identity(identity)
 }
 
 #[cfg(test)]

@@ -1,9 +1,6 @@
+pub use oasis7_agent_api::PromptBudget;
 use serde::Serialize;
 
-const DEFAULT_CONTEXT_WINDOW_TOKENS: usize = 8_192;
-const DEFAULT_RESERVED_OUTPUT_TOKENS: usize = 1_024;
-const DEFAULT_SAFETY_MARGIN_TOKENS: usize = 512;
-const MIN_EFFECTIVE_INPUT_BUDGET_TOKENS: usize = 256;
 const HISTORY_SOFT_CAP_TOKENS: usize = 256;
 const MEMORY_SOFT_CAP_TOKENS: usize = 192;
 const FINALIZE_HISTORY_SOFT_CAP_TOKENS: usize = 192;
@@ -20,32 +17,6 @@ const PEAK_HISTORY_HARD_CAP_TOKENS: usize = 128;
 const PEAK_MEMORY_HARD_CAP_TOKENS: usize = 96;
 const DEFAULT_REFINE_HARDWARE_YIELD_PPM: i64 = 1_000;
 const DEFAULT_REFINE_MIN_EFFECTIVE_MASS_G: i64 = 1_000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PromptBudget {
-    pub context_window_tokens: usize,
-    pub reserved_output_tokens: usize,
-    pub safety_margin_tokens: usize,
-}
-
-impl Default for PromptBudget {
-    fn default() -> Self {
-        Self {
-            context_window_tokens: DEFAULT_CONTEXT_WINDOW_TOKENS,
-            reserved_output_tokens: DEFAULT_RESERVED_OUTPUT_TOKENS,
-            safety_margin_tokens: DEFAULT_SAFETY_MARGIN_TOKENS,
-        }
-    }
-}
-
-impl PromptBudget {
-    pub fn effective_input_budget_tokens(&self) -> usize {
-        self.context_window_tokens
-            .saturating_sub(self.reserved_output_tokens)
-            .saturating_sub(self.safety_margin_tokens)
-            .max(MIN_EFFECTIVE_INPUT_BUDGET_TOKENS)
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptAssemblyInput<'a> {

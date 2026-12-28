@@ -1,5 +1,5 @@
 //! Native L4 owner of LLM prompt and memory-selection profile policy.
-use oasis7_agent_harness::llm_prompt_assembly::PromptBudget;
+use oasis7_agent_api::PromptBudget;
 use oasis7_simulator::agent_memory_selector::MemorySelectorConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +75,14 @@ mod tests {
         assert_eq!(balanced.as_str(), "balanced");
         assert_eq!(compact.prompt_budget().context_window_tokens, 4_096);
         assert_eq!(balanced.prompt_budget().reserved_output_tokens, 896);
+        assert_eq!(
+            compact.prompt_budget().effective_input_budget_tokens(),
+            2_976
+        );
+        assert_eq!(
+            balanced.prompt_budget().effective_input_budget_tokens(),
+            3_232
+        );
         assert_eq!(compact.memory_selector_config().short_term_top_k, 3);
         assert_eq!(balanced.memory_selector_config().long_term_top_k, 3);
     }

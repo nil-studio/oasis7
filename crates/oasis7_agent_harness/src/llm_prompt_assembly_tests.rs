@@ -23,7 +23,7 @@ fn sample_input<'a>() -> PromptAssemblyInput<'a> {
 
 #[test]
 fn prompt_budget_effective_input_budget_respects_reservations() {
-    let budget = PromptBudget {
+    let budget: oasis7_agent_api::PromptBudget = PromptBudget {
         context_window_tokens: 4_096,
         reserved_output_tokens: 512,
         safety_margin_tokens: 256,
