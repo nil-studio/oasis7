@@ -692,9 +692,65 @@ fn world_slot_key_rotation_and_runtime_wipe_child() {
     let pre = init_caps.cookie_pair("__Host-oasis7_pre").unwrap();
     let (mut passkey, mut cookies, _account_id) =
         register_passkey_account(&server, &pre, [121; 16]);
-    let (player_id, device_session_1, epoch_1) =
-        join_and_bind_world(&server, &world, &cookies, 11, None);
+
+    // Concurrent two-tab initial join while runtime fence is still (None, 0): second tab must receive
+    // 409 operation_pending without retiring the first tab's fresh pending lease.
+    let initial_csrf = server.get("/capabilities", &cookies).body["csrf_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tab1_pub = hex::encode(SigningKey::from_bytes(&[11; 32]).verifying_key().to_bytes());
+    let tab1_attempt = random_token();
+    let tab1_join = post_with_csrf(
+        &server,
+        "/world/join",
+        &cookies,
+        &initial_csrf,
+        &json!({
+            "public_key": tab1_pub,
+            "join_attempt_id": tab1_attempt,
+        }),
+    );
+    assert_eq!(tab1_join.status, 200);
+    let tab2_competing = post_with_csrf(
+        &server,
+        "/world/join",
+        &cookies,
+        &initial_csrf,
+        &json!({
+            "public_key": hex::encode(SigningKey::from_bytes(&[16; 32]).verifying_key().to_bytes()),
+            "join_attempt_id": random_token(),
+        }),
+    );
+    assert_eq!(tab2_competing.status, 409);
+    assert_eq!(tab2_competing.body["error_code"], "operation_pending");
+
+    let player_id = tab1_join.body["grant"]["player_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let device_session_1 = tab1_join.body["grant"]["device_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let epoch_1 = tab1_join.body["grant"]["world_session_epoch"]
+        .as_u64()
+        .unwrap();
     assert_eq!(epoch_1, 1);
+    world.commit_registered_player(&player_id, &tab1_pub, epoch_1);
+    let tab1_bound = post_with_csrf(
+        &server,
+        "/world/refresh",
+        &cookies,
+        &initial_csrf,
+        &json!({
+            "public_key": tab1_pub,
+            "device_session_id": device_session_1,
+            "expected_epoch": epoch_1,
+        }),
+    );
+    assert_eq!(tab1_bound.status, 200);
+    assert_eq!(tab1_bound.body["world"]["state"], "bound");
 
     // B4a: World runtime is wiped/restarted (fence resets to key=None, epoch=0) while identity DB stays intact.
     world.slots.lock().unwrap().clear();

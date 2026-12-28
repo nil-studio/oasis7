@@ -278,42 +278,48 @@ impl IdentityService {
             if route == "/world/join" {
                 if runtime_wiped {
                     let incoming_attempt = p["join_attempt_id"].as_str();
-                    let mut reused = None;
-                    if let Some(stale) = control.current.take() {
-                        if Some(stale.join_attempt_id.as_str()) == incoming_attempt {
-                            reused = Some(stale);
-                        } else {
-                            control.last_release = Some(stale.clone());
-                            control.retired_attempts.insert(
-                                stale.join_attempt_id,
-                                checked_at.saturating_add(7 * 86_400_000),
-                            );
-                        }
-                    }
-                    if let Some(stale) = control.pending.take() {
-                        if reused.is_none()
-                            && Some(stale.join_attempt_id.as_str()) == incoming_attempt
-                        {
-                            reused = Some(stale);
-                        } else {
-                            control.retired_attempts.insert(
-                                stale.join_attempt_id,
-                                checked_at.saturating_add(7 * 86_400_000),
-                            );
-                        }
-                    }
-                    if let Some(mut lease) = reused {
-                        if lease.parent_session_id == session.session_id
-                            && lease.public_key == public_key
-                        {
-                            if p["expected_epoch"].as_u64().is_some_and(|e| e != 0) {
-                                return Err(reject("state_changed"));
+                    let fresh_other_pending = control.pending.as_ref().is_some_and(|pending| {
+                        Some(pending.join_attempt_id.as_str()) != incoming_attempt
+                            && checked_at < pending.created_at.saturating_add(30_000)
+                    });
+                    if !fresh_other_pending {
+                        let mut reused = None;
+                        if let Some(stale) = control.current.take() {
+                            if Some(stale.join_attempt_id.as_str()) == incoming_attempt {
+                                reused = Some(stale);
+                            } else {
+                                control.last_release = Some(stale.clone());
+                                control.retired_attempts.insert(
+                                    stale.join_attempt_id,
+                                    checked_at.saturating_add(7 * 86_400_000),
+                                );
                             }
-                            lease.world_epoch = 1;
                         }
-                        control.pending = Some(lease);
+                        if let Some(stale) = control.pending.take() {
+                            if reused.is_none()
+                                && Some(stale.join_attempt_id.as_str()) == incoming_attempt
+                            {
+                                reused = Some(stale);
+                            } else {
+                                control.retired_attempts.insert(
+                                    stale.join_attempt_id,
+                                    checked_at.saturating_add(7 * 86_400_000),
+                                );
+                            }
+                        }
+                        if let Some(mut lease) = reused {
+                            if lease.parent_session_id == session.session_id
+                                && lease.public_key == public_key
+                            {
+                                if p["expected_epoch"].as_u64().is_some_and(|e| e != 0) {
+                                    return Err(reject("state_changed"));
+                                }
+                                lease.world_epoch = 1;
+                            }
+                            control.pending = Some(lease);
+                        }
+                        control.releasing = false;
                     }
-                    control.releasing = false;
                 }
                 prepare_join(&mut control, &session, p, &public_key, &fence, checked_at)?;
             } else {
