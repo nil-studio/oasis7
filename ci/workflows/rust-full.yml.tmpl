@@ -3980,6 +3980,7 @@ jobs:
       matrix:
         shard:
           - core
+          - core-runtime
           - support
           - wasmtime
     timeout-minutes: 210
@@ -3999,6 +4000,7 @@ jobs:
         - /home/runner/work/_temp:/home/runner/.cargo
     env:
       OASIS7_FULL_SHARD: ${{ matrix.shard }}
+      OASIS7_FULL_CORE_SPLIT: "1"
       XDG_CACHE_HOME: /home/runner/.cache
       CARGO_HOME: /home/runner/.cargo
       npm_config_cache: /home/runner/.npm
