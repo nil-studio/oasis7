@@ -290,6 +290,7 @@ impl IdentityService {
             .map(str::to_owned)
             .unwrap_or_else(random_token);
         let sid = cookie_value(headers, SID).map(str::to_owned);
+        let has_sid_cookie = sid_present(headers);
         let owner = digest(&self.config.session_key, "preauth", &pre);
         let csrf = digest(
             &self.config.session_key,
@@ -355,9 +356,7 @@ impl IdentityService {
             }
             // Never silently log out an existing browser. An expired SID must
             // be explicitly cleared via /logout followed by fresh capabilities.
-            if sid_present(headers)
-                && let Err(error) = self.session(sid.as_deref(), now)
-            {
+            if has_sid_cookie && let Err(error) = self.session(sid.as_deref(), now) {
                 return IdentityReply::error(error);
             }
             return if relative == "/local-identity/options" {
@@ -535,7 +534,7 @@ impl IdentityService {
                 self.first_bind_registration(&browser, &payload)
             }
             ("POST", "/passkeys/registration/options") => {
-                self.registration_options(&owner, sid.as_deref(), &payload, source, now)
+                self.registration_options(&browser, has_sid_cookie, &payload)
             }
             ("POST", "/passkeys/authentication/options") => {
                 self.authentication_options(&owner, &payload, source, now)
@@ -543,7 +542,7 @@ impl IdentityService {
             ("POST", "/passkeys/registration/complete")
             | ("POST", "/passkeys/authentication/complete") => {
                 let registering = relative.contains("registration");
-                match self.complete(&browser, &payload, registering) {
+                match self.complete(&browser, has_sid_cookie, &payload, registering) {
                     Ok((value, token)) => {
                         let mut reply = IdentityReply::ok(value);
                         if let Some(token) = token {
