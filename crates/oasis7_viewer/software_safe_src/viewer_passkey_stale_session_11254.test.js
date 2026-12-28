@@ -175,10 +175,13 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     expect(root.textContent).toContain("already_authenticated");
     expect(root.textContent).toContain("diag-409-unconfirmed");
     expect(root.textContent).toContain("identity_store_unavailable");
-    const retryButton = buttonByText(root, "重新确认当前登录会话");
-    expect(retryButton).toBeDefined();
+    expect(buttonByText(root, "重新确认当前登录会话")).toBeDefined();
+    buttonByText(root, "重新确认当前登录会话").click();
+    await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
+    expect(sessionChecks).toBe(2);
+    expect(buttonByText(root, "重新确认当前登录会话")).toBeDefined();
     canResolveAccount = true;
-    retryButton.click();
+    buttonByText(root, "重新确认当前登录会话").click();
     await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
     expect(root.textContent).toContain("恢复确认玩家");
     surface.dispose();

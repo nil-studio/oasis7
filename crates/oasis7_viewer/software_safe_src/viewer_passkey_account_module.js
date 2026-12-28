@@ -439,7 +439,6 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     node.addEventListener("click", () => run(action)); return node;
   }
   async function clearStaleSession() {
-    sessionReverifyNeeded = false;
     let pinnedCsrf = staleCsrf;
     if (!pinnedCsrf) {
       const freshCaps = await client.capabilities();
@@ -471,6 +470,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       await client.logout(pinnedCsrf ? { expectedCsrf: pinnedCsrf } : {});
       staleSession = false;
       staleCsrf = null;
+      sessionReverifyNeeded = false;
       await refresh(false);
       if (!account && !staleSession) {
         notice = label(
@@ -603,8 +603,8 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     }
     if (!account && sessionReverifyNeeded && !pendingOperation) {
       root.append(button(label("重新确认当前登录会话", "Re-check current sign-in session"), async () => {
-        sessionReverifyNeeded = false;
         await refresh(true);
+        sessionReverifyNeeded = false;
         return "refreshed";
       }));
     }
