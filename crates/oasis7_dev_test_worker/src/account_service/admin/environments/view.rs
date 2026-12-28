@@ -16,11 +16,17 @@ a{color:#075c46;text-underline-offset:.2em;font-weight:600}
 a:focus-visible{outline:3px solid #b45309;outline-offset:3px}
 strong{background:#fff1dc;color:#7a3100;padding:.15rem .5rem;border-radius:.25rem}
 code{display:block;font-size:.92rem;color:#36544e}
+details{margin:.75rem 0;border:1px solid #cfe0d8;border-radius:.5rem;padding:.85rem}
+summary,button{cursor:pointer;font-weight:650;color:#075c46}
+label{display:block;font-weight:550;margin:.75rem 0}
+input,select,button{display:block;width:100%;font:inherit;padding:.6rem;border:1px solid #809f94;border-radius:.4rem}
+button{background:#075c46;color:white;margin-top:.85rem}
+form{max-width:36rem;margin:.5rem auto 0}
 table{width:100%;border-collapse:collapse;text-align:left}
 th,td{border-bottom:1px solid #cfe0d8;padding:.5rem;vertical-align:top;min-width:7rem}
 "#;
 
-fn start(zh: bool) -> String {
+pub(super) fn start(zh: bool) -> String {
     let (lang, title) = if zh {
         ("zh-CN", "账号管理")
     } else {
@@ -33,7 +39,7 @@ fn start(zh: bool) -> String {
     )
 }
 
-fn summary(html: &mut String, env: &Environment, role: Role, zh: bool) {
+pub(super) fn summary(html: &mut String, env: &Environment, role: Role, zh: bool) {
     html.push_str("<h2>");
     if env.id == "production" {
         html.push_str(if zh {
