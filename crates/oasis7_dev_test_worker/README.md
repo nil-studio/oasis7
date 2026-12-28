@@ -87,7 +87,8 @@ node node_modules/wrangler/bin/wrangler.js versions deploy CREATED_VERSION_ID@10
 
 版本ID取第一步真实返回值，不能复用旧版本或输出秘密文件内容。普通 `wrangler secret bulk` 走独立API且不携带DO策略，不能作为停用/轮换已完成的证明。发布后回读业务响应中的 `value.policy_generation`、原session及累计用量，再判断新策略生效；保留旧版本传播期间的失败记录。立即更新可能中断在途请求，消费者按未知结果处理，不以重置存储或重发游戏动作恢复。
 
-## 统一只读账号后台（独立部署）
+<a id="统一只读账号后台独立部署"></a>
+## 统一账号后台（独立部署）
 
 本节对应 [#11149 的多环境设计](../../doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md#account-service-multi-environment)。
 默认部署不启用此入口。以下域名和环境均为示例，没有发布到正式、测试或 B1 站点。
@@ -97,7 +98,13 @@ node node_modules/wrangler/bin/wrangler.js versions deploy CREATED_VERSION_ID@10
 1. 在浏览器地址栏打开运营者提供的统一站点，例如 `https://admin.example.test/accounts/admin`，通过该站点的 Cloudflare Access 登录。
 2. 列表只显示你有权限的环境。核对环境 ID、角色、状态和到期时间，点“查看目录”。没有授权时页面显示空列表，停用或过期时没有进入链接。
 3. 在详情中核对环境和账号 ID。选择“切换环境”返回列表，或分别打开两个标签页。各页使用自己的 URL，例如 `/accounts/admin/environments/sandbox-one`。B1 只作显示名，实际 ID 为 `technical-preview-b1`。
-4. 此入口只读。维护管理员也无法在这里登记、修改、导出或停用账号。现有单站管理入口及 MCP 地址保持原样。浏览器离开页面时清空内容，从历史恢复时重新请求权限。
+4. 有维护权限时，展开“登记账号”。填写本环境唯一的账号引用（例如 `demo-01`）、账号 ID、别名、提供方和新凭据。先保存操作号，再核对弹窗中的环境和对象。正式环境还要手动输入 `production`。看到“已提交”后返回目录核对记录。登记不会自动发放消费权限。
+5. 在“新增授权或缩短有效期”中填入新授权引用、运营者已配置的调用者 ID、账号引用和到期时间（Unix 秒）。期限不能超过调用者或服务的有效期。已有授权只能收缩，不能更换对象。永久撤销后需使用新引用重新授权。
+6. 修改别名、轮换凭据、停用或启用账号都使用账号引用。轮换和停用会使旧会话失效。停用保留授权，重新启用后尚有效的授权可用于新会话。要彻底撤权，请单独执行“永久撤销授权”。
+7. 超时、断线或看到“结果待核对”时不要重复提交。回原环境点“核对原操作回执”，或在详情页输入操作号查询。只能核对自己的操作，查不到不能证明失败。提交被拒绝（409）时先按号核对，再从最新目录取表单，避免重放旧请求。
+8. 有独立导出权限时点击“导出非秘密清单”，核对下载文件中的 `environment`。清单含当前站点的目录和授权，没有凭据，不能作为恢复备份。请妥善保管。
+
+原单站管理入口和 MCP 地址保持原样。浏览器离开页面时清空内容，历史恢复时重新请求权限。核对结果请使用页面链接，避免刷新 POST 页面重发凭据。
 
 遇到 401 时重新登录。403 时核对主体和访问来源，从地址栏重新打开入口。404 可能表示无权限或目标不存在，不能靠更换地址获取授权。503 时联系运营者核对绑定、配置版本、服务期限和目标账本。不要提交令牌、Cookie 或完整响应给工单。
 
@@ -112,7 +119,7 @@ npm test
 npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-run --outdir build/dry-gateway
 ```
 
-可选 Chrome 回归使用仓库的 Playwright。先在 `../../scripts/ci-browser-tools` 按锁文件安装依赖，设置 `OASIS7_PLAYWRIGHT_CHROME_PATH` 为 Chrome 可执行文件绝对路径，再运行 `OASIS7_ACCOUNT_BROWSER_TEST=1 node --test tests/account-environments.test.mjs`。这个测试在本机签发短期模拟身份并将浏览器请求送入 workerd，不验证真实 Access 登录。
+可选 Chrome 回归使用仓库的 Playwright 和本机 OpenSSL。测试只在回环地址临时启动 HTTPS，退出后清理证书。先在 `../../scripts/ci-browser-tools` 按锁文件安装依赖，设置 `OASIS7_PLAYWRIGHT_CHROME_PATH` 为 Chrome 可执行文件绝对路径，再运行 `OASIS7_ACCOUNT_BROWSER_TEST=1 npm test`。这个测试在本机签发短期模拟身份并将浏览器请求送入 workerd，不验证真实 Access 登录。
 
 | 位置 | 需配置的内容 |
 |---|---|
@@ -120,6 +127,12 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
 | 网关 | 使用 `build/account_gateway.mjs`。把样例中的 `service` 换为对应目标 Worker 名，保留命名入口和一致的绑定名。配置独立 Access 应用保护整个管理域名，先限制允许的登录主体，再接入 HTTPS 域名。保持预览地址和 workers.dev 关闭 |
 | 身份 | 网关 Secret `ACCOUNT_GATEWAY_TRUST` 使用下方 JSON 结构。填入独立应用的发行方、受众、有效公钥和稳定主体。邮箱仅可作附加限制。环境成员表按同一主体 ID 授予 `reader` 或 `maintainer`。平台权限不会自动获得目录访问权 |
 | 服务密钥 | 每个目标独立生成随机 32 字节，通过受控 Secret 配置为 64 位小写十六进制文本。在目标命名为 `ACCOUNT_DIRECTORY_KEY`，网关对应绑定名后加 `_KEY`，例如 `ACCOUNT_ENV_ONE_KEY`。双方配置中的 `service_key_sha256` 填原始 32 字节的 SHA-256 小写十六进制指纹。禁止复用密钥或给网关配置站点凭据、消费者令牌和解密密钥 |
+
+未配置 `ACCOUNT_GATEWAY_CSRF_KEY` 时保留只读入口。要启用管理功能，请先更新所有目标的命名入口，再给网关设置独立随机 32 字节的同名 Secret（64 位小写十六进制，不与服务密钥共用）。不要记录请求正文或身份断言。网关无需目标密封密钥。
+
+- 维护要求目标已启用动态目录，在目标配置凭据密封密钥。网关 `members` 中该主体为 `maintainer`，目标 `subjects` 和 `maintainers` 也要包含同一主体。旧站初始化、静态迁移及密钥设置仍由站点运营者单独执行。
+- 导出要求网关环境条目和对应目标分别在 `exporters` 中列出该主体，同时保留目录读取权限。读取或维护角色本身不授予导出权。
+- 变更以表单 POST 到详情地址。回执和导出分别使用该地址下的 `receipts/{operation_id}`、`export`。站点故障时禁止切换到另一环境重试。
 
 下列 JSON 分别是网关的 `ACCOUNT_GATEWAY_TRUST`、`ACCOUNT_GATEWAY_CATALOG` 和第一个目标的 `ACCOUNT_DIRECTORY_READER`。尖括号为占位符。示例只列一项，第二个目标须使用独立的真实 ID、服务、绑定、密钥和相应的主体范围。未使用的绑定应从部署配置移除。
 
@@ -142,7 +155,7 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
     "id": "sandbox-one", "name": "隔离环境一", "binding": "ACCOUNT_ENV_ONE",
     "service_id": "<site-service-id>", "service_key_sha256": "<fingerprint>",
     "lifecycle_version": 1, "expires_at_unix": 0, "status": "active",
-    "members": {"<access-sub>": "reader"}
+    "members": {"<access-sub>": "reader"}, "exporters": []
   }]
 }
 ```
@@ -153,13 +166,14 @@ npx --no-install wrangler deploy --config wrangler.gateway.example.toml --dry-ru
   "issuer": "https://team.cloudflareaccess.com",
   "revision": 1, "environment": "sandbox-one",
   "service_id": "<site-service-id>", "service_key_sha256": "<fingerprint>",
-  "lifecycle_version": 1, "subjects": ["<access-sub>"], "enabled": true
+  "lifecycle_version": 1, "subjects": ["<access-sub>"], "enabled": true,
+  "maintainers": [], "exporters": []
 }
 ```
 
 将 `expires_at_unix` 的 0 替换为真实站点策略到期秒数。网关另设 `ACCOUNT_GATEWAY_REVISION` 为与清单一致的十进制字符串。首次接入从 1 开始。每个目标都要在版本 1 成功完成一次授权读取并核对结果，再进入后续版本。
 
-主体、范围、密钥或配置内容变动必须分配更高版本，同步更新网关清单、信任配置和各目标读取配置。保持每版原始 JSON 字节不变。站点必须同时认可该主体和版本，切换中不一致时拒绝读取。撤权时优先阻断对应入口，确认新版本已落地后再恢复。回退也须使用新的更高版本，禁止删除历史。停止统一入口时撤下网关路由，保留站点、账本及防重放记录。跨站读取不写入账号账本，网关和目标会记录配置版本，目标另记短期请求号。
+主体、范围、密钥或配置内容变动必须分配更高版本，同步更新网关清单、信任配置和各目标授权配置。保持每版原始 JSON 字节不变。站点必须同时认可该主体和版本，切换中不一致时拒绝操作。撤权时优先阻断对应入口，确认新版本已落地后再恢复。回退也须使用新的更高版本，禁止删除历史。停止统一入口时撤下网关路由，保留站点、账本及防重放记录。跨站读取不写入账号账本，网关和目标会记录配置版本，目标另记短期请求号。
 
 ## 测试与正式账号服务部署
 
