@@ -145,8 +145,37 @@ export function computeUnifiedActiveAlertCount(renderState) {
   return nonRedundantHotspots.length;
 }
 
-export function computeRadarViewportFovLabel(cameraState, worldBounds, isZh = false) {
-  const zoom = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
+export function computeRadarCameraViewport(camera, w = 200, h = 106, maxZoom = 3.5) {
+  if (!camera) return null;
+  const cap = Number.isFinite(Number(maxZoom)) && Number(maxZoom) > 3.5 ? Number(maxZoom) : 3.5;
+  const zoom = clamp(Number(camera.zoom) || 1, 0.5, cap);
+  const panX = Number(camera.pan_x_px) || 0;
+  const panY = Number(camera.pan_y_px) || 0;
+  if (Math.abs(zoom - 1) <= 0.02 && Math.hypot(panX, panY) <= 4) return null;
+  const isMacro = zoom < 0.82;
+  const isCloseUp = zoom >= 1.55;
+  const innerW = w - 24;
+  const innerH = h - 24;
+  const maxW = zoom < 0.96 ? w - 8 : innerW;
+  const maxH = zoom < 0.96 ? h - 8 : innerH;
+  const boxW = clamp(innerW / zoom, zoom > 4 ? 10 : 22, maxW);
+  const boxH = clamp(innerH / zoom, zoom > 4 ? 8 : 16, maxH);
+  const centerX = 12 + innerW * clamp(0.5 - panX / (1120 * zoom), 0.06, 0.94);
+  const centerY = 12 + innerH * clamp(0.5 - panY / (680 * zoom), 0.08, 0.92);
+  return {
+    x: Number(clamp(centerX - boxW / 2, 4, w - 4 - boxW).toFixed(1)),
+    y: Number(clamp(centerY - boxH / 2, 4, h - 4 - boxH).toFixed(1)),
+    width: Number(boxW.toFixed(1)),
+    height: Number(boxH.toFixed(1)),
+    isMacro,
+    isCloseUp,
+    zoomLabel: `${Math.round(zoom * 100)}%`,
+  };
+}
+
+export function computeRadarViewportFovLabel(cameraState, worldBounds, isZh = false, maxZoom = 3.5) {
+  const cap = Number.isFinite(Number(maxZoom)) && Number(maxZoom) > 3.5 ? Number(maxZoom) : 3.5;
+  const zoom = clamp(Number(cameraState?.zoom) || 1, 0.5, cap);
   const widthCm = Math.max(
     100_000,
     Number(worldBounds?.width_cm ?? worldBounds?.widthCm) || 10_000_000,

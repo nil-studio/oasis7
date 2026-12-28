@@ -142,9 +142,11 @@ export function computeAnchoredZoomCamera(
   height,
   anchorPoint = null,
   rightSafeLimit = null,
+  maxZoom = 3.5,
 ) {
-  const prevZoom = clamp(Number(cameraState?.zoom) || 1, 0.5, 3.5);
-  const nextZoom = Number(clamp(Number(targetZoom) || 1, 0.5, 3.5).toFixed(3));
+  const cap = Number.isFinite(Number(maxZoom)) && Number(maxZoom) > 3.5 ? Number(maxZoom) : 3.5;
+  const prevZoom = clamp(Number(cameraState?.zoom) || 1, 0.5, cap);
+  const nextZoom = Number(clamp(Number(targetZoom) || 1, 0.5, cap).toFixed(3));
   const pan0X = Number(cameraState?.pan_x_px) || 0;
   const pan0Y = Number(cameraState?.pan_y_px) || 0;
   if (Math.abs(nextZoom - prevZoom) < 0.001) {

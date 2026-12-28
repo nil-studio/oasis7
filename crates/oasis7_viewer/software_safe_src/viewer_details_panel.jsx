@@ -6,11 +6,18 @@ import { BrowserCanonicalEntry } from "./browser_canonical_entry.jsx";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
 import {
+  isPixelWorldFacilityKind,
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
   pixelWorldReadableModuleLabel,
   pixelWorldSelectedEntityLabel,
 } from "./pixel_world_identity.js";
+import {
+  PixelWorldSpatialTargetCard,
+  readPixelWorldSpatialInspection,
+  resolveSpatialOverlayModule,
+  resolveSpatialOverlayTarget,
+} from "./pixel_world_spatial_inspection.jsx";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
 import { FacilityTacticalCard } from "./viewer_command_tactical_cards.jsx";
 import { BeaconCrisisInspectorCard } from "./beacon_crisis_inspector_card.jsx";
@@ -44,9 +51,29 @@ export function DetailsPanel(props) {
       .filter((candidate) => candidate?.id && core.isAgentVisibleToCurrentSession(candidate.id))
       .sort((a, b) => String(a.id).localeCompare(String(b.id)));
   };
+  const spatialInspection = () => {
+    observeViewerStateRevision();
+    return readPixelWorldSpatialInspection();
+  };
+  const spatialOverlaySelection = () => {
+    const sel = spatialInspection()?.selection;
+    return sel && (isPixelWorldFacilityKind(sel.kind) || sel.kind === "industry_aggregate" || sel.kind === "world_event")
+      ? sel
+      : null;
+  };
+  const spatialOverlayModule = () =>
+    resolveSpatialOverlayModule(spatialOverlaySelection(), spatialInspection()?.renderState, spatialInspection()?.worldView);
+  const spatialOverlayTarget = () =>
+    resolveSpatialOverlayTarget(
+      spatialOverlaySelection(),
+      spatialInspection()?.renderState,
+      spatialInspection()?.worldView,
+      Boolean(spatialInspection()?.worldViewStale),
+    );
+  const hasActiveSpatialOverlay = () => Boolean(spatialOverlayModule() || spatialOverlayTarget());
   const [showAllAgentPills, setShowAllAgentPills] = createSignal(false);
   const showInlineAgentSwitcher = () =>
-    visibleAgents().length > 1 || (core.state.selectedKind !== "agent" && visibleAgents().length >= 1);
+    visibleAgents().length > 1 || ((hasActiveSpatialOverlay() || core.state.selectedKind !== "agent") && visibleAgents().length >= 1);
   const displayedAgentPills = () => {
     const all = visibleAgents();
     if (showAllAgentPills() || all.length <= 4) return all;
@@ -75,6 +102,10 @@ export function DetailsPanel(props) {
     return segments.length > 0 ? segments.join(" · ") : tr(locale(), "当前未发布世界尺度摘要。", "No world scale summary is published yet.");
   };
   const selectedLabel = () => {
+    const overlayMod = spatialOverlayModule();
+    if (overlayMod) return pixelWorldReadableModuleLabel(overlayMod, overlayMod.id, isZh());
+    const overlayTarget = spatialOverlayTarget();
+    if (overlayTarget) return overlayTarget.label;
     if (!core.state.selectedKind || !core.state.selectedId || hiddenSelectedAgent()) {
       return tr(locale(), "未选择", "nothing selected");
     }
@@ -85,13 +116,16 @@ export function DetailsPanel(props) {
     );
   };
   const hiddenSelectedAgent = () =>
-    core.state.selectedKind === "agent"
+    !hasActiveSpatialOverlay()
+    && core.state.selectedKind === "agent"
     && core.state.selectedId
     && !core.isAgentVisibleToCurrentSession(core.state.selectedId);
-  const hasVisibleSelectedObject = () => core.state.selectedObject && !hiddenSelectedAgent();
-  const isBeaconOrCrisisSelected = () => core.state.selectedKind === "site_beacon" || core.state.selectedKind === "spatial_crisis";
-  const isOverlayInspectKind = () => core.state.selectedKind === "module_visual" || isBeaconOrCrisisSelected();
-  const selectedModule = () => core.state.selectedKind === "module_visual" ? core.state.selectedObject : null;
+  const activeInspectableObject = () =>
+    spatialOverlayModule() || spatialOverlayTarget()?.raw || spatialOverlayTarget() || (!hiddenSelectedAgent() ? core.state.selectedObject : null);
+  const hasVisibleSelectedObject = () => Boolean(activeInspectableObject());
+  const isBeaconOrCrisisSelected = () => !hasActiveSpatialOverlay() && (core.state.selectedKind === "site_beacon" || core.state.selectedKind === "spatial_crisis");
+  const isOverlayInspectKind = () => hasActiveSpatialOverlay() || core.state.selectedKind === "module_visual" || isBeaconOrCrisisSelected();
+  const selectedModule = () => spatialOverlayModule() || (core.state.selectedKind === "module_visual" ? core.state.selectedObject : null);
   const selectedModuleAnchor = () => {
     const mod = selectedModule();
     const anchor = mod?.anchor;
@@ -172,7 +206,7 @@ export function DetailsPanel(props) {
           <div class="pixel-world-focus-agent-switcher__pills">
             <For each={displayedAgentPills()}>
               {(candidate) => {
-                const isActive = () => core.state.selectedKind === "agent" && core.state.selectedId === candidate.id;
+                const isActive = () => !hasActiveSpatialOverlay() && core.state.selectedKind === "agent" && core.state.selectedId === candidate.id;
                 const label = () => pixelWorldReadableAgentLabel(candidate, candidate.id, isZh());
                 return (
                   <button
@@ -180,7 +214,10 @@ export function DetailsPanel(props) {
                     class={`pixel-world-focus-agent-pill${isActive() ? " pixel-world-focus-agent-pill--active" : ""}`}
                     data-details-agent-pill={candidate.id}
                     aria-pressed={isActive() ? "true" : "false"}
-                    onClick={() => core.applySelection({ kind: "agent", id: candidate.id })}
+                    onClick={() => {
+                      spatialInspection()?.clearOverlay?.();
+                      core.applySelection({ kind: "agent", id: candidate.id });
+                    }}
                   >
                     {label()}
                   </button>
@@ -228,7 +265,7 @@ export function DetailsPanel(props) {
       <Show when={selectedModule()}>
         {(module) => (
           <>
-            <FacilityTacticalCard module={selectedModule} locale={locale} />
+            <FacilityTacticalCard module={selectedModule} locale={locale} renderState={() => spatialInspection()?.renderState || null} onSelectTarget={(target) => { spatialInspection()?.clearOverlay?.(); core.applySelection(target); }} />
             <div class="viewer-module-details viewer-module-details--compact" data-viewer-module-details="true">
               <div class="viewer-module-details__top">
                 <span class="viewer-module-details__heading">{tr(locale(), "模块明细", "Module Details")}</span>
@@ -243,6 +280,15 @@ export function DetailsPanel(props) {
             </div>
           </>
         )}
+      </Show>
+      <Show when={spatialOverlayTarget()}>
+        <PixelWorldSpatialTargetCard
+          target={spatialOverlayTarget}
+          locale={locale}
+          onLocate={(ref) => spatialInspection()?.locate?.(ref)}
+          onDrilldown={(agg) => spatialInspection()?.drilldown?.(agg)}
+          onEventFeed={(ev) => spatialInspection()?.eventFeed?.(ev)}
+        />
       </Show>
       <Show when={!hasVisibleSelectedObject()}>
         {gameplaySummary()?.blockerKind === "runtime_snapshot_empty_entities"
@@ -263,7 +309,7 @@ export function DetailsPanel(props) {
           </Badge>
         </summary>
         <div class="stack flow-top">
-          <Show when={hasVisibleSelectedObject()}>
+          <Show when={activeInspectableObject()}>
             {(selected) => (
               <DiagnosticDetails
                 locale={locale()}

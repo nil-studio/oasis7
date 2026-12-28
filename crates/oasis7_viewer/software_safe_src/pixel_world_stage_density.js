@@ -1,3 +1,4 @@
+import { pixelWorldSelectionMatches } from "./pixel_world_identity.js";
 import { isCinematicFocusModeActive } from "./pixel_world_cinematic_director.js";
 // Pure Canvas2D Development-Stage-Aware (Pioneer / Industrial / Metropolis)
 // & Post-Zoom Progressive Information Density Governor:
@@ -231,8 +232,8 @@ export function isEntityInFocalSpotlight(
 ) {
   if (!stagePlan?.industrialFocalSpotlight || !id) return false;
   const sel = renderState?.selection;
-  if (sel?.kind === kind && sel?.id === id) return true;
-  if (hoverSelection?.kind === kind && hoverSelection?.id === id) return true;
+  if (pixelWorldSelectionMatches(sel, kind, id)) return true;
+  if (pixelWorldSelectionMatches(hoverSelection, kind, id)) return true;
   if (kind === "agent") {
     const activeId = renderState?.commercial_surface?.active_agent_id;
     if (activeId && activeId === id) return true;
