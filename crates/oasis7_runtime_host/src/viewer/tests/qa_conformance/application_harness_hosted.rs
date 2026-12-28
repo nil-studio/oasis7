@@ -156,7 +156,7 @@ pub(super) fn run_isolated_application_mode(
         release,
         hosted,
         metadata_probe,
-        service_probe: _,
+        service_probe,
         admission_mode,
         provider_closure: false,
     });
@@ -182,7 +182,7 @@ fn run_isolated_application_mode_with_options(mode: IsolatedApplicationMode<'_>)
         release,
         hosted,
         metadata_probe,
-        service_probe,
+        service_probe: _,
         admission_mode,
         provider_closure,
     } = mode;

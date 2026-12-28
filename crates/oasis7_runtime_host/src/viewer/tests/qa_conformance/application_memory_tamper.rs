@@ -49,7 +49,7 @@ pub(super) fn verify_processes(
         _ => unreachable!(),
     }
     fixture.committed(request);
-    let world = fixture.snapshot_world();
+    let world = fixture.driver.lock().unwrap().execution_world.clone();
     application_fairness::validate_canonical_identity_in_world(
         &world,
         &fixture.lookup_digests,
@@ -121,7 +121,7 @@ pub(super) fn verify_processes(
             "native_memory_process_negative kind={kind} actual_rejected=true new_submit_count=0"
         );
     }
-    let world = fixture.snapshot_world();
+    let world = fixture.driver.lock().unwrap().execution_world.clone();
     application_fairness::validate_canonical_identity_in_world(
         &world,
         &fixture.lookup_digests,

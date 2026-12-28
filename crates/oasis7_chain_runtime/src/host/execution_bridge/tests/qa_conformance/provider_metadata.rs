@@ -79,12 +79,7 @@ impl MetadataServer {
                         {
                             let boundary = bytes
                                 .windows(4)
-                                .position(|window| {
-                                    window
-                                        == b"
-
-"
-                                })
+                                .position(|window| window == b"\r\n\r\n")
                                 .unwrap()
                                 + 4;
                             let incoming: oasis7_agent_api::ContinuousAgentRequestContextV1 =
@@ -122,15 +117,8 @@ impl MetadataServer {
                             decisions.fetch_add(1, Ordering::SeqCst);
                             (200, serde_json::to_string(&response).unwrap())
                         } else if first.starts_with("POST /v1/world-simulator/feedback-context ") {
-                            let boundary = bytes
-                                .windows(4)
-                                .position(|w| {
-                                    w == b"
-
-"
-                                })
-                                .unwrap()
-                                + 4;
+                            let boundary =
+                                bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
                             let raw: serde_json::Value =
                                 serde_json::from_slice(&bytes[boundary..]).unwrap();
                             let feedback: oasis7_agent_api::FeedbackEnvelopeV1 =
@@ -147,12 +135,7 @@ impl MetadataServer {
                             (status, static_body.to_string())
                         };
                         let response = format!(
-                            "HTTP/1.1 {status} Response
-Content-Type: application/json
-Content-Length: {}
-Connection: close
-
-{body}",
+                            "HTTP/1.1 {status} Response\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                             body.len()
                         );
                         let _ = socket.write_all(response.as_bytes());
