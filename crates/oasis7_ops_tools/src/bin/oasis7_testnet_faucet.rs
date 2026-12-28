@@ -19,7 +19,8 @@ use oasis7_runtime::{
     Action, MainTokenGenesisAllocationPlan, main_token_account_id_from_node_public_key,
 };
 use oasis7_world_service::consensus_action_payload::{
-    sign_main_token_runtime_action_auth, sign_threshold_main_token_runtime_action_auth,
+    sign_main_token_runtime_action_auth_with_context,
+    sign_threshold_main_token_runtime_action_auth_with_context,
 };
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
@@ -67,6 +68,8 @@ struct ServeOptions {
 #[derive(Debug, Clone)]
 struct SubmitGenesisOptions {
     upstream: String,
+    chain_id: String,
+    controller_nonce: u64,
     controller_account_id: String,
     signers: Vec<SignerKeypair>,
     threshold: u16,
@@ -82,6 +85,7 @@ struct SubmitGenesisOptions {
 #[derive(Debug, Clone)]
 struct ClaimVestingOptions {
     upstream: String,
+    chain_id: String,
     bucket_id: String,
     beneficiary: String,
     nonce: u64,
@@ -221,9 +225,11 @@ fn run_submit_genesis(options: SubmitGenesisOptions) -> Result<(), String> {
         .iter()
         .map(|item| (item.public_key.as_str(), item.private_key.as_str()))
         .collect::<Vec<_>>();
-    let proof = sign_threshold_main_token_runtime_action_auth(
+    let proof = sign_threshold_main_token_runtime_action_auth_with_context(
         &action,
         options.controller_account_id.as_str(),
+        options.chain_id.as_str(),
+        Some(options.controller_nonce),
         options.threshold,
         signer_refs.as_slice(),
     )
@@ -269,9 +275,11 @@ fn run_claim_vesting(options: ClaimVestingOptions) -> Result<(), String> {
         beneficiary: options.beneficiary.clone(),
         nonce: options.nonce,
     };
-    let proof = sign_main_token_runtime_action_auth(
+    let proof = sign_main_token_runtime_action_auth_with_context(
         &action,
         options.beneficiary.as_str(),
+        options.chain_id.as_str(),
+        None,
         options.public_key.as_str(),
         options.private_key.as_str(),
     )
