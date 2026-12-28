@@ -1078,3 +1078,102 @@ fn assert_task_quote_drift_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+// The outer publication below is a serialization sample only. The nested
+// selections are real signed requests from the same fixture as the HTTP tests.
+#[cfg(unix)]
+#[test]
+fn ordinary_and_formal_reads_preserve_the_original_signed_images() {
+    use crate::task_read::formal::Operation;
+    use crate::task_read_adapter::{formal::adapt, ordinary};
+    use oasis7_client_api::world_service::{
+        FormalReadAnchorRefV1, ReadWorldViewRequest, VIEW_JSON_PATH,
+        participant_discovery::{
+            formal_issuer::PublicationV1,
+            formal_owner_authority::{FORMAL_TASK_READ_PATH, FormalGoalSnapshotV1},
+        },
+        request_digest, signing_bytes,
+        task_context::TaskGoalSnapshotRequestV1,
+    };
+    use oasis7_client_gateway::world_service::participant_discovery::formal_owner_authority::{
+        FormalTaskReadV1, TaskReadOperationV1,
+    };
+
+    for recipe in [false, true] {
+        let f = fixture(recipe);
+        let (path, value) = f.quote(recipe, false);
+        let bytes = serde_json::to_vec(&value).unwrap();
+        let (operation, expected) = if recipe {
+            let proof: SignedReadRequest<TaskRecipeQuoteRequestV1> =
+                serde_json::from_slice(&bytes).unwrap();
+            let expected = signing_bytes(path, &proof).unwrap();
+            (TaskReadOperationV1::Recipe(Box::new(proof)), expected)
+        } else {
+            let proof: SignedReadRequest<TaskFactoryQuoteRequestV1> =
+                serde_json::from_slice(&bytes).unwrap();
+            let expected = signing_bytes(path, &proof).unwrap();
+            (TaskReadOperationV1::Factory(Box::new(proof)), expected)
+        };
+        let ordinary_read = ordinary(path, &bytes).unwrap();
+        assert!(signing_bytes(path, &ordinary_read).unwrap() == expected);
+        assert!(serde_json::to_value(&ordinary_read).unwrap() == value);
+        let other = if recipe {
+            TASK_FACTORY_QUOTE_PATH
+        } else {
+            TASK_RECIPE_QUOTE_PATH
+        };
+        assert!(ordinary(other, &bytes).is_err());
+        assert!(ordinary(FORMAL_TASK_READ_PATH, &bytes).is_err());
+
+        let scope = FormalGoalSnapshotV1 {
+            publication: PublicationV1 {
+                anchor: FormalReadAnchorRefV1 {
+                    position: 1,
+                    record_id: "11".repeat(32),
+                    active_authority_id: "22".repeat(32),
+                },
+                checkpoint_digest: "33".repeat(32),
+                authority_context: "44".repeat(32),
+            },
+            read: sign_read_request(
+                VIEW_JSON_PATH,
+                ReadWorldViewRequest {
+                    contract_version: 1,
+                    observation_nonce: Some("55".repeat(32)),
+                    formal_anchor: None,
+                    world: f.world.clone(),
+                    scope_id: "agent:agent-a".into(),
+                    min_commit: None,
+                    fixed_commit: None,
+                    deadline_unix_ms: None,
+                },
+                &f.owner,
+            )
+            .unwrap(),
+            snapshot: sign_read_request(
+                TASK_SNAPSHOT_PATH,
+                TaskGoalSnapshotRequestV1 {
+                    authority_mode: None,
+                    schema_revision: 1,
+                    fence: f.get.request.context.fence.clone(),
+                },
+                &f.delegate,
+            )
+            .unwrap(),
+        };
+        let request = FormalTaskReadV1 { scope, operation };
+        let outer = request_digest(FORMAL_TASK_READ_PATH, &request).unwrap();
+        let formal = adapt(request);
+        assert_eq!(
+            request_digest(FORMAL_TASK_READ_PATH, &formal).unwrap(),
+            outer
+        );
+        let Operation::Selected(inner) = formal.operation() else {
+            panic!("selection changed");
+        };
+        assert_eq!(inner.binding().target.path(), path);
+        assert!(signing_bytes(path, &inner).unwrap() == expected);
+        assert!(serde_json::to_value(&inner).unwrap() == value);
+        std::fs::remove_dir_all(f.dir).unwrap();
+    }
+}

@@ -45,6 +45,7 @@ getrandom = "0.4"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Only the native node serves the concrete ordinary and formal task reads.
 oasis7_client_gateway = { path = "../oasis7_client_gateway" }
+erased-serde = "0.4"
 oasis7_chain_node_ops = { path = "../oasis7_chain_node_ops" }
 oasis7_chain_host_services = { path = "../oasis7_chain_host_services" }
 oasis7_chain_live_services = { path = "../oasis7_chain_live_services" }

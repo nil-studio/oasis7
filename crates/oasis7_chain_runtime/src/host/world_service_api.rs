@@ -229,7 +229,7 @@ impl Service<'_> {
 const UNSUPPORTED_REQUEST_FIELD: &str = "unsupported service request field";
 const PUBLIC_SERVICE_UNAVAILABLE: &str = "service request cannot be served";
 
-fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, String> {
+pub(crate) fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, String> {
     if body.len() > 256 * 1024 {
         return Err("service request exceeds byte bound".into());
     }

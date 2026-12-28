@@ -363,14 +363,10 @@ fn load_captured(
 
 #[path = "world_service_private_task_context_read.rs"]
 mod context_read;
-#[path = "world_service_private_factory_quote.rs"]
-mod factory_quote;
 #[path = "world_service_private_task_context_projection.rs"]
 mod projection;
 #[path = "world_service_private_quote_common.rs"]
 mod quote_common;
-#[path = "world_service_private_recipe_quote.rs"]
-mod recipe_quote;
 
 pub(super) fn process(
     service: &Service<'_>,
@@ -382,11 +378,15 @@ pub(super) fn process(
     if projection::handles(path) {
         return projection::process(service, store, path, body, before_delivery);
     }
-    if path == oasis7_client_api::world_service::private_task_routes::TASK_RECIPE_QUOTE_PATH {
-        return recipe_quote::process(service, store, body, before_delivery);
-    }
-    if path == oasis7_client_api::world_service::private_task_routes::TASK_FACTORY_QUOTE_PATH {
-        return factory_quote::process(service, store, body, before_delivery);
+    if matches!(path, TASK_RECIPE_QUOTE_PATH | TASK_FACTORY_QUOTE_PATH) {
+        let proof =
+            crate::task_read_adapter::ordinary(path, body).map_err(|_| PrivateError::Invalid)?;
+        return quote_common::process_private_quote(
+            service,
+            store,
+            proof.as_ref(),
+            before_delivery,
+        );
     }
     if matches!(path, TASK_CONTEXT_READ_PATH | TASK_CONTEXT_LIVE_READ_PATH) {
         return context_read::process(service, store, path, body, before_delivery);

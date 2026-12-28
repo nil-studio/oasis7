@@ -17,12 +17,7 @@ use oasis7_client_api::{
 };
 use oasis7_runtime::service_admission::participant_write::check_unversioned_agent;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Query<T> {
-    access: ParticipantOwnerViewRequestV1,
-    request: T,
-}
+use crate::task_read::formal::Query;
 
 impl FormalLiveService {
     pub(in super::super) fn handle_formal_goal_snapshot(&self, body: &[u8]) -> HttpReply {
