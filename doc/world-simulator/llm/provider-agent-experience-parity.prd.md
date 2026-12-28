@@ -99,7 +99,7 @@ OpenClaw 与 Codex 分别保留真实 Runtime/version、model、adapter、profil
   - `doc/world-simulator/prd/acceptance/provider-agent-parity-score-card.md`
   - `doc/world-simulator/prd/acceptance/provider-agent-parity-benchmark-protocol.md`
   - `doc/world-simulator/prd/acceptance/provider-agent-parity-aggregation-template.md`
-- `crates/oasis7_runtime_host/src/agent.rs`
+- `crates/oasis7_provider_decision/src/agent.rs`
 - `crates/oasis7_agent_harness/src/memory.rs`
 - `crates/oasis7_proto/src/viewer.rs`
 - Parity Scope Definition:

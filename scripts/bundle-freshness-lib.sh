@@ -109,6 +109,8 @@ base_scope = [
     "crates/oasis7_ops_tools/src",
     "crates/oasis7_provider_tools/Cargo.toml",
     "crates/oasis7_provider_tools/src",
+    "crates/oasis7_provider_decision/Cargo.toml",
+    "crates/oasis7_provider_decision/src",
     "crates/oasis7_runtime_host/Cargo.toml",
     "crates/oasis7_runtime_host/src",
     "crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs",

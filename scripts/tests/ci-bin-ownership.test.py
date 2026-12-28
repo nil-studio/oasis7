@@ -159,13 +159,14 @@ def require_materialized_native_archive(root):
         r'^\s*pub chain_resource_manifest: ChainResourceManifest,',
         r'^impl WorldSnapshot \{$', r'^impl WorldJournal \{$',
     ))
-    require(native / 'archive.rs', (
-        r'^pub struct WorldEvent \{$',
-        r'^\s*pub runtime_event: Option<RuntimeWorldEvent>,',
+    archive_source = require(native / 'archive.rs', (
+        r'^(?:pub struct WorldEvent \{|pub type WorldEvent = CompositeWorldEvent<RuntimeWorldEvent>;)$',
         r'^pub struct WorldSnapshotExtensions \{$',
         r'^impl WorldSnapshot \{$', r'^\s*pub fn into_kernel_parts\(',
         r'^\s*pub fn from_kernel_parts\(',
     ))
+    if 'pub struct WorldEvent {' in archive_source:
+        require(native / 'archive.rs', (r'^\s*pub runtime_event: Option<RuntimeWorldEvent>,',))
     for name, patterns in (
         ('archive_origin.rs', (r'ArchiveOrigin \{',)),
         ('codec.rs', (r'^impl Serialize for WorldKernel \{$',)),
@@ -448,7 +449,8 @@ class Ownership(unittest.TestCase):
         self.assertIn('pub struct ProviderPendingRootsPageV1', native)
         legacy_capture = ROOT / 'crates/oasis7/src/simulator/provider_material_capture.rs'
         host_capture = ROOT / 'crates/oasis7_runtime_host/src/agent_execution/provider_material_capture.rs'
-        capture_sources = [p.read_text() for p in (legacy_capture, host_capture) if p.is_file()]
+        decision_capture = ROOT / 'crates/oasis7_provider_decision/src/provider_material_capture.rs'
+        capture_sources = [p.read_text() for p in (legacy_capture, host_capture, decision_capture) if p.is_file()]
         self.assertTrue(capture_sources, 'provider_material_capture owner missing')
         for capture in capture_sources:
             self.assertNotIn('oasis7_world_service::provider_material', capture)
@@ -876,7 +878,11 @@ class Ownership(unittest.TestCase):
         """The real extracted L4 owner must retain original wasm and replay witnesses."""
         archive = ROOT / 'crates/oasis7_runtime_world_host/src/simulator_archive'
         original = ROOT / 'crates/oasis7/src/simulator'
-        self.assertIn('pub struct WorldEvent {', (archive / 'archive.rs').read_text())
+        archive_text = (archive / 'archive.rs').read_text()
+        self.assertTrue(
+            'pub struct WorldEvent {' in archive_text
+            or 'pub type WorldEvent = CompositeWorldEvent<RuntimeWorldEvent>;' in archive_text,
+        )
         self.assertIn('pub struct WorldSnapshot {', (archive / 'persist.rs').read_text())
         if (original / 'persist.rs').exists():
             self.assertIn('pub struct WorldSnapshot {', (original / 'persist.rs').read_text())
@@ -956,7 +962,7 @@ class Ownership(unittest.TestCase):
         self.assertEqual(codec_features.get('test_tier_required', []), [])
         self.assertNotIn('legacy-server', codec_features)
         self.assertFalse(any(name.startswith('native_') for name in codec_features))
-        backend = {'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_runtime_world_host', 'oasis7_simulator',
+        backend = {'oasis7_runtime', 'oasis7_provider_decision', 'oasis7_runtime_host', 'oasis7_runtime_world_host', 'oasis7_simulator',
                    'oasis7_chain_runtime', 'oasis7_world_state', 'oasis7_world_state_control', 'oasis7_world_state_effects', 'oasis7_world_state_owned_graph', 'oasis7_world_state_records', 'oasis7_world_incremental', 'oasis7_world_incremental_core', 'oasis7_world_incremental_domains', 'oasis7_world_incremental_runtime', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob',
                    'oasis7_world_projection', 'oasis7_node', 'oasis7_node_network', 'oasis7_node_replication', 'oasis7_node_types', 'oasis7_net_core', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_formal_storage', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_protected_bft'}
         for spec in [codec_manifest, *codec_manifest.get('target', {}).values()]:
@@ -1052,10 +1058,15 @@ class Ownership(unittest.TestCase):
         host_deps = host_spec.get('dependencies', {})
         # Preserve the accepted URL-policy admission contract after replacing
         # the brittle dependency snapshot with architectural invariants.
-        if 'url' in host_deps:
-            policy_path = ROOT / 'crates/oasis7_runtime_host/src/provider_transport_url.rs'
+        if 'url' in host_deps or 'oasis7_provider_decision' in host_deps:
+            policy_path = ROOT / 'crates/oasis7_provider_decision/src/provider_transport_url.rs'
+            if not policy_path.is_file():
+                policy_path = ROOT / 'crates/oasis7_runtime_host/src/provider_transport_url.rs'
             host_source = (ROOT / 'crates/oasis7_runtime_host/src/lib.rs').read_text()
-            self.assertIn('pub mod provider_transport_url;', host_source)
+            self.assertTrue(
+                'pub mod provider_transport_url;' in host_source
+                or 'pub use oasis7_provider_decision::provider_transport_url;' in host_source,
+            )
             self.assertTrue(policy_path.is_file(), 'native provider URL owner missing')
             policy_source = policy_path.read_text()
             for required in (
@@ -1662,7 +1673,7 @@ class WorkflowAndImageCacheCargoFeatureContractTests(unittest.TestCase):
     def test_windows_qualified_client_crates_isolate_heavy_server_dev_dependencies_to_unix(self):
         """Prevent 2x-billed Windows client qualification from compiling heavy server crates via unconditional dev-deps."""
         heavy_server_crates = {
-            'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_runtime_world_host', 'oasis7_world_service',
+            'oasis7_runtime', 'oasis7_provider_decision', 'oasis7_runtime_host', 'oasis7_runtime_world_host', 'oasis7_world_service',
             'oasis7_simulator', 'oasis7_chain_runtime',
             'oasis7_distfs', 'oasis7_node', 'oasis7_node_network', 'oasis7_consensus',
         }

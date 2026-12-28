@@ -1,17 +1,16 @@
 //! Native L4 process-local World construction and recovery; no lower-layer reverse dependency.
 #[cfg(not(target_arch = "wasm32"))]
-pub mod agent;
+pub use oasis7_provider_decision::agent;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod agent_api_compat;
-#[path = "agent_execution/async_agent_runner_retry.rs"]
-pub mod async_agent_runner_retry;
+pub use oasis7_provider_decision::agent_api_compat;
+pub use oasis7_provider_decision::async_agent_runner_retry;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_runtime_world_host::bootstrap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cognition_policy;
-pub mod cognition_response_identity;
+pub use oasis7_provider_decision::cognition_response_identity;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod decision_provider;
+pub use oasis7_provider_decision::decision_provider;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod feedback;
 #[cfg(not(target_arch = "wasm32"))]
@@ -30,19 +29,18 @@ pub mod hosted_service_cognition_primitives;
 pub mod hosted_service_probes;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hosted_service_reconciliation;
-pub mod llm_prompt_profile;
-pub mod llm_request_budget;
+pub use oasis7_provider_decision::llm_prompt_profile;
+pub use oasis7_provider_decision::llm_request_budget;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod provider_json_admission;
-pub mod provider_json_shape;
+pub use oasis7_provider_decision::provider_json_admission;
+pub use oasis7_provider_decision::provider_json_shape;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod provider_loopback_adapter;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod provider_loopback_http;
+pub use oasis7_provider_decision::provider_loopback_http;
 #[cfg(not(target_arch = "wasm32"))]
-#[path = "agent_execution/provider_material_capture.rs"]
-pub mod provider_material_capture;
-pub mod provider_transport_url;
+pub use oasis7_provider_decision::provider_material_capture;
+pub use oasis7_provider_decision::provider_transport_url;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod runner;
 pub use oasis7_runtime_world_host::simulator_archive;
@@ -66,8 +64,7 @@ pub mod agent_execution {
     pub mod turn_engine;
 }
 
-#[path = "agent_execution/llm_agent/decision_flow/field_identity.rs"]
-pub mod llm_decision_field_identity;
+pub use oasis7_provider_decision::llm_decision_field_identity;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_runtime_world_host::{install_runtime_capabilities, world};
