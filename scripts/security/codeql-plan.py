@@ -35,9 +35,10 @@ CACHE_SDK_METADATA_INPUTS = {
 }
 
 
-# Exact policy fixtures consumed by Rust validation and actual workerd tests.
+# Exact Worker fixtures consumed by both Rust and JavaScript tests.
 # Neighboring JSON inputs remain unregistered and fail closed.
-WORKERS_POLICY_INPUTS = {
+WORKERS_SHARED_TEST_INPUTS = {
+    'crates/oasis7_dev_test_worker/tests/fixtures/account-site-rows.json',
     'crates/oasis7_dev_test_worker/tests/fixtures/policy.json',
     'crates/oasis7_dev_test_worker/tests/fixtures/policy-large-input.json',
     'crates/oasis7_dev_test_worker/tests/fixtures/policy-large-bindings.json',
@@ -597,7 +598,7 @@ def _classify_path(
     elif path == 'tools/scenario_test_runner/scenarios/triad_p2p.yaml':
         # Exact data fixture read by the Rust scenario runner, not Actions YAML.
         add('rust-repo', path)
-    elif path in WORKERS_POLICY_INPUTS:
+    elif path in WORKERS_SHARED_TEST_INPUTS:
         add('javascript-repo', path)
         add('rust-repo', path)
     elif path in (
