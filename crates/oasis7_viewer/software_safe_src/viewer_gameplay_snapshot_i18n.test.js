@@ -56,6 +56,12 @@ describe("bilingual gameplay snapshot projection (#11341)", () => {
               target_agent_id: "agent-0",
             },
             {
+              action_id: "schedule_recipe_smelter_iron_ingot",
+              label: "Queue iron ingot run (Data estimate only (simulator advisory; non-authoritative): 2)",
+              protocol_action: "gameplay_action.submit",
+              target_agent_id: "agent-0",
+            },
+            {
               action_id: "chat_first_agent",
               label: "Send one chat/command to the first available agent",
               protocol_action: "agent_chat",
@@ -82,9 +88,10 @@ describe("bilingual gameplay snapshot projection (#11341)", () => {
       "刷新玩法快照",
       "推进 1 步",
       "排队建造一型冶炼炉",
+      "排产铁锭冶炼批次（数据消耗预估（模拟器参考，非权威）：2）",
       "向首个可用 Agent 发送对话或指令",
     ]);
-    expect(zh.availableActions[3].disabledReason).toBe("为该 Agent 发送对话前，请先领取初始 OC");
+    expect(zh.availableActions[4].disabledReason).toBe("为该 Agent 发送对话前，请先领取初始 OC");
 
     // Recommended action priority remains locale-invariant
     expect(zh.recommendedAction?.actionId).toBe(en.recommendedAction?.actionId);

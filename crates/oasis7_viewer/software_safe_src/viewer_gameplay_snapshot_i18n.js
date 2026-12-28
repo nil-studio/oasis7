@@ -210,7 +210,55 @@ export function localizeGameplayProseText(value, locale) {
   const elecMatch = raw.match(/^insufficient electricity:\s*need\s+(-?\d+),\s*have\s+(-?\d+)$/i);
   if (elecMatch) return `电力不足：需要 ${elecMatch[1]}，当前可用 ${elecMatch[2]}`;
 
+  const ownerElecMatch = raw.match(/^insufficient factory-owner electricity:\s*need\s+(-?\d+),\s*have\s+(-?\d+);\s*replenish electricity before scheduling this run$/i);
+  if (ownerElecMatch) return `工厂归属 Agent 电力不足：需要 ${ownerElecMatch[1]}，当前可用 ${ownerElecMatch[2]}；排产前请先补充电力`;
+
+  const ledgerShortageMatch = raw.match(/^insufficient\s+([A-Za-z0-9_.-]+)\s+in\s+([A-Za-z0-9_:.-]+)\s+ledger:\s*need\s+(-?\d+),\s*have\s+(-?\d+);/i);
+  if (ledgerShortageMatch) {
+    return `账本 ${ledgerShortageMatch[2]} 中 ${ledgerShortageMatch[1]} 不足：需要 ${ledgerShortageMatch[3]}，当前可用 ${ledgerShortageMatch[4]}；排产前请先补充原料`;
+  }
+
+  const noSlotMatch = raw.match(/^factory\s+([A-Za-z0-9_.:-]+)\s+has no free execution slot;\s*wait for a committed recipe completion\s*\(active_jobs=(\d+)\s+recipe_slots=(\d+)\)$/i);
+  if (noSlotMatch) {
+    return `设施 ${noSlotMatch[1]} 当前无空闲执行槽位；请等待在途配方完成（运行中 ${noSlotMatch[2]} / 槽位上限 ${noSlotMatch[3]}）`;
+  }
+
+  const missingFactoryMatch = raw.match(/^factory\s+([A-Za-z0-9_.:-]+)\s+is not present in the committed world;\s*wait for the factory snapshot$/i);
+  if (missingFactoryMatch) {
+    return `设施 ${missingFactoryMatch[1]} 尚未写入已确认世界快照；请等待工厂同步`;
+  }
+
   return raw;
+}
+
+function extractBalancedOuterAdvisory(rawLabel, enBaseLabel) {
+  const trimmed = String(rawLabel || "").trim();
+  if (!trimmed.endsWith(")")) return null;
+  if (enBaseLabel && trimmed.toLowerCase().startsWith(`${enBaseLabel.toLowerCase()} (`)) {
+    return trimmed.slice(enBaseLabel.length + 2, -1).trim() || null;
+  }
+  let depth = 0;
+  for (let i = trimmed.length - 1; i >= 0; i -= 1) {
+    const ch = trimmed[i];
+    if (ch === ")") depth += 1;
+    else if (ch === "(") {
+      depth -= 1;
+      if (depth === 0) {
+        return i > 0 ? (trimmed.slice(i + 1, -1).trim() || null) : null;
+      }
+    }
+  }
+  return null;
+}
+
+function localizeActionAdvisory(advisory, locale) {
+  const trimmed = String(advisory || "").trim();
+  if (!trimmed || !isLocaleZh(locale)) return trimmed;
+  const dataEstMatch = trimmed.match(/^Data estimate only\s*\(simulator advisory;\s*non-authoritative\):\s*(.+)$/i);
+  if (dataEstMatch) {
+    return `数据消耗预估（模拟器参考，非权威）：${dataEstMatch[1].trim()}`;
+  }
+  return localizeGameplayProseText(trimmed, locale);
 }
 
 export function localizeGameplayActionCopy(action, locale) {
@@ -225,9 +273,9 @@ export function localizeGameplayActionCopy(action, locale) {
     label = tr(locale, "推进 1 步以创造第一条世界反馈", "Advance 1 step to create the first world feedback");
   } else if (ACTION_LABELS[actionId]) {
     const [zhLabel, enLabel] = ACTION_LABELS[actionId];
-    const advisoryMatch = isLocaleZh(locale) ? rawLabel.match(/\(([^()]+)\)\s*$/) : null;
+    const advisory = isLocaleZh(locale) ? extractBalancedOuterAdvisory(rawLabel, enLabel) : null;
     const base = tr(locale, zhLabel, enLabel);
-    label = advisoryMatch ? `${base}（${advisoryMatch[1]}）` : base;
+    label = advisory ? `${base}（${localizeActionAdvisory(advisory, locale)}）` : base;
   } else if (actionId.startsWith("m4_site_escrow_beacon:") && isLocaleZh(locale)) {
     const beaconMatch = rawLabel.match(/^post escrow beacon at\s+(.+)$/i);
     label = beaconMatch ? `在 ${beaconMatch[1]} 部署托管信标` : (rawLabel || actionId);
