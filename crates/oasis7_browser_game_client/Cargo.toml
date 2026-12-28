@@ -10,7 +10,7 @@ description = "Browser protocol bridge for the canonical Oasis7 Game Client cont
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-oasis7_client_api = { path = "../oasis7_client_api" }
+oasis7_client_api = { package = "oasis7_client_gateway", path = "../oasis7_client_gateway" }
 oasis7_client_storage = { path = "../oasis7_client_storage" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 serde = { version = "1", features = ["derive"] }
