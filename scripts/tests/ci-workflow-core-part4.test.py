@@ -1095,6 +1095,28 @@ class RulePlanShortTests(unittest.TestCase):
         for left,right in zip(orders[:3],orders[3:],strict=True):
             self.assertEqual(left,right[::-1])
 
+    def test_artifact_meter_requires_crossover_and_records_both_arms(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-artifact-meter]')",job)
+        check = self.load_probe(job)["check_sequence"]
+        guard = job[job.index('          if [[ "${ARTIFACT_METER:-false}"'):job.index('          if [[ "${CALLBACK_CROSSOVER:-false}"')]
+        env = dict(os.environ,ARTIFACT_METER="true",CALLBACK_CROSSOVER="false")
+        self.assertNotEqual(subprocess.run(["bash","-ec",guard],env=env,capture_output=True).returncode,0)
+        env["CALLBACK_CROSSOVER"] = "true"
+        start = job.index('            if [[ "${ARTIFACT_METER:-false}"',job.index("            local arm=stream"))
+        block = job[start:job.index("            local position=last")]
+        cmd = guard+'measure() { local name=$1; shift\n'+block+' echo "$@"\n}\nmeasure "$1"'
+        for name in ("base","base1","base2","candidate","candidate1","candidate2"):
+            arm = "groups" if name.startswith("base") else "sequence"
+            args = subprocess.run(["bash","-euc",cmd,"_",name],env=env,capture_output=True,text=True,check=True)
+            self.assertEqual(args.stdout.strip(),"--setenv=OASIS7_BENCH_ARTIFACT_METER="+arm)
+            line = f"artifact-meter={arm} calls=2 bytes=7"
+            self.assertEqual(check(name,[line]),(2,7))
+            other = "groups" if arm=="sequence" else "sequence"
+            for bad in ([],[line,line],[line.replace(arm,other)],[line.replace("=7","=0")],[line+"x"]):
+                with self.assertRaises(ValueError):
+                    check(name,bad)
+
     def test_worker_digest_changes_only_the_write_schedule(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[compare-worker-request-digest]')",job)
