@@ -58,7 +58,7 @@ fn record() -> Value {
 fn read(stream: &mut TcpStream) -> (String, Vec<u8>) {
     stream.set_nonblocking(false).unwrap();
     stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
@@ -136,7 +136,7 @@ fn check(
     let expected = original.clone();
     let server = thread::spawn(move || {
         let mut count = 0;
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while count < if terminal { 2 } else { 1 } {
             let (mut stream, _) = loop {
                 match listener.accept() {

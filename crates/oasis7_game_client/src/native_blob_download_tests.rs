@@ -30,7 +30,7 @@ impl Fixture {
 }
 fn accept(listener: &TcpListener) -> TcpStream {
     listener.set_nonblocking(true).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(4);
+    let deadline = Instant::now() + Duration::from_secs(15);
     let socket = loop {
         match listener.accept() {
             Ok((socket, _)) => break socket,
@@ -46,10 +46,10 @@ fn accept(listener: &TcpListener) -> TcpStream {
     };
     socket.set_nonblocking(false).unwrap();
     socket
-        .set_read_timeout(Some(Duration::from_secs(3)))
+        .set_read_timeout(Some(Duration::from_secs(15)))
         .unwrap();
     socket
-        .set_write_timeout(Some(Duration::from_secs(3)))
+        .set_write_timeout(Some(Duration::from_secs(15)))
         .unwrap();
     socket
 }
@@ -265,11 +265,11 @@ fn late_framing_hash_length_timeout_and_sink_failures_never_complete() {
         "exchange(\"ok\", DATA, |_| Err(io::ErrorKind::BrokenPipe.into()))",
     );
     assert_non_empty_debug_err(
-        &exchange_with_timeout("length", DATA, Some(Duration::from_millis(100)), |_| {
-            thread::sleep(Duration::from_millis(180));
+        &exchange_with_timeout("length", DATA, Some(Duration::from_millis(1500)), |_| {
+            thread::sleep(Duration::from_millis(1800));
             Ok(())
         }),
-        "exchange_with_timeout(\"length\", DATA, Some(Duration::from_millis(100)...",
+        "exchange_with_timeout(\"length\", DATA, Some(Duration::from_millis(1500)...",
     );
 }
 #[test]

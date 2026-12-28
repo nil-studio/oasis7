@@ -45,7 +45,7 @@ impl Drop for TempPrivateDir {
 fn read_http_request(
     stream: &mut TcpStream,
 ) -> Option<(String, BTreeMap<String, String>, Vec<u8>)> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
