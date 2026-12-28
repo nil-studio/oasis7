@@ -98,7 +98,7 @@ Trace refs: O7-REQ-a805d965-b040-44ba-9af1-68ca3c96b2d8；要求声明见[开发
 <a id="explicit-local-check-and-no-implicit-hook"></a>
 ### 4.6 显式本地检查规划、零隐式 Git Hook 与 Agent 本地重型命令守卫
 
-- **零隐式 Commit Hook**：仓库不提供也不安装任何 `.git/hooks/pre-commit` 脚本（历史 `scripts/pre-commit.sh` 与 `scripts/fix-precommit.sh` 已彻底退役），普通 `git commit` 零编译、零格式化、零暂存区隐式修改，保障单分支多步原子提交顺畅演进。
+- **零隐式 Commit Hook**：仓库不提供也不安装任何 `.git/hooks/pre-commit` 脚本（历史 pre-commit 与 fix-precommit 钩子辅助脚本已彻底退役），普通 `git commit` 零编译、零格式化、零暂存区隐式修改，保障单分支多步原子提交顺畅演进。
 - **同源变更范围本地预检（`scripts/check-local.py`）**：开发者在成批推送或提 PR 前显式运行 `python3 scripts/check-local.py --profile quick` 或 `--profile affected --dry-run`。工具只读比对工作区/分支相对基线的变更路径集合，复用与云端 CI 同源的范围分类规则生成最小必跑本地检查计划，同时附带非阻断 `workflow_advisory` 切片体量提示；显式格式修复独立使用 `env -u RUSTC_WRAPPER cargo fmt --all`。
 - **Agent `PreToolUse` 重型命令守卫（`scripts/governance/local-command-guard.py` / `.agents/hooks.json`）**：在非 GitHub CI 环境且未显式设置 `OASIS7_ALLOW_HEAVY_LOCAL=1` 时，对 `gh run watch` / `gh pr checks --watch`、直接调用 `scripts/ci-tests.sh`、不带 `--dry-run` 的 `check-local.py --profile affected|formal`、无文件过滤的全量 `test:ui`、无过滤/批量串跑 `ci-workflow*.test.py` 及 `--workspace`/`--all-targets`/`test_tier_full`/多包 Cargo 构建执行 `0s` 前置拒绝，并对放行的本地构建与测试命令（豁免 `wait-pr-ci.py`、守护态 `IsDaemon` 及运维部署命令；纯静态基线 `quick`/`doc-governance-check.sh` 保留 `600s` 窗口）自动注入进程组级 `120s` 硬超时中断与 PR CI 委派提示。
 
