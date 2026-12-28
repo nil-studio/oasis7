@@ -369,8 +369,8 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9, O7-REQ-eaf51cf7-40fa-4d
 | 展示 | 经过裁剪的投影、文案、建议动作和提示 | 扩大可见范围、构造权威凭据、重算结算结果 |
 
 同一服务包可以有多种责任。逐项登记到函数或类型，混合模块按调用段交接。
-以 L0–L4 描述工作区的依赖方向，以 Cargo 元数据的 L0–L3 环约束 PR 触碰范围。
-例如服务门面承担 L3 职责，`oasis7_world_service` 的切片环按其清单判定。
+以 L0–L4 描述工作区的依赖方向，以[切片规范](../workflow/pr-slicing-and-circuit-breaker.md)与 `check-pr-boundaries.sh` 的 L0–L3 环约束 PR 触碰范围。
+例如 `oasis7_runtime_host` 的切片环为 L1，`oasis7_chain_runtime`、`oasis7_world_service` 的切片环为 L2。Cargo 的 CI 元数据另行记录。
 框架、权威执行与可变内容的划分另看判定权限。目录名和环号均不授予写入资格。
 
 **调用方向与构建方向。** 宿主可以在运行时调用某个已装配的业务实现。
