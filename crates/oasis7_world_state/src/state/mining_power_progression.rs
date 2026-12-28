@@ -3,14 +3,17 @@
 
 use super::factory_durability_projection::normalized_factory_durability_ppm;
 use super::*;
+use crate::world_rules::ordinary_starter::is_active_ordinary_starter_claim;
+use oasis7_agent_api::world_action::OrdinaryStarterClaimV1;
 use oasis7_agent_api::world_quote::{
     EnergyDomainSeparationContractV1, MATERIAL_FRAGMENT_CARBON_VEIN, MATERIAL_FRAGMENT_COPPER_VEIN,
     MATERIAL_FRAGMENT_IRON_VEIN, OwnerEnergyLoopProjectionV1, PROGRESSION_FACTORY_KIND_IDS,
     PowerPlantGenerationProfileV1, ProgressionFacilityCandidateV1,
     RECIPE_MINER_EXTRACT_CARBON_FUEL, RECIPE_MINER_EXTRACT_COPPER_ORE,
     RECIPE_MINER_EXTRACT_IRON_ORE, default_progression_site_id, is_miner_factory_spec,
-    is_progression_factory_kind_id, power_plant_generation_profile_for_spec,
-    progression_factory_construction_electricity_cost, progression_factory_spec,
+    is_progression_factory_kind_id, is_progression_factory_spec,
+    power_plant_generation_profile_for_spec, progression_factory_construction_electricity_cost,
+    progression_factory_spec,
 };
 use oasis7_agent_api::world_resource::checked_resource_add_v1;
 use oasis7_agent_api::{MaterialDefaultPriority, MaterialTransportLossClass};
@@ -513,6 +516,170 @@ impl WorldState {
     pub fn progression_factory_build_blocker(&self, factory_id: &str) -> Option<String> {
         match self.progression_factory_build_blocker_with_work(
             factory_id,
+            self.time,
+            &mut |_, _| Ok::<_, std::convert::Infallible>(()),
+        ) {
+            Ok(value) => value,
+            Err(never) => match never {},
+        }
+    }
+
+    /// Returns `true` when the world has an ordinary-starter multiplayer frontier
+    /// offer configured (`world_rules.ordinary_starter.offers` non-empty).
+    // dark: #11232
+    pub fn has_ordinary_starter_frontier_configured(&self) -> bool {
+        self.world_rules
+            .as_ref()
+            .is_some_and(|rules| !rules.ordinary_starter.offers.is_empty())
+    }
+
+    /// Returns the active (unreclaimed) ordinary-starter claim owned by `agent_id`, if any.
+    // dark: #11232
+    pub fn active_ordinary_starter_claim_for_agent(
+        &self,
+        agent_id: &str,
+    ) -> Option<&OrdinaryStarterClaimV1> {
+        let rules = self.world_rules.as_ref()?;
+        rules
+            .ordinary_starter
+            .claims
+            .values()
+            .find(|claim| claim.agent_id == agent_id && is_active_ordinary_starter_claim(claim))
+    }
+
+    /// Evaluates starter first-product (`iron_ingot`) settlement for `builder_agent_id`.
+    ///
+    /// - On ordinary-starter frontier worlds, inspects strictly `builder_agent_id`'s own
+    ///   active claim (never leaking another player's `first_production` or legacy
+    ///   singleton `factory.smelter.mk1` evidence).
+    /// - On legacy non-frontier worlds, delegates to [`Self::starter_first_product_settled_with_work`].
+    // dark: #11232
+    pub fn starter_first_product_settled_for_builder_with_work<E>(
+        &self,
+        builder_agent_id: &str,
+        work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        if self.has_ordinary_starter_frontier_configured() {
+            work(1, 64_u64.saturating_add(builder_agent_id.len() as u64))?;
+            let Some(rules) = self.world_rules.as_ref() else {
+                return Ok(false);
+            };
+            let mut active_claim = None;
+            for claim in rules.ordinary_starter.claims.values() {
+                work(1, (claim.agent_id.len() as u64).saturating_add(32))?;
+                if claim.agent_id == builder_agent_id && is_active_ordinary_starter_claim(claim) {
+                    active_claim = Some(claim);
+                    break;
+                }
+            }
+            let Some(claim) = active_claim else {
+                return Ok(false);
+            };
+            if claim.first_production.is_some() {
+                return Ok(true);
+            }
+
+            charge_lookup(self.factories.len(), claim.factory_id.len(), work)?;
+            let Some(smelter_factory) = self.factories.get(claim.factory_id.as_str()) else {
+                return Ok(false);
+            };
+            let smelter_output_ledger = &smelter_factory.output_ledger;
+            for receipt in self.recipe_completion_receipts.values() {
+                work(
+                    1,
+                    57_u64.saturating_add(ledger_width(&receipt.output_ledger) as u64),
+                )?;
+                if receipt.factory_id == claim.factory_id
+                    && receipt.recipe_id == claim.recipe_id
+                    && &receipt.output_ledger == smelter_output_ledger
+                    && receipt.accepted_batches > 0
+                    && positive_iron_produce(&receipt.produce, work)?
+                {
+                    return Ok(true);
+                }
+            }
+            let production = &smelter_factory.production;
+            if production.last_completed_recipe_id.as_deref() == Some(claim.recipe_id.as_str())
+                && production.completed_jobs > 0
+                && let Some(snapshot) = &production.last_completed_canonical_snapshot
+            {
+                work(
+                    1,
+                    32_u64.saturating_add(ledger_width(&snapshot.output_ledger) as u64),
+                )?;
+                if snapshot.recipe_id == claim.recipe_id
+                    && &snapshot.output_ledger == smelter_output_ledger
+                    && positive_iron_produce(&snapshot.produce, work)?
+                {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+        self.starter_first_product_settled_with_work(work)
+    }
+
+    /// Non-metered wrapper around [`Self::starter_first_product_settled_for_builder_with_work`].
+    // dark: #11232
+    pub fn starter_first_product_settled_for_builder(&self, builder_agent_id: &str) -> bool {
+        match self
+            .starter_first_product_settled_for_builder_with_work(builder_agent_id, &mut |_, _| {
+                Ok::<_, std::convert::Infallible>(())
+            }) {
+            Ok(settled) => settled,
+            Err(never) => match never {},
+        }
+    }
+
+    /// Evaluates whether `builder_agent_id` is blocked from building `spec` by the
+    /// post-first-product starter milestone prerequisite, enforcing per-builder parcel
+    /// isolation on ordinary-starter frontier worlds while preserving legacy behavior
+    /// on non-frontier worlds.
+    // dark: #11232
+    pub fn progression_factory_build_blocker_for_builder_with_chain_and_work<E>(
+        &self,
+        builder_agent_id: &str,
+        spec: &FactoryModuleSpec,
+        has_starter_chain: bool,
+        now: WorldTime,
+        work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Option<String>, E> {
+        work(
+            1,
+            (spec.factory_id.len() as u64).saturating_add(builder_agent_id.len() as u64),
+        )?;
+        if !is_progression_factory_spec(spec) {
+            return Ok(None);
+        }
+        if self.has_ordinary_starter_frontier_configured() {
+            if !self.starter_first_product_settled_for_builder_with_work(builder_agent_id, work)? {
+                work(1, STARTER_FEASIBILITY_SCRATCH_V1 as u64)?;
+                return Ok(Some(format!(
+                    "post-first-product progression facility {} requires builder {} to settle starter Smelter first iron_ingot production before unlocking mining and power generation",
+                    spec.factory_id, builder_agent_id
+                )));
+            }
+            return Ok(None);
+        }
+        self.progression_factory_build_blocker_with_chain_and_work(
+            &spec.factory_id,
+            has_starter_chain,
+            now,
+            work,
+        )
+    }
+
+    /// Non-metered wrapper around [`Self::progression_factory_build_blocker_for_builder_with_chain_and_work`].
+    // dark: #11232
+    pub fn progression_factory_build_blocker_for_builder(
+        &self,
+        builder_agent_id: &str,
+        spec: &FactoryModuleSpec,
+    ) -> Option<String> {
+        match self.progression_factory_build_blocker_for_builder_with_chain_and_work(
+            builder_agent_id,
+            spec,
+            self.has_starter_industrial_chain_configured(),
             self.time,
             &mut |_, _| Ok::<_, std::convert::Infallible>(()),
         ) {

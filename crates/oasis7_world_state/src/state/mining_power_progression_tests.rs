@@ -1,5 +1,10 @@
 use super::*;
-use oasis7_agent_api::world_action::GeoPos;
+use crate::world_rules::WorldRulesStateV1;
+use oasis7_agent_api::world_action::{
+    GeoPos, ORDINARY_STARTER_FACTORY_KIND, ORDINARY_STARTER_PROFILE_ID,
+    ORDINARY_STARTER_PROFILE_REVISION, ORDINARY_STARTER_RECIPE_ID, OrdinaryStarterClaimReceiptV1,
+    OrdinaryStarterCommandV1, OrdinaryStarterFirstProductionV1, OrdinaryStarterOfferV1,
+};
 use oasis7_agent_api::world_quote::{
     BUILTIN_FACTORY_KIND_IDS, DEFAULT_SITE_MINER_MK1, DEFAULT_SITE_RADIATION_POWER_MK1,
     DEFAULT_SITE_THERMAL_POWER_MK1, FACTORY_KIND_MINER_MK1, FACTORY_KIND_RADIATION_POWER_MK1,
@@ -593,5 +598,224 @@ fn apply_domain_event_factory_durability_changed_commits_power_plant_credit_and_
     assert_eq!(
         state.factories[FACTORY_KIND_THERMAL_POWER_MK1].durability_ppm,
         998_000
+    );
+}
+
+fn frontier_claim(agent_id: &str, owner_binding: &str, index: usize) -> OrdinaryStarterClaimV1 {
+    let slot_id = format!("ordinary-starter-slot-{index}");
+    let site_id = format!("ordinary-starter-site-{index}");
+    let factory_id = format!("ordinary-starter-smelter-{index}");
+    let command = OrdinaryStarterCommandV1::Claim {
+        offer_id: "offer-frontier-v1".to_string(),
+        offer_revision: 1,
+        slot_id: slot_id.clone(),
+        offer_digest: "blake3:offer".to_string(),
+        owner_binding: owner_binding.to_string(),
+        owner_generation: 1,
+    };
+    OrdinaryStarterClaimV1 {
+        world_binding: "world-frontier-1".to_string(),
+        owner_binding: owner_binding.to_string(),
+        owner_generation: 1,
+        agent_id: agent_id.to_string(),
+        offer_id: "offer-frontier-v1".to_string(),
+        offer_revision: 1,
+        offer_digest: "blake3:offer".to_string(),
+        slot_id,
+        site_id,
+        factory_id,
+        location_id: "ordinary-starter-yard-v1".to_string(),
+        profile_id: ORDINARY_STARTER_PROFILE_ID.to_string(),
+        profile_revision: ORDINARY_STARTER_PROFILE_REVISION,
+        recipe_id: ORDINARY_STARTER_RECIPE_ID.to_string(),
+        materials: BTreeMap::new(),
+        electricity: 0,
+        receipt: OrdinaryStarterClaimReceiptV1 {
+            receipt_key: format!("receipt-{index}"),
+            request_id: format!("req-{index}"),
+            actor_id: agent_id.to_string(),
+            command,
+            committed_at: 1,
+        },
+        lease_until_tick: Some(301),
+        reclaimed_at: None,
+        first_production: None,
+    }
+}
+
+fn configure_frontier_world_with_two_claims() -> WorldState {
+    let mut state = configure_starter_and_progression_world();
+    let offer = OrdinaryStarterOfferV1 {
+        offer_id: "offer-frontier-v1".to_string(),
+        revision: 1,
+        world_binding: "world-frontier-1".to_string(),
+        supplier_agent_id: "ordinary-starter-supplier-v1".to_string(),
+        profile_id: ORDINARY_STARTER_PROFILE_ID.to_string(),
+        profile_revision: ORDINARY_STARTER_PROFILE_REVISION,
+        factory_kind: ORDINARY_STARTER_FACTORY_KIND.to_string(),
+        recipe_id: ORDINARY_STARTER_RECIPE_ID.to_string(),
+        input_batches: 5,
+        materials: BTreeMap::new(),
+        recipe_electricity: 20,
+        dependency_digest: "blake3:dep".to_string(),
+        slots: BTreeMap::new(),
+        published_at: 0,
+    };
+    let mut rules = WorldRulesStateV1::default();
+    rules
+        .ordinary_starter
+        .offers
+        .insert(offer.offer_id.clone(), offer);
+    rules
+        .ordinary_starter
+        .claims
+        .insert("claim-a".to_string(), frontier_claim(OWNER, "owner-a", 7));
+    rules.ordinary_starter.claims.insert(
+        "claim-b".to_string(),
+        frontier_claim(OTHER_AGENT, "owner-b", 8),
+    );
+    state.world_rules = Some(rules);
+    state
+}
+
+#[test]
+fn frontier_progression_gating_enforces_strict_per_builder_isolation() {
+    let mut state = configure_frontier_world_with_two_claims();
+    assert!(state.has_ordinary_starter_frontier_configured());
+    assert_eq!(
+        state
+            .active_ordinary_starter_claim_for_agent(OWNER)
+            .map(|c| c.slot_id.as_str()),
+        Some("ordinary-starter-slot-7")
+    );
+    assert_eq!(
+        state
+            .active_ordinary_starter_claim_for_agent(OTHER_AGENT)
+            .map(|c| c.slot_id.as_str()),
+        Some("ordinary-starter-slot-8")
+    );
+
+    // Non-progression parcel facilities are never blocked even before first product.
+    for (role, kind) in [
+        ("smelter", "factory.smelter.mk1"),
+        ("assembler", "factory.assembler.mk1"),
+    ] {
+        let spec = builtin_factory_spec(kind, &format!("ordinary-starter-{role}-7")).unwrap();
+        assert_eq!(
+            state.progression_factory_build_blocker_for_builder(OWNER, &spec),
+            None
+        );
+    }
+
+    // Even if legacy singleton starter milestone is set, frontier builders must settle
+    // their own parcel smelter first production.
+    mark_first_starter_product_settled(&mut state);
+    assert!(!state.starter_first_product_settled_for_builder(OWNER));
+    assert!(!state.starter_first_product_settled_for_builder(OTHER_AGENT));
+
+    for (agent, idx) in [(OWNER, 7), (OTHER_AGENT, 8)] {
+        for (role, kind) in [
+            ("miner", FACTORY_KIND_MINER_MK1),
+            ("rad-power", FACTORY_KIND_RADIATION_POWER_MK1),
+            ("thermal-power", FACTORY_KIND_THERMAL_POWER_MK1),
+        ] {
+            let spec =
+                progression_factory_spec(kind, &format!("ordinary-starter-{role}-{idx}")).unwrap();
+            let blocker = state
+                .progression_factory_build_blocker_for_builder(agent, &spec)
+                .expect("frontier builder must be blocked before own first production");
+            assert!(
+                blocker.contains(agent) && blocker.contains(&spec.factory_id),
+                "unexpected blocker: {blocker}"
+            );
+        }
+    }
+
+    // Settle Player A's first_production: Player A unlocks, Player B remains strictly blocked.
+    state
+        .world_rules
+        .as_mut()
+        .unwrap()
+        .ordinary_starter
+        .claims
+        .get_mut("claim-a")
+        .unwrap()
+        .first_production = Some(OrdinaryStarterFirstProductionV1 {
+        owner_binding: "owner-a".to_string(),
+        agent_id: OWNER.to_string(),
+        site_id: "ordinary-starter-site-7".to_string(),
+        factory_id: "ordinary-starter-smelter-7".to_string(),
+        profile_id: ORDINARY_STARTER_PROFILE_ID.to_string(),
+        profile_revision: ORDINARY_STARTER_PROFILE_REVISION,
+        recipe_id: ORDINARY_STARTER_RECIPE_ID.to_string(),
+        job_id: 11,
+        settled_at: 10,
+        output_ledger: MaterialLedgerId::site("ordinary-starter-site-7"),
+        accepted_batches: 1,
+        consume: vec![MaterialStack::new("iron_ore", 4)],
+        power_required: 4,
+        produce: vec![MaterialStack::new("iron_ingot", 2)],
+        byproducts: Vec::new(),
+    });
+
+    assert!(state.starter_first_product_settled_for_builder(OWNER));
+    assert!(!state.starter_first_product_settled_for_builder(OTHER_AGENT));
+
+    for (role, kind) in [
+        ("miner", FACTORY_KIND_MINER_MK1),
+        ("rad-power", FACTORY_KIND_RADIATION_POWER_MK1),
+        ("thermal-power", FACTORY_KIND_THERMAL_POWER_MK1),
+    ] {
+        let a_spec = progression_factory_spec(kind, &format!("ordinary-starter-{role}-7")).unwrap();
+        let b_spec = progression_factory_spec(kind, &format!("ordinary-starter-{role}-8")).unwrap();
+        assert_eq!(
+            state.progression_factory_build_blocker_for_builder(OWNER, &a_spec),
+            None
+        );
+        assert!(
+            state
+                .progression_factory_build_blocker_for_builder(OTHER_AGENT, &b_spec)
+                .is_some(),
+            "Player B must remain blocked after Player A settles first production"
+        );
+    }
+
+    // Agent without any active claim is also blocked.
+    let miner_spec =
+        progression_factory_spec(FACTORY_KIND_MINER_MK1, "ordinary-starter-miner-99").unwrap();
+    assert!(
+        state
+            .progression_factory_build_blocker_for_builder("unclaimed-agent", &miner_spec)
+            .is_some()
+    );
+}
+
+#[test]
+fn legacy_non_frontier_world_builder_blocker_retains_identical_behavior() {
+    let mut state = configure_starter_and_progression_world();
+    assert!(!state.has_ordinary_starter_frontier_configured());
+
+    let miner = progression_factory_spec(FACTORY_KIND_MINER_MK1, FACTORY_KIND_MINER_MK1).unwrap();
+    let smelter =
+        builtin_factory_spec(STARTER_SMELTER_FACTORY_ID, STARTER_SMELTER_FACTORY_ID).unwrap();
+    assert_eq!(
+        state.progression_factory_build_blocker_for_builder(OWNER, &smelter),
+        None
+    );
+    assert_eq!(
+        state.progression_factory_build_blocker_for_builder(OWNER, &miner),
+        state.progression_factory_build_blocker(FACTORY_KIND_MINER_MK1)
+    );
+    assert!(
+        state
+            .progression_factory_build_blocker_for_builder(OWNER, &miner)
+            .is_some()
+    );
+
+    mark_first_starter_product_settled(&mut state);
+    assert!(state.starter_first_product_settled_for_builder(OWNER));
+    assert_eq!(
+        state.progression_factory_build_blocker_for_builder(OWNER, &miner),
+        None
     );
 }
