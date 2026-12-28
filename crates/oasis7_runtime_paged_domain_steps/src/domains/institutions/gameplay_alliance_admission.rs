@@ -32,15 +32,22 @@ impl<'a> FormRequest<'a> {
     }
 }
 
+pub const SC32_ALLIANCE_PILOT_CUTOVER_FORM_FROZEN: &str = "sc32_pilot_cutover_active: native FormAlliance frozen; use governed SC-32 institution instance";
+
 pub trait Read<'a> {
     type Error;
+    fn sc32_new_form_frozen(&self) -> bool {
+        false
+    }
     fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
     fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn alliance_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
     fn current_alliance(&mut self, actor: &str) -> Result<Option<&'a str>, Self::Error>;
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub enum Denial<'a> {
+    Sc32PilotCutoverFormFrozen,
     MissingActor(&'a str),
     EmptyKey,
     Duplicate(&'a str),
@@ -53,6 +60,9 @@ pub enum Denial<'a> {
 impl fmt::Display for Denial<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Sc32PilotCutoverFormFrozen => {
+                out.write_str(SC32_ALLIANCE_PILOT_CUTOVER_FORM_FROZEN)
+            }
             Self::MissingActor(id) => out.write_str(id),
             Self::EmptyKey => out.write_str("alliance_id cannot be empty"),
             Self::Duplicate(id) => write!(out, "alliance already exists: {id}"),
@@ -114,6 +124,9 @@ pub fn evaluate<'a, R: Read<'a>>(
     request: &FormRequest<'a>,
     read: &mut R,
 ) -> Result<Result<Founding<'a>, Denial<'a>>, R::Error> {
+    if read.sc32_new_form_frozen() {
+        return Ok(Err(Denial::Sc32PilotCutoverFormFrozen));
+    }
     if !read.actor_exists(request.proposer)? {
         return Ok(Err(Denial::MissingActor(request.proposer)));
     }
@@ -319,4 +332,117 @@ pub fn evaluate_membership<'a, R: MembershipRead<'a>>(
         change,
         members,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::convert::Infallible;
+
+    struct StubRead {
+        sc32_frozen: bool,
+        actors: BTreeSet<String>,
+        alliances: BTreeMap<String, Vec<String>>,
+    }
+
+    impl StubRead {
+        fn new(sc32_frozen: bool) -> Self {
+            Self {
+                sc32_frozen,
+                actors: BTreeSet::from(["alice".into(), "bob".into(), "carol".into()]),
+                alliances: BTreeMap::from([(
+                    "legacy-a".into(),
+                    vec!["alice".into(), "bob".into()],
+                )]),
+            }
+        }
+    }
+
+    impl<'a> Read<'a> for &'a StubRead {
+        type Error = Infallible;
+
+        fn sc32_new_form_frozen(&self) -> bool {
+            self.sc32_frozen
+        }
+
+        fn work(&mut self, _: u64, _: u64) -> Result<(), Infallible> {
+            Ok(())
+        }
+
+        fn actor_exists(&mut self, id: &str) -> Result<bool, Infallible> {
+            Ok(self.actors.contains(id))
+        }
+
+        fn alliance_exists(&mut self, id: &str) -> Result<bool, Infallible> {
+            Ok(self.alliances.contains_key(id))
+        }
+
+        fn current_alliance(&mut self, actor: &str) -> Result<Option<&'a str>, Infallible> {
+            Ok(self
+                .alliances
+                .iter()
+                .find_map(|(k, members)| members.iter().any(|m| m == actor).then_some(k.as_str())))
+        }
+    }
+
+    impl<'a> MembershipRead<'a> for &'a StubRead {
+        fn members(&mut self, key: &str) -> Result<Option<&'a [String]>, Infallible> {
+            Ok(self.alliances.get(key).map(|m| m.as_slice()))
+        }
+
+        fn active_war(&mut self, _: &str) -> Result<bool, Infallible> {
+            Ok(false)
+        }
+    }
+
+    #[test]
+    fn sc32_alliance_freeze_blocks_new_form_while_preserving_legacy_drain() {
+        let form = Action::FormAlliance {
+            proposer_agent_id: "carol".into(),
+            alliance_id: "new-alliance".into(),
+            members: vec!["dave".into()],
+            charter: "new charter".into(),
+        };
+        let req = FormRequest::from_action(&form).unwrap();
+
+        let mut unfrozen = StubRead::new(false);
+        unfrozen.actors.insert("dave".into());
+        let mut r_unfrozen = &unfrozen;
+        assert!(evaluate(&req, &mut r_unfrozen).unwrap().is_ok());
+
+        let mut frozen = StubRead::new(true);
+        frozen.actors.insert("dave".into());
+        let mut r_frozen = &frozen;
+        let denial = evaluate(&req, &mut r_frozen).unwrap().err().unwrap();
+        assert_eq!(denial, Denial::Sc32PilotCutoverFormFrozen);
+        assert_eq!(denial.to_string(), SC32_ALLIANCE_PILOT_CUTOVER_FORM_FROZEN);
+
+        // Legacy membership drain (Join / Leave / Dissolve) remains permitted under SC-32 freeze.
+        let frozen_join = StubRead::new(true);
+        let mut r_join = &frozen_join;
+        assert!(
+            evaluate_membership(
+                "alice",
+                "legacy-a",
+                MembershipChange::Join("carol"),
+                &mut r_join
+            )
+            .unwrap()
+            .is_ok()
+        );
+
+        let frozen_dissolve = StubRead::new(true);
+        let mut r_dissolve = &frozen_dissolve;
+        assert!(
+            evaluate_membership(
+                "alice",
+                "legacy-a",
+                MembershipChange::Dissolve("post-H_act drain"),
+                &mut r_dissolve,
+            )
+            .unwrap()
+            .is_ok()
+        );
+    }
 }
