@@ -722,7 +722,7 @@ function WorldSummaryPanel(props = {}) {
               && isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode)
             }
           >
-            <HostedLoginForm locale={locale()} />
+            <HostedLoginForm locale={locale()} onAccountState={next => { if (core.state?.hostedLogin && typeof core.state.hostedLogin === "object") { core.state.hostedLogin.accountSignedIn = Boolean(next?.signedIn); core.state.hostedLogin.accountId = next?.accountId || null; } }} />
           </Show>
           <Show when={state.auth.available && state.auth.source !== LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE}>
             <div class="toolbar">

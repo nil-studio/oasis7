@@ -157,9 +157,10 @@ export function LocalGameGate(props) {
       case "render_failed": return [t("地图加载失败，请检查图形支持后刷新页面。", "Map loading failed. Check graphics support and reload.")];
       case "registration_closed": return [t("暂不开放新登记，已有账号仍可登录。", "New registration is closed. Existing accounts can still sign in."), retry, "inspect"];
       case "local_identity_retired": return [signIn];
+      case "authentication_failed": return [t("服务端未找到本机保存的原身份（可能节点已重建）。可登录已有账号，或重置本机身份重新开始。", "The server did not find this browser's saved local identity (the node may have been rebuilt). Sign in with an existing account, or reset local identity to start fresh."), t("重置本机身份并重新开始", "Reset local identity & start fresh"), "reset_local"];
       case "local_identity_changed": return [t("本机身份已变化，请重新核对。", "The local identity changed. Verify it again."), retry, "inspect"];
       case "account_changed": return [t("账号已变化，请重新核对。", "The account changed. Verify it again."), retry, "inspect"];
-      case "session_expired": return [t("会话已过期，请重新登录。", "Your session expired. Sign in again."), retry, "inspect"];
+      case "session_expired": return [t("上次登录已失效（会话过期不代表账号已删除）。可清理失效会话后继续，或登录已有账号。", "Previous sign-in expired (this does not delete your account). Clear the expired session to continue, or sign in."), t("清理失效会话", "Clear expired session"), "clear_stale_session"];
       case "rate_limited": return [t("请求过于频繁，请稍后再试。", "Too many requests. Try again later."), retry, "inspect"];
       default:
         if (/^(indexeddb_|local_identity_(corrupt|storage|commit)|webcrypto_)/.test(phase()))
@@ -212,6 +213,11 @@ export function LocalGameGate(props) {
             disabled={busy()} onClick={() => act(presentation()[2], result().account?.account_id)}>
             {presentation()[1]}
           </button></Show>
+          <Show when={["session_expired", "authentication_failed"].includes(phase())}>
+            <button type="button" class="local-gate__login" disabled={busy()} onClick={() => act("inspect")}>
+              {t("重新核对", "Check again")}
+            </button>
+          </Show>
           <Show when={!["checking", "admitting", "world_pending"].includes(phase())}>
             <button type="button" class="local-gate__login" disabled={busy()} onClick={() => { setAccountOpen(true); focus(); }}>
               {result().account ? t("账号与安全", "Account & security") : t("已有账号登录", "Sign in")}
