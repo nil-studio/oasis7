@@ -19,19 +19,6 @@ function persistGatewayLocale(locale) {
 }
 function detectInitialGatewayLocale() {
   try {
-    if (location.search) {
-      const entries = [...new URLSearchParams(location.search).entries()];
-      if (entries.length === 1 && entries[0][0] === "locale") {
-        const fromQuery = normalizeLocaleTag(entries[0][1]);
-        if (fromQuery) {
-          persistGatewayLocale(fromQuery);
-          history.replaceState(null, "", (location.pathname || "/") + (location.hash || ""));
-          return fromQuery;
-        }
-      }
-    }
-  } catch (_) {}
-  try {
     for (const key of [`${LOCALE_PREFIX}:${storageSegment()}`, `${LOCALE_PREFIX}:viewer`, "oasis7:viewer:ui-locale:viewer"]) {
       const matched = normalizeLocaleTag(localStorage.getItem(key));
       if (matched) return matched;

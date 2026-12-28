@@ -106,25 +106,10 @@ export function readStoredLocalGatewayLocale(win = globalThis.window) {
   return null;
 }
 
-export function consumeLocalGatewayLocaleQuery(win = globalThis.window) {
-  try {
-    const search = win?.location?.search || "";
-    if (!search) return null;
-    const params = new URLSearchParams(search);
-    const entries = [...params.entries()];
-    if (entries.length !== 1 || entries[0][0] !== "locale") return null;
-    const matched = normalizeLocalGatewayLocale(entries[0][1]);
-    if (!matched) return null;
-    writeLocalGatewayLocale(matched, win);
-    win?.history?.replaceState?.(null, "", (win.location.pathname || "/") + (win.location.hash || ""));
-    return matched;
-  } catch (_) {}
-  return null;
-}
-
+// The loopback enrollment and local gateway servers intentionally forbid query
+// strings on `/` (matching `localConfig()` rejecting any `location.search`).
+// Resolve UI locale strictly from stored preferences and `navigator.languages`.
 export function resolveLocalGatewayLocale(win = globalThis.window) {
-  const fromQuery = consumeLocalGatewayLocaleQuery(win);
-  if (fromQuery) return fromQuery;
   const fromStorage = readStoredLocalGatewayLocale(win);
   if (fromStorage) return fromStorage;
   try {

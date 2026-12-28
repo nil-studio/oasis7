@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  consumeLocalGatewayLocaleQuery,
   normalizeLocalGatewayLocale,
   readStoredLocalGatewayLocale,
   resolveLocalGatewayLocale,
@@ -20,12 +19,7 @@ function createFakeWindow({
   const win = {
     location: { pathname, search, hash },
     history: {
-      replaceState: vi.fn((_state, _title, nextUrl) => {
-        const parsed = new URL(nextUrl, "https://127.0.0.1");
-        win.location.pathname = parsed.pathname;
-        win.location.search = parsed.search;
-        win.location.hash = parsed.hash;
-      }),
+      replaceState: vi.fn(),
     },
     localStorage: {
       getItem: (key) => (storage.has(key) ? storage.get(key) : null),
@@ -37,22 +31,16 @@ function createFakeWindow({
 }
 
 describe("local_gateway / enroll bilingual i18n and site Chinese eyebrow guards (#11343)", () => {
-  it("resolves locale across ?locale=, canonical Viewer localStorage, JSON preferences, and navigator.languages", () => {
+  it("resolves locale from canonical Viewer localStorage, JSON preferences, and navigator.languages without touching location.search", () => {
     expect(normalizeLocalGatewayLocale("zh-CN")).toBe("zh");
     expect(normalizeLocalGatewayLocale("en-GB")).toBe("en");
     expect(normalizeLocalGatewayLocale("fr-FR")).toBeNull();
 
-    // Query override consumes valid ?locale= and strips search while preserving hash
+    // Never consumes or strips location.search so enrollment.rs and localConfig() remain fail-closed on query strings
     const queryWin = createFakeWindow({ search: "?locale=en", hash: "#abcd", languages: ["zh-CN"] });
-    expect(resolveLocalGatewayLocale(queryWin)).toBe("en");
-    expect(queryWin.location.search).toBe("");
-    expect(queryWin.location.hash).toBe("#abcd");
-    expect(queryWin.localStorage.getItem("oasis7.viewer.locale.v1:viewer")).toBe("en");
-
-    // Multi-parameter or unexpected query is NOT stripped so localConfig() fails closed
-    const suspiciousWin = createFakeWindow({ search: "?locale=zh&endpoint=evil", languages: ["en-US"] });
-    expect(consumeLocalGatewayLocaleQuery(suspiciousWin)).toBeNull();
-    expect(suspiciousWin.location.search).toBe("?locale=zh&endpoint=evil");
+    expect(resolveLocalGatewayLocale(queryWin)).toBe("zh");
+    expect(queryWin.location.search).toBe("?locale=en");
+    expect(queryWin.history.replaceState).not.toHaveBeenCalled();
 
     // Stored canonical preference overrides navigator.languages
     const storedWin = createFakeWindow({ languages: ["en-US"] });
