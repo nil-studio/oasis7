@@ -120,7 +120,15 @@ pub(super) fn object_write<T: Serialize>(
     let shard = file.parent().expect("object shard");
     storage::private_dir(shard)?;
     storage::sync_dir(&type_dir)?;
-    if file.exists() {
+    let file_exists = match fs::symlink_metadata(&file) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(invalid("symlink in endpoint storage"));
+        }
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(io(e)),
+    };
+    if file_exists {
         if read_bytes(&file, max)? != bytes {
             return Err(invalid("immutable archive changed"));
         }
@@ -132,8 +140,16 @@ pub(super) fn object_write<T: Serialize>(
     Ok(hash)
 }
 impl Store {
-    pub(super) fn exists(path: &Path) -> bool {
-        path.join(CHECKPOINT).exists()
+    pub(super) fn exists(path: &Path) -> Result<bool, ProtocolError> {
+        let checkpoint = path.join(CHECKPOINT);
+        match fs::symlink_metadata(&checkpoint) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                Err(invalid("symlink in endpoint storage"))
+            }
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(io(e)),
+        }
     }
     pub(super) fn empty(
         path: &Path,
@@ -673,5 +689,42 @@ impl Store {
             }
         }
         Ok(result)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod symlink_tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn store_exists_rejects_dangling_and_live_checkpoint_symlinks() {
+        let root = std::env::temp_dir().join(format!(
+            "o7-archive-exists-symlink-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        assert!(!Store::exists(&root).unwrap());
+
+        let checkpoint = root.join(CHECKPOINT);
+        symlink(root.join("missing-target.json"), &checkpoint).unwrap();
+        assert!(matches!(
+            Store::exists(&root),
+            Err(ProtocolError::Invalid(_))
+        ));
+        fs::remove_file(&checkpoint).unwrap();
+
+        let target = root.join("real-target.json");
+        fs::write(&target, b"{}").unwrap();
+        symlink(&target, &checkpoint).unwrap();
+        assert!(matches!(
+            Store::exists(&root),
+            Err(ProtocolError::Invalid(_))
+        ));
+        fs::remove_dir_all(&root).unwrap();
     }
 }

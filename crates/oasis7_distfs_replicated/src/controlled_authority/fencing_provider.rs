@@ -137,8 +137,13 @@ impl MonotonicEndpointProvider for ControlledFileProvider {
             }
         });
         let file = self.root.join(format!("{slot}.json"));
-        no_symlink(&file)?;
-        let ledger = if file.exists() {
+        let ledger_exists = match fs::symlink_metadata(&file) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err(invalid("provider symlink")),
+            Ok(_) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(io(e)),
+        };
+        let ledger = if ledger_exists {
             let bytes = bounded(&file)?;
             let signed: SignedLedger =
                 serde_json::from_slice(&bytes).map_err(|e| invalid(e.to_string()))?;
@@ -291,7 +296,13 @@ fn private_dir(path: &Path) -> Result<(), FencingError> {
             sync(path)?;
             sync(path.parent().unwrap_or(Path::new(".")))
         }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let meta = fs::symlink_metadata(path).map_err(io)?;
+            if meta.file_type().is_symlink() {
+                return Err(invalid("provider symlink"));
+            }
+            if meta.is_dir() { Ok(()) } else { Err(io(e)) }
+        }
         Err(e) => Err(io(e)),
     }
 }
@@ -390,5 +401,25 @@ mod lock_tests {
         contender.unlock().unwrap();
         drop(contender);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn provider_private_dir_rejects_directory_symlink() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!(
+            "o7-provider-private-dir-symlink-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let target = root.join("real");
+        let link = root.join("link");
+        fs::create_dir_all(&target).unwrap();
+        symlink(&target, &link).unwrap();
+        assert!(matches!(private_dir(&link), Err(FencingError::Invalid(_))));
+        fs::remove_dir_all(&root).unwrap();
     }
 }
