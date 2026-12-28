@@ -1,4 +1,4 @@
-import { isLocaleZh, tr } from "./viewer_i18n.js";
+import { isZhLocale as isLocaleZh, tr } from "./viewer_i18n.js";
 
 const CJK_RE = /[\u3400-\u9fff]/;
 
