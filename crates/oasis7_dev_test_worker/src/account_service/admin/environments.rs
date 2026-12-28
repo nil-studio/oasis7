@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(in crate::account_service) mod adapter;
+// dark: #11149 Registry transactions will be wired after the target lifecycle adapter.
+#[allow(dead_code)]
+pub(in crate::account_service) mod lifecycle;
 #[cfg(test)]
 mod tests;
 mod view;
