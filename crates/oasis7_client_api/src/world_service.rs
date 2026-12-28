@@ -313,6 +313,9 @@ pub fn classify_intent_rejection_code(rejected: Option<&str>) -> Option<&'static
         || raw.contains("agent_delegation:budget_exhausted")
         || raw.contains("agent_delegation:decision_binding_required")
         || raw.contains("agent_delegation:override_")
+        || raw.contains("agent_delegation:action_unsupported")
+        || raw.contains("agent_delegation:quote_")
+        || raw.contains("agent_delegation:owner_source_")
         || raw.contains("native factory grant required")
         || raw.contains("native recipe grant required")
         || raw.contains("standing_policy")
@@ -322,6 +325,10 @@ pub fn classify_intent_rejection_code(rejected: Option<&str>) -> Option<&'static
         || raw.contains("asset_source_unauthorized")
         || raw.contains("site authority")
         || raw.contains("ledger ownership")
+        || raw.contains("ledger outside requester owner scope")
+        || raw.contains("lacks authority on site")
+        || raw.contains("lacks write authority on ledger")
+        || raw.contains("pioneer_lease_escrow_requires_starter_factory_built")
     {
         "asset_source_unauthorized"
     } else if raw.contains("InsufficientMaterial") || raw.contains("insufficient_material") {
@@ -339,11 +346,17 @@ pub fn classify_intent_rejection_code(rejected: Option<&str>) -> Option<&'static
         || raw.contains("route not available")
         || raw.contains("route unavailable")
         || raw.contains("no valid logistics route")
+        || raw.contains("cross-location material transfer cannot use zero-distance direct handoff")
+        || raw.contains("spatial authority inactive")
+        || raw.contains("no active spatial authority configured")
+        || raw.contains("not co-located")
     {
         "route_unavailable"
     } else if raw.contains("MaterialTransitCapacityExceeded")
         || raw.contains("FactoryBusy")
         || raw.contains("capacity_exceeded")
+        || raw.contains("stack_limit exceeded")
+        || raw.contains("active escrow beacon cap reached")
     {
         "capacity_exceeded"
     } else if raw.contains("lease_not_found")

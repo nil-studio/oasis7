@@ -145,13 +145,10 @@ pub fn from_world(
     let spatial_registry = source
         .spatial_beacon_registry()
         .map_err(|_| "spatial beacon registry unavailable")?;
-    if !spatial_registry.site_environments.is_empty() {
-        state.store_spatial_beacon_registry(
-            &oasis7_agent_api::spatial_beacon::SpatialBeaconRegistryV1 {
-                site_environments: spatial_registry.site_environments,
-                ..Default::default()
-            },
-        );
+    if let Some(projected_registry) =
+        sanitize_spatial_beacon_registry_for_projection(&spatial_registry, authorized_agent)
+    {
+        state.store_spatial_beacon_registry(&projected_registry);
     }
     // Generic journals may contain private cognition/prompt artifacts.
     // Authorized committed changes are delivered by the changes route.
@@ -173,6 +170,40 @@ pub fn from_world(
         feedback_history,
         runtime_binding,
     ))
+}
+
+fn sanitize_spatial_beacon_registry_for_projection(
+    registry: &oasis7_agent_api::spatial_beacon::SpatialBeaconRegistryV1,
+    agent_scope: Option<&str>,
+) -> Option<oasis7_agent_api::spatial_beacon::SpatialBeaconRegistryV1> {
+    let beacons_by_id: std::collections::BTreeMap<_, _> = registry
+        .beacons_by_id
+        .iter()
+        .filter(|(_, slot)| {
+            let is_authoritative_micro_depot = registry
+                .site_environments
+                .get(slot.site_id.as_str())
+                .is_some_and(|env| env.is_micro_depot);
+            is_authoritative_micro_depot
+                || agent_scope.is_some_and(|scope| scope == slot.maker_owner_id.as_str())
+        })
+        .map(|(beacon_id, slot)| {
+            let mut projected = slot.clone();
+            if agent_scope != Some(slot.maker_owner_id.as_str()) {
+                projected.maker_material_ledger =
+                    oasis7_world_state::types::MaterialLedgerId::World;
+            }
+            (beacon_id.clone(), projected)
+        })
+        .collect();
+    if registry.site_environments.is_empty() && beacons_by_id.is_empty() {
+        return None;
+    }
+    Some(oasis7_agent_api::spatial_beacon::SpatialBeaconRegistryV1 {
+        site_environments: registry.site_environments.clone(),
+        beacons_by_id,
+        ..Default::default()
+    })
 }
 
 #[cfg(test)]
@@ -266,13 +297,10 @@ pub(crate) fn legacy_projection_from_world(
         .state()
         .spatial_beacon_registry()
         .map_err(|_| "spatial beacon registry unavailable")?;
-    if !spatial_registry.site_environments.is_empty() {
-        state.store_spatial_beacon_registry(
-            &oasis7_agent_api::spatial_beacon::SpatialBeaconRegistryV1 {
-                site_environments: spatial_registry.site_environments,
-                ..Default::default()
-            },
-        );
+    if let Some(projected_registry) =
+        sanitize_spatial_beacon_registry_for_projection(&spatial_registry, authorized_agent)
+    {
+        state.store_spatial_beacon_registry(&projected_registry);
     }
     // Generic journals may contain private cognition/prompt artifacts.
     // Authorized committed changes are delivered by the changes route.
