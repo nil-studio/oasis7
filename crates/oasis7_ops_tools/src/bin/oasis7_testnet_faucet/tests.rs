@@ -108,3 +108,62 @@ fn post_claim_invalid_account_returns_http_400_json() {
     assert_eq!(response["ok"], serde_json::json!(false));
     assert_eq!(response["error_code"], serde_json::json!("bad_request"));
 }
+
+#[test]
+fn cli_parses_chain_id_and_rejects_zero_controller_nonce() {
+    let parsed = parse_args(
+        [
+            "submit-genesis",
+            "--upstream",
+            "http://127.0.0.1:9000",
+            "--chain-id",
+            "oasis7-public-1",
+            "--controller-nonce",
+            "7",
+            "--threshold",
+            "1",
+            "--signer-public-key",
+            "aa",
+            "--signer-private-key",
+            "bb",
+            "--bucket-id",
+            "ecosystem_pool",
+            "--recipient",
+            "treasury:ecosystem_pool",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+    )
+    .expect("submit-genesis args should parse");
+    let Command::SubmitGenesis(opts) = parsed else {
+        panic!("expected SubmitGenesis");
+    };
+    assert_eq!(opts.chain_id, "oasis7-public-1");
+    assert_eq!(opts.controller_nonce, 7);
+
+    let zero_err = parse_args(
+        [
+            "submit-genesis",
+            "--upstream",
+            "http://127.0.0.1:9000",
+            "--controller-nonce",
+            "0",
+            "--threshold",
+            "1",
+            "--signer-public-key",
+            "aa",
+            "--signer-private-key",
+            "bb",
+            "--bucket-id",
+            "ecosystem_pool",
+            "--recipient",
+            "treasury:ecosystem_pool",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+    )
+    .expect_err("zero controller_nonce must fail");
+    assert!(zero_err.contains("--controller-nonce must be > 0"));
+}

@@ -96,8 +96,18 @@ fn parse_serve_args(args: &[String]) -> Result<ServeOptions, String> {
     })
 }
 
+fn default_faucet_chain_id() -> Option<String> {
+    std::env::var("OASIS7_CHAIN_ID")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .or_else(|| Some("oasis7-testnet-1".to_string()))
+}
+
 fn parse_submit_genesis_args(args: &[String]) -> Result<SubmitGenesisOptions, String> {
     let mut upstream = None;
+    let mut chain_id = default_faucet_chain_id();
+    let mut controller_nonce = 1_u64;
     let mut controller_account_id = Some("msig.genesis.v1".to_string());
     let mut signer_public_keys = Vec::new();
     let mut signer_private_keys = Vec::new();
@@ -113,6 +123,13 @@ fn parse_submit_genesis_args(args: &[String]) -> Result<SubmitGenesisOptions, St
     while index < args.len() {
         match args[index].as_str() {
             "--upstream" => upstream = Some(parse_required_value(args, &mut index, "--upstream")?),
+            "--chain-id" => chain_id = Some(parse_required_value(args, &mut index, "--chain-id")?),
+            "--controller-nonce" => {
+                controller_nonce = parse_u64(
+                    parse_required_value(args, &mut index, "--controller-nonce")?.as_str(),
+                    "--controller-nonce",
+                )?;
+            }
             "--controller-account-id" => {
                 controller_account_id = Some(parse_required_value(
                     args,
@@ -199,11 +216,16 @@ fn parse_submit_genesis_args(args: &[String]) -> Result<SubmitGenesisOptions, St
             private_key,
         })
         .collect::<Vec<_>>();
+    if controller_nonce == 0 {
+        return Err("--controller-nonce must be > 0".to_string());
+    }
     if signers.is_empty() {
         return Err("submit-genesis requires at least one signer".to_string());
     }
     Ok(SubmitGenesisOptions {
         upstream: normalize_required(upstream, "--upstream")?,
+        chain_id: normalize_required(chain_id, "--chain-id")?,
+        controller_nonce,
         controller_account_id: normalize_required(
             controller_account_id,
             "--controller-account-id",
@@ -222,6 +244,7 @@ fn parse_submit_genesis_args(args: &[String]) -> Result<SubmitGenesisOptions, St
 
 fn parse_claim_vesting_args(args: &[String]) -> Result<ClaimVestingOptions, String> {
     let mut upstream = None;
+    let mut chain_id = default_faucet_chain_id();
     let mut bucket_id = None;
     let mut beneficiary = None;
     let mut nonce = None;
@@ -232,6 +255,7 @@ fn parse_claim_vesting_args(args: &[String]) -> Result<ClaimVestingOptions, Stri
     while index < args.len() {
         match args[index].as_str() {
             "--upstream" => upstream = Some(parse_required_value(args, &mut index, "--upstream")?),
+            "--chain-id" => chain_id = Some(parse_required_value(args, &mut index, "--chain-id")?),
             "--bucket-id" => {
                 bucket_id = Some(parse_required_value(args, &mut index, "--bucket-id")?)
             }
@@ -270,6 +294,7 @@ fn parse_claim_vesting_args(args: &[String]) -> Result<ClaimVestingOptions, Stri
     }
     Ok(ClaimVestingOptions {
         upstream: normalize_required(upstream, "--upstream")?,
+        chain_id: normalize_required(chain_id, "--chain-id")?,
         bucket_id: normalize_required(bucket_id, "--bucket-id")?,
         beneficiary: normalize_required(beneficiary, "--beneficiary")?,
         nonce: nonce.ok_or_else(|| "--nonce is required".to_string())?,
@@ -387,6 +412,6 @@ pub(super) fn now_unix_ms() -> i64 {
 
 pub(super) fn print_help() {
     eprintln!(
-        "Usage:\n  oasis7_testnet_faucet serve --listen <host:port> --upstream <base_url> --faucet-public-key[-file] <value> --faucet-private-key[-file] <value> --amount <u64> [--cooldown-secs <u64>] [--request-timeout-secs <u64>]\n  oasis7_testnet_faucet submit-genesis --upstream <base_url> --threshold <u16> --signer-public-key[-file] <value> --signer-private-key[-file] <value> --bucket-id <id> --recipient <account_id> [--controller-account-id <id>] [--ratio-bps <u32>] [--cliff-epochs <u64>] [--linear-unlock-epochs <u64>] [--start-epoch <u64>]\n  oasis7_testnet_faucet claim-vesting --upstream <base_url> --bucket-id <id> --beneficiary <account_id> --nonce <u64> --public-key[-file] <value> --private-key[-file] <value>"
+        "Usage:\n  oasis7_testnet_faucet serve --listen <host:port> --upstream <base_url> --faucet-public-key[-file] <value> --faucet-private-key[-file] <value> --amount <u64> [--cooldown-secs <u64>] [--request-timeout-secs <u64>]\n  oasis7_testnet_faucet submit-genesis --upstream <base_url> --threshold <u16> --signer-public-key[-file] <value> --signer-private-key[-file] <value> --bucket-id <id> --recipient <account_id> [--chain-id <id>] [--controller-nonce <u64>] [--controller-account-id <id>] [--ratio-bps <u32>] [--cliff-epochs <u64>] [--linear-unlock-epochs <u64>] [--start-epoch <u64>]\n  oasis7_testnet_faucet claim-vesting --upstream <base_url> --bucket-id <id> --beneficiary <account_id> --nonce <u64> --public-key[-file] <value> --private-key[-file] <value> [--chain-id <id>]"
     );
 }

@@ -137,16 +137,10 @@ pub fn validate_committed_payload_metadata_v1<B: ConsensusPayloadBodyViewV1>(
                 | Action::RevokeGovernanceValidatorAdmission { .. }
                 | Action::RotateGovernanceValidatorFinalityKeyV1 { .. }
                 | Action::RotateGovernanceBootstrapFinalityKeyV1 { .. }
+                | Action::UpdateMainTokenPolicy { .. }
         )
     );
-    // dark: #11198 — tighten UpdateMainTokenPolicy to mandatory governance.is_some() once L0 node ingress requires it.
-    let policy_governance = matches!(
-        envelope.body.runtime_action(),
-        Some(Action::UpdateMainTokenPolicy { .. })
-    );
-    if (admission && governance.is_none())
-        || (governance.is_some() && !admission && !policy_governance)
-    {
+    if admission != governance.is_some() {
         return Err("committed validator admission governance authorization mismatch".into());
     }
     if let Some(proof) = governance {
@@ -217,6 +211,12 @@ mod policy_governance_wire_tests {
                 ConsensusActionAuthEnvelope::GovernanceAction(sample_proof()),
             );
         assert!(validate_committed_payload_metadata_v1(&env).is_ok());
+        let unsigned: RuntimePayloadProjectionV1 =
+            ConsensusActionPayloadEnvelope::from_runtime_action(Action::UpdateMainTokenPolicy {
+                proposal_id: 7,
+                next: MainTokenConfig::default(),
+            });
+        assert!(validate_committed_payload_metadata_v1(&unsigned).is_err());
 
         let mut empty_sigs = env.clone();
         if let Some(ConsensusActionAuthEnvelope::GovernanceAction(p)) = &mut empty_sigs.auth {
