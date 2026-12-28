@@ -184,19 +184,11 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> super::super::PreparationArtifac
             .expect("artifact replay requires request sampling");
         host::record_artifact_replay(traced, self.run.element_count());
         if host::use_sequence_meter(self.run.element_count()) {
-            // One exclusive meter, including frames. Never reused by another
-            // request, even when the immutable width stream is a cache hit.
-            let mut meter = page.protected_work_sequence(floor);
-            return self.run.replay(
-                &mut (&mut meter, poisoned),
-                |(meter, poisoned), run| {
-                    PrepareRun { backing, run }
-                        .replay_checked(traced, poisoned, |v, b| meter.charge(v, b))
-                },
-                |(meter, poisoned), bytes| {
-                    backing.replay_frame(traced, poisoned, || meter.charge_and_reserve(bytes))
-                },
-            );
+            return if traced {
+                self.replay_sequence::<true, _>(page, floor, poisoned)
+            } else {
+                self.replay_sequence::<false, _>(page, floor, poisoned)
+            };
         }
         self.run.replay(
             &mut (page, poisoned),
@@ -211,6 +203,33 @@ impl<B: PaidControlBacking, P: FnMut() -> bool> super::super::PreparationArtifac
                 backing.replay_frame(traced, poisoned, || {
                     page.charge_and_reserve_protected_ordinary(&floor, bytes)
                 })
+            },
+        )
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<B: PaidControlBacking, P: FnMut() -> bool> PrepareArtifact<'_, '_, '_, B, P> {
+    // Specialize both short groups and the frame together. Only the sampling
+    // decision is invariant. Cancellation and the live budget are not.
+    fn replay_sequence<const TRACED: bool, C: FnMut() -> bool>(
+        self,
+        page: &mut ControlPageContext<'_, C>,
+        floor: ControlBudgetFloor,
+        poisoned: &mut bool,
+    ) -> Result<(), CanonicalCborStreamError> {
+        let backing = self.backing;
+        // One exclusive meter, including frames. Never reused by another
+        // request, even when the immutable width stream is a cache hit.
+        let mut meter = page.protected_work_sequence(floor);
+        self.run.replay(
+            &mut (&mut meter, poisoned),
+            |(meter, poisoned), run| {
+                PrepareRun { backing, run }
+                    .replay_checked(TRACED, poisoned, |v, b| meter.charge(v, b))
+            },
+            |(meter, poisoned), bytes| {
+                backing.replay_frame(TRACED, poisoned, || meter.charge_and_reserve(bytes))
             },
         )
     }

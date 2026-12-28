@@ -121,7 +121,24 @@ struct Outcome {
 }
 
 fn compare(borrowed: bool, fail: usize, visits: u64, bytes: u64, depth: usize) -> Outcome {
-    let req = request(&[0, 23, 24, 255]);
+    compare_request(
+        &request(&[0, 23, 24, 255]),
+        borrowed,
+        fail,
+        visits,
+        bytes,
+        depth,
+    )
+}
+
+fn compare_request(
+    req: &ModuleCallRequest,
+    borrowed: bool,
+    fail: usize,
+    visits: u64,
+    bytes: u64,
+    depth: usize,
+) -> Outcome {
     SLOTS.with_borrow_mut(ArtifactWidthScratch::clear);
     let run = |fast, fail, visits, bytes, depth| {
         let meter = Meter {
@@ -133,15 +150,15 @@ fn compare(borrowed: bool, fail: usize, visits: u64, bytes: u64, depth: usize) -
             meter.hit(Event::Poll)
         });
         let result = if fast {
-            measure_module_call_request_v1(&req, &mut ctx)
+            measure_module_call_request_v1(req, &mut ctx)
         } else {
-            stream_canonical_cbor_v1(&req, &mut ctx, &mut io::sink())
+            stream_canonical_cbor_v1(req, &mut ctx, &mut io::sink())
         }
         .map_err(|e| e.to_string());
         assert_eq!(ctx.is_poisoned(), result.is_err());
         if result.is_err() {
             assert!(matches!(
-                measure_module_call_request_v1(&req, &mut ctx),
+                measure_module_call_request_v1(req, &mut ctx),
                 Err(Error::Poisoned)
             ));
         }
@@ -163,6 +180,33 @@ fn compare(borrowed: bool, fail: usize, visits: u64, bytes: u64, depth: usize) -
         "mismatch at callback {fail}, limits {visits}/{bytes}/{depth}, borrowed={borrowed}"
     );
     reference
+}
+
+#[test]
+fn artifact_word_boundaries_preserve_frame_order_and_first_failure() {
+    for len in [63, 64, 65] {
+        let req = request(
+            &(0..len)
+                .map(|i| if i % 2 == 0 { 24 } else { 23 })
+                .collect::<Vec<_>>(),
+        );
+        let check = |fail, visits, bytes| compare_request(&req, true, fail, visits, bytes, 64);
+        let full = check(0, 100_000, 100_000);
+        assert!(full.result.is_ok());
+        let visits = 100_000 - full.visits;
+        let bytes = 100_000 - full.bytes;
+        assert!(check(0, visits, bytes).result.is_ok());
+        assert!(check(0, visits - 1, bytes).result.is_err());
+        assert!(check(0, visits, bytes - 1).result.is_err());
+        for (i, event) in full.events.iter().enumerate() {
+            if !matches!(event, Event::Release(_)) {
+                assert!(
+                    check(i + 1, visits, bytes).result.is_err(),
+                    "length {len}, callback {i}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
