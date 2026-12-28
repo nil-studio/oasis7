@@ -556,7 +556,7 @@ fn real_tcp_shipped_viewer_wrong_trust_world_scope_fail_closed() {
     ] {
         let mut process = ViewerProcess::start(&fixture, &trust, world, scope);
         let mut protocol = process.connect();
-        protocol.send(serde_json::json!({"type":"hello","client":"PRE2 negative","version":1}));
+        protocol.send(serde_json::json!({"type":"hello_v2","client":"PRE2 negative","version":2,"capabilities":[]}));
         protocol.receive("hello_ack");
         protocol
             .send(serde_json::json!({"type":"subscribe","streams":["snapshot"],"event_kinds":[]}));

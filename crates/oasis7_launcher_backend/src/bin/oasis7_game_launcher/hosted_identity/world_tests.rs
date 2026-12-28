@@ -194,7 +194,7 @@ fn world_cookie_adapter_protocol_child() {
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
             let hello: Value = serde_json::from_str(&line).unwrap();
-            assert_eq!(hello["type"], "hello");
+            assert_eq!(hello["type"], "hello_v2");
             writeln!(
                 stream,
                 "{}",

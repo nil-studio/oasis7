@@ -119,7 +119,7 @@ fn run_child(case: &str) {
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
         let hello: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(hello["type"], "hello");
+        assert_eq!(hello["type"], "hello_v2");
         assert_eq!(
             hello["version"],
             oasis7_client_api::viewer_protocol::VIEWER_PROTOCOL_VERSION
