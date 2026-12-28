@@ -3,7 +3,7 @@
 use oasis7_agent_api::phase4_duo_rd_and_frontier::{
     AuthoritativeReplenishBandV1 as RepBand, ChunkCoord3iV1,
 };
-use oasis7_world_projection::frontier_survey_projection::{
+use oasis7_world_gameplay_projection::frontier_survey_projection::{
     SurveyFieldNoteContextV1, project_survey_field_note_v1, verify_authoritative_replenish_band_v1,
 };
 use oasis7_world_state::duo_rd_fast_track::{
@@ -60,7 +60,7 @@ pub(crate) fn project_phase4_wave1_card(state: &WorldState, viewer: Option<&str>
 mod tests {
     use super::*;
     use oasis7_agent_api::phase4_duo_rd_and_frontier::PioneerAllowedStepV1::FirstExtractionBatch;
-    use oasis7_world_projection::frontier_survey_projection::FRONTIER_SURVEY_FORBIDDEN_PUBLIC_KEYS;
+    use oasis7_world_gameplay_projection::frontier_survey_projection::FRONTIER_SURVEY_FORBIDDEN_PUBLIC_KEYS;
     use oasis7_world_state::frontier_survey_ledger::SettleDeepSurveyInputV1;
 
     #[test]

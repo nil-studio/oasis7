@@ -102,7 +102,8 @@
     "net-core-lib",
     "runtime-paged-plan-lib",
     "runtime-paged-domain-steps-lib",
-    "provider-decision-lib"
+    "provider-decision-lib",
+    "world-gameplay-projection-lib"
   ],
   "ordinary_partition_version": 1,
   "ordinary_artifact_partition_version": 2,
@@ -620,6 +621,16 @@
         "gameplay::qualification_tests::collect_data_qualification_is_unique_subject_bound_and_read_only",
         "formal_read_error::tests::native_absence_is_distinct_from_invalid_diagnostics",
         "formal_recovery_lineage::tests::formal_recovery_lineage_rejects_missing_discontinuous_fork_and_authority_mismatch"
+      ]
+    },
+    "world-gameplay-projection-lib": {
+      "package": "oasis7_world_gameplay_projection",
+      "target_kind": "lib",
+      "target_name": "oasis7_world_gameplay_projection",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "peacetime_sector_pulse::tests::sector_supply_index_aggregates_unexpired_beacons_and_redacts_secrets"
       ]
     },
     "world-projection-lib": {
@@ -1160,6 +1171,19 @@
         "runtime-host-lib"
       ],
       "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_provider_decision"
+    },
+    {
+      "match": [
+        "crates/oasis7_world_gameplay_projection/src/**"
+      ],
+      "exclude": [
+        "crates/oasis7_world_gameplay_projection/src/bin/**"
+      ],
+      "targets": [
+        "world-gameplay-projection-lib",
+        "runtime-host-lib"
+      ],
+      "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_world_gameplay_projection"
     }
   ],
   "oasis7_required_packages": [
@@ -1180,6 +1204,7 @@
     "oasis7_world_incremental_core",
     "oasis7_world_incremental_runtime",
     "oasis7_world_incremental_domains",
+    "oasis7_world_gameplay_projection",
     "oasis7_world_projection",
     "oasis7_world_service",
     "oasis7_world_service_orthogonal_blob",
@@ -3303,6 +3328,9 @@
     "oasis7_world_incremental_domains": {
       "ordinary_package": true
     },
+    "oasis7_world_gameplay_projection": {
+      "ordinary_package": true
+    },
     "oasis7_world_projection": {
       "ordinary_package": true
     },
@@ -3434,6 +3462,9 @@
       "oasis7_required"
     ],
     "oasis7_world_incremental_domains": [
+      "oasis7_required"
+    ],
+    "oasis7_world_gameplay_projection": [
       "oasis7_required"
     ],
     "oasis7_world_projection": [

@@ -1,5 +1,5 @@
 use oasis7_agent_api::standing_policy::StandingPolicyV1;
-use oasis7_world_projection::cliffhanger_and_relief_echo::{
+use oasis7_world_gameplay_projection::cliffhanger_and_relief_echo::{
     AsyncReliefEchoInputV1, AsyncReliefKindV1, AsyncReliefSettlementRecordV1,
     NextDispatchCliffhangerInputV1, derive_async_relief_echoes, derive_next_dispatch_cliffhanger,
     serialize_async_relief_echo_sanitized,

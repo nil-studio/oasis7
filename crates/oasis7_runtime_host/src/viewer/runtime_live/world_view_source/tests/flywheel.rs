@@ -549,7 +549,7 @@ fn async_relief_echoes_sanitized_and_feed_harvest_count() {
         EscrowBeaconSide, EscrowBeaconStatus, EscrowSettlementCurrency,
         SiteBeaconFulfilledReceiptV1, SpatialBeaconRegistryV1,
     };
-    use oasis7_world_projection::cliffhanger_and_relief_echo::ASYNC_RELIEF_ECHO_FORBIDDEN_KEYS;
+    use oasis7_world_gameplay_projection::cliffhanger_and_relief_echo::ASYNC_RELIEF_ECHO_FORBIDDEN_KEYS;
     let mut server = projection_server(false);
     let mut owner = register(&mut server);
     server.advance_owner_acknowledged_seq("owner", "a");

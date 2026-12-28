@@ -25,7 +25,7 @@ default_runner = "ubuntu-24.04"
 candidate_cache_mode = "read-only"
 full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
-rust_template_sha256 = "2eae208af8f5577762a0ca439e415bee416fbb8e92190c481fcc81cf7910b567"
+rust_template_sha256 = "de0df480e298f7e9889ee54eceb5d260c02d18439eecb6db7c5397854c63aa9f"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
 rust_full_template_sha256 = "62c46f1ce0246ace49bd1cc956c243620ce1ac9fe073d57ea1524a33aaf8edad"
 

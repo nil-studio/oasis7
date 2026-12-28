@@ -432,9 +432,10 @@ fn decode_cursor(value: &str) -> Result<Cursor, ()> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SectorPulseSummary {
     pub sector_supply_index:
-        Vec<oasis7_world_projection::peacetime_sector_pulse::SectorSupplyIndexEntryV1>,
-    pub corridor_depot_plaques:
-        Vec<oasis7_world_projection::peacetime_sector_pulse::CorridorDepotMilestonePlaqueV1>,
+        Vec<oasis7_world_gameplay_projection::peacetime_sector_pulse::SectorSupplyIndexEntryV1>,
+    pub corridor_depot_plaques: Vec<
+        oasis7_world_gameplay_projection::peacetime_sector_pulse::CorridorDepotMilestonePlaqueV1,
+    >,
 }
 
 pub fn project_peacetime_sector_pulse(
@@ -442,9 +443,9 @@ pub fn project_peacetime_sector_pulse(
     current_tick: u64,
     site_to_region: &BTreeMap<String, String>,
     active_emergency_regions: &std::collections::BTreeSet<String>,
-    transit_events: &[oasis7_world_projection::peacetime_sector_pulse::CorridorDepotTransitEventV1],
+    transit_events: &[oasis7_world_gameplay_projection::peacetime_sector_pulse::CorridorDepotTransitEventV1],
 ) -> SectorPulseSummary {
-    use oasis7_world_projection::peacetime_sector_pulse::{
+    use oasis7_world_gameplay_projection::peacetime_sector_pulse::{
         aggregate_sector_supply_index_v1, derive_corridor_depot_milestone_plaques_v1,
     };
     SectorPulseSummary {

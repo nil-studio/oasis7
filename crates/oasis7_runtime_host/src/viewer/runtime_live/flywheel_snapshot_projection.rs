@@ -14,7 +14,7 @@ use oasis7_runtime::{
     DomainEvent, StandingPolicyControlDispositionV1 as Disp, StandingPolicyControlStageV1 as Stage,
     StandingPolicyReplayMatchV1 as Replay,
 };
-use oasis7_world_projection::{
+use oasis7_world_gameplay_projection::{
     dilemma_inbox::*, outcome_dispatch::*, preflight_intent_echo::*, starter_cognitive_folding::*,
 };
 use oasis7_world_state::{
@@ -260,7 +260,7 @@ impl ViewerRuntimeLiveServer {
                             }
                         });
                 let display_callsign_or_id = card.agent_id.clone();
-                oasis7_world_projection::fleet_coordination::FleetDilemmaCandidateV1 {
+                oasis7_world_gameplay_projection::fleet_coordination::FleetDilemmaCandidateV1 {
                     card,
                     display_callsign_or_id,
                     idle_epochs_elapsed,
