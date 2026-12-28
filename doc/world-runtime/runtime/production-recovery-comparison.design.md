@@ -45,7 +45,7 @@ Gameplay 拥有方案含义、目标适配和玩家结果。原 goal authority �
 | 排产 | [ScheduleRecipe](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs) 检查原 owner、slots、stage/tags、产品、实际 site 输入、电力；新提交不回退世界材料账 | 基线未用 durability 或 throughput_bps 改写该 direct native 路径的时长/准入；不可从低耐久推导停产修复 |
 | 维护/回收/暂停 | 同文件：Maintain 按 hardware_part 恢复耐久；Recycle 拒绝 active jobs、回收到原 output ledger；Pause 只允许无 pending job 且 Idle。没有通用 DestroyFactory/RepairFactory 动作 | [native grant](../../../crates/oasis7_runtime/src/world/agent_delegation.rs) 和正式 CLI 未提供这三者的完整授权/提交选择；v1 不自动编入可执行链 |
 | 原 quote | [recipe](../../../crates/oasis7_runtime/src/domains/industrial/recipe_quote.rs)、[factory](../../../crates/oasis7_runtime/src/domains/industrial/factory_quote.rs)、[resource basis](../../../crates/oasis7_runtime/src/world/native_resource_basis.rs) 使用私有 World clone 复用原校验，无 World.step | clone、delegation JSON 全量解码、全局 map 扫描并非有界多步 adapter；不能按“调用一次 quote”隐藏成本 |
-| 正式入口 | [factory host](../../../crates/oasis7_chain_runtime/src/host/world_service_private_factory_quote.rs) 与 [recipe host](../../../crates/oasis7_chain_runtime/src/host/world_service_private_recipe_quote.rs) 绑定 canonical pin/task/context 并在发送前重验；[GameClient build](../../../crates/oasis7_game_client/src/device_client_build.rs) 优先恢复原请求，再报价/提交 | 可复用签名、身份和恢复边界；新比较、typed goal、有界来源及三入口都尚未接通 |
+| 正式入口 | [建厂与配方读取](../../../crates/oasis7_chain_runtime/src/host/task_read_selection.rs) 按对象和动作核对授权。[私有任务宿主](../../../crates/oasis7_chain_runtime/src/host/world_service_private_quote_common.rs) 绑定 canonical pin/task/context 并在发送前重验；[GameClient build](../../../crates/oasis7_game_client/src/device_client_build.rs) 优先恢复原请求，再报价/提交 | 可复用签名、身份和恢复边界；新比较、typed goal、有界来源及三入口都尚未接通 |
 | Build grant 来源 | [正式 owner install](../../../crates/oasis7_runtime/src/world/owner_delegation_control.rs) 的当前候选已纳入 BuildFactory，并由 owner 签名的 WorldService native delegation 复用同一生命周期 | build客户端/quote与正式grant提交/原件/当前投影需同候选验证；fixture预装仍不替代真实owner签发，合同见[正式native control](indirect-control-agency-execution-and-continuation.design.md#canonical-owner-native-delegation) |
 | 完成 | [economy](../../../crates/oasis7_runtime/src/domains/industrial/economy.rs) 在 due 时创建 FactoryBuilt/RecipeCompleted；正式模块路径还经过产品验证与[工业终端 guard](../../../crates/oasis7_runtime/src/domains/industrial/industrial_completion.rs) | 只预览 ready_at 不保证成功；新服务不得运行任意模块、跳过终端义务或代造完成事件 |
 
@@ -154,7 +154,7 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182。
 | `site:S0` | iron_ore 0、carbon_fuel 1；iron_ingot/slag 新增基线均 0 | F0.input_ledger/output_ledger 均为此 site；世界或其他账本的 ore 不可替代 |
 | `site:S1` | 所列材料为 0；与 A 当前合法位置相同的另一已授权 site | actual active site/anchor/location；非比较器创建，避免暗含 Move/迁居能力 |
 | 新 F1 | 不 active/pending/retired；kind=Smelter MK1；exact profile 与建设 power=10 已登记 | 建材 12 frame/4 coil/6 brick、build_time=1、slots=2 来自 factory catalog |
-| 原 grant | F0 Schedule、F1 Build+Schedule、A→S0 ore、A→S1 ore/fuel 各object范围完整、对应action资格唯一、有效且期限覆盖所示阶段 | F1同period剩余额度至少18；F0至少8；直传费0但grant仍需合法正limit。当前正式owner install缺Build scope，预装此grant只算fixture；正式来源未补时B不可标为已接通 |
+| 原 grant | F0 Schedule、F1 Build+Schedule、A→S0 ore、A→S1 ore/fuel 各object范围完整、对应action资格唯一、有效且期限覆盖所示阶段 | F1同period剩余额度至少18；F0至少8；直传费0但grant仍需合法正limit。正式 owner 签名安装已支持 BuildFactory。预装授权只用于夹具，缺少真实授权原件时 B 仍为 blocked |
 
 两条链都选 canonical `recipe.smelter.iron_ingot` 一批：4 iron_ore + 1 carbon_fuel → 3 iron_ingot + 1 slag，Electricity 8，base duration 1。零距离无 route/path、auto_reroute=false 的直接转移在提交事件中完成，不占在途槽、无运输损耗/电费；该前提由原 route resolver 验证，不给任意远程站点假填零距离。
 
@@ -307,7 +307,7 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182。
 
 ## 12. 风险、取舍与实施顺序
 
-首先补原goal authority的typed接受版本；否则“同一个目标”仍无法机器核验。两路正式验收还要求原owner delegation producer提供合法BuildFactory grant来源：当前signed install缺该scope，须由原producer在原owner签名、object/period/limit及native quote校验下增加明确支持并验证恢复，不由比较器发grant；此前B只可在明确预装grant的受控fixture验证。其次补当前代码没有的bounded keyed/range adapter，把grant选择、pending/root/制造/占用集合、模块解析、market依赖和正式证明纳入同一预算，并将原admission/reducer纯化为共享接缝；不以旧全量quote临时绕过。随后用§6.3同一源样例完成两条可达链的差分/故障核对，再接正式三入口及独立玩家判别。
+首先补原goal authority的typed接受版本；否则“同一个目标”仍无法机器核验。两路正式验收还须核验原 owner 签发的 BuildFactory 授权。沿用已支持该范围的签名安装入口，逐项核验原签名、对象、周期、额度、原生报价和恢复后的当前投影。比较器无权签发授权。缺少有效原件时，B 只可在明确预装授权的受控夹具内验证。其次补当前代码没有的bounded keyed/range adapter，把grant选择、pending/root/制造/占用集合、模块解析、market依赖和正式证明纳入同一预算，并将原admission/reducer纯化为共享接缝；不以旧全量quote临时绕过。随后用§6.3同一源样例完成两条可达链的差分/故障核对，再接正式三入口及独立玩家判别。
 
 初版主动限制 candidate数量、零距离direct准备与可证明的native完成，换取可复算、可停止的整条路径。非零物流、补电、维护、回收、delivery或因果迁移后续只有在各自原authority、当前正式入口、完整来源和预算齐备时才扩profile；本设计不替它们作已实现声明。即使本文所有静态关系检查通过，typed goal、bounded source、共享求值、正式集成、性能与玩家验收仍为待交付，不能据此改写SC-25或MW-002的全量覆盖。
 

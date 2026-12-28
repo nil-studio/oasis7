@@ -2,15 +2,13 @@
 //! separately advancing legacy service. Only the owner can read history.
 //! The current executor also signs the context and every quote selection.
 use super::*;
-use crate::world_service_task_scope::{formal::ClaimTarget, is_active_object_delegation};
+use crate::task_read::{
+    Delivery, Evidence,
+    formal::{Operation, Request},
+};
 use oasis7_agent_api::world_action::MaterialLedgerId;
 use oasis7_client_api::world_service::task_context::{
     TASK_CONTEXT_READ_PATH, TaskContextGetV1, TaskPublicContextV1,
-};
-use oasis7_client_gateway::world_service::{
-    participant_discovery::formal_owner_authority::{FormalTaskReadV1, TaskReadOperationV1},
-    task_factory_quote::{TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteV1},
-    task_recipe_quote::{TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteV1},
 };
 use oasis7_world_service::private_task_context::CapturedTaskContextV1;
 use serde_json::{Value, json};
@@ -18,7 +16,7 @@ use serde_json::{Value, json};
 impl FormalLiveService {
     pub(in super::super::super) fn handle_formal_task_read(&self, body: &[u8]) -> HttpReply {
         let path = FORMAL_TASK_READ_PATH;
-        let Ok(query) = parse_strict::<Query<FormalTaskReadV1>>(body) else {
+        let Ok(query) = crate::task_read_adapter::formal::decode(body) else {
             return raw_error(
                 path,
                 body,
@@ -39,14 +37,14 @@ impl FormalLiveService {
         })
     }
 
-    fn formal_task_read(&self, q: &Query<FormalTaskReadV1>) -> Result<HttpReply, String> {
+    fn formal_task_read(&self, q: &Query<Box<dyn Request>>) -> Result<HttpReply, String> {
         if !first_factory_enabled() || !self.runtime_status().ready {
             return Err("formal executor disabled".into());
         }
         let (pin, publication, observed) = self.participant_owner_observation(&q.access)?;
         q.request.validate_against(&q.access, &observed)?;
         let world = publication.world();
-        let scope = &q.request.scope;
+        let scope = q.request.scope();
         let f = &scope.snapshot.request.fence;
         let agent = &f.agent_id;
         let executor = &scope.snapshot.subject_public_key;
@@ -54,19 +52,8 @@ impl FormalLiveService {
         game_task::validate_task_executor(world, f, executor)?;
         let commit = &observed.version.commit;
         let capture = |proof| self.formal_capture(world, scope, commit, proof);
-        let authorized = |id: &str, kind: &str| -> Result<(), String> {
-            if !world
-                .agent_delegation_authorizations(agent)
-                .map_err(|_| "missing grant")?
-                .iter()
-                .any(|entry| is_active_object_delegation(entry, id, kind))
-            {
-                return Err("missing object authorization".into());
-            }
-            Ok(())
-        };
-        let reply = match &q.request.operation {
-            TaskReadOperationV1::Industry => {
+        let reply = match q.request.operation() {
+            Operation::Industry => {
                 let state = industry_view(world, agent)?;
                 let read = &scope.read;
                 let continuation = publication
@@ -94,73 +81,21 @@ impl FormalLiveService {
                 view.validate(&read.request).map_err(|e| e.to_string())?;
                 signed_reply(200, FORMAL_TASK_READ_PATH, &q.request, &view, &self.signer)
             }
-            TaskReadOperationV1::Context(proof) => {
-                let output = capture(proof.as_ref())?;
-                signed_reply(
-                    200,
-                    TASK_CONTEXT_READ_PATH,
-                    proof.as_ref(),
-                    &output,
-                    &self.signer,
-                )
+            Operation::Context(proof) => {
+                let output = capture(proof)?;
+                signed_reply(200, TASK_CONTEXT_READ_PATH, proof, &output, &self.signer)
             }
-            TaskReadOperationV1::Factory(proof) => {
-                let r = &proof.request;
-                let captured = capture(&r.context_proof)?;
-                authorized(&r.factory_id, "BuildFactory")?;
-                let c = world
-                    .ordinary_starter_status(Some(agent))
-                    .claim
-                    .ok_or("no claim")?;
-                if !ClaimTarget::from(&c).factory_read(&r.site_id, &r.factory_id, &r.factory_kind) {
-                    return Err("outside starter claim".into());
-                }
-                let output = TaskFactoryQuoteV1 {
-                    schema_revision: 1,
-                    context: r.context_proof.request.context.clone(),
-                    read_commit: commit.clone(),
-                    current_public_context: captured.current_public_context,
-                    quote: world
-                        .builtin_factory_quote(agent, &r.site_id, &r.factory_kind, &r.factory_id)
-                        .map_err(|_| "factory quote unavailable")?,
-                };
-                output.validate_against(proof)?;
-                signed_reply(
-                    200,
-                    TASK_FACTORY_QUOTE_PATH,
-                    proof.as_ref(),
-                    &output,
-                    &self.signer,
-                )
-            }
-            TaskReadOperationV1::Recipe(proof) => {
-                let r = &proof.request;
-                let captured = capture(&r.context_proof)?;
-                authorized(&r.factory_id, "ScheduleRecipe")?;
-                let c = world
-                    .ordinary_starter_status(Some(agent))
-                    .claim
-                    .ok_or("no claim")?;
-                if !ClaimTarget::from(&c).recipe_read(&r.factory_id, &r.recipe_id, r.batches) {
-                    return Err("outside starter claim".into());
-                }
-                let output = TaskRecipeQuoteV1 {
-                    schema_revision: 1,
-                    context: r.context_proof.request.context.clone(),
-                    read_commit: commit.clone(),
-                    current_public_context: captured.current_public_context,
-                    quote: world
-                        .builtin_recipe_quote(agent, &r.factory_id, &r.recipe_id, r.batches)
-                        .map_err(|_| "recipe quote unavailable")?,
-                };
-                output.validate_against(proof)?;
-                signed_reply(
-                    200,
-                    TASK_RECIPE_QUOTE_PATH,
-                    proof.as_ref(),
-                    &output,
-                    &self.signer,
-                )
+            Operation::Selected(proof) => {
+                let binding = proof.binding();
+                let captured = capture(binding.context)?;
+                let outcome = binding.target.formal(world, agent)?;
+                let output = proof.render(Evidence {
+                    delivery: Delivery::Formal,
+                    commit,
+                    public: captured.current_public_context,
+                    outcome,
+                })?;
+                signed_reply(200, binding.target.path(), &proof, &output, &self.signer)
             }
         };
         if !self.runtime_status().ready || reply.body.len() > MAX_PRIVATE_CONTEXT_BYTES {
