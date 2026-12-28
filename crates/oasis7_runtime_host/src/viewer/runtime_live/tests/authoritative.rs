@@ -612,7 +612,7 @@ fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capabil
     let command = |request| AuthoritativeRecoveryCommand::RollbackV2 { request };
     assert_eq!(
         server
-            .handle_authoritative_recovery_for_protocol(command(signed.clone()), &v1)
+            .handle_authoritative_recovery_for_protocol(command(signed.clone()), &unnegotiated)
             .unwrap_err()
             .code,
         "protocol_upgrade_required"
