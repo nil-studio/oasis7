@@ -1,6 +1,6 @@
 mod admin_authority;
 pub(in crate::account_service) mod consumers;
-// The offline legacy preflight is not part of the live ledger loader.
+// keep(dead_code): legacy snapshot inspection requires an independent checkpoint and stays outside live ledger loading.
 #[allow(dead_code)]
 pub(in crate::account_service) mod legacy;
 
