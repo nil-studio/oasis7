@@ -5,6 +5,20 @@ pub(crate) use crate::gameplay_actions;
 mod protocol;
 #[cfg(not(target_arch = "wasm32"))]
 mod runtime_live;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(test, feature = "test_tier_required", feature = "test_tier_full")
+))]
+#[doc(hidden)]
+#[path = "viewer_demo_test_support.rs"]
+pub mod viewer_demo;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(test, feature = "test_tier_required", feature = "test_tier_full")
+))]
+#[doc(hidden)]
+#[path = "viewer_server_test_support.rs"]
+pub mod viewer_server;
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_runtime_world_host::viewer::{
     native_viewer_codec, world_view, world_view_authority,

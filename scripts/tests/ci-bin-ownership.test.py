@@ -229,8 +229,10 @@ class Ownership(unittest.TestCase):
         self.assertFalse(examples['codec_cost'].get('required-features'))
         self.assertNotIn('legacy-viewer-host', chain['features']['default'])
         native = ROOT / 'crates/oasis7_chain_runtime/src'
-        demo = (native / 'viewer_demo.rs').read_text()
-        playback = (native / 'viewer_server.rs').read_text()
+        self.assertFalse((native / 'viewer_demo.rs').exists())
+        self.assertFalse((native / 'viewer_server.rs').exists())
+        demo = (ROOT / 'crates/oasis7_runtime_host/src/viewer/viewer_demo_test_support.rs').read_text()
+        playback = (ROOT / 'crates/oasis7_runtime_host/src/viewer/viewer_server_test_support.rs').read_text()
         example = (native.parent / 'examples/codec_cost/native.rs').read_text()
         example_cli = (native.parent / 'examples/codec_cost/main.rs').read_text()
         self.assertIn('#[cfg(target_arch = "wasm32")]\nfn main() {', example_cli)
@@ -500,7 +502,7 @@ class Ownership(unittest.TestCase):
     def test_viewer_wire_telemetry_uses_native_owner_without_replacing_host_archive(self):
         """Clients preserve JSON fields; the staged old host retains native encoding."""
         cli = (ROOT / 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs').read_text()
-        server = (ROOT / 'crates/oasis7_chain_runtime/src/viewer_server.rs').read_text()
+        server = (ROOT / 'crates/oasis7_runtime_host/src/viewer/viewer_server_test_support.rs').read_text()
         codec = (ROOT / 'crates/oasis7_viewer_codec/src/client_codec.rs').read_text()
         native = (ROOT / 'crates/oasis7_runtime_world_host/src/viewer/native_viewer_codec.rs').read_text()
         support = (ROOT / 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/support.rs').read_text()
@@ -1317,7 +1319,10 @@ class Ownership(unittest.TestCase):
         self.assertFalse((source / 'launcher_bootstrap_peers.rs').exists())
         self.assertFalse((source / 'viewer/server.rs').exists())
         self.assertFalse((ROOT / 'crates/oasis7_runtime_host/src/server.rs').exists())
-        self.assertTrue((ROOT / 'crates/oasis7_chain_runtime/src/viewer_server.rs').is_file())
+        self.assertFalse((ROOT / 'crates/oasis7_chain_runtime/src/viewer_demo.rs').exists())
+        self.assertFalse((ROOT / 'crates/oasis7_chain_runtime/src/viewer_server.rs').exists())
+        self.assertTrue((ROOT / 'crates/oasis7_runtime_host/src/viewer/viewer_demo_test_support.rs').is_file())
+        self.assertTrue((ROOT / 'crates/oasis7_runtime_host/src/viewer/viewer_server_test_support.rs').is_file())
         if (ROOT / 'crates/oasis7/Cargo.toml').is_file():
             core = manifest('oasis7')
             native = core['target']['cfg(not(target_arch = "wasm32"))']['dependencies']

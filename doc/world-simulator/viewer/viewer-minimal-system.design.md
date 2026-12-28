@@ -10,16 +10,16 @@ Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a, O7-REQ-f3f198ce-2afd-44
 定义最小化 Viewer Demo 数据生成方案：通过确定性 CLI 生成 `snapshot.json` + `journal.json`，让新用户低摩擦完成“生成数据 -> 启动 server -> 打开 UI”的闭环。
 
 ## 2. 设计结构
-- 库入口层：`oasis7_chain_runtime::viewer_demo::generate_viewer_demo` 提供场景选择和输出目录参数（历史独立 CLI `oasis7_viewer_demo` / `oasis7_viewer_server` 已于 #10570 退役）。
+- 测试夹具入口层：`oasis7_runtime_host::viewer::viewer_demo::generate_viewer_demo` 提供场景选择和输出目录参数（历史独立 CLI `oasis7_viewer_demo` / `oasis7_viewer_server` 已于 #10570 退役，`oasis7_chain_runtime` 生产导出已于 #11151 退役）。
 - 演示脚本层：按确定性策略选择 agent/location 并生成至少一个事件。
-- 持久化输出层：产出 `snapshot.json` 与 `journal.json` 供 `oasis7_chain_runtime::viewer_server::ViewerServer` 消费。
+- 持久化输出层：产出 `snapshot.json` 与 `journal.json` 供 `oasis7_runtime_host::viewer::viewer_server::ViewerServer` 消费。
 - 文档引导层：测试套件与集成用例给出离线回放验证路径。
 
 ## 3. 关键接口 / 入口
-- `oasis7_chain_runtime::viewer_demo::generate_viewer_demo(out_dir, scenario)`
+- `oasis7_runtime_host::viewer::viewer_demo::generate_viewer_demo(out_dir, scenario)`
 - `snapshot.json`
 - `journal.json`
-- `oasis7_chain_runtime::viewer_server::ViewerServer` / `oasis7_viewer`
+- `oasis7_runtime_host::viewer::viewer_server::ViewerServer` / `oasis7_viewer`
 
 ## 4. 约束与边界
 - 这是离线 replay demo，不包含 live simulation server。
@@ -37,11 +37,11 @@ Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a, O7-REQ-f3f198ce-2afd-44
 
 Owner：viewer_engineer；消费者为 demo CLI、离线 Viewer server 与运行手册。本文解决开发者获取可重复回放输入的问题，不承接正式玩家 live、原生客户端或发布验收。原第 5 节是历史演进顺序，不表示当前实现完成状态。
 
-库模块 `crates/oasis7_chain_runtime/src/viewer_demo.rs` 中的 `generate_viewer_demo` 初始化场景、计划动作、执行队列，再调用原生归档的 `save_to_dir` 返回动作数与事件数（原未发布独立 CLI `oasis7_viewer_demo` 与 `oasis7_viewer_server` 已于 #10570 退役）。离线回放入口使用同一 crate 的 `viewer_server::ViewerServer` 读取快照和日志，并由 `viewer_offline_integration` 与 `local_server_process` 套件覆盖。生成与回放均可关闭默认特性。
+测试夹具模块 `crates/oasis7_runtime_host/src/viewer/viewer_demo_test_support.rs`（挂载为 `oasis7_runtime_host::viewer::viewer_demo`）中的 `generate_viewer_demo` 初始化场景、计划动作、执行队列，再调用原生归档的 `save_to_dir` 返回动作数与事件数（原未发布独立 CLI `oasis7_viewer_demo` 与 `oasis7_viewer_server` 已于 #10570 退役，`oasis7_chain_runtime` 生产导出已于 #11151 退役）。离线回放夹具使用同一模块树下的 `viewer_server::ViewerServer` 读取快照和日志，并由 `oasis7_runtime_host` 的 `viewer_offline_integration` 套件覆盖。生成单测可关闭默认特性，离线联测通过 `test_tier_required` 执行。
 
 ```sh
-env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --no-default-features --lib viewer_demo::tests
-env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --test viewer_offline_integration
+env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --no-default-features --lib viewer::viewer_demo::tests
+env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --features test_tier_required --test viewer_offline_integration
 ```
 
 ### 2.1 需求承接与分配表
@@ -70,7 +70,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --test viewer_offline_in
 
 | 上游 requirement | 本设计条款 | 独立 obligation 与适用条件 | 验证方法 / source / scenario / candidate | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [Demo 输入与输出](viewer-minimal-system.prd.md#in-scope) | [生成流程](viewer-minimal-system.design.md#demo-flow) | 支持的有Agent演示场景按确定性策略生成可加载的快照/journal；拒绝事件不冒充移动成功 | [测试手册](../../../testing-manual.md)；执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --no-default-features --lib viewer_demo::tests`，再生成默认场景并由 server 读取同目录文件；L1 动作计划及本地离线加载；记录实际 source、scenario、输出目录与 server/UI 构建；使用 Cargo canonical wrapper 约定 | 实际PR/验证记录：planner测试命令/退出码、scenario与生成文件摘要、事件数、server加载日志；声称UI打开时附真实界面证据 | planner单测仅覆盖多地点/单地点分支；不证明空Agent场景事件保证、跨文件原子提交、live或UI发布 |
+| [Demo 输入与输出](viewer-minimal-system.prd.md#in-scope) | [生成流程](viewer-minimal-system.design.md#demo-flow) | 支持的有Agent演示场景按确定性策略生成可加载的快照/journal；拒绝事件不冒充移动成功 | [测试手册](../../../testing-manual.md)；执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --no-default-features --lib viewer::viewer_demo::tests`，再生成默认场景并由 server 读取同目录文件；L1 动作计划及本地离线加载；记录实际 source、scenario、输出目录与 server/UI 构建；使用 Cargo canonical wrapper 约定 | 实际PR/验证记录：planner测试命令/退出码、scenario与生成文件摘要、事件数、server加载日志；声称UI打开时附真实界面证据 | planner单测仅覆盖多地点/单地点分支；不证明空Agent场景事件保证、跨文件原子提交、live或UI发布 |
 
 ## 12. 决策、风险与未决范围
 
