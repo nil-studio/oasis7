@@ -55,19 +55,21 @@ pub fn from_authenticated_world(
         query,
     );
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(agent) = authorized_agent {
+    {
         let is_owner = execution_actor.is_some();
-        let is_active_executor = projection
-            .game_task_control
-            .as_ref()
-            .is_some_and(|control| {
-                control.agent_id == agent
-                    && control.task_status == oasis7_agent_api::game::GameTaskStatusV1::Active
-                    && control.executor_binding.as_ref().is_some_and(|b| {
-                        b.executor_public_key == caller_public_key
-                            && b.executor_epoch == control.executor_epoch
-                    })
-            });
+        let is_active_executor = authorized_agent.is_some_and(|agent| {
+            projection
+                .game_task_control
+                .as_ref()
+                .is_some_and(|control| {
+                    control.agent_id == agent
+                        && control.task_status == oasis7_agent_api::game::GameTaskStatusV1::Active
+                        && control.executor_binding.as_ref().is_some_and(|b| {
+                            b.executor_public_key == caller_public_key
+                                && b.executor_epoch == control.executor_epoch
+                        })
+                })
+        });
         let world_id = projection
             .runtime_binding
             .as_ref()
@@ -77,7 +79,7 @@ pub fn from_authenticated_world(
         let td_query =
             oasis7_world_state::phase4_wave2_tactical_digest::WorldStateTacticalDigestQueryV1 {
                 world_id,
-                subject_agent_id: Some(agent),
+                subject_agent_id: authorized_agent,
                 is_authorized_owner_or_executor: is_owner || is_active_executor,
                 since_tick: 0,
                 idle_cost_per_tick,

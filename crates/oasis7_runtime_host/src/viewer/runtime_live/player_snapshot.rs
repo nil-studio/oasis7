@@ -110,8 +110,12 @@ impl ViewerRuntimeLiveServer {
                 == Some(agent.as_str()))
             .then_some((player.as_str(), agent.as_str(), key))
         });
-        let snapshot =
-            self.player_frame(&prepared.view.projection().state, &prepared.gameplay, owner);
+        let snapshot = self.player_frame_with_rule_status(
+            &prepared.view.projection().state,
+            prepared.view.projection().world_rule_status.as_ref(),
+            &prepared.gameplay,
+            owner,
+        );
         type Frame = oasis7_proto::viewer::ViewerResponse<Value, (), (), (), u64>;
         let response = match generation {
             Some(request_generation) => Frame::ScopeSnapshot {
@@ -126,6 +130,16 @@ impl ViewerRuntimeLiveServer {
     fn player_frame(
         &self,
         state: &WorldState,
+        gameplay: &PlayerGameplaySnapshot,
+        owner: Option<(&str, &str, &str)>,
+    ) -> Value {
+        self.player_frame_with_rule_status(state, None, gameplay, owner)
+    }
+
+    fn player_frame_with_rule_status(
+        &self,
+        state: &WorldState,
+        world_rule_status: Option<&Value>,
         gameplay: &PlayerGameplaySnapshot,
         owner: Option<(&str, &str, &str)>,
     ) -> Value {
@@ -226,8 +240,10 @@ impl ViewerRuntimeLiveServer {
             idle_cost_per_tick: self.snapshot_config.power.idle_cost_per_tick,
         };
         if let Some(td) =
-            crate::phase4_wave2_tactical_host::project_tactical_digest_from_world_state(
-                state, &td_q,
+            crate::phase4_wave2_tactical_host::resolve_tactical_digest_from_state_or_rule_status(
+                state,
+                world_rule_status,
+                &td_q,
             )
             && let Ok(td_val) = serde_json::to_value(td)
         {

@@ -315,7 +315,7 @@ pub fn project_tactical_digest_from_ledgers_v1(
                 {
                     countdowns.push(TacticalWindowCountdownV1 {
                         kind: "pioneer_window".into(),
-                        subject_id: rec.window.window_id.clone(),
+                        subject_id: rec.window.site_id.clone(),
                         remaining_ticks: rec.window.expires_at_tick - current_tick,
                     });
                 }

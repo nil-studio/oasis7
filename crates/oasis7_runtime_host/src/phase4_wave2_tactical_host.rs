@@ -153,6 +153,21 @@ pub(crate) fn project_tactical_digest_from_world_state(
     project_tactical_digest_from_world_state_v1(state, &query.as_world_state_query())
 }
 
+pub(crate) fn resolve_tactical_digest_from_state_or_rule_status(
+    state: &WorldState,
+    world_rule_status_val: Option<&Value>,
+    query: &HostTacticalDigestQuery<'_>,
+) -> Option<TacticalDigestV1> {
+    if let Some(preprojected) = world_rule_status_val
+        .and_then(|s| s.get(WORLD_RULE_STATUS_TACTICAL_DIGEST_KEY_V1))
+        .and_then(|v| serde_json::from_value::<TacticalDigestV1>(v.clone()).ok())
+        .and_then(|d| finalize_preprojected_digest(d, query))
+    {
+        return Some(preprojected);
+    }
+    project_tactical_digest_from_world_state(state, query)
+}
+
 pub(crate) fn attach_tactical_digest_to_game_read_observation(
     agent_val: &mut Value,
     state_val: Option<&Value>,
@@ -485,5 +500,39 @@ mod tests {
         assert!(delegate_td.fleet_status.is_empty());
         assert!(delegate_td.next_milestone_preview.is_none());
         assert_eq!(delegate_td.active_countdowns.len(), 1);
+
+        let viewer_owner_td = resolve_tactical_digest_from_state_or_rule_status(
+            &owner_proj.state,
+            owner_proj.world_rule_status.as_ref(),
+            &HostTacticalDigestQuery {
+                world_id: "live",
+                subject_agent_id: Some("7"),
+                is_authorized_owner_or_executor: true,
+                since_tick: 0,
+                idle_cost_per_tick: 5,
+            },
+        )
+        .expect("viewer negotiated snapshot must consume preprojected owner digest");
+        assert_eq!(viewer_owner_td.world_id, "live");
+        assert_eq!(viewer_owner_td.fleet_status.len(), 1);
+        assert!(viewer_owner_td.next_milestone_preview.is_some());
+
+        let public_proj =
+            oasis7_world_service::projection::from_committed_world(&world, None, "").unwrap();
+        let viewer_public_td = resolve_tactical_digest_from_state_or_rule_status(
+            &public_proj.state,
+            public_proj.world_rule_status.as_ref(),
+            &HostTacticalDigestQuery {
+                world_id: "live",
+                subject_agent_id: None,
+                is_authorized_owner_or_executor: false,
+                since_tick: 0,
+                idle_cost_per_tick: 5,
+            },
+        )
+        .expect("viewer negotiated public snapshot must consume storm-only public digest");
+        assert!(viewer_public_td.fleet_status.is_empty());
+        assert!(viewer_public_td.next_milestone_preview.is_none());
+        assert_eq!(viewer_public_td.active_countdowns.len(), 1);
     }
 }
