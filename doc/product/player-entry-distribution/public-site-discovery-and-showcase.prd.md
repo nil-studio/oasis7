@@ -149,7 +149,7 @@ Trace ID: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04
 - 系统设计依据：[DES-SITE-PUBLISHING](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-publishing)（含静态来源、排序、RSS 与撤回）。
 - 实现状态：已验证
 - 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)、[`scripts/site-discovery-check.py`](../../../scripts/site-discovery-check.py)、[`scripts/tests/site-discovery-browser.test.cjs`](../../../scripts/tests/site-discovery-browser.test.cjs)。
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@9cf200468401e1564b37a049d73dc7136e5069cd`（静态内容、派生校验脚本与 58 组浏览器回归在主干复跑零回归，Hosted CI `site_quality` run `51489357669`）；环境：本地站点校验套件（`site-discovery-check.py`、`site-discovery-check.test.py`、`site-link-check.sh`）、实施 [PR #4697](https://github.com/nil-studio/oasis7/pull/4697) 外部 Google Chrome 三视口 27 组页面与行为回归及 GitHub Actions `pages.yml` 部署绿灯（run `38922109715`）；验收范围：`DES-SITE-PUBLISHING` / `AC-SITE-DISCOVERY-003` 原静态范围（免注册双语观测记录与开发日志静态路由、真实空列表零假填充、排序/日期/RSS 一致性及同 URL/GUID 撤回安全纠正闭环，不含 `§4` 细化表新扩展）。
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@9cf200468401e1564b37a049d73dc7136e5069cd`（静态内容、派生校验脚本与 58 组浏览器回归在主干复跑零回归，Hosted CI `site_quality` run `51489357669`）；环境：本地站点校验套件（`site-discovery-check.py`、`site-discovery-check.test.py`、`site-link-check.sh`）、实施 [PR #4697](https://github.com/nil-studio/oasis7/pull/4697) 外部 Google Chrome 三视口 27 组页面与行为回归及 GitHub Actions `pages.yml` 部署绿灯（run `38922109715`）；验收范围：`DES-SITE-PUBLISHING` / `AC-SITE-DISCOVERY-003` 原静态范围（免注册双语观测记录与开发日志静态路由、真实空列表零假填充、排序/日期/RSS 一致性及同 URL/GUID 撤回安全纠正闭环，不含 `§4` 细化表新扩展）。（2026-12-28 增量登记 `#11109` / `#11251` 客户端纯本地白名单脱敏 `ChronicleCardV1` 静态 SVG 明信片导出护栏，官网维持零动态上传接口）
 - 剩余范围：无（本卡原静态范围已闭环；首期提供真实空列表与首篇双语站点开发说明，按非目标边界不承诺固定更新频率或留存，`§4` 新细化按节首声明另行核实）。
 
 <a id="req-site-discovery-004"></a>

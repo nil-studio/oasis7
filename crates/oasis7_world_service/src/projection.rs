@@ -4,6 +4,7 @@ pub use oasis7_world_projection::{
     WorldServiceAgentContext, WorldServiceContinuationContext, WorldServiceProjection,
 };
 mod committed;
+pub mod phase4_wave2_surface;
 pub use committed::{from_committed_world, from_formal_committed_world};
 mod feedback_history;
 pub use feedback_history::{
@@ -53,6 +54,12 @@ pub fn from_authenticated_world(
     oasis7_world_projection::original_formatter::attach_gameplay_query_data_v1(
         &mut projection,
         query,
+    );
+    phase4_wave2_surface::attach_w2_rule_status(
+        world.state(),
+        authorized_agent,
+        execution_actor.is_some(),
+        &mut projection.world_rule_status,
     );
     #[cfg(not(target_arch = "wasm32"))]
     {

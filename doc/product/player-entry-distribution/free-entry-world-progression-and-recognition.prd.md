@@ -129,7 +129,7 @@ Trace ID: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e
 - 设计验证方法：[RO01/03/05/06/08](../../testing/manual/recognition-opportunity-acceptance.manual.md#recognition-opportunity-03)与[REP11/12](../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers)组合核当前采用、真实使用、失效保史和独立路径。
 - 实现状态：部分实现
 - 实现与验证依据：早期负边界已交付仓库 PR 参与 intake 切片（PR/body 输入仅生成 draft/deferred 或拒绝导入，CLI/round scan 终点只打印候选 ledger/JSON，approval/distribution 保持空且无世界提交/结算调用）：[import-entry](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-import.py#L67-L114)、[intake](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme_reward_pr_intake_lib.py#L150-L232)、[scan](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L104-L153)、[scan-output](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L204-L361)、[actual-pending](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md#L3-L30)（实际交付 PR 映射未逐条核清）。
-- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-17 实现 `B-e27f`（[同本节共同基线](#free-entry-shared-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-17 实现 `B-e27f`（[同本节共同基线](#free-entry-shared-baselines)，静态审读环境，未执行验收）。；2026-12-28 增量登记 `#11109` / `#11251` 规则门控认领付费配额消费按资产净额与 3-hop 闭环扣减后的实质履约实绩来源（拒绝社会自报声明代签）
 - 剩余范围：逐实际入口实现并核验 MW004/CR003 真实来源、采用版本、有效范围、期限、当前用途/实际效果、失效历史和独立基线，按 RO/REP 方法取得同候选跨入口证据；PR intake 切片不代签全部下游，approved 贡献奖励也不成为成熟机会。
 
 <a id="ac-entry-free-002"></a>

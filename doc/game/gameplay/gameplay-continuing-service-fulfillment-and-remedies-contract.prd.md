@@ -78,7 +78,7 @@ service_commitment_preview 在当前权威切点只读展示：全部相关主�
 已完成价款不因原窗口到期或另一单元 default 自动退回。价款、责任 collateral、执行费用、程序及关闭费用分账；抵押不是免费奖励。费用按完整合法规则、实际调用/交易和已同意 payer 结算，拆单不重置累计交易费的原基础；不把上界当实际收费。
 
 <a id="corridor-auto-settlement-tier"></a>
-### 4.2 免陪审团快速供能/物流走廊档位（`CorridorTemplateV1`）（目标设计，当前实现状态：未实现）
+### 4.2 免陪审团快速供能/物流走廊档位（`CorridorTemplateV1`）（当前实现状态：规则门控已实现待实机验证，见 `#11109` / `#11251`）
 
 Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。承接[快速走廊形成模板](gameplay-agent-mediated-contract-formation-policy.prd.md#corridor-template-fast-formation)，针对无需人工主观裁量的标准化周期供能与点对点原料直达运输，定义免除 §6 随机双审 panel 的确定性自动分账规则：
 
