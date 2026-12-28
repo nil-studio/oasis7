@@ -359,7 +359,7 @@ mod tests {
         }
     }
 
-    impl<'a> Read<'a> for &'a mut StubRead {
+    impl<'a> Read<'a> for &'a StubRead {
         type Error = Infallible;
 
         fn sc32_new_form_frozen(&self) -> bool {
@@ -386,7 +386,7 @@ mod tests {
         }
     }
 
-    impl<'a> MembershipRead<'a> for &'a mut StubRead {
+    impl<'a> MembershipRead<'a> for &'a StubRead {
         fn members(&mut self, key: &str) -> Result<Option<&'a [String]>, Infallible> {
             Ok(self.alliances.get(key).map(|m| m.as_slice()))
         }
@@ -408,19 +408,19 @@ mod tests {
 
         let mut unfrozen = StubRead::new(false);
         unfrozen.actors.insert("dave".into());
-        let mut r_unfrozen = &mut unfrozen;
+        let mut r_unfrozen = &unfrozen;
         assert!(evaluate(&req, &mut r_unfrozen).unwrap().is_ok());
 
         let mut frozen = StubRead::new(true);
         frozen.actors.insert("dave".into());
-        let mut r_frozen = &mut frozen;
+        let mut r_frozen = &frozen;
         let denial = evaluate(&req, &mut r_frozen).unwrap().err().unwrap();
         assert_eq!(denial, Denial::Sc32PilotCutoverFormFrozen);
         assert_eq!(denial.to_string(), SC32_ALLIANCE_PILOT_CUTOVER_FORM_FROZEN);
 
         // Legacy membership drain (Join / Leave / Dissolve) remains permitted under SC-32 freeze.
-        let mut frozen_join = StubRead::new(true);
-        let mut r_join = &mut frozen_join;
+        let frozen_join = StubRead::new(true);
+        let mut r_join = &frozen_join;
         assert!(
             evaluate_membership(
                 "alice",
@@ -432,8 +432,8 @@ mod tests {
             .is_ok()
         );
 
-        let mut frozen_dissolve = StubRead::new(true);
-        let mut r_dissolve = &mut frozen_dissolve;
+        let frozen_dissolve = StubRead::new(true);
+        let mut r_dissolve = &frozen_dissolve;
         assert!(
             evaluate_membership(
                 "alice",
