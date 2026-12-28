@@ -65,9 +65,9 @@ pub use turn_engine::{
     TurnEnginePhase, TurnRequest,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "native-task-sdk", not(target_arch = "wasm32")))]
 mod native_task;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "native-task-sdk", not(target_arch = "wasm32")))]
 pub use native_task::{
     NativeTaskContext, NativeTaskControl, NativeTaskHost, NativeTaskModelFailure,
     NativeTaskPreparation, NativeTaskRecovery, NativeTaskRunConfig, NativeTaskRunReport,

@@ -2965,7 +2965,7 @@
           "crates/oasis7_agent_harness/Cargo.toml",
           "default"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
         "owner_role": "repository_health_engineer",
         "issue": 11319,
@@ -2978,7 +2978,7 @@
           "crates/oasis7_agent_harness/Cargo.toml",
           "native-task-sdk"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
         "owner_role": "repository_health_engineer",
         "issue": 11319,
@@ -2992,7 +2992,7 @@
           "default",
           "native-task-sdk"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
         "owner_role": "repository_health_engineer",
         "issue": 11319,
@@ -3006,7 +3006,7 @@
           "native-task-sdk",
           "dep:oasis7_client_api"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
         "owner_role": "repository_health_engineer",
         "issue": 11319,
@@ -3020,7 +3020,7 @@
           "native-task-sdk",
           "dep:oasis7_game_client"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
         "owner_role": "repository_health_engineer",
         "issue": 11319,
@@ -3054,7 +3054,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_client_api"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
         "owner_role": "repository_health_engineer",
         "issue": 11319,
@@ -3071,7 +3071,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_game_client"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Keep the existing native task SDK available by default while allowing cognition-only consumers to omit its two native client dependencies.",
         "owner_role": "repository_health_engineer",
         "issue": 11319,
