@@ -223,34 +223,43 @@ impl ParticipantClient {
                     "action_required: explicit fresh identity login".into(),
                 )
             })?;
-        let mut original = OriginalRequest {
-            path: "/session".into(),
-            cookie: session.cookie,
-            csrf: String::new(),
-            body: String::new(),
-        };
-        let (current, _) = self
-            .identity
-            .call_detailed("GET", "/session", Some(&original))?;
-        if current["account"]["account_id"] != session.account_id {
-            return Err("identity session subject changed".into());
-        }
-        original.path = "/capabilities".into();
-        let (caps, _) = self
-            .identity
-            .call_detailed("GET", "/capabilities", Some(&original))?;
-        original.csrf = caps["csrf_token"]
-            .as_str()
-            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or("identity CSRF unavailable")?
-            .into();
-        original.path = path.into();
-        original.body =
+        let encoded_body =
             serde_json::to_string(body).map_err(|_| "participant request encoding failed")?;
-        self.identity
-            .call_detailed("POST", path, Some(&original))
-            .map(|(v, _)| v)
-            .map_err(EntryOwnerError::from)
+        for attempt in 0..2 {
+            let mut original = OriginalRequest {
+                path: "/session".into(),
+                cookie: session.cookie.clone(),
+                csrf: String::new(),
+                body: String::new(),
+            };
+            let (current, _) = self
+                .identity
+                .call_detailed("GET", "/session", Some(&original))?;
+            if current["account"]["account_id"] != session.account_id {
+                return Err("identity session subject changed".into());
+            }
+            original.path = "/capabilities".into();
+            let (caps, _) = self
+                .identity
+                .call_detailed("GET", "/capabilities", Some(&original))?;
+            original.csrf = caps["csrf_token"]
+                .as_str()
+                .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or("identity CSRF unavailable")?
+                .into();
+            original.path = path.into();
+            original.body = encoded_body.clone();
+            match self.identity.call_detailed("POST", path, Some(&original)) {
+                Ok((v, _)) => return Ok(v),
+                Err(IdentityHttpError::HttpStatus {
+                    status: 403,
+                    ref error_code,
+                    ..
+                }) if attempt == 0 && error_code == "csrf_failed" => continue,
+                Err(err) => return Err(EntryOwnerError::from(err)),
+            }
+        }
+        Err("identity CSRF retry exhausted".into())
     }
     /// Creates one immutable business original before any possible submission.
     /// Every invocation queries its original key before an exact retry.

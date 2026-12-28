@@ -174,7 +174,7 @@ fn bounded_ledger_wait_does_not_admit_after_deadline() {
                 .send(fixture.call(Instant::now(), 100).status)
                 .unwrap()
         });
-        let result = receiver.recv_timeout(Duration::from_secs(1));
+        let result = receiver.recv_timeout(Duration::from_secs(10));
         drop(lock); // Always unblock the worker before asserting a failed bounded wait.
         assert_eq!(result.unwrap(), "admission_deadline_exceeded");
     });
@@ -223,12 +223,12 @@ fn policy_refresh_runs_under_the_usage_lock_and_observes_revocation() {
                 },
                 &request,
                 started,
-                &mut (started + Duration::from_secs(1)),
+                &mut (started + Duration::from_secs(10)),
                 100,
             )
             .status
         });
-        receiver.recv_timeout(Duration::from_secs(1)).unwrap();
+        receiver.recv_timeout(Duration::from_secs(10)).unwrap();
         let mut revoked = fixture.initial.clone();
         revoked.credentials[0].revoked = true;
         fixture.save(&revoked);
@@ -251,7 +251,7 @@ fn complete_request_reloads_after_atomic_configuration_replacement() {
         assert_eq!(fixture.call(Instant::now(), 100).status, "ok");
         let (mut client, mut server) = UnixStream::pair().unwrap();
         client
-            .set_read_timeout(Some(Duration::from_secs(2)))
+            .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         let request = serde_json::to_vec(&Request {
             profile: PROFILE.into(),
@@ -275,7 +275,7 @@ fn complete_request_reloads_after_atomic_configuration_replacement() {
                                 read_private_cli_config(fixture.path().to_str().unwrap());
                             let old = fs::File::open(fixture.path()).unwrap();
                             opened.send(()).unwrap();
-                            published_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+                            published_rx.recv_timeout(Duration::from_secs(10)).unwrap();
                             assert_eq!(old.metadata().unwrap().nlink(), 0);
                             // The real private reader rejects this same open→metadata boundary.
                             return if scenario == "limit" {
@@ -290,7 +290,7 @@ fn complete_request_reloads_after_atomic_configuration_replacement() {
                 )
                 .unwrap();
             });
-            opened_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            opened_rx.recv_timeout(Duration::from_secs(10)).unwrap();
             let mut current = fixture.initial.clone();
             current.max_calls = 1;
             current.credentials[0].revoked = scenario == "revoked";

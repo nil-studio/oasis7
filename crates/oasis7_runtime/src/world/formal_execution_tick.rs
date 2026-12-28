@@ -59,6 +59,9 @@ impl World {
                 "formal successor must advance exact qualified parent Snapshot",
             ));
         }
+        if let Some(history) = self.formal_history_reader.as_mut() {
+            history.tick_governance_nonces.clear();
+        }
         self.state.time = context.height;
         self.formal_execution_tick = Some((context.clone(), false));
         Ok(())
@@ -89,6 +92,9 @@ impl World {
         }
         let mut staged = self.clone();
         staged.record_tick_consensus_for_committed_context(context)?;
+        if let Some(history) = staged.formal_history_reader.as_mut() {
+            history.tick_governance_nonces.clear();
+        }
         staged.formal_execution_tick = None;
         staged.verify_tick_consensus_chain()?;
         *self = staged;

@@ -624,7 +624,16 @@ test("Launcher enrollment, interrupted first build, exact recovery and owner mis
   });
   try {
     await local.goto(site + "#invalid");
+    await local.getByText("Enrollment unconfirmed", { exact: false }).waitFor();
+    assert.equal(await local.evaluate(() => document.documentElement.lang), "en");
+    assert.doesNotMatch(await local.locator("#status").textContent(), /[\u4e00-\u9fff]/);
+    assert.equal(posts, 0);
+    assert.equal(local.url(), site);
+    await local.evaluate(() => localStorage.setItem("oasis7.viewer.locale.v1:viewer", "zh"));
+    await local.goto("about:blank");
+    await local.goto(site + "#invalid");
     await local.getByText("绑定未确认", { exact: false }).waitFor();
+    assert.equal(await local.evaluate(() => document.documentElement.lang), "zh-CN");
     assert.equal(posts, 0);
     assert.equal(local.url(), site);
     await local.goto("about:blank");
@@ -668,6 +677,19 @@ test("Launcher enrollment, interrupted first build, exact recovery and owner mis
     await local.reload();
     await local.getByText("无法核实本地身份", { exact: false }).waitFor();
     assert.equal(await local.locator("#delegate").isDisabled(), true);
+    await local.locator("#locale-toggle").click();
+    await local.getByText("Cannot verify local identity", { exact: false }).waitFor();
+    assert.equal(await local.evaluate(() => document.documentElement.lang), "en");
+    assert.equal(await local.evaluate(() => document.title), "Oasis7 · Local Workshop");
+    const englishBodyWithoutToggle = await local.evaluate(() => {
+      const clone = document.body.cloneNode(true);
+      clone.querySelector("#locale-toggle")?.remove();
+      return clone.textContent || "";
+    });
+    assert.doesNotMatch(englishBodyWithoutToggle, /[\u4e00-\u9fff]/);
+    await local.locator("#locale-toggle").click();
+    await local.getByText("无法核实本地身份", { exact: false }).waitFor();
+    assert.equal(await local.evaluate(() => document.documentElement.lang), "zh-CN");
     assert.deepEqual(unexpected, []);
   } finally { await local.close(); }
 });

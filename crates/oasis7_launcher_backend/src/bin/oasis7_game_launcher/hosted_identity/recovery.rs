@@ -6,7 +6,7 @@ use super::{
     random_token, reject,
     service::{
         IdentityService, active_keys, audit, authorized_action, check_ceremony, consume_quota,
-        create_session, credential_key, session_key, valid_session,
+        create_session, credential_key, revoke_superseded_session, session_key, valid_session,
     },
     store::{IdentityTransaction, StoreError, Versioned},
 };
@@ -143,7 +143,7 @@ impl IdentityService {
                 .map(|v| (v, None));
         }
         if method == "POST" && parts.len() == 3 && parts[2] == "complete" {
-            return self.recovery_complete(id, owner, p, now);
+            return self.recovery_complete(id, sid, owner, p, now);
         }
         Err(reject("route_not_available"))
     }
@@ -285,7 +285,7 @@ impl IdentityService {
             .filter(|v| v.len() == 43)
             .ok_or_else(|| reject("invalid_request"))?;
         let secret = self.config.session_key;
-        let request_digest = digest(&secret, "recovery-create", &p.to_string());
+        let request_digest = digest(&secret, "recovery-create", &recovery_receipt_payload(p));
         if let Some(value) = self.committed_identity_receipt(id, owner, &request_digest)? {
             return Ok(value);
         }
@@ -405,7 +405,7 @@ impl IdentityService {
         let request_digest = digest(
             &self.config.session_key,
             "recovery-decision",
-            &p.to_string(),
+            &format!("{id}:{decision}:{}", recovery_receipt_payload(p)),
         );
         if let Some(value) =
             self.committed_identity_receipt(operation_id, owner, &request_digest)?
@@ -657,6 +657,13 @@ fn check_ready(r: &RecoveryRequest, clock_healthy: bool, now: u64) -> Result<(),
     }
     Ok(())
 }
+fn recovery_receipt_payload(p: &Value) -> String {
+    let mut clean = p.clone();
+    if let Some(obj) = clean.as_object_mut() {
+        obj.remove("context_id");
+    }
+    clean.to_string()
+}
 fn projection(r: &Versioned<RecoveryRequest>) -> Value {
     json!({"api_version":2,"ok":true,"recovery_id":r.value.recovery_id,"state":r.value.state,"candidate_digest":r.value.candidate_digest,"not_before":r.value.not_before,"expires_at":r.value.expires_at,"version":r.row_version,"notification_accepted":r.value.notification_accepted_at.is_some()})
 }
@@ -848,6 +855,181 @@ mod tests {
                 .transaction(|tx| tx.all::<CredentialRecord>("credential", Some(&a.account_id)))
                 .unwrap()
                 .is_empty()
+        );
+    }
+    #[test]
+    fn terminal_recovery_receipts_match_retries_after_recovery_cookie_cleared() {
+        let config = super::super::config::IdentityConfig {
+            namespace: IdentityNamespace {
+                identity_service_id: "recovery-receipt-test".into(),
+                environment_id: "isolated".into(),
+            },
+            rp: RpConfig {
+                rp_id: "example.test".into(),
+                allowed_origins: vec!["https://example.test".into()],
+                version: 1,
+                identity_instance_epoch: 1,
+            },
+            sqlite_path: std::env::temp_dir().join(format!(
+                "oasis7-recovery-receipt-{}.sqlite",
+                uuid::Uuid::new_v4()
+            )),
+            registration_enabled: false,
+            machine_registration_enabled: false,
+            session_key: [9; 32],
+            world_scope: "world:test".into(),
+            runtime_live_bind: "127.0.0.1:5023".into(),
+            tablestore: None,
+            trusted_proxy_loopback: false,
+        };
+        let mut service = IdentityService::new(config).unwrap();
+        service.email.recovery_enabled = true;
+        let now = crate::hosted_identity::now_ms();
+        let pre = "P".repeat(43);
+        let owner = digest(&[9; 32], "preauth", &pre);
+        let csrf = digest(&[9; 32], "csrf", &pre);
+        let req_id = "R".repeat(43);
+        let a = account();
+        let ctx_id = "X".repeat(43);
+        let cancel_op = "C".repeat(43);
+        let candidate = CredentialRecord {
+            credential_record_id: "candidate".into(),
+            account_id: a.account_id.clone(),
+            state: "recovery_candidate".into(),
+            version: 1,
+            label: "Candidate".into(),
+            created_at: now,
+            last_used_at: None,
+            public_material: email().public_material,
+            registered_via: format!("recovery_context:{ctx_id}"),
+        };
+        let context = RecoveryContext {
+            id: ctx_id.clone(),
+            owner: owner.clone(),
+            account_id: a.account_id.clone(),
+            email_id: "email-1".into(),
+            email_version: 4,
+            policy_version: a.policy_version,
+            security_epoch: a.security_epoch,
+            email_verified_at: now,
+            expires_at: now + 7 * DAY,
+            candidate_id: Some("candidate".into()),
+            candidate_digest: Some("fixed".into()),
+            recovery_id: Some(req_id.clone()),
+            operation_id: None,
+            cancel_operation_id: Some(cancel_op.clone()),
+        };
+        let mut r = request();
+        r.recovery_id = req_id.clone();
+        r.created_at = now;
+        r.not_before = now + DAY;
+        r.expires_at = now + 7 * DAY;
+        service
+            .store
+            .transaction(|tx| {
+                tx.create(
+                    "account:legacy-account",
+                    "account",
+                    Some(&a.account_id),
+                    None,
+                    &a,
+                )?;
+                tx.create(
+                    &credential_key("candidate"),
+                    "credential",
+                    Some(&a.account_id),
+                    None,
+                    &candidate,
+                )?;
+                tx.create(
+                    &format!("recovery_context:{ctx_id}"),
+                    "recovery_context",
+                    Some(&a.account_id),
+                    Some(context.expires_at),
+                    &context,
+                )?;
+                tx.create(
+                    &format!("recovery:{req_id}"),
+                    "recovery",
+                    Some(&a.account_id),
+                    Some(r.expires_at),
+                    &r,
+                )
+            })
+            .unwrap();
+        let mut issuer = crate::HostedPlayerSessionIssuer::default();
+        let write_headers = format!(
+            "POST / HTTP/1.1\r\nOrigin: https://example.test\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nX-Oasis7-CSRF: {csrf}\r\nCookie: __Host-oasis7_pre={pre}; __Host-oasis7_recovery={ctx_id}\r\n\r\n"
+        );
+        let cancel_reply = service.handle(
+            "POST",
+            &format!("/api/public/hosted-account/v2/recovery/{req_id}/cancel"),
+            &write_headers,
+            json!({"expected_version": 1, "operation_id": cancel_op}),
+            "127.0.0.1",
+            &mut issuer,
+        );
+        assert_eq!(cancel_reply.status, 200);
+        assert_eq!(cancel_reply.body["state"], "cancelled");
+        assert!(
+            !cancel_reply
+                .cookies
+                .iter()
+                .any(|c| c.starts_with("__Host-oasis7_recovery=;")),
+            "unauthenticated cancel must retain __Host-oasis7_recovery so immediate status polling succeeds"
+        );
+
+        // Immediate unauthenticated GET /recovery/{id} (called by viewer_account_email_recovery.js) must succeed.
+        let read_headers = format!(
+            "GET / HTTP/1.1\r\nCookie: __Host-oasis7_pre={pre}; __Host-oasis7_recovery={ctx_id}\r\n\r\n"
+        );
+        let status_reply = service.handle(
+            "GET",
+            &format!("/api/public/hosted-account/v2/recovery/{req_id}"),
+            &read_headers,
+            json!({}),
+            "127.0.0.1",
+            &mut issuer,
+        );
+        assert_eq!(status_reply.status, 200);
+        assert_eq!(status_reply.body["state"], "cancelled");
+
+        // Retry after Set-Cookie expired __Host-oasis7_recovery (no context_id injected): must replay receipt, not idempotency_conflict.
+        let retry_without_cookie = service
+            .recovery_decision(
+                &req_id,
+                "cancel",
+                None,
+                &owner,
+                &json!({"expected_version": 1, "operation_id": cancel_op}),
+                now + 1,
+            )
+            .unwrap();
+        assert_eq!(retry_without_cookie["ok"], true);
+        assert_eq!(retry_without_cookie["phase"], "operation_committed");
+        assert_eq!(retry_without_cookie["operation_id"], cancel_op);
+        assert_eq!(
+            retry_without_cookie["result_ids"],
+            json!([a.account_id, req_id])
+        );
+
+        // Mutated business fields still reject as idempotency_conflict.
+        let conflict = service.recovery_decision(
+            &req_id,
+            "cancel",
+            None,
+            &owner,
+            &json!({"expected_version": 2, "operation_id": cancel_op}),
+            now + 2,
+        );
+        assert!(
+            matches!(conflict, Err(StoreError::Rejected(code)) if code == "idempotency_conflict")
+        );
+        assert_eq!(
+            recovery_receipt_payload(
+                &json!({"context_id": "ctx", "ceremony_id": "abc", "otp_code": "123456"})
+            ),
+            recovery_receipt_payload(&json!({"ceremony_id": "abc", "otp_code": "123456"})),
         );
     }
 }

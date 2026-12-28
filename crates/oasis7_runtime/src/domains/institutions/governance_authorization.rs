@@ -24,10 +24,11 @@ fn action_authorization_gate(
     is_qualified: impl FnOnce() -> bool,
 ) -> Result<Option<&GovernanceAuthorizationV1>, &'static str> {
     if matches!(envelope.action, Action::UpdateMainTokenPolicy { .. }) {
-        // dark: #11198 — flip None if qualified => Err("missing governance authorization") atomically with L0 node ingress.
+        let qualified = is_qualified();
         return match envelope.governance_authorization.as_ref() {
-            Some(proof) if is_qualified() => Ok(Some(proof)),
+            Some(proof) if qualified => Ok(Some(proof)),
             Some(_) => Err("governance execution requires a qualified formal successor"),
+            None if qualified => Err("missing governance authorization"),
             None => Ok(None),
         };
     }
@@ -175,6 +176,39 @@ impl World {
         Ok(proof)
     }
 
+    fn tick_governance_nonce(&self, controller_account_id: &str) -> u64 {
+        let bft_nonce = self
+            .bft_governance_parent
+            .as_ref()
+            .and_then(|parent| parent.tick_governance_nonces.get(controller_account_id))
+            .copied()
+            .unwrap_or(0);
+        let formal_nonce = self
+            .formal_history_reader
+            .as_ref()
+            .and_then(|history| history.tick_governance_nonces.get(controller_account_id))
+            .copied()
+            .unwrap_or(0);
+        bft_nonce.max(formal_nonce)
+    }
+
+    pub(crate) fn record_tick_governance_nonce(&mut self, controller_account_id: &str, nonce: u64) {
+        if let Some(parent) = self.bft_governance_parent.as_mut() {
+            let entry = parent
+                .tick_governance_nonces
+                .entry(controller_account_id.to_string())
+                .or_default();
+            *entry = (*entry).max(nonce);
+        }
+        if let Some(history) = self.formal_history_reader.as_mut() {
+            let entry = history
+                .tick_governance_nonces
+                .entry(controller_account_id.to_string())
+                .or_default();
+            *entry = (*entry).max(nonce);
+        }
+    }
+
     pub(crate) fn validate_governance_action_authorization(
         &self,
         envelope: &ActionEnvelope,
@@ -216,14 +250,14 @@ impl World {
         {
             return Err(invalid("governance policy or valid position mismatch"));
         }
-        if proof.nonce
-            <= self
-                .state
-                .governance_authorization_nonces
-                .get(&proof.controller_account_id)
-                .copied()
-                .unwrap_or(0)
-        {
+        let committed_nonce = self
+            .state
+            .governance_authorization_nonces
+            .get(&proof.controller_account_id)
+            .copied()
+            .unwrap_or(0)
+            .max(self.tick_governance_nonce(&proof.controller_account_id));
+        if proof.nonce <= committed_nonce {
             return Err(invalid("governance nonce replay"));
         }
         let policy = registry

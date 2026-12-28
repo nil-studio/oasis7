@@ -1,4 +1,11 @@
-import { localConfig, localOwner } from "./local_gateway_config.js";
+import { localConfig, localOwner, resolveLocalGatewayLocale } from "./local_gateway_config.js";
+
+const locale = resolveLocalGatewayLocale();
+const isZh = locale === "zh";
+document.documentElement.lang = isZh ? "zh-CN" : "en";
+if (!document.title || document.title === "Oasis7") {
+  document.title = isZh ? "Oasis7 · 本地世界绑定" : "Oasis7 · Local World Enrollment";
+}
 
 async function enroll() {
   const fragment = location.hash;
@@ -14,10 +21,16 @@ async function enroll() {
 }
 
 const status = document.getElementById("status");
-status.textContent = "正在绑定此浏览器并创建本地世界…";
+status.textContent = isZh
+  ? "正在绑定此浏览器并创建本地世界…"
+  : "Binding this browser and creating the local world…";
 enroll().then(() => {
-  status.textContent = "绑定完成，正在进入世界…";
+  status.textContent = isZh
+    ? "绑定完成，正在进入世界…"
+    : "Enrollment complete. Entering the world…";
   setTimeout(() => location.replace("/"), 2000);
 }).catch(() => {
-  status.textContent = "绑定未确认。请使用同一浏览器配置，从启动器重新打开本地世界。";
+  status.textContent = isZh
+    ? "绑定未确认。请使用同一浏览器配置，从启动器重新打开本地世界。"
+    : "Enrollment unconfirmed. Reopen the local world from the Launcher using the same browser profile.";
 });

@@ -32,6 +32,24 @@ extern "C" {
 pub(crate) fn nonce() -> Result<String, &'static str> {
     random_hex().map_err(|_| "entropy_unavailable")
 }
+fn map_native_http_error(err: JsValue) -> &'static str {
+    let message = err.as_string().or_else(|| {
+        js_sys::Reflect::get(&err, &JsValue::from_str("message"))
+            .ok()
+            .and_then(|v| v.as_string())
+    });
+    match message.as_deref() {
+        Some("native_deadline_unknown") => "native_deadline_unknown",
+        Some("native_authentication_failed") => "native_authentication_failed",
+        Some("native_csrf_failed") => "native_csrf_failed",
+        Some("native_origin_rejected") => "native_origin_rejected",
+        Some("native_forbidden") => "native_forbidden",
+        Some("native_already_authenticated") => "native_already_authenticated",
+        Some("native_conflict") => "native_conflict",
+        Some("native_rate_limited") => "native_rate_limited",
+        _ => "native_outcome_unknown",
+    }
+}
 pub(crate) struct Client<'a> {
     pub resource: &'a Resource,
     pub account: &'a Account,
@@ -68,7 +86,7 @@ impl Client<'_> {
                 .unwrap_or(&self.resource.endpoint),
         )
         .await
-        .map_err(|_| "native_outcome_unknown")?;
+        .map_err(map_native_http_error)?;
         (self.guard)()?;
         value.as_string().ok_or("native_response_unknown")
     }

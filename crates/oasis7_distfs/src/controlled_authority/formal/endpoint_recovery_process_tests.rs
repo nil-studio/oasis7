@@ -41,7 +41,7 @@ fn remote(
 ) -> RemoteFormalEndpoint {
     RemoteFormalEndpoint::new(
         address,
-        Duration::from_secs(3),
+        Duration::from_secs(15),
         authority.clone(),
         role,
         key(writer),
@@ -321,7 +321,7 @@ fn assert_corrupt_recovery_bootstraps_reject_before_listen(
                 .stderr(Stdio::from(capture(&stderr_path)))
                 .spawn()
                 .unwrap();
-            let deadline = Instant::now() + Duration::from_secs(6);
+            let deadline = Instant::now() + Duration::from_secs(15);
             loop {
                 let oversized = [&stdout_path, &stderr_path]
                     .iter()

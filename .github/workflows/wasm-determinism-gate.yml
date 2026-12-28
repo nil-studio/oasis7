@@ -1597,7 +1597,10 @@ jobs:
               base, candidate = arm("base","12"), arm("candidate","12")
               pairs = [arm("candidate",i)["p95_ns"]/arm("base",i)["p95_ns"]-1 for i in "12"]
               delta = candidate["p95_ns"]/base["p95_ns"]-1
+              p99 = candidate["p99_ns"]/base["p99_ns"]-1
+              rate = candidate["ticks_per_second"]/base["ticks_per_second"]-1
               return dict(interval="end_to_end" if field else "tick", base=base, candidate=candidate,
+                          p99=p99, throughput=rate,
                           pair_p95=pairs, p95=delta, screen_pass=delta <= -0.05 and max(pairs) < 0)
 
           def check_boundary(row, size, nodes, wear, candidate):
@@ -1698,11 +1701,23 @@ jobs:
               for name in ("base","base1","candidate1","candidate2","base2","benchmark"):
                   totals[name] = check_sequence(name,Path(name+".txt").read_text().splitlines())
               require(len(set(totals.values())) == 1, "inconsistent meter counts including warmup")
-              ticks = [h for suffix in suites for row in json.loads(Path(f"base{suffix}.json").read_text())["scenarios"]
-                       for h in row["host_ticks"]]
-              steady = tuple(sum(h[k] for h in ticks) for k in ("batches","artifact_bytes"))
-              require(all(a > b for a,b in zip(totals["base"],steady,strict=True)), "meter warmup coverage")
-              Path("meter.json").write_text(json.dumps(dict(including_warmup=totals,steady=steady),indent=2))
+              # The driver runs one cold tick per row plus a four-module
+              # order check on 33 inputs at widths 256, 7 and shuffled 7.
+              # Count those separately so identical undercounts cannot pass.
+              rows = [r for suffix in suites for r in json.loads(Path(f"base{suffix}.json").read_text())["scenarios"]]
+              def counts(ticks):
+                  ticks = list(ticks)
+                  return tuple(sum(h[k] for h in ticks) for k in ("batches","artifact_bytes"))
+              steady = counts(h for row in rows for h in row["host_ticks"])
+              cold = counts(row["host_ticks"][0] for row in rows)
+              anchor, = [r for r in rows if r["scenario_id"] == "diamond_r256_wasm_serial_4mod"]
+              single = anchor["host_ticks"][0]
+              require(anchor["batch_rows"] == 256 and single["batches"] == 4, "meter control modules")
+              control = counts([single] * sum((33 + width - 1)//width for width in (256,7,7)))
+              expected = tuple(map(sum,zip(steady,cold,control,strict=True)))
+              require(totals["base"] == expected, "meter steady, cold and permutation coverage")
+              Path("meter.json").write_text(json.dumps(dict(including_warmup=totals,steady=steady,
+                                                            cold=cold,permutation=control),indent=2))
 
           def callback_order(name, lines):
               # Check each width adjacent to its named suite. A pointer, a captured
@@ -1823,6 +1838,22 @@ jobs:
               if crossover:
                   callback_report(by_size, cases)
               Path("boundary.json").write_text(json.dumps(result,indent=2))
+              if scoped:
+                  with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:
+                      print("### Artifact meter, complete rounds (diagnostic only)",file=out)
+                      print("A p95 screen needs both pairs faster and at least 5% pooled gain. Review tail, throughput and native drift separately. Captured is a control.",file=out)
+                      print("| Case | Callback | p95 | p99 | Throughput | p95 screen | Native p95 drift |",file=out)
+                      print("|---|---|---:|---:|---:|---|---:|",file=out)
+                      for key,entries in sorted(result.items()):
+                          if key.endswith("_native_v0"):
+                              continue
+                          native = key.split("_wasm_")[0] + "_native_v0"
+                          for kind,entry in entries.items():
+                              for label,case in (("at_limit",cases[key]),("over_limit",key)):
+                                  r = entry[label]
+                                  drift = result[native][kind][label]["p95"]
+                                  print(f"| {case} | {kind} | {r['p95']:+.2%} | {r['p99']:+.2%} | "
+                                        f"{r['throughput']:+.2%} | {r['screen_pass']} | {drift:+.2%} |",file=out)
               with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as output:
                   if crossover and not scoped:
                       print("ABBA differences below measure order drift only.",file=output)

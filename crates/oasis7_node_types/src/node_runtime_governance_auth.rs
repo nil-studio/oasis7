@@ -141,6 +141,7 @@ pub fn validate(envelope: &LocalConsensusActionPayloadEnvelope) -> Result<bool, 
                 | "RevokeGovernanceValidatorAdmission"
                 | "RotateGovernanceValidatorFinalityKeyV1"
                 | "RotateGovernanceBootstrapFinalityKeyV1"
+                | "UpdateMainTokenPolicy"
         )
     );
     if governance_required {

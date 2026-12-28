@@ -28,6 +28,7 @@ button {
   border-radius: .5rem; border: 1px solid #527580; background: transparent; color: inherit;
 }
 #delegate, #intent { border-color: transparent; background: #f8b775; color: #172026; }
+#locale-toggle { padding: .35rem .75rem; font-size: .85rem; flex: 0 0 auto; }
 button:enabled:hover { border-color: #e9f2ef; filter: brightness(1.15); }
 button:focus-visible { outline: 3px solid #8de0c3; outline-offset: 2px; }
 button:disabled { cursor: default; opacity: .45; }
@@ -35,7 +36,8 @@ output { display: block; margin-top: 1rem; color: #8de0c3; }
 output[data-error] { color: #ffb290; }
 footer { padding-top: 1.5rem; }
 @media (max-width: 42rem) {
+  header { flex-wrap: wrap; }
   main { grid-template-columns: 100%; }
   svg { max-height: 10rem; object-fit: cover; }
-  button { flex: 1 1 11rem; }
+  .controls button { flex: 1 1 11rem; }
 }

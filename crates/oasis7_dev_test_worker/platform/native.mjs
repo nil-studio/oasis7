@@ -6,7 +6,21 @@ export async function nativeHttp(origin,path,method,cookie,csrf,json,deadline,li
   try {
     const response=await fetch(origin+"/api/public/hosted-account/v2"+path,{method,headers:{'Content-Type':'application/json','Origin':audience,'Cookie':cookie,...(method==='POST'?{'X-Oasis7-Csrf':csrf}: {})},
       body:method==='POST'?json:undefined, redirect:'manual',signal:controller.signal});
-    if (response.status!==200) { await response.body?.cancel(); throw new Error('native_response_unavailable'); }
+    if (response.status!==200) {
+      let code=response.status===401?'native_authentication_failed':response.status===403?'native_forbidden':response.status===409?'native_conflict':response.status===429?'native_rate_limited':'native_response_unavailable';
+      if ([401,403,409,429].includes(response.status)) {
+        try {
+          const parsed=JSON.parse(await readBoundedText(response,Math.min(limit,8192),deadline));
+          const err=parsed?.error_code||parsed?.error;
+          if (err==='session_expired'||err==='authentication_failed') code='native_authentication_failed';
+          else if (err==='csrf_failed'||err==='csrf_denied') code='native_csrf_failed';
+          else if (err==='origin_rejected'||err==='origin_denied') code='native_origin_rejected';
+          else if (err==='already_authenticated') code='native_already_authenticated';
+          else if (err==='rate_limited') code='native_rate_limited';
+        } catch { await response.body?.cancel?.().catch(()=>{}); }
+      } else { await response.body?.cancel?.().catch(()=>{}); }
+      throw new Error(code);
+    }
     return await readBoundedText(response,limit,deadline);
   } finally { clearTimeout(timer); }
 }

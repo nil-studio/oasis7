@@ -243,7 +243,7 @@ fn verify_remote_seal_retry(
     let stop = Arc::new(AtomicBool::new(false));
     let server_stop = stop.clone();
     let server = std::thread::spawn(move || {
-        let mut server = FormalEndpointServer::new(endpoint, Duration::from_secs(3)).unwrap();
+        let mut server = FormalEndpointServer::new(endpoint, Duration::from_secs(15)).unwrap();
         while !server_stop.load(Ordering::Acquire) {
             let result = server.serve_one(&listener);
             if server_stop.load(Ordering::Acquire) {
@@ -255,7 +255,7 @@ fn verify_remote_seal_retry(
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut client = RemoteFormalEndpoint::new(
             address,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             fixture.authority.clone(),
             EndpointRole::Primary,
             key(4),

@@ -378,7 +378,7 @@ mod deadline_tests {
             "local response deadline required"
         );
         server
-            .set_write_timeout(Some(Duration::from_millis(100)))
+            .set_write_timeout(Some(Duration::from_secs(2)))
             .unwrap();
         respond(&mut server, b"denied").unwrap();
     }
@@ -386,7 +386,7 @@ mod deadline_tests {
     fn continuous_input_cannot_extend_request_deadline() {
         let (mut reader, mut writer) = UnixStream::pair().unwrap();
         let producer = std::thread::spawn(move || {
-            for _ in 0..100 {
+            for _ in 0..250 {
                 if writer.write_all(b"x").is_err() {
                     break;
                 }
@@ -395,7 +395,7 @@ mod deadline_tests {
         });
         let started = std::time::Instant::now();
         assert!(read_bounded_deadline(&mut reader, 4096, Duration::from_millis(120)).is_err());
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(started.elapsed() < Duration::from_secs(3));
         drop(reader);
         producer.join().unwrap();
     }

@@ -262,10 +262,17 @@ mod tests {
             let mut wire = Vec::new();
             project(&r, &mut wire, max).unwrap();
             assert!(wire.len() < original.len());
-            assert!(project(&r, io::sink(), wire.len() as u64 - 1).is_err());
+            let bound_err = project(&r, io::sink(), wire.len() as u64 - 1).unwrap_err();
+            assert!(
+                bound_err.to_string().contains("catalog request bound"),
+                "unexpected project error: {bound_err}"
+            );
             let mut decoded: ModuleCallRequest = serde_cbor::from_slice(&wire).unwrap();
             assert!(decoded.wasm_bytes.is_empty());
-            assert!(restore(&mut decoded.clone(), r.wasm_bytes.to_vec(), max - 1).is_err());
+            assert_eq!(
+                restore(&mut decoded.clone(), r.wasm_bytes.to_vec(), max - 1),
+                Err("catalog logical request bound")
+            );
             assert_eq!(
                 restore(&mut decoded, r.wasm_bytes.to_vec(), max).unwrap(),
                 original
@@ -278,11 +285,21 @@ mod tests {
     fn references_reject_substitution_and_mixed_encodings() {
         let mut r = sample();
         let source = r.wasm_bytes.to_vec();
-        assert!(restore(&mut r, source, 4096).is_err());
+        assert_eq!(restore(&mut r, source, 4096), Err("invalid catalog source"));
         r.wasm_bytes = vec![3, 4].into();
-        assert!(project(&r, io::sink(), 4096).is_err());
+        let unbound_err = project(&r, io::sink(), 4096).unwrap_err();
+        assert!(
+            unbound_err.to_string().contains("unbound catalog source"),
+            "unexpected project error: {unbound_err}"
+        );
         r.wasm_bytes = Vec::new().into();
-        assert!(restore(&mut r, vec![3, 4], 4096).is_err());
-        assert!(restore(&mut r, Vec::new(), 4096).is_err());
+        assert_eq!(
+            restore(&mut r, vec![3, 4], 4096),
+            Err("invalid catalog source")
+        );
+        assert_eq!(
+            restore(&mut r, Vec::new(), 4096),
+            Err("invalid catalog source")
+        );
     }
 }

@@ -120,22 +120,41 @@ mod tests {
         assert_eq!(source.logical_ids().unwrap(), vec![id.clone()]);
         assert_eq!(source.read_object(&id).unwrap().unwrap(), bytes);
         fs::write(objects.join(".unknown-metadata"), b"unknown").unwrap();
-        assert!(source.logical_ids().is_err());
+        assert_eq!(
+            source.logical_ids(),
+            Err(invalid(
+                "formal digest/key requires canonical lowercase hex32"
+            ))
+        );
         fs::remove_file(objects.join(".unknown-metadata")).unwrap();
         fs::write(objects.join(&id), b"corrupt").unwrap();
-        assert!(source.read_object(&id).is_err());
+        assert_eq!(
+            source.read_object(&id),
+            Err(invalid("logical CAS object checksum"))
+        );
         let file = fs::File::create(objects.join(&id)).unwrap();
         file.set_len(OBJECT_LIMIT + 1).unwrap();
         drop(file);
-        assert!(source.read_object(&id).is_err());
-        assert!(source.read_object("../anything").is_err());
+        assert_eq!(
+            source.read_object(&id),
+            Err(invalid("raw logical CAS object byte bound"))
+        );
+        assert_eq!(
+            source.read_object("../anything"),
+            Err(invalid(
+                "formal digest/key requires canonical lowercase hex32"
+            ))
+        );
         #[cfg(unix)]
         {
             fs::remove_file(objects.join(&id)).unwrap();
             let actual = root.join("outside");
             fs::write(&actual, bytes).unwrap();
             std::os::unix::fs::symlink(actual, objects.join(&id)).unwrap();
-            assert!(source.read_object(&id).is_err());
+            assert_eq!(
+                source.read_object(&id),
+                Err(invalid("logical CAS path is not a regular file"))
+            );
         }
         fs::remove_dir_all(root).unwrap();
     }
@@ -201,14 +220,20 @@ mod tests {
             fs::Permissions::from_mode(0o775),
         )
         .unwrap();
-        assert!(FileFormalArchiveSourceV1::new(root.clone()).is_err());
+        assert_eq!(
+            FileFormalArchiveSourceV1::new(root.clone()).err(),
+            Some(invalid("formal archive registered owner/write mode"))
+        );
         fs::set_permissions(
             root.join("formal-objects-v1"),
             fs::Permissions::from_mode(0o700),
         )
         .unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o777)).unwrap();
-        assert!(FileFormalArchiveSourceV1::new(root.clone()).is_err());
+        assert_eq!(
+            FileFormalArchiveSourceV1::new(root.clone()).err(),
+            Some(invalid("formal archive registered owner/write mode"))
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

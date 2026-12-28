@@ -5,7 +5,7 @@ use super::{
     random_token, reject,
     service::{
         IdentityService, active_keys, audit, authorized_action, consume_quota, create_session,
-        credential_key, session_key, valid_session,
+        credential_key, revoke_superseded_session, session_key, valid_session,
     },
     store::{IdentityTransaction, StoreError, Versioned},
 };
@@ -540,7 +540,7 @@ impl IdentityService {
                 .map(|v| (v, None));
         }
         if path == "/email/login/complete" {
-            return self.email_login(owner, p, source, now);
+            return self.email_login_with_session(sid, owner, p, source, now);
         }
         if path == "/email/binding/complete" {
             let (id, _) = otp_fields(p)?;
@@ -853,8 +853,19 @@ impl IdentityService {
             Ok((json!({"api_version":2,"ok":true,"credential_id":cid}), None))
         })
     }
+    #[cfg(test)]
     fn email_login(
         &mut self,
+        owner: &str,
+        p: &Value,
+        source: &str,
+        now: u64,
+    ) -> Result<(Value, Option<String>), StoreError> {
+        self.email_login_with_session(None, owner, p, source, now)
+    }
+    fn email_login_with_session(
+        &mut self,
+        sid: Option<&str>,
         owner: &str,
         p: &Value,
         source: &str,
@@ -876,7 +887,7 @@ impl IdentityService {
         let token = random_token();
         let email = &self.email;
         let config = &self.config;
-        self.store.transaction(|tx|{if let Some(v)=read_identity_receipt(tx,id,owner,&request_digest)?{return Ok((v,None));}let mut otp=read_otp(tx,email,id,code,"login",owner,None,None,now)?;let lkey=format!("email_lookup:{}",otp.value.lookup);let lookup=tx.get::<CredentialLookup>(&lkey)?;let(mut a,c,av)=if let Some(l)=lookup{if l.value.state!="active"{return Err(reject("authentication_failed"));}let c=tx.get::<CredentialRecord>(&credential_key(&l.value.credential_record_id))?.ok_or(StoreError::Corrupt)?.value;let a=tx.get::<AccountRecord>(&format!("account:{}",l.value.account_id))?.ok_or(StoreError::Corrupt)?;if c.state!="active"||!matches!(&c.public_material,CredentialMaterial::Email{lookup_hmac,..} if lookup_hmac==&otp.value.lookup){return Err(reject("authentication_failed"));}(a.value,c,Some(a.row_version))}else{if !config.registration_enabled{return Err(reject("authentication_failed"));}let account_id=format!("account-{}",random_token());let cid=random_token();let address=email.decrypt(&otp.value.encrypted_address)?;let a=AccountRecord{account_id:account_id.clone(),user_handle:uuid::Uuid::new_v4().as_bytes().to_vec(),display_name:format!("玩家 {}",&account_id[account_id.len()-6..]),status:"active".into(),policy_version:1,security_epoch:1,has_ever_public_key:false,created_at:now,last_authenticated_at:Some(now),last_recovery_id:None};let c=CredentialRecord{credential_record_id:cid.clone(),account_id:account_id.clone(),state:"active".into(),version:1,label:"邮箱".into(),created_at:now,last_used_at:Some(now),public_material:email.material(&address,now)?,registered_via:"email_registration".into()};tx.create(&credential_key(&cid),"credential",Some(&account_id),None,&c)?;tx.create(&lkey,"lookup",Some(&account_id),None,&CredentialLookup{scope:"email:v1".into(),key_digest:otp.value.lookup.clone(),canonical_key:vec![],credential_record_id:cid,account_id:account_id.clone(),state:"active".into()})?;(a,c,None)};if a.status!="active"{return Err(reject("authentication_failed"));}a.last_authenticated_at=Some(now);if let Some(v)=av{tx.replace(&format!("account:{}",a.account_id),v,"account",Some(&a.account_id),None,&a)?;}else{consume_quota(tx,"accounts-source",&digest(&config.session_key,"source",source),now,3_600_000,10)?;consume_quota(tx,"accounts-total","deployment",now,DAY,100)?;tx.create(&format!("account:{}",a.account_id),"account",Some(&a.account_id),None,&a)?;}create_session(tx,config,&a,&c,&token,now)?;let skey=session_key(&config.session_key,&token);let mut session=tx.get::<AccountSession>(&skey)?.ok_or(StoreError::Corrupt)?;session.value.auth_method="email".into();tx.replace(&skey,session.row_version,"session",Some(&a.account_id),Some(session.value.expires_at),&session.value)?;consume_otp(tx,&mut otp)?;tx.create(&format!("receipt:{id}"),"receipt",Some(&a.account_id),Some(now+7*DAY),&OperationReceipt{operation_id:id.into(),kind:"email_login".into(),owner_context_digest:owner.into(),request_digest:digest(&config.session_key,"email-response",&format!("{id}:{code}")),state:"committed".into(),result_ids:vec![a.account_id.clone()],committed_at:now})?;audit(tx,&a,"email_authenticated",now)?;Ok((json!({"api_version":2,"ok":true,"phase":"authenticated","account":{"account_id":a.account_id,"display_name":a.display_name},"world":{"state":"not_requested"}}),Some(token)))})
+        self.store.transaction(|tx|{if let Some(v)=read_identity_receipt(tx,id,owner,&request_digest)?{return Ok((v,None));}let mut otp=read_otp(tx,email,id,code,"login",owner,None,None,now)?;let lkey=format!("email_lookup:{}",otp.value.lookup);let lookup=tx.get::<CredentialLookup>(&lkey)?;let(mut a,c,av)=if let Some(l)=lookup{if l.value.state!="active"{return Err(reject("authentication_failed"));}let c=tx.get::<CredentialRecord>(&credential_key(&l.value.credential_record_id))?.ok_or(StoreError::Corrupt)?.value;let a=tx.get::<AccountRecord>(&format!("account:{}",l.value.account_id))?.ok_or(StoreError::Corrupt)?;if c.state!="active"||!matches!(&c.public_material,CredentialMaterial::Email{lookup_hmac,..} if lookup_hmac==&otp.value.lookup){return Err(reject("authentication_failed"));}(a.value,c,Some(a.row_version))}else{if !config.registration_enabled{return Err(reject("authentication_failed"));}let account_id=format!("account-{}",random_token());let cid=random_token();let address=email.decrypt(&otp.value.encrypted_address)?;let a=AccountRecord{account_id:account_id.clone(),user_handle:uuid::Uuid::new_v4().as_bytes().to_vec(),display_name:format!("玩家 {}",&account_id[account_id.len()-6..]),status:"active".into(),policy_version:1,security_epoch:1,has_ever_public_key:false,created_at:now,last_authenticated_at:Some(now),last_recovery_id:None};let c=CredentialRecord{credential_record_id:cid.clone(),account_id:account_id.clone(),state:"active".into(),version:1,label:"邮箱".into(),created_at:now,last_used_at:Some(now),public_material:email.material(&address,now)?,registered_via:"email_registration".into()};tx.create(&credential_key(&cid),"credential",Some(&account_id),None,&c)?;tx.create(&lkey,"lookup",Some(&account_id),None,&CredentialLookup{scope:"email:v1".into(),key_digest:otp.value.lookup.clone(),canonical_key:vec![],credential_record_id:cid,account_id:account_id.clone(),state:"active".into()})?;(a,c,None)};if a.status!="active"{return Err(reject("authentication_failed"));}a.last_authenticated_at=Some(now);if let Some(v)=av{tx.replace(&format!("account:{}",a.account_id),v,"account",Some(&a.account_id),None,&a)?;}else{consume_quota(tx,"accounts-source",&digest(&config.session_key,"source",source),now,3_600_000,10)?;consume_quota(tx,"accounts-total","deployment",now,DAY,100)?;tx.create(&format!("account:{}",a.account_id),"account",Some(&a.account_id),None,&a)?;}revoke_superseded_session(tx,&config.session_key,sid,&token,now)?;create_session(tx,config,&a,&c,&token,now)?;let skey=session_key(&config.session_key,&token);let mut session=tx.get::<AccountSession>(&skey)?.ok_or(StoreError::Corrupt)?;session.value.auth_method="email".into();tx.replace(&skey,session.row_version,"session",Some(&a.account_id),Some(session.value.expires_at),&session.value)?;consume_otp(tx,&mut otp)?;tx.create(&format!("receipt:{id}"),"receipt",Some(&a.account_id),Some(now+7*DAY),&OperationReceipt{operation_id:id.into(),kind:"email_login".into(),owner_context_digest:owner.into(),request_digest:digest(&config.session_key,"email-response",&format!("{id}:{code}")),state:"committed".into(),result_ids:vec![a.account_id.clone()],committed_at:now})?;audit(tx,&a,"email_authenticated",now)?;Ok((json!({"api_version":2,"ok":true,"phase":"authenticated","account":{"account_id":a.account_id,"display_name":a.display_name},"world":{"state":"not_requested"}}),Some(token)))})
     }
 }
 pub(super) fn read_identity_receipt(

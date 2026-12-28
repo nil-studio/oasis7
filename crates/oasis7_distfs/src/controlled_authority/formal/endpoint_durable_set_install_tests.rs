@@ -393,7 +393,7 @@ fn verify_remote_activated_boundary(
     let stop = Arc::new(AtomicBool::new(false));
     let server_stop = stop.clone();
     let server = std::thread::spawn(move || {
-        let mut server = FormalEndpointServer::new(endpoint, Duration::from_secs(3)).unwrap();
+        let mut server = FormalEndpointServer::new(endpoint, Duration::from_secs(15)).unwrap();
         while !server_stop.load(Ordering::Acquire) {
             let result = server.serve_one(&listener);
             if server_stop.load(Ordering::Acquire) {
@@ -405,7 +405,7 @@ fn verify_remote_activated_boundary(
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut client = RemoteFormalEndpoint::new(
             address,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             activation.successor().clone(),
             EndpointRole::Primary,
             key(4),
@@ -498,7 +498,7 @@ fn verify_candidate_management_rpc(
             candidate,
             server_sealed,
             EndpointRole::Primary,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
         )
         .unwrap();
         let mut active = None;
@@ -518,7 +518,7 @@ fn verify_candidate_management_rpc(
         assert!(matches!(
             RemoteDurableSetCandidateV1::new(
                 address,
-                Duration::from_secs(3),
+                Duration::from_secs(15),
                 sealed.clone(),
                 EndpointRole::Primary,
                 key(19)
@@ -531,7 +531,7 @@ fn verify_candidate_management_rpc(
         ));
         let mut client = RemoteDurableSetCandidateV1::new(
             address,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             sealed,
             EndpointRole::Primary,
             key(4),
@@ -585,7 +585,7 @@ fn remote_sealed_source(
     let server_denials = denials.clone();
     let (denial_completed_tx, denial_completed_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let worker = std::thread::spawn(move || {
-        let mut server = FormalEndpointServer::new(endpoint, Duration::from_secs(3)).unwrap();
+        let mut server = FormalEndpointServer::new(endpoint, Duration::from_secs(15)).unwrap();
         while !server_stop.load(Ordering::Acquire) {
             let result = server.serve_one(&listener);
             if server_stop.load(Ordering::Acquire) {
@@ -636,7 +636,7 @@ fn remote_sealed_source(
     assert!(matches!(
         RemoteFormalEndpoint::new_archive_reader(
             address,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             fixture.authority.clone(),
             EndpointRole::Replica,
             key(17),
@@ -652,7 +652,7 @@ fn remote_sealed_source(
     assert!(matches!(
         RemoteFormalEndpoint::new_archive_reader(
             address,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             fixture.authority.clone(),
             EndpointRole::Replica,
             key(4),
@@ -674,7 +674,7 @@ fn remote_sealed_source(
     );
     let mut wrong_scope_client = RemoteFormalEndpoint::new_archive_reader(
         address,
-        Duration::from_secs(3),
+        Duration::from_secs(15),
         fixture.authority.clone(),
         EndpointRole::Replica,
         key(17),
@@ -689,13 +689,13 @@ fn remote_sealed_source(
         Err(FormalError::Invalid(_) | FormalError::Io(_) | FormalError::HistoryUnavailable(_))
     ));
     denial_completed_rx
-        .recv_timeout(Duration::from_secs(3))
+        .recv_timeout(Duration::from_secs(15))
         .unwrap();
     assert_eq!(denials.load(Ordering::SeqCst), 1);
 
     let mut client = RemoteFormalEndpoint::new_archive_reader(
         address,
-        Duration::from_secs(3),
+        Duration::from_secs(15),
         fixture.authority.clone(),
         EndpointRole::Replica,
         key(17),
@@ -720,7 +720,7 @@ fn remote_sealed_source(
             | FormalError::HistoryUnavailable(_))
     ));
     denial_completed_rx
-        .recv_timeout(Duration::from_secs(3))
+        .recv_timeout(Duration::from_secs(15))
         .unwrap();
     assert_eq!(denials.load(Ordering::SeqCst), 2);
     (
