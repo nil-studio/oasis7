@@ -204,7 +204,7 @@ describe("Round 16 live surveyor crosshair trackers, twin-stack smelter & geode 
     mounted.core.applySelection({ kind: "module_visual", id: "smelter-alpha" });
 
     await waitFor(() => {
-      expect(screen.getByText("Recover sustainable capability")).toBeInTheDocument();
+      expect(screen.getByText("恢复可持续能力")).toBeInTheDocument();
     });
     const focusBtn = screen.getByRole("button", { name: "电影视图" });
     focusBtn.click();
