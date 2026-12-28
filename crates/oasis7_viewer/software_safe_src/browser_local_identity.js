@@ -91,6 +91,34 @@ export function createBrowserLocalIdentity({
         return { retired: true, publicKeyHex };
       });
     },
+    async resetIdentity(expectedPublicKeyHex) {
+      if (!cryptoImpl?.subtle) gameStorageFail("webcrypto_unavailable");
+      if (expectedPublicKeyHex !== undefined
+        && (typeof expectedPublicKeyHex !== "string" || !/^[0-9a-f]{64}$/.test(expectedPublicKeyHex))) {
+        gameStorageFail("local_identity_changed");
+      }
+      const prior = await database.get(key);
+      if (prior?.retired === true) gameStorageFail("local_identity_retired");
+      const expected = expectedPublicKeyHex !== undefined ? expectedPublicKeyHex : prior?.publicKeyHex;
+      if (prior !== undefined && (!expected || prior.publicKeyHex !== expected)) {
+        gameStorageFail("local_identity_changed");
+      }
+      const candidate = await createBrowserSigningKey(scopeKey, cryptoImpl);
+      await database.update(key, current => {
+        if (current?.retired === true) gameStorageFail("local_identity_retired");
+        if (expected !== undefined) {
+          if (!current || current.publicKeyHex !== expected) gameStorageFail("local_identity_changed");
+        } else if (current !== undefined) {
+          gameStorageFail("local_identity_changed");
+        }
+        return candidate;
+      });
+      const saved = await database.get(key);
+      if (!saved || saved.retired === true || saved.publicKeyHex !== candidate.publicKeyHex) {
+        gameStorageFail("local_identity_commit_failed");
+      }
+      return validateBrowserSigningKey(saved, scopeKey, purpose, cryptoImpl);
+    },
     close: () => database.close?.(),
   };
 }

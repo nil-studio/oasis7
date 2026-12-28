@@ -1,4 +1,4 @@
-import { createPasskeyAccountClient, encodePasskeyBytes } from "./viewer_passkey_account_module.js";
+import { createPasskeyAccountClient, encodePasskeyBytes, isInvalidAccountSession } from "./viewer_passkey_account_module.js";
 import { installSession, updateRegistrationGrant, clearSession, authCredentials } from "./viewer_auth_session_module.js";
 
 import { createHostedWorldRecovery } from "./viewer_hosted_world_recovery.js";
@@ -161,38 +161,74 @@ export function createHostedWorldAccount({ state, generateKeypair, register, ren
   }
   function startRenewal() {
     if (timer) clearInterval(timer);
-    timer = setInterval(() => { void renew().catch(error => { if (active?.auth === state.auth) { state.auth.error = String(error); render(); } }); }, 10_000);
+    const expectedActive = active;
+    const expectedAuth = active?.auth;
+    const expectedGeneration = generation;
+    const interval = setInterval(() => {
+      if (generation !== expectedGeneration || !expectedActive || active !== expectedActive || state.auth !== expectedAuth) {
+        clearInterval(interval);
+        if (timer === interval) timer = null;
+        return;
+      }
+      void renew().catch(error => {
+        if (generation === expectedGeneration && active === expectedActive && state.auth === expectedAuth) {
+          if (isInvalidAccountSession(error)) { invalidate(); return; }
+          state.auth.error = String(error); render();
+        }
+      });
+    }, 10_000);
+    timer = interval;
   }
   function renew() {
     if (renewal) return renewal;
-    renewal=performRenew().finally(()=>{renewal=null;});return renewal;
+    const task = performRenew().finally(() => { if (renewal === task) renewal = null; });
+    renewal = task;
+    return task;
   }
   async function performRenew() {
+    const expectedGeneration = generation;
     const current = active;
-    if (!current || state.auth !== current.auth) {
+    const currentAuth = current?.auth;
+    if (!current || state.auth !== currentAuth) {
       if (!active && currentAccount) return join(currentAccount);
       return null;
     }
     await client.capabilities();
+    if (generation !== expectedGeneration || active !== current || state.auth !== currentAuth) return null;
     const result = await client.refreshWorld({ public_key: current.publicKey, device_session_id: current.deviceSessionId, expected_epoch: current.epoch });
-    if (active !== current || state.auth !== current.auth) return null;
+    if (generation !== expectedGeneration || active !== current || state.auth !== currentAuth) return null;
     updateRegistrationGrant(current.auth, result.grant.registration_grant, result.grant.device_session_id);
     await register(null, { forceRebind: false, renewAuthorization: true });
     return result;
   }
   async function release() {
-    const revision=++generation;inFlight=null;currentAccount=null;
+    const revision=++generation;inFlight=null;renewal=null;currentAccount=null;
     const current = active;
     if (timer) clearInterval(timer); timer = null;
-    if (current) { await client.capabilities(); await client.releaseWorld({ public_key: current.publicKey, device_session_id: current.deviceSessionId, expected_epoch: current.epoch }); }
-    if(generation!==revision)return;
-    await recovery.clear();
-    active = pending = null;recoveryLoaded=false;
+    let releaseError = null;
+    try {
+      if (current) {
+        await client.capabilities();
+        await client.releaseWorld({ public_key: current.publicKey, device_session_id: current.deviceSessionId, expected_epoch: current.epoch });
+      }
+    } catch (error) {
+      const remoteGone = isInvalidAccountSession(error)
+        || error?.status === 404
+        || ["control_replaced", "world_registration_pending"].includes(error?.code);
+      if (!remoteGone) releaseError = error;
+    }
+    if (generation !== revision) {
+      if (releaseError) throw releaseError;
+      return;
+    }
+    await recovery.clear().catch(() => {});
+    active = pending = null; recoveryLoaded = false;
     if (state.auth.source === "hosted_account_cookie") state.lastGameplayActionFeedback = null;
     clearSession(state, { source: "guest_only", registrationStatus: "guest", runtimeStatus: "guest" }); render();
+    if (releaseError) throw releaseError;
   }
   function invalidate() {
-    generation++;inFlight=null;recoveryLoaded=false;currentAccount=null;
+    generation++;inFlight=null;renewal=null;recoveryLoaded=false;currentAccount=null;
     void recovery.clear().catch(()=>{});
     if (timer) clearInterval(timer);timer=null;active=pending=null;
     if (state.auth.source === "hosted_account_cookie") state.lastGameplayActionFeedback = null;

@@ -88,12 +88,23 @@ const ENDPOINTS_ZH = {
   "/credentials": "登录方式加载",
   "/sessions": "会话列表加载",
   "/logout": "清理登录会话",
+  "/actions": "创建安全操作授权",
   "/native-key/options": "创建密钥挑战",
   "/native-key/complete": "提交密钥认证",
   "/passkeys/registration/options": "创建通行密钥注册挑战",
   "/passkeys/registration/complete": "提交通行密钥注册",
   "/passkeys/authentication/options": "创建通行密钥挑战",
   "/passkeys/authentication/complete": "提交通行密钥认证",
+  "/local-identity/options": "创建本机身份挑战",
+  "/local-identity/complete": "提交本机身份验证",
+  "/email/login/options": "发送邮箱登录验证码",
+  "/email/login/complete": "提交邮箱登录验证",
+  "/email/binding/options": "发送邮箱绑定验证码",
+  "/email/binding/complete": "提交邮箱绑定验证",
+  "/email/unbind": "解绑登录邮箱",
+  "/world/join": "申请进入世界",
+  "/world/refresh": "续期世界控制会话",
+  "/world/release": "释放世界控制会话",
 };
 
 const ENDPOINTS_EN = {
@@ -102,12 +113,23 @@ const ENDPOINTS_EN = {
   "/credentials": "Sign-in methods load",
   "/sessions": "Active sessions load",
   "/logout": "Clear sign-in session",
+  "/actions": "Create security action authorization",
   "/native-key/options": "Create key challenge",
   "/native-key/complete": "Submit key authentication",
   "/passkeys/registration/options": "Create passkey registration challenge",
   "/passkeys/registration/complete": "Submit passkey registration",
   "/passkeys/authentication/options": "Create passkey challenge",
   "/passkeys/authentication/complete": "Submit passkey authentication",
+  "/local-identity/options": "Create local identity challenge",
+  "/local-identity/complete": "Submit local identity verification",
+  "/email/login/options": "Send email sign-in code",
+  "/email/login/complete": "Submit email sign-in verification",
+  "/email/binding/options": "Send email binding code",
+  "/email/binding/complete": "Submit email binding verification",
+  "/email/unbind": "Unlink sign-in email",
+  "/world/join": "Request world entry",
+  "/world/refresh": "Renew world control session",
+  "/world/release": "Release world control session",
 };
 
 const STAGES_EN = {
@@ -120,13 +142,45 @@ const STAGES_EN = {
   "核对原登录挑战": "Original sign-in challenge check",
   "本地密钥签名": "Local key signing",
   "本地密钥导入": "Local key import",
+  "创建安全操作授权": "Create security action authorization",
+  "创建本机身份挑战": "Create local identity challenge",
+  "提交本机身份验证": "Submit local identity verification",
+  "发送邮箱登录验证码": "Send email sign-in code",
+  "提交邮箱登录验证": "Submit email sign-in verification",
+  "发送邮箱绑定验证码": "Send email binding code",
+  "提交邮箱绑定验证": "Submit email binding verification",
+  "解绑登录邮箱": "Unlink sign-in email",
+  "申请进入世界": "Request world entry",
+  "续期世界控制会话": "Renew world control session",
+  "释放世界控制会话": "Release world control session",
+  "邮箱账号恢复": "Email account recovery",
+  "验证安全操作身份": "Verify security action identity",
+  "取消认证挑战": "Cancel authentication challenge",
+  "查询操作进度": "Check operation progress",
+  "移除登录凭证": "Remove sign-in credential",
+  "撤销登录会话": "Revoke sign-in session",
 };
+
+function resolveEndpointStage(path, en) {
+  if (typeof path !== "string") return null;
+  const clean = path.split("?")[0];
+  const table = en ? ENDPOINTS_EN : ENDPOINTS_ZH;
+  if (table[clean]) return table[clean];
+  if (/^\/recovery(\/|$)/.test(clean)) return en ? "Email account recovery" : "邮箱账号恢复";
+  if (/^\/actions\/[^/]+\/(reauth|email)\//.test(clean)) return en ? "Verify security action identity" : "验证安全操作身份";
+  if (/^\/ceremonies\/[^/]+\/cancel$/.test(clean)) return en ? "Cancel authentication challenge" : "取消认证挑战";
+  if (/^\/operations\/[^/]+$/.test(clean)) return en ? "Check operation progress" : "查询操作进度";
+  if (/^\/credentials\/[^/]+\/revoke$/.test(clean)) return en ? "Remove sign-in credential" : "移除登录凭证";
+  if (/^\/sessions\/[^/]+\/revoke$/.test(clean)) return en ? "Revoke sign-in session" : "撤销登录会话";
+  return null;
+}
 
 export function formatAccountErrorNotice(error, stage = "账号请求", locale) {
   const en = isEnglishAccountLocale(locale);
   const code = error.code || error.message;
+  const cleanPath = typeof error.endpoint === "string" ? error.endpoint.split("?")[0] : null;
   const registrationStale = code === "session_expired"
-    && ["/passkeys/registration/options", "/passkeys/registration/complete"].includes(error.endpoint);
+    && ["/passkeys/registration/options", "/passkeys/registration/complete", "/local-identity/options", "/local-identity/complete"].includes(cleanPath);
   const dict = en ? MESSAGES_EN : MESSAGES_ZH;
   const fallback = en
     ? "Operation did not complete. Retry or choose another registered sign-in method."
@@ -136,8 +190,9 @@ export function formatAccountErrorNotice(error, stage = "账号请求", locale) 
     : "上次登录已失效，浏览器仍携带旧会话 Cookie，暂未创建注册挑战。会话过期不代表账号已删除：若原账号仍保留，可直接使用原凭据登录；若需创建新账号，请先点击「清理失效会话」。";
   const message = registrationStale ? staleMsg : (dict[code] || dict[error.name] || fallback);
   const safe = (value) => (typeof value === "string" && /^[A-Za-z0-9_-]{1,96}$/.test(value) ? value : null);
-  const endpointTable = en ? ENDPOINTS_EN : ENDPOINTS_ZH;
-  const endpoint = typeof error.endpoint === "string" ? endpointTable[error.endpoint] : null;
+  // Never render raw exception/response text, request bodies, query strings or tokens.
+  const endpoint = resolveEndpointStage(cleanPath, en);
+  const safePath = endpoint && cleanPath && /^\/[A-Za-z0-9/_-]+$/.test(cleanPath) ? cleanPath : null;
   const rawStage = error.stage || endpoint || stage;
   const resolvedStage = en ? (STAGES_EN[rawStage] || rawStage) : rawStage;
   const details = [
@@ -153,7 +208,7 @@ export function formatAccountErrorNotice(error, stage = "账号请求", locale) 
       : " 原操作已超出查询保留窗口，结果仍未确定。请刷新页面，先确认当前会话；若未登录，再使用已登记方式重新认证。刷新不会撤销可能已提交的原操作。")
     : "";
   if (en) {
-    return `${resolvedStage}: ${message}${endpoint ? ` (${error.endpoint})` : ""}${details.length ? ` [${details.join("; ")}]` : ""}${recovery}`;
+    return `${resolvedStage}: ${message}${safePath ? ` (${safePath})` : ""}${details.length ? ` [${details.join("; ")}]` : ""}${recovery}`;
   }
-  return `${resolvedStage}：${message}${endpoint ? `（${error.endpoint}）` : ""}${details.length ? ` [${details.join("；")}]` : ""}${recovery}`;
+  return `${resolvedStage}：${message}${safePath ? `（${safePath}）` : ""}${details.length ? ` [${details.join("；")}]` : ""}${recovery}`;
 }

@@ -245,7 +245,7 @@ export function ViewerEntryMenu(props) {
         <Show when={isHostedPublicJoinDeploymentMode(core.state.hostedAccess?.deployment_mode) && core.state.auth.available}>
           <details aria-label={tr(locale(), "账号与安全", "Account and Security")}>
             <summary>{tr(locale(), "账号与安全", "Account and Security")}</summary>
-            <div style={{ "max-height": "60vh", overflow: "auto" }}><HostedLoginForm locale={locale()} /></div>
+            <div style={{ "max-height": "60vh", overflow: "auto" }}><HostedLoginForm locale={locale()} onAccountState={next => { if (core.state?.hostedLogin && typeof core.state.hostedLogin === "object") { core.state.hostedLogin.accountSignedIn = Boolean(next?.signedIn); core.state.hostedLogin.accountId = next?.accountId || null; } }} /></div>
           </details>
         </Show>
       </div>

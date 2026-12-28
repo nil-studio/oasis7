@@ -124,8 +124,9 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
             return { ...status, operation_id: operationId, phase: "operation_committed", account_retained: true, next_action: "fresh_authentication" };
           }
           if (["expired", "cancelled", "exhausted"].includes(status.phase || status.state)) pendingCeremonies.delete(key);
-          else if (status.phase === "pending" && ([400, 401].includes(error.status) || ["already_authenticated", "registration_closed", "session_expired"].includes(error.code))) {
-            // Cancel atomically after a failed proof or pre-commit session/policy refusal.
+          else if (status.phase === "pending" && ([400, 401].includes(error.status) || ["already_authenticated", "registration_closed", "session_expired", "csrf_failed", "origin_rejected"].includes(error.code))) {
+            const preCommitRefusal = ["already_authenticated", "registration_closed", "session_expired", "csrf_failed", "origin_rejected"].includes(error.code);
+            // Cancel atomically after a failed proof or pre-commit session/policy/CSRF refusal.
             // A concurrent successful completion must return its committed receipt instead of a new key.
             try {
               const cancelled = await request(`/ceremonies/${encodeURIComponent(started.ceremony_id)}/cancel`, {});
@@ -135,9 +136,9 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
               }
               if (["cancelled", "ceremony_cancelled"].includes(cancelled.phase || cancelled.state)) pendingCeremonies.delete(key);
             } catch {
-              if (["already_authenticated", "registration_closed", "session_expired"].includes(error.code)) pendingCeremonies.delete(key);
+              if (preCommitRefusal) pendingCeremonies.delete(key);
             }
-            if (["already_authenticated", "registration_closed", "session_expired"].includes(error.code)) pendingCeremonies.delete(key);
+            if (preCommitRefusal) pendingCeremonies.delete(key);
           }
         } catch { /* Unknown authority outcome: retain the original response. */ }
       }
@@ -265,6 +266,15 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
     localComplete: (body, guard) => request("/local-identity/complete", body, "POST", guard),
     session: () => request("/session"),
     operation: (id) => request(`/operations/${encodeURIComponent(id)}`),
+    async cancelCeremony(id) {
+      const result = await request(`/ceremonies/${encodeURIComponent(id)}/cancel`, {});
+      if (["cancelled", "ceremony_cancelled", "expired", "exhausted", "consumed", "committed", "operation_committed"].includes(result.phase || result.state)) {
+        for (const [k, v] of pendingCeremonies) {
+          if ((v?.started?.operation_id || v?.started?.ceremony_id) === id) pendingCeremonies.delete(k);
+        }
+      }
+      return result;
+    },
     credentials: () => listAll("/credentials", "credentials"),
     sessions: () => listAll("/sessions", "sessions"),
     register: () => ceremony("/passkeys/registration", { intent: "new_account" }, "create"),
@@ -377,6 +387,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   let staleSession = false;
   let staleCsrf = null;
   let sessionReverifyNeeded = false;
+  let loginCredentialMissing = false;
   let importedKeyDisclosure = null;
   const emailRecoveryState = {};
   const staleSessionGuidance = () => label(
@@ -421,6 +432,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       staleSession = false;
       staleCsrf = null;
       sessionReverifyNeeded = false;
+      loginCredentialMissing = false;
       await refresh(false);
       if (!account && !staleSession) {
         setNotice(() => label(
@@ -468,10 +480,15 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         if (account) {
           sessionReverifyNeeded = false;
           pendingOperation = null;
-          setNotice(() => label(
-            "检测到当前浏览器已有有效登录会话，已同步当前账号，未创建新账号。",
-            "An active sign-in session already exists in this browser. Synced the current account without creating a new one.",
-          ));
+          setNotice(() => onJoinWorld
+            ? label(
+              "检测到当前浏览器已有有效登录会话，已同步当前账号，未创建新账号；请点击下方按钮进入世界完成角色绑定。",
+              "An active sign-in session already exists in this browser. Synced the current account; click below to enter the world.",
+            )
+            : label(
+              "检测到当前浏览器已有有效登录会话，已同步当前账号，未创建新账号。",
+              "An active sign-in session already exists in this browser. Synced the current account without creating a new one.",
+            ));
         } else {
           sessionReverifyNeeded = true;
           setNotice(() => {
@@ -514,6 +531,9 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
               }
             } catch { /* Preserve original session error diagnostic. */ }
           }
+        }
+        if (error.code === "authentication_failed" && ["/passkeys/authentication/complete", "/native-key/complete", "/email/login/complete"].includes(error.endpoint)) {
+          loginCredentialMissing = true;
         }
         if (error.code === "control_elsewhere") {
           takeover = error.payload;
@@ -600,8 +620,34 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
             "原操作已结束，可以重新发起认证。",
             "Original operation has ended. You can start authentication again.",
           ));
+        } else {
+          setNotice(() => label(
+            "原操作仍在等待确认，尚未提交。可继续核对，或点击「取消待定操作并重试」释放挑战后重新发起。",
+            "The original operation is still awaiting confirmation and has not committed. Check again, or click 'Cancel pending operation & retry' to release the challenge.",
+          ));
+          return "refreshed";
         }
       }));
+      if (typeof client.cancelCeremony === "function") {
+        root.append(button(label("取消待定操作并重试", "Cancel pending operation & retry"), async () => {
+          const cancelled = await client.cancelCeremony(pendingOperation);
+          if (["consumed", "committed", "operation_committed"].includes(cancelled.phase || cancelled.state)) {
+            pendingOperation = null;
+            setNotice(() => label(
+              "原操作在取消前已完成。若当前没有登录会话，请使用已登记的登录方式重新登录。",
+              "The original operation completed before cancellation. If no active session exists yet, sign in with a registered method.",
+            ));
+          } else if (["cancelled", "ceremony_cancelled", "expired", "exhausted"].includes(cancelled.phase || cancelled.state)) {
+            pendingOperation = null;
+            setNotice(() => label(
+              "已取消原待定操作，可以重新发起认证。",
+              "Cancelled the pending operation. You can start authentication again.",
+            ));
+          }
+          await refresh(true);
+          return "refreshed";
+        }));
+      }
     }
     if (!account) {
       const registerButton = button(label("免邮箱创建账号", "Create account without email"), async () => {
@@ -626,8 +672,8 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         }
         await refresh(true);
       }, !capabilities.passkey?.available);
-      if (existingOnly) root.append(loginButton);
-      else if (awaitingLogin) root.append(loginButton, registerButton);
+      if (existingOnly && !loginCredentialMissing) root.append(loginButton);
+      else if (existingOnly || awaitingLogin) root.append(loginButton, registerButton);
       else root.append(registerButton, loginButton);
       if (capabilities.native_key?.available) {
         if (importedKeyDisclosure && importedKeyDisclosure.dataset?.importedKeyMode !== "login") {
@@ -650,8 +696,16 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       }));
       root.append(button(label("保持原设备控制", "Keep control on original device"), () => { takeover = null; }));
     }
+    async function performLogout() {
+      importedKeyDisclosure?.__clearImportedKeyInputs?.(); importedKeyDisclosure = null;
+      custody.clear();
+      await client.logout();
+      staleSession = false; staleCsrf = null; sessionReverifyNeeded = false;
+      loginCredentialMissing = false; pendingOperation = null; takeover = null;
+      invalidate();
+    }
     if (renderProtection(root, { account, authentication, capabilities, label, element, button, protect,
-      pending: !!pendingOperation, checking: checkingProtection, logout: async () => { await client.logout(); invalidate(); } })) return;
+      pending: !!pendingOperation, checking: checkingProtection, logout: performLogout })) return;
     for (const [field, error] of Object.entries(managementErrors)) {
       root.append(element("p", accountErrorNotice(error, field === "credentials" ? "登录方式加载" : "会话列表加载", currentLocale)));
       root.append(button(
@@ -699,11 +753,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       ));
       root.append(row);
     }
-    root.append(button(label("退出登录", "Sign out"), async () => {
-      importedKeyDisclosure?.__clearImportedKeyInputs?.(); importedKeyDisclosure = null;
-      custody.clear(); await client.logout(); staleSession = false; staleCsrf = null; account = null;
-      onAccountState({ signedIn: false }); onSessionInvalidated();
-    }));
+    root.append(button(label("退出登录", "Sign out"), performLogout));
   }
   function invalidate() {
     const hadAccount = account;
@@ -761,6 +811,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       staleSession = false;
       staleCsrf = null;
       sessionReverifyNeeded = false;
+      loginCredentialMissing = false;
       onAccountState({ signedIn: true, accountId: account.account_id });
       credentialList = []; sessionList = []; managementErrors = {}; credentialsLoaded = false;
     }
@@ -779,6 +830,11 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
           if (rechecked?.account) {
             account = rechecked.account;
             authentication = rechecked.authentication || null;
+            staleSession = false;
+            staleCsrf = null;
+            sessionReverifyNeeded = false;
+            loginCredentialMissing = false;
+            setNotice(null);
             custody.update(account, authentication, capabilities.custody_management);
             onAccountState({ signedIn: true, accountId: account.account_id });
             if (notifyAuthenticated) onAuthenticated(account);

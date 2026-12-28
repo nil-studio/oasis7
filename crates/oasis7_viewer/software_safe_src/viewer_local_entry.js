@@ -112,8 +112,9 @@ export function createViewerLocalEntry({ client, location = globalThis.location,
   const db = storage ?? createBrowserGameDatabase(indexedDB, { strict: true });
   let generation = 0;
   let retryScope;
+  let resetCandidate;
   async function run(action) {
-    if (!["inspect", "enroll", "resume"].includes(action)) return outcome("invalid_action");
+    if (!["inspect", "enroll", "resume", "reset_local", "clear_stale_session"].includes(action)) return outcome("invalid_action");
     const active = ++generation;
     const assertCurrent = () => { if (active !== generation) gameStorageFail("stale"); };
     try {
@@ -125,6 +126,7 @@ export function createViewerLocalEntry({ client, location = globalThis.location,
       if (active !== generation) return outcome("stale");
       const known = ["local_identity_unavailable", "local_identity_corrupt", "local_identity_changed",
         "local_identity_challenge_invalid", "identity_scope_invalid", "session_expired", "registration_closed",
+        "authentication_failed", "local_identity_retired",
         "local_identity_commit_failed", "indexeddb_unavailable", "indexeddb_strict_unavailable",
         "indexeddb_transaction_failed", "webcrypto_unavailable", "local_identity_storage_unavailable"];
       return outcome(known.includes(error.code) ? error.code : "entry_unavailable");
@@ -135,12 +137,43 @@ export function createViewerLocalEntry({ client, location = globalThis.location,
     const origin = location.origin;
     const advertised = await client.capabilities();
     const c = localCapabilities(advertised, origin);
+    if (action === "clear_stale_session") {
+      assertCurrent();
+      const active = await sessionAccount(client, false);
+      assertCurrent();
+      if (active) return outcome("existing_session");
+      if (c.session_cookie_present) {
+        const pinned = typeof advertised.csrf_token === "string" && advertised.csrf_token ? advertised.csrf_token : undefined;
+        try {
+          await client.logout(pinned ? { expectedCsrf: pinned } : {});
+        } catch (error) {
+          if (refusal(error) !== "csrf_failed" && refusal(error) !== "state_changed") throw error;
+          assertCurrent();
+          if (await sessionAccount(client, false)) return outcome("existing_session");
+        }
+        assertCurrent();
+      }
+      return execute("inspect", assertCurrent);
+    }
     const session = await sessionAccount(client, c.session_cookie_present);
     assertCurrent();
     const store = createBrowserLocalIdentity({ namespace: c.namespace, location, storage: db });
+    if (action === "reset_local") {
+      if (session) return outcome("existing_session");
+      const expectedKey = resetCandidate?.origin === origin && resetCandidate?.namespace === c.namespace
+        ? resetCandidate.publicKeyHex
+        : (await store.getExisting()).publicKeyHex;
+      assertCurrent();
+      await store.resetIdentity(expectedKey);
+      assertCurrent();
+      resetCandidate = undefined;
+      retryScope = undefined;
+      return outcome(c.enrollment_enabled ? "new_player" : "registration_closed");
+    }
     let identity;
     try { identity = await store.getExisting(); }
     catch (error) {
+      resetCandidate = undefined;
       if (session) return outcome("existing_session");
       if (error.code === "local_identity_retired") return { phase: "local_identity_retired", nextAction: "passkey_login" };
       if (error.code !== "identity_missing") throw error;
@@ -150,6 +183,7 @@ export function createViewerLocalEntry({ client, location = globalThis.location,
       assertCurrent();
       identity = await store.getOrCreate();
     }
+    resetCandidate = { origin, namespace: c.namespace, publicKeyHex: identity.publicKeyHex };
     const key = "local-entry-v1:" + JSON.stringify([origin, c.namespace, identity.publicKeyHex]);
     // A visible retry must never silently become a fresh registration after storage or deployment changes.
     if (action === "enroll" && retryScope && key !== retryScope) gameStorageFail("local_identity_changed");
