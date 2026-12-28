@@ -167,7 +167,10 @@ mod tests {
             }
         }
         assert_eq!(cursor, plan.encoded_original_bytes());
-        assert!(plan.message(plan.messages()).is_err());
+        assert_eq!(
+            plan.message(plan.messages()),
+            Err(invalid("admission v2 message index outside original"))
+        );
     }
 
     #[test]
@@ -188,14 +191,20 @@ mod tests {
                 }
             }
             assert_eq!(recovered, bytes);
-            assert!(plan.message(plan.messages()).is_err());
+            assert_eq!(
+                plan.message(plan.messages()),
+                Err(invalid("admission v2 message index outside original"))
+            );
         }
-        assert!(BftAdmissionInputTransferPlanV2::for_original(&pinned(0)).is_err());
-        assert!(
+        assert_eq!(
+            BftAdmissionInputTransferPlanV2::for_original(&pinned(0)),
+            Err(invalid("admission input reference capacity/height"))
+        );
+        assert_eq!(
             BftAdmissionInputTransferPlanV2::for_original(&pinned(
                 BFT_PRIVATE_RETENTION_INPUT_MAX_BYTES_V1 as u64 + 1,
-            ))
-            .is_err()
+            )),
+            Err(invalid("admission input reference capacity/height"))
         );
     }
 
@@ -203,13 +212,21 @@ mod tests {
     fn original_source_digest_and_complete_encoded_frame_are_not_implicitly_trusted() {
         let mut wrong = pinned(1);
         wrong.source.binding_digest = "not a real digest".into();
-        assert!(BftAdmissionInputTransferPlanV2::for_original(&wrong).is_err());
-        assert!(BftAdmissionInputTransferPlanV2::check_full_frame_bytes(0).is_err());
-        assert!(
+        assert_eq!(
+            BftAdmissionInputTransferPlanV2::for_original(&wrong),
+            Err(invalid(
+                "BFT V3 driver install digest must be canonical BLAKE3"
+            ))
+        );
+        assert_eq!(
+            BftAdmissionInputTransferPlanV2::check_full_frame_bytes(0),
+            Err(invalid("admission v2 complete encoded frame exceeds bound"))
+        );
+        assert_eq!(
             BftAdmissionInputTransferPlanV2::check_full_frame_bytes(
                 BFT_ADMISSION_INPUT_V2_FRAME_BYTES + 1,
-            )
-            .is_err()
+            ),
+            Err(invalid("admission v2 complete encoded frame exceeds bound"))
         );
         BftAdmissionInputTransferPlanV2::check_full_frame_bytes(BFT_ADMISSION_INPUT_V2_FRAME_BYTES)
             .unwrap();

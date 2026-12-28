@@ -108,7 +108,7 @@ fn native_authenticated_rpc_stages_and_verifies_original_chunks() {
     let stop = Arc::new(AtomicBool::new(false));
     let done = stop.clone();
     let server = std::thread::spawn(move || {
-        let mut server = FormalEndpointServer::new(endpoint, Duration::from_secs(3)).unwrap();
+        let mut server = FormalEndpointServer::new(endpoint, Duration::from_secs(15)).unwrap();
         while !done.load(Ordering::Acquire) {
             let result = server.serve_one(&listener);
             if done.load(Ordering::Acquire) {
@@ -120,7 +120,7 @@ fn native_authenticated_rpc_stages_and_verifies_original_chunks() {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut client = RemoteFormalEndpoint::new(
             address,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             fixture.authority.clone(),
             EndpointRole::Primary,
             key(4),

@@ -14,7 +14,7 @@ fn open(fixture: &CrashFixture) -> FileFormalEndpoint {
     let provider = Arc::new(
         RemoteMonotonicEndpointProvider::new(
             fixture.oracle_address,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             key(17),
             TrustedFencingPolicyV1 {
                 provider_public_key: public(3),

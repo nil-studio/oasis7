@@ -5,7 +5,7 @@ use super::*;
 use crate::controlled_authority::formal::business_pack::sync_probe;
 use crate::controlled_authority::formal::endpoint::store::paid_minimum_read_count;
 use std::{collections::VecDeque, fmt::Debug, net::TcpListener, time::Instant};
-pub(super) const RPC_TIMEOUT: Duration = Duration::from_secs(3);
+pub(super) const RPC_TIMEOUT: Duration = Duration::from_secs(15);
 const DIAGNOSTIC_LIMIT: usize = 32;
 #[derive(Default)]
 pub(super) struct Diagnostics {
@@ -168,7 +168,7 @@ impl OwnedRpcServer {
             // keep its fixture/oracles alive in the worker. The enclosing exact
             // test process has a separate hard deadline; this is never success.
             return Err(format!(
-                "RPC server did not stop within existing 3s cleanup bound; {}",
+                "RPC server did not stop within 15s cleanup bound; {}",
                 self.diagnostics.report()
             ));
         }

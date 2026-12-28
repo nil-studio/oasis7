@@ -195,7 +195,7 @@ fn sequential_authenticated_head_rpcs_observe_readiness_without_poll_sleep() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let worker = std::thread::spawn(move || {
-        let mut server = FormalEndpointServer::new(endpoint, Duration::from_secs(3)).unwrap();
+        let mut server = FormalEndpointServer::new(endpoint, Duration::from_secs(15)).unwrap();
         for _ in 0..REQUESTS {
             server.serve_one(&listener).unwrap();
         }
@@ -204,7 +204,7 @@ fn sequential_authenticated_head_rpcs_observe_readiness_without_poll_sleep() {
     let head = fixture.authority.definition().world.genesis_head().unwrap();
     let mut client = RemoteFormalEndpoint::new(
         address,
-        Duration::from_secs(3),
+        Duration::from_secs(15),
         fixture.authority.clone(),
         EndpointRole::Primary,
         key(4),

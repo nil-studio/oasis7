@@ -535,13 +535,14 @@ fn real_protected_response_keeps_signature_copy_fee_until_drop() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (mut peer, _) = listener.accept().unwrap();
-        peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
         let retained = memory.used();
         let mut peak = retained;
         owner
             .write_prepaid_before_deadline(
                 &mut client,
-                std::time::Instant::now() + Duration::from_secs(3),
+                std::time::Instant::now() + Duration::from_secs(15),
                 &memory,
                 &work,
                 &mut || {

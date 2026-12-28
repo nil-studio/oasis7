@@ -249,30 +249,48 @@ mod pending_tests {
         let changed = RecoveryPendingHandoffV1::from_requests(changed.requests).unwrap();
         assert_ne!(changed.root().unwrap(), root);
         assert_ne!(RecoveryPendingHandoffV1::empty().root().unwrap(), root);
-        assert!(RecoveryPendingHandoffV1::from_requests(vec![a.clone(), a]).is_err());
+        assert_eq!(
+            RecoveryPendingHandoffV1::from_requests(vec![a.clone(), a]),
+            Err(invalid("recovery pending original identity/order/payload"))
+        );
         let mut reversed = restored.clone();
         reversed.requests.reverse();
-        assert!(reversed.root().is_err());
+        assert_eq!(
+            reversed.root(),
+            Err(invalid("recovery pending original identity/order/payload"))
+        );
         let mut malformed = restored;
         malformed.schema_version = 2;
-        assert!(malformed.root().is_err());
+        assert_eq!(
+            malformed.root(),
+            Err(invalid("recovery pending schema/count"))
+        );
     }
 
     #[test]
     fn rejects_invalid_pending_fields_and_count() {
-        let mut invalid = pending_request("a", &[]);
-        assert!(RecoveryPendingHandoffV1::from_requests(vec![invalid.clone()]).is_err());
-        invalid.signed_request.push(1);
-        invalid.identity.nonce_scope.clear();
-        assert!(RecoveryPendingHandoffV1::from_requests(vec![invalid.clone()]).is_err());
-        invalid.identity.nonce_scope = "x".repeat(4097);
-        assert!(RecoveryPendingHandoffV1::from_requests(vec![invalid]).is_err());
-        assert!(
+        let mut bad_req = pending_request("a", &[]);
+        assert_eq!(
+            RecoveryPendingHandoffV1::from_requests(vec![bad_req.clone()]),
+            Err(invalid("recovery pending original identity/order/payload"))
+        );
+        bad_req.signed_request.push(1);
+        bad_req.identity.nonce_scope.clear();
+        assert_eq!(
+            RecoveryPendingHandoffV1::from_requests(vec![bad_req.clone()]),
+            Err(invalid("recovery pending original identity/order/payload"))
+        );
+        bad_req.identity.nonce_scope = "x".repeat(4097);
+        assert_eq!(
+            RecoveryPendingHandoffV1::from_requests(vec![bad_req]),
+            Err(invalid("recovery pending original identity/order/payload"))
+        );
+        assert_eq!(
             RecoveryPendingHandoffV1::from_requests(vec![
                 pending_request("a", &[1]);
                 PENDING_COUNT_LIMIT + 1
-            ])
-            .is_err()
+            ]),
+            Err(invalid("recovery pending schema/count"))
         );
     }
 
@@ -348,9 +366,29 @@ mod pending_tests {
                     2 => changed.replica_complete.signature_hex = "00".repeat(64),
                     _ => changed.decision.branch = FormalCompletionBranchV1::Normal,
                 }
-                assert!(
-                    VerifiedRecoveryPlanLegacyCutV1::verify(&changed, &recovery, &parent).is_err()
-                );
+                let err = VerifiedRecoveryPlanLegacyCutV1::verify(&changed, &recovery, &parent)
+                    .unwrap_err();
+                match variant {
+                    0 => assert!(
+                        matches!(
+                            &err,
+                            FormalError::Invalid(reason)
+                                if reason == "formal signature verification"
+                                    || reason
+                                        == "formal completion must preserve exact retained candidate/signature"
+                        ),
+                        "unexpected variant 0 error: {err:?}"
+                    ),
+                    1 => assert_eq!(
+                        err,
+                        invalid("formal final receipt record/instance/authorization context")
+                    ),
+                    2 => assert_eq!(err, invalid("formal signature verification")),
+                    _ => assert_eq!(
+                        err,
+                        invalid("legacy plan cut requires its completed original recovery")
+                    ),
+                }
             }
         }
     }
@@ -363,12 +401,18 @@ mod pending_tests {
         b.signed_request.resize(PENDING_LIMIT / 2, 1);
         assert!(RecoveryPendingHandoffV1::from_requests(vec![a.clone()]).is_ok());
         assert!(RecoveryPendingHandoffV1::from_requests(vec![b.clone()]).is_ok());
-        assert!(RecoveryPendingHandoffV1::from_requests(vec![a.clone(), b.clone()]).is_err());
+        assert_eq!(
+            RecoveryPendingHandoffV1::from_requests(vec![a.clone(), b.clone()]),
+            Err(invalid("recovery pending byte bound"))
+        );
         let oversized = RecoveryPendingHandoffV1 {
             schema_version: 1,
             requests: vec![a, b],
         };
-        assert!(oversized.validate().is_err());
+        assert_eq!(
+            oversized.validate(),
+            Err(invalid("recovery pending byte bound"))
+        );
     }
 
     #[test]
@@ -414,6 +458,9 @@ mod pending_tests {
         pending.requests[0]
             .signed_request
             .resize(PENDING_LIMIT - identity_charge + 1, 0xff);
-        assert!(pending.validate().is_err());
+        assert_eq!(
+            pending.validate(),
+            Err(invalid("recovery pending byte bound"))
+        );
     }
 }

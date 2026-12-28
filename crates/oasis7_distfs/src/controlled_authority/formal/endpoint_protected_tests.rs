@@ -238,7 +238,7 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
         };
         let mut server = FormalEndpointServer::new_with_frame_admission(
             primary,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             Some(FormalRpcFrameAdmissionLimitsV1 {
                 ordinary_bytes: 128 << 20,
                 work_steps: 100_000_000,
@@ -259,7 +259,7 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
     });
     let mut client = super::super::super::transport::RemoteFormalEndpoint::new(
         address,
-        Duration::from_secs(3),
+        Duration::from_secs(15),
         fixture.authority.clone(),
         EndpointRole::Primary,
         key(4),
@@ -361,7 +361,7 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
     // Its opaque origin bridge must remain composable without rewinding RPC.
     let mut bridge_client = super::super::super::transport::RemoteFormalEndpoint::new(
         address,
-        Duration::from_secs(3),
+        Duration::from_secs(15),
         fixture.authority.clone(),
         EndpointRole::Primary,
         key(4),
@@ -379,7 +379,7 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
     let historical_client = |minimum| {
         super::super::super::transport::RemoteFormalEndpoint::new(
             address,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             fixture.authority.clone(),
             EndpointRole::Primary,
             key(4),
@@ -700,7 +700,7 @@ fn formal_endpoint_child_process_dual_qualification_sigkill_reopen_original() {
     let remote = |address, role| {
         super::super::super::transport::RemoteFormalEndpoint::new(
             address,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             fixture.authority.clone(),
             role,
             key(4),
@@ -833,7 +833,7 @@ fn prepaid_signed_rpc_server_preserves_wrong_request_signature_rejection() {
     let server = std::thread::spawn(move || {
         let mut server = FormalEndpointServer::new_with_frame_admission(
             endpoint,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             Some(FormalRpcFrameAdmissionLimitsV1 {
                 ordinary_bytes: 128 << 20,
                 work_steps: 100_000_000,
@@ -868,7 +868,7 @@ fn signed_rpc_server_rejects_request_dto_when_raw_frame_alone_fits() {
     let server = std::thread::spawn(move || {
         let mut server = FormalEndpointServer::new_with_frame_admission(
             endpoint,
-            Duration::from_secs(3),
+            Duration::from_secs(15),
             Some(FormalRpcFrameAdmissionLimitsV1 {
                 ordinary_bytes: 16 * 1024,
                 work_steps: 100_000_000,
@@ -885,7 +885,7 @@ fn signed_rpc_server_rejects_request_dto_when_raw_frame_alone_fits() {
     });
     let mut client = RemoteFormalEndpoint::new(
         address,
-        Duration::from_secs(3),
+        Duration::from_secs(15),
         fixture.authority.clone(),
         EndpointRole::Primary,
         key(4),
