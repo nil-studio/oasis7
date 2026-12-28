@@ -5,10 +5,10 @@
 
 ## 结构
 
-1. **协议与握手层**：`ViewerControlProfile`、`PlaybackControl`、`LiveControl` 与 `HelloAck.control_profile` 让客户端知道服务端的动作集合。
-2. **服务端与路由层**：playback 和 live 各执行所属控制；legacy `Control` 只桥接兼容请求。现有 legacy live handler 收到 seek 时记录并忽略，保持世界不回退；这不是 profile-specific 结构化响应。
-3. **表现层**：timeline、Web 界面、Web test API 与 automation 不把 live seek 暴露为可提交动作；当前 Web 控制入口对 seek 在发送前给出通用 unsupported-action 反馈，不能以“重连后再试”掩盖语义不支持。
-4. **兼容层**：profile 未知时可临时显示 legacy 动作集合；若旧调用方仍发送 seek，live handler 的 log-and-ignore 行为必须被视为兼容性边界，而不是成功、断链或回退。
+1. **协议与握手层**：`HelloV2`、`ViewerControlProfile`、`PlaybackControl`、`LiveControl` 与 `HelloAck.control_profile` 让客户端知道服务端的动作集合（旧 v1 `Hello` 与混合 `Control` / `ViewerControl` 已物理下线）。
+2. **服务端与路由层**：playback 和 live 各执行所属控制；live handler 收到 `PlaybackControl::Seek` 时记录并忽略，保持世界不回退；这不是 profile-specific 结构化响应。
+3. **表现层**：timeline、Web 界面、Web test API 与 automation 不把 live seek 暴露为可提交动作；当前 Web 控制入口对未知 `controlProfile` 与 seek 均在发送前给出 fail-closed 拒绝反馈，不能以“重连后再试”掩盖语义不支持。
+4. **无回退边界**：若调用方仍向 live handler 发送 `PlaybackControl::Seek`，live handler 的 log-and-ignore 行为必须被视为单调前进保护边界，而不是成功、断链或回退。
 5. **观测层**：`logicalTime` 与 `eventSeq` 分别表达已观察的逻辑时间和事件顺序；`tick` 仅为前者的兼容 alias。控制请求、重连计时器与空 mailbox 不得合成任一观测增量。
 6. **PromptControl authority 层**：增强 PromptControl 通过 negotiated capability 暴露 request identity、authoritative result、control-loss precedence、race/idempotency 与 runtime-instance application scope；它不改变 playback/live profile，也不新增 persistence/sync。
 

@@ -571,10 +571,10 @@ fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capabil
             approval: None,
         },
     };
-    let v1 = crate::viewer::protocol::NegotiatedViewerProtocol::v1_without_capabilities();
+    let unnegotiated = crate::viewer::protocol::NegotiatedViewerProtocol::unnegotiated();
     assert_eq!(
         server
-            .handle_authoritative_recovery_for_protocol(legacy.clone(), &v1)
+            .handle_authoritative_recovery_for_protocol(legacy.clone(), &unnegotiated)
             .unwrap_err()
             .code,
         "protocol_upgrade_required"

@@ -19,9 +19,9 @@ pub const GOVERNED_ROLLBACK_REPLAY_CAPABILITY: &str = "governed_rollback_replay_
 pub const PROMPT_CONTROL_RESULT_CAPABILITY: &str = "prompt_control_result_v1";
 
 impl NegotiatedViewerProtocol {
-    pub fn v1_without_capabilities() -> Self {
+    pub fn unnegotiated() -> Self {
         Self {
-            version: 1,
+            version: 0,
             capabilities: Vec::new(),
         }
     }

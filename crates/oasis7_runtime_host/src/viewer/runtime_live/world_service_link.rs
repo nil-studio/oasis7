@@ -23,7 +23,6 @@ pub(super) fn coherence_trace_request_kind(request: &ViewerRequest) -> &'static 
         ViewerRequest::AuthoritativeRecovery { .. } => "authoritative_recovery",
         ViewerRequest::PlaybackControl { .. } => "playback_control",
         ViewerRequest::LiveControl { .. } => "live_control",
-        ViewerRequest::Control { .. } => "control",
         _ => "other",
     }
 }
