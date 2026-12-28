@@ -89,7 +89,7 @@ fn no_mount_prepare_service() {
 #[ignore = "bounded deterministic provider in application network namespace"]
 fn no_mount_provider_entry() {
     let root = std::path::PathBuf::from(std::env::var("PRE2_APP_PRIVATE").unwrap());
-    let provider = provider_metadata::MetadataServer::start(None, root.clone(), None);
+    let provider = provider_metadata::MetadataServer::start(root.clone());
     fs::write(root.join("provider-endpoint"), provider.endpoint.as_bytes()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(120);
     while !root.join("provider-stop").exists() {

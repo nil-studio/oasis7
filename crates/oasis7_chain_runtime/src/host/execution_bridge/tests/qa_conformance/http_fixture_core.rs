@@ -3,11 +3,6 @@ use super::*;
 use fixture_failure_diagnostics::{self as failure, Stage as FailureStage, Worker};
 use std::fs;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum GateDisposition {
-    Continue,
-}
-
 /// Fairness uses four real connections; all other fixtures retain serial dispatch.
 pub(super) fn serve_listener<F>(
     listener: TcpListener,
@@ -292,30 +287,30 @@ impl WorldGate {
             .is_some_and(|root| root.join("world-concurrent-ready").exists())
     }
 
-    pub(super) fn pause(&self, path: &str, bytes: &[u8]) -> GateDisposition {
+    pub(super) fn pause(&self, path: &str, bytes: &[u8]) {
         let Some(root) = self.root.lock().unwrap().clone() else {
-            return GateDisposition::Continue;
+            return;
         };
         if path != VIEW_PATH {
-            return GateDisposition::Continue;
+            return;
         }
         let body = crate::feedback_submit_api::extract_http_json_body(bytes).unwrap();
         let Ok(request) =
             serde_json::from_slice::<wire::SignedReadRequest<ReadWorldViewRequest>>(body)
         else {
-            return GateDisposition::Continue;
+            return;
         };
         if oasis7_world_service::authority::verify_read_request(VIEW_PATH, &request).is_err()
             || request.request.validate().is_err()
         {
-            return GateDisposition::Continue;
+            return;
         }
         if !root.join("world-periodic-view-arm").exists()
             || request.request.min_commit.is_none()
             || root.join("world-periodic-view-release").exists()
             || self.periodic_view_claimed.swap(true, Ordering::SeqCst)
         {
-            return GateDisposition::Continue;
+            return;
         }
         let min_commit = request.request.min_commit.as_ref().unwrap();
         let request_digest =
@@ -339,7 +334,6 @@ impl WorldGate {
             thread::sleep(Duration::from_millis(2));
         }
         fs::write(root.join("world-periodic-view-gate-returned"), b"released").unwrap();
-        GateDisposition::Continue
     }
 
     fn connection_worker_finished(&self) {

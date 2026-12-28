@@ -131,15 +131,17 @@ pub(super) fn validate_application_output_and_remove_fixture(
             "hosted child selected no required proof"
         );
         if matches!(admission_mode, "fresh-admission" | "fresh-metadata") {
+            let world = fixture.snapshot_world();
             application_completion::verify_canonical_completion_in_world(
-                &fixture.driver.lock().unwrap().execution_world.clone(),
+                &world,
                 &fixture.client,
                 app_dir,
             );
         }
         if service_probe {
+            let world = fixture.snapshot_world();
             application_fairness::validate_canonical_identity_in_world(
-                &fixture.driver.lock().unwrap().execution_world.clone(),
+                &world,
                 &fixture.lookup_digests,
                 &fixture.client,
             );
@@ -206,8 +208,9 @@ pub(super) fn run_memory_crash_mode(
             .env("PRE2_APP_ADMISSION", "memory-recover")
             .output()
             .unwrap();
+        let world = fixture.snapshot_world();
         application_fairness::validate_canonical_identity_in_world(
-            &fixture.driver.lock().unwrap().execution_world.clone(),
+            &world,
             &fixture.lookup_digests,
             &fixture.client,
         );
@@ -224,8 +227,9 @@ pub(super) fn run_memory_crash_mode(
                 .env("PRE2_EXPECT_MEMORY_REVISION", revision)
                 .output()
                 .unwrap();
+            let world = fixture.snapshot_world();
             application_fairness::validate_canonical_identity_in_world(
-                &fixture.driver.lock().unwrap().execution_world.clone(),
+                &world,
                 &fixture.lookup_digests,
                 &fixture.client,
             );

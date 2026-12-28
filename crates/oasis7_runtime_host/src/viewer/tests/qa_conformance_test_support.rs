@@ -1,5 +1,5 @@
 //! ViewerRuntimeLiveServer and HeadlessCanonicalProviderHost conformance suites over loopback WorldService.
-pub(super) use oasis7_runtime::{Action, WorldState};
+pub(super) use oasis7_runtime::{Action, World as RuntimeWorld, WorldState};
 pub(super) use oasis7_world_service::client::{
     RemoteWorldServiceClient, WorldServiceClientConfig, WorldServicePort,
 };

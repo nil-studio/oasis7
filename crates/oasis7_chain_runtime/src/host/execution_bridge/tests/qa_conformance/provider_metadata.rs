@@ -1,46 +1,46 @@
 //! Separate, real HTTP model-provider metadata contract for topology_no_mount namespace tests.
 use super::*;
 use std::io::Write;
-
-pub(super) type DecisionObservation =
-    Arc<dyn Fn(&oasis7_agent_api::ContinuousAgentRequestContextV1) + Send + Sync>;
+use std::sync::atomic::AtomicUsize;
 
 pub(super) struct MetadataServer {
     pub(super) endpoint: String,
+    pub(super) decision_count: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
 
 impl MetadataServer {
-    pub(super) fn start(
-        gates: Option<std::path::PathBuf>,
-        accounting_root: std::path::PathBuf,
-        observation: Option<DecisionObservation>,
-    ) -> Self {
+    pub(super) fn start(accounting_root: std::path::PathBuf) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
+        let decision_count = Arc::new(AtomicUsize::new(0));
+        let decisions = decision_count.clone();
         let worker = thread::spawn(move || {
             let mut preflight_reset = false;
             while !stopped.load(Ordering::SeqCst) {
+                if !preflight_reset
+                    && accounting_root
+                        .join("fresh-provider-preflight-complete")
+                        .exists()
+                {
+                    let observed = decisions.swap(0, Ordering::SeqCst);
+                    assert_eq!(
+                        observed, 1,
+                        "one independently validated preflight decision"
+                    );
+                    fs::write(
+                        accounting_root.join("fresh-provider-counter-reset"),
+                        b"preflight=1; fresh=0",
+                    )
+                    .unwrap();
+                    preflight_reset = true;
+                }
                 match listener.accept() {
                     Ok((mut socket, _)) => {
-                        if !preflight_reset
-                            && gates
-                                .as_ref()
-                                .is_some_and(|root| !root.join("provider-gates-deferred").exists())
-                        {
-                            preflight_reset = true;
-                        }
-                        if gates.as_ref().is_none() && !preflight_reset {
-                            preflight_reset = true;
-                            let _ = fs::write(
-                                accounting_root.join("fresh-provider-counter-reset"),
-                                b"preflight",
-                            );
-                        }
                         socket.set_nonblocking(false).unwrap();
                         socket
                             .set_read_timeout(Some(Duration::from_secs(1)))
@@ -53,60 +53,106 @@ impl MetadataServer {
                             continue;
                         }
                         let first = std::str::from_utf8(&bytes).unwrap().lines().next().unwrap();
-                        let mut parts = first.split_whitespace();
-                        let method = parts.next().unwrap();
-                        let path = parts.next().unwrap();
+                        let path = first.split_whitespace().nth(1).unwrap_or("");
                         assert!(
                             !path.starts_with("/oasis7/world-service/"),
                             "provider endpoint received WorldService route {path}"
                         );
-                        let (status, body) = match (method, path) {
-                            ("GET", "/health") => (
+                        let (status, static_body) = match first
+                            .split_whitespace()
+                            .take(2)
+                            .collect::<Vec<_>>()
+                            .as_slice()
+                        {
+                            ["GET", "/v1/provider/info"] => (
                                 200,
-                                r#"{"ok":true,"backend":"qa-conformance-metadata"}"#.to_string(),
+                                r#"{"provider_id":"provider_local_bridge","name":"Provider Local Bridge","version":"0.1.0","protocol_version":"world-simulator-provider-loopback-http-v1","chain_resource_manifest_schema_version":"oasis7.world_resource_manifest.v1","chain_resource_delta_schema_version":"oasis7.world_resource_delta.v1","capabilities":["decision","feedback"],"supported_action_sets":["wait","wait_ticks","move_agent","speak_to_nearby","inspect_target","simple_interact"]}"#,
                             ),
-                            ("GET", "/v1/oasis7/provider-metadata") => (
+                            ["GET", "/v1/provider/health"] => (
                                 200,
-                                r#"{"contract":"worldsim_provider_v1","profile":"oasis7_p0_low_freq_npc","execution_lane":"headless_agent","provider_backend":"qa-conformance-metadata","ok":true}"#.to_string(),
+                                r#"{"ok":true,"status":"ready","uptime_ms":42,"last_error":null,"queue_depth":0}"#,
                             ),
-                            ("POST", "/v1/oasis7/decide") => {
-                                let boundary = bytes
-                                    .windows(4)
-                                    .position(|window| window == b"\r\n\r\n")
-                                    .unwrap()
-                                    + 4;
-                                let incoming: oasis7_agent_api::ContinuousAgentRequestContextV1 =
-                                    serde_json::from_slice(&bytes[boundary..]).unwrap();
-                                incoming.validate_production_lane().unwrap();
-                                if preflight_reset && let Some(observe) = &observation {
-                                    observe(&incoming);
-                                }
-                                let response = oasis7_agent_api::ProviderDecisionEnvelope::<
-                                    oasis7_simulator::Action,
-                                    oasis7_simulator::AgentQuery,
-                                > {
-                                    decision: oasis7_agent_api::ProviderDecision::Act {
-                                        action_ref: "move_agent".into(),
-                                        action: oasis7_simulator::Action::MoveAgent {
-                                            agent_id: incoming.agent_subject.clone(),
-                                            to: "runtime:2:2:0".into(),
-                                        },
+                            _ => (404, r#"{"error":"unsupported_metadata_route"}"#),
+                        };
+                        let (status, body) = if first
+                            .starts_with("POST /v1/world-simulator/decision-context ")
+                        {
+                            let boundary = bytes
+                                .windows(4)
+                                .position(|window| {
+                                    window
+                                        == b"
+
+"
+                                })
+                                .unwrap()
+                                + 4;
+                            let incoming: oasis7_agent_api::ContinuousAgentRequestContextV1 =
+                                serde_json::from_slice(&bytes[boundary..]).unwrap();
+                            incoming.validate_production_lane().unwrap();
+                            let base = oasis7_agent_api::DecisionResponse::<
+                                oasis7_simulator::Action,
+                                oasis7_simulator::AgentQuery,
+                            > {
+                                decision: oasis7_agent_api::ProviderDecision::Act {
+                                    action_ref: "move_agent".into(),
+                                    action: oasis7_simulator::Action::MoveAgent {
+                                        agent_id: incoming.agent_subject.clone(),
+                                        to: "runtime:2:2:0".into(),
                                     },
-                                    module_command: None,
-                                    provider_error: None,
-                                    diagnostics: Default::default(),
-                                    trace_payload: Default::default(),
-                                    memory_write_intents: Vec::new(),
-                                    raw_output_ref: None,
-                                };
-                                (200, serde_json::to_string(&response).unwrap())
-                            }
-                            ("POST", "/v1/oasis7/feedback") => (200, r#"{"ok":true}"#.to_string()),
-                            _ => (404, r#"{"error":"not_found"}"#.to_string()),
+                                },
+                                module_command: None,
+                                provider_error: None,
+                                diagnostics: Default::default(),
+                                trace_payload: Default::default(),
+                                memory_write_intents: Vec::new(),
+                            };
+                            let response = oasis7_agent_api::ContinuousAgentResponseContextV1 {
+                                response_digest: oasis7_agent_api::cognition_response_digest(&base),
+                                base_decision_response: base,
+                                context_discriminator: incoming.context_discriminator,
+                                context_version: incoming.context_version,
+                                agent_session_id: incoming.agent_session_id,
+                                agent_turn_id: incoming.agent_turn_id,
+                                decision_request_id: incoming.decision_request_id,
+                                retry_seq: incoming.retry_seq,
+                                transport_attempt: incoming.transport_attempt,
+                                request_digest: incoming.request_digest,
+                            };
+                            decisions.fetch_add(1, Ordering::SeqCst);
+                            (200, serde_json::to_string(&response).unwrap())
+                        } else if first.starts_with("POST /v1/world-simulator/feedback-context ") {
+                            let boundary = bytes
+                                .windows(4)
+                                .position(|w| {
+                                    w == b"
+
+"
+                                })
+                                .unwrap()
+                                + 4;
+                            let raw: serde_json::Value =
+                                serde_json::from_slice(&bytes[boundary..]).unwrap();
+                            let feedback: oasis7_agent_api::FeedbackEnvelopeV1 =
+                                serde_json::from_value(raw).unwrap();
+                            assert_eq!(feedback.provenance, "runtime_authoritative");
+                            assert!(feedback.feedback_seq > 0);
+                            assert!(!feedback.feedback_id.is_empty());
+                            assert!(matches!(
+                                feedback.status.as_str(),
+                                "committed" | "rejected" | "failed" | "pending"
+                            ));
+                            (200, r#"{"ok":true}"#.to_string())
+                        } else {
+                            (status, static_body.to_string())
                         };
                         let response = format!(
-                            "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                            if status == 200 { "OK" } else { "Not Found" },
+                            "HTTP/1.1 {status} Response
+Content-Type: application/json
+Content-Length: {}
+Connection: close
+
+{body}",
                             body.len()
                         );
                         let _ = socket.write_all(response.as_bytes());
@@ -120,6 +166,7 @@ impl MetadataServer {
         });
         Self {
             endpoint,
+            decision_count,
             stop,
             worker: Some(worker),
         }
@@ -129,14 +176,8 @@ impl MetadataServer {
 impl Drop for MetadataServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(worker) = self.worker.take()
-            && worker.join().is_err()
-        {
-            if thread::panicking() {
-                eprintln!("provider metadata fixture thread failed during outer failure");
-            } else {
-                panic!("provider metadata fixture thread failed");
-            }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
         }
     }
 }

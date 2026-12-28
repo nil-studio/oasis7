@@ -235,9 +235,18 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
                 })
                 .unwrap();
             let view = observer
-                .read_view(None)
+                .read_view(oasis7_game_client::ReadWorldViewRequest {
+                    contract_version: 1,
+                    world: pins.world.clone(),
+                    scope_id: "public".into(),
+                    observation_nonce: None,
+                    formal_anchor: None,
+                    min_commit: None,
+                    fixed_commit: None,
+                    deadline_unix_ms: None,
+                })
                 .expect("second authenticated observer reads live WorldService view");
-            assert_eq!(view.version.commit.world, pins.world);
+            assert_eq!(view.version().commit.world, pins.world);
             client
                 .describe()
                 .expect("second observer read leaves the live local world readable");

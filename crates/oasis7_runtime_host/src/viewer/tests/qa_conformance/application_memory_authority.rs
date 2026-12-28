@@ -132,8 +132,9 @@ pub(super) fn verify_actual_checkpoint_gate(fixture: &Fixture, bytes: &[u8]) {
             "native_memory_real_capture_gate_negative kind={kind} rejected=true fresh_memory_unchanged=true"
         );
     }
+    let world = fixture.snapshot_world();
     application_fairness::validate_canonical_identity_in_world(
-        &fixture.driver.lock().unwrap().execution_world.clone(),
+        &world,
         &fixture.lookup_digests,
         &fixture.client,
     );

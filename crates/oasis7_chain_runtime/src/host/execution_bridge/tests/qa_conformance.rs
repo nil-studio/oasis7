@@ -355,15 +355,7 @@ impl Fixture {
                 let path = parts.next().unwrap();
                 failure::route(path);
                 failure::at(FailureStage::Gate);
-                if matches!(
-                    worker_gate.pause(path, &bytes),
-                    http_fixture::GateDisposition::FeedbackAckAbandoned
-                        | http_fixture::GateDisposition::ResumeViewAbandoned
-                        | http_fixture::GateDisposition::WaitAdmitViewAbandoned
-                        | http_fixture::GateDisposition::CompensationSettleViewAbandoned
-                ) {
-                    return;
-                }
+                worker_gate.pause(path, &bytes);
                 failure::at(FailureStage::Outage);
                 if worker_outage.reject(&stream) {
                     return;

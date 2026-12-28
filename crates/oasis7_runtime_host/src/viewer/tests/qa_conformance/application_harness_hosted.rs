@@ -156,7 +156,7 @@ pub(super) fn run_isolated_application_mode(
         release,
         hosted,
         metadata_probe,
-        service_probe,
+        service_probe: _,
         admission_mode,
         provider_closure: false,
     });
@@ -691,7 +691,7 @@ fn run_isolated_application_mode_with_options(mode: IsolatedApplicationMode<'_>)
 
 fn run_application_child_and_report(
     command: &mut std::process::Command,
-    fixture: &Fixture,
+    _fixture: &Fixture,
     app_dir: &std::path::Path,
     admission_mode: &str,
     hosted: bool,
