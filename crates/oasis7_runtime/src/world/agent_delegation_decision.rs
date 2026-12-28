@@ -200,8 +200,16 @@ impl World {
                 SiteBeaconCommandV1::FulfillSiteBeacon {
                     site_id, beacon_id, ..
                 } => {
-                    let slot = self.active_site_beacon_slot(site_id, beacon_id)?;
-                    if slot.settlement_currency != EscrowSettlementCurrency::Electricity {
+                    let currency = match self
+                        .site_beacon_exact_replay_currency(&decision.agent_id, command)?
+                    {
+                        Some(currency) => currency,
+                        None => {
+                            self.active_site_beacon_slot(site_id, beacon_id)?
+                                .settlement_currency
+                        }
+                    };
+                    if currency != EscrowSettlementCurrency::Electricity {
                         return Err(denied("settlement_currency_unsupported"));
                     }
                 }
@@ -464,11 +472,11 @@ impl World {
                 world_plan.power_required
             }
             Action::BodyAction { .. } => {
-                let Some((_, parsed)) = decode_site_beacon_body_action(action) else {
+                let Some((actor_id, parsed)) = decode_site_beacon_body_action(action) else {
                     return Err(denied("domain_quote_unsupported"));
                 };
                 let command = parsed.map_err(|_| denied("action_unsupported"))?;
-                match command {
+                match &command {
                     SiteBeaconCommandV1::PostSiteBeacon {
                         side,
                         qty,
@@ -476,17 +484,26 @@ impl World {
                         unit_price_electricity_or_oc,
                         ..
                     } => {
-                        if settlement_currency != EscrowSettlementCurrency::Electricity {
+                        if *settlement_currency != EscrowSettlementCurrency::Electricity {
                             return Err(denied("settlement_currency_unsupported"));
                         }
-                        if qty <= 0 || unit_price_electricity_or_oc <= 0 {
-                            return Err(denied("domain_quote_invalid"));
-                        }
-                        match side {
-                            EscrowBeaconSide::BuyMaterial => qty
-                                .checked_mul(unit_price_electricity_or_oc)
-                                .ok_or_else(|| denied("domain_quote_invalid"))?,
-                            EscrowBeaconSide::SellMaterial => 0,
+                        if let Some(currency) =
+                            self.site_beacon_exact_replay_currency(actor_id, &command)?
+                        {
+                            if currency != EscrowSettlementCurrency::Electricity {
+                                return Err(denied("settlement_currency_unsupported"));
+                            }
+                            0
+                        } else {
+                            if *qty <= 0 || *unit_price_electricity_or_oc <= 0 {
+                                return Err(denied("domain_quote_invalid"));
+                            }
+                            match side {
+                                EscrowBeaconSide::BuyMaterial => qty
+                                    .checked_mul(*unit_price_electricity_or_oc)
+                                    .ok_or_else(|| denied("domain_quote_invalid"))?,
+                                EscrowBeaconSide::SellMaterial => 0,
+                            }
                         }
                     }
                     SiteBeaconCommandV1::FulfillSiteBeacon {
@@ -495,18 +512,27 @@ impl World {
                         fill_qty,
                         ..
                     } => {
-                        if fill_qty <= 0 {
-                            return Err(denied("domain_quote_invalid"));
-                        }
-                        let slot = self.active_site_beacon_slot(&site_id, &beacon_id)?;
-                        if slot.settlement_currency != EscrowSettlementCurrency::Electricity {
-                            return Err(denied("settlement_currency_unsupported"));
-                        }
-                        match slot.side {
-                            EscrowBeaconSide::SellMaterial => fill_qty
-                                .checked_mul(slot.unit_price_electricity_or_oc)
-                                .ok_or_else(|| denied("domain_quote_invalid"))?,
-                            EscrowBeaconSide::BuyMaterial => 0,
+                        if let Some(currency) =
+                            self.site_beacon_exact_replay_currency(actor_id, &command)?
+                        {
+                            if currency != EscrowSettlementCurrency::Electricity {
+                                return Err(denied("settlement_currency_unsupported"));
+                            }
+                            0
+                        } else {
+                            if *fill_qty <= 0 {
+                                return Err(denied("domain_quote_invalid"));
+                            }
+                            let slot = self.active_site_beacon_slot(site_id, beacon_id)?;
+                            if slot.settlement_currency != EscrowSettlementCurrency::Electricity {
+                                return Err(denied("settlement_currency_unsupported"));
+                            }
+                            match slot.side {
+                                EscrowBeaconSide::SellMaterial => fill_qty
+                                    .checked_mul(slot.unit_price_electricity_or_oc)
+                                    .ok_or_else(|| denied("domain_quote_invalid"))?,
+                                EscrowBeaconSide::BuyMaterial => 0,
+                            }
                         }
                     }
                     SiteBeaconCommandV1::CancelSiteBeacon { .. } => 0,
@@ -517,6 +543,72 @@ impl World {
             _ => return Err(denied("domain_quote_unsupported")),
         };
         u64::try_from(cost).map_err(|_| denied("domain_quote_invalid"))
+    }
+
+    fn site_beacon_exact_replay_currency(
+        &self,
+        actor_id: &str,
+        command: &SiteBeaconCommandV1,
+    ) -> Result<Option<EscrowSettlementCurrency>, WorldError> {
+        let registry = self
+            .state
+            .spatial_beacon_registry()
+            .map_err(|_| denied("domain_quote_unavailable"))?;
+        match command {
+            SiteBeaconCommandV1::PostSiteBeacon {
+                request_id,
+                beacon_id,
+                site_id,
+                maker_material_ledger,
+                side,
+                material_kind,
+                qty,
+                settlement_currency,
+                unit_price_electricity_or_oc,
+                expires_at_tick,
+            } => {
+                let Some(existing) = registry.post_receipts_by_request.get(request_id) else {
+                    return Ok(None);
+                };
+                let exact = existing.maker_owner_id == actor_id
+                    && existing.beacon_id == *beacon_id
+                    && existing.site_id == *site_id
+                    && existing.maker_material_ledger == *maker_material_ledger
+                    && existing.side == *side
+                    && existing.material_kind == *material_kind
+                    && existing.posted_qty == *qty
+                    && existing.settlement_currency == *settlement_currency
+                    && existing.unit_price_electricity_or_oc == *unit_price_electricity_or_oc
+                    && existing.expires_at_tick == *expires_at_tick;
+                exact
+                    .then_some(existing.settlement_currency)
+                    .ok_or_else(|| denied("domain_quote_unavailable"))
+                    .map(Some)
+            }
+            SiteBeaconCommandV1::FulfillSiteBeacon {
+                request_id,
+                site_id,
+                beacon_id,
+                taker_material_ledger,
+                expected_revision,
+                fill_qty,
+            } => {
+                let Some(existing) = registry.fulfill_receipts_by_request.get(request_id) else {
+                    return Ok(None);
+                };
+                let exact = existing.taker_agent_id == actor_id
+                    && existing.site_id == *site_id
+                    && existing.beacon_id == *beacon_id
+                    && existing.taker_material_ledger == *taker_material_ledger
+                    && existing.previous_revision == *expected_revision
+                    && existing.filled_qty == *fill_qty;
+                exact
+                    .then_some(existing.settlement_currency)
+                    .ok_or_else(|| denied("domain_quote_unavailable"))
+                    .map(Some)
+            }
+            SiteBeaconCommandV1::CancelSiteBeacon { .. } => Ok(None),
+        }
     }
 
     fn active_site_beacon_slot(

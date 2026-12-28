@@ -46,6 +46,15 @@ impl World {
                         WorldEventBody::Domain(domain) => {
                             serde_json::to_value(domain).map_err(WorldError::from)
                         }
+                        WorldEventBody::ModuleStateUpdated(update)
+                            if update.module_id
+                                == oasis7_agent_api::spatial_beacon::M4_SPATIAL_BEACON_STATE_KEY =>
+                        {
+                            Ok(json!({
+                                "module_id": update.module_id,
+                                "trace_id": update.trace_id,
+                            }))
+                        }
                         _ => Err(denied("domain_reference_invalid")),
                     }
                 })
