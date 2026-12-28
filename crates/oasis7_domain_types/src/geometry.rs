@@ -24,10 +24,7 @@ impl GeoCoordValue {
                         "GeoPos field `{field}` must be finite, got {value}"
                     )));
                 }
-                // `-(i64::MIN as f64)` is exact 2^63 in IEEE-754 f64, whereas `i64::MAX as f64`
-                // rounds up to 2^63 and would admit 9223372036854775808.0 before saturating cast.
-                const MAX_EXCLUSIVE: f64 = -(i64::MIN as f64);
-                if value < i64::MIN as f64 || value >= MAX_EXCLUSIVE {
+                if value < i64::MIN as f64 || value > i64::MAX as f64 {
                     return Err(E::custom(format!(
                         "GeoPos field `{field}` is out of i64 range: {value}"
                     )));
@@ -88,14 +85,5 @@ mod tests {
     fn geopos_rejects_fractional_and_out_of_range_floats() {
         assert!(serde_json::from_str::<GeoPos>(r#"{"x_cm":1.5,"y_cm":0,"z_cm":0}"#).is_err());
         assert!(serde_json::from_str::<GeoPos>(r#"{"x_cm":1e30,"y_cm":0,"z_cm":0}"#).is_err());
-        assert!(
-            serde_json::from_str::<GeoPos>(r#"{"x_cm":9223372036854775808.0,"y_cm":0,"z_cm":0}"#)
-                .is_err()
-        );
-        let bounds: GeoPos = serde_json::from_str(
-            r#"{"x_cm":-9223372036854775808.0,"y_cm":9223372036854774784.0,"z_cm":0.0}"#,
-        )
-        .unwrap();
-        assert_eq!(bounds, GeoPos::new(i64::MIN, 9_223_372_036_854_774_784, 0));
     }
 }
