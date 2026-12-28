@@ -15,6 +15,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -264,6 +265,86 @@ def package_policy(root):
     return set(module.ECS_ORCHESTRATION_OPT2_PACKAGES)
 
 
+# Each pair is a reviewed, single-file unit-test module relative to src/.
+# Only support exact sibling #[path] declarations and direct lib.rs children.
+# This is not a convention for file names, or a parser for arbitrary Rust.
+_TEST_MODULES = {
+    "crates/oasis7_client_api": (
+        ("consensus_action_wire_strict.rs", "consensus_action_wire_strict_tests.rs"),
+        ("orthogonal_control.rs", "orthogonal_control_tests.rs"),
+        ("orthogonal_response.rs", "orthogonal_response_tests.rs"),
+        ("viewer_auth.rs", "viewer_auth_tests.rs"),
+        ("world_service/formal_participant.rs", "formal_participant_tests.rs"),
+        ("world_service/participant_binding.rs", "participant_binding_tests.rs"),
+        ("world_service/resource_basis.rs", "resource_basis_tests.rs"),
+        ("world_service/task_cleanup_v2.rs", "task_cleanup_v2_tests.rs"),
+    ),
+    "crates/oasis7_runtime_host": (("viewer/auth.rs", "auth_tests.rs"),),
+    "crates/oasis7_game_client_formal": (
+        ("lib.rs", "transport_error_tests.rs"),
+    ),
+    "crates/oasis7_world_projection": (("lib.rs", "codec_tests.rs"),),
+}
+
+
+# Retain the full glob if an input can be assembled indirectly. Literal
+# includes of data are fine: the additional name check below catches even a
+# different path to the same module. include! can introduce further Rust.
+_UNCERTAIN_SOURCE = re.compile(
+    r'\binclude\b(?=\s*(?:!|/|as\b|[},;]))'
+    r'|\binclude_(?:str|bytes)\b(?!\s*!\s*\(\s*"[^"\\]*"\s*,?\s*\))'
+    r'|#\s*!?\s*\[\s*(?:/|path\b(?!\s*=\s*"[a-zA-Z0-9_/]+\.rs"))'
+    r'|#\s*!?\s*\[\s*cfg_attr\b[^\]]*\bpath\b'
+)
+
+
+def library_test_exclusions(root, package, library):
+    """Fail back to the existing srcs glob on unreviewed source layouts."""
+    modules = _TEST_MODULES.get(package)
+    crate = root / package
+    if not modules or library != "src/lib.rs" or (crate / "build.rs").exists():
+        return []
+    src = crate / "src"
+    if src.is_symlink():
+        return []
+    files = {}
+    for path in src.rglob("*"):
+        if path.is_symlink():
+            return []
+        if path.suffix == ".rs" and path.is_file():
+            try:
+                files[path.relative_to(src)] = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                return []
+
+    excluded = set()
+    for owner, filename in modules:
+        parent = Path(owner)
+        child = parent.with_name(filename)
+        if child not in files:
+            continue
+        if owner == "lib.rs":
+            declaration = f"mod {child.stem};"
+        else:
+            declaration = f'#[path = "{filename}"]\nmod tests;'
+        guard = f"#[cfg(test)]\n{declaration}"
+        content = files.get(parent, "")
+        if content.count(guard) == 1 and ("\n" + guard + "\n") in ("\n" + content + "\n"):
+            files[parent] = content.replace(guard, "")
+            excluded.add(child)
+
+    # Never let edits *inside* an isolated test body affect the production
+    # target. If a file is shared, rescan it for references to other leaves.
+    pending = files.keys() - excluded
+    while pending and excluded:
+        text = "\n".join(files[path] for path in pending)
+        if _UNCERTAIN_SOURCE.search(text):
+            return []
+        pending = {path for path in excluded if path.stem in text}
+        excluded.difference_update(pending)
+    return sorted(f"src/{path.as_posix()}" for path in excluded)
+
+
 def prepare(root, out, *, hosted=False, optimization="speed"):
     project = manifest(root / "Cargo.toml")
     channel = manifest(root / "rust-toolchain.toml")["toolchain"]["channel"]
@@ -307,6 +388,7 @@ def prepare(root, out, *, hosted=False, optimization="speed"):
             labels[binary] = f"//{rel}:{binary}"
         settings = {k: v for k, v in node.items() if k not in ("path", "external")}
         settings["binaries"] = binaries
+        settings["test_exclusions"] = library_test_exclusions(root, rel, node["library"])
         settings["hosted"] = int(hosted and name == "oasis7_hosted_access")
         settings["opt"] = "3" if vendor else (
             "s" if optimization == "size" else "2" if name in opt2 else "3")

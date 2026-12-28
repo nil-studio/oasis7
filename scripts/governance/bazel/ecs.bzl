@@ -92,7 +92,7 @@ def ecs_crate(node, data):
         rust_library(
             name = "lib",
             crate_name = name.replace("-", "_"),
-            srcs = native.glob(["src/**/*.rs"], exclude = ["src/bin/**"]),
+            srcs = native.glob(["src/**/*.rs"], exclude = ["src/bin/**"] + node["test_exclusions"]),
             compile_data = extra + native.glob(["src/**"], exclude = ["src/**/*.rs", "src/bin/**"], allow_empty = True),
             crate_root = node["library"],
             aliases = aliases,
