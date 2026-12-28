@@ -638,5 +638,129 @@ pub(super) fn enrich_player_gameplay_capability_summary(mut gp: Value) -> Value 
             }
         }
     }
+    if let Some(obj) = gp.as_object_mut()
+        && let Some(raw_td) = obj.get("tactical_digest").cloned()
+    {
+        match sanitize_and_slice_tactical_digest_value(raw_td, None) {
+            Ok(clean) => {
+                obj.insert("tactical_digest".into(), clean);
+            }
+            Err(_) => {
+                obj.remove("tactical_digest");
+            }
+        }
+    }
     gp
+}
+
+pub(super) const MAX_CLI_TACTICAL_DIGEST_BYTES: usize = 8_192;
+
+pub(super) fn extract_and_slice_tactical_digest_from_snapshot(
+    snapshot: &Value,
+    since_tick: Option<u64>,
+) -> Result<Value, String> {
+    if let Some(raw) = snapshot
+        .get("player_gameplay")
+        .and_then(|gp| gp.get("tactical_digest"))
+        .filter(|v| !v.is_null())
+    {
+        return sanitize_and_slice_tactical_digest_value(raw.clone(), since_tick);
+    }
+    let cut = snapshot.get("time").and_then(Value::as_u64).unwrap_or(0);
+    let since = since_tick.unwrap_or(0).min(cut);
+    sanitize_and_slice_tactical_digest_value(
+        json!({
+            "world_id": "live",
+            "source_cut_tick": cut,
+            "since_tick": since,
+            "prior_outcome_unknown_count": 0,
+            "recent_triplets": [],
+            "pinned_dilemmas": [],
+            "fleet_status": [],
+            "active_countdowns": [],
+            "truncated": false
+        }),
+        None,
+    )
+}
+
+pub(super) fn sanitize_and_slice_tactical_digest_value(
+    mut td: Value,
+    since_tick: Option<u64>,
+) -> Result<Value, String> {
+    let obj = td
+        .as_object_mut()
+        .ok_or_else(|| "tactical_digest must be a JSON object".to_string())?;
+    for forbidden in [
+        "private_key",
+        "session_token",
+        "system_prompt",
+        "raw_prompt",
+        "email",
+        "counterparty_balance",
+        "locked_escrow_balance",
+    ] {
+        obj.remove(forbidden);
+    }
+    let cut = obj
+        .get("source_cut_tick")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if let Some(req_since) = since_tick {
+        let clamped = req_since.min(cut);
+        obj.insert("since_tick".into(), json!(clamped));
+        if let Some(arr) = obj.get_mut("recent_triplets").and_then(Value::as_array_mut) {
+            arr.retain(|item| {
+                item.get("settled_at_tick")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|t| t >= clamped && t <= cut)
+            });
+        }
+    }
+    if let Some(arr) = obj.get_mut("recent_triplets").and_then(Value::as_array_mut)
+        && arr.len() > 3
+    {
+        arr.truncate(3);
+        obj.insert("truncated".into(), json!(true));
+    }
+    if let Some(arr) = obj.get_mut("pinned_dilemmas").and_then(Value::as_array_mut)
+        && arr.len() > 2
+    {
+        arr.truncate(2);
+        obj.insert("truncated".into(), json!(true));
+    }
+    loop {
+        let len = serde_json::to_string(&td)
+            .map_err(|e| format!("serialize tactical_digest failed: {e}"))?
+            .len();
+        if len <= MAX_CLI_TACTICAL_DIGEST_BYTES {
+            return Ok(td);
+        }
+        let o = td.as_object_mut().expect("checked object");
+        o.insert("truncated".into(), json!(true));
+        if o.remove("next_milestone_preview").is_some() {
+            continue;
+        }
+        if o.get_mut("active_countdowns")
+            .and_then(Value::as_array_mut)
+            .is_some_and(|a| a.pop().is_some())
+        {
+            continue;
+        }
+        if o.get_mut("fleet_status")
+            .and_then(Value::as_array_mut)
+            .is_some_and(|a| a.pop().is_some())
+        {
+            continue;
+        }
+        if o.get_mut("recent_triplets")
+            .and_then(Value::as_array_mut)
+            .is_some_and(|a| a.pop().is_some())
+        {
+            continue;
+        }
+        return Err(format!(
+            "tactical_digest exceeds 8192B budget after truncation: {len}"
+        ));
+    }
 }

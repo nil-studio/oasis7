@@ -64,6 +64,21 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
                 player_gameplay_only,
             }
         }
+        "tactical-digest" => {
+            let mut since_tick = None;
+            while let Some(flag) = args.peek() {
+                match flag {
+                    "--since-tick" => {
+                        args.next();
+                        since_tick =
+                            Some(parse_u64_flag(args.value("--since-tick")?, "--since-tick")?);
+                    }
+                    "-h" | "--help" => return Err(usage()),
+                    _ => return Err(format!("unknown tactical-digest flag `{flag}`")),
+                }
+            }
+            Command::TacticalDigest { since_tick }
+        }
         "step" => {
             let mut count = 1usize;
             let mut request_id = None;

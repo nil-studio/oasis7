@@ -218,6 +218,21 @@ impl ViewerRuntimeLiveServer {
         {
             frame["player_gameplay"]["phase4_wave1_surface"] = w1;
         }
+        let td_q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
+            world_id: "live",
+            subject_agent_id: owner.map(|(_, primary, _)| primary),
+            is_authorized_owner_or_executor: owner.is_some(),
+            since_tick: 0,
+            idle_cost_per_tick: self.snapshot_config.power.idle_cost_per_tick,
+        };
+        if let Some(td) =
+            crate::phase4_wave2_tactical_host::project_tactical_digest_from_world_state(
+                state, &td_q,
+            )
+            && let Ok(td_val) = serde_json::to_value(td)
+        {
+            frame["player_gameplay"]["tactical_digest"] = td_val;
+        }
         frame
     }
 }

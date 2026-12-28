@@ -131,6 +131,60 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
         self.read(|view, meter| view.bound_occupancy(claimer, target, meter))
     }
     fn reputation(&mut self, id: &str) -> Result<i64> {
+        let key = oasis7_world_state::merit_reputation_tracks::M4_PHASE4_MERIT_REPUTATION_STATE_KEY;
+        pay_lookup(self.state.module_states.len(), key, self.ctx)?;
+        if let Some(raw) = self.state.module_states.get(key)
+            && !raw.is_empty()
+        {
+            let dec_bytes = raw
+                .len()
+                .checked_mul(16)
+                .and_then(|n| n.checked_add(4096))
+                .ok_or(PagedActionError::Invalid(CAPACITY))?;
+            let _dec_mem = self
+                .ctx
+                .memory_budget()
+                .reserve(dec_bytes, MemoryClass::Ordinary)?;
+            for ch in raw.chunks(256) {
+                self.ctx
+                    .charge_work(1 + (ch.len() as u64).div_ceil(32), ch.len() as u64)?;
+            }
+            if let Ok(ledger) = serde_json::from_slice::<
+                oasis7_world_state::merit_reputation_tracks::MeritReputationLedgerV1,
+            >(raw)
+                && ledger.mode.is_active()
+            {
+                let n = ledger
+                    .transfer_legs
+                    .len()
+                    .saturating_add(ledger.sc31_charter_samples.len())
+                    .saturating_add(ledger.corridor_samples.len());
+                let eval_bytes = n
+                    .checked_mul(256)
+                    .and_then(|v| v.checked_add(id.len().saturating_add(1024)))
+                    .ok_or(PagedActionError::Invalid(CAPACITY))?;
+                let _eval_mem = self
+                    .ctx
+                    .memory_budget()
+                    .reserve(eval_bytes, MemoryClass::Ordinary)?;
+                let mut rem_visits = (n as u64)
+                    .saturating_mul((n as u64).min(64).saturating_add(8))
+                    .saturating_add(8);
+                while rem_visits > 0 {
+                    let step = rem_visits.min(128);
+                    self.ctx.charge_work(step, eval_bytes.min(4096) as u64)?;
+                    rem_visits -= step;
+                }
+                if let Ok(rep) = ledger.evaluate_agent_acquisition_qualification_v1(
+                    id,
+                    self.state.time.saturating_add(1),
+                    None,
+                    None,
+                ) {
+                    return Ok(rep.acquisition_reputation_units_v1());
+                }
+            }
+        }
         // A contract earlier in this Tick can change the tier and cap.
         self.contracts.current_reputation(id, self.ctx)
     }

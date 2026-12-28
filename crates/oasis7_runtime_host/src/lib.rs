@@ -128,6 +128,8 @@ pub(crate) mod formal_read_fixtures;
 #[cfg(not(target_arch = "wasm32"))]
 mod game_read_api;
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod phase4_wave2_tactical_host;
+#[cfg(not(target_arch = "wasm32"))]
 mod web_session;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod web_session_tests;

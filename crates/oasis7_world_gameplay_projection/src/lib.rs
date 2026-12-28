@@ -18,3 +18,5 @@ pub mod peacetime_monument_projection;
 pub mod preflight_intent_echo;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod starter_cognitive_folding;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tactical_digest_projection;

@@ -120,6 +120,25 @@ fn execute(config: CliConfig) -> Result<(), String> {
             }
             Ok(())
         }
+        Command::TacticalDigest { since_tick } => {
+            let mut conn = ViewerConnection::connect(addr.as_str(), client.as_str(), timeout)?;
+            conn.send(&ViewerRequest::RequestSnapshot)?;
+            let response = conn.collect_until(
+                timeout,
+                terminal_snapshot,
+                "waiting for snapshot response for tactical-digest",
+            )?;
+            let latest_snapshot = latest_snapshot_value(&response).ok_or_else(|| {
+                "snapshot response did not include a snapshot payload".to_string()
+            })?;
+            let digest =
+                oasis7_pure_api_client_support::extract_and_slice_tactical_digest_from_snapshot(
+                    &latest_snapshot,
+                    since_tick,
+                )?;
+            print_json(&digest)?;
+            Ok(())
+        }
         Command::Step {
             count,
             request_id,
@@ -550,6 +569,9 @@ enum Command {
     },
     Snapshot {
         player_gameplay_only: bool,
+    },
+    TacticalDigest {
+        since_tick: Option<u64>,
     },
     Step {
         count: usize,
