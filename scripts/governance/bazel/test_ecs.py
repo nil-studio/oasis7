@@ -242,6 +242,19 @@ class ProductionGraph(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "reached shared verification"):
                     check(leaked)
 
+    def test_native_task_clients_follow_harness_feature_selection(self):
+        workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
+        harness = ecs.manifest(ecs.ROOT / "crates/oasis7_agent_harness/Cargo.toml")
+        clients = {"oasis7_client_api", "oasis7_game_client"}
+        for requested in ([], ["default"], ["native-task-sdk"]):
+            with self.subTest(requested=requested):
+                features, edges = ecs.enabled_edges(harness, workspace, requested)
+                packages = {spec.get("package", alias)
+                            for (_, alias), spec in edges.items() if "path" in spec}
+                self.assertTrue({"oasis7_agent_api", "oasis7_wasm_abi"} <= packages)
+                self.assertEqual("native-task-sdk" in features, bool(requested))
+                self.assertEqual(packages & clients, clients if requested else set())
+
     def test_host_routes_in_both_build_graphs(self):
         for hosted, root in ((False, self.out), (True, self.hosted)):
             with self.subTest(hosted=hosted):

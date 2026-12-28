@@ -1,10 +1,16 @@
 # Agent harness
 
-The existing portable actor, TurnEngine, continuation and provider primitives stay
-available to their consumers. Native builds additionally expose
-`NativeTaskRunner` and `SdkNativeTaskHost` for the explicit
-native industry library profile. They consume the same signed HTTP SDK
-as the ordinary CLI; neither the Harness nor SDK links the World or Viewer.
+The portable actor, TurnEngine, continuation and provider APIs are available
+with or without default features. Native builds enable `native-task-sdk` by
+default. This exposes `NativeTaskRunner` and `SdkNativeTaskHost` and uses the
+same signed HTTP SDK as the ordinary CLI. Enabling the feature does not start
+a task or select a model. WebAssembly builds exclude the native tools.
+
+Consumers that only need portable APIs can set `default-features = false`
+on the harness dependency. If you previously disabled defaults and use native
+tasks, add `features = ["native-task-sdk"]` to that dependency. Cargo can
+unify features across consumers, so check the specific production target
+when validating the minimal dependency graph.
 
 The current delivery prioritizes external Agent clients, including Codex. The
 built-in industry profile remains explicitly opt-in. Per the operator decision

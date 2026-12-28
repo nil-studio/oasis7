@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "Portable provider and cognition harness primitives for Oasis7 agents"
 
+[features]
+default = ["native-task-sdk"]
+native-task-sdk = ["dep:oasis7_game_client", "dep:oasis7_client_api"]
+
 [dependencies]
 blake3 = "1"
 oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
@@ -14,8 +18,8 @@ serde_json = { workspace = true }
 unicode-normalization = "0.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-oasis7_game_client = { version = "0.1.0", path = "../oasis7_game_client", default-features = false }
-oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
+oasis7_game_client = { version = "0.1.0", path = "../oasis7_game_client", default-features = false, optional = true }
+oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api", optional = true }
 
 [dev-dependencies]
 oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api", features = ["test-support"] }
