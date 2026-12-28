@@ -154,7 +154,7 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182。
 | `site:S0` | iron_ore 0、carbon_fuel 1；iron_ingot/slag 新增基线均 0 | F0.input_ledger/output_ledger 均为此 site；世界或其他账本的 ore 不可替代 |
 | `site:S1` | 所列材料为 0；与 A 当前合法位置相同的另一已授权 site | actual active site/anchor/location；非比较器创建，避免暗含 Move/迁居能力 |
 | 新 F1 | 不 active/pending/retired；kind=Smelter MK1；exact profile 与建设 power=10 已登记 | 建材 12 frame/4 coil/6 brick、build_time=1、slots=2 来自 factory catalog |
-| 原 grant | F0 Schedule、F1 Build+Schedule、A→S0 ore、A→S1 ore/fuel 各object范围完整、对应action资格唯一、有效且期限覆盖所示阶段 | F1同period剩余额度至少18；F0至少8；直传费0但grant仍需合法正limit。当前正式owner install缺Build scope，预装此grant只算fixture；正式来源未补时B不可标为已接通 |
+| 原 grant | F0 Schedule、F1 Build+Schedule、A→S0 ore、A→S1 ore/fuel 各object范围完整、对应action资格唯一、有效且期限覆盖所示阶段 | F1同period剩余额度至少18；F0至少8；直传费0但grant仍需合法正limit。正式 owner 签名安装已支持 BuildFactory。预装授权只用于夹具，缺少真实授权原件时 B 仍为 blocked |
 
 两条链都选 canonical `recipe.smelter.iron_ingot` 一批：4 iron_ore + 1 carbon_fuel → 3 iron_ingot + 1 slag，Electricity 8，base duration 1。零距离无 route/path、auto_reroute=false 的直接转移在提交事件中完成，不占在途槽、无运输损耗/电费；该前提由原 route resolver 验证，不给任意远程站点假填零距离。
 
@@ -307,7 +307,7 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182。
 
 ## 12. 风险、取舍与实施顺序
 
-首先补原goal authority的typed接受版本；否则“同一个目标”仍无法机器核验。两路正式验收还要求原owner delegation producer提供合法BuildFactory grant来源：当前signed install缺该scope，须由原producer在原owner签名、object/period/limit及native quote校验下增加明确支持并验证恢复，不由比较器发grant；此前B只可在明确预装grant的受控fixture验证。其次补当前代码没有的bounded keyed/range adapter，把grant选择、pending/root/制造/占用集合、模块解析、market依赖和正式证明纳入同一预算，并将原admission/reducer纯化为共享接缝；不以旧全量quote临时绕过。随后用§6.3同一源样例完成两条可达链的差分/故障核对，再接正式三入口及独立玩家判别。
+首先补原goal authority的typed接受版本；否则“同一个目标”仍无法机器核验。两路正式验收还须核验原 owner 签发的 BuildFactory 授权。沿用已支持该范围的签名安装入口，逐项核验原签名、对象、周期、额度、原生报价和恢复后的当前投影。比较器无权签发授权。缺少有效原件时，B 只可在明确预装授权的受控夹具内验证。其次补当前代码没有的bounded keyed/range adapter，把grant选择、pending/root/制造/占用集合、模块解析、market依赖和正式证明纳入同一预算，并将原admission/reducer纯化为共享接缝；不以旧全量quote临时绕过。随后用§6.3同一源样例完成两条可达链的差分/故障核对，再接正式三入口及独立玩家判别。
 
 初版主动限制 candidate数量、零距离direct准备与可证明的native完成，换取可复算、可停止的整条路径。非零物流、补电、维护、回收、delivery或因果迁移后续只有在各自原authority、当前正式入口、完整来源和预算齐备时才扩profile；本设计不替它们作已实现声明。即使本文所有静态关系检查通过，typed goal、bounded source、共享求值、正式集成、性能与玩家验收仍为待交付，不能据此改写SC-25或MW-002的全量覆盖。
 
