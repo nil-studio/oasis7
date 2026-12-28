@@ -159,7 +159,8 @@ fn canonical_plan_oracle_ordering_empty_and_fail_closed_checks() {
         &native.logistics_sla_metrics
     );
 
-    let mut empty_ad = TransitLossDomainAdapter::new(&World::new(), 5);
+    let empty_world = World::new();
+    let mut empty_ad = TransitLossDomainAdapter::new(&empty_world, 5);
     assert_eq!(empty_ad.freeze(&b, &src, 16, 8).unwrap().row_count(), 0);
     assert!(
         empty_ad
