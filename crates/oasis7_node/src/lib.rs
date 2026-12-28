@@ -207,6 +207,7 @@ fn required_network_blob_matches(sample_count: usize) -> usize {
 
 pub struct NodeRuntime {
     config: NodeConfig,
+    bound_chain_id: Option<String>,
     memory_budget: oasis7_proto::memory_budget::MemoryBudget,
     bft_config: Option<NodeBftConfigV1>,
     bft_v3_config: Option<node_bft_v3_runtime::SelectedNodeBftConfigV3>,

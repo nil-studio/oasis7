@@ -56,6 +56,8 @@ fn admission_ingress_requires_governance_proof_for_every_operation() {
         let wrong_proof = LocalMainTokenActionAuthProof {
             scheme: LocalMainTokenActionAuthScheme::Ed25519,
             account_id: "controller".into(),
+            chain_id: Some("world-auth".into()),
+            controller_nonce: Some(1),
             public_key: None,
             signature: None,
             threshold: None,
@@ -337,5 +339,34 @@ fn assert_governance_auth_node_err<T, E: std::fmt::Debug>(
                 "{context} returned empty error"
             );
         }
+    }
+}
+
+#[test]
+fn consensus_ingress_seals_internal_only_monetary_issuance_and_fee_actions() {
+    for kind in ["ApplyMainTokenEpochIssuance", "SettleMainTokenFee"] {
+        let err = check(kind, None).expect_err("unsigned internal monetary action must fail");
+        assert!(
+            err.to_string().contains("internal_only_monetary_action"),
+            "{err}"
+        );
+        let raw = serde_cbor::to_vec(&serde_json::json!({"type": kind, "data": {}})).unwrap();
+        let raw_err = submit(raw).expect_err("legacy raw internal monetary action must fail");
+        assert!(
+            raw_err
+                .to_string()
+                .contains("internal_only_monetary_action"),
+            "{raw_err}"
+        );
+        let gov = LocalConsensusActionAuthEnvelope::GovernanceAction(
+            serde_json::json!({"schema_version": 1, "signatures": {"key": "sig"}}),
+        );
+        let gov_err = check(kind, Some(gov)).expect_err("governance proof cannot unlock internal");
+        assert!(
+            gov_err
+                .to_string()
+                .contains("internal_only_monetary_action"),
+            "{gov_err}"
+        );
     }
 }

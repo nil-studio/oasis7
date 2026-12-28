@@ -3,7 +3,7 @@ use crate::{NodeConfig, NodeRole};
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::{
     consensus_action_wire::RuntimePayloadProjectionV1,
-    runtime_action_auth::sign_main_token_runtime_action_auth,
+    runtime_action_auth::sign_main_token_runtime_action_auth_with_context,
 };
 use oasis7_wasm_abi::encode_canonical_cbor;
 
@@ -27,8 +27,15 @@ fn fixture() -> (Vec<u8>, NodeConfig) {
     let action = Action::InitializeMainTokenGenesis {
         allocations: Vec::new(),
     };
-    let proof =
-        sign_main_token_runtime_action_auth(&action, "controller", &public, &private).unwrap();
+    let proof = sign_main_token_runtime_action_auth_with_context(
+        &action,
+        "controller",
+        "world",
+        Some(1),
+        &public,
+        &private,
+    )
+    .unwrap();
     let envelope = RuntimePayloadProjectionV1::from_runtime_action_with_auth(
         action,
         ConsensusActionAuthEnvelope::MainTokenAction(proof),

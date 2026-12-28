@@ -156,6 +156,9 @@ pub(super) fn live_service(
     let admission_gate = Arc::new(Mutex::new(()));
     state.node_running.store(true, Ordering::Release);
     state.ready.store(true, Ordering::Release);
+    node.lock()
+        .unwrap()
+        .set_bound_chain_id(anchor.head().record().world.chain_id.clone());
     let world_id = identity(&anchor);
     let service = FormalLiveService::new(
         "formal-live-test-node".into(),

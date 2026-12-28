@@ -90,6 +90,7 @@ impl NodeRuntime {
         });
         Self {
             config,
+            bound_chain_id: None,
             memory_budget,
             bft_config: None,
             bft_v3_config: None,
@@ -187,6 +188,31 @@ impl NodeRuntime {
     ) -> Self {
         self.replica_maintenance_dht = Some(dht);
         self
+    }
+
+    pub fn with_bound_chain_id(mut self, chain_id: impl Into<String>) -> Self {
+        self.set_bound_chain_id(chain_id);
+        self
+    }
+
+    pub fn set_bound_chain_id(&mut self, chain_id: impl Into<String>) {
+        let trimmed = chain_id.into().trim().to_string();
+        if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("unbound") {
+            self.bound_chain_id = Some(trimmed);
+        }
+    }
+
+    pub fn effective_chain_id(&self) -> &str {
+        if let Some(chain_id) = self.bound_chain_id.as_deref() {
+            return chain_id;
+        }
+        if let Some(selected) = &self.bft_v3_config {
+            return selected.binding.scope.chain_id.as_str();
+        }
+        if let Some(bft) = &self.bft_config {
+            return bft.scope.chain_id.as_str();
+        }
+        self.config.world_id.as_str()
     }
 
     pub fn config(&self) -> &NodeConfig {
@@ -407,7 +433,7 @@ mod governance_auth {
 
 pub(crate) use governance_auth::retain_for_bft_v3_parent;
 pub(crate) use governance_auth::retain_for_proposal as retain_governance_action_for_proposal;
-pub(crate) use governance_auth::validate_consensus_action_payload_auth;
+pub(crate) use governance_auth::validate_consensus_action_payload_auth_for_chain;
 
 #[cfg(test)]
 #[path = "node_runtime_cleanup_v2_tests.rs"]

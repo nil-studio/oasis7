@@ -159,6 +159,7 @@ impl Worker {
             actions.truncate(self.setup.config.max_engine_pending_consensus_actions);
             NodeRuntime::validate_bft_proposal_actions_with_execution_hook(
                 &self.setup.config,
+                self.setup.bft.scope.chain_id.as_str(),
                 &mut **execution_hook,
                 &actions,
                 self.machine.height(),

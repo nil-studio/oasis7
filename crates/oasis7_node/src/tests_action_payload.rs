@@ -15,7 +15,7 @@ use serde_json::{Value as JsonValue, json};
 #[path = "tests_action_payload_consensus_auth.rs"]
 mod consensus_auth_tests;
 
-const MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX: &str = "octransferauth:v1:";
+const MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX: &str = "octransferauth:v2:";
 const MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX: &str = "occlaimauth:v1:";
 const MAIN_TOKEN_GENESIS_AUTH_SIGNATURE_V1_PREFIX: &str = "ocgenesisauth:v1:";
 const MAIN_TOKEN_TREASURY_AUTH_SIGNATURE_V1_PREFIX: &str = "octreasuryauth:v1:";
@@ -90,6 +90,10 @@ struct TestMainTokenActionAuthProof {
     scheme: TestMainTokenActionAuthScheme,
     account_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    chain_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    controller_nonce: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     public_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     signature: Option<String>,
@@ -111,6 +115,10 @@ struct TestMainTokenActionSigningEnvelope<'a> {
     operation: &'static str,
     account_id: &'a str,
     public_key: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chain_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    controller_nonce: Option<u64>,
     action: TestMainTokenActionSigningPayload<'a>,
 }
 
@@ -133,6 +141,8 @@ struct TestTransferMainTokenSigningData<'a> {
     to_account_id: &'a str,
     amount: crate::node_runtime_core::LocalMainTokenWireAmount,
     nonce: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chain_id: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -190,7 +200,7 @@ struct TestMainTokenTreasuryDistribution {
 
 fn test_main_token_action_signature_prefix(action_kind: &str) -> &'static str {
     match action_kind {
-        "TransferMainToken" => MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX,
+        "TransferMainToken" => MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX,
         "FundMainTokenTreasury" => "octreasuryfundauth:v1:",
         "ClaimMainTokenVesting" => MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX,
         "InitializeMainTokenGenesis" => MAIN_TOKEN_GENESIS_AUTH_SIGNATURE_V1_PREFIX,
@@ -245,6 +255,7 @@ fn test_main_token_signing_action(action: &JsonValue) -> TestMainTokenActionSign
                     .get("nonce")
                     .and_then(JsonValue::as_u64)
                     .expect("transfer nonce"),
+                chain_id: data.get("chain_id").and_then(JsonValue::as_str),
             })
         }
         "FundMainTokenTreasury" => TestMainTokenActionSigningPayload::FundMainTokenTreasury(
@@ -347,9 +358,21 @@ fn test_main_token_signing_action(action: &JsonValue) -> TestMainTokenActionSign
     }
 }
 
+fn test_controller_nonce_for_kind(action_kind: &str) -> Option<u64> {
+    matches!(
+        action_kind,
+        "InitializeMainTokenGenesis"
+            | "DistributeMainTokenTreasury"
+            | "TopUpRestrictedStarterClaimLiveopsPool"
+            | "UpdateRestrictedStarterClaimAdminRegistry"
+    )
+    .then_some(1)
+}
+
 fn encode_signed_main_token_runtime_payload(
-    action: JsonValue,
+    mut action: JsonValue,
     account_id: &str,
+    chain_id: &str,
     seed: u8,
 ) -> Vec<u8> {
     let (public_key_hex, private_key_hex) = token_auth_test_signer(seed);
@@ -362,12 +385,26 @@ fn encode_signed_main_token_runtime_payload(
     let action_kind = action
         .get("type")
         .and_then(JsonValue::as_str)
-        .expect("action kind");
+        .expect("action kind")
+        .to_string();
+    if action_kind == "TransferMainToken"
+        && let Some(data) = action.get_mut("data").and_then(JsonValue::as_object_mut)
+        && !data.contains_key("chain_id")
+    {
+        data.insert(
+            "chain_id".to_string(),
+            JsonValue::String(chain_id.to_string()),
+        );
+    }
+    let is_transfer = action_kind == "TransferMainToken";
+    let controller_nonce = test_controller_nonce_for_kind(action_kind.as_str());
     let signing_payload = serde_json::to_vec(&TestMainTokenActionSigningEnvelope {
         version: 1,
-        operation: test_main_token_action_operation(action_kind),
+        operation: test_main_token_action_operation(action_kind.as_str()),
         account_id,
         public_key: public_key_hex.as_str(),
+        chain_id: (!is_transfer).then_some(chain_id),
+        controller_nonce,
         action: test_main_token_signing_action(&action),
     })
     .expect("encode signing payload");
@@ -375,10 +412,12 @@ fn encode_signed_main_token_runtime_payload(
     let proof = TestMainTokenActionAuthProof {
         scheme: TestMainTokenActionAuthScheme::Ed25519,
         account_id: account_id.to_string(),
+        chain_id: Some(chain_id.to_string()),
+        controller_nonce,
         public_key: Some(public_key_hex),
         signature: Some(format!(
             "{}{}",
-            test_main_token_action_signature_prefix(action_kind),
+            test_main_token_action_signature_prefix(action_kind.as_str()),
             hex::encode(signature.to_bytes())
         )),
         threshold: None,
@@ -395,6 +434,7 @@ fn encode_signed_main_token_runtime_payload(
 fn encode_threshold_signed_main_token_runtime_payload(
     action: JsonValue,
     account_id: &str,
+    chain_id: &str,
     threshold: u16,
     seeds: &[u8],
 ) -> Vec<u8> {
@@ -402,6 +442,7 @@ fn encode_threshold_signed_main_token_runtime_payload(
         .get("type")
         .and_then(JsonValue::as_str)
         .expect("action kind");
+    let controller_nonce = test_controller_nonce_for_kind(action_kind);
     let mut participant_signatures = Vec::with_capacity(seeds.len());
     for seed in seeds {
         let (public_key_hex, private_key_hex) = token_auth_test_signer(*seed);
@@ -416,6 +457,8 @@ fn encode_threshold_signed_main_token_runtime_payload(
             operation: test_main_token_action_operation(action_kind),
             account_id,
             public_key: public_key_hex.as_str(),
+            chain_id: Some(chain_id),
+            controller_nonce,
             action: test_main_token_signing_action(&action),
         })
         .expect("encode threshold signing payload");
@@ -435,6 +478,8 @@ fn encode_threshold_signed_main_token_runtime_payload(
             TestMainTokenActionAuthProof {
                 scheme: TestMainTokenActionAuthScheme::ThresholdEd25519,
                 account_id: account_id.to_string(),
+                chain_id: Some(chain_id.to_string()),
+                controller_nonce,
                 public_key: None,
                 signature: None,
                 threshold: Some(threshold),

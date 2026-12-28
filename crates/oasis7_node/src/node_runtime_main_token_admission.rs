@@ -9,7 +9,7 @@ use oasis7_client_api::{
         ConsensusActionAuthEnvelope, ConsensusActionPayloadBody, decode_paid_native_catalog_v1,
     },
     runtime_action_auth::{
-        PaidMainTokenAuthErrorV1, verify_main_token_runtime_action_auth_with_work_v1,
+        PaidMainTokenAuthErrorV1, verify_main_token_runtime_action_auth_for_chain_with_work_v1,
     },
 };
 use oasis7_node_types::consensus_action_payload::validate_paid_controller_policy;
@@ -300,9 +300,10 @@ impl NodeRuntime {
             counters: RefCell::new(work),
             cancelled: RefCell::new(cancelled),
         };
-        let verified = verify_main_token_runtime_action_auth_with_work_v1(
+        let verified = verify_main_token_runtime_action_auth_for_chain_with_work_v1(
             action,
             proof,
+            self.effective_chain_id(),
             self.config.max_consensus_action_payload_bytes,
             &source,
         )

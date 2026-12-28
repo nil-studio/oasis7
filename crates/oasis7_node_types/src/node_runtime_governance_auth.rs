@@ -116,11 +116,22 @@ pub fn validate(envelope: &LocalConsensusActionPayloadEnvelope) -> Result<bool, 
     let LocalConsensusActionPayloadBody::RuntimeAction { action } = &envelope.body else {
         if governance_proof.is_some() {
             return Err(NodeError::Consensus {
-                reason: "governance authorization requires a validator admission action".into(),
+                reason: "governance authorization requires a governed runtime action".into(),
             });
         }
         return Ok(true);
     };
+    if matches!(
+        local_runtime_action_kind(action),
+        Some("ApplyMainTokenEpochIssuance" | "SettleMainTokenFee")
+    ) {
+        return Err(NodeError::Consensus {
+            reason: format!(
+                "internal_only_monetary_action rejected at consensus ingress: {}",
+                local_runtime_action_kind(action).unwrap_or("unknown")
+            ),
+        });
+    }
     let governance_required = matches!(
         local_runtime_action_kind(action),
         Some(
@@ -165,7 +176,15 @@ pub fn validate_consensus_action_payload_auth(
     config: &NodeConfig,
     payload_cbor: &[u8],
 ) -> Result<(), NodeError> {
-    decode_authenticated_payload(config, payload_cbor).map(|_| ())
+    validate_consensus_action_payload_auth_for_chain(config, config.world_id.as_str(), payload_cbor)
+}
+
+pub fn validate_consensus_action_payload_auth_for_chain(
+    config: &NodeConfig,
+    expected_chain_id: &str,
+    payload_cbor: &[u8],
+) -> Result<(), NodeError> {
+    decode_authenticated_payload_for_chain(config, expected_chain_id, payload_cbor).map(|_| ())
 }
 
 /// Keep one decoded envelope through the existing auth and preflight phases.
@@ -174,17 +193,26 @@ pub fn decode_authenticated_payload(
     config: &NodeConfig,
     payload_cbor: &[u8],
 ) -> Result<LocalConsensusActionPayloadEnvelope, NodeError> {
+    decode_authenticated_payload_for_chain(config, config.world_id.as_str(), payload_cbor)
+}
+
+pub fn decode_authenticated_payload_for_chain(
+    config: &NodeConfig,
+    expected_chain_id: &str,
+    payload_cbor: &[u8],
+) -> Result<LocalConsensusActionPayloadEnvelope, NodeError> {
     let envelope = decode_local_consensus_action_payload_envelope(payload_cbor).map_err(|err| {
         NodeError::Consensus {
             reason: format!("decode consensus action payload auth envelope failed: {err}"),
         }
     })?;
-    authenticate_envelope(config, &envelope)?;
+    authenticate_envelope(config, expected_chain_id, &envelope)?;
     Ok(envelope)
 }
 
 fn authenticate_envelope(
     config: &NodeConfig,
+    expected_chain_id: &str,
     envelope: &LocalConsensusActionPayloadEnvelope,
 ) -> Result<(), NodeError> {
     if let LocalConsensusActionPayloadBody::WorldCleanupV2 { request } = &envelope.body {
@@ -223,10 +251,15 @@ fn authenticate_envelope(
             ),
         });
     };
-    verify_local_main_token_action_auth(action, proof, &config.main_token_controller_binding)
-        .map_err(|err| NodeError::Consensus {
-            reason: format!("main token action auth rejected: {err}"),
-        })?;
+    verify_local_main_token_action_auth(
+        action,
+        proof,
+        expected_chain_id,
+        &config.main_token_controller_binding,
+    )
+    .map_err(|err| NodeError::Consensus {
+        reason: format!("main token action auth rejected: {err}"),
+    })?;
     Ok(())
 }
 

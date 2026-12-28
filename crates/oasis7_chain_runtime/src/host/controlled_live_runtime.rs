@@ -34,6 +34,7 @@ pub(super) fn run(options: GuardedWorldOptions) -> Result<(), String> {
     let bind = authority.config.status_bind;
     let node_id = authority.config.node_id.clone();
     let world_id = authority.policy.trust.world_id.clone();
+    let chain_id = authority.policy.trust.chain_id.clone();
     let interval = authority.config.node_tick_ms;
     // Existing local single-validator decision machinery determines the
     // decision. Its continuation is engineering recovery material, not a
@@ -53,6 +54,7 @@ pub(super) fn run(options: GuardedWorldOptions) -> Result<(), String> {
     };
     let listener = TcpListener::bind(bind).map_err(|e| format!("guarded loopback ingress: {e}"))?;
     let mut node = NodeRuntime::new(config)
+        .with_bound_chain_id(chain_id)
         .with_local_execution_bootstrap(bootstrap)
         .with_execution_hook(driver);
     node.start()

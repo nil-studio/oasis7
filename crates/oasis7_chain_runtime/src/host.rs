@@ -488,6 +488,9 @@ pub(crate) fn run_chain_runtime_mode(
     );
     let mut runtime =
         NodeRuntime::new(config).with_consensus_progress_observer(publication_lifecycle_observer);
+    if let Some(loaded) = options.loaded_network_tier_manifest.as_ref() {
+        runtime.set_bound_chain_id(loaded.manifest.chain_id.clone());
+    }
     if let Some(baseline) = local_execution_bootstrap.as_ref() {
         runtime = runtime.with_local_execution_bootstrap(baseline.clone());
     }

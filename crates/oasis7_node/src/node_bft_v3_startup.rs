@@ -157,6 +157,7 @@ pub(super) enum PaidStartupError {
 
 pub(super) struct PaidStartupPolicy<'a> {
     pub(super) config: &'a crate::NodeConfig,
+    pub(super) expected_chain_id: &'a str,
     pub(super) schedule: Option<&'a BftHeaderHeightScheduleV3>,
     pub(super) membership_enabled: bool,
 }
@@ -207,8 +208,9 @@ pub(super) fn decode_paid_startup_actions(
                 "wire-3 action byte bound exceeded",
             )));
         }
-        crate::node_runtime_core::validate_consensus_action_payload_auth(
+        crate::node_runtime_core::validate_consensus_action_payload_auth_for_chain(
             policy.config,
+            policy.expected_chain_id,
             &action.payload_cbor,
         )
         .map_err(PaidStartupError::Policy)?;
@@ -260,8 +262,9 @@ pub(super) fn validate_private_with_originals(
             if action.payload_cbor.len() > config.max_consensus_action_payload_bytes {
                 return Err(error("wire-3 action byte bound exceeded"));
             }
-            crate::node_runtime_core::validate_consensus_action_payload_auth(
+            crate::node_runtime_core::validate_consensus_action_payload_auth_for_chain(
                 config,
+                selected.binding.scope.chain_id.as_str(),
                 &action.payload_cbor,
             )?;
         }
@@ -285,6 +288,7 @@ pub(super) fn validate_private_with_originals(
         let paid = decode_paid_startup_actions(
             PaidStartupPolicy {
                 config,
+                expected_chain_id: selected.binding.scope.chain_id.as_str(),
                 schedule: Some(schedule),
                 membership_enabled: selected.membership_enabled,
             },
@@ -498,8 +502,9 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
             action
                 .validate()
                 .map_err(|_| error("wire-3 queued action rejected"))?;
-            crate::node_runtime_core::validate_consensus_action_payload_auth(
+            crate::node_runtime_core::validate_consensus_action_payload_auth_for_chain(
                 &runtime.config,
+                selected.binding.scope.chain_id.as_str(),
                 &action.payload_cbor,
             )?;
             execution
@@ -910,11 +915,14 @@ mod recovery_original_tests {
             .unwrap()
             .retain(actions_cbor.clone());
 
-        let policy = |cfg| PaidStartupPolicy {
-            config: cfg,
-            schedule: None,
-            membership_enabled: false,
-        };
+        fn policy(cfg: &crate::NodeConfig) -> PaidStartupPolicy<'_> {
+            PaidStartupPolicy {
+                config: cfg,
+                expected_chain_id: cfg.world_id.as_str(),
+                schedule: None,
+                membership_enabled: false,
+            }
+        }
 
         // Action count bound failure after decode must drop PaidPrivateActions and refund budget.
         let mut tight_count = config.clone();
