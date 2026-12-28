@@ -1170,3 +1170,11 @@ mod institution_storm_insurance_v1_test_support;
 #[cfg(test)]
 #[path = "institution_storm_insurance_v1_tests.rs"]
 mod institution_storm_insurance_v1_tests;
+
+#[cfg(test)]
+#[path = "institution_megaproject_syndicate_v1_test_support.rs"]
+mod institution_megaproject_syndicate_v1_test_support;
+
+#[cfg(test)]
+#[path = "institution_megaproject_syndicate_v1_tests.rs"]
+mod institution_megaproject_syndicate_v1_tests;
