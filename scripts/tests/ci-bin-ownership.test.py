@@ -902,7 +902,8 @@ class Ownership(unittest.TestCase):
         self.assertIn('snapshot_split_rejoin_preserves_nonempty_host_extensions_and_exact_codecs', source)
         self.assertIn('restored_snapshot_keeps_external_cut_exactly_through_no_journal_mutations', source)
         deps = manifest('oasis7_runtime_host')['dependencies']
-        self.assertEqual(deps['oasis7_agent_harness'], {'path': '../oasis7_agent_harness'})
+        self.assertEqual(deps['oasis7_agent_harness'],
+                         {'path': '../oasis7_agent_harness', 'default-features': False})
         self.assertEqual(deps['serde'], {'version': '1', 'features': ['derive']})
         self.assertEqual(deps['serde_json'], '1')
 
