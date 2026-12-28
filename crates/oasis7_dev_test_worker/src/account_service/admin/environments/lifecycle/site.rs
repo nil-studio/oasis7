@@ -158,7 +158,7 @@ impl Authority {
         Ok(())
     }
 
-    fn identity(&self, i: &Intent, now: u64) -> Result<()> {
+    pub(in crate::account_service) fn identity(&self, i: &Intent, now: u64) -> Result<()> {
         let c = &i.command;
         if i.revision == 0
             || i.revision > self.revision
@@ -181,7 +181,7 @@ impl Authority {
         Ok(())
     }
 
-    fn authorize(&self, actor: &Principal, now: u64) -> Result<()> {
+    pub(in crate::account_service) fn authorize(&self, actor: &Principal, now: u64) -> Result<()> {
         self.check()?;
         if now == 0
             || actor.revision != self.revision

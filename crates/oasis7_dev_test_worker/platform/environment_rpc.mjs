@@ -74,11 +74,15 @@ export function checkDirectoryFence(state, actor, env, revision, digest, nonce, 
   state.storage.transactionSync(() => {
     const first = !db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='directory_fence'").toArray().length;
     if (first) {
-      if (revision !== '1') throw Error('missing history');
+      if (revision !== '1' || db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('site_control','site_nonces') LIMIT 1").toArray().length)
+        throw Error('missing history');
       db.exec("CREATE TABLE directory_fence (id INTEGER PRIMARY KEY, revision TEXT NOT NULL, digest TEXT NOT NULL)");
       db.exec("CREATE TABLE directory_reads (id TEXT PRIMARY KEY, expiry INTEGER NOT NULL)");
       db.exec("INSERT INTO directory_fence VALUES (1, ?, ?)", revision, digest);
     }
+    // A control preflight has no directory nonce. It must still check the
+    // replay table before a bound site can be declared usable.
+    db.exec("SELECT id, expiry FROM directory_reads LIMIT 1").toArray();
     const row = db.exec("SELECT revision, digest FROM directory_fence WHERE id=1").one();
     if (!/^[1-9][0-9]{0,19}$/.test(row.revision) || !/^[0-9a-f]{64}$/.test(row.digest)
       || BigInt(row.revision) > BigInt(revision)

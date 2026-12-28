@@ -78,7 +78,9 @@ impl DurableObject for DevTestAccounts {
         let _busy = Busy(&self.busy);
         if matches!(
             url.path(),
-            "/_private/account-directory" | "/_private/account-operation"
+            "/_private/account-directory"
+                | "/_private/account-operation"
+                | "/_private/account-control"
         ) {
             return crate::account_service::private(&self.raw, &self.env, request).await;
         }

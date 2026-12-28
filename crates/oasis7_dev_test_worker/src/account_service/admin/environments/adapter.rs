@@ -15,7 +15,7 @@ use wasm_bindgen::prelude::*;
 use worker::{Env, Method, Request, Response};
 
 mod manage;
-mod target;
+pub(in crate::account_service) mod target;
 
 const REQUEST: &str = "oasis7.accounts.directory.read.v1";
 const REPLY: &str = "oasis7.accounts.directory.result.v1";
@@ -35,9 +35,17 @@ extern "C" {
     #[wasm_bindgen(catch, js_name = directoryKeyFingerprint)]
     async fn fingerprint(secret: &str) -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = signDirectory)]
-    async fn sign(secret: &str, domain: &str, body: &str) -> Result<String, JsValue>;
+    pub(in crate::account_service) async fn sign(
+        secret: &str,
+        domain: &str,
+        body: &str,
+    ) -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = openDirectory)]
-    async fn open(secret: &str, domain: &str, wire: &str) -> Result<String, JsValue>;
+    pub(in crate::account_service) async fn open(
+        secret: &str,
+        domain: &str,
+        wire: &str,
+    ) -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_name = readDirectory)]
     async fn rpc(
         env: &JsValue,
@@ -78,7 +86,11 @@ fn required(env: &Env, name: &str) -> Outcome<String> {
     secret(env, name).filter(|s| !s.is_empty()).ok_or(INVALID)
 }
 
-async fn service_key(env: &Env, name: &str, pin: &str) -> Outcome<String> {
+pub(in crate::account_service) async fn service_key(
+    env: &Env,
+    name: &str,
+    pin: &str,
+) -> Outcome<String> {
     let material = required(env, name)?;
     if !key(&material)
         || material.bytes().all(|b| b == b'0')
@@ -339,6 +351,14 @@ async fn gateway(raw: &JsValue, env: &Env, req: &Request) -> Outcome<Output> {
 /// Only the isolated gateway stub or the named directory service can reach these DO paths.
 pub(crate) async fn private(raw: &JsValue, env: &Env, req: Request) -> worker::Result<Response> {
     let url = req.url()?;
+    if url.as_str() == "https://directory.invalid/_private/account-control"
+        && req.method() == Method::Post
+    {
+        return match crate::account_service::managed::control::handle(raw, env, &req).await {
+            Ok(wire) => Response::ok(wire),
+            Err(_) => Response::error("unavailable", 503),
+        };
+    }
     if matches!(url.as_str(), RPC_URL | OP_URL) && req.method() == Method::Post {
         return match target::handle(raw, env, &req, url.as_str() == OP_URL).await {
             Ok(wire) => Response::ok(wire),

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use subtle::ConstantTimeEq;
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub version: u32,
@@ -170,6 +170,37 @@ impl AdminJwk {
 impl Config {
     pub fn parse(raw: &str) -> Result<Self, &'static str> {
         Self::decode(raw, false)
+    }
+
+    // Empty slots use an operator-supplied ceiling and trust template.
+    // The environment and actual limits come only from the committed intent.
+    pub(super) fn bind_template(
+        raw: &str,
+        environment: &str,
+        max: u64,
+        expiry: u64,
+    ) -> Result<String, &'static str> {
+        let mut c = Self::slot_template(raw)?;
+        if max > c.max_calls || expiry > c.expires_at_unix {
+            return Err("account_configuration_unavailable");
+        }
+        c.environment = Some(environment.to_owned());
+        c.max_calls = max;
+        c.expires_at_unix = expiry;
+        serde_json::to_string(&c).map_err(|_| "account_configuration_unavailable")
+    }
+
+    pub(super) fn slot_template(raw: &str) -> Result<Self, &'static str> {
+        let c = Self::decode(raw, true)?;
+        if c.environment.is_some()
+            || c.generation != 1
+            || !c.accounts.is_empty()
+            || !c.grants.is_empty()
+            || !c.credentials.is_empty()
+        {
+            return Err("account_configuration_unavailable");
+        }
+        Ok(c)
     }
 
     pub(super) fn site_policy(raw: &str) -> Result<Self, &'static str> {

@@ -39,6 +39,38 @@ struct Reader {
     enabled: bool,
 }
 
+pub(in crate::account_service) async fn verify_directory(
+    raw: &JsValue,
+    env: &Env,
+    service: &str,
+    environment: &str,
+    next_version: u64,
+) -> Outcome<String> {
+    let settings = required(env, "ACCOUNT_DIRECTORY_READER")?;
+    let reader: Reader = parse_bounded_json(settings.as_bytes(), 8192).map_err(|_| INVALID)?;
+    if !reader.enabled
+        || reader.service_id != service
+        || (!reader.environment.is_empty() && reader.environment != environment)
+        || !https_origin(&reader.issuer)
+        || !https_origin(&reader.gateway)
+        || reader.revision == 0
+        || reader.lifecycle_version == 0
+        || reader.lifecycle_version > next_version
+        || reader.subjects.is_empty()
+        || reader.subjects.len() > 16
+        || reader
+            .subjects
+            .iter()
+            .any(|s| !bounded(s, 128) || s.trim() != s)
+    {
+        return Err(INVALID);
+    }
+    Fence::new(TARGET, reader.revision, &[&settings])?.guard(raw, env, None)?;
+    let material = service_key(env, "ACCOUNT_DIRECTORY_KEY", &reader.service_key_sha256).await?;
+    managed::control::separate_directory_key(env, &reader.service_key_sha256, &material)?;
+    Ok(material)
+}
+
 impl Reader {
     fn allows(&self, command: &Read, ts: u64) -> bool {
         let s = &command.scope;
@@ -91,10 +123,11 @@ impl Site<'_> {
     /// for the same command. The ledger CAS is checked again inside the transaction.
     fn recheck(&self, ledger: &Ledger) -> Outcome<()> {
         self.fence.guard(self.raw, self.env, None)?;
+        let (policy, environment) = managed::control::inputs(self.raw, self.env)?;
         if !self.reader.allows(&self.request, now())
             || required(self.env, "ACCOUNT_DIRECTORY_READER")? != self.settings
-            || required(self.env, "ACCOUNT_SERVICE_POLICY")? != self.policy
-            || required(self.env, "ACCOUNT_SERVICE_ENVIRONMENT")? != self.reader.environment
+            || policy != self.policy
+            || environment.as_ref() != Some(&self.reader.environment)
         {
             return Err(UNAVAILABLE);
         }
@@ -188,11 +221,14 @@ pub(super) async fn handle(
     let settings = required(env, "ACCOUNT_DIRECTORY_READER")?;
     let mut reader: Reader = parse_bounded_json(settings.as_bytes(), 8192).map_err(|_| INVALID)?;
     let fence = Fence::new(TARGET, reader.revision, &[&settings])?;
+    // Record a trusted policy advance even if its key is not yet available.
+    // Otherwise rolling back the deployment would reinstate revoked readers.
     fence.guard(raw, env, None)?;
     // The directory transport has its own pinned key and issuer. The slot
     // key belongs to the independent platform control service and cannot
     // authorize directory requests or substitute for ACCOUNT_DIRECTORY_KEY.
     let material = service_key(env, "ACCOUNT_DIRECTORY_KEY", &reader.service_key_sha256).await?;
+    managed::control::separate_directory_key(env, &reader.service_key_sha256, &material)?;
     let limit = if operation { 65657 } else { 4096 };
     let wire = crate::platform::bounded(req.inner(), limit, js_sys::Date::now() + 5000.0)
         .await
@@ -213,7 +249,8 @@ pub(super) async fn handle(
         let read: Read = parse_bounded_json(payload.as_bytes(), 4096).map_err(|_| UNAVAILABLE)?;
         (read, None)
     };
-    let policy = required(env, "ACCOUNT_SERVICE_POLICY")?;
+    let (policy, environment) = managed::control::inputs(raw, env)?;
+    let environment = environment.ok_or(UNAVAILABLE)?;
     let managed = managed::configured(env)?
         .map(|data| Managed::load(raw, env, data, &policy))
         .transpose()?;
@@ -225,12 +262,14 @@ pub(super) async fn handle(
             return Err(UNAVAILABLE);
         }
         reader.lifecycle_version = version;
+        if reader.environment.is_empty() {
+            reader.environment = environment.clone();
+        }
     }
     if !reader.allows(&request, now()) {
         return Err(UNAVAILABLE);
     }
     let config = managed::policy(&policy, managed.is_some())?;
-    let environment = required(env, "ACCOUNT_SERVICE_ENVIRONMENT")?;
     if State::resolve_environment(&config, Some(&environment))? != Some(reader.environment.as_str())
         || config.service_id != reader.service_id
         || config.expires_at_unix < request.scope.expires_at_unix
