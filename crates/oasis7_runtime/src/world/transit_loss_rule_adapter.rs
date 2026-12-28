@@ -11,8 +11,6 @@
 //!   `MaterialTransitCompleted` event construction, `LogisticsSlaMetrics` updates, and
 //!   private candidate application before module subscription routing.
 
-#![allow(dead_code)] // dark: #10362 Wave 2 transit-loss adapter wired in Wave 3
-
 use oasis7_wasm_abi::{
     ModuleSandbox,
     rule_plan::{
@@ -24,11 +22,14 @@ use oasis7_wasm_orchestrator::{ExecutionBinding, FrozenRows, PortError, SinkPort
 use oasis7_world_state::state::MaterialTransitJobState;
 
 use crate::{
-    DomainEvent, LogisticsSlaMetrics, World, WorldError, WorldEvent, WorldEventBody, WorldTime,
-    world::rule_plan_stage_dispatch::{
-        TRANSIT_LOSS_V1_GROUP_ID, TRANSIT_LOSS_V1_MODULE_ID,
-        transit_loss_node_schema_descriptor_v1, transit_loss_sink_descriptor_v1,
-        transit_loss_source_descriptor_v1,
+    DomainEvent, World, WorldError, WorldEvent, WorldEventBody, WorldTime,
+    world::{
+        LogisticsSlaMetrics,
+        rule_plan_stage_dispatch::{
+            TRANSIT_LOSS_V1_GROUP_ID, TRANSIT_LOSS_V1_MODULE_ID,
+            transit_loss_node_schema_descriptor_v1, transit_loss_sink_descriptor_v1,
+            transit_loss_source_descriptor_v1,
+        },
     },
 };
 
