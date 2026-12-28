@@ -51,7 +51,8 @@ pub fn validate_provider_http_base_url(
             if url.scheme() != "http" {
                 return Err(invalid("scheme must be http for localhost provider"));
             }
-            if !matches!(host, "127.0.0.1" | "localhost" | "::1") {
+            let bare_host = strip_ipv6_brackets(host.trim());
+            if !matches!(bare_host, "127.0.0.1" | "localhost" | "::1") {
                 return Err(invalid(
                     "host must be loopback (127.0.0.1 / localhost / ::1)",
                 ));
@@ -76,16 +77,48 @@ pub fn validate_provider_http_base_url(
     Ok(url)
 }
 
+fn strip_ipv6_brackets(host: &str) -> &str {
+    host.strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host)
+}
+
+fn is_public_ipv4(ipv4: std::net::Ipv4Addr) -> bool {
+    !ipv4.is_private()
+        && !ipv4.is_loopback()
+        && !ipv4.is_link_local()
+        && !ipv4.is_unspecified()
+        && !ipv4.is_broadcast()
+        && !ipv4.is_multicast()
+}
+
 fn is_public_remote_https_host(host: &str) -> bool {
-    if matches!(host.trim(), "127.0.0.1" | "localhost" | "::1") {
+    let normalized = strip_ipv6_brackets(host.trim().trim_end_matches('.'));
+    if normalized.is_empty()
+        || normalized.eq_ignore_ascii_case("localhost")
+        || normalized
+            .rsplit('.')
+            .next()
+            .is_some_and(|tld| tld.eq_ignore_ascii_case("localhost"))
+        || matches!(normalized, "127.0.0.1" | "::1")
+    {
         return false;
     }
-    let Ok(ip) = host.parse::<IpAddr>() else {
+    let Ok(ip) = normalized.parse::<IpAddr>() else {
         return true;
     };
     match ip {
-        IpAddr::V4(ipv4) => !ipv4.is_private() && !ipv4.is_loopback() && !ipv4.is_link_local(),
-        IpAddr::V6(ipv6) => !ipv6.is_loopback() && !ipv6.is_unicast_link_local(),
+        IpAddr::V4(ipv4) => is_public_ipv4(ipv4),
+        IpAddr::V6(ipv6) => {
+            if let Some(mapped) = ipv6.to_ipv4_mapped() {
+                return is_public_ipv4(mapped);
+            }
+            !ipv6.is_loopback()
+                && !ipv6.is_unicast_link_local()
+                && !ipv6.is_unique_local()
+                && !ipv6.is_unspecified()
+                && !ipv6.is_multicast()
+        }
     }
 }
 
@@ -102,8 +135,16 @@ mod tests {
             Some("127.0.0.1"),
         );
         assert!(validate_provider_loopback_http_base_url("http://localhost:8000").is_ok());
+        assert_eq!(
+            validate_provider_loopback_http_base_url("http://[::1]:8000/")
+                .unwrap()
+                .host_str(),
+            Some("[::1]"),
+        );
         for denied in [
             "https://localhost",
+            "https://[::1]:8000",
+            "http://[::ffff:127.0.0.1]:8000",
             "http://example.com",
             "http://192.168.1.1",
             "",
@@ -119,12 +160,33 @@ mod tests {
     fn remote_requires_https_and_rejects_local_private_or_linklocal_hosts() {
         let transport = REMOTE_HTTPS_PROVIDER_TRANSPORT;
         assert!(validate_provider_http_base_url("https://example.com/v1/", transport).is_ok());
+        assert!(validate_provider_http_base_url("https://93.184.216.34/v1/", transport).is_ok());
+        assert!(
+            validate_provider_http_base_url(
+                "https://[2606:2800:220:1:248:1893:25c8:1946]/v1/",
+                transport,
+            )
+            .is_ok()
+        );
         for denied in [
             "http://example.com",
             "https://localhost",
+            "https://localhost.",
+            "https://api.localhost",
             "https://127.0.0.1",
+            "https://0.0.0.0",
+            "https://224.0.0.1",
+            "https://255.255.255.255",
             "https://192.168.1.10",
             "https://169.254.1.1",
+            "https://[::1]/",
+            "https://[::]/",
+            "https://[fe80::1]/",
+            "https://[fc00::1]/",
+            "https://[fd00::1]/",
+            "https://[ff02::1]/",
+            "https://[::ffff:127.0.0.1]/",
+            "https://[::ffff:169.254.169.254]/",
         ] {
             assert!(
                 validate_provider_http_base_url(denied, transport).is_err(),

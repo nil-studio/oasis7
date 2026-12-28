@@ -439,10 +439,7 @@ impl ProviderLoopbackHttpClient {
     }
 
     fn req_with(&self, c: &Client, m: Method, p: &str) -> HttpResult<RequestBuilder> {
-        let url = self
-            .base_url
-            .join(p.trim_start_matches('/'))
-            .map_err(|e| ProviderLoopbackHttpError::InvalidBaseUrl(e.to_string()))?;
+        let url = join_endpoint_url(&self.base_url, p)?;
         let req = c.request(m, url);
         Ok(if let Some(t) = &self.auth_token {
             req.bearer_auth(t)
@@ -463,6 +460,18 @@ impl ProviderLoopbackHttpClient {
     }
 }
 
+fn join_endpoint_url(base_url: &Url, endpoint_path: &str) -> HttpResult<Url> {
+    let mut normalized = base_url.clone();
+    if !normalized.path().ends_with('/') {
+        let mut path = normalized.path().to_owned();
+        path.push('/');
+        normalized.set_path(&path);
+    }
+    normalized
+        .join(endpoint_path.trim_start_matches('/'))
+        .map_err(|e| ProviderLoopbackHttpError::InvalidBaseUrl(e.to_string()))
+}
+
 pub fn validate_provider_http_base_url(url: &str, tr: &str) -> HttpResult<Url> {
     crate::provider_transport_url::validate_provider_http_base_url(url, tr)
         .map_err(|e| ProviderLoopbackHttpError::InvalidBaseUrl(e.0))
@@ -478,7 +487,35 @@ mod tests {
         assert!(public.is_err());
         let local = ProviderLoopbackHttpClient::new("http://127.0.0.1:8765", None, 500);
         assert!(local.is_ok());
+        let local_v6 = ProviderLoopbackHttpClient::new("http://[::1]:8765", None, 500);
+        assert!(local_v6.is_ok());
         let minimum_timeout = ProviderLoopbackHttpClient::new("http://127.0.0.1:8765", None, 0);
         assert!(minimum_timeout.is_ok());
+    }
+
+    #[test]
+    fn join_endpoint_url_preserves_non_slash_base_path_prefix() {
+        let without_slash = Url::parse("https://api.example.com/proxy").unwrap();
+        let with_slash = Url::parse("https://api.example.com/proxy/").unwrap();
+        let root_base = Url::parse("http://127.0.0.1:8765").unwrap();
+
+        assert_eq!(
+            join_endpoint_url(&without_slash, "/v1/provider/health")
+                .unwrap()
+                .as_str(),
+            "https://api.example.com/proxy/v1/provider/health",
+        );
+        assert_eq!(
+            join_endpoint_url(&with_slash, "/v1/provider/health")
+                .unwrap()
+                .as_str(),
+            "https://api.example.com/proxy/v1/provider/health",
+        );
+        assert_eq!(
+            join_endpoint_url(&root_base, "/v1/provider/health")
+                .unwrap()
+                .as_str(),
+            "http://127.0.0.1:8765/v1/provider/health",
+        );
     }
 }

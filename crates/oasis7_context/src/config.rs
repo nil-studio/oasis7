@@ -33,10 +33,15 @@ pub fn load() -> Result<LocalConfig> {
 fn is_absent_config_dir(base: &Path, parent: &Path) -> bool {
     match std::fs::symlink_metadata(parent) {
         Ok(_) => false,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => !matches!(
-            std::fs::symlink_metadata(base),
-            Ok(meta) if meta.file_type().is_symlink() && !base.exists()
-        ),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            match std::fs::symlink_metadata(base) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    std::fs::metadata(base).is_ok_and(|target| target.is_dir())
+                }
+                Ok(meta) => meta.is_dir(),
+                Err(base_err) => base_err.kind() == std::io::ErrorKind::NotFound,
+            }
+        }
         Err(_) => false,
     }
 }
@@ -123,6 +128,32 @@ mod tests {
         assert!(
             load_from_base(&dangling_base).is_err(),
             "dangling XDG_CONFIG_HOME symlink must not silently default"
+        );
+
+        let loop_a = temp.path().join("loop-a");
+        let loop_b = temp.path().join("loop-b");
+        symlink(&loop_b, &loop_a).unwrap();
+        symlink(&loop_a, &loop_b).unwrap();
+        assert!(
+            load_from_base(&loop_a).is_err(),
+            "cyclic XDG_CONFIG_HOME symlink must fail closed"
+        );
+
+        let file_base = temp.path().join("regular-file-xdg");
+        std::fs::write(&file_base, b"not-a-directory").unwrap();
+        assert!(!is_absent_config_dir(&file_base, &absent_base));
+        assert!(
+            load_from_base(&file_base).is_err(),
+            "regular file XDG_CONFIG_HOME must fail closed"
+        );
+
+        let real_empty_xdg = temp.path().join("real-empty-xdg");
+        std::fs::create_dir(&real_empty_xdg).unwrap();
+        let symlink_to_dir = temp.path().join("symlink-to-dir-xdg");
+        symlink(&real_empty_xdg, &symlink_to_dir).unwrap();
+        assert!(
+            load_from_base(&symlink_to_dir).is_ok(),
+            "symlinked XDG_CONFIG_HOME pointing to existing directory without oasis7 subdir falls back to default"
         );
     }
 }
