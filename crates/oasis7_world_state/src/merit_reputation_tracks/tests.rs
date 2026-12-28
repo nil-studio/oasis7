@@ -191,6 +191,24 @@ fn acquisition_blocks_micro_symbolic_and_3hop_ring_wash_while_admitting_trade_sc
         .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
         .unwrap();
     assert_eq!(rep5.total_qualified_independent_sources, 4);
+    // Zero-net 2-hop round trips on intermediary edges (p-b <-> m3 and p-a <-> m3) must not forge a 3-hop cycle deduction.
+    for (id, f, t) in [
+        ("rt1", "p-b", "m3"),
+        ("rt2", "m3", "p-b"),
+        ("rt3", "p-a", "m3"),
+        ("rt4", "m3", "p-a"),
+    ] {
+        ledger
+            .record_exchange_transfer_leg_v1(leg(id, f, t, "alloy", 50, 10, 195))
+            .unwrap();
+    }
+    let rep6 = ledger
+        .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
+        .unwrap();
+    assert!(
+        rep6.qualified_exchange_counterparties
+            .contains(&"p-b".to_string())
+    );
 }
 
 #[test]

@@ -544,11 +544,15 @@ fn detect_three_hop_cycle_work_units(
     dst: &str,
     legs: &[AssetTransferLegSampleV1],
 ) -> u64 {
-    let mut rem_work: BTreeMap<(&str, &str, &str), u128> = BTreeMap::new();
-    let mut mids = BTreeSet::new();
+    let mut seen_receipts = BTreeSet::new();
+    let mut gross_work: BTreeMap<(&str, &str, &str), u128> = BTreeMap::new();
     for l in legs {
+        if l.from_principal_id == l.to_principal_id || !seen_receipts.insert(l.receipt_id.as_str())
+        {
+            continue;
+        }
         let leg_work = (l.quantity as u128).saturating_mul(l.unit_work_weight as u128);
-        let e = rem_work
+        let e = gross_work
             .entry((
                 l.from_principal_id.as_str(),
                 l.to_principal_id.as_str(),
@@ -556,37 +560,35 @@ fn detect_three_hop_cycle_work_units(
             ))
             .or_insert(0);
         *e = e.saturating_add(leg_work);
-        if l.from_principal_id == dst && l.to_principal_id != src && l.to_principal_id != dst {
-            mids.insert((l.to_principal_id.as_str(), l.asset_kind.as_str()));
-        }
     }
-    let mut net_pos_cap: BTreeMap<&str, u128> = BTreeMap::new();
-    for (&(f, t, asset), &w) in &rem_work {
-        if f == src && t == dst {
-            let rev = rem_work.get(&(dst, src, asset)).copied().unwrap_or(0);
-            net_pos_cap.insert(asset, w.saturating_sub(rev));
+    let mut net_work: BTreeMap<(&str, &str, &str), u128> = BTreeMap::new();
+    let mut mids = BTreeSet::new();
+    for (&(f, t, asset), &w) in &gross_work {
+        let rev = gross_work.get(&(t, f, asset)).copied().unwrap_or(0);
+        let net = w.saturating_sub(rev);
+        if net > 0 {
+            net_work.insert((f, t, asset), net);
+            if f == dst && t != src && t != dst {
+                mids.insert((t, asset));
+            }
         }
     }
     let mut total_cycle_work: u128 = 0;
     for (mid, asset) in mids {
-        let avail_net = net_pos_cap.get(asset).copied().unwrap_or(0);
-        let ab_w = rem_work.get(&(src, dst, asset)).copied().unwrap_or(0);
-        let bc_w = rem_work.get(&(dst, mid, asset)).copied().unwrap_or(0);
-        let ca_w = rem_work.get(&(mid, src, asset)).copied().unwrap_or(0);
-        let cyc = avail_net.min(ab_w).min(bc_w).min(ca_w);
+        let ab_w = net_work.get(&(src, dst, asset)).copied().unwrap_or(0);
+        let bc_w = net_work.get(&(dst, mid, asset)).copied().unwrap_or(0);
+        let ca_w = net_work.get(&(mid, src, asset)).copied().unwrap_or(0);
+        let cyc = ab_w.min(bc_w).min(ca_w);
         if cyc == 0 {
             continue;
         }
-        if let Some(v) = net_pos_cap.get_mut(asset) {
+        if let Some(v) = net_work.get_mut(&(src, dst, asset)) {
             *v -= cyc;
         }
-        if let Some(v) = rem_work.get_mut(&(src, dst, asset)) {
+        if let Some(v) = net_work.get_mut(&(dst, mid, asset)) {
             *v -= cyc;
         }
-        if let Some(v) = rem_work.get_mut(&(dst, mid, asset)) {
-            *v -= cyc;
-        }
-        if let Some(v) = rem_work.get_mut(&(mid, src, asset)) {
+        if let Some(v) = net_work.get_mut(&(mid, src, asset)) {
             *v -= cyc;
         }
         total_cycle_work = total_cycle_work.saturating_add(cyc);
