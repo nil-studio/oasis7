@@ -188,12 +188,23 @@ mod tests {
                 state = Some(ManagementMetadataQuotaV1::charge(state, &key, limit, 1000).unwrap());
             }
             let before = state.clone();
-            assert!(ManagementMetadataQuotaV1::charge(state.clone(), &key, limit, 1001).is_err());
+            assert_eq!(
+                ManagementMetadataQuotaV1::charge(state.clone(), &key, limit, 1001),
+                Err("management quota exhausted")
+            );
             assert_eq!(state, before);
-            assert!(ManagementMetadataQuotaV1::charge(state.clone(), &key, limit, 999).is_err());
+            assert_eq!(
+                ManagementMetadataQuotaV1::charge(state.clone(), &key, limit, 999),
+                Err("invalid management quota")
+            );
             assert!(ManagementMetadataQuotaV1::charge(state, &key, limit, 60000).is_ok());
         }
-        assert!(serde_json::from_str::<ManagementMetadataQuotaV1>(r#"{"api_version":1}"#).is_err());
+        let missing_err =
+            serde_json::from_str::<ManagementMetadataQuotaV1>(r#"{"api_version":1}"#).unwrap_err();
+        assert!(
+            missing_err.to_string().contains("missing field"),
+            "unexpected serde error: {missing_err}"
+        );
     }
     #[test]
     fn pages_are_closed_bounded_and_cursor_exact() {
@@ -205,10 +216,10 @@ mod tests {
         };
         assert!(query.validate().is_ok());
         query.limit = 17;
-        assert!(query.validate().is_err());
+        assert_eq!(query.validate(), Err("invalid management page"));
         query.limit = 1;
         query.after_custody_account_id = Some("a".into());
-        assert!(query.validate().is_err());
+        assert_eq!(query.validate(), Err("invalid management cursor"));
         query.directory_revision = Some("ab".repeat(32));
         assert!(query.validate().is_ok());
         let mut page = ManagementParentsPageV1 {
@@ -226,12 +237,14 @@ mod tests {
         };
         assert!(page.validate(&query).is_ok());
         page.next_after_custody_account_id = Some("c".into());
-        assert!(page.validate(&query).is_err());
+        assert_eq!(page.validate(&query), Err("invalid management page"));
+        let unknown_err = serde_json::from_str::<ManagementParentsQueryV1>(
+            r#"{"api_version":1,"limit":1,"manager":"other"}"#,
+        )
+        .unwrap_err();
         assert!(
-            serde_json::from_str::<ManagementParentsQueryV1>(
-                r#"{"api_version":1,"limit":1,"manager":"other"}"#
-            )
-            .is_err()
+            unknown_err.to_string().contains("unknown field `manager`"),
+            "unexpected serde error: {unknown_err}"
         );
         assert!(!CustodyManagementCapabilityV1::configured(None, "test").available);
     }
