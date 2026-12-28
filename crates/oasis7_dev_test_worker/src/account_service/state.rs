@@ -1,4 +1,7 @@
 mod admin_authority;
+// dark: #11149 Read-only preflight, not part of the live ledger loader.
+#[allow(dead_code)]
+pub(in crate::account_service) mod legacy;
 
 use super::{
     config::{Config, Grant, bounded, key},
