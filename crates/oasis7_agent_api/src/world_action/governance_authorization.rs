@@ -201,12 +201,10 @@ impl GovernanceAuthorizationV1 {
     /// Fixed tuple encoding includes every action field and excludes signatures.
     pub fn signing_bytes(&self, action: &Action) -> Result<Vec<u8>, String> {
         self.validate()?;
-        if let Some(controller) = governance_validator_admission_controller(action) {
-            if controller != self.controller_account_id {
-                return Err("governance authorization controller/action mismatch".into());
-            }
-        } else if !matches!(action, Action::UpdateMainTokenPolicy { .. }) {
-            return Err("unsupported governance authorization action".into());
+        let controller = governance_validator_admission_controller(action)
+            .ok_or("unsupported governance authorization action")?;
+        if controller != self.controller_account_id {
+            return Err("governance authorization controller/action mismatch".into());
         }
         if let Action::RotateGovernanceValidatorFinalityKeyV1 {
             body,
@@ -428,32 +426,5 @@ mod tests {
             .insert("c".repeat(64), "d".repeat(128));
         assert!(another_signature.same_unsigned_context(&base));
         assert!(signed.same_unsigned_context(&another_signature));
-    }
-
-    #[test]
-    fn update_main_token_policy_is_bound_into_governance_signing_bytes() {
-        let (proof, _) = fixture();
-        let next = crate::world_action::MainTokenConfig::default();
-        let policy_action = Action::UpdateMainTokenPolicy {
-            proposal_id: 7,
-            next: next.clone(),
-        };
-        let bytes = proof.signing_bytes(&policy_action).unwrap();
-        let different_proposal = Action::UpdateMainTokenPolicy {
-            proposal_id: 8,
-            next,
-        };
-        assert_ne!(proof.signing_bytes(&different_proposal).unwrap(), bytes);
-        let mut different_chain = proof.clone();
-        different_chain.chain_id = "other-chain".into();
-        assert_ne!(
-            different_chain.signing_bytes(&policy_action).unwrap(),
-            bytes
-        );
-        let unsupported = Action::ApplyMainTokenEpochIssuance {
-            epoch_index: 1,
-            actual_stake_ratio_bps: 6_000,
-        };
-        assert!(proof.signing_bytes(&unsupported).is_err());
     }
 }
