@@ -8,6 +8,8 @@ function table(state) {
 export function checkLegacyAccount(state) {
   table(state);
   const db = state.storage.sql;
+  if (db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('site_control','site_nonces') LIMIT 1").toArray().length)
+    throw Error('site_conflict');
   if (db.exec("SELECT id FROM dev_test_records WHERE id IN ('account-site','account-consumers') LIMIT 1").toArray().length)
     throw Error('site_conflict');
   const marker = db.exec("SELECT body FROM dev_test_records WHERE id = '__policy_initialized'").toArray();

@@ -38,8 +38,7 @@ pub(super) fn kek_hex(env: &Env, config: &Config) -> Option<String> {
 }
 
 pub async fn handle(raw: &JsValue, env: &Env, request: Request) -> Result<Response, &'static str> {
-    let policy =
-        secret(env, "ACCOUNT_SERVICE_POLICY").ok_or("account_configuration_unavailable")?;
+    let (policy, _) = managed::control::inputs(raw, env)?;
     let settings = managed::configured(env)?;
     let config = managed::policy(&policy, settings.is_some())?;
     let url = request.url().map_err(|_| "request_denied")?;

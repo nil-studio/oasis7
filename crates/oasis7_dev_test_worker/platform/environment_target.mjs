@@ -14,6 +14,14 @@ export class AccountDirectory extends WorkerEntrypoint {
   }
 }
 
+// Only the platform gateway receives this distinct named binding.
+export class AccountControl extends WorkerEntrypoint {
+  async control(wire) {
+    if (typeof wire !== 'string' || wire.length > 16384) return null;
+    return send(this.env, 'account-control', wire);
+  }
+}
+
 async function send(env, path, wire) {
   const ns = env.DEV_TEST_ACCOUNTS;
   const target = ns.get(ns.idFromName('account-service-v1'));

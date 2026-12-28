@@ -33,6 +33,8 @@ pub(in crate::account_service) enum Error {
 }
 
 /// Already verified by platform Access. This is not a browser DTO.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub(in crate::account_service) struct Principal {
     pub issuer: String,
     pub subject: String,

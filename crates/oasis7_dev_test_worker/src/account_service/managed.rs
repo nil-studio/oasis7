@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 use worker::Env;
 
+pub(super) mod control;
 #[cfg(test)]
 mod tests;
 
@@ -79,6 +80,10 @@ fn checkpoint(hex: &str) -> Result<Checkpoint> {
 }
 
 impl Rows {
+    fn anchor(&self) -> Result<Anchor> {
+        parse_bounded_json(self.anchor.as_bytes(), 512).map_err(|_| UNKNOWN)
+    }
+
     fn read(raw: &JsValue) -> Result<Self> {
         let get = |name| store::load(raw, name).map_err(|_| UNKNOWN);
         Ok(Self {
@@ -87,6 +92,26 @@ impl Rows {
             journal: get("account-site")?,
             history: get("account-consumers")?,
         })
+    }
+
+    fn load(&self, local: &Authority, anchor: &Anchor, at: u64) -> Result<(Site, Book)> {
+        if anchor.format != 3 {
+            return Err(UNKNOWN);
+        }
+        let site = Site::load(
+            local,
+            self.journal.as_bytes(),
+            &checkpoint(&anchor.journal)?,
+            at,
+        )
+        .map_err(|_| UNKNOWN)?;
+        let book = Book::load(
+            &site,
+            self.history.as_bytes(),
+            &self.accounts,
+            &checkpoint(&anchor.ledger)?,
+        )?;
+        Ok((site, book))
     }
 
     fn snapshot(site: &Site, book: &Book, settings: &str) -> Result<Self> {
@@ -147,7 +172,11 @@ pub(super) fn policy(raw: &str, managed: bool) -> Result<Config> {
 
 impl Managed {
     pub fn load(raw: &JsValue, env: &Env, settings: String, policy: &str) -> Result<Self> {
-        let environment = secret(env, "ACCOUNT_SERVICE_ENVIRONMENT").ok_or(UNKNOWN)?;
+        let (current, environment) = control::inputs(raw, env)?;
+        let environment = environment.ok_or(UNKNOWN)?;
+        if current != policy {
+            return Err(UNKNOWN);
+        }
         Self::open(Rows::read(raw)?, settings, policy, &environment, now())
     }
 
@@ -170,19 +199,7 @@ impl Managed {
         {
             return Err(UNKNOWN);
         }
-        let site = Site::load(
-            &local.authority,
-            rows.journal.as_bytes(),
-            &checkpoint(&anchor.journal)?,
-            at,
-        )
-        .map_err(|_| UNKNOWN)?;
-        let book = Book::load(
-            &site,
-            rows.history.as_bytes(),
-            &rows.accounts,
-            &checkpoint(&anchor.ledger)?,
-        )?;
+        let (site, book) = rows.load(&local.authority, &anchor, at)?;
         let (_, version) = book.view(&site, policy, at)?;
         let (max, expiry) = site.original_limits().map_err(|_| UNKNOWN)?;
         if version < local.minimum_version
@@ -221,10 +238,10 @@ impl Managed {
 
     // Recheck all components, even on read-only replies after an await.
     pub fn recheck(&self, raw: &JsValue, env: &Env) -> Result<()> {
+        let (policy, environment) = control::inputs(raw, env)?;
         if configured(env)?.as_ref() != Some(&self.settings)
-            || secret(env, "ACCOUNT_SERVICE_POLICY").as_ref() != Some(&self.policy)
-            || secret(env, "ACCOUNT_SERVICE_ENVIRONMENT").as_ref()
-                != Some(&self.site.latest().intent.command.environment)
+            || policy != self.policy
+            || environment.as_ref() != Some(&self.site.latest().intent.command.environment)
             || Rows::read(raw)? != self.baseline
         {
             return Err(UNKNOWN);
