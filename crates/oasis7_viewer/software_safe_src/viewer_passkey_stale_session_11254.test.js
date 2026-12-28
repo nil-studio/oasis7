@@ -21,18 +21,23 @@ const mockAssertedPasskey = (rawByte = 7) => ({
 });
 
 const jsonReply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+const capsReply = (csrf_token, session_cookie_present) => jsonReply(200, {
+  api_version: 2, ok: true, csrf_token, registration_enabled: true,
+  passkey: { available: true }, local_identity: { available: true, session_cookie_present },
+});
+const expiredSessionReply = () => expiredSessionReply();
+const authedSessionReply = (account) => jsonReply(200, {
+  api_version: 2, ok: true, account, authentication: { state: "authenticated", method: "webauthn" },
+});
 
 describe("Issue #11254 stale session recovery and cross-tab session protection", () => {
   it("keeps ordinary anonymous first-time visitors clean without stale-session prompt or cleanup button", async () => {
     const root = document.createElement("section");
     const fetch = vi.fn(async (url) => {
       if (url.endsWith("/capabilities")) {
-        return jsonReply(200, {
-          api_version: 2, ok: true, csrf_token: "anon-pre-csrf", registration_enabled: true,
-          passkey: { available: true }, local_identity: { available: true, session_cookie_present: false },
-        });
+        return capsReply("anon-pre-csrf", false);
       }
-      if (url.endsWith("/session")) return jsonReply(401, { api_version: 2, ok: false, error_code: "session_expired" });
+      if (url.endsWith("/session")) return expiredSessionReply();
       throw new Error(`unexpected ${url}`);
     });
     const surface = mountPasskeyAccount(root, { client: createPasskeyAccountClient({ fetch }) });
@@ -53,16 +58,12 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     const fetch = vi.fn(async (url, init = {}) => {
       if (init.method === "POST") postCalls.push({ url, csrf: init.headers["X-Oasis7-CSRF"] });
       if (url.endsWith("/capabilities")) {
-        return jsonReply(200, {
-          api_version: 2, ok: true, csrf_token: hasSidCookie ? "stale-sid-csrf" : "fresh-pre-csrf",
-          registration_enabled: true, passkey: { available: true },
-          local_identity: { available: true, session_cookie_present: hasSidCookie },
-        });
+        return capsReply(hasSidCookie ? "stale-sid-csrf" : "fresh-pre-csrf", hasSidCookie);
       }
       if (url.endsWith("/session")) {
         return signedInAccount
-          ? jsonReply(200, { api_version: 2, ok: true, account: signedInAccount, authentication: { state: "authenticated", method: "webauthn" } })
-          : jsonReply(401, { api_version: 2, ok: false, error_code: "session_expired" });
+          ? authedSessionReply(signedInAccount)
+          : expiredSessionReply();
       }
       if (url.endsWith("/logout")) {
         expect(init.headers["X-Oasis7-CSRF"]).toBe("stale-sid-csrf");
@@ -138,16 +139,12 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     const activeAccount = { account_id: "acct-tab-b", display_name: "标签页 B 玩家" };
     const fetch = vi.fn(async (url) => {
       if (url.endsWith("/capabilities")) {
-        return jsonReply(200, {
-          api_version: 2, ok: true, csrf_token: tabBSignedIn ? "tab-b-csrf" : "anon-csrf",
-          registration_enabled: true, passkey: { available: true },
-          local_identity: { available: true, session_cookie_present: tabBSignedIn },
-        });
+        return capsReply(tabBSignedIn ? "tab-b-csrf" : "anon-csrf", tabBSignedIn);
       }
       if (url.endsWith("/session")) {
         return tabBSignedIn
-          ? jsonReply(200, { api_version: 2, ok: true, account: activeAccount, authentication: { state: "authenticated", method: "webauthn" } })
-          : jsonReply(401, { api_version: 2, ok: false, error_code: "session_expired" });
+          ? authedSessionReply(activeAccount)
+          : expiredSessionReply();
       }
       if (url.endsWith("/passkeys/registration/options")) {
         return jsonReply(409, { api_version: 2, ok: false, error_code: "already_authenticated", diagnostic_id: "diag-409-sync" });
@@ -183,19 +180,16 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     let initial = true;
     const fetch = vi.fn(async (url) => {
       if (url.endsWith("/capabilities")) {
-        return jsonReply(200, {
-          api_version: 2, ok: true, csrf_token: "csrf-1", registration_enabled: true,
-          passkey: { available: true }, local_identity: { available: true, session_cookie_present: false },
-        });
+        return capsReply("csrf-1", false);
       }
       if (url.endsWith("/session")) {
         if (initial) {
           initial = false;
-          return jsonReply(401, { api_version: 2, ok: false, error_code: "session_expired" });
+          return expiredSessionReply();
         }
         sessionChecks += 1;
         return canResolveAccount
-          ? jsonReply(200, { api_version: 2, ok: true, account: { account_id: "acct-recovered", display_name: "恢复确认玩家" }, authentication: { state: "authenticated", method: "webauthn" } })
+          ? authedSessionReply({ account_id: "acct-recovered", display_name: "恢复确认玩家" })
           : jsonReply(503, { api_version: 2, ok: false, error_code: "identity_store_unavailable", diagnostic_id: "diag-503-session" });
       }
       if (url.endsWith("/passkeys/registration/options")) {
@@ -241,16 +235,13 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
         return jsonReply(403, { api_version: 2, ok: false, error_code: "csrf_failed", diagnostic_id: "diag-multitab-csrf" });
       }
       if (url.endsWith("/capabilities")) {
-        return jsonReply(200, {
-          api_version: 2, ok: true, csrf_token: currentCsrf, registration_enabled: true,
-          passkey: { available: true }, local_identity: { available: true, session_cookie_present: Boolean(browserJar.sid) },
-        });
+        return capsReply(currentCsrf, Boolean(browserJar.sid));
       }
       if (url.endsWith("/session")) {
         const active = browserJar.sid ? browserJar.validSessions.get(browserJar.sid) : null;
         return active
-          ? jsonReply(200, { api_version: 2, ok: true, account: active.account, authentication: { state: "authenticated", method: "webauthn" } })
-          : jsonReply(401, { api_version: 2, ok: false, error_code: "session_expired" });
+          ? authedSessionReply(active.account)
+          : expiredSessionReply();
       }
       if (url.endsWith("/passkeys/authentication/options")) {
         return jsonReply(200, { api_version: 2, ok: true, ceremony_id: "A".repeat(43), operation_id: "A".repeat(43), options: { publicKey: { challenge: "AQ", allowCredentials: [] } } });
@@ -309,12 +300,9 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     let logoutCalls = 0;
     const fetch = vi.fn(async (url) => {
       if (url.endsWith("/capabilities")) {
-        return jsonReply(200, {
-          api_version: 2, ok: true, csrf_token: "stale-csrf", registration_enabled: true,
-          passkey: { available: true }, local_identity: { available: true, session_cookie_present: true },
-        });
+        return capsReply("stale-csrf", true);
       }
-      if (url.endsWith("/session")) return jsonReply(401, { api_version: 2, ok: false, error_code: "session_expired" });
+      if (url.endsWith("/session")) return expiredSessionReply();
       if (url.endsWith("/logout")) {
         logoutCalls += 1;
         return jsonReply(503, { api_version: 2, ok: false, error_code: "identity_store_unavailable", diagnostic_id: "diag-logout-503" });
@@ -349,5 +337,69 @@ describe("Issue #11254 stale session recovery and cross-tab session protection",
     expect(loginCompleteNotice).toContain("未绑定的密钥不会创建账号");
     expect(loginCompleteNotice).toContain("可通过已登记的恢复入口找回或创建新账号");
     expect(loginCompleteNotice).toContain("authentication_failed；HTTP 401；诊断编号 diag-auth-3");
+  });
+
+  it("never captures Tab B's fresh CSRF when Tab B signs in right after Tab A's registration 401 or mid-refresh", async () => {
+    const browserJar = {
+      sid: null,
+      validSessions: new Map(),
+      csrf() { return !this.sid ? "preauth-csrf" : (this.validSessions.get(this.sid)?.csrf || `csrf-for-${this.sid}`); },
+    };
+    const logoutAttempts = [];
+    const fetch = vi.fn(async (url, init = {}) => {
+      const currentCsrf = browserJar.csrf();
+      if (init.method === "POST" && init.headers["X-Oasis7-CSRF"] !== currentCsrf) {
+        if (url.endsWith("/logout")) logoutAttempts.push({ rejected: true, sentCsrf: init.headers["X-Oasis7-CSRF"], expectedCsrf: currentCsrf });
+        return jsonReply(403, { api_version: 2, ok: false, error_code: "csrf_failed" });
+      }
+      if (url.endsWith("/capabilities")) {
+        return capsReply(currentCsrf, Boolean(browserJar.sid));
+      }
+      if (url.endsWith("/session")) {
+        const active = browserJar.sid ? browserJar.validSessions.get(browserJar.sid) : null;
+        return active
+          ? authedSessionReply(active.account)
+          : expiredSessionReply();
+      }
+      if (url.endsWith("/passkeys/registration/options")) {
+        // Tab A sent registration with a stale SID; immediately as it returns 401, Tab B completes login!
+        browserJar.sid = "tab-b-live-sid";
+        browserJar.validSessions.set("tab-b-live-sid", {
+          csrf: "csrf-for-tab-b-live-sid",
+          account: { account_id: "acct-b-race", display_name: "竞态保护玩家 B" },
+        });
+        return jsonReply(401, { api_version: 2, ok: false, error_code: "session_expired", diagnostic_id: "diag-race-401" });
+      }
+      if (url.endsWith("/logout")) {
+        logoutAttempts.push({ rejected: false, sentCsrf: init.headers["X-Oasis7-CSRF"] });
+        browserJar.validSessions.delete(browserJar.sid);
+        browserJar.sid = null;
+        return jsonReply(200, { api_version: 2, ok: true });
+      }
+      if (url.includes("/credentials") || url.includes("/sessions")) {
+        return jsonReply(200, { credentials: [], sessions: [], next_cursor: null });
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    const root = document.createElement("section");
+    const surface = mountPasskeyAccount(root, { client: createPasskeyAccountClient({ fetch, credentials: { create: vi.fn() } }) });
+    await vi.waitFor(() => expect(buttonByText(root, "免邮箱创建账号")?.disabled).toBe(false));
+
+    // Stale cookie appears in shared jar before Tab A clicks register; registration returns 401 and Tab B signs in right then.
+    browserJar.sid = "transient-stale-sid";
+    buttonByText(root, "免邮箱创建账号").click();
+    await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
+    expect(buttonByText(root, "清理失效会话")).toBeDefined();
+
+    // Clicking cleanup MUST use transient-stale-sid's CSRF (never Tab B's fresh CSRF), protecting Tab B and syncing its account!
+    buttonByText(root, "清理失效会话").click();
+    await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
+    expect(logoutAttempts).toEqual([
+      { rejected: true, sentCsrf: "csrf-for-transient-stale-sid", expectedCsrf: "csrf-for-tab-b-live-sid" },
+    ]);
+    expect(browserJar.validSessions.has("tab-b-live-sid")).toBe(true);
+    expect(root.textContent).toContain("竞态保护玩家 B");
+    surface.dispose();
   });
 });

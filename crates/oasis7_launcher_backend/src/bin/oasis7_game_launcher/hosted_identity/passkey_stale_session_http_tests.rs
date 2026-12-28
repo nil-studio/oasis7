@@ -627,6 +627,26 @@ fn all_stale_session_variants_return_401_session_expired_and_recover_after_expli
             .to_owned();
         let skey = session_key(&secret, &sid_token);
 
+        let mutate_session = |edit: fn(&mut AccountSession)| {
+            let mut guard = server.config.identity.lock().unwrap();
+            guard
+                .as_mut()
+                .unwrap()
+                .store
+                .transaction(|tx| {
+                    let mut row = tx.get::<AccountSession>(&skey)?.unwrap();
+                    edit(&mut row.value);
+                    tx.replace(
+                        &skey,
+                        row.row_version,
+                        "session",
+                        Some(&row.value.account_id),
+                        Some(row.value.expires_at),
+                        &row.value,
+                    )
+                })
+                .unwrap();
+        };
         match variant {
             Variant::MissingRecord => {
                 let mut guard = server.config.identity.lock().unwrap();
@@ -640,69 +660,24 @@ fn all_stale_session_variants_return_401_session_expired_and_recover_after_expli
                     })
                     .unwrap();
             }
-            Variant::Revoked => {
-                let mut guard = server.config.identity.lock().unwrap();
-                guard
-                    .as_mut()
-                    .unwrap()
-                    .store
-                    .transaction(|tx| {
-                        let mut row = tx.get::<AccountSession>(&skey)?.unwrap();
-                        row.value.revoked_at = Some(now_ms());
-                        tx.replace(
-                            &skey,
-                            row.row_version,
-                            "session",
-                            Some(&row.value.account_id),
-                            Some(row.value.expires_at),
-                            &row.value,
-                        )
-                    })
-                    .unwrap();
-            }
+            Variant::Revoked => mutate_session(|row| row.revoked_at = Some(now_ms())),
             Variant::AbsoluteExpired => {
-                let mut guard = server.config.identity.lock().unwrap();
-                guard
-                    .as_mut()
-                    .unwrap()
-                    .store
-                    .transaction(|tx| {
-                        let mut row = tx.get::<AccountSession>(&skey)?.unwrap();
-                        row.value.expires_at = now_ms().saturating_sub(1);
-                        tx.replace(
-                            &skey,
-                            row.row_version,
-                            "session",
-                            Some(&row.value.account_id),
-                            Some(row.value.expires_at),
-                            &row.value,
-                        )
-                    })
-                    .unwrap();
+                mutate_session(|row| row.expires_at = now_ms().saturating_sub(1))
             }
             Variant::IdleExpired => {
-                let mut guard = server.config.identity.lock().unwrap();
-                guard
-                    .as_mut()
-                    .unwrap()
-                    .store
-                    .transaction(|tx| {
-                        let mut row = tx.get::<AccountSession>(&skey)?.unwrap();
-                        row.value.idle_expires_at = now_ms().saturating_sub(1);
-                        tx.replace(
-                            &skey,
-                            row.row_version,
-                            "session",
-                            Some(&row.value.account_id),
-                            Some(row.value.expires_at),
-                            &row.value,
-                        )
-                    })
-                    .unwrap();
+                mutate_session(|row| row.idle_expires_at = now_ms().saturating_sub(1))
             }
             Variant::EpochChanged => {
-                let mut guard = server.config.identity.lock().unwrap();
-                guard.as_mut().unwrap().config.rp.identity_instance_epoch = 2;
+                server
+                    .config
+                    .identity
+                    .lock()
+                    .unwrap()
+                    .as_mut()
+                    .unwrap()
+                    .config
+                    .rp
+                    .identity_instance_epoch = 2
             }
             Variant::SessionKeyRotated => {
                 server.redeploy(base_identity_config(
@@ -714,7 +689,7 @@ fn all_stale_session_variants_return_401_session_expired_and_recover_after_expli
                 server.rotate_session_key([44; 32]);
             }
             Variant::MalformedCookie => {
-                browser_cookies = format!("{pre}; __Host-oasis7_sid=malformed-short-cookie");
+                browser_cookies = format!("{pre}; __Host-oasis7_sid=malformed-short-cookie")
             }
         }
 

@@ -51,9 +51,11 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
   const pendingCeremonies = new Map();
   const pendingActions = new Map();
   async function request(path, body, method = body === undefined ? "GET" : "POST", checkWrite, pinnedCsrf) {
-    if (body !== undefined && pinnedCsrf === undefined) { const capabilities = await request("/capabilities"); checkWrite?.(capabilities); csrf = capabilities.csrf_token; }
+    let writeCapabilities = null;
+    if (body !== undefined && pinnedCsrf === undefined) { writeCapabilities = await request("/capabilities"); checkWrite?.(writeCapabilities); csrf = writeCapabilities.csrf_token; }
+    const usedCsrf = body !== undefined ? ((pinnedCsrf !== undefined ? pinnedCsrf : csrf) || "") : null;
     const headers = { Accept: "application/json" };
-    if (body !== undefined) { headers["Content-Type"] = "application/json"; headers["X-Oasis7-CSRF"] = (pinnedCsrf !== undefined ? pinnedCsrf : csrf) || ""; }
+    if (body !== undefined) { headers["Content-Type"] = "application/json"; headers["X-Oasis7-CSRF"] = usedCsrf; }
     let response;
     try { response = await fetchImpl(`${API}${path}`, { method, headers, credentials: "same-origin", cache: "no-store",
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
@@ -68,6 +70,8 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
     if (!response.ok || result.ok === false || result.phase === "operation_pending" || result.error_code === "operation_pending") {
       const error = new Error(result.error_code || "account_request_failed");
       error.code = result.error_code || (result.phase === "operation_pending" ? "operation_pending" : undefined);
+      if (usedCsrf) error.request_csrf = usedCsrf;
+      if (writeCapabilities) error.request_capabilities = writeCapabilities;
       error.payload = result; error.status = response.status; error.endpoint = path; error.diagnostic_id = result.diagnostic_id; throw error;
     }
     return result;
@@ -438,6 +442,8 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     sessionReverifyNeeded = false;
     let pinnedCsrf = staleCsrf;
     if (!pinnedCsrf) {
+      const freshCaps = await client.capabilities();
+      capabilities = freshCaps || capabilities;
       try {
         const current = await client.session();
         if (current?.account) {
@@ -451,8 +457,6 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       } catch (sessionError) {
         if (!isInvalidAccountSession(sessionError)) throw sessionError;
       }
-      const freshCaps = await client.capabilities();
-      capabilities = freshCaps || capabilities;
       if (freshCaps?.local_identity?.session_cookie_present !== true) {
         await refresh(false);
         notice = label(
@@ -524,14 +528,38 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       } else {
         if (["session_expired", "session_revoked", "account_frozen"].includes(error.code)) invalidate();
         if (["session_expired", "session_revoked"].includes(error.code)) {
-          try {
-            const latest = await client.capabilities();
-            if (!disposed && latest) {
-              capabilities = latest;
-              staleSession = !account && latest.local_identity?.session_cookie_present === true;
-              staleCsrf = staleSession && typeof latest.csrf_token === "string" ? latest.csrf_token : null;
-            }
-          } catch { /* Preserve original session error diagnostic. */ }
+          if (error.request_capabilities || error.request_csrf) {
+            if (error.request_capabilities) capabilities = error.request_capabilities;
+            const cookiePresent = error.request_capabilities
+              ? error.request_capabilities.local_identity?.session_cookie_present === true
+              : (capabilities.local_identity?.session_cookie_present === true || Boolean(error.request_csrf));
+            staleSession = !account && cookiePresent;
+            staleCsrf = staleSession ? (error.request_csrf || staleCsrf) : null;
+          } else {
+            try {
+              const latest = await client.capabilities();
+              if (!disposed && latest) {
+                let activeNow = null;
+                if (latest.local_identity?.session_cookie_present === true) {
+                  try { activeNow = (await client.session())?.account || null; }
+                  catch (recheckErr) { if (!isInvalidAccountSession(recheckErr)) activeNow = undefined; }
+                }
+                if (!disposed) {
+                  capabilities = latest;
+                  if (activeNow) {
+                    await refresh(true);
+                    notice = label(
+                      "检测到其他标签页已完成新登录，已同步当前账号。",
+                      "Detected a new sign-in from another tab and synced the active account.",
+                    );
+                    return;
+                  }
+                  staleSession = !account && activeNow === null && latest.local_identity?.session_cookie_present === true;
+                  staleCsrf = staleSession && typeof latest.csrf_token === "string" ? latest.csrf_token : null;
+                }
+              }
+            } catch { /* Preserve original session error diagnostic. */ }
+          }
         }
         if (error.code === "control_elsewhere") {
           takeover = error.payload;
@@ -678,13 +706,16 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   }
   async function refresh(notifyAuthenticated = false) {
     const revision = ++generation;
+    let capsSettled = false;
     // Capability failures cannot hide an otherwise valid session.
-    const capabilityResult = client.capabilities().then(value => ({ value }), error => ({ error }));
+    const capabilityResult = client.capabilities().then(value => { capsSettled = true; return { value }; }, error => { capsSettled = true; return { error }; });
     let nextAccount;
+    let capsSettledBeforeSessionReject = false;
     try { const session = await client.session(); nextAccount = session.account || null;
       if (!disposed && revision === generation) { authentication = session.authentication || null; custody.update(nextAccount, authentication, capabilities.custody_management); } }
     catch (error) {
       if (!isInvalidAccountSession(error)) throw error;
+      capsSettledBeforeSessionReject = capsSettled;
       nextAccount = null;
       const anonymous = !account && (awaitingLogin || (!notifyAuthenticated && revision === 1)) &&
         error.code === "session_expired" && error.status === 401 && error.endpoint === "/session";
@@ -708,7 +739,26 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     if (disposed || revision !== generation) return;
     if (result.value) {
       capabilities = result.value;
-      staleSession = !account && capabilities.local_identity?.session_cookie_present === true;
+      let confirmedUnauthenticated = !account;
+      if (!account && !capsSettledBeforeSessionReject && capabilities.local_identity?.session_cookie_present === true) {
+        try {
+          const rechecked = await client.session();
+          if (disposed || revision !== generation) return;
+          if (rechecked?.account) {
+            account = rechecked.account;
+            authentication = rechecked.authentication || null;
+            custody.update(account, authentication, capabilities.custody_management);
+            onAccountState({ signedIn: true, accountId: account.account_id });
+            if (notifyAuthenticated) onAuthenticated(account);
+            if (account.protection !== "local_only" && authentication?.method !== "browser_local") void loadManagement(revision);
+            confirmedUnauthenticated = false;
+          }
+        } catch (recheckError) {
+          if (disposed || revision !== generation) return;
+          if (!isInvalidAccountSession(recheckError)) confirmedUnauthenticated = false;
+        }
+      }
+      staleSession = confirmedUnauthenticated && !account && capabilities.local_identity?.session_cookie_present === true;
       staleCsrf = staleSession && typeof capabilities.csrf_token === "string" ? capabilities.csrf_token : null;
       if (account && client.firstBind && capabilities.local_identity?.available === true) {
         const active = () => !disposed && revision === generation;
