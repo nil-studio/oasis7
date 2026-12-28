@@ -6,7 +6,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use oasis7_game_client::game_read_api::GameReadClient;
+use crate::game_read_api::{GameReadClient, validate_game_listener};
 use oasis7_observability::emit_stderr_or_event;
 use tracing::Level;
 use tungstenite::error::ProtocolError;
@@ -27,14 +27,7 @@ impl WebListener {
     }
 
     pub(crate) fn with_game_read_api(mut self, client: GameReadClient) -> Result<Self, String> {
-        let bind: SocketAddr = self
-            .bind_addr
-            .parse()
-            .map_err(|_| "Game API bootstrap requires a loopback IP bind")?;
-        if !bind.ip().is_loopback() {
-            return Err("Game API bootstrap requires a loopback IP bind".into());
-        }
-        oasis7_game_client::game_read_api::validate_game_reader(&client)?;
+        validate_game_listener(&self.bind_addr, &client)?;
         self.game_read_client = Some(client);
         Ok(self)
     }

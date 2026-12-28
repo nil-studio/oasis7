@@ -5,7 +5,7 @@ pub(super) use super::world_service_link::PreparedWorldServiceSubmission;
 use super::*;
 use crate::runtime::WorldEvent as RuntimeWorldEvent;
 use crate::world_service::verified_view::{ReadEvidencePolicy, VerifiedWorldView};
-use oasis7_game_client::remote_world_service::ReadAuthorityId;
+use oasis7_game_client_formal::remote_world_service::ReadAuthorityId;
 
 pub(super) struct PreparedChainLinkedRuntimeUpdate {
     // A hint from the read worker, never authorization to reuse an installation.

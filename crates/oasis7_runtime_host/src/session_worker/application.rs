@@ -328,7 +328,7 @@ Removed:\n\
 mod tests {
     use super::super::world_service_bootstrap::tests::service;
     use super::*;
-    use oasis7_game_client::remote_world_service::WorldServiceAgentSignerConfig;
+    use oasis7_game_client_formal::remote_world_service::WorldServiceAgentSignerConfig;
 
     #[test]
     fn service_identity_and_separate_agent_signer_are_assembled_without_node_configuration() {

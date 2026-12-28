@@ -1,6 +1,6 @@
 //! Native World Service preflight for `oasis7_session_worker --supervised`.
-pub use oasis7_game_client::game_read_api::GameReadClient as GameReader;
-use oasis7_game_client::remote_world_service::{
+pub use oasis7_game_client_formal::remote_world_service::GameReadClient as GameReader;
+use oasis7_game_client_formal::remote_world_service::{
     WorldServiceAgentSignerConfig, WorldServiceClientConfig,
 };
 

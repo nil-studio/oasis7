@@ -1,6 +1,6 @@
 use super::*;
 use oasis7_client_api::world_service::*;
-use oasis7_game_client::remote_world_service::WorldServiceClientConfig;
+use oasis7_game_client_formal::remote_world_service::WorldServiceClientConfig;
 use std::{net::TcpListener, thread};
 
 fn client(endpoint: String) -> GameReadClient {
@@ -289,6 +289,12 @@ fn plain_http_discovery_and_websocket_headers_share_the_port_without_consumption
 #[test]
 fn bootstrap_rejects_public_bind_and_plaintext_remote_backend() {
     use crate::web_session::WebListener;
+    for bind in ["invalid", "0.0.0.0:5011"] {
+        let result = WebListener::new(bind).with_game_read_api(client("http://example.com".into()));
+        assert!(
+            matches!(result, Err(error) if error == "Game API bootstrap requires a loopback IP bind")
+        );
+    }
     assert!(
         WebListener::new("0.0.0.0:5011")
             .with_game_read_api(client("http://127.0.0.1:1".into()))

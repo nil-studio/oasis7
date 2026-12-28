@@ -8,7 +8,7 @@ use crate::viewer::runtime_live::{
 };
 use oasis7_client_api::legacy_world_service::{SchedulerOperationV1, WorldServicePayloadV1};
 use oasis7_client_api::world_service::*;
-use oasis7_game_client::read_projection::WorldReadProjectionV1;
+use oasis7_game_client_formal::read_projection::WorldReadProjectionV1;
 
 const KNOWN_FAILURE_REASON: &str = "executor_failed_after_dispatch:known_provider_failure";
 const ORPHAN_REASON: &str = "executor_lost_after_dispatch:model_outcome_unknown";
@@ -237,9 +237,10 @@ impl RuntimeLlmSidecar {
         proof
             .validate(&pending.correlation)
             .map_err(|e| e.to_string())?;
-        let original = oasis7_game_client::world_service_client::validate_terminal_prefix_identity::<
-            WorldReadProjectionV1,
-        >(&pending.payload, proof)?;
+        let original =
+            oasis7_game_client_formal::world_service_client::validate_terminal_prefix_identity::<
+                WorldReadProjectionV1,
+            >(&pending.payload, proof)?;
         let lease = self
             .provider_cognition_leases
             .get(agent)

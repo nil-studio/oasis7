@@ -3,7 +3,7 @@ use oasis7_client_api::legacy_world_service::{
     SchedulerIntentV1, SchedulerOperationV1, WorldServicePayloadV1,
 };
 use oasis7_client_api::world_service::{sign_read_request, verify_read_request};
-use oasis7_game_client::{
+use oasis7_game_client_formal::{
     read_projection::WorldReadProjectionV1, world_service_client::ClientWorldProfile,
 };
 

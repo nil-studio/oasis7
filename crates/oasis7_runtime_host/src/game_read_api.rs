@@ -8,14 +8,14 @@ use oasis7_agent_api::game::{
 use oasis7_client_api::world_service as authority;
 use oasis7_client_api::world_service::ReadWorldViewRequest;
 use oasis7_client_api::world_service::{SignedReadRequest, VIEW_PATH};
-use oasis7_game_client::WorldServiceClientError;
-use oasis7_game_client::game_read_api::GameReadClient;
+use oasis7_game_client_formal::WorldServiceClientError;
+pub(super) use oasis7_game_client_formal::remote_world_service::GameReadClient;
 use serde::de::IntoDeserializer;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{
     io::{self, Read, Write},
-    net::TcpStream,
+    net::{SocketAddr, TcpStream},
     time::{Duration, Instant},
 };
 use tungstenite::handshake::machine::TryParse;
@@ -36,6 +36,19 @@ impl Drop for ReadPermit {
     fn drop(&mut self) {
         ACTIVE_READS.fetch_sub(1, Ordering::AcqRel);
     }
+}
+
+pub(super) fn validate_game_listener(
+    bind_addr: &str,
+    client: &GameReadClient,
+) -> Result<(), String> {
+    let bind: SocketAddr = bind_addr
+        .parse()
+        .map_err(|_| "Game API bootstrap requires a loopback IP bind")?;
+    if !bind.ip().is_loopback() {
+        return Err("Game API bootstrap requires a loopback IP bind".into());
+    }
+    client.config().validate_game_read_bootstrap()
 }
 
 pub(super) fn serve_if_game_request(

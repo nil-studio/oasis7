@@ -3,7 +3,7 @@ use super::*;
 use crate::runner::RuntimeRunnerHostExt;
 use crate::viewer::runtime_live::agent_service_io::*;
 use oasis7_client_api::world_service::*;
-use oasis7_game_client::{
+use oasis7_game_client_formal::{
     read_projection::WorldReadProjectionV1, world_service_client::ClientWorldProfile,
 };
 

@@ -35,7 +35,7 @@ impl ClientCache {
     pub(super) fn reader(
         &self,
         config: &WorldServiceClientConfig,
-    ) -> Option<oasis7_game_client::remote_world_service::ReadAuthorityId> {
+    ) -> Option<oasis7_game_client_formal::remote_world_service::ReadAuthorityId> {
         self.with_seed(Some(config), |client| {
             client
                 .read_authority()
