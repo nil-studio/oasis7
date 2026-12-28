@@ -870,17 +870,17 @@ fn committed_original_prefix_survives_expired_private_context_read_without_new_w
 }
 
 #[test]
-fn default_poll_window_is_24s_and_caller_deadline_is_not_clamped_to_8s() {
+fn default_poll_window_is_45s_and_caller_deadline_is_not_clamped_to_8s() {
     let now = Instant::now();
-    assert_eq!(POLL_WINDOW, Duration::from_secs(24));
+    assert_eq!(POLL_WINDOW, Duration::from_secs(45));
     assert_eq!(
         resolve_poll_deadline(now, None),
-        now + Duration::from_secs(24)
+        now + Duration::from_secs(45)
     );
     let twelve_secs = now + Duration::from_secs(12);
     assert_eq!(resolve_poll_deadline(now, Some(twelve_secs)), twelve_secs);
-    let thirty_secs = now + Duration::from_secs(30);
-    assert_eq!(resolve_poll_deadline(now, Some(thirty_secs)), thirty_secs);
+    let sixty_secs = now + Duration::from_secs(60);
+    assert_eq!(resolve_poll_deadline(now, Some(sixty_secs)), sixty_secs);
 }
 
 #[test]

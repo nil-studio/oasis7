@@ -260,7 +260,7 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
         ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).unwrap(),
         selected
     );
-    std::os::unix::fs::symlink(&f.path(), f.root.join("alias")).unwrap();
+    std::os::unix::fs::symlink(f.path(), f.root.join("alias")).unwrap();
     for foreign in [OsStr::new("alias"), OsStr::new("nested/../wal")] {
         assert_err_contains(
             ArchiveInventoryV2::read_selected(foreign, f.scope, &mut work(), fence()),

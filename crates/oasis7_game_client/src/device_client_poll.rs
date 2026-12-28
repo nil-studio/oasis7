@@ -5,7 +5,7 @@ use crate::WorldServiceClientError;
 use std::time::Instant;
 pub(super) const POLL_ATTEMPTS: usize = 40;
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
-pub(super) const POLL_WINDOW: Duration = Duration::from_secs(24);
+pub(super) const POLL_WINDOW: Duration = Duration::from_secs(45);
 const POLL_BACKOFF_SCHEDULE_MS: [u64; 4] = [250, 500, 1000, 1500];
 
 pub(super) fn poll_backoff_delay(attempt: usize) -> Duration {

@@ -1,3 +1,4 @@
+import { isPixelWorldFacilityKind } from "./pixel_world_identity.js";
 // Pure Canvas2D planetary topographical elevation contours, ambient sector
 // illumination, world-locked survey fiducial crosshairs, beveled glassmorphic
 // telemetry capsules, dual-rail logistics conduits, 12-segment orbital depot
@@ -427,10 +428,12 @@ function resolveSelectionWorldPoint(sel, renderState) {
   if (sel.kind === "location") {
     return (renderState?.locations || []).find((l) => l.id === sel.id)?.pos || null;
   }
-  if (sel.kind === "module_visual") {
+  if (isPixelWorldFacilityKind(sel.kind)) {
     const m = (renderState?.module_visual_entities || []).find((x) => x.id === sel.id);
     return m?.pos || m?.anchor?.data?.pos || null;
   }
+  if (sel.kind === "industry_aggregate") return (renderState?.industry_aggregates || []).find((a) => a.id === sel.id)?.pos || null;
+  if (sel.kind === "world_event") return (renderState?.world_events || []).find((e) => e.id === sel.id)?.pos || null;
   return resolveBeaconOrCrisisWorldPos(sel, renderState);
 }
 

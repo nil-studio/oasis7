@@ -201,7 +201,7 @@ pub(super) fn publish(
                 created
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                let mut existing = open_regular(&temporary, true)?;
+                let mut existing = open_regular(&temporary, false)?;
                 let mut observed = [0; LENGTH];
                 existing.read_exact(&mut observed)?;
                 if observed != next || existing.metadata()?.len() != LENGTH as u64 {
@@ -222,4 +222,27 @@ pub(super) fn publish(
         hook(11 + index as u8)?;
     }
     check(parent, scope, intended)
+}
+
+#[cfg(test)]
+mod reopen_existing_tests {
+    use super::*;
+
+    #[test]
+    fn open_regular_without_create_does_not_leak_empty_temp_file_when_missing() {
+        let dir = std::env::temp_dir().join(format!(
+            "o7-wal-head-reopen-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let temp_head = dir.join("ARCHIVE_HEAD.tmp");
+        let err = open_regular(&temp_head, false).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert!(!temp_head.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

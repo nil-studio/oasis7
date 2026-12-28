@@ -1,9 +1,11 @@
 import { For, Show } from 'solid-js';
+import { worldViewAggregatePosition } from './pixel_world_world_view.js';
 export function PixelWorldEvolutionExplorer(props) {
   const trusted = event => !props.stale && event.source_class === 'runtime_journal_payload'
     && ['current','last_known'].includes(event.freshness) && event.source_cut === props.view?.source_cut
     && event.identity?.world_id === props.view?.world_id && String(event.identity?.reorg_epoch) === String(props.view?.reorg_epoch)
     && event.position && ['x_cm','y_cm','z_cm'].every(key=>typeof event.position[key] === 'string' && /^-?(0|[1-9]\d*)$/.test(event.position[key]));
+  const aggregatePoint = aggregate => worldViewAggregatePosition(aggregate, props.view, props.stale);
   const selectedEvent=()=>props.view?.events?.find(event=>props.selection?.kind === 'world_event' && event.event_id === props.selection.id);
   const selectedAggregate=()=>props.view?.aggregates?.find(value=>props.selection?.kind === 'industry_aggregate' && value.aggregate_id === props.selection.id);
   return <>
@@ -12,6 +14,7 @@ export function PixelWorldEvolutionExplorer(props) {
       <For each={props.view.aggregates}>{aggregate=><div>
         <button type="button" onClick={()=>props.onSelect?.({kind:'industry_aggregate',id:aggregate.aggregate_id})}>{aggregate.label}</button>
         <span> · {aggregate.member_count} {props.text('个对象','objects')} · {props.freshnessLabel(aggregate.provenance?.freshness)}</span>
+        <button type="button" disabled={!aggregatePoint(aggregate)} onClick={()=>props.onLocate?.({kind:'industry_aggregate',id:aggregate.aggregate_id},aggregatePoint(aggregate))}>{props.text('定位区域','Locate area')}</button>
         <button type="button" onClick={()=>props.onDrilldown?.(aggregate)}>{props.text('展开区域','Explore area')}</button>
       </div>}</For>
     </section></Show>

@@ -1,3 +1,4 @@
+import { isPixelWorldFacilityKind, pixelWorldSelectionMatches } from "./pixel_world_identity.js";
 import { shouldShowEngineeringAxesInView } from "./pixel_world_cinematic_director.js";
 import { resolveBeaconOrCrisisWorldPos } from "./pixel_world_beacons_crises.js";
 import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
@@ -133,7 +134,7 @@ function resolveEntityWorldPos(ref, renderState) {
   if (ref.kind === "location") {
     return (renderState.locations || []).find((l) => l.id === ref.id)?.pos || null;
   }
-  if (ref.kind === "module_visual") {
+  if (isPixelWorldFacilityKind(ref.kind)) {
     const mod = (renderState.module_visual_entities || []).find((m) => m.id === ref.id);
     return mod?.pos || mod?.anchor?.data?.pos || null;
   }
@@ -441,7 +442,7 @@ export function drawMineralAndFacilityTethers(
       const ag = (renderState.agents || []).find((a) => a.id === activeRef.id);
       return ag?.location_id || null;
     }
-    if (activeRef.kind === "module_visual") {
+    if (isPixelWorldFacilityKind(activeRef.kind)) {
       const mod = (renderState.module_visual_entities || []).find((m) => m.id === activeRef.id);
       return resolveAssociatedHub(mod, locations)?.id || null;
     }
@@ -515,7 +516,7 @@ export function drawMineralAndFacilityTethers(
     const spanPx = Math.hypot(modPt.x - hubPt.x, modPt.y - hubPt.y);
     if (spanPx < 16) continue;
 
-    const directModuleActive = activeRef?.kind === "module_visual" && activeRef.id === mod.id;
+    const directModuleActive = pixelWorldSelectionMatches(activeRef, "module_visual", mod.id);
     const highlighted = directModuleActive || focusedHubId === hub.id;
     const facRole = classifyFacilityVisualRole(mod);
     const glowColor = facRole === "beacon_relay"

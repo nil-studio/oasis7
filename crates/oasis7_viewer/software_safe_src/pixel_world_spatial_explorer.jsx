@@ -1,11 +1,12 @@
 import { createEffect } from 'solid-js';
+import { isPixelWorldFacilityKind } from './pixel_world_identity.js';
 import { PixelWorldWorldViewExplorer } from './pixel_world_world_view_explorer.jsx';
 
 export function PixelWorldSpatialExplorer(props) {
   let root, openedSelection = null;
   createEffect(() => {
     const selected=props.controller.selection();
-    const key=['factory','industry_aggregate','world_event'].includes(selected?.kind) ? `${selected.kind}:${selected.id}` : null;
+    const key=(isPixelWorldFacilityKind(selected?.kind) || ['industry_aggregate','world_event'].includes(selected?.kind)) ? `facility_or_overlay:${isPixelWorldFacilityKind(selected?.kind) ? 'factory' : selected.kind}:${selected.id}` : null;
     if (key === openedSelection) return;
     openedSelection=key;
     if (!key) return;

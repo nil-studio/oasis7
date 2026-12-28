@@ -10,24 +10,19 @@ pub(super) fn should_emit_runtime_advance_snapshot(
         || session.should_emit_background_snapshot(BACKGROUND_PLAY_SNAPSHOT_INTERVAL)
 }
 
-pub(super) fn control_mode_label(mode: &ViewerControl) -> &'static str {
+pub(super) fn control_mode_label(mode: &LiveControl) -> &'static str {
     match mode {
-        ViewerControl::Pause => "pause",
-        ViewerControl::Play => "play",
-        ViewerControl::Step { .. } => "step",
-        ViewerControl::Seek { .. } => "seek",
+        LiveControl::Pause => "pause",
+        LiveControl::Play => "play",
+        LiveControl::Step { .. } => "step",
     }
 }
 
-pub(super) fn control_mode_for_action(action: &str, step_count: usize) -> ViewerControl {
+pub(super) fn control_mode_for_action(action: &str, step_count: usize) -> LiveControl {
     match action {
-        "pause" => ViewerControl::Pause,
-        "play" => ViewerControl::Play,
-        "seek" => ViewerControl::Seek { tick: 0 },
-        "step" => ViewerControl::Step {
-            count: step_count.max(1),
-        },
-        _ => ViewerControl::Step {
+        "pause" => LiveControl::Pause,
+        "play" => LiveControl::Play,
+        _ => LiveControl::Step {
             count: step_count.max(1),
         },
     }

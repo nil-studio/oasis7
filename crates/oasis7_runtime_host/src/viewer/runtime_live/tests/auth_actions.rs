@@ -75,7 +75,7 @@ fn runtime_script_mode_rejects_agent_chat_gameplay_actions_and_blocks_step_contr
     let mut session = RuntimeLiveSession::new();
     server
         .apply_control_mode(
-            ViewerControl::Step { count: 1 },
+            LiveControl::Step { count: 1 },
             Some(1),
             &mut session,
             &mut writer,
@@ -261,7 +261,7 @@ fn runtime_step_control_reports_llm_init_failed_when_provider_unavailable() {
 
     server
         .apply_control_mode(
-            ViewerControl::Step { count: 1 },
+            LiveControl::Step { count: 1 },
             Some(7),
             &mut session,
             &mut writer,

@@ -1057,4 +1057,57 @@ describe("pixel world wasm runtime bridge", () => {
     expect(instance.focus_selection).toHaveBeenCalledTimes(2);
     bridge.unmount();
   });
+
+  it("flushes imperative camera actions immediately via allowOffscreen even when canvasVisible is false", async () => {
+    animationHarness();
+    const originalIO = globalThis.IntersectionObserver;
+    let observerCallback = null;
+    globalThis.IntersectionObserver = class {
+      constructor(cb) {
+        observerCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    };
+    try {
+      const { createPixelWorldBridge } = await import("./pixel_world_runtime_module_wasm.js");
+      const bridge = await createPixelWorldBridge({});
+      const instance = runtimeState.instances.at(-1);
+      const canvas = document.createElement("canvas");
+      canvas.getBoundingClientRect = () => ({ width: 960, height: 540, left: 0, top: 0, right: 960, bottom: 540 });
+      bridge.mount(canvas, {
+        exploration_mode: false,
+        world_bounds: { width_cm: 100000, depth_cm: 100000 },
+        selection: { kind: "agent", id: "agent-0" },
+        agents: [{ id: "agent-0", pos: { x_cm: 20000, y_cm: 30000, z_cm: 0 } }],
+        locations: [{ id: "loc-0", pos: { x_cm: 50000, y_cm: 50000, z_cm: 0 } }],
+      });
+      instance.onEvent?.({ type: "first_frame_presented", backend: "canvas2d", mount_epoch: 1, render_version: 1 });
+      observerCallback?.([{ isIntersecting: false }]);
+      const baseTicks = instance.tick.mock.calls.length;
+
+      bridge.zoomIn();
+      expect(instance.tick).toHaveBeenCalledTimes(baseTicks + 1);
+      bridge.zoomOut();
+      expect(instance.tick).toHaveBeenCalledTimes(baseTicks + 2);
+      bridge.setZoom(2.5);
+      expect(instance.tick).toHaveBeenCalledTimes(baseTicks + 3);
+      bridge.panToRatio(0.4, 0.6);
+      expect(instance.tick).toHaveBeenCalledTimes(baseTicks + 4);
+      expect(bridge.centerOnSelection({ kind: "agent", id: "agent-0" })).toBe(true);
+      expect(instance.tick).toHaveBeenCalledTimes(baseTicks + 5);
+      expect(bridge.zoomInspectSelection({ kind: "agent", id: "agent-0" })).toBe(true);
+      expect(instance.tick).toHaveBeenCalledTimes(baseTicks + 6);
+      expect(bridge.fitWorldBounds()).toBe(true);
+      expect(instance.tick).toHaveBeenCalledTimes(baseTicks + 7);
+      expect(bridge.frameCinematicShot("hero")).toBe(true);
+      expect(instance.tick).toHaveBeenCalledTimes(baseTicks + 8);
+      bridge.resetCamera();
+      expect(instance.tick).toHaveBeenCalledTimes(baseTicks + 9);
+      bridge.unmount();
+    } finally {
+      if (originalIO === undefined) delete globalThis.IntersectionObserver;
+      else globalThis.IntersectionObserver = originalIO;
+    }
+  });
 });

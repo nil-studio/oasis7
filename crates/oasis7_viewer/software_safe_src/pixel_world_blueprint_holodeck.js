@@ -1,3 +1,4 @@
+import { pixelWorldSelectionMatches } from "./pixel_world_identity.js";
 // Pure Canvas2D Round 32 Architectural CAD Blueprint Holodeck, Dual-Layer
 // Luminous Plasma/Power Conduit Beams, Squadron Formation Halos, and
 // Concentric Meteorological Storm Isobar Shockwave Rings.
@@ -434,7 +435,7 @@ export function drawLuminousResourceAndPowerConduits(
     const fromPt = role === "smelter" ? hubPt : modPt;
     const toPt = role === "smelter" ? modPt : hubPt;
     const highlighted = Boolean(
-      (activeRef?.kind === "module_visual" && activeRef.id === mod.id)
+      pixelWorldSelectionMatches(activeRef, "module_visual", mod.id)
       || (activeRef?.kind === "location" && activeRef.id === hub.id),
     );
     drawOpticalConduitBeamSegment(context, fromPt, toPt, rgb, {

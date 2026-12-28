@@ -272,7 +272,8 @@ export function createPixelWorldHostRuntimeController({
         const latestInput = renderInput();
         const latestResult = adapter().update(latestInput);
         if (latestResult?.fatal) {
-          setRendererFatal(latestResult.fatal);
+          clearFirstFrameWatch();
+          adapter().simulateFatal(latestResult.fatal);
           return;
         }
         pendingFirstFrame = {
@@ -466,7 +467,7 @@ export function createPixelWorldHostRuntimeController({
           const latestResult = adapter().update(latestInput);
           if (latestResult?.fatal) {
             clearFirstFrameWatch();
-            setRendererFatal(latestResult.fatal);
+            adapter().simulateFatal(latestResult.fatal);
             return;
           }
           activeScope = latestScope;

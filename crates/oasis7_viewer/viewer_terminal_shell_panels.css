@@ -1167,3 +1167,22 @@ body.pixel-world-focus-active [data-hotspot-tooltip] { z-index: 125; right: 96px
     opacity: 0; visibility: hidden; pointer-events: none;
   }
 }
+
+/* Issue #11117 Wave 7: Cinematic exploration disclosure stacking/hide, >=641px selection/hover clamping, <=640px reset clearance */
+[data-viewer-overlay="world-hud"].pixel-world-host--focus > .pixel-world-exploration-disclosure { z-index: 123; top: 108px; left: 16px; }
+[data-viewer-overlay="world-hud"].pixel-world-host--focus-maximized > .pixel-world-exploration-disclosure { opacity: 0; visibility: hidden; pointer-events: none; }
+@media (min-width: 721px) {
+  :not([data-viewer-shell="player-fullscreen"]) [data-viewer-overlay="world-hud"].pixel-world-host--focus:has(.pixel-world-focus-rail) > .pixel-world-exploration-disclosure { left: 232px; }
+}
+@media (max-width: 900px) {
+  [data-viewer-overlay="world-hud"].pixel-world-host--focus:has(.pixel-world-focus-drawer[open]) > .pixel-world-exploration-disclosure { opacity: 0; visibility: hidden; pointer-events: none; }
+}
+@media (min-width: 641px) {
+  [data-viewer-overlay="world-hud"]:not(.pixel-world-host--focus) .pixel-world-canvas__selection { max-width: calc(100vw - 324px); flex-wrap: wrap; }
+  [data-viewer-overlay="world-hud"]:not(.pixel-world-host--focus) .pixel-world-canvas__hover-readout { max-width: calc(100vw - 296px); flex-wrap: wrap; }
+  .pixel-world-host--focus[data-viewer-overlay="world-hud"] .pixel-world-canvas__selection, .pixel-world-host--focus .pixel-world-canvas__hover-readout { max-width: calc(100vw - 112px); flex-wrap: wrap; }
+  .pixel-world-host--focus:has(.pixel-world-focus-drawer[open])[data-viewer-overlay="world-hud"] .pixel-world-canvas__selection, .pixel-world-host--focus:has(.pixel-world-focus-drawer[open]) .pixel-world-canvas__hover-readout { max-width: calc(100vw - 468px); }
+}
+@media (max-width: 640px) {
+  [data-viewer-overlay="world-hud"]:not(.pixel-world-host--focus) .pixel-world-canvas:has(.pixel-world-canvas__selection) .pixel-world-canvas__camera-controls[data-camera-modified="true"] { top: 312px; }
+}

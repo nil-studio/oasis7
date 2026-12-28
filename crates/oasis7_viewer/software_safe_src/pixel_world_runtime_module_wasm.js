@@ -653,7 +653,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     if (typeof runtime.focus_selection === "function") {
       runtime.focus_selection(target.kind, target.id, nextZoom);
     }
-    syncRuntime();
+    syncRuntime({ allowOffscreen: true });
     wakeWebglLoop();
     return true;
   }
@@ -745,7 +745,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       pendingResetRequestId = null;
       pendingPostResetState = null;
       runtime.wheel(-120);
-      syncRuntime();
+      syncRuntime({ allowOffscreen: true });
       wakeWebglLoop();
     },
     zoomOut() {
@@ -753,7 +753,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       pendingResetRequestId = null;
       pendingPostResetState = null;
       runtime.wheel(120);
-      syncRuntime();
+      syncRuntime({ allowOffscreen: true });
       wakeWebglLoop();
     },
     setZoom(targetZoom) {
@@ -765,7 +765,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       if (typeof runtime.set_zoom === "function") {
         runtime.set_zoom(nextZoom);
       }
-      syncRuntime();
+      syncRuntime({ allowOffscreen: true });
       wakeWebglLoop();
     },
     panToRatio(ratioX, ratioY) {
@@ -775,7 +775,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       if (typeof runtime.pan_to_ratio === "function") {
         runtime.pan_to_ratio(Number(ratioX) ?? 0.5, Number(ratioY) ?? 0.5);
       }
-      syncRuntime();
+      syncRuntime({ allowOffscreen: true });
       wakeWebglLoop();
     },
     centerOnSelection(selection) {
@@ -786,7 +786,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       if (typeof runtime.focus_selection === "function") {
         runtime.focus_selection(target.kind, target.id, undefined);
       }
-      syncRuntime();
+      syncRuntime({ allowOffscreen: true });
       wakeWebglLoop();
       return true;
     },
@@ -800,7 +800,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       if (typeof runtime.fit_world === "function") {
         runtime.fit_world();
       }
-      syncRuntime();
+      syncRuntime({ allowOffscreen: true });
       wakeWebglLoop();
       return true;
     },
@@ -826,7 +826,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
         runtime.focus_selection(target.kind, target.id, shotKind === "crisis" ? 1.48 : 1.72);
       }
       onEvent?.({ type: "select_entity", selection: { kind: target.kind, id: target.id } });
-      syncRuntime();
+      syncRuntime({ allowOffscreen: true });
       wakeWebglLoop();
       return true;
     },
@@ -844,7 +844,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
             mode: "overview",
           },
         });
-        syncRuntime();
+        syncRuntime({ allowOffscreen: true });
         wakeWebglLoop();
         return;
       }
@@ -868,7 +868,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
           }
         }
       }
-      syncRuntime();
+      syncRuntime({ allowOffscreen: true });
       wakeWebglLoop();
     },
     hotspotTestHitTargets() {

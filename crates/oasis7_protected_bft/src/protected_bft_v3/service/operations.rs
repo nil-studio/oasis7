@@ -51,9 +51,11 @@ impl BftSignerServiceV3 {
                 },
             );
         }
-        if expected_revision != state.revision {
-            return Err(invalid("BFT V3 proposal signing revision is stale"));
-        }
+        super::ensure_revision(
+            state,
+            expected_revision,
+            "BFT V3 proposal signing revision is stale",
+        )?;
         let verified = validate_state(
             &self.binding,
             Some(&self.provider_key.public_key_hex()),
@@ -175,9 +177,11 @@ impl BftSignerServiceV3 {
                 },
             );
         }
-        if expected_revision != state.revision {
-            return Err(invalid("BFT V3 vote signing revision is stale"));
-        }
+        super::ensure_revision(
+            state,
+            expected_revision,
+            "BFT V3 vote signing revision is stale",
+        )?;
         let verified = validate_state(
             &self.binding,
             Some(&self.provider_key.public_key_hex()),

@@ -294,6 +294,7 @@ fn allowed(args: &[String]) -> Result<(), String> {
         ],
         "world-rule-key" => &["--request"],
         "world-rule" => &["--context", "--request", "--command"],
+        "site-beacon" => &["--context", "--command"],
         _ => return Err("broker permits native executor game commands only".into()),
     };
     if let Some(tool) = crate::native_tools::SharedGameplayToolId::from_cli_command(command)

@@ -1,5 +1,5 @@
 use crate::simulator_archive::persist::PlayerGameplayRecentFeedback;
-use crate::viewer::{ControlCompletionAck, ControlCompletionStatus, ViewerControl};
+use crate::viewer::{ControlCompletionAck, ControlCompletionStatus, LiveControl};
 
 fn blocked_control_hint(error_code: Option<&str>) -> String {
     match error_code {
@@ -15,25 +15,21 @@ fn blocked_control_hint(error_code: Option<&str>) -> String {
 }
 
 pub(super) fn player_gameplay_feedback_from_control_ack(
-    mode: &ViewerControl,
+    mode: &LiveControl,
     ack: &ControlCompletionAck,
 ) -> PlayerGameplayRecentFeedback {
     let (action, intent_summary) = match mode {
-        ViewerControl::Pause => (
+        LiveControl::Pause => (
             "pause".to_string(),
             "pause live world advancement".to_string(),
         ),
-        ViewerControl::Play => (
+        LiveControl::Play => (
             "play".to_string(),
             "continue advancing the live world".to_string(),
         ),
-        ViewerControl::Step { count } => (
+        LiveControl::Step { count } => (
             "step".to_string(),
             format!("advance the live world by {count} step(s)"),
-        ),
-        ViewerControl::Seek { tick } => (
-            "seek".to_string(),
-            format!("seek the live world to tick {tick}"),
         ),
     };
     let (stage, reason, hint) = match ack.status {

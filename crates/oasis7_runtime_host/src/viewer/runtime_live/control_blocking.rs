@@ -825,16 +825,15 @@ impl ViewerRuntimeLiveServer {
 
     pub(super) fn ensure_gameplay_ready_for_control(
         &mut self,
-        mode: &ViewerControl,
+        mode: &LiveControl,
     ) -> Result<(), String> {
         match mode {
-            ViewerControl::Pause => Ok(()),
-            ViewerControl::Play | ViewerControl::Step { .. } => {
+            LiveControl::Pause => Ok(()),
+            LiveControl::Play | LiveControl::Step { .. } => {
                 self.configure_service_provider();
                 self.llm_sidecar
                     .ensure_gameplay_ready(&self.world, &self.snapshot_config)
             }
-            ViewerControl::Seek { .. } => Ok(()),
         }
     }
 

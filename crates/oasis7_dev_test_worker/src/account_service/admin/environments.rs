@@ -1,4 +1,4 @@
-//! Read-only environment selection. No browser-provided origin, binding or active-site cookie.
+//! Scoped environment selection. No browser-provided origin, binding or active-site cookie.
 use super::{AccessClaims, AdminHttpContext, decode_base64url_nopad, verify_admin_http};
 use crate::account_service::{
     config::{AdminJwk, AdminTrust, bounded, https_origin},
@@ -9,11 +9,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(in crate::account_service) mod adapter;
+// dark: #11149 Registry transactions will be wired after the target lifecycle adapter.
+#[allow(dead_code)]
+pub(in crate::account_service) mod lifecycle;
 #[cfg(test)]
 mod tests;
 mod view;
-// dark: #11149 Private mutations are not routed by the read-only gateway.
-#[allow(dead_code)]
 pub(in crate::account_service) mod write;
 
 const INDEX: &str = "/accounts/admin";

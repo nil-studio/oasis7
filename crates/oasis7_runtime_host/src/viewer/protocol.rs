@@ -47,8 +47,8 @@ mod tests {
 
     #[test]
     fn viewer_request_round_trip() {
-        let request = ViewerRequest::Control {
-            mode: ViewerControl::Step { count: 2 },
+        let request = ViewerRequest::LiveControl {
+            mode: LiveControl::Step { count: 2 },
             request_id: Some(1),
         };
         let json = serde_json::to_string(&request).expect("serialize request");

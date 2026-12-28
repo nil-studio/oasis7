@@ -12,6 +12,7 @@ pub const SELF_GRANT_ALLOWED_ACTIONS: &[&str] = &[
     "BuildFactory",
     "ScheduleRecipe",
     "TransferMaterial",
+    "SiteBeacon",
 ];
 
 /// Default validity window (in world ticks) when `--valid-ticks` is omitted.
@@ -38,7 +39,7 @@ pub fn validate_self_grant_params(
     }
     if !SELF_GRANT_ALLOWED_ACTIONS.contains(&action_kind) {
         return Err(
-            "self-grant --action must be WorldRule, BuildFactory, ScheduleRecipe, or TransferMaterial"
+            "self-grant --action must be WorldRule, BuildFactory, ScheduleRecipe, TransferMaterial, or SiteBeacon"
                 .into(),
         );
     }

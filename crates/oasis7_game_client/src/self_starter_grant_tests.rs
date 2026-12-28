@@ -299,6 +299,31 @@ fn ordinary_starter_projection_surfaces_frontier_rings_lease_and_public_micro_de
         "civic-micro-depot-0"
     );
     assert_eq!(proj["public_micro_depots"][0]["is_micro_depot"], true);
+    assert_eq!(
+        proj["parcel_facilities"]["smelter"]["factory_id"],
+        "ordinary-starter-smelter-1"
+    );
+    assert_eq!(
+        proj["parcel_facilities"]["rad_power"]["factory_id"],
+        "ordinary-starter-rad-power-1"
+    );
+    assert_eq!(
+        proj["parcel_facilities"]["miner"]["factory_kind"],
+        "factory.miner.mk1"
+    );
+    assert_eq!(
+        proj["parcel_facilities"]["thermal_power"]["factory_id"],
+        "ordinary-starter-thermal-power-1"
+    );
+    assert_eq!(
+        proj["parcel_facilities"]["assembler"]["factory_id"],
+        "ordinary-starter-assembler-1"
+    );
+    assert_eq!(
+        proj["available_slots"][1]["parcel_facilities"]["miner"]["factory_id"],
+        "ordinary-starter-miner-33"
+    );
+    assert!(parcel_facilities_for_slot("custom-slot").is_none());
 }
 
 #[test]
@@ -446,6 +471,7 @@ fn self_grant_param_validation_enforces_allowlist_and_bounds() {
         "BuildFactory",
         "ScheduleRecipe",
         "TransferMaterial",
+        "SiteBeacon",
     ] {
         let (grant_id, period_id) =
             validate_self_grant_params("op-grant-1", "factory.1", action, 250, 1000)

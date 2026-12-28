@@ -300,6 +300,7 @@ mod world_state_extraction;
 
 #[cfg(feature = "test_tier_full")]
 mod cognition_material_source;
+mod site_beacon_delegation;
 
 const _: () = {
     let _: Option<crate::AgentDelegationDecisionV1> = None;

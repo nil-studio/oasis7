@@ -362,6 +362,7 @@ impl Client {
             );
         }
         fields.insert("site_environments".into(), project_site_environments(state));
+        fields.insert("site_beacons".into(), project_site_beacons(state));
         Ok(
             json!({"api_revision":1,"read_version":view.version(),"logical_tick":view.logical_tick(),
             "gameplay_capability":view.raw_projection().get("world_rule_status").and_then(|v|v.get("gameplay_capability")),"world_rule_status":view.raw_projection().get("world_rule_status"),"industry":fields,"collection_limit":128,"scope":"authenticated public industry observation; no signed transfer quote is provided"}),
@@ -493,6 +494,16 @@ impl Client {
         action: crate_action::Action,
     ) -> Result<IntentResponse<Value>, String> {
         self.submit_action_bounded(operation, action, None)
+    }
+    pub fn site_beacon(
+        &self,
+        operation: &str,
+        command: &oasis7_agent_api::spatial_beacon::SiteBeaconCommandV1,
+    ) -> Result<IntentResponse<Value>, String> {
+        crate::native_tools::validate_site_beacon_command(command)?;
+        let action =
+            oasis7_agent_api::spatial_beacon::encode_site_beacon_body_action(&self.agent, command);
+        self.submit_action(operation, action)
     }
     pub fn submit_action_until(
         &self,
@@ -801,18 +812,21 @@ impl Client {
         })
     }
 }
-fn project_site_environments(state: &Value) -> Value {
+fn decode_spatial_beacon_registry(
+    state: &Value,
+) -> Option<oasis7_agent_api::spatial_beacon::SpatialBeaconRegistryV1> {
     use oasis7_agent_api::spatial_beacon::{M4_SPATIAL_BEACON_STATE_KEY, SpatialBeaconRegistryV1};
-    use oasis7_agent_api::world_geometry::{CHUNK_SIZE_X_CM, CHUNK_SIZE_Y_CM, CHUNK_SIZE_Z_CM};
-
-    let Some(raw_bytes) = state
+    let raw_bytes = state
         .get("module_states")
         .and_then(|states| states.get(M4_SPATIAL_BEACON_STATE_KEY))
-        .and_then(|value| serde_json::from_value::<Vec<u8>>(value.clone()).ok())
-    else {
-        return json!({"items": {}, "count": 0, "truncated": false});
-    };
-    let Ok(registry) = SpatialBeaconRegistryV1::decode_bytes(&raw_bytes) else {
+        .and_then(|value| serde_json::from_value::<Vec<u8>>(value.clone()).ok())?;
+    SpatialBeaconRegistryV1::decode_bytes(&raw_bytes).ok()
+}
+
+fn project_site_environments(state: &Value) -> Value {
+    use oasis7_agent_api::world_geometry::{CHUNK_SIZE_X_CM, CHUNK_SIZE_Y_CM, CHUNK_SIZE_Z_CM};
+
+    let Some(registry) = decode_spatial_beacon_registry(state) else {
         return json!({"items": {}, "count": 0, "truncated": false});
     };
     let count = registry.site_environments.len();
@@ -840,6 +854,41 @@ fn project_site_environments(state: &Value) -> Value {
             }),
         );
     }
+    json!({"items": items, "count": count, "truncated": count > 128})
+}
+
+fn project_site_beacons(state: &Value) -> Value {
+    let Some(registry) = decode_spatial_beacon_registry(state) else {
+        return json!({"items": [], "count": 0, "truncated": false});
+    };
+    let count = registry.beacons_by_id.len();
+    let mut beacons: Vec<_> = registry.beacons_by_id.into_values().collect();
+    beacons.sort_by(|a, b| a.beacon_id.cmp(&b.beacon_id));
+    let items: Vec<Value> = beacons
+        .into_iter()
+        .take(128)
+        .map(|b| {
+            json!({
+                "beacon_id": b.beacon_id,
+                "site_id": b.site_id,
+                "location_id": b.location_id,
+                "is_micro_depot": b.is_micro_depot,
+                "maker_owner_id": b.maker_owner_id,
+                "maker_material_ledger": b.maker_material_ledger,
+                "side": b.side,
+                "material_kind": b.material_kind,
+                "initial_qty": b.initial_qty,
+                "remaining_qty": b.remaining_qty,
+                "settlement_currency": b.settlement_currency,
+                "unit_price_electricity_or_oc": b.unit_price_electricity_or_oc,
+                "locked_escrow_balance": b.locked_escrow_balance,
+                "created_at_tick": b.created_at_tick,
+                "expires_at_tick": b.expires_at_tick,
+                "revision": b.revision,
+                "status": b.status,
+            })
+        })
+        .collect();
     json!({"items": items, "count": count, "truncated": count > 128})
 }
 

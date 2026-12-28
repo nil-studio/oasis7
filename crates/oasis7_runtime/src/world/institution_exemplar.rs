@@ -1109,3 +1109,11 @@ mod institution_migration_v1_tests;
 #[cfg(test)]
 #[path = "institution_migration_v1_report_tests.rs"]
 mod institution_migration_v1_report_tests;
+
+#[cfg(test)]
+#[path = "institution_corridor_dividend_v1_test_support.rs"]
+mod institution_corridor_dividend_v1_test_support;
+
+#[cfg(test)]
+#[path = "institution_corridor_dividend_v1_tests.rs"]
+mod institution_corridor_dividend_v1_tests;
