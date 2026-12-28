@@ -61,6 +61,101 @@ fn canonical_artifacts_ignore_object_insertion_order_but_bind_scope() {
     );
 }
 
+fn sign_test_receipt(o: &Options, receipt: &mut Receipt) -> String {
+    let (node_key, _) =
+        super::super::node_keypair_config::read_existing_node_keypair_in_secure_config_dir(
+            &o.key_dir,
+        )
+        .unwrap();
+    let service = super::super::build_feedback_submit_signer(&o.node_id, &node_key).unwrap();
+    let private: [u8; 32] = hex::decode(service.private_key_hex)
+        .unwrap()
+        .try_into()
+        .unwrap();
+    receipt.node_scoped_signature = hex::encode(
+        SigningKey::from_bytes(&private)
+            .sign(&receipt_payload(receipt).unwrap())
+            .to_bytes(),
+    );
+    service.public_key_hex
+}
+
+// Compare persisted contents without printing private files on a failed assertion.
+fn preview_contents(root: &Path) -> std::collections::BTreeMap<PathBuf, String> {
+    let mut contents = std::collections::BTreeMap::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                pending.push(path);
+            } else {
+                assert!(kind.is_file());
+                let digest = blake3_hex(&fs::read(&path).unwrap());
+                contents.insert(path, digest);
+            }
+        }
+    }
+    contents
+}
+
+fn assert_signed_source_mismatch_preserves_world(options: &Options, original: &[u8]) {
+    let path = options.root.join("initialization-receipt.json");
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let mut receipt: Receipt = serde_json::from_slice(original).unwrap();
+    // Independently pin the v1 input order so a missing starter contribution
+    // cannot silently pass just because writer and verifier changed together.
+    let v1_source = |starter: &[u8]| {
+        blake3_hex(
+            &[
+                include_bytes!("preview_world_init.rs").as_slice(),
+                include_bytes!("preview_world_init_fs.rs").as_slice(),
+                include_bytes!("preview_world_init_archive.rs").as_slice(),
+                include_bytes!("preview_world_init_origin.rs").as_slice(),
+                include_bytes!("preview_world_init_provider.rs").as_slice(),
+                starter,
+                include_bytes!("local_provider_setup.rs").as_slice(),
+                include_bytes!("execution_bridge/world_service_read.rs").as_slice(),
+            ]
+            .concat(),
+        )
+    };
+    assert_eq!(
+        receipt.initializer_source_hash,
+        v1_source(ordinary_starter::initializer_source_bytes())
+    );
+    assert_eq!(receipt.relative_paths, relative_paths());
+    assert!(receipt.initial_publication_proof_hash.is_some());
+
+    // Simulate a different initializer. Only its source digest and the signature
+    // change. Neither a missing archive nor an invalid signature can mask the check.
+    receipt.initializer_source_hash = v1_source(b"test-only alternative starter source");
+    let service_public = sign_test_receipt(options, &mut receipt);
+    fs::write(&path, encode(json!(receipt)).unwrap()).unwrap();
+    let before = preview_contents(&options.root);
+    assert_eq!(
+        verify_existing_origin(
+            &options.root,
+            &options.world_id,
+            &options.node_id,
+            &service_public,
+        )
+        .unwrap(),
+        receipt.world
+    );
+    assert_err_contains(
+        initialize(options),
+        "existing preview receipt does not match exact initializer source and paths",
+    );
+    assert_eq!(preview_contents(&options.root), before);
+
+    // Only the test restores the original receipt. The caller retries against
+    // the same committed successor and initial publication archive.
+    fs::write(path, original).unwrap();
+}
+
 #[test]
 fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() {
     let root = Directory::new();
@@ -163,6 +258,7 @@ fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() 
     let restored_status = restored.world.ordinary_starter_status(None);
     assert_eq!(restored_status.world_binding, status.world_binding);
     assert_eq!(restored_status.offers, status.offers);
+    assert_signed_source_mismatch_preserves_world(&options, &original);
     let again = initialize(&options).unwrap();
     assert_eq!(again.world, receipt.world);
     assert_eq!(again.ordinary_starter, receipt.ordinary_starter);
@@ -401,21 +497,7 @@ fn legacy_receipt_without_archive_fails_closed_without_rewriting_world() {
         "viewer_public":"viewer.public.json",
         "viewer_environment":"private/viewer.env"
     });
-    let (node_key, _) =
-        super::super::node_keypair_config::read_existing_node_keypair_in_secure_config_dir(
-            &o.key_dir,
-        )
-        .unwrap();
-    let service = super::super::build_feedback_submit_signer(&o.node_id, &node_key).unwrap();
-    let private: [u8; 32] = hex::decode(service.private_key_hex)
-        .unwrap()
-        .try_into()
-        .unwrap();
-    legacy.node_scoped_signature = hex::encode(
-        SigningKey::from_bytes(&private)
-            .sign(&receipt_payload(&legacy).unwrap())
-            .to_bytes(),
-    );
+    let service_public = sign_test_receipt(&o, &mut legacy);
     fs::write(&receipt_path, encode(json!(legacy)).unwrap()).unwrap();
     fs::remove_dir_all(o.root.join("genesis/initial-publication")).unwrap();
     let legacy_receipt = fs::read(&receipt_path).unwrap();
@@ -427,7 +509,7 @@ fn legacy_receipt_without_archive_fails_closed_without_rewriting_world() {
     // The retained signed origin can identify this world, without upgrading
     // the missing archive into a verified-history recovery certificate.
     assert_eq!(
-        verify_existing_origin(&o.root, &o.world_id, &o.node_id, &service.public_key_hex).unwrap(),
+        verify_existing_origin(&o.root, &o.world_id, &o.node_id, &service_public).unwrap(),
         legacy.world
     );
     assert_eq!(fs::read(&receipt_path).unwrap(), legacy_receipt);
