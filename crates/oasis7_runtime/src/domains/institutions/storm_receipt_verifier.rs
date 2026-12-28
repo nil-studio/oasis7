@@ -38,6 +38,13 @@ pub const MAX_STORM_RECEIPT_VERIFY_INTENTS_PER_COMMAND: usize = 8;
 /// Maximum globally consumed storm claim receipt lineage records retained in the kernel ledger.
 pub const MAX_CONSUMED_STORM_CLAIM_RECEIPTS: usize = 65_536;
 
+/// Prefix applied by `execute_fulfill_site_beacon` when constructing authoritative `receipt_id`.
+const SITE_BEACON_FULFILLED_RECEIPT_PREFIX: &str = "site-beacon-fulfilled:";
+
+/// Maximum `receipt_id` byte length preserving full 256-byte `request_id` plus prefix overhead.
+pub const MAX_STORM_RECEIPT_ID_BYTES: usize =
+    MAX_ESCROW_IDENTIFIER_BYTES + SITE_BEACON_FULFILLED_RECEIPT_PREFIX.len();
+
 /// Reason token embedded in errors when a storm receipt fails verification or was already claimed.
 pub const REASON_STORM_RECEIPT_INVALID: &str = "storm_receipt_invalid";
 pub const REASON_STORM_RECEIPT_ALREADY_CONSUMED: &str = "storm_receipt_already_consumed";
@@ -58,15 +65,39 @@ pub struct StormReceiptVerifyEffectIntentV1 {
 
 impl StormReceiptVerifyEffectIntentV1 {
     pub fn validate(&self) -> Result<(), InstitutionEscrowError> {
-        for (field, val) in [
-            ("instance_id", self.instance_id.as_str()),
-            ("crisis_id", self.crisis_id.as_str()),
-            ("receipt_request_id", self.receipt_request_id.as_str()),
-            ("receipt_id", self.receipt_id.as_str()),
-            ("claimant_agent_id", self.claimant_agent_id.as_str()),
-            ("cap_slot", self.cap_slot.as_str()),
+        for (field, val, max_len) in [
+            (
+                "instance_id",
+                self.instance_id.as_str(),
+                MAX_ESCROW_IDENTIFIER_BYTES,
+            ),
+            (
+                "crisis_id",
+                self.crisis_id.as_str(),
+                MAX_ESCROW_IDENTIFIER_BYTES,
+            ),
+            (
+                "receipt_request_id",
+                self.receipt_request_id.as_str(),
+                MAX_ESCROW_IDENTIFIER_BYTES,
+            ),
+            (
+                "receipt_id",
+                self.receipt_id.as_str(),
+                MAX_STORM_RECEIPT_ID_BYTES,
+            ),
+            (
+                "claimant_agent_id",
+                self.claimant_agent_id.as_str(),
+                MAX_ESCROW_IDENTIFIER_BYTES,
+            ),
+            (
+                "cap_slot",
+                self.cap_slot.as_str(),
+                MAX_ESCROW_IDENTIFIER_BYTES,
+            ),
         ] {
-            if val.is_empty() || val.trim() != val || val.len() > MAX_ESCROW_IDENTIFIER_BYTES {
+            if val.is_empty() || val.trim() != val || val.len() > max_len {
                 return Err(InstitutionEscrowError::invalid_field(
                     field,
                     REASON_STORM_RECEIPT_INVALID,
@@ -422,6 +453,43 @@ mod tests {
                 &[inflated],
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn accepts_max_length_beacon_request_id_with_fulfilled_receipt_prefix() {
+        let long_req_id = "r".repeat(MAX_ESCROW_IDENTIFIER_BYTES);
+        let long_rcpt_id = format!("{SITE_BEACON_FULFILLED_RECEIPT_PREFIX}{long_req_id}");
+        assert_eq!(long_rcpt_id.len(), MAX_STORM_RECEIPT_ID_BYTES);
+
+        let mut state = fixture_world_state_with_storm_receipt(15);
+        let mut registry = state.spatial_beacon_registry().unwrap();
+        let mut receipt = registry
+            .fulfill_receipts_by_request
+            .remove("req-beacon-1")
+            .unwrap();
+        receipt.request_id = long_req_id.clone();
+        receipt.receipt_id = long_rcpt_id.clone();
+        registry
+            .fulfill_receipts_by_request
+            .insert(long_req_id.clone(), receipt);
+        state.module_states.insert(
+            M4_SPATIAL_BEACON_STATE_KEY.to_string(),
+            registry.encode_bytes(),
+        );
+
+        let mut intent = base_intent();
+        intent.receipt_request_id = long_req_id;
+        intent.receipt_id = long_rcpt_id;
+        assert!(
+            KernelStormReceiptVerifier::verify_and_encode_consumption(
+                &state,
+                "inst-storm-a",
+                "alice",
+                "exec-rcpt-long",
+                &[intent],
+            )
+            .is_ok()
         );
     }
 }
