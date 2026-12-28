@@ -1,7 +1,8 @@
 //! Shared authenticated pin, base/delivery drift, and non-revoked delegation
 //! pipeline for private World-Service task quotes.
 use super::*;
-use oasis7_runtime::{AgentDelegationAuthorizationV1, RuntimeCognitionBaseBindingV1};
+use crate::world_service_task_scope::is_active_object_delegation;
+use oasis7_runtime::RuntimeCognitionBaseBindingV1;
 use serde::{Serialize, de::DeserializeOwned};
 
 pub(super) struct PrivateQuoteEval<'a> {
@@ -32,20 +33,6 @@ pub(super) trait PrivateQuoteEndpoint {
         output: &Self::Response,
         proof: &SignedReadRequest<Self::Request>,
     ) -> Result<(), PrivateError>;
-}
-
-pub(super) fn is_active_object_delegation(
-    entry: &AgentDelegationAuthorizationV1,
-    object_id: &str,
-    action_kind: &str,
-) -> bool {
-    !entry.grant.revoked
-        && entry.grant.object_id == object_id
-        && entry
-            .grant
-            .action_kinds
-            .iter()
-            .any(|kind| kind == action_kind)
 }
 
 pub(super) fn process_private_quote<E: PrivateQuoteEndpoint>(
@@ -127,47 +114,43 @@ mod tests {
 
     #[test]
     fn active_object_delegation_rejects_revoked_grants_for_factory_and_recipe_quotes() {
-        let mut raw = serde_json::json!({
-            "grant": {
-                "grant_id": "grant-1",
-                "owner_account_id": "owner-1",
-                "agent_id": "agent-1",
-                "object_id": "factory-1",
-                "action_kinds": ["BuildFactory", "ScheduleRecipe"],
-                "revision": 1,
-                "expires_at_tick": 100,
-                "revoked": false
-            }
-        });
-        if let Ok(active) = serde_json::from_value::<AgentDelegationAuthorizationV1>(raw.clone()) {
-            assert!(is_active_object_delegation(
-                &active,
-                "factory-1",
-                "BuildFactory"
-            ));
-            assert!(is_active_object_delegation(
-                &active,
-                "factory-1",
-                "ScheduleRecipe"
-            ));
-            assert!(!is_active_object_delegation(
-                &active,
-                "factory-2",
-                "BuildFactory"
-            ));
+        use oasis7_agent_api::world_quote::{
+            AgentDelegationAuthorizationV1, AgentDelegationGrantV1,
+        };
+        let mut entry = AgentDelegationAuthorizationV1 {
+            grant: AgentDelegationGrantV1 {
+                grant_id: "grant-1".into(),
+                source_id: "source-1".into(),
+                issuer_id: "owner-1".into(),
+                owner_id: "owner-1".into(),
+                organization_id: None,
+                agent_id: "agent-1".into(),
+                object_id: "factory-1".into(),
+                action_kinds: vec!["BuildFactory".into(), "ScheduleRecipe".into()],
+                revision: 1,
+                period_id: "period-1".into(),
+                valid_from_tick: 0,
+                valid_until_tick: 100,
+                limit_units: 100,
+                resource_kind: "electricity".into(),
+                revoked: false,
+            },
+            cost_units: 1,
+            spent_units: 0,
+            remaining_units: 100,
+        };
+        for kind in ["BuildFactory", "ScheduleRecipe"] {
+            assert!(is_active_object_delegation(&entry, "factory-1", kind));
+            assert!(!is_active_object_delegation(&entry, "factory-2", kind));
         }
-        raw["grant"]["revoked"] = serde_json::Value::Bool(true);
-        if let Ok(revoked) = serde_json::from_value::<AgentDelegationAuthorizationV1>(raw) {
-            assert!(!is_active_object_delegation(
-                &revoked,
-                "factory-1",
-                "BuildFactory"
-            ));
-            assert!(!is_active_object_delegation(
-                &revoked,
-                "factory-1",
-                "ScheduleRecipe"
-            ));
+        assert!(!is_active_object_delegation(
+            &entry,
+            "factory-1",
+            "TransferMaterial"
+        ));
+        entry.grant.revoked = true;
+        for kind in ["BuildFactory", "ScheduleRecipe"] {
+            assert!(!is_active_object_delegation(&entry, "factory-1", kind));
         }
     }
 }

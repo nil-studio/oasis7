@@ -101,7 +101,7 @@ impl FormalLiveService {
         access: &ParticipantOwnerViewRequestV1,
         submit: &SubmitIntentRequest<WorldServicePayloadV1>,
     ) -> Result<(PublishedReadCut, PinnedReadCut), String> {
-        use oasis7_agent_api::world_action::{Action, MaterialLedgerId};
+        use crate::world_service_task_scope::formal::{ClaimTarget, matches_executor_target};
         use oasis7_client_api::world_service::participant_discovery::formal_owner_authority;
         if access.read.request.deadline_unix_ms.is_some() || submit.deadline_unix_ms.is_some() {
             return Err("recoverable executor original required".into());
@@ -122,29 +122,7 @@ impl FormalLiveService {
         game_task::validate_task_executor(world, fence, executor)?;
         if let WorldServicePayloadV1::Cognition(s) = &submit.signed_payload {
             let claim = world.ordinary_starter_status(Some(&fence.agent_id)).claim;
-            let valid = match (&s.request.action, claim) {
-                (Action::WorldRule { .. }, None) => true,
-                (Action::BuildFactory { site_id, spec, .. }, Some(c)) => {
-                    site_id == &c.site_id && spec.factory_id == c.factory_id
-                }
-                (
-                    Action::TransferMaterial {
-                        to_ledger: MaterialLedgerId::Site(site),
-                        ..
-                    },
-                    Some(c),
-                ) => site == &c.site_id,
-                (
-                    Action::ScheduleRecipe {
-                        factory_id,
-                        recipe_id,
-                        ..
-                    },
-                    Some(c),
-                ) => factory_id == &c.factory_id && recipe_id == &c.recipe_id,
-                _ => false,
-            };
-            if !valid {
+            if !matches_executor_target(&s.request.action, claim.as_ref().map(ClaimTarget::from)) {
                 return Err("action outside starter claim".into());
             }
         }

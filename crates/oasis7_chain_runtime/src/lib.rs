@@ -326,6 +326,9 @@ mod world_initialization;
 #[path = "host/world_service_api.rs"]
 mod world_service_api;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/world_service_task_scope.rs"]
+mod world_service_task_scope;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub(crate) use host::*;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub use host::{RuntimeConfig, RuntimePaths, run, run_cli};
