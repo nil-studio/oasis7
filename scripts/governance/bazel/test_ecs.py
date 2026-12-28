@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import ecs
+import ecs_host_edges as hosts
 
 
 class LibraryInputs(unittest.TestCase):
@@ -240,6 +241,172 @@ class ProductionGraph(unittest.TestCase):
                 leaked[reader] = edges[reader] | {"intermediate"}
                 with self.assertRaisesRegex(AssertionError, "reached shared verification"):
                     check(leaked)
+
+    def test_host_routes_in_both_build_graphs(self):
+        for hosted, root in ((False, self.out), (True, self.hosted)):
+            with self.subTest(hosted=hosted):
+                nodes = {path.parent.relative_to(root).as_posix():
+                         self.node(path.parent.relative_to(root), hosted=hosted)
+                         for area in ("crates", "vendor")
+                         for path in (root / area).glob("*/BUILD.bazel")}
+                hosts.check(nodes)
+                # Retire the chain's direct gateway edge. No replacement
+                # edge or exact count of remaining routes is required.
+                chain = nodes["crates/oasis7_chain_runtime"]["local"]
+                for name, dep in list(chain.items()):
+                    if dep == "crates/oasis7_client_gateway":
+                        del chain[name]
+                hosts.check(nodes)
+                # Reintroducing the same target through a renamed package
+                # on a different host must fail, even at equal edge count.
+                service = nodes["crates/oasis7_world_service"]["local"]
+                service["stable_reader"] = "crates/oasis7_client_gateway"
+                with self.assertRaisesRegex(
+                        AssertionError, r"#11320.*world_service -> client_gateway"):
+                    hosts.check(nodes)
+
+    def test_alias_and_feature_selection_use_production_manifests(self):
+        original = ecs.manifest
+        package = "crates/oasis7_world_service"
+        alias = "test_host_read_port"
+        manifest = original(ecs.ROOT / package / "Cargo.toml")
+        # Inject a consumer at the outer composition root. The fixture must
+        # survive a rename or retirement of any existing host -> service edge.
+        host_path = ecs.ROOT / "crates/oasis7_launcher_backend/Cargo.toml"
+        host = original(host_path)
+        host["dependencies"]["fixture_service"] = dict(
+            path="../oasis7_world_service", package="oasis7_world_service")
+        defaults = manifest.setdefault("features", {}).setdefault("default", [])
+        target = manifest.setdefault("target", {})
+        linux = target.setdefault('cfg(target_os = "linux")', {})
+        spec = dict(path="../oasis7_client_gateway", package="oasis7_client_gateway")
+        workspace = original(ecs.ROOT / "Cargo.toml")["workspace"]
+
+        def project():
+            def read(path):
+                if path == ecs.ROOT / package / "Cargo.toml":
+                    return manifest
+                if path == host_path:
+                    return host
+                return original(path)
+
+            with mock.patch.object(ecs, "manifest", side_effect=read):
+                return ecs.production_graph(ecs.ROOT, workspace)
+
+        linux["dev-dependencies"] = {alias: spec}
+        manifest["target"]["cfg(windows)"] = {"dependencies": {alias: spec}}
+        linux.setdefault("dependencies", {})[alias] = dict(spec, optional=True)
+        graph = project()
+        self.assertNotIn(alias, graph[package]["local"])
+        hosts.check(graph)
+        # Enable an optional alias through the default feature of a genuine
+        # production consumer, without touching any dependency's source.
+        defaults.append("dep:" + alias)
+        graph = project()
+        self.assertEqual(graph[package]["local"][alias], "crates/oasis7_client_gateway")
+        with self.assertRaisesRegex(AssertionError, "world_service -> client_gateway"):
+            hosts.check(graph)
+        linux["build-dependencies"] = {"builder": spec}
+        with self.assertRaisesRegex(ValueError, "local build dependency"):
+            project()
+
+    def test_incomplete_or_cyclic_graphs_report_the_source_and_dependency(self):
+        def node(name, dep):
+            return dict(name="oasis7_" + name, local={"reader": "crates/oasis7_" + dep})
+
+        graph = {"crates/oasis7_a": node("a", "b"), "crates/oasis7_b": node("b", "c")}
+        with self.assertRaisesRegex(
+                AssertionError, r"#11317 missing ECS dependency: b -> crates/oasis7_c \(alias reader\)"):
+            hosts.check(graph)
+        graph["crates/oasis7_c"] = node("c", "a")
+        with self.assertRaisesRegex(AssertionError, r"#11317 ECS dependency cycle: a -> b -> c -> a"):
+            hosts.check(graph)
+
+    def test_new_paths_do_not_hide_behind_reviewed_edges(self):
+        # The shortest path is legal. Of the remaining violations, report
+        # the shortest one independent of declaration order.
+        graph = {
+            "host": {"sdk", "a", "z", "common"},
+            "a": {"b"}, "b": {"common"}, "z": {"common"},
+            "common": {"sdk"}, "sdk": set(),
+        }
+        allowed = {("host", "sdk"), ("host", "common"), ("common", "sdk")}
+        self.assertEqual(
+            hosts.first_violation(graph, {"host"}, {"sdk"}, allowed),
+            ("host", "z", "common", "sdk"),
+        )
+        graph["host"] -= {"z", "a"}
+        self.assertIsNone(hosts.first_violation(graph, {"host"}, {"sdk"}, allowed))
+        # Source moves from one intermediate to another, with no change
+        # in endpoint reachability, must still be visible.
+        graph["host"] = {"sdk", "b"}
+        self.assertEqual(
+            hosts.first_violation(graph, {"host"}, {"sdk"}, allowed),
+            ("host", "b", "common", "sdk"),
+        )
+
+    def test_providers_and_world_hosts_keep_separate_responsibilities(self):
+        workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
+        for root, forbidden in (
+            ("provider_decision", "runtime"),
+            ("provider_decision", "agent_harness"),
+            ("runtime_world_host", "model_provider"),
+            ("world_gameplay_projection", "game_client"),
+        ):
+            with self.subTest(root=root):
+                graph = ecs.production_graph(ecs.ROOT, workspace)
+                graph["crates/oasis7_" + root]["local"]["facade"] = "crates/oasis7_adapter"
+                graph["crates/oasis7_adapter"] = dict(
+                    name="oasis7_adapter", local={"contract": "crates/oasis7_" + forbidden})
+                with self.assertRaisesRegex(
+                        AssertionError, root + " -> adapter -> " + forbidden):
+                    hosts.check(graph)
+
+    def test_sdk_route_reports_both_host_and_intermediate_owners(self):
+        workspace = ecs.manifest(ecs.ROOT / "Cargo.toml")["workspace"]
+        for host, issue, helper in (
+            ("chain_runtime", "#11322", "chain_node_ops"),
+            ("runtime_host", "#11321", "provider_decision"),
+        ):
+            with self.subTest(helper=helper):
+                graph = ecs.production_graph(ecs.ROOT, workspace)
+                graph["crates/oasis7_" + host]["local"]["fixture"] = "crates/oasis7_" + helper
+                graph["crates/oasis7_" + helper]["local"]["sdk"] = "crates/oasis7_client_gateway"
+                with self.assertRaisesRegex(
+                        AssertionError,
+                        f"{issue}, #11319 unreviewed SDK route: {host} -> {helper} -> client_gateway"):
+                    hosts.check(graph)
+
+    def test_macro_keeps_host_library_inputs_local(self):
+        # Check the macro itself too. A direct label in compile_data or
+        # deps could bypass the rendered local graph. The chain's exported
+        # filegroup is intentionally an input of executable_image.
+        def glob(patterns, **kwargs):
+            if patterns == ["build.rs"]:
+                return []
+            return patterns
+
+        library = mock.Mock()
+        binary = mock.Mock()
+        module = dict(load=lambda *args: None, native=mock.Mock(glob=glob),
+                      rust_library=library, rust_binary=binary)
+        exec((ecs.HERE / "ecs.bzl").read_text(), module)
+        external = dict(deps_by_platform={}, build_deps_by_platform={}, deps=[], aliases={})
+        for host in sorted(hosts.HOSTS):
+            with self.subTest(host=host):
+                node = self.node("crates/oasis7_" + host)
+                library.reset_mock()
+                binary.reset_mock()
+                module["ecs_crate"](node, external)
+                library.assert_called_once()
+                result = library.call_args.kwargs
+                local = ["//" + dep + ":lib" for dep in node["local"].values()]
+                self.assertCountEqual(result["deps"], local)
+                self.assertEqual(binary.call_count, len(node["binaries"]))
+                for call in binary.call_args_list:
+                    self.assertCountEqual(call.kwargs["deps"], local + [":lib"])
+                self.assertEqual(result["srcs"], ["src/**/*.rs"])
+                self.assertEqual(result["compile_data"], ["src/**"])
 
     def test_path_forks_do_not_alias_registry_crates(self):
         lock = ecs.manifest(self.out / "resolved/Cargo.lock")["package"]
