@@ -102,7 +102,7 @@ M4 产生有出处的 profile、局部 impact/mitigation 计算及支持的动�
 处置选择至多一次不意味着 hold 后永远不能完成：选择记录不可改写，后续每个合法履行/释放有独立 transition 和 receipt，明确引用同一选择。与正常完成竞争时，工作节点 revision 的条件提交只能接受一个有效分支，另一分支读原结果或冲突；不能同时完成与退款。改变 profile/authority 后实际义务不明时保留状态并阻断该工作，不能自动推出外部性“已消失”。
 
 <a id="externality-byproduct-capture-design"></a>
-### 5.4 选址耦合与主动缓解副产捕集联合结算（目标设计，当前实现状态：未实现）
+### 5.4 选址耦合与主动缓解副产捕集联合结算（当前实现状态：规则门控已实现待实机验证，见 `#11108` / `#11167`）
 
 Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244; O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3。承接 [可选外部性 profile][r1]、[外部性处置隔离][r3]、[外部性副产捕集玩法姿态](../../game/gameplay/gameplay-industrial-externality-contract.prd.md#externality-byproduct-capture-posture)与[工厂选址双空间原型](../../game/gameplay/gameplay-industrial-factory-site-selection-contract.prd.md#spatial-site-archetypes-and-tradeoff-receipt)：
 

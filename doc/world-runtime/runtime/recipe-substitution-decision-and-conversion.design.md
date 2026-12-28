@@ -146,7 +146,7 @@ decision 不是资源预留或永不过期的执行权；后续转换/排产仍�
 首 sink 后当前原生显式支持 baseline 声明的 `Terminate`：关联准确原 job、保留已消费材料和电力的 loss，移除原 pending commitment 并只写一次处置 receipt；不退款、不生成产物。未声明或未实现的 Hold/rework/return/salvage 均拒绝，不能用普通暂停伪造安全 WIP 迁移。已完成的 job 不能再终止；终止的未 sink 绑定可以释放仍未消费的托管量，但任何仍有效的新 root 绑定继续阻止释放。
 
 <a id="standing-substitution-delegation"></a>
-### 6.3 站点级单指令常驻替代授权与原子编排（目标设计，当前实现状态：未实现）
+### 6.3 站点级单指令常驻替代授权与原子编排（当前实现状态：规则门控已实现待实机验证，见 `#11108` / `#11167`）
 
 Trace refs: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868; O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0; O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152。承接 [合法替代][r3]、[决定与转换分离][r1]、[替代因果][r2] 与[站点级单指令常驻异料替代玩法合同](../../game/gameplay/gameplay-industrial-raw-material-qualification-substitution-contract.prd.md#standing-substitution-policy-and-salvage-note)，为消除玩家逐批手点四次命令的操作税，Runtime 在不削弱 §5.2–§5.4 任何守恒与隔离不变量的前提下提供受权组合编排契约：
 

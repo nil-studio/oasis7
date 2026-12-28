@@ -213,6 +213,11 @@ impl ViewerRuntimeLiveServer {
         if let Some(card) = backpressure_card(state, owner.map_or("", |(_, primary, _)| primary)) {
             frame["player_gameplay"]["factory_capability_backpressure"] = card;
         }
+        if let Some(w1) =
+            super::phase4_wave1_host::project_phase4_wave1_card(state, owner.map(|(p, _, _)| p))
+        {
+            frame["player_gameplay"]["phase4_wave1_surface"] = w1;
+        }
         frame
     }
 }

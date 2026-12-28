@@ -16,7 +16,7 @@ use serde_json::json;
 mod module_validation_tests;
 
 #[path = "economy_test_support.rs"]
-pub(super) mod test_support;
+pub(crate) mod test_support;
 pub(super) use test_support::{authorize_factory_build, bind_factory_build_module, factory_spec};
 
 pub(super) fn activate_pure_module(world: &mut World, module_id: &str, wasm_seed: &[u8]) {

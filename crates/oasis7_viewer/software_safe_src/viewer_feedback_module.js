@@ -1,3 +1,4 @@
+import { normalizePhase4Wave1Surface } from "./phase4_wave1_surface.js";
 import { normalizeRecipeSubstitution } from "./recipe_substitution.js";
 import { feedbackForScope } from "./viewer_feedback_scope.js";
 import {
@@ -1118,7 +1119,7 @@ export function createViewerFeedbackModule({
       microDepotFacilities,
       validationUnlockPreview,
       factoryProductionFailureDisposition,
-      factoryCapabilityBackpressure: deriveFactoryCapabilityBackpressureView(state.snapshot, gameplay),
+      factoryCapabilityBackpressure: deriveFactoryCapabilityBackpressureView(state.snapshot, gameplay), phase4Wave1Frontier: normalizePhase4Wave1Surface(state.snapshot, gameplay),
       industrialStarterProfile: normalizeIndustrialStarterProfile(gameplay.starter_industrial_feasibility, gameplay.gameplay_capability?.energy_loop),
       recipeSubstitution: normalizeRecipeSubstitution(gameplay.recipe_substitution),
       narrativeBlockerDetail,

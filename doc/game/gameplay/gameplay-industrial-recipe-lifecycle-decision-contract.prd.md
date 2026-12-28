@@ -57,7 +57,7 @@ Preview 不验证、准入、激活、退役、锁定容量、创建 hold、排�
 每个旧工作、cutoff 与 successor handoff 各至多产生一个 disposition/result。重复 preview/submit、授权或状态事件乱序、重连、Agent retry、snapshot restore 与 replay 只能重读同一状态、blocker 与 receipt，不得复活 retired version、复制 sink/WIP/产出/delivery/hold release/`W`/reward、刷新容量顺位或重复 conversion。
 
 <a id="same-family-successor-window-continuity"></a>
-### 5.1 同族已验证后继配方的有界稳定窗口继承（目标设计，当前实现状态：未实现）
+### 5.1 同族已验证后继配方的有界稳定窗口继承（当前实现状态：规则门控已实现待实机验证，见 `#11108` / `#11167`）
 
 在默认严格 profile、跨配方族转产（cross-family pivot）、工厂类型或终端用途改变，或目标版本尚未通过准入时，任何因果改变的后继候选仍一律从 `W = 0` 起算。为消除中后期玩家升级同族改进版工艺时“一旦升级即彻底清空辛苦积累的产线稳定度”的负向惩罚，在显式规则版本门控与配方族 profile 明确声明 `same_family_successor_continuity_bps = 5000`（旧 profile 缺省为 `0`）时，开放**受控同族后继 `50%` 稳定窗口继承**：
 
