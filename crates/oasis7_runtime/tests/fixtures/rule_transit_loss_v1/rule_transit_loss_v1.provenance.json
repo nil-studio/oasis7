@@ -1,0 +1,13 @@
+{
+  "target": "wasm32-unknown-unknown",
+  "profile": "release",
+  "source_template": "crates/oasis7_builtin_wasm_modules/_templates/transit_loss_v1_template.rs",
+  "production_release_membership": "excluded_test_fixture_only",
+  "artifacts": {
+    "rule_transit_loss_v1.bin": {
+      "module_id": "module.rule_plan.transit_loss_v1",
+      "byte_length": 254363,
+      "sha256": "6f4ab3f88af73c8391da82e78deeae36702a22b30f70d1f469d8b0ce1fee9fed"
+    }
+  }
+}
