@@ -166,6 +166,14 @@ impl World {
             self.prepare_world_rule_event(event, self.state.time)?;
             return Ok(());
         }
+        if matches!(event, DomainEvent::MainTokenPolicyUpdateScheduled { .. }) {
+            super::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent::prepare(
+                &self.state,
+                event,
+                self.current_governance_epoch(),
+            )?;
+            return Ok(());
+        }
         if let DomainEvent::EconomicContractSettled {
             world_binding: Some(event_binding),
             ..

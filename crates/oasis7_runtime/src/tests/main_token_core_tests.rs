@@ -496,7 +496,7 @@ fn main_token_transfer_action_moves_liquid_balance_and_updates_nonce() {
         nonce: 1,
         asset_id: Some("main_token".to_string()),
         memo: Some("bridge:deposit:alpha".to_string()),
-        chain_id: None,
+        chain_id: Some("oasis7-test-1".to_string()),
         network_id: None,
         tx_version: None,
         tx_type: None,
@@ -564,7 +564,7 @@ fn main_token_transfer_action_rejects_insufficient_balance_without_mutation() {
         nonce: 1,
         asset_id: Some("main_token".to_string()),
         memo: Some("overspend".to_string()),
-        chain_id: None,
+        chain_id: Some("oasis7-test-1".to_string()),
         network_id: None,
         tx_version: None,
         tx_type: None,
@@ -620,7 +620,7 @@ fn main_token_transfer_action_rejects_nonce_replay() {
         nonce: 1,
         asset_id: None,
         memo: None,
-        chain_id: None,
+        chain_id: Some("oasis7-test-1".to_string()),
         network_id: None,
         tx_version: None,
         tx_type: None,
@@ -643,7 +643,7 @@ fn main_token_transfer_action_rejects_nonce_replay() {
         nonce: 1,
         asset_id: None,
         memo: None,
-        chain_id: None,
+        chain_id: Some("oasis7-test-1".to_string()),
         network_id: None,
         tx_version: None,
         tx_type: None,
@@ -708,11 +708,11 @@ fn main_token_epoch_issuance_applies_formula_clamp_split_and_rejects_duplicate_e
         total_burned: 0,
     });
 
-    world.submit_action(Action::ApplyMainTokenEpochIssuance {
-        epoch_index: 1,
-        actual_stake_ratio_bps: 6_000,
-    });
-    world.step().expect("apply epoch issuance #1");
+    let epoch_ticks = world.governance_execution_policy().epoch_length_ticks;
+    world.state.time = epoch_ticks;
+    world
+        .apply_endogenous_main_token_epoch_issuance(1, 6_000)
+        .expect("apply epoch issuance #1");
 
     assert_eq!(world.main_token_supply().total_issued, 3);
     assert_eq!(world.main_token_supply().total_supply, 1_003);
@@ -745,11 +745,10 @@ fn main_token_epoch_issuance_applies_formula_clamp_split_and_rejects_duplicate_e
         2
     );
 
-    world.submit_action(Action::ApplyMainTokenEpochIssuance {
-        epoch_index: 2,
-        actual_stake_ratio_bps: 0,
-    });
-    world.step().expect("apply epoch issuance #2");
+    world.state.time = epoch_ticks * 2;
+    world
+        .apply_endogenous_main_token_epoch_issuance(2, 0)
+        .expect("apply epoch issuance #2");
 
     assert_eq!(world.main_token_supply().total_issued, 5);
     assert_eq!(world.main_token_supply().total_supply, 1_005);
@@ -774,18 +773,27 @@ fn main_token_epoch_issuance_applies_formula_clamp_split_and_rejects_duplicate_e
         3
     );
 
+    assert!(
+        world
+            .apply_endogenous_main_token_epoch_issuance(2, 6_000)
+            .expect("idempotent endogenous epoch issuance")
+            .is_none()
+    );
     world.submit_action(Action::ApplyMainTokenEpochIssuance {
-        epoch_index: 2,
+        epoch_index: 3,
         actual_stake_ratio_bps: 6_000,
     });
     world
         .step()
-        .expect("duplicate epoch issuance should be rejected");
-
+        .expect("external epoch issuance action must be sealed");
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
             RejectReason::RuleDenied { notes } => {
-                assert!(notes.iter().any(|note| note.contains("already exists")));
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("sealed from external submission"))
+                );
             }
             other => panic!("expected RuleDenied, got {other:?}"),
         },
@@ -823,23 +831,15 @@ fn main_token_fee_settlement_burns_supply_and_tracks_treasury_buckets() {
         total_burned: 0,
     });
 
-    world.submit_action(Action::SettleMainTokenFee {
-        fee_kind: MainTokenFeeKind::GasBaseFee,
-        amount: 100,
-    });
-    world.step().expect("settle gas fee");
-
-    world.submit_action(Action::SettleMainTokenFee {
-        fee_kind: MainTokenFeeKind::SlashPenalty,
-        amount: 100,
-    });
-    world.step().expect("settle slash fee");
-
-    world.submit_action(Action::SettleMainTokenFee {
-        fee_kind: MainTokenFeeKind::ModuleFee,
-        amount: 100,
-    });
-    world.step().expect("settle module fee");
+    world
+        .apply_endogenous_main_token_fee_settlement(MainTokenFeeKind::GasBaseFee, 100)
+        .expect("settle gas fee");
+    world
+        .apply_endogenous_main_token_fee_settlement(MainTokenFeeKind::SlashPenalty, 100)
+        .expect("settle slash fee");
+    world
+        .apply_endogenous_main_token_fee_settlement(MainTokenFeeKind::ModuleFee, 100)
+        .expect("settle module fee");
 
     assert_eq!(world.main_token_supply().total_supply, 900);
     assert_eq!(world.main_token_supply().circulating_supply, 200);
@@ -857,18 +857,25 @@ fn main_token_fee_settlement_burns_supply_and_tracks_treasury_buckets() {
         80
     );
 
+    let err = world
+        .apply_endogenous_main_token_fee_settlement(MainTokenFeeKind::GasBaseFee, 250)
+        .expect_err("insufficient circulating should reject");
+    assert!(format!("{err:?}").contains("circulating"));
     world.submit_action(Action::SettleMainTokenFee {
         fee_kind: MainTokenFeeKind::GasBaseFee,
-        amount: 250,
+        amount: 10,
     });
     world
         .step()
-        .expect("insufficient circulating should reject");
-
+        .expect("external fee settlement action must be sealed");
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
             RejectReason::RuleDenied { notes } => {
-                assert!(notes.iter().any(|note| note.contains("circulating")));
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("sealed from external submission"))
+                );
             }
             other => panic!("expected RuleDenied, got {other:?}"),
         },

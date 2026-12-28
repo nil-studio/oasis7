@@ -3,6 +3,12 @@ use super::*;
 #[test]
 fn main_token_policy_update_is_delayed_and_audited_before_it_affects_issuance() {
     let mut world = World::new();
+    world
+        .set_governance_execution_policy(GovernanceExecutionPolicy {
+            epoch_length_ticks: 4,
+            ..GovernanceExecutionPolicy::default()
+        })
+        .expect("set non-unit epoch_length_ticks");
     world.set_main_token_config(MainTokenConfig {
         initial_supply: 1_000,
         inflation_policy: MainTokenInflationPolicy {
@@ -34,7 +40,13 @@ fn main_token_policy_update_is_delayed_and_audited_before_it_affects_issuance() 
         total_burned: 0,
     });
 
-    let schedule_base_epoch = world.state().time;
+    while world.current_governance_epoch() < 1 {
+        world.step().expect("advance to governance epoch 1");
+    }
+    assert_eq!(world.state().time, 4);
+    assert_eq!(world.current_governance_epoch(), 1);
+    let pre_policy_snapshot = world.snapshot();
+    let schedule_base_epoch = world.current_governance_epoch();
     let mut scheduled_config = world.main_token_config().clone();
     scheduled_config.initial_supply = 1_000;
     scheduled_config.inflation_policy = MainTokenInflationPolicy {
@@ -67,42 +79,47 @@ fn main_token_policy_update_is_delayed_and_audited_before_it_affects_issuance() 
             ..
         }) => {
             assert_eq!(*event_proposal_id, proposal_id);
-            assert!(*event_effective_epoch > schedule_base_epoch);
+            assert_eq!(
+                *event_effective_epoch,
+                schedule_base_epoch + MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS
+            );
             *event_effective_epoch
         }
         other => panic!("expected MainTokenPolicyUpdateScheduled, got {other:?}"),
     };
+    assert_eq!(effective_epoch, 3);
     assert!(
         world
             .main_token_scheduled_policy_update(effective_epoch)
             .is_some()
     );
 
-    world.submit_action(Action::ApplyMainTokenEpochIssuance {
-        epoch_index: effective_epoch - 1,
-        actual_stake_ratio_bps: 6_000,
-    });
-    world.step().expect("issue on old policy epoch");
+    while world.current_governance_epoch() < effective_epoch - 1 {
+        world
+            .step()
+            .expect("tick to pre-effective governance epoch");
+    }
     assert_eq!(
         world
             .main_token_epoch_issuance_record(effective_epoch - 1)
-            .expect("old policy issuance")
+            .expect("old policy issuance via normal ticking")
             .inflation_rate_bps,
         300
     );
 
-    world.submit_action(Action::ApplyMainTokenEpochIssuance {
-        epoch_index: effective_epoch,
-        actual_stake_ratio_bps: 6_000,
-    });
-    world.step().expect("issue on effective policy epoch");
+    while world.current_governance_epoch() < effective_epoch {
+        world.step().expect("tick to effective governance epoch");
+    }
     assert_eq!(
         world
             .main_token_epoch_issuance_record(effective_epoch)
-            .expect("new policy issuance")
+            .expect("new policy issuance via normal ticking")
             .inflation_rate_bps,
         800
     );
+    let recovered = World::from_snapshot(pre_policy_snapshot, world.journal().clone())
+        .expect("journal replay from snapshot preceding committed policy update");
+    assert_eq!(recovered.snapshot(), world.snapshot());
 }
 
 #[test]
@@ -624,4 +641,236 @@ fn restricted_claim_liveops_pool_top_up_rejects_wrong_controller_slot_and_duplic
         },
         other => panic!("expected ActionRejected, got {other:?}"),
     }
+}
+
+#[test]
+fn delayed_supply_cap_accounts_for_intervening_issuance_and_never_aborts_normal_ticking() {
+    let mut world = World::new();
+    world
+        .set_governance_execution_policy(GovernanceExecutionPolicy {
+            epoch_length_ticks: 4,
+            ..GovernanceExecutionPolicy::default()
+        })
+        .expect("set epoch_length_ticks");
+    world.set_main_token_config(MainTokenConfig {
+        initial_supply: 1_000,
+        inflation_policy: MainTokenInflationPolicy {
+            base_rate_bps: 300,
+            min_rate_bps: 300,
+            max_rate_bps: 300,
+            target_stake_ratio_bps: 6_000,
+            stake_feedback_gain_bps: 0,
+            epochs_per_year: 10,
+        },
+        issuance_split: MainTokenIssuanceSplitPolicy::default(),
+        ..MainTokenConfig::default()
+    });
+    world.submit_action(Action::InitializeMainTokenGenesis {
+        allocations: vec![MainTokenGenesisAllocationPlan {
+            bucket_id: "genesis_liquid".to_string(),
+            ratio_bps: 10_000,
+            recipient: "alice".to_string(),
+            cliff_epochs: 0,
+            linear_unlock_epochs: 0,
+            start_epoch: 0,
+        }],
+    });
+    world.submit_action(Action::ClaimMainTokenVesting {
+        bucket_id: "genesis_liquid".to_string(),
+        beneficiary: "alice".to_string(),
+        nonce: 1,
+    });
+    world
+        .step()
+        .expect("initialize genesis and claim liquid supply");
+    assert_eq!(world.main_token_supply().total_supply, 1_000);
+    assert_eq!(world.main_token_supply().circulating_supply, 1_000);
+
+    while world.current_governance_epoch() < 1 {
+        world.step().expect("advance to governance epoch 1");
+    }
+    assert_eq!(world.main_token_supply().total_supply, 1_003);
+
+    // Scheduling a cap equal to current supply (1_003) must reject because epoch 2 will issue +3
+    // before effective_epoch (3).
+    let doomed_proposal_id = world
+        .propose_manifest_update(world.manifest().clone(), "alice")
+        .expect("create doomed cap proposal");
+    world
+        .shadow_proposal(doomed_proposal_id)
+        .expect("shadow doomed cap proposal");
+    world
+        .approve_proposal(doomed_proposal_id, "bob", ProposalDecision::Approve)
+        .expect("approve doomed cap proposal");
+    let mut doomed_cap = world.main_token_config().clone();
+    doomed_cap.max_supply = Some(1_003);
+    world.submit_action(Action::UpdateMainTokenPolicy {
+        proposal_id: doomed_proposal_id,
+        next: doomed_cap,
+    });
+    world
+        .step()
+        .expect("reject supply cap below projected pre-activation supply");
+    match &world.journal().events.last().expect("event").body {
+        WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
+            RejectReason::RuleDenied { notes } => {
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("projected total_supply before effective_epoch")),
+                    "unexpected notes: {notes:?}"
+                );
+            }
+            other => panic!("expected RuleDenied, got {other:?}"),
+        },
+        other => panic!("expected ActionRejected, got {other:?}"),
+    }
+
+    // Scheduling a valid cap (1_007) before epoch 2's positive (+3) issuance succeeds, lets epoch 2
+    // issue +3 (total 1_006), clamps epoch 3 issuance to +1 (total 1_007), and clamps epoch 4 to 0.
+    let valid_proposal_id = world
+        .propose_manifest_update(world.manifest().clone(), "alice")
+        .expect("create valid cap proposal");
+    world
+        .shadow_proposal(valid_proposal_id)
+        .expect("shadow valid cap proposal");
+    world
+        .approve_proposal(valid_proposal_id, "bob", ProposalDecision::Approve)
+        .expect("approve valid cap proposal");
+    let mut valid_cap = world.main_token_config().clone();
+    valid_cap.max_supply = Some(1_007);
+    world.submit_action(Action::UpdateMainTokenPolicy {
+        proposal_id: valid_proposal_id,
+        next: valid_cap,
+    });
+    world.step().expect("schedule valid supply cap");
+    assert!(world.main_token_scheduled_policy_update(3).is_some());
+
+    while world.current_governance_epoch() < 2 {
+        world
+            .step()
+            .expect("tick to intervening positive-issuance epoch 2");
+    }
+    assert_eq!(
+        world
+            .main_token_epoch_issuance_record(2)
+            .expect("epoch 2 positive issuance")
+            .issued_amount,
+        3
+    );
+    assert_eq!(world.main_token_supply().total_supply, 1_006);
+
+    while world.current_governance_epoch() < 3 {
+        world.step().expect("tick to cap activation epoch 3");
+    }
+    assert_eq!(
+        world
+            .main_token_epoch_issuance_record(3)
+            .expect("epoch 3 clamped issuance")
+            .issued_amount,
+        1
+    );
+    assert_eq!(world.main_token_supply().total_supply, 1_007);
+
+    while world.current_governance_epoch() < 4 {
+        world.step().expect("tick to saturated cap epoch 4");
+    }
+    assert_eq!(
+        world
+            .main_token_epoch_issuance_record(4)
+            .expect("epoch 4 zero issuance at exact cap")
+            .issued_amount,
+        0
+    );
+    assert_eq!(world.main_token_supply().total_supply, 1_007);
+
+    // Even if circulating supply expands after scheduling (via treasury distribution during the
+    // delay) so intervening old-policy issuance pushes total_supply above the scheduled cap,
+    // normal ticking across activation and subsequent epochs must never abort.
+    let mut surge_world = World::new();
+    surge_world
+        .set_governance_execution_policy(GovernanceExecutionPolicy {
+            epoch_length_ticks: 4,
+            ..GovernanceExecutionPolicy::default()
+        })
+        .expect("set epoch_length_ticks");
+    surge_world.set_main_token_config(MainTokenConfig {
+        initial_supply: 1_000,
+        inflation_policy: MainTokenInflationPolicy {
+            base_rate_bps: 300,
+            min_rate_bps: 300,
+            max_rate_bps: 300,
+            target_stake_ratio_bps: 6_000,
+            stake_feedback_gain_bps: 0,
+            epochs_per_year: 10,
+        },
+        issuance_split: MainTokenIssuanceSplitPolicy::default(),
+        ..MainTokenConfig::default()
+    });
+    surge_world.submit_action(Action::InitializeMainTokenGenesis {
+        allocations: vec![MainTokenGenesisAllocationPlan {
+            bucket_id: "eco_direct".to_string(),
+            ratio_bps: 10_000,
+            recipient: "treasury:ecosystem_pool".to_string(),
+            cliff_epochs: 0,
+            linear_unlock_epochs: 0,
+            start_epoch: 0,
+        }],
+    });
+    surge_world
+        .step()
+        .expect("initialize direct treasury genesis");
+    assert_eq!(surge_world.main_token_supply().total_supply, 1_000);
+    assert_eq!(surge_world.main_token_supply().circulating_supply, 0);
+    let pre_surge_snapshot = surge_world.snapshot();
+
+    let cap_prop = surge_world
+        .propose_manifest_update(surge_world.manifest().clone(), "alice")
+        .expect("create cap proposal");
+    surge_world
+        .shadow_proposal(cap_prop)
+        .expect("shadow cap proposal");
+    surge_world
+        .approve_proposal(cap_prop, "bob", ProposalDecision::Approve)
+        .expect("approve cap proposal");
+    let mut tight_cap = surge_world.main_token_config().clone();
+    tight_cap.max_supply = Some(1_000);
+    surge_world.submit_action(Action::UpdateMainTokenPolicy {
+        proposal_id: cap_prop,
+        next: tight_cap,
+    });
+    surge_world
+        .step()
+        .expect("schedule cap=1000 at epoch 0 while circulating_supply is 0");
+    assert!(surge_world.main_token_scheduled_policy_update(2).is_some());
+
+    // Distribute treasury before epoch 1 so circulating_supply expands to 1_000 during the delay.
+    surge_world.submit_action(Action::DistributeMainTokenTreasury {
+        proposal_id: cap_prop,
+        distribution_id: "expand-circulating".to_string(),
+        bucket_id: MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.to_string(),
+        distributions: vec![MainTokenTreasuryDistribution {
+            account_id: "alice".to_string(),
+            amount: 1_000,
+        }],
+    });
+    surge_world
+        .step()
+        .expect("distribute treasury during activation delay");
+    assert_eq!(surge_world.main_token_supply().circulating_supply, 1_000);
+
+    // Tick normally through epoch 1 (+3 old-policy issuance -> total_supply=1_003 > cap=1_000),
+    // epoch 2 (cap activates), and epoch 3 without aborting normal ticking.
+    while surge_world.current_governance_epoch() < 3 {
+        surge_world
+            .step()
+            .expect("normal ticking must not abort when intervening issuance exceeds delayed cap");
+    }
+    assert_eq!(surge_world.main_token_supply().total_supply, 1_003);
+    assert!(surge_world.main_token_epoch_issuance_record(1).is_some());
+    assert!(surge_world.main_token_epoch_issuance_record(2).is_none());
+    assert!(surge_world.main_token_epoch_issuance_record(3).is_none());
+    let replayed = World::from_snapshot(pre_surge_snapshot, surge_world.journal().clone())
+        .expect("replay across post-scheduling circulating expansion and delayed cap activation");
+    assert_eq!(replayed.snapshot(), surge_world.snapshot());
 }

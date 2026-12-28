@@ -489,7 +489,12 @@ mod tests {
             nonce: 1,
             asset_id: Some("main_token".to_string()),
             memo: Some("w3-local-post-spend-restart".to_string()),
-            chain_id: None,
+            chain_id: Some(
+                world
+                    .bound_main_token_chain_id()
+                    .unwrap_or("oasis7-devlocal-1")
+                    .to_string(),
+            ),
             network_id: None,
             tx_version: None,
             tx_type: None,

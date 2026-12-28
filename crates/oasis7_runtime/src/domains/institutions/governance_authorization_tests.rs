@@ -174,3 +174,33 @@ fn assert_governance_auth_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn qualified_main_token_policy_update_verifies_governance_proof_and_rejects_tamper() {
+    let mut world = world();
+    world.initialize_empty_formal_history().unwrap();
+    let id = world
+        .propose_manifest_update(world.manifest().clone(), "alice")
+        .unwrap();
+    world.shadow_proposal(id).unwrap();
+    world
+        .approve_proposal(id, "bob", crate::ProposalDecision::Approve)
+        .unwrap();
+    let mut next = world.main_token_config().clone();
+    next.inflation_policy.base_rate_bps = 500;
+    world.submit_governance_fixture_action(Action::UpdateMainTokenPolicy {
+        proposal_id: id,
+        next,
+    });
+    let mut tampered = world.pending_actions().front().unwrap().clone();
+    if let Action::UpdateMainTokenPolicy { next, .. } = &mut tampered.action {
+        next.inflation_policy.base_rate_bps = 700;
+    }
+    assert!(
+        world
+            .validate_governance_action_authorization(&tampered)
+            .is_err()
+    );
+    world.step_governance_fixture().unwrap();
+    assert!(!world.state.main_token_scheduled_policy_updates.is_empty());
+}

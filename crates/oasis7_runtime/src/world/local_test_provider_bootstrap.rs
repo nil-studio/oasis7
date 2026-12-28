@@ -311,6 +311,12 @@ impl World {
                 "existing local world is missing the W3 vesting bucket",
             ));
         };
+        let recorded_issued = self
+            .state
+            .main_token_epoch_issuance_records
+            .values()
+            .map(|record| record.issued_amount)
+            .sum::<u128>();
         if bucket.recipient != agent_id
             || bucket.ratio_bps != 10_000
             || bucket.allocated_amount != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
@@ -319,10 +325,10 @@ impl World {
             || bucket.linear_unlock_epochs != 0
             || bucket.start_epoch != 0
             || self.main_token_supply().total_supply
-                != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
+                != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY).saturating_add(recorded_issued)
             || self.main_token_supply().circulating_supply
                 != into_u128(LOCAL_W3_STARTER_MAIN_TOKEN_SUPPLY)
-            || self.main_token_supply().total_issued != 0
+            || self.main_token_supply().total_issued != recorded_issued
             || self.main_token_supply().total_burned != 0
             || self.main_token_last_claim_nonce(agent_id) != Some(LOCAL_W3_STARTER_CLAIM_NONCE)
         {

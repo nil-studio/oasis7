@@ -401,8 +401,13 @@ impl World {
             }
             WorldEventBody::Domain(event @ (DomainEvent::MainTokenPolicyUpdateScheduled { .. }
                 | DomainEvent::MainTokenTreasuryDistributed { .. })) => {
+                let now = if matches!(event, DomainEvent::MainTokenPolicyUpdateScheduled { .. }) {
+                    self.current_governance_epoch()
+                } else {
+                    self.state.time
+                };
                 Some(PreparedEventStateDelta::MainTokenGovernanceMonetary(
-                    super::super::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent::prepare(&self.state, event, self.state.time)?,
+                    super::super::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent::prepare(&self.state, event, now)?,
                 ))
             }
             WorldEventBody::Domain(event @ (DomainEvent::RestrictedStarterClaimLiveopsPoolToppedUp { .. }

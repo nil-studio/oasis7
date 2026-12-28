@@ -1,7 +1,12 @@
 //! Native monetary decisions share the Hot arithmetic. Account and treasury
 //! writes use the same owners as starter grants, acquisition and terminal fees.
 use super::*;
-use crate::world::event_processing::evaluate_monetary;
+use crate::world::event_processing::{
+    evaluate_monetary,
+    main_token_endogenous::{
+        default_endogenous_stake_ratio_bps, evaluate_endogenous_epoch_issuance,
+    },
+};
 use crate::{
     MainTokenEpochIssuanceRecord as Issuance, MainTokenGenesisAllocationBucketState as Bucket,
 };
@@ -51,8 +56,14 @@ impl StarterRows<'_> {
             Action::UpdateMainTokenPolicy { next, .. } => {
                 text = next.symbol.len();
                 let count = plus(
-                    base.main_token_scheduled_policy_updates.len(),
-                    updates.policies.len(),
+                    plus(
+                        base.main_token_scheduled_policy_updates.len(),
+                        updates.policies.len(),
+                    )?,
+                    plus(
+                        base.main_token_epoch_issuance_records.len(),
+                        updates.issuance.len(),
+                    )?,
                 )? as u64;
                 ctx.charge_work(
                     count.saturating_mul(2).saturating_add(4 * 64 * 12),
@@ -228,24 +239,15 @@ impl StarterRows<'_> {
         Ok(ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Paged monetary decision threads deterministic chain scope and block clock explicitly."
-    )]
-    fn decide_money<C: FnMut() -> bool>(
+    fn with_monetary_read<T, C: FnMut() -> bool>(
         &self,
-        selected: &ActionEnvelope,
-        proposal: Option<&crate::Proposal>,
         now: u64,
         expected_chain_id: Option<&str>,
         committed_at_unix_ms: Option<i64>,
-        maximum: usize,
+        enforce_public_chain_guards: bool,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(
-        OwnedTickDomainEvent,
-        Option<(MonetaryDelta, MemoryReservation)>,
-    )> {
-        let fee = self.monetary_scratch(&selected.action, maximum, ctx)?;
+        f: impl FnOnce(MonetaryRead<'_>) -> T,
+    ) -> Result<T> {
         let state = self.base;
         let account = |key: &str| {
             self.accounts
@@ -258,7 +260,7 @@ impl StarterRows<'_> {
                 .or_else(|| self.other_treasury.rows.get(key).map(|row| row.value))
                 .or_else(|| state.main_token_treasury_balances.get(key).copied())
         };
-        let read = MonetaryRead {
+        Ok(f(MonetaryRead {
             base: state,
             now,
             edits: &self.monetary,
@@ -273,13 +275,88 @@ impl StarterRows<'_> {
                 || !self.monetary.transfers.is_empty(),
             expected_chain_id,
             committed_at_unix_ms,
-            // dark: #11198 — flipped on in PR 3/4 once wire envelopes and callers mandate chain_id.
-            enforce_public_chain_guards: false,
-        };
-        let (event, delta) =
-            evaluate_monetary(read, selected.id, &selected.action, proposal).ok_or_else(invalid)?;
+            enforce_public_chain_guards,
+        }))
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Paged monetary decision threads deterministic chain scope and block clock explicitly."
+    )]
+    fn decide_money<C: FnMut() -> bool>(
+        &self,
+        selected: &ActionEnvelope,
+        proposal: Option<&crate::Proposal>,
+        now: u64,
+        expected_chain_id: Option<&str>,
+        committed_at_unix_ms: Option<i64>,
+        enforce_public_chain_guards: bool,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(
+        OwnedTickDomainEvent,
+        Option<(MonetaryDelta, MemoryReservation)>,
+    )> {
+        let fee = self.monetary_scratch(&selected.action, maximum, ctx)?;
+        let (event, delta) = self
+            .with_monetary_read(
+                now,
+                expected_chain_id,
+                committed_at_unix_ms,
+                enforce_public_chain_guards,
+                ctx,
+                |read| evaluate_monetary(read, selected.id, &selected.action, proposal),
+            )?
+            .ok_or_else(invalid)?;
         let event = ctx.clone_tick_domain_event_graph(&event, maximum)?;
         Ok((event, delta.map(|delta| (delta, fee))))
+    }
+
+    fn decide_endogenous_issuance<C: FnMut() -> bool>(
+        &self,
+        epoch: u64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<(OwnedTickDomainEvent, MonetaryDelta, MemoryReservation)>> {
+        self.qualify(ctx)?;
+        if self.monetary.buckets.is_empty() && self.base.main_token_genesis_buckets.is_empty() {
+            return Ok(None);
+        }
+        let probe = Action::ApplyMainTokenEpochIssuance {
+            epoch_index: epoch,
+            actual_stake_ratio_bps: 0,
+        };
+        let fee = self.monetary_scratch(&probe, maximum, ctx)?;
+        let count = plus(
+            plus(
+                self.base.main_token_scheduled_policy_updates.len(),
+                self.monetary.policies.len(),
+            )?,
+            plus(
+                self.base.main_token_epoch_issuance_records.len(),
+                self.monetary.issuance.len(),
+            )?,
+        )? as u64;
+        ctx.charge_work(count.saturating_mul(2), count.saturating_mul(16))?;
+        let outcome = self.with_monetary_read(epoch, None, None, false, ctx, |read| {
+            let ratio = default_endogenous_stake_ratio_bps(&read, epoch);
+            evaluate_endogenous_epoch_issuance(read, epoch, ratio)
+        })?;
+        match outcome {
+            Ok(Some((event, delta))) => Ok(Some((
+                ctx.clone_tick_domain_event_graph(&event, maximum)?,
+                delta,
+                fee,
+            ))),
+            Ok(None) => Ok(None),
+            Err(reason) => Err(StageError::PaidWorld {
+                error: WorldError::ResourceBalanceInvalid {
+                    reason: format!("endogenous main token epoch issuance failed: {reason}"),
+                },
+                _fee: fee,
+            }
+            .into()),
+        }
     }
 
     pub(super) fn install_money<C: FnMut() -> bool>(
@@ -482,7 +559,7 @@ impl StarterRows<'_> {
             governance_authorization: None,
             committed_recipe_origin: None,
         };
-        let (_, changes) = self.decide_money(&env, None, now, None, None, maximum, ctx)?;
+        let (_, changes) = self.decide_money(&env, None, now, None, None, false, maximum, ctx)?;
         self.install_money(changes.ok_or_else(invalid)?.0, maximum, ctx)
     }
 }
@@ -499,6 +576,7 @@ where
         maximum: usize,
     ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
+        let policy_epoch = self.claim_due_epoch();
         let (body, changes) = self.contribute(|ctx| {
             let proposal = match &selected.action {
                 Action::UpdateMainTokenPolicy { proposal_id, .. }
@@ -507,12 +585,18 @@ where
                 }
                 _ => None,
             };
+            let now = if matches!(selected.action, Action::UpdateMainTokenPolicy { .. }) {
+                policy_epoch
+            } else {
+                self.clock.time()
+            };
             self.starter_claims.decide_money(
                 selected,
                 proposal,
-                self.clock.time(),
+                now,
                 self.base.bound_main_token_chain_id(),
                 self.base.committed_tick_unix_ms(),
+                true,
                 maximum,
                 ctx,
             )
@@ -557,5 +641,30 @@ where
             PublishedActionResult { id, index },
             settled.into_origin(),
         )))
+    }
+
+    pub(in super::super::super) fn publish_epoch_issuance(&mut self, maximum: usize) -> Result<()> {
+        let epoch = self.claim_due_epoch();
+        if epoch == 0 {
+            return Ok(());
+        }
+        let Some((body, delta, _fee)) = self.contribute(|ctx| {
+            self.starter_claims
+                .decide_endogenous_issuance(epoch, maximum, ctx)
+        })?
+        else {
+            return Ok(());
+        };
+        self.append_epoch_body(body, maximum)?;
+        let tokens = &mut self.starter_claims;
+        let materials = &mut self.materials;
+        self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    materials.prepare_normalization(maximum, ctx)?.apply();
+                    tokens.install_money(delta, maximum, ctx)
+                })
+            })
+        })
     }
 }

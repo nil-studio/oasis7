@@ -45,7 +45,7 @@ pub(crate) use oasis7_runtime_paged_domain_steps::domains::institutions::constan
     WAR_MAX_ALLIANCE_MEMBERS, WAR_MAX_INTENSITY, WAR_MIN_ALLIANCE_MEMBERS, canonical_alliance_id,
     war_mobilization_costs,
 };
-const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
+pub(crate) const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
 
 mod action_to_event_core;
 pub(in crate::world) use action_to_event_core::evaluate_restricted;
@@ -60,6 +60,7 @@ pub(super) mod collect_data_command;
 mod core_policy_root;
 mod main_token;
 pub(crate) use main_token::evaluate_monetary;
+pub(crate) use main_token::main_token_endogenous;
 #[cfg(all(test, feature = "test_tier_full"))]
 pub(crate) use main_token::main_token_endogenous::evaluate_endogenous_fee_settlement;
 pub(super) mod prepared_governance_events;
@@ -953,6 +954,14 @@ impl World {
                 } else if matches!(event, DomainEvent::WorldRuleCommitted { .. }) {
                     self.prepare_world_rule_event(event, time)?
                         .install(&mut self.state);
+                } else if matches!(event, DomainEvent::MainTokenPolicyUpdateScheduled { .. }) {
+                    super::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent::prepare(
+                        &self.state,
+                        event,
+                        self.governance_epoch_for_time(time),
+                    )?
+                    .install_infallible(&mut self.state);
+                    self.state.time = time;
                 } else {
                     self.state.apply_domain_event_at(
                         event,
