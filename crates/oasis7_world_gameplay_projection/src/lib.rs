@@ -13,6 +13,8 @@ pub mod frontier_survey_projection;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod outcome_dispatch;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod peacetime_monument_projection;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod preflight_intent_echo;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod starter_cognitive_folding;
