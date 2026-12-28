@@ -82,6 +82,12 @@ fn corridor_template_enforces_2_to_4_checkpoints_25pct_collateral_cap_and_4kib_e
         validate_corridor_template_v1(&overflow_tpl),
         Err(Phase4Wave2ContractErrorV1::ArithmeticOverflow)
     );
+    let mut zero_coll = tpl.clone();
+    zero_coll.checkpoints[0].unit_collateral_c = 0;
+    assert_eq!(
+        validate_corridor_template_v1(&zero_coll),
+        Err(Phase4Wave2ContractErrorV1::InvalidCorridorCheckpointSchedule)
+    );
     tpl.checkpoints[0].unit_collateral_c = 4;
     assert!(matches!(
         validate_corridor_template_v1(&tpl),
@@ -96,7 +102,9 @@ fn per_asset_leg_netting_admits_large_cross_asset_trade_and_blocks_micro_and_rou
         AssetTransferLegSampleV1 {
             receipt_id: "tx-1".into(),
             from_principal_id: "p-a".into(),
+            from_tenure_generation: 1,
             to_principal_id: "p-b".into(),
+            to_tenure_generation: 1,
             from_source_owner_id: "own-a".into(),
             to_source_owner_id: "own-b".into(),
             asset_kind: "iron_ingot".into(),
@@ -107,7 +115,9 @@ fn per_asset_leg_netting_admits_large_cross_asset_trade_and_blocks_micro_and_rou
         AssetTransferLegSampleV1 {
             receipt_id: "tx-2".into(),
             from_principal_id: "p-b".into(),
+            from_tenure_generation: 1,
             to_principal_id: "p-a".into(),
+            to_tenure_generation: 1,
             from_source_owner_id: "own-b".into(),
             to_source_owner_id: "own-a".into(),
             asset_kind: "data".into(),
@@ -135,7 +145,9 @@ fn per_asset_leg_netting_admits_large_cross_asset_trade_and_blocks_micro_and_rou
     legs.push(AssetTransferLegSampleV1 {
         receipt_id: "tx-3-rev".into(),
         from_principal_id: "p-b".into(),
+        from_tenure_generation: 1,
         to_principal_id: "p-a".into(),
+        to_tenure_generation: 1,
         from_source_owner_id: "own-b".into(),
         to_source_owner_id: "own-a".into(),
         asset_kind: "iron_ingot".into(),
@@ -164,7 +176,9 @@ fn per_asset_leg_netting_admits_large_cross_asset_trade_and_blocks_micro_and_rou
         micro.push(AssetTransferLegSampleV1 {
             receipt_id: format!("m-ab-{i}"),
             from_principal_id: "p-a".into(),
+            from_tenure_generation: 1,
             to_principal_id: "p-b".into(),
+            to_tenure_generation: 1,
             from_source_owner_id: "own-a".into(),
             to_source_owner_id: "own-b".into(),
             asset_kind: "iron_ingot".into(),
@@ -175,7 +189,9 @@ fn per_asset_leg_netting_admits_large_cross_asset_trade_and_blocks_micro_and_rou
         micro.push(AssetTransferLegSampleV1 {
             receipt_id: format!("m-ba-{i}"),
             from_principal_id: "p-b".into(),
+            from_tenure_generation: 1,
             to_principal_id: "p-a".into(),
+            to_tenure_generation: 1,
             from_source_owner_id: "own-b".into(),
             to_source_owner_id: "own-a".into(),
             asset_kind: "data".into(),

@@ -16,7 +16,9 @@ fn leg(
     AssetTransferLegSampleV1 {
         receipt_id: id.into(),
         from_principal_id: from.into(),
+        from_tenure_generation: 1,
         to_principal_id: to.into(),
+        to_tenure_generation: 1,
         from_source_owner_id: format!("own-{from}"),
         to_source_owner_id: format!("own-{to}"),
         asset_kind: asset.into(),
@@ -261,6 +263,17 @@ fn three_orthogonal_tracks_reject_social_declarations_omit_composite_score_and_i
     ledger
         .rotate_principal_tenure_generation_v1("p-a", 2)
         .unwrap();
+    // Delayed ingestion of a generation-1 exchange leg after rotating p-a to generation 2 stays isolated from generation 2.
+    ledger
+        .record_exchange_transfer_leg_v1(leg("late-g1-1", "p-a", "p-z", "alloy", 50, 10, 230))
+        .unwrap();
+    ledger
+        .record_exchange_transfer_leg_v1(leg("late-g1-2", "p-z", "p-a", "data", 500, 1, 231))
+        .unwrap();
+    let acq_g2 = ledger
+        .evaluate_agent_acquisition_qualification_v1("p-a", 300, None, None)
+        .unwrap();
+    assert_eq!(acq_g2.total_qualified_independent_sources, 0);
     let g2 = ledger.project_contextual_track_summary_v1("p-a", 300, None);
     assert_eq!(g2.corridor_reliability.neutral_storm_exempt_closures, 0);
     assert_eq!(g2.frontier_survey_utility.consumed_pioneer_windows, 0);

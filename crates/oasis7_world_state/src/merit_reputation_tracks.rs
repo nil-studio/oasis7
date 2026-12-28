@@ -113,7 +113,6 @@ pub struct MeritReputationLedgerV1 {
     pub mode: Phase4Wave2RuleModeV1,
     pub principal_tenure_generations: BTreeMap<String, u64>,
     pub transfer_legs: Vec<AssetTransferLegSampleV1>,
-    pub transfer_leg_tenure: BTreeMap<String, (u64, u64)>,
     pub sc31_charter_samples: Vec<Sc31CharterMeritSampleV1>,
     pub corridor_samples: Vec<CorridorReliabilitySampleV1>,
     pub frontier_samples: Vec<FrontierSurveyUtilitySampleV1>,
@@ -171,17 +170,16 @@ impl MeritReputationLedgerV1 {
         if !self.mode.is_active() {
             return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
         }
-        if self
+        if let Some(existing) = self
             .transfer_legs
             .iter()
-            .any(|x| x.receipt_id == leg.receipt_id)
+            .find(|x| x.receipt_id == leg.receipt_id)
         {
-            return Ok(());
+            if existing == &leg {
+                return Ok(());
+            }
+            return Err(Phase4Wave2ContractErrorV1::SemanticConflict);
         }
-        let fg = self.current_tenure_generation(&leg.from_principal_id);
-        let tg = self.current_tenure_generation(&leg.to_principal_id);
-        self.transfer_leg_tenure
-            .insert(leg.receipt_id.clone(), (fg, tg));
         self.transfer_legs.push(leg);
         Ok(())
     }
@@ -193,13 +191,17 @@ impl MeritReputationLedgerV1 {
         if !self.mode.is_active() {
             return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
         }
-        if !self
+        if let Some(existing) = self
             .sc31_charter_samples
             .iter()
-            .any(|x| x.receipt_id == sample.receipt_id)
+            .find(|x| x.receipt_id == sample.receipt_id)
         {
-            self.sc31_charter_samples.push(sample);
+            if existing == &sample {
+                return Ok(());
+            }
+            return Err(Phase4Wave2ContractErrorV1::SemanticConflict);
         }
+        self.sc31_charter_samples.push(sample);
         Ok(())
     }
 
@@ -210,13 +212,17 @@ impl MeritReputationLedgerV1 {
         if !self.mode.is_active() {
             return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
         }
-        if !self
+        if let Some(existing) = self
             .corridor_samples
             .iter()
-            .any(|x| x.receipt_id == sample.receipt_id)
+            .find(|x| x.receipt_id == sample.receipt_id)
         {
-            self.corridor_samples.push(sample);
+            if existing == &sample {
+                return Ok(());
+            }
+            return Err(Phase4Wave2ContractErrorV1::SemanticConflict);
         }
+        self.corridor_samples.push(sample);
         Ok(())
     }
 
@@ -227,13 +233,17 @@ impl MeritReputationLedgerV1 {
         if !self.mode.is_active() {
             return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
         }
-        if !self
+        if let Some(existing) = self
             .frontier_samples
             .iter()
-            .any(|x| x.receipt_id == sample.receipt_id)
+            .find(|x| x.receipt_id == sample.receipt_id)
         {
-            self.frontier_samples.push(sample);
+            if existing == &sample {
+                return Ok(());
+            }
+            return Err(Phase4Wave2ContractErrorV1::SemanticConflict);
         }
+        self.frontier_samples.push(sample);
         Ok(())
     }
 
@@ -244,13 +254,17 @@ impl MeritReputationLedgerV1 {
         if !self.mode.is_active() {
             return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
         }
-        if !self
+        if let Some(existing) = self
             .crisis_samples
             .iter()
-            .any(|x| x.receipt_id == sample.receipt_id)
+            .find(|x| x.receipt_id == sample.receipt_id)
         {
-            self.crisis_samples.push(sample);
+            if existing == &sample {
+                return Ok(());
+            }
+            return Err(Phase4Wave2ContractErrorV1::SemanticConflict);
         }
+        self.crisis_samples.push(sample);
         Ok(())
     }
 
@@ -275,13 +289,12 @@ impl MeritReputationLedgerV1 {
             .filter(|l| {
                 l.settled_at_tick >= win_start
                     && l.settled_at_tick < window_end_tick
-                    && self
-                        .transfer_leg_tenure
-                        .get(&l.receipt_id)
-                        .is_some_and(|&(fg, tg)| {
-                            (l.from_principal_id != subject_principal_id || fg == subj_gen)
-                                && (l.to_principal_id != subject_principal_id || tg == subj_gen)
-                        })
+                    && l.from_tenure_generation > 0
+                    && l.to_tenure_generation > 0
+                    && (l.from_principal_id != subject_principal_id
+                        || l.from_tenure_generation == subj_gen)
+                    && (l.to_principal_id != subject_principal_id
+                        || l.to_tenure_generation == subj_gen)
             })
             .cloned()
             .collect();

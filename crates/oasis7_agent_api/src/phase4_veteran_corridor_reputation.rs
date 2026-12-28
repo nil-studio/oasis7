@@ -381,6 +381,8 @@ pub fn validate_corridor_template_v1(
     for (idx, cp) in tpl.checkpoints.iter().enumerate() {
         if usize::from(cp.checkpoint_index) != idx
             || cp.quantity_q == 0
+            || cp.unit_price_data_p == 0
+            || cp.unit_collateral_c == 0
             || cp.opens_at_tick >= cp.due_at_tick
         {
             return Err(Phase4Wave2ContractErrorV1::InvalidCorridorCheckpointSchedule);
@@ -424,11 +426,19 @@ pub fn validate_corridor_template_v1(
 }
 
 /// Settled asset-transfer leg sample fed into per-asset-leg anti-wash netting.
+const fn default_tenure_generation_v1() -> u64 {
+    1
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssetTransferLegSampleV1 {
     pub receipt_id: String,
     pub from_principal_id: String,
+    #[serde(default = "default_tenure_generation_v1")]
+    pub from_tenure_generation: u64,
     pub to_principal_id: String,
+    #[serde(default = "default_tenure_generation_v1")]
+    pub to_tenure_generation: u64,
     pub from_source_owner_id: String,
     pub to_source_owner_id: String,
     pub asset_kind: String,
