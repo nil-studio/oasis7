@@ -10,7 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 oasis7_custody_core = { path = "../oasis7_custody_core" }
-oasis7_client_api = { path = "../oasis7_client_api" }
+oasis7_client_api = { package = "oasis7_client_gateway", path = "../oasis7_client_gateway" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 serde.workspace = true
 serde_json.workspace = true

@@ -5734,7 +5734,7 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "oasis7_agent_api",
- "oasis7_client_api",
+ "oasis7_client_gateway",
  "oasis7_client_storage",
  "oasis7_proto",
  "serde",
@@ -6016,6 +6016,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_client_gateway"
+version = "0.1.0"
+dependencies = [
+ "oasis7_client_api",
+]
+
+[[package]]
 name = "oasis7_client_storage"
 version = "0.1.0"
 dependencies = [
@@ -6130,7 +6137,7 @@ dependencies = [
  "blake3",
  "js-sys",
  "oasis7_agent_api",
- "oasis7_client_api",
+ "oasis7_client_gateway",
  "oasis7_custody_core",
  "serde",
  "serde_json",
@@ -6339,7 +6346,7 @@ dependencies = [
  "hex",
  "libc",
  "oasis7_agent_api",
- "oasis7_client_api",
+ "oasis7_client_gateway",
  "oasis7_client_storage",
  "oasis7_custody_core",
  "oasis7_game_client_formal",
@@ -6412,7 +6419,7 @@ dependencies = [
  "libc",
  "md5 0.8.1",
  "oasis7_agent_api",
- "oasis7_client_api",
+ "oasis7_client_gateway",
  "oasis7_custody_core",
  "oasis7_game_client",
  "oasis7_hosted_access",

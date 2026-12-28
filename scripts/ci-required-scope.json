@@ -1179,6 +1179,7 @@
     "oasis7_observability",
     "oasis7_hosted_access",
     "oasis7_wasm_materializer",
+    "oasis7_client_gateway",
     "oasis7_game_client_formal",
     "oasis7_game_client",
     "oasis7_browser_game_client",
@@ -2874,6 +2875,9 @@
     "oasis7_chain_host_services": {
       "ordinary_package": true
     },
+    "oasis7_client_gateway": {
+      "ordinary_package": true
+    },
     "oasis7_client_api": {
       "ordinary_package": false,
       "support_profile": {
@@ -3514,6 +3518,9 @@
     ],
     "oasis7_wasm_executor": [
       "workspace_support"
+    ],
+    "oasis7_client_gateway": [
+      "oasis7_required"
     ],
     "oasis7_client_api": [
       "workspace_support"
