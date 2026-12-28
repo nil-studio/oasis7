@@ -6,7 +6,13 @@ license.workspace = true
 description = "Client gateway for private task quotes and executor wire operations"
 
 [dependencies]
+oasis7_agent_api = { path = "../oasis7_agent_api" }
+serde.workspace = true
 oasis7_client_api = { path = "../oasis7_client_api" }
+
+[dev-dependencies]
+hex.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

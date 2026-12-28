@@ -9,7 +9,6 @@
 
 use serde::{Deserialize, Serialize};
 pub mod entry_control;
-pub mod entry_executor;
 pub mod participant_discovery;
 pub mod participant_identity_snapshot;
 #[path = "world_service_terminal_recovery.rs"]
@@ -762,8 +761,7 @@ pub mod client_state;
 /// Explicit normalized-JSON projection profile; independent signature domain.
 pub const VIEW_JSON_PATH: &str = "/v1/world/view-json";
 
-pub mod task_factory_quote;
-pub mod task_recipe_quote;
+pub mod private_task_routes;
 
 pub mod resource_basis;
 
