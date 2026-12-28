@@ -49,7 +49,11 @@ pub(super) fn verify_processes(
         _ => unreachable!(),
     }
     fixture.committed(request);
-    application_fairness::validate_canonical_identity(fixture);
+    application_fairness::validate_canonical_identity_in_world(
+        &fixture.driver.lock().unwrap().execution_world.clone(),
+        &fixture.lookup_digests,
+        &fixture.client,
+    );
     for kind in ["context", "response", "intents"] {
         let mut altered = original.clone();
         {
@@ -116,6 +120,10 @@ pub(super) fn verify_processes(
             "native_memory_process_negative kind={kind} actual_rejected=true new_submit_count=0"
         );
     }
-    application_fairness::validate_canonical_identity(fixture);
+    application_fairness::validate_canonical_identity_in_world(
+        &fixture.driver.lock().unwrap().execution_world.clone(),
+        &fixture.lookup_digests,
+        &fixture.client,
+    );
     println!("PRE2_NATIVE_MEMORY_THREE_PROCESS_TAMPERS_REJECTED");
 }

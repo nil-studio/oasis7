@@ -3,6 +3,13 @@ mod auth;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use crate::gameplay_actions;
 mod protocol;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(test, feature = "test_tier_required", feature = "test_tier_full")
+))]
+#[doc(hidden)]
+#[path = "tests/qa_conformance_test_support.rs"]
+pub mod qa_conformance_test_support;
 #[cfg(not(target_arch = "wasm32"))]
 mod runtime_live;
 #[cfg(all(

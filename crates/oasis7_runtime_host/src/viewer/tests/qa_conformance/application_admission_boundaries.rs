@@ -1,8 +1,6 @@
 //! Real metadata/control/checkpoint boundaries for ordinary fresh hosted admission.
 use super::*;
-use oasis7_runtime_host::viewer::{
-    ControlCompletionStatus, ViewerResponse, ViewerRuntimeLiveServer,
-};
+use crate::viewer::{ControlCompletionStatus, ViewerResponse, ViewerRuntimeLiveServer};
 use std::io::{BufRead, BufReader, Write};
 
 #[path = "application_admission_cleanup.rs"]
@@ -61,7 +59,7 @@ pub(super) fn verify(client: &RemoteWorldServiceClient, mode: &str) {
     ));
     if mode == "fresh-bad-store" {
         match created {
-            Err(oasis7_runtime_host::viewer::ViewerRuntimeLiveServerError::Init(reason)) => {
+            Err(crate::viewer::ViewerRuntimeLiveServerError::Init(reason)) => {
                 assert!(
                     reason.contains("Not a directory") || reason.contains("not a directory"),
                     "actual regular-file parent filesystem rejection required"
@@ -427,20 +425,7 @@ fn assert_zero(v: &serde_json::Value) {
     assert_eq!(v["model_decisions"], 0);
 }
 pub(super) fn observe(root: &std::path::Path, label: &str) -> Result<serde_json::Value, String> {
-    fs::write(
-        root.join(format!("admission-observe-{label}")),
-        b"actual parent counters",
-    )
-    .map_err(|e| e.to_string())?;
-    let path = root.join(format!("admission-observed-{label}.json"));
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while !path.exists() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(5));
-    }
-    let value = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
-    println!("fresh_admission_boundary label={label} actual_counts={value}");
-    Ok(value)
+    super::observe_admission_counts(root, label)
 }
 
 pub(super) fn observe_parent(
@@ -537,9 +522,7 @@ fn ready(value: &serde_json::Value) -> bool {
     }
 }
 
-fn control_diagnostic(
-    ack: &oasis7_runtime_host::viewer::ControlCompletionAck,
-) -> serde_json::Value {
+fn control_diagnostic(ack: &crate::viewer::ControlCompletionAck) -> serde_json::Value {
     serde_json::json!({"request_id":ack.request_id,"status":ack.status,"error_code":ack.error_code,"error_message":ack.error_message.as_ref().map(|s|s.chars().take(256).collect::<String>())})
 }
 

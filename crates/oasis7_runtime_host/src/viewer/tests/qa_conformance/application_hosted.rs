@@ -1,6 +1,6 @@
 //! Native provider actor installation followed only by the real hosted serving loop.
 use super::*;
-use oasis7_runtime_host::viewer::{
+use crate::viewer::{
     ControlCompletionStatus, ViewerLiveDecisionMode, ViewerResponse, ViewerRuntimeLiveServer,
     ViewerRuntimeLiveServerConfig,
 };
@@ -8,18 +8,19 @@ use oasis7_simulator::WorldScenario;
 use oasis7_world_service::client::WorldServiceAgentSignerConfig;
 use std::io::{BufRead, BufReader, Write};
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_hosted_serving_loop_drives_registered_provider_to_canonical_receipt() {
     run_isolated_application(false, false, false, true, false, false);
 }
 
-pub(super) fn verify_hosted(client: &RemoteWorldServiceClient) {
+pub fn verify_hosted(client: &RemoteWorldServiceClient) {
     let server = prepare_server(client);
-    application_hosted_unpublished_cadence::child_ready();
+    pending_cadence_child_ready();
     verify_hosted_server(server);
 }
 
-pub(super) fn verify_hosted_server(server: ViewerRuntimeLiveServer) {
+pub fn verify_hosted_server(server: ViewerRuntimeLiveServer) {
     let shared = Arc::new(Mutex::new(server));
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut client_socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
@@ -124,7 +125,7 @@ pub(super) fn verify_hosted_server(server: ViewerRuntimeLiveServer) {
         if let Ok(server) = shared.try_lock() {
             summary = server.test_canonical_provider_diagnostic_summary();
         }
-        application_hosted_unpublished_cadence::observe_child(&summary, &mut pending_observation);
+        pending_cadence_observe_child(&summary, &mut pending_observation);
         if completion.finished(
             &summary,
             application_completion::canonical_complete(&summary),
@@ -188,11 +189,11 @@ pub(super) fn verify_hosted_server(server: ViewerRuntimeLiveServer) {
     println!("PRE2_HOSTED_NATIVE_PROVIDER_CANONICAL_RECEIPT_PASSED direct_poll_calls=0");
 }
 
-pub(super) fn prepare_server(client: &RemoteWorldServiceClient) -> ViewerRuntimeLiveServer {
+pub fn prepare_server(client: &RemoteWorldServiceClient) -> ViewerRuntimeLiveServer {
     prepare_server_for_policy(client, true, Duration::from_millis(200))
 }
 
-pub(super) fn prepare_server_for_policy(
+pub fn prepare_server_for_policy(
     client: &RemoteWorldServiceClient,
     autoplay: bool,
     interval: Duration,
@@ -230,7 +231,7 @@ pub(super) fn prepare_server_for_policy(
     server
 }
 
-pub(super) fn server_config(
+pub fn server_config(
     client: &RemoteWorldServiceClient,
     autoplay: bool,
     interval: Duration,
@@ -250,4 +251,44 @@ pub(super) fn server_config(
     config.chain_poll_interval = interval;
     config.provider_lineage_store = lineage_store;
     config
+}
+
+fn pending_cadence_child_ready() {
+    if std::env::var("PRE2_APP_ADMISSION").as_deref() != Ok("pending-cadence") {
+        return;
+    }
+    let root = std::path::PathBuf::from(std::env::var("PRE2_METADATA_DIR").unwrap());
+    fs::write(root.join("pending-cadence-ready"), b"ready").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !root.join("pending-cadence-gated").exists() {
+        assert!(Instant::now() < deadline, "parent commit gate handshake");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn pending_cadence_observe_child(summary: &serde_json::Value, started: &mut Option<Instant>) {
+    if std::env::var("PRE2_APP_ADMISSION").as_deref() != Ok("pending-cadence") {
+        return;
+    }
+    let root = std::path::PathBuf::from(std::env::var("PRE2_METADATA_DIR").unwrap());
+    if root.join("pending-cadence-sampled").exists() {
+        return;
+    }
+    if summary["hosted_service_phase"] != "act"
+        || summary["io_lifecycle"]["applied_count"]
+            .as_u64()
+            .unwrap_or(0)
+            < 3
+    {
+        return;
+    }
+    let beginning = started.get_or_insert_with(Instant::now);
+    assert_ne!(
+        summary["terminal_states"]["agent-a"]["status"], "committed",
+        "Unpublished original cannot publish committed memory"
+    );
+    assert_eq!(summary["io_lifecycle"]["apply_error_count"], 0);
+    if beginning.elapsed() >= Duration::from_secs(1) {
+        fs::write(root.join("pending-cadence-sampled"), b"sampled").unwrap();
+    }
 }

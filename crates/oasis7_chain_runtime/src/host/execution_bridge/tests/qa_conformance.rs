@@ -1,14 +1,10 @@
 //! Real-driver TCP conformance, without passing node paths to the application client.
 use super::*;
 mod application_admission;
-mod application_admission_boundaries;
 mod application_completion;
-mod application_fairness;
 mod application_feedback_ack_recovery;
 mod application_feedback_ack_write_failure;
-mod application_fresh;
 mod application_harness;
-mod application_hosted;
 mod application_hosted_final_budget;
 mod application_hosted_final_budget_clock;
 mod application_hosted_final_budget_recovery;
@@ -30,12 +26,8 @@ mod application_hosted_wait_rejection_write_failure;
 mod application_hosted_wait_write_failure;
 mod application_hosted_write_failure_harness;
 mod application_memory_authority;
-mod application_memory_recovery;
 mod application_memory_tamper;
-mod application_metadata;
 mod application_sandbox;
-mod application_stream_boundaries;
-mod checkpoint_service_cleanup;
 mod cleanup_deadline;
 mod controlled_admission;
 mod fixture_cleanup;
@@ -50,11 +42,14 @@ use fixture_stage_diagnostics::Stage;
 mod provider_metadata;
 use super::scenario_resource;
 use application_harness::{run_isolated_application, run_isolated_application_provider_closure};
+use oasis7_runtime_host::viewer::qa_conformance_test_support::{
+    application_fairness, application_fresh, application_hosted, application_memory_recovery,
+    application_stream_boundaries,
+};
 mod application_process_dispatch;
 mod application_provider;
 mod application_release;
 mod application_wake;
-mod application_world_coherence;
 mod http_fixture;
 use http_fixture::read_request;
 mod legacy_nonce;
@@ -491,7 +486,6 @@ impl Fixture {
                     stream.try_clone().unwrap()
                 };
                 failure::at(FailureStage::Gate);
-                let response_gate = checkpoint_service_cleanup::hold_response(&worker_gate, path);
                 let dispatch_started = Instant::now();
                 failure::at(FailureStage::Dispatch);
                 let result = crate::world_service_api::maybe_handle(
@@ -508,7 +502,6 @@ impl Fixture {
                 );
                 failure::dispatcher_elapsed(dispatch_started.elapsed());
                 worker_diagnostics.record(Stage::Dispatcher, dispatch_started.elapsed());
-                checkpoint_service_cleanup::response_finished(response_gate, &result);
                 eprintln!("fixture_dispatch method={method} path={path} result={result:?}");
                 // A verified whole-process exit at the intentional Settle gate may
                 // close its response socket. Admission and canonical execution must
@@ -957,6 +950,3 @@ mod application_act_recovery;
 
 #[path = "qa_conformance/game_task.rs"]
 mod game_task_bootstrap;
-
-#[path = "qa_conformance/application_stream_budget_diagnostics.rs"]
-mod application_stream_budget_diagnostics;

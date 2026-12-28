@@ -330,18 +330,7 @@ fn run_isolated_application_mode_with_options(mode: IsolatedApplicationMode<'_>)
         serde_json::json!({"endpoint":config.endpoint,"trusted_service_public_key":config.trusted_service_public_key,"world":config.expected_world,"scope":config.scope_id,"agent_scope":"agent:agent-a","owner_public_key":sign_read_request("owner",(),&config.read_private_key_hex).unwrap().subject_public_key,"agent_delegate_public_key":sign_read_request("delegate",(),&hex::encode([8u8;32])).unwrap().subject_public_key,"delegation_generation":1,"decision_source":"provider_backed","provider_backend":"provider_local_mock","execution_lane":"headless_agent"}),
         application_sandbox::profile_digest(&executable, &app_dir, &profile)
     );
-    let boundary_mode = matches!(
-        admission_mode,
-        "fresh-metadata" | "fresh-paused" | "fresh-bad-store"
-    );
     let metadata_held = matches!(admission_mode, "fresh-metadata" | "fresh-paused");
-    if admission_mode == "repeated-turns" {
-        fs::write(
-            app_dir.join("provider-repeated-turns"),
-            b"actual ordinary cadence",
-        )
-        .unwrap();
-    }
     if metadata_held {
         fs::write(
             app_dir.join("provider-gates-deferred"),
@@ -409,33 +398,8 @@ fn run_isolated_application_mode_with_options(mode: IsolatedApplicationMode<'_>)
             original: &original,
             denied: &denied,
         });
-    let _checkpoint_publication_oracle = (matches!(
-        admission_mode,
-        "checkpoint-fairness" | "checkpoint-scope-fence" | "checkpoint-pause-resume"
-    ))
-    .then(|| {
-        http_fixture::observe_checkpoint_publication(
-            &fixture.lookup_digests,
-            app_dir.join("stream-boundary-private-lineage.json"),
-        )
-    });
-    let observer_stop = Arc::new(AtomicBool::new(false));
     let pending_observer = (admission_mode == "pending-cadence")
         .then(|| application_hosted_unpublished_cadence::observe_parent(&fixture, &app_dir));
-    let observer = (boundary_mode
-        || matches!(
-            admission_mode,
-            "checkpoint-fairness" | "checkpoint-scope-fence" | "checkpoint-pause-resume"
-        ))
-    .then(|| {
-        application_admission_boundaries::observe_parent(
-            &fixture,
-            &app_dir,
-            metadata.as_ref().unwrap().decision_count.clone(),
-            admission_submit_baseline,
-            observer_stop.clone(),
-        )
-    });
     // Keep private phase diagnostics scoped to the isolated Hosted probes whose
     // terminal and repeated-receipt assertions need the original child failure.
     if hosted
@@ -666,7 +630,6 @@ fn run_isolated_application_mode_with_options(mode: IsolatedApplicationMode<'_>)
         fs::remove_dir_all(app_dir).unwrap();
         return;
     }
-    write_fairness_child_artifacts(service_probe, admission_mode, &output);
     if final_budget {
         if final_budget_crash {
             output = application_hosted_final_budget_recovery::recover_parent(
@@ -700,10 +663,6 @@ fn run_isolated_application_mode_with_options(mode: IsolatedApplicationMode<'_>)
     }
     drop(hosted_wait_clock);
     if let Some(observer) = pending_observer {
-        observer.join().unwrap();
-    }
-    observer_stop.store(true, Ordering::SeqCst);
-    if let Some(observer) = observer {
         observer.join().unwrap();
     }
     if provider_closure {
@@ -783,16 +742,6 @@ fn run_application_child_and_report(
     } else {
         command.output().unwrap()
     };
-    if matches!(
-        admission_mode,
-        "slow-consumer"
-            | "periodic-fairness"
-            | "checkpoint-fairness"
-            | "checkpoint-scope-fence"
-            | "checkpoint-pause-resume"
-    ) {
-        application_stream_budget_diagnostics::relay(&output);
-    }
     if !output.status.success() {
         eprintln!(
             "fixture_failure_stages={}",

@@ -1,10 +1,7 @@
 //! Total EOF-drain budget and real continuously-readable peer regression.
 use super::*;
 
-pub(in super::super) fn drain_until_eof(
-    reader: &mut BufReader<TcpStream>,
-    budget: Duration,
-) -> std::io::Result<()> {
+pub fn drain_until_eof(reader: &mut BufReader<TcpStream>, budget: Duration) -> std::io::Result<()> {
     let deadline = Instant::now() + budget;
     let mut buffer = [0_u8; 8192];
     loop {
@@ -25,6 +22,7 @@ pub(in super::super) fn drain_until_eof(
     }
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_session_close_bounds_continuously_readable_peer_and_joins_it() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

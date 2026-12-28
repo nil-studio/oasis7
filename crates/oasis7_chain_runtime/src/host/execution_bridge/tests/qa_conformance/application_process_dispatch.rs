@@ -65,13 +65,6 @@ fn run_inner() {
     }
     if matches!(
         env("PRE2_APP_ADMISSION").as_str(),
-        "fresh-metadata" | "fresh-paused" | "fresh-bad-store"
-    ) {
-        application_admission_boundaries::verify(&client, &env("PRE2_APP_ADMISSION"));
-        return;
-    }
-    if matches!(
-        env("PRE2_APP_ADMISSION").as_str(),
         "hosted-wait-resume-crash" | "hosted-wait-resume-recover"
     ) {
         application_hosted_wait_recovery::verify(
@@ -151,39 +144,12 @@ fn run_inner() {
         application_hosted_wait::verify(&client);
         return;
     }
-    if env("PRE2_APP_ADMISSION") == "fresh-admission" {
-        application_fresh::verify_fresh(&client);
-        return;
-    }
-    if matches!(
-        env("PRE2_APP_ADMISSION").as_str(),
-        "repeated-turns"
-            | "slow-consumer"
-            | "checkpoint-fairness"
-            | "checkpoint-scope-fence"
-            | "checkpoint-pause-resume"
-    ) {
-        application_stream_boundaries::verify(&client, &env("PRE2_APP_ADMISSION"));
-        return;
-    }
     if env("PRE2_APP_ADMISSION").starts_with("memory-") {
         application_memory_recovery::verify_memory_process(&client, &env("PRE2_APP_ADMISSION"));
         return;
     }
     if env("PRE2_APP_ADMISSION") == "missing-store" {
         application_admission::verify_missing_store(&client);
-        return;
-    }
-    if env("PRE2_APP_PERIODIC_FAIRNESS") == "1" {
-        application_fairness::verify_periodic_view_gate(&client);
-        return;
-    }
-    if env("PRE2_APP_FAIRNESS") == "1" {
-        application_fairness::verify_service_fairness(&client);
-        return;
-    }
-    if env("PRE2_APP_METADATA") == "1" {
-        application_metadata::verify_metadata_responsiveness(&client);
         return;
     }
     if env("PRE2_APP_HOSTED") == "1" {

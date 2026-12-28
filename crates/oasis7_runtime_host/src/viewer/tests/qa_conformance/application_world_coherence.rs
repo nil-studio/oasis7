@@ -1,7 +1,7 @@
 //! Real scoped collection interleaves two independently authenticated reads.
 use super::application_stream_boundaries::Session;
 use super::*;
-use oasis7_runtime_host::viewer::{
+use crate::viewer::{
     CollectDataCommand, CollectDataRequest, ViewerRuntimeLiveServer, sign_collect_data_auth_proof,
 };
 use std::fs;
@@ -77,9 +77,7 @@ fn real_tcp_view_changes_interleaving_completes_coherently() {
     ));
     let submit = client.submit(original.clone());
     if submit.is_ok() {
-        let mut driver = fixture.driver.lock().unwrap();
-        let height = driver.state.last_applied_committed_height + 1;
-        commit_request(&mut driver, height, Some(original.clone()));
+        fixture.commit_request(Some(original.clone()));
     }
     let mut committed = false;
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -145,11 +143,7 @@ fn real_tcp_view_changes_interleaving_completes_coherently() {
         ),
         ("post-changes.json", serde_json::to_value(&changes).unwrap()),
     ] {
-        application_hosted_wait_rejection::private_write(
-            &evidence.join(name),
-            &serde_json::to_vec(&value).unwrap(),
-        )
-        .unwrap();
+        super::private_write(&evidence.join(name), &serde_json::to_vec(&value).unwrap()).unwrap();
     }
     println!(
         "coherence_interleaving evidence_dir={} warmed={warmed} held={held} committed={committed} same_binding={same_binding} same_stream_scope_era={same_stream} advanced_cursor_commit={advanced} coherent={coherent} viewer_worker={worker:?} http_join={http:?} actual_gate_return_join={joins}",

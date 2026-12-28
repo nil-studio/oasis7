@@ -1,6 +1,6 @@
 //! Held real service I/O must not block an already primed Viewer or replace pending identity.
 use super::*;
-use oasis7_runtime_host::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 use std::io::{BufRead, BufReader, Write};
 struct Session {
     reader: BufReader<TcpStream>,
@@ -9,9 +9,7 @@ struct Session {
     last_receive_diagnostic: Option<ReceiveDiagnostic>,
     accepted_probe: TcpStream,
     normal_send_buffer: Option<i32>,
-    worker: Option<
-        thread::JoinHandle<Result<(), oasis7_runtime_host::viewer::ViewerRuntimeLiveServerError>>,
-    >,
+    worker: Option<thread::JoinHandle<Result<(), crate::viewer::ViewerRuntimeLiveServerError>>>,
 }
 struct ReceiveDiagnostic {
     start_us: Option<u64>,
@@ -377,7 +375,7 @@ fn read_public_cursor_at(
     }
 }
 
-pub(crate) fn verify_periodic_view_gate(client: &RemoteWorldServiceClient) {
+pub fn verify_periodic_view_gate(client: &RemoteWorldServiceClient) {
     let server =
         application_hosted::prepare_server_for_policy(client, false, Duration::from_millis(250));
     // Snapshot priming may reuse the exact certified version already known by
@@ -769,11 +767,13 @@ fn kernel_queued_bytes(_: &TcpStream) -> i32 {
     panic!("actual kernel queue probe unsupported on this target");
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_hosted_service_io_preserves_primed_viewer_and_reconnect_identity() {
     run_isolated_application(false, false, false, true, false, true);
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[test]
 fn real_tcp_hosted_periodic_view_gate_preserves_primed_observer_under_pressure() {
     application_harness::run_isolated_application_mode(
@@ -787,7 +787,7 @@ fn real_tcp_hosted_periodic_view_gate_preserves_primed_observer_under_pressure()
     );
 }
 
-pub(super) fn verify_service_fairness(client: &RemoteWorldServiceClient) {
+pub fn verify_service_fairness(client: &RemoteWorldServiceClient) {
     let server =
         application_hosted::prepare_server_for_policy(client, false, Duration::from_secs(60));
     // Native-provider setup above performs real Reserve and Prefix commits.
@@ -944,8 +944,17 @@ pub(super) fn verify_service_fairness(client: &RemoteWorldServiceClient) {
     );
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 pub(super) fn validate_canonical_identity(fixture: &Fixture) {
-    let world = fixture.driver.lock().unwrap().execution_world.clone();
+    let world = fixture.latest_world();
+    validate_canonical_identity_in_world(&world, &fixture.lookup_digests, &fixture.client);
+}
+
+pub fn validate_canonical_identity_in_world(
+    world: &oasis7_runtime::World,
+    lookup_digests: &Mutex<Vec<String>>,
+    fixture_client: &RemoteWorldServiceClient,
+) {
     let results = world
         .capability_revocation_state()
         .world_service_results
@@ -968,7 +977,7 @@ pub(super) fn validate_canonical_identity(fixture: &Fixture) {
     let result = &results[0];
     assert!(result.rejected.is_none());
     let key = correlation::key_digest(&result.request.correlation.key).unwrap();
-    let trace = fixture.lookup_digests.lock().unwrap();
+    let trace = lookup_digests.lock().unwrap();
     let submit_count = trace
         .iter()
         .filter(|entry| **entry == format!("submit:{key}"))
@@ -1009,11 +1018,19 @@ pub(super) fn validate_canonical_identity(fixture: &Fixture) {
     let WorldServicePayloadV1::Cognition(signed) = &result.request.signed_payload else {
         unreachable!()
     };
-    let mut config = fixture.client.config().clone();
+    let mut config = fixture_client.config().clone();
     config.scope_id = "agent:agent-a".into();
     let client = RemoteWorldServiceClient::new(config).unwrap();
-    let mut request = fixture.view(None);
-    request.scope_id = "agent:agent-a".into();
+    let request = ReadWorldViewRequest {
+        observation_nonce: None,
+        formal_anchor: None,
+        contract_version: 1,
+        world: fixture_client.config().expected_world.clone(),
+        scope_id: "agent:agent-a".into(),
+        min_commit: None,
+        fixed_commit: None,
+        deadline_unix_ms: None,
+    };
     let view = client.read_view(request).unwrap();
     assert_eq!(
         view.projection().state.agents["agent-a"].state.pos,
@@ -1033,5 +1050,6 @@ pub(super) fn validate_canonical_identity(fixture: &Fixture) {
     );
 }
 
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "application_fairness_receive_tests.rs"]
 mod receive_tests;

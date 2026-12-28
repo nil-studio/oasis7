@@ -1,6 +1,6 @@
 //! Close the child only after its canonical service response has completed.
 use super::*;
-use oasis7_runtime_host::viewer::ViewerRuntimeLiveServer;
+use crate::viewer::ViewerRuntimeLiveServer;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 
@@ -9,17 +9,17 @@ const HELD: &str = "checkpoint-submit-response-held";
 const RELEASE: &str = "checkpoint-submit-response-release";
 const FINISHED: &str = "checkpoint-submit-response-finished";
 
-pub(super) fn arm(root: &Path, enabled: bool) {
+pub fn arm(root: &Path, enabled: bool) {
     if enabled {
         fs::write(root.join(ARMED), b"1").unwrap();
     }
 }
 
-pub(super) fn hold_response(gate: &http_fixture::WorldGate, path: &str) -> Option<PathBuf> {
+pub fn hold_response(gate_root: Option<PathBuf>, path: &str) -> Option<PathBuf> {
     if path != SUBMIT_PATH {
         return None;
     }
-    let root = gate.root.lock().unwrap().clone()?;
+    let root = gate_root?;
     if !root.join(ARMED).exists() {
         return None;
     }
@@ -38,7 +38,7 @@ pub(super) fn hold_response(gate: &http_fixture::WorldGate, path: &str) -> Optio
     Some(root)
 }
 
-pub(super) fn response_finished(root: Option<PathBuf>, result: &Result<bool, String>) {
+pub fn response_finished(root: Option<PathBuf>, result: &Result<bool, String>) {
     if let Some(root) = root
         && matches!(result, Ok(true))
     {
@@ -54,16 +54,13 @@ fn wait_for(path: &Path, budget: Duration) -> bool {
     path.exists()
 }
 
-pub(super) fn wait_until_held(root: &Path) {
+pub fn wait_until_held(root: &Path) {
     if root.join(ARMED).exists() {
         assert!(wait_for(&root.join(HELD), Duration::from_secs(1)));
     }
 }
 
-pub(super) fn join(
-    shared: Arc<Mutex<ViewerRuntimeLiveServer>>,
-    root: &Path,
-) -> Result<(), &'static str> {
+pub fn join(shared: Arc<Mutex<ViewerRuntimeLiveServer>>, root: &Path) -> Result<(), &'static str> {
     let cleanup = cleanup_deadline::CleanupDeadline::start("checkpoint_service_workers");
     if !root.join(ARMED).exists() {
         let result = ViewerRuntimeLiveServer::test_join_agent_service_workers(shared, None);
