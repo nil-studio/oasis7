@@ -301,7 +301,7 @@ pub(super) fn setup_three_storm_pools_before_settlement(
             "pool-over",
             Some(STORM_SITE_ALPHA),
             "Electricity",
-            10,
+            20,
         ),
     );
     for (who, amt, n) in [
@@ -316,24 +316,6 @@ pub(super) fn setup_three_storm_pools_before_settlement(
             contribute_json(STORM_INST_A, "pool-over", amt),
         );
     }
-    for (who, req, n) in [
-        ("alice", "req-alice-1", "ov-cl1"),
-        ("bob", "req-bob-1", "ov-cl2"),
-        ("carol", "req-carol-1", "ov-cl3"),
-    ] {
-        let _ = h.exec_committed(
-            sb,
-            (who, STORM_INST_A),
-            ("claim_verified_storm_loss", n),
-            claim_loss_json(
-                STORM_INST_A,
-                "pool-over",
-                req,
-                &format!("site-beacon-fulfilled:{req}"),
-                100,
-            ),
-        );
-    }
 
     // Pool 2 (under-subscribed with prime unused reserve): reserve = 300, claim = 199, unused = 101.
     let _ = h.exec_committed(
@@ -345,7 +327,7 @@ pub(super) fn setup_three_storm_pools_before_settlement(
             "pool-under",
             Some(STORM_SITE_ALPHA),
             "Electricity",
-            10,
+            20,
         ),
     );
     for (who, n) in [("alice", "un-c1"), ("bob", "un-c2"), ("carol", "un-c3")] {
@@ -356,18 +338,6 @@ pub(super) fn setup_three_storm_pools_before_settlement(
             contribute_json(STORM_INST_A, "pool-under", 100),
         );
     }
-    let _ = h.exec_committed(
-        sb,
-        ("alice", STORM_INST_A),
-        ("claim_verified_storm_loss", "un-cl1"),
-        claim_loss_json(
-            STORM_INST_A,
-            "pool-under",
-            "req-alice-2",
-            "site-beacon-fulfilled:req-alice-2",
-            199,
-        ),
-    );
 
     // Pool 3 (zero-claim Data pool on STORM_INST_B, closed via admission_frozen emergency_drain).
     let _ = h.exec_committed(
@@ -390,6 +360,44 @@ pub(super) fn setup_three_storm_pools_before_settlement(
             contribute_json(STORM_INST_B, "pool-frozen", amt),
         );
     }
+
+    // Advance world time to tick 16 so every authoritative beacon receipt (fulfilled at ticks
+    // 10, 12, 14, 16) is already in the past before claiming within claim_deadline_tick = 20.
+    while h.world.state().time < 16 {
+        h.world.step().unwrap();
+    }
+
+    for (who, req, n) in [
+        ("alice", "req-alice-1", "ov-cl1"),
+        ("bob", "req-bob-1", "ov-cl2"),
+        ("carol", "req-carol-1", "ov-cl3"),
+    ] {
+        let _ = h.exec_committed(
+            sb,
+            (who, STORM_INST_A),
+            ("claim_verified_storm_loss", n),
+            claim_loss_json(
+                STORM_INST_A,
+                "pool-over",
+                req,
+                &format!("site-beacon-fulfilled:{req}"),
+                100,
+            ),
+        );
+    }
+
+    let _ = h.exec_committed(
+        sb,
+        ("alice", STORM_INST_A),
+        ("claim_verified_storm_loss", "un-cl1"),
+        claim_loss_json(
+            STORM_INST_A,
+            "pool-under",
+            "req-alice-2",
+            "site-beacon-fulfilled:req-alice-2",
+            199,
+        ),
+    );
 }
 
 pub(super) fn open_pool_json(

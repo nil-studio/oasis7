@@ -95,6 +95,9 @@ fn storm_pool_provenance_restricted_fund_exclusion_receipt_guards_and_global_sin
         contribute_json(STORM_INST_A, "pool-a", 100),
     );
 
+    while h.world.state().time < 10 {
+        h.world.step().unwrap();
+    }
     assert_storm_receipt_negative_guards(&mut h, &mut sb, "pool-a");
 
     // Valid storm receipt claim succeeds on STORM_INST_A.
@@ -169,7 +172,7 @@ fn storm_pool_oversubscribed_undersubscribed_zero_claim_freeze_drain_and_replay_
     setup_three_storm_pools_before_settlement(&mut h, &mut sb);
     let mid_snap = h.world.snapshot();
 
-    // Closing before claim_deadline_tick without emergency_drain is rejected.
+    // Closing before claim_deadline_tick (20) without emergency_drain is rejected.
     assert_storm_err_has(
         h.exec_trusted(
             &mut sb,
@@ -180,7 +183,7 @@ fn storm_pool_oversubscribed_undersubscribed_zero_claim_freeze_drain_and_replay_
         "sandbox:",
     );
 
-    while h.world.state().time < 10 {
+    while h.world.state().time < 20 {
         h.world.step().unwrap();
     }
 
