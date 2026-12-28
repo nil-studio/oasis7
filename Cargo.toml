@@ -28,6 +28,7 @@ members = [
     "crates/oasis7_world_incremental_core",
     "crates/oasis7_world_incremental_domains",
     "crates/oasis7_world_incremental_runtime",
+    "crates/oasis7_world_gameplay_projection",
     "crates/oasis7_world_projection",
     "crates/oasis7_world_service",
     "crates/oasis7_world_service_orthogonal_blob",

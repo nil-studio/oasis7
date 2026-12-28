@@ -1,8 +1,8 @@
 use oasis7_agent_api::spatial_beacon::SpatialCrisisStatusV2;
 use oasis7_agent_api::standing_policy::{PolicyHardGuardrails, StandingPolicyV1};
 use oasis7_runtime::DomainEvent;
-use oasis7_world_projection::outcome_dispatch::CounterfactualBaselineV1;
-use oasis7_world_projection::preflight_intent_echo::RiskPosturePresetV1;
+use oasis7_world_gameplay_projection::outcome_dispatch::CounterfactualBaselineV1;
+use oasis7_world_gameplay_projection::preflight_intent_echo::RiskPosturePresetV1;
 use oasis7_world_state::{MaterialLedgerId, WorldState};
 use std::collections::BTreeSet;
 

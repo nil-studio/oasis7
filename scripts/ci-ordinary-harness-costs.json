@@ -1064,6 +1064,15 @@
         "elapsed_ms": 12000
       },
       {
+        "package": "oasis7_world_gameplay_projection",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_gameplay_projection",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 2000
+      },
+      {
         "package": "oasis7_world_projection",
         "target_kind": "lib",
         "target_name": "oasis7_world_projection",

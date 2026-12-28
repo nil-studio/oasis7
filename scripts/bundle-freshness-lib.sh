@@ -76,6 +76,8 @@ base_scope = [
     "crates/oasis7_world_incremental_runtime/src",
     "crates/oasis7_world_incremental_domains/Cargo.toml",
     "crates/oasis7_world_incremental_domains/src",
+    "crates/oasis7_world_gameplay_projection/Cargo.toml",
+    "crates/oasis7_world_gameplay_projection/src",
     "crates/oasis7_world_projection/Cargo.toml",
     "crates/oasis7_world_projection/src",
     "crates/oasis7_runtime/Cargo.toml",

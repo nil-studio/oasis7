@@ -6833,6 +6833,7 @@ dependencies = [
  "oasis7_simulator",
  "oasis7_viewer_codec",
  "oasis7_wasm_abi",
+ "oasis7_world_gameplay_projection",
  "oasis7_world_projection",
  "oasis7_world_service",
  "oasis7_world_state",
@@ -7094,6 +7095,17 @@ version = "0.1.0"
 dependencies = [
  "oasis7_wasm_abi",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oasis7_world_gameplay_projection"
+version = "0.1.0"
+dependencies = [
+ "oasis7_agent_api",
+ "oasis7_world_state",
+ "serde",
+ "serde_cbor_2",
  "serde_json",
 ]
 

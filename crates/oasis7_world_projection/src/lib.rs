@@ -58,18 +58,10 @@ impl<S: std::fmt::Debug> std::fmt::Debug for WorldServiceProjection<S> {
     }
 }
 
-pub mod cliffhanger_and_relief_echo;
 pub mod codec;
-pub mod dilemma_inbox;
-pub mod fleet_coordination;
 pub mod formal_read;
-pub mod frontier_survey_projection;
 pub mod original_formatter;
-pub mod outcome_dispatch;
 pub mod owner_budget_quote;
-pub mod peacetime_sector_pulse;
-pub mod preflight_intent_echo;
-pub mod starter_cognitive_folding;
 
 /// Independent Game Client evidence specialized for the authoritative value schema.
 pub type VerifiedWorldView =

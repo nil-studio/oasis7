@@ -3,7 +3,7 @@
 
 use oasis7_agent_api::dilemma_projection::DilemmaInboxView;
 use oasis7_agent_api::standing_policy::FleetRoleProjectionV1;
-use oasis7_world_projection::fleet_coordination::{
+use oasis7_world_gameplay_projection::fleet_coordination::{
     FleetDilemmaCandidateV1, build_fleet_dilemma_inbox_view, derive_fleet_role_from_slots,
 };
 use oasis7_world_state::WorldState;
@@ -70,7 +70,7 @@ mod tests {
         DilemmaSettledProgressSummaryV1, DilemmaWindowCompletenessV1,
     };
     use oasis7_agent_api::standing_policy::DerivedFleetRoleV1;
-    use oasis7_world_projection::fleet_coordination::FLEET_IDLE_RECLAIM_WARNING_EPOCHS;
+    use oasis7_world_gameplay_projection::fleet_coordination::FLEET_IDLE_RECLAIM_WARNING_EPOCHS;
     use std::collections::BTreeMap;
 
     fn card(id: &str, agent: &str, priority: DilemmaPriorityClassV1) -> DilemmaCardV1 {
