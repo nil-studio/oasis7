@@ -37,14 +37,15 @@ fn corridor_charter_provenance_free_passage_abi_and_prime_pool_zero_dust_conserv
             ("carol", 3333, "Data", 300),
         ],
     );
+    let pre_call = h.prepare_call(
+        ("alice", CHARTER_INST_A),
+        ("register_charter", "n-pre"),
+        reg_north.clone(),
+    );
     let (ev0, r0) = (h.world.journal().events.len(), h.full_root());
     assert_charter_err_has(
-        h.exec_trusted(
-            &mut sb,
-            ("alice", CHARTER_INST_A),
-            ("register_charter", "n-pre"),
-            reg_north.clone(),
-        ),
+        h.world
+            .execute_trusted_institution_command(pre_call, &mut sb),
         REASON_PILOT_NOT_ACTIVATED,
     );
     assert_eq!((h.world.journal().events.len(), h.full_root()), (ev0, r0));

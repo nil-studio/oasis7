@@ -110,7 +110,7 @@ pub(super) fn assert_corridor_charter_free_gate_and_fault_guards(
         reg_payload.clone(),
     );
     let gov_prev = CorridorCharterHarness::to_governed(prev.clone(), 100);
-    let r_active = h.full_root();
+    let r_prev = h.full_root();
     assert!(matches!(
         h.world.preview_trusted_institution_command(&prev).unwrap(),
         InstitutionCommandOutcomeV1::Preview { .. }
@@ -121,16 +121,25 @@ pub(super) fn assert_corridor_charter_free_gate_and_fault_guards(
             .unwrap(),
         InstitutionCommandOutcomeV1::Preview { .. }
     ));
+    assert_eq!(h.full_root(), r_prev);
+
+    let noop_call = h.prepare_call(
+        ("alice", CHARTER_INST_A),
+        ("inspect_noop", "n-noop"),
+        json!({}),
+    );
+    let (r_noop, ev_noop) = (h.full_root(), h.world.journal().events.len());
     assert_eq!(
-        h.exec_trusted(
-            sb,
-            ("alice", CHARTER_INST_A),
-            ("inspect_noop", "n-noop"),
-            json!({}),
-        )
-        .unwrap(),
+        h.world
+            .execute_trusted_institution_command(noop_call, sb)
+            .unwrap(),
         InstitutionCommandOutcomeV1::NoEffect
     );
+    assert_eq!(
+        (h.full_root(), h.world.journal().events.len()),
+        (r_noop, ev_noop)
+    );
+
     let bad_bps = register_charter_json(
         CHARTER_INST_A,
         "bad-bps",
@@ -139,16 +148,17 @@ pub(super) fn assert_corridor_charter_free_gate_and_fault_guards(
             ("bob", 4999, "Data", 100),
         ],
     );
+    let bad_call = h.prepare_call(
+        ("alice", CHARTER_INST_A),
+        ("register_charter", "n-bad-bps"),
+        bad_bps,
+    );
+    let r_bad = h.full_root();
     assert_charter_err_has(
-        h.exec_trusted(
-            sb,
-            ("alice", CHARTER_INST_A),
-            ("register_charter", "n-bad-bps"),
-            bad_bps,
-        ),
+        h.world.execute_trusted_institution_command(bad_call, sb),
         "sandbox:",
     );
-    assert_eq!(h.full_root(), r_active);
+    assert_eq!(h.full_root(), r_bad);
 }
 
 pub(super) fn setup_dual_instance_charters_with_pending_fees(
