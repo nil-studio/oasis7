@@ -1,6 +1,7 @@
 //! Pure registry transitions. The storage adapter must compare the loaded
 //! checkpoint, commit the new image atomically, then dispatch only fresh work.
 //! Reading an existing reservation is never permission to allocate or resend.
+pub(super) mod platform;
 mod policy;
 pub(super) mod projection;
 // dark: #11149 Site proposals are persisted with account effects in a later slice.
@@ -430,6 +431,17 @@ impl Registry {
         })
     }
 
+    // Reserve room for one stop per slot. Use the same threshold for
+    // rendering forms and accepting new work. Never evict pending entries.
+    fn has_room(&self, stopping: bool) -> bool {
+        let reserve = if stopping {
+            0
+        } else {
+            self.policy.slots().count()
+        };
+        self.journal.entries.len() + reserve < MAX_OPERATIONS
+    }
+
     pub(in crate::account_service) fn submit(
         &mut self,
         actor: &Principal,
@@ -508,14 +520,7 @@ impl Registry {
                 return Err(Error::Expired);
             }
         }
-        // Keep one stop available per potentially active slot even when the
-        // audit journal is nearly full. Never evict an unresolved operation.
-        let reserve = if matches!(command.action, Action::Stop {}) {
-            0
-        } else {
-            self.policy.slots().count()
-        };
-        if self.journal.entries.len() + reserve >= MAX_OPERATIONS {
+        if !self.has_room(matches!(command.action, Action::Stop {})) {
             return Err(Error::Capacity);
         }
         let intent = Intent {

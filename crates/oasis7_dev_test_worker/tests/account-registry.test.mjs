@@ -24,6 +24,11 @@ export class DevTestAccounts extends Base {
 }
 export default {fetch(req,env){
   const url=new URL(req.url);
+  if(url.pathname.startsWith('/forms/')){
+    const ns=env.DEV_TEST_ACCOUNTS;
+    const path=url.pathname.slice('/forms'.length);
+    return ns.get(ns.idFromName('account-gateway-v1')).fetch(url.origin+'/_private/gateway/platform'+path+url.search,req);
+  }
   if(url.pathname!=='/test')return gateway.fetch(req,env);
   const ns=env.DEV_TEST_ACCOUNTS;
   return ns.get(ns.idFromName('account-gateway-v1')).fetch(url.origin+'/_private/gateway/registry',req);
@@ -74,17 +79,20 @@ async function setup(t){
   const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
   const jwk=await crypto.subtle.exportKey('jwk',pair.publicKey);
   const audience='gateway-audience';
-  async function identity(sub,aud=audience){
+  async function identity(sub,aud=audience,expiry=now()+600){
     const b64=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
-    const input=b64({alg:'ES256',kid:'key'})+'.'+b64({iss:issuer,aud,sub,iat:now()-2,exp:now()+600});
+    const input=b64({alg:'ES256',kid:'key'})+'.'+b64({iss:issuer,aud,sub,iat:now()-100,exp:expiry});
     const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},pair.privateKey,Buffer.from(input));
     return input+'.'+Buffer.from(sig).toString('base64url');
   }
   const tokens={};
   for(const sub of ['operator','writer','reader'])tokens[sub]=await identity(sub);
+  tokens.expired=await identity('operator',audience,now()-1);
+  tokens.other=await identity('other');
   tokens.legacy=await identity('operator','legacy');
   const source={id:'pool',service_id:'service',operators:['operator'],environments:['lab','lab2','lab3'],
     max_calls:64,expires_at_unix:now()+600};
+  const sources=[source];
   const slots=[],directories={},targets=[],services={},keys={},proofs=[];
   for(const i of [1,2]){
     const name='slot'+i, binding='ACCOUNT_ENV_SLOT'+i;
@@ -116,7 +124,7 @@ async function setup(t){
   }
   const trust={access_issuer:issuer,access_audience:audience,
     public_jwks:site('template','31'.repeat(32),jwk).policy.admin.public_jwks,
-    principals:['writer','reader','operator'].map(subject=>({subject,role:'admin'}))};
+    principals:['writer','reader','operator','other'].map(subject=>({subject,role:'admin'}))};
   const proof={actor_id:'',revision:'1',unused_until:now()+200};
   let mf;
   let arrived=0;
@@ -139,7 +147,7 @@ async function setup(t){
       ACCOUNT_GATEWAY_CATALOG:JSON.stringify({origin:gateway,issuer,audience,revision,environments:[]}),
       ACCOUNT_GATEWAY_TRUST:JSON.stringify(trust),ACCOUNT_GATEWAY_REVISION:String(revision),
       ACCOUNT_GATEWAY_CSRF_KEY:'65'.repeat(32),...keys,...(skip?{}:{
-        ACCOUNT_REGISTRY_INVENTORY:JSON.stringify({revision,sources:[source],slots}),
+        ACCOUNT_REGISTRY_INVENTORY:JSON.stringify({revision,sources,slots}),
         ACCOUNT_REGISTRY_DIRECTORIES:JSON.stringify(directories),
         ACCOUNT_REGISTRY_BOOTSTRAP:JSON.stringify(proof),
       }),...extra,
@@ -175,7 +183,18 @@ async function setup(t){
     assert.equal(res.status,status,res.text.slice(0,80));
     return res.text;
   }
-  return {deploy,request,action,page,proof,source,directories,ready,release};
+  async function platform(path,status=200,body,who='operator',extra={}){
+    const headers={'Cf-Access-Jwt-Assertion':tokens[who],Origin:gateway,'Sec-Fetch-Site':'same-origin',
+      'Content-Type':'application/x-www-form-urlencoded','Accept-Language':'zh-CN',...extra};
+    const res=await mf.dispatchFetch(gateway+'/forms'+path,{headers,...(body?{method:'POST',
+      body:typeof body==='string'?body:new URLSearchParams(body).toString()}:{})});
+    const text=await res.text();
+    assert.equal(res.status,status,text.slice(0,110));
+    assert.equal(res.headers.get('Cache-Control'),'no-store');
+    assert.doesNotMatch(text,/ACCOUNT_ENV_|ns-1|slot1|slot2|actor_id|service_key|control_key|<script|eyJhbGci/i);
+    return text;
+  }
+  return {deploy,request,action,page,proof,source,sources,directories,ready,release,platform};
 }
 
 test('only authorized private reservations create sites, with independent live directory grants',async t=>{
@@ -304,3 +323,134 @@ for(const damage of ['DROP TABLE account_registry','DROP TABLE directory_fence',
     await action(submit('lab2'),503);
   });
 }
+
+const collection=index+'/environments', lab=collection+'/lab', detail=lab+'/lifecycle';
+function fields(html,path,action){
+  const form=html.match(/<form method="post" action="([^"]+)"[^>]*>([\s\S]*?)<\/form>/);
+  assert.equal(form?.[1],path);
+  const data=Object.fromEntries([...form[2].matchAll(/type="hidden" name="(\w+)" value="([^"]+)"/g)].map(m=>[m[1],m[2]]));
+  assert.equal(data.action,action);
+  assert.match(data.csrf_token,/^[a-f0-9]{64}$/);
+  assert.match(data.operation_id,/^gw-[a-f0-9]{32}$/);
+  return data;
+}
+function createFields(html){
+  return {...fields(html,collection,'create'),name:'Sky <lab> & sea',max_calls:21,expires_at_unix:now()+300};
+}
+
+test('private platform forms complete the bilingual lifecycle and show only environment audit data',async t=>{
+  const {deploy,platform,page,request}=await setup(t);
+  await deploy();
+  assert.equal((await request(null,'operator',collection)).status,404);
+  assert.equal((await request(null,'operator','/_private/gateway/platform'+detail)).status,404);
+  assert.match(await platform(collection),/选择环境/);
+  const initial=await platform(detail);
+  assert.match(initial,/每个调用者的调用上限/);
+  const create=createFields(initial);
+  const created=await platform(collection,200,create);
+  assert.match(created,/Sky &lt;lab&gt; &amp; sea/);
+  assert.match(created,/操作已确认/);
+  assert.match(created,/0 → 1/);
+  assert.match(created,/环境操作记录/);
+  assert.doesNotMatch(created,/Sky <lab>|name="account_ref"|name="grant_ref"/);
+  await page('operator',lab,404);
+  await page('writer',lab);
+  const stop={...fields(created,lab+'/stop','stop'),confirm_environment:'lab'};
+  await platform(collection,400,create);
+  await platform(lab+'/stop',400,{...stop,confirm_environment:'lab2'});
+  await platform(lab+'/restore',400,stop);
+  await platform(lab+'/stop',400,{...stop,expected_version:'2'});
+  await deploy('lost');
+  const pending=await platform(lab+'/stop',202,stop);
+  assert.match(pending,/直连消费可能仍然可用/);
+  assert.doesNotMatch(pending,/操作已确认|name="confirm_environment"/);
+  await page('writer',lab,503);
+  const check=fields(pending,lab+'/reconcile','reconcile');
+  assert.equal(check.operation_id,stop.operation_id);
+  await platform(lab+'/reconcile',400,{...check,operation_id:create.operation_id});
+  await deploy('lookup-only');
+  const stopped=await platform(lab+'/reconcile',200,check,'operator',{'Accept-Language':'en'});
+  assert.match(stopped,/new credentials and grants/);
+  assert.match(stopped,/1 → 2/);
+  const restore={...fields(stopped,lab+'/restore','restore'),confirm_environment:'lab'};
+  await deploy();
+  const active=await platform(lab+'/restore',200,restore);
+  assert.match(active,/2 → 3/);
+  for(const form of [create,stop,restore])assert.ok(active.includes(form.operation_id));
+  assert.ok(active.includes(issuer));
+  assert.match(active,/operator/);
+  await platform(lab+'/stop',400,stop);
+  await page('writer',lab);
+});
+
+test('forms reject foreign identity, version, origin, selectors, self-grants and budget expansion',async t=>{
+  const {deploy,platform,source,sources}=await setup(t);
+  source.operators.push('other');
+  sources.push({...source,id:'hidden',service_id:'hidden-service',operators:['reader'],environments:['secret-lab']});
+  await deploy();
+  assert.doesNotMatch(await platform(collection),/secret-lab|hidden/);
+  assert.doesNotMatch(await platform(collection,200,null,'reader'),/\/lab\/lifecycle/);
+  const unknown=await platform(collection+'/absent/lifecycle',404);
+  assert.equal(await platform(collection+'/secret-lab/lifecycle',404),unknown);
+  assert.equal(await platform(detail,404,null,'reader'),unknown);
+  await platform(detail,404,null,'writer');
+  await platform(detail,401,null,'expired');
+  await platform(detail,401,null,'legacy');
+  await platform(detail+'?environment=lab2',404);
+  const create=createFields(await platform(detail));
+  await platform(collection,403,create,'other');
+  await platform(collection,404,create,'writer');
+  await platform(collection,401,create,'expired');
+  await platform(collection,403,create,'operator',{Origin:'null'});
+  await platform(collection,403,create,'operator',{'Sec-Fetch-Site':'cross-site'});
+  await platform(collection,401,create,'operator',{Authorization:'Bearer consumer'});
+  await platform(collection,400,create,'operator',{'Content-Type':'application/json'});
+  await platform(collection,400,new URLSearchParams(create).toString()+'&environment=lab');
+  await platform(collection,403,{...create,environment:'lab2'});
+  await platform(collection,403,{...create,operation_id:'gw-'+'3'.repeat(32)});
+  await platform(collection,403,{...create,csrf_token:'0'.repeat(64)});
+  for(const change of [{role:'admin'},{members:'operator'},{source:'hidden'},{binding:'CUSTOM'},
+      {max_calls:65},{max_calls:'02'},{expires_at_unix:source.expires_at_unix+1},
+      {expires_at_unix:now()},{name:'   '},{action:'restore'}]){
+    await platform(collection,400,{...create,...change});
+  }
+  await deploy('',2);
+  await platform(collection,403,create);
+  const updated=createFields(await platform(detail));
+  source.operators=[];
+  await deploy('',3);
+  await platform(detail,404);
+  await platform(collection,404,updated);
+});
+
+test('an unacknowledged creation has audit and readback only, and revoked access cannot see it',async t=>{
+  const {deploy,platform,page,source}=await setup(t);
+  await deploy('offline');
+  const create=createFields(await platform(detail));
+  const pending=await platform(collection,202,create);
+  assert.match(pending,/准备中/);
+  const check=fields(pending,lab+'/reconcile','reconcile');
+  assert.equal(check.operation_id,create.operation_id);
+  assert.doesNotMatch(await page(),/Sky/);
+  await deploy();
+  assert.match(await platform(lab+'/reconcile',202,check),/核对原操作/);
+  assert.doesNotMatch(await platform(detail),/name="max_calls"/);
+  source.operators=[];
+  await deploy('',2);
+  await platform(lab+'/reconcile',404,check);
+  assert.doesNotMatch(await platform(detail,404),/Sky|operator|gw-/);
+});
+
+test('capacity and expired sources suppress creation and shared control keys suppress forms',async t=>{
+  const {deploy,platform,source,sources,action}=await setup(t);
+  sources.push({...source,id:'retired',environments:['old'],expires_at_unix:now()-1});
+  await deploy();
+  assert.match(await platform(collection+'/old/lifecycle'),/来源已过期/);
+  await action(submit());
+  await action(submit('lab2'));
+  const full=await platform(collection+'/lab3/lifecycle');
+  assert.match(full,/暂无空闲资源/);
+  assert.doesNotMatch(full,/<form/);
+  await deploy('',1,{ACCOUNT_GATEWAY_CSRF_KEY:'21'.repeat(32)});
+  await platform(detail,503);
+});

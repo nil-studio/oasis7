@@ -17,7 +17,7 @@ use worker::Env;
 
 mod forms;
 
-fn csrf_key(env: &Env, gateway: &Gateway) -> Outcome<String> {
+pub(super) fn csrf_key(env: &Env, gateway: &Gateway) -> Outcome<String> {
     let key = required(env, "ACCOUNT_GATEWAY_CSRF_KEY")?;
     if gateway
         .catalog
@@ -25,6 +25,13 @@ fn csrf_key(env: &Env, gateway: &Gateway) -> Outcome<String> {
         .environments
         .iter()
         .any(|site| secret(env, &format!("{}_KEY", site.binding)).as_ref() == Some(&key))
+    {
+        return Err(INVALID);
+    }
+    if gateway
+        .registry
+        .as_ref()
+        .is_some_and(|store| store.shares_key(env, &key))
     {
         return Err(INVALID);
     }

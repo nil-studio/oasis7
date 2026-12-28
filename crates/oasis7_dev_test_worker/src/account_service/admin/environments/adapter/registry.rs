@@ -14,6 +14,8 @@ use crate::account_service::managed::control::{ANSWER, Answer, COMMAND, Kind, Me
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
+pub(super) mod platform;
+
 #[wasm_bindgen(module = "/platform/account_registry.mjs")]
 extern "C" {
     #[wasm_bindgen(catch,js_name=readRegistry)]
@@ -72,6 +74,14 @@ pub(super) struct Store {
 }
 
 impl Store {
+    pub(super) fn shares_key(&self, env: &Env, key: &str) -> bool {
+        self.state.bindings().any(|binding| {
+            ["_KEY", "_CONTROL_KEY"]
+                .iter()
+                .any(|suffix| secret(env, &format!("{binding}{suffix}")).as_deref() == Some(key))
+        })
+    }
+
     pub(super) fn load(
         raw: &JsValue,
         env: &Env,
@@ -309,12 +319,11 @@ impl Exchange<'_> {
 pub(super) async fn dispatch(
     raw: &JsValue,
     env: &Env,
-    mut gateway: Gateway,
+    gateway: Gateway,
     subject: String,
     expires_at_unix: u64,
     body: &str,
 ) -> Outcome<Output> {
-    let store = gateway.registry.as_mut().ok_or(NOT_FOUND)?;
     let request: Request =
         parse_bounded_json(body.as_bytes(), 16384).map_err(|_| "invalid_arguments")?;
     let revision = match &request {
@@ -326,6 +335,39 @@ pub(super) async fn dispatch(
         revision,
         expires_at_unix,
     };
+    let receipt = execute(raw, env, gateway, actor, request).await?;
+    Ok(Output {
+        status: receipt.status(),
+        body: serde_json::to_string(&receipt).map_err(|_| UNAVAILABLE)?,
+        html: false,
+    })
+}
+
+#[derive(serde::Serialize)]
+struct Receipt {
+    environment: String,
+    operation_id: String,
+    phase: model::Phase,
+    confirmed_version: Option<u64>,
+}
+impl Receipt {
+    fn status(&self) -> u16 {
+        if self.confirmed_version.is_some() {
+            200
+        } else {
+            202
+        }
+    }
+}
+
+async fn execute(
+    raw: &JsValue,
+    env: &Env,
+    mut gateway: Gateway,
+    actor: Principal,
+    request: Request,
+) -> Outcome<Receipt> {
+    let store = gateway.registry.as_mut().ok_or(NOT_FOUND)?;
     let (record, fresh) = match request {
         Request::Submit { command, .. } => {
             match store.state.submit(&actor, command, now()).map_err(reject)? {
@@ -385,12 +427,10 @@ pub(super) async fn dispatch(
         model::Outcome::Confirmed { version, .. } => Some(version),
         _ => None,
     };
-    let body = serde_json::json!({"environment":c.environment,"operation_id":c.operation_id,
-        "phase":phase,"confirmed_version":version})
-    .to_string();
-    Ok(Output {
-        status: if version.is_some() { 200 } else { 202 },
-        body,
-        html: false,
+    Ok(Receipt {
+        environment: c.environment.clone(),
+        operation_id: c.operation_id.clone(),
+        phase,
+        confirmed_version: version,
     })
 }
