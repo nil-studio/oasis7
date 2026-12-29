@@ -1,3 +1,4 @@
+use crate::domains::institutions::gameplay_tally::TallyChoice;
 use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleCallFailure, ModuleEmitEvent, ModuleSandbox, ModuleSubscriptionStage,
 };
@@ -377,37 +378,23 @@ impl World {
         due_keys
             .into_iter()
             .filter_map(|proposal_key| {
-                let proposal = self
-                    .state
-                    .governance_proposals
-                    .get(&proposal_key)
-                    .cloned()?;
-                let vote_state = self.state.governance_votes.get(&proposal_key);
-                let total_weight = vote_state.map(|value| value.total_weight).unwrap_or(0);
-                let (winning_option, winning_weight) = vote_state
-                    .and_then(|value| {
-                        value
-                            .tallies
-                            .iter()
-                            .max_by(|(left_option, left_weight), (right_option, right_weight)| {
-                                left_weight
-                                    .cmp(right_weight)
-                                    .then_with(|| right_option.cmp(left_option))
-                            })
-                            .map(|(option, weight)| (Some(option.clone()), *weight))
-                    })
-                    .unwrap_or((None, 0));
-                let reached_quorum = total_weight >= proposal.quorum_weight;
-                let reached_threshold = if total_weight == 0 {
-                    false
-                } else {
-                    (u128::from(winning_weight) * 10_000_u128)
-                        >= (u128::from(total_weight) * u128::from(proposal.pass_threshold_bps))
-                };
-                let passed = reached_quorum && reached_threshold && winning_option.is_some();
+                let proposal = self.state.governance_proposals.get(&proposal_key)?;
+                let mut choice = TallyChoice::default();
+                let mut total_weight = 0;
+                if let Some(votes) = self.state.governance_votes.get(&proposal_key) {
+                    total_weight = votes.total_weight;
+                    for (option, &weight) in &votes.tallies {
+                        choice.observe(option, weight);
+                    }
+                }
+                let (winner, winning_weight, passed) = choice.finish(
+                    proposal.quorum_weight,
+                    proposal.pass_threshold_bps,
+                    total_weight,
+                );
                 Some(DomainEvent::GovernanceProposalFinalized {
-                    proposal_key: proposal_key.clone(),
-                    winning_option,
+                    proposal_key,
+                    winning_option: winner.map(str::to_owned),
                     winning_weight,
                     total_weight,
                     passed,

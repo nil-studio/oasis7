@@ -1,4 +1,5 @@
 import { canonicalAgentChatView, currentCanonicalReorgEpoch } from "./viewer_canonical_owner_read_module.js";
+import { sendGuardedJson } from "./transport_session/guarded_ws_sender.js";
 // Pending transport receipts cannot publish a committed goal or enqueue provider work.
 export function scheduleCanonicalGoalPending({ ack, feedback, state, clone, requestSnapshotSafe,
   sameAgentChatFeedback, failPendingAgentChatAck, sendJson, scheduleAgentChatAckTimeout, getSocket }) {
@@ -25,8 +26,16 @@ export function scheduleCanonicalGoalPending({ ack, feedback, state, clone, requ
       || request.agent_id !== state.auth.boundAgentId || !socket || socket.readyState !== WebSocket.OPEN) {
       failPendingAgentChatAck("canonical goal identity or connection changed"); return;
     }
-    sendJson({ type: "agent_chat", request });
-    scheduleAgentChatAckTimeout(feedback);
+    try {
+      sendGuardedJson(
+        sendJson,
+        { type: "agent_chat", request },
+        {
+          onAfterSend: () => scheduleAgentChatAckTimeout(feedback),
+          onRollback: (error) => failPendingAgentChatAck(String(error)),
+        },
+      );
+    } catch {}
   }, 1500);
 }
 

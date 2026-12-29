@@ -90,6 +90,48 @@ impl ViewerRuntimeLiveServer {
             },
             None => ViewerResponse::Snapshot { snapshot },
         };
+        if !self.config.uses_world_service() {
+            let ag = (!self.chain_link_enabled())
+                .then_some(session.current_player_id.as_deref())
+                .flatten()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .and_then(|p| self.llm_sidecar.bound_agent_for_player(p));
+            let pg = match &response {
+                ViewerResponse::ScopeSnapshot { snapshot, .. }
+                | ViewerResponse::Snapshot { snapshot } => snapshot.player_gameplay.as_ref(),
+                _ => None,
+            };
+            let fw = pg.and_then(|g| g.flywheel.as_deref());
+            let own = ag.and_then(|a| self.world.current_agent_owner(a).map(|o| o.player_id));
+            let pols = fw
+                .map(|f| f.standing_policies.clone())
+                .or_else(|| ag.and_then(|a| self.world.agent_standing_policies(a).ok()))
+                .unwrap_or_default();
+            let q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
+                world_id: &self.config.world_id,
+                subject_agent_id: ag,
+                authoritative_owner_id: Some(own.as_deref()),
+                is_authorized_owner_or_executor: ag.is_some(),
+                since_tick: 0,
+                idle_cost_per_tick: self.snapshot_config.power.idle_cost_per_tick,
+                standing_policies: &pols,
+                dilemma_inbox: fw.map(|f| &f.dilemma_inbox),
+            };
+            if pg.is_some()
+                && let Some(td) =
+                    oasis7_world_state::phase4_wave2_tactical_digest::project_tactical_digest_from_world_state_v1(
+                        self.world.state(),
+                        &q,
+                    )
+                && let Ok(td_val) = serde_json::to_value(td)
+            {
+                let mut val = serde_json::to_value(&response)
+                    .map_err(|e| ViewerRuntimeLiveServerError::Serde(e.to_string()))?;
+                val["snapshot"]["player_gameplay"]["tactical_digest"] = td_val;
+                return write_frame(writer, &val);
+            }
+        }
         send_response(writer, &response)
     }
 
@@ -110,8 +152,12 @@ impl ViewerRuntimeLiveServer {
                 == Some(agent.as_str()))
             .then_some((player.as_str(), agent.as_str(), key))
         });
-        let snapshot =
-            self.player_frame(&prepared.view.projection().state, &prepared.gameplay, owner);
+        let snapshot = self.player_frame_with_rule_status(
+            &prepared.view.projection().state,
+            prepared.view.projection().world_rule_status.as_ref(),
+            &prepared.gameplay,
+            owner,
+        );
         type Frame = oasis7_proto::viewer::ViewerResponse<Value, (), (), (), u64>;
         let response = match generation {
             Some(request_generation) => Frame::ScopeSnapshot {
@@ -123,9 +169,20 @@ impl ViewerRuntimeLiveServer {
         write_frame(writer, &response)
     }
 
+    #[cfg(all(test, feature = "test_tier_full"))]
     fn player_frame(
         &self,
         state: &WorldState,
+        gameplay: &PlayerGameplaySnapshot,
+        owner: Option<(&str, &str, &str)>,
+    ) -> Value {
+        self.player_frame_with_rule_status(state, None, gameplay, owner)
+    }
+
+    fn player_frame_with_rule_status(
+        &self,
+        state: &WorldState,
+        world_rule_status: Option<&Value>,
         gameplay: &PlayerGameplaySnapshot,
         owner: Option<(&str, &str, &str)>,
     ) -> Value {
@@ -217,6 +274,29 @@ impl ViewerRuntimeLiveServer {
             super::phase4_wave1_host::project_phase4_wave1_card(state, owner.map(|(p, _, _)| p))
         {
             frame["player_gameplay"]["phase4_wave1_surface"] = w1;
+        }
+        let td_q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
+            world_id: &self.config.world_id,
+            subject_agent_id: owner.map(|(_, primary, _)| primary),
+            authoritative_owner_id: owner.map(|(p, _, _)| Some(p)),
+            is_authorized_owner_or_executor: owner.is_some(),
+            since_tick: 0,
+            idle_cost_per_tick: self.snapshot_config.power.idle_cost_per_tick,
+            standing_policies: gameplay
+                .flywheel
+                .as_ref()
+                .map_or(&[], |f| f.standing_policies.as_slice()),
+            dilemma_inbox: gameplay.flywheel.as_ref().map(|f| &f.dilemma_inbox),
+        };
+        if let Some(td) =
+            crate::phase4_wave2_tactical_host::resolve_tactical_digest_from_state_or_rule_status(
+                state,
+                world_rule_status,
+                &td_q,
+            )
+            && let Ok(td_val) = serde_json::to_value(td)
+        {
+            frame["player_gameplay"]["tactical_digest"] = td_val;
         }
         frame
     }

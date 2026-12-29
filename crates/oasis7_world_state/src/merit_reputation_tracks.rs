@@ -26,6 +26,78 @@ pub fn world_phase4_wave2_merit_reputation_mode(state: &WorldState) -> Phase4Wav
         .unwrap_or_default()
 }
 
+pub fn authoritative_principal_tenure_generation_with<E>(
+    state: &WorldState,
+    ledger: &MeritReputationLedgerV1,
+    id: &str,
+    charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<u64, E> {
+    charge(
+        (state.agent_claims.len() as u64).min(64) + 1,
+        id.len() as u64,
+    )?;
+    let sg = match state.resolved_agent_owner_view_with(id, charge)? {
+        Some(o) => o.generation,
+        None => state
+            .resolve_live_agent_ownership(id)
+            .map(|o| o.owner_generation)
+            .or_else(|| {
+                state
+                    .agent_claim_acquisition_sequences
+                    .get(id)
+                    .map(|s| s.saturating_add(1))
+            })
+            .unwrap_or(1),
+    }
+    .max(1);
+    Ok(sg.max(ledger.current_tenure_generation(id)))
+}
+
+pub fn authoritative_principal_tenure_generation(
+    state: &WorldState,
+    ledger: &MeritReputationLedgerV1,
+    id: &str,
+) -> u64 {
+    authoritative_principal_tenure_generation_with(state, ledger, id, &mut |_, _| {
+        Ok::<_, std::convert::Infallible>(())
+    })
+    .unwrap_or(1)
+}
+
+pub fn resolve_wave2_acquisition_reputation_at(
+    state: &WorldState,
+    id: &str,
+    t: u64,
+) -> Option<i64> {
+    let mut led: MeritReputationLedgerV1 = serde_json::from_slice(
+        state
+            .module_states
+            .get(M4_PHASE4_MERIT_REPUTATION_STATE_KEY)?,
+    )
+    .ok()?;
+    if !led.mode.is_active() {
+        return None;
+    }
+    let g = authoritative_principal_tenure_generation(state, &led, id);
+    led.principal_tenure_generations.insert(id.into(), g);
+    led.evaluate_agent_acquisition_qualification_v1(id, t.saturating_add(1), None, None)
+        .ok()
+        .map(|r| r.acquisition_reputation_units_v1())
+}
+
+pub fn effective_claim_acquisition_reputation_score_at(
+    state: &WorldState,
+    agent_id: &str,
+    eval_tick: u64,
+) -> i64 {
+    resolve_wave2_acquisition_reputation_at(state, agent_id, eval_tick)
+        .unwrap_or_else(|| state.reputation_scores.get(agent_id).copied().unwrap_or(0))
+}
+
+pub fn effective_claim_acquisition_reputation_score(state: &WorldState, agent_id: &str) -> i64 {
+    effective_claim_acquisition_reputation_score_at(state, agent_id, state.time)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sc31CharterMeritSampleV1 {
     pub receipt_id: String,
@@ -277,14 +349,51 @@ impl MeritReputationLedgerV1 {
         window_ticks: Option<u64>,
         min_work_units: Option<u64>,
     ) -> Result<AgentAcquisitionQualificationReportV1, Phase4Wave2ContractErrorV1> {
+        self.evaluate_agent_acquisition_qualification_metered_v1(
+            subject_principal_id,
+            window_end_tick,
+            window_ticks,
+            min_work_units,
+            &mut |_, _| Ok::<_, std::convert::Infallible>(()),
+        )
+        .unwrap()
+    }
+
+    pub fn evaluate_agent_acquisition_qualification_metered_v1<E>(
+        &self,
+        subject_principal_id: &str,
+        window_end_tick: u64,
+        window_ticks: Option<u64>,
+        min_work_units: Option<u64>,
+        charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Result<AgentAcquisitionQualificationReportV1, Phase4Wave2ContractErrorV1>, E> {
+        charge(1, subject_principal_id.len() as u64)?;
         if !self.mode.is_active() {
-            return Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled);
+            return Ok(Err(Phase4Wave2ContractErrorV1::LegacyRuleModeDisabled));
         }
+
         let win = window_ticks.unwrap_or(ANTI_WASH_DEFAULT_WINDOW_TICKS);
         let thresh = min_work_units.unwrap_or(DEFAULT_MIN_SUBSTANTIVE_EXCHANGE_WORK_UNITS);
         let win_start = window_end_tick.saturating_sub(win);
         let subj_gen = self.current_tenure_generation(subject_principal_id);
 
+        for n in self
+            .transfer_legs
+            .iter()
+            .map(|l| l.receipt_id.len() + l.asset_kind.len() + 32)
+            .chain(
+                self.corridor_samples
+                    .iter()
+                    .map(|c| c.receipt_id.len() + 32),
+            )
+            .chain(
+                self.sc31_charter_samples
+                    .iter()
+                    .map(|s| s.receipt_id.len() + 32),
+            )
+        {
+            charge(1, n as u64)?;
+        }
         let gen_scoped_legs: Vec<AssetTransferLegSampleV1> = self
             .transfer_legs
             .iter()
@@ -396,11 +505,22 @@ impl MeritReputationLedgerV1 {
             .unwrap_or_default();
         let mut qualified_exchange = Vec::new();
         for cp in counterparties {
-            let cyc_ab =
-                detect_three_hop_cycle_work_units(subject_principal_id, &cp, &gen_scoped_legs);
-            let cyc_ba =
-                detect_three_hop_cycle_work_units(&cp, subject_principal_id, &gen_scoped_legs);
-            let res = evaluate_per_asset_leg_pair_qualification_v1(
+            let cyc_ab = detect_three_hop_cycle_work_units_metered(
+                subject_principal_id,
+                &cp,
+                &gen_scoped_legs,
+                charge,
+            )?;
+            let cyc_ba = detect_three_hop_cycle_work_units_metered(
+                &cp,
+                subject_principal_id,
+                &gen_scoped_legs,
+                charge,
+            )?;
+            for l in &gen_scoped_legs {
+                charge(1, (cp.len() + l.asset_kind.len()) as u64)?;
+            }
+            let res = match evaluate_per_asset_leg_pair_qualification_v1(
                 subject_principal_id,
                 &cp,
                 &gen_scoped_legs,
@@ -411,7 +531,10 @@ impl MeritReputationLedgerV1 {
                     cycle_return_work_units_ba: cyc_ba,
                     min_substantive_exchange_work_units: thresh,
                 },
-            )?;
+            ) {
+                Ok(r) => r,
+                Err(e) => return Ok(Err(e)),
+            };
             if res.qualified {
                 let cp_owners = owners_by_principal.get(&cp).cloned().unwrap_or_default();
                 if !cp_owners.is_empty() && cp_owners.is_disjoint(&claimed_owners) {
@@ -424,7 +547,7 @@ impl MeritReputationLedgerV1 {
         let mut all_independent: BTreeSet<String> = qualified_exchange.iter().cloned().collect();
 
         let mut qualified_corridor: Vec<String> = Vec::new();
-        for (id, w) in cor_totals {
+        for (&id, &w) in &cor_totals {
             if w < thresh || cor_disqualified_receivers.contains(id) {
                 continue;
             }
@@ -441,7 +564,7 @@ impl MeritReputationLedgerV1 {
         }
 
         let mut qualified_sc31: Vec<String> = Vec::new();
-        for (id, w) in sc31_totals {
+        for (&id, &w) in &sc31_totals {
             if w < thresh || sc31_disqualified.contains(id) {
                 continue;
             }
@@ -457,14 +580,18 @@ impl MeritReputationLedgerV1 {
             }
         }
 
-        Ok(AgentAcquisitionQualificationReportV1 {
+        charge(
+            (cor_totals.len() + sc31_totals.len() + 1) as u64,
+            subject_principal_id.len() as u64,
+        )?;
+        Ok(Ok(AgentAcquisitionQualificationReportV1 {
             subject_principal_id: subject_principal_id.to_string(),
             tenure_generation: subj_gen,
             qualified_exchange_counterparties: qualified_exchange,
             qualified_sc31_charter_sources: qualified_sc31,
             qualified_corridor_counterparties: qualified_corridor,
             total_qualified_independent_sources: all_independent.len(),
-        })
+        }))
     }
 
     pub fn project_contextual_track_summary_v1(
@@ -558,14 +685,16 @@ impl MeritReputationLedgerV1 {
 
 /// Detects directed 3-hop closed-loop wash `src -> dst -> mid -> src` within the same asset kind
 /// so triangular ring transfers cannot evade bilateral per-asset netting.
-fn detect_three_hop_cycle_work_units(
+fn detect_three_hop_cycle_work_units_metered<E>(
     src: &str,
     dst: &str,
     legs: &[AssetTransferLegSampleV1],
-) -> u64 {
+    charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<u64, E> {
     let mut seen_receipts = BTreeSet::new();
     let mut gross_work: BTreeMap<(&str, &str, &str), u128> = BTreeMap::new();
     for l in legs {
+        charge(1, (l.receipt_id.len() + l.asset_kind.len()) as u64)?;
         if l.from_principal_id == l.to_principal_id || !seen_receipts.insert(l.receipt_id.as_str())
         {
             continue;
@@ -583,6 +712,7 @@ fn detect_three_hop_cycle_work_units(
     let mut net_work: BTreeMap<(&str, &str, &str), u128> = BTreeMap::new();
     let mut mids = BTreeSet::new();
     for (&(f, t, asset), &w) in &gross_work {
+        charge(1, (f.len() + t.len() + asset.len()) as u64)?;
         let rev = gross_work.get(&(t, f, asset)).copied().unwrap_or(0);
         let net = w.saturating_sub(rev);
         if net > 0 {
@@ -594,6 +724,7 @@ fn detect_three_hop_cycle_work_units(
     }
     let mut total_cycle_work: u128 = 0;
     for (mid, asset) in mids {
+        charge(3, (mid.len() + asset.len()) as u64)?;
         let ab_w = net_work.get(&(src, dst, asset)).copied().unwrap_or(0);
         let bc_w = net_work.get(&(dst, mid, asset)).copied().unwrap_or(0);
         let ca_w = net_work.get(&(mid, src, asset)).copied().unwrap_or(0);
@@ -612,7 +743,7 @@ fn detect_three_hop_cycle_work_units(
         }
         total_cycle_work = total_cycle_work.saturating_add(cyc);
     }
-    u64::try_from(total_cycle_work).unwrap_or(u64::MAX)
+    Ok(u64::try_from(total_cycle_work).unwrap_or(u64::MAX))
 }
 
 #[cfg(test)]

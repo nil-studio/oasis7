@@ -4,7 +4,7 @@ import { resolveWorldDevelopmentStage } from "./pixel_world_stage_density.js";
 import { describeZoomTierBadge, resolveSemanticZoomProfile } from "./pixel_world_zoom_lod.js";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { PixelWorldRadarVitalStrip } from "./pixel_world_objective_vitals.jsx";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import {
   isPixelWorldFacilityKind,
   pixelWorldReadableAgentLabel,

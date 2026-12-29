@@ -1,4 +1,4 @@
-//! Generate `action_kind_label` and its explicit 92-entry stable label table
+//! Generate `action_kind_label` and its explicit stable label table
 //! directly from `crates/oasis7_agent_api/src/world_action/action.rs :: Action`.
 //!
 //! Labels are heterogeneous domain strings consumed by module filters, routes,
@@ -428,6 +428,10 @@ pub(super) fn render_for_table(
     let entries = validate_action_labels_with_table(action_enum, locked_labels)?;
     Ok(render_labels(&entries))
 }
+
+#[cfg(test)]
+#[path = "business_ownership_tests.rs"]
+mod business_ownership_tests;
 
 #[cfg(test)]
 mod tests {

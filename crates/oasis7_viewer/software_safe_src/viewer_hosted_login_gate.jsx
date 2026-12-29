@@ -2,7 +2,7 @@ import { localeCode, tr } from "./viewer_i18n.js";
 import { localizeAuthNoticeText } from "./viewer_auth_notice_i18n.js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { LocalGameGate } from "./viewer_local_gate.jsx";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { HostedTestLoginOptIn } from "./viewer_hosted_test_login_view.jsx";
 import { PasskeyAccountSurface, hostedAccountGateCopy } from "./viewer_passkey_account_surface.jsx";
@@ -246,7 +246,7 @@ export function ViewerEntryMenu(props) {
         <Show when={isHostedPublicJoinDeploymentMode(core.state.hostedAccess?.deployment_mode) && core.state.auth.available}>
           <details aria-label={tr(locale(), "账号与安全", "Account and Security")}>
             <summary>{tr(locale(), "账号与安全", "Account and Security")}</summary>
-            <div style={{ "max-height": "60vh", overflow: "auto" }}><HostedLoginForm locale={locale()} onAccountState={next => { if (core.state?.hostedLogin && typeof core.state.hostedLogin === "object") { core.state.hostedLogin.accountSignedIn = Boolean(next?.signedIn); core.state.hostedLogin.accountId = next?.accountId || null; } }} /></div>
+            <div style={{ "max-height": "60vh", overflow: "auto" }}><HostedLoginForm locale={locale()} onAccountState={(next) => core.syncHostedAccountSignInIntent(next)} /></div>
           </details>
         </Show>
       </div>

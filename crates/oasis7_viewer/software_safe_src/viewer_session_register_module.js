@@ -1,3 +1,5 @@
+import { sendGuardedJson } from "./transport_session/guarded_ws_sender.js";
+
 export function createViewerSessionRegisterModule({
   state,
   windowRef = window,
@@ -140,8 +142,18 @@ export function createViewerSessionRegisterModule({
     if (!isSessionContextCurrent(state, operationContext, authConnectionGeneration(), state.wsUrl)) {
       throw new Error("registration context was invalidated");
     }
-    sendJson({ type: "authoritative_recovery", command: { mode: "register_session", request } });
-    render();
+    sendGuardedJson(
+      sendJson,
+      { type: "authoritative_recovery", command: { mode: "register_session", request } },
+      {
+        onRollback: () => {
+          if (state.auth.source !== LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE) {
+            state.auth.syncInFlight = false;
+          }
+        },
+        onAfterSend: render,
+      },
+    );
   }
 
   async function retryPendingSessionRegisterWaiterWithForceRebind() {

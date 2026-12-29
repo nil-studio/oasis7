@@ -7,8 +7,9 @@ use std::{
     time::{Duration, Instant},
 };
 thread_local! { static CURRENT: Cell<Option<Instant>> = const { Cell::new(None) }; }
-pub(crate) fn now() -> Instant {
-    #[cfg(test)]
+#[doc(hidden)]
+pub fn now() -> Instant {
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(now) = test_clock::current() {
         return now;
     }
@@ -50,7 +51,8 @@ pub fn remaining() -> Result<Option<Duration>, &'static str> {
     })
 }
 #[cfg(unix)]
-pub(crate) fn bound(
+#[doc(hidden)]
+pub fn bound(
     request: reqwest::blocking::RequestBuilder,
     maximum: Duration,
 ) -> Result<reqwest::blocking::RequestBuilder, &'static str> {
@@ -61,7 +63,8 @@ pub(crate) fn bound(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn remaining_before_deadline(
+#[doc(hidden)]
+pub fn remaining_before_deadline(
     deadline: Instant,
     expired_error: &'static str,
 ) -> std::result::Result<Duration, String> {
@@ -74,8 +77,9 @@ pub(crate) fn remaining_before_deadline(
 }
 /// Advance only this test's deadline clock after a real protocol phase arrives.
 /// Production always uses Instant; other test threads never inherit this override.
-#[cfg(test)]
-pub(crate) mod test_clock {
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_clock {
     use super::*;
     use std::{cell::RefCell, sync::Arc, sync::Mutex};
 
@@ -84,20 +88,20 @@ pub(crate) mod test_clock {
     }
 
     #[derive(Clone)]
-    pub(crate) struct ManualClock(Arc<Mutex<Instant>>);
+    pub struct ManualClock(Arc<Mutex<Instant>>);
 
     impl ManualClock {
-        pub(crate) fn new(now: Instant) -> Self {
+        pub fn new(now: Instant) -> Self {
             Self(Arc::new(Mutex::new(now)))
         }
-        pub(crate) fn now(&self) -> Instant {
+        pub fn now(&self) -> Instant {
             *self.0.lock().unwrap()
         }
-        pub(crate) fn advance(&self, elapsed: Duration) {
+        pub fn advance(&self, elapsed: Duration) {
             let mut now = self.0.lock().unwrap();
             *now += elapsed;
         }
-        pub(crate) fn enter(&self) -> ClockScope {
+        pub fn enter(&self) -> ClockScope {
             ClockScope {
                 previous: CLOCK.with(|clock| clock.replace(Some(self.clone()))),
                 _thread_bound: PhantomData,
@@ -105,7 +109,7 @@ pub(crate) mod test_clock {
         }
     }
 
-    pub(crate) struct ClockScope {
+    pub struct ClockScope {
         previous: Option<ManualClock>,
         _thread_bound: PhantomData<Rc<()>>,
     }

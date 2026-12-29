@@ -18,6 +18,7 @@ import { createViewerFeedbackModule } from "./viewer_feedback_module.js";
 import { createViewerHostedAuthStateModule } from "./viewer_hosted_auth_state_module.js";
 import { createViewerHostedTestLoginModule } from "./viewer_hosted_test_login_module.js";
 import { scheduleCanonicalGoalPending, applyCommittedChatAck, canonicalAckMatches } from "./viewer_canonical_goal_module.js";
+import { createRawSocketJsonSender, trySendGuardedJson } from "./transport_session/guarded_ws_sender.js"; import { createScopedTimerRegistry } from "./runtime_primitives/scoped_timers_primitive.js";
 import { createViewerHostedLoginRegistrationBridge } from "./viewer_hosted_login_registration_bridge.js";
 import { createViewerAgentChatAuthModule } from "./viewer_agent_chat_auth_module.js";
 import { createViewerHostedSessionRefreshModule } from "./viewer_hosted_session_refresh_module.js";
@@ -81,8 +82,8 @@ import { createViewerAuthoritativeRecoveryModule } from "./viewer_authoritative_
 import { createViewerWsTransportModule } from "./viewer_ws_transport_module.js";
 import { createViewerLiveControlAndAuthProofModule } from "./viewer_live_control_and_auth_proof_module.js";
 export const state = createSoftwareSafeState();
-let socket = null;
-let hostedSessionRefreshTimer = null;
+let socket = null; const sendJson = createRawSocketJsonSender(() => socket);
+const hostedSessionRefreshTimers = createScopedTimerRegistry();
 let requestId = 0;
 let authNonceCounter = 0;
 let viewerPromptControlModule = null;
@@ -420,10 +421,7 @@ const { refreshHostedPlayerLease, cancelRefresh: cancelHostedLeaseRefresh } = cr
   state,
 });
 function stopHostedSessionRefreshLoop() {
-  if (hostedSessionRefreshTimer) {
-    window.clearInterval(hostedSessionRefreshTimer);
-    hostedSessionRefreshTimer = null;
-  }
+  hostedSessionRefreshTimers.clearNamed("refresh");
 }
 
 function syncHostedSessionRefreshLoop() {
@@ -436,10 +434,8 @@ function syncHostedSessionRefreshLoop() {
     stopHostedSessionRefreshLoop();
     return;
   }
-  if (hostedSessionRefreshTimer) {
-    return;
-  }
-  hostedSessionRefreshTimer = window.setInterval(() => {
+  if (hostedSessionRefreshTimers.hasNamed("refresh")) return;
+  hostedSessionRefreshTimers.setNamedInterval("refresh", () => {
     probeHostedRuntimeSession();
     void refreshHostedPlayerLease().then(() => render());
   }, HOSTED_PLAYER_SESSION_REFRESH_INTERVAL_MS);
@@ -615,12 +611,6 @@ function fillControlExample(action) {
   return controlActions().find((entry) => entry.action === normalized)?.examplePayload ?? null;
 }
 
-function sendJson(payload) {
-  if (!socket || socket.readyState !== WebSocket.OPEN) {
-    throw new Error("viewer websocket is not connected");
-  }
-  socket.send(JSON.stringify(payload));
-}
 
 const {
   clearPendingAgentChatAckTimer,
@@ -715,7 +705,7 @@ const {
   getViewerControlLossModule: () => viewerControlLossModule, hostedWorldAccount,
   cancelHostedLeaseRefresh, clearPendingSessionRegisterWaiter, stopHostedSessionRefreshLoop,
   clearHostedPlayerSession, resolveAuthBootstrap, refreshHostedAdmissionState,
-  releaseHostedPlayerSlot, sendJson: (...args) => sendJson(...args), render: () => render(),
+  releaseHostedPlayerSlot, sendJson, render: () => render(),
   acceptRuntimeAckIdentity, clearHostedRuntimeSyncTimer, persistHostedPlayerSession,
   refreshHostedPlayerLease, syncHostedSessionRefreshLoop,
   resolvePendingSessionRegisterWaiterAfterRuntimeAck, maybeRecoverLocalTestStarterBindingFromSnapshot,
@@ -765,7 +755,7 @@ function extractAgentSpokeEntry(event) {
 }
 
 function requestSnapshotSafe() {
-  try { sendJson({ type: "request_snapshot" }); return true; } catch (_) { return false; }
+  return trySendGuardedJson(sendJson, { type: "request_snapshot" });
 }
 
 function createSemanticFeedback(kind, action, agentId, extra = {}) {
@@ -810,7 +800,7 @@ const {
 } = createViewerSemanticQueueChatModule({
   state, getSocket: () => socket, getViewerControlLossModule: () => viewerControlLossModule,
   canonicalOwnerRead, agentChatOverallTimeoutMs: AGENT_CHAT_OVERALL_TIMEOUT_MS,
-  clone, render: () => render(), sendJson: (...args) => sendJson(...args),
+  clone, render: () => render(), sendJson,
   requestSnapshotSafe: () => requestSnapshotSafe(), selectedAgentId, currentBoundAgentControlError,
   buildSemanticCapability, isAgentChatInFlight, sameAgentChatFeedback, agentChatFeedbackInFlight,
   sameSemanticFeedback, semanticFeedbackInFlight, markSemanticFeedbackError,
@@ -834,13 +824,13 @@ const { sendPromptControl, handlePromptControlAck, handlePromptControlError } = 
   ensureRegisteredPlayerSession: (...args) => ensureRegisteredPlayerSession(...args),
   requestHostedStrongAuthGrant: (...args) => requestHostedStrongAuthGrant(...args),
   buildPromptControlAuthProof,
-  sendJson: (...args) => sendJson(...args), schedulePromptControlAckTimeout,
+  sendJson, schedulePromptControlAckTimeout,
   acceptRuntimeAckIdentity, render: () => render(),
 });
 
 const { sendGameplayAction, handleGameplayActionAck, handleGameplayActionError } = createViewerGameplayActionModule({
   state, getSocket: () => socket, hostedWorldAccount, quoteProtocolFacade, clone, nextRequestId,
-  render: () => render(), sendJson: (...args) => sendJson(...args), requestSnapshotSafe: () => requestSnapshotSafe(),
+  render: () => render(), sendJson, requestSnapshotSafe: () => requestSnapshotSafe(),
   sendControl: (...args) => sendControl(...args), currentBoundAgentControlError, sameSemanticFeedback,
   snapshotSemanticFeedback, createSemanticFeedback,
   ensureHostedPlayerAuthAvailable: (...args) => ensureHostedPlayerAuthAvailable(...args),

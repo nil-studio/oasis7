@@ -116,9 +116,19 @@ fn render_response(result: Result<Value, (u16, &'static str)>) -> ErrorResponse 
         .expect("fixed HTTP response headers")
 }
 
+pub(crate) fn parse_observation_since_tick_query(
+    raw: Option<&str>,
+) -> Result<u64, (u16, &'static str)> {
+    let Some(q) = raw else { return Ok(0) };
+    let v = q
+        .strip_prefix("since_tick=")
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or((400, "invalid_request"))?;
+    v.parse::<u64>().map_err(|_| (400, "invalid_request"))
+}
+
 fn route(request: &Request, client: Option<&GameReadClient>) -> Result<Value, (u16, &'static str)> {
     if request.method() != "GET"
-        || request.uri().query().is_some()
         || request.headers().contains_key("Transfer-Encoding")
         || request
             .headers()
@@ -128,10 +138,17 @@ fn route(request: &Request, client: Option<&GameReadClient>) -> Result<Value, (u
     {
         return Err((400, "invalid_request"));
     }
+    let raw_query = request.uri().query();
     if request.uri().path() == READ_OPENAPI_PATH {
+        if raw_query.is_some() {
+            return Err((400, "invalid_request"));
+        }
         return Ok(read_bootstrap_openapi());
     }
     if request.uri().path() == "/v1/game/info" {
+        if raw_query.is_some() {
+            return Err((400, "invalid_request"));
+        }
         return Ok(
             json!({"api_revision":API_REVISION, "mode":"signed_read_bootstrap",
             "supported_routes": if client.is_some() { vec!["agent:observation", "agent:capabilities", "agent:task-control"] } else {vec![]},
@@ -163,8 +180,19 @@ fn route(request: &Request, client: Option<&GameReadClient>) -> Result<Value, (u
         .strip_prefix(&prefix)
         .ok_or((403, "access_denied"))?;
     if !matches!(resource, "observation" | "capabilities" | "task-control") {
+        if raw_query.is_some() {
+            return Err((400, "invalid_request"));
+        }
         return Err((404, "capability_unavailable"));
     }
+    let observation_since_tick = if resource == "observation" {
+        parse_observation_since_tick_query(raw_query)?
+    } else {
+        if raw_query.is_some() {
+            return Err((400, "invalid_request"));
+        }
+        0
+    };
     let mut headers = request
         .headers()
         .get_all("X-Oasis7-World-Read-Proof")
@@ -267,6 +295,20 @@ fn route(request: &Request, client: Option<&GameReadClient>) -> Result<Value, (u
             .canonical_agent_owner
             .as_ref()
             .is_some_and(|owner| owner.agent_id == scope_agent && owner.public_key == caller_public_key);
+        let obs = view.projection().observation();
+        let is_exec = obs.game_task_control.as_ref().is_some_and(|c| {
+            c.agent_id == scope_agent && c.task_status == oasis7_agent_api::game::GameTaskStatusV1::Active
+                && c.executor_binding.as_ref().is_some_and(|b| b.executor_public_key == caller_public_key && b.executor_epoch == c.executor_epoch)
+        });
+        let idle_cost = original.pointer("/config/power/idle_cost_per_tick").or_else(|| original.pointer("/state/config/power/idle_cost_per_tick"))
+            .and_then(Value::as_i64).unwrap_or_else(|| oasis7_simulator::PowerConfig::default().idle_cost_per_tick);
+        let owner_pid = obs.canonical_agent_owner.as_ref().filter(|o| o.agent_id == scope_agent).map(|o| Some(o.player_id.as_str()));
+        let td_q = crate::phase4_wave2_tactical_host::HostTacticalDigestQuery {
+            world_id: &client.config().expected_world.world_id, subject_agent_id: Some(scope_agent),
+            authoritative_owner_id: owner_pid, is_authorized_owner_or_executor: is_owner || is_exec,
+            since_tick: observation_since_tick, idle_cost_per_tick: idle_cost, standing_policies: &[], dilemma_inbox: None,
+        };
+        crate::phase4_wave2_tactical_host::attach_tactical_digest_to_game_read_observation(&mut agent, original.get("state"), original.get("world_rule_status"), &td_q);
         if !is_owner {
             scrub_non_owner_service_record_fields(&mut agent);
         }

@@ -1,7 +1,7 @@
 import { tr } from "./viewer_i18n.js";
 import { localizeAuthSurfaceReason } from "./viewer_auth_notice_i18n.js";
 import { For, Show, createSignal } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { AgentChatDeferredDossier, AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
 import { AgentContextLite } from "./agent_context_lite.jsx";
@@ -356,8 +356,7 @@ export function InteractionPanel(props) {
     return String(core.state.chatDraft.message || "");
   };
   const updateChatDraft = (nextText) => {
-    core.state.chatDraft.message = String(nextText || "");
-    core.state.chatDraft.dirty = Boolean(core.state.chatDraft.message);
+    core.updateChatDraftIntent({ message: nextText });
     setDraftRevision((n) => n + 1);
   };
   const quickChatPrompts = () => [
@@ -674,8 +673,10 @@ export function InteractionPanel(props) {
             compactCallsign={true}
             deferSecondary={true}
             onPostureChange={(next) => {
-              core.state.chatDraft.riskPosture = next.posture;
-              core.state.chatDraft.candidateGuardrails = next.guardrails || null;
+              core.updateChatDraftIntent({
+                riskPosture: next.posture,
+                candidateGuardrails: next.guardrails || null,
+              });
             }}
           />
         </PanelSection>

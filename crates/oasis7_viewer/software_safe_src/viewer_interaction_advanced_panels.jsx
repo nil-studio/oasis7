@@ -1,6 +1,6 @@
 import { tr } from "./viewer_i18n.js";
 import { createEffect, createSignal, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
 
@@ -54,16 +54,16 @@ export function InteractionAdvancedPanels(props) {
   });
 
   const markPromptDraftDirty = () => {
-    core.state.promptDraft.dirty = true;
+    core.updatePromptDraftIntent({ dirty: true });
     if (!draftDirty()) {
       setDraftDirty(true);
     }
   };
 
   const resetPromptDraft = () => {
-    const previousChatDirty = core.state.chatDraft.dirty;
+    const previousChatDirty = core.selectChatDraft().dirty;
     core.syncAgentInteractionDrafts(true);
-    core.state.chatDraft.dirty = previousChatDirty;
+    core.updateChatDraftIntent({ dirty: previousChatDirty });
     setDraftDirty(false);
     setDraftRevision((rev) => rev + 1);
     core.requestRender();
@@ -156,7 +156,7 @@ export function InteractionAdvancedPanels(props) {
                   autocomplete="off"
                   value={core.state.strongAuth.approvalCode || ""}
                   onInput={(event) => {
-                    core.state.strongAuth.approvalCode = String(event.currentTarget.value || "");
+                    core.updateStrongAuthApprovalCodeIntent(event.currentTarget.value);
                   }}
                 />
               </div>
@@ -169,7 +169,7 @@ export function InteractionAdvancedPanels(props) {
                 disabled={!promptControlsEnabled()}
                 value={(draftRevision(), core.state.promptDraft.systemPrompt)}
                 onInput={(event) => {
-                  core.state.promptDraft.systemPrompt = String(event.currentTarget.value || "");
+                  core.updatePromptDraftIntent({ systemPrompt: event.currentTarget.value });
                   markPromptDraftDirty();
                 }}
               />
@@ -182,7 +182,7 @@ export function InteractionAdvancedPanels(props) {
                 disabled={!promptControlsEnabled()}
                 value={(draftRevision(), core.state.promptDraft.shortTermGoal)}
                 onInput={(event) => {
-                  core.state.promptDraft.shortTermGoal = String(event.currentTarget.value || "");
+                  core.updatePromptDraftIntent({ shortTermGoal: event.currentTarget.value });
                   markPromptDraftDirty();
                 }}
               />
@@ -195,7 +195,7 @@ export function InteractionAdvancedPanels(props) {
                 disabled={!promptControlsEnabled()}
                 value={(draftRevision(), core.state.promptDraft.longTermGoal)}
                 onInput={(event) => {
-                  core.state.promptDraft.longTermGoal = String(event.currentTarget.value || "");
+                  core.updatePromptDraftIntent({ longTermGoal: event.currentTarget.value });
                   markPromptDraftDirty();
                 }}
               />
@@ -227,8 +227,7 @@ export function InteractionAdvancedPanels(props) {
                   disabled={!promptControlsEnabled()}
                   value={(draftRevision(), Number(core.state.promptDraft.rollbackTargetVersion || 0))}
                   onInput={(event) => {
-                    const nextValue = Number(event.currentTarget.value || 0);
-                    core.state.promptDraft.rollbackTargetVersion = Math.max(0, Math.floor(nextValue || 0));
+                    core.updatePromptDraftIntent({ rollbackTargetVersion: event.currentTarget.value });
                     core.requestRender();
                   }}
                 />

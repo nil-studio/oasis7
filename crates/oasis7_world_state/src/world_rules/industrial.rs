@@ -82,6 +82,16 @@ pub fn manufacturing_capacity_guard(
     target: Option<&str>,
     new_order: bool,
 ) -> Result<(), WorldError> {
+    manufacturing_capacity_guard_at(state, owner, target, new_order, state.time)
+}
+
+pub fn manufacturing_capacity_guard_at(
+    state: &WorldState,
+    owner: &str,
+    target: Option<&str>,
+    new_order: bool,
+    eval_tick: WorldTime,
+) -> Result<(), WorldError> {
     let mut set = manufacturing_existing_targets(state, owner)?;
     let creates_new_identity = new_order || target.is_some_and(|id| !set.contains(id));
     set.extend(manufacturing_reserved_targets(state, owner));
@@ -90,7 +100,9 @@ pub fn manufacturing_capacity_guard(
     }
     let count = set.len() + usize::from(new_order);
     let tier = crate::agent_claim_reputation_tier(
-        state.reputation_scores.get(owner).copied().unwrap_or(0),
+        crate::merit_reputation_tracks::effective_claim_acquisition_reputation_score_at(
+            state, owner, eval_tick,
+        ),
     );
     if creates_new_identity && count > usize::from(crate::agent_claim_cap_for_tier(tier)) {
         return Err(invalid("manufacturing_acquisition_cap"));
@@ -181,7 +193,7 @@ impl WorldState {
             .clone()
             .ok_or_else(|| invalid("factory_location_unavailable"))?;
         production_eligibility(self, owner, factory_id, &location)?;
-        manufacturing_capacity_guard(self, owner, None, true)?;
+        manufacturing_capacity_guard_at(self, owner, None, true, quoted_at)?;
         let pending: Vec<_> = self
             .world_rules
             .as_ref()
@@ -241,8 +253,11 @@ impl WorldState {
             return Err(invalid("insufficient_manufacturing_electricity"));
         }
         let scale = manufacturing_existing_targets(self, owner)?.len() + pending.len();
+        let wave2_rep = crate::merit_reputation_tracks::resolve_wave2_acquisition_reputation_at(
+            self, owner, quoted_at,
+        );
         let cost = crate::agent_claim_quote(
-            self.reputation_scores.get(owner).copied().unwrap_or(0),
+            wave2_rep.unwrap_or_else(|| self.reputation_scores.get(owner).copied().unwrap_or(0)),
             scale,
         )
         .map_err(invalid)?;
@@ -287,7 +302,7 @@ impl WorldState {
             electricity,
             &account,
             &self.starter_oc_claims[owner],
-            self.reputation_scores.get(owner),
+            wave2_rep.or_else(|| self.reputation_scores.get(owner).copied()),
             manufacturing_existing_targets(self, owner)?,
             manufacturing_reserved_targets(self, owner),
         ))?;

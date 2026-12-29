@@ -47,68 +47,11 @@ use crate::{
             manifest_hash::ManifestHashSource, module_read_view::ModuleReadView,
         },
         rule_plan_candidate::{matches_manifest, prepare_effective_rule_node_call_templates},
-        rules::factory_wear_rule_adapter::{
-            FACTORY_WEAR_V1_GROUP_ID, FACTORY_WEAR_V1_MODULE_ID, factory_wear_sink_descriptor_v1,
-            factory_wear_source_descriptor_v1, validate_factory_wear_plan_exclusivity,
-        },
+        rules::factory_wear_rule_adapter::validate_factory_wear_plan_exclusivity,
     },
 };
 
 pub(crate) const RULE_PLAN_PHASE_MULTI_STAGE_V2: &str = "multi_stage_v2";
-pub(crate) const TRANSIT_LOSS_V1_GROUP_ID: &str = "group.industrial.transit_loss_v1";
-pub(crate) const TRANSIT_LOSS_V1_MODULE_ID: &str = "module.rule_plan.transit_loss_v1";
-pub(crate) const TRANSIT_LOSS_V1_SOURCE_ID: &str = "domain.industrial.transit_loss_source";
-pub(crate) const TRANSIT_LOSS_V1_SINK_ID: &str = "domain.industrial.transit_loss_sink";
-pub(crate) const TRANSIT_LOSS_V1_NODE_SCHEMA_ID: &str = "schema.industrial.transit_loss_amount";
-pub(crate) const TRANSIT_LOSS_V1_DESCRIPTOR_VERSION: &str = "v1";
-
-fn rule_descriptor_hash_v1(domain_tag: &str, id: &str, version: &str) -> RuleHashV1 {
-    let mut hasher = Sha256::new();
-    hasher.update(b"oasis7/rule-descriptor/v1\0");
-    hasher.update(domain_tag.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(id.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(version.as_bytes());
-    hasher.finalize().into()
-}
-
-pub(crate) fn transit_loss_source_descriptor_v1() -> RuleDescriptorRefV1 {
-    RuleDescriptorRefV1 {
-        id: TRANSIT_LOSS_V1_SOURCE_ID.to_owned(),
-        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
-        hash: rule_descriptor_hash_v1(
-            "source:[amount:0..=i64::MAX,distance_km:0..=i64::MAX,loss_bps:0..=10000]",
-            TRANSIT_LOSS_V1_SOURCE_ID,
-            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
-        ),
-    }
-}
-
-pub(crate) fn transit_loss_sink_descriptor_v1() -> RuleDescriptorRefV1 {
-    RuleDescriptorRefV1 {
-        id: TRANSIT_LOSS_V1_SINK_ID.to_owned(),
-        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
-        hash: rule_descriptor_hash_v1(
-            "sink:[loss_amount:0..=i64::MAX]",
-            TRANSIT_LOSS_V1_SINK_ID,
-            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
-        ),
-    }
-}
-
-pub(crate) fn transit_loss_node_schema_descriptor_v1() -> RuleDescriptorRefV1 {
-    RuleDescriptorRefV1 {
-        id: TRANSIT_LOSS_V1_NODE_SCHEMA_ID.to_owned(),
-        version: TRANSIT_LOSS_V1_DESCRIPTOR_VERSION.to_owned(),
-        hash: rule_descriptor_hash_v1(
-            "node:[amount,distance_km,loss_bps]->[loss_amount]",
-            TRANSIT_LOSS_V1_NODE_SCHEMA_ID,
-            TRANSIT_LOSS_V1_DESCRIPTOR_VERSION,
-        ),
-    }
-}
-
 const STAGE_EXEC_DOMAIN: &[u8] = b"oasis7.runtime.world.rule_plan.stage_exec.v1";
 const STAGE_READ_POINT_DOMAIN: &[u8] = b"oasis7.runtime.world.rule_plan.stage_read_point.v1";
 
@@ -128,21 +71,9 @@ impl RuleStageId {
     }
 }
 
-/// Closed registry of recognized governed business rule groups and their fixed stages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum KnownRuleGroupKind {
-    FactoryWearV1,
-    TransitLossV1,
-}
-
-impl KnownRuleGroupKind {
-    pub(crate) const fn stage(self) -> RuleStageId {
-        match self {
-            Self::FactoryWearV1 => RuleStageId::PreFifo,
-            Self::TransitLossV1 => RuleStageId::PostFifoTransit,
-        }
-    }
-}
+#[path = "rule_plan_group_contract.rs"]
+mod group_contract;
+pub(crate) use group_contract::KnownRuleGroupKind;
 
 /// Execution-version stage policy governing which stages a `RulePlan` may occupy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -236,59 +167,6 @@ pub(crate) enum RuleStagePlanError {
     },
 }
 
-fn classify_multi_stage_group(
-    plan: &RulePlanV1,
-    group_index: usize,
-) -> Result<KnownRuleGroupKind, RuleStagePlanError> {
-    let group = &plan.groups[group_index];
-    if group.nodes.len() != 1 || group.sinks.len() != 1 {
-        return Err(RuleStagePlanError::InvalidGroupShape { group_index });
-    }
-    let node = &group.nodes[0];
-    let sink = &group.sinks[0];
-
-    if group.group_id == FACTORY_WEAR_V1_GROUP_ID {
-        let expected_inputs = [
-            RuleInputRefV1::Source(0),
-            RuleInputRefV1::Source(1),
-            RuleInputRefV1::Source(2),
-            RuleInputRefV1::Source(3),
-            RuleInputRefV1::Source(4),
-        ];
-        if group.source != factory_wear_source_descriptor_v1()
-            || sink.adapter != factory_wear_sink_descriptor_v1()
-            || node.module_id != FACTORY_WEAR_V1_MODULE_ID
-            || node.schema
-                != crate::world::rules::factory_wear_rule_adapter::factory_wear_node_schema_descriptor_v1()
-            || node.inputs.as_slice() != expected_inputs
-            || sink.inputs.as_slice() != [RuleInputRefV1::EarlierNode { node: 0, column: 0 }]
-        {
-            return Err(RuleStagePlanError::UnknownOrMismatchedGroup { group_index });
-        }
-        return Ok(KnownRuleGroupKind::FactoryWearV1);
-    }
-
-    if group.group_id == TRANSIT_LOSS_V1_GROUP_ID {
-        let expected_inputs = [
-            RuleInputRefV1::Source(0),
-            RuleInputRefV1::Source(1),
-            RuleInputRefV1::Source(2),
-        ];
-        if group.source != transit_loss_source_descriptor_v1()
-            || sink.adapter != transit_loss_sink_descriptor_v1()
-            || node.module_id != TRANSIT_LOSS_V1_MODULE_ID
-            || node.schema != transit_loss_node_schema_descriptor_v1()
-            || node.inputs.as_slice() != expected_inputs
-            || sink.inputs.as_slice() != [RuleInputRefV1::EarlierNode { node: 0, column: 0 }]
-        {
-            return Err(RuleStagePlanError::UnknownOrMismatchedGroup { group_index });
-        }
-        return Ok(KnownRuleGroupKind::TransitLossV1);
-    }
-
-    Err(RuleStagePlanError::UnknownOrMismatchedGroup { group_index })
-}
-
 /// Validate a governed `RulePlanV1` under `policy` and resolve the unique
 /// authoritative source for each stage.
 pub(crate) fn resolve_rule_stage_plan(
@@ -325,7 +203,8 @@ pub(crate) fn resolve_rule_stage_plan(
             let mut last_stage: Option<RuleStageId> = None;
 
             for group_index in 0..plan.groups.len() {
-                let rule_kind = classify_multi_stage_group(plan, group_index)?;
+                let rule_kind =
+                    KnownRuleGroupKind::classify(&plan.groups[group_index], group_index)?;
                 let stage = rule_kind.stage();
                 if let Some(prev) = last_stage
                     && stage < prev

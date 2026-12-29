@@ -3,6 +3,7 @@ import { getGameplayRecoveryScope } from "./viewer_gameplay_recovery_scope.js";
 import { LIVE_CONTROL_STATE_CAPABILITY } from "./viewer_live_control_state.js";
 import { invalidateAuthConnection } from "./viewer_auth_session_module.js";
 import { LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE } from "./software_safe_constants.js";
+import { sendGuardedJson } from "./transport_session/guarded_ws_sender.js";
 
 export function createViewerWsTransportModule({
   state, getSocket, setSocket, getViewerPromptControlModule,
@@ -60,9 +61,9 @@ export function createViewerWsTransportModule({
   }
 
   function sendInitialSnapshotRequest() {
-    sendJson({ type: "subscribe", streams: ["snapshot", "events", "metrics"], event_kinds: [] });
+    sendGuardedJson(sendJson, { type: "subscribe", streams: ["snapshot", "events", "metrics"], event_kinds: [] });
     worldFeedTransport.requestWorldFeed({ cursor: null });
-    sendJson({ type: "request_snapshot" });
+    sendGuardedJson(sendJson, { type: "request_snapshot" });
   }
 
   function scheduleInitialSnapshotRetry() {
@@ -190,7 +191,7 @@ export function createViewerWsTransportModule({
       initialSnapshotRequested = false; currentConnectionSnapshotReceived = false;
       initialSnapshotReadFailed = false; initialSnapshotRetryCount = 0;
       clearHelloAckTimer(); clearInitialSnapshotRetryTimer();
-      sendJson({
+      sendGuardedJson(sendJson, {
         type: "hello_v2", client: "viewer", version: 2,
         capabilities: [promptControlResultCapability, LIVE_CONTROL_STATE_CAPABILITY, "gameplay_result_lookup_v1", "canonical_agent_chat_v1", "world_view", "world_view_pins_v1", "world_view_delta_v1", "world_view_aggregate_v1", "world_view_event_anchor_v1", "player_snapshot_v1"],
       });

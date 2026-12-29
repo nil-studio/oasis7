@@ -62,6 +62,9 @@ fn progress_for(
         last_height: owner.roots().height,
         first_tick: owner.roots().simulation_tick,
         last_tick: owner.roots().simulation_tick,
+        maintenance_operators: None,
+        prefix_roots: std::env::var_os("OASIS7_BENCH_COMMITTED_ROWS")
+            .map(|_| Vec::with_capacity(steady_ticks as usize)),
         active_rows: Vec::with_capacity(steady_ticks as usize),
         submit_ns: Vec::with_capacity(steady_ticks as usize),
         gc_ns: Vec::with_capacity(steady_ticks as usize),
@@ -693,6 +696,9 @@ pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy>(
             let ns = |from: Instant, to: Instant| {
                 u64::try_from(to.duration_since(from).as_nanos()).unwrap()
             };
+            if let Some(roots) = &mut progress.prefix_roots {
+                roots.push(root.clone());
+            }
             progress.active_rows.push(row_count as u64);
             progress.submit_ns.push(ns(start, submitted));
             progress
@@ -717,6 +723,13 @@ pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy>(
         }
         if tick_idx % 1_000 == 0 {
             rss_checkpoints_1000_kib.push(sample_linux_process_rss_v1().parent_vm_rss_kib);
+            if std::env::var_os("OASIS7_BENCH_COMMITTED_ROWS").is_some() {
+                eprintln!(
+                    "{scenario_id} tick={tick_idx} elapsed_s={} rss_kib={}",
+                    wall_start.elapsed().as_secs(),
+                    rss_checkpoints_1000_kib.last().unwrap()
+                );
+            }
         }
     }
     p.gc_to_roots(owner.roots());
@@ -809,6 +822,23 @@ pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy>
     for f in fx.target_world.state.factories.values_mut() {
         f.builder_agent_id = "fifo-fw-bench-alice".into();
     }
+    // Only the opt-in long fixture assigns one stable operator to each
+    // active row. Preserve every mailbox entry and the per-allocation cap.
+    // Alice (row zero) is still registered by the cold FIFO action.
+    let active_wear_factories = factory_count.min(8);
+    let distributed = std::env::var_os("OASIS7_BENCH_COMMITTED_ROWS").is_some();
+    let mut operators = vec!["fifo-fw-bench-alice".to_owned(); active_wear_factories];
+    if distributed {
+        for (idx, operator) in operators.iter_mut().enumerate().skip(1) {
+            *operator = format!("fifo-fw-bench-op-{idx:02}");
+            let id = format!("factory-{idx:04}");
+            let state = &mut fx.target_world.state;
+            state.factories.get_mut(&id).unwrap().builder_agent_id = operator.clone();
+            let pos = GeoPos::new(5_000 + idx as i64 * 100, 6_000, 0);
+            let actor = AgentCell::new(AgentState::new(operator.clone(), pos), 0);
+            assert!(state.agents.insert(operator.clone(), actor).is_none());
+        }
+    }
     let pending_before = fx.target_world.pending_actions.len() as u64;
     let initial_time = fx.target_world.state.time;
     let (mut owner, p) = bootstrap_bench_owner((*fx.target_world).clone(), &memory);
@@ -839,8 +869,10 @@ pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy>
         steady_ticks,
     );
     let mut host_ticks = Vec::with_capacity(steady_ticks as usize);
+    if distributed {
+        progress.maintenance_operators = Some(operators.clone());
+    }
     let wall_start = Instant::now();
-    let active_wear_factories = factory_count.min(8);
     for tick_idx in 1..=steady_ticks {
         let factories = &owner.state().world.state.factories;
         let active = factories
@@ -853,19 +885,19 @@ pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy>
             let target_idx = ((tick_idx as usize) - 1) % active_wear_factories;
             let id = format!("factory-{target_idx:04}");
             let before = factories[&id].durability_ppm;
-            Some((id, (before - 1_000 + 25_000).min(1_000_000)))
+            Some((id, (before - 1_000 + 25_000).min(1_000_000), target_idx))
         } else {
             None
         };
         let capture = host::Capture::for_benchmark();
         let start = Instant::now();
-        if let Some((id, _)) = &expected {
+        if let Some((id, _, idx)) = &expected {
             submit_and_install_one_action(
                 &mut owner,
                 &p,
                 &memory,
                 Action::MaintainFactory {
-                    operator_agent_id: "fifo-fw-bench-alice".into(),
+                    operator_agent_id: operators[*idx].clone(),
                     factory_id: id.clone(),
                     parts: 1,
                 },
@@ -894,12 +926,15 @@ pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy>
         worker_trace.record(obs_guard.delta());
         last_root = root;
         last_backlog_after = backlog_after;
+        if let Some(roots) = &mut progress.prefix_roots {
+            roots.push(last_root.clone());
+        }
         progress.submit_ns.push(ns(start, t0));
         progress
             .gc_ns
             .push(if gc_due { ns(tick_end, finish) } else { 0 });
         progress.end_to_end_ns.push(ns(start, finish));
-        if let Some((id, expected_ppm)) = expected {
+        if let Some((id, expected_ppm, _)) = expected {
             assert_eq!(
                 owner.state().world.state.factories[&id].durability_ppm,
                 expected_ppm,
@@ -916,6 +951,17 @@ pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy>
         );
         if tick_idx % 1_000 == 0 {
             rss_checkpoints_1000_kib.push(sample_linux_process_rss_v1().parent_vm_rss_kib);
+            if distributed {
+                let mailboxes = operators
+                    .iter()
+                    .map(|id| owner.state().world.state.agents[id].mailbox.len())
+                    .collect::<Vec<_>>();
+                eprintln!(
+                    "{scenario_id} tick={tick_idx} elapsed_s={} rss_kib={} mailbox_counts={mailboxes:?}",
+                    wall_start.elapsed().as_secs(),
+                    rss_checkpoints_1000_kib.last().unwrap()
+                );
+            }
         }
     }
     p.gc_to_roots(owner.roots());

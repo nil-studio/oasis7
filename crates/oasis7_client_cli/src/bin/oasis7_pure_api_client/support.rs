@@ -638,5 +638,93 @@ pub(super) fn enrich_player_gameplay_capability_summary(mut gp: Value) -> Value 
             }
         }
     }
+    if let Some(o) = gp.as_object_mut()
+        && let Some(td) = o.get("tactical_digest").cloned()
+    {
+        match sanitize_and_slice_tactical_digest_value(td, None) {
+            Ok(c) => {
+                o.insert("tactical_digest".into(), c);
+            }
+            Err(_) => {
+                o.remove("tactical_digest");
+            }
+        }
+    }
     gp
+}
+
+pub(super) const MAX_CLI_TACTICAL_DIGEST_BYTES: usize = 8_192;
+
+pub(super) fn extract_and_slice_tactical_digest_from_snapshot(
+    snapshot: &Value,
+    since_tick: Option<u64>,
+) -> Result<Value, String> {
+    let raw = snapshot
+        .pointer("/player_gameplay/tactical_digest")
+        .filter(|v| !v.is_null())
+        .ok_or_else(|| "snapshot payload missing player_gameplay.tactical_digest".to_string())?;
+    sanitize_and_slice_tactical_digest_value(raw.clone(), since_tick)
+}
+
+pub(super) fn sanitize_and_slice_tactical_digest_value(
+    mut td: Value,
+    since_tick: Option<u64>,
+) -> Result<Value, String> {
+    let obj = td
+        .as_object_mut()
+        .ok_or("tactical_digest must be a JSON object")?;
+    for k in [
+        "private_key",
+        "session_token",
+        "system_prompt",
+        "raw_prompt",
+        "email",
+        "counterparty_balance",
+        "locked_escrow_balance",
+    ] {
+        obj.remove(k);
+    }
+    let cut = obj
+        .get("source_cut_tick")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if let Some(req_since) = since_tick {
+        let clamped = req_since.min(cut);
+        obj.insert("since_tick".into(), json!(clamped));
+        if let Some(a) = obj.get_mut("recent_triplets").and_then(Value::as_array_mut) {
+            a.retain(|x| {
+                x.get("settled_at_tick")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|t| t >= clamped && t <= cut)
+            });
+        }
+    }
+    for (k, cap) in [("recent_triplets", 3), ("pinned_dilemmas", 2)] {
+        if let Some(a) = obj.get_mut(k).and_then(Value::as_array_mut)
+            && a.len() > cap
+        {
+            a.truncate(cap);
+            obj.insert("truncated".into(), json!(true));
+        }
+    }
+    loop {
+        let len = serde_json::to_string(&td).map_err(|e| e.to_string())?.len();
+        if len <= MAX_CLI_TACTICAL_DIGEST_BYTES {
+            return Ok(td);
+        }
+        let o = td.as_object_mut().expect("object");
+        o.insert("truncated".into(), json!(true));
+        if o.remove("next_milestone_preview").is_some()
+            || ["active_countdowns", "fleet_status", "recent_triplets"]
+                .into_iter()
+                .any(|k| {
+                    o.get_mut(k)
+                        .and_then(Value::as_array_mut)
+                        .is_some_and(|a| a.pop().is_some())
+                })
+        {
+            continue;
+        }
+        return Err(format!("tactical_digest exceeds 8192B budget: {len}"));
+    }
 }

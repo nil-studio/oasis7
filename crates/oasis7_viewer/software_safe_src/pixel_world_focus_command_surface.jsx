@@ -1,7 +1,7 @@
 import { tr } from "./viewer_i18n.js";
 import { describeFacilityRoleChip } from "./pixel_world_facility_hazards.js";
 import { createSignal, For, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
 import { SafeAlternativePanel, hasActiveSafeAlternativeState } from "./safe_alternative_panel.jsx";
 import { PreFlightIntentEchoCard } from "./preflight_intent_echo_card.jsx";
@@ -222,8 +222,7 @@ export function PixelWorldFocusCommandSurface(props) {
     return String(core.state.chatDraft.message || "");
   };
   const updateChatDraft = (nextText) => {
-    core.state.chatDraft.message = String(nextText || "");
-    core.state.chatDraft.dirty = Boolean(core.state.chatDraft.message);
+    core.updateChatDraftIntent({ message: nextText });
     setDraftRevision((n) => n + 1);
   };
   const quickChatPrompts = () => [
@@ -396,8 +395,10 @@ export function PixelWorldFocusCommandSurface(props) {
                 onPostureChange={(next) => {
                   setFocusPosture(next.posture);
                   setFocusGuardrails(next.guardrails || null);
-                  core.state.chatDraft.riskPosture = next.posture;
-                  core.state.chatDraft.candidateGuardrails = next.guardrails || null;
+                  core.updateChatDraftIntent({
+                    riskPosture: next.posture,
+                    candidateGuardrails: next.guardrails || null,
+                  });
                 }}
               />
               <StandingPolicyDilemmaSurface

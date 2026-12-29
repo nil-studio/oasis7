@@ -1545,7 +1545,12 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn('--setenv=OASIS7_BENCH_NO_HOST_TRACE=1', job)
         setup, measure = job.split('Measure only the benchmark process tree')
         self.assertEqual(setup.count('OASIS7_WASM_WORKER_TEST_BIN=$PWD/$worker'), 1)
-        self.assertEqual(measure.count('OASIS7_WASM_WORKER_TEST_BIN='), 1)
+        short, long = measure.split("Verify uninterrupted committed ticks")
+        self.assertIn("if: env.COMMITTED_LONG == 'true'", long)
+        self.assertIn("for rows in 256 257", long)
+        self.assertIn("--long-steady-ticks 10000", long)
+        for step in (short, long):
+            self.assertEqual(step.count('OASIS7_WASM_WORKER_TEST_BIN='), 1)
         self.assertIn('assert len(a["evidence_digest"]) == 32', job)
         self.assertIn('assert "host_ticks" not in s', job)
 

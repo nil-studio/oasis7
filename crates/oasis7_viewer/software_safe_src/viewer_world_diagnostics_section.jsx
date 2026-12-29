@@ -1,7 +1,7 @@
 import { tr } from "./viewer_i18n.js";
 import { localizeAuthReconnectCopy } from "./viewer_auth_notice_i18n.js";
 import { For, Show } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { EventCard, JsonBlock, MetricCard, PanelSection } from "./viewer_ui_cards.jsx";
 import { HostedLoginForm } from "./viewer_hosted_login_gate.jsx";

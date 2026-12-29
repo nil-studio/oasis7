@@ -40,14 +40,17 @@ export function receiveGameplayResult(state, scope, account, result) {
   feedback.effect = terminal ? "Original request has an authoritative " + result.status + " result"
     : "Original request result is " + result.status + "; retain it and retry the original result query";
   feedback.response = structuredClone(result);
+  const rejectionCode = (typeof result.rejection_code === "string" && result.rejection_code.trim())
+    || (typeof result.rejectionCode === "string" && result.rejectionCode.trim())
+    || null;
   if (result.status === "committed") {
     feedback.reason = null;
     feedback.code = null;
   } else if (result.status === "expired") {
-    feedback.code = result.reason_code || result.code || "world_service_intent_expired";
+    feedback.code = rejectionCode || result.reason_code || result.code || "world_service_intent_expired";
     feedback.reason = result.reason || result.message || feedback.code;
   } else if (result.status === "rejected") {
-    feedback.code = result.reason_code || result.code || "action_rejected";
+    feedback.code = rejectionCode || result.reason_code || result.code || "action_rejected";
     feedback.reason = result.reason || result.message || feedback.code;
   } else {
     feedback.reason = "original_result_" + result.status;

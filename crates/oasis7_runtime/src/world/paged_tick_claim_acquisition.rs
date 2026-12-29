@@ -80,6 +80,7 @@ struct PaidAcquisition<'view, 'rows, 'io, 'ctx, C> {
     actors: &'view AgentRows<'rows>,
     contracts: &'view super::economic_contracts::ContractRows<'rows>,
     state: &'view WorldState,
+    eval_tick: WorldTime,
     tokens: &'view StarterRows<'rows>,
     staged: AcquisitionStages<'view>,
     ctx: &'io mut ControlPageContext<'ctx, C>,
@@ -131,6 +132,58 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
         self.read(|view, meter| view.bound_occupancy(claimer, target, meter))
     }
     fn reputation(&mut self, id: &str) -> Result<i64> {
+        let key = oasis7_world_state::merit_reputation_tracks::M4_PHASE4_MERIT_REPUTATION_STATE_KEY;
+        if !self.state.module_states.is_empty() {
+            pay_lookup(self.state.module_states.len(), key, self.ctx)?;
+        }
+        if !self.state.module_states.is_empty()
+            && let Some(raw) = self.state.module_states.get(key)
+            && !raw.is_empty()
+        {
+            let dec_bytes = raw
+                .len()
+                .checked_mul(16)
+                .and_then(|n| n.checked_add(4096))
+                .ok_or(PagedActionError::Invalid(CAPACITY))?;
+            let _dec_mem = self
+                .ctx
+                .memory_budget()
+                .reserve(dec_bytes, MemoryClass::Ordinary)?;
+            for ch in raw.chunks(256) {
+                self.ctx
+                    .charge_work(1 + (ch.len() as u64).div_ceil(32), ch.len() as u64)?;
+            }
+            if let Ok(mut ledger) = serde_json::from_slice::<
+                oasis7_world_state::merit_reputation_tracks::MeritReputationLedgerV1,
+            >(raw)
+                && ledger.mode.is_active()
+            {
+                let n = ledger
+                    .transfer_legs
+                    .len()
+                    .saturating_add(ledger.sc31_charter_samples.len())
+                    .saturating_add(ledger.corridor_samples.len());
+                let eval_bytes = n
+                    .checked_mul(384)
+                    .and_then(|v| v.checked_add(id.len().saturating_add(4096)))
+                    .ok_or(PagedActionError::Invalid(CAPACITY))?;
+                let _eval_mem = self
+                    .ctx
+                    .memory_budget()
+                    .reserve(eval_bytes, MemoryClass::Ordinary)?;
+                let g = oasis7_world_state::merit_reputation_tracks::authoritative_principal_tenure_generation_with(self.state, &ledger, id, &mut |v, b| self.ctx.charge_work(v, b))?;
+                ledger.principal_tenure_generations.insert(id.into(), g);
+                if let Ok(rep) = ledger.evaluate_agent_acquisition_qualification_metered_v1(
+                    id,
+                    self.eval_tick.saturating_add(1),
+                    None,
+                    None,
+                    &mut |v, b| self.ctx.charge_work(v, b),
+                )? {
+                    return Ok(rep.acquisition_reputation_units_v1());
+                }
+            }
+        }
         // A contract earlier in this Tick can change the tier and cap.
         self.contracts.current_reputation(id, self.ctx)
     }
@@ -437,6 +490,7 @@ where
                 actors: &self.agents,
                 contracts: &self.contracts,
                 state: &world.state,
+                eval_tick: now,
                 tokens: &self.starter_claims,
                 staged: AcquisitionStages {
                     claims: joined.view(),
@@ -488,6 +542,7 @@ where
                 actors: &self.agents,
                 contracts: &self.contracts,
                 state: &world.state,
+                eval_tick: self.clock.time(),
                 tokens: &self.starter_claims,
                 staged,
                 ctx,

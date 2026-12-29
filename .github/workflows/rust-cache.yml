@@ -579,5 +579,5 @@ jobs:
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_service --no-default-features --lib
           env -u RUSTC_WRAPPER cargo test --locked -p oasis7_client_storage --lib --no-run
           env -u RUSTC_WRAPPER cargo test --locked -p oasis7_game_client_formal_verifier -p oasis7_game_client_formal --lib --no-run
-          env -u RUSTC_WRAPPER cargo test --locked -p oasis7_game_client --lib --no-run
+          env -u RUSTC_WRAPPER cargo test --locked -p oasis7_game_client_identity -p oasis7_game_client --lib --no-run
           env -u RUSTC_WRAPPER cargo test --locked -p oasis7_client_cli --test orthogonal_native_sender --no-run

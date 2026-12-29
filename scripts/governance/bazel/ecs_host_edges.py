@@ -10,7 +10,7 @@ from graphlib import CycleError, TopologicalSorter
 
 # Stop at the first concrete client. Its internal dependency on the gateway
 # and the launcher's composition edges belong to the outer application.
-SDK = {"client_gateway", "game_client"}
+SDK = {"client_gateway", "game_client", "game_client_identity"}
 HOSTS = {"chain_runtime", "runtime_host", "world_service"}
 # Only current routes to the first SDK are reviewed. Empty entries
 # identify the issue responsible for a layer that has already cut over.

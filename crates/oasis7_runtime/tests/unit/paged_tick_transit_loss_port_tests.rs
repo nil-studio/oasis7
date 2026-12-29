@@ -22,12 +22,12 @@ use crate::{
             },
             tests::{Pages, limits, no_stop, parent, quota, work},
         },
-        rule_plan_stage_dispatch::{
-            transit_loss_sink_descriptor_v1, transit_loss_source_descriptor_v1,
-        },
         rules::{
             factory_wear_rule_adapter::factory_wear_source_descriptor_v1,
-            transit_loss_rule_adapter::{compute_transit_loss_v1_amount, tests::sample_due_world},
+            transit_loss_rule_adapter::{
+                compute_transit_loss_v1_amount, tests::sample_due_world,
+                transit_loss_sink_descriptor_v1, transit_loss_source_descriptor_v1,
+            },
         },
     },
 };
@@ -65,7 +65,7 @@ fn paged_transit_loss_port_matches_native_and_enforces_fail_closed_guards() {
     let b = sample_binding();
     let src = transit_loss_source_descriptor_v1();
     let sink_desc = transit_loss_sink_descriptor_v1();
-    let mut port = PagedTransitLossRulePort::new(&owner.state().world);
+    let mut port = PagedTransitLossRulePort::new(&owner.state().world, MAX_OWNED);
 
     let frozen = port.freeze_group(&frame, &b, &src, 16, 8).expect("freeze");
     assert_eq!((frozen.row_count(), frozen.column_count()), (3, 3));
@@ -97,7 +97,7 @@ fn paged_transit_loss_port_matches_native_and_enforces_fail_closed_guards() {
     );
 
     // Over-limit loss must fail closed without staging.
-    let mut bad_port = PagedTransitLossRulePort::new(&owner.state().world);
+    let mut bad_port = PagedTransitLossRulePort::new(&owner.state().world, MAX_OWNED);
     let _ = bad_port.freeze_group(&frame, &b, &src, 16, 8).unwrap();
     let over = FrozenRows::try_new(3, vec![vec![501, 0, 0]], 16, 4).unwrap();
     assert_eq!(

@@ -471,6 +471,10 @@ pub(super) struct AdvancingProgress {
     pub(super) last_height: u64,
     pub(super) first_tick: u64,
     pub(super) last_tick: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) prefix_roots: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) maintenance_operators: Option<Vec<String>>,
     pub(super) active_rows: Vec<u64>,
     pub(super) submit_ns: Vec<u64>,
     pub(super) gc_ns: Vec<u64>,

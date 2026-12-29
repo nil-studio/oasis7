@@ -15,7 +15,7 @@ pub use entry_owner_client::EntryOwnerProgress;
 /// APIs still return their original String diagnostics; cold entry consumes
 /// this private classification and never exposes those messages.
 #[derive(Debug)]
-pub(crate) enum EntryOwnerError {
+pub enum EntryOwnerError {
     Local(String),
     Http(IdentityHttpError),
     Receipt(String),
@@ -50,7 +50,7 @@ impl EntryOwnerError {
     }
     /// Neither blocked nor unknown is a verified terminal business outcome.
     /// These fixed enums contain no server text, original payload or secret.
-    pub(crate) fn recovery_state(&self) -> (&'static str, &'static str) {
+    pub fn recovery_state(&self) -> (&'static str, &'static str) {
         match self {
             Self::MissingResponse | Self::Http(IdentityHttpError::Transport(_)) => {
                 ("unknown", "owner_outcome_unknown")
@@ -155,7 +155,8 @@ pub struct ParticipantClient {
     scope: String,
 }
 impl ParticipantClient {
-    pub(crate) fn validate(config: &ParticipantClientConfig) -> Result<(), String> {
+    #[doc(hidden)]
+    pub fn validate(config: &ParticipantClientConfig) -> Result<(), String> {
         http::validate_config(&config.identity)?;
         config.world.validate().map_err(|e| e.to_string())?;
         let bytes: [u8; 32] = hex::decode(&config.trusted_world_service_key)
@@ -675,7 +676,8 @@ impl ParticipantClient {
         self.current_owner_detailed(operation, login)
             .map_err(EntryOwnerError::into_message)
     }
-    pub(crate) fn current_owner_detailed(
+    #[doc(hidden)]
+    pub fn current_owner_detailed(
         &self,
         operation: &str,
         login: &str,
@@ -838,5 +840,67 @@ impl ParticipantClient {
             _ => {}
         }
         Ok(result)
+    }
+}
+
+fn stage_stopped(stage: &str, operation: &str, state: &str, next: &str) -> Value {
+    json!({"stage":stage,"operation_id":operation,"state":state,"next_action":next})
+}
+
+/// Participant settlement remains pending until a fresh canonical owner
+/// observation succeeds; other non-confirmed results retain the exact original.
+#[doc(hidden)]
+pub fn participant_result(
+    progress: &ParticipantProgress,
+    operation: &str,
+    canonical_owner: impl FnOnce() -> Result<(), String>,
+) -> Result<Option<Value>, String> {
+    if progress.state != "confirmed"
+        && !(progress.state == "pending" && progress.next_action == "verify_canonical_owner_view")
+    {
+        return Ok(Some(stage_stopped(
+            "participant",
+            operation,
+            &progress.state,
+            &progress.next_action,
+        )));
+    }
+    canonical_owner()?;
+    Ok(None)
+}
+
+#[doc(hidden)]
+pub fn owner_error_stop(
+    error: EntryOwnerError,
+    stage: &str,
+    operation: &str,
+    retry: &str,
+) -> Value {
+    let (state, reason) = error.recovery_state();
+    let next = if state == "action_required" {
+        "explicit_fresh_login"
+    } else {
+        retry
+    };
+    let mut stop = stage_stopped(stage, operation, state, next);
+    stop["blocker"] = json!(reason);
+    stop
+}
+
+#[doc(hidden)]
+pub fn owner_result(
+    result: Result<EntryOwnerProgress, EntryOwnerError>,
+    stage: &str,
+    operation: &str,
+) -> Option<Value> {
+    match result {
+        Ok(p) if p.state == "confirmed" => None,
+        Ok(p) => Some(stage_stopped(stage, operation, &p.state, &p.next_action)),
+        Err(error) => Some(owner_error_stop(
+            error,
+            stage,
+            operation,
+            "query_original_owner_operation",
+        )),
     }
 }

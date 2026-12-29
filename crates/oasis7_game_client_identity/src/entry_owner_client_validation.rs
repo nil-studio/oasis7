@@ -174,7 +174,8 @@ impl ParticipantClient {
         )
         .map_err(EntryOwnerError::into_message)
     }
-    pub(crate) fn authorize_executor_detailed(
+    #[doc(hidden)]
+    pub fn authorize_executor_detailed(
         &self,
         participant: &str,
         login: &str,
@@ -284,7 +285,8 @@ impl ParticipantClient {
         )
         .map_err(EntryOwnerError::into_message)
     }
-    pub(crate) fn bind_executor_detailed(
+    #[doc(hidden)]
+    pub fn bind_executor_detailed(
         &self,
         participant: &str,
         login: &str,

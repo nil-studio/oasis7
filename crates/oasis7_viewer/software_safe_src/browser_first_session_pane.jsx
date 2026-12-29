@@ -1,5 +1,6 @@
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { firstSessionFacts, firstSessionGrantDraft } from "./browser_first_session_facts.js";
+import { createScopedEpochTracker } from "./domain_models/scoped_epoch_tracker.js";
 import { directActionSelection } from "./browser_game_permit.js";
 
 export function BrowserFirstSessionPane(props) {
@@ -11,7 +12,9 @@ export function BrowserFirstSessionPane(props) {
  const [delegateBatch, setDelegateBatch] = createSignal(false);
  const [preview, setPreview] = createSignal(null), [transferKind, setTransferKind] = createSignal(""), [amount, setAmount] = createSignal("1");
  const [choice, setChoice] = createSignal("");
- let installed, installedDriver, generation = 0;
+ const epochTracker = createScopedEpochTracker();
+ onCleanup(() => epochTracker.dispose());
+ let installed, installedDriver;
  const fence = () => state()?.fence, agentId = () => fence()?.agent_id;
  const setupOnly = () => state()?.phase === "formal_bound";
  const disabled = () => busy() || !state()?.ready || ["running", "direct_running", "preparing"].includes(state()?.phase);
@@ -43,9 +46,9 @@ export function BrowserFirstSessionPane(props) {
   return tr("未能完成这次核对。请检查登录、连接和浏览器存储，在上方只读核对已有原件，再读取当前资源与作业；结果未知时不要重复提交。技术原因可在下方凭据详情中查看。", "This check could not be completed. Check sign-in, connectivity and browser storage, look up existing original operations above, then read current resources and jobs. Do not resubmit while a result is unknown; technical details are available below.");
  }
  async function refresh() {
-  const current = driver(), expected = generation;
+  const current = driver(), isCurrent = epochTracker.capture();
   const observed = await current.firstSessionView();
-  if (current !== driver() || expected !== generation) return;
+  if (current !== driver() || !isCurrent()) return;
   const value = firstSessionFacts(observed, agentId()); setFacts(value);
   if (!offerId() || !value.starter.offers?.[offerId()]) {
    const id = Object.keys(value.starter.offers || {})[0] || ""; setOfferId(id);
@@ -57,25 +60,25 @@ export function BrowserFirstSessionPane(props) {
  }
  async function act(action) {
   if (busy()) return;
-  const expected = generation; setBusy(true); setError(""); setConsent(false);
+  const isCurrent = epochTracker.capture(); setBusy(true); setError(""); setConsent(false);
   try { await action(); }
-  catch (failure) { if (expected === generation) setError(failure?.code || "game_operation_failed"); }
+  catch (failure) { if (isCurrent()) setError(failure?.code || "game_operation_failed"); }
   finally {
-   if (expected === generation) {
+   if (isCurrent()) {
     try { await refresh(); }
     catch (failure) {
-     if (expected === generation) {
+     if (isCurrent()) {
       if (setupOnly()) { setFacts(null); setDraft(null); }
       if (!error()) setError(failure?.code || "game_operation_failed");
      }
     }
-    if (expected === generation) setBusy(false);
+    if (isCurrent()) setBusy(false);
    }
   }
  }
  createEffect(() => {
   const key = `${driver() ? "session" : "none"}:${JSON.stringify(fence() || null)}:${state()?.ready === true || setupOnly()}`;
-  if (installed === key && installedDriver === driver()) return; installed = key; installedDriver = driver(); generation += 1;
+  if (installed === key && installedDriver === driver()) return; installed = key; installedDriver = driver(); epochTracker.invalidate();
   setFacts(null); setDraft(null); setPreview(null); setConsent(false); setDelegateBatch(false); setBusy(false); setError("");
   if ((state()?.ready || setupOnly()) && driver()?.firstSessionView) void act(async () => {});
  });

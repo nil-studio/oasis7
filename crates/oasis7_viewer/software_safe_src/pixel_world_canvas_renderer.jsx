@@ -9,7 +9,8 @@ import { PixelWorldSpatialExplorer } from "./pixel_world_spatial_explorer.jsx";
 import { createPixelWorldScopeGuard } from "./pixel_world_scope.js";
 import { createPixelWorldHostAdapter } from "./pixel_world_host_adapter.js";
 import { createEffect, createMemo, createSignal, Index, Show, onCleanup, onMount, untrack } from "solid-js";
-import * as core from "./legacy_core.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
+import { createScopedEpochTracker } from "./domain_models/scoped_epoch_tracker.js";
 import { createPixelWorldFocusController } from "./pixel_world_focus_controller.js";
 import { createPixelWorldRendererRouteSignals, resolvePixelWorldRendererRoute } from "./pixel_world_renderer_route.js";
 import { installPixelWorldRenderDtoProbe, installPixelWorldVisualFixtureHook, pixelWorldTestApiEnabled } from "./pixel_world_visual_fixture.js";
@@ -55,7 +56,8 @@ export function PixelWorldCanvasRenderer(props) {
   let canvasRef;
   const [stageSize, setStageSize] = createSignal({ width: 960, height: 540 });
   const [rendererDimensions, setRendererDimensions] = createSignal({ width: 960, height: 540 });
-  let metricRefreshGeneration = 0;
+  const metricRefreshEpoch = createScopedEpochTracker();
+  onCleanup(() => metricRefreshEpoch.dispose());
   const updateCanvasMetrics = () => {
     const rect = canvasRef?.getBoundingClientRect();
     if (!rect?.width || !rect?.height) return;
@@ -68,10 +70,10 @@ export function PixelWorldCanvasRenderer(props) {
     setRendererDimensions((previous) => previous.width === nextRenderer.width && previous.height === nextRenderer.height ? previous : nextRenderer);
   };
   const scheduleCanvasMetricsRefresh = () => {
-    const generation = ++metricRefreshGeneration;
+    const isCurrent = metricRefreshEpoch.next();
     let remainingFrames = 2;
     const refresh = () => {
-      if (generation !== metricRefreshGeneration) return;
+      if (!isCurrent()) return;
       updateCanvasMetrics();
       remainingFrames -= 1;
       if (remainingFrames > 0) requestAnimationFrame(refresh);
@@ -107,7 +109,7 @@ export function PixelWorldCanvasRenderer(props) {
       },
     });
     onCleanup(() => {
-      metricRefreshGeneration += 1;
+      metricRefreshEpoch.dispose();
       cancelAnimationFrame(frame);
       stopSlotObserver();
       resizeObserver?.disconnect();

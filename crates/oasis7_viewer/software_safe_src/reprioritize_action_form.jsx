@@ -1,12 +1,31 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
-
-import * as core from "./legacy_core.js";
+import { KEYED_ACTION_STATES, createKeyedActionStore } from "./domain_models/keyed_action_store.js";
+import * as core from "./domain_models/viewer_state_selectors.js";
 
 export function ReprioritizeActionForm(props) {
   const [open, setOpen] = createSignal(false);
   const [draft, setDraft] = createSignal("");
-  const [localError, setLocalError] = createSignal("");
-  const [submission, setSubmission] = createSignal(null);
+  const actionStore = createKeyedActionStore();
+  const actionKey = () => `reprioritize::${String(props.action?.targetAgentId || "default")}`;
+  const submission = () => actionStore.getEntry(actionKey()).data;
+  const localError = () => actionStore.getError(actionKey()) || actionStore.lastError();
+  const clearLocalError = () => {
+    actionStore.clearLastError();
+    if (
+      [KEYED_ACTION_STATES.FAILED, KEYED_ACTION_STATES.EXPIRED].includes(
+        actionStore.getStatus(actionKey()),
+      )
+    ) {
+      actionStore.resetKey(actionKey());
+    }
+  };
+  const recordFailure = (message, status = KEYED_ACTION_STATES.FAILED) => {
+    actionStore.transition(actionKey(), status, {
+      message,
+      data: null,
+      recordLastError: true,
+    });
+  };
   let textarea;
   let errorNode;
   const feedback = () => {
@@ -43,8 +62,7 @@ export function ReprioritizeActionForm(props) {
     .includes(matchingFeedback()?.stage);
   const cancel = () => {
     setDraft("");
-    setLocalError("");
-    setSubmission(null);
+    actionStore.resetScope();
     setOpen(false);
   };
   let lastTargetAgentId;
@@ -67,7 +85,10 @@ export function ReprioritizeActionForm(props) {
     if (enhancedApplied) {
       cancel();
     } else if (["error", "stale", "rejected", "blocked"].includes(current.stage)) {
-      setLocalError(current.reason || current.effect || props.tr(props.locale, "目标替换失败，请检查后重试。", "Goal replacement failed; review the error and retry."));
+      recordFailure(
+        current.reason || current.effect || props.tr(props.locale, "目标替换失败，请检查后重试。", "Goal replacement failed; review the error and retry."),
+        current.stage === "stale" ? KEYED_ACTION_STATES.EXPIRED : KEYED_ACTION_STATES.FAILED,
+      );
       queueMicrotask(() => errorNode?.focus());
     }
   });
@@ -76,13 +97,13 @@ export function ReprioritizeActionForm(props) {
     if (inFlight()) return;
     const shortTermGoal = draft().trim();
     if (!shortTermGoal) {
-      setLocalError(props.tr(props.locale, "请输入替代短期目标。", "Enter a replacement short-term goal."));
+      recordFailure(props.tr(props.locale, "请输入替代短期目标。", "Enter a replacement short-term goal."));
       textarea?.focus();
       return;
     }
     const agentId = props.action.targetAgentId;
-    const profile = core.state.snapshot?.model?.agent_prompt_profiles?.[agentId] || {};
-    setLocalError("");
+    const profile = core.selectAgentPromptProfile(agentId) || {};
+    clearLocalError();
     const result = core.sendPromptControl("apply", {
       agentId,
       shortTermGoal,
@@ -91,16 +112,19 @@ export function ReprioritizeActionForm(props) {
       longTermGoal: profile.long_term_goal_override || "",
     });
     if (result?.ok === false) {
-      setLocalError(result.reason);
+      recordFailure(result.reason);
       queueMicrotask(() => errorNode?.focus());
       return;
     }
     if (result?.feedback?.id != null) {
-      setSubmission({
-        id: result.feedback.id,
-        agentId,
-        requestId: result.feedback.requestId,
-        authorityEpoch: core.state.viewerProtocol?.authorityEpoch,
+      actionStore.transition(actionKey(), KEYED_ACTION_STATES.PENDING, {
+        message: "",
+        data: {
+          id: result.feedback.id,
+          agentId,
+          requestId: result.feedback.requestId,
+          authorityEpoch: core.selectAuthorityEpoch(),
+        },
       });
     }
   };
@@ -123,7 +147,7 @@ export function ReprioritizeActionForm(props) {
                 disabled={inFlight()}
                 onClick={() => {
                   setDraft(currentGoal());
-                  setLocalError("");
+                  clearLocalError();
                   textarea?.focus();
                 }}
               >
@@ -145,7 +169,7 @@ export function ReprioritizeActionForm(props) {
                 disabled={inFlight()}
                 onClick={() => {
                   setDraft(preset.goal);
-                  setLocalError("");
+                  clearLocalError();
                   textarea?.focus();
                 }}
               >
@@ -155,7 +179,7 @@ export function ReprioritizeActionForm(props) {
           </For>
         </div>
         <label class="reprioritize-goal-form__label" for="viewer-reprioritize-goal">{props.tr(props.locale, "替代短期目标", "Replacement short-term goal")}</label>
-        <textarea class="reprioritize-goal-form__textarea" id="viewer-reprioritize-goal" ref={textarea} rows="3" value={draft()} placeholder={props.tr(props.locale, "输入要立即下发给该 Agent 的新短期目标…", "Enter the new short-term goal for this Agent…")} aria-describedby="viewer-reprioritize-help viewer-reprioritize-status" onInput={(event) => { setDraft(event.currentTarget.value); setLocalError(""); }} />
+        <textarea class="reprioritize-goal-form__textarea" id="viewer-reprioritize-goal" ref={textarea} rows="3" value={draft()} placeholder={props.tr(props.locale, "输入要立即下发给该 Agent 的新短期目标…", "Enter the new short-term goal for this Agent…")} aria-describedby="viewer-reprioritize-help viewer-reprioritize-status" onInput={(event) => { setDraft(event.currentTarget.value); clearLocalError(); }} />
         <div id="viewer-reprioritize-help" class="feedback-detail">{props.tr(props.locale, "这会替换短期目标，不保证 Agent 下一步必定执行。", "This replaces the short-term goal; it does not guarantee the Agent's next action.")}</div>
         <Show when={localError()}><div ref={errorNode} id="viewer-reprioritize-status" role="alert" tabindex="-1" class="feedback-detail reprioritize-goal-form__alert">{localError()}</div></Show>
         <Show when={!localError() && inFlight()}><div id="viewer-reprioritize-status" aria-live="polite" class="feedback-detail reprioritize-goal-form__pending">{props.tr(props.locale, "正在认证并提交新目标…", "Authenticating and submitting the new goal…")}</div></Show>
