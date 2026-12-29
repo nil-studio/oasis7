@@ -169,7 +169,7 @@ Viewer、pure API 与 Agent 对同一 case/result 投影相同事实：待补/�
 
 目标有界 profile `protective_case_v1` 的上限是设计初值，未经性能或平衡实测：完整签名请求原件≤64 KiB；总签名校验≤16（其中 guardian≤12）；证据项≤16；完整来源对象≤64、raw/解码来源各≤256 KiB；单 invocation 原 state≤32 KiB，完整 ABI input≤256 KiB、output≤128 KiB，`max_effects=1/max_emits=1`。一个 effect 是本案已规范化完整原子处置，不能把隐藏的另一次 module invocation 或多案当同一 effect。超过任一界限在业务写前拒绝，不截断 guardian/证据/旧案/fee 图；合法 policy 阈值或旧状态无法容纳时，该 profile 不适用，须沿原版本化配置/迁移合同处理。
 
-ABI 沿用现有[类型](../../../crates/oasis7_wasm_abi/src/lib.rs)及[trusted command 编码路径](../../../crates/oasis7_runtime/src/world/capability_authorization_command.rs)：先编码 `ModuleCommandEnvelope`，再将完整编码作为 `ModuleCallInput.action` 编入 input。`payload` 与 `action` 均按普通 `Vec<u8>` 整数数组编码，须计入两层展开；请求对 input 的贡献可接近原 payload 的4倍，另计 state、ctx 与封套。ctx 的完整编码上限仍为32 KiB，其余外层封套为16 KiB。原请求64 KiB、raw state32 KiB与完整 input256 KiB是必须同时满足的独立限额，不保证原始项可同时取满；完整编码超限时在模块调用前拒绝，不截断或改用另一种序列化绕过。
+ABI 沿用现有[类型](../../../crates/oasis7_wasm_abi/src/lib.rs)及[trusted command 编码路径](../../../crates/oasis7_runtime/src/world/capability_authorization_command.rs)（机构作用域匹配与输入工作量计量拆入 [capability_authorization_command_institution.rs](../../../crates/oasis7_runtime/src/world/capability_authorization_command_institution.rs)）：先编码 `ModuleCommandEnvelope`，再将完整编码作为 `ModuleCallInput.action` 编入 input。`payload` 与 `action` 均按普通 `Vec<u8>` 整数数组编码，须计入两层展开；请求对 input 的贡献可接近原 payload 的4倍，另计 state、ctx 与封套。ctx 的完整编码上限仍为32 KiB，其余外层封套为16 KiB。原请求64 KiB、raw state32 KiB与完整 input256 KiB是必须同时满足的独立限额，不保证原始项可同时取满；完整编码超限时在模块调用前拒绝，不截断或改用另一种序列化绕过。
 
 output 仍按 new_state 字节元素64+完整 effect/emit32+封套16=112 KiB≤128 KiB分配；数组头、字段键及其他外层结构计入封套配额。effect/emit 配额是完整编码后上限，各分额与完整实际 output 均须满足。
 
