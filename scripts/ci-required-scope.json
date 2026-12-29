@@ -1230,6 +1230,7 @@
     "oasis7_hosted_access",
     "oasis7_wasm_materializer",
     "oasis7_client_gateway",
+    "oasis7_game_client_formal_verifier",
     "oasis7_game_client_formal",
     "oasis7_game_client",
     "oasis7_browser_game_client",
@@ -3046,6 +3047,9 @@
     "oasis7_formal_protocol": {
       "ordinary_package": true
     },
+    "oasis7_game_client_formal_verifier": {
+      "ordinary_package": true
+    },
     "oasis7_game_client_formal": {
       "ordinary_package": true
     },
@@ -3583,6 +3587,10 @@
     ],
     "oasis7_client_api": [
       "workspace_support"
+    ],
+    "oasis7_game_client_formal_verifier": [
+      "oasis7_required",
+      "formal_process"
     ],
     "oasis7_game_client_formal": [
       "oasis7_required",
