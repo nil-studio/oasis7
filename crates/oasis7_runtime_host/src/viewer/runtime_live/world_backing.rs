@@ -259,7 +259,7 @@ mod tests {
 
         let received =
             classify_public_intent_outcome::<serde_json::Value>(&IntentOutcome::Received {
-                durability: AdmissionDurability::Queued,
+                durability: AdmissionDurability::Durable,
             });
         assert_eq!(received.stage, "received");
         assert_eq!(received.rejection_code, None);
