@@ -32,14 +32,25 @@ export function createSafeAlternativeModule({ state, sendJson, render, refreshOw
           if (original.waypoints.length === 1 && original.arrival_tick == null) throw new Error("A single untimed destination is already supported; provide the actual route or timing constraint");
         }
         const world = state.canonicalOwnerWorldIdentity;
-        if (!view || !world || state.worldFeed?.stale === true || view.world_id !== state.worldFeed?.worldId || view.reorg_epoch !== currentCanonicalReorgEpoch(state) || view.player_id !== state.auth.playerId || view.public_key !== state.auth.publicKey || world.world_id !== view.world_id || view.agent_id !== state.auth.boundAgentId) throw new Error("Current owner authority is required");
+        const authorityMatches = () => (
+          Boolean(view && world)
+          && state.connectionStatus !== "disconnected"
+          && state.worldFeed?.stale !== true
+          && view.world_id === state.worldFeed?.worldId
+          && view.reorg_epoch === currentCanonicalReorgEpoch(state)
+          && view.player_id === state.auth.playerId
+          && view.public_key === state.auth.publicKey
+          && world.world_id === view.world_id
+          && view.agent_id === state.auth.boundAgentId
+        );
+        if (!authorityMatches()) throw new Error("Current owner authority is required");
         const request = { api_rev: 1, client_operation_id: uuid(), world_id: world.world_id,
           genesis_digest: world.genesis_digest, branch_id: view.canonical_authority.branch_id,
           reorg_epoch: view.reorg_epoch, agent_id: view.agent_id, owner_binding: view.player_id,
           owner_generation: view.canonical_authority.agent_identity_generation, operation };
         const domain = `safe_alternative.${operation.operation}.v1`;
         const signature = await signAuthPayload(cborCanonicalEncode(["oasis7.world-service.v1", domain, request]), state.auth);
-        if (!/^awviewauth:v1:[0-9a-f]{128}$/.test(signature) || !equal(view, state.canonicalAgentOwnerView || canonicalAgentChatView(state))) throw new Error("Owner authority changed while signing");
+        if (!/^awviewauth:v1:[0-9a-f]{128}$/.test(signature) || !authorityMatches() || !equal(view, state.canonicalAgentOwnerView || canonicalAgentChatView(state))) throw new Error("Owner authority changed while signing");
         const original = { request, subject_public_key: view.public_key, signature_hex: signature.slice(14) };
         // Store before the first send. Transport failures retain the exact signed command.
         sessionStorage.setItem(storageKey(), JSON.stringify(original));

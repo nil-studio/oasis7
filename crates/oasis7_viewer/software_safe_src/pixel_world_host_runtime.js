@@ -740,6 +740,7 @@ export function createPixelWorldHostRuntimeController({
     onCanvasCleanup,
     onCanvasDetach,
     onFirstFramePresented,
+    isFirstFramePausedWhileHidden: () => Boolean(pendingFirstFrame?.pausedWhileHidden),
     mountRuntimeLifecycle,
     dispose,
     scheduleIfMountedReady,
