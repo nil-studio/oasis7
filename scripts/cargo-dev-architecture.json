@@ -3512,6 +3512,188 @@
         "owner_role": "repository_health_engineer",
         "issue": 11421,
         "exit_condition": "Retain as the steady-state L3 headless Agent execution host feature and lightweight compilation boundary (#11421)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_game_client_identity",
+          "crates/oasis7_game_client_identity/Cargo.toml",
+          "test-support"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_identity test-support clock and timing harness boundary split from oasis7_game_client (#11482).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11482,
+        "exit_condition": "Retain only for dev-dependency deterministic clock and timing assertions while keeping production request_deadline strictly bound to Instant::now() (#11482)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_game_client",
+          "crates/oasis7_game_client/Cargo.toml",
+          "oasis7_game_client_identity",
+          "crates/oasis7_game_client_identity/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_game_client_identity",
+          "test-support"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_identity test-support clock and timing harness boundary split from oasis7_game_client (#11482).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11482,
+        "exit_condition": "Retain only for dev-dependency deterministic clock and timing assertions while keeping production request_deadline strictly bound to Instant::now() (#11482)."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_game_client_sdk",
+          "crates/oasis7_game_client_sdk/Cargo.toml",
+          "oasis7_game_client_identity",
+          "crates/oasis7_game_client_identity/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_game_client_identity",
+          "test-support"
+        ],
+        "state": "pending",
+        "reason": "Active zero-feature L1 oasis7_game_client_sdk native task SDK and test-support boundary split from oasis7_game_client (#11483).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11483,
+        "exit_condition": "Retain as the steady-state L1 native task SDK and deterministic test-clock dev-dependency boundary (#11483)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "native-task-sdk",
+          "dep:oasis7_game_client_sdk"
+        ],
+        "state": "pending",
+        "reason": "Active zero-feature L1 oasis7_game_client_sdk native task SDK and test-support boundary split from oasis7_game_client (#11483).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11483,
+        "exit_condition": "Retain as the steady-state L1 native task SDK and deterministic test-clock dev-dependency boundary (#11483)."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_agent_harness",
+          "crates/oasis7_agent_harness/Cargo.toml",
+          "oasis7_game_client_sdk",
+          "crates/oasis7_game_client_sdk/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_game_client_sdk"
+        ],
+        "state": "pending",
+        "reason": "Active zero-feature L1 oasis7_game_client_sdk native task SDK and test-support boundary split from oasis7_game_client (#11483).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11483,
+        "exit_condition": "Retain as the steady-state L1 native task SDK and deterministic test-clock dev-dependency boundary (#11483)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "default"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "hosted-custody"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "default",
+          "hosted-custody"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "hosted-custody",
+          "dep:oasis7_custody_core"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "oasis7_custody_core",
+          "crates/oasis7_custody_core/Cargo.toml",
+          "normal",
+          "cfg(unix)",
+          "oasis7_custody_core"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_game_client",
+          "crates/oasis7_game_client/Cargo.toml",
+          "hosted-custody",
+          "oasis7_game_client_dev_test/hosted-custody"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_game_client",
+          "crates/oasis7_game_client/Cargo.toml",
+          "oasis7_game_client_dev_test",
+          "crates/oasis7_game_client_dev_test/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_game_client_dev_test"
+        ],
+        "state": "pending",
+        "reason": "Active L1 oasis7_game_client_dev_test hosted-custody isolation boundary split from oasis7_game_client (#11484).",
+        "owner_role": "repository_health_engineer",
+        "issue": 11484,
+        "exit_condition": "Retain while hosted-custody dev-test ledger operations remain optional behind oasis7_custody_core on unix targets (#11484)."
       }
     ]
   },
@@ -3956,7 +4138,7 @@
     },
     {
       "key": "world-state",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state",
@@ -4146,7 +4328,7 @@
     },
     {
       "key": "world-projection",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_projection",
@@ -4324,7 +4506,7 @@
     },
     {
       "key": "runtime",
-      "upstream": "doc/world-runtime/design.md#实现边界与共享值所有权",
+      "upstream": "doc/world-runtime/design.md#\u5b9e\u73b0\u8fb9\u754c\u4e0e\u5171\u4eab\u503c\u6240\u6709\u6743",
       "roots": [
         {
           "name": "oasis7_runtime",
@@ -4503,7 +4685,7 @@
     },
     {
       "key": "launcher-backend",
-      "upstream": "doc/world-runtime/design.md#1-设计定位",
+      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
       "roots": [
         {
           "name": "oasis7_launcher_backend",
@@ -4610,7 +4792,7 @@
     },
     {
       "key": "protocol-tools",
-      "upstream": "doc/world-runtime/design.md#1-设计定位",
+      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
       "roots": [
         {
           "name": "oasis7_protocol_tools",
@@ -4705,7 +4887,7 @@
           "default_features": false,
           "features": [],
           "purpose": "signed Runtime interoperability",
-          "upstream": "doc/world-runtime/design.md#1-设计定位",
+          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -4728,7 +4910,7 @@
           "default_features": false,
           "features": [],
           "purpose": "native consensus payload signature interoperability",
-          "upstream": "doc/world-runtime/design.md#1-设计定位",
+          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -8084,7 +8266,7 @@
     },
     {
       "key": "world-state-control",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state_control",
@@ -8794,7 +8976,7 @@
     },
     {
       "key": "world-state-records",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state_records",
@@ -8978,7 +9160,7 @@
     },
     {
       "key": "world-state-effects",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state_effects",
@@ -9159,7 +9341,7 @@
     },
     {
       "key": "world-state-owned-graph",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state_owned_graph",
