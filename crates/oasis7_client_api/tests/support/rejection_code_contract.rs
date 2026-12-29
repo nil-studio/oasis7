@@ -171,6 +171,11 @@ fn rejected_outcome_rejection_code_wire_compatibility_and_anti_oracle_allowlist(
             "capacity_exceeded",
         ),
         (
+            "AgentAlreadyExists { agent_id: \"starter-agent-0\" }",
+            "agent_already_exists",
+        ),
+        ("agent_already_exists", "agent_already_exists"),
+        (
             "FactoryNotFound { factory_id: \"alice-private-factory\" }",
             "action_rejected",
         ),

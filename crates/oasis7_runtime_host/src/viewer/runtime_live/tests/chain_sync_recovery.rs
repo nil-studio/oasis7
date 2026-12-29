@@ -98,6 +98,7 @@ fn verified_service_commit_can_advance_without_advancing_clock_or_events() {
             .unwrap(),
             service_events: Vec::new(),
             intent_results: Vec::new(),
+            participant_admission_active: None,
         }
     };
 

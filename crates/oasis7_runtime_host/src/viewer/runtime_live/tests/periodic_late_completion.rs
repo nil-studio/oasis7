@@ -241,6 +241,16 @@ fn handle_http_connection(
             )
             .unwrap()
         }
+        oasis7_client_api::world_service::participant_discovery::PARTICIPANT_POLICY_PATH => {
+            let body = r#"{"error":"not_found"}"#;
+            let header = format!(
+                "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(body.as_bytes());
+            return;
+        }
         other => panic!("unexpected periodic test HTTP path {other}"),
     };
     let header = format!(

@@ -308,6 +308,7 @@ fn stale_local_projection_or_reader_config_cannot_promote_remote_freshness() {
         verified_view,
         service_events: Vec::new(),
         intent_results: Vec::new(),
+        participant_admission_active: None,
     };
     let batch = server.next_authoritative_batch_id;
     let dispatch = server

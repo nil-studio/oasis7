@@ -212,6 +212,7 @@ impl LiveFixture {
             verified_view,
             service_events: Vec::new(),
             intent_results: Vec::new(),
+            participant_admission_active: None,
         };
         assert!(
             server
