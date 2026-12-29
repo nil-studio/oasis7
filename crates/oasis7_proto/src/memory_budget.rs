@@ -105,6 +105,7 @@ impl MemoryBudget {
         })
     }
 
+    #[inline]
     fn admit(&self, bytes: usize, class: MemoryClass) -> Result<(), MemoryLimitExceeded> {
         let limit = match class {
             MemoryClass::Ordinary => self.0.limit - self.0.recovery_reserve,
@@ -140,6 +141,7 @@ impl MemoryBudget {
     /// Admit an ordinary zero-byte floor for a borrowed scope. Recovery can
     /// already have taken the pool over the ordinary limit. Keep both atomic
     /// operations, without creating an owned or transferable reservation.
+    #[inline]
     pub fn borrow_ordinary_zero(&self) -> Result<BorrowedZeroFloor<'_>, MemoryLimitExceeded> {
         self.admit(0, MemoryClass::Ordinary)?;
         Ok(BorrowedZeroFloor(&self.0.used))

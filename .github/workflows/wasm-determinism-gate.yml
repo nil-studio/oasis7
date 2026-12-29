@@ -5,6 +5,8 @@ on:
     branches: ["main"]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - crates/oasis7_proto/src/memory_budget.rs
+      - crates/oasis7_world_state_control/src/control_page_protected.rs
       - crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs
       - crates/oasis7_runtime/src/world/artifacts/builtin_wasm_candidate_baseline.v1.json
       - crates/oasis7_runtime/src/world/artifacts/builtin_module_manifest_map.txt
