@@ -16,6 +16,7 @@ use crate::{
         transit_loss_source_descriptor_v1 as src_desc,
     },
 };
+pub(in crate::world) use fixtures::sample_due_world;
 use fixtures::*;
 
 #[cfg(feature = "wasmtime")]

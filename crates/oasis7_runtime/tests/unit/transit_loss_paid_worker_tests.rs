@@ -39,6 +39,60 @@ fn shadow(
     prefix: Option<StageLogicalLedger>,
     failure: Option<PaidRuleFailureKind>,
 ) -> LogicalBudgetArithmetic {
+    let mut adapter = TransitLossDomainAdapter::new(world, world.state.time);
+    let frozen = adapter.freeze(&binding(), &src_desc(), 3, 3).unwrap();
+    let should_fail = failure.is_some();
+    let ledger = paid_batches(
+        worker,
+        memory,
+        FrozenBatchCase {
+            binding: binding(),
+            time: world.state.time,
+            journal_height: world.journal.events.len() as u64,
+            rows: &frozen,
+            batch_size,
+            call_rate,
+        },
+        &mut adapter,
+        prefix,
+        failure,
+    );
+    if should_fail {
+        assert!(!adapter.is_staged() && adapter.staged_event_bodies().is_empty());
+        assert!(adapter.into_staged().is_err());
+    } else {
+        assert_native_settlement(world, adapter.into_staged().unwrap());
+    }
+    ledger
+}
+
+// Keep the guest, terminal reservation, receipts and failure checks identical
+// across ordinary and paged inputs. Each caller owns its read point and sink.
+pub(in crate::world) struct FrozenBatchCase<'a> {
+    pub(in crate::world) binding: ExecutionBinding,
+    pub(in crate::world) time: u64,
+    pub(in crate::world) journal_height: u64,
+    pub(in crate::world) rows: &'a FrozenRows,
+    pub(in crate::world) batch_size: usize,
+    pub(in crate::world) call_rate: u32,
+}
+
+pub(in crate::world) fn paid_batches(
+    worker: &RawCommandWorker<'_>,
+    memory: &MemoryBudget,
+    case: FrozenBatchCase<'_>,
+    sink: &mut dyn SinkPort,
+    prefix: Option<StageLogicalLedger>,
+    failure: Option<PaidRuleFailureKind>,
+) -> LogicalBudgetArithmetic {
+    let FrozenBatchCase {
+        binding,
+        time,
+        journal_height,
+        rows: frozen,
+        batch_size,
+        call_rate,
+    } = case;
     let mut cfg = sample_node_config();
     cfg.wasm_hash = Sha256::digest(WASM).into();
     cfg.max_rows = 3;
@@ -55,11 +109,11 @@ fn shadow(
     limits.max_call_rate = call_rate;
     let ranges = transit_loss_output_column_ranges_v1();
     let site = SerialCallSite {
-        binding: binding(),
+        binding,
         group_id: &group.group_id,
         node,
-        time: world.state.time,
-        journal_height: world.journal.events.len() as u64,
+        time,
+        journal_height,
         world_config_hash: [9; 32],
         wasm: Arc::from(WASM),
         module_limits: &limits,
@@ -70,8 +124,7 @@ fn shadow(
             max_items: 32_768,
         },
     };
-    let mut adapter = TransitLossDomainAdapter::new(world, world.state.time);
-    let frozen = adapter.freeze(&site.binding, &group.source, 3, 3).unwrap();
+    assert_eq!(group.source, src_desc());
     assert_eq!(frozen.row_count(), 3);
     let mut io = quota();
     let mut ctx = ControlPageContext::new(memory, &mut io, work(), 2_000_000, || false).unwrap();
@@ -138,7 +191,7 @@ fn shadow(
             let rows: &FrozenRows = retained.borrow();
             staging.append(0, batch, &[rows.column(0).unwrap()], &mut Running)?;
         }
-        staging.stage_all(&mut adapter, &mut Running)
+        staging.stage_all(sink, &mut Running)
     });
 
     let batches = frozen.row_count().div_ceil(batch_size);
@@ -152,15 +205,12 @@ fn shadow(
         assert!(runner.receipts().is_empty());
         assert!(runner.into_receipts().is_empty());
         assert_eq!(ledger, before);
-        assert!(!adapter.is_staged() && adapter.staged_event_bodies().is_empty());
-        assert!(adapter.into_staged().is_err());
     } else {
         result.expect("paid shadow batches");
         assert_eq!(verified, batches);
         assert_eq!(runner.receipts().len(), batches);
         assert!(!runner.is_poisoned() && !ctx.is_poisoned());
         assert_eq!(ledger.used(), expected);
-        assert_native_settlement(world, adapter.into_staged().unwrap());
     }
     ledger
 }
