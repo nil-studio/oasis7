@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_game_client_identity = { path = "../oasis7_game_client_identity" }
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true

@@ -16,8 +16,6 @@ use std::{
 use zeroize::Zeroizing;
 #[path = "cold_entry_run.rs"]
 pub(crate) mod execution;
-#[cfg(test)]
-pub(crate) use execution::participant_result;
 #[path = "cold_entry_login.rs"]
 pub(crate) mod login;
 #[cfg(test)]

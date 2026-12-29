@@ -448,7 +448,7 @@ pub fn historical_original(
         .join("history");
     let mut result = None;
     for name in state.history_files {
-        oasis7_game_client::request_deadline::remaining()
+        oasis7_game_client_identity::request_deadline::remaining()
             .map_err(|_| "historical_lookup_deadline_unknown")?;
         if !permitted(&format!("usage/{name}")) {
             return Err("history_unknown".into());
