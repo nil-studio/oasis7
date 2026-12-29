@@ -1531,14 +1531,14 @@ class RulePlanShortTests(unittest.TestCase):
     def test_rule_plan_control_requires_extra_opt_in_and_uses_the_same_worker(self):
         raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
         job = workflow_jobs(raw)['rule-plan-short']
-        opt_in = "github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-base]')"
-        self.assertEqual(job.count(opt_in), 2)
-        self.assertIn("      - crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs", raw)
-        self.assertIn("git checkout-index --all", job)
+        self.assertEqual(job.count("github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-base]')"), 2)
         page = "crates/oasis7_world_state_control/src/control_page_protected.rs"
-        self.assertIn("/"+page,job)
+        self.assertIn("git checkout-index --all", job)
         self.assertIn("page="+page,job)
-        self.assertIn('"$page"',job.split("sources=(")[1].split(")")[0])
+        for path in ("crates/oasis7_proto/src/memory_budget.rs",page,"crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs"):
+            self.assertIn("      - "+path+"\n",raw.split("  workflow_dispatch:",1)[0])
+            self.assertIn("/"+path,job.split("sparse-checkout: |",1)[1].split("      - name:",1)[0])
+            self.assertIn('"$page"' if path==page else path,job.split("sources=(")[1].split(")")[0])
         self.assertIn('test "$(git -C rule-plan-base rev-parse HEAD)" = "$BASE_SHA"', job)
         self.assertIn('if [[ "$COMPARE" == true ]]', job)
         self.assertIn('base1 candidate1 candidate2 base2', job)
