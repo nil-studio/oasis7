@@ -6,7 +6,10 @@ use super::{
     LogicalBudgetArithmetic, LogicalBudgetPort, LogicalUsage, PortError, PreparedRuleStagePlan,
     RuleHashV1, VerifiedActiveRulePlan, WorldError,
 };
-use crate::world::GovernedRuleCut;
+use crate::world::{
+    GovernedRuleCut,
+    paid_rule_budget_scope::{PaidControlBacking, PaidRuleBudgetError, PaidRuleBudgetScope},
+};
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(crate) struct StageLogicalLedger {
@@ -18,6 +21,18 @@ impl StageLogicalLedger {
         Self {
             inner: LogicalBudgetArithmetic::new(limit),
         }
+    }
+
+    /// Transfer settled accounting once. The host must independently establish
+    /// the next read point, domain authority and control backing.
+    pub(in crate::world) fn into_paid_scope<B: PaidControlBacking>(
+        self,
+        ctx: &mut B,
+    ) -> Result<PaidRuleBudgetScope<'_, B>, PaidRuleBudgetError> {
+        if self.inner.outstanding() != LogicalUsage::default() {
+            return Err(PortError::Refused.into());
+        }
+        PaidRuleBudgetScope::new_with_ledger(ctx, self.inner)
     }
 
     #[cfg(test)]
