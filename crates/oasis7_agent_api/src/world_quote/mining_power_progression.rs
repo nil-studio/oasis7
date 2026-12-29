@@ -237,7 +237,6 @@ pub fn is_miner_factory_spec(spec: &FactoryModuleSpec) -> bool {
 
 /// Canonical `(role, factory_kind)` table for per-parcel ordinary-starter facilities
 /// (`ordinary-starter-<role>-<index>`).
-// dark: #11232
 pub const ORDINARY_STARTER_PARCEL_FACILITY_ROLES: &[(&str, &str)] = &[
     ("smelter", FACTORY_KIND_SMELTER_MK1),
     ("rad-power", FACTORY_KIND_RADIATION_POWER_MK1),
@@ -248,7 +247,6 @@ pub const ORDINARY_STARTER_PARCEL_FACILITY_ROLES: &[(&str, &str)] = &[
 
 /// Parses the canonical positive parcel index from an ordinary-starter slot,
 /// site, or parcel facility ID (`ordinary-starter-{slot,site,<role>}-<N>`).
-// dark: #11232
 pub fn ordinary_starter_slot_index(slot_or_site_or_factory_id: &str) -> Option<usize> {
     let rest = slot_or_site_or_factory_id.strip_prefix("ordinary-starter-")?;
     let suffix = rest
@@ -269,7 +267,6 @@ pub fn ordinary_starter_slot_index(slot_or_site_or_factory_id: &str) -> Option<u
 }
 
 /// Formats a canonical per-parcel ordinary-starter facility ID.
-// dark: #11232
 pub fn ordinary_starter_parcel_facility_id(role: &str, index: usize) -> String {
     format!("ordinary-starter-{role}-{index}")
 }
@@ -277,7 +274,6 @@ pub fn ordinary_starter_parcel_facility_id(role: &str, index: usize) -> String {
 /// Derives the canonical per-parcel progression facility ID (`miner`, `rad-power`,
 /// or `thermal-power`) for `factory_kind` from an ordinary-starter slot, site, or
 /// facility ID.
-// dark: #11232
 pub fn ordinary_starter_progression_facility_id_for_kind(
     slot_or_site_id: &str,
     factory_kind: &str,
@@ -295,7 +291,6 @@ pub fn ordinary_starter_progression_facility_id_for_kind(
 /// Returns `true` when `spec` represents a post-first-product progression facility
 /// (either a canonical singleton ID or a per-parcel/custom spec with canonical
 /// miner or power-plant tags).
-// dark: #11232
 pub fn is_progression_factory_spec(spec: &FactoryModuleSpec) -> bool {
     is_progression_factory_kind_id(&spec.factory_id)
         || is_miner_factory_spec(spec)

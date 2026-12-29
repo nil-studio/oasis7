@@ -1,4 +1,4 @@
-import { createPixelWorldBevyBridge } from "./pixel_world_bevy_bridge.js";
+import { createPixelWorldBevyBridge } from "../software_safe_src/pixel_world_bevy_bridge.js";
 
 export const PIXEL_WORLD_RUNTIME_SOURCE = "static_runtime_module_stub";
 
