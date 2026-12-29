@@ -202,7 +202,7 @@ mod tests {
             .unwrap()
             .state
             .resources
-            .set(ResourceKind::Electricity, 10)
+            .set(ResourceKind::Electricity, 3)
             .unwrap();
         let mut dc = VeteranDoctrineAndCorridorLedgerV1::new_active();
         for id in ["r1", "r2", "r3", "r4"] {
